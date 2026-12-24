@@ -515,3 +515,50 @@ fn a_docked_shop_takes_no_land_whose_gate_falls_in_a_junction_mouth() {
     }
 }
 
+
+/// `PARCEL-87`: a shop's dock in a recess is proven wherever the shop stands, the poses of
+/// `industry_tests.rs`' `a_recessed_front_dock_is_proven_at_every_pose`: a one-box shop's and the
+/// doors pack's grocery's, 40 each, half of them 8.6 km out along both axes.
+#[test]
+fn a_shops_recessed_front_dock_is_proven_at_every_pose() {
+    use crate::nodes::sim::core::street_scene::{
+        add_street, blank_world_of, doors_entries, place_kind_at,
+    };
+    use crate::simulation::parcels::plot::industry::tests::{RECESSED, recessed_manifest};
+    let mut manifest = recessed_manifest(vec![RECESSED.to_vec()]);
+    let building = manifest.building.as_mut().expect("a building");
+    building.zone_type = Some(crate::assets::ZoneClass::Commercial);
+    building.economy_profile = Some("grocery_basic".into());
+    let (pack, grocery, _) = (doors_entries().unwrap().into_iter())
+        .find(|(_, m, _)| m.asset_id == "building.commercial.grocery_store_1")
+        .expect("the doors pack's grocery");
+    let mut refused = Vec::new();
+    for (pack, manifest) in [("test".to_owned(), manifest), (pack, grocery)] {
+        let id = manifest.qualified_id(&pack);
+        for (world_m, far) in [(1_024.0, 0.0), (18_176.0, 8_600.0)] {
+            for angle in [0.0f32, 0.3] {
+                for (side, k) in [1.0f32, -1.0].into_iter().flat_map(|s| (0..5).map(move |k| (s, k))) {
+                    let mut core = blank_world_of(world_m, |_| {});
+                    core.allocator.registry.register(&pack, manifest.clone(), String::new());
+                    let (centre, dir) = (Vector2::new(far, far), Vector2::from_angle(angle));
+                    add_street(&mut core, &[centre - dir * 80.0, centre + dir * 80.0])
+                        .expect("the street");
+                    let along = 3.37 * k as f32;
+                    let name = format!("{id}: {far} m, {angle} rad, side {side}, {along} m along");
+                    let index = place_kind_at(&mut core, &id, 0, along, side, None)
+                        .unwrap_or_else(|why| panic!("{name}: {why}"));
+                    let proof = crate::simulation::parking::lots::lot_proof(
+                        &core.allocator,
+                        index,
+                        &core.region_graph,
+                        &core.transit_network.roadbed,
+                    );
+                    if proof.docks.len() != 1 || !proof.dock_issues.is_empty() {
+                        refused.push((name, proof.dock_issues));
+                    }
+                }
+            }
+        }
+    }
+    assert!(refused.is_empty(), "{} poses: {refused:#?}", refused.len());
+}

@@ -20529,8 +20529,10 @@ P13f); while today's manifests are read unedited its authored bay still reads as
    length, the length `lot_proof`'s default of 5 m when none is stated), facing back along it.
    None: no dock. Served: one door that opens on the front face, at most 3,500 wide, on or in
    front of the box's face (`b <= B0`), and at least 2,850 (half the lane and half the walk)
-   from the main door along `a`. Any other (two doors, a side or back face, a door behind the
-   face): `LoadingDoor` (no shipped shop).
+   from the main door along `a`. Any other (two doors, a side or back face, an authored bay's
+   end behind the face): `LoadingDoor` (no shipped shop). A stated `loading_door` behind the face
+   is laid as if at the face, `b_l = B0`, and its **recess** is `b - B0 - 50` when the walls leave
+   the bay's width clear, else 0 (`dock_recess`, one rule with the industry recipe's, 21.38).
 5. *The plot*: its polygon and frontage flags.
 
 **Constants** (mm, *for review*): the side gap 2,000 (21.3's `S` and `C`); a place 2,500 by 5,000
@@ -20577,7 +20579,8 @@ its way in is one straight line); the rear gap 3,000.
    its anchor on its entry edge at `(a_l, b_door - 8,000)`, forward `+b`, class freight, `stand =
    tail_in`, no route, no exit. The truck's way is the lot proof's stage A: the road connection,
    the approach 4,250 inside the gate, the aisle point 4,250 before the bay (at least 4,750 from
-   the curb), the stop, on one line: no bend, so no envelope (`turn_at_gate` false).
+   the curb), the stop, on one line: no bend, so no envelope (`turn_at_gate` false). A recess
+   (input 4) moves the bay and its anchor straight in by its depth; the lane and the gate stay.
 7. **The paving**, in this order, none overlapping: each aisle asphalt, a setback surface over `b
    in [0, RUN]` and on the pad over `[RUN, Fs - 1,200]`; each column asphalt on the pad from its
    first row to `Fs - 1,200`; the front path, concrete on the pad, `b in [Fs - 1,200, Fs]` from
@@ -20775,6 +20778,13 @@ their mirrors).
    the recipe lays both yards, but the game's dock proof (`dock_ways`) proves one arrival gate a
    building, so the second dock would be rejected after placement; no shipped asset has two
    loading doors (21.17).
+   A stated door (`loading_door`, 21.5) behind the face it opens on is served at the face. **On
+   the front face it is served at the door** (`PARCEL-93`) when no edge of the asset's walls has a
+   point strictly inside `[a_l - 1,750, B0 - 8,000, a_l + 1,750, b_l - 600]`: the bay's width
+   straight out from the door, 600 before it (the walk test's recess, so the door's own wall is
+   not met) to a bay's length before the face (so a wall round the whole recess is met at its
+   street side). The recess is then `rho = max(b_l - B0 - 50, 0)`, the bay 50 short of the door
+   (`DOCK_WALL_CLEARANCE_MM`, 21.38); 0 for a side door and for an asset without a footprint.
 5. *The plot*: its polygon and frontage flags.
 
 **Constants** (mm, *for review*): the shop recipe's (the side gap 2,000, a place 2,500 by 5,000,
@@ -20811,7 +20821,10 @@ of it, so a deeper rung of the slope ladder deepens `R` less, down to the apron'
 6. **The docks**, in a fixed order: the front door's alone, else the left door's, then the
    right's. A loading door at `(a_l, b)` in `R`:
    - *on the front face*: the shop recipe's step 6 (the lane `[a_l - 2,250, 0, a_l + 2,250, b]`,
-     its gate, the bay against the door, one straight way);
+     its gate, the bay against the door, one straight way). In a clear recess (input 4,
+     `PARCEL-93`) the bay, its anchor and the aisle point derived from it stand `rho` further in,
+     on the yard rectangle's asphalt; the lane, `Fs`, `R`, the court and the paving are laid from
+     the point on the face, as with `rho = 0`;
    - *on the right face*: the bay `[a_l, b - 1,750, a_l + 8,000, b + 1,750]`, square to the wall,
      its anchor `dock` at the middle of its entry edge `(a_l + 8,000, b)`, forward `-a`, class
      freight, `stand = tail_in`, no route, no exit; the gate, a freight Driveway on `b = 0` at `g
@@ -21111,11 +21124,11 @@ copied, each with a `keep` import file; the sidecar under the pack's `model_sour
 **The yard props** (round P13x, [21.33](#2133-as-built-round-p13x)). A house's back-yard prop is a
 prop asset with a `[prop.yard]` block mirroring its model's facts (`assets/asset/yard_prop.rs`
 `PropYard`): `footprint` (the facts' ground outline, `[x, z]` metres about the pivot in glTF
-axes, a simple polygon of three points or more within 2 m), `front` (whether its +Z faces the
+axes, a simple polygon of three points or more within 6.5 m), `front` (whether its +Z faces the
 house; **not in the facts**, stated by the draft's `--front`), `variants` (the default first; a
 row's variant code indexes it) and the cutout tile `[prop.yard.cutout]` (the fields of
 `[prop.line.cutout]`, read by the renderer as the chain link's). Its `bounding_size_m` is under
-4 m along every axis (`YARD_PROP_MAX_M`, the renderer's far cut). An invalid block refuses the
+13 m along every axis (`YARD_PROP_MAX_M`; 4 m until `PARCEL-92`). An invalid block refuses the
 manifest; the registry lists the valid yard props sorted by id (`yard_prop_ids`), a house's
 props drawn from them by index; a pack without yard props gives none and no error.
 `metrum-asset yard-draft <pack> <model folder | folder of models>... [--front]` drafts each as
@@ -21123,6 +21136,21 @@ props drawn from them by index; a pack without yard props gives none and no erro
 variant albedos copied with `keep` import files, the sidecar under `model_sources/`), and
 `metrum-asset check` on a yard prop reports its contract: an invalid block blocks with the
 manifest's message, LOD0's bounds against `bounding_size_m` and the footprint inside LOD0's plan.
+
+**The lot props** (`PARCEL-92`, [21.37](#2137-as-built-lot-props-parcel-92)). A `[prop.yard]` with
+`use` rows is a prop of a shop's lot and never of a house's yard; one without them stays a
+house's prop. Each `[[prop.yard.use]]` row: `set` (a recipe's, `shop`, or a building's own),
+`slot` (`island`, `drive_mouth`, `court_side`, `street_corner`), `levels` (empty: every level),
+`share` (percent of the plots, 100 by default), `count` (at most this many, 1 by default) and `rank`
+(rows of a slot are laid by rank, then asset id). `end_m` states where the prop stops being
+drawn and `tiers_m` where its further tiers start; without them the renderer's pixel rules
+stand. A building's `yard_set` names a set of its own beside its recipe's.
+`metrum-asset yard-draft ... --use SET:SLOT` (repeatable) writes the rows.
+
+**A yard prop among the model parts** (`PARCEL-92`): `yard = true` on a `[[mesh_parts]]` marks a
+part that is a yard prop of an authored lot or an apartment's. The level pad and the recipe's
+building box leave it out, and it is drawn at the ground's height under its pivot; it keeps its
+place in the lot's other tests (it still blocks a walk or a car place). Absent: as before.
 
 Not in the contract until a consumer exists: a **garage door** (a sidecar `vehicle` door on a house;
 the house recipe would put its place in front of it; no shipped model has one) and **sides that
@@ -26286,6 +26314,139 @@ about 6 cm off wavy ground meet it by their own 1:2 tie-in and fail the side. Fo
 with a hedge on any part keeps the strip whole (no notches; a line with a hedge and a fence on
 different parts keeps it); across a 5 mm seam step the strip is measured from the hedged edge
 (2,000 or 2,005 mm from the other); the fenced street row above.
+
+---
+
+### 21.37 As built: lot props (`PARCEL-92`)
+
+**Status (2026-12-24, for review): shops on generated plots stand their lot's props** (lamps,
+containers, bins, mailboxes) in rooms the recipe's layout leaves free. Drawing only: no
+simulation reads a prop, nothing is saved (`SAVE_VERSION` stays 144), no court moves.
+
+**The slot pass** (`plot/lot_props.rs` `plan_lot_props`; the contract is in 21.5). For each slot
+in the fixed order island, drive mouth, court side, street corner, for each `use` row of the
+recipe's set and the building's `yard_set` together by rank and asset id: its level; one draw of
+the share a plot; then up to `count` copies, each in the first room with space left. A copy's
+corners grown by 500 mm lie inside the parcel (2,000 mm in on bare ground), off the layout's
+paving but on an island, on ground level to 250 mm; else it is left out and counted by cause. At
+most `LOT_PROPS_MAX` 12 a plot, one colour draw a prop asset and plot. **Bound**: O(rows + tries x
+(n + s)), at most 8 rooms tried a row, n parcel edges, s paved surfaces; no allocation (test).
+
+- `island`: the head line two rows of places share first, then the outer ones; the footprint
+  itself must fit a square of 400 mm there, on the paving.
+- `drive_mouth`: in front of each row of places, behind the street line.
+- `court_side`, `street_corner`: beside the court, its lane or gate, the building's half and the
+  street's. Plants keep off every prop's grown box, as off a house's prop (21.33).
+
+**The renderer.** The props share the houses' prop layer, their codes after the houses' own. A
+prop ends at the least of its 2-pixel distance, the layer's 1,871 m and its `end_m`. A lamp is
+unlit.
+
+**The marked part.** `support_footprint_local` and the recipes' building box skip a part with
+`yard = true`. The ground under it is read with the lot's paving edges (`lot_edges.rs`), so an
+edit of that ground reads it again; the building layer adds the difference to the part's height.
+
+**Checked** (fresh, 2026-12-24).
+
+- Every shop of the frozen pack in every form (84 plots) by an independent checker: 0 faults; 301
+  props stand (islands 132, mouths 73, court side 24, street corner 72); 465 wanted copies found
+  no room, 74 fell to a share of 50 %, none to the parcel, the paving or the slope.
+- The painted town after a day with every shop: 10 props on 4 shops, equal after a reload, a save
+  and load, and a removal and its undo; each hour's city and the save's bytes equal with the pack
+  and without, on 1 and 8 workers; no plant on a prop. Houses' plans and rows: the fingerprints of
+  21.33 unedited.
+- The mark: on a slope of 8 %, a lot with a marked part off its pad has the pad, the height and
+  10,201 ground heights of the lot without it, bit for bit; unmarked it does not. Every asset
+  of the frozen pack with a plot has the same plot with a marked part beside it.
+
+**Census** (`a_hundred_mixed_plots_draw_counts`: 40 shops, 40 houses, 10 fenced factories, 10
+row houses, from above the middle, every batch taken as in view):
+
+| Camera | MultiMeshes | Draw calls | Triangles submitted | Of these the lot props |
+| --- | --- | --- | --- | --- |
+| 40 m | 136 | 176 | 50,016 | 54 calls, 7,996 |
+| 150 m | 136 | 176 | 50,016 | 54 calls, 7,996 |
+| 700 m | 87 | 98 | 14,820 | 42 calls, 6,400 |
+| 1,500 m | 42 | 53 | 7,216 | 30 calls, 4,640 |
+
+The layer holds 585 of its 8,192 slots at every distance (bar: at most 6,000), 202 of them for
+the 101 lot props: two slots a prop while the chunks are sparse.
+
+**Open.** The grocery's strips beside its court are 0.15 and 2.75 m wide: a row of four containers
+(5.99 m) never stands there, one container does. A district as dense in shops as the census over
+the layer's whole reach would pass 8,192 slots, where a chunk keeps its last drawing: to be
+counted on the benchmark city once the pack ships props. Then fixture bays, light, other recipes.
+
+---
+
+### 21.38 As built: a recessed front dock (`PARCEL-93`, `PARCEL-87`)
+
+**Status (2026-12-24, for review): a truck reaches a factory's loading door that stands in a
+recess behind the front face; since `PARCEL-87` a shop's too (below).** Before, its bay ended at
+the face. Front face only; side docks are as before. No save step: docks are laid from the asset at a load, and saved dock
+indices keep their order.
+
+**The rule** (21.4 "Industry", input 4 and step 6). `IndustryInputs::read` tests the bay's 3.5 m
+strip straight out from the door against the walls' edges, once an asset, `O(wall points)`, no
+allocation. Clear: `recess = max(b_l - B0 - 50, 0)`, one more integer of the layout, moves the bay,
+its anchor and the aisle point derived from it, and nothing else. The lot proof (`dock_ways`) then
+proves the bay like any other; it is unchanged.
+
+**The strip's start.** It begins a bay's length before the face: from the face on, a wall round
+the whole recess has no edge strictly inside it, and a solid box would read as clear. An asset
+without a footprint is held at the face by name.
+
+**The 50 mm** (`DOCK_WALL_CLEARANCE_MM`). A stated door lies on its wall's edge. The lot proof
+places the bay and the wall in the world in `f32` and takes any overlap as a hit, so a bay flush
+with the wall was proven or refused by rounding, and a refused dock leaves the truck at the kerb.
+Docks of 40 poses (ten places, both street sides, a straight and a turned street, 1 km world):
+
+| Bay ends | Paper mill | Furniture | Components |
+| --- | --- | --- | --- |
+| at the face (before) | 40 | 40 | 40 |
+| on the door | 4 | 24 | 28 |
+| 50 mm before the door (as built) | 40 | 40 | 40 |
+
+5 cm is what the proof forgives for paving and other bays, and holds the rounding (2 mm a
+coordinate) at 30 km from the origin. A recess of 5 cm or less stays at the face.
+
+**Checked** (fresh, 2026-12-24). The bay moves on three assets: `furniture_factory_1` 10.25 m,
+`paper_mill_1` 6.30 m, `components_factory_1` 0.20 m (its model reaches 0.25 m past its wall); the
+truck stops 0.05 m before each door. In every generated plot on the five sample parcels of every
+building that loads, of the frozen packs and of the pack copy, all else is the same to the byte;
+so are the verdicts, pads and ramps of the factories' street sweep (climb 0, 2.5, 6, 10 % by
+across 0, 6, 10 %, both sides). A one-box factory with a recess holds the rule at every rung with
+own gates and one gate, and its dock is proven at 40 poses, half of them 8.6 km out along both
+axes (`a_recessed_front_dock_is_proven_at_every_pose`; 20 of them fail with no clearance).
+
+**Shops (`PARCEL-87`, 2026-12-24, for review).** The same rule for a shop's stated front loading
+door: one strip test and one clearance for both recipes (`plot/shops/inputs.rs` `dock_recess`,
+`DOCK_WALL_CLEARANCE_MM`), once an asset, `O(wall points)`. The bay and its anchor move in; the
+rectangle, the court, the lane, the ways and the anchors' order stay. No save step.
+
+*The paving.* A factory's yard covers its box; a shop gets the surface `recess`, asphalt on the pad,
+the bay's width from the face to the bay's end (`ShopLayout::recess`). It is laid last, after step
+11's paths, and cut round every path that crosses it: the grocery's loading staff door opens
+sideways into the recess, and its concrete walk crosses the asphalt whole, with a piece of asphalt
+before it and one behind it. `n` paths across the recess leave at most `n + 1` pieces, a path that
+ends inside it at most three. No piece is dropped, since the surface rules set no least width and a
+gap there would be bare ground under the bay. The paths do not read the recess as paving, so none
+of them moves. Lot props stand before the front face, the recess behind it: they do not meet.
+
+*Checked* (fresh, 2026-12-24). The depths are from the model's box, whose face is the canopy's edge.
+
+| Shop | Truck's bay to the door, before | After | Bay moved in | Docks proven, 1 km and 16 km world |
+| --- | --- | --- | --- | --- |
+| `grocery_store_1` | 6.50 m | 0.05 m | 6.45 m | 40 of 40, 40 of 40 |
+| `home_goods_store_1` | 15.50 m | 0.05 m | 15.45 m | 40 of 40, 40 of 40 |
+
+The home goods store, the clinic and the restaurant were read with an existing economy profile in
+a scratch copy, their own being unshipped. Trucks sent to both shops stop `AtDock` and leave again.
+On the five sample parcels of every building of the frozen packs and of two pack copies, every other
+plot is the same to the byte, gas station included, and these two but for the bay and the `recess`
+pieces; so are the commercial assets' street sweep (the factories' grid above) and every plot need.
+The frozen pack's grocery, which the benchmark cities and the painted town hold, states an authored
+bay and no loading door: it does not move.
 
 ---
 

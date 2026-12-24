@@ -25,7 +25,8 @@
 //! same 16-float shape, a prop upright and unscaled with its pivot on the visible ground, its
 //! code [`YARD_PIECE_BASE`] plus its kind's index in the registry's yard props, its variant
 //! beside it; their grown footprints in a clearance index the vegetation reads. Marked, built
-//! and cleared with the fences (a ground change under them, a load, a reset).
+//! and cleared with the fences (a ground change under them, a load, a reset). A shop's lot props
+//! (`PARCEL-92`, `plot/lot_props.rs`) are kept and drawn the same way, up to twelve a plot.
 
 use std::collections::HashMap;
 
@@ -40,7 +41,7 @@ use crate::simulation::buildings::allocator::yard::YardKey;
 use crate::simulation::buildings::lot_rows::{BuiltRows, LotRows, RowsPublication};
 use crate::simulation::network::graph::RegionGraph;
 use crate::simulation::parcels::plot::fence::FencePlan;
-use crate::simulation::parcels::plot::yard_props::{PlotFrame, YardPlan, YardScratch};
+use crate::simulation::parcels::plot::yard_props::{PlotFrame, YardPlan, YardProp, YardScratch};
 use crate::simulation::parcels::types::Point;
 
 /// Floats an instance.
@@ -92,19 +93,29 @@ pub(crate) const YARD_PIECE_BASE: f32 = 16.0;
 /// cell (a house's yard spans two or three).
 pub(crate) const YARD_CLEAR_CELL_M: f32 = 16.0;
 
-/// One house's yard props (round P13x, `plot/yard_props.rs`) and what their rows need.
-#[derive(Clone, Copy, Debug)]
+/// One plot's yard props (round P13x, `plot/yard_props.rs`; a shop's, `plot/lot_props.rs`) and
+/// what their rows need.
+#[derive(Clone, Debug)]
 pub(crate) struct YardPlot {
     /// The yard key's build generation: props of another build are not this one's.
     pub(crate) generation: u32,
-    /// The plan in the plot's frame.
+    /// A house's plan in the plot's frame; the empty one on a shop's plot.
     pub(crate) plan: YardPlan,
+    /// A shop's lot props that stand, in the plot's frame; empty on a house's plot.
+    pub(crate) lot: Box<[YardProp]>,
     /// The plot's frame, to draw the props on the world.
     pub(crate) frame: PlotFrame,
     /// The 512 m chunk its rows publish in.
     pub(crate) chunk: (i32, i32),
     /// The grown footprints' bounds, world metres `[min x, min z, max x, max z]`.
     pub(crate) bounds: [f32; 4],
+}
+
+impl YardPlot {
+    /// The plot's props, a house's or a shop's, by their slot in the clearance index.
+    pub(crate) fn props(&self) -> impl Iterator<Item = &YardProp> {
+        self.plan.props.iter().flatten().chain(&self.lot)
+    }
 }
 
 /// The fences' store: the plans by built parcel and their rows by chunk. The houses' yard props
@@ -117,9 +128,9 @@ pub(crate) struct LotFences {
     rows: LotRows,
     /// The yard props by built parcel.
     pub(crate) yards: HashMap<u64, YardPlot>,
-    /// The props' grown footprints, by `built id << 1 | prop`, by [`YARD_CLEAR_CELL_M`] cells.
+    /// The props' grown footprints, by `built id << 4 | prop`, by [`YARD_CLEAR_CELL_M`] cells.
     pub(crate) clearance: FieldClearanceIndex,
-    /// The yard plan's buffers, kept between houses.
+    /// The yard plans' buffers, kept between plots.
     pub(crate) scratch: YardScratch,
     /// The registry's yard props, read again a plan (kept for its capacity).
     pub(crate) kinds: Vec<YardKind>,
@@ -210,20 +221,18 @@ impl LotFences {
     }
 
     /// Keeps `plot` as the yard props of the parcel of `key`, or none: the grown footprints
-    /// (world metres, beside the plot) replace the parcel's in the clearance index, and its rows
-    /// are marked. Returns the bounds of the props it held before, if any.
+    /// (world metres) replace the parcel's in the clearance index, and its rows are marked. Returns
+    /// the bounds of the props it held before, if any.
     /// `O(cells the footprints touch)`.
     pub(crate) fn set_yard(
         &mut self,
         key: YardKey,
-        plot: Option<(YardPlot, [Option<[Vector2; 4]>; 2])>,
+        plot: Option<YardPlot>,
     ) -> Option<[f32; 4]> {
         let was = self.forget_yard(key.0);
-        if let Some((plot, grown)) = plot {
-            for (slot, quad) in grown.iter().enumerate() {
-                if let Some(quad) = quad {
-                    self.clearance.set(clear_id(key.0, slot), quad);
-                }
+        if let Some(plot) = plot {
+            for (slot, prop) in plot.props().enumerate() {
+                self.clearance.set(clear_id(key.0, slot), &grown_world(&plot.frame, prop));
             }
             self.yards.insert(key.0, plot);
         }
@@ -246,10 +255,11 @@ impl LotFences {
 
     // Forgets the parcel's props and their clearance, returning their bounds.
     fn forget_yard(&mut self, parcel: u64) -> Option<[f32; 4]> {
-        for slot in 0..2 {
+        let was = self.yards.remove(&parcel)?;
+        for slot in 0..was.props().count() {
             self.clearance.set(clear_id(parcel, slot), &[]);
         }
-        self.yards.remove(&parcel).map(|y| y.bounds)
+        Some(was.bounds)
     }
 
     /// Whether any plot waits for its rows. O(1).
@@ -259,9 +269,18 @@ impl LotFences {
 }
 
 // The clearance index's id of a parcel's prop: its built id (below `LandId::BUILT_BIT`) and the
-// prop's slot.
+// prop's place in the plot's list, below 16.
+const _: () = assert!(crate::simulation::parcels::plot::lot_props::LOT_PROPS_MAX <= 16);
 fn clear_id(parcel: u64, slot: usize) -> usize {
-    (((parcel & (LandId::BUILT_BIT - 1)) << 1) | slot as u64) as usize
+    (((parcel & (LandId::BUILT_BIT - 1)) << 4) | slot as u64) as usize
+}
+
+/// A prop's grown footprint's corners on the world, metres. O(1).
+pub(crate) fn grown_world(frame: &PlotFrame, prop: &YardProp) -> [Vector2; 4] {
+    prop.grown.map(|c| {
+        let [x, z] = frame.to_world(c);
+        Vector2::new(x as f32, z as f32)
+    })
 }
 
 /// The 512 m chunk of a world point in millimetres.
@@ -366,7 +385,7 @@ pub(crate) fn fence_rows(
     }
 }
 
-/// The rows of a house's yard props (round P13x) with `height` the visible ground at a world
+/// The rows of a plot's yard props (round P13x) with `height` the visible ground at a world
 /// point, appended to `rows`: each prop upright, unscaled, its pivot on the ground under it, its
 /// +X and +Z the plan's turn on the world (`PlotFrame::turn_axes`), its code
 /// [`YARD_PIECE_BASE`] plus its kind's index, then its variant. One height read a prop.
@@ -375,7 +394,7 @@ pub(crate) fn yard_rows(
     mut height: impl FnMut([f32; 2]) -> f32,
     rows: &mut Vec<f32>,
 ) {
-    for prop in yard.plan.props.iter().flatten() {
+    for prop in yard.props() {
         let at = yard.frame.to_world(prop.at).map(|v| v as f32);
         let (x, z) = yard.frame.turn_axes(prop.turn);
         let (x, z) = (x.map(|v| v as f32), z.map(|v| v as f32));
@@ -425,7 +444,7 @@ impl SimCore {
                     };
                     let pieces = plot.map_or(0, |p| {
                         p.plan.posts.len() + p.plan.bays.len() + p.plan.gates.len()
-                    }) + 2;
+                    }) + yard.map_or(0, |y| y.props().count());
                     let mut rows = Vec::with_capacity(pieces * FENCE_STRIDE);
                     self.with_graded_surface(|surface, scratch| {
                         let mut height = |[x, z]: [f32; 2]| {

@@ -481,6 +481,26 @@ fn drive_follows_each_truck_through_its_joins() {
     }
 }
 
+// `ECON-52`: a street operation joins the scene's street, and land zones along it.
+#[test]
+fn a_street_operation_joins_the_scenes_roads_and_gives_land() {
+    let dir = scratch("street_op");
+    let spec = SceneSpec::parse(
+        r#"{"v": 1, "streets": [{"points": [[-120, 0], [120, 0]]}], "packs": ["test"],
+        "ops": [{"op": "street", "points": [[0, 0], [0, 150]]},
+                {"op": "zone", "value": "residential_low", "from": [12, 40], "to": [12, 140]}]}"#,
+    )
+    .unwrap();
+    let (entries, _) = load_packs(&spec.packs, &dir).unwrap();
+    let built = build(&spec, &dir, &entries).unwrap();
+    let graph = &built.core.region_graph;
+    let roads = (0..graph.edge_count()).filter(|&edge| !graph.edge(edge).deleted).count();
+    assert_eq!(roads, 3, "the street splits the one it meets");
+    assert_eq!(built.stage[1]["lines"], 1, "{}", built.stage[1]);
+    let one_point = r#"{"v": 1, "ops": [{"op": "street", "points": [[0, 0]]}]}"#;
+    assert!(SceneSpec::parse(one_point).is_err());
+}
+
 // `PARCEL-08` round G3 (bar G3-7), `PARCEL-09` round F2 (bar F2-6): a scene zones the land beside
 // its street by frontage lines through the game's line step (a stretch on each side of the world
 // cell's line at x = 0), puts one building on a named free parcel (by a point in it, then another
@@ -1169,4 +1189,59 @@ fn corner_marks_of_a_save() {
     again.adopt_book_and_seal_take();
     assert_eq!(marks(&again), (all, street), "the marks after a save and a load");
     eprintln!("MARKS the same after a save and a load");
+}
+
+// ECON-52: on a saved city, the sweep's counts of the families waiting for a better home and of
+// the homes that meet them equal a walk over every household with the housing review's own test
+// and over every building.
+#[test]
+#[ignore = "reads a save named by HOME_LEVEL_SAVE"]
+fn home_level_counts_of_a_save() {
+    use crate::simulation::economy::households::{
+        HomeLevelTerms, household_is_housed, household_reserve_days,
+    };
+    let save = PathBuf::from(std::env::var("HOME_LEVEL_SAVE").expect("HOME_LEVEL_SAVE"));
+    let packs = query::save_packs(&args(&[]), &save).unwrap();
+    let (entries, _) = super::packs::load_packs(&packs, Path::new(".")).unwrap();
+    let core = query::load_save(&save, &entries).unwrap();
+    let policy = &core.fiscal_policy;
+    let [last, now] =
+        (core.demand).home_level_counts_for_test(&core.allocator, &core.households, policy);
+    let catalog = core.demand.runtime_catalog();
+    let tuning = core.demand.runtime_tuning();
+    let terms = HomeLevelTerms::new(catalog, tuning, policy);
+    let [mut waiting, mut passing_alone, mut free, mut building] = [[0_u32; 2]; 4];
+    let mut housed = 0_u32;
+    for family in &core.households.households {
+        if family.member_count == 0 || !household_is_housed(family, &core.allocator) {
+            continue;
+        }
+        housed += 1;
+        let reserve_days = household_reserve_days(catalog, tuning, family);
+        for level in [2, 3] {
+            let home = &core.allocator.buildings[family.home_building_id];
+            if home.level == level - 1 && terms.qualifies(family, reserve_days, level) {
+                let shared = core.allocator.household_capacity(family.home_building_id) > 1;
+                let counts = if shared { &mut waiting } else { &mut passing_alone };
+                counts[usize::from(level) - 2] += 1;
+            }
+        }
+    }
+    for (index, home) in core.allocator.buildings.iter().enumerate() {
+        if !(2..=3).contains(&home.level) || home.broken || home.economy_broken || home.is_deserted {
+            continue;
+        }
+        let level = usize::from(home.level) - 2;
+        if home.is_under_construction() {
+            building[level] += core.allocator.registry.household_capacity(&home.asset_id);
+        } else {
+            let homes = core.allocator.household_capacity(index);
+            free[level] += homes.saturating_sub(home.occupancy);
+        }
+    }
+    eprintln!(
+        "HOME_LEVELS housed={housed} recount waiting={waiting:?} free={free:?} \
+         building={building:?} in homes of one={passing_alone:?}; last sweep {last:?}"
+    );
+    assert_eq!((now.waiting, now.free, now.building), (waiting, free, building));
 }

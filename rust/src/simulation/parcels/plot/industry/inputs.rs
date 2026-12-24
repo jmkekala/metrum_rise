@@ -6,10 +6,10 @@
 //! reads are here; everything after them is integer.
 
 use super::super::court::{court_extent, court_size};
-use super::super::inputs::{crosses_open, turn};
+use super::super::inputs::turn;
 use super::super::shops::{
-    BAY_WIDTH_MM, DEFAULT_BAY_LENGTH_M, LANE_MM, LIMIT_MM, ShopInputs, building_box, faces_front,
-    mm,
+    BAY_WIDTH_MM, DEFAULT_BAY_LENGTH_M, LANE_MM, LIMIT_MM, ShopInputs, building_box, dock_recess,
+    faces_front, meets_walls, mm,
 };
 use super::super::{DoorFace, WALK_WIDTH_MM};
 use super::IndustryRefusal;
@@ -61,7 +61,8 @@ impl IndustryInputs {
     ///
     /// **The loading doors** (21.5, [`crate::assets::AssetManifest::loading_doors`]): the
     /// asset's `loading_door` anchors when it states any (round P13f), each served at the face it
-    /// opens on when it stands in a recess behind it (straight out from the door); else each
+    /// opens on when it stands in a recess behind it (straight out from the door), a front door
+    /// besides at the door itself when the recess is clear (below); else each
     /// `loading_bay` anchor a truck may stop at (class `freight` or none) read as a door at its
     /// far end, position plus forward times length (the lot proof's 5 m when none is stated),
     /// facing back along it, at most [`BAY_WIDTH_MM`] wide. Its face by its outward direction
@@ -74,6 +75,10 @@ impl IndustryInputs {
     /// path never reaches the apron. A door on the back face: [`IndustryRefusal::BackDoor`]; any
     /// other: [`IndustryRefusal::LoadingDoor`]. With a door on each side face the court must be no
     /// wider than the box ([`IndustryRefusal::Court`]).
+    ///
+    /// **The recess** (`PARCEL-93`): a stated front door behind the box's face has its bay moved
+    /// in to the door, the wall clearance short of it, when the walls leave the bay's width clear
+    /// (the shop recipe's `dock_recess`, one rule for both); else the bay stays at the face.
     ///
     /// The walk test of 21.3 step 6 is made here, against the porch strip from the door to the
     /// box's face less its first [`super::super::DOOR_RECESS_MM`]: no edge of the yard's walls
@@ -94,7 +99,7 @@ impl IndustryInputs {
             return Err(IndustryRefusal::SideDoor);
         }
         let door = turn(fi, [mm(anchor.position[0]), mm(anchor.position[2])]);
-        let (mut dock, mut sides) = (None, [None; 2]);
+        let (mut dock, mut sides, mut front_door) = (None, [None; 2], None);
         for door in manifest.loading_doors(DEFAULT_BAY_LENGTH_M) {
             // a bay is the dock: no wider than the recipe's; a stated door's width is the door's
             if !door.stated && mm(door.width_m) > BAY_WIDTH_MM {
@@ -111,6 +116,9 @@ impl IndustryInputs {
                 return Err(IndustryRefusal::LoadingDoor);
             }
             let [la, lb] = turn(fi, door.point.map(mm));
+            if door.stated && face == Face::Front {
+                front_door = Some([la, lb]);
+            }
             // a stated door in a recess behind the face it opens on is served at that face,
             // straight out from the door
             *slot = Some(match (door.stated, face) {
@@ -124,7 +132,7 @@ impl IndustryInputs {
             .ok()
             .filter(|&n| n > 0)
             .ok_or(IndustryRefusal::Workers)?;
-        let factory = IndustryInputs {
+        let mut factory = IndustryInputs {
             main: ShopInputs {
                 front,
                 box_lo,
@@ -132,6 +140,7 @@ impl IndustryInputs {
                 door,
                 places,
                 dock,
+                recess: 0,
                 forecourt: None,
                 entrance: anchor.clone(),
             },
@@ -143,21 +152,16 @@ impl IndustryInputs {
             .chain(&door)
             .chain(dock.iter().flatten())
             .chain(sides.iter().flatten().flatten())
+            .chain(front_door.iter().flatten())
             .any(|v| v.abs() > LIMIT_MM)
         {
             return Err(IndustryRefusal::NoBox);
         }
         let walls = entry.walls.as_ref().ok_or(IndustryRefusal::NoBox)?;
-        let strip = factory.main.walk_test_strip();
-        for ring in walls.yard() {
-            let n = ring.len();
-            for i in 0..n {
-                let [p, q] = [ring[i], ring[(i + 1) % n]].map(|v| turn(fi, [mm(v[0]), mm(v[1])]));
-                if crosses_open(p, q, strip) {
-                    return Err(IndustryRefusal::NoWalk);
-                }
-            }
+        if meets_walls(walls, fi, factory.main.walk_test_strip()) {
+            return Err(IndustryRefusal::NoWalk);
         }
+        factory.main.recess = front_door.map_or(0, |door| dock_recess(walls, fi, box_lo[1], door));
         Ok(factory)
     }
 

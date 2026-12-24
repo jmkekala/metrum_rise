@@ -93,12 +93,21 @@ pub struct BuildingData {
     pub extractor: Option<BuildingExtractorData>,
     /// Renewable field-production contract for explicitly placed agricultural buildings.
     pub field: Option<BuildingFieldData>,
+    /// An explicitly placed processor that a private owner runs as a grown factory is run
+    /// (`ECON-66`). Read where the player places a building; the placed one is known by its zone
+    /// and its profile's kind.
+    #[serde(default)]
+    pub private_business: bool,
     /// Hedge a spawned building lines its yard with; none when omitted.
     #[serde(default)]
     pub yard_hedge: Option<super::YardHedge>,
     /// Lawn areas a spawned building plants with trees or shrubs; none when omitted.
     #[serde(default)]
     pub yard_planting: Vec<super::YardPlanting>,
+    /// The set of lot props the building takes on a generated plot beside its recipe's own
+    /// (`PARCEL-92`, `[[prop.yard.use]]` `set`); only the recipe's when omitted.
+    #[serde(default)]
+    pub yard_set: Option<String>,
     /// A retired key of the old zoning (`ZONE-15`, retired by `PARCEL-12`): the lot side that
     /// fronted a corner asset's side street. Parsed so older manifests load and read only where
     /// the asset is registered, to keep such an asset out of growth

@@ -28,6 +28,9 @@ use std::thread::JoinHandle;
 
 use rayon::{ThreadPool, ThreadPoolBuildError, ThreadPoolBuilder};
 
+#[cfg(test)]
+use crate::simulation::economy::definitions::{TestEconomy, stand_on_test_economy, test_economy};
+
 /// A Rayon pool that joins its worker threads when dropped.
 pub(crate) struct JoinedPool {
     // Field order is the shutdown order: dropping the pool tells its workers to finish their
@@ -193,36 +196,46 @@ static BACKGROUND: SharedPool = SharedPool::new(Role::Background, || {
         .start_handler(|_| ROLE.set(Some(Role::Background)))
 });
 
-// The pools of the tests on the fixture economy catalog: a worker that starts there stands on it,
-// so the flag of a test thread reaches every worker its work can run on, nested and stolen jobs
-// included, and no other test's (`definitions::fixture_economy_catalog`).
+// The pools of the tests on another economy catalog than the shipped one: a worker that starts
+// there stands on it, so the choice of a test thread reaches every worker its work can run on,
+// nested and stolen jobs included, and no other test's (`definitions::TestEconomy`).
 #[cfg(test)]
-static FIXTURE_SHARED: SharedPool = SharedPool::new(Role::Shared, || {
-    ThreadPoolBuilder::new()
-        .thread_name(|index| format!("metrum-fixture-{index}"))
-        .start_handler(|_| {
-            ROLE.set(Some(Role::Shared));
-            crate::simulation::economy::definitions::stand_on_fixture_economy();
-        })
-});
+macro_rules! test_economy_pool {
+    ($pool:ident, $role:ident, $economy:ident, $name:literal) => {
+        static $pool: SharedPool = SharedPool::new(Role::$role, || {
+            ThreadPoolBuilder::new()
+                .thread_name(|index| format!($name, index))
+                .start_handler(|_| {
+                    ROLE.set(Some(Role::$role));
+                    stand_on_test_economy(TestEconomy::$economy);
+                })
+        });
+    };
+}
 #[cfg(test)]
-static FIXTURE_BACKGROUND: SharedPool = SharedPool::new(Role::Background, || {
-    ThreadPoolBuilder::new()
-        .thread_name(|index| format!("metrum-fixture-bg-{index}"))
-        .start_handler(|_| {
-            ROLE.set(Some(Role::Background));
-            crate::simulation::economy::definitions::stand_on_fixture_economy();
-        })
-});
+test_economy_pool!(FIXTURE_SHARED, Shared, Fixture, "metrum-fixture-{}");
+#[cfg(test)]
+test_economy_pool!(FIXTURE_BACKGROUND, Background, Fixture, "metrum-fixture-bg-{}");
+#[cfg(test)]
+test_economy_pool!(GATED_SHARED, Shared, GatedPersonalServices, "metrum-gated-{}");
+#[cfg(test)]
+test_economy_pool!(GATED_BACKGROUND, Background, GatedPersonalServices, "metrum-gated-bg-{}");
+#[cfg(test)]
+test_economy_pool!(LEISURE_SHARED, Shared, LeisureTown, "metrum-leisure-{}");
+#[cfg(test)]
+test_economy_pool!(LEISURE_BACKGROUND, Background, LeisureTown, "metrum-leisure-bg-{}");
 
 // The pool of `role` for the calling thread's work.
 fn pool(role: Role) -> &'static SharedPool {
     #[cfg(test)]
-    if crate::simulation::economy::definitions::on_fixture_economy() {
-        return match role {
-            Role::Shared => &FIXTURE_SHARED,
-            Role::Background => &FIXTURE_BACKGROUND,
-        };
+    match (test_economy(), role) {
+        (TestEconomy::Shipped, _) => {}
+        (TestEconomy::Fixture, Role::Shared) => return &FIXTURE_SHARED,
+        (TestEconomy::Fixture, Role::Background) => return &FIXTURE_BACKGROUND,
+        (TestEconomy::GatedPersonalServices, Role::Shared) => return &GATED_SHARED,
+        (TestEconomy::GatedPersonalServices, Role::Background) => return &GATED_BACKGROUND,
+        (TestEconomy::LeisureTown, Role::Shared) => return &LEISURE_SHARED,
+        (TestEconomy::LeisureTown, Role::Background) => return &LEISURE_BACKGROUND,
     }
     match role {
         Role::Shared => &SHARED,

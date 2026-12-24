@@ -20,6 +20,8 @@ mod balance_cases;
 #[cfg(test)]
 pub(super) mod border_cases;
 #[cfg(test)]
+mod better_home_cases;
+#[cfg(test)]
 mod census_cases;
 #[cfg(test)]
 mod congestion_cases;
@@ -38,6 +40,8 @@ mod generated_plot_cases;
 #[cfg(test)]
 mod fence_cases;
 #[cfg(test)]
+mod lot_prop_cases;
+#[cfg(test)]
 mod generated_industry_cases;
 #[cfg(test)]
 mod generated_row_cases;
@@ -55,6 +59,8 @@ mod parcel_life_cases;
 mod lot_in_use_cases;
 #[cfg(test)]
 mod parcel_road_cases;
+#[cfg(test)]
+mod placed_business_cases;
 #[cfg(test)]
 mod query_cases;
 #[cfg(test)]
@@ -402,14 +408,26 @@ impl GrowthScenario {
     }
 }
 
-/// Places an explicit farm or mine at `(x, 8)` with a square-ish field or extraction area of
-/// `hectares` behind it, painting a coal deposit under a mine. The treasury pays as usual.
+/// Places an explicit farm or mine at `(x, 8)` ([`place_work_area_site`]).
 fn place_producer_site(core: &mut SimCore, mine: bool, hectares: f32, x: f32) -> usize {
-    let asset = if mine {
-        "kuopio-test:building.industrial.coal_mine_1"
+    if mine {
+        let asset = "kuopio-test:building.industrial.coal_mine_1";
+        place_work_area_site(core, asset, Some(DepositKind::Coal), hectares, x)
     } else {
-        "kuopio-test:building.agricultural.grain_farm_1"
-    };
+        let asset = "kuopio-test:building.agricultural.grain_farm_1";
+        place_work_area_site(core, asset, None, hectares, x)
+    }
+}
+
+/// Places `asset` at `(x, 8)` with a square-ish area of `hectares` behind it: an extraction area
+/// on a `deposit` painted under it, else a field. The treasury pays as usual.
+fn place_work_area_site(
+    core: &mut SimCore,
+    asset: &str,
+    deposit: Option<DepositKind>,
+    hectares: f32,
+    x: f32,
+) -> usize {
     let owner = core
         .place_industry_building_internal(asset, x, 8.0)
         .expect("explicit producer placement");
@@ -427,15 +445,15 @@ fn place_producer_site(core: &mut SimCore, mine: bool, hectares: f32, x: f32) ->
         origin + Vector2::new(width, depth),
         origin + Vector2::new(0.0, depth),
     ];
-    if mine {
+    if let Some(kind) = deposit {
         assert!(core.paint_world_deposit_internal(
-            DepositKind::Coal,
+            kind,
             origin + Vector2::new(width, depth) * 0.5,
             Vector2::new(width, depth).length() * 0.5 + 20.0,
             100.0,
         ));
         core.commit_extractor_polygon_internal(owner, polygon)
-            .expect("coal extraction area");
+            .expect("extraction area");
     } else {
         core.commit_field_polygon_internal(owner, polygon)
             .expect("grain field");

@@ -3,7 +3,6 @@
 //! Zoning and service-building Godot API methods.
 
 use super::network_api::road_tool;
-use crate::nodes::sim::core::SERVICE_BUILD_COST_PER_LOT_CELL;
 use crate::simulation::agriculture::FIELD_POLYGON_LINK_DISTANCE_M;
 use crate::simulation::buildings::allocator::ExplicitPlacementKind;
 use crate::simulation::extraction::EXTRACTOR_POLYGON_LINK_DISTANCE_M;
@@ -94,6 +93,9 @@ impl SimulationNode {
             ExplicitServicePlacementRejection::FieldProfileUnavailable => {
                 "industry building has no supported field profile"
             }
+            ExplicitServicePlacementRejection::ProcessorProfileUnavailable => {
+                "industry building has no supported processor profile"
+            }
             ExplicitServicePlacementRejection::RoadFrontageUnavailable => {
                 "no nearby road frontage can fit this building"
             }
@@ -152,6 +154,9 @@ impl SimulationNode {
             }
             ExplicitServicePlacementRejection::FieldProfileUnavailable => {
                 "industry building has no supported field profile"
+            }
+            ExplicitServicePlacementRejection::ProcessorProfileUnavailable => {
+                "industry building has no supported processor profile"
             }
             ExplicitServicePlacementRejection::NotServiceBuilding => {
                 "selected asset is not an explicit service building"
@@ -215,11 +220,13 @@ impl SimulationNode {
         dict.set("facing_dir", Vector2::ZERO);
         dict.set("part_transforms", PackedFloat32Array::new());
         dict.set("build_cost", 0.0f64);
+        dict.set("warnings", PackedStringArray::new());
         dict
     }
 
-    // The two explicit building hovers' dictionary: the pose, ghost parts, price, first refusal
-    // and the take of a valid placement (`ZONE-11`); `pending` while the core is held.
+    // The two explicit building hovers' dictionary: the pose, ghost parts, price, first refusal,
+    // and the take (`ZONE-11`) and notes (`ECON-66`) of a valid placement; `pending` while the
+    // core is held.
     fn explicit_placement_preview_dict(
         &self,
         kind: ExplicitPlacementKind,
@@ -241,7 +248,7 @@ impl SimulationNode {
         let Some(mut core) = self.try_lock_core() else {
             return vdict! { "pending": true };
         };
-        let build_cost = Self::explicit_building_build_cost(&core, &asset_id);
+        let build_cost = core.explicit_building_build_cost(&asset_id);
         let hover =
             match kind {
                 ExplicitPlacementKind::Service => core
@@ -262,6 +269,8 @@ impl SimulationNode {
                     Vector3::new(corner.x, preview.support_height_m + 0.08, corner.y)
                 }));
                 let (parcels, lines) = road_tool::core_parcel_highlight(&core, &hover.take);
+                let warnings =
+                    PackedStringArray::from_iter(hover.warnings.iter().map(GString::from));
                 vdict! {
                     "valid": preview.valid,
                     "error": GString::from(preview.rejection.map(message).unwrap_or("")),
@@ -274,25 +283,13 @@ impl SimulationNode {
                     "demolish_count": hover.take.buildings.len() as i64,
                     "demolish_parcels": parcels,
                     "demolish_parcel_lines": lines,
+                    "warnings": warnings,
                 }
             }
             Err(rejection) => Self::empty_service_preview_dict(message(rejection)),
         };
         dict.set("build_cost", build_cost);
         dict
-    }
-
-    fn explicit_building_build_cost(core: &SimCore, asset_id: &str) -> f64 {
-        core.allocator
-            .registry
-            .get(asset_id)
-            .and_then(|entry| entry.manifest.building.as_ref())
-            .map(|building| {
-                f64::from(building.lot_width_cells)
-                    * f64::from(building.lot_depth_cells)
-                    * SERVICE_BUILD_COST_PER_LOT_CELL
-            })
-            .unwrap_or(0.0)
     }
 
     /// Returns explicit service-building assets available for the Services toolbar, each with
@@ -343,7 +340,9 @@ impl SimulationNode {
         arr
     }
 
-    /// Returns explicit industry area building assets for the Industry toolbar.
+    /// Returns the assets of the Industry toolbar: the farms and mines, whose `area_kind` names
+    /// the area drawn after placing, and the placed businesses (`ECON-66`), whose `area_kind` is
+    /// `"none"` and which carry no `resource_id`.
     #[func]
     pub fn get_industry_building_assets(&self) -> VarArray {
         let core = self.lock_core();
@@ -352,30 +351,17 @@ impl SimulationNode {
             .allocator
             .registry
             .qualified_ids()
-            .filter(|asset_id| core.allocator.registry.is_industry_area_asset(asset_id))
+            .filter_map(|id| Some((id, core.allocator.registry.industry_area_kind(id)?)))
             .collect::<Vec<_>>();
         ids.sort_unstable();
 
         let mut arr = VarArray::new();
-        for asset_id in ids {
+        for (asset_id, (area_kind, resource_id)) in ids {
             let Some(entry) = core.allocator.registry.get(asset_id) else {
                 continue;
             };
             let Some(building) = entry.manifest.building.as_ref() else {
                 continue;
-            };
-            let (area_kind, resource_id) =
-                if let Some(resource_id) = core.allocator.registry.extractor_resource(asset_id) {
-                    ("extractor", resource_id)
-                } else if let Some(resource_id) = core.allocator.registry.field_resource(asset_id) {
-                    ("field", resource_id)
-                } else {
-                    continue;
-                };
-            let polygon_link_distance_m = if area_kind == "field" {
-                FIELD_POLYGON_LINK_DISTANCE_M
-            } else {
-                EXTRACTOR_POLYGON_LINK_DISTANCE_M
             };
             let worker_capacity = core
                 .allocator
@@ -389,10 +375,12 @@ impl SimulationNode {
                 GString::from(entry.manifest.display_name.as_str()),
             );
             dict.set("area_kind", GString::from(area_kind));
-            dict.set("resource_id", GString::from(resource_id));
+            if !resource_id.is_empty() {
+                dict.set("resource_id", GString::from(resource_id));
+            }
             dict.set(
                 "polygon_link_distance_m",
-                f64::from(polygon_link_distance_m),
+                f64::from(Self::polygon_link_distance_m(area_kind)),
             );
             dict.set("lot_width_cells", i64::from(building.lot_width_cells));
             dict.set("lot_depth_cells", i64::from(building.lot_depth_cells));
@@ -464,7 +452,18 @@ impl SimulationNode {
         )
     }
 
-    /// Places one explicit industry building and returns placement metadata on success.
+    // How far from the building's lot the first point of an area of `area_kind`
+    // (`AssetRegistry::industry_area_kind`) may lie.
+    fn polygon_link_distance_m(area_kind: &str) -> f32 {
+        match area_kind {
+            "none" => 0.0,
+            "field" => FIELD_POLYGON_LINK_DISTANCE_M,
+            _ => EXTRACTOR_POLYGON_LINK_DISTANCE_M,
+        }
+    }
+
+    /// Places one explicit industry building and returns placement metadata on success; its
+    /// `area_kind` is `"none"` for a placed business, which has no area to draw.
     #[func]
     pub fn place_industry_building(
         &mut self,
@@ -494,27 +493,13 @@ impl SimulationNode {
                 dict.set("ok", true);
                 dict.set("error", GString::new());
                 dict.set("building_id", building_id as i64);
-                let (area_kind, polygon_link_distance_m) = {
-                    let core = self.lock_core();
-                    if let Some(building) = core.allocator.buildings.get(building_id) {
-                        if core
-                            .allocator
-                            .registry
-                            .field_resource(&building.asset_id)
-                            .is_some()
-                        {
-                            ("field", FIELD_POLYGON_LINK_DISTANCE_M)
-                        } else {
-                            ("extractor", EXTRACTOR_POLYGON_LINK_DISTANCE_M)
-                        }
-                    } else {
-                        ("extractor", EXTRACTOR_POLYGON_LINK_DISTANCE_M)
-                    }
-                };
+                let area_kind = (self.lock_core().allocator.registry)
+                    .industry_area_kind(&asset_id)
+                    .map_or("extractor", |(area_kind, _)| area_kind);
                 dict.set("area_kind", GString::from(area_kind));
                 dict.set(
                     "polygon_link_distance_m",
-                    f64::from(polygon_link_distance_m),
+                    f64::from(Self::polygon_link_distance_m(area_kind)),
                 );
             }
             Err(rejection) => {

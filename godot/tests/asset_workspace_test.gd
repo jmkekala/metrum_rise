@@ -27,7 +27,7 @@ func _run() -> void:
 	_expect(not view.library.visible and not view.diagnostics.visible, "library and log leave room for the viewport")
 	_expect(view.tasks.keys() == ["overview", "model", "site", "gameplay", "validate"], "five freely navigable tasks")
 	var pack := {"pack_id": "workspace-test", "display_name": "Workspace test"}
-	for kind in ["residential", "commercial", "industrial", "extractor", "farm", "service", "explicit"]:
+	for kind in ["residential", "commercial", "industrial", "extractor", "farm", "placed_industry", "service", "explicit"]:
 		session.create_asset({"type": kind, "subtype": "power", "name": kind, "pack": pack})
 		view.show_task("gameplay")
 		_expect(session.descriptor["kind"] == kind, "creation chooses " + kind)
@@ -39,8 +39,8 @@ func _run() -> void:
 			_expect(view.rows["worker_capacity"].visible and view.derived_workers.text.begins_with("Shown in the game only"), "a building without a profile authors its shown workers")
 		if kind in ["commercial", "industrial"]:
 			_expect(session.params.get("worker_capacity") == null and not view.rows["worker_capacity"].visible, "a zoned workplace is not asked for workers")
-		if kind in ["commercial", "industrial", "extractor", "farm", "service"]:
-			var profile: String = {"commercial": "grocery_basic", "industrial": "machinery_factory_basic", "extractor": "coal_mine_basic", "farm": "grain_farm_basic", "service": "power_plant_basic"}[kind]
+		if kind in ["commercial", "industrial", "extractor", "farm", "placed_industry", "service"]:
+			var profile: String = {"placed_industry": "food_processor_basic", "commercial": "grocery_basic", "industrial": "machinery_factory_basic", "extractor": "coal_mine_basic", "farm": "grain_farm_basic", "service": "power_plant_basic"}[kind]
 			session.set_field("economy_profile", profile)
 			_expect(not view.rows["worker_capacity"].visible and view.derived_workers.visible, "profile employment is derived, not editable")
 			_expect(view.derived_workers.text.ends_with("(from the economy profile %s)" % profile), "the shown workers name their profile: " + view.derived_workers.text)
@@ -364,7 +364,7 @@ func _test_model_and_publication(editor: Node) -> void:
 	var replacement := ProjectSettings.globalize_path("user://workspace-replacement.glb")
 	_make_model(_model_path, 4)
 	_make_model(replacement, 5)
-	for kind in ["residential", "commercial", "industrial", "extractor", "farm", "service", "explicit"]:
+	for kind in ["residential", "commercial", "industrial", "extractor", "farm", "placed_industry", "service", "explicit"]:
 		session.create_asset({"type": kind, "subtype": "power", "name": kind, "pack": pack, "model": _model_path})
 		editor._menus.actions.create_from_controls("entrance")
 		editor._menus.actions.confirm()
@@ -374,7 +374,7 @@ func _test_model_and_publication(editor: Node) -> void:
 			editor._menus.actions.confirm()
 			session.capture_geometry("Plant trees")
 			_expect(session.params["site_surfaces"].any(func(surface): return surface["material"] == "trees"), "a planting area is created like a yard surface")
-		var profile: String = {"commercial": "grocery_basic", "industrial": "machinery_factory_basic", "extractor": "coal_mine_basic", "farm": "grain_farm_basic", "service": "power_plant_basic"}.get(kind, "")
+		var profile: String = {"commercial": "grocery_basic", "industrial": "machinery_factory_basic", "extractor": "coal_mine_basic", "farm": "grain_farm_basic", "placed_industry": "food_processor_basic", "service": "power_plant_basic"}.get(kind, "")
 		if not profile.is_empty():
 			session.set_field("economy_profile", profile)
 		if kind in ["farm", "extractor"]:

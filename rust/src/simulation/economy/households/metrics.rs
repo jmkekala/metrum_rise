@@ -3,13 +3,14 @@
 //! Shared household economy metrics and profile helpers.
 
 use super::building_economy::utility_plant_operates;
+use super::home_level::home_level_index;
 use super::{Household, REPLENISHMENT_SHOPPING_RETURNING, REPLENISHMENT_SHOPPING_TO_STORE};
 use crate::simulation::buildings::allocator::{Building, BuildingAllocator};
 use crate::simulation::economy::agents::{
     HouseholdAgeComposition, MAX_ADULTS_PER_HOUSEHOLD, household_age_composition,
 };
 use crate::simulation::economy::definitions::{
-    EconomyProfileRuntime, EconomyProfileRuntimeKind, HOUSEHOLD_DEMAND_PROFILE_ID,
+    EconomyProfileRuntime, EconomyProfileRuntimeKind, HOME_LEVELS, HOUSEHOLD_DEMAND_PROFILE_ID,
     HOUSEHOLD_SUPPLY_RESOURCE_ID, ResourceRuntimeId, RuntimeEconomyCatalog, RuntimeEconomyTuning,
     RuntimeResourcePort, RuntimeServiceNeed,
 };
@@ -106,7 +107,7 @@ pub(super) fn household_supply_unit_price(catalog: &RuntimeEconomyCatalog) -> f3
 /// Household-sized baskets financed by wages and the transfers the treasury pays, the
 /// unemployment benefit while it lasts among them (`ECON-25`). Each family's desired category
 /// shares scale together within its own disposable income. Savings are a bridge, not sales
-/// promised to an employer.
+/// promised to an employer. By home class: entry `c` counts homes of level `c + 1` or higher.
 /// O(households + profile ports), allocation-free. The ordered pass is deliberate: households
 /// share a finite treasury in the same unemployment/pension/child-support order as settlement.
 pub(crate) fn affordable_consumer_residents(
@@ -116,16 +117,18 @@ pub(crate) fn affordable_consumer_residents(
     tuning: &RuntimeEconomyTuning,
     policy: &crate::simulation::economy::fiscal::CityFiscalPolicy,
     treasury_balance: f64,
-) -> f64 {
+) -> [f64; HOME_LEVELS] {
     let terms = ConsumerBudgetTerms::new(catalog, tuning, policy);
     let mut treasury = treasury_balance.max(0.0);
-    let mut equivalent_residents = 0.0;
+    let mut equivalent_residents = [0.0; HOME_LEVELS];
     for household in households {
-        if let Some(residents) =
-            terms.affordable_residents(household, allocator, policy, &mut treasury)
-        {
-            equivalent_residents += residents;
-        }
+        terms.add_affordable_residents(
+            household,
+            allocator,
+            policy,
+            &mut treasury,
+            &mut equivalent_residents,
+        );
     }
     equivalent_residents
 }
@@ -135,7 +138,7 @@ pub(crate) fn affordable_consumer_residents(
 /// a time with its own running treasury (`SIM-02-I`). O(profile ports), allocation-free.
 #[derive(Clone, Copy)]
 pub(crate) struct ConsumerBudgetTerms {
-    basket: f64,
+    basket: [f64; HOME_LEVELS],
     base_utility: f32,
     member_utility: f32,
 }
@@ -159,35 +162,45 @@ impl ConsumerBudgetTerms {
         }
     }
 
-    /// One household's residents whose basket its recurring budget pays for, after it claims
-    /// its transfers from `treasury` in settlement order; `None` without members or a home,
-    /// whose claims still draw on `treasury`. O(1).
-    pub(crate) fn affordable_residents(
+    /// Adds one household's residents whose basket its recurring budget pays for to its home
+    /// class and every class below, after it claims its transfers from `treasury` in settlement
+    /// order. A household without members or a home adds none; its claims still draw on
+    /// `treasury`. O(1).
+    pub(crate) fn add_affordable_residents(
         &self,
         household: &Household,
         allocator: &BuildingAllocator,
         policy: &crate::simulation::economy::fiscal::CityFiscalPolicy,
         treasury: &mut f64,
-    ) -> Option<f64> {
-        let spending = self.budget(household, allocator, policy, treasury)?;
+        residents_by_class: &mut [f64; HOME_LEVELS],
+    ) {
+        let Some((home_class, spending)) = self.budget(household, allocator, policy, treasury)
+        else {
+            return;
+        };
         let members = f64::from(household.member_count);
-        Some(if self.basket > 0.0 {
-            (spending / self.basket).min(members)
+        let basket = self.basket[home_class];
+        let affordable = if basket > 0.0 {
+            (spending / basket).min(members)
         } else {
             members
-        })
+        };
+        for residents in &mut residents_by_class[..=home_class] {
+            *residents += affordable;
+        }
     }
 
     // One household's step of the walk: its transfer claims on `treasury`, then, when housed,
     // its goods budget including VAT: net wages and the transfers the walk pays it, the
-    // unemployment benefit among them, less its bills. Savings stay out.
+    // unemployment benefit among them, less its bills. Savings stay out. Returned with the
+    // home's class.
     fn budget(
         &self,
         household: &Household,
         allocator: &BuildingAllocator,
         policy: &crate::simulation::economy::fiscal::CityFiscalPolicy,
         treasury: &mut f64,
-    ) -> Option<f64> {
+    ) -> Option<(usize, f64)> {
         use crate::simulation::economy::fiscal::{daily_property_tax, tax_amount};
         if household.member_count == 0 {
             return None;
@@ -232,32 +245,38 @@ impl ConsumerBudgetTerms {
                 home.level,
                 policy,
             ));
-        Some((income - bills).max(0.0))
+        Some((home_level_index(home.level), (income - bills).max(0.0)))
     }
 }
 
-/// Gross cost of one resident's authored daily consumer basket at catalog prices.
+/// Gross cost of one resident's authored daily consumer basket at catalog prices, by the class
+/// of its home: a class's basket holds what homes of its level buy.
 /// The value includes household VAT and excludes utilities and property taxes.
-pub(crate) fn consumer_basket_cost(catalog: &RuntimeEconomyCatalog, vat: f32) -> f64 {
-    let mut basket = 0.0_f64;
+pub(crate) fn consumer_basket_cost(
+    catalog: &RuntimeEconomyCatalog,
+    vat: f32,
+) -> [f64; HOME_LEVELS] {
+    let mut baskets = [0.0_f64; HOME_LEVELS];
     for profile in catalog.all_profiles() {
         if profile.kind == EconomyProfileRuntimeKind::DemandSink {
             for input in &profile.inputs {
-                basket += f64::from(profile.consumption_rate_per_resident)
+                let cost = f64::from(profile.consumption_rate_per_resident)
                     * f64::from(
                         catalog
                             .unit_price_for_resource(input.resource_runtime_id)
                             .unwrap_or(0.0),
                     );
+                for basket in &mut baskets[home_level_index(profile.home_level_min)..] {
+                    *basket += cost;
+                }
             }
         }
     }
-    basket *= f64::from(1.0 + vat);
-    basket
+    baskets.map(|basket| basket * f64::from(1.0 + vat))
 }
 
 /// What one household's recurring income must cover, as admission prices it: a resident's
-/// store-sold basket with VAT and imported utilities, and one home's electricity allowance
+/// store-sold basket of every home (`home_level_min` 1) with VAT and imported utilities, and one home's electricity allowance
 /// (`docs/demand.md#household-admission`). Job choice holds a wage to the same figures
 /// (`ECON-23`).
 #[derive(Clone, Copy, Debug, Default)]
@@ -289,7 +308,8 @@ impl HouseholdEssentials {
         };
         let mut supplies = 0.0_f32;
         for profile in catalog.all_profiles() {
-            if profile.kind != EconomyProfileRuntimeKind::DemandSink {
+            if profile.kind != EconomyProfileRuntimeKind::DemandSink || profile.home_level_min > 1
+            {
                 continue;
             }
             for input in &profile.inputs {
@@ -322,8 +342,8 @@ impl HouseholdEssentials {
 }
 
 /// Visits each housed family's recurring goods budget after taxes, utilities and property, for
-/// the households in `range`. The callback receives household index, desired resident count and
-/// gross spending including VAT. The benefits the walk pays enter the budget, savings do not;
+/// the households in `range`. The callback receives household index, desired resident count, home
+/// class and gross spending including VAT. The benefits the walk pays enter the budget, savings do not;
 /// finite benefit claims draw on the walk's running `treasury` (start it at the balance clamped to
 /// zero) in settlement's deterministic household order, so consecutive ranges visited in order
 /// visit exactly what one walk over every household does, bit for bit (`SIM-02-K`).
@@ -337,17 +357,20 @@ pub(crate) fn visit_consumer_budgets_in(
     tuning: &RuntimeEconomyTuning,
     policy: &crate::simulation::economy::fiscal::CityFiscalPolicy,
     treasury: &mut f64,
-    mut visitor: impl FnMut(usize, u16, f64),
+    mut visitor: impl FnMut(usize, u16, usize, f64),
 ) {
     let terms = ConsumerBudgetTerms::new(catalog, tuning, policy);
     let first = range.start;
     for (offset, household) in households[range].iter().enumerate() {
-        if let Some(spending) = terms.budget(household, allocator, policy, treasury) {
-            visitor(first + offset, household.member_count, spending);
+        if let Some((home_class, spending)) = terms.budget(household, allocator, policy, treasury)
+        {
+            visitor(first + offset, household.member_count, home_class, spending);
         }
     }
 }
 
+// A resident's daily cost of what every home buys (`home_level_min` 1) but the excluded
+// resource. It has no level: reserve days must not differ between staying and moving.
 pub(super) fn demand_sink_cash_cost_per_resident_excluding_resource(
     catalog: &RuntimeEconomyCatalog,
     excluded_resource_runtime_id: ResourceRuntimeId,
@@ -355,7 +378,9 @@ pub(super) fn demand_sink_cash_cost_per_resident_excluding_resource(
     catalog
         .all_profiles()
         .iter()
-        .filter(|profile| profile.kind == EconomyProfileRuntimeKind::DemandSink)
+        .filter(|profile| {
+            profile.kind == EconomyProfileRuntimeKind::DemandSink && profile.home_level_min == 1
+        })
         .flat_map(|profile| {
             profile.inputs.iter().filter_map(move |input| {
                 if input.resource_runtime_id == excluded_resource_runtime_id {
@@ -1357,17 +1382,8 @@ pub(crate) fn applicant_offer(
 }
 
 /// Places `slots` of one home counted by the adults of the applicant offered each place,
-/// indexed `0..=MAX_ADULTS_PER_HOUSEHOLD`. A flat that fits no household counts nowhere.
-/// O(places).
-pub(crate) fn applicant_places_by_adults(
-    flat_size_m2: f32,
-    home_seed: usize,
-    slots: std::ops::Range<u32>,
-) -> [u32; MAX_ADULTS_PER_HOUSEHOLD as usize + 1] {
-    applicant_places_and_members(flat_size_m2, home_seed, slots).0
-}
-
-/// [`applicant_places_by_adults`] together with the applicants' total members. O(places).
+/// indexed `0..=MAX_ADULTS_PER_HOUSEHOLD`, together with the applicants' total members. A flat
+/// that fits no household counts nowhere. O(places).
 pub(crate) fn applicant_places_and_members(
     flat_size_m2: f32,
     home_seed: usize,
@@ -1391,7 +1407,8 @@ pub(crate) fn applicant_workers(
     home_seed: usize,
     slots: std::ops::Range<u32>,
 ) -> u32 {
-    applicant_places_by_adults(flat_size_m2, home_seed, slots)
+    applicant_places_and_members(flat_size_m2, home_seed, slots)
+        .0
         .iter()
         .enumerate()
         .map(|(adults, &places)| adults as u32 * places)

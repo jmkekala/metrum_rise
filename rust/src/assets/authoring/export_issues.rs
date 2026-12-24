@@ -268,6 +268,7 @@ pub(crate) fn placed_part(part: &Value) -> crate::assets::MeshPart {
     placed.scale = part["scale"].as_f64().unwrap_or(1.0) as f32;
     placed.pivot_offset = part.get("pivot_offset").filter(|v| v.is_array()).map(triple);
     placed.footprint = part_footprint(part).unwrap_or_default();
+    placed.yard = part["yard"].as_bool().unwrap_or(false);
     placed
 }
 

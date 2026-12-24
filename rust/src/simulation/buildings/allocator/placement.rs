@@ -153,6 +153,17 @@ impl BuildingAllocator {
         self.spawn_asset_candidates_by_profile(profiles, catalog)
     }
 
+    /// The homes of `level` each residential profile may build, for the families waiting for one
+    /// (`ECON-52`): the same filter and selection order as the first-level assets'.
+    pub(crate) fn collect_home_candidates_by_profile(
+        &self,
+        profiles: &ZoningProfileRegistry,
+        catalog: &RuntimeEconomyCatalog,
+        level: u8,
+    ) -> BTreeMap<u16, SpawnProfileAssetCandidates> {
+        self.asset_candidates_by_profile(profiles, catalog, Some(level))
+    }
+
     /// The runtime ids, ascending, of the zoning profiles with at least one spawn candidate in
     /// the registry: the planning pass's own filter, so a profile left out here never spawns.
     ///
@@ -177,8 +188,21 @@ impl BuildingAllocator {
         profiles: &ZoningProfileRegistry,
         catalog: &RuntimeEconomyCatalog,
     ) -> BTreeMap<u16, SpawnProfileAssetCandidates> {
+        self.asset_candidates_by_profile(profiles, catalog, None)
+    }
+
+    // Every zone's first-level assets, or with `home_level` the homes of that level alone.
+    fn asset_candidates_by_profile(
+        &self,
+        profiles: &ZoningProfileRegistry,
+        catalog: &RuntimeEconomyCatalog,
+        home_level: Option<u8>,
+    ) -> BTreeMap<u16, SpawnProfileAssetCandidates> {
         let mut by_profile = BTreeMap::new();
         for profile in profiles.profiles() {
+            if home_level.is_some() && profile.zone_type != ZoneType::Residential {
+                continue;
+            }
             let Some(zone_class) = zone_type_to_zone_class(profile.zone_type) else {
                 continue;
             };
@@ -193,7 +217,7 @@ impl BuildingAllocator {
                 let Some(building) = entry.manifest.building.as_ref() else {
                     continue;
                 };
-                if !building.is_zoned_private() || building.level != 1 {
+                if !building.is_zoned_private() || building.level != home_level.unwrap_or(1) {
                     continue;
                 }
                 let Some(params) = self.asset_placement_params(qualified_id, catalog) else {
@@ -444,6 +468,8 @@ impl BuildingAllocator {
             center_2d: placement.center_2d,
             support_height_m: placement.support_height_m,
             facing_dir: placement.facing_dir,
+            edge_idx: placement.edge_idx,
+            side: placement.side,
             valid: rejection.is_none(),
             rejection,
         })
@@ -688,7 +714,8 @@ impl BuildingAllocator {
             .building
             .as_ref()
             .ok_or(ExplicitServicePlacementRejection::NotIndustryBuilding)?;
-        if !self.registry.is_industry_area_asset(asset_id) {
+        let placed_business = self.registry.is_placed_business_asset(asset_id);
+        if !placed_business && !self.registry.is_industry_area_asset(asset_id) {
             return Err(ExplicitServicePlacementRejection::NotIndustryBuilding);
         }
         let economy_binding = resolve_building_economy_profile_binding_with_catalog(
@@ -700,13 +727,19 @@ impl BuildingAllocator {
             .profile_by_runtime_id(economy_binding.runtime_id)
             .filter(|_| !economy_binding.economy_broken)
             .ok_or_else(|| {
-                if self.registry.is_field_producer_asset(asset_id) {
+                if placed_business {
+                    ExplicitServicePlacementRejection::ProcessorProfileUnavailable
+                } else if self.registry.is_field_producer_asset(asset_id) {
                     ExplicitServicePlacementRejection::FieldProfileUnavailable
                 } else {
                     ExplicitServicePlacementRejection::ExtractorProfileUnavailable
                 }
             })?;
-        if let Some(resource_id) = self.registry.extractor_resource(asset_id) {
+        if placed_business {
+            if !profile.can_run_placed() {
+                return Err(ExplicitServicePlacementRejection::ProcessorProfileUnavailable);
+            }
+        } else if let Some(resource_id) = self.registry.extractor_resource(asset_id) {
             let Some(resource_runtime_id) = catalog.resource_runtime_id_for_id(resource_id) else {
                 return Err(ExplicitServicePlacementRejection::ExtractorProfileUnavailable);
             };
@@ -1812,6 +1845,18 @@ impl BuildingAllocator {
                     profile.area_worker_capacity_max,
                 )
             }
+            // A processor the player placed opens on a grown factory's equity (`ECON-66`).
+            ZoneType::None
+                if !economy_binding.economy_broken
+                    && catalog
+                        .profile_by_runtime_id(economy_binding.runtime_id)
+                        .is_some_and(|profile| profile.runs_placed(placement.zone_type)) =>
+            {
+                catalog
+                    .profile_by_runtime_id(economy_binding.runtime_id)
+                    .expect("placed processor profile checked above")
+                    .zoned_startup_budget(catalog, tuning.owa_import_price_multiplier)
+            }
             ZoneType::Commercial | ZoneType::Industrial => {
                 if economy_binding.economy_broken {
                     0.0
@@ -2078,6 +2123,10 @@ pub(crate) struct ExplicitServicePlacementPreview {
     pub(crate) support_height_m: f32,
     /// Unit vector pointing from the candidate frontage toward the road.
     pub(crate) facing_dir: Vector2,
+    /// Road edge the lot fronts.
+    pub(crate) edge_idx: usize,
+    /// Side of that edge the lot stands on, -1 or 1.
+    pub(crate) side: i8,
     /// True when the preview can be committed without changing its current placement.
     pub(crate) valid: bool,
     /// Rejection reason for snapable previews that cannot be committed.

@@ -4,7 +4,7 @@
 //! consumer, never the simulation/save. Residency visits the existing 512 m center index.
 
 use super::{BatchKey, Chunk, Instance, Motion, Part, View};
-use crate::assets::AssetRegistry;
+use crate::assets::{AssetEntry, AssetRegistry};
 use crate::nodes::sim::render::stream::layers::buildings::Change;
 use crate::nodes::sim::render::vegetation_product::godot_math::Aabb;
 use crate::nodes::sim::render::buildings::{
@@ -224,6 +224,26 @@ pub(crate) struct SpatialBatches {
     pub placing_us: f64,
     /// See `placing_us`.
     pub evaluating_us: f64,
+}
+
+// How far the ground under the part `index` of `building` lies over its pad, metres: 0 for a part
+// of the building, and for a yard prop of its lot (`MeshPart::yard`, `PARCEL-92`) until its ground
+// is read (`lot_edges.rs`). O(1) for a part without the mark, else O(parts).
+pub(in crate::nodes::sim) fn yard_part_rise(
+    allocator: &BuildingAllocator,
+    building: usize,
+    entry: &AssetEntry,
+    index: usize,
+) -> f32 {
+    let parts = &entry.manifest.mesh_parts;
+    if !parts[index].yard {
+        return 0.0;
+    }
+    let id = allocator.building_handles.handle(building).to_bits();
+    let slot = parts[..index].iter().filter(|part| part.yard).count();
+    (allocator.yard_part_ground.get(&id))
+        .and_then(|ground| ground.get(slot))
+        .map_or(0.0, |ground| ground - allocator.buildings[building].support_height_m)
 }
 
 impl SpatialBatches {
@@ -542,6 +562,9 @@ impl SpatialBatches {
                                     building.is_deserted || building.is_under_construction(),
                                 );
                                 for part in range.clone() {
+                                    let index = catalog[part].index;
+                                    let model = &entry.manifest.mesh_parts[index];
+                                    let y = y + yard_part_rise(allocator, id, entry, index);
                                     chunk.instances.push(Instance {
                                         building: id,
                                         part,
@@ -553,7 +576,7 @@ impl SpatialBatches {
                                             y,
                                             building.facing_dir,
                                             Some(entry),
-                                            &entry.manifest.mesh_parts[catalog[part].index],
+                                            model,
                                         ),
                                     });
                                 }

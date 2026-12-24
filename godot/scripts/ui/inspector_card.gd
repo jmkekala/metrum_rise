@@ -25,6 +25,7 @@ const ACCENTS := {
 	"residential": Color(0.40, 0.80, 0.48),
 	"commercial": Color(0.42, 0.64, 0.98),
 	"industrial": Color(0.95, 0.74, 0.28),
+	"industry": Color(0.95, 0.74, 0.28),
 	"utility": UIStyle.HUD_ACCENT,
 }
 

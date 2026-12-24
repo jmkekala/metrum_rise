@@ -36,11 +36,12 @@ impl ShopLayout {
     /// The paths to the shop's walked doors other than its main entrance (round P13m,
     /// `door_paths`' rule: a staff door's path from the front path, the court or the lane along
     /// the building's faces), appended to `site`'s surfaces as concrete pad paving named `path`,
-    /// after the layout's own, so a shop that states one door keeps its site to the bit.
-    /// O(doors × (surfaces + wall edges)).
-    pub fn door_paths(&self, paths: &DoorPaths, site: &mut ShopSite) {
+    /// after the layout's own, so a shop that states one door keeps its site to the bit. The
+    /// paths' rectangles are returned, in `R`. O(doors × (surfaces + wall edges)).
+    pub fn door_paths(&self, paths: &DoorPaths, site: &mut ShopSite) -> Vec<[i64; 4]> {
+        let mut laid = Vec::new();
         if paths.is_empty() {
-            return;
+            return laid;
         }
         let need = self.need();
         let mut rects = Vec::new();
@@ -58,9 +59,23 @@ impl ShopLayout {
             need.origin,
             self.building(),
             &paving,
-            |rect| surfaces.push(site_surface(&need, &path(rect))),
+            |rect| {
+                surfaces.push(site_surface(&need, &path(rect)));
+                laid.push(rect);
+            },
             |_, _| {},
         );
+        laid
+    }
+
+    /// The recess's paving ([`ShopLayout::recess`], `PARCEL-87`) appended to `site`'s surfaces
+    /// after the paths `paths` of [`Self::door_paths`], cut round them. A shop whose bay stands
+    /// at the face keeps its site to the bit. O(paths × pieces).
+    pub fn recess_into(&self, paths: &[[i64; 4]], site: &mut ShopSite) {
+        let need = self.need();
+        let mut rects = Vec::new();
+        self.recess(paths, &mut rects);
+        (site.surfaces).extend(rects.iter().map(|s| site_surface(&need, s)));
     }
 
     /// The asset-local point, millimetres, of the point `[a, b]` of `R`: the inverse of

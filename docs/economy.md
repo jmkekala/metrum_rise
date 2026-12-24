@@ -265,9 +265,17 @@ invalid quantity units, freight batches on non-physical resources, oversized bat
 processing or retail recipes that create net material mass. Each resource appears at most once
 per port direction. A resource may appear on both sides for self-upkeep.
 
+A `demand_sink` may state `home_level_min` (1 to 3, default 1): only residents of homes of that
+level or higher buy it ([services](#services), `ECON-67`). Load failures, each naming the
+profile: a value outside the range; a value above 1 on `basic_household_demand`, on any other
+kind or on a sink whose resource is not a service; two sinks of one resource with different
+values.
+
 Resource `runtime_id`s are explicit, contiguous from 1 and persisted in saves: append new IDs and
 never renumber. Profile runtime IDs are append-only by authored order. Import-only resources may
-declare `import_unit_price_currency` until a producing profile owns their price.
+declare `import_unit_price_currency` until a producing profile owns their price. A service that
+residents are seen visiting states `visits = true` ([visits](#services), `ECON-67`); the flag on a
+resource that is not a service fails the load.
 
 ### Resource units and freight payload
 
@@ -279,14 +287,14 @@ day.
 | `household_supplies` (1) | kg | 40 | Retail basket; 1 kg per resident/day |
 | `packaged_food` (2) | kg | 50 | |
 | `grain` (3) | kg | 50 | |
-| `coal` (4) | kg | 40 | Extracted from finite deposits |
+| `coal` (4) | kg | 40 | Extracted from finite deposits; a power plant's fuel (`power_fuel`) |
 | `health_essentials` (5) | service | — | Aggregate service capacity, never freight |
 | `personal_services` (6) | service | — | Aggregate service capacity, never freight |
 | `machinery` (7) | kg | 40 | Equipment and spare parts |
 | `steel` (8) | kg | 100 | Made by `steel_mill_basic`, which owns the 3.2/kg price; a city without a mill buys it at the outside 4.0 |
 | `metals` (9) | kg | 100 | Import-only, 6.4/kg reference price |
 | `iron_ore` (10) | kg | 100 | Import-only, 0.4/kg reference price (`ECON-35` chain 1) |
-| `components` (11) | kg | 100 | Import-only, 24/kg reference price (`ECON-35` chain 2) |
+| `components` (11) | kg | 100 | Made by `components_factory_basic`, which owns the 24/kg price; no import price (`ECON-35` chain 2, `ECON-47`) |
 | `electronics` (12) | kg | 100 | Made by `electronics_plant_basic`, which owns the 83/kg price; no import price, export only |
 | `logs` (13) | kg | 40,000 | Import-only, 0.10/kg reference price; full loads of a truck and trailer only (`carrier = "combination"`, `ECON-47`) |
 | `sawn_timber` (14) | kg | 100 | Made by `sawmill_basic`, which owns the 0.53/kg price |
@@ -294,6 +302,7 @@ day.
 | `paper` (16) | kg | 100 | Made by `paper_mill_small`, which owns the 1.85/kg price; no import price, export only |
 | `furniture` (17) | kg | 100 | Made by `furniture_factory_basic`, which owns the 4.8/kg price; no import price, export only |
 | `business_services` (18) | service | — | Sold by `office_small`, which owns the 40 price; bought by businesses, never freight |
+| `peat` (19) | kg | 40 | Extracted from finite peat ground by `peat_field_basic`, which owns the 0.04/kg price; no import price, so bought peat costs 0.04 x 1.25 = 0.05/kg; a power plant's fuel (`power_fuel`, `ECON-51`) |
 | Electricity | kWh | — | Utility layer; MWh in large displays |
 | Water / sewage | m³ | — | Utility layer |
 
@@ -322,7 +331,7 @@ Vehicle volume is not modeled.
 | `store` | Retail goods sold to household shoppers (grocery, kiosk) |
 | `service_store` | Aggregate service capacity with no inventory or freight (barber, pharmacy) |
 | `field_producer` | Player-drawn field; output and staffing scale with area (grain farm) |
-| `extractor` | Player-drawn extraction area over a finite deposit (coal mine) |
+| `extractor` | Player-drawn extraction area over a finite deposit (coal mine, peat field) |
 | `utility_producer`, `utility_processor` | Power, water and sewage providers |
 | `demand_sink` | Household consumption profiles; not bound to assets |
 | `unsupported` | Electricity fallback for occupied buildings without a recipe |
@@ -335,6 +344,7 @@ At full operation, before staffing, input, stock, deposit and customer limits:
 | --- | ---: | --- | --- | ---: |
 | `grain_farm_basic` | 2–6 by area | 0.1 kg machinery per ha | 20 kg grain per ha | 4.8 |
 | `coal_mine_basic` | 5 per ha | 4 kg machinery per ha | 9,600 kg coal per ha | 0.1 |
+| `peat_field_basic` | 1 per 10 ha, at most 12 | 0.05 kg machinery per ha | 400 kg peat per ha | 0.04 |
 | `food_processor_basic` | 24 | 600 kg grain + 6 kg machinery | 600 kg packaged food | 12 |
 | `grocery_basic` | 15 | 200 kg packaged food | 200 kg household supplies | 27 |
 | `grocery_kiosk` | 2 | 25 kg packaged food | 25 kg household supplies | 27 |
@@ -348,13 +358,15 @@ At full operation, before staffing, input, stock, deposit and customer limits:
 | `personal_service_small` | 4 | — | 80 service | 20 |
 | `health_essentials_small` | 6 | — | 120 service | 14 |
 | `power_plant_basic` | 20 | up to 10,800 kg coal + 4 kg machinery | up to 24,000 kWh (1,000 kW) | 0.20/kWh |
+| `peat_power_plant_basic` | 20 | up to 24,000 kg peat + 4 kg machinery | up to 24,000 kWh (1,000 kW) | 0.20/kWh |
 | `water_plant_basic` | 9 | 0.5 kg machinery | provider presence | 2.0/m³ |
 | `wastewater_treatment_basic` | 12 | 0.5 kg machinery | provider presence | 1.5/m³ |
 | `fuel_station_small` | 3 | 45 kg packaged food | 45 kg household supplies | 27 |
 | `office_small` | 20 | — | 125 service (business services) | 40 |
+| `components_factory_basic` | 16 | 130 kg metals + 80 kg steel + 1 kg machinery | 180 kg components | 24 |
 
 Wages are authored ranges (80–100 for most industry and retail, 50–70 barber, 70–95 pharmacy,
-100–130 power plant, 90–110 water, 160–200 office). Each processor, store and service store but
+100–130 power plants, 90–110 water, 160–200 office). Each processor, store and service store but
 the office also buys [business services](#business-services-econ-41) (`ECON-41`), 0.25 a worker a
 day. The two water plants' workers are their full crews; they open
 positions [by load](#utility-service-layer). Household demand sinks: 1 kg supplies, 0.10 personal-service
@@ -394,6 +406,29 @@ keeps 2 kg of its own output for upkeep. A profile without a matching asset cann
   `flat_size_m2` remain asset metadata.
 - Explicit farms and mines are industry-area assets placed by the player, followed by a drawn
   polygon within 10 m of the building.
+- A **placed processor** (`ECON-66`) is a factory whose asset says `private_business`
+  ([the key](asset_editor.md#v1-building-assettoml-schema)): the player chooses its site, a
+  private owner runs it. It stands without a zone and a parcel, as a mine does, and has no drawn
+  area. The simulation knows it by its zone `None` and its profile's kind `processor`
+  (`EconomyProfileRuntime::runs_placed`, one comparison, no asset lookup), and it produces, hires,
+  buys, sells and pays as a grown factory of its profile does. Growth and level changes never
+  offer the asset. Placing refuses a profile that is no processor or that lacks workers, inputs,
+  outputs, `freight_timing_profile` or `work_schedule_profile`: a site without a zone has no
+  timing to fall back on.
+  - The Industry menu lists it beside the farms and mines, and its price is theirs and the
+    services': 2,500 a lot cell, paid once by the city when it is placed and not returned
+    (8 x 7 cells 140,000, 12 x 7 cells 210,000). The firm's equity is its owner's.
+  - The hover of every explicit building carries `warnings`, short notes on what the place lacks
+    that refuse nothing. "N jobs, M people without work", while the last admission pass found
+    fewer people without work than the profile has workers (O(1), a kept count). "no truck route
+    to a border", for a profile that buys or sells goods, when no truck from a border reaches the
+    door by the border tables freight quotes read. The quote reads the door's lanes on both sides
+    of the road; the note reads the near lane alone when any of the profile's goods go by truck
+    and trailer, which never crosses a lane to a door
+    ([`traffic.md`](traffic.md), `PARK-49`). O(ports + lanes at the door), no sweep.
+    - Limit: the route note is silent while the border tables are not of the present roads. The
+      hourly planning prepares them, so it says nothing from a road edit to the next planning
+      slot, and never while the game stays paused after one.
 - **Missing asset:** the building becomes a *broken asset*: placement is preserved, it takes no
   part in the economy, and it recovers if the pack returns.
 - **Missing profile:** the building becomes *economy-broken*: it stays visible but inert, and
@@ -426,7 +461,7 @@ enter it; wages, input purchases, utilities and business taxes leave it.
 - **Startup capital.** A new private business receives owner equity once, at creation:
   `max(workers × average wage × 7 + first imported input buffer, 500)`. A farm or mine receives its
   area-scaled payroll, utilities and opening inputs on its first area commit; resizing never adds
-  equity. Equity is capital, not revenue, and there is no refill.
+  equity. A placed processor receives a grown factory's equity when it is placed. Equity is capital, not revenue, and there is no refill.
 - **City-owned facilities** (player-placed utilities and services) pay wages, construction and
   inputs from the treasury, deposit local fees into the treasury, and never enter the private
   bankruptcy loop.
@@ -508,7 +543,7 @@ the live policy.
 | Income tax | 12% | Withheld from gross wages. An employer that cannot pay the gross wage pays neither wage nor tax. |
 | Household VAT | 8% | Added to store purchases, reserved with the shopping payment and collected at pickup. Seller revenue excludes it. Business purchases pay none. |
 | Business profit tax | 10% | At the building's daily phase, on `max(0, operating_budget − baseline)` after its window's flows; the baseline then resets. No loss carryforward; startup equity is never taxed. |
-| Property tax | 2 / 25 / 35 per day | Per occupied home / active commercial / active industrial building, × 1.75 per level above 1. City-owned and unzoned buildings pay none. |
+| Property tax | 2 / 25 / 35 per day | Per occupied home / active commercial / active industrial building, × 1.75 per level above 1. A farm, a mine and a placed processor pay the industrial rate; city-owned and other unzoned buildings pay none. |
 | Unemployment benefit | 35/day | Per unemployed adult, for at most `unemployment_max_days` (30) |
 | Pension | 35/day | Per elder |
 | Child support | 30/day | Per child |
@@ -552,8 +587,8 @@ surplus, and a paid fallback for missing utility service. It is not a local fact
   Freight-window modifiers apply to goods.
 - There are no buying quotas, saturation or price decay. Physical delivery, payload, roads,
   labor, inputs, cash and stock limit trade.
-- Only industrial-zone producers and explicit field or extractor businesses export. Stores and
-  services never export inventory.
+- Only industrial-zone producers, explicit field or extractor businesses and placed processors
+  (`ECON-66`) export. Stores and services never export inventory.
 - Local buyers have priority: before exporting, a producer holds stock for reachable local
   buyers that can afford it, using the same batching, supplier index and route checks as inbound
   freight. Open inbound shipments already count toward a buyer's coverage.
@@ -727,12 +762,52 @@ share of the pool the last hour collected, by the capacity it recorded in that h
 its activity for its electricity meter. Money a removed store did not draw carries into the next
 pool. The pool is saved and counted with city cash by the money-conservation checks.
 
+**Services by home level (`ECON-67`, 2026-12-24).** A resident buys a demand sink's service only
+in a home of its `home_level_min` or higher. No shipped sink states one yet, and the rule then
+moves nothing. One comparison, no household state:
+- **Never an essential.** A gated service is paid from what the essentials leave. The income test
+  for a home level (`ECON-40`), the reserve days, admission, job choice and the store labour an
+  arrival is charged read the sinks of level 1 only.
+- **Classes.** Resident counts are kept by home class: class `c` holds the homes of level `c + 1`
+  or higher, so class 0 is the count of all residents. `RuntimeEconomyCatalog::home_class_min`
+  names a resource's class, one for all its sinks.
+- **Pool.** The hour's end prices a resource on the residents of its class and sums the gross per
+  class. A household pays its members' share of each class up to its home's: at most three terms.
+  A family that moves down pays the lower home's share from its next phase. The collections are
+  split between the resources by gross, exact while households pay in full.
+- **Census.** The basket and each category's budget share are per home class, and a family's row
+  carries its class. A category above it gets an empty account, which no ring index holds, so no
+  claim visits it; the last category the class buys takes the remainder.
+- **Planner.** The demand snapshot folds housed residents and affordable baskets by class; a
+  resource's demand and unmet demand read its class. The setup fill of a prepared city knows no
+  home levels and counts its residents for ungated goods only.
+- **Cost.** O(1) more per household in the hourly payment, the budget walk and the snapshot's
+  chunk; O(resources) at the hour's end as before; no allocation.
+- **Saved** (format 144): the pool's class table `service_sales_classes` and the snapshot
+  buffers' class counts.
+
 A service store's active worker slots follow its own funded census activity: the share of output
 its reachable, affordable households reserved. There is no inventory, freight, VAT or
-liquidation for services. Personal services also schedule capped representative visits for
-visible city life (`households/service_visits.rs`); these never change accounting. A visit goes
-to the quickest hosting store in the visitor's mode by the same scan as the restock's (`ECON-22`
-part S step 2, its own eight kept, no claimer).
+liquidation for services.
+
+**Visible visits (`households/service_visits.rs`).** Services whose resource states `visits = true`
+also schedule capped representative visits for visible city life; these never change accounting.
+Shipped: `personal_services` alone.
+- **Draw** (`ECON-67`, 2026-12-24). At its hourly phase a household draws one visit at the summed
+  rate of the visited services its home's level buys, by a stable hash of household, home and
+  hour. Other bits of the same hash pick the service, each in proportion to its rate. With one
+  visited service every draw is as before the flag.
+- **Queue.** At most 64 requests wait and 64 are served an hour, for all visited services
+  together. A request whose service has no store in the hour's front is not queued. A request does
+  not name its service: when served, the slot it was queued in gives the same draw again, among
+  what the home buys by then.
+- **Store.** The hour's destination front has one list of stores per visited service. The visit
+  goes to the quickest hosting store of its service in the visitor's mode by the same scan as the
+  restock's (`ECON-22` part S step 2, its own eight kept, no claimer).
+- **Cost.** O(visited services) a household-hour, no allocation; the rates are compiled with the
+  catalog. The destination sweep tests each building once per visited service.
+- **Saved** (format 144): `household_destinations.kind` is 0 for a grocery store, else the runtime
+  id of the visited service.
 
 ### Household housing affordability, relocation, and eviction
 
@@ -807,6 +882,9 @@ at 25), and the bar of 1.9 gives every household of the test's table the level i
 
 - **Staying is unchanged** (reserve days only): the test opens a door and never evicts. It never
   changes a building's level by itself.
+- **Families of shared homes** that pass wait in their home until growth builds a building of the
+  level for them ([demand.md](demand.md#residential), `ECON-52`). Arriving families are offered
+  first-level homes only: their starting reserves are below every other level's threshold.
 - It holds wherever a household may take a home of a level: rehousing, the housing review's moves,
   the residential upgrade's occupant check and the workforce calendar's displaced households.
   Admission offers homes to arriving families by its own rule
@@ -1305,8 +1383,8 @@ polygons; loading rebuilds the reservations.
 ### Machinery upkeep (`ECON-09`)
 
 Machinery is a recurring input, with no individual machines or wear timers:
-- farms use 0.1 kg/ha and mines 4 kg/ha;
-- food processors and steel mills use 6 kg, the power plant 4 kg, and water and sewage plants
+- farms use 0.1 kg/ha, mines 4 kg/ha and peat fields 0.05 kg/ha;
+- food processors and steel mills use 6 kg, a power plant 4 kg, and water and sewage plants
   0.5 kg each;
 - the factory keeps 8 kg of its own output.
 
@@ -1317,8 +1395,21 @@ operation and power generation need machinery stock as well as staff.
 Deposits: new full-richness coal deposits hold 480 kg/m², or 500 full-production days; older
 saves keep 6 kg/m². Editing a mine keeps its cumulative extraction and never replenishes it.
 A deposit has a kind, coal or peat, each in its own grid (`ECON-51` round PT-1); the reserve under
-an area reads the grid of its own kind, one O(1) read a cell. Peat ground can be painted and saved,
-but there is no `peat` resource and no building that takes it yet, and a mine reads coal only.
+an area reads the grid of its own kind, one O(1) read a cell.
+
+**Peat fields** (`ECON-51` round PT-2). A peat works is an extractor as a mine is, on peat ground.
+New full-richness ground holds 400 kg/m² (`PEAT_UNITS_PER_FULL_RICHNESS_M2`): at 400 kg a hectare a
+day a field lasts 10,000 game days, thinner ground proportionally fewer. The deposit kind of the
+building's resource picks the grid and a new site's density, O(1) a site. A field of 60 ha has 6
+workers and gives 24,000 kg a day from 240,000,000 kg; on paper at the top wage it sells 960, pays
+600 in wages and 60 for machinery and keeps 300, before tax and freight. Its power is small (0.33
+operating kWh a hectare, 20 a day at 60 ha: about 5 a day bought outside). Ditching costs 2,000 a
+hectare.
+No asset binds the profile yet. A peat plant buys the field's peat; the rest is exported.
+
+An area with no deposit of its building's resource under it is refused, for coal and for peat, when
+drawn and when an existing area is moved ("there is no peat deposit under this area"); an area
+partly on a deposit is taken. A saved area with no reserve still loads.
 
 ### Business services (`ECON-41`)
 
@@ -1347,6 +1438,7 @@ outside price. Farms, mines, utilities, demand sinks and the office itself buy n
 | `pulp_mill_basic` | 9 | 450 |
 | `paper_mill_small` | 4 | 200 |
 | `furniture_factory_basic` | 3.5 | 175 |
+| `components_factory_basic` | 4 | 200 |
 
 - **The input**: an ordinary `inputs` port whose resource has `quantity_unit = "service"`, on a
   processor, store or service store, with `units_per_day` the need at full authored staffing.
@@ -1397,10 +1489,21 @@ Power, water and sewage are networked services resolved independently per servic
 freight.
 
 - **Power** is dispatched hourly against metered kWh demand. Connected plants generate the least
-  of demand, staffed capacity (50 kW per worker) and available coal (0.45 kg/kWh). Unmet demand
-  is imported. Each phase meters with the last finished hour's coverage and each plant generates
-  that hour's dispatch of its current capacity (`SIM-02-I`), so a change in demand or capacity
-  reaches both one hour later. A home's standby load splits equally among its household places.
+  of demand, staffed capacity (50 kW per worker) and its fuel in stock (0.45 kg coal or 1 kg
+  peat a kWh). Unmet demand is imported. Each phase meters with the last finished hour's coverage
+  and each plant generates that hour's dispatch of its current capacity (`SIM-02-I`), so a change
+  in demand or capacity reaches both one hour later. A home's standby load splits equally among its
+  household places.
+- **Fuel** (`ECON-51` round PT-3): a resource with `power_fuel = true` (coal, peat) is a power
+  plant's fuel, and a `power` profile must have exactly one such input with a positive amount, or
+  the load fails with the profile's name. It is compiled onto the profile (`power_fuel`), and a
+  plant's phase reads it there: O(1) a plant an hour, no allocation. Coal and peat plants share one
+  dispatch fraction in proportion to their capacity; the cheaper fuel is not burned first. A plant
+  without its fuel has no capacity, and the others carry the load. Fuel a kWh: coal 0.045 mined and
+  0.056 bought, peat 0.040 from a field and 0.050 bought. On paper a full peat plant at the top
+  wage sells 4,800 a day, burns 960 of peat, pays 80 for machinery and 2,600 in wages, and keeps
+  1,160, before freight and its own power. The report's "Fuel Stock" and "Fuel Burned" are kg over
+  all plants, whatever they burn; their saved columns still say coal (`ECON-61`).
 - **Water and sewage** are local when a staffed connected provider settled operational in the
   last closed calendar day; otherwise they fall back to the `OWA`. Providers share that day's
   local receipts (`SIM-02-G`).
@@ -1526,7 +1629,8 @@ goes unpaid, and wages never push the budget negative.
 
 Desertion is permanent. A deserted building leaves supplier search, hiring, production and demand
 capacity; its workers are ejected at the start of the next workplace pass. Clearing empty deserted
-sites belongs to demand ([`demand.md`](demand.md#failed-site-clearance)).
+sites belongs to demand ([`demand.md`](demand.md#failed-site-clearance)). That clearance reads zoned
+land only, so a deserted farm, mine or placed processor stands until the player removes it.
 
 ## Level-change viability
 
@@ -1893,6 +1997,38 @@ A first session on the same cities, before `PERF-45`, read worst frames of 168 m
 1x: the prepared city has 1,221 free industrial lots and nobody left to hire, and each was priced and
 refused every hour. `dev`'s city has no free lot. [`demand.md`](demand.md#commercial-and-industrial)
 has the rule that removed it; the city's days are the same with and without it.
+
+#### Landing of `int-8` (`ECON-52`, `ECON-66`, `ECON-67`, `ECON-51`, `ECON-47`, `PARCEL-92`, `PARCEL-93`, `PARCEL-87`)
+
+Level L, 2026-12-24, `ffa347274` (`int-7`'s code, test binary `514bda09ece2441f`) against `869e6c456`
+(`067260d2ef4712e3`), the same method. The recorded cities play the same days on both sides, so
+these rows are a like-for-like comparison; `int-7`'s 1x, K22 and contract rows are those of its own
+landing session, the same day and boot.
+
+| 30k city | `int-7` | `int-8` | Change |
+| --- | ---: | ---: | --- |
+| 32x mean frame | 3.628 ms | 3.676 ms | +1.3 %, level (tolerance 1.4 %) |
+| 32x hourly slot, mean a frame | 1.003 ms | 1.016 ms | +1.3 %, level |
+| 32x p99, p99.9 | 8.37, 10.95 ms | 8.43, 10.49 ms | level |
+| 32x worst unpreempted frame, each run | 11.08, 11.06 ms | 11.01, 11.45 ms | over the 8 ms limit on both sides (`PERF-38`) |
+| 1x mean frame | 1.233 ms | 1.215 ms | level |
+| 1x p99.9 | 3.83 ms | 3.41 ms | -11.1 % |
+| 1x worst unpreempted frame, each run | 7.45 ms | 6.95, 7.33 ms | inside the 8 ms limit |
+| K22 road commit | 8.33 ms | 8.70 ms | one row a side |
+
+In the economy contract only `cch_searches` fails, as on `int-7`: 94,925 to 358,580 from 10k to 30k
+on the baseline day (3.78 times, limit 3.466) and 102,820 to 397,019 on the fiscal day (3.86;
+`PERF-42`). The day hashes all moved because the hash covers each building's stock list, which grew
+with the new resources; a build that hashes the old length gives `int-7`'s 56 days exactly.
+
+**Missed bars of `ECON-52` round U2**, day 14 of a city of about 3,000 residents with ample free land,
+where all 695 waiting families moved: 1,428 empty level 1 homes (bar 1,200; 339 without the round),
+842 of them flats of row houses that stood on day 0; 2.4 and 1.4 % of level 2 homes empty at two
+midnights (bar 1 %; at most 0.3 % after); 10 level 2 homes more than families that moved up (bar 6),
+taken by families without a home. The test opens 103 factories in its first hour, and their workers'
+homes are most of what was built. In the 10,000 band scene, where land is short, 63.8 % of the waiting
+families had moved (bar 90 %). The prepared 10,000 city has no free land and plays the same days with
+and without the round.
 
 **Commit breakdown cities (`ROAD-68-K22`).** The same snapshot code saves the cities of the road
 commit breakdown ([`roads.md`](roads.md#method)): the city as `PopulatedCity::build` leaves it, at

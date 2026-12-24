@@ -127,6 +127,8 @@ fn register_test_asset(
                 field: None,
                 yard_hedge: None,
                 yard_planting: Vec::new(),
+                private_business: false,
+                yard_set: None,
                 corner_side: None,
             }),
             prop: None,
@@ -674,13 +676,14 @@ fn sqlite_round_trip_preserves_authoritative_state() {
     households.electricity_hour.capacity_kwh = 1.0 / 3.0;
     households.electricity_hour.coal_burned_kg = 2.0_f64.sqrt();
     households.electricity_hour.coal_stock_kg = 7.25;
-    households.service_sales.residents = 9;
+    households.service_sales.residents = [9, 5, 2];
+    households.service_sales.gross_by_class = [1.0 / 3.0, 1.0 / 7.0, 0.0];
     households.service_sales.gross_revenue = 1.0 / 3.0;
     households.service_sales.gross_by_resource = vec![0.0, 1.0 / 3.0];
     households.service_sales.capacity_by_resource = vec![0.5, 0.1];
     households.service_sales.drawable_by_resource = vec![0.0, 0.1 + 0.2];
     households.service_sales.undrawn_by_resource = vec![-1e-9, 0.7_f64.sqrt()];
-    households.service_sales.hour_residents = 4;
+    households.service_sales.hour_residents = [4, 3, 1];
     households.service_sales.hour_capacity_by_resource = vec![0.25, 0.0];
     households.service_sales.hour_collected = 1.0 / 7.0;
     // A business-service pool holding money across the save (`ECON-41`).
@@ -711,7 +714,7 @@ fn sqlite_round_trip_preserves_authoritative_state() {
         current: [true, false],
         front: Some((
             7,
-            [
+            vec![
                 vec![(1 << 32 | 3, -1, 0, ([4, 0], 1), ([2, 5], 2), vec![2, 5, 9])],
                 vec![(0, 2, 2, ([0, 0], 0), ([1, 0], 1), vec![]) ],
             ],
@@ -720,7 +723,7 @@ fn sqlite_round_trip_preserves_authoritative_state() {
             building_handles: 2,
             hour: 8,
             next_chunk: 300,
-            entries: [vec![(1, 0, -3, ([6, 0], 1), ([0, 0], 0), vec![6])], Vec::new()],
+            entries: vec![vec![(1, 0, -3, ([6, 0], 1), ([0, 0], 0), vec![6])], Vec::new()],
         }),
     };
     households.destinations = DestinationRoll::restore(destinations.clone()).unwrap();
@@ -1177,9 +1180,15 @@ fn sqlite_round_trip_preserves_authoritative_state() {
         (
             restored.residents,
             restored.hour_residents,
-            restored.gross_revenue
+            restored.gross_revenue,
+            restored.gross_by_class
         ),
-        (saved.residents, saved.hour_residents, saved.gross_revenue)
+        (
+            saved.residents,
+            saved.hour_residents,
+            saved.gross_revenue,
+            saved.gross_by_class
+        )
     );
     assert_eq!(
         restored.hour_collected.to_bits(),
@@ -2744,7 +2753,7 @@ fn footpath_widths_round_trip_in_the_current_format() {
     conn.execute_batch(SCHEMA).unwrap();
     let maps = build_snapshot_maps(&graph, &BuildingAllocator::new()).unwrap();
     let tx = conn.transaction().unwrap();
-    assert_eq!(SAVE_VERSION, 143);
+    assert_eq!(SAVE_VERSION, 144);
     tx.execute(
         "INSERT INTO save_meta VALUES (?1, 0, 'test')",
         [SAVE_VERSION],
@@ -2761,4 +2770,46 @@ fn footpath_widths_round_trip_in_the_current_format() {
             RoadProfile::for_edge(graph.edge(id))
         );
     }
+}
+
+// `ECON-67`: the destination lists are saved by the service their stores sell, so each comes
+// back to its own; a service residents no longer visit is left out, an unknown one refused.
+#[test]
+fn the_destinations_of_each_visited_service_round_trip() {
+    use crate::simulation::economy::definitions::{TestEconomy, stand_on_test_economy};
+    stand_on_test_economy(TestEconomy::LeisureTown);
+    let entry = |building: u64| (building, 1, 2, ([3, 0], 1), ([4, 0], 1), vec![4]);
+    let destinations = SavedDestinationRoll {
+        current: [true, false],
+        front: Some((7, vec![vec![entry(1)], vec![entry(2), entry(3)], vec![entry(4)]])),
+        sweep: Some(SavedDestinationSweep {
+            building_handles: 5,
+            hour: 8,
+            next_chunk: 300,
+            entries: vec![Vec::new(), Vec::new(), vec![entry(4)]],
+        }),
+    };
+    let mut households = HouseholdSystem::new();
+    households.destinations = DestinationRoll::restore(destinations.clone()).unwrap();
+    let mut conn = Connection::open_in_memory().unwrap();
+    conn.execute_batch(SCHEMA).unwrap();
+    let tx = conn.transaction().unwrap();
+    world::save_household_queue_state(&tx, &households, None).unwrap();
+    tx.commit().unwrap();
+    let load = || {
+        let mut loaded = HouseholdSystem::new();
+        world::load_household_queue_state(&conn, &mut loaded).map(|()| loaded.destinations.saved())
+    };
+    assert_eq!(load().unwrap(), destinations);
+
+    let set_leisure = |kind: i64| {
+        conn.execute("UPDATE household_destinations SET kind = ?1 WHERE building_generation = 4", [kind])
+            .unwrap();
+    };
+    // `health_essentials`: a service, but no visited one.
+    set_leisure(5);
+    let front = load().unwrap().front.unwrap().1;
+    assert_eq!(front, [vec![entry(1)], vec![entry(2), entry(3)], Vec::new()]);
+    set_leisure(21);
+    assert!(load().is_err());
 }

@@ -2,7 +2,9 @@
 
 //! Finite household customer quantities and recurring spending reservations.
 
-use super::definitions::{EconomyProfileRuntimeKind, RuntimeEconomyCatalog, RuntimeEconomyTuning};
+use super::definitions::{
+    EconomyProfileRuntimeKind, HOME_LEVELS, RuntimeEconomyCatalog, RuntimeEconomyTuning,
+};
 use super::fiscal::CityFiscalPolicy;
 use super::households::{Household, consumer_basket_cost, visit_consumer_budgets_in};
 use crate::simulation::buildings::allocator::BuildingAllocator;
@@ -18,7 +20,9 @@ pub(crate) use routing::{ConsumerMarket, DirectConsumerQuoteKey, RefreshInputs, 
 struct Category {
     resource: u16,
     units_per_resident: f64,
-    budget_share: f64,
+    // Lowest home class that buys it, and its share of the basket of each home class it is in.
+    home_class_min: usize,
+    budget_share: [f64; HOME_LEVELS],
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -60,7 +64,8 @@ pub(crate) struct ConsumerBudgets {
     categories: Vec<Category>,
     previous_categories: Vec<Category>,
     category_by_resource: Vec<usize>,
-    households: Vec<(u16, f64)>,
+    // Members, home class and gross spending of each housed family.
+    households: Vec<(u16, u8, f64)>,
     funds: Vec<Funds>,
     // Census products per account beside `funds` (`ECON-36`): the claim pass that first
     // claimed the account in the census that wrote the book (`u8::MAX` for a whole claim of
@@ -85,6 +90,13 @@ pub(crate) struct ConsumerBudgets {
     revalidation: revalidation::Revalidation,
     #[cfg(test)]
     discard_receipt_estimate: bool,
+}
+
+// The row of a household without members or a home.
+const NO_FAMILY: (u16, u8, f64) = (0, 0, 0.0);
+
+fn same_row(a: (u16, u8, f64), b: (u16, u8, f64)) -> bool {
+    (a.0, a.1, a.2.to_bits()) == (b.0, b.1, b.2.to_bits())
 }
 
 // Whether a family has an adult whose wage its budget does not count: one without a job, or
@@ -185,26 +197,27 @@ impl ConsumerBudgets {
                     self.categories.push(Category {
                         resource,
                         units_per_resident: 0.0,
-                        budget_share: 0.0,
+                        home_class_min: catalog.home_class_min(resource),
+                        budget_share: [0.0; HOME_LEVELS],
                     });
                 }
                 self.categories[*slot].units_per_resident +=
                     f64::from(profile.consumption_rate_per_resident);
             }
         }
-        let net_basket = consumer_basket_cost(catalog, 0.0);
+        let net_baskets = consumer_basket_cost(catalog, 0.0);
         for category in &mut self.categories {
-            category.budget_share = if net_basket > 0.0 {
-                category.units_per_resident
-                    * f64::from(
-                        catalog
-                            .unit_price_for_resource(category.resource)
-                            .unwrap_or(0.0),
-                    )
-                    / net_basket
-            } else {
-                0.0
-            };
+            let price = f64::from(
+                catalog
+                    .unit_price_for_resource(category.resource)
+                    .unwrap_or(0.0),
+            );
+            for (class, &net_basket) in net_baskets.iter().enumerate() {
+                if class >= category.home_class_min && net_basket > 0.0 {
+                    category.budget_share[class] =
+                        category.units_per_resident * price / net_basket;
+                }
+            }
         }
         let unchanged = self.households.len() == households
             && self.categories.len() == self.previous_categories.len()
@@ -215,9 +228,10 @@ impl ConsumerBudgets {
                 .all(|(a, b)| {
                     a.resource == b.resource
                         && a.units_per_resident.to_bits() == b.units_per_resident.to_bits()
-                        && a.budget_share.to_bits() == b.budget_share.to_bits()
+                        && a.home_class_min == b.home_class_min
+                        && a.budget_share.map(f64::to_bits) == b.budget_share.map(f64::to_bits)
                 });
-        self.households.resize(households, (0, 0.0));
+        self.households.resize(households, NO_FAMILY);
         self.affordable_residents = 0.0;
         self.unfunded_wageless_residents = 0.0;
         BudgetWalk {
@@ -240,7 +254,7 @@ impl ConsumerBudgets {
         tuning: &RuntimeEconomyTuning,
         policy: &CityFiscalPolicy,
     ) {
-        let gross_basket = consumer_basket_cost(catalog, policy.household_vat_rate);
+        let gross_baskets = consumer_basket_cost(catalog, policy.household_vat_rate);
         let BudgetWalk {
             unchanged,
             next_household,
@@ -254,15 +268,16 @@ impl ConsumerBudgets {
             tuning,
             policy,
             treasury,
-            |index, members, spending| {
+            |index, members, home_class, spending| {
                 for previous in &mut self.households[*next_household..index] {
-                    *unchanged &= previous.0 == 0 && previous.1.to_bits() == 0.0_f64.to_bits();
-                    *previous = (0, 0.0);
+                    *unchanged &= same_row(*previous, NO_FAMILY);
+                    *previous = NO_FAMILY;
                 }
-                let previous = self.households[index];
-                *unchanged &= previous.0 == members && previous.1.to_bits() == spending.to_bits();
-                self.households[index] = (members, spending);
+                let row = (members, home_class as u8, spending);
+                *unchanged &= same_row(self.households[index], row);
+                self.households[index] = row;
                 *next_household = index + 1;
+                let gross_basket = gross_baskets[home_class];
                 let affordable = if gross_basket > 0.0 {
                     (spending / gross_basket).min(f64::from(members))
                 } else {
@@ -280,8 +295,8 @@ impl ConsumerBudgets {
     fn finish_budgets(&mut self, walk: &BudgetWalk) -> bool {
         let mut unchanged = walk.unchanged;
         for previous in &mut self.households[walk.next_household..] {
-            unchanged &= previous.0 == 0 && previous.1.to_bits() == 0.0_f64.to_bits();
-            *previous = (0, 0.0);
+            unchanged &= same_row(*previous, NO_FAMILY);
+            *previous = NO_FAMILY;
         }
         unchanged
     }
@@ -320,11 +335,18 @@ impl ConsumerBudgets {
     }
 
     // Returns the accounts of households `range` to their prepared budgets, holding no census
-    // claim (`ECON-36`). O(range × K) in parallel.
+    // claim (`ECON-36`). A category above the family's home class gets an empty account, which no
+    // ring index holds; the last category its class buys takes the remainder.
+    // O(range × K) in parallel.
     fn reset_claim_funds(&mut self, range: std::ops::Range<usize>) {
         let count = self.categories.len();
         if count > 0 {
             let slots = range.start * count..range.end * count;
+            let last_by_class: [_; HOME_LEVELS] = std::array::from_fn(|class| {
+                self.categories
+                    .iter()
+                    .rposition(|category| category.home_class_min <= class)
+            });
             crate::thread_pools::install(|| {
                 self.tags[slots.clone()].par_iter_mut().for_each(|tag| *tag = 0);
                 self.held[slots.clone()]
@@ -333,15 +355,21 @@ impl ConsumerBudgets {
                 self.funds[slots]
                     .par_chunks_mut(count)
                     .zip(&self.households[range])
-                    .for_each(|(accounts, &(members, spending))| {
+                    .for_each(|(accounts, &(members, home_class, spending))| {
+                        let home_class = usize::from(home_class);
+                        let last = last_by_class[home_class];
                         let mut remainder = spending;
                         for (index, (account, category)) in
                             accounts.iter_mut().zip(&self.categories).enumerate()
                         {
-                            let budget = if index + 1 == count {
+                            if home_class < category.home_class_min {
+                                *account = Funds::default();
+                                continue;
+                            }
+                            let budget = if Some(index) == last {
                                 remainder
                             } else {
-                                (spending * category.budget_share).min(remainder)
+                                (spending * category.budget_share[home_class]).min(remainder)
                             };
                             remainder -= budget;
                             *account = Funds {
@@ -825,7 +853,7 @@ impl ConsumerBudgets {
 
 #[cfg(test)]
 crate::exact_hash_fields! {
-    Category { resource, units_per_resident, budget_share }
+    Category { resource, units_per_resident, home_class_min, budget_share }
     Funds { units, gross_spending }
     Receipt { slot, acquired, next }
 }

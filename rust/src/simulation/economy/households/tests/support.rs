@@ -219,6 +219,8 @@ fn test_building_data(zone: Option<ZoneClass>) -> BuildingData {
         field: None,
         yard_hedge: None,
         yard_planting: Vec::new(),
+        private_business: false,
+        yard_set: None,
         corner_side: None,
     }
 }
@@ -312,7 +314,7 @@ pub(super) fn register_test_utility_asset(
     let mut building = test_building_data(None);
     building.economy_profile = Some(profile_id.to_owned());
     building.service_class = match profile_id {
-        "power_plant_basic" => Some("power".to_owned()),
+        "power_plant_basic" | "peat_power_plant_basic" => Some("power".to_owned()),
         "water_plant_basic" => Some("water".to_owned()),
         "wastewater_treatment_basic" => Some("waste".to_owned()),
         _ => None,

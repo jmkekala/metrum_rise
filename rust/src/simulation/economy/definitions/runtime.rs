@@ -5,6 +5,7 @@
 use super::serde_helpers::{
     deserialize_u16_from_number, deserialize_u16_vec_from_numbers, deserialize_u32_from_number,
 };
+use crate::simulation::zoning::ZoneType;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -400,11 +401,18 @@ pub(crate) struct EconomyProfileRuntime {
     pub critical_threshold_days: f32,
     /// Household-demand consumption rate used by abstract sink profiles.
     pub consumption_rate_per_resident: f32,
+    /// Lowest home level whose residents buy this demand sink's service; 1 is every home and the
+    /// only value of any other profile. A higher one is no essential: a household buys it from
+    /// what its essentials leave, and no test of what it can afford counts it.
+    pub home_level_min: u8,
     /// Which utility service this building provides ("power", "water", or "sewage").
     /// `None` for non-utility profiles.
     pub utility_service: Option<String>,
     /// Physical measure of utility throughput and billing; absent for non-utilities.
     pub utility_quantity_unit: Option<QuantityUnit>,
+    /// The one input a power plant burns, in kg per generated kWh (`ECON-51`); `Some` for every
+    /// power profile and `None` for any other.
+    pub power_fuel: Option<ResourceRuntimeId>,
     /// Residents a full crew of a water or sewage plant serves; its positions follow the
     /// residents it serves (`ECON-44`). `None` opens every position at any load.
     pub full_crew_residents: Option<u32>,
@@ -446,6 +454,36 @@ impl EconomyProfileRuntime {
             ));
         }
         Ok(())
+    }
+
+    /// Whether a building of this profile in `zone` is a processor the player placed, which works
+    /// as a grown factory does (`ECON-66`): an explicit site has no zone, and of the kinds placed
+    /// there only this one is a private business without a drawn area. O(1), no asset lookup.
+    pub(crate) fn runs_placed(&self, zone: ZoneType) -> bool {
+        zone == ZoneType::None && self.kind == EconomyProfileRuntimeKind::Processor
+    }
+
+    /// Whether an asset the player places may bind this profile as a private business
+    /// (`ECON-66`): a processor that hires, buys and sells, with both timing profiles, since
+    /// without a zone nothing stands in for one it leaves out (no truck would be sent and no
+    /// shift would start). O(1).
+    pub(crate) fn can_run_placed(&self) -> bool {
+        self.kind == EconomyProfileRuntimeKind::Processor
+            && self.worker_capacity > 0
+            && !self.inputs.is_empty()
+            && !self.outputs.is_empty()
+            && self.freight_timing_profile.is_some()
+            && self.work_schedule_profile.is_some()
+    }
+
+    /// The zone whose property tax a business of this profile in `zone` reckons with: a placed
+    /// processor's is a factory's ([`Self::runs_placed`]), any other building's its own. O(1).
+    pub(crate) fn property_tax_zone(&self, zone: ZoneType) -> ZoneType {
+        if self.runs_placed(zone) {
+            ZoneType::Industrial
+        } else {
+            zone
+        }
     }
 
     /// Private-building utility demand, including area maintenance independent of production.
@@ -602,6 +640,17 @@ impl EconomyProfileRuntime {
     }
 }
 
+/// A service residents are seen visiting: a resource with `visits = true` (`ECON-67`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct VisitedService {
+    /// The service.
+    pub(crate) resource: ResourceRuntimeId,
+    /// Lowest home class (level less 1) whose residents visit it.
+    pub(crate) home_class_min: usize,
+    /// Visits a resident of such a home makes a day: what its demand sinks consume.
+    pub(crate) rate_per_resident: f32,
+}
+
 /// Cached compiled runtime economy catalog derived from authored `economy_profile` data.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct RuntimeEconomyCatalog {
@@ -622,6 +671,13 @@ pub(crate) struct RuntimeEconomyCatalog {
     pub(super) cheapest_seller_prices: Vec<f32>,
     /// Whether some business needs the resource as a service input, by slot `runtime id - 1`.
     pub(super) business_services: Vec<bool>,
+    /// Lowest home level whose residents buy each resource, by slot `runtime id - 1`; 1 for a
+    /// resource no demand sink consumes.
+    pub(super) home_level_min_by_resource: Vec<u8>,
+    /// The services residents are seen visiting, in runtime id order.
+    pub(super) visited_services: Vec<VisitedService>,
+    /// Summed rate of the visited services residents of each home class buy.
+    pub(super) visit_rate_by_class: [f32; HOME_LEVELS],
 }
 
 impl RuntimeEconomyCatalog {
@@ -725,6 +781,26 @@ impl RuntimeEconomyCatalog {
             .get(usize::from(resource))
             .copied()
             .unwrap_or(f32::INFINITY)
+    }
+
+    /// Lowest home class (level less 1) whose residents buy `resource`: 0 when every home does.
+    /// O(1).
+    pub(crate) fn home_class_min(&self, resource: ResourceRuntimeId) -> usize {
+        resource
+            .checked_sub(1)
+            .and_then(|slot| self.home_level_min_by_resource.get(usize::from(slot)))
+            .map_or(0, |&level| usize::from(level) - 1)
+    }
+
+    /// The services residents are seen visiting, in runtime id order. O(1).
+    pub(crate) fn visited_services(&self) -> &[VisitedService] {
+        &self.visited_services
+    }
+
+    /// Visits a day of one resident of home class `home_class` to all the visited services it
+    /// buys. O(1).
+    pub(crate) fn visit_rate(&self, home_class: usize) -> f32 {
+        self.visit_rate_by_class[home_class]
     }
 
     /// Whether some business needs `resource` as a service input (`ECON-41`); such a resource is

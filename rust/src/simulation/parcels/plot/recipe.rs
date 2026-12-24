@@ -81,6 +81,17 @@ impl Recipe {
             .map_or(BorderKind::Hedge, |&(_, _, border)| border)
     }
 
+    /// The set of lot props the recipe's buildings take (`PARCEL-92`, `[[prop.yard.use]]` `set`),
+    /// beside the one a building names itself; a house takes the yard props without a set. O(1).
+    pub fn lot_set(self) -> &'static str {
+        match self {
+            Recipe::House => "house",
+            Recipe::Shop => "shop",
+            Recipe::Industry => "industry",
+            Recipe::Row => "row",
+        }
+    }
+
     /// The recipe that serves `entry`'s kind: a zoned building (`ZonedPrivate`) whose zone type
     /// and density (none read as low) are a land use with a recipe. O(rows).
     pub fn serving(entry: &AssetEntry) -> Option<Recipe> {

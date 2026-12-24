@@ -5126,7 +5126,19 @@ km.
   cliffs. The slope-aware rock weighting reads the rendered normal, as it reads the CDT mesh's
   normals today.
 - **Coal pits** are an overlay today (`get_coal_pit_overlay_data`, an L8 mask the terrain shader
-  paints), not a cut. They stay an overlay ([T15](#terrain-07-open-questions)).
+  paints), not a cut. They stay an overlay ([T15](#terrain-07-open-questions)). The mask takes
+  peat fields too until they have their own look (`ECON-51` round PT-4b).
+- **Peat fields** have a mask of their own, built and handed over but not drawn yet (`ECON-51`
+  round PT-4a). `get_peat_field_overlay_data` is RG8: red is the coverage, with the grain field's
+  2 m feather and size rules; green is the field's slot, unfiltered: the peat sites in site order,
+  1 to 255, 0 where the coverage byte is 0. Where two fields meet the larger coverage names the
+  texel, the lower slot on a tie; fields after the 255th share slot 255.
+  `get_peat_field_overlay_strip_table` has one row of four floats a slot: the unit normal of the
+  polygon's longest side into the field, an offset, and that side's length, so
+  `dot(xz, normal) - offset` is 0 on that side and grows into the field (within 10 mm at 30 km in
+  f32). All three work area masks (pit, grain, peat) share one site collector and one rasteriser,
+  O(texels x edges in the texel's bucket), run only when a site changes; pit and peat share
+  `get_coal_pit_overlay_revision`, which moves for a site of any extractor.
 - **Retaining walls.** The exact cut promotes structural sources (tunnel portals, bridge abutments)
   to wall faces. The graded terrain builds them as structure walls along the `SeamKind::Wall`
   seams of [`TERRAIN-07-C`](#terrain-07-c--sites-pads-paving-and-structure-ends)

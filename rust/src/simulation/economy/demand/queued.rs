@@ -3,7 +3,7 @@
 //! Capacity and prepared-door reservations for construction awaiting minute-queue placement.
 
 use super::actions::DemandSpawnAction;
-use super::snapshot::DailyDemandSnapshot;
+use super::snapshot::{DailyDemandSnapshot, add_at_level};
 use super::spawn_need::candidate_economy_profile;
 use super::system::DemandSystem;
 use crate::simulation::buildings::allocator::{
@@ -219,6 +219,11 @@ impl DailyDemandSnapshot {
             self.under_construction_household_slots = self
                 .under_construction_household_slots
                 .saturating_add(project.household_slots);
+            add_at_level(
+                &mut self.home_levels.building,
+                project.level,
+                project.household_slots,
+            );
             if let Some(profile) = catalog.profile_by_runtime_id(project.profile_runtime_id) {
                 self.output_absorption.reserve_candidate(profile);
                 if project.commercial {

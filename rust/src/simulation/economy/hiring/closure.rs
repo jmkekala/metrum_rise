@@ -529,7 +529,9 @@ impl JobFunding {
         let public = self.service_flags[owner];
         let multiplier = freight_goods_multiplier(profile, building.zone_type, tuning, minute);
         let outside = self.carrier_quotes[owner].filter(|_| multiplier.is_finite());
-        let prices = operation_prices(building, outside, multiplier, utilities, tuning, fiscal);
+        let prices = operation_prices(
+            building, profile, outside, multiplier, utilities, tuning, fiscal,
+        );
         let plan = OperationPlan {
             workers: self.capacities[owner],
             activity: self.activities[owner],
@@ -739,7 +741,9 @@ impl JobFunding {
             let staffed = (building.worker_count as f32 / physical as f32).min(activity) / activity;
             let multiplier = freight_goods_multiplier(profile, building.zone_type, tuning, minute);
             let outside = carriers[index].filter(|_| multiplier.is_finite());
-            let prices = operation_prices(building, outside, multiplier, utilities, tuning, fiscal);
+            let prices = operation_prices(
+                building, profile, outside, multiplier, utilities, tuning, fiscal,
+            );
             OperatingCosts::for_plan_with_input_quotes(
                 profile,
                 OperationPlan {
@@ -1002,6 +1006,7 @@ impl JobFunding {
                         freight_goods_multiplier(profile, building.zone_type, tuning, minute);
                     let prices = operation_prices(
                         building,
+                        profile,
                         self.carrier_quotes[index],
                         multiplier,
                         utilities,
@@ -1092,6 +1097,7 @@ impl JobFunding {
 /// Prices shared by the live proof and its retained construction operation records.
 pub(super) fn operation_prices(
     building: &Building,
+    profile: &EconomyProfileRuntime,
     outside: Option<f32>,
     multiplier: f32,
     utilities: [f32; 3],
@@ -1100,7 +1106,11 @@ pub(super) fn operation_prices(
 ) -> OperationPrices {
     OperationPrices {
         utilities,
-        property_tax: daily_property_tax(building.zone_type, building.level, fiscal),
+        property_tax: daily_property_tax(
+            profile.property_tax_zone(building.zone_type),
+            building.level,
+            fiscal,
+        ),
         imports: tuning.owa_import_price_multiplier
             * if multiplier.is_finite() {
                 multiplier

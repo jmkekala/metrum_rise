@@ -615,8 +615,8 @@ fn replacement_prices_revalidate_downstream_buyers_and_restore_failed_joint_proo
         if changed_inputs {
             recipe = recipe.replace("\"grain\"", "\"steel\"");
         }
-        let resource = "[[resources]]\nid = \"replacement_output\"\nquantity_unit = \"kg\"\nshipment_batch_kg = 50.0\nruntime_id = 19\nimport_unit_price_currency = 20.0\n";
-        let feed = "[[resources]]\nid = \"replacement_feed\"\nquantity_unit = \"kg\"\nshipment_batch_kg = 50.0\nruntime_id = 20\nimport_unit_price_currency = 0.01\n";
+        let resource = "[[resources]]\nid = \"replacement_output\"\nquantity_unit = \"kg\"\nshipment_batch_kg = 50.0\nruntime_id = 20\nimport_unit_price_currency = 20.0\n";
+        let feed = "[[resources]]\nid = \"replacement_feed\"\nquantity_unit = \"kg\"\nshipment_batch_kg = 50.0\nruntime_id = 21\nimport_unit_price_currency = 0.01\n";
         let upstream = authored[start..end]
             .replace("food_processor_basic", "dependent_grain")
             .replace("\"grain\"", "\"replacement_feed\"")
@@ -1332,7 +1332,7 @@ fn cyclic_replacement_preserves_both_financing_proofs_and_exact_rejection() {
         .replace("unit_price_currency = 12.0", "unit_price_currency = 30.0");
     // Imported feed balances B's exports. Neither full recipe can finance imported cycle
     // inputs; the accepted live book must prove the two local purchases together.
-    let feed = "[[resources]]\nid = \"cycle_feed\"\nquantity_unit = \"kg\"\nshipment_batch_kg = 10.0\nruntime_id = 19\nimport_unit_price_currency = 0.01\n";
+    let feed = "[[resources]]\nid = \"cycle_feed\"\nquantity_unit = \"kg\"\nshipment_batch_kg = 10.0\nruntime_id = 20\nimport_unit_price_currency = 0.01\n";
     // A factory's plot takes its places from its profile in the shipped catalog (round
     // p12-P1-2c): the cycle's three recipes go by shipped profiles' ids, and those shipped
     // recipes stay in this test's catalog under other ids. Old and target have equal shipped
@@ -4264,20 +4264,19 @@ fn business_downgrades_require_recovery_and_share_workers_and_customers() {
 }
 
 #[test]
-fn residential_downgrades_preserve_worker_housing_and_share_surplus() {
+fn residential_downgrades_share_the_surplus_no_employer_was_promised() {
     let catalog = load_runtime_economy_catalog().unwrap();
     let tuning = load_runtime_economy_tuning().unwrap();
     let factory_profile = catalog.profile_for_id("machinery_factory_basic").unwrap();
-    // The two six-place homes offer applicants with 15 adults in 12 places, less the store
-    // workers their shopping needs (`DEM-02-C`): four jobs leave room for one smaller home,
-    // eight for none.
+    // The two six-place homes stand above the first level: arrivals are offered none of their 12
+    // places, so no employer was promised one (`ECON-52`) and only the vacancy reserve and the
+    // unhoused families keep them.
     for (kind, jobs, unhoused, connected, expected) in [
         ("surplus", 0, 0, true, 2),
-        ("live", 4, 0, true, 1),
-        ("live", 8, 0, true, 0),
-        ("construction", 8, 0, true, 0),
-        ("queued", 8, 0, true, 0),
-        ("new", 8, 0, true, 0),
+        ("live", 8, 0, true, 2),
+        ("construction", 8, 0, true, 2),
+        ("queued", 8, 0, true, 2),
+        ("new", 8, 0, true, 2),
         ("unhoused", 0, 8, true, 0),
         ("disconnected", 0, 0, false, 2),
     ] {
@@ -4335,6 +4334,7 @@ fn residential_downgrades_preserve_worker_housing_and_share_surplus() {
         surface.compile_dirty(&graph);
         let mut snapshot = vacant_admission_snapshot();
         snapshot.vacant_household_slots = 12;
+        snapshot.home_levels.free = [12, 0];
         snapshot.open_job_slots = if kind == "live" { jobs } else { 0 };
         snapshot.connected_border_count = u32::from(connected);
         snapshot.unhoused_household_count = unhoused;
@@ -4395,16 +4395,11 @@ fn residential_downgrades_preserve_worker_housing_and_share_surplus() {
         if kind == "new" {
             assert_eq!(
                 demand.building_actions.industrial.spawns.len(),
-                2,
-                "downsizing cannot preempt a viable workplace's housing"
+                0,
+                "homes above the first level bring a workplace no arriving crew"
             );
         }
-        if connected {
-            assert!(
-                demand.workforce_reservations.unreserved_ready_homes() >= 1,
-                "retain the same one-place vacancy reserve used by housing construction"
-            );
-        }
+        assert_eq!(demand.workforce_reservations.unreserved_ready_homes(), 0);
     }
 }
 

@@ -311,7 +311,12 @@ fn building_details(core: &SimCore, building_id: usize) -> VarDictionary {
     let Some(building) = core.allocator.buildings.get(building_id) else {
         return VarDictionary::new();
     };
+    let profile = core
+        .demand
+        .runtime_catalog()
+        .profile_by_runtime_id(building.economy_profile_runtime_id);
     let kind = match building.zone_type {
+        ZoneType::None if profile.is_some_and(|p| p.runs_placed(ZoneType::None)) => "industry",
         ZoneType::None => "utility",
         ZoneType::Residential => "residential",
         ZoneType::Commercial => "commercial",
@@ -319,16 +324,10 @@ fn building_details(core: &SimCore, building_id: usize) -> VarDictionary {
         ZoneType::Office => "office",
         ZoneType::Mixed => "mixed",
     };
-    let profile = core
-        .demand
-        .runtime_catalog()
-        .profile_by_runtime_id(building.economy_profile_runtime_id)
-        .map(|profile| profile.id.as_str())
-        .unwrap_or_default();
     vdict! {
         "id": building_id as i64,
         "kind": kind,
-        "profile": profile,
+        "profile": profile.map(|profile| profile.id.as_str()).unwrap_or_default(),
         "position": on_ground(core, Vector2::new(building.center_x, building.center_y), 0.0),
     }
 }

@@ -156,6 +156,9 @@ pub(crate) enum ExplicitServicePlacementRejection {
     ExtractorProfileUnavailable,
     /// The selected field asset references an unsupported or mismatched runtime profile.
     FieldProfileUnavailable,
+    /// The selected private processor's runtime profile is missing, is no processor, or lacks
+    /// workers, inputs, outputs or a timing profile that a site without a zone needs (`ECON-66`).
+    ProcessorProfileUnavailable,
     /// No road frontage near the requested point can accept the building footprint.
     RoadFrontageUnavailable,
     /// The nearest road frontage is a side without a sidewalk (`ROAD-109`).
@@ -745,6 +748,10 @@ pub struct BuildingAllocator {
     production_changes: crate::simulation::core::change_log::IndexChangeLog,
     /// Appearance-only revision; does not invalidate routing or entrance references.
     pub(crate) building_visual_revision: u64,
+    /// The ground's height, metres, under each yard prop part (`MeshPart::yard`, `PARCEL-92`) of a
+    /// building, in its parts' order, by handle bits: read with the lot's paving edges
+    /// (`lot_edges.rs`), for drawing only, never saved.
+    pub(crate) yard_part_ground: HashMap<u64, Box<[f32]>>,
     /// Revision bumped whenever derived building entrance/access data changes.
     pub(crate) entrance_ref_revision: u64,
     /// Derived building entrance/access cache keyed by building index.
@@ -1237,6 +1244,7 @@ impl BuildingAllocator {
             production_revision: 0,
             production_changes: Default::default(),
             building_visual_revision: 0,
+            yard_part_ground: HashMap::new(),
             entrance_ref_revision: 0,
             entrances: Vec::new(),
             walk_ways: Default::default(),
@@ -1612,6 +1620,13 @@ impl BuildingAllocator {
             return 0;
         }
         self.registry.household_capacity(&b.asset_id)
+    }
+
+    /// Whether a family of `building_idx` that passes a higher level's test leaves for a better
+    /// home (`ECON-52`): its building has more than one home. A one-home building rises in place
+    /// with its family instead. O(1).
+    pub(crate) fn families_move_up_from(&self, building_idx: usize) -> bool {
+        self.household_capacity(building_idx) > 1
     }
 
     /// Rolls building `building_idx`'s daily accumulators at its daily phase (`SIM-02-G`): the

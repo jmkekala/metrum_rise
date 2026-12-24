@@ -68,6 +68,12 @@ pub(super) struct EconomyResource {
     /// Reference price for import-only goods that have no producing profile yet.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) import_unit_price_currency: Option<f32>,
+    /// Whether power plants burn this resource; a power profile has exactly one such input.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(super) power_fuel: bool,
+    /// Whether residents are seen visiting the stores that sell this service (`ECON-67`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(super) visits: bool,
 }
 
 /// A vehicle a resource may name as its only carrier; any other word fails the load.
@@ -128,6 +134,9 @@ pub(super) struct EconomyProfile {
     pub(super) critical_threshold_days: f32,
     #[serde(default)]
     pub(super) consumption_rate_per_resident: f32,
+    /// Lowest home level whose residents buy this demand sink's service (1 to `HOME_LEVELS`).
+    #[serde(default = "default_home_level_min")]
+    pub(super) home_level_min: i64,
     #[serde(default)]
     pub(super) starting_inventory_days: f32,
     #[serde(default)]
@@ -156,6 +165,10 @@ impl EconomyProfile {
     pub(super) fn workers_per_hectare(&self) -> f32 {
         self.worker_capacity as f32 * (EXPLICIT_WORK_AREA_BASE_M2 / self.worker_capacity_area_m2)
     }
+}
+
+fn default_home_level_min() -> i64 {
+    1
 }
 
 fn default_worker_capacity_area_m2() -> f32 {

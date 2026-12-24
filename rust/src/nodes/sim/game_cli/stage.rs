@@ -13,6 +13,7 @@
 //! `grow_full` fills the zoned free land with buildings through growth's own execution
 //! (`PARCEL-42`: the land's capacity under today's rules, no demand asked) and `grow_scan`
 //! through growth's own scan, hour after hour (`PARCEL-86`: the mix the land gives);
+//! `{"op":"street"}` commits a street as the road tool does (`ECON-52`: free land beside a city);
 //! `{"op":"zone"}` zones the parcel system's land by frontage lines (`PARCEL-09` round F2) and
 //! `{"op":"place_parcel"}` puts one building on an exact free parcel (`PARCEL-08` round G3);
 //! `{"op":"drag"}`, `{"op":"hover"}`, `{"op":"undo"}` and `{"op":"redo"}` drive the zoning tool
@@ -49,6 +50,7 @@ enum Op {
     FillParking,
     MoveIn,
     Border([f32; 2]),
+    Street(Vec<[f32; 2]>),
     Run(run::RunTo),
     Walk { seconds: f32 },
     DoorWalkers { target: Target, at: Vec<f32>, leaving: walkers::Leaving },
@@ -186,6 +188,15 @@ fn parse(op: &Value) -> Outcome<Op> {
                 .ok_or("border expects \"at\": [X, Z], a road end at the world's edge")?;
             Ok(Op::Border(point))
         }
+        "street" => {
+            known(op, &["points"])?;
+            let points: Vec<[f32; 2]> = op
+                .get("points")
+                .and_then(|points| serde_json::from_value(points.clone()).ok())
+                .filter(|points: &Vec<[f32; 2]>| points.len() >= 2)
+                .ok_or("street expects \"points\": [[X, Z], [X, Z], ...], two or more")?;
+            Ok(Op::Street(points))
+        }
         "zone" => Ok(Op::Zone(parcels::parse_zone(op)?)),
         "place_parcel" => Ok(Op::PlaceParcel(parcels::parse_place(op)?)),
         "drag" | "hover" | "undo" | "redo" => Ok(Op::Gesture(parcels::parse_gesture(op)?)),
@@ -194,7 +205,7 @@ fn parse(op: &Value) -> Outcome<Op> {
             parse(&Value::from(kind))
         }
         other => Err(format!(
-            "unknown op '{other}' (run, walk, door_walkers, yard_walkers, truck, commuter, drive, zone, \
+            "unknown op '{other}' (run, walk, door_walkers, yard_walkers, truck, commuter, drive, street, zone, \
              place_parcel, drag, hover, undo, redo, free_lots, grow_full, grow_scan, \
              fill_parking, bulldoze:I)"
         )
@@ -300,6 +311,14 @@ impl Stage<'_> {
                         self.core.set_border_connection_internal(node as i32);
                     }
                     self.report.push(json!({"op": "border", "node": node}));
+                }
+                Op::Street(points) => {
+                    let line: Vec<_> = (points.iter())
+                        .map(|p| godot::prelude::Vector2::new(p[0], p[1]))
+                        .collect();
+                    crate::nodes::sim::core::street_scene::add_street(self.core, &line)
+                        .map_err(|why| format!("street {points:?}: {why}"))?;
+                    self.report.push(json!({"op": "street", "points": points}));
                 }
                 Op::MoveIn => {
                     let families = crate::nodes::sim::core::street_scene::move_in(self.core);

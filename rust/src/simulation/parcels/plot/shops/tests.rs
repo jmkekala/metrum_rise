@@ -18,7 +18,7 @@ use crate::simulation::parcels::types::Point;
 use crate::simulation::parking::validation::ProofClass;
 
 // id, box low corner, box high corner, door, places, loading door
-type PackRow = (
+pub(in crate::simulation::parcels::plot) type PackRow = (
     &'static str,
     [i64; 2],
     [i64; 2],
@@ -31,7 +31,7 @@ type PackRow = (
 /// the main door, the places (the economy profile's workers) and the loading door, in the need's
 /// frame from the asset's origin, millimetres. Every one fronts `+Z` and its door opens on the
 /// front face.
-pub(super) const PACK: [PackRow; 5] = [
+pub(in crate::simulation::parcels::plot) const PACK: [PackRow; 5] = [
     (
         "barber_1",
         [-5454, 516],
@@ -74,7 +74,7 @@ pub(super) const PACK: [PackRow; 5] = [
     ),
 ];
 
-fn pack_shop(i: usize) -> ShopInputs {
+pub(in crate::simulation::parcels::plot) fn pack_shop(i: usize) -> ShopInputs {
     let (_, lo, hi, door, places, dock) = PACK[i];
     ShopInputs::of(lo, hi, door, places, dock)
 }
@@ -126,6 +126,7 @@ fn corners(r: [i64; 4]) -> [[i64; 2]; 4] {
 fn frame_points(layout: &ShopLayout) -> Vec<[i64; 2]> {
     let mut rects = Vec::new();
     layout.surfaces(&mut rects);
+    layout.recess(&[], &mut rects);
     let mut points = Vec::new();
     for s in &rects {
         points.extend(corners(s.rect));
@@ -176,7 +177,7 @@ pub(in crate::simulation::parcels::plot) fn plot<'a>(
     }
 }
 
-fn on(polygon: &[Point], front: &[bool], shop: &ShopInputs) -> Result<ShopOnLand, ShopRefusal> {
+pub(in crate::simulation::parcels::plot) fn on(polygon: &[Point], front: &[bool], shop: &ShopInputs) -> Result<ShopOnLand, ShopRefusal> {
     plot_shop_on(&plot(polygon, front), shop, &mut RectScratch::default())
 }
 
@@ -249,18 +250,28 @@ pub(in crate::simulation::parcels::plot) fn square(c: [i64; 2], side: f64) -> [i
 // truck, of every place); the car's turning square at its approach always and at a bend over 30
 // degrees; the truck's way one straight line. Shapes leaving `R` on the street side (the gate's
 // leg over the verge) are clipped to `b >= 0`. The box is the model's whole box, stricter than
-// the walls the proof reads.
+// the walls the proof reads, less the recess a bay stands in (`PARCEL-87`).
 pub(super) fn assert_proof_geometry(layout: &ShopLayout) {
     let mut rects = Vec::new();
     layout.surfaces(&mut rects);
+    layout.recess(&[], &mut rects);
     let paving: Vec<[i64; 4]> = rects.iter().map(|s| s.rect).collect();
     let building = layout.building();
+    let structure: Vec<[i64; 4]> = match bay_rect(layout) {
+        Some([b0, _, b1, end]) if end > building[1] => {
+            let [x0, y0, x1, y1] = building;
+            vec![[x0, y0, b0, y1], [b1, y0, x1, y1], [b0, end, b1, y1]]
+        }
+        _ => vec![building],
+    };
     let places: Vec<[i64; 4]> = (0..layout.places()).map(|i| layout.place(i).0).collect();
     let clip = |r: [i64; 4]| [r[0], r[1].max(0), r[2], r[3]];
     let clear = |r: [i64; 4], own: Option<usize>, what: &str| {
         let r = clip(r);
         assert!(covered(r, &paving), "{what} {r:?} leaves the paving");
-        assert!(!overlaps(r, building), "{what} {r:?} meets the building");
+        for wall in &structure {
+            assert!(!overlaps(r, *wall), "{what} {r:?} meets the building");
+        }
         for (k, p) in places.iter().enumerate() {
             assert!(
                 Some(k) == own || !overlaps(r, *p),
@@ -398,6 +409,7 @@ fn assert_layout(layout: &ShopLayout) {
     }
     let mut rects = Vec::new();
     layout.surfaces(&mut rects);
+    layout.recess(&[], &mut rects);
     for (k, s) in rects.iter().enumerate() {
         if s.setback {
             assert_eq!(s.rect[1], 0, "{} off the street line", s.name);
@@ -410,7 +422,7 @@ fn assert_layout(layout: &ShopLayout) {
             assert!(inside, "{} {:?} within 2 m of R's side", s.name, s.rect);
         }
         assert!(
-            s.name == "porch" || !overlaps(s.rect, layout.building()),
+            ["porch", "recess"].contains(&s.name) || !overlaps(s.rect, layout.building()),
             "{} on the building",
             s.name
         );
@@ -740,8 +752,8 @@ fn the_layout_is_made_again_from_its_saved_form_to_the_bit() {
             }
         }
     }
-    // round P13t: the form (3 bytes) after the layout's fields
-    assert_eq!(std::mem::size_of::<ShopLayout>(), 64);
+    // round P13t: the form (3 bytes) after the layout's fields; `PARCEL-87`: the recess
+    assert_eq!(std::mem::size_of::<ShopLayout>(), 68);
     // on a plot: R from the saved site, the pose again
     let land = placed(
         &rectangle(45_000, 50_000),
@@ -889,6 +901,9 @@ fn paved_form(
     let need = layout.need();
     let paving = rects.clone();
     paths.pave(need.origin, layout.building(), &paving, |r| rects.push(r), |_, _| {});
+    let mut recess = Vec::new();
+    layout.recess(&rects[own..], &mut recess);
+    rects.extend(recess.iter().map(|s| s.rect));
     super::super::paved::Paved {
         name,
         rects,
@@ -944,6 +959,127 @@ pub(in crate::simulation::parcels::plot) fn paved_forms(out: &mut Vec<super::sup
                 let name = format!("doors pack {id} form {}", form.index());
                 out.push(paved_form(name, layout, &plot.paths));
             }
+        }
+    }
+}
+
+// The recessed box of the industry recipe's tests with the footprint `rings`, read as a shop.
+fn recessed(rings: Vec<Vec<[f32; 2]>>) -> ShopInputs {
+    use super::super::industry::tests::{recessed_manifest, registered};
+    ShopInputs::read(&registered(recessed_manifest(rings)), 6).expect("served")
+}
+
+/// `PARCEL-87`: a shop's front door in a clear recess has its bay 5 cm before the door at every
+/// rung, own gates and one gate, on the lot proof's geometry; with the recess forced to 0 every
+/// form's layout and site are the same in all but the bay, and the plot gains one surface, the
+/// bay's width of asphalt from the face to the bay's end.
+#[test]
+fn a_shops_front_door_in_a_clear_recess_has_its_bay_at_the_door() {
+    use super::super::court_ladder;
+    use super::super::industry::tests::RECESSED;
+    let shop = recessed(vec![RECESSED.to_vec()]);
+    let recess = 6_000 - DOCK_WALL_CLEARANCE_MM;
+    assert_eq!((shop.dock, shop.recess), (Some([-9_000, -10_000]), recess));
+    let mut at_face = shop.clone();
+    at_face.recess = 0;
+    let mut walks = [0, 0];
+    for form in court_ladder(true).into_iter().flatten() {
+        let [layout, before] = [&shop, &at_face].map(|s| ShopLayout::of_form(s, form).unwrap());
+        walks[usize::from(layout.joined())] += 1;
+        assert_layout(&layout);
+        let door = layout.loading_door().unwrap();
+        assert_eq!(layout.local_mm(door), [-9_000, 4_000 + DOCK_WALL_CLEARANCE_MM], "{form:?}");
+        assert_eq!((layout.need(), layout.lane()), (before.need(), before.lane()), "{form:?}");
+        let [mut rects, mut was] = [Vec::new(), Vec::new()];
+        layout.surfaces(&mut rects);
+        before.surfaces(&mut was);
+        assert_eq!(rects, was, "{form:?}");
+        rects.clear();
+        layout.recess(&[], &mut rects);
+        before.recess(&[], &mut rects);
+        let want = ShopSurface {
+            rect: [door[0] - BAY_WIDTH_MM / 2, layout.front_gap(), door[0] + BAY_WIDTH_MM / 2, door[1]],
+            material: crate::assets::SiteSurfaceMaterial::Asphalt,
+            setback: false,
+            name: "recess",
+        };
+        assert_eq!(rects, [want], "{form:?}");
+        let [mut site, mut old] = [layout.to_site(&shop), before.to_site(&at_face)];
+        let [bay, bay_was] = [&mut site, &mut old].map(|s| s.anchors.pop().expect("the bay"));
+        assert_eq!(bay.anchor_type, AnchorType::LoadingBay);
+        assert!((bay_was.position[2] - bay.position[2] - 5.95).abs() < 1e-5, "{form:?}");
+        assert_eq!(format!("{site:?}"), format!("{old:?}"), "{form:?}: the rest of the site");
+    }
+    assert!(walks[0] > 0 && walks[1] > 0, "{walks:?}");
+    placed(&rectangle(60_000, 60_000), &street_first(4), &shop);
+}
+
+/// `PARCEL-87`: a shop's door behind a wall the bay would meet, behind a wall round the whole
+/// strip or of an asset without a footprint is served at the face, layout and site as before to
+/// the bit (the rule is the industry recipe's, whose tests hold its edges).
+#[test]
+fn a_shops_front_door_behind_a_wall_is_served_at_the_face() {
+    use super::super::industry::tests::RECESSED;
+    let rect = |x0: f32, z0: f32, x1: f32, z1: f32| vec![[x0, z0], [x1, z0], [x1, z1], [x0, z1]];
+    let mut at_face = recessed(vec![RECESSED.to_vec()]);
+    at_face.recess = 0;
+    let before = ShopLayout::make(&at_face);
+    for (name, rings) in [
+        ("a step in the bay", vec![RECESSED.to_vec(), rect(-7.5, 6.0, -7.0, 7.0)]),
+        ("a wall round it all", vec![rect(-15.0, -10.0, 15.0, 10.0)]),
+        ("no footprint", vec![]),
+    ] {
+        let shop = recessed(rings);
+        assert_eq!(shop.recess, 0, "{name}");
+        let layout = ShopLayout::make(&shop);
+        assert_eq!(layout, before, "{name}");
+        let [site, was] = [layout.to_site(&shop), before.to_site(&at_face)];
+        assert_eq!(format!("{site:?}"), format!("{was:?}"), "{name}");
+    }
+}
+
+/// `PARCEL-87`: the recess's paving is cut round the paths that cross it: one across the whole
+/// recess leaves the piece before and the piece behind, one along its end or its face one piece,
+/// one that ends inside it the pieces beside it too, one outside nothing; the pieces and the
+/// paths are apart and cover the recess whole.
+#[test]
+fn the_recess_is_paved_round_the_paths_that_cross_it() {
+    use super::super::industry::tests::RECESSED;
+    let layout = ShopLayout::make(&recessed(vec![RECESSED.to_vec()]));
+    let [a, end] = layout.loading_door().unwrap();
+    let (face, x0, x1) = (layout.front_gap(), a - BAY_WIDTH_MM / 2, a + BAY_WIDTH_MM / 2);
+    let whole = [x0, face, x1, end];
+    let across = [x0 - 5_000, face + 2_000, x1 + 250, face + 3_200];
+    let second = [x0 - 5_000, face + 4_000, x1, face + 5_200];
+    for (name, paths, want) in [
+        ("none", vec![], vec![whole]),
+        ("outside", vec![[x0 - 5_000, face, x0, end]], vec![whole]),
+        ("across", vec![across], vec![[x0, face, x1, across[1]], [x0, across[3], x1, end]]),
+        ("a millimetre before it", vec![[x0, face + 1, x1, end]], vec![[x0, face, x1, face + 1]]),
+        ("along the end", vec![[x0, end - 1_200, x1, end + 9]], vec![[x0, face, x1, end - 1_200]]),
+        (
+            "two",
+            vec![across, second],
+            vec![[x0, face, x1, across[1]], [x0, across[3], x1, second[1]], [x0, second[3], x1, end]],
+        ),
+        (
+            "from the back",
+            vec![[x0 + 900, face + 100, x0 + 2_100, end]],
+            vec![
+                [x0, face, x1, face + 100],
+                [x0, face + 100, x0 + 900, end],
+                [x0 + 2_100, face + 100, x1, end],
+            ],
+        ),
+    ] {
+        let mut out = Vec::new();
+        layout.recess(&paths, &mut out);
+        let got: Vec<[i64; 4]> = out.iter().map(|s| s.rect).collect();
+        assert_eq!(got, want, "{name}");
+        let all = [got, paths].concat();
+        assert!(covered(whole, &all), "{name}");
+        for (i, r) in all.iter().enumerate() {
+            assert!(all[i + 1..].iter().all(|s| !overlaps(*r, *s)), "{name}: {r:?}");
         }
     }
 }

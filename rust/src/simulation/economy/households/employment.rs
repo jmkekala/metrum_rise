@@ -1544,7 +1544,7 @@ fn building_offers_work(building: &Building, profile: &EconomyProfileRuntime) ->
             | EconomyProfileRuntimeKind::Extractor
             | EconomyProfileRuntimeKind::UtilityProducer
             | EconomyProfileRuntimeKind::UtilityProcessor
-    )
+    ) || profile.runs_placed(building.zone_type)
 }
 
 // Whether a workplace's customers are the city's households (`ECON-44`): a store, a service store
@@ -2577,6 +2577,7 @@ mod tests {
                 "wastewater_treatment_basic",
                 "grocery_kiosk",
                 "fuel_station_small",
+                "peat_power_plant_basic",
             ],
             "an office sells to businesses, not to households"
         );

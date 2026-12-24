@@ -41,12 +41,13 @@ pub(crate) fn lod_chain_error(lods: &[super::LodEntry]) -> Result<(), String> {
     Ok(())
 }
 
-const TYPES: [(&str, &str); 7] = [
+const TYPES: [(&str, &str); 8] = [
     ("residential", "Residential"),
     ("commercial", "Commercial"),
     ("industrial", "Industrial"),
     ("extractor", "Resource extractor"),
     ("farm", "Farm"),
+    ("placed_industry", "Placed industry"),
     ("service", "Service / utility"),
     ("explicit", "Other explicitly placed building"),
 ];
@@ -81,7 +82,9 @@ pub(crate) fn kind(data: &Value) -> &'static str {
             _ => "unsupported",
         },
         "explicit" => {
-            if !text(data, "extractor_resource").is_empty()
+            if data["private_business"] == true {
+                "placed_industry"
+            } else if !text(data, "extractor_resource").is_empty()
                 || !text(data, "extractor_area_mode").is_empty()
             {
                 "extractor"
@@ -131,6 +134,7 @@ pub(crate) fn profile_matches(
                     .resource_runtime_id_for_id(resource)
                     .is_some_and(|id| profile.output_port(id).is_some())
         }
+        "placed_industry" => profile.can_run_placed(),
         "service" => utility_service(data).is_some_and(|service| {
             matches!(
                 profile.kind,
@@ -174,8 +178,10 @@ pub(crate) fn describe(data: &Value, catalog: Option<&RuntimeEconomyCatalog>) ->
     let kind = kind(data);
     let zoned = matches!(kind, "residential" | "commercial" | "industrial");
     let utility = kind == "service" && utility_service(data).is_some();
-    let has_profiles =
-        matches!(kind, "commercial" | "industrial" | "extractor" | "farm") || utility;
+    let has_profiles = matches!(
+        kind,
+        "commercial" | "industrial" | "extractor" | "farm" | "placed_industry"
+    ) || utility;
     let mut fields = vec![
         "lot_width_cells",
         "lot_depth_cells",
@@ -482,6 +488,14 @@ pub(crate) fn issues(
             "service_class",
             "extractor_resource",
         ],
+        "placed_industry" => &[
+            "zone_type",
+            "density",
+            "service_class",
+            "extractor_resource",
+            "field_resource",
+            "asset_set",
+        ],
         "service" | "explicit" => &["zone_type", "density"],
         _ => &[],
     };
@@ -540,6 +554,7 @@ pub(crate) fn conversion(data: &Value, target: &str, subtype: &str) -> Result<Va
         "field_resource",
         "field_area_mode",
         "asset_set",
+        "private_business",
     ] {
         candidate[key] = Value::Null;
     }
@@ -566,6 +581,7 @@ pub(crate) fn conversion(data: &Value, target: &str, subtype: &str) -> Result<Va
             candidate["flat_size_m2"] =
                 json!(super::asset::BuildingData::DEFAULT_FARMHOUSE_AREA_M2);
         }
+        "placed_industry" => candidate["private_business"] = json!(true),
         "service" => candidate["service_class"] = json!(subtype),
         _ => {}
     }
@@ -662,6 +678,7 @@ mod tests {
             ("industrial", "food_processor_basic"),
             ("extractor", "coal_mine_basic"),
             ("farm", "grain_farm_basic"),
+            ("placed_industry", "food_processor_basic"),
             ("service", "power_plant_basic"),
         ] {
             let mut document = preset(target, "power");
@@ -704,6 +721,11 @@ mod tests {
             ),
             (
                 "industrial",
+                "food_processor_basic",
+                "Workers: 24 (from the economy profile food_processor_basic)",
+            ),
+            (
+                "placed_industry",
                 "food_processor_basic",
                 "Workers: 24 (from the economy profile food_processor_basic)",
             ),

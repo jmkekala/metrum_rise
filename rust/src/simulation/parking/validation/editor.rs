@@ -156,6 +156,7 @@ pub(crate) fn document_mesh_parts(
                 position: triple(&part["position"], [0.0; 3]),
                 rotation_degrees: triple(&part["rotation_degrees"], [0.0; 3]),
                 scale: part["scale"].as_f64().unwrap_or(1.0) as f32,
+                yard: part["yard"].as_bool().unwrap_or(false),
                 pivot_offset: part
                     .get("pivot_offset")
                     .filter(|v| v.is_array())

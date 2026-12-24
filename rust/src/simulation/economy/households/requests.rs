@@ -10,13 +10,12 @@
 //! hour's draw gives it. The `housing requests`, `restock requests` and `visit requests` queues serve them a few per slot;
 //! a household waits at most once in each.
 
-use super::destinations::{DestinationFold, DestinationFront};
+use super::destinations::{DestinationFold, DestinationFront, STORES};
 use super::metrics::{
     household_demand_profile, household_has_independent_member, household_is_housed,
     household_supply_resource_runtime_id,
 };
 use super::replenishment::{first_eligible_shopper, restock_due, slot_minute};
-use super::service_visits::{personal_services_resource, service_visit_rate};
 use super::worker_shopping::{WORKER_QUEUED, WorkerShift};
 use super::{Household, HouseholdSystem};
 use crate::simulation::buildings::allocator::BuildingAllocator;
@@ -39,15 +38,12 @@ struct PhaseRequests {
     building_count: usize,
     check_interval: u32,
     trigger_days: f32,
-    visit_rate_per_resident: f32,
     // What an adult at work's shift is read from (`ECON-38`).
     minute: u16,
     catalog: Arc<RuntimeEconomyCatalog>,
     tuning: Arc<RuntimeEconomyTuning>,
-    // Whether the hour's destination front lists stores and service stores; `true` before
-    // the hour has one.
+    // Whether the hour's destination front lists stores; `true` before the hour has one.
     stores_listed: bool,
-    services_listed: bool,
 }
 
 impl HouseholdSystem {
@@ -98,7 +94,6 @@ impl HouseholdSystem {
         let tuning = load_runtime_economy_tuning()
             .unwrap_or_else(|err| panic!("could not load built-in economy runtime tuning: {err}"));
         let hour = slot / SLOTS_PER_HOUR;
-        let [stores_listed, services_listed] = self.destinations.listed(hour).unwrap_or([true; 2]);
         PhaseRequests {
             absolute_hour: hour as u32,
             building_count: allocator.buildings.len(),
@@ -108,12 +103,10 @@ impl HouseholdSystem {
                     .household_replenishment_check_interval_hours,
             ),
             trigger_days: household_demand_profile(&catalog).reorder_threshold_days,
-            visit_rate_per_resident: service_visit_rate(&catalog),
             minute: slot_minute(slot),
             catalog,
             tuning,
-            stores_listed,
-            services_listed,
+            stores_listed: self.destinations.lists(hour, STORES),
         }
     }
 
@@ -164,14 +157,7 @@ impl HouseholdSystem {
                 self.wait_for_shopper(household_id);
             }
         }
-        if checks.services_listed {
-            self.request_service_visit(
-                household_id,
-                slot,
-                checks.building_count,
-                checks.visit_rate_per_resident,
-            );
-        }
+        self.request_service_visit(household_id, slot, &checks.catalog, allocator);
     }
 
     /// Lends the destination front for the hour of `slot`, built at once when the hour has
@@ -195,7 +181,6 @@ impl HouseholdSystem {
             catalog,
             topology: &self.destination_topology,
             supplies: household_supply_resource_runtime_id(catalog),
-            services: personal_services_resource(catalog),
             parking,
         };
         self.destinations.take_front(slot / SLOTS_PER_HOUR, &fold)
@@ -237,7 +222,6 @@ impl HouseholdSystem {
             catalog: &catalog,
             topology: &self.destination_topology,
             supplies: household_supply_resource_runtime_id(&catalog),
-            services: personal_services_resource(&catalog),
             parking,
         };
         self.destinations.advance(slot, &fold);

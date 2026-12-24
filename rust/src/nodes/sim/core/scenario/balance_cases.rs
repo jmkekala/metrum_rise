@@ -595,7 +595,7 @@ fn place_producer(scenario: &mut GrowthScenario, mine: bool, hectares: f32, x: f
     owner
 }
 
-fn verify_accounting(report: &GrowthReport) {
+pub(super) fn verify_accounting(report: &GrowthReport) {
     assert!(report.max_city_cash_residual() < 0.1, "{report}");
     assert!(report.max_business_cash_residual() < 0.1, "{report}");
     assert!(report.max_household_cash_residual() < 0.1, "{report}");
@@ -1957,13 +1957,59 @@ fn city_hour_totals_continue_identically_after_a_mid_hour_save_load() {
     );
     // The town is full by then: no arrival is still on its way.
     source.run_days(10);
+    let source = assert_city_hours_continue_after_reload(source, "city-hour");
+    assert!(source.core.households.electricity_hour.dispatch > 0.0);
+    assert!(source.core.households.service_sales.gross_revenue > 0.0);
+}
+
+// `ECON-67`: a whole town whose personal services only homes of level 2 and higher buy. Every
+// other home stands at level 2; its families are the ones the hourly pool prices, the census
+// funds the barbers on them, and a save in mid-hour continues identically.
+#[test]
+fn a_town_with_a_gated_service_continues_identically_after_a_mid_hour_save_load() {
+    use crate::simulation::economy::definitions::{
+        TestEconomy, load_runtime_economy_catalog, stand_on_test_economy,
+    };
+    stand_on_test_economy(TestEconomy::GatedPersonalServices);
+    let mut source = GrowthScenario::starter_town();
+    // As above, nobody is on the way when the town saves.
+    source.run_days(8);
+    let homes = source.core.allocator.buildings.iter_mut();
+    for home in homes
+        .filter(|building| building.zone_type == ZoneType::Residential && building.occupancy > 0)
+        .step_by(2)
+    {
+        home.level = 2;
+    }
+    // The vacancy lists are kept by level.
+    source.core.allocator.rebuild_zone_index();
+    source.run_days(2);
+    let source = assert_city_hours_continue_after_reload(source, "gated-service");
+    let catalog = load_runtime_economy_catalog().unwrap();
+    let service = catalog.resource_runtime_id_for_id("personal_services").unwrap();
+    assert_eq!(catalog.home_class_min(service), 1);
+    let sales = &source.core.households.service_sales;
+    let [all, upper, _] = sales.residents;
+    assert!(0 < upper && upper < all, "{upper} of {all} residents");
+    // What the hour sold is at most what the upper homes ask for: 0.10 a resident a day at 20.
+    let gross = sales.gross_by_resource[usize::from(service) - 1];
+    assert_eq!(gross, sales.gross_by_class[1]);
+    assert!(0.0 < gross && gross <= upper as f32 * 2.0 / 24.0 + 1e-3, "{gross}");
+}
+
+// Saves `source` in mid-hour, loads it into a fresh town and compares the hour's totals, the
+// sales pool and the cash and meters they move every frame for three hours. Returns the source.
+fn assert_city_hours_continue_after_reload(
+    mut source: GrowthScenario,
+    name: &str,
+) -> GrowthScenario {
     // Save with the hour's totals part-folded by the phases that already ran (`SIM-02-I`).
     while !(10..=50).contains(&(source.core.time.minute_of_day % 60)) {
         source.core.step_frame(FRAME_DT_S);
     }
     assert!(source.core.households.electricity_hour.demand_kwh > 0.0);
     let path = std::env::temp_dir().join(format!(
-        "metrum-city-hour-continuation-{}.sqlite",
+        "metrum-{name}-continuation-{}.sqlite",
         std::process::id()
     ));
     source
@@ -1996,8 +2042,7 @@ fn city_hour_totals_continue_identically_after_a_mid_hour_save_load() {
         source.core.step_frame(FRAME_DT_S);
         loaded.core.step_frame(FRAME_DT_S);
     }
-    assert!(source.core.households.electricity_hour.dispatch > 0.0);
-    assert!(source.core.households.service_sales.gross_revenue > 0.0);
+    source
 }
 
 // The hourly city totals, the sales pool and the cash and meters they move, bit for bit.
@@ -2013,13 +2058,13 @@ fn assert_city_hour_identical(left: &SimCore, right: &SimCore) {
             e.capacity_kwh.to_bits(),
             e.coal_burned_kg.to_bits(),
             e.coal_stock_kg.to_bits(),
-            u64::from(s.residents),
             u64::from(s.gross_revenue.to_bits()),
-            u64::from(s.hour_residents),
             s.hour_collected.to_bits(),
             h.coal_inventory_kg.to_bits(),
             h.day_totals.coal_consumed_kg.to_bits(),
         ];
+        bits.extend(s.residents.iter().chain(&s.hour_residents).map(|&n| u64::from(n)));
+        bits.extend(s.gross_by_class.iter().map(|v| u64::from(v.to_bits())));
         for values in [
             &s.gross_by_resource,
             &s.capacity_by_resource,
@@ -2388,6 +2433,84 @@ fn starter_producer_restocks_and_pays_workers_from_sales(mine: bool) {
         (all.sales - all.local_sales - all.export_sales).abs() < 0.1,
         "{report}"
     );
+}
+
+// Registers `test:peat_works`: the coal mine's building on the peat field's profile
+// (`ECON-51`), until a pack binds one.
+fn register_peat_works(core: &mut SimCore) {
+    let mine = "kuopio-test:building.industrial.coal_mine_1";
+    let mut manifest = core.allocator.registry.get(mine).unwrap().manifest.clone();
+    manifest.asset_id = "peat_works".to_owned();
+    let building = manifest.building.as_mut().unwrap();
+    building.economy_profile = Some("peat_field_basic".into());
+    building.extractor.as_mut().unwrap().resource = "peat".into();
+    core.allocator
+        .registry
+        .register("test", manifest, String::new());
+}
+
+/// `ECON-51` round PT-2: with no plant that burns peat a 60 ha field sells every load outside,
+/// its reserve falls by what it dug, the pit mask shows it, and the town saves the same bytes
+/// after a load.
+#[test]
+fn a_peat_field_exports_its_peat_and_saves_the_same_bytes() {
+    use super::save_cases::{assert_same_bytes, save};
+    const WORLD_M: f32 = 4096.0;
+    let mut scenario = GrowthScenario::starter_town_in_world(WORLD_M);
+    let core = &mut scenario.core;
+    register_peat_works(core);
+    let revision = core.get_coal_pit_overlay_revision_internal();
+    place_work_area_site(
+        core,
+        "test:peat_works",
+        Some(DepositKind::Peat),
+        60.0,
+        -1900.0,
+    );
+    // Both masks show the field, and the revision they share tells the renderer.
+    for bounds in [
+        core.get_coal_pit_overlay_world_bounds_internal(),
+        core.get_peat_field_overlay_world_bounds_internal(),
+    ] {
+        assert_ne!(bounds, godot::prelude::Vector4::ZERO);
+    }
+    assert_ne!(core.get_coal_pit_overlay_revision_internal(), revision);
+    let report = scenario.run_diagnosed_days(20);
+    verify_accounting(&report);
+    let trade = report.business_cash_flow("peat_field_basic", usize::MAX);
+    let site = &scenario.core.resource_extraction.sites()[0];
+    eprintln!(
+        "PEAT FIELD 20 days: dug {} of {} kg, exported {:.2}, payroll {:.2}, inputs {:.2}, cash change {:.2}",
+        site.extracted_units,
+        site.total_reserve_units,
+        trade.export_sales,
+        trade.payroll,
+        trade.input_purchases,
+        trade.operating_cash_change
+    );
+    assert!(trade.export_sales > 0.0 && trade.payroll > 0.0, "{report}");
+    assert_eq!(trade.local_sales, 0.0, "{report}");
+    assert!(
+        trade.export_sales <= f64::from(site.extracted_units) * 0.04 + 0.1,
+        "no more is sold than dug: {report}"
+    );
+    let path = |name: &str| {
+        std::env::temp_dir().join(format!("metrum-peat-{name}-{}.sqlite", std::process::id()))
+    };
+    let (first, second) = (path("first"), path("second"));
+    save(&mut scenario.core, &first);
+    let mut loaded = GrowthScenario::starter_town_in_world(WORLD_M);
+    register_peat_works(&mut loaded.core);
+    loaded
+        .core
+        .load_game_internal(first.to_str().unwrap())
+        .unwrap();
+    loaded.core.time.speed_multiplier = scenario.core.time.speed_multiplier;
+    save(&mut loaded.core, &second);
+    assert_same_bytes(&first, &second, "the save of the peat town loaded from it");
+    for path in [first, second] {
+        std::fs::remove_file(path).unwrap();
+    }
 }
 
 #[test]

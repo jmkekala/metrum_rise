@@ -193,9 +193,9 @@ pub(crate) struct DailyBudgetLedgerEntry {
     pub(crate) power_unmet: f64,
     /// Local electricity coverage ratio in `0.0..=1.0`.
     pub(crate) power_coverage: f64,
-    /// Coal inventory currently held by city power providers.
+    /// Fuel kg, coal and peat together, held by city power providers at the latest dispatch.
     pub(crate) coal_inventory: f64,
-    /// Estimated coal units consumed by city power providers during the day.
+    /// Fuel kg, coal and peat together, burned by city power providers during the day.
     pub(crate) coal_consumed: f64,
     /// City fuel/input cost attributable to electricity providers.
     pub(crate) electricity_fuel_cost: f64,
@@ -429,7 +429,9 @@ fn daily_city_flow_work_bucket(
         ZoneType::Industrial => Some(DailyCityFlowWorkBucket::Industrial),
         _ => {
             let profile = profile?;
-            if profile_kind_uses_explicit_work_area(profile.kind) {
+            if profile_kind_uses_explicit_work_area(profile.kind)
+                || profile.runs_placed(building_zone)
+            {
                 Some(DailyCityFlowWorkBucket::Industrial)
             } else if matches!(
                 profile.kind,
@@ -830,7 +832,7 @@ impl SimCore {
         }
     }
 
-    // Coal stock at the latest dispatch, coal burned, power-plant and all city-service input
+    // Fuel stock at the latest dispatch, fuel burned, power-plant and all city-service input
     // purchases of the last closed day; each posts as it happens (`SIM-02-G`). O(1).
     fn city_service_daily_input_summary(&self) -> (f64, f64, f64, f64) {
         let inputs = self.allocator.last_city_input_day;

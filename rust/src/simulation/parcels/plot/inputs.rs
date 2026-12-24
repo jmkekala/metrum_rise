@@ -71,7 +71,9 @@ impl HouseInputs {
         let ff = front.map(f64::from);
         // input 1: the box
         let (mut lo, mut hi) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
-        for [[x0, z0], [x1, z1]] in manifest.mesh_parts.iter().filter_map(structure_footprint) {
+        // a yard prop of an authored lot (`PARCEL-92`) is no part of the building
+        let parts = manifest.mesh_parts.iter().filter(|part| !part.yard);
+        for [[x0, z0], [x1, z1]] in parts.filter_map(structure_footprint) {
             for p in [[x0, z0], [x0, z1], [x1, z1], [x1, z0]] {
                 let q = turn(ff, p.map(f64::from));
                 for c in 0..2 {

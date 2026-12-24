@@ -352,3 +352,75 @@ fn a_factory_whose_aisle_falls_in_a_t_mouth_takes_one_gate() {
         Some("Site(DrivewayAtJunction)")
     );
 }
+
+/// `PARCEL-93`: a factory whose loading door stands in a clear recess of its front face, placed
+/// on flat industrial land at every rung of its ladder (own gates and one gate): the game's dock
+/// proof accepts the bay the recipe moved in to the door, with every place and way as on any
+/// generated plot (`check_generated_plot`).
+#[test]
+fn a_recessed_front_docks_bay_is_proven_at_every_rung() {
+    use crate::assets::AnchorType;
+    use crate::simulation::parcels::plot::court_ladder;
+    use crate::simulation::parcels::plot::industry::tests::{RECESSED, recessed_manifest};
+    const FACTORY: &str = "test:factory_test";
+    for form in court_ladder(true).into_iter().flatten() {
+        let mut core = slope_street(Vector2::ZERO, MACHINERY);
+        let manifest = recessed_manifest(vec![RECESSED.to_vec()]);
+        core.allocator.registry.register("test", manifest, String::new());
+        let force = super::Forced {
+            only: Some((form.walk(), form.step())),
+            ..Default::default()
+        };
+        let index = place_generated(&mut core, FACTORY, LandUse::IndustrialLow, force)
+            .unwrap_or_else(|why| panic!("{form:?}: {why}"));
+        check_generated_plot(&core, index, &format!("{form:?}"));
+        let site = core.allocator.site_of(index).unwrap();
+        let bays: Vec<_> = (site.anchors.iter())
+            .filter(|a| a.anchor_type == AnchorType::LoadingBay)
+            .collect();
+        assert_eq!(bays.len(), 1, "{form:?}");
+        // its far end 5 cm before the door, which stands 6 m behind the face
+        let far = bays[0].position[2] + bays[0].forward[2] * 8.0;
+        assert!((far - 4.05).abs() < 1e-4, "{form:?}: {far}");
+    }
+}
+
+/// `PARCEL-93`: the recessed dock is proven wherever the factory stands, not by the luck of the
+/// `f32` rounding that lays the bay over the wall it is flush with: on both sides of a straight
+/// and of a turned street, five places along each, at the origin and 8.6 km out along both axes
+/// (a world of 18 km, where a coordinate's step is 1 mm): 40 poses, of which 20 lost the dock with
+/// no clearance.
+#[test]
+fn a_recessed_front_dock_is_proven_at_every_pose() {
+    use crate::nodes::sim::core::street_scene::{add_street, blank_world_of, place_kind_at};
+    use crate::simulation::parcels::plot::industry::tests::{RECESSED, recessed_manifest};
+    let mut refused = Vec::new();
+    for (world_m, far) in [(1_024.0, 0.0), (18_176.0, 8_600.0)] {
+        for angle in [0.0f32, 0.3] {
+            for side in [1.0f32, -1.0] {
+                for k in 0..5 {
+                    let mut core = blank_world_of(world_m, |_| {});
+                    let manifest = recessed_manifest(vec![RECESSED.to_vec()]);
+                    core.allocator.registry.register("test", manifest, String::new());
+                    let (centre, dir) = (Vector2::new(far, far), Vector2::from_angle(angle));
+                    add_street(&mut core, &[centre - dir * 80.0, centre + dir * 80.0])
+                        .expect("the street");
+                    let along = 3.37 * k as f32;
+                    let name = format!("{far} m, {angle} rad, side {side}, {along} m along");
+                    let index = place_kind_at(&mut core, "test:factory_test", 0, along, side, None)
+                        .unwrap_or_else(|why| panic!("{name}: {why}"));
+                    let proof = crate::simulation::parking::lots::lot_proof(
+                        &core.allocator,
+                        index,
+                        &core.region_graph,
+                        &core.transit_network.roadbed,
+                    );
+                    if proof.docks.len() != 1 || !proof.dock_issues.is_empty() {
+                        refused.push((name, proof.dock_issues));
+                    }
+                }
+            }
+        }
+    }
+    assert!(refused.is_empty(), "{} poses: {refused:#?}", refused.len());
+}

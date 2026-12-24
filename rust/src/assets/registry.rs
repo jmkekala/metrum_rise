@@ -95,6 +95,12 @@ pub struct AssetRegistry {
     /// The qualified ids of yard props (`[prop.yard]`, `PARCEL-13` round P13x), sorted: a house's
     /// back-yard props are drawn from them by index ([`Self::yard_kinds`]).
     yard_props: std::collections::BTreeSet<String>,
+    /// The qualified ids of lot props (`[[prop.yard.use]]`, `PARCEL-92`), sorted: never a
+    /// house's, drawn after the yard props by index.
+    lot_props: std::collections::BTreeSet<String>,
+    /// The lot props' `use` rows by set, each set's sorted by slot, rank, asset id and row
+    /// ([`Self::index_lot_uses`]).
+    lot_uses: std::collections::BTreeMap<String, Vec<crate::assets::LotUse>>,
 }
 
 /// Level-change pool key for assets outside any upgrade family.
@@ -244,11 +250,15 @@ impl AssetRegistry {
         } else {
             self.line_props.remove(&qid);
         }
-        if manifest.prop_yard().is_some() {
-            self.yard_props.insert(qid.clone());
-        } else {
-            self.yard_props.remove(&qid);
-        }
+        let was = (self.yard_props.remove(&qid), self.lot_props.remove(&qid));
+        let now = manifest.prop_yard().map(|yard| yard.is_lot_prop());
+        match now {
+            Some(false) => self.yard_props.insert(qid.clone()),
+            Some(true) => self.lot_props.insert(qid.clone()),
+            None => false,
+        };
+        // a lot prop's index follows the houses' props
+        let reindex = was.1 || now == Some(true) || was.0 != (now == Some(false));
 
         // The walk plan is solved once per asset here, never per building (`PARK-40`).
         let ways = crate::simulation::buildings::walk_plan::asset_ways(&manifest);
@@ -273,6 +283,9 @@ impl AssetRegistry {
         // P13e2), from the walls above.
         entry.plots = crate::simulation::parcels::plot::AssetPlots::read(&entry);
         self.entries.insert(qid, entry);
+        if reindex {
+            self.index_lot_uses();
+        }
     }
 
     /// Returns the qualified ID of the next upgrade tier for the given asset, or `None`.
@@ -411,6 +424,30 @@ impl AssetRegistry {
         self.is_resource_extractor_asset(qualified_id) || self.is_field_producer_asset(qualified_id)
     }
 
+    /// Returns whether the asset is a processor the player places and a private owner runs
+    /// (`ECON-66`). It has no drawn area, so [`Self::is_industry_area_asset`] leaves it out.
+    pub fn is_placed_business_asset(&self, qualified_id: &str) -> bool {
+        self.entries
+            .get(qualified_id)
+            .and_then(|entry| entry.manifest.building.as_ref())
+            .is_some_and(|building| building.private_business)
+    }
+
+    /// What the player draws for an asset of the Industry menu, and the resource it yields there:
+    /// `("extractor", resource)` for a mine's area, `("field", resource)` for a farm's, and
+    /// `("none", "")` for a placed business ([`Self::is_placed_business_asset`]); `None` for an
+    /// asset the menu does not hold. O(1).
+    pub fn industry_area_kind(&self, qualified_id: &str) -> Option<(&'static str, &str)> {
+        if self.is_placed_business_asset(qualified_id) {
+            return Some(("none", ""));
+        }
+        if !self.is_industry_area_asset(qualified_id) {
+            return None;
+        }
+        (self.extractor_resource(qualified_id).map(|resource| ("extractor", resource)))
+            .or_else(|| (self.field_resource(qualified_id)).map(|resource| ("field", resource)))
+    }
+
     /// Returns whether the asset is an explicitly placed city-service building.
     pub fn is_city_service_asset(&self, qualified_id: &str) -> bool {
         self.entries
@@ -493,6 +530,8 @@ impl AssetRegistry {
         self.unfamilied_tiers.clear();
         self.line_props.clear();
         self.yard_props.clear();
+        self.lot_props.clear();
+        self.lot_uses.clear();
     }
 
     /// The fence family a generated industrial plot's border is laid from (`docs/parcels.md`
@@ -521,14 +560,48 @@ impl AssetRegistry {
     }
 
     /// The registered yard props (`docs/parcels.md` section 21.33, round P13x), by qualified id,
-    /// sorted: a house's props name one by its index here (the rows' piece code). Every one is
-    /// valid: an invalid `[prop.yard]` refuses its manifest. O(1) to start.
+    /// sorted, the houses' first and the lot props (`PARCEL-92`) after them: a plot's props name
+    /// one by its index here (the rows' piece code). Every one is valid: an invalid
+    /// `[prop.yard]` refuses its manifest. O(1) to start.
     pub(crate) fn yard_prop_ids(&self) -> impl Iterator<Item = &str> {
-        self.yard_props.iter().map(String::as_str)
+        (self.yard_props.iter().chain(&self.lot_props)).map(String::as_str)
     }
 
-    /// The plan's numbers of the registered yard props, in [`Self::yard_prop_ids`]' order,
-    /// written into `out` (cleared): no allocation once `out` has grown. O(yard props).
+    /// Whether a prop of a house's back yard is registered, and whether a lot prop is. O(1).
+    pub(crate) fn holds_yard_props(&self) -> (bool, bool) {
+        (!self.yard_props.is_empty(), !self.lot_props.is_empty())
+    }
+
+    /// The `use` rows of the lot props of the buildings' set `set`, sorted by slot, rank, asset
+    /// id and row; empty for a set no prop names. O(log sets).
+    pub(crate) fn lot_uses(&self, set: &str) -> &[crate::assets::LotUse] {
+        self.lot_uses.get(set).map_or(&[], Vec::as_slice)
+    }
+
+    // Reads the lot props' `use` rows again: run where a yard prop came, went or changed, so the
+    // indices past the houses' props hold. O(r log r) for the r rows of every lot prop.
+    fn index_lot_uses(&mut self) {
+        self.lot_uses.clear();
+        for (index, id) in self.lot_props.iter().enumerate() {
+            let Ok(prop) = u8::try_from(self.yard_props.len() + index) else {
+                break;
+            };
+            let Some(yard) = self.entries.get(id).and_then(|e| e.manifest.prop_yard()) else {
+                continue;
+            };
+            for row in &yard.uses {
+                (self.lot_uses.entry(row.set.clone()).or_default())
+                    .push(row.plan_row(prop, yard.kind()));
+            }
+        }
+        // stable: a prop's rows of one slot and rank keep the manifest's order
+        for rows in self.lot_uses.values_mut() {
+            rows.sort_by_key(|u| (u.slot, u.rank, u.prop));
+        }
+    }
+
+    /// The plan's numbers of the houses' yard props (no lot prop), in [`Self::yard_prop_ids`]'
+    /// order, written into `out` (cleared): no allocation once `out` has grown. O(yard props).
     pub(crate) fn yard_kinds(&self, out: &mut Vec<crate::assets::YardKind>) {
         out.clear();
         for id in &self.yard_props {
@@ -617,6 +690,8 @@ mod tests {
                 field: None,
                 yard_hedge: None,
                 yard_planting: Vec::new(),
+                private_business: false,
+                yard_set: None,
                 corner_side: None,
             }),
             prop: None,

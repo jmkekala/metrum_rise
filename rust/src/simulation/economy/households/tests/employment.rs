@@ -126,7 +126,7 @@ fn failed_expansion_retains_the_input_backing_of_a_local_funded_operation() {
         .replace("unit_price_currency = 12.0", "unit_price_currency = 30.0")
         .replace("\"packaged_food\"", "\"premium_food\"");
     let ordinary = recipe.replace("food_processor_basic", "ordinary_processor");
-    let resource = "[[resources]]\nid = \"premium_food\"\nquantity_unit = \"kg\"\nshipment_batch_kg = 50.0\nruntime_id = 19\nimport_unit_price_currency = 30.0\n";
+    let resource = "[[resources]]\nid = \"premium_food\"\nquantity_unit = \"kg\"\nshipment_batch_kg = 50.0\nruntime_id = 20\nimport_unit_price_currency = 30.0\n";
     let catalog = compile_test_catalog(&format!(
         "{authored}\n{resource}\n{cheap}\n{premium}\n{ordinary}"
     ))
@@ -1024,7 +1024,7 @@ fn household_and_business_customers_share_output_and_exact_recipe_activity() {
         );
     // The extra outside feed preserves the main recipe's mass balance while allowing a
     // business customer to buy the same resource that households consume.
-    let feed = "[[resources]]\nid = \"mixed_feed\"\nquantity_unit = \"kg\"\nshipment_batch_kg = 10.0\nruntime_id = 19\nimport_unit_price_currency = 0.01\n";
+    let feed = "[[resources]]\nid = \"mixed_feed\"\nquantity_unit = \"kg\"\nshipment_batch_kg = 10.0\nruntime_id = 20\nimport_unit_price_currency = 0.01\n";
     let catalog = compile_test_catalog(&format!("{authored}\n{feed}\n{recipe}\n[[profiles.inputs]]\nresource = \"mixed_feed\"\nunits_per_day = 180.0\n")).unwrap();
     let tuning = load_runtime_economy_tuning().unwrap();
     let policy = crate::simulation::economy::fiscal::CityFiscalPolicy::from_runtime_tuning(&tuning);
@@ -1519,7 +1519,7 @@ fn mutually_financed_local_recipes_close_without_an_import_funded_seed() {
         .replace("food_processor_basic", "cycle_b")
         .replace("unit_price_currency = 12.0", "unit_price_currency = 30.0");
     // The outside feed balances the 180 kg exported from the cycle; no recipe creates mass.
-    let feed = "[[resources]]\nid = \"cycle_feed\"\nquantity_unit = \"kg\"\nshipment_batch_kg = 10.0\nruntime_id = 19\nimport_unit_price_currency = 0.01\n";
+    let feed = "[[resources]]\nid = \"cycle_feed\"\nquantity_unit = \"kg\"\nshipment_batch_kg = 10.0\nruntime_id = 20\nimport_unit_price_currency = 0.01\n";
     let a = format!("{a}\n[[profiles.inputs]]\nresource = \"cycle_feed\"\nunits_per_day = 180.0\n");
     let catalog = compile_test_catalog(&format!("{authored}\n{feed}\n{a}\n{b}")).unwrap();
     let mut tuning = (*load_runtime_economy_tuning().unwrap()).clone();
@@ -2800,7 +2800,7 @@ fn consumer_market_uses_each_familys_income_instead_of_wallet_balance() {
     families[1].budget = 1_000_000.0;
     let buyers = |families: &[Household],
                   policy: &crate::simulation::economy::fiscal::CityFiscalPolicy| {
-        affordable_consumer_residents(families, &allocator, &catalog, &tuning, policy, 100_000.0)
+        affordable_consumer_residents(families, &allocator, &catalog, &tuning, policy, 100_000.0)[0]
     };
     // ECON-25: the second family's unemployment benefit funds part of its basket, its savings
     // none of it.
@@ -2852,7 +2852,7 @@ fn consumer_market_reserves_transfers_once_and_counts_the_unemployment_benefit()
         ..Default::default()
     };
     let buyers = |families: &[Household], treasury| {
-        affordable_consumer_residents(families, &allocator, &catalog, &tuning, &policy, treasury)
+        affordable_consumer_residents(families, &allocator, &catalog, &tuning, &policy, treasury)[0]
     };
     assert_eq!(buyers(&[pensioner.clone(), pensioner.clone()], 100.0), 1.0);
     assert_eq!(buyers(&[pensioner.clone(), pensioner.clone()], 0.0), 0.0);
@@ -2917,7 +2917,7 @@ fn census_budgets_record_the_shopping_wageless_adults_will_fund() {
     let mut customers = ConsumerBudgets::default();
     customers.reset(&families, &allocator, &catalog, &tuning, &policy, 100_000.0);
     let jobless =
-        affordable_consumer_residents(&families[..1], &allocator, &catalog, &tuning, &policy, 1e5);
+        affordable_consumer_residents(&families[..1], &allocator, &catalog, &tuning, &policy, 1e5)[0];
     assert!(jobless > 0.0 && jobless < 2.0, "{jobless}");
     assert!((customers.affordable_residents() - (3.0 + jobless)).abs() < 1e-9);
     assert!((customers.unfunded_wageless_residents() - (5.0 - jobless)).abs() < 1e-9);
@@ -2955,7 +2955,7 @@ fn a_jobless_adults_census_budget_is_the_benefit_paid_less_its_bills() {
             &tuning,
             &policy,
             &mut treasury,
-            |index, _, spending| out[index] = spending,
+            |index, _, _, spending| out[index] = spending,
         );
         out
     };
@@ -3010,7 +3010,7 @@ fn consumer_reservations_keep_family_money_quantities_and_exact_rollback_separat
     customers.reset(&families, &allocator, &catalog, &tuning, &policy, 100_000.0);
     assert_eq!(
         customers.affordable_residents(),
-        affordable_consumer_residents(&families, &allocator, &catalog, &tuning, &policy, 100_000.0)
+        affordable_consumer_residents(&families, &allocator, &catalog, &tuning, &policy, 100_000.0)[0]
     );
     assert_eq!(
         customers.available(1, resource, 1.0),
@@ -3816,7 +3816,7 @@ fn benchmark_consumer_income_forecast() {
         for round in 0..12 {
             let start = Instant::now();
             households.recount_every_household(black_box(&agents), &allocator);
-            let buyers = affordable_consumer_residents(
+            let [buyers, ..] = affordable_consumer_residents(
                 &households.households,
                 &allocator,
                 &catalog,

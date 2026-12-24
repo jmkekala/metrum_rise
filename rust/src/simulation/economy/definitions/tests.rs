@@ -178,6 +178,73 @@ fn a_batch_above_the_carriers_payload_names_its_resource() {
     }
 }
 
+/// A power plant burns the one fuel its profile names (`ECON-51`): two fuels, none, or an amount
+/// of zero fail the load by the profile's name.
+#[test]
+fn a_power_profile_has_exactly_one_fuel_input() {
+    let catalog = super::load_runtime_economy_catalog().unwrap();
+    let fuel = |id: &str| {
+        let fuel = catalog.profile_for_id(id).unwrap().power_fuel?;
+        catalog.resource_id_for_runtime_id(fuel)
+    };
+    assert_eq!(fuel("power_plant_basic"), Some("coal"));
+    assert_eq!(fuel("peat_power_plant_basic"), Some("peat"));
+    // The steel mill takes coal as a material.
+    for id in ["steel_mill_basic", "water_plant_basic"] {
+        assert_eq!(fuel(id), None, "{id}");
+    }
+    for (id, inputs, valid) in [
+        ("power_plant_basic", &[("coal", 10_800.0), ("machinery", 4.0)][..], true),
+        ("power_plant_basic", &[("peat", 24_000.0)], true),
+        ("power_plant_basic", &[("coal", 10_800.0), ("peat", 24_000.0)], false),
+        ("peat_power_plant_basic", &[("peat", 24_000.0), ("coal", 0.0)], false),
+        ("peat_power_plant_basic", &[("machinery", 4.0)], false),
+        ("peat_power_plant_basic", &[("peat", 0.0)], false),
+    ] {
+        let mut data: super::schema::ProfilesFile =
+            toml::from_str(include_str!("../../../../../economy/profiles.toml")).unwrap();
+        let profile = data.profiles.iter_mut().find(|p| p.id == id).unwrap();
+        let mut port = profile.inputs[0].clone();
+        profile.inputs = inputs
+            .iter()
+            .map(|&(resource, units)| {
+                port.resource = resource.to_owned();
+                port.units_per_day = units;
+                port.clone()
+            })
+            .collect();
+        let compiled = super::runtime_compile::compile_runtime_catalog(
+            &data.profiles,
+            &data.resources,
+            &data.runtime_tuning,
+        );
+        match compiled {
+            Ok(_) => assert!(valid, "{id}: {inputs:?}"),
+            Err(error) => {
+                let named = error.contains(&format!("profile '{id}'")) && error.contains("power_fuel");
+                assert!(!valid && named, "{id}: {error}");
+            }
+        }
+    }
+}
+
+/// Bought fuel a kWh: a resource without an import price costs its seller's price at the outside
+/// multiplier, so peat costs 0.050 and coal 0.05625 (`ECON-51`).
+#[test]
+fn bought_peat_costs_a_twentieth_a_kilowatt_hour() {
+    let catalog = super::load_runtime_economy_catalog().unwrap();
+    let tuning = super::load_runtime_economy_tuning().unwrap();
+    for (id, expected) in [("power_plant_basic", 0.05625), ("peat_power_plant_basic", 0.05)] {
+        let plant = catalog.profile_for_id(id).unwrap();
+        let fuel = plant.power_fuel.unwrap();
+        let kg_per_kwh =
+            plant.input_port(fuel).unwrap().units_per_day / plant.base_rate_units_per_day;
+        let price = catalog.unit_price_for_resource(fuel).unwrap();
+        let bought = kg_per_kwh * price * tuning.owa_import_price_multiplier;
+        assert!((bought - expected).abs() < 1e-6, "{id}: {bought}");
+    }
+}
+
 #[test]
 fn only_a_water_or_sewage_plant_is_staffed_by_load() {
     let catalog = super::load_runtime_economy_catalog().unwrap();
@@ -389,6 +456,7 @@ fn a_business_service_input_compiles_out_of_the_physical_inputs() {
             ("pulp_mill_basic", 9.0),
             ("paper_mill_small", 4.0),
             ("furniture_factory_basic", 3.5),
+            ("components_factory_basic", 4.0),
         ]
     );
 }
@@ -471,4 +539,107 @@ fn one_shifts_crew_is_the_crew_over_the_schedules_shifts() {
         assert_eq!(crew(id), (1, catalog.profile_for_id(id).unwrap().worker_capacity), "{id}");
         assert_eq!(least(id), 1, "{id}");
     }
+}
+
+// `ECON-67`: the level compiles onto the profile and its resource; every shipped sink is bought
+// by every home.
+#[test]
+fn a_demand_sinks_home_level_compiles_onto_its_resource() {
+    let catalog = super::compile_test_catalog(&super::gated_service_town_source()).unwrap();
+    let leisure = catalog.resource_runtime_id_for_id("leisure").unwrap();
+    assert_eq!(catalog.profile_for_id("leisure_demand").unwrap().home_level_min, 2);
+    assert_eq!(catalog.home_class_min(leisure), 1);
+    let shipped = super::load_runtime_economy_catalog().unwrap();
+    assert!(shipped.all_profiles().iter().all(|profile| profile.home_level_min == 1));
+    assert!((1..=shipped.resource_count() as u16).all(|id| shipped.home_class_min(id) == 0));
+}
+
+// `ECON-67`, the load failures: each message names the profile and the rule.
+#[test]
+fn a_home_level_fails_the_load_where_the_rules_refuse_it() {
+    let town = super::gated_service_town_source();
+    let edit = |from: &str, to: &str| {
+        assert_eq!(town.matches(from).count(), 1, "{from}");
+        town.replace(from, to)
+    };
+    let supplies = "id = \"basic_household_demand\"\n";
+    let shop = "id = \"leisure_shop\"\n";
+    let gate = "home_level_min = 2\n";
+    let sink = |resource: &str, level: u8| {
+        format!(
+            "{town}
+[[profiles]]
+id = \"second_demand\"
+display_name = \"Second\"
+kind = \"demand_sink\"
+consumption_rate_per_resident = 0.1
+home_level_min = {level}
+
+[[profiles.inputs]]
+resource = \"{resource}\"
+units_per_day = 1.0
+"
+        )
+    };
+    for (source, expected) in [
+        (edit(gate, "home_level_min = 0\n"), "profile 'leisure_demand'.home_level_min must be 1 to 3"),
+        (edit(gate, "home_level_min = 4\n"), "profile 'leisure_demand'.home_level_min must be 1 to 3"),
+        (edit(gate, "home_level_min = -1\n"), "profile 'leisure_demand'.home_level_min must be 1 to 3"),
+        (
+            edit(supplies, &format!("{supplies}{gate}")),
+            "profile 'basic_household_demand'.home_level_min above 1 requires",
+        ),
+        (
+            edit(shop, &format!("{shop}{gate}")),
+            "profile 'leisure_shop'.home_level_min above 1 requires a demand sink",
+        ),
+        (
+            sink("household_supplies", 2),
+            "profile 'second_demand'.home_level_min above 1 requires a service, and 'household_supplies'",
+        ),
+        (
+            sink("leisure", 3),
+            "profiles 'leisure_demand' and 'second_demand' consume 'leisure' with different",
+        ),
+    ] {
+        let Err(error) = super::compile_test_catalog(&source) else {
+            panic!("must fail the load: {expected}");
+        };
+        assert!(error.contains(expected), "{error}");
+    }
+    assert!(super::compile_test_catalog(&sink("leisure", 2)).is_ok(), "equal levels agree");
+}
+
+// `ECON-67`: the flag names the services residents are seen visiting; a home class's rate sums
+// those it buys. The shipped catalog has personal services alone, for every home.
+#[test]
+fn the_visits_flag_compiles_onto_the_services_and_the_home_classes_rates() {
+    let visited = |catalog: &super::RuntimeEconomyCatalog| -> Vec<(String, usize, f32)> {
+        catalog
+            .visited_services()
+            .iter()
+            .map(|service| {
+                let id = catalog.resource_id_for_runtime_id(service.resource).unwrap();
+                (id.to_owned(), service.home_class_min, service.rate_per_resident)
+            })
+            .collect()
+    };
+    let shipped = super::load_runtime_economy_catalog().unwrap();
+    let personal = ("personal_services".to_owned(), 0, 0.1);
+    assert_eq!(visited(&shipped), std::slice::from_ref(&personal));
+    assert_eq!([0, 1, 2].map(|class| shipped.visit_rate(class)), [0.1; 3]);
+
+    let source = super::gated_service_town_source();
+    let town = super::compile_test_catalog(&source).unwrap();
+    assert_eq!(visited(&town), [personal, ("leisure".to_owned(), 1, 0.2)]);
+    let both = 0.1_f32 + 0.2;
+    assert_eq!([0, 1, 2].map(|class| town.visit_rate(class)), [0.1, both, both]);
+
+    let supplies = "id = \"household_supplies\"\nquantity_unit = \"kg\"\n";
+    assert_eq!(source.matches(supplies).count(), 1);
+    let flagged = source.replace(supplies, &format!("{supplies}visits = true\n"));
+    let Err(error) = super::compile_test_catalog(&flagged) else {
+        panic!("a visited good must fail the load");
+    };
+    assert!(error.contains("resource 'household_supplies'.visits requires a service"), "{error}");
 }

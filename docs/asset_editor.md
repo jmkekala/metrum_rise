@@ -1385,13 +1385,18 @@ variant), and the stream node draws them through a fourth parked-style layer
   pixels, a veil of the tile's coverage.
 - Yard props (round P13x, [21.33](parcels.md#2133-as-built-round-p13x)): a prop asset with a
   `[prop.yard]` block (`footprint` in plan metres, `front` when one side faces the house,
-  `variants`, `[prop.yard.cutout]` for a net; under 4 m along every axis) stands in a house's
-  back yard. Drafted from a model's facts by `metrum-asset yard-draft <pack> <model folder>
-  [--front]`, checked by `metrum-asset check` (an invalid block refused with its message, the
+  `variants`, `[prop.yard.cutout]` for a net; under 13 m along every axis) stands in a house's
+  back yard, or on a shop's lot when it has `[[prop.yard.use]]` rows (`PARCEL-92`: `set`, `slot`
+  of `island`, `drive_mouth`, `court_side` or `street_corner`, `levels`, `share`, `count`, `rank`;
+  a building names a set of its own with `yard_set`). `end_m` states its far cut and `tiers_m`
+  the starts of its further tiers. `yard = true` on a building's `[[mesh_parts]]` marks a part
+  that is a yard prop: off the level pad, drawn on the ground under it
+  ([parcels](parcels.md#215-the-buildings-manifest-contract)). Drafted from a model's facts by `metrum-asset yard-draft <pack> <model folder>
+  [--front] [--use SET:SLOT]...`, checked by `metrum-asset check` (an invalid block refused with its message, the
   footprint inside the plan, `LOD0` within `bounding_size_m`). The catalogue lists the props
   after the fence's pieces from code 16 (the registry's yard props by id); the same layer
   and bridge draw them, their tiers starting where the prop's greatest extent covers 512 and 256
-  pixels and ending where it covers 2. A pack's share archive carries each colour's albedo.
+  pixels and ending where it covers 2 (or at `tiers_m`, `end_m` and 1,871 m). A pack's share archive carries each colour's albedo.
 
 ### Yard Hedges
 
@@ -2622,8 +2627,9 @@ V1 inspector and viewport contract:
      editor's service subtype order, unknown classes after them by name;
   3. `Parking lots`: explicit buildings of service class `parking`;
   4. `Resource extractor · <resource>` (an explicit `[building.extractor]`), then
-     `Farm · <resource>` (an explicit `[building.field]`); an explicit building's kind follows
-     the editor's authoring precedence: extractor, field, service class, plain explicit;
+     `Farm · <resource>` (an explicit `[building.field]`), then `Placed industry`
+     (`private_business`, `ECON-66`); an explicit building's kind follows the editor's authoring
+     precedence: placed industry, extractor, field, service class, plain explicit;
   5. `Other explicit buildings`, then `Props · <category>`, `Vehicles`, `Characters` and a
      fallback `Other assets`.
 - Members of one upgrade family (the same `asset_set`) in one pack and group form one row, named
@@ -2651,7 +2657,7 @@ V1 inspector and viewport contract:
   names without an asset that no pack fills, each as a greyed, non-selectable `(0)` row in group
   order: each built-in zoning profile's zone and density, each service subtype the editor
   creates that an executable economy profile serves (by the editor's own profile test; today
-  power, water and wastewater), parking lots, and each resource an executable extractor or field
+  power, water and wastewater), parking lots, placed industry, and each resource an executable extractor or field
   economy profile produces. A subtype without gameplay (police, fire, ...) is never listed as
   missing, though a pack's assets of it still show in their group. Other explicit buildings, props, vehicles and characters have no such list and never
   appear there. A group with any asset in any pack is not missing, even if no level-1 asset
@@ -3090,10 +3096,11 @@ Optional fields:
   an anchor's `street` is read by nothing, and an asset that declares `corner_side` is kept out
   of growth on parcels
 - `service_class`: enum, one of `none`, `police`, `fire`, `healthcare`, `education`, `power`, `water`, `waste`, `transit`, `parks`, `government`; default `none`. Non-`none` service classes are valid only for `placement_mode = "explicit"` in baseline `v1`.
-- `economy_profile`: reference to an authored economy profile. Utility service assets require a resolved utility profile; the starter mappings are `power -> power_plant_basic`, `water -> water_plant_basic`, and `waste -> wastewater_treatment_basic` (`waste` is the asset-side service class for sewage treatment). Ordinary zoned commercial service assets such as barbers and pharmacies select reusable commercial profiles such as `personal_service_small` or `health_essentials_small`; they do not set `service_class` or define barber/pharmacy-specific economy fields.
+- `economy_profile`: reference to an authored economy profile. Utility service assets require a resolved utility profile; the starter mappings are `power -> power_plant_basic` or `peat_power_plant_basic`, `water -> water_plant_basic`, and `waste -> wastewater_treatment_basic` (`waste` is the asset-side service class for sewage treatment). Ordinary zoned commercial service assets such as barbers and pharmacies select reusable commercial profiles such as `personal_service_small` or `health_essentials_small`; they do not set `service_class` or define barber/pharmacy-specific economy fields.
 - The incoming small Machinery factory uses `placement_mode = "zoned_private"`, `zone_type = "industrial"`, `density = "low"`, `level = 1`, and `economy_profile = "machinery_factory_basic"`. Leave `service_class`, field and extractor metadata unset. Choose lot dimensions that fit the mesh; provide the usual `entrance/main` and freight-capable road access/site anchors. The profile supplies four jobs and consumes 12 Steel, 4 Metals and 2 Machinery per day to produce 42 Machinery (40 net). No factory-specific script or new asset schema is needed. Steel/Metals/Machinery imports work before upstream assets exist; see [`economy.md`](economy.md#machinery-upkeep-econ-09).
 - `[building.extractor]`: optional explicit extraction contract with `resource` and `area_mode = "player_polygon"`.
 - `[building.field]`: optional explicit agricultural field contract with `resource` and `area_mode = "player_polygon"`; the economy profile must be a `field_producer` that outputs the same resource, and its authored daily output is interpreted per 10,000 m2 of committed field area.
+- `private_business`: boolean, default `false` (`ECON-66`). A processor the player places and a private owner runs as a grown factory is run; it has no drawn area. The editor's asset type `Placed industry` sets it and offers the processor profiles that can run placed; export writes the key only when it is set and refuses any other profile. Choosing another type clears it.
 - Field/extractor economy profiles use `worker_capacity_area_m2` for staffing independently of hectare-based output. It defaults to 10,000 m2; the grain farm uses one worker per 100,000 m2. The economy editor exposes this as “Area for Worker Capacity (m²)”.
 - `min_zone_width_cells`, `min_zone_depth_cells`: retired keys of the old zoning (`PARCEL-12`),
   still parsed so an older manifest loads and read by nothing
@@ -3254,6 +3261,10 @@ Building rules:
 - `placement_mode = "explicit"` may export either `[building.extractor]` or `[building.field]`, but not both.
 - Explicit extractor assets require an `economy_profile` that resolves to an `extractor` profile outputting the same resource.
 - Explicit field assets require an `economy_profile` that resolves to a `field_producer` profile outputting the same resource.
+- `private_business = true` requires `placement_mode = "explicit"` and an `economy_profile`, and
+  forbids `[building.extractor]`, `[building.field]`, `service_class` and `asset_set`. The profile
+  must resolve to a `processor` with workers, inputs, outputs and both timing profiles; placing the
+  building checks that.
 - Exactly one `[[anchors]]` entry with `type = "entrance"` and `name = "main"` is required.
 - `[building].frontage_forward` defines the asset-local frontage direction used by building
   placement, rendering, and entrance-cache derivation. Older assets that omit it fall back first to
@@ -3804,7 +3815,7 @@ Existing validation is reused wherever it exists; "new" marks what must be writt
 | The LOD chain starts at 0 and is contiguous; a zoned building has four tiers | `authoring::lod_chain_error`; tier count new |
 | Each part's bounds import, and the part fits its lot | `import_building_bounds`; the fit rule is new in Rust, moved from `_mesh_part_fits_in_lot` so the editor and the check share it (`CODE-36`) |
 | Every scheme texture decodes and every scheme names a material each tier has | `colour_dependencies`, `BuildingAppearance::validate`, `colour_material_error` |
-| A level-1 asset is a spawn candidate of its zoning profile; a higher level has a level below it with the same zone, density and lot cells | `stocked_zone_profiles` (the allocator's filter); the level rule is new, from the registry's upgrade rule |
+| A level-1 asset is a spawn candidate of its zoning profile, and so is a home of level 2 or 3 while families wait for one (`ECON-52`); a higher level has a level below it with the same zone, density and lot cells | `stocked_zone_profiles` (the allocator's filter); the level rule is new, from the registry's upgrade rule |
 | Door sanity, from the ledger sidecar: every `entrance` and `service` door's `height_m` in 2.0–2.6, `width_m` in 0.7–6.0, threshold `y` in 0–1.5 (`vehicle`, `balcony` and `store` doors are not sized: amended 2026-11-20); `entrance/main` within 0.5 m of the `main` door in plan, and a ledger sidecar without a main door fails, since the draft refuses one | new |
 | Triangles per tier within the ceilings of [Tiers](buildings.md#tiers), from each `.glb` index count | new; a warning, since the models validator owns this gate |
 | A workplace (an `economy_profile`, or an older asset's `worker_capacity`) has a parking anchor | new; a warning: a draft has none until the owner adds them (Q3) |
@@ -4046,7 +4057,7 @@ screen-size LOD policy and staged package publisher. The shipped contract is:
 - With no document open, a welcome screen offers New asset and Browse asset library; File retains Open Draft.
   There is no dummy building, visible lot, inspector, validation count or automatic modal;
   document-only menu actions are disabled. Cancelling creation/open leaves the welcome state intact.
-- New asset asks for Residential, Commercial, Industrial, Resource extractor, Farm,
+- New asset asks for Residential, Commercial, Industrial, Resource extractor, Farm, Placed industry,
   Service/utility (with subtype), or Other explicitly placed building, then name, destination
   pack and optional model. These are presets of existing Rust contracts, not runtime categories.
   Unsupported asset classes and unimplemented simulation options are not offered.
