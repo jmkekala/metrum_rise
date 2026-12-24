@@ -319,7 +319,7 @@ export METRUM_ROUND=$ARTIFACTS    # the round's folder (or --round DIR on every 
 
 | Command | Example | Does |
 |---|---|---|
-| `build --wt WT --tag T [--what bins,so,test] [--debug]` | `build --wt $ARTIFACTS/wt-ctl --tag ctl --what bins,test` | A release build through the build slot (shared `.timing.lock`) copied to `bin/T/`: every `[[bin]]`, `libmetrum_rise.so`, the library test executable as `lib-test`. `bin/T/build.json`: commit, changed `rust/` paths, SHA-256 per file, its `profile` and `needs_worktree`. `--debug` copies the worktree's warm debug profile instead (`PARCEL-09` round V1: a round's own stills without a quarter of an hour's release build; slower to run, never a timing side) |
+| `build --wt WT --tag T [--what bins,so,test] [--profile release\|quick\|debug]` | `build --wt $ARTIFACTS/wt-ctl --tag ctl --what bins,test` | A release build through the build slot (then the shared `.timing.lock`) copied to `bin/T/`: every `[[bin]]`, `libmetrum_rise.so`, the library test executable as `lib-test`. `bin/T/build.json`: commit, changed `rust/` paths, SHA-256 per file, its `profile` and `needs_worktree`. `--profile quick` (`TOOLS-75`): release code in 16 codegen units, for `SIM-02` runs, scenes, stills, editor jobs and any other city run: a fraction of the build time, the same results bit for bit ([record](simulation.md#quick-builds-tools-75)). Only a release build is timed: `./run.sh --timing`, `perf_contract.py`, `sim02_gate.py perf07`, `stream_benchmark.py run\|series` and `graded_drag_probe.py --timing` read the codegen units from the file and refuse any other. `--profile debug` (or `--debug`) copies the worktree's warm debug profile (`PARCEL-09` round V1: a round's own stills; slower to run) |
 | `worktree new NAME --from REF [--branch B]` | `worktree new wt-ctl --from dev` | A worktree in the round's folder, LFS files checked out, `godot/.godot` filled by a headless import in a throwaway profile (`TOOLS-51`); `worktree import WT` repeats the import alone |
 | `worktree rebase WT [--onto REF]` | `worktree rebase $ARTIFACTS/wt --onto dev` | The worktree's branch replayed onto REF (default dev) with `git replay`, the branch moved and the worktree reset to it: `git rebase` refuses while the LFS files show as changed (the checkout's noise), and `git stash` is not used. Refused with any other uncommitted change; a conflict changes nothing |
 | `packs copy [NAME...] [--to DIR]` | `packs copy kuopio` | The player's packs copied, read only and without `.git`, to the round's `mods/`; beside each copy `NAME.source.json`, the commit it came from (read with `git --no-optional-locks`) |
@@ -340,7 +340,7 @@ export METRUM_ROUND=$ARTIFACTS    # the round's folder (or --round DIR on every 
 | `digest worst LOG\|DIR... [--scan]` | `digest worst $ARTIFACTS/timing-F` | Each `PERF-07` day's worst-frame lists; `--scan` one line per day |
 | `digest spread SESSION\|DIR...` | `digest spread $ARTIFACTS/timing-F` | The same-binary run-to-run spread of `PERF-07` day figures over timing sessions' `session.json` (a cached day counts once) |
 | `digest sim02 CTL BR` | `digest sim02 recorded sim02-br` | `SIM-02` day fingerprints side by side, `same` or `moved`; a side is an artefact folder, a recorded file or `recorded` |
-| `locks` | `locks` | Who holds and who waits on `.gate.lock`, `.run.lock`, `.timing.lock` and the build slots (shared or exclusive), with each process's age and command |
+| `locks` | `locks` | Who holds and who waits on `.gate.lock`, `.run.lock`, `.timing.lock`, the build slots and the suite lock (shared or exclusive), with each process's age and command |
 | `clean WT [--force] [--target-only]`, `clean --bins DIR` | `clean $ARTIFACTS/wt-ctl` | Removes a worktree unless a kept test executable needs it |
 | `stills shoot JOB [--only S] [--sides T] [--by side\|lot\|scene] [--dry-run] [--untimed]` | `stills shoot $ARTIFACTS/jobs/l3.json` | Each side's scenes and views from its own `metrum-game`, then every save of a side in one Godot launch ([stills](#stills)); then the sheets. `--untimed` (round P13x): each launch holds `.timing.lock` shared and unpinned, for a round beside a player or another round's builds; the images are the same, the launch times no record |
 | `stills sheet NAME [--by side\|lot\|scene]` | `stills sheet l3 --by lot` | Labelled sheets, `INDEX.txt` and phone JPEGs of a shoot |
@@ -379,8 +379,8 @@ knows its locks, so a chain never orders them by hand:
 
 | Kind | Fields | Runs |
 |---|---|---|
-| `build` | `wt`, `tag`, `what` | `tools/game.py build` |
-| `clippy` | `wt` | `cargo clippy --all-targets` through the build slot, shared `.timing.lock`; the note counts warnings |
+| `build` | `wt`, `tag`, `what`, `profile` (default `release`; `quick` for city runs) | `tools/game.py build` |
+| `clippy` | `wt` | `cargo clippy --all-targets` through the build slot, which takes the shared `.timing.lock` itself once it has a slot (a waiting build holds nothing, `TOOLS-75`); the note counts warnings |
 | `gate` | `wt`, `import` (default on) | the isolated import, then `.gate.lock` and exclusive `.timing.lock`, no displays, `METRUM_SKIP_GODOT_IMPORT_REPAIR=1`, `./run.sh --test`; the note is the gate's digest (the import's line only when the import failed) |
 | `sim02` | `tag` or `binary`, `checks`, `artifacts`, `wt` | `sim02_gate.py` under `.run.lock`, then shared `.timing.lock` |
 | `compare` | `args` | `tools/game.py compare ...` |

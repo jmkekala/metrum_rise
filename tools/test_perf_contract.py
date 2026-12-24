@@ -222,7 +222,7 @@ class ContractTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             binary = root / "contract-tests"
-            binary.write_bytes(b"test binary")
+            binary.write_bytes(b"test binary metrum_rise.0f-cgu.0")
             artifacts = root / "artifacts"
             with patch.object(perf_contract, "run_test", side_effect=run_test_side_effect), \
                     patch.object(perf_contract.subprocess, "check_output",

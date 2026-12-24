@@ -100,7 +100,9 @@ class LockOrderTests(Temp):
                     self.assertEqual(order.count(".timing.lock"), 1, label)
         self.assertEqual(seen["gate"], [".gate.lock", ".timing.lock"])
         self.assertEqual(seen["sim02"], [".run.lock", ".timing.lock"])
-        self.assertEqual(seen["clippy"], [".timing.lock"])
+        # The build slot takes the timing lock after its slot: a waiting build holds nothing (`TOOLS-75`).
+        self.assertEqual(seen["clippy"], [])
+        self.assertEqual(game.slot(self.machine, ["build"]), [str(self.machine.build_slot), "cargo", "build"])
         gate = game.Chain(file, self.machine).steps[2].plan()
         self.assertEqual([label for label, *_ in gate], ["import", "gate"])
         self.assertIn("-x", gate[1][1])
@@ -718,7 +720,8 @@ class BuildTests(Temp):
         # A fake cargo that writes where the profile it is given puts its files.
         bin_dir = self.temp / "path"
         script(bin_dir / "cargo", """\
-            profile=debug; for a in "$@"; do [ "$a" = --release ] && profile=release; done
+            profile=debug; last=
+            for a in "$@"; do [ "$a" = --release ] && profile=release; [ "$last" = --profile ] && profile=$a; last=$a; done
             mkdir -p target/$profile
             echo "game $profile" > target/$profile/metrum-game; echo "lib $profile" > target/$profile/libmetrum_rise.so
             """)
@@ -727,6 +730,9 @@ class BuildTests(Temp):
         try:
             status, out, err = run_main(["build", "--round", str(self.round), "--wt", str(wt), "--tag", "dbg",
                                          "--what", "bins,so", "--debug"], self.machine)
+            quick = [run_main(["build", "--round", str(self.round), "--wt", str(wt), "--tag", "city", "--what", what,
+                               "--profile", profile], self.machine)[0]
+                     for what, profile in (("bins,so", "quick"), ("bins", "release"), ("bins", "fast"))]
         finally:
             os.environ["PATH"] = path
         self.assertEqual(status, game.OK, err)
@@ -734,6 +740,12 @@ class BuildTests(Temp):
         self.assertEqual(record["profile"], "debug")
         self.assertEqual((self.round / "bin/dbg/metrum-game").read_text(), "game debug\n")
         self.assertEqual((self.round / "bin/dbg/libmetrum_rise.so").read_text(), "lib debug\n")
+        # `TOOLS-75`: a quick build's tag built again in release lists no quick file as its own.
+        self.assertEqual(quick[:2], [game.OK, game.OK])
+        self.assertNotEqual(quick[2], game.OK)
+        record = json.loads((self.round / "bin/city/build.json").read_text())
+        self.assertEqual((record["profile"], sorted(record["files"])), ("release", ["metrum-game"]))
+        self.assertEqual((self.round / "bin/city/metrum-game").read_text(), "game release\n")
 
 
 class CleanTests(Temp):

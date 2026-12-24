@@ -1726,7 +1726,8 @@ closed to F; docs, tools, tests and Godot need no timing. The rule cannot see a 
 an R path that also runs per frame; R's component comparison is the net for it. Since `CODE-39`
 release builds are one codegen unit, so code added elsewhere (tests included) no longer moves
 another module's inlining; a release library test build (deps built) takes about 15.5 min
-instead of 4 ([record](#release-codegen-units-code-39)).
+instead of 4 ([record](#release-codegen-units-code-39)); runs that are not timed use a
+[quick build](#quick-builds-tools-75).
 
 **Prepare before the locks.** The runner generates or verifies every snapshot each binary needs
 (baseline, fiscal and K22 commit cities) before the timed phase, then runs the prepares again: a
@@ -1913,6 +1914,48 @@ two targets one after the other, so a release run grows from about 32 to about 4
 one-unit build's peak (6.5 GB without debug info) is below the 16 units' here but close to a
 7 GB macOS runner's memory: try the workflow on a test branch (as `release.md` describes)
 before this reaches `main`.
+
+### Quick builds (`TOOLS-75`)
+
+One unit exists to keep timings comparable; a run that is not timed does not need it. The Cargo
+profile `quick` (`rust/Cargo.toml`) is the release profile with 16 codegen units, built into
+`target/quick`.
+
+| Profile | Used for |
+| --- | --- |
+| `release` | everything timed (`./run.sh --timing`, `perf_contract.py`, `sim02_gate.py perf07`, Criterion, the rendered benchmarks) and the players' builds |
+| `quick` | `SIM-02` envelope and determinism runs, `compare sim02`, `record sim02`, scenes, stills, editor jobs and other city runs |
+| `test` / debug | the test suite and the gate |
+
+`tools/game.py build --profile quick` builds it and `build.json` names the profile. The timing
+tools refuse any file that is not a release build before they run anything (`require_release` in
+`tools/perf_contract.py`): they read the crate's codegen unit names from the file's debug
+information, one unit for a release build, so a renamed or copied file is refused too. That also
+refuses a release build from before `CODE-39`. `cargo bench` builds its own benchmarks in release;
+only an explicit `--profile quick` on that command line would time a quick one.
+
+**Measured** (2026-12-24, fresh, one boot, nothing else building; one run each after a one-line
+edit with dependencies built; peak anonymous memory of the build's scope):
+
+| | `release` | `quick` |
+| --- | --- | --- |
+| Library and both tools | 413 s, 12.8 GB | 116 s, 11.3 GB |
+| Library test build | 921 s, 24.6 GB | 234 s, 21.7 GB |
+| 30k day at 1x, frames' sum (two runs) | 99.2, 101.1 s | 100.1, 100.4 s |
+| 30k day at 32x, frames' sum (two runs) | 10.04, 10.03 s | 10.13, 10.21 s |
+
+The results are equal bit for bit: `SIM-02` 56 of 56 days (10k and 30k, both workloads) between
+the two and against the recorded days, the determinism check on both, and the timed 30k days' end
+records.
+
+**The build slot covers compiling only.** A whole suite (`cargo nextest run` without a filter)
+given to the machine's build slot script is built in the slot and then runs under a suite lock
+of its own, so two suites never run side by side and a build may run beside one. That run cannot
+compile: a source edited after the build fails it. A filtered test run keeps the slot to its end.
+Every build takes its slot first and the shared timing lock second, so a waiting build holds
+nothing. Measured in the same session, 4394 tests, no failure in either run: the suite 671 s
+alone and 713 s beside a quick library test build, which took 488 instead of 234 s; the pair
+713 s, one after the other 905 s.
 
 ### Parking frame and load acceptance (`PARK-02`)
 
