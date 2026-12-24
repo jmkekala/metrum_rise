@@ -1579,13 +1579,33 @@ impl SimCore {
     }
 
     // The road surface compiled at load, as the first setup compiles it: a site solve on a
-    // stale surface is refused uncached. The free lots' site solves and business doors it
-    // warmed (`PERF-38`) went with the zoning lots (`PARCEL-12` round Z2a1); free parcels are
-    // solved by the first growth hour, as before.
+    // stale surface is refused uncached. Then the free parcels (`PERF-38`, `PERF-45`): the scan
+    // the hour's zone slots run keeps their site solves, and the doors of the business assets it
+    // prefers are derived, so the first hour after a load finds both kept as a later hour does.
     fn warm_loaded_site_feasibility(&mut self) {
         self.transit_network
             .roadbed
             .compile_dirty(&self.region_graph);
+        let parcels = (!self.parcels.in_job()).then_some(&self.parcels);
+        let candidates = self.allocator.collect_demand_spawn_candidates_by_use(
+            self.config.zone_cell_m,
+            &self.zone_profiles,
+            &self.region_graph,
+            self.demand.runtime_catalog(),
+            &[],
+            crate::simulation::buildings::allocator::BuildingSiteEnvironment {
+                road_surface: &self.transit_network.roadbed,
+                terrain: &self.heightmap,
+                parcels,
+            },
+        );
+        self.demand.warm_free_land_doors(
+            &candidates,
+            &self.allocator,
+            parcels,
+            &self.transit_network,
+            &self.region_graph,
+        );
     }
 
     // A finished census whose book no planning pass has prepared since the census started is

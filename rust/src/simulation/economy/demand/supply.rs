@@ -1483,6 +1483,7 @@ impl<'a> SiteSupply<'a> {
             market.market(),
             prices,
             self.tuning.owa_export_price_multiplier,
+            u32::MAX,
             self,
         )
     }
