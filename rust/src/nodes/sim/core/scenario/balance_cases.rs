@@ -2459,6 +2459,7 @@ fn a_peat_field_exports_its_peat_and_saves_the_same_bytes() {
     let mut scenario = GrowthScenario::starter_town_in_world(WORLD_M);
     let core = &mut scenario.core;
     register_peat_works(core);
+    let revision = core.get_coal_pit_overlay_revision_internal();
     place_work_area_site(
         core,
         "test:peat_works",
@@ -2466,10 +2467,14 @@ fn a_peat_field_exports_its_peat_and_saves_the_same_bytes() {
         60.0,
         -1900.0,
     );
-    assert_ne!(
+    // Both masks show the field, and the revision they share tells the renderer.
+    for bounds in [
         core.get_coal_pit_overlay_world_bounds_internal(),
-        godot::prelude::Vector4::ZERO
-    );
+        core.get_peat_field_overlay_world_bounds_internal(),
+    ] {
+        assert_ne!(bounds, godot::prelude::Vector4::ZERO);
+    }
+    assert_ne!(core.get_coal_pit_overlay_revision_internal(), revision);
     let report = scenario.run_diagnosed_days(20);
     verify_accounting(&report);
     let trade = report.business_cash_flow("peat_field_basic", usize::MAX);

@@ -382,6 +382,24 @@ impl SimulationNode {
             .get_agriculture_field_overlay_data_internal()
     }
 
+    /// Returns committed peat fields as a high-resolution RG8 mask, two bytes a texel: red is the
+    /// coverage (read it filtered), green the field's slot, 1 to 255 and 0 for no field (read it
+    /// unfiltered). It changes with [`Self::get_coal_pit_overlay_revision`].
+    #[func]
+    pub fn get_peat_field_overlay_data(&self) -> PackedByteArray {
+        self.lock_core().get_peat_field_overlay_data_internal()
+    }
+
+    /// Returns the strips of the committed peat fields, 256 rows of four floats, one row a slot
+    /// of the mask (row 0 and unused rows zeros): normal x, normal z, offset, and the length of
+    /// the field's longest side in metres. `dot(xz, normal) - offset` is the distance from that
+    /// side into the field. Fields after the 255th share slot 255 and its row.
+    #[func]
+    pub fn get_peat_field_overlay_strip_table(&self) -> PackedFloat32Array {
+        self.lock_core()
+            .get_peat_field_overlay_strip_table_internal()
+    }
+
     /// Returns the pixel dimensions of the committed coal extraction mask.
     #[func]
     pub fn get_coal_pit_overlay_size(&self) -> Vector2 {
@@ -393,6 +411,12 @@ impl SimulationNode {
     pub fn get_agriculture_field_overlay_size(&self) -> Vector2 {
         self.lock_core()
             .get_agriculture_field_overlay_size_internal()
+    }
+
+    /// Returns the pixel dimensions of the committed peat field mask.
+    #[func]
+    pub fn get_peat_field_overlay_size(&self) -> Vector2 {
+        self.lock_core().get_peat_field_overlay_size_internal()
     }
 
     /// Returns `(min_x, min_z, width, height)` for the committed coal extraction mask.
@@ -409,7 +433,14 @@ impl SimulationNode {
             .get_agriculture_field_overlay_world_bounds_internal()
     }
 
-    /// Returns a monotonic revision for committed coal extraction polygon visuals, from the
+    /// Returns `(min_x, min_z, width, height)` for the committed peat field mask.
+    #[func]
+    pub fn get_peat_field_overlay_world_bounds(&self) -> Vector4 {
+        self.lock_core()
+            .get_peat_field_overlay_world_bounds_internal()
+    }
+
+    /// Returns a monotonic revision for committed coal and peat extraction visuals, from the
     /// published per-frame values (`CODE-26`): never the core lock.
     #[func]
     pub fn get_coal_pit_overlay_revision(&self) -> i64 {
