@@ -31,6 +31,41 @@ impl ParkingSystem {
         result
     }
 
+    /// Who hosts each place of `building`'s door's list, in the list's order.
+    pub(crate) fn listed_sources(&self, building: u64) -> Vec<PlaceSource> {
+        self.candidates
+            .get(&building)
+            .into_iter()
+            .flat_map(|list| &list.entries)
+            .filter_map(|entry| self.source_of(entry.place))
+            .collect()
+    }
+
+    /// Who hosts `place`.
+    pub(crate) fn source_of(&self, place: Handle<Place>) -> Option<PlaceSource> {
+        self.place_handles.resolve(place).map(|p| self.places.source[p])
+    }
+
+    /// Stands a car of no household on the free `place` and returns it.
+    pub(crate) fn occupy_for_test(&mut self, place: Handle<Place>) -> Handle<Vehicle> {
+        self.vehicles.push(Vehicle {
+            home: [0.0; 2],
+            home_building: u64::MAX,
+            owner: u64::MAX,
+            borrower: Handle::NONE,
+            moving: false,
+            retired_places: [Handle::NONE; 3],
+            place: Handle::NONE,
+            reserved: Handle::NONE,
+            model: 0,
+            colour: 0,
+        });
+        self.vehicle_handles.register_appended(self.vehicles.len());
+        let car = self.vehicle_handles.handle(self.vehicles.len() - 1);
+        assert!(self.occupy(car, place));
+        car
+    }
+
     /// Bitwise digest of every place row's source, activity and geometry, in source and
     /// identity order, independent of dense row order: the product a lot-proof refactor must
     /// keep (`PARK-19`). O(places log places), test builds only.

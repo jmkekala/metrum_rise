@@ -1,0 +1,106 @@
+asset_id = "building.industrial.furniture_factory_1"
+display_name = "Furniture Factory"
+thumbnail = "thumbnail.webp"
+
+[building]
+window_brightness = 3
+placement_mode = "zoned_private"
+zone_type = "industrial"
+density = "low"
+lot_width_cells = 5
+lot_depth_cells = 4
+frontage_forward = [0, 0, 1]
+level = 1
+economy_profile = "furniture_factory_basic"
+
+[[mesh_parts]]
+name = "huonekalutehdas_lautaverhous_lod0.glb"
+position = [0, 0, -6.26]
+rotation_degrees = [0, 0, 0]
+scale = 1
+pivot_offset = [0, 0, 0]
+footprint = [
+    [[-22.74, -13.16], [19.26, -13.16], [19.26, -3.16], [19.11, -3.16], [19.11, -13.01], [13.26, -13.01], [13.26, 1.84], [-4.64, 1.84], [-4.64, 3.44], [-8.84, 3.44], [-8.84, 1.84], [-11.74, 1.84], [-11.74, 12.84], [-22.74, 12.84]],
+]
+
+[[mesh_parts.lods]]
+file = "huonekalutehdas_lautaverhous_lod0.glb"
+distance_min_m = 0
+distance_max_m = 35
+
+[[mesh_parts.lods]]
+file = "huonekalutehdas_lautaverhous_lod1.glb"
+distance_min_m = 35
+distance_max_m = 70
+
+[[mesh_parts.lods]]
+file = "huonekalutehdas_lautaverhous_lod2.glb"
+distance_min_m = 70
+distance_max_m = 120
+
+[[mesh_parts.lods]]
+file = "huonekalutehdas_lautaverhous_lod3.glb"
+distance_min_m = 120
+
+[[anchors]]
+type = "entrance"
+name = "main"
+position = [-17.24, 0, 6.58]
+forward = [0, 0, 1]
+
+[[anchors]]
+type = "service_door"
+name = "dock_side"
+position = [-8.84, 0, -3.67]
+forward = [-1, 0, 0]
+
+[[anchors]]
+type = "service_door"
+name = "rear"
+position = [-8.74, 0, -19.42]
+forward = [0, 0, -1]
+
+[[anchors]]
+type = "loading_door"
+name = "dock"
+position = [-6.74, 0, -2.82]
+forward = [0, 0, 1]
+width_m = 2.6
+
+[[anchors]]
+type = "loading_door"
+name = "boards"
+position = [13.26, 0, -11.52]
+forward = [1, 0, 0]
+width_m = 3.6
+
+[building.appearance]
+default_scheme = "straw_yellow"
+spawn = "random_scheme"
+
+[[building.appearance.schemes]]
+id = "dark_brown_boards"
+name = "Dark Brown Boards"
+
+[[building.appearance.schemes.overrides]]
+part = "huonekalutehdas_lautaverhous_lod0.glb"
+materials = ["huonekalutehdas_lautaverhous", "huonekalutehdas_lautaverhous", "huonekalutehdas_lautaverhous", "huonekalutehdas_lautaverhous"]
+albedo = "colours/huonekalutehdas_lautaverhous_albedo_dark_brown_boards.png"
+
+[[building.appearance.schemes]]
+id = "light_grey_boards"
+name = "Light Grey Boards"
+
+[[building.appearance.schemes.overrides]]
+part = "huonekalutehdas_lautaverhous_lod0.glb"
+materials = ["huonekalutehdas_lautaverhous", "huonekalutehdas_lautaverhous", "huonekalutehdas_lautaverhous", "huonekalutehdas_lautaverhous"]
+albedo = "colours/huonekalutehdas_lautaverhous_albedo_light_grey_boards.png"
+
+[[building.appearance.schemes]]
+id = "straw_yellow"
+name = "Straw Yellow"
+
+[[building.appearance.schemes.overrides]]
+part = "huonekalutehdas_lautaverhous_lod0.glb"
+materials = ["huonekalutehdas_lautaverhous", "huonekalutehdas_lautaverhous", "huonekalutehdas_lautaverhous", "huonekalutehdas_lautaverhous"]
+albedo = "colours/huonekalutehdas_lautaverhous_albedo_straw_yellow.png"

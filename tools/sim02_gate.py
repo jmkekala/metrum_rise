@@ -18,7 +18,7 @@ import time
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
-from perf_contract import build_binary  # noqa: E402
+from perf_contract import build_binary, require_release  # noqa: E402
 
 PREFIX = "nodes::sim::core::populated_city::"
 ENVELOPE_TEST = PREFIX + "envelope::sim02_envelope"
@@ -357,6 +357,8 @@ def main():
     output = args.artifacts.resolve()
     output.mkdir(parents=True, exist_ok=True)
     binary = args.binary.resolve() if args.binary else build_binary(output)
+    if "perf07" in args.checks:  # the other checks compare states, which every profile computes alike
+        require_release(binary)
     report = {"identity": identity(binary, portable_command(sys.argv)), "failures": [], "notes": []}
     started = time.monotonic()
     bursts = {item for item in args.bursts.split(",") if item}

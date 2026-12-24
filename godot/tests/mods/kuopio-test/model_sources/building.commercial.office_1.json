@@ -1,0 +1,168 @@
+{
+  "sidecar": {
+    "bounds": {
+      "max": [
+        9.65,
+        8.8,
+        5.69
+      ],
+      "min": [
+        -9.65,
+        0.0,
+        -5.69
+      ]
+    },
+    "default_variant": "warm_white",
+    "doors": [
+      {
+        "facing": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "floor_y_m": 0.02,
+        "height_m": 2.2,
+        "id": "entrance",
+        "kind": "entrance",
+        "main": true,
+        "position": [
+          -3.4,
+          0.0,
+          5.64
+        ],
+        "storey": 0,
+        "width_m": 1.0
+      },
+      {
+        "facing": [
+          0.0,
+          0.0,
+          -1.0
+        ],
+        "floor_y_m": 0.02,
+        "height_m": 2.1,
+        "id": "service_rear",
+        "kind": "service",
+        "main": false,
+        "position": [
+          1.5,
+          0.0,
+          -5.16
+        ],
+        "storey": 0,
+        "width_m": 1.0
+      }
+    ],
+    "dwellings": 0,
+    "footprint": [
+      [
+        -9.6,
+        -5.16
+      ],
+      [
+        9.6,
+        -5.16
+      ],
+      [
+        9.6,
+        5.64
+      ],
+      [
+        -9.6,
+        5.64
+      ]
+    ],
+    "hero": false,
+    "license": "CC-BY-4.0",
+    "lods": [
+      {
+        "file": "toimistotalo_rapattu_puukaista_lod0.glb",
+        "sha256": "34bab7ce58404e79090b06937f1de2d065ead6f0787ad334bc72ca7c82340e2f",
+        "triangles": 1372
+      },
+      {
+        "file": "toimistotalo_rapattu_puukaista_lod1.glb",
+        "sha256": "fbc7f76ab0d7a642d5d798256487e7e65f6b577905e87b1067063cd00609f639",
+        "triangles": 1068
+      },
+      {
+        "file": "toimistotalo_rapattu_puukaista_lod2.glb",
+        "sha256": "ebe81726772975646aceb2c1b3ea37ebe1df63259a5c188b054683776d437c66",
+        "triangles": 864
+      },
+      {
+        "file": "toimistotalo_rapattu_puukaista_lod3.glb",
+        "sha256": "d461ae259ea494052ab62dca4ecc335589b5790f2187a9fe5ba470b63fab57ce",
+        "triangles": 472
+      }
+    ],
+    "name": "toimistotalo_rapattu_puukaista",
+    "path": "buildings/commercial/toimistotalo_rapattu_puukaista",
+    "preview": {
+      "file": "../preview.png",
+      "sha256": "46012ac8b97653a825169c624859186b651de8c64d8da0c1b8d05d9cbff10736"
+    },
+    "schema": "metrum-model-facts",
+    "source": {
+      "blender": "5.3.1",
+      "commit": "02c8e35f1ab38211212550eefaadece4289dbf80",
+      "dirty": false
+    },
+    "storeys": [
+      {
+        "area_m2": 184.13,
+        "floor_y_m": 0.0
+      },
+      {
+        "area_m2": 186.85,
+        "floor_y_m": 3.6
+      }
+    ],
+    "textures": {
+      "emission": {
+        "file": "toimistotalo_rapattu_puukaista_emission.png",
+        "sha256": "cad2ec373754afcfe54688d342b4baa5faf0cbbd8a2b739b20b2dca01a6b2412"
+      },
+      "normal": {
+        "file": "toimistotalo_rapattu_puukaista_normal.png",
+        "sha256": "8adb7aadd2520eb8404cd09eba6231b7b85d650b0f63eec612ece3ed15a421f1"
+      },
+      "orm": {
+        "file": "toimistotalo_rapattu_puukaista_orm.png",
+        "sha256": "ac630e267f9ff378a52ac64dffab1264377dad3fa37cc8158be70438b74a93ff"
+      }
+    },
+    "variants": [
+      {
+        "albedo": "toimistotalo_rapattu_puukaista_albedo_warm_white.png",
+        "id": "warm_white",
+        "sha256": "9548f6af85ded2ba13678c4d4846472765d610ab47de66d6ad1fdb9f5a2f4c27"
+      },
+      {
+        "albedo": "toimistotalo_rapattu_puukaista_albedo_light_grey.png",
+        "id": "light_grey",
+        "sha256": "3bd5dd22fb6523f45205bc167caf8634a1863eebf3a855fdacedf8fa29134f48"
+      },
+      {
+        "albedo": "toimistotalo_rapattu_puukaista_albedo_sand.png",
+        "id": "sand",
+        "sha256": "058995be58fb97bf193c604a3aa3ec8a21283a892f6f08903a12ea3938025195"
+      }
+    ],
+    "version": 4
+  },
+  "role": {
+    "asset_id": "building.commercial.office_1",
+    "density": "medium",
+    "display_name": "Office 1",
+    "economy_profile": "office_small",
+    "level": 1,
+    "lot_cells": [
+      3,
+      4
+    ],
+    "pack_id": "kuopio",
+    "zone_type": "commercial"
+  },
+  "source_commit": "105dcca"
+}

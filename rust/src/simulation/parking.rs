@@ -211,11 +211,14 @@ impl ParkingSystem {
     /// The free places nearest `point` in a straight line, nearest first (ties by handle), at
     /// most [`WIDER_ARRIVAL_CANDIDATES`] of them within [`WIDER_ARRIVAL_SEARCH_M`], for a moving-in
     /// household whose car finds no free place in its home catchment (`PARK-34`): the caller
-    /// proves each by road and on foot. Searches the nine place chunks around `point`, as
+    /// proves each by road and on foot. With `home`, a building's handle bits, only the places a
+    /// trip to that building may take (`PARK-56`), for a car that is to stay in one. Searches the nine place chunks around `point`, as
     /// [`Self::nearest_with`] does. O(local places), on the stack, no allocation.
     pub(crate) fn nearest_free_places(
         &self,
         point: [f32; 2],
+        home: Option<u64>,
+        allocator: &crate::simulation::buildings::allocator::BuildingAllocator,
     ) -> ([Handle<Place>; WIDER_ARRIVAL_CANDIDATES], usize) {
         let mut best = [(f32::INFINITY, Handle::NONE); WIDER_ARRIVAL_CANDIDATES];
         let mut count = 0;
@@ -252,6 +255,10 @@ impl ParkingSystem {
                     ) else {
                         continue;
                     };
+                    let owner = Self::place_owner(self.places.source[p], allocator);
+                    if home.is_some() && owner.is_some() && owner != home {
+                        continue;
+                    }
                     count = (count + 1).min(WIDER_ARRIVAL_CANDIDATES);
                     best[at..count].rotate_right(1);
                     best[at] = entry;

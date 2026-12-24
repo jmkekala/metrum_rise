@@ -47,7 +47,7 @@ pub use yard_hedge::{
 pub(crate) use yard_hedge::plan_rectangle;
 pub use yard_planting::{YardPlantKind, YardPlanting};
 pub(crate) use yard_prop::id_ok;
-pub use yard_prop::{LotSlot, LotUse, PropYard, YardKind, YardUse};
+pub use yard_prop::{LotSlot, LotUse, PropYard, YARD_LAMP_MAX_M, YardKind, YardLamp, YardUse};
 
 #[cfg(test)]
 mod tests;

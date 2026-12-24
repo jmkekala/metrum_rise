@@ -384,7 +384,18 @@ fn the_census_on_a_copy_of_the_live_books_equals_one_on_fresh_storage() {
 // only memoizes storage, so a loaded game runs the same on it as on cold scratch.
 #[test]
 fn route_scratch_prepared_at_load_runs_as_cold_scratch_does() {
-    let source = busy_town();
+    let mut source = busy_town();
+    // Everyone in the town has a job, so its board is empty: list every building on it. One
+    // without an open job is no option, so the searches choose as before.
+    let core = &mut source.core;
+    let mut members: Vec<_> = (0..core.allocator.buildings.len())
+        .map(|building| core.allocator.building_handles.handle(building))
+        .collect();
+    members.sort_unstable();
+    let mut board = core.households.job_board.saved();
+    board.front = Some((core.time.absolute_slot() / SLOTS_PER_HOUR, members));
+    core.households.job_board =
+        crate::simulation::economy::households::JobBoardRoll::restore(board).unwrap();
     let saved = std::env::temp_dir().join(format!(
         "metrum-route-scratch-{}.sqlite",
         std::process::id()
@@ -407,6 +418,16 @@ fn route_scratch_prepared_at_load_runs_as_cold_scratch_does() {
     assert!(
         core.households
             .job_search_scratch_prepared_for_test(&core.transit_network)
+    );
+    // Its workplaces' route targets too (`PERF-47`), so no slot after a load searches them all.
+    let (targets, unsearched) = core.households.job_target_counts_for_test();
+    assert!(targets > 0 && unsearched == 0, "{unsearched} of {targets} left");
+    cold.core.households.discard_job_search_scratch_for_test();
+    cold.core.prepare_job_targets(usize::MAX);
+    assert_eq!(
+        cold.core.households.job_target_counts_for_test(),
+        (targets, 0),
+        "the load prepared walking and driving ends alike"
     );
     cold.core.slot_route_scratch = Default::default();
     cold.core.households.discard_job_search_scratch_for_test();

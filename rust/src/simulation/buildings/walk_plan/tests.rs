@@ -451,7 +451,7 @@ fn test_pack() -> Vec<(crate::assets::AssetManifest, Value, Vec<f32>)> {
 fn the_test_packs_plans_are_the_same_bytes_on_any_worker_count() {
     use rayon::prelude::*;
     let assets = test_pack();
-    assert_eq!(assets.len(), 18);
+    assert_eq!(assets.len(), 27);
     let run = |threads: usize| -> Vec<String> {
         rayon::ThreadPoolBuilder::new()
             .num_threads(threads)
@@ -498,7 +498,7 @@ fn the_games_door_way_is_the_editors_way() {
         changed.push(manifest.asset_id.clone());
     }
     // The frozen pack's kinds whose way is not the straight line (`TOOLS-57` TP2): all but the
-    // kiosk and the rowhouse. W1's survey found four of the Kenney pack's ten.
+    // kiosk, the rowhouse, the office, the restaurant, the clinic and the home goods store. W1's survey found four of the Kenney pack's ten.
     assert_eq!(
         changed,
         [
@@ -518,6 +518,11 @@ fn the_games_door_way_is_the_editors_way() {
             "building.power.power_plant_1",
             "building.industrial.steel_mill_1",
             "building.industrial.electronics_plant_1",
+            "building.industrial.components_factory_1",
+            "building.industrial.furniture_factory_1",
+            "building.industrial.paper_mill_1",
+            "building.commercial.fuel_station_small_1",
+            "building.commercial.service_station_1",
         ],
         "{changed:?}"
     );

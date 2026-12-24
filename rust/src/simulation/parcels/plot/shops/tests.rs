@@ -945,7 +945,9 @@ pub(in crate::simulation::parcels::plot) fn paved_forms(out: &mut Vec<super::sup
     let mut registry = AssetRegistry::new();
     let mut ids = Vec::new();
     for (pack, manifest, dir) in doors_entries().expect("the doors pack") {
-        if manifest.asset_id.starts_with("building.commercial") {
+        // the drafted stations state no pump island and are refused (`forecourt_tests`)
+        let id = manifest.asset_id.as_str();
+        if id.starts_with("building.commercial") && !id.contains("station") {
             ids.push(manifest.qualified_id(&pack));
             registry.register(&pack, manifest, dir);
         }

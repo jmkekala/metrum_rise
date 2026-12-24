@@ -1729,7 +1729,8 @@ closed to F; docs, tools, tests and Godot need no timing. The rule cannot see a 
 an R path that also runs per frame; R's component comparison is the net for it. Since `CODE-39`
 release builds are one codegen unit, so code added elsewhere (tests included) no longer moves
 another module's inlining; a release library test build (deps built) takes about 15.5 min
-instead of 4 ([record](#release-codegen-units-code-39)).
+instead of 4 ([record](#release-codegen-units-code-39)); runs that are not timed use a
+[quick build](#quick-builds-tools-75).
 
 **Prepare before the locks.** The runner generates or verifies every snapshot each binary needs
 (baseline, fiscal and K22 commit cities) before the timed phase, then runs the prepares again: a
@@ -1917,6 +1918,48 @@ one-unit build's peak (6.5 GB without debug info) is below the 16 units' here bu
 7 GB macOS runner's memory: try the workflow on a test branch (as `release.md` describes)
 before this reaches `main`.
 
+### Quick builds (`TOOLS-75`)
+
+One unit exists to keep timings comparable; a run that is not timed does not need it. The Cargo
+profile `quick` (`rust/Cargo.toml`) is the release profile with 16 codegen units, built into
+`target/quick`.
+
+| Profile | Used for |
+| --- | --- |
+| `release` | everything timed (`./run.sh --timing`, `perf_contract.py`, `sim02_gate.py perf07`, Criterion, the rendered benchmarks) and the players' builds |
+| `quick` | `SIM-02` envelope and determinism runs, `compare sim02`, `record sim02`, scenes, stills, editor jobs and other city runs |
+| `test` / debug | the test suite and the gate |
+
+`tools/game.py build --profile quick` builds it and `build.json` names the profile. The timing
+tools refuse any file that is not a release build before they run anything (`require_release` in
+`tools/perf_contract.py`): they read the crate's codegen unit names from the file's debug
+information, one unit for a release build, so a renamed or copied file is refused too. That also
+refuses a release build from before `CODE-39`. `cargo bench` builds its own benchmarks in release;
+only an explicit `--profile quick` on that command line would time a quick one.
+
+**Measured** (2026-12-24, fresh, one boot, nothing else building; one run each after a one-line
+edit with dependencies built; peak anonymous memory of the build's scope):
+
+| | `release` | `quick` |
+| --- | --- | --- |
+| Library and both tools | 413 s, 12.8 GB | 116 s, 11.3 GB |
+| Library test build | 921 s, 24.6 GB | 234 s, 21.7 GB |
+| 30k day at 1x, frames' sum (two runs) | 99.2, 101.1 s | 100.1, 100.4 s |
+| 30k day at 32x, frames' sum (two runs) | 10.04, 10.03 s | 10.13, 10.21 s |
+
+The results are equal bit for bit: `SIM-02` 56 of 56 days (10k and 30k, both workloads) between
+the two and against the recorded days, the determinism check on both, and the timed 30k days' end
+records.
+
+**The build slot covers compiling only.** A whole suite (`cargo nextest run` without a filter)
+given to the machine's build slot script is built in the slot and then runs under a suite lock
+of its own, so two suites never run side by side and a build may run beside one. That run cannot
+compile: a source edited after the build fails it. A filtered test run keeps the slot to its end.
+Every build takes its slot first and the shared timing lock second, so a waiting build holds
+nothing. Measured in the same session, 4394 tests, no failure in either run: the suite 671 s
+alone and 713 s beside a quick library test build, which took 488 instead of 234 s; the pair
+713 s, one after the other 905 s.
+
 ### Parking frame and load acceptance (`PARK-02`)
 
 The landing's session, 2026-11-07 19:22-20:03, one boot, `port-park-merge` tree `c9dda717`
@@ -2017,7 +2060,8 @@ new timing baseline; the step from the Kenney city is recorded here as a bridge,
 regression, and an absolute limit it misses becomes a `PERF` row, not a block. Relative
 tolerances apply from now on with the Kuopio city as the control.
 
-*Since `PARCEL-12` round F2 the city is zoned on parcels (each band by Street strokes, rows
+*Since `TOOLS-74` the stock and the bands are those of the [next section](#city-stock-with-services-offices-and-a-city-centre-band-tools-74).
+Since `PARCEL-12` round F2 the city is zoned on parcels (each band by Street strokes, rows
 spaced by the land use's depth; [`parcels.md` 22.3](parcels.md#223-fixtures)); the cells' city
 and its land switch are gone (round Z1f), so the layout below is the old cells' city's, kept as
 a record.*
@@ -2118,6 +2162,74 @@ The economy contract's hour means triple within their limits (30k 3.05 to 9.73 m
 55.90 ms against 120 ms) and its work-scaling misses change (Kenney's `supplier_searches`, the
 Kuopio city's `cch_searches`); K22's click-to-ack is faster on the new city (8.08 to 5.69 ms).
 Session: `$ARTIFACTS/timing-L` (`summary.txt`, `p07-*`, `k22-*`, `contract-*`).
+
+### City stock with services, offices and a city-centre band (`TOOLS-74`)
+
+As built 2026-12-24. The city stock is twenty-six frozen assets: the three factories (components,
+furniture, paper), the office, the restaurant, the clinic, the home goods store, the service
+station and the small fuel station joined it, the kiosk left. The starter town and the growth
+scenarios register a named list of their own (`TOWN` in `test_pack.rs`), so their records stand.
+
+**Bands**, south to north, twelve a repeat (`DISTRICTS`), each as deep as its land use's cut:
+
+| Band | Land use | Band | Land use |
+| ---: | --- | ---: | --- |
+| 0 | residential medium | 6 | industrial |
+| 1 | industrial | 7 | residential medium |
+| 2 | residential medium | 8 | industrial |
+| 3 | industrial | 9 | residential low |
+| 4 | commercial low | 10 | industrial |
+| 5 | **commercial medium** (new: office, restaurant, clinic) | 11 | commercial low |
+
+The new band houses nobody, so `RESIDENTS_PER_M2` was measured again: 1.1e-3 left the 30k tier at
+28,980 residents on a full 5,600 x 5,470 m grid (946 a km²); it is 1.04e-3, a tenth over that as
+before. The 10k city is the same bytes with either value. Commercial medium land has no plot
+recipe, so its buildings stand on their authored sites.
+
+**Cities** (fresh, release `metrum-game`, eight workers, before the recorded `SIM-02` days are made
+again; start is day 3, end is three days later; the 10k control is the branch point's binary, the
+30k control the `SIM-02` record's day 6):
+
+| | 10k control, start / end | 10k, start / end | 30k control, end | 30k, start / end |
+| --- | ---: | ---: | ---: | ---: |
+| Buildings | 3,044 / 3,044 | 3,195 / 3,195 | 8,825 | 9,727 / 9,727 |
+| Residents | 11,168 / 11,282 | 11,525 / 11,525 | | 31,873 / 31,873 |
+| of them in level 2 homes | 46 / 351 | 49 / 418 | | 292 / 1,219 |
+| Employed | 8,697 / 8,788 | 9,069 / 9,069 | 25,298 | 24,973 / 24,973 |
+| Funded jobs | 8,789 / 8,799 | 9,458 / 9,475 | | 26,288 / 26,326 |
+| Open jobs | 95 / 11 | 390 / 406 | 39 | 1,324 / 1,361 |
+| Households out of stock | 0 / 0 | 0 / **1** | 14 | 0 / 12 |
+| Bankruptcies; shipments failed or expired | 0; 0 | 0; 0 | 0 | 0; 0 |
+
+One day from the start saves the same bytes with one and with eight workers (10k and 30k) and with
+and without a save and load between (10k). The one household out of stock at 10k is one adult with
+a child who walks 628 minutes to a paper mill: they are on the way whenever the household looks for
+a shopper. The control has as many such walkers (333 workers walk more than 480 minutes, the new
+city 321), so the kind is not new. At 30k all 12 are one-adult households too: ten walk 682 to 997
+minutes, one drives 2,297, one has no commute on record.
+
+**The nine kinds** at the end, standing / staffed / selling:
+
+| | 10k | 30k |
+| --- | ---: | ---: |
+| `components_factory_1` | 87 / 85 / 85 | 221 / 218 / 215 |
+| `furniture_factory_1` | 51 / 50 / 48 | 166 / 166 / 165 |
+| `paper_mill_1` | 66 / 65 / 64 | 158 / 156 / 156 |
+| `office_1` | 101 / 79 / 79 | 313 / 138 / 137 |
+| `restaurant_1` | 89 / 6 / 6 | 358 / 19 / 19 |
+| `clinic_1` | 95 / 4 / 4 | 309 / 11 / 14 |
+| `home_goods_store_1` | 51 / 3 / 3 | 240 / 9 / 10 |
+| `service_station_1` | 34 / 3 / 3 | 108 / 9 / 10 |
+| `fuel_station_small_1` | **0** | **0** |
+
+- **The small fuel station stands nowhere**, as the kiosk did not before it. This follows from
+  the fill's rule and is accepted: the largest food store goes first (`ECON-32`, `StoreSizes`), 90 groceries at 10k already sell more than
+  the residents eat, so no smaller store finds demand. No lot refuses it: 668 of the 10k city's
+  free lots take its site.
+- **The four services stand mostly idle**: their customers live in level 2 homes, 29 of the 10k
+  city's homes at the start.
+- **Jobs stay open** because the fill's crew claim counts the factories and the stores, not the
+  offices, which then share a workforce already spoken for (`ECON-71`).
 
 ### Factories the city can staff (`ECON-44`)
 

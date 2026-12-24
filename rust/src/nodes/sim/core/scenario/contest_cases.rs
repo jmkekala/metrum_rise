@@ -283,3 +283,71 @@ fn a_store_under_construction_holds_what_the_next_census_gives_it() {
     }
     assert!(judged, "a contest round opened a second grocery");
 }
+
+// The supplies stores of the town: each asset with the units a day the census gave it, those under
+// construction with none.
+fn supplies_stores(core: &SimCore) -> Vec<(&str, f64)> {
+    let mut claimed = std::collections::BTreeMap::<usize, f64>::new();
+    (core.households.job_funding.customers)
+        .visit_committed(|owner, _, _, units| *claimed.entry(owner).or_default() += units);
+    (core.allocator.buildings.iter().enumerate())
+        .filter(|(_, store)| [GROCERY, KIOSK].contains(&store.asset_id.as_str()))
+        .map(|(index, store)| {
+            (store.asset_id.as_str(), claimed.get(&index).copied().unwrap_or(0.0))
+        })
+        .collect()
+}
+
+const GROCERY: &str = "kuopio-test:building.commercial.grocery_store_1";
+const KIOSK: &str = "kuopio-test:building.commercial.kiosk_1";
+
+// `ECON-70`: beside a full grocery the next one opens by today's proof once the supplies left
+// over fill half of it. The town of row houses has land for one shop until its grocery is full.
+#[test]
+fn a_town_whose_only_grocery_is_full_gets_its_next_one() {
+    use crate::simulation::parcels::{frontage::LineValue, land_use::LandUse};
+    let mut scenario = super::service_town_cases::town(false, false, [2, 1, 1], 1);
+    let zone = |scenario: &mut GrowthScenario, value, z: i64, [from, to]: [i64; 2]| {
+        let done = scenario.core.zone_stretch([from * 1000, z], [to * 1000, z], value);
+        assert!(matches!(done, Some(Ok(lines)) if lines > 0), "{value:?} {from}: {done:?}");
+    };
+    for z in [-12_000, 12_000] {
+        for land in [[-1540, -1300], [-1260, -1160], [-1140, -1040]] {
+            zone(&mut scenario, LineValue::Erase, z, land);
+        }
+    }
+    let shops = LineValue::Land(LandUse::CommercialLow);
+    zone(&mut scenario, shops, -12_000, [-1500, -1440]);
+    scenario.run_days(1);
+    let stores = supplies_stores(&scenario.core);
+    assert!(matches!(stores[..], [(GROCERY, units)] if units > 199.0), "{stores:?}");
+    zone(&mut scenario, shops, 12_000, [-1540, -1300]);
+    scenario.run_days(1);
+    let stores = supplies_stores(&scenario.core);
+    assert!(
+        matches!(stores[..], [(GROCERY, _), (GROCERY, next)] if next >= 100.0),
+        "{stores:?}"
+    );
+    let contests = &scenario.core.demand.contest_openings;
+    assert!(contests.is_empty(), "opened by today's proof: {contests:?}");
+}
+
+// `ECON-70`, `ECON-32`: kiosks hold the customers of a small town's first grocery and open no
+// more once its case is filled, so they must not count as a grocery that stands: 130 residents
+// would be left with three kiosks and empty pantries.
+#[test]
+fn a_small_town_with_kiosks_still_gets_its_first_grocery() {
+    let mut strokes = [-12.0, 12.0].map(GrowthScenario::starter_town_residential_side).concat();
+    // Row houses on one side of the street, and on 50 m of the other.
+    strokes[3].3 = strokes[3].2 + 50.0;
+    let mut scenario = GrowthScenario::starter_town_with_west_strokes(WORLD_SIZE_M, &strokes);
+    let stock = crate::nodes::sim::core::street_scene::town_entries_with_kiosk().unwrap();
+    scenario.core.replace_asset_registry(stock);
+    let report = scenario.run_diagnosed_days(4);
+    let residents = report.days.last().unwrap().residents;
+    let stores = supplies_stores(&scenario.core);
+    let selling = |asset| (stores.iter()).any(|&(store, units)| store == asset && units > 0.0);
+    assert!((100..175).contains(&residents), "{residents} residents: {stores:?}");
+    assert!(selling(KIOSK) && selling(GROCERY), "{residents} residents: {stores:?}");
+    assert_eq!(report.empty_household_days(4), 0, "{residents} residents: {stores:?}");
+}

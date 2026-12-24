@@ -133,14 +133,15 @@ impl AgentSystem {
         self.agents.journey_start_time[i] = self.sim_time;
         if !car.is_none() {
             // The home catchment's first free place, else the nearest free place it reaches
-            // beyond it (`PARK-34`).
+            // beyond it (`PARK-34`), none on another building's lot (`PARK-56`).
             let first = parking.first_free_candidate(home_handle).map(|c| c.place);
             if let Some(place) = first
                 && self.drive_own_car_to(i, car, place, border, home, parking, allocator, network, graph)
             {
                 return true;
             }
-            let (nearest, count) = parking.nearest_free_places([building.center_x, building.center_y]);
+            let (nearest, count) = parking.nearest_free_places([building.center_x, building.center_y],
+                Some(home_handle), allocator);
             for &place in &nearest[..count] {
                 if Some(place) != first
                     && self.drive_own_car_to(i, car, place, border, home, parking, allocator, network, graph)
@@ -158,7 +159,8 @@ impl AgentSystem {
     /// first free place, without reserving it (the car only stops there), else the kerb stop at
     /// the door ([`super::tick::kerb_stop_entrance`]), else, for a door no car reaches, the
     /// nearest free place a car reaches and a walk leads from to the door, as an own car's wider
-    /// search finds one. The carrier keeps its household's car decision; its own car, if any,
+    /// search finds one, on any building's lot: the car stops there and takes no place (`PARK-56`).
+    /// The carrier keeps its household's car decision; its own car, if any,
     /// stays stored. False, with nothing changed, when no road reaches any of them. O(k + 2Q),
     /// or O(local places + 8 × 2Q) for the door no car reaches, at the paced departure.
     #[allow(clippy::too_many_arguments)]
@@ -189,7 +191,8 @@ impl AgentSystem {
         }).or_else(|| {
             let building = allocator.buildings.get(home)?;
             let door = allocator.entrances.get(home)?;
-            let (nearest, count) = parking.nearest_free_places([building.center_x, building.center_y]);
+            let (nearest, count) = parking.nearest_free_places([building.center_x, building.center_y],
+                None, allocator);
             nearest[..count].iter().find_map(|&place| {
                 let entrance = parking.place_entrance(place, allocator, network, graph)?;
                 super::tick::quote_parking_leg(MODE_WALK, &entrance, door, [0.0; 2], network,

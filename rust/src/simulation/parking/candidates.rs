@@ -124,7 +124,7 @@ impl ParkingSystem {
         let everywhere = [f32::NEG_INFINITY, f32::NEG_INFINITY, f32::INFINITY, f32::INFINITY];
         self.refresh_chunk_access(&chunks, everywhere, allocator, network, graph);
         let foot = door_foot_graph(buildings, allocator, network, graph);
-        let table = self.place_table(foot, &chunks, reach, network, graph, car_components);
+        let table = self.place_table(foot, &chunks, reach, allocator, network, graph, car_components);
         let built = self.door_lists(
             buildings,
             &table,
@@ -203,6 +203,17 @@ impl ParkingSystem {
             }
         }
         changed
+    }
+
+    /// The building (its handle bits) whose trips alone may take a place of `source`: the host
+    /// of a place on a building's lot (`PARK-56`), and `None` for a place open to every trip, at
+    /// a kerb or on a parking lot. O(1), one registry lookup.
+    pub(super) fn place_owner(source: PlaceSource, allocator: &BuildingAllocator) -> Option<u64> {
+        let PlaceSource::Building { building, .. } = source else {
+            return None;
+        };
+        let host = allocator.building_handles.resolve(Handle::from_bits(building));
+        (!host.is_some_and(|b| allocator.is_parking_lot(b))).then_some(building)
     }
 
     // Publishes one bay's access, from the current doors and roads. A dock retired while a
@@ -310,7 +321,7 @@ impl ParkingSystem {
         }
         let economy = car_components.filter(|_| self.pending_economy.is_empty());
         let foot = door_foot_graph(doors, allocator, network, graph);
-        let table = self.place_table(foot, &chunks, reach, network, graph, economy);
+        let table = self.place_table(foot, &chunks, reach, allocator, network, graph, economy);
         let bits = |list: &[ParkingCandidate]| -> Vec<_> {
             list.iter()
                 .map(|c| (c.place, c.walk_s.to_bits(), c.from_door_s.to_bits()))
@@ -413,7 +424,7 @@ impl ParkingSystem {
         let built: Vec<_> = crate::thread_pools::install(|| {
             let (chunks, reach) = self.door_neighbourhood(&doors, allocator);
             let foot = walk::FootGraph::default();
-            let table = self.place_table(foot, &chunks, reach, network, graph, Some(components));
+            let table = self.place_table(foot, &chunks, reach, allocator, network, graph, Some(components));
             let index = table.place_index();
             pending
                 .par_iter()

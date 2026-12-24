@@ -231,7 +231,7 @@ Names are matched exactly; `#N` picks the N-th entry, 0-based; vertex and waypoi
 | `yard-hedge` | `yard-hedge $A medium back left` | the Yard hedge field (`low`, `medium`, `tall`, `none`) and its edges (all four when none is named); refused for a building that is not zoned (`BUILD-06` F3) |
 | `batch` | `batch $A edits.txt` | edit commands one per line (a line starting `# ` or ` # ` to its end is a comment), written once |
 | `pack-version` | `pack-version $PACK minor` | `pack.toml`'s `version` shown, set (`0.2.0`) or one part bumped (`major`, `minor`, `patch`; the later parts zeroed); only that line changes, and the file must still load as a pack manifest |
-| `yard-draft` | `yard-draft $PACK $MODELS/props/yard/grillikatos --front` | each model folder (or folder of models) drafted as a back-yard prop `prop.yard.<model>`, or with `--use SET:SLOT` (repeatable) as a prop of a shop's lot (`PARCEL-92`) (`PARCEL-13` round P13x, [parcels](parcels.md#2133-as-built-round-p13x)): `[prop.yard]` from the facts' footprint, variants and cutout, `front` from `--front` (the facts state none), the tiers, maps and variant albedos copied with `keep` import files, the sidecar under `model_sources/`, as `line-draft` drafts a fence piece; the models only read; `check` on the result reports the yard contract |
+| `yard-draft` | `yard-draft $PACK $MODELS/props/yard/grillikatos --front` | each model folder (or folder of models) drafted as a back-yard prop `prop.yard.<model>`, or with `--use SET:SLOT` (repeatable) as a prop of a shop's lot (`PARCEL-92`); `--lamp HEIGHT:OFFSET:HEADS` makes it a lamp (`PARCEL-94`) (`PARCEL-13` round P13x, [parcels](parcels.md#2133-as-built-round-p13x)): `[prop.yard]` from the facts' footprint, variants and cutout, `front` from `--front` (the facts state none), the tiers, maps and variant albedos copied with `keep` import files, the sidecar under `model_sources/`, as `line-draft` drafts a fence piece; the models only read; `check` on the result reports the yard contract |
 | `plot-needs` | `plot-needs $COPY/kuopio --json` | read only, a pack folder or a folder of packs (`PARCEL-07` part 1, [parcels](parcels.md#52-as-built-the-need-and-the-profiles-from-assets-parcel-07-part-1)): each zoned building's land use, cell lot and plot need (millimetres, the origin's place and the frontage), then each parcel profile's building rectangle and grain computed from the assets beside the values in force; each part's LOD0 model is read only for the asset's `recipe` rectangle (`PARCEL-13` round P13f: `{recipe, rect_mm}`, a refusal in words, or null for a land use without a recipe) |
 
 A Driveway is put on its street's edge and faced in, as a drag places it
@@ -319,7 +319,7 @@ export METRUM_ROUND=$ARTIFACTS    # the round's folder (or --round DIR on every 
 
 | Command | Example | Does |
 |---|---|---|
-| `build --wt WT --tag T [--what bins,so,test] [--debug]` | `build --wt $ARTIFACTS/wt-ctl --tag ctl --what bins,test` | A release build through the build slot (shared `.timing.lock`) copied to `bin/T/`: every `[[bin]]`, `libmetrum_rise.so`, the library test executable as `lib-test`. `bin/T/build.json`: commit, changed `rust/` paths, SHA-256 per file, its `profile` and `needs_worktree`. `--debug` copies the worktree's warm debug profile instead (`PARCEL-09` round V1: a round's own stills without a quarter of an hour's release build; slower to run, never a timing side) |
+| `build --wt WT --tag T [--what bins,so,test] [--profile release\|quick\|debug]` | `build --wt $ARTIFACTS/wt-ctl --tag ctl --what bins,test` | A release build through the build slot (then the shared `.timing.lock`) copied to `bin/T/`: every `[[bin]]`, `libmetrum_rise.so`, the library test executable as `lib-test`. `bin/T/build.json`: commit, changed `rust/` paths, SHA-256 per file, its `profile` and `needs_worktree`. `--profile quick` (`TOOLS-75`): release code in 16 codegen units, for `SIM-02` runs, scenes, stills, editor jobs and any other city run: a fraction of the build time, the same results bit for bit ([record](simulation.md#quick-builds-tools-75)). Only a release build is timed: `./run.sh --timing`, `perf_contract.py`, `sim02_gate.py perf07`, `stream_benchmark.py run\|series` and `graded_drag_probe.py --timing` read the codegen units from the file and refuse any other. `--profile debug` (or `--debug`) copies the worktree's warm debug profile (`PARCEL-09` round V1: a round's own stills; slower to run) |
 | `worktree new NAME --from REF [--branch B]` | `worktree new wt-ctl --from dev` | A worktree in the round's folder, LFS files checked out, `godot/.godot` filled by a headless import in a throwaway profile (`TOOLS-51`); `worktree import WT` repeats the import alone |
 | `worktree rebase WT [--onto REF]` | `worktree rebase $ARTIFACTS/wt --onto dev` | The worktree's branch replayed onto REF (default dev) with `git replay`, the branch moved and the worktree reset to it: `git rebase` refuses while the LFS files show as changed (the checkout's noise), and `git stash` is not used. Refused with any other uncommitted change; a conflict changes nothing |
 | `packs copy [NAME...] [--to DIR]` | `packs copy kuopio` | The player's packs copied, read only and without `.git`, to the round's `mods/`; beside each copy `NAME.source.json`, the commit it came from (read with `git --no-optional-locks`) |
@@ -340,7 +340,7 @@ export METRUM_ROUND=$ARTIFACTS    # the round's folder (or --round DIR on every 
 | `digest worst LOG\|DIR... [--scan]` | `digest worst $ARTIFACTS/timing-F` | Each `PERF-07` day's worst-frame lists; `--scan` one line per day |
 | `digest spread SESSION\|DIR...` | `digest spread $ARTIFACTS/timing-F` | The same-binary run-to-run spread of `PERF-07` day figures over timing sessions' `session.json` (a cached day counts once) |
 | `digest sim02 CTL BR` | `digest sim02 recorded sim02-br` | `SIM-02` day fingerprints side by side, `same` or `moved`; a side is an artefact folder, a recorded file or `recorded` |
-| `locks` | `locks` | Who holds and who waits on `.gate.lock`, `.run.lock`, `.timing.lock` and the build slots (shared or exclusive), with each process's age and command |
+| `locks` | `locks` | Who holds and who waits on `.gate.lock`, `.run.lock`, `.timing.lock`, the build slots and the suite lock (shared or exclusive), with each process's age and command |
 | `clean WT [--force] [--target-only]`, `clean --bins DIR` | `clean $ARTIFACTS/wt-ctl` | Removes a worktree unless a kept test executable needs it |
 | `stills shoot JOB [--only S] [--sides T] [--by side\|lot\|scene] [--dry-run] [--untimed]` | `stills shoot $ARTIFACTS/jobs/l3.json` | Each side's scenes and views from its own `metrum-game`, then every save of a side in one Godot launch ([stills](#stills)); then the sheets. `--untimed` (round P13x): each launch holds `.timing.lock` shared and unpinned, for a round beside a player or another round's builds; the images are the same, the launch times no record |
 | `stills sheet NAME [--by side\|lot\|scene]` | `stills sheet l3 --by lot` | Labelled sheets, `INDEX.txt` and phone JPEGs of a shoot |
@@ -379,8 +379,8 @@ knows its locks, so a chain never orders them by hand:
 
 | Kind | Fields | Runs |
 |---|---|---|
-| `build` | `wt`, `tag`, `what` | `tools/game.py build` |
-| `clippy` | `wt` | `cargo clippy --all-targets` through the build slot, shared `.timing.lock`; the note counts warnings |
+| `build` | `wt`, `tag`, `what`, `profile` (default `release`; `quick` for city runs) | `tools/game.py build` |
+| `clippy` | `wt` | `cargo clippy --all-targets` through the build slot, which takes the shared `.timing.lock` itself once it has a slot (a waiting build holds nothing, `TOOLS-75`); the note counts warnings |
 | `gate` | `wt`, `import` (default on) | the isolated import, then `.gate.lock` and exclusive `.timing.lock`, no displays, `METRUM_SKIP_GODOT_IMPORT_REPAIR=1`, `./run.sh --test`; the note is the gate's digest (the import's line only when the import failed) |
 | `sim02` | `tag` or `binary`, `checks`, `artifacts`, `wt` | `sim02_gate.py` under `.run.lock`, then shared `.timing.lock` |
 | `compare` | `args` | `tools/game.py compare ...` |
@@ -552,7 +552,7 @@ remain later work ([asset editor](asset_editor.md)).
 
 ## Frozen test pack (`TOOLS-57`)
 
-A frozen copy of eighteen live Kuopio assets in the repository, so an edit to the live pack never
+A frozen copy of twenty-seven live Kuopio assets in the repository, so an edit to the live pack never
 reaches a test: a refresh is its own round, on the user's word, and moves the tests on purpose.
 It replaced the hillside fixture's manifest mirrors (`hillside-kinds.json`,
 `hillside-setback-kinds.json`) and `packs mirror`; asset rounds no longer touch repository
@@ -564,12 +564,12 @@ in place of the Kenney pack; the starter town and the tests moved off Kenney in 
 
 | What | Where | Rule |
 |---|---|---|
-| The pack | `godot/tests/mods/kuopio-test/` | pack id `kuopio-test` (its own: pack ids are kebab-case, so not `kuopio_test`; a save made on it never takes the live pack's manifests); `house_1`, `house_1_level_2`, `house_1_left`, `house_1_right` and their `_level_2`, `rowhouse_1`, `kiosk_1`, `barber_1`, `pharmacy_1`, `grocery_store_1`, `food_processing_factory_1`, `machinery_factory_1`, `grain_farm_1`, `coal_mine_1`, `power_plant_1`, and since round L4b (2026-12-23) `steel_mill_1`, `electronics_plant_1`; manifests byte for byte the live copy's, every model and colour texture (Git LFS), the ledgers (`model_sources/`), no thumbnails; a `keep` `.import` beside each imported file, as the other packs have; CC BY 4.0 in `pack.toml`; tests only, exports exclude `tests/*` |
+| The pack | `godot/tests/mods/kuopio-test/` | pack id `kuopio-test` (its own: pack ids are kebab-case, so not `kuopio_test`; a save made on it never takes the live pack's manifests); `house_1`, `house_1_level_2`, `house_1_left`, `house_1_right` and their `_level_2`, `rowhouse_1`, `kiosk_1`, `barber_1`, `pharmacy_1`, `grocery_store_1`, `food_processing_factory_1`, `machinery_factory_1`, `grain_farm_1`, `coal_mine_1`, `power_plant_1`, since round L4b (2026-12-23) `steel_mill_1`, `electronics_plant_1`, and since `TOOLS-74` (2026-12-24) `components_factory_1`, `furniture_factory_1`, `paper_mill_1`, `office_1`, `fuel_station_small_1`, `restaurant_1`, `clinic_1`, `service_station_1`, `home_goods_store_1`; manifests byte for byte the live copy's, every model and colour texture (Git LFS), the ledgers (`model_sources/`), no thumbnails; a `keep` `.import` beside each imported file, as the other packs have; CC BY 4.0 in `pack.toml`; tests only, exports exclude `tests/*` |
 | The freeze record | `kuopio-test/freeze.toml` | the live pack's commit, its commit date and how many paths differed from it, its version, the copy's and the freeze's dates, the asset list; one `[[added]]` table for each later `--add` (its ids, its copy's commit and version, the date, the pack's new version) |
 | The bounds file | `godot/tests/lod0_bounds.txt` | `pack:asset`, part, LOD0 min and max (`f32` text from `metrum-game bounds`, the `glb_bounds` reader) for every part of `kuopio-test` and of the bundled `parking` pack (the hillside fixture places its small lot): the library's tests and `metrum-game` read the pack without its models |
 | The digests | `godot/tests/frozen_pack.sha256` | `sha256sum` lines for `mods/kuopio-test` (the bundled packs' folder digest, a Git LFS stub read through its `oid`, so the same with or without LFS files) and `lod0_bounds.txt`; `the_frozen_pack_matches_its_recorded_digests` fails on a hand edit |
 | The city packs | `godot/tests/city_packs.txt` | the packs the test cities (the starter town and the unit tests) register, by folder, one a line: never every pack under a folder |
-| The city stock | `godot/tests/city_stock.txt` | the packs and named assets the benchmark cities register (TP3: `PopulatedCity`, the `SIM-02` envelope, the timing tiers, K22, the economy contract): a pack folder a line with its asset ids indented under it (all eighteen frozen assets), the bundled `parking` and `vehicles` whole, the manifests without their parts' bounds (meshless sites, as the Kenney fixture's; the bounds file's are held for `SAVE-19`); an asset frozen later for a unit test enters no city, `SIM-02` record or timing baseline until a round names it here; the snapshot caches' key hashes this file and the named assets' manifests only (`stock.rs`) |
+| The city stock | `godot/tests/city_stock.txt` | the packs and named assets the benchmark cities register (TP3: `PopulatedCity`, the `SIM-02` envelope, the timing tiers, K22, the economy contract): a pack folder a line with its asset ids indented under it (twenty-six of the twenty-seven frozen assets: the kiosk left with `TOOLS-74`), the bundled `parking` and `vehicles` whole, the manifests without their parts' bounds (meshless sites, as the Kenney fixture's; the bounds file's are held for `SAVE-19`); an asset frozen later for a unit test enters no city, `SIM-02` record or timing baseline until a round names it here; the snapshot caches' key hashes this file and the named assets' manifests only (`stock.rs`) |
 
 **Who reads it.** The library embeds the manifests and the bounds file
 (`nodes/sim/core/street_scene/test_pack.rs`): the hillside tests register `test_pack_entries`,
@@ -604,8 +604,9 @@ named assets into the folder that stands, by the same rules; no file of an earli
 earlier bounds line changes. An id already frozen, or missing from the copy, is refused. Name the
 new ids in `FROZEN_ASSETS` (`tools/game.py`) and the library's list (`test_pack.rs`), after the
 others, and in the city stock when the cities are to hold them. An asset with a ledger also enters
-the doors pack (`write_the_doors_pack`); the starter town registers every
-frozen asset but the kiosk, so run the same tests as after a refresh.
+the doors pack (`DOORS` in `test_pack.rs`, `write_the_doors_pack`). The starter town and the
+growth scenarios register a named list of their own (`TOWN` in `test_pack.rs`, since `TOOLS-74`),
+so an asset frozen later changes no growing town.
 
 **Round TP1** (2026-12-02, fresh unless said). Frozen from a `packs copy` of the live pack at
 commit `905ffec30` (version 0.3.0) with 251 uncommitted paths, the owner's work in progress
@@ -637,7 +638,7 @@ usable parking places, docks), and a populated city scene's side file names its 
 `stock:$WT`, so later queries of the save register the stock (`fixture:$WT` stays the city packs,
 the starter town's); `godot_isolated.py --mods checkout` copies the stock's pack folders beside the
 city packs, each once. The synthetic test kiosk (`METRUM_TEST_KIOSK`) is retired: the stock's
-`kiosk_1` is the one-cell store.
+`kiosk_1` was the one-cell store until `TOOLS-74` took it out of the cities.
 
 ### Round TP2: the tests and the starter town
 

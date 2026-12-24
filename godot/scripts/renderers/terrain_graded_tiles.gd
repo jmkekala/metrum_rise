@@ -201,6 +201,7 @@ func setup(simulation: Node, cell_m: float, world_size: Vector2, span_m: float, 
 	layer_limit = GradedPages.device_layer_limit()
 	if trace != null:
 		layer_limit = int(trace.value("layer_limit", str(layer_limit)))
+	var uniforms := _patch_uniforms()
 	# B: the largest block of patches whose tiles fit a quarter of the layers (docs/terrain.md
 	# "Blocks"), so a full block's slots and its tiles' mean atlas runs fit one page.
 	block_patches = 1
@@ -237,30 +238,38 @@ func setup(simulation: Node, cell_m: float, world_size: Vector2, span_m: float, 
 	var prewarm_us := Time.get_ticks_usec()
 	# The book's records and CPU buffers of the sets, by index, all free, and their objects.
 	_book.cells_setup(tiles_per_side * tiles_per_side, grid.x * grid.y)
-	_attach_cells()
+	_attach_cells(uniforms)
 	_book.note_prewarm(Time.get_ticks_usec() - prewarm_us)
 
 # Hands the book what the cells draw with (`RENDER-32-K`): the main world, the lattice meshes and
 # the wall quad, the graded shaders, the wall material, the lattice anchor, the patch material's
-# parameters a set's materials take (all but the graded and cell ones), the meshes' triangles.
-func _attach_cells() -> void:
+# parameters a set's materials take (`_patch_uniforms`), the meshes' triangles.
+func _attach_cells(uniforms: PackedStringArray) -> void:
 	var meshes: Array[RID] = []
 	var triangles := PackedInt64Array()
 	for code in 7:
 		meshes.append((_meshes[code] as Mesh).get_rid())
 		triangles.append((_meshes[code] as ArrayMesh).surface_get_array_index_len(0) / 3)
 	meshes.append(_wall_mesh.get_rid())
-	var uniforms := PackedStringArray()
-	for uniform: Dictionary in PATCH_SHADER.get_shader_uniform_list():
-		var name := String(uniform["name"])
-		if not name.begins_with("graded_") and not name.begins_with("cell_"):
-			uniforms.append(name)
 	var scene := Engine.get_main_loop() as SceneTree
 	_book.cells_attach(scene.root.find_world_3d().scenario, meshes, GRADED_SHADER.get_rid(), GRADED_BEHIND_SHADER.get_rid(),
 		_wall_material.get_rid(), lattice_anchor_hm, uniforms, triangles)
 	# The pages made before (setup's world pages) bind by their textures.
 	for id: int in page_store.by_id:
 		_page_textures(id)
+
+# The patch material's parameters a set's materials take: all but the graded and cell ones. A set
+# syncs them in steps under the install budget, so their number moves the frames that publish cells:
+# a trace records them, and a replay takes the recorded list whatever the shader declares today.
+func _patch_uniforms() -> PackedStringArray:
+	var uniforms := PackedStringArray()
+	for uniform: Dictionary in PATCH_SHADER.get_shader_uniform_list():
+		var name := String(uniform["name"])
+		if not name.begins_with("graded_") and not name.begins_with("cell_"):
+			uniforms.append(name)
+	if trace != null:
+		uniforms = String(trace.value("uniforms", ",".join(uniforms))).split(",", false)
+	return uniforms
 
 # The wall faces sample the concrete set only when all of it loads (the flat colour otherwise).
 func _bind_wall_textures() -> void:

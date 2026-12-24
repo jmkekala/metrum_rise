@@ -327,6 +327,9 @@ impl SimCore {
         // waiting car wakes, as none did in the uninterrupted game.
         self.publish_parking_catchments(&buildings);
         self.complete_parking_economy_publication();
+        // The job board's route targets, where the published catchments let cars arrive
+        // (`PERF-47`): all here, so no slot after the load has to search them.
+        self.prepare_job_targets(usize::MAX);
         self.agents
             .prepare_loaded_tick(&self.allocator, &self.transit_network);
         // And the stranded walkers' set and report, from their saved bits (`ROAD-74`).

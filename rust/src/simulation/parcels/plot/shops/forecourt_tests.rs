@@ -15,7 +15,9 @@ use super::tests::{PACK, assert_proof_geometry, corridor, covered, overlaps, squ
 use super::*;
 use crate::assets::asset::Passage;
 use crate::assets::{Anchor, AnchorType, AssetEntry, AssetManifest, AssetRegistry};
-use crate::nodes::sim::core::street_scene::{doors_entries, frozen_entries, test_pack_manifest};
+use crate::nodes::sim::core::street_scene::{
+    DOORS_PACK, doors_entries, frozen_entries, test_pack_manifest,
+};
 use crate::simulation::buildings::allocator::BuildingAllocator;
 use crate::simulation::parking::validation::ProofClass;
 
@@ -218,10 +220,11 @@ fn door_paths(plot: &ShopPlot, layout: &ShopLayout) -> Vec<[i64; 4]> {
     out
 }
 
-/// T1: no commercial asset of the frozen pack or the doors pack has a forecourt, so every one is
-/// read and laid out as before.
+/// T1: of the commercial assets of the frozen pack and the doors pack the two stations alone have
+/// a forecourt, so every other one is read and laid out as before. A drafted station states no
+/// pump island, so the recipe refuses it.
 #[test]
-fn no_shop_of_the_packs_has_a_forecourt() {
+fn only_the_stations_of_the_packs_have_a_forecourt() {
     let catalog = crate::simulation::economy::definitions::load_runtime_economy_catalog().unwrap();
     let mut read = 0;
     for (pack, manifest, _) in [frozen_entries().unwrap(), doors_entries().unwrap()].concat() {
@@ -230,11 +233,16 @@ fn no_shop_of_the_packs_has_a_forecourt() {
         }
         let entry = entry(&pack, manifest);
         let workers = BuildingAllocator::worker_capacity_of(Some(&entry), &catalog).unwrap();
-        let shop = ShopInputs::read(&entry, workers).expect("served");
-        assert_eq!(shop.forecourt, None, "{}", entry.manifest.asset_id);
+        let id = entry.manifest.asset_id.as_str();
+        let forecourt = ShopInputs::read(&entry, workers).map(|shop| shop.forecourt.is_some());
+        let want = match (id.contains("station"), pack.as_str()) {
+            (true, DOORS_PACK) => Err(ShopRefusal::Forecourt),
+            (station, _) => Ok(station),
+        };
+        assert_eq!(forecourt, want, "{pack}:{id}");
         read += 1;
     }
-    assert_eq!(read, 8);
+    assert_eq!(read, 20);
 }
 
 // What the design's table gives a station at the first rung, millimetres in `R`.

@@ -5,11 +5,13 @@
 ## registers each prop's tiers in both its colours through `WindowMaterials.create` (the bands
 ## contiguous from 0 to the prop's far cut, the trampoline's net with its cutout's facts), and the
 ## stream node draws a payload's prop rows (codes 16 to 19, a variant each) once in each tier of
-## their prop and colour; a pack load without them frees the node and every slot.
+## their prop and colour; a pack load without them frees the node and every slot. The swing, given a
+## lamp for the test, joins the scene's street lights as a kind of its own (`PARCEL-94`).
 extends SceneTree
 
 const ParkedRenderer := preload("res://scripts/renderers/parked_cars.gd")
 const FenceTest := preload("res://tests/lot_fence_test.gd")
+const StreetLights := preload("res://scripts/renderers/street_lights.gd")
 const BASE := 16
 const FENCE_TIERS := 4
 var _failures := 0
@@ -38,9 +40,15 @@ func _run() -> void:
 	var parked: Node3D = ParkedRenderer.new()
 	parked.name = "ParkedCars"
 	root.add_child(parked)
+	var lights: Node3D = StreetLights.new()
+	root.add_child(lights)
 	await process_frame
 	var mods := ProjectSettings.globalize_path("user://yard-mods")
 	FenceTest._copy_dir(ProjectSettings.globalize_path("res://tests/mods/yard-props"), mods.path_join("yard-props"))
+	var swing := mods.path_join("yard-props/assets/prop.yard.pihakeinu/asset.toml")
+	var text := FileAccess.get_file_as_string(swing)
+	FileAccess.open(swing, FileAccess.WRITE).store_string(
+		text.replace("front = false", "front = false\nlamp = { height_m = 2.0, offset_m = 0.5, count = 2 }"))
 	var warnings: String = sim.load_asset_packs(mods, PackedStringArray(["yard-props"]))
 	_expect(warnings.is_empty(), "the yard pack loads: " + warnings)
 	var catalogue: Dictionary = sim.get_lot_fence_catalogue()
@@ -55,6 +63,10 @@ func _run() -> void:
 	if node == null:
 		quit(1)
 		return
+	var lamps := pieces.map(func(piece: Dictionary) -> int: return (piece["lamp"] as PackedFloat32Array).size())
+	_expect(lamps == [0, 0, 3, 0], "the swing alone a lamp: %s" % [lamps])
+	var book: StreetLightBook = lights.get("_book")
+	_expect(book.lot_ranges() == PackedFloat32Array([22.0]), "its kind in the street lights' book: %s" % book.lot_ranges())
 	# grill shelter and playhouse three tiers, swing and trampoline two, both colours each
 	var tiers := [3, 3, 2, 2]
 	_expect(node._meshes.size() == 2 * (3 + 3 + 2 + 2), "every tier in both colours: %d" % node._meshes.size())
@@ -104,6 +116,8 @@ func _run() -> void:
 	warnings = sim.load_asset_packs(mods, PackedStringArray(["no-pack"]))
 	parked.follow_vehicle_catalogue(-1)
 	_expect(parked.fences() == null, "the node goes with the props")
+	_expect(book.lot_ranges().is_empty(), "and its lamps' kinds")
+	lights.free()
 	var census: Dictionary = stream.get_draw_census("fences")
 	_expect((census.get("count", PackedInt32Array()) as PackedInt32Array).is_empty(), "no slot left: %s" % census)
 	parked.free()

@@ -3,16 +3,19 @@
 //! Commute bounds and shared network legs used by job search must never change an exhaustive
 //! commute estimate.
 
+use super::super::SimCore;
 use super::super::populated_city::zoned_city;
 use crate::config::MIN_ROUTE_SPEED_MS;
+use crate::simulation::core::scheduler::SLOTS_PER_HOUR;
 use crate::simulation::economy::accessibility::max_speed_for_modes;
 use crate::simulation::economy::agents::tick::{
     BuildingTripEnds, SharedNetworkQuotes, TripEstimate, estimate_building_origin_trip_seconds,
     estimate_trip_seconds_between,
 };
+use crate::simulation::economy::households::TARGET_SEARCHES_PER_SLOT;
 use crate::simulation::network::types::TransitFlags;
 use crate::simulation::zoning::ZoneType;
-use std::sync::atomic::AtomicU32;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 // 1,200 m since the city is zoned on parcels (`PARCEL-12` round F2): its plots are fewer and
 // larger than the cells' lots, and the 800 m city held 84 workplaces.
@@ -133,4 +136,52 @@ fn bounded_commute_estimates_match_exhaustive_estimates() {
         shared.len() > 0,
         "no bounded estimate retained a network leg"
     );
+}
+
+// The route searches of the job board's workplaces (`PERF-47`): however many workplaces have an
+// open job, a slot searches at most its fixed number, the board is ready before the hour that
+// reads it, a board of the same workplaces searches nothing, and a new metric is caught up with
+// at the same rate. With no job search in the hour, `pathfind_count` counts only these.
+#[test]
+fn a_slot_prepares_a_fixed_number_of_workplace_targets() {
+    let mut core = zoned_city(CITY_SIDE_M);
+    core.transit_network
+        .rebuild_pathing_if_dirty(&mut core.region_graph);
+    for building in &mut core.allocator.buildings {
+        building.funded_job_capacity = building.worker_count + 1;
+    }
+    core.households.discard_job_search_scratch_for_test();
+    core.households.job_board = Default::default();
+    // The searches of one hour's slots and, when it had any, its slots until the last of them.
+    let hour = |core: &mut SimCore, hour: u64| {
+        let (mut total, mut busy_slots) = (0, 0);
+        for chunk in 0..SLOTS_PER_HOUR {
+            let before = core.agents.pathfind_count.load(Ordering::Relaxed);
+            core.advance_job_board(hour * SLOTS_PER_HOUR + chunk);
+            let searches = core.agents.pathfind_count.load(Ordering::Relaxed) - before;
+            assert!(
+                searches as usize <= TARGET_SEARCHES_PER_SLOT,
+                "slot {chunk} of hour {hour} ran {searches} searches"
+            );
+            total += searches as usize;
+            if searches > 0 {
+                busy_slots = chunk as usize + 1;
+            }
+        }
+        (total, busy_slots)
+    };
+    let (first, _) = hour(&mut core, 0);
+    let (kept, unsearched) = core.households.job_target_counts_for_test();
+    assert!(
+        first > 5 * TARGET_SEARCHES_PER_SLOT,
+        "{first} targets are too few to show a bound"
+    );
+    assert_eq!((kept, unsearched), (first, 0), "ready before the board is read");
+    assert_eq!(hour(&mut core, 1), (0, 0), "the same workplaces under one metric");
+    core.transit_network.cch_graph.customize(&core.region_graph);
+    let (again, slots) = hour(&mut core, 2);
+    assert_eq!(again, first, "a new metric searches every target once");
+    assert!(slots >= first.div_ceil(TARGET_SEARCHES_PER_SLOT), "{slots} slots");
+    // A slot also looks at no more members than that, and some bring no target of their own.
+    assert!(slots <= 2 * first.div_ceil(TARGET_SEARCHES_PER_SLOT) + 1, "{slots} slots");
 }

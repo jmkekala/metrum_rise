@@ -18,6 +18,7 @@ mod gate_turn;
 mod kerb;
 mod lot_edges;
 mod leaving_line;
+mod own_places;
 mod poses;
 mod published;
 mod strand;

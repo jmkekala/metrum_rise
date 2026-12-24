@@ -1,0 +1,86 @@
+asset_id = "building.commercial.office_1"
+display_name = "Office 1"
+thumbnail = "thumbnail.webp"
+
+[building]
+window_brightness = 3
+placement_mode = "zoned_private"
+zone_type = "commercial"
+density = "medium"
+lot_width_cells = 3
+lot_depth_cells = 4
+frontage_forward = [0, 0, 1]
+level = 1
+economy_profile = "office_small"
+
+[[mesh_parts]]
+name = "toimistotalo_rapattu_puukaista_lod0.glb"
+position = [0, 0, -14.31]
+rotation_degrees = [0, 0, 0]
+scale = 1
+pivot_offset = [0, 0, 0]
+footprint = [
+    [[-9.6, -5.16], [9.6, -5.16], [9.6, 5.64], [-9.6, 5.64]],
+]
+
+[[mesh_parts.lods]]
+file = "toimistotalo_rapattu_puukaista_lod0.glb"
+distance_min_m = 0
+distance_max_m = 35
+
+[[mesh_parts.lods]]
+file = "toimistotalo_rapattu_puukaista_lod1.glb"
+distance_min_m = 35
+distance_max_m = 70
+
+[[mesh_parts.lods]]
+file = "toimistotalo_rapattu_puukaista_lod2.glb"
+distance_min_m = 70
+distance_max_m = 120
+
+[[mesh_parts.lods]]
+file = "toimistotalo_rapattu_puukaista_lod3.glb"
+distance_min_m = 120
+
+[[anchors]]
+type = "entrance"
+name = "main"
+position = [-3.4, 0, -8.67]
+forward = [0, 0, 1]
+
+[[anchors]]
+type = "service_door"
+name = "service_rear"
+position = [1.5, 0, -19.47]
+forward = [0, 0, -1]
+
+[building.appearance]
+default_scheme = "warm_white"
+spawn = "random_scheme"
+
+[[building.appearance.schemes]]
+id = "light_grey"
+name = "Light Grey"
+
+[[building.appearance.schemes.overrides]]
+part = "toimistotalo_rapattu_puukaista_lod0.glb"
+materials = ["toimistotalo_rapattu_puukaista", "toimistotalo_rapattu_puukaista", "toimistotalo_rapattu_puukaista", "toimistotalo_rapattu_puukaista"]
+albedo = "colours/toimistotalo_rapattu_puukaista_albedo_light_grey.png"
+
+[[building.appearance.schemes]]
+id = "sand"
+name = "Sand"
+
+[[building.appearance.schemes.overrides]]
+part = "toimistotalo_rapattu_puukaista_lod0.glb"
+materials = ["toimistotalo_rapattu_puukaista", "toimistotalo_rapattu_puukaista", "toimistotalo_rapattu_puukaista", "toimistotalo_rapattu_puukaista"]
+albedo = "colours/toimistotalo_rapattu_puukaista_albedo_sand.png"
+
+[[building.appearance.schemes]]
+id = "warm_white"
+name = "Warm White"
+
+[[building.appearance.schemes.overrides]]
+part = "toimistotalo_rapattu_puukaista_lod0.glb"
+materials = ["toimistotalo_rapattu_puukaista", "toimistotalo_rapattu_puukaista", "toimistotalo_rapattu_puukaista", "toimistotalo_rapattu_puukaista"]
+albedo = "colours/toimistotalo_rapattu_puukaista_albedo_warm_white.png"

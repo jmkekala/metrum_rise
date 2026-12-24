@@ -381,6 +381,8 @@ pub struct HouseholdSystem {
     pub(crate) job_board: super::job_board::JobBoardRoll,
     // The job board's network side, derived and rebuilt when its key changes.
     pub(super) job_supply: Option<super::employment::JobSupplySnapshot>,
+    // How far the boards' route targets were prepared (`PERF-47`), derived like them.
+    pub(super) job_targets: super::job_targets::JobTargetCursor,
     // Reused batches of the slot's restock, visit and job requests.
     pub(super) restock_batch: Vec<(u64, usize)>,
     pub(super) visit_batch: Vec<(u64, usize)>,
@@ -479,6 +481,7 @@ impl HouseholdSystem {
             job_requests: RequestQueue::default(),
             job_board: Default::default(),
             job_supply: None,
+            job_targets: Default::default(),
             restock_batch: Vec::new(),
             visit_batch: Vec::new(),
             job_batch: Vec::new(),
@@ -669,6 +672,7 @@ impl HouseholdSystem {
         self.job_requests.clear();
         self.job_board = Default::default();
         self.job_supply = None;
+        self.job_targets = Default::default();
         self.job_queue_stats = Default::default();
         self.job_hour = Default::default();
         self.electricity_hour = Default::default();

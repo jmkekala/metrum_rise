@@ -182,6 +182,9 @@ def main(argv=None):
     parser.add_argument("--as-played", action="store_true", help="no CPU pinning (the frames as played)")
     parser.add_argument("--timeout", type=int, default=1800)
     args = parser.parse_args(argv)
+    if args.timing:
+        # The library the row runs: --library, else the godot directory's deployed one (`TOOLS-75`).
+        timing_session.require_release(args.library or Path(args.godot_dir) / "bin/libmetrum_rise.so")
     out = Path(args.out).resolve()
     out.mkdir(parents=True, exist_ok=True)
     stamp = time.strftime("%Y%m%dT%H%M%S")

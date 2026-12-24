@@ -20322,6 +20322,11 @@ depends only on the lamps reaching it. In GDScript a re-centre took 0.9 ms in th
 save and 25-38 ms on the 30k city (`RENDER-33`); in Rust the street lights take 0.2 ms a frame
 mean on the 30k night turn (`terrain.md`, [`RENDER-32-H`](terrain.md#street-lights-camera-passes-in-rust-render-32-h-2026-11-11)).
 
+The lamps of building lots (`PARCEL-94`, [as built](parcels.md#2139-as-built-lot-lamps-light-the-ground-parcel-94))
+are in the same grid, far map and pool: each lamp prop is a kind after the street lights' five, in
+the same kind texture, its heads kept by the lot layer's chunks and handed over with the rows that
+draw it. Without one every product here is what it was, bit for bit.
+
 Past 500 to 700 m from the camera the per-lamp loop hands over to a far light map
 (`street_lamp_far`): 512 × 512 cells of 16 m (8 km across), each holding the mean light its lamps
 put on level ground, one bilinear fetch per pixel times the surface's albedo and upward normal.

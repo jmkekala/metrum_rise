@@ -75,8 +75,7 @@ fn the_fixture_parks_on_its_cross_streets_and_in_lots_along_its_rows() {
     let _ = std::fs::remove_file(&path);
     assert_eq!(core.parking.counts().0, bays);
     assert!(core.parking.diagnostics.is_empty());
-    // The frozen stock rejects no anchor on this fixture (`TOOLS-57` TP3, `PARK-07` closed), so
-    // the reasons survive empty; `PARK-17`'s own test keeps a rejected lot across a load.
+    // The reasons of the fixture's few rejected lots (`REFUSED_LOTS`) survive the load alike.
     assert_eq!(reasons(&core), rejected);
 }
 
@@ -183,6 +182,18 @@ fn a_construction_site_and_its_completion_leave_every_list_a_rebuild_gives() {
     core.audit_every_parking_catchment();
 }
 
+// The buildings of the 800 m fixture whose car places are all refused (`TOOLS-74`): asset, origin in
+// whole metres, places, each refused because `REFUSED_WAY`. The first three stand on authored sites
+// across a T's mouth, their car Driveways 3.0, 5.0 and 10.7 m from the node (`ZONE-19`); the row
+// house on the grid's outer corner, whose drive's paving ends 4 cm short of the kerb (`PARCEL-97`).
+const REFUSED_LOTS: [(&str, [i32; 2], usize); 4] = [
+    ("kuopio-test:building.commercial.restaurant_1", [-9, 370], 6),
+    ("kuopio-test:building.commercial.office_1", [388, 377], 18),
+    ("kuopio-test:building.commercial.clinic_1", [21, 375], 9),
+    ("kuopio-test:building.residential.rowhouse_1", [-386, -376], 6),
+];
+const REFUSED_WAY: &str = "the way in from the Driveway leaves the paved yard";
+
 // The car products a lot-proof change must keep (`PARK-19`): every place row of the 800 m
 // fixture, every rejected lot's reasons as the inspector and the panel show them, and the asset
 // editor's rejections of every fixture-pack asset. Recorded again on the frozen Kuopio stock
@@ -190,7 +201,7 @@ fn a_construction_site_and_its_completion_leave_every_list_a_rebuild_gives() {
 #[test]
 fn the_fixtures_car_bays_and_rejections_keep_their_recorded_digest() {
     use crate::simulation::core::stable_hash64;
-    // The parcels' city (`PARCEL-47`): its generated plots publish no rejected parking anchor.
+    // The parcels' city (`PARCEL-47`): it publishes no rejected parking anchor but `REFUSED_LOTS`'.
     let core = zoned_city(2.0 * CROSS_SPACING_M);
     let text_hash = |hash: u64, text: &str| {
         text.bytes().fold(stable_hash64(hash ^ text.len() as u64), |h, b| stable_hash64(h ^ u64::from(b)))
@@ -211,8 +222,20 @@ fn the_fixtures_car_bays_and_rejections_keep_their_recorded_digest() {
         text_hash(text_hash(hash, id), &payload.to_string())
     });
     // The frozen stock's lots: places, docks behind freight gates, and no rejected anchor
-    // (`PARK-07` closed: the Kenney stock rejected one on 1,029 of 1,091 buildings).
-    assert!(core.parking.counts().0 > 0 && core.parking_rejection_lines().is_empty());
+    // (`PARK-07` closed: the Kenney stock rejected one on 1,029 of 1,091 buildings) but those of
+    // the four named buildings, for the one named reason.
+    let refused: Vec<_> = (core.allocator.buildings.iter().enumerate())
+        .filter_map(|(i, b)| {
+            let issues = core.parking_rejections(i);
+            assert!(issues.iter().all(|issue| issue.contains(REFUSED_WAY)), "{issues:?}");
+            let at = [b.center_x, b.center_y].map(|v| v.round() as i32);
+            (!issues.is_empty()).then(|| (b.asset_id.as_str(), at, issues.len()))
+        })
+        .collect();
+    assert_eq!(refused, REFUSED_LOTS);
+    let lines = REFUSED_LOTS.iter().map(|(.., places)| places).sum::<usize>();
+    assert_eq!(core.parking_rejection_lines().len(), lines);
+    assert!(core.parking.counts().0 > 0);
     assert!(!core.parking.dock_rows().is_empty() && !core.allocator.freight_gates.is_empty());
     let digest = [lots, reasons, editor];
     // `ZONE-16`: the grid's block corners gained their cells, and corner lots their buildings.
@@ -236,7 +259,10 @@ fn the_fixtures_car_bays_and_rejections_keep_their_recorded_digest() {
     // `TOOLS-57` L4b: the steel mill and the electronics plant in the stock take some industrial
     // lots and add two assets to the editor's; the values were 0xaff7_a4ca_c23a_13a9 and
     // 0xbbdb_c881_8bba_e73d. Still no rejected anchor.
-    let recorded = [0x9c43_cccc_0c30_b8b6, 0x0, 0xeb6d_279f_c02b_96a0];
+    // `TOOLS-74`: nine assets join the stock and a city-centre band the grid, so lots, bays and
+    // the editor's assets change, and the four named buildings' reasons are the second value; the
+    // values were 0x9c43_cccc_0c30_b8b6, 0x0 and 0xeb6d_279f_c02b_96a0.
+    let recorded = [0xdbde_0e2e_c34d_8d04, 0x1477_9dd2_c54d_815b, 0xfa19_8bba_4d16_1872];
     assert_eq!(digest, recorded, "{digest:016x?}");
 }
 

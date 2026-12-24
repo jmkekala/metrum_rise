@@ -104,7 +104,11 @@ void vertex() {
 #endif
 	UV = UV * uv1_scale.xy + uv1_offset.xy;
 	UV2 = UV2 * uv2_scale.xy + uv2_offset.xy;
-#ifdef WINDOW_EMISSION
+#ifdef WINDOW_LAMP_LENS
+	// A lot lamp's lens (window_materials.gd `create`'s `lamp_lens`, `PARCEL-94`): the street
+	// lamps' luminance and night factor (street_light.gdshader), the colour the mask's own.
+	window_radiance = vec3(4.0 * smoothstep(4.0, -2.0, scene_window_clock.y));
+#elif defined(WINDOW_EMISSION)
 	vec4 schedule = window_preview ? window_preview_schedule : INSTANCE_CUSTOM;
 	vec2 clock = window_preview ? window_preview_clock : scene_window_clock;
 	// Saved identity already determines these schedule values. Reuse them for cosmetic

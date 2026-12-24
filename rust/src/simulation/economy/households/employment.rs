@@ -9,6 +9,7 @@ use std::sync::atomic::AtomicU32;
 use super::building_economy::liquidate_outputs_until_budget;
 use super::candidate_visits::CandidateVisits;
 use super::data::{Household, HouseholdSystem};
+use super::job_targets::keep_workplace_targets;
 use super::metrics::{
     HouseholdEssentials, UTILITY_SERVICE_POWER,
     demand_sink_cash_cost_per_resident_excluding_resource,
@@ -222,7 +223,7 @@ struct JobSupplyBuckets {
 }
 
 // The road-network side of a job board: each member's buckets and arrival ends, the
-// targets prepared for them and the top commute speeds. A pure function of the members, the
+// targets kept for them and the top commute speeds. A pure function of the members, the
 // road topology and network and the members' doors, so it is rebuilt when its key or one of
 // its members' doors changes and never saved.
 pub(super) struct JobSupplySnapshot {
@@ -459,7 +460,7 @@ impl HouseholdSystem {
             catalog,
             None,
         );
-        supply.prepare_targets(&mut self.workplace_network_quotes, transit_network, None);
+        supply.keep_targets(&mut self.workplace_network_quotes, transit_network, None);
         let key = home_job_key(agents, agent_idx, None);
         let (options, _, _) = build_home_job_options(
             &[key],
@@ -630,6 +631,14 @@ impl HouseholdSystem {
     pub(crate) fn discard_job_search_scratch_for_test(&mut self) {
         self.workplace_network_quotes = Default::default();
         self.workplace_query_shards.clear();
+        self.job_targets = Default::default();
+    }
+
+    /// Route targets of the job boards kept and still to search (`PERF-47`).
+    #[cfg(test)]
+    pub(crate) fn job_target_counts_for_test(&self) -> (usize, usize) {
+        let quotes = &self.workplace_network_quotes;
+        (quotes.targets_for_test(), quotes.unsearched_targets())
     }
 
     // The searches of `batch`, agents in queue order: each eligible agent's best options from
@@ -714,11 +723,7 @@ impl HouseholdSystem {
                 &catalog,
                 parking,
             );
-            let target_searches =
-                supply.prepare_targets(&mut self.workplace_network_quotes, transit_network, parking);
-            agents
-                .pathfind_count
-                .fetch_add(target_searches as u32, std::sync::atomic::Ordering::Relaxed);
+            supply.keep_targets(&mut self.workplace_network_quotes, transit_network, parking);
             self.job_supply = Some(supply);
         }
         let job_supply = self.job_supply.take().unwrap();
@@ -1768,23 +1773,27 @@ impl JobSupplySnapshot {
         })
     }
 
-    // Prepares the members' arrival targets in the shared network quotes; returns the backward
-    // target searches it ran.
-    fn prepare_targets(&self, quotes: &mut SharedNetworkQuotes, network: &TransitNetwork, parking: Option<&ParkingSystem>) -> usize {
-        let mut targets: [Vec<(u32, usize)>; 2] = crate::thread_pools::install(|| {
-            std::array::from_fn(|mode| {
-                self.entries.par_iter().flat_map_iter(|entry| entry.trip_ends.network_targets(mode as u8).into_iter().flatten()).collect()
-            })
-        });
-        if let Some(parking) = parking {
-            targets[usize::from(crate::simulation::economy::agents::MODE_CAR)].clear();
-            for entry in &self.entries {
-                if let Some(ends) = parking.economy_ends(entry.building.to_bits()) {
-                    targets[usize::from(crate::simulation::economy::agents::MODE_CAR)].extend_from_slice(&ends.targets);
-                }
-            }
+    // Keeps the members' arrival targets for this board in the shared network quotes, which have
+    // most of them searched already (`PERF-47`), and lets go of those on no board since. Needs
+    // [`SharedNetworkQuotes::sync`] first. O(targets), without a search.
+    fn keep_targets(
+        &self,
+        quotes: &mut SharedNetworkQuotes,
+        network: &TransitNetwork,
+        parking: Option<&ParkingSystem>,
+    ) {
+        let hour = self.key.0;
+        for entry in &self.entries {
+            keep_workplace_targets(
+                entry.building.to_bits(),
+                &entry.trip_ends,
+                hour,
+                quotes,
+                network,
+                parking,
+            );
         }
-        quotes.prepare_targets(targets, network)
+        quotes.forget_targets_before(hour);
     }
 
     // Entry `entry`'s live building and open job; `None` once it left or filled. O(1).

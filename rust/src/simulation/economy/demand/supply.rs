@@ -153,6 +153,10 @@ pub(super) trait ProjectSupply {
     fn contest_passes(&self) -> u8 {
         0
     }
+    /// Share of its output the current probe's store must sell to local customers (`ECON-70`),
+    /// below which it is refused without the rest of the proof; a contest round brings its own.
+    /// Reset to none by every `begin`.
+    fn set_fill_share(&mut self, _share: f32) {}
     /// Sets the contest round the following new store proofs stand in (`ECON-36`); `None` is
     /// today's proof.
     fn set_contest(&mut self, _contest: Option<ContestRound>) {}
@@ -663,6 +667,8 @@ pub(super) struct SiteSupply<'a> {
     exports: f32,
     replacement_source: Option<usize>,
     crew_cap: u32,
+    // Least share of its output the current probe's store must sell (`ECON-70`); 0 for none.
+    fill_share: f32,
     // The contest round of the following new store proofs (`ECON-36`).
     contest: Option<ContestRound>,
 }
@@ -985,6 +991,7 @@ impl<'a> SiteSupply<'a> {
                 area: 1.0,
             },
             crew_cap: u32::MAX,
+            fill_share: 0.0,
             contest: None,
             customer_quote: ProjectCustomers::default(),
             replacement: None,
@@ -1035,6 +1042,7 @@ impl<'a> SiteSupply<'a> {
             area: 1.0,
         };
         self.crew_cap = u32::MAX;
+        self.fill_share = 0.0;
         self.exports = 0.0;
         self.replacement_source = None;
         self.customer_quote = ProjectCustomers::default();
@@ -1642,9 +1650,9 @@ impl ProjectSupply for SiteSupply<'_> {
                     Default::default()
                 };
                 let local = household + business.units;
-                if let Some(contest) = contest {
-                    short |= local <= 0.0 || local < f64::from(contest.fill_share) * f64::from(output);
-                }
+                let fill_share = contest.map_or(self.fill_share, |contest| contest.fill_share);
+                short |= (contest.is_some() && local <= 0.0)
+                    || local < f64::from(fill_share) * f64::from(output);
                 let exported = if exportable {
                     (f64::from(output) - local).max(0.0)
                 } else {
@@ -1722,6 +1730,9 @@ impl ProjectSupply for SiteSupply<'_> {
     }
     fn contest_passes(&self) -> u8 {
         self.reservations.customers.claim_passes()
+    }
+    fn set_fill_share(&mut self, share: f32) {
+        self.fill_share = share;
     }
     fn set_contest(&mut self, contest: Option<ContestRound>) {
         self.contest = contest;

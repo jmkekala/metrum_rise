@@ -711,7 +711,7 @@ pub(crate) fn simulation_schedule() -> Schedule<SimSystem> {
             kind: SystemKind::Rolling {
                 period: Period::Hour,
             },
-            reads: state::BUILDINGS,
+            reads: state::BUILDINGS | state::NETWORK,
             writes: state::HOUSEHOLDS,
             cost: Cost::Chunk,
             tier: Tier::Full,

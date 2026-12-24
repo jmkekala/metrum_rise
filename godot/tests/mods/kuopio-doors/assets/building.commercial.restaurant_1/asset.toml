@@ -1,0 +1,95 @@
+asset_id = "building.commercial.restaurant_1"
+display_name = "Restaurant"
+thumbnail = "thumbnail.webp"
+
+[building]
+window_brightness = 3
+placement_mode = "zoned_private"
+zone_type = "commercial"
+density = "medium"
+lot_width_cells = 3
+lot_depth_cells = 3
+frontage_forward = [0, 0, 1]
+level = 1
+economy_profile = "restaurant_small"
+
+[[mesh_parts]]
+name = "ravintola_brick_hip_lod0.glb"
+position = [0, 0, -7.22]
+rotation_degrees = [0, 0, 0]
+scale = 1
+pivot_offset = [0, 0, 0]
+footprint = [
+    [[-8, -7], [8, -7], [8, 4], [2, 4], [2, 7], [-8, 7]],
+]
+
+[[mesh_parts.lods]]
+file = "ravintola_brick_hip_lod0.glb"
+distance_min_m = 0
+distance_max_m = 35
+
+[[mesh_parts.lods]]
+file = "ravintola_brick_hip_lod1.glb"
+distance_min_m = 35
+distance_max_m = 70
+
+[[mesh_parts.lods]]
+file = "ravintola_brick_hip_lod2.glb"
+distance_min_m = 70
+distance_max_m = 120
+
+[[mesh_parts.lods]]
+file = "ravintola_brick_hip_lod3.glb"
+distance_min_m = 120
+
+[[anchors]]
+type = "entrance"
+name = "main"
+position = [0.6, 0, -0.22]
+forward = [0, 0, 1]
+
+[[anchors]]
+type = "service_door"
+name = "kitchen"
+position = [1.4, 0, -14.22]
+forward = [0, 0, -1]
+
+[building.appearance]
+default_scheme = "yellow_brick"
+spawn = "random_scheme"
+
+[[building.appearance.schemes]]
+id = "brown_brick"
+name = "Brown Brick"
+
+[[building.appearance.schemes.overrides]]
+part = "ravintola_brick_hip_lod0.glb"
+materials = ["ravintola_brick_hip", "ravintola_brick_hip", "ravintola_brick_hip", "ravintola_brick_hip"]
+albedo = "colours/ravintola_brick_hip_albedo_brown_brick.png"
+
+[[building.appearance.schemes]]
+id = "red_brick"
+name = "Red Brick"
+
+[[building.appearance.schemes.overrides]]
+part = "ravintola_brick_hip_lod0.glb"
+materials = ["ravintola_brick_hip", "ravintola_brick_hip", "ravintola_brick_hip", "ravintola_brick_hip"]
+albedo = "colours/ravintola_brick_hip_albedo_red_brick.png"
+
+[[building.appearance.schemes]]
+id = "white_brick"
+name = "White Brick"
+
+[[building.appearance.schemes.overrides]]
+part = "ravintola_brick_hip_lod0.glb"
+materials = ["ravintola_brick_hip", "ravintola_brick_hip", "ravintola_brick_hip", "ravintola_brick_hip"]
+albedo = "colours/ravintola_brick_hip_albedo_white_brick.png"
+
+[[building.appearance.schemes]]
+id = "yellow_brick"
+name = "Yellow Brick"
+
+[[building.appearance.schemes.overrides]]
+part = "ravintola_brick_hip_lod0.glb"
+materials = ["ravintola_brick_hip", "ravintola_brick_hip", "ravintola_brick_hip", "ravintola_brick_hip"]
+albedo = "colours/ravintola_brick_hip_albedo_yellow_brick.png"

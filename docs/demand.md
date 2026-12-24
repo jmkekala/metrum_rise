@@ -533,7 +533,8 @@ asset legality.
 A pack may have stores of more than one size for one good: the grocery and the kiosk both sell
 household supplies. The store sizes are the `store` profiles with a legal level-one asset in the
 pass, grouped by the good they sell; a good with one size (every pack without a kiosk) changes
-nothing here (its fill counts only in the [contest rounds](#contest-rounds-econ-36), `ECON-49`).
+nothing here (its fill counts only beside another store and in the
+[contest rounds](#contest-rounds-econ-36), `ECON-70`, `ECON-49`).
 With several sizes, one comparison runs before a store's proof:
 
 - A size is **filled** when the unmet demand for its good is at least `STORE_FILL_SHARE` (0.5) of
@@ -637,7 +638,8 @@ than the proof still funds it by day and by night. "Served from far" is not a di
 far when a store there would reach it in an earlier round than its claimer did. A household with no
 such lot keeps its far store and still shops.
 
-- **Commercial slot.** Phase 1 is today's loop, unchanged. A lot it refuses for customers or
+- **Commercial slot.** Phase 1 is today's loop, with the fill bar beside another store
+  (`ECON-70`, below). A lot it refuses for customers or
   operating income (a size deferral included) is kept. Phase 2: for each round `a` below the
   census's pass count, for each kept lot in candidate order (rounds outside, lots inside, so the
   lot that funds from the smallest ring opens): skip when no component of the door of any of the
@@ -685,6 +687,20 @@ homes opens its grocery alone; one of 564 residents (47 row houses) opens two gr
 pharmacy on 66 units with a crew of 4 and one barber on 41 with a crew of 3, all four standing as
 such seven days later. Without the bar the same district opened two groceries, no pharmacy and two
 barbers, one of them without a funded job after two days.
+
+**Why today's proof has the bar beside another store (`ECON-70`, 2026-12-24).** A store in the
+pipeline holds only what the first round that funds it quotes, and the next census may give it all
+the rest: while better homes filled in a day, a restaurant under construction held 8.1 of the 13.2
+units a day needed, today's proof opened a second one on what was left, and that one never had a
+customer. A new store of a good that already has one (standing and not deserted, under
+construction, queued or planned this pass) must therefore fill `STORE_FILL_SHARE` of its full-crew
+volume in today's proof too; else its lot goes on to the contest rounds. A good's first store, a
+planned, queued or constructing store proven again and an office are not judged. Smaller stores of the
+good do not count as one that stands: they hold a grocery's customers and, by the
+[size rule](#store-sizes-econ-32), open no more once its case is filled. If they counted, neither
+would open: a town of 128 residents stayed with three kiosks, no grocery and 25 households out of
+stock. The test reads the pass's capacity of the good and the stores counted by size: O(sizes) a
+proof, no scan and no state.
 
 The prepared populated cities are not changed: they have no free commercial lot. Their generator
 places a store on every lot without a proof (272 pharmacies at 10,000 residents), and the census's

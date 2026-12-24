@@ -284,16 +284,40 @@ fn every_car_draws_at_the_tier_of_its_own_distance_through_its_batch() {
     // `RENDER-69`: the material keeps a car only within its tier's band of the car's own camera
     // distance, so exactly one tier holds each car; the engine must draw the batch holding it in
     // that tier for every camera, in the main and the shadow passes alike.
-    let rows = chunk_cars(600);
+    // Over split batches and over the whole ones of a look with few cars (`RENDER-99`), and the
+    // lot layer's the same (`PARCEL-96`), whose last tier splits by its own cells.
+    let few = SPLIT_ABOVE_CARS as usize;
+    let whole = tier_layer(4_096).splitting_above(SPLIT_ABOVE_CARS);
+    let lots = || {
+        let mut layer = ParkedLayer::lot_fences();
+        for (tier, band) in BANDS.into_iter().enumerate() {
+            layer.register(tier as u32, tier as u32 + 1, CAR, band, fences::fence_cells(tier as u32, 4));
+        }
+        layer
+    };
+    for (layer, count, batches) in [
+        (tier_layer(4_096), 600, None),
+        (whole, few, Some(4)),
+        (lots(), 600, None),
+        (lots(), few, Some(4)),
+    ] {
+        each_car_in_its_tiers_batch(layer, count, batches);
+    }
+}
+
+// Installs `count` cars in `layer` (its tiers [`BANDS`]) as `expected` batches, when given, and
+// checks each car's batch against cameras near and far.
+fn each_car_in_its_tiers_batch(mut layer: ParkedLayer, count: usize, expected: Option<usize>) {
+    let rows = chunk_cars(count);
     let mut backend = Recorder::new();
-    let mut layer = tier_layer(4_096);
     let named: Vec<(u32, &[f32])> = (0..4).map(|tier| (tier, &rows[..])).collect();
     assert!(layer.install(&mut backend, (1, -1), named.iter().copied()));
     let drawn = batches(&backend);
+    assert!(expected.is_none_or(|n| drawn.len() == n), "{} batches", drawn.len());
     // Every car once in each tier.
     for tier in 0..4u32 {
         let cars: usize = drawn.iter().filter(|b| b.0 == tier + 1).map(|b| b.2.len()).sum();
-        assert_eq!(cars, 600, "tier {tier} holds every car once");
+        assert_eq!(cars, count, "tier {tier} holds every car once");
     }
     let mut cameras = Vec::new();
     for (cx, cz) in [(512.0, -512.0), (768.0, -256.0), (1_030.0, 10.0), (600.0, -100.0), (300.0, 200.0)] {
@@ -313,7 +337,7 @@ fn every_car_draws_at_the_tier_of_its_own_distance_through_its_batch() {
             skipped += usize::from(!admitted);
             for &origin in origins {
                 let distance = length3(sub3(camera, origin));
-                if distance >= band[0] && distance < band[1] && distance < CAR_DRAW_DISTANCE_M {
+                if distance >= band[0] && distance < band[1] && distance < layer.draw_distance {
                     assert!(admitted, "a car {distance} m away is cut from tier {} at {camera:?}", mesh - 1);
                     checked += 1;
                 }
@@ -414,4 +438,5 @@ fn a_look_with_few_cars_in_a_chunk_keeps_one_batch_a_tier() {
     }
     // The game's own layer has the rule and the room.
     assert_eq!(ParkedLayer::cars().split_above, SPLIT_ABOVE_CARS);
+    assert_eq!(ParkedLayer::lot_fences().split_above, SPLIT_ABOVE_CARS);
 }

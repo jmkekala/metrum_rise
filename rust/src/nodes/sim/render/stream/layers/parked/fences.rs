@@ -16,17 +16,18 @@
 //! 15.4 and 30.9 m against 5.0, 9.9 and 19.8 m). The near tiers (all but the last) are split by
 //! cell of the chunk ([`FENCE_NEAR_CELLS`] a side), so their detailed meshes are shaded only for
 //! the cells round the camera; the last tier by larger cells ([`FENCE_FAR_CELLS`]), to
-//! [`FENCE_DRAW_DISTANCE_M`], so no batch is drawn beyond 681 m. Budget of 100 fenced factories
+//! [`FENCE_DRAW_DISTANCE_M`], so no such batch is drawn beyond 681 m. A piece and variant with at
+//! most `SPLIT_ABOVE_CARS` rows in a chunk is not split in any tier (`PARCEL-96`): its batch's range
+//! reaches every piece it holds, at most 862 m for a fence's. Budget of 100 fenced factories
 //! (`a_hundred_fenced_factories_hold_the_budget`, every batch taken as in view): from 40 m above
-//! them 140 draw calls, 0.52 M triangles submitted and 0.34 M rasterized; from 150 m 120, 0.34 M
+//! them 108 draw calls, 0.52 M triangles submitted and 0.34 M rasterized; from 150 m 88, 0.34 M
 //! and 0.33 M; from the whole-town view (700 m) none.
 //!
 //! Costs: a chunk's install `O(rows x tiers)` copied (the cars' rule: each tier holds the
 //! chunk's pieces), nothing a frame; no allocation once the groups' buffers have grown.
 
-/// The fence layer's slots, live and spare (`ParkedLayer::lot_fences`).
-pub(crate) const FENCE_SLOT_LIMIT: usize = 8_192;
-/// The fence layer's spare slots.
+/// The fence layer's spare slots (`ParkedLayer::lot_fences`; its limit is the cars'
+/// `SLOT_LIMIT`).
 pub(crate) const FENCE_SPARE_LIMIT: usize = 1_024;
 /// How far a fence draws, metres: there a fence of 2.02 m stands 3.8 pixels tall on a 1080-line,
 /// 60 degree view, its chain link a veil of 18 % and its tubes a tenth of a pixel; beyond it the
@@ -49,7 +50,7 @@ pub(crate) const FENCE_VARIANTS: u32 = 4;
 pub(crate) const FENCE_NEAR_CELLS: u16 = super::NEAR_CELLS;
 /// Cells a side the last tier splits a chunk into: 256 m cells, so a batch's reach (181 m) ends
 /// its range by 681 m and the whole-town view draws none (a chunk-wide batch reaches 362 m and
-/// would submit its pieces, collapsed, to 862 m).
+/// submits its pieces, collapsed, to 862 m: only the few of a piece kept whole, `PARCEL-96`).
 pub(crate) const FENCE_FAR_CELLS: u16 = 2;
 /// Pixels a member one metre thick covers per metre of distance on a 1080-line view of 60
 /// degrees: `1080 / (2 tan 30)`.
@@ -159,6 +160,9 @@ pub(crate) struct FenceCataloguePiece {
     /// Where its last tier ends, metres of camera distance: [`FENCE_DRAW_DISTANCE_M`] for a
     /// fence's piece, [`yard_prop_end`] for a yard prop's.
     pub(crate) end: f32,
+    /// The lamp of a yard prop that is one (`[prop.yard.lamp]`, `PARCEL-94`): its lens glows and
+    /// its heads join the street lamps' book.
+    pub(crate) lamp: Option<crate::assets::asset::YardLamp>,
 }
 
 /// The camera distances, metres, at which a yard prop's tiers start (round P13x), of a prop whose
@@ -209,6 +213,7 @@ fn yard_pieces(registry: &crate::assets::AssetRegistry, pieces: &mut Vec<FenceCa
             variants: yard.variants.clone(),
             cutout,
             end: yard_prop_end(size, yard.end_m),
+            lamp: yard.lamp,
         });
     }
 }
@@ -272,6 +277,7 @@ pub(crate) fn fence_catalogue(registry: &crate::assets::AssetRegistry) -> Vec<Fe
             variants: line.variants.clone(),
             cutout,
             end: FENCE_DRAW_DISTANCE_M,
+            lamp: None,
         });
     }
     fence.append(&mut pieces);
@@ -279,10 +285,10 @@ pub(crate) fn fence_catalogue(registry: &crate::assets::AssetRegistry) -> Vec<Fe
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::super::super::super::backend::Scenario;
     use super::super::super::super::backend::recorder::Recorder;
-    use super::super::{Aabb, ParkedLayer};
+    use super::super::{Aabb, ParkedLayer, SLOT_LIMIT};
     use super::*;
 
     // A row of piece `piece` at `x` metres along the chunk, 3 m from its edge.
@@ -539,7 +545,7 @@ mod tests {
 
     // The models' triangles a tier and surfaces, by asset name: the lot props' (`PARCEL-92`), the
     // houses' yard props' and the fence's.
-    fn model_facts(asset: &str) -> (&'static [u64], u64) {
+    pub(crate) fn model_facts(asset: &str) -> (&'static [u64], u64) {
         match asset.rsplit('.').next().unwrap() {
             "pysakointivalaisin_kaksivartinen" => (&[316, 124, 84], 1),
             "pysakointivalaisin_yksivartinen" => (&[240, 92, 64], 1),
@@ -554,8 +560,31 @@ mod tests {
             "trampoliini" => (&[620, 188], 2),
             "verkkoaita_post" => (&TRIANGLES[0], 1),
             "verkkoaita_panel" | "verkkoaita_panel_half" => (&TRIANGLES[1], 2),
-            "verkkoaita_gate_6m_right" => (&TRIANGLES[5], 2),
+            "verkkoaita_gate_6m_right" | "verkkoaita_gate_6m_left" => (&TRIANGLES[5], 2),
             _ => (&TRIANGLES[3], 2),
+        }
+    }
+
+    /// Registers every catalogue piece's variants and tiers in `layer`, each bucket its own mesh, the
+    /// piece's stated size as its bounds, as `lot_fences.gd` does with the loaded models.
+    pub(crate) fn register_catalogue(
+        layer: &mut ParkedLayer,
+        registry: &crate::assets::AssetRegistry,
+        pieces: &[FenceCataloguePiece],
+    ) {
+        for piece in pieces {
+            let prop = registry.get(&piece.asset).unwrap().manifest.prop.as_ref().unwrap();
+            let [x, y, z] = prop.bounding_size_m;
+            let bounds = Aabb { position: [-x / 2.0, 0.0, -z / 2.0], size: [x, y, z] };
+            let tiers = piece.starts.len() as u32;
+            assert_eq!(tiers as usize, model_facts(&piece.asset).0.len(), "{}", piece.asset);
+            for variant in 0..piece.variants.len() as u32 {
+                for tier in 0..tiers {
+                    let end = piece.starts.get(tier as usize + 1).copied().unwrap_or(piece.end);
+                    let bucket = fence_bucket(piece.code, variant, tier);
+                    layer.register(bucket, bucket, bounds, [piece.starts[tier as usize], end], fence_cells(tier, tiers));
+                }
+            }
         }
     }
 
@@ -565,7 +594,9 @@ mod tests {
     /// seen from above the grid's middle at 40, 150, 700 and 1,500 m, every batch taken as in
     /// view: the MultiMeshes and draw calls whose range holds the camera, the triangles
     /// submitted and rasterized, and the layer's slots, all resident at every distance. The bar:
-    /// at most 6,000 of the layer's slots.
+    /// at most 6,000 of the layer's slots. Then its lamps in the street lamps' book (`PARCEL-94`),
+    /// each row of plots on a main street lit on both sides every 30 m (closer than any street's
+    /// lamps stand): no lamp cell holds more than its 16 heads.
     #[test]
     fn a_hundred_mixed_plots_draw_counts() {
         use crate::assets::AssetRegistry;
@@ -588,20 +619,7 @@ mod tests {
         }
         let pieces = fence_catalogue(&registry);
         let mut layer = ParkedLayer::lot_fences();
-        for piece in &pieces {
-            let prop = registry.get(&piece.asset).unwrap().manifest.prop.as_ref().unwrap();
-            let [x, y, z] = prop.bounding_size_m;
-            let bounds = Aabb { position: [-x / 2.0, 0.0, -z / 2.0], size: [x, y, z] };
-            let tiers = piece.starts.len() as u32;
-            assert_eq!(tiers as usize, model_facts(&piece.asset).0.len(), "{}", piece.asset);
-            for variant in 0..piece.variants.len() as u32 {
-                for tier in 0..tiers {
-                    let end = piece.starts.get(tier as usize + 1).copied().unwrap_or(piece.end);
-                    let bucket = fence_bucket(piece.code, variant, tier);
-                    layer.register(bucket, bucket, bounds, [piece.starts[tier as usize], end], fence_cells(tier, tiers));
-                }
-            }
-        }
+        register_catalogue(&mut layer, &registry, &pieces);
         const SHOPS: [&str; 4] = ["kiosk_1", "barber_1", "pharmacy_1", "grocery_store_1"];
         let mut chunks: std::collections::BTreeMap<(i32, i32), Vec<f32>> = Default::default();
         let (mut shops, mut houses, mut props) = (0usize, 0usize, [0usize; 2]);
@@ -665,7 +683,7 @@ mod tests {
             .count();
         eprintln!(
             "PARCEL-92 census: 100 plots, {} lot props on 40 shops, {} yard props on 40 houses, \
-             10 fences; layer slots {slots} of {FENCE_SLOT_LIMIT}, the lot props' {of_lot}",
+             10 fences; layer slots {slots} of {SLOT_LIMIT}, the lot props' {of_lot}",
             props[0], props[1]
         );
         for height in [40.0f32, 150.0, 700.0, 1_500.0] {
@@ -703,6 +721,33 @@ mod tests {
             assert!(seen[0][0] <= seen[1][0]);
         }
         assert!(props[0] >= 40 && slots <= 6_000, "{slots} slots");
+        let mut book = crate::nodes::sim::render::street_lights::LampBook::default();
+        let lamps: Vec<_> = pieces.iter().filter_map(|p| Some((p.code, p.lamp?))).collect();
+        assert_eq!(lamps.len(), 2);
+        let mut lights = Vec::new();
+        for n in 0..10 * 28 {
+            let (x, z) = (-420.0 + 30.0 * (n % 28) as f32, -300.0 + 60.0 * (n / 28) as f32);
+            // the arms (+X) over the street, 10.5 m between the poles' lines
+            lights.push([x, 0.0, z - 1.5, std::f32::consts::FRAC_PI_2, 2.0]);
+            lights.push([x, 0.0, z - 12.0, -std::f32::consts::FRAC_PI_2, 2.0]);
+        }
+        book.set_world_lights(&lights);
+        let mut cells = vec![0u8; 128 * 128 * 16 * 16];
+        book.recentre_grid([0, 0], &mut cells);
+        let street = book.fullest_cell();
+        book.set_lot_lamps(&lamps, [1.0; 4], &mut []);
+        for (&key, rows) in &chunks {
+            book.set_lot_rows(key, rows, &mut []);
+        }
+        book.recentre_grid([0, 0], &mut cells);
+        let all = book.fullest_cell();
+        eprintln!(
+            "PARCEL-94 census: {} lot heads beside {} street lamps; the fullest cell and the heads \
+             left out: streets alone {street:?}, with the lots {all:?}",
+            book.lot_heads().len(),
+            lights.len()
+        );
+        assert!(book.lot_heads().len() >= 40 && all.0 > street.0 && all.1 == 0, "{all:?}");
     }
 
     // The fence test pack's triangles a tier, by piece code (its model facts), and draw calls

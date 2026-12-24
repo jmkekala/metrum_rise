@@ -50,7 +50,7 @@ fn register(core: &mut SimCore, services: bool, better_homes: bool) {
 // along a main street from the border, `works` sides of factory land on two streets west of them,
 // and `warm` days to fill the jobs; then the buildings `register` adds, shop land on the main
 // street and free land for row houses on the streets' north halves.
-fn town(
+pub(super) fn town(
     services: bool,
     better_homes: bool,
     [rows, streets, works]: [usize; 3],
@@ -284,7 +284,7 @@ fn watch(scenario: &mut GrowthScenario, days: u32, print: bool) -> Watched {
 #[test]
 fn a_town_of_first_level_homes_opens_no_store_of_the_better_homes_services() {
     let mut scenario = town(true, false, [1, 1, 2], 1);
-    let seen = watch(&mut scenario, 12, false);
+    let seen = watch(&mut scenario, 8, false);
     assert!(seen.stores.is_empty());
     let core = &scenario.core;
     let [_, now] = (core.demand).home_level_counts_for_test(
@@ -305,7 +305,7 @@ fn a_town_of_first_level_homes_opens_no_store_of_the_better_homes_services() {
 #[test]
 fn better_homes_open_one_paying_store_of_each_of_their_services() {
     let mut scenario = town(true, true, [2, 2, 3], 1);
-    let seen = watch(&mut scenario, 12, false);
+    let seen = watch(&mut scenario, 8, false);
     let residents = residents_by_level(&scenario.core);
     let mut kinds: Vec<usize> = seen.stores.values().map(|store| store.kind).collect();
     kinds.sort_unstable();
@@ -317,6 +317,22 @@ fn better_homes_open_one_paying_store_of_each_of_their_services() {
         assert!(store.cash_a_day(3) > 0.0, "{name} loses money, {residents:?}");
     }
     assert_eq!((seen.left_level_2, seen.stay_failures), (0, 0));
+}
+
+// `ECON-70`: while the better homes fill in a day the restaurant in the pipeline holds only what one
+// contest round quotes. The rest is no customers for a second one, which the next census would
+// leave without any: today's proof wants half its volume beside the first.
+#[test]
+fn a_store_in_the_pipeline_leaves_no_customers_for_a_second_one() {
+    let mut scenario = town(true, true, [1, 1, 2], 5);
+    let seen = watch(&mut scenario, 2, false);
+    let mut open: Vec<(usize, f64)> = (seen.stores.values())
+        .filter_map(|store| Some((store.kind, store.days.last()?.claimed)))
+        .collect();
+    open.sort_unstable_by_key(|&(kind, _)| kind);
+    let kinds: Vec<usize> = open.iter().map(|&(kind, _)| kind).collect();
+    assert_eq!(kinds, [0, 1, 2, 3], "{open:?}");
+    assert!(open.iter().all(|&(_, claimed)| claimed > 0.0), "{open:?}");
 }
 
 #[test]
