@@ -1987,7 +1987,7 @@ instead of 18,912 (+34 %), 32,493 residents instead of 30,000, 8,825 buildings i
 | K22 road commit | 8.14 ms | 8.33 ms | one row a side |
 
 The hourly work is level and the rest follows the number of people who travel to work: the cost of one
-of them did not rise. The 32x worst frame fails on both sides, as before (`PERF-38`). In the economy
+of them did not rise. The user accepted the higher mean frame 2026-12-24. The 32x worst frame fails on both sides, as before (`PERF-38`). In the economy
 contract only `cch_searches` fails: 94,956 to 359,263 from 10k to 30k on the baseline day (3.78 times,
 limit 3.466) and 103,015 to 398,274 on the fiscal day (3.87); `dev` fails the fiscal day alone (55,541
 to 200,861, 3.62 against 3.605; `PERF-42`). The 30k hour mean is 8.2 ms against `dev`'s 3.9; the limit
@@ -2028,7 +2028,7 @@ midnights (bar 1 %; at most 0.3 % after); 10 level 2 homes more than families th
 taken by families without a home. The test opens 103 factories in its first hour, and their workers'
 homes are most of what was built. In the 10,000 band scene, where land is short, 63.8 % of the waiting
 families had moved (bar 90 %). The prepared 10,000 city has no free land and plays the same days with
-and without the round.
+and without the round. The user accepted the missed bars 2026-12-24.
 
 **Commit breakdown cities (`ROAD-68-K22`).** The same snapshot code saves the cities of the road
 commit breakdown ([`roads.md`](roads.md#method)): the city as `PopulatedCity::build` leaves it, at
