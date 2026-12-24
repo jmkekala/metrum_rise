@@ -83,6 +83,7 @@ fn pack(heads: &[[f32; 3]], kinds: &[u8], reaches: &[f32], origin: [f32; 2]) -> 
         bytes: &mut bytes,
         counts: &mut counts,
         z_base: 0,
+        refused: 0,
     };
     for ((head, &kind), &reach) in heads.iter().zip(kinds).zip(reaches) {
         pack_head(
@@ -222,7 +223,7 @@ fn linear() -> Vec<[f32; 4]> {
     hex_f32(golden("linear")[0]).as_chunks::<4>().0.to_vec()
 }
 
-fn book() -> LampBook {
+pub(super) fn book() -> LampBook {
     let mut book = LampBook::default();
     book.set_kinds(&[[1.0, 0.82, 0.62, 1.0]; KINDS], &linear(), &[true; KINDS]);
     book
@@ -321,7 +322,7 @@ fn chunk_heads_and_batches_equal_the_control() {
 }
 
 // A synthetic town: rows of lamps along streets across several chunks, fractional positions.
-fn town(book: &mut LampBook, far: &mut [u8]) {
+pub(super) fn town(book: &mut LampBook, far: &mut [u8]) {
     book.configure_chunks(512.0, [-2048.0, -2048.0]);
     for cz in 0..8 {
         for cx in 0..8 {
@@ -410,11 +411,12 @@ fn recentre_follows_sixteen_cells_and_the_far_map_a_kilometre() {
 }
 
 // Every head within the radius, sorted by the pool's order: the brute-force nearest.
-fn brute_pool(book: &LampBook, eye: [f32; 3]) -> Vec<Candidate> {
+pub(super) fn brute_pool(book: &LampBook, eye: [f32; 3]) -> Vec<Candidate> {
     let mut all: Vec<Candidate> = book
         .chunks
         .values()
         .flat_map(|chunk| chunk.heads.iter().zip(&chunk.kinds))
+        .chain((book.lots.chunks.values()).flat_map(|lot| lot.heads.iter().zip(&lot.kinds)))
         .map(|(head, &kind)| {
             let d: [f32; 3] = std::array::from_fn(|i| eye[i] - head[i]);
             Candidate {

@@ -175,7 +175,8 @@ impl SimulationNode {
     /// metres of camera distance), `end` (the last tier's end: the fence's draw distance, a yard
     /// prop's far cut), `variants`
     /// (the default first) and `cutout` (the chain link's coverage, texels a diamond and alpha
-    /// cutoff; empty for none). No pieces while no family is registered: nothing is drawn. Read at
+    /// cutoff; empty for none) and `lamp` (a lamp's head height, offset and count, `PARCEL-94`;
+    /// empty for none). No pieces while no family is registered: nothing is drawn. Read at
     /// a pack load, never a frame. O(pieces).
     #[func]
     pub fn get_lot_fence_catalogue(&self) -> VarDictionary {
@@ -200,6 +201,8 @@ impl SimulationNode {
             );
             let cutout = piece.cutout.map_or_else(Vec::new, |c| c.to_vec());
             item.set("cutout", PackedFloat32Array::from(cutout.as_slice()));
+            let lamp = (piece.lamp).map_or_else(Vec::new, |l| vec![l.height_m, l.offset_m, f32::from(l.count)]);
+            item.set("lamp", PackedFloat32Array::from(lamp.as_slice()));
             pieces.push(&item.to_variant());
         }
         let mut result = VarDictionary::new();

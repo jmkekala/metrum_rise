@@ -9,6 +9,7 @@ extends SceneTree
 
 const StreetLights := preload("res://scripts/renderers/street_lights.gd")
 const SceneLighting := preload("res://scripts/core/scene_lighting.gd")
+const WindowMaterials := preload("res://scripts/renderers/window_materials.gd")
 const SIDE := StreetLightBook.SIDE
 const CAPACITY := StreetLightBook.CAPACITY
 const CELL_M := 16.0
@@ -19,6 +20,7 @@ func _initialize() -> void:
 	_test_overflow()
 	_test_far_splat()
 	_test_far_edits()
+	_test_lot_lamps()
 	# The root enters the tree after `_initialize`: the drawn batches need its world.
 	await process_frame
 	_test_batches()
@@ -123,6 +125,46 @@ func _test_far_splat() -> void:
 
 func _far_texels(lights: Node3D) -> PackedFloat32Array:
 	return (lights.get("_book") as StreetLightBook).far_data().to_float32_array()
+
+# The lots' lamps (`PARCEL-94`): a payload's lamp rows fill the lamp cells and the far map with kinds
+# after the street lights', a full payload without them empties both, and a lamp's lens takes the
+# street lamps' night factor where every other emission mask keeps its windows.
+func _test_lot_lamps() -> void:
+	var lights: Node3D = StreetLights.new()
+	lights.call("_upload_kinds")
+	var book: StreetLightBook = lights.get("_book")
+	var street_kinds: int = StreetLightBook.kind_ranges().size()
+	_expect((lights.get("_kind_texture") as Texture2D).get_width() == street_kinds, "no lot lamp, the street kinds alone")
+	lights.set_lot_lamps(PackedInt32Array([21]), PackedFloat32Array([6.0, 0.75, 2.0]))
+	_expect((lights.get("_kind_texture") as Texture2D).get_width() == street_kinds + 1, "a texel for the lamp prop")
+	_expect(book.lot_ranges() == PackedFloat32Array([26.0]), "the lamp's range: %s" % book.lot_ranges())
+	var rows := PackedFloat32Array([1, 0, 0, 10, 0, 1, 0, 2, 0, 0, 1, 20, 21, 0, 0, 0, 1, 0, 0, 15, 0, 1, 0, 2, 0, 0, 1, 20, 22, 0, 0, 0])
+	lights.apply_lot_rows({"full": true, "chunks": [{"chunk": Vector2i(0, 0), "rows": rows}]})
+	var flags := 0
+	for frame in 4:
+		flags |= book.update(Vector3(0.0, 50.0, 0.0), Vector3.DOWN, 1.0)
+	_expect(flags == 7, "the grid, the map and the pool follow: %d" % flags)
+	var slot := (64 * SIDE + 64) * CAPACITY * 4
+	var cells := book.cell_data().to_float32_array()
+	_expect(cells.slice(slot, slot + 12) == PackedFloat32Array([10, 8, 19.25, street_kinds + 1, 10, 8, 20.75, street_kinds + 1, 0, 0, 0, 0]),
+		"both heads in the lamp's cell: %s" % cells.slice(slot, slot + 12))
+	_expect(int(book.pool()[3]) == 2, "both heads take real lights")
+	_expect(_far_texels(lights).count(0.0) < _far_texels(lights).size(), "the far map holds their light")
+	lights.apply_lot_rows({"full": true, "chunks": []})
+	for frame in 4:
+		book.update(Vector3(0.0, 50.0, 0.0), Vector3.DOWN, 1.0)
+	cells = book.cell_data().to_float32_array()
+	_expect(cells.count(0.0) == cells.size() and int(book.pool()[3]) == 0, "another world's payload takes them out")
+	lights.set_lot_lamps(PackedInt32Array(), PackedFloat32Array())
+	_expect((lights.get("_kind_texture") as Texture2D).get_width() == street_kinds, "the lamp prop's kind goes with it")
+	lights.free()
+	var lens := StandardMaterial3D.new()
+	lens.emission_texture = ImageTexture.create_from_image(Image.create_empty(2, 2, false, Image.FORMAT_RGB8))
+	var door := Vector2.ZERO
+	var lit := WindowMaterials.create(lens, false, 3.0, door, false, Vector2(0.0, 30.0), door, true)
+	var window := WindowMaterials.create(lens, false, 3.0, door, false, Vector2(0.0, 30.0))
+	_expect(lit.shader.code.contains("#define WINDOW_LAMP_LENS") and not window.shader.code.contains("#define WINDOW_LAMP_LENS"),
+		"a lamp's lens is no window")
 
 # Road edits patch the far map per chunk; the result must match a full rebuild, and removing every
 # chunk must leave it empty.

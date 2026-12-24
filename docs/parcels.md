@@ -21147,6 +21147,13 @@ drawn and `tiers_m` where its further tiers start; without them the renderer's p
 stand. A building's `yard_set` names a set of its own beside its recipe's.
 `metrum-asset yard-draft ... --use SET:SLOT` (repeatable) writes the rows.
 
+**A lamp** (`PARCEL-94`, [21.39](#2139-as-built-lot-lamps-light-the-ground-parcel-94)): a yard prop's
+`lamp = { height_m, offset_m, count }` states its heads: the lens' height over the pivot (at most
+12 m and the prop's own), its distance from the pivot's axis (0 by default) and how many heads turn
+evenly about the axis, the first toward +Z (1 by default, at most 4). Lights side by side on a mast
+are one head. `metrum-asset yard-draft ... --lamp HEIGHT:OFFSET:HEADS` writes it, and `check` blocks
+a head outside the model's bounds.
+
 **A yard prop among the model parts** (`PARCEL-92`): `yard = true` on a `[[mesh_parts]]` marks a
 part that is a yard prop of an authored lot or an apartment's. The level pad and the recipe's
 building box leave it out, and it is drawn at the ground's height under its pivot; it keeps its
@@ -26339,8 +26346,8 @@ most `LOT_PROPS_MAX` 12 a plot, one colour draw a prop asset and plot. **Bound**
   street's. Plants keep off every prop's grown box, as off a house's prop (21.33).
 
 **The renderer.** The props share the houses' prop layer, their codes after the houses' own. A
-prop ends at the least of its 2-pixel distance, the layer's 1,871 m and its `end_m`. A lamp is
-unlit.
+prop ends at the least of its 2-pixel distance, the layer's 1,871 m and its `end_m`. A lamp was
+unlit until `PARCEL-94` (21.39).
 
 **The marked part.** `support_footprint_local` and the recipes' building box skip a part with
 `yard = true`. The ground under it is read with the lot's paving edges (`lot_edges.rs`), so an
@@ -26447,6 +26454,56 @@ plot is the same to the byte, gas station included, and these two but for the ba
 pieces; so are the commercial assets' street sweep (the factories' grid above) and every plot need.
 The frozen pack's grocery, which the benchmark cities and the painted town hold, states an authored
 bay and no loading door: it does not move.
+
+---
+
+### 21.39 As built: lot lamps light the ground (`PARCEL-94`)
+
+**Status (2026-12-24, on a branch, for review): a yard prop that states a lamp lights the ground
+at night as a street lamp does.** Drawing only: nothing of the simulation reads a lamp, nothing is
+saved (`SAVE_VERSION` stays 144). The key is in 21.5.
+
+**One light system.** The heads join the street lamps' book (`street_lights/lots.rs`; [street
+lights](roads.md#street-lights-road-59)) under keys of their own, the lot layer's 512 m chunks: the
+lamp cell grid, the far light map and the pool of 32 real lights read them as any lamp's. Each lamp
+prop is a kind after the five street kinds, with its height's range and ground light; the energy, the
+cone and the time rule are the street lamps'. All shine one colour, sRGB (255, 232, 204), the full
+tone of the lamp models' emission masks.
+
+**The hand-over.** `lot_fences.gd` gives the book the catalogue's lamps at a pack load and each
+changed payload of rows it draws, so a lamp comes and goes with its plot's props; nothing is asked a
+frame, and a chunk whose lamps stand as they stood changes nothing. The prop's emission mask glows
+with the street lamps' luminance and night factor (`WindowMaterials.create`'s `lamp_lens`).
+
+**Bounds.** A changed chunk: O(its rows), its heads' patch of the far map, and the cells round the
+bounds its heads had and have. A re-centre stays O(l log l + l k), `l` now the street heads and the
+lot heads of the window, `k` at most 25 cells a head: a 12 m mast reaches 32 m, five cells a side at
+most. No allocation a frame; a pool choice every 0.2 s also reads the lot chunks within 83 m.
+
+**Checked** (fresh, 2026-12-24).
+- Street lamps: the recorded grid, map and pool goldens unedited; a town's grid, map and pool with
+  lot lamps come and gone equal the ones before, bit for bit. No lamp prop: no kind, no call.
+- The lots: every cell of the grid against a brute reading of all heads, the edits' re-pack
+  equal to a full pack, the pool the nearest 32 of both.
+- The painted town with every shop: 10 lot heads, the fullest cell 10 of 16; the same heads after a
+  reload, a save and load, a removal and its undo; each hour's city and the save's bytes equal
+  with the pack and without (21.37's test, its lamps now stating heads).
+- 21.37's census of 100 plots, a main street lit on both sides every 30 m before each row:
+  100 lot heads beside 560 street lamps; the fullest cell holds 8 of 16 with the streets alone and
+  12 with the lots, no head left out.
+
+**The lot layer's slots on the 30,000 city** (counted 2026-12-24 from the saved city's plots by the
+layer's own rule, an estimate: 2,586 shops, 1,153 factories, 1,949 houses). The layer drops nothing
+by distance, so the whole city counts against its 8,192 slots:
+
+| Pieces | Slots now | A piece's rows whole up to 32 a chunk |
+| --- | --- | --- |
+| Fences and house props (no lot prop) | 14,300 | 7,700 |
+| The shops' lot props alone | 10,500 | 3,800 |
+| Shops' and six factory props, fences, house props | 35,400 | 14,100 |
+
+**Open.** The slots above (`PARCEL-96`). Factories take no lot prop yet, so no mast stands in one. A
+lamp that is a model part of an authored lot is no yard prop and stays dark.
 
 ---
 
