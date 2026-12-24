@@ -97,8 +97,8 @@ def lock_table(machine, proc_locks="/proc/locks"):
     shared|exclusive, pid), from the kernel's flock table."""
     files = {}
     for name in LOCK_FILES:
-        path = machine.target / name
-        if path.exists():
+        # The build slot keeps its own lock files in a folder of the target directory.
+        for path in filter(Path.exists, (machine.target / name, machine.target / "parcels" / name)):
             st = path.stat()
             files[(f"{os.major(st.st_dev):02x}:{os.minor(st.st_dev):02x}", st.st_ino)] = name
     rows = []
@@ -2084,7 +2084,7 @@ def command_wait(args, machine):
 # ---------------------------------------------------------------------------------------------
 # clean
 
-PRUNE = {"debug", "release", "deps", "build", "incremental", ".fingerprint", "doc", "tmp", "nextest",
+PRUNE = {"debug", "release", "quick", "deps", "build", "incremental", ".fingerprint", "doc", "tmp", "nextest",
          "profiles", "mods", "saves", "stills", "logs", "chain", "art", "out"}
 
 
@@ -2213,11 +2213,12 @@ HELP = {
 build --wt WT --tag T [--what bins,so,test] [--profile release|quick|debug] [--round DIR]
   Builds the worktree in release, in quick (release code in 16 codegen units, for city runs,
   scenes, SIM-02, stills and editor jobs: minutes instead of a quarter of an hour, never timed:
-  ./run.sh --timing and the benchmarks refuse it) or in debug (also --debug) through the build slot (shared .timing.lock) and copies into
-  <round>/bin/T/: bins (every [[bin]]: metrum-game, metrum-asset), so (libmetrum_rise.so),
-  test (the library test executable, as lib-test). build.json records the commit, the changed
-  rust/ paths, each file's SHA-256 and `needs_worktree` (a test executable reads its fixtures
-  through its worktree; `clean` keeps it). A tag built again at the same commit keeps its files.
+  ./run.sh --timing and the benchmarks refuse it) or in debug (also --debug), through the build
+  slot (shared .timing.lock), and copies into <round>/bin/T/: bins (every [[bin]]: metrum-game,
+  metrum-asset), so (libmetrum_rise.so), test (the library test executable, as lib-test).
+  build.json records the commit, the profile, the changed rust/ paths, each file's SHA-256 and `needs_worktree` (a test executable reads its fixtures
+  through its worktree; `clean` keeps it). A tag built again at the same commit and
+  profile keeps its files.
 Example:
   tools/game.py build --round $R --wt $R/wt-ctl --tag ctl --what bins,test""",
     "worktree": """\

@@ -4,8 +4,10 @@
 import argparse
 import hashlib
 import json
+import mmap
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -222,6 +224,33 @@ def generator_notes(records, binary_sha):
             for record in records if record.get("generator") not in (None, binary_sha)]
 
 
+# rustc names a codegen unit `<crate>.<hash>-cgu.<n>`; the names stay in the debug information that
+# every profile of this crate keeps.
+CODEGEN_UNIT = re.compile(rb"metrum_rise[.\w-]*-cgu\.(\d+)")
+
+
+def codegen_units(binary):
+    """The numbers of the crate's codegen units a built file names."""
+    with open(binary, "rb") as file:
+        if not os.fstat(file.fileno()).st_size:
+            return set()
+        with mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as data:
+            return {int(match.group(1)) for match in CODEGEN_UNIT.finditer(data)}
+
+
+def require_release(*binaries):
+    """Refuses to time a file the release profile did not build (`TOOLS-75`): release code is one
+    codegen unit (`CODE-39`), the `quick` and debug profiles are many, and their times compare with
+    nothing. Read from the file itself, so a copied or renamed one is refused as well."""
+    for binary in dict.fromkeys(map(str, binaries)):
+        units = codegen_units(binary)
+        if units != {0}:
+            found = f"it has {len(units)} codegen units" if units else "it names no codegen unit of the crate"
+            raise SystemExit(f"refused: {binary} is not a release build ({found}, a release build one): "
+                             "only the release profile is timed (cargo build --release; tools/game.py build "
+                             "--profile release)")
+
+
 def build_binary(output):
     started = time.monotonic()
     command = ["cargo", "test", "--release", "--lib", "--no-run", "--message-format=json"]
@@ -308,6 +337,7 @@ def main():
     output = args.artifacts.resolve()
     output.mkdir(parents=True, exist_ok=True)
     binary = args.binary.resolve() if args.binary else build_binary(output)
+    require_release(binary)
     identity = {"binary_sha256": hashlib.sha256(binary.read_bytes()).hexdigest(),
                 "git_head": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
                 "diff_sha256": hashlib.sha256(subprocess.check_output(["git", "diff", "HEAD"], cwd=ROOT)).hexdigest(),

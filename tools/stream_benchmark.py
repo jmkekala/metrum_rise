@@ -154,6 +154,7 @@ def run(args):
         if (out / f"{label}.metrics.json").exists():
             print(f"stream_benchmark: {out / label}.metrics.json exists; choose a new label", file=sys.stderr)
             return 2
+    timing_session.require_release(*(library for _, library, *_ in rows))
     settings = timing_session.load_settings()
     row_placement(args, settings)  # an unknown --cpus refuses before any lock
     wrapper = list(settings.get("timed_wrapper", []))
