@@ -1998,6 +1998,38 @@ A first session on the same cities, before `PERF-45`, read worst frames of 168 m
 refused every hour. `dev`'s city has no free lot. [`demand.md`](demand.md#commercial-and-industrial)
 has the rule that removed it; the city's days are the same with and without it.
 
+#### Landing of `int-8` (`ECON-52`, `ECON-66`, `ECON-67`, `ECON-51`, `ECON-47`, `PARCEL-92`, `PARCEL-93`, `PARCEL-87`)
+
+Level L, 2026-12-24, `ffa347274` (`int-7`'s code, test binary `514bda09ece2441f`) against `869e6c456`
+(`067260d2ef4712e3`), the same method. The recorded cities play the same days on both sides, so
+these rows are a like-for-like comparison; `int-7`'s 1x, K22 and contract rows are those of its own
+landing session, the same day and boot.
+
+| 30k city | `int-7` | `int-8` | Change |
+| --- | ---: | ---: | --- |
+| 32x mean frame | 3.628 ms | 3.676 ms | +1.3 %, level (tolerance 1.4 %) |
+| 32x hourly slot, mean a frame | 1.003 ms | 1.016 ms | +1.3 %, level |
+| 32x p99, p99.9 | 8.37, 10.95 ms | 8.43, 10.49 ms | level |
+| 32x worst unpreempted frame, each run | 11.08, 11.06 ms | 11.01, 11.45 ms | over the 8 ms limit on both sides (`PERF-38`) |
+| 1x mean frame | 1.233 ms | 1.215 ms | level |
+| 1x p99.9 | 3.83 ms | 3.41 ms | -11.1 % |
+| 1x worst unpreempted frame, each run | 7.45 ms | 6.95, 7.33 ms | inside the 8 ms limit |
+| K22 road commit | 8.33 ms | 8.70 ms | one row a side |
+
+In the economy contract only `cch_searches` fails, as on `int-7`: 94,925 to 358,580 from 10k to 30k
+on the baseline day (3.78 times, limit 3.466) and 102,820 to 397,019 on the fiscal day (3.86;
+`PERF-42`). The day hashes all moved because the hash covers each building's stock list, which grew
+with the new resources; a build that hashes the old length gives `int-7`'s 56 days exactly.
+
+**Missed bars of `ECON-52` round U2**, day 14 of a city of about 3,000 residents with ample free land,
+where all 695 waiting families moved: 1,428 empty level 1 homes (bar 1,200; 339 without the round),
+842 of them flats of row houses that stood on day 0; 2.4 and 1.4 % of level 2 homes empty at two
+midnights (bar 1 %; at most 0.3 % after); 10 level 2 homes more than families that moved up (bar 6),
+taken by families without a home. The test opens 103 factories in its first hour, and their workers'
+homes are most of what was built. In the 10,000 band scene, where land is short, 63.8 % of the waiting
+families had moved (bar 90 %). The prepared 10,000 city has no free land and plays the same days with
+and without the round.
+
 **Commit breakdown cities (`ROAD-68-K22`).** The same snapshot code saves the cities of the road
 commit breakdown ([`roads.md`](roads.md#method)): the city as `PopulatedCity::build` leaves it, at
 the build's own clock with no warm-up to a boundary, as `commit_city_<residents>_<key>.sqlite`
