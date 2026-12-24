@@ -26307,30 +26307,27 @@ different parts keeps it); across a 5 mm seam step the strip is measured from th
 ### 21.37 As built: lot props (`PARCEL-92`)
 
 **Status (2026-12-24, for review): shops on generated plots stand their lot's props** (lamps,
-containers, bins, mailboxes) in rooms the recipe's layout leaves free. Drawing only: nothing in
-the simulation reads a prop, nothing is saved (`SAVE_VERSION` stays 144), no court moves.
+containers, bins, mailboxes) in rooms the recipe's layout leaves free. Drawing only: no
+simulation reads a prop, nothing is saved (`SAVE_VERSION` stays 144), no court moves.
 
 **The slot pass** (`plot/lot_props.rs` `plan_lot_props`; the contract is in 21.5). For each slot
 in the fixed order island, drive mouth, court side, street corner, for each `use` row of the
-recipe's set and then the building's `yard_set`, by rank and asset id: its level; one draw of the
-share a plot; then up to `count` copies, each into the first room with space left. A copy must
-have its grown corners (500 mm) inside the parcel, 2,000 mm in from its lines on bare ground,
-stand off or on the paving as its slot asks, and find its corners' ground level to 250 mm. A
-copy that fails is left out and counted by cause (level, share, room, parcel, paving, slope,
-full); at most `LOT_PROPS_MAX` 12 a plot. One colour draw per prop asset and plot. Integers
-decide every place. **Bound**: O(slots x rows x rooms + props x (n + s)) for a parcel of n points
-and a layout of s surface vertices, no allocation (test), once per placement, load or undo.
+recipe's set and the building's `yard_set` together by rank and asset id: its level; one draw of
+the share a plot; then up to `count` copies, each in the first room with space left. A copy's
+corners grown by 500 mm lie inside the parcel (2,000 mm in on bare ground), off the layout's
+paving but on an island, on ground level to 250 mm; else it is left out and counted by cause. At
+most `LOT_PROPS_MAX` 12 a plot, one colour draw a prop asset and plot. **Bound**: O(rows + tries x
+(n + s)), at most 8 rooms tried a row, n parcel edges, s paved surfaces; no allocation (test).
 
-- `island`: the court's head line between two rows of places first, then its outer lines. The
-  footprint itself must fit the island's 400 mm; its base stands on the paving.
-- `drive_mouth`: beside the Driveway inside the street line.
-- `court_side` and `street_corner`: the bare strip beside the court, halved: the building's half
-  and the street's. Both start beyond the lane's or forecourt's gate.
-- Plants keep off every prop's grown box, as off a house's prop (21.33).
+- `island`: the head line two rows of places share first, then the outer ones; the footprint
+  itself must fit a square of 400 mm there, on the paving.
+- `drive_mouth`: in front of each row of places, behind the street line.
+- `court_side`, `street_corner`: beside the court, its lane or gate, the building's half and the
+  street's. Plants keep off every prop's grown box, as off a house's prop (21.33).
 
-**The renderer.** The props share the houses' prop layer, rows and codes (after the houses' own,
-so a house's codes do not move). The layer draws to 1,871 m; a prop ends at the least of its
-2-pixel distance, that and its `end_m`. A lamp is unlit: its pool of light is a later round.
+**The renderer.** The props share the houses' prop layer, their codes after the houses' own. A
+prop ends at the least of its 2-pixel distance, the layer's 1,871 m and its `end_m`. A lamp is
+unlit.
 
 **The marked part.** `support_footprint_local` and the recipes' building box skip a part with
 `yard = true`. The ground under it is read with the lot's paving edges (`lot_edges.rs`), so an
@@ -26349,9 +26346,8 @@ edit of that ground reads it again; the building layer adds the difference to th
   10,201 ground heights of the lot without it, bit for bit; unmarked it does not. Every asset
   of the frozen pack with a plot has the same plot with a marked part beside it.
 
-**Census** (`a_hundred_mixed_plots_draw_counts`: 40 shops with their lot props, 40 houses with
-one or two yard props, 10 fenced factories, 10 bare row houses, from above the middle, every
-batch taken as in view):
+**Census** (`a_hundred_mixed_plots_draw_counts`: 40 shops, 40 houses, 10 fenced factories, 10
+row houses, from above the middle, every batch taken as in view):
 
 | Camera | MultiMeshes | Draw calls | Triangles submitted | Of these the lot props |
 | --- | --- | --- | --- | --- |
@@ -26364,11 +26360,9 @@ The layer holds 585 of its 8,192 slots at every distance (bar: at most 6,000), 2
 the 101 lot props: two slots a prop while the chunks are sparse.
 
 **Open.** The grocery's strips beside its court are 0.15 and 2.75 m wide: a row of four containers
-(5.99 m) never stands there, one container does; it waits for a bay with a fixture. The layer's
-slots are held at every distance for the chunks within 1,871 m: a district as dense in shops as
-the census over that whole reach would pass 8,192, where a chunk keeps its last drawing; to be
-counted on the benchmark city once the pack ships props. Then the lamps' light, factories and
-row houses.
+(5.99 m) never stands there, one container does. A district as dense in shops as the census over
+the layer's whole reach would pass 8,192 slots, where a chunk keeps its last drawing: to be
+counted on the benchmark city once the pack ships props. Then fixture bays, light, other recipes.
 
 ## 22. Removing the old zoning (`PARCEL-12`)
 
