@@ -40,6 +40,16 @@ pub struct Agent {
     pub household_id: usize,
     /// Resident lifecycle class. One of the `AGE_*` constants in `agents::mod`.
     pub age_group: u8,
+    /// Day the resident was born (negative before day 1); its age is the day less this. Set when
+    /// its household is created; [`NO_BIRTH_DAY`](super::NO_BIRTH_DAY) for a vehicle, an arrival
+    /// carrier and an agent spawned by hand.
+    pub birth_day: i32,
+    /// Highest education finished; zero and not read yet.
+    pub education: u8,
+    /// Staffed days in the current school; zero and not read yet.
+    pub schooling: u8,
+    /// Level of the job held; zero and not read yet.
+    pub job_level: u8,
     /// Pending resident count carried by a border-origin household arrival car; `0` for normal
     /// agents.
     pub pending_household_size: u16,

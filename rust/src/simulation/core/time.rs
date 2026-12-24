@@ -186,8 +186,8 @@ impl TimeSystem {
     /// (tests that step slots without frames).
     #[cfg(test)]
     pub(crate) fn set_absolute_slot_for_test(&mut self, slot: u64) {
-        use super::scheduler::SLOTS_PER_DAY;
-        self.day_index = (slot / SLOTS_PER_DAY + 1) as u32;
+        use super::scheduler::{SLOTS_PER_DAY, day_of_slot};
+        self.day_index = day_of_slot(slot);
         self.minute_of_day = ((slot % SLOTS_PER_DAY) / SLOTS_PER_MINUTE) as u16;
         self.time_elapsed = ((slot % SLOTS_PER_MINUTE) as f64 + 0.5) * self.seconds_per_minute()
             / SLOTS_PER_MINUTE as f64;

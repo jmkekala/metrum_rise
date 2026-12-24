@@ -715,6 +715,7 @@ fn service_placement_and_undo_register_fiscal_capacity_before_the_hourly_census(
             &mut core.households,
             &mut core.logistics,
             &mut core.treasury.balance,
+            core.time.day_index,
         ));
         core.publish_pending_building_site_changes();
         core.seal_building_removal_undo(core.treasury.balance - before);
@@ -757,6 +758,7 @@ fn power_demolition_undo_restores_the_meter_and_refunds_only_its_bill() {
         &mut core.households,
         &mut core.logistics,
         &mut core.treasury.balance,
+        core.time.day_index,
     ));
     core.publish_pending_building_site_changes();
     core.seal_building_removal_undo(core.treasury.balance - before);
@@ -785,6 +787,7 @@ fn power_demolition_undo_restores_the_meter_and_refunds_only_its_bill() {
         &mut core.households,
         &mut core.logistics,
         &mut core.treasury.balance,
+        core.time.day_index,
     ));
     core.publish_pending_building_site_changes();
     core.seal_building_removal_undo(core.treasury.balance - before);
@@ -2156,6 +2159,7 @@ fn electricity_save_continuation_preserves_bills_and_removed_meters() {
                 &mut core.households,
                 &mut core.logistics,
                 &mut core.treasury.balance,
+                core.time.day_index,
             ));
             core.publish_pending_building_site_changes();
         }
@@ -2833,6 +2837,7 @@ fn the_flow_field_drain_rebuilds_a_stale_zone_index_first() {
         &mut core.allocator,
         &core.transit_network,
         &core.region_graph,
+        core.time.day_index,
     );
     assert!(core.allocator.remove_building_for_bulldoze(
         target,
@@ -2840,6 +2845,7 @@ fn the_flow_field_drain_rebuilds_a_stale_zone_index_first() {
         &mut core.households,
         &mut core.logistics,
         &mut core.treasury.balance,
+        core.time.day_index,
     ));
     assert!(core.allocator.dirty_index && !core.allocator.entrances_dirty);
     // A frame too short to reach the next slot: only the drain runs.

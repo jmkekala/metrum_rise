@@ -211,7 +211,7 @@ fn apply(
                 }
                 let slot = core.time.absolute_slot();
                 core.queue_hour_clearances(&plan, slot);
-                core.serve_building_removal_queue(usize::MAX, &mut ());
+                core.serve_building_removal_queue(usize::MAX, &mut (), core.time.day_index);
             }
             core.adopt_book_and_seal_take();
         }

@@ -197,6 +197,7 @@ impl SimCore {
         &mut self,
         quota: usize,
         observer: &mut impl EconomyObserver,
+        day: u32,
     ) {
         if self.allocator.removal_requests.is_empty() {
             return;
@@ -224,6 +225,7 @@ impl SimCore {
                         &mut self.treasury.balance,
                         &self.region_graph,
                         &self.transit_network,
+                        day,
                     )
                 }
                 BuildingRemovalKind::Incompatible => {
@@ -241,6 +243,7 @@ impl SimCore {
                             &mut self.households,
                             &mut self.logistics,
                             &mut self.treasury.balance,
+                            day,
                         );
                     }
                     expired_any |= expired;

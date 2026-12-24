@@ -3010,6 +3010,7 @@ fn construction_execution_revalidates_after_a_supporting_home_is_bulldozed() {
         &mut core.households,
         &mut core.logistics,
         &mut core.treasury.balance,
+        core.time.day_index,
     ));
     // the frame adopts before each minute event (rule of access, `docs/parcels.md` 19.2)
     core.adopt_book_and_seal_take();

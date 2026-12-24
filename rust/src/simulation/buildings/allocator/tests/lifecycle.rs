@@ -235,6 +235,7 @@ fn immigration_town() -> ImmigrationTown {
         &mut 0.0,
         &mut network,
         &mut graph,
+        1,
     );
     ImmigrationTown {
         allocator,

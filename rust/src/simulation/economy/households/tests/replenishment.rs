@@ -2632,6 +2632,7 @@ fn a_worker_held_for_a_cancelled_purchase_works_on() {
             1 => {
                 world.agents.evacuate_building_for_removal(
                     1, &mut world.households, &mut world.allocator, &world.network, &world.graph,
+                    1,
                 );
                 world.households.invalidate_building(1, &mut world.allocator);
             }

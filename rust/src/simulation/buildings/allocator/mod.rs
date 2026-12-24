@@ -1287,6 +1287,7 @@ impl BuildingAllocator {
         treasury_balance: &mut f64,
         network: &mut crate::simulation::network::TransitNetwork,
         graph: &mut RegionGraph,
+        day: u32,
     ) {
         // 1. Stale building cleanup.
         self.cleanup_stale_buildings(
@@ -1298,6 +1299,7 @@ impl BuildingAllocator {
             treasury_balance,
             graph,
             &network.lane_system,
+            day,
         );
 
         self.repair_derived_caches(zone_cell_m, network, graph);

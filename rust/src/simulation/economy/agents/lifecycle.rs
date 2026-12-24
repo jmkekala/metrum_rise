@@ -6,7 +6,7 @@ use super::data::{Agent, AgentSystem};
 use super::determinism::{stable_index, stable_unit_f32};
 use super::{
     ACCESS_FREIGHT_BORDER_DESTINATION, ACTIVITY_WORK, AGE_ADULT, AGE_CHILD, MODE_CAR, MODE_WALK,
-    TRANSIT_ACCESS_EGRESS, TRANSIT_IMMIGRATING, TRANSIT_IN_BUILDING, TRANSIT_NETWORK,
+    NO_BIRTH_DAY, TRANSIT_ACCESS_EGRESS, TRANSIT_IMMIGRATING, TRANSIT_IN_BUILDING, TRANSIT_NETWORK,
     age_group_can_work, is_combination, is_freight_carrier,
 };
 use crate::config::DEFAULT_URBAN_ROAD_SPEED_MS;
@@ -1189,6 +1189,10 @@ impl AgentSystem {
             home_building: home,
             household_id: usize::MAX,
             age_group: AGE_ADULT,
+            birth_day: NO_BIRTH_DAY,
+            education: 0,
+            schooling: 0,
+            job_level: 0,
             pending_household_size: 0,
             pending_household_adults: 0,
             pending_household_elders: 0,

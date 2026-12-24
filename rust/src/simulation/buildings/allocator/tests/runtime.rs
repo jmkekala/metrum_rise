@@ -128,6 +128,7 @@ fn test_tick_does_not_auto_spawn_private_buildings_from_zones() {
         &mut 0.0,
         &mut network,
         &mut graph,
+        1,
     );
 
     assert_eq!(
@@ -409,6 +410,7 @@ fn test_allocator_tick_does_not_place_founding_buildings() {
         &mut 0.0,
         &mut network,
         &mut graph,
+        1,
     );
 
     assert_eq!(

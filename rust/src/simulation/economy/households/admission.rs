@@ -9,8 +9,10 @@ use crate::debug_log;
 use crate::simulation::buildings::allocator::{Building, BuildingAllocator};
 use crate::simulation::core::handles::Handle;
 use crate::simulation::core::scheduler::SLOTS_PER_HOUR;
+use crate::simulation::economy::agents::ages::{ELDER_AGE, arrival_age};
 use crate::simulation::economy::agents::{
-    AgentHandle, AgentSystem, HouseholdAgeComposition, TRANSIT_IN_BUILDING,
+    AGE_ADULT, AGE_CHILD, AgentHandle, AgentSystem, HouseholdAgeComposition, NO_MEMBER,
+    TRANSIT_IN_BUILDING,
 };
 use crate::simulation::economy::definitions::{
     RuntimeEconomyCatalog, RuntimeEconomyTuning, load_runtime_economy_catalog,
@@ -34,6 +36,32 @@ pub(crate) struct QueuedAdmission {
 
 // Credit one admission costs: the hour's batch is created over one hour of slots.
 const ADMISSION_CREDIT: u32 = SLOTS_PER_HOUR as u32;
+
+// Gives every member of the household just created its birth day, `day` less the age its seed
+// draws (`arrival_age`, `ECON-69`). A household with children has an adult: its composition
+// comes from `household_age_composition`. O(members), no allocation.
+fn assign_birth_days(household_id: usize, agents: &mut AgentSystem, day: u32) {
+    let youngest_adult = agents
+        .household_members(household_id)
+        .filter(|&member| agents.age_group[member] == AGE_ADULT)
+        .map(|member| arrival_age(AGE_ADULT, agents.schedule_seed[member], 0))
+        .min();
+    let mut member = agents.first_household_member(household_id);
+    while member != NO_MEMBER {
+        let age_group = agents.age_group[member];
+        debug_assert!(
+            age_group != AGE_CHILD || youngest_adult.is_some(),
+            "household {household_id} has a child and no adult"
+        );
+        let age = arrival_age(
+            age_group,
+            agents.schedule_seed[member],
+            youngest_adult.unwrap_or(ELDER_AGE - 1),
+        );
+        agents.birth_day[member] = day as i32 - age;
+        member = agents.next_household_member(member);
+    }
+}
 
 impl HouseholdSystem {
     /// Queues the hour's admitted households in admission order and starts the credit: one
@@ -190,6 +218,7 @@ impl HouseholdSystem {
         agent_idx: usize,
         agents: &mut AgentSystem,
         allocator: &BuildingAllocator,
+        day: u32,
     ) -> bool {
         let pending_size = agents.pending_household_size[agent_idx];
         let home = agents.home_building[agent_idx];
@@ -216,6 +245,7 @@ impl HouseholdSystem {
             agents.assign_household_id(resident_idx, household_id);
         }
         // Counted from its members at once, as a reload rebuilds its car access from them.
+        assign_birth_days(household_id, agents, day);
         self.recount_household(household_id, agents, allocator, &catalog);
         for category in [crate::debug::Channel::Economy, crate::debug::Channel::Spawn] {
             debug_log!(
@@ -269,6 +299,7 @@ impl HouseholdSystem {
         agent_idx: usize,
         agents: &mut AgentSystem,
         allocator: &BuildingAllocator,
+        day: u32,
         exit_point: impl Fn(usize) -> Option<godot::prelude::Vector2>,
     ) -> bool {
         let pending_size = agents.pending_household_size[agent_idx];
@@ -297,6 +328,7 @@ impl HouseholdSystem {
             };
             agents.assign_household_id(resident, household_id);
         }
+        assign_birth_days(household_id, agents, day);
         self.recount_household(household_id, agents, allocator, &catalog);
         for category in [crate::debug::Channel::Economy, crate::debug::Channel::Spawn] {
             debug_log!(
@@ -328,6 +360,7 @@ impl HouseholdSystem {
             crate::simulation::economy::agents::tick::BuiltTripPlan,
             crate::simulation::buildings::allocator::BuildingEntrance,
         )>,
+        day: u32,
         exit_point: impl Fn(usize) -> Option<godot::prelude::Vector2>,
     ) -> bool {
         let pending_size = agents.pending_household_size[agent_idx];
@@ -375,6 +408,7 @@ impl HouseholdSystem {
             }
             agents.assign_household_id(resident, household_id);
         }
+        assign_birth_days(household_id, agents, day);
         self.recount_household(household_id, agents, allocator, &catalog);
         for category in [crate::debug::Channel::Economy, crate::debug::Channel::Spawn] {
             debug_log!(
@@ -405,6 +439,7 @@ impl HouseholdSystem {
         agent_idx: usize,
         agents: &mut AgentSystem,
         allocator: &BuildingAllocator,
+        day: u32,
     ) -> usize {
         let pending_size = agents.pending_household_size[agent_idx];
         debug_assert!(pending_size > 0 && agents.household_id[agent_idx] == usize::MAX);
@@ -437,6 +472,7 @@ impl HouseholdSystem {
         if carried.drop_off {
             agents.turn_drop_off_back(agent_idx);
         }
+        assign_birth_days(household_id, agents, day);
         self.recount_household(household_id, agents, allocator, &catalog);
         for category in [crate::debug::Channel::Economy, crate::debug::Channel::Spawn] {
             debug_log!(
@@ -458,6 +494,7 @@ impl HouseholdSystem {
         &mut self,
         agents: &mut AgentSystem,
         allocator: &BuildingAllocator,
+        day: u32,
     ) {
         for agent_idx in 0..agents.len() {
             if agents.pending_household_size[agent_idx] == 0
@@ -466,7 +503,7 @@ impl HouseholdSystem {
             {
                 continue;
             }
-            self.unhouse_arrival_carrier(agent_idx, agents, allocator);
+            self.unhouse_arrival_carrier(agent_idx, agents, allocator, day);
             agents.drop_taken_trip(agent_idx);
         }
     }
@@ -482,7 +519,7 @@ impl HouseholdSystem {
         let mut materialized = (0, 0);
         for agent_idx in 0..agents.len() {
             let members = usize::from(agents.pending_household_size[agent_idx]);
-            if self.materialize_arrival_carrier(agent_idx, agents, allocator) {
+            if self.materialize_arrival_carrier(agent_idx, agents, allocator, 1) {
                 materialized.0 += 1;
                 materialized.1 += members;
             }
@@ -493,9 +530,69 @@ impl HouseholdSystem {
     }
 }
 
+/// Asserts that every member of `household_id`, created on `day`, has a birth day that puts its
+/// age inside its group, a child's within its bounds by the youngest adult.
+#[cfg(test)]
+pub(crate) fn assert_member_ages(agents: &AgentSystem, household_id: usize, day: u32) {
+    use crate::simulation::economy::agents::{AGE_ELDER, NO_BIRTH_DAY, ages::death_age};
+    let age = |member: usize| day as i32 - agents.birth_day[member];
+    let youngest_adult = agents
+        .household_members(household_id)
+        .filter(|&member| agents.age_group[member] == AGE_ADULT)
+        .map(age)
+        .min();
+    for member in agents.household_members(household_id) {
+        assert_ne!(agents.birth_day[member], NO_BIRTH_DAY, "member {member}");
+        let ages = match agents.age_group[member] {
+            AGE_ADULT => 18..=64,
+            AGE_ELDER => 65..=death_age(agents.schedule_seed[member]) - 1,
+            _ => {
+                let parent = youngest_adult.expect("a child has an adult");
+                (parent - 52).max(0)..=(parent - 18).min(17)
+            }
+        };
+        assert!(ages.contains(&age(member)), "member {member} aged {}", age(member));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::simulation::economy::agents::{NO_BIRTH_DAY, household_age_composition};
+
+    // `ECON-69`: families housed at their door and families whose home went get their birth
+    // days on the day they form; the carrier before it, and an agent spawned by hand, have none.
+    #[test]
+    fn a_new_households_members_get_their_birth_days() {
+        let mut allocator = BuildingAllocator::new();
+        allocator.buildings.push(crate::simulation::buildings::allocator::indexed_test_building(
+            "test:home".to_owned(),
+            crate::simulation::zoning::ZoneType::Residential,
+            0,
+        ));
+        let mut agents = AgentSystem::new();
+        let mut households = HouseholdSystem::new();
+        let by_hand = agents.spawn_housed_agent(0, 0.0, 0.0);
+        for seed in 0..400 {
+            let (size, day) = (1 + (seed % 6) as u16, 1 + seed as u32);
+            let composition = household_age_composition(0, seed, size);
+            let carrier = agents.spawn_household_arrival_carrier(0, size, composition, 0, 0.0, 0.0);
+            assert_eq!(agents.birth_day[carrier], NO_BIRTH_DAY);
+            let household = households.households.len();
+            if seed % 2 == 0 {
+                agents.current_building[carrier] = 0;
+                agents.transit[carrier] = TRANSIT_IN_BUILDING;
+                assert!(households.materialize_arrival_carrier(
+                    carrier, &mut agents, &allocator, day
+                ));
+            } else {
+                households.unhouse_arrival_carrier(carrier, &mut agents, &allocator, day);
+            }
+            assert_eq!(agents.household_members(household).count(), usize::from(size));
+            assert_member_ages(&agents, household, day);
+        }
+        assert_eq!(agents.birth_day[by_hand], NO_BIRTH_DAY);
+    }
 
     #[test]
     fn admission_preserves_ledger_indices_after_restoring_bare_records() {

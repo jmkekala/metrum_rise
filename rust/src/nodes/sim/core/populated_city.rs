@@ -411,7 +411,7 @@ impl PopulatedCity {
         for i in 0..core.agents.len() {
             if core.agents.pending_household_size[i] > 0 && core.agents.departure_held(i) {
                 core.agents.place_arrival_carrier_at_home(i);
-                core.households.materialize_arrival_carrier(i, &mut core.agents, &core.allocator);
+                core.households.materialize_arrival_carrier(i, &mut core.agents, &core.allocator, core.time.day_index);
             }
         }
         self.core.publish_parking_households();

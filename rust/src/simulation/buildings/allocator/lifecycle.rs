@@ -314,6 +314,7 @@ impl BuildingAllocator {
         treasury_balance: &mut f64,
         graph: &RegionGraph,
         lanes: &LaneSystem,
+        day: u32,
     ) {
         let mut removed_any = false;
         let mut i = 0;
@@ -327,6 +328,7 @@ impl BuildingAllocator {
                 logistics,
                 treasury_balance,
                 graph,
+                day,
             ) {
                 removed_any = true;
             } else {
@@ -377,6 +379,7 @@ impl BuildingAllocator {
         logistics: &mut ShipmentSystem,
         treasury_balance: &mut f64,
         graph: &RegionGraph,
+        day: u32,
     ) -> bool {
         // Editing paths hold no book: a building on a built parcel keeps its grace state there,
         // and its building's daily phase reads the paint under it.
@@ -391,6 +394,7 @@ impl BuildingAllocator {
             households,
             logistics,
             treasury_balance,
+            day,
         );
         true
     }
@@ -521,6 +525,7 @@ impl BuildingAllocator {
         households: &mut HouseholdSystem,
         logistics: &mut ShipmentSystem,
         treasury_balance: &mut f64,
+        day: u32,
     ) {
         let b = &self.buildings[i];
         let b_parcel_id = b.parcel_id;
@@ -533,7 +538,7 @@ impl BuildingAllocator {
         self.vacate_land(b_parcel_id);
 
         let referencing = agents.agents_referencing_buildings(i, i);
-        agents.evict_building_unhousing_arrivals(i, &referencing, households, self);
+        agents.evict_building_unhousing_arrivals(i, &referencing, households, self, day);
         households.invalidate_building(i, self);
         logistics.invalidate_building(i, self, agents, treasury_balance);
         let city_owned = self.is_city_service_building(&self.buildings[i]);
@@ -809,6 +814,7 @@ impl BuildingAllocator {
         treasury_balance: &mut f64,
         graph: &RegionGraph,
         network: &TransitNetwork,
+        day: u32,
     ) -> bool {
         if !self.can_demand_despawn(building_idx) {
             return false;
@@ -821,6 +827,7 @@ impl BuildingAllocator {
             treasury_balance,
             graph,
             network,
+            day,
         )
     }
 
@@ -840,13 +847,14 @@ impl BuildingAllocator {
         treasury_balance: &mut f64,
         graph: &RegionGraph,
         network: &TransitNetwork,
+        day: u32,
     ) -> bool {
         if building_idx >= self.buildings.len() {
             return false;
         }
         let candidates =
             agents.agents_referencing_buildings(building_idx, self.buildings.len() - 1);
-        agents.evacuate_building_among(building_idx, &candidates, households, self, network, graph);
+        agents.evacuate_building_among(building_idx, &candidates, households, self, network, graph, day);
         self.remove_building_at_index(
             building_idx,
             agents,
@@ -855,6 +863,7 @@ impl BuildingAllocator {
             treasury_balance,
             Some(&candidates),
             None,
+            day,
         )
     }
 
@@ -2117,6 +2126,7 @@ impl BuildingAllocator {
         treasury_balance: &mut f64,
         candidates: Option<&[usize]>,
         households_among: Option<&[usize]>,
+        day: u32,
     ) -> bool {
         let Some((parcel_id, zone_type)) = self
             .buildings
@@ -2151,7 +2161,7 @@ impl BuildingAllocator {
                 scanned_agents.as_slice()
             }
         };
-        agents.evict_building_unhousing_arrivals(building_idx, agent_candidates, households, self);
+        agents.evict_building_unhousing_arrivals(building_idx, agent_candidates, households, self, day);
         let agent_count = agents.agents.len();
         match household_candidates {
             Some(candidates) => {
@@ -2244,6 +2254,7 @@ impl BuildingAllocator {
         treasury_balance: &mut f64,
         candidates: &[usize],
         households_among: &[usize],
+        day: u32,
     ) -> bool {
         self.remove_building_at_index(
             building_idx,
@@ -2253,6 +2264,7 @@ impl BuildingAllocator {
             treasury_balance,
             Some(candidates),
             Some(households_among),
+            day,
         )
     }
 
@@ -2266,6 +2278,7 @@ impl BuildingAllocator {
         households: &mut HouseholdSystem,
         logistics: &mut ShipmentSystem,
         treasury_balance: &mut f64,
+        day: u32,
     ) -> bool {
         self.remove_building_at_index(
             building_idx,
@@ -2275,6 +2288,7 @@ impl BuildingAllocator {
             treasury_balance,
             None,
             None,
+            day,
         )
     }
 }

@@ -439,13 +439,14 @@ impl AgentSystem {
         candidates: &[usize],
         households: &mut HouseholdSystem,
         allocator: &BuildingAllocator,
+        day: u32,
     ) {
         let referencing = self.referencing_among(building_id, candidates);
         for &i in &referencing {
             if self.agents.pending_household_size[i] > 0
                 && self.agents.home_building[i] == building_id
             {
-                households.unhouse_arrival_carrier(i, self, allocator);
+                households.unhouse_arrival_carrier(i, self, allocator, day);
             }
         }
         self.evict_referencing(building_id, referencing);
@@ -525,6 +526,7 @@ impl AgentSystem {
         allocator: &mut BuildingAllocator,
         transit_network: &TransitNetwork,
         graph: &RegionGraph,
+        day: u32,
     ) {
         if building_id >= allocator.buildings.len() {
             return;
@@ -538,6 +540,7 @@ impl AgentSystem {
             allocator,
             transit_network,
             graph,
+            day,
         );
     }
 
@@ -545,6 +548,7 @@ impl AgentSystem {
     /// [`Self::agents_referencing_buildings`]: the ascending `candidates` that name
     /// `building_id` are exactly the agents that the full scan would find (`SIM-02-K`).
     /// O(candidates) plus their trips.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn evacuate_building_among(
         &mut self,
         building_id: usize,
@@ -553,6 +557,7 @@ impl AgentSystem {
         allocator: &mut BuildingAllocator,
         transit_network: &TransitNetwork,
         graph: &RegionGraph,
+        day: u32,
     ) {
         if building_id >= allocator.buildings.len() {
             return;
@@ -566,6 +571,7 @@ impl AgentSystem {
             allocator,
             transit_network,
             graph,
+            day,
         );
     }
 
@@ -575,6 +581,7 @@ impl AgentSystem {
     /// the batch instead of being rebuilt after each removal's swap-remove (`O(B)` each).
     /// `candidates` are [`Self::agents_referencing_any_building`]'s over the batch.
     /// O(candidates) per building plus the evacuees' trips.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn evacuate_buildings_among(
         &mut self,
         buildings: &[usize],
@@ -583,6 +590,7 @@ impl AgentSystem {
         allocator: &mut BuildingAllocator,
         transit_network: &TransitNetwork,
         graph: &RegionGraph,
+        day: u32,
     ) {
         for &building_id in buildings {
             if building_id >= allocator.buildings.len() {
@@ -597,6 +605,7 @@ impl AgentSystem {
                 allocator,
                 transit_network,
                 graph,
+                day,
             );
         }
     }
@@ -613,6 +622,7 @@ impl AgentSystem {
         allocator: &mut BuildingAllocator,
         transit_network: &TransitNetwork,
         graph: &RegionGraph,
+        day: u32,
     ) {
         // Agents that reference no removed building are left as they are, in both passes.
         let mut household_targets: HashMap<usize, Option<usize>> = HashMap::new();
@@ -624,7 +634,7 @@ impl AgentSystem {
                 // A family on its way in becomes an unhoused household (`ECON-29`): the housing
                 // queue finds its home by its own rule, not the first vacancy here. Ascending
                 // agent order, so the households are created in a fixed order.
-                let household_id = households.unhouse_arrival_carrier(agent_idx, self, allocator);
+                let household_id = households.unhouse_arrival_carrier(agent_idx, self, allocator, day);
                 household_targets.insert(household_id, None);
                 continue;
             }
@@ -1300,6 +1310,7 @@ mod tests {
             &mut allocator,
             &transit_network,
             &graph,
+            1,
         );
 
         assert_eq!(households.households[household_id].home_building_id, 1);
@@ -1384,6 +1395,7 @@ mod tests {
                         &mut allocator,
                         &network,
                         &graph,
+                        1,
                     );
                 }
                 let clock = TimeSystem::new();
@@ -1489,6 +1501,7 @@ mod tests {
                 &mut allocator,
                 &network,
                 &graph,
+                1,
             );
 
             assert_eq!(agents.agents.transit[resident], TRANSIT_NETWORK);

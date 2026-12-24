@@ -79,6 +79,12 @@ fn a_town_saves_the_same_bytes_twice_and_after_a_load() {
     // Eight days of play: households, jobs, shipments in transit, lanes and their connections
     // at every junction of the town's streets.
     let mut town = busy_town();
+    // Every resident has a birth day in the save, no vehicle or carrier has (`ECON-69`).
+    let agents = &town.core.agents;
+    for i in 0..agents.len() {
+        let resident = agents.household_id[i] != usize::MAX;
+        assert_eq!(agents.birth_day[i] != i32::MIN, resident, "agent {i}");
+    }
     save(&mut town.core, &first);
     save(&mut town.core, &second);
     assert_same_bytes(&first, &second, "a second save of the town");

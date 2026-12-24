@@ -110,6 +110,7 @@ fn the_family_steps_out_at_the_car_doors_and_walks_in_once() {
         "one household formed"
     );
     assert_eq!(c.households.households[h].member_count, SIZE);
+    crate::simulation::economy::households::admission::assert_member_ages(&c.agents, h, c.time.day_index);
     assert_eq!(
         c.households.pending_arrivals.households, 0,
         "no longer pending"

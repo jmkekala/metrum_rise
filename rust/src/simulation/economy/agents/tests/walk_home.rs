@@ -1095,6 +1095,7 @@ fn a_moving_in_walker_whose_home_a_road_takes_becomes_an_unhoused_household_and_
         &mut block.allocator,
         &block.network,
         &block.graph,
+        1,
     );
     let mut logistics = crate::simulation::economy::logistics::ShipmentSystem::new();
     assert!(block.allocator.remove_building_for_road(
@@ -1105,6 +1106,7 @@ fn a_moving_in_walker_whose_home_a_road_takes_becomes_an_unhoused_household_and_
         &mut 0.0,
         &candidates,
         &households_among,
+        1,
     ));
     // The other home is building 0 now; it still has every place free.
     assert_eq!(agents.target_building[resident], 0);
@@ -1287,6 +1289,7 @@ fn an_evacuee_of_a_road_edits_take_plans_its_trip_only_on_the_edits_routing() {
         &mut block.allocator,
         &block.network,
         &block.graph,
+        1,
     );
     assert_eq!(
         agents.current_building[shopper],

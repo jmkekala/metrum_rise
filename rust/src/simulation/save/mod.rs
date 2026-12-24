@@ -923,7 +923,7 @@ pub(crate) fn load_from_sqlite(
     households.parking_changes = parking_changes;
     // After the member lists and the parking events: the households it creates publish their
     // cars as an arrival's do (`ECON-29`).
-    households.unhouse_homeless_arrival_carriers(&mut agents, &allocator);
+    households.unhouse_homeless_arrival_carriers(&mut agents, &allocator, time.day_index);
     parking.validate_sources(&allocator, &graph)?;
     parking.validate_custody(&agents,&households)?;
     Ok(LoadedSimulation {

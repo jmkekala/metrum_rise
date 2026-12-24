@@ -459,6 +459,10 @@ fn build_access_shared() -> AccessSharedSetup {
 fn make_access_egress_agent(shared: &AccessSharedSetup) -> Agent {
     Agent {
         age_group: AGE_ADULT,
+        birth_day: i32::MIN,
+        education: 0,
+        schooling: 0,
+        job_level: 0,
         freight_shipment_id: u64::MAX,
         freight_target_border_node: u32::MAX,
         network_replan_failures: 0,
@@ -526,6 +530,10 @@ fn make_access_egress_agent(shared: &AccessSharedSetup) -> Agent {
 fn make_access_ingress_agent(shared: &AccessSharedSetup) -> Agent {
     Agent {
         age_group: AGE_ADULT,
+        birth_day: i32::MIN,
+        education: 0,
+        schooling: 0,
+        job_level: 0,
         freight_shipment_id: u64::MAX,
         freight_target_border_node: u32::MAX,
         network_replan_failures: 0,
@@ -611,6 +619,7 @@ fn build_access_state(shared: &AccessSharedSetup, count: usize, phase: u8) -> Ac
         &mut 0.0,
         &mut transit,
         &mut graph,
+        1,
     );
 
     let mut agents = AgentSystem::new();
@@ -634,6 +643,10 @@ fn build_access_state(shared: &AccessSharedSetup, count: usize, phase: u8) -> Ac
 fn make_idle_agent(shared: &SharedSetup) -> Agent {
     Agent {
         age_group: AGE_ADULT,
+        birth_day: i32::MIN,
+        education: 0,
+        schooling: 0,
+        job_level: 0,
         freight_shipment_id: u64::MAX,
         freight_target_border_node: u32::MAX,
         network_replan_failures: 0,
@@ -705,6 +718,10 @@ fn make_idle_agent(shared: &SharedSetup) -> Agent {
 fn make_on_road_agent(shared: &SharedSetup, route: Vec<u32>, progression: f32) -> Agent {
     Agent {
         age_group: AGE_ADULT,
+        birth_day: i32::MIN,
+        education: 0,
+        schooling: 0,
+        job_level: 0,
         freight_shipment_id: u64::MAX,
         freight_target_border_node: u32::MAX,
         network_replan_failures: 0,

@@ -2,6 +2,7 @@
 
 //! Agent simulation: data layout, activity states, and lifecycle management.
 
+pub(crate) mod ages;
 mod building_refs;
 mod daily;
 pub mod data;
@@ -19,6 +20,7 @@ pub(crate) mod walker_crowd;
 pub(crate) mod walker_gait;
 
 pub(crate) use data::AgentHandle;
+pub use ages::NO_BIRTH_DAY;
 pub use data::{Agent, AgentSystem, AgentVec, LaneEntry};
 pub(crate) use household_members::NO_MEMBER;
 

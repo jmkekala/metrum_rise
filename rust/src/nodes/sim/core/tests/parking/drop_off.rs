@@ -245,6 +245,9 @@ fn with_no_free_place_in_reach_the_car_stays_stored_and_the_household_is_dropped
     assert_eq!(c.parking.vehicle_place(car), None, "stored off the map");
     step_until(&mut c, 8000, |c| home_household(c).is_some());
     let h = home_household(&c).unwrap();
+    crate::simulation::economy::households::admission::assert_member_ages(&c.agents, h, c.time.day_index);
+    let carrier_birth = c.agents.birth_day[c.agents.resolve_agent(carrier).unwrap()];
+    assert_eq!(carrier_birth, i32::MIN, "the car is no member");
     c.step_frame(FRAME_S);
     let owner = c.households.handles.handle(h).to_bits();
     assert_eq!(

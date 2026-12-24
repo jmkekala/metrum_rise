@@ -397,6 +397,7 @@ impl SimCore {
                         &mut self.allocator,
                         &self.transit_network,
                         &self.region_graph,
+                        self.time.day_index,
                     );
                 }
                 scanned = Some(stores);
@@ -411,6 +412,7 @@ impl SimCore {
                 &mut self.treasury.balance,
                 &candidates,
                 &households_among,
+                self.time.day_index,
             );
             debug_assert!(removed, "a lot's occupant is a building");
         }
@@ -500,6 +502,7 @@ impl SimCore {
                         &mut self.households,
                         &mut self.logistics,
                         &mut self.treasury.balance,
+                        self.time.day_index,
                     );
                 }
                 self.allocator.bump_building_ref_revision();
@@ -843,6 +846,7 @@ impl SimCore {
                 &mut self.treasury.balance,
                 &mut self.transit_network,
                 &mut self.region_graph,
+                self.time.day_index,
             );
             self.publish_pending_production_site_removals();
             self.mark_changed_zone_flow_fields();
@@ -1206,6 +1210,7 @@ impl SimCore {
             &mut self.allocator,
             &self.transit_network,
             &self.region_graph,
+            self.time.day_index,
         );
         let treasury_before = self.treasury.balance;
         let removed = self.allocator.remove_building_for_bulldoze(
@@ -1214,6 +1219,7 @@ impl SimCore {
             &mut self.households,
             &mut self.logistics,
             &mut self.treasury.balance,
+            self.time.day_index,
         );
         if !removed {
             return None;
@@ -3651,6 +3657,7 @@ mod tests {
             &mut core.treasury.balance,
             &mut core.transit_network,
             &mut core.region_graph,
+            core.time.day_index,
         );
         // A day of grace passes at the building's daily phase, which reads the book (the
         // editing paths' maintenance holds none and leaves the grace as it stands).

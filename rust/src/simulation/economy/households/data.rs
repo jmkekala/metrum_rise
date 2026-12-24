@@ -290,6 +290,12 @@ pub struct HouseholdSystem {
     /// Households that chose to leave at their daily phase, oldest first, removed by the
     /// `departures` queue in the hour's removal window (`SIM-02-J`). Saved in order.
     pub(crate) exits: std::collections::VecDeque<Handle<Household>>,
+    /// Residents who reached the end of their life, oldest first. Nothing fills or serves it
+    /// yet (`ECON-69`). Saved in order.
+    pub(crate) deaths: std::collections::VecDeque<AgentHandle>,
+    /// Grown children who leave their parents' home, oldest first. Nothing fills or serves it
+    /// yet (`ECON-69`). Saved in order.
+    pub(crate) move_outs: std::collections::VecDeque<AgentHandle>,
     /// Households the hour's actions slot admitted, in admission order, until the `admissions`
     /// queue creates them and their arrival carriers (`SIM-02-J`). Saved in order.
     pub(crate) admission_requests: std::collections::VecDeque<super::admission::QueuedAdmission>,
@@ -401,6 +407,8 @@ impl HouseholdSystem {
             rehousing: RequestQueue::default(),
             housing_diagnostics: Default::default(),
             exits: std::collections::VecDeque::new(),
+            deaths: std::collections::VecDeque::new(),
+            move_outs: std::collections::VecDeque::new(),
             admission_requests: std::collections::VecDeque::new(),
             admission_credit: 0,
             admission_rate: 0,
@@ -581,6 +589,8 @@ impl HouseholdSystem {
         self.rehousing.clear();
         self.housing_diagnostics = Default::default();
         self.exits.clear();
+        self.deaths.clear();
+        self.move_outs.clear();
         self.admission_requests.clear();
         self.admission_credit = 0;
         self.admission_rate = 0;

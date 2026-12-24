@@ -2,7 +2,7 @@
 
 //! Household storage, settlement, and shared household economy helpers.
 
-mod admission;
+pub(crate) mod admission;
 mod benefits;
 mod building_economy;
 mod business_services;

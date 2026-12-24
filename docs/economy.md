@@ -1186,6 +1186,22 @@ Consumers read capacities in O(1).
 Workplaces expose funded job slots and fixed authored wage ranges. There are no dynamic wages.
 Work schedules come from the profile or zone (`work_profile_by_zone_type`).
 
+### Ages (`ECON-69`)
+
+Nobody ages yet (round AE-A1): a resident only has a birth day, and no rule reads it.
+
+- **Birth day.** `day − age`, given on the day its household is created, in the four places an
+  arrival becomes a household (at its door, beside its car, at a drop-off, unhoused when its home
+  went), O(members). Vehicles, arrival carriers and agents spawned outside admission have none
+  (`NO_BIRTH_DAY`, `i32::MIN`).
+- **Age.** Drawn evenly from the member's saved `schedule_seed`: an adult 18 to 64, an elder 65 to
+  the day before its death age, a child `max(0, a − 52)` to `min(17, a − 18)`, `a` the age of the
+  household's youngest adult, so that adult was 18 or older at the birth and lives until the child
+  is grown. The death age is 70 to 90, from the same seed (`death_age`), not saved.
+- **Saved** (format 145): the agent columns `birth_day`, `education`, `schooling` and `job_level`,
+  7 bytes a person, the last three zero; `household_member_requests`, the queues of deaths and of
+  grown children moving out as agent handles, in order, both empty.
+
 ### Agents supply labor
 
 Working-age adults without a job accept any reachable funded offer, regardless of savings. This

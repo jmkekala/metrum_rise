@@ -26,7 +26,7 @@ use crate::simulation::buildings::allocator::Building;
 use crate::simulation::core::handles::Handle;
 use crate::simulation::core::scheduler::{
     Cost, Declaration, Period, SLOTS_PER_DAY, SLOTS_PER_HOUR, SLOTS_PER_MINUTE, Schedule,
-    SystemKind, Tier, state,
+    SystemKind, Tier, day_of_slot, state,
 };
 use crate::simulation::core::timing_wheel::TimedEvent;
 use crate::simulation::economy::demand::PlanningSlot;
@@ -943,6 +943,7 @@ impl SimCore {
                         self.serve_building_removal_queue(
                             BUILDING_REMOVAL_QUOTA as usize,
                             observer,
+                            day_of_slot(slot),
                         );
                     }
                     // One deferred site box's terrain a slot that serves a single queue share,
