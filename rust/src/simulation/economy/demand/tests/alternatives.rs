@@ -4715,13 +4715,11 @@ fn an_unreachable_factory_does_not_block_other_sites() {
         demand.building_actions.industrial.spawns[0].parcel_id,
         first
     );
-    assert_eq!(
-        demand
-            .last_building_action_diagnostics
-            .industrial
-            .spawn_rejected_viability,
-        1
-    );
+    // The reachable site's factory takes the four workers, so the lot nobody can reach is short
+    // of workers before its inputs are priced (`PERF-45`).
+    let diagnostics = &demand.last_building_action_diagnostics.industrial;
+    assert_eq!(diagnostics.spawn_rejected_workforce, 1);
+    assert_eq!(diagnostics.spawn_rejected_viability, 0);
 }
 
 #[test]
