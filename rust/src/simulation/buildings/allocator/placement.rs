@@ -596,6 +596,16 @@ impl BuildingAllocator {
         self.validate_explicit_car_frontage(placement, graph)
     }
 
+    /// Whether building `b` is a parking lot, whose places are open to every trip (`PARK-56`): an
+    /// explicit building of the service class `parking`. O(1), one registry lookup.
+    pub(crate) fn is_parking_lot(&self, b: usize) -> bool {
+        self.buildings.get(b).is_some_and(|building| self.is_parking_lot_asset(&building.asset_id))
+    }
+
+    fn is_parking_lot_asset(&self, asset_id: &str) -> bool {
+        self.registry.service_class(asset_id).is_some_and(|class| class.trim() == "parking")
+    }
+
     // A parking lot fronts a street cars use: its cars enter and leave the bays from that edge
     // (`parking::lots::lot_bays`), and a walkway carries none. Only a lot is refused: another
     // building with a few bays stands on a walkway with them unused, as `lot_bays` reports.
@@ -604,7 +614,7 @@ impl BuildingAllocator {
         placement: &ResolvedPlacement,
         graph: &RegionGraph,
     ) -> Result<(), ExplicitServicePlacementRejection> {
-        let lot = self.registry.service_class(&placement.asset_id) == Some("parking");
+        let lot = self.is_parking_lot_asset(&placement.asset_id);
         if lot && graph.edge(placement.edge_idx).allowed_types & TransitFlags::CAR == 0 {
             Err(ExplicitServicePlacementRejection::NoCarAccess)
         } else {

@@ -6,7 +6,7 @@
 use super::super::*;
 use super::walk::{FootEnds, FootGraph, WALK_LIMIT_S, WalkField};
 use super::{DestinationCandidates, ParkingCandidate, ParkingEconomyEnds};
-use crate::simulation::buildings::allocator::BuildingEntrance;
+use crate::simulation::buildings::allocator::{BuildingAllocator, BuildingEntrance};
 use crate::simulation::economy::accessibility::ModeComponentIndex;
 use crate::simulation::economy::agents::{MODE_CAR, tick::BuildingTripEnds};
 use crate::simulation::network::types::TransitFlags;
@@ -39,6 +39,8 @@ pub(super) struct FootRow {
     pub foot: FootEnds,
     maneuver_s: f32,
     yard: Option<(u64, f32)>,
+    // The one building whose door may list it (`ParkingSystem::place_owner`), or any.
+    owner: Option<u64>,
 }
 
 impl FootRow {
@@ -47,6 +49,11 @@ impl FootRow {
     /// O(1).
     pub(super) fn yard_for(&self, door: u64) -> Option<f32> {
         yard_for(self.yard, door)
+    }
+
+    /// Whether the door of building `door` (its handle bits) may list the bay (`PARK-56`). O(1).
+    pub(super) fn serves(&self, door: u64) -> bool {
+        serves(self.owner, door)
     }
 }
 
@@ -57,6 +64,14 @@ struct PlaceRow {
     economy: u32,
     // Its building's handle bits and its yard walk's seconds (`PARK-40` round W3).
     yard: Option<(u64, f32)>,
+    // The one building whose door may list it (`ParkingSystem::place_owner`), or any.
+    owner: Option<u64>,
+}
+
+// Whether a bay kept for the trips of `owner`'s building, or open to all, is one for `door`. O(1).
+#[inline]
+fn serves(owner: Option<u64>, door: u64) -> bool {
+    owner.is_none_or(|owner| owner == door)
 }
 
 // A row's yard walk seconds when `door` is its building's door. O(1).
@@ -140,11 +155,13 @@ impl ParkingSystem {
     /// Rows of the bays in `chunks` that lie inside `bounds` (`[min_x, min_z, max_x, max_z]`),
     /// for searches on `foot`. O(bays there + rows × (lane projection + trip ends)), parallel by
     /// chunk.
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn place_table(
         &self,
         foot: FootGraph,
         chunks: &[(i32, i32)],
         bounds: [f32; 4],
+        allocator: &BuildingAllocator,
         network: &TransitNetwork,
         graph: &RegionGraph,
         car_components: Option<&ModeComponentIndex>,
@@ -160,7 +177,7 @@ impl ParkingSystem {
         let parts: Vec<_> = pieces
             .par_iter()
             .map(|&(_, places)| {
-                self.place_rows(places, bounds, &foot, network, graph, car_components)
+                self.place_rows(places, bounds, &foot, allocator, network, graph, car_components)
             })
             .collect();
         let total = parts.iter().map(|part| part.1.len()).sum();
@@ -186,12 +203,13 @@ impl ParkingSystem {
         table
     }
 
-    #[allow(clippy::type_complexity)]
+    #[allow(clippy::type_complexity, clippy::too_many_arguments)]
     fn place_rows(
         &self,
         places: &[Handle<Place>],
         bounds: [f32; 4],
         foot: &FootGraph,
+        allocator: &BuildingAllocator,
         network: &TransitNetwork,
         graph: &RegionGraph,
         car_components: Option<&ModeComponentIndex>,
@@ -234,6 +252,7 @@ impl ParkingSystem {
                 maneuver_s: self.maneuver_seconds(place),
                 economy: id,
                 yard: self.yard_seconds(place),
+                owner: Self::place_owner(self.places.source[p], allocator),
             });
         }
         (positions, rows, economy)
@@ -244,10 +263,12 @@ impl ParkingSystem {
         &self,
         place: Handle<Place>,
         access: &BuildingEntrance,
+        allocator: &BuildingAllocator,
         network: &TransitNetwork,
         graph: &RegionGraph,
     ) -> FootRow {
-        let position = self.place_handles.resolve(place).map_or([0.0; 2], |p| {
+        let row = self.place_handles.resolve(place);
+        let position = row.map_or([0.0; 2], |p| {
             let [x, _, z] = self.places.position[p];
             [x, z]
         });
@@ -256,6 +277,7 @@ impl ParkingSystem {
             foot: FootEnds::of(access, network, graph),
             maneuver_s: self.maneuver_seconds(place),
             yard: self.yard_seconds(place),
+            owner: row.and_then(|p| Self::place_owner(self.places.source[p], allocator)),
         }
     }
 }
@@ -342,7 +364,8 @@ impl PlaceTable {
     }
 
     /// One door's catchment, sorted by walking time, then the fixed free-flow driveway-to-bay
-    /// time (never live traffic), then the place. The door's own bays with a yard way are walked
+    /// time (never live traffic), then the place: of the bays on buildings' lots only its own
+    /// building's and the parking lots' (`PARK-56`). The door's own bays with a yard way are walked
     /// across the yard both ways (`PARK-40` round W3); `handle` is its building's bits.
     /// O(walk searches + bays in nine chunks + reached bays log them); the rows did the rest
     /// once for every door.
@@ -380,6 +403,9 @@ impl PlaceTable {
                             continue;
                         }
                         let row = &self.rows[i];
+                        if !serves(row.owner, handle) {
+                            continue;
+                        }
                         let yard = yard_for(row.yard, handle);
                         let walk_s = yard.unwrap_or_else(|| reverse.time_at(&row.foot));
                         if walk_s <= WALK_LIMIT_S {

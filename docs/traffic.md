@@ -2332,7 +2332,17 @@ performance contract. Implementation: `simulation/parking.rs` and `simulation/pa
 `simulation/parking.rs` owns SoA place and vehicle rows behind generational handle tables,
 per-source lists and signed, floor-divided 512 m chunks. A place is one bay with one occupant or
 reservation, and its `PlaceSource` says who hosts it: a building's `parking` anchor or one parking
-lane of a road. All of them are public supply. A car keeps its model, one of five colours, the
+lane of a road.
+
+**Whose place it is (`PARK-56`, the user's rule of 2026-12-24).** A place on a building's lot is
+taken only for a trip to that building: at a home by the households that live there, at a shop,
+workplace, factory, farm or service by its workers and visitors. Kerb places and the places of
+parking lots (a building of the service class `parking`, `BuildingAllocator::is_parking_lot`) are
+open to every trip. The [door catchments](#door-catchments-park-02) carry the rule, so no choice
+tests it again. A car that stood in another building's place when the rule came stays there until
+its next trip; nothing is towed and nothing new is saved.
+
+A car keeps its model, one of five colours, the
 bay it holds, the bay it has reserved and a home point. The fleet exists only through households
 ([below](#household-cars-and-custody-park-02)), or through the explicit `debug_fill_parking()`
 bridge command, which ordinary gameplay never calls.
@@ -2437,7 +2447,7 @@ Bay paint and signs are `PARK-04`.
 
 ### Anchor lots (`PARK-01`)
 
-Each fitting `parking` anchor is public supply. Its `position` is the bay's entry edge and the bay
+Each fitting `parking` anchor is supply, for its building's trips or, on a parking lot, for all. Its `position` is the bay's entry edge and the bay
 runs `length_m` along `forward`, as asset validation and the asset editor draw it. Existing
 building transforms, paving, structure footprints and validated frontage driveways are reused. A
 bay whose entry edge lies on the lot's street edge (within 0.6 m) and points into the lot opens
@@ -3141,8 +3151,9 @@ free near home or no car trip could be made.
 Each door publishes one candidate list from two bounded directed searches over the pedestrian
 lanes, one each way (`WalkField`), connector lengths and zebra links included, out to 400 m of
 walking (`400 / AGENT_WALK_SPEED_MS` seconds). A place is a candidate if it lies within 400 m in a
-straight line, which only rejects the impossible before the walk is read, and its walk is within
-the limit. Every door has foot access (`ROAD-109`: a building stands on a side with a sidewalk),
+straight line, which only rejects the impossible before the walk is read, its walk is within the
+limit, and it is not on another building's lot, unless that is a parking lot (`PARK-56`,
+`ParkingSystem::place_owner`: O(1) a bay, read once for all doors of a rebuild). Every door has foot access (`ROAD-109`: a building stands on a side with a sidewalk),
 so a catchment reaches its bays on foot lanes and no walk leaves them. The list is ordered by
 walking seconds, then the fixed free-flow bay manoeuvre, then the place handle: a single list
 cannot order equal walks by an origin-dependent road trip, so the manoeuvre is its tie-break and
@@ -3233,7 +3244,7 @@ order (`PARK-16`):
 | Commit stage | O(edges): the edge ids are kept for the next frame |
 | Destination choice | O(k), first free fitting entry, no route query or allocation |
 | Complete departure quote | O(k + Q), three exact leg quotes after selecting one place |
-| Candidate storage at 100k nonempty doors | Approximately 9.6 MB map and header storage + 1.6 MB per mean candidate capacity + 0.4 MB per mean road-component count + 1.6 MB per mean distinct car target count; empty lists omitted. The kerbside fixture's mean is 433 entries a door, about 148 MB at its 30k tier's 21,415 doors |
+| Candidate storage at 100k nonempty doors | Approximately 9.6 MB map and header storage + 1.6 MB per mean candidate capacity + 0.4 MB per mean road-component count + 1.6 MB per mean distinct car target count; empty lists omitted. The kerbside fixture's mean is 433 entries a door, about 148 MB at its 30k tier's 21,415 doors (before `PARK-56`; the prepared 10k city's mean fell from 446 to 177 entries with it) |
 
 ### The itinerary (`PARK-02`)
 
@@ -3530,7 +3541,8 @@ free places nearest the home in a straight line within 1,000 m (`WIDER_ARRIVAL_S
 `WIDER_ARRIVAL_CANDIDATES`), over the nine place chunks around the home that
 `nearest_with` reads, ties by handle, tried in that order until one is reachable by road from
 the border and on foot to the door, and reserved as a catchment place is
-(`ParkingSystem::nearest_free_places`). Straight line, because a road distance per candidate
+(`ParkingSystem::nearest_free_places`), none of them on another building's lot (`PARK-56`).
+Straight line, because a road distance per candidate
 would be a route query per candidate; the two proofs then make the choice real. O(local places
 + 8 × 2Q) at the departure. The walk from it is the ordinary `WalkToDoor` leg: the 400 m bound
 is the catchment's, not the walk's.
@@ -3555,7 +3567,7 @@ the ordinary class and looks (its look is the agent's own render id, not the hou
   parking lane the stop lies in that lane and may overlap a parked car for the stop (owner
   choice). Every home has a sidewalk on its side (`ROAD-109`). A door no car reaches (a
   footpath frontage) takes the nearest free place a car reaches and a walk leads from, as the
-  wider search finds one; with none of the three the departure waits for its next check, as a
+  wider search finds one, on any building's lot, since the car only stops there (`PARK-56`); with none of the three the departure waits for its next check, as a
   carrier with no route did before.
 - **The step-out.** In the ordered parking commit the stopped car lists itself; right after the
   tick (`SimCore::settle_parked_arrivals`) the household forms once as on a family arrival

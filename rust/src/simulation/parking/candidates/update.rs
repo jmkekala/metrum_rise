@@ -131,7 +131,7 @@ impl ParkingSystem {
             let this = &*self;
             let (mut built, edits) = rayon::join(
                 || {
-                    let table = this.place_table(foot, &chunks, bounds, network, graph, None);
+                    let table = this.place_table(foot, &chunks, bounds, allocator, network, graph, None);
                     this.door_lists(own, &table, false, allocator, network, graph)
                 },
                 || {
@@ -249,7 +249,7 @@ impl ParkingSystem {
                 lost_edge: old.edge_idx,
                 row: access
                     .as_ref()
-                    .map(|access| self.foot_row(change.place, access, network, graph)),
+                    .map(|access| self.foot_row(change.place, access, allocator, network, graph)),
                 economy: access.as_ref().map_or_else(EconomyRow::default, |access| {
                     EconomyRow::at(access, components, network, graph)
                 }),
@@ -299,7 +299,7 @@ impl ParkingSystem {
         let bays = changed.iter().filter_map(|c| {
             c.row
                 .as_ref()
-                .filter(|row| in_reach(row.position))
+                .filter(|row| in_reach(row.position) && row.serves(handle))
                 .map(|row| (c.place, row))
         });
         // Only a door a usable bay may enter needs its own walking ends.
