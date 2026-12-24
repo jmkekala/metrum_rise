@@ -92,6 +92,7 @@ use super::state::SimCore;
 use crate::assets::ZoneClass;
 use crate::simulation::core::config::WorldConfig;
 use crate::simulation::core::time::SIMULATION_SPEED_STEPS;
+use crate::simulation::economy::agents::ages::{ADULT_AGE, ELDER_AGE};
 use crate::simulation::resources::DepositKind;
 #[cfg(test)]
 use crate::simulation::zoning::ZoneType;
@@ -160,6 +161,9 @@ pub struct GrowthScenario {
 }
 
 impl GrowthScenario {
+    /// Days from a resident's first day as an adult to its retirement (`ECON-69`).
+    pub const WORKING_LIFE_DAYS: u32 = (ELDER_AGE - ADULT_AGE) as u32;
+
     /// Builds a flat 2 km world with an `OWA` border road and a main street with three cross
     /// streets, zoned by the parcel system's Street strokes (`PARCEL-12` round p12-F1: round G2's
     /// painted town, `docs/parcels.md` sections 19.21 and 22.3; round F2 of section 20: each

@@ -1333,19 +1333,25 @@ days (rounds AE-A1 to AE-A3b); new families still come from the border.
   worker at most. On 84 days the town eats more than two stores can make; the shelves carry it. Two
   further groceries opened on day 632, at 417 residents, and none after (one on day 617 before).
   A town whose residents never age keeps its homes, residents and jobs on every day.
-- **The long-run towns (round TWN, 2026-12-24, `tests/growth_scenario.rs`).** The full town that
-  ages has fewer workers than the one that just filled, and then keeps them. Mean employed of the
-  first 30 full days -> the last 30: the starter town over two years 238.3 -> 231.6 (-2.8 %,
-  residents 392.9 -> 395.2), the producer town over one 244.3 -> 235.3 (-3.7 %, residents 400.4 ->
-  392.6). Both tests stand red on it: the starter town's asks for no fall, the producer town's
-  for one of 2 % at most.
-  - Cause: the border sends mostly adults below 65, so the full town starts with 74 to 76 elders and
-    has about 94 from its third month on (82 to 103 in single months). They keep their homes until
-    they die, no home is free and no land is left, so no worker replaces them. All but 5 or 6
-    adults have a job, and 15 to 25 jobs in 256 to 259 stand open: homes limit the town, not jobs.
-  - No decline after that: from day 57 on, the starter town's halves hold 230.9 and 235.3 employed,
-    the producer town's 233.4 and 232.3. Single 30-day means spread by 7 to 8 (one standard
-    deviation, 3 %), so 2 % between two of them is inside their noise.
+- **The long-run towns (round TWN, 2026-12-24, `tests/growth_scenario.rs`).** A town that ages
+  loses some workers once, one working life after it fills, and then keeps the rest. Both town
+  tests compare the two halves of the run from 47 days (65 - 18) after the day the town is full:
+  the second half's mean residents and employed are at most 2 % below the first's.
+
+  | Town | Full on day | Mean of | First 30 full days | First half | Second half |
+  |---|---|---|---|---|---|
+  | Starter, two years | 9 | residents | 392.9 | 389.4 (-0.9 %) | 394.8 (+1.4 %) |
+  | | | employed | 238.3 | 231.7 (-2.8 %) | 234.9 (+1.4 %) |
+  | Producer, one year | 8 | residents | 400.4 | 389.6 (-2.7 %) | 391.7 (+0.5 %) |
+  | | | employed | 244.3 | 233.7 (-4.3 %) | 232.2 (-0.6 %) |
+
+  - The step's cause: the settlers arrive at working age, so the first retirements come in one
+    wave. The full town starts with 74 to 76 elders and has about 94 from its third month on (82
+    to 103 in single months). They keep their homes until they die, no home is free and no land is
+    left, so no worker replaces them. All but 5 or 6 adults have a job, and 15 to 25 jobs in 256
+    to 259 stand open: homes limit the town, not jobs. The tests print the step, with no bar.
+  - Single 30-day means of the employed spread by 7 to 8 (one standard deviation, 3 %), too much
+    for a bar of 2 % between two of them.
 - **Counts.** The day totals count comings of age, retirements and deaths, saved with them;
   `death_requests_hour` logs the hour's service and the deaths still waiting at its end.
 - A resident without a birth day never ages, so hand-built fixtures keep their people.
