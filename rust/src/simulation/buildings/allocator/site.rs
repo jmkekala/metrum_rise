@@ -21,9 +21,9 @@ pub(crate) use grading::{
     site_feasibility_dependency_margin_m, solve_building_site_support_height,
 };
 pub(crate) use model::BuildingSiteSurfaceClient;
-pub(crate) use neighbours::NEIGHBOUR_REACH_M;
+pub(crate) use neighbours::{NEIGHBOUR_REACH_M, PAD_WALL_LIMIT_M};
 #[cfg(test)]
-pub(crate) use neighbours::{PAD_WALL_LIMIT_M, outline_distance};
+pub(crate) use neighbours::outline_distance;
 #[cfg(test)]
 pub(crate) use model::SiteWalls;
 pub(crate) use model::{BuildingSiteClient, BuildingSiteTerrainSnapshot};

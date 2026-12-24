@@ -1326,6 +1326,14 @@ impl ParcelBook {
         self.contents().free.iter()
     }
 
+    /// [`Self::painted_blocks`] with each entry's stamp: a number that moves when the entry is made
+    /// again or a free parcel of it comes to be offered or not, so an equal stamp of this book
+    /// means the same free parcels, cut and answers of [`Self::free_parcel`] for them (`PERF-46`:
+    /// growth's kept block scans). Adopt first. `O(1)` to start, one step a block.
+    pub fn painted_blocks_stamped(&self) -> impl Iterator<Item = (u64, &FreeBlock, u64)> + '_ {
+        self.contents().free.iter_stamped()
+    }
+
     /// How many painted blocks there are: zero when nothing is painted anywhere. Adopt first.
     /// `O(1)`.
     pub fn painted_block_count(&self) -> usize {

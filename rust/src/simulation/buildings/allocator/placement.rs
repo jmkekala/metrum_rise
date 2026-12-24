@@ -6,8 +6,8 @@ mod feasibility;
 mod lot_verdicts;
 mod parcel_slot;
 pub(crate) use parcel_slot::{
-    ParcelSlot, ParcelSlotRejection, free_land_available, free_land_plot, generated_plot_stands,
-    parcel_need,
+    KeptBlockScans, ParcelSlot, ParcelSlotRejection, free_land_available, free_land_plot,
+    generated_plot_stands, parcel_need,
 };
 // Round G1b's painted grid town and placement, for the lifecycle tests of the core (round G3).
 #[cfg(test)]
@@ -109,7 +109,7 @@ impl BuildingAllocator {
         // (`PARCEL-12` round Z2a1).
         let mut candidates = match environment.parcels {
             Some(book) => {
-                let parcels = self.collect_parcel_spawn_candidates(
+                let (parcels, moved) = self.collect_parcel_spawn_candidates(
                     book,
                     zone_cell_m,
                     profiles,
@@ -120,7 +120,10 @@ impl BuildingAllocator {
                     asset_candidates_by_profile,
                     only,
                 );
-                self.prune_parcel_site_feasibility(&parcels.parcel_lands, only, profiles);
+                // the lands read are the last scan's when no block moved, and so is the prune
+                if moved {
+                    self.prune_parcel_site_feasibility(&parcels.parcel_lands, only, profiles);
+                }
                 parcels
             }
             None => DemandSpawnCandidateSortBuckets::default(),
@@ -2356,6 +2359,7 @@ impl DemandSpawnCandidateSortKey {
 }
 
 #[derive(Default)]
+#[cfg_attr(test, derive(Debug, PartialEq))]
 struct DemandSpawnCandidateSortBuckets {
     availability: [SpawnSiteAvailability; 3],
     // The free land the parcel scan read (round G2): the keys its site solves may be cached
@@ -2381,14 +2385,15 @@ impl DemandSpawnCandidateSortBuckets {
         }
     }
 
-    fn extend(&mut self, other: Self) {
-        for (left, right) in self.availability.iter_mut().zip(other.availability) {
+    // Adds a copy of `other`'s candidates, lands and counts.
+    fn extend_from(&mut self, other: &Self) {
+        for (left, &right) in self.availability.iter_mut().zip(&other.availability) {
             left.merge(right);
         }
-        self.residential.extend(other.residential);
-        self.commercial.extend(other.commercial);
-        self.industrial.extend(other.industrial);
-        self.parcel_lands.extend(other.parcel_lands);
+        self.residential.extend_from_slice(&other.residential);
+        self.commercial.extend_from_slice(&other.commercial);
+        self.industrial.extend_from_slice(&other.industrial);
+        self.parcel_lands.extend_from_slice(&other.parcel_lands);
     }
 
     fn finish(mut self) -> DemandSpawnCandidatesByUse {
