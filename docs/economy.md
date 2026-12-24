@@ -1858,6 +1858,42 @@ frames of `dev`; what that minute does was not traced. In the economy contract o
 times, on `dev`; `PERF-42`). `RENDER-101`'s frame bar passes: 1,000 drawn trains add 0.054 ms to the
 frame job, limit 0.3 ms.
 
+#### Landing of `int-7` (`ECON-44`, `ECON-41`, `ECON-57`, `PARK-51`, `TOOLS-57`)
+
+Level L, 2026-12-24, `dev` `8719d7d60` (test binary `6a27e103ab31b711`) against `ffa347274`
+(`514bda09ece2441f`), eight workers on the P-cores, `./run.sh --timing --level L`, unprofiled release
+builds, C B B C at 32x and C B B at 1x, each side on its own prepared cities.
+
+**The two cities are not alike, so the relative rows are no like-for-like comparison.** With crews
+that match the buildings the 30,000 city keeps only the factories its homes can staff: 25,299 employed
+instead of 18,912 (+34 %), 32,493 residents instead of 30,000, 8,825 buildings instead of 10,106.
+
+| 30k city | `dev` | `int-7` | Change |
+| --- | ---: | ---: | --- |
+| 32x mean frame | 3.101 ms | 3.696 ms | +19.2 %, over the 1.4 % tolerance |
+| 32x hourly slot, mean a frame | 0.993 ms | 1.004 ms | +1.2 %, level |
+| 32x agents, mean a frame; per employed resident | 1.420 ms; 75 ns | 1.827 ms; 72 ns | +28.7 %; -3.8 % |
+| 32x snapshot, mean a frame; per employed resident | 0.637 ms; 34 ns | 0.809 ms; 32 ns | +27.0 %; -5.1 % |
+| 32x p99 | 6.63 ms | 8.22 ms | +24.0 %, over the tolerance |
+| 32x p99.9, worst unpreempted frame | 9.31, 9.95 ms | 10.46, 10.79 ms | +12.4, +8.5 %, over the tolerances |
+| 32x frames over 8 ms | 14 | 36 | reported |
+| 1x mean frame | 0.910 ms | 1.223 ms | +34.4 % |
+| 1x p99.9 | 2.74 ms | 3.97 ms | +44.9 % |
+| 1x worst unpreempted frame, each run | 8.03 ms | 7.45, 7.30 ms | inside the 8 ms limit, `dev` is not |
+| K22 road commit | 8.14 ms | 8.33 ms | one row a side |
+
+The hourly work is level and the rest follows the number of people who travel to work: the cost of one
+of them did not rise. The 32x worst frame fails on both sides, as before (`PERF-38`). In the economy
+contract only `cch_searches` fails: 94,956 to 359,263 from 10k to 30k on the baseline day (3.78 times,
+limit 3.466) and 103,015 to 398,274 on the fiscal day (3.87); `dev` fails the fiscal day alone (55,541
+to 200,861, 3.62 against 3.605; `PERF-42`). The 30k hour mean is 8.2 ms against `dev`'s 3.9; the limit
+is 120 ms. `RENDER-101`'s 1,000 drawn trains add 0.055 ms to the frame job, limit 0.3 ms.
+
+A first session on the same cities, before `PERF-45`, read worst frames of 168 ms at 32x and 124 ms at
+1x: the prepared city has 1,221 free industrial lots and nobody left to hire, and each was priced and
+refused every hour. `dev`'s city has no free lot. [`demand.md`](demand.md#commercial-and-industrial)
+has the rule that removed it; the city's days are the same with and without it.
+
 **Commit breakdown cities (`ROAD-68-K22`).** The same snapshot code saves the cities of the road
 commit breakdown ([`roads.md`](roads.md#method)): the city as `PopulatedCity::build` leaves it, at
 the build's own clock with no warm-up to a boundary, as `commit_city_<residents>_<key>.sqlite`
