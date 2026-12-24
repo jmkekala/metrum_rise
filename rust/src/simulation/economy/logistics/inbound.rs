@@ -10,7 +10,7 @@ use crate::simulation::network::graph::RegionGraph;
 
 use super::data::ShipmentSystem;
 use super::planning::FreightPlanningContext;
-use super::requests::{freight_ready, planned_cooldown_until};
+use super::requests::freight_ready;
 use super::reservations::current_views;
 use super::resource::{freight_profile_for_building, input_restock_request, required_unit_price};
 
@@ -68,8 +68,8 @@ impl ShipmentSystem {
     /// Plans building `dest_idx`'s input restock for its request from phase slot `phase_slot`
     /// on the live state: per input port without an open inbound shipment that needs stock, the
     /// nearest affordable local supplier, else an outside-world import. A port that finds
-    /// neither counts a failure and puts the building on its freight cooldown until that phase
-    /// comes round again.
+    /// neither counts a failure and asks again when that phase comes round. It sets no freight
+    /// cooldown: a factory short of money for its inputs must still sell its goods (`ECON-58`).
     #[allow(clippy::too_many_arguments)]
     pub(super) fn plan_inbound_for(
         &mut self,
@@ -100,7 +100,6 @@ impl ShipmentSystem {
             return;
         };
 
-        let mut failed_any_request = false;
         for input_port in &profile.inputs {
             let request_key = Self::request_key(dest_idx, input_port.resource_runtime_id);
             if planning
@@ -188,14 +187,6 @@ impl ShipmentSystem {
                     request_key.resource_runtime_id
                 );
             }
-            failed_any_request = true;
-        }
-
-        if failed_any_request {
-            allocator.buildings[dest_idx].shipment_cooldown_until_slot = planned_cooldown_until(
-                phase_slot,
-                tuning.operational_clock.shipment_retry_cooldown_hours,
-            );
         }
     }
 

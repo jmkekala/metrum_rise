@@ -60,6 +60,7 @@ const SITE_SURFACE_MATERIALS := [
 	{"id": "bushes", "label": "Planting: bushes"},
 	{"id": "mixed", "label": "Planting: mixed"},
 	{"id": "flowers", "label": "Planting: flowers"},
+	{"id": "small_trees", "label": "Planting: small trees"},
 ]
 
 var _view := EditorView.new()
@@ -895,7 +896,7 @@ func _update_site_surface_controls() -> void:
 	_view._site_surface_edge_btn.disabled = not has_surface
 	_view._site_surface_setback_check.disabled = not has_surface
 	# A planting area is lawn: it has no paving edge and crosses no setback.
-	var paving := str(surface.get("material", "")) not in ["trees", "bushes", "mixed", "flowers"]
+	var paving := str(surface.get("material", "")) not in ["trees", "bushes", "mixed", "flowers", "small_trees"]
 	_view.rows["_surface_edge"].visible = paving
 	_view.rows["_surface_setback"].visible = paving
 	_updating_site_surface_controls = false

@@ -197,6 +197,7 @@ fn snapshot_uses_funded_recipe_activity_instead_of_rounded_jobs_or_owner_assets(
 
 #[test]
 fn construction_shares_live_queued_and_placed_local_input_claims() {
+    crate::simulation::economy::definitions::fixture_economy_catalog().unwrap();
     use crate::simulation::economy::logistics::ShipmentSystem;
     use crate::simulation::network::TransitNetwork;
     use std::sync::Arc;
@@ -536,10 +537,10 @@ fn replacement_prices_revalidate_downstream_buyers_and_restore_failed_joint_proo
     use crate::simulation::network::TransitNetwork;
     // A factory's plot takes its places from its profile in the shipped catalog (round
     // p12-P1-2c): the replacement recipe goes by a shipped processor's id, whose shipped recipe
-    // stays in this test's catalog under another id. Its shipped places (4) are fewer than the
-    // old factory's (10), so the target's layout stands in the old factory's plot.
+    // stays in this test's catalog under another id. Its places (2, one shift of the fixture's 4
+    // workers) are fewer than the old factory's (4, of 10), so the target's layout stands in the old factory's plot.
     const REPLACEMENT: &str = "machinery_factory_basic";
-    let authored = include_str!("../../../../../../economy/profiles.toml").replace(
+    let authored = crate::simulation::economy::definitions::fixture_profiles_source().replace(
         &format!("id = \"{REPLACEMENT}\""),
         &format!("id = \"{REPLACEMENT}_shipped\""),
     );
@@ -614,8 +615,8 @@ fn replacement_prices_revalidate_downstream_buyers_and_restore_failed_joint_proo
         if changed_inputs {
             recipe = recipe.replace("\"grain\"", "\"steel\"");
         }
-        let resource = "[[resources]]\nid = \"replacement_output\"\nquantity_unit = \"kg\"\nshipment_batch_kg = 50.0\nruntime_id = 13\nimport_unit_price_currency = 20.0\n";
-        let feed = "[[resources]]\nid = \"replacement_feed\"\nquantity_unit = \"kg\"\nshipment_batch_kg = 50.0\nruntime_id = 14\nimport_unit_price_currency = 0.01\n";
+        let resource = "[[resources]]\nid = \"replacement_output\"\nquantity_unit = \"kg\"\nshipment_batch_kg = 50.0\nruntime_id = 19\nimport_unit_price_currency = 20.0\n";
+        let feed = "[[resources]]\nid = \"replacement_feed\"\nquantity_unit = \"kg\"\nshipment_batch_kg = 50.0\nruntime_id = 20\nimport_unit_price_currency = 0.01\n";
         let upstream = authored[start..end]
             .replace("food_processor_basic", "dependent_grain")
             .replace("\"grain\"", "\"replacement_feed\"")
@@ -1295,6 +1296,7 @@ fn replacement_prices_revalidate_downstream_buyers_and_restore_failed_joint_proo
 
 #[test]
 fn cyclic_replacement_preserves_both_financing_proofs_and_exact_rejection() {
+    crate::simulation::economy::definitions::fixture_economy_catalog().unwrap();
     use super::super::spawn_need::replacement_market_covers_operation;
     use super::super::supply::{ProjectReservations, ProjectSupply, SiteSupply};
     use crate::simulation::economy::definitions::compile_test_catalog;
@@ -1304,7 +1306,7 @@ fn cyclic_replacement_preserves_both_financing_proofs_and_exact_rejection() {
     use crate::simulation::economy::operation::OperatingCosts;
     use crate::simulation::network::TransitNetwork;
 
-    let authored = include_str!("../../../../../../economy/profiles.toml");
+    let authored = &crate::simulation::economy::definitions::fixture_profiles_source();
     let start = authored
         .find("[[profiles]]\nid = \"food_processor_basic\"")
         .unwrap();
@@ -1330,7 +1332,7 @@ fn cyclic_replacement_preserves_both_financing_proofs_and_exact_rejection() {
         .replace("unit_price_currency = 12.0", "unit_price_currency = 30.0");
     // Imported feed balances B's exports. Neither full recipe can finance imported cycle
     // inputs; the accepted live book must prove the two local purchases together.
-    let feed = "[[resources]]\nid = \"cycle_feed\"\nquantity_unit = \"kg\"\nshipment_batch_kg = 10.0\nruntime_id = 13\nimport_unit_price_currency = 0.01\n";
+    let feed = "[[resources]]\nid = \"cycle_feed\"\nquantity_unit = \"kg\"\nshipment_batch_kg = 10.0\nruntime_id = 19\nimport_unit_price_currency = 0.01\n";
     // A factory's plot takes its places from its profile in the shipped catalog (round
     // p12-P1-2c): the cycle's three recipes go by shipped profiles' ids, and those shipped
     // recipes stay in this test's catalog under other ids. Old and target have equal shipped
@@ -2468,6 +2470,7 @@ fn business_projects_share_financed_customers_through_replay_and_rollback() {
                     market.market(),
                     prices,
                     0.0,
+                    u32::MAX,
                     &mut supply
                 ),
                 funded
@@ -2516,6 +2519,7 @@ fn business_projects_share_financed_customers_through_replay_and_rollback() {
                 market.market(),
                 planner_prices,
                 0.0,
+                u32::MAX,
                 &mut supply
             ));
             supply.accept();
@@ -2621,6 +2625,7 @@ fn business_projects_share_financed_customers_through_replay_and_rollback() {
                     market.market(),
                     prices,
                     0.0,
+                    u32::MAX,
                     &mut supply
                 ),
                 "the next project cannot reuse the shop's purchases"
@@ -2966,7 +2971,6 @@ fn service_projects_share_live_customers_and_replacement_rollback() {
                 operation.prices.property_tax,
                 operation.prices.imports,
                 operation.prices.carrier_quote,
-                operation.prices.truck_payload,
             ]
             .map(f32::to_bits),
             operation.headroom.map(f64::to_bits),
@@ -3076,6 +3080,82 @@ fn service_projects_share_live_customers_and_replacement_rollback() {
     supply.reject();
 }
 
+// `PERF-45`: a proof told how many workers are left refuses a crew above them once the customers
+// set it, before any input is priced; with the crew available it prices every input.
+#[test]
+fn a_crew_nobody_can_fill_is_refused_before_its_inputs_are_priced() {
+    use super::super::spawn_need::project_covers_operation;
+    use super::super::supply::{ProjectCustomers, ProjectSupply};
+    use crate::simulation::economy::definitions::{EconomyProfileRuntime, RuntimeEconomyCatalog};
+    use crate::simulation::economy::operation::{
+        InputRequirement, InputSupplyCosts, OperationPlan,
+    };
+    #[derive(Default)]
+    struct Quote {
+        workers: u32,
+        quotes: usize,
+    }
+    impl ProjectSupply for Quote {
+        fn customers(
+            &mut self,
+            _: &EconomyProfileRuntime,
+            _: f32,
+            _: OperationPrices,
+            _: f32,
+            _: super::super::spawn_need::OutputMarket<'_>,
+        ) -> Option<ProjectCustomers> {
+            Some(ProjectCustomers {
+                activity: 1.0,
+                revenue: 1e9,
+                export_freight: 0.0,
+            })
+        }
+        fn set_supported_plan(&mut self, plan: OperationPlan) {
+            self.workers = plan.workers;
+        }
+        fn begin(&mut self, _: LandId, _: &str) -> Option<f32> {
+            None
+        }
+        fn quote(
+            &mut self,
+            input: InputRequirement,
+            catalog: &RuntimeEconomyCatalog,
+            prices: OperationPrices,
+        ) -> InputSupplyCosts {
+            self.quotes += 1;
+            input.imported(catalog, prices)
+        }
+        fn accept(&mut self) {}
+        fn reject(&mut self) {}
+    }
+    let catalog = crate::simulation::economy::definitions::load_runtime_economy_catalog().unwrap();
+    let profile = catalog.profile_for_id("machinery_factory_basic").unwrap();
+    let crew = profile.worker_capacity;
+    let market = OutputAbsorptionContext::empty(catalog.resource_count());
+    let prices = OperationPrices {
+        utilities: [0.0; 3],
+        property_tax: 0.0,
+        imports: 1.0,
+        carrier_quote: 0.0,
+    };
+    for (claimable, covered, quotes) in [
+        (0, false, 0),
+        (crew - 1, false, 0),
+        (crew, true, profile.inputs.len()),
+        (u32::MAX, true, profile.inputs.len()),
+    ] {
+        let mut supply = Quote::default();
+        assert_eq!(
+            project_covers_operation(
+                profile, &catalog, market.market(), prices, 0.0, claimable, &mut supply
+            ),
+            covered,
+            "{claimable} workers left"
+        );
+        assert_eq!((supply.workers, supply.quotes), (crew, quotes));
+    }
+}
+
 #[test]
 fn replacement_payroll_caps_retained_workers_at_target_slots() {
     use super::super::spawn_need::replacement_market_covers_operation;
@@ -3128,7 +3208,6 @@ fn replacement_payroll_caps_retained_workers_at_target_slots() {
         property_tax: 0.0,
         imports: 1.0,
         carrier_quote: f32::INFINITY,
-        truck_payload: 1_000.0,
     };
     let mut incumbent = building(ZoneType::Commercial, 0.0, 0, 15, "test:larger_shop".into());
     incumbent.operating_budget = 100_000.0;
@@ -3468,7 +3547,6 @@ fn project_supply_must_fit_opening_equity_without_counting_equity_as_sales() {
         property_tax: 0.0,
         imports: 1.0,
         carrier_quote: 4.0,
-        truck_payload: 20_000.0,
     };
     let covers = |goods, buffer| {
         market_covers_operation_with_input_quotes(
@@ -3721,7 +3799,6 @@ fn upgrades_share_ready_workers_and_preserve_incumbent_job_reservations() {
                     ),
                     imports: tuning.owa_import_price_multiplier,
                     carrier_quote: tuning.logistics.dispatch_fee_currency,
-                    truck_payload: tuning.logistics.truck_payload_kg,
                 };
                 let costs = OperatingCosts::for_plan(
                     previous,
@@ -3839,7 +3916,6 @@ fn upgrade_requires_target_working_capital_but_counts_stock_and_paid_cargo() {
         property_tax: daily_property_tax(ZoneType::Industrial, 2, &CityFiscalPolicy::default()),
         imports: tuning.owa_import_price_multiplier,
         carrier_quote: tuning.logistics.dispatch_fee_currency,
-        truck_payload: tuning.logistics.truck_payload_kg,
     };
     let costs = OperatingCosts::for_plan(
         profile,
@@ -4057,7 +4133,6 @@ fn business_downgrades_require_recovery_and_share_workers_and_customers() {
             property_tax: 0.0,
             imports: tuning.owa_import_price_multiplier,
             carrier_quote: tuning.logistics.dispatch_fee_currency,
-            truck_payload: tuning.logistics.truck_payload_kg,
         };
         let plan = OperationPlan {
             workers: target.worker_capacity,
@@ -4448,7 +4523,6 @@ fn benchmark_active_level_change_planning() {
         property_tax: 0.0,
         imports: tuning.owa_import_price_multiplier,
         carrier_quote: tuning.logistics.dispatch_fee_currency,
-        truck_payload: tuning.logistics.truck_payload_kg,
     };
     let costs = OperatingCosts::for_plan(
         profile,
@@ -4641,13 +4715,11 @@ fn an_unreachable_factory_does_not_block_other_sites() {
         demand.building_actions.industrial.spawns[0].parcel_id,
         first
     );
-    assert_eq!(
-        demand
-            .last_building_action_diagnostics
-            .industrial
-            .spawn_rejected_viability,
-        1
-    );
+    // The reachable site's factory takes the four workers, so the lot nobody can reach is short
+    // of workers before its inputs are priced (`PERF-45`).
+    let diagnostics = &demand.last_building_action_diagnostics.industrial;
+    assert_eq!(diagnostics.spawn_rejected_workforce, 1);
+    assert_eq!(diagnostics.spawn_rejected_viability, 0);
 }
 
 #[test]
@@ -5200,4 +5272,101 @@ fn a_lot_refused_for_an_office_is_not_opened_by_a_contest_round() {
         assert!(rounds.iter().all(|&round| round == 0));
         assert_eq!(demand.building_actions.commercial.spawns.len(), rounds.len());
     }
+}
+
+// `ECON-41`: an accepted proposal of the shipped office on a test asset leaves the live customer,
+// business and input books bit for bit at the pass's end.
+#[test]
+fn a_shipped_office_proposal_returns_the_live_books() {
+    use super::super::execution::{lend_live_books, return_live_books};
+    use super::super::spawn_need::project_covers_operation;
+    use super::super::supply::{ProjectReservations, ProjectSupply, SiteSupply};
+    use super::super::system::live_fingerprint;
+    use crate::simulation::economy::hiring::JobFunding;
+    use crate::simulation::economy::logistics::{ShipmentSystem, collect_connected_border_nodes};
+    use crate::simulation::network::TransitNetwork;
+    // The shipped catalog, not this module's fixture: the office is in the shipped one only.
+    let catalog = crate::simulation::economy::definitions::load_runtime_economy_catalog().unwrap();
+    let tuning = load_runtime_economy_tuning().unwrap();
+    let policy = CityFiscalPolicy::from_runtime_tuning(&tuning);
+    let mut graph = graph_with_connected_border();
+    let mut network = TransitNetwork::new();
+    network.lane_system.rebuild(&mut graph);
+    network.rebuild_cch_and_check(&graph);
+    let (profiles, parcels) = two_parcels(&graph, ZoneType::Commercial);
+    let mut allocator = BuildingAllocator::new();
+    let asset = register_family_asset_with_economy_profile(
+        &mut allocator,
+        "office_site",
+        ZoneType::Commercial,
+        None,
+        1,
+        Some("office_small"),
+    );
+    allocator.rebuild_entrance_cache(&graph, &network.lane_system);
+    let mut funding = JobFunding::default();
+    let mut logistics = ShipmentSystem::new();
+    let mut reservations = ProjectReservations::default();
+    let mut borders = Vec::new();
+    collect_connected_border_nodes(&graph, &mut borders);
+    funding.refresh(
+        &allocator, &[], &mut logistics, &network, &graph, &catalog, &tuning, &policy, &[], 0.0,
+        420,
+    );
+    logistics.prepare_site_carrier_quotes(&allocator, &network, &graph, &borders);
+    let office = catalog.profile_for_id("office_small").unwrap();
+    let service = office.outputs[0].resource_runtime_id;
+    let mut market = OutputAbsorptionContext::from_resource_amounts(
+        catalog.resource_count(),
+        &[],
+        &[],
+        0,
+        &[(service, 50.0)],
+    );
+
+    let before = live_fingerprint(&funding);
+    let mut inputs = lend_live_books(&mut reservations, &mut funding);
+    reservations.begin_live_pass(
+        &funding, &mut inputs, &allocator, &graph, &catalog, &tuning, &policy, 420,
+    );
+    let mut supply = SiteSupply::new(
+        &mut inputs,
+        &mut reservations,
+        &allocator,
+        &profiles,
+        Some(&parcels),
+        &network,
+        &graph,
+        &mut logistics,
+        &tuning,
+        &borders,
+        &catalog,
+        420,
+        policy.household_vat_rate,
+    );
+    let parcel = free_land(&parcels, ZoneType::Commercial)[0];
+    let carrier = supply.begin(parcel, &asset);
+    let prices = supply.prices(&catalog, ZoneType::Commercial, 1, &policy, carrier);
+    let quote = supply
+        .customers(office, 1.0, prices, 0.0, market.market())
+        .unwrap();
+    assert_eq!((quote.activity, quote.revenue), (0.4, 2_000.0));
+    let planner_prices = OperationPrices {
+        imports: tuning.owa_import_price_multiplier,
+        ..prices
+    };
+    assert!(project_covers_operation(
+        office,
+        &catalog,
+        market.market(),
+        planner_prices,
+        0.0,
+        u32::MAX,
+        &mut supply
+    ));
+    supply.accept();
+    market.reserve_candidate(office);
+    reservations.end_live_pass(&mut inputs, &allocator, &graph);
+    return_live_books(inputs, &mut reservations, &mut funding);
+    assert_eq!(live_fingerprint(&funding), before);
 }

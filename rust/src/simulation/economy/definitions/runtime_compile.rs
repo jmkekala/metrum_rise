@@ -20,11 +20,11 @@ pub(super) fn compile_runtime_catalog(
     authored_resources: &[EconomyResource],
     runtime_tuning: &RuntimeEconomyTuning,
 ) -> Result<RuntimeEconomyCatalog, String> {
-    let work_profile_ids: BTreeSet<&str> = runtime_tuning
+    let shifts_by_work_profile: BTreeMap<&str, u32> = runtime_tuning
         .operational_clock
         .work_profiles
         .iter()
-        .map(|profile| profile.id.as_str())
+        .map(|profile| (profile.id.as_str(), profile.arrival_windows.len() as u32))
         .collect();
     let freight_profile_ids: BTreeSet<&str> = runtime_tuning
         .operational_clock
@@ -55,23 +55,28 @@ pub(super) fn compile_runtime_catalog(
         }
         catalog.resource_id_by_runtime_id.push(resource.id.clone());
         let batch = resource.shipment_batch_kg;
+        let by_combination = resource.carrier == Some(ResourceCarrier::Combination);
+        let payload_kg = if by_combination {
+            runtime_tuning.logistics.combination_payload_kg
+        } else {
+            runtime_tuning.logistics.truck_payload_kg
+        };
         let valid_batch = match resource.quantity_unit {
-            QuantityUnit::Kilogram => {
-                batch > 0.0 && batch <= runtime_tuning.logistics.truck_payload_kg
-            }
+            QuantityUnit::Kilogram => batch > 0.0 && batch <= payload_kg,
             QuantityUnit::Service => batch == 0.0,
             QuantityUnit::KilowattHour | QuantityUnit::CubicMetre => false,
         };
         if !batch.is_finite() || !valid_batch {
             return Err(format!(
-                "resource '{}' needs a positive kg batch fitting one truck, or a non-freight service measure",
+                "resource '{}' needs a positive kg batch within its carrier's {payload_kg} kg, or a non-freight service measure",
                 resource.id
             ));
         }
         catalog.resource_measures.push(ResourceMeasure {
             unit: resource.quantity_unit,
             shipment_batch_kg: batch,
-            by_combination: resource.carrier == Some(ResourceCarrier::Combination),
+            by_combination,
+            payload_kg,
         });
         if let Some(price) = resource.import_unit_price_currency {
             if !price.is_finite() || price <= 0.0 {
@@ -92,7 +97,7 @@ pub(super) fn compile_runtime_catalog(
             ));
         }
         if let Some(work_profile) = profile.work_schedule_profile.as_deref()
-            && !work_profile_ids.contains(work_profile)
+            && !shifts_by_work_profile.contains_key(work_profile)
         {
             return Err(format!(
                 "profile '{}' references missing work_schedule_profile '{}'",
@@ -111,9 +116,13 @@ pub(super) fn compile_runtime_catalog(
         let runtime_id = u16::try_from(idx + 1)
             .map_err(|_| "runtime economy catalog exceeds u16 profile id range".to_owned())?;
         let mut compiled = compile_runtime_profile(runtime_id, profile, &catalog.resource_by_id)?;
+        if let Some(work_profile) = profile.work_schedule_profile.as_deref() {
+            compiled.shifts = shifts_by_work_profile[work_profile].max(1);
+        }
         for port in compiled.inputs.iter_mut().chain(&mut compiled.outputs) {
-            port.shipment_batch_kg =
-                catalog.resource_measures[port.resource_runtime_id as usize - 1].shipment_batch_kg;
+            let measure = &catalog.resource_measures[port.resource_runtime_id as usize - 1];
+            port.shipment_batch_kg = measure.shipment_batch_kg;
+            port.payload_kg = measure.payload_kg;
         }
         split_service_inputs(&mut compiled, &catalog);
         validate_profile_units(&compiled, &catalog)?;
@@ -438,6 +447,7 @@ fn compile_runtime_profile(
         id: profile.id.clone(),
         kind,
         work_schedule_profile: profile.work_schedule_profile.clone(),
+        shifts: 1,
         freight_timing_profile: profile.freight_timing_profile.clone(),
         unit_price_currency: profile.unit_price_currency,
         base_rate_units_per_day,
@@ -459,6 +469,7 @@ fn compile_runtime_profile(
         consumption_rate_per_resident: profile.consumption_rate_per_resident,
         utility_service: profile.utility_service.clone(),
         utility_quantity_unit: profile.utility_quantity_unit,
+        full_crew_residents: profile.full_crew_residents,
         inputs: compiled_inputs,
         outputs: compiled_outputs,
         service_inputs: Vec::new(),
@@ -533,6 +544,23 @@ fn validate_profile_units(
             profile.id
         ));
     }
+    if let Some(residents) = profile.full_crew_residents {
+        let staffed_by_load = matches!(
+            profile.kind,
+            EconomyProfileRuntimeKind::UtilityProducer
+                | EconomyProfileRuntimeKind::UtilityProcessor
+        ) && matches!(
+            profile.utility_service.as_deref(),
+            Some("water" | "sewage")
+        );
+        if residents == 0 || !staffed_by_load {
+            return Err(format!(
+                "profile '{}' full_crew_residents must be positive and needs a water or sewage \
+                 utility",
+                profile.id
+            ));
+        }
+    }
     validate_service_inputs(profile, catalog)?;
     if profile.kind != EconomyProfileRuntimeKind::DemandSink
         && profile.inputs.iter().any(|port| {
@@ -603,7 +631,9 @@ fn compile_resource_ports(
             Ok(RuntimeResourcePort {
                 resource_runtime_id,
                 units_per_day: port.units_per_day,
-                shipment_batch_kg: 0.0, // Bound to the resource measure by catalog compilation.
+                // Both bound to the resource measure by catalog compilation.
+                shipment_batch_kg: 0.0,
+                payload_kg: 0.0,
             })
         })
         .collect()

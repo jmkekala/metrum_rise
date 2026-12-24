@@ -85,6 +85,8 @@ struct BusinessDay {
     export_sales: f64,
     export_units: f64,
     export_deliveries: u32,
+    local_deliveries: u32,
+    largest_revenue: f64,
     import_deliveries: u32,
     imported_inputs: f64,
     local_inputs: f64,
@@ -181,6 +183,8 @@ pub struct GrowthReport {
     previous_build_cost: f64,
     unrecorded_opening_build_cost: f64,
     support_days: u32,
+    // The workers permitted to the queued spawn that starts now, for the firm it places.
+    starting_crew: u32,
     stranded_members: String,
     // Shortage lines of the household windows closed since the last calendar close.
     stranded_today: String,
@@ -200,6 +204,9 @@ pub struct GrowthBusinessOutcome {
     pub generation: u32,
     /// Site centre in world metres, also identifying explicit sites.
     pub centre: [f32; 2],
+    /// Workers its construction permit claimed, a part crew when the town could not house the
+    /// whole one (`ECON-44`); zero for a firm that stood before the observer or had no permit.
+    pub permitted_crew: u32,
     /// Initial cash already present when the observer was attached.
     pub opening_cash: f64,
     /// Owner capital provided after attachment, including replacements.
@@ -244,6 +251,10 @@ pub struct GrowthBusinessCashFlow {
     pub delivered_freight_cost: f64,
     /// Successfully delivered export loads; each owns one physical carrier.
     pub export_deliveries: u32,
+    /// Loads delivered to local buildings.
+    pub local_deliveries: u32,
+    /// Largest lifetime `Building::revenue` of one of the profile's firms in the period.
+    pub largest_revenue: f64,
     /// Successfully delivered imported input loads; excludes local deliveries.
     pub import_deliveries: u32,
     /// Businesses newly marked deserted during this period.
@@ -276,6 +287,7 @@ impl GrowthReport {
             unrecorded_opening_build_cost: core.treasury.lifetime_build_cost
                 - core.treasury.ledger_build_cost,
             support_days: core.demand.runtime_tuning().unemployment_max_days,
+            starting_crew: 0,
             stranded_members: String::new(),
             stranded_today: String::new(),
             unobserved_payroll: core.households.day_totals.private_payroll,
@@ -341,6 +353,7 @@ impl GrowthReport {
                 .unwrap_or_else(|| "unresolved".into())
         });
         let day = self.current.businesses.entry(now.profile).or_default();
+        day.largest_revenue = day.largest_revenue.max(now.revenue);
         let outcome = self
             .business_outcomes
             .entry(key)
@@ -393,6 +406,7 @@ impl GrowthReport {
             day.closures += u32::from(now.deserted && !before.deserted);
         } else {
             // Placement is observed before the first production/freight tick.
+            outcome.permitted_crew = self.starting_crew;
             day.startup_cash += now.cash;
             outcome.startup_cash += now.cash;
             // Parcel generation advances on demolition. This subset identifies
@@ -503,6 +517,8 @@ impl GrowthReport {
                 total.input_purchases += b.input_purchases;
                 total.delivered_freight_cost += b.delivered_freight_cost;
                 total.export_deliveries += b.export_deliveries;
+                total.local_deliveries += b.local_deliveries;
+                total.largest_revenue = total.largest_revenue.max(b.largest_revenue);
                 total.import_deliveries += b.import_deliveries;
                 total.bankruptcies += b.closures;
             }
@@ -878,6 +894,7 @@ impl EconomyObserver for GrowthReport {
                 day.delivered_freight_cost += f64::from(shipment.freight_cost);
             } else {
                 day.local_sales += f64::from(shipment.total_cost - shipment.freight_cost);
+                day.local_deliveries += 1;
             }
         }
         if let ShipmentEndpoint::Building(destination) = shipment.destination {
@@ -900,8 +917,19 @@ impl EconomyObserver for GrowthReport {
         }
     }
 
+    // A spawn on free land is permitted under its proposal's id and stands under its new
+    // parcel's, so the permit is read from the queue entry before the start.
+    fn construction_starting(&mut self, core: &SimCore, id: u64) {
+        self.starting_crew = core
+            .pending_demand_spawns
+            .iter()
+            .find(|pending| pending.id == id)
+            .map_or(0, |pending| core.demand.permitted_crew(pending.action.parcel_id));
+    }
+
     fn buildings_changed(&mut self, core: &SimCore) {
         self.sample_businesses(core, Sample::Boundary);
+        self.starting_crew = 0;
     }
 
     fn hourly_economy(&mut self, core: &SimCore) {

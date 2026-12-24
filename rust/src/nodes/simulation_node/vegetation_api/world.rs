@@ -58,6 +58,9 @@ pub(crate) trait VegetationWorld: Sync {
     /// Whether the paint at the point is not none (`docs/parcels.md` section 18.4): the
     /// generator then reads "not in a stand". `O(log C)` for `C` held paint chunks.
     fn painted(&self, x: f32, z: f32) -> bool;
+    /// Whether the point lies on the lot of a building the player placed (`VEG-44`), which the
+    /// generator reads as painted land.
+    fn on_placed_lot(&self, pos: Vector2) -> bool;
     /// Whether the queries split their loops over the Rayon pool: the core's callers wait for
     /// the answer (Godot's main thread, the simulation's own edits); a snapshot's background job
     /// runs them sequentially, so a capped number of jobs bounds the threads the vegetation takes
@@ -114,6 +117,10 @@ impl VegetationWorld for SimCore {
 
     fn in_yard_planting(&self, pos: Vector2) -> bool {
         self.allocator.in_yard_planting(pos)
+    }
+
+    fn on_placed_lot(&self, pos: Vector2) -> bool {
+        self.allocator.on_placed_lot(pos)
     }
 
     // A road commit's job holds the raster until the frame adopts it. Every path that writes
@@ -291,6 +298,14 @@ impl VegetationWorld for VegetationPatchInputs {
             "vegetation snapshot read outside its window"
         );
         self.sites.in_yard_planting(pos)
+    }
+
+    fn on_placed_lot(&self, pos: Vector2) -> bool {
+        debug_assert!(
+            self.holds(pos),
+            "vegetation snapshot read outside its window"
+        );
+        self.sites.on_placed_lot(pos)
     }
 
     fn painted(&self, x: f32, z: f32) -> bool {

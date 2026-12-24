@@ -79,7 +79,7 @@ pub struct AnchorParams {
 #[serde(deny_unknown_fields)]
 pub struct SiteSurfaceParams {
     /// Surface material key such as `"asphalt"` or `"concrete"`, or a plant kind (`"trees"`,
-    /// `"bushes"`, `"mixed"`, `"flowers"`) for a yard planting area, which the editor keeps
+    /// `"bushes"`, `"mixed"`, `"flowers"`, `"small_trees"`) for a yard planting area, which the editor keeps
     /// among the surfaces and export writes as `[[building.yard_planting]]` instead.
     pub material: String,
     /// Optional editor label for this surface.
@@ -2048,7 +2048,7 @@ mod tests {
                         "test-pack:building.industrial.mill",
                         &catalog
                     ),
-                    Some(10)
+                    Some(24)
                 );
             }
         }

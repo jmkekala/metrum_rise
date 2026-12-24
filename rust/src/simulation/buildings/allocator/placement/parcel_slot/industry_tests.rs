@@ -65,8 +65,8 @@ fn every_factory_stands_on_a_generated_plot_flat() {
     for (asset, verdict) in found {
         let (places, docks) = verdict.unwrap_or_else(|why| panic!("{asset}: {why}"));
         let want = match asset {
-            MACHINERY => (4, 1),
-            FOOD => (10, 1),
+            MACHINERY => (6, 1),
+            FOOD => (8, 1),
             _ => unreachable!(),
         };
         assert_eq!((places, docks), want, "{asset}");
@@ -78,12 +78,13 @@ fn every_factory_stands_on_a_generated_plot_flat() {
 // over the front, the box and the back); round P13t's ladder before it gave machinery 25 and 29,
 // food 16 and 28; before the ladder (round P13g2) machinery 2 and 29, food 1 and 28; the
 // authored lots' (18.3, `tests.rs`) machinery 15 and 30, food 11 and 30. Along the street both
-// take one gate, the truck's, the food factory at a run of 7.75 m (its 9.75 m rung is deeper
-// than the fixture's parcel); the yard's front edge across the whole width behind the cross
+// take one gate, the truck's, at a run of 9.75 m (the food factory 12 % at 7.75 m until
+// `ECON-44`'s places by shift made its plot 2.5 m shallower, so the fixture's parcel holds its
+// last rung); the yard's front edge across the whole width behind the cross
 // aisle is what the climbing street meets first.
 const LIMITS: [CourtLimits; 2] = [
     (MACHINERY, (16, Walk::Joined, 3, RAMP), (28, RAMP)),
-    (FOOD, (12, Walk::Joined, 2, RAMP), (27, RAMP)),
+    (FOOD, (14, Walk::Joined, 3, RAMP), (27, RAMP)),
 ];
 const RAMP: &str = "SetbackRampTooSteep";
 
@@ -97,14 +98,12 @@ fn every_factory_stands_on_its_slopes_and_is_refused_steeper() {
 }
 
 /// Bars P13t-2 and P13t-3 for the factories (`shop_tests::check_rungs_flat`): every rung of
-/// each ladder stands flat, proven, as wide as the first and deeper or as deep as the one before;
-/// the food factory's last rung (60.75 m deep) is deeper than the fixture's parcel holds, and
-/// its layout is proven by the lot proof's geometry in the pure recipe's tests
-/// (`plot/industry/tests.rs` `every_form_of_every_factory_is_laid_and_proven`).
+/// each ladder stands flat, proven, as wide as the first and deeper or as deep as the one before.
+/// The fixture's parcel holds them all since the places are one shift's crew (`ECON-44`): the
+/// food factory's last rung is 59.25 m deep, was 61.75 m and refused `NoFit`.
 #[test]
 fn every_rung_of_every_factory_stands_flat() {
-    let unheld = [(FOOD, Walk::Joined, 3)];
-    super::shop_tests::check_rungs_flat(&FACTORIES, LandUse::IndustrialLow, &unheld);
+    super::shop_tests::check_rungs_flat(&FACTORIES, LandUse::IndustrialLow);
 }
 
 /// The record of round P13t for the factories (`shop_tests::court_form_record`).

@@ -18,6 +18,8 @@
 //! car starts parked near its home, like its household placed at home.
 
 #[cfg(test)]
+mod arrivals;
+#[cfg(test)]
 pub(super) mod census_churn;
 #[cfg(test)]
 mod batch_commit;
@@ -28,6 +30,8 @@ mod contract;
 pub(crate) mod day_record;
 #[cfg(test)]
 mod envelope;
+#[cfg(test)]
+mod factory_staffing;
 #[cfg(test)]
 mod facing_streets;
 #[cfg(test)]
@@ -63,7 +67,7 @@ use super::state::SimCore;
 use crate::simulation::buildings::allocator::BuildingSiteEnvironment;
 use crate::simulation::core::config::WorldConfig;
 use crate::simulation::core::time::SIMULATION_SPEED_STEPS;
-use crate::simulation::economy::demand::{DemandBuildingActionPlan, retain_setup_store_spawns};
+use crate::simulation::economy::demand::{DemandSpawnAction, retain_setup_store_spawns};
 use crate::simulation::network::graph::RoadParking;
 use crate::simulation::network::road_types::RoadAttributes;
 use crate::simulation::parcels::blocks::{REACH_MM, WorldFrame};
@@ -162,6 +166,16 @@ fn band_width_m(band: usize) -> f32 {
     2.0 * (ROW_CURB_OFFSET_M + band_district(band).depth_m())
 }
 
+// Which factory spawns a fill places ([`fill_lots`]).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Factories {
+    // Those whose whole crew the city's homes hold: every prepared city.
+    Staffed,
+    // One on every parcel that takes one, more than the city can staff: the shortage test.
+    #[cfg(test)]
+    OnEveryParcel,
+}
+
 // Construction is free and the treasury never runs out, so city services stay funded in every
 // tier; solvency is the growth scenario's measure, not this one. A 100k city spends about 1e6 a
 // day, and at 1e10 an f64 still resolves 2e-6: at 1e15 every posting rounded to 0.125, which
@@ -240,6 +254,11 @@ impl PopulatedCity {
     /// [`Self::build`], also returning the wall-clock cost of each phase, summed over both
     /// grids when the floored one was not wide enough.
     pub fn build_timed(residents: u32) -> (Self, PopulatedCityBuildTimes) {
+        Self::build_with(residents, Factories::Staffed)
+    }
+
+    // [`Self::build_timed`] with the factories the fill keeps.
+    fn build_with(residents: u32, factories: Factories) -> (Self, PopulatedCityBuildTimes) {
         let side_m = side_m_for(residents);
         let floored = crosses_for(side_m);
         let mut times = PopulatedCityBuildTimes::default();
@@ -253,7 +272,7 @@ impl PopulatedCity {
             stroke_districts(&mut core, &row_z, half_x);
             times.zoning += started.elapsed();
             let started = Instant::now();
-            fill_lots(&mut core, residents);
+            fill_lots(&mut core, residents, factories);
             times.lots += started.elapsed();
             core.time.speed_multiplier = SIMULATION_SPEED_STEPS[SIMULATION_SPEED_STEPS.len() - 1];
             let mut city = Self {
@@ -372,28 +391,31 @@ impl PopulatedCity {
                     // This fixture explicitly prepopulates a city outside demand admission.
                     |_, _, _| true,
                 );
-            // Carriers arrive at once instead of driving in from the border, and move in. One
-            // that a swap-remove moved into the lane snapshot leaves it first (`ROAD-68-K24`).
-            core.agents.held_arrivals.clear();
-            let first_new = core.households.households.len();
-            for i in 0..core.agents.len() {
-                if core.agents.pending_household_size[i] > 0 {
-                    core.agents.place_arrival_carrier_at_home(i);
-                    core.households.materialize_arrival_carrier(
-                        i,
-                        &mut core.agents,
-                        &core.allocator,
-                    );
-                }
-            }
-            self.core.publish_parking_households();
-            self.park_new_cars(first_new);
+            self.place_held_carriers();
             self.advance_hour();
             let housed = self.core.daily_city_flow_diagnostics().resident_agents;
             if housed >= residents || launched == 0 {
                 return housed;
             }
         }
+    }
+
+    // Moves every carrier still held at its border into its home at once instead of driving it in,
+    // its car parked nearby. One the game's own admission queue has already sent off is on the
+    // road with a bay booked: it finishes its drive and moves in as in the game (`PARK-52`). One
+    // that a swap-remove moved into the lane snapshot leaves it first (`ROAD-68-K24`). O(agents).
+    fn place_held_carriers(&mut self) {
+        let core = &mut self.core;
+        core.agents.held_arrivals.clear();
+        let first_new = core.households.households.len();
+        for i in 0..core.agents.len() {
+            if core.agents.pending_household_size[i] > 0 && core.agents.departure_held(i) {
+                core.agents.place_arrival_carrier_at_home(i);
+                core.households.materialize_arrival_carrier(i, &mut core.agents, &core.allocator);
+            }
+        }
+        self.core.publish_parking_households();
+        self.park_new_cars(first_new);
     }
 
     // The share of the city's homes still empty. O(1) over the day's diagnostics.
@@ -444,7 +466,7 @@ pub(super) fn zoned_city_with_crosses(side_m: f32, crosses: usize) -> SimCore {
     add_parking_lots(&mut core, &row_z, half_x);
     stroke_districts(&mut core, &row_z, half_x);
     // No household is admitted, so no smaller store is filled (`ECON-32`).
-    fill_lots(&mut core, 0);
+    fill_lots(&mut core, 0, Factories::Staffed);
     core
 }
 
@@ -458,7 +480,7 @@ fn zoned_city_in_world(side_m: f32, world_m: f32) -> SimCore {
     add_parking_lots(&mut core, &row_z, half_x);
     stroke_districts(&mut core, &row_z, half_x);
     // No household is admitted, so no smaller store is filled (`ECON-32`).
-    fill_lots(&mut core, 0);
+    fill_lots(&mut core, 0, Factories::Staffed);
     core
 }
 
@@ -860,6 +882,11 @@ fn add_road(core: &mut SimCore, (x0, z0): (f32, f32), (x1, z1): (f32, f32), lane
 // it leave (`retain_setup_store_spawns`). A parcel or lot whose smaller store is refused stays
 // empty.
 //
+// The factories a pass places are those its city can staff (`ECON-44`): once the pass's homes and
+// shops stand, each factory spawn, in plan order, claims its whole crew from the workforce
+// calendar, as growth's projects do (`DemandSystem::retain_setup_staffed_spawns`), and one whose
+// crew the homes do not hold leaves its parcel free. `Factories::OnEveryParcel` skips the claim.
+//
 // Each pass adopts the parcel book first, collects growth's candidates with it
 // (`parcels: Some`, one per free parcel or joined plot, `docs/parcels.md` 19.21) and places each
 // spawn through it, as a queued spawn is placed in the game (`execute_single_demand_spawn_action`
@@ -867,7 +894,7 @@ fn add_road(core: &mut SimCore, (x0, z0): (f32, f32), (x1, z1): (f32, f32), lane
 // on land taken since reads it again and stands or is refused. A pass is `O(F x N)` placements
 // for `F` free parcels and `N` distinct needs (growth's scan bound), and the passes end when one
 // places nothing; nothing in a pass is quadratic in buildings.
-fn fill_lots(core: &mut SimCore, residents: u32) {
+fn fill_lots(core: &mut SimCore, residents: u32, factories: Factories) {
     loop {
         core.adopt_book_and_seal_take();
         core.allocator
@@ -887,22 +914,32 @@ fn fill_lots(core: &mut SimCore, residents: u32) {
                 parcels: Some(&core.parcels),
             },
         );
-        let mut plan = DemandBuildingActionPlan::default();
-        for (spawns, candidates) in [
-            (&mut plan.residential.spawns, candidates.residential),
-            (&mut plan.commercial.spawns, candidates.commercial),
-            (&mut plan.industrial.spawns, candidates.industrial),
-        ] {
-            spawns.extend(candidates.into_iter().map(|candidate| candidate.action));
-        }
+        let [homes, mut shops, mut plants] =
+            [candidates.residential, candidates.commercial, candidates.industrial].map(
+                |candidates| -> Vec<DemandSpawnAction> {
+                    candidates.into_iter().map(|candidate| candidate.action).collect()
+                },
+            );
         retain_setup_store_spawns(
             &core.allocator,
             &core.zone_profiles,
             core.demand.runtime_catalog(),
             residents,
-            &mut plan.commercial.spawns,
+            &mut shops,
         );
-        let placed = place_on_parcels(core, &plan);
+        let mut placed = place_on_parcels(core, ZoneType::Residential, &homes);
+        placed += place_on_parcels(core, ZoneType::Commercial, &shops);
+        if factories == Factories::Staffed {
+            core.demand.retain_setup_staffed_spawns(
+                &core.allocator,
+                &core.households,
+                &core.region_graph,
+                &core.fiscal_policy,
+                core.treasury.balance,
+                &mut plants,
+            );
+        }
+        placed += place_on_parcels(core, ZoneType::Industrial, &plants);
         core.publish_pending_building_site_changes();
         if placed == 0 {
             break;
@@ -912,34 +949,28 @@ fn fill_lots(core: &mut SimCore, residents: u32) {
     core.publish_parking_sites();
 }
 
-// Places a pass's spawns one by one through the parcel book, residential, commercial and
-// industrial in plan order; returns how many stood. `O(spawns)` placements.
-fn place_on_parcels(core: &mut SimCore, plan: &DemandBuildingActionPlan) -> usize {
+// Places a pass's `spawns` of one zone one by one through the parcel book, in plan order;
+// returns how many stood. `O(spawns)` placements.
+fn place_on_parcels(core: &mut SimCore, zone: ZoneType, spawns: &[DemandSpawnAction]) -> usize {
     let mut placed = 0;
-    for (zone, spawns) in [
-        (ZoneType::Residential, &plan.residential.spawns),
-        (ZoneType::Commercial, &plan.commercial.spawns),
-        (ZoneType::Industrial, &plan.industrial.spawns),
-    ] {
-        for action in spawns {
-            let execution = core.allocator.execute_single_demand_spawn_action(
-                zone,
-                action,
-                None,
-                Some(&mut core.parcels),
-                core.config.zone_cell_m,
-                &core.zone_profiles,
-                &core.region_graph,
-                &core.transit_network.lane_system,
-                &core.transit_network.roadbed,
-                &core.heightmap,
-                core.demand.runtime_catalog(),
-                core.demand.runtime_tuning(),
-            );
-            placed += execution.residential.spawn_executed
-                + execution.commercial.spawn_executed
-                + execution.industrial.spawn_executed;
-        }
+    for action in spawns {
+        let execution = core.allocator.execute_single_demand_spawn_action(
+            zone,
+            action,
+            None,
+            Some(&mut core.parcels),
+            core.config.zone_cell_m,
+            &core.zone_profiles,
+            &core.region_graph,
+            &core.transit_network.lane_system,
+            &core.transit_network.roadbed,
+            &core.heightmap,
+            core.demand.runtime_catalog(),
+            core.demand.runtime_tuning(),
+        );
+        placed += execution.residential.spawn_executed
+            + execution.commercial.spawn_executed
+            + execution.industrial.spawn_executed;
     }
     placed
 }

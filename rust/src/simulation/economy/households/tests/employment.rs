@@ -4,6 +4,7 @@
 
 use super::support::*;
 use super::*;
+use crate::simulation::economy::definitions::fixture_economy_catalog as load_runtime_economy_catalog;
 
 #[test]
 #[ignore = "matched workplace cache publication/lookup timing; excludes setup"]
@@ -84,7 +85,7 @@ fn benchmark_workplace_route_cache_hashing() {
 fn failed_expansion_retains_the_input_backing_of_a_local_funded_operation() {
     use crate::simulation::economy::definitions::compile_test_catalog;
     use crate::simulation::economy::operation::{OperatingCosts, working_capital_assets_at_prices};
-    let authored = include_str!("../../../../../../economy/profiles.toml");
+    let authored = &crate::simulation::economy::definitions::fixture_profiles_source();
     let start = authored
         .find("[[profiles]]\nid = \"grain_farm_basic\"")
         .unwrap();
@@ -125,7 +126,7 @@ fn failed_expansion_retains_the_input_backing_of_a_local_funded_operation() {
         .replace("unit_price_currency = 12.0", "unit_price_currency = 30.0")
         .replace("\"packaged_food\"", "\"premium_food\"");
     let ordinary = recipe.replace("food_processor_basic", "ordinary_processor");
-    let resource = "[[resources]]\nid = \"premium_food\"\nquantity_unit = \"kg\"\nshipment_batch_kg = 50.0\nruntime_id = 13\nimport_unit_price_currency = 30.0\n";
+    let resource = "[[resources]]\nid = \"premium_food\"\nquantity_unit = \"kg\"\nshipment_batch_kg = 50.0\nruntime_id = 19\nimport_unit_price_currency = 30.0\n";
     let catalog = compile_test_catalog(&format!(
         "{authored}\n{resource}\n{cheap}\n{premium}\n{ordinary}"
     ))
@@ -385,7 +386,6 @@ fn local_stock_repricing_preserves_the_funded_import_alternative() {
                 ),
                 imports: tuning.owa_import_price_multiplier,
                 carrier_quote: carriers[1].unwrap(),
-                truck_payload: tuning.logistics.truck_payload_kg,
             };
             let mut input_prices = Vec::new();
             let costs = OperatingCosts::for_plan_with_input_quotes(
@@ -489,7 +489,7 @@ fn unfinished_service_keeps_fiscal_ceiling_without_advertising_live_jobs() {
             &catalog,
             &tuning,
             &policy,
-            &[fraction],
+            &[ServiceFunding::Share(fraction)],
             100_000.0,
             420,
         );
@@ -498,9 +498,7 @@ fn unfinished_service_keeps_fiscal_ceiling_without_advertising_live_jobs() {
             funding.service_capacities,
             [service_funded_worker_capacity(
                 profile.worker_capacity,
-                profile,
-                0,
-                &[fraction],
+                ServiceFunding::Share(fraction),
             )]
         );
     }
@@ -514,7 +512,7 @@ fn unfinished_service_keeps_fiscal_ceiling_without_advertising_live_jobs() {
         &catalog,
         &tuning,
         &policy,
-        &[0.5],
+        &[ServiceFunding::Share(0.5)],
         100_000.0,
         420,
     );
@@ -1013,7 +1011,7 @@ fn household_sales_withdraw_staffed_output_from_business_input_offers() {
 #[test]
 fn household_and_business_customers_share_output_and_exact_recipe_activity() {
     use crate::simulation::economy::definitions::compile_test_catalog;
-    let authored = include_str!("../../../../../../economy/profiles.toml");
+    let authored = &crate::simulation::economy::definitions::fixture_profiles_source();
     let first = authored
         .find("[[profiles]]\nid = \"food_processor_basic\"")
         .unwrap();
@@ -1026,7 +1024,7 @@ fn household_and_business_customers_share_output_and_exact_recipe_activity() {
         );
     // The extra outside feed preserves the main recipe's mass balance while allowing a
     // business customer to buy the same resource that households consume.
-    let feed = "[[resources]]\nid = \"mixed_feed\"\nquantity_unit = \"kg\"\nshipment_batch_kg = 10.0\nruntime_id = 13\nimport_unit_price_currency = 0.01\n";
+    let feed = "[[resources]]\nid = \"mixed_feed\"\nquantity_unit = \"kg\"\nshipment_batch_kg = 10.0\nruntime_id = 19\nimport_unit_price_currency = 0.01\n";
     let catalog = compile_test_catalog(&format!("{authored}\n{feed}\n{recipe}\n[[profiles.inputs]]\nresource = \"mixed_feed\"\nunits_per_day = 180.0\n")).unwrap();
     let tuning = load_runtime_economy_tuning().unwrap();
     let policy = crate::simulation::economy::fiscal::CityFiscalPolicy::from_runtime_tuning(&tuning);
@@ -1124,7 +1122,7 @@ fn household_and_business_customers_share_output_and_exact_recipe_activity() {
 #[test]
 fn withdrawn_business_sales_return_household_customers_to_a_viable_competitor() {
     use crate::simulation::economy::definitions::compile_test_catalog;
-    let authored = include_str!("../../../../../../economy/profiles.toml");
+    let authored = &crate::simulation::economy::definitions::fixture_profiles_source();
     let first = authored
         .find("[[profiles]]\nid = \"grocery_basic\"")
         .unwrap();
@@ -1497,7 +1495,7 @@ fn staffed_buyers_keep_inputs_before_other_firms_reserve_expansion() {
 #[test]
 fn mutually_financed_local_recipes_close_without_an_import_funded_seed() {
     use crate::simulation::economy::definitions::compile_test_catalog;
-    let authored = include_str!("../../../../../../economy/profiles.toml");
+    let authored = &crate::simulation::economy::definitions::fixture_profiles_source();
     let first = authored
         .find("[[profiles]]\nid = \"food_processor_basic\"")
         .unwrap();
@@ -1521,7 +1519,7 @@ fn mutually_financed_local_recipes_close_without_an_import_funded_seed() {
         .replace("food_processor_basic", "cycle_b")
         .replace("unit_price_currency = 12.0", "unit_price_currency = 30.0");
     // The outside feed balances the 180 kg exported from the cycle; no recipe creates mass.
-    let feed = "[[resources]]\nid = \"cycle_feed\"\nquantity_unit = \"kg\"\nshipment_batch_kg = 10.0\nruntime_id = 13\nimport_unit_price_currency = 0.01\n";
+    let feed = "[[resources]]\nid = \"cycle_feed\"\nquantity_unit = \"kg\"\nshipment_batch_kg = 10.0\nruntime_id = 19\nimport_unit_price_currency = 0.01\n";
     let a = format!("{a}\n[[profiles.inputs]]\nresource = \"cycle_feed\"\nunits_per_day = 180.0\n");
     let catalog = compile_test_catalog(&format!("{authored}\n{feed}\n{a}\n{b}")).unwrap();
     let mut tuning = (*load_runtime_economy_tuning().unwrap()).clone();
@@ -1586,7 +1584,6 @@ fn mutually_financed_local_recipes_close_without_an_import_funded_seed() {
                     ),
                     imports: tuning.owa_import_price_multiplier,
                     carrier_quote: carriers[index].unwrap(),
-                    truck_payload: tuning.logistics.truck_payload_kg,
                 },
                 |_, units| {
                     if *id == "cycle_b" {
@@ -2289,9 +2286,9 @@ fn workplace_claim_falls_back_to_next_ranked_job_when_best_fills() {
         &network,
         &graph,
         &[
-            0.0,
-            1.0 / worker_capacity as f32,
-            1.0 / worker_capacity as f32,
+            ServiceFunding::Share(0.0),
+            ServiceFunding::Share(1.0 / worker_capacity as f32),
+            ServiceFunding::Share(1.0 / worker_capacity as f32),
         ],
         &mut ShipmentSystem::new(),
         &crate::simulation::economy::fiscal::CityFiscalPolicy::default(),
@@ -3966,6 +3963,15 @@ const CARRY_FAR: usize = 2;
 
 impl CarryMarket {
     fn new(adults: u16, children: u16, far_funded: u32) -> Self {
+        Self::with_jobs(
+            adults,
+            children,
+            [("personal_service_small", 1), ("grocery_basic", far_funded)],
+        )
+    }
+
+    // The near and the far job as `(profile, funded jobs)`.
+    fn with_jobs(adults: u16, children: u16, jobs: [(&str, u32); 2]) -> Self {
         let catalog = load_runtime_economy_catalog().unwrap();
         let mut allocator = BuildingAllocator::new();
         let home = register_test_asset(&mut allocator, "test", "carry_home", ZoneClass::Residential);
@@ -3973,10 +3979,7 @@ impl CarryMarket {
         allocator
             .buildings
             .push(make_building(0.0, ZoneType::Residential, &home, 0.0));
-        for (x, profile, funded) in [
-            (20.0, "personal_service_small", 1),
-            (200.0, "grocery_basic", far_funded),
-        ] {
+        for (x, (profile, funded)) in [20.0, 200.0].into_iter().zip(jobs) {
             let mut job = make_building(x, ZoneType::Commercial, &shop, 0.0);
             job.economy_profile_runtime_id = catalog.profile_for_id(profile).unwrap().runtime_id;
             job.funded_job_capacity = funded;
@@ -4005,11 +4008,15 @@ impl CarryMarket {
     }
 
     // The adult already holds the 60-wage job, its lock run out.
-    fn on_the_near_job(mut self) -> Self {
-        self.agents.assign_work_building(self.adult, CARRY_NEAR, 0);
-        self.allocator.buildings[CARRY_NEAR].worker_count = 1;
+    fn on_the_near_job(self) -> Self {
+        self.on_job(CARRY_NEAR, 60.0)
+    }
+
+    fn on_job(mut self, job: usize, wage: f32) -> Self {
+        self.agents.assign_work_building(self.adult, job, 0);
+        self.allocator.buildings[job].worker_count = 1;
         self.households.households[0].employed_adults = 1;
-        self.households.households[0].gross_daily_wages = 60.0;
+        self.households.households[0].gross_daily_wages = wage;
         self
     }
 
@@ -4027,7 +4034,7 @@ impl CarryMarket {
 
 #[test]
 fn a_family_passes_a_job_that_cannot_carry_it_while_one_that_can_is_open() {
-    assert_eq!(CarryMarket::new(1, 1, 1).search(), CARRY_FAR);
+    assert_eq!(CarryMarket::new(1, 2, 1).search(), CARRY_FAR);
     assert_eq!(
         CarryMarket::new(1, 0, 1).search(),
         CARRY_NEAR,
@@ -4037,17 +4044,17 @@ fn a_family_passes_a_job_that_cannot_carry_it_while_one_that_can_is_open() {
 
 #[test]
 fn a_family_with_no_carrying_job_open_still_takes_the_job() {
-    assert_eq!(CarryMarket::new(1, 1, 0).search(), CARRY_NEAR);
+    assert_eq!(CarryMarket::new(1, 2, 0).search(), CARRY_NEAR);
 }
 
 #[test]
 fn a_family_on_a_job_that_cannot_carry_it_moves_when_one_opens() {
     assert_eq!(
-        CarryMarket::new(1, 1, 1).on_the_near_job().search(),
+        CarryMarket::new(1, 2, 1).on_the_near_job().search(),
         CARRY_FAR
     );
     assert_eq!(
-        CarryMarket::new(1, 1, 0).on_the_near_job().search(),
+        CarryMarket::new(1, 2, 0).on_the_near_job().search(),
         CARRY_NEAR,
         "with nothing better open the family keeps the job"
     );
@@ -4060,13 +4067,165 @@ fn a_family_on_a_job_that_cannot_carry_it_moves_when_one_opens() {
 
 #[test]
 fn a_second_adult_counts_the_first_adults_wage() {
-    // Alone, the 60 wage would have to carry half of a family of five: too little.
-    assert_eq!(CarryMarket::new(2, 3, 1).search(), CARRY_FAR);
+    // Alone, the 60 wage would have to carry half of a family of six: too little.
+    assert_eq!(CarryMarket::new(2, 4, 1).search(), CARRY_FAR);
     // Beside a 90 wage it is enough, so the shorter commute wins.
-    let mut market = CarryMarket::new(2, 3, 1);
+    let mut market = CarryMarket::new(2, 4, 1);
     market.households.households[0].employed_adults = 1;
     market.households.households[0].gross_daily_wages = 90.0;
     assert_eq!(market.search(), CARRY_NEAR);
+}
+
+// `ECON-44`: an opening at a workplace that serves households ranks before any other, below
+// `ECON-23`. The near job is the machinery factory's, the far one the serving workplace's.
+#[test]
+fn a_jobless_adult_takes_a_farther_household_serving_job_first() {
+    for serving in ["grocery_basic", "personal_service_small", "water_plant_basic"] {
+        let market =
+            |funded| CarryMarket::with_jobs(1, 0, [("machinery_factory_basic", 1), (serving, funded)]);
+        assert_eq!(market(1).search(), CARRY_FAR, "{serving}");
+        assert_eq!(market(0).search(), CARRY_NEAR, "{serving} has no job open");
+    }
+}
+
+#[test]
+fn an_exporters_worker_moves_to_a_household_serving_job_when_its_lock_ends() {
+    let market = || {
+        CarryMarket::with_jobs(1, 0, [("machinery_factory_basic", 1), ("grocery_basic", 1)])
+            .on_job(CARRY_NEAR, 90.0)
+    };
+    assert_eq!(market().search(), CARRY_FAR);
+    let mut rich = market();
+    rich.households.households[0].budget = 1_000_000.0;
+    assert_eq!(rich.search(), CARRY_FAR, "savings do not keep it");
+    let mut locked = market();
+    locked.agents.job_lock_until_day[locked.adult] = locked.agents.settlement_days + 1;
+    assert_eq!(locked.search(), CARRY_NEAR);
+}
+
+#[test]
+fn a_household_serving_worker_stays_beside_a_nearer_exporter() {
+    let market = |near| {
+        let mut market =
+            CarryMarket::with_jobs(1, 0, [(near, 1), ("grocery_basic", 1)]).on_job(CARRY_FAR, 90.0);
+        // Poor and out of stock, so that a nearer job passes the score threshold.
+        let household = &mut market.households.households[0];
+        (household.budget, household.stock, household.stock_days) = (0.0, 0.0, 0.0);
+        market
+    };
+    assert_eq!(market("machinery_factory_basic").search(), CARRY_FAR);
+    assert_eq!(market("grocery_basic").search(), CARRY_NEAR, "a nearer shop still wins");
+    let mut unpaid = market("machinery_factory_basic");
+    unpaid.agents.consecutive_unpaid_days[unpaid.adult] = 2;
+    assert_eq!(unpaid.search(), CARRY_NEAR, "nothing holds an adult to an unpaid job");
+}
+
+#[test]
+fn a_wage_that_carries_the_household_ranks_before_whom_the_job_serves() {
+    // A parent of two needs just more than the barber's 60; the factory pays 90.
+    let jobs = [("personal_service_small", 1), ("machinery_factory_basic", 1)];
+    assert_eq!(CarryMarket::with_jobs(1, 2, jobs).search(), CARRY_FAR);
+    assert_eq!(
+        CarryMarket::with_jobs(1, 2, jobs).on_the_near_job().search(),
+        CARRY_FAR,
+        "the family leaves the barber for the wage it needs"
+    );
+    assert_eq!(
+        CarryMarket::with_jobs(1, 2, jobs)
+            .on_job(CARRY_FAR, 90.0)
+            .search(),
+        CARRY_FAR,
+        "and does not go back"
+    );
+    assert_eq!(
+        CarryMarket::with_jobs(1, 0, jobs)
+            .on_job(CARRY_FAR, 90.0)
+            .search(),
+        CARRY_NEAR,
+        "a single adult, whom 60 carries, serves the households"
+    );
+}
+
+// Thirty barbers near and one factory farther: the factory stays among the options, so the
+// parent whose household the barbers' 60 does not carry finds its 90 (`ECON-23`, `ECON-44`).
+#[test]
+fn many_household_serving_jobs_do_not_hide_the_wage_that_carries_the_household() {
+    let market = |children| {
+        let mut market = CarryMarket::with_jobs(
+            1,
+            children,
+            [("personal_service_small", 1), ("machinery_factory_basic", 1)],
+        );
+        for i in 0..29 {
+            let mut barber = market.allocator.buildings[CARRY_NEAR].clone();
+            barber.center_x = 21.0 + i as f32;
+            market.allocator.buildings.push(barber);
+        }
+        let lanes = &market.network.lane_system;
+        market.allocator.rebuild_entrance_cache(&market.graph, lanes);
+        market
+    };
+    assert_eq!(market(2).search(), CARRY_FAR);
+    assert_ne!(market(0).search(), CARRY_FAR, "60 carries a single adult, who serves");
+}
+
+// The 24 ranked options are the household-serving members of the board by commute, wherever they
+// stand, at most 16 of them while there are others, then the others as they rank in a board
+// without them, for the options left.
+#[test]
+fn household_serving_jobs_take_at_most_their_share_of_the_ranked_options() {
+    use crate::simulation::economy::definitions::EducationTier;
+    let catalog = load_runtime_economy_catalog().unwrap();
+    let (graph, network) = work_graph_to(6_500.0);
+    let ranked = |factories: usize, shops: usize, has_car: bool| {
+        let mut allocator = BuildingAllocator::new();
+        let home = register_test_asset(&mut allocator, "test", "rank_home", ZoneClass::Residential);
+        let work = register_test_asset(&mut allocator, "test", "rank_work", ZoneClass::Commercial);
+        allocator
+            .buildings
+            .push(make_building(0.0, ZoneType::Residential, &home, 0.0));
+        // The factories over 2 km, then the shops over the next 3 km; wages are equal.
+        let factories = (0..factories).map(|i| (50.0 + 50.0 * i as f32, "machinery_factory_basic"));
+        let stores = (0..shops).map(|i| (2_300.0 + 100.0 * i as f32, "grocery_basic"));
+        for (x, profile) in factories.chain(stores) {
+            let mut job = make_building(x, ZoneType::Commercial, &work, 0.0);
+            job.economy_profile_runtime_id = catalog.profile_for_id(profile).unwrap().runtime_id;
+            job.funded_job_capacity = 2;
+            allocator.buildings.push(job);
+        }
+        allocator.rebuild_entrance_cache(&graph, &network.lane_system);
+        let mut agents = AgentSystem::new();
+        let agent = agents.spawn_housed_agent(0, 0.0, 0.0);
+        agents.has_car[agent] = has_car;
+        let mut households = HouseholdSystem::new();
+        households.home_job_option_buildings(
+            agent,
+            &agents,
+            &mut allocator,
+            &network,
+            &graph,
+            &catalog,
+            EducationTier::None,
+        )
+    };
+    for has_car in [false, true] {
+        for (factories, shops, serving) in [
+            (40, 10, 10),
+            (40, 20, 16),
+            (40, 30, 16),
+            (3, 20, 20),
+            (3, 30, 21),
+            (0, 30, 24),
+        ] {
+            let mut expected: Vec<usize> = (factories + 1..).take(serving).collect();
+            expected.extend(ranked(factories, 0, has_car).into_iter().take(24 - serving));
+            assert_eq!(
+                ranked(factories, shops, has_car),
+                expected,
+                "factories={factories} shops={shops} has_car={has_car}"
+            );
+        }
+    }
 }
 
 // One grocery whose 160 customers' sales need exactly 12 of its 15 workers, importing from a
@@ -4155,7 +4314,7 @@ fn a_searcher_below_a_workplaces_education_tier_is_offered_nothing_there() {
     use crate::simulation::economy::definitions::{
         EducationTier, RuntimeEconomyCatalog, compile_test_catalog,
     };
-    let authored = include_str!("../../../../../../economy/profiles.toml");
+    let authored = &crate::simulation::economy::definitions::fixture_profiles_source();
     let water = "id = \"water_plant_basic\"\n";
     assert_eq!(authored.matches(water).count(), 1);
     let secondary = compile_test_catalog(

@@ -459,7 +459,13 @@ fn many_new_industrial_lots_respect_scarce_labor_and_earn_their_owner_capital() 
         "start from a settled town"
     );
     let import_multiplier = core.demand.runtime_tuning().owa_import_price_multiplier;
-    let profiles = ["food_processor_basic", "machinery_factory_basic"];
+    // The factories the frozen pack offers industrial land (`TOOLS-57` L4b added two).
+    let profiles = [
+        "food_processor_basic",
+        "machinery_factory_basic",
+        "steel_mill_basic",
+        "electronics_plant_basic",
+    ];
     let min_workers = profiles
         .iter()
         .map(|id| catalog.profile_for_id(id).unwrap().worker_capacity)
@@ -476,7 +482,7 @@ fn many_new_industrial_lots_respect_scarce_labor_and_earn_their_owner_capital() 
             f64::from(profile.zoned_startup_budget(
                 &catalog,
                 core.demand.runtime_tuning().owa_import_price_multiplier,
-            )) / f64::from(profile.worker_capacity)
+            )) / f64::from(profile.least_opening_crew())
         })
         .fold(0.0, f64::max);
 
@@ -503,6 +509,30 @@ fn many_new_industrial_lots_respect_scarce_labor_and_earn_their_owner_capital() 
     assert!(
         !entrants.is_empty(),
         "new viable industrial opportunity must actually open: {report}"
+    );
+    // One factory at a time opens with a part crew, one shift's at least (`ECON-44`): the
+    // supplied workers hold the whole crew of every entrant but the last to open, and that one's
+    // least crew.
+    let last = (entrants.iter())
+        .enumerate()
+        .min_by_key(|(_, firm)| firm.operating_hours)
+        .map(|(index, _)| index);
+    let crews: u32 = entrants
+        .iter()
+        .enumerate()
+        .map(|(index, firm)| {
+            let profile = catalog.profile_for_id(&firm.profile_id).unwrap();
+            if Some(index) == last {
+                profile.least_opening_crew()
+            } else {
+                profile.worker_capacity
+            }
+        })
+        .sum();
+    assert!(
+        crews <= supplied_workers,
+        "entry opened {} factories needing {crews} workers, the last at one shift, for only {supplied_workers} supplied workers: {report}",
+        entrants.len()
     );
     let owner_spent: f64 = entrants.iter().map(|firm| firm.startup_cash).sum();
     assert!(
@@ -535,8 +565,15 @@ fn many_new_industrial_lots_respect_scarce_labor_and_earn_their_owner_capital() 
             "the new project must open promptly: {firm:?}"
         );
         assert!(
+            firm.permitted_crew >= profile.least_opening_crew(),
+            "each entrant opens on a permit for one shift's crew at least: {firm:?}"
+        );
+        let permitted_worker_hours =
+            f64::from(firm.permitted_crew) * f64::from(firm.operating_hours);
+        assert!(
             firm.capacity_worker_hours > 0.0
-                && firm.staffed_worker_hours >= firm.capacity_worker_hours * 0.95,
+                && firm.staffed_worker_hours
+                    >= permitted_worker_hours.min(firm.capacity_worker_hours) * 0.95,
             "reserved workers must become actual sustained staffing: {firm:?}"
         );
         assert!(

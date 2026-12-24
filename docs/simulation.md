@@ -1028,9 +1028,9 @@ with format 138. The notes below are history.
   (`Shipment::trip_event_slot`); its leg times out at a trip check once the logistics hours
   since the leg started (`leg_started_hour`) reach its timeout; closed shipments leave the list
   whenever a new shipment id is a multiple of 256. Cooldowns are slot deadlines
-  (`Building::shipment_cooldown_until_slot`): a failure or export planned for a request lasts
-  until the phase that queued it comes round, so a failed inbound plan still blocks that
-  phase's export; any other failure (a carrier that cannot leave, a shipment failing on the
+  (`Building::shipment_cooldown_until_slot`): an export planned for a request lasts
+  until the phase that queued it comes round; an inbound plan that fails sets none, so that
+  phase's export still leaves (`ECON-58`); any other failure (a carrier that cannot leave, a shipment failing on the
   road, an endpoint removed) lasts until the building's next hourly phase, found from its
   handle's phase in O(1). No hourly pass creates or scans shipments.
 - **Housing** (quota 64): a household's hourly phase queues its rehousing while it has an
@@ -1057,11 +1057,14 @@ with format 138. The notes below are history.
   that stopped operating or of an agent who cannot work, then queues its search while it is in
   a building and unemployed, past its job lock or unpaid for two days. The queue runs a slot's
   searches together against the [job board](#snapshots): homes shared within the slot are
-  searched once, options rank as before, and plans apply resident workers with a job at home
-  first, then in agent order. Funded jobs come from each workplace's own row
+  searched once, options rank by the [order of jobs](economy.md#agents-supply-labor)
+  (a wage that carries the household, then a workplace that serves households, `ECON-44`, then the
+  score), and plans apply resident workers with a job at home first, then in agent order. Funded
+  jobs come from each workplace's own row
   (`Building::funded_job_capacity`). A searcher who keeps its job, including one whose better
   jobs filled first or who finds no open or reachable job, is locked again; the lock stays a
-  day deadline.
+  day deadline. Job openings therefore go to seekers in the order of their hourly phase, as
+  intended (`ECON-45`): when jobs are short, those who search late in the hour stay jobless.
 - **Queue-free slots** (`SIM-02-K` part 5, ninth commit; `QUEUE_FREE_SLOTS` in
   `nodes/sim/core/schedule.rs`): the hour's four planning setups (0, 16, 32, 48) and plans (8, 24,
   40, 56), the removal window's first slot (64) and the census book's three preparation slots
@@ -2111,6 +2114,36 @@ The economy contract's hour means triple within their limits (30k 3.05 to 9.73 m
 55.90 ms against 120 ms) and its work-scaling misses change (Kenney's `supplier_searches`, the
 Kuopio city's `cch_searches`); K22's click-to-ack is faster on the new city (8.08 to 5.69 ms).
 Session: `$ARTIFACTS/timing-L` (`summary.txt`, `p07-*`, `k22-*`, `contract-*`).
+
+### Factories the city can staff (`ECON-44`)
+
+Since the factories' larger crews (landed 2026-12-24) the fill no longer
+puts a factory on every industrial parcel. Once a pass's homes and shops stand, each factory
+spawn, in plan order, claims its whole crew from growth's workforce calendar
+(`DemandSystem::retain_setup_staffed_spawns`): the adults of the placed homes' applicants, less the
+store workers their shopping needs and the crews already placed. A factory whose crew is not there
+is dropped and its parcel stays free. The claim is `O(B / p + S log H)` a pass, setup only.
+`populated_city.rs` is a source of the fixture revision, so every prepared city has a new key.
+
+Fresh runs, release `metrum-game`, 14 days from day 3; the control is the branch point, where the
+fill took every parcel (the branch with the claim off saves the control's bytes):
+
+| | 10k control | 10k | 30k control | 30k |
+| --- | ---: | ---: | ---: | ---: |
+| Factories placed (dropped) | 886 | 401 (485) | 2,430 | 1,138 (1,292) |
+| Employed, day 17 | 8,791 | 8,794 | 25,300 | 25,303 |
+| Funded jobs still open, day 17 | 9,475 | 8 | 25,343 | 3 |
+| Food factories bankrupt | 4 | 0 | 1 | 8 |
+| Household-days without stock, 14 days | 9.7 | 29.9 | 6,307 | 731 |
+
+Failed trips: none in any run. The 8 bankruptcies at 30k are an open point: those factories had
+their whole crew from day 2, paid about 2,200 a day before their first full export sale (day 5 or 6)
+and ran out of cash; the control's failures at 10k go the same way. At 10k three one-worker
+households wait for a shopper from day 9 on, against one household in the control.
+
+`factory_staffing::an_over_built_town_staffs_its_groceries_first` (ignored; run explicitly) keeps
+the shortage: a 1,500 town with a factory on every parcel, 2,336 factory jobs for 1,264 workers,
+staffs all 60 funded grocery jobs by the end of its two warm-up days.
 
 ### The city change of `ZONE-27` and the stock's LOD0 bounds
 

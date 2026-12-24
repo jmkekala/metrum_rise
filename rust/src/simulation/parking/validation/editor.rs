@@ -18,7 +18,7 @@ use super::{
     AnchorBay, DockWayInput, DriveLines, ProofClass, Rejection,
     STREET_APPROACH_M, dock_ways,
     driveway_points_inward, is_dock_class, is_freight_class, opens_onto_street, validate_bay,
-    validate_car_route, validate_dock,
+    lot_passages, validate_car_route, validate_dock,
 };
 use crate::assets::asset::passage::{check_passages_in_bounds, lot_axis_forward, passage_rectangle};
 use crate::assets::asset::walls::{
@@ -556,7 +556,15 @@ impl<'a> EditorLot<'a> {
                 .unzip();
             let ways: Vec<_> = docks
                 .iter()
-                .map(|&(index, _)| way_input(&self.anchors[index], &names))
+                .map(|&(index, _)| {
+                    let mut way = way_input(&self.anchors[index], &names);
+                    if way.class == ProofClass::Combination {
+                        way.passages = lot_passages(&self.parts, way.class)
+                            .map(|rect| rect.map(|[x, z]| Vector2::new(x, z)))
+                            .collect();
+                    }
+                    way
+                })
                 .collect();
             let prove = |slot: usize, only: Option<usize>| {
                 validate_dock(
@@ -732,6 +740,7 @@ fn way_input(anchor: &Value, names: &[&str]) -> DockWayInput {
         exit: anchor["exit"].as_str().map(str::trim).map(|exit| {
             names.iter().position(|&name| name == exit).ok_or_else(|| exit.to_owned())
         }),
+        passages: Vec::new(),
     }
 }
 
@@ -1062,5 +1071,7 @@ fn paint_place(bay: &AnchorBay, dock: bool) -> PaintPlace {
     )
 }
 
+#[cfg(test)]
+pub(crate) mod hall;
 #[cfg(test)]
 mod tests;

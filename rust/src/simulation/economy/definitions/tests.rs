@@ -36,9 +36,9 @@ fn physical_recipes_use_kg_and_authored_sales_values() {
     }
     for (id, sales) in [
         ("grain_farm_basic", 96.0),
-        ("food_processor_basic", 2400.0),
-        ("grocery_basic", 5000.0),
-        ("machinery_factory_basic", 840.0),
+        ("food_processor_basic", 7200.0),
+        ("grocery_basic", 5400.0),
+        ("machinery_factory_basic", 3360.0),
     ] {
         let profile = catalog.profile_for_id(id).unwrap();
         assert!(
@@ -105,8 +105,8 @@ fn catalog_rejects_invalid_units_batches_and_created_mass() {
     );
 }
 
-/// A resource may name the truck and trailer as its carrier (`TRAFFIC-50`); any other word fails
-/// the load, and no shipped resource names one.
+/// A resource may name the truck and trailer as its carrier (`TRAFFIC-50`), which gives it that
+/// payload; any other word fails the load. Of the shipped resources only `logs` names it.
 #[test]
 fn a_resource_may_only_name_the_combination_as_its_carrier() {
     let shipped = include_str!("../../../../../economy/profiles.toml");
@@ -130,12 +130,86 @@ fn a_resource_may_only_name_the_combination_as_its_carrier() {
             .collect()
     };
     let flags = flagged(&catalog);
-    assert!(flags[0] && flags[1..].iter().all(|&flag| !flag), "{flags:?}");
+    let logs = named.resources.iter().position(|r| r.id == "logs").unwrap();
+    let only = |rows: &[usize]| (0..flags.len()).map(|at| rows.contains(&at)).collect::<Vec<_>>();
+    assert_eq!(flags, only(&[0, logs]));
     for word in ["truck", "van", "barge", ""] {
         assert!(with_carrier(word).is_err(), "carrier {word:?}");
     }
     let catalog = super::load_runtime_economy_catalog().unwrap();
-    assert!(flagged(&catalog).iter().all(|&flag| !flag), "no shipped resource names a carrier");
+    assert_eq!(flagged(&catalog), only(&[logs]));
+    // Every other resource, and each port that carries it, keeps the truck's payload.
+    let payload = |resource| {
+        if usize::from(resource) == logs + 1 { 40_000.0_f32 } else { 20_000.0 }
+    };
+    for resource in 1..=catalog.resource_count() as u16 {
+        let measure = catalog.resource_measure(resource).unwrap();
+        assert_eq!(measure.payload_kg.to_bits(), payload(resource).to_bits(), "{resource}");
+    }
+    for profile in (1..).map_while(|id| catalog.profile_by_runtime_id(id)) {
+        for port in profile.inputs.iter().chain(&profile.outputs) {
+            let expected = payload(port.resource_runtime_id);
+            assert_eq!(port.payload_kg.to_bits(), expected.to_bits(), "{}", profile.id);
+        }
+    }
+}
+
+/// A batch above the resource's own carrier's payload fails the load by the resource's name.
+#[test]
+fn a_batch_above_the_carriers_payload_names_its_resource() {
+    let shipped = include_str!("../../../../../economy/profiles.toml");
+    for (id, payload) in [("grain", 20_000.0_f32), ("logs", 40_000.0)] {
+        for (batch, valid) in [(payload, true), (payload.next_up(), false)] {
+            let mut data: super::schema::ProfilesFile = toml::from_str(shipped).unwrap();
+            let resource = data.resources.iter_mut().find(|r| r.id == id).unwrap();
+            resource.shipment_batch_kg = batch;
+            let compiled = super::runtime_compile::compile_runtime_catalog(
+                &data.profiles,
+                &data.resources,
+                &data.runtime_tuning,
+            );
+            match compiled {
+                Ok(_) => assert!(valid, "{id} at {batch}"),
+                Err(error) => {
+                    assert!(!valid && error.contains(&format!("resource '{id}'")), "{error}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn only_a_water_or_sewage_plant_is_staffed_by_load() {
+    let catalog = super::load_runtime_economy_catalog().unwrap();
+    for (id, residents) in [
+        ("water_plant_basic", Some(1_200)),
+        ("wastewater_treatment_basic", Some(1_400)),
+        ("power_plant_basic", None),
+        ("grocery_basic", None),
+    ] {
+        assert_eq!(catalog.profile_for_id(id).unwrap().full_crew_residents, residents);
+    }
+    for (id, residents, valid) in [
+        ("water_plant_basic", 800, true),
+        ("water_plant_basic", 0, false),
+        ("wastewater_treatment_basic", 0, false),
+        ("power_plant_basic", 1_200, false),
+        ("grocery_basic", 1_200, false),
+    ] {
+        let mut data: super::schema::ProfilesFile =
+            toml::from_str(include_str!("../../../../../economy/profiles.toml")).unwrap();
+        data.profiles
+            .iter_mut()
+            .find(|profile| profile.id == id)
+            .unwrap()
+            .full_crew_residents = Some(residents);
+        let compiled = super::runtime_compile::compile_runtime_catalog(
+            &data.profiles,
+            &data.resources,
+            &data.runtime_tuning,
+        );
+        assert_eq!(compiled.is_ok(), valid, "{id} at {residents}");
+    }
 }
 
 #[test]
@@ -202,6 +276,14 @@ fn runtime_tuning_rejects_bad_treasury_export_and_van_settings() {
             "van payload accepted {value}"
         );
     }
+    for value in [0.0, -1.0, f32::NAN, f32::INFINITY] {
+        let mut tuning = (*original).clone();
+        tuning.logistics.combination_payload_kg = value;
+        assert!(
+            validate_runtime_tuning(&tuning).is_err(),
+            "combination payload accepted {value}"
+        );
+    }
 }
 
 // `ECON-40`: one finite, non-negative income ratio per move-in level.
@@ -211,7 +293,7 @@ fn runtime_tuning_rejects_invalid_home_income_ratios() {
     let original = super::load_runtime_economy_tuning().unwrap();
     assert_eq!(
         original.households.residential_income_ratio_min_by_level,
-        [0.0, 2.0, 3.5]
+        [0.0, 1.9, 3.5]
     );
     for ratios in [
         vec![0.0, -0.1, 3.5],
@@ -282,10 +364,33 @@ fn a_business_service_input_compiles_out_of_the_physical_inputs() {
         (40.0, 50.0)
     );
     assert!(catalog.business_service(svc));
-    assert!(!catalog.business_service(svc - 1));
-    // No shipped profile has a service input (the digest stays the same).
+    // The one before is the shipped `business_services`; the one before that a physical good.
+    assert!(!catalog.business_service(svc - 2));
+    // Every shipped processor and store but the office buys 0.25 a worker a day.
     let shipped = super::load_runtime_economy_catalog().unwrap();
-    assert!(shipped.all_profiles().iter().all(|p| p.service_inputs.is_empty()));
+    let needy: Vec<(&str, f32)> = shipped
+        .all_profiles()
+        .iter()
+        .flat_map(|p| p.service_inputs.iter().map(|need| (p.id.as_str(), need.units_per_day)))
+        .collect();
+    assert_eq!(
+        needy,
+        [
+            ("food_processor_basic", 6.0),
+            ("grocery_basic", 3.75),
+            ("personal_service_small", 1.0),
+            ("health_essentials_small", 1.5),
+            ("machinery_factory_basic", 4.0),
+            ("grocery_kiosk", 0.5),
+            ("steel_mill_basic", 4.5),
+            ("electronics_plant_basic", 5.0),
+            ("fuel_station_small", 0.75),
+            ("sawmill_basic", 6.0),
+            ("pulp_mill_basic", 9.0),
+            ("paper_mill_small", 4.0),
+            ("furniture_factory_basic", 3.5),
+        ]
+    );
 }
 
 // `ECON-41`, the five load failures: each message names the profile and the rule.
@@ -342,5 +447,28 @@ fn business_service_inputs_fail_the_load_where_the_rules_refuse_them() {
             panic!("case {} must fail the load", index + 1);
         };
         assert!(error.contains(expected), "case {}: {error}", index + 1);
+    }
+}
+
+// The staff's car places (`docs/parcels.md` 21.4): a workplace of one shift keeps a place a
+// worker, one of three shifts has a third of its crew, rounded up. A factory opens with as many
+// at least (`ECON-44`), a store or a service store with any worker.
+#[test]
+fn one_shifts_crew_is_the_crew_over_the_schedules_shifts() {
+    let catalog = super::load_runtime_economy_catalog().unwrap();
+    let crew = |id: &str| {
+        let profile = catalog.profile_for_id(id).unwrap();
+        (profile.shifts, profile.shift_crew())
+    };
+    let least = |id: &str| catalog.profile_for_id(id).unwrap().least_opening_crew();
+    assert_eq!(crew("machinery_factory_basic"), (3, 6), "16 workers");
+    assert_eq!(crew("food_processor_basic"), (3, 8), "24 workers");
+    assert_eq!(
+        ["machinery_factory_basic", "food_processor_basic", "steel_mill_basic"].map(least),
+        [6, 8, 6]
+    );
+    for id in ["grocery_basic", "grocery_kiosk", "personal_service_small", "health_essentials_small"] {
+        assert_eq!(crew(id), (1, catalog.profile_for_id(id).unwrap().worker_capacity), "{id}");
+        assert_eq!(least(id), 1, "{id}");
     }
 }

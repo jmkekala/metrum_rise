@@ -937,7 +937,7 @@ pub(in crate::simulation::parcels::plot) fn paved_forms(out: &mut Vec<super::sup
     }
     for id in ids {
         let entry = registry.get(&id).expect("registered");
-        let workers = BuildingAllocator::worker_capacity_of(Some(entry), &catalog).unwrap();
+        let workers = BuildingAllocator::staff_places_of(Some(entry), &catalog).unwrap();
         let plot = ShopPlot::read(entry, workers).expect("served");
         for form in (0..PlotForm::COUNT).map(PlotForm::of_index) {
             if let Some(layout) = plot.layout_of(form) {

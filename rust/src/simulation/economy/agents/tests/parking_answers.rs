@@ -276,8 +276,11 @@ fn a_bay_freed_earlier_in_the_tick_is_the_next_trips_bay() {
         vehicle: car,
         phase: ParkingTripPhase::Drive,
         destination: at_home,
+        // On the road, standing for the commit, which gives its old bay back.
+        ready: true,
         ..Default::default()
     };
+    town.agents.agents.transit[leaving] = crate::simulation::economy::agents::TRANSIT_NETWORK;
     let late = town.add_driver(1);
     assert!(leaving < late);
     take_answer_counts();

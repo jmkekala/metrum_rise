@@ -1734,7 +1734,6 @@ impl JobFunding {
                             carrier_quote: self.carrier_quotes[index]
                                 .filter(|_| goods_multiplier.is_finite())
                                 .unwrap_or(f32::INFINITY),
-                            truck_payload: tuning.logistics.truck_payload_kg,
                         };
                         if self.service_flags[index] {
                             *service =
@@ -1997,7 +1996,6 @@ impl JobFunding {
                     carrier_quote: self.carrier_quotes[index]
                         .filter(|_| goods_multiplier.is_finite())
                         .unwrap_or(f32::INFINITY),
-                    truck_payload: tuning.logistics.truck_payload_kg,
                 };
                 let exports = building_outputs_can_export_to_owa(building, profile)
                     && self.carrier_quotes[index].is_some()
@@ -2190,7 +2188,6 @@ impl JobFunding {
                 carrier_quote: self.carrier_quotes[index]
                     .filter(|_| goods_multiplier.is_finite())
                     .unwrap_or(f32::INFINITY),
-                truck_payload: tuning.logistics.truck_payload_kg,
             };
             let consumer = profile
                 .outputs

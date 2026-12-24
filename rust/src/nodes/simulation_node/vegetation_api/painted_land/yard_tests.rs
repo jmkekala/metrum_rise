@@ -790,3 +790,278 @@ fn a_placement_bumps_the_patches_its_site_touches() {
         "the same placement in a street twice as long"
     );
 }
+
+// The planted house as a building the player places: its hedge and planting area on no land.
+const HAND_PLACED: &str = "kuopio-test:building.service.house_1_planted";
+
+// A level street with the hand-placed kind registered, everywhere inside a stand.
+fn placing_street() -> SimCore {
+    use crate::simulation::vegetation::{VegetationConfig, VegetationGenerator};
+    let mut core = slope_street(Vector2::ZERO, YARD_LAND);
+    let mut manifest = core.allocator.registry.get(PLANTED).unwrap().manifest.clone();
+    manifest.asset_id = "building.service.house_1_planted".to_owned();
+    manifest.asset_set = Some("veg44_placed".to_owned());
+    crate::nodes::sim::core::street_scene::make_explicit(&mut manifest);
+    (core.allocator.registry).register(PACK, manifest, String::new());
+    let config = VegetationConfig {
+        coverage: 1.0,
+        ..core.vegetation.config
+    };
+    core.vegetation = VegetationGenerator::resolve(config, &core.config);
+    core
+}
+
+// The hand-placed house south of the street (the land north of it is zoned), its yard laid.
+fn place_by_hand(core: &mut SimCore) -> usize {
+    use crate::nodes::sim::core::street_scene::place_explicit;
+    let index = place_explicit(core, HAND_PLACED, Vector2::new(0.0, -20.0)).unwrap();
+    core.publish_pending_building_site_changes();
+    assert!(core.allocator.buildings[index].parcel_id.is_none());
+    index
+}
+
+fn record_of(core: &SimCore, index: usize) -> [Laid; 2] {
+    let key = core.allocator.yard_key(index).unwrap();
+    (core.vegetation_edits.yard_record(key)).map(|laid| laid.cloned().unwrap_or_default())
+}
+
+/// `VEG-44`: a building the player places lays its asset's hedge and plants its areas, module
+/// for module and plant for plant what the same event plants under a parcel's key of the same
+/// seed.
+#[test]
+fn a_placed_building_s_yard_is_planted_as_a_parcel_s() {
+    use crate::simulation::buildings::allocator::LandId;
+    use crate::simulation::buildings::allocator::yard::YardEvent;
+    let mut core = placing_street();
+    let index = place_by_hand(&mut core);
+    let land = LandId::built(77).raw();
+    core.allocator.buildings[index].applicant_seed = land;
+    let cell_m = core.config.zone_cell_m;
+    core.allocator.queue_border_again(index, cell_m);
+    publish_yards(&mut core);
+    let placed = record_of(&core, index);
+    assert!(placed[0].len() > 20 && placed[1].len() > 3, "{placed:?}");
+    for (cell, plant) in placed.iter().flatten() {
+        assert!(core.vegetation_edits.cell(*cell).1.contains(plant));
+    }
+    // the same yard under a parcel's key
+    core.allocator.queue_border_again(index, cell_m);
+    let Some(YardEvent::Placed { key, .. }) = core.allocator.pending_yards.last_mut() else {
+        panic!("a placed building's yard event");
+    };
+    *key = (land, 0);
+    publish_yards(&mut core);
+    assert_eq!(record_of(&core, index), [Vec::new(), Vec::new()]);
+    let parcel = (core.vegetation_edits.yard_record((land, 0))).map(|laid| laid.unwrap().clone());
+    assert_eq!(placed, parcel);
+}
+
+/// `VEG-45`: a placed building's small-trees area grows apple trees and shrubs clear of its
+/// paving, and the asset editor's preview plans the same plants for the same seed.
+#[test]
+fn small_trees_grow_clear_of_paving_and_as_the_preview_shows() {
+    use crate::nodes::sim::core::street_scene::place_explicit;
+    use crate::nodes::simulation_node::vegetation_api::yard_preview;
+    use crate::simulation::vegetation::edits::garden_member;
+    let mut core = placing_street();
+    core.vegetation.config.enabled = false;
+    let mut manifest = core.allocator.registry.get(HAND_PLACED).unwrap().manifest.clone();
+    manifest.asset_id = "building.service.house_1_small_trees".to_owned();
+    manifest.asset_set = Some("veg45_placed".to_owned());
+    let building = manifest.building.as_mut().unwrap();
+    building.yard_hedge = None;
+    building.yard_planting[0].plants = YardPlantKind::SmallTrees;
+    // a metre inside the lot: the preview knows no street, whose sidewalk meets the front line
+    for v in building.yard_planting[0].vertices.iter_mut().flatten() {
+        *v -= v.signum();
+    }
+    let surfaces: Vec<_> = (manifest.site_surfaces.iter())
+        .map(|s| serde_json::json!({"material": "concrete", "vertices": s.vertices}))
+        .chain([serde_json::json!({"material": "small_trees",
+            "vertices": building.yard_planting[0].vertices})])
+        .collect();
+    let data = serde_json::json!({"lot_width_cells": building.lot_width_cells,
+        "lot_depth_cells": building.lot_depth_cells, "site_surfaces": surfaces});
+    let (parts, frontage) = (manifest.mesh_parts.clone(), manifest.building_frontage_forward());
+    assert!(!manifest.site_surfaces.is_empty(), "a yard with paving");
+    core.allocator.registry.register(PACK, manifest, String::new());
+    let asset = "kuopio-test:building.service.house_1_small_trees";
+    let index = place_explicit(&mut core, asset, Vector2::new(0.0, -20.0)).unwrap();
+    core.publish_pending_building_site_changes();
+    let (mut apples, mut shrubs) = (0, 0);
+    for seed in 0..24 {
+        core.allocator.buildings[index].applicant_seed = seed;
+        let cell_m = core.config.zone_cell_m;
+        core.allocator.queue_border_again(index, cell_m);
+        publish_yards(&mut core);
+        let [_, planted] = record_of(&core, index);
+        let b = &core.allocator.buildings[index];
+        let site = &core.allocator.building_sites[index];
+        let shown = yard_preview::plan(&data, &parts, seed);
+        assert_eq!(planted.len(), shown.len(), "seed {seed}");
+        for ((_, plant), shown) in planted.iter().zip(&shown) {
+            let at = Vector2::new(plant.x, plant.z);
+            let want = crate::simulation::buildings::allocator::building_local_xz_pos(
+                b,
+                [shown.x, 0.0, shown.z],
+                frontage,
+            );
+            assert!(at.distance_to(want) < 0.001, "seed {seed}: {at} {want}");
+            assert_eq!(
+                (plant.species, plant.variant, plant.yaw, plant.scale),
+                (shown.species, shown.variant, shown.yaw, shown.scale)
+            );
+            let stem = garden_member(plant.species, plant.variant);
+            let room = stem.map_or(0.0, |member| member.clear_radius_m);
+            for offset in [Vector2::ZERO, Vector2::new(room, 0.0), Vector2::new(0.0, -room)] {
+                assert!(!site.blocks_yard_plant(at + offset), "seed {seed}: {at}");
+            }
+            *(if stem.is_some() { &mut apples } else { &mut shrubs }) += 1;
+        }
+    }
+    assert!(apples > 24 && shrubs > 12, "{apples} apple trees, {shrubs} shrubs");
+}
+
+/// `VEG-44`: a demolition takes the placed building's yard, its undo plants the same one again,
+/// and a save and a load keep it under the same key, so a demolition after the load takes it.
+#[test]
+fn a_placed_building_s_yard_follows_its_demolition_undo_and_reload() {
+    let mut core = placing_street();
+    let bare = yard_hash(&core);
+    let index = place_by_hand(&mut core);
+    let (key, laid) = (core.allocator.yard_key(index).unwrap(), record_of(&core, index));
+    assert!(!laid[0].is_empty() && !laid[1].is_empty());
+    assert!(core.bulldoze_building(index));
+    core.publish_pending_building_site_changes();
+    assert_eq!(yard_hash(&core), bare, "nothing of the yard stays");
+    assert!(core.undo_action_internal());
+    let index = core.allocator.buildings.len() - 1;
+    assert_ne!(core.allocator.yard_key(index), Some(key), "a new handle");
+    assert_eq!(record_of(&core, index), laid, "the same yard again");
+
+    let path = std::env::temp_dir().join(format!("metrum-veg44-{}.sqlite", std::process::id()));
+    let path = path.to_str().unwrap();
+    core.save_game_settled_at(path, None, 0).unwrap();
+    let mut loaded = placing_street();
+    loaded.load_game_internal(path).unwrap();
+    std::fs::remove_file(path).unwrap();
+    assert_eq!(yard_hash(&core), yard_hash(&loaded), "at the load");
+    assert_eq!(record_of(&loaded, index), laid);
+    assert!(loaded.bulldoze_building(index));
+    loaded.publish_pending_building_site_changes();
+    assert_eq!(yard_hash(&loaded), bare, "nothing of the yard stays after a load");
+}
+
+/// `VEG-44`: inside a stand, the lot of a building the player placed keeps only the generator's
+/// open planting, as zoned land does; a patch snapshot reads the same.
+#[test]
+fn a_placed_lot_takes_the_open_planting() {
+    let mut core = placing_street();
+    let index = place_by_hand(&mut core);
+    prepare_sites(&mut core);
+    let lot = core.allocator.building_sites[index].lot_footprint_world;
+    let generated = |core: &SimCore| {
+        let mut found = Vec::new();
+        for layer in [VegetationLayer::Canopy, VegetationLayer::Understory] {
+            let (cell_m, salt) = grid(core, layer);
+            let (first, last) = (
+                cell_at(Vector2::new(-60.0, -80.0), layer, cell_m),
+                cell_at(Vector2::new(60.0, 0.0), layer, cell_m),
+            );
+            for z in first.z..=last.z {
+                for x in first.x..=last.x {
+                    let cell = VegetationCell { layer, x, z };
+                    if let Some(p) = generated_candidate(core, cell, cell_m, salt) {
+                        let roll = unit(x, z, salt.wrapping_add(6));
+                        found.push((in_quad(&lot, Vector2::new(p.x, p.z), 0.0), roll, p));
+                    }
+                }
+            }
+        }
+        found
+    };
+    let placed = generated(&core);
+    core.allocator.building_sites[index].placed = false;
+    let stand = generated(&core);
+    let open = |p: &Plant| match p.species {
+        3 => core.vegetation.rock_accept(),
+        2 => core.vegetation.understory_accept(false),
+        _ => core.vegetation.canopy_accept(false),
+    };
+    let expected: Vec<_> = (stand.iter())
+        .filter(|(inside, roll, p)| !inside || *roll <= open(p))
+        .copied()
+        .collect();
+    assert!(expected.len() < stand.len(), "a stand over the lot");
+    assert_eq!(placed, expected);
+}
+
+/// `VEG-44`: every patch the lot of a hand-placed building meets is generated again when the
+/// building comes or goes, those its pad and paving never touch and with no plant of its own
+/// too. The route is the terrain payload revision: a site change's bounds hold the whole lot
+/// (`site_dirty_bounds`), each patch they meet takes a new payload generation
+/// (`mark_building_site_terrain_only_boxes`), and the vegetation's residency drops a patch whose
+/// terrain committed another generation than it was built with. So no vegetation revision
+/// moves. A building's placement has no undo and its removal's undo no redo: removed again.
+#[test]
+fn a_placed_lot_revises_every_patch_it_meets() {
+    use crate::nodes::sim::core::street_scene::{make_explicit, place_explicit};
+    // a 2,048 m world of four by four patches; the lot straddles the patch line x = 0, and the
+    // house in its middle stands clear of it
+    let mut core = blank_world(|_| {});
+    core.create_blank_world_internal(2048.0, 2048.0, 8.0, 0.0)
+        .expect("blank world");
+    install(&mut core);
+    add_street(&mut core, &[Vector2::new(-200.0, 0.0), Vector2::new(200.0, 0.0)]).unwrap();
+    // the house on a lot of 160 by 160 m, with no paving, hedge or planting area
+    let mut manifest = core.allocator.registry.get(PLANTED).unwrap().manifest.clone();
+    manifest.asset_id = "building.service.house_1_wide".to_owned();
+    manifest.asset_set = Some("veg44_wide".to_owned());
+    make_explicit(&mut manifest);
+    manifest.site_surfaces.clear();
+    let building = manifest.building.as_mut().unwrap();
+    (building.lot_width_cells, building.lot_depth_cells) = (16, 16);
+    building.yard_hedge = None;
+    building.yard_planting.clear();
+    core.allocator.registry.register(PACK, manifest, String::new());
+
+    // every patch's terrain payload generation, which its vegetation follows
+    let generations = |core: &SimCore| -> BTreeMap<(usize, usize), u64> {
+        (core.heightmap.render_patch_keys_for_world_bounds(-1024.0, -1024.0, 1024.0, 1024.0))
+            .into_iter()
+            .map(|(x, z)| ((x, z), core.terrain_payload_generation_for_patch(x, z)))
+            .collect()
+    };
+    let meets = |core: &SimCore, (x0, z0, x1, z1): (f32, f32, f32, f32)| {
+        core.heightmap.render_patch_keys_for_world_bounds(x0, z0, x1, z1)
+    };
+    let before = generations(&core);
+    let vegetation = core.vegetation_edits.epoch();
+    let asset = format!("{PACK}:building.service.house_1_wide");
+    let index = place_explicit(&mut core, &asset, Vector2::new(50.0, -90.0)).unwrap();
+    let site = &core.allocator.building_sites[index];
+    assert!(site.placed && site.surfaces.is_empty());
+    let lot = meets(&core, site.lot_bounds());
+    let beyond_pad = {
+        let pad = meets(&core, site.bounds());
+        lot.iter().filter(|key| !pad.contains(key)).count()
+    };
+    assert!(beyond_pad > 0, "a patch of the lot past the pad: {lot:?}");
+    assert!(lot.len() < before.len(), "{lot:?}");
+    let moved = |core: &SimCore, old: &BTreeMap<(usize, usize), u64>, what: &str| {
+        let new = generations(core);
+        for key in &lot {
+            assert!(new[key] > old[key], "{what}: patch {key:?} of the lot stays");
+        }
+        new
+    };
+    let placed = moved(&core, &before, "place");
+    assert!(core.bulldoze_building(index));
+    let removed = moved(&core, &placed, "bulldoze");
+    assert!(core.undo_action_internal());
+    let restored = moved(&core, &removed, "undo");
+    assert!(core.allocator.building_sites[core.allocator.buildings.len() - 1].placed);
+    assert!(core.bulldoze_building(core.allocator.buildings.len() - 1));
+    moved(&core, &restored, "bulldoze again");
+    assert_eq!(core.vegetation_edits.epoch(), vegetation, "no vegetation revision moves");
+}

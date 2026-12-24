@@ -55,7 +55,7 @@ fn the_census_on_the_input_copy_equals_the_live_census_over_an_unchanged_hour() 
     assert!(inputs.front_equals(&core.allocator, &core.households.households));
     let catalog = load_runtime_economy_catalog().unwrap();
     let tuning = load_runtime_economy_tuning().unwrap();
-    let service_funding = core.electricity_funding_by_building();
+    let service_funding = core.service_funding_by_building();
     let minute_of_day = slot_calendar(start + SLOTS_PER_HOUR).1;
     let mut inputs = std::mem::take(&mut core.households.census_inputs);
     // The finished copy's frozen parameters apply, not these.
@@ -1147,6 +1147,7 @@ fn start_site_in_window(firm: bool) -> (GrowthScenario, usize) {
 // twice.
 #[test]
 fn a_workplace_completed_after_the_copy_keeps_one_claim_until_a_census_sees_it() {
+    crate::simulation::economy::definitions::fixture_economy_catalog().unwrap();
     let (mut scenario, site) = start_site_in_window(true);
     let core = &mut scenario.core;
     // Started in the window, the site completes in a later hour's window, after that copy.
@@ -1322,7 +1323,7 @@ fn a_policy_change_in_the_census_window_reaches_the_next_census_and_survives_sav
         &catalog,
         &tuning,
         &core.fiscal_policy,
-        &core.electricity_funding_by_building(),
+        &core.service_funding_by_building(),
         core.treasury.balance,
         core.time.minute_of_day,
     );

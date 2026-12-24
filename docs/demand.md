@@ -163,6 +163,20 @@ Fresh results; release build.
   proposals off a waiting store's crew held industry at 110 jobs and still left the grocery
   2 workers short.
 
+**The two towns with `ECON-44`'s crews (2026-12-23, test build, `rust/tests/growth_scenario.rs`).** The
+figures above are of their dates; with four food factories of 24 and eight machinery factories of 16
+the same land now holds about three times the people:
+
+| | Starter town, day 731 | Producer town, day 365 |
+| --- | ---: | ---: |
+| Households / residents | 175 / 323 | 182 / 336 |
+| Employed / jobs | 254 / 264 | 264 / 271 |
+| Food / machinery factories, all open since the first days | 4 / 8 | 4 / 8 |
+| Groceries | 2 | 2 |
+| Bankruptcies | 0 | 0 |
+
+The starter town stands so from day 365 on, so its second year shows stability, not growth.
+
 ## Growth loop
 
 Each hourly demand pass does the following:
@@ -273,8 +287,17 @@ each daily budget to a credit, and acts on the whole number of actions accumulat
 
 ```text
 households_to_admit = min(vacant_homes, max(1, ceil(net_open_jobs / 24)))
-net_open_jobs = funded open jobs − existing unemployed adults (including pending arrivals)
+net_open_jobs = funded jobs not yet filled − workers held over funding elsewhere
+                − existing unemployed adults (including pending arrivals)
 ```
+
+**Workers held over funding (`ECON-44`).** A census can cut a store's funded jobs below its staff,
+for example when a second store opens beside it. The store keeps the workers until its own daily
+wages release them, a day or two later, and they then need the open jobs of other workplaces. So the
+town's open jobs are its funded jobs not yet filled, less those workers; admission, housing need and
+the workforce calendar all read this one count. Counted per workplace without it, a producer town
+admitted 270 adults for 265 funded jobs. The count is one subtraction per workplace in the existing
+scan and one in the snapshot (`JobTotals::over_funded_workers`), saved with the sweep.
 
 This is execution capacity, not approval. Without a border, nobody is admitted.
 
@@ -448,6 +471,25 @@ before any claim is committed:
    another store. Queued revalidation applies the same rule, so no extra queue state is saved
    (`DEM-02-C`). The retry costs one more probe of the same site.
 
+   **A factory opens with one shift's crew (`ECON-44`).** The same retry holds for a factory, with
+   a least crew: one shift's, `ceil(crew / shifts)` (`least_opening_crew`; machinery and steel 6,
+   food processing 8). With fewer workers than that it does not open; with more it opens with those
+   the calendar can house, makes their share of its output and receives its ordinary opening
+   equity. Such a factory claims every worker left at its completion, and while it is queued or
+   under construction every later pass reserves its whole crew before any new project: another
+   opens only once standing, constructing or planned homes hold the first one's whole crew. In a
+   growing town that can be the next hour, so its first factories open one an hour on part crews
+   and all fill as the homes do. The hour's check of the queue lets one factory through with a
+   part crew.
+
+   **Workers before inputs, for a factory (`PERF-45`).** When the calendar holds fewer workers than
+   that least crew, a factory whose customers ask for more than are left is refused as short of
+   workers as soon as its crew is known, before a supplier is searched; with nobody left at all it
+   is refused at once. It would be refused in any case, so the plan is the same; only the
+   diagnostics change, which count such a lot as short of workers where its customers or its income
+   failed before. A store is always priced: the reason of its refusal
+   chooses the lots of the contest rounds.
+
 If the preferred asset fails, other legal assets on the same lot are tried, for example a smaller
 factory or another service category. Cheat mode bypasses these economic checks but keeps site and
 asset legality.
@@ -575,14 +617,27 @@ such lot keeps its far store and still shops.
   it holds no household budget. A lot that opens, or is refused for workforce, leaves the rounds.
   The slot's selection is phase 1's, then phase 2's by (round, candidate order). Cheat mode skips
   phase 2 as it skips the proofs.
-- **Planned, queued and constructing stores** are proven again the same way: the hour's planned
-  store spawns in each later slot's replay, and every pass's queued and constructing stores in
-  queue order: today's proof, then rounds 0, 1, ... until one funds it (no fill share: the store
-  was judged when it was selected). No queue state is saved: the queue order is the commit order,
-  so a project meets the book it was proven on, after a reload as before it.
+- **Planned, queued and constructing stores** are proven again in the contest rounds first: the
+  hour's planned store spawns in each later slot's replay, and every pass's queued and constructing
+  stores in queue order: rounds 0, 1, ... until one funds it, then, when none does or its workers
+  are short, today's proof (no fill share: the store was judged when it was selected). No queue
+  state is saved: the queue order is the commit order, so a project meets the book it was proven
+  on, after a reload as before it.
 - **Not changed:** the order of today's proof (the first free store lot in attachment order takes
   new unreserved demand), replacements, business buyers and every other kind; without commercial
   land near a far district nothing is proposed there.
+
+**Why the rounds come before today's proof (2026-12-23).** The next census claims a store's
+households in those rounds, so the first round that funds the store gives the book what that census
+will, in units and in crew. Until then today's proof came first, and it passes on any small free
+budget. In the starter town, with supplies at 27, the second grocery opened in hour 38 in round 0
+on 137.6 units; while it was built the growing town's free budget alone funded it, on 17.8 units
+and 2 workers (56.0 and 5 at the end), and the book offered the rest, 124.4 units, to the lot beside
+it, which opened a third grocery in hour 40. The census of hour 47 gave the second grocery 150.8
+units and 12 workers, and the third had no customer from hour 49 on, never a worker, and was
+bankrupt on day 709. With the rounds first the book holds 149.0 units and 12 workers for the second
+in its last hours of construction, and no third opens
+(`a_store_under_construction_holds_what_the_next_census_gives_it`).
 
 **Why every contest store fills half its volume (`ECON-49`).** A service store has no freight and
 earns its wages from few customers, and a good with one store size had no fill bar here: a lot
@@ -608,6 +663,8 @@ comparison a proof; a round that scans
 walks only the rings inside its cap (the caps double, so a lot's rounds together walk at most
 about three times the uncapped walk today's proof makes) and visits contested households only
 until the output is covered, each O(1) plus a claim's reach test; no allocation in the visits.
+A store in the pipeline costs up to one contest proof a census pass before today's proof, in every
+pass until it stands, O(passes) proofs a store.
 The 10,000 and 30,000 populated cities have no free commercial lot, so no lot reaches a round.
 
 ### Workforce calendar

@@ -29,7 +29,8 @@
 //! rule 6, by its row's `long_drive`: it names an exit; both gates are at least the row's width;
 //! the way in runs along the bay, within the bend limit, for the last 22 m before the stop; no
 //! point of the drive, the stop included, bends by more than the limit; and every bend turns on
-//! at least 12 m.
+//! at least 12 m. Its 9 m corridor narrows to 3.5 m between walls where the drive runs straight
+//! (`PARK-50`, `straight`).
 //!
 //! A car place's own route (`PARK-26`, `validate_car_route`) is proven by the same rules with the
 //! car's sizes (30° bends): the road connection of a car Driveway, the waypoints, the stop. It has
@@ -38,11 +39,14 @@
 
 use super::super::geometry::rectangle;
 use super::{
-    AnchorBay, LongDrive, ProofClass, Rejection, VehicleProof, check_bay, drive_rejection, meets_other_bay,
+    AnchorBay, HITS_STRUCTURE, LongDrive, ProofClass, Rejection, VehicleProof, check_bay, drive_rejection, meets_other_bay,
     sweep_blocked, turns_at, validate_bay,
 };
 use crate::assets::asset::validation::MAX_ROUTE_POINTS;
 use godot::prelude::Vector2;
+
+mod straight;
+use straight::Drive;
 
 // The shortest leg a route may have, and the closest two of its legs that share no point may
 // come: the tick's tolerance for finding a truck's leg from its position is 5 cm.
@@ -64,6 +68,8 @@ pub(in crate::simulation::parking) struct DockWayInput {
     /// The exit gate: none named, its index in the usable gates, or the name it gives when no
     /// usable gate has it.
     pub exit: Option<Result<usize, String>>,
+    /// The lot's passages high enough for the class, for a truck and trailer's paving (`PARK-50`).
+    pub passages: Vec<[Vector2; 4]>,
 }
 
 impl Default for DockWayInput {
@@ -73,6 +79,7 @@ impl Default for DockWayInput {
             route_in: Vec::new(),
             route_out: Vec::new(),
             exit: None,
+            passages: Vec::new(),
         }
     }
 }
@@ -180,8 +187,8 @@ pub(in crate::simulation::parking) fn validate_dock(
             .into());
         }
     };
-    let blocked = |foot: &[Vector2]| {
-        sweep_blocked(row, foot, support, &collision, |foot| {
+    let blocked = |feet: [&[Vector2]; 3]| {
+        sweep_blocked(row, feet, support, &collision, |foot| {
             meets_other_bay(foot, slot, footprints, others)
         })
     };
@@ -191,6 +198,19 @@ pub(in crate::simulation::parking) fn validate_dock(
         std::slice::from_ref(&aisle)
     } else {
         &way.route_in[..]
+    };
+    // The way out as the whole drive of a truck and trailer needs it, before the way in is proven.
+    let leave = exit.map(|exit| {
+        let [connection, approach] = gates[exit];
+        let mut route = Vec::with_capacity(way.route_out.len() + 3);
+        route.push(bay.pos);
+        route.extend_from_slice(&way.route_out);
+        route.extend([approach, connection]);
+        (exit, route)
+    });
+    let drive = |route_in: &[Vector2]| {
+        let (long, (_, route_out)) = (row.long_drive.as_ref()?, leave.as_ref()?);
+        Some(Drive::new(&long.straight_run, route_in, route_out, &way.passages))
     };
     let mut first = None;
     let mut proven = None;
@@ -204,7 +224,7 @@ pub(in crate::simulation::parking) fn validate_dock(
         route.extend([connection, approach]);
         route.extend_from_slice(middle);
         route.push(bay.pos);
-        match prove_way(row, Way::In { derived }, &route, bay.forward, &blocked) {
+        match prove_way(row, Way::In { derived }, &route, bay.forward, drive(&route).as_ref(), &blocked) {
             Ok(()) => {
                 proven = Some((offset + gate, route));
                 break;
@@ -220,19 +240,16 @@ pub(in crate::simulation::parking) fn validate_dock(
         }));
     };
     let n = route_in.len();
-    let route_out = match exit {
+    let through = drive(&route_in);
+    let route_out = match leave {
         None => Vec::new(),
-        Some(exit) => {
+        Some((exit, route)) => {
             let [connection, approach] = gates[exit];
             if !wide(exit) {
                 let leg = [approach, connection];
                 return Err(narrow(exit, "the way out through the exit Driveway", leg));
             }
-            let mut route = Vec::with_capacity(way.route_out.len() + 3);
-            route.push(bay.pos);
-            route.extend_from_slice(&way.route_out);
-            route.extend([approach, connection]);
-            prove_way(row, Way::Out, &route, bay.forward, &blocked)?;
+            prove_way(row, Way::Out, &route, bay.forward, through.as_ref(), &blocked)?;
             // The stop is an inner point of the drive through: the truck keeps its heading
             // there unless the envelope proves the change; a truck and trailer keeps it.
             if let Some(long) = &row.long_drive {
@@ -242,7 +259,7 @@ pub(in crate::simulation::parking) fn validate_dock(
                 }
             } else if turns_at(route_in[n - 2], bay.pos, route[1], row.straight_through_cos) {
                 let shape = rectangle(bay.pos, bay.forward, row.turn_envelope, row.turn_envelope);
-                if let Some(cause) = blocked(&shape) {
+                if let Some(cause) = blocked([&shape; 3]) {
                     let part = "the turn through the spot";
                     return Err(drive_rejection(row, "out", part, cause, shape, true));
                 }
@@ -292,8 +309,8 @@ pub(in crate::simulation::parking) fn validate_car_route(
     check_bay(
         row, slot, bays, footprints, &[], support, has_driveway, &collision,
     )?;
-    let blocked = |foot: &[Vector2]| {
-        sweep_blocked(row, foot, support, &collision, |foot| {
+    let blocked = |feet: [&[Vector2]; 3]| {
+        sweep_blocked(row, feet, support, &collision, |foot| {
             meets_other_bay(foot, slot, footprints, &[])
         })
     };
@@ -311,7 +328,7 @@ pub(in crate::simulation::parking) fn validate_car_route(
         }
         let [connection, _] = path;
         let route = whole(connection);
-        match prove_way(row, Way::Car, &route, bay.forward, &blocked) {
+        match prove_way(row, Way::Car, &route, bay.forward, None, &blocked) {
             Ok(()) => return Ok((route, gate)),
             Err(rejection) => {
                 failed.get_or_insert(Rejection {
@@ -537,13 +554,15 @@ impl Way {
     }
 }
 
-// Proves one way by the module's rules 1 to 6. O(points² + points × local overlay work).
+// Proves one way by the module's rules 1 to 6; `drive` is the whole drive it is part of, for a truck
+// and trailer's. O(points² + points × local overlay work), points³ with `drive`.
 pub(super) fn prove_way(
     row: &VehicleProof,
     way: Way,
     points: &[Vector2],
     forward: Vector2,
-    blocked: &impl Fn(&[Vector2]) -> Option<&'static str>,
+    drive: Option<&Drive>,
+    blocked: &impl Fn([&[Vector2]; 3]) -> Option<&'static str>,
 ) -> Result<(), Rejection> {
     let n = points.len();
     let word = way.word();
@@ -621,6 +640,24 @@ pub(super) fn prove_way(
             }
         }
     }
+    if let Some(drive) = drive {
+        // Every bend is within the limit (`refused_bend`), so the strips are all there is.
+        let mut start = if let Way::Out = way { drive.stop() } else { 0.0 };
+        for i in 0..n - 1 {
+            for [paving, walls, bays] in drive.strips(row, points[i], points[i + 1], start) {
+                if let Some(cause) = blocked([&paving, &walls, &bays]) {
+                    let shape = match cause {
+                        HITS_STRUCTURE => walls,
+                        _ if cause == row.crosses_bay => bays,
+                        _ => paving,
+                    };
+                    return Err(drive_rejection(row, word, &way.leg(i, n), cause, shape, false));
+                }
+            }
+            start += points[i].distance_to(points[i + 1]);
+        }
+        return Ok(());
+    }
     let corridors = (0..n - 1).map(|i| {
         let delta = points[i + 1] - points[i];
         let shape = rectangle(
@@ -646,7 +683,7 @@ pub(super) fn prove_way(
             (way.bend(j, n), shape, true)
         });
     for (part, shape, bend) in corridors.chain(bends) {
-        if let Some(cause) = blocked(&shape) {
+        if let Some(cause) = blocked([&shape; 3]) {
             return Err(drive_rejection(row, word, &part, cause, shape, bend));
         }
     }

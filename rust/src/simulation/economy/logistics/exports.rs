@@ -57,16 +57,7 @@ impl ShipmentSystem {
             catalog.resource_count(),
         );
         profile.outputs.iter().any(|output_port| {
-            export_amount(
-                catalog,
-                tuning,
-                building,
-                profile,
-                output_port,
-                views,
-                src_idx,
-            )
-            .is_some()
+            export_amount(catalog, building, profile, output_port, views, src_idx).is_some()
         })
     }
 
@@ -116,7 +107,6 @@ impl ShipmentSystem {
         for output_port in &profile.outputs {
             let Some(export_amount) = export_amount(
                 &catalog,
-                &tuning,
                 &allocator.buildings[src_idx],
                 profile,
                 output_port,
@@ -250,7 +240,6 @@ impl ShipmentSystem {
 // consolidated into one load where payload permits, retaining the separate local buffer.
 fn export_amount(
     catalog: &RuntimeEconomyCatalog,
-    tuning: &RuntimeEconomyTuning,
     building: &Building,
     profile: &EconomyProfileRuntime,
     output_port: &RuntimeResourcePort,
@@ -269,7 +258,7 @@ fn export_amount(
     let export_amount = quantize_export_amount(
         surplus,
         output_port.shipment_batch_kg,
-        tuning.logistics.truck_payload_kg,
+        output_port.payload_kg,
     )?;
     let daily_net_output = if output_port.units_per_day > 0.0 {
         buffer * profile.net_output_units_per_day(output_port) / output_port.units_per_day
@@ -280,7 +269,7 @@ fn export_amount(
         >= export_dispatch_target_kg(
             daily_net_output,
             output_port.shipment_batch_kg,
-            tuning.logistics.truck_payload_kg,
+            output_port.payload_kg,
         ))
     .then_some(export_amount)
 }

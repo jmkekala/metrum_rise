@@ -54,7 +54,7 @@ func _run() -> void:
 	var metadata := {"asset_class": "building", "placement_mode": "zoned_private", "zone_type": "industrial", "economy_profile": "machinery_factory_basic"}
 	var descriptor: Dictionary = JSON.parse_string(authoring.inspect_json(JSON.stringify(metadata)))["descriptor"]
 	_expect(descriptor["profiles"].any(func(profile): return profile["id"] == "machinery_factory_basic"), "Asset editor offers the new processor profile")
-	_expect(descriptor["selected_profile"]["profile"]["worker_capacity"] == 4 and not descriptor["fields"].has("worker_capacity"), "Machinery profile owns four read-only jobs")
+	_expect(descriptor["selected_profile"]["profile"]["worker_capacity"] == 16 and not descriptor["fields"].has("worker_capacity"), "Machinery profile owns sixteen read-only jobs")
 	if _failures == 0:
 		print("economy_machinery_test: PASS")
 	quit(0 if _failures == 0 else 1)

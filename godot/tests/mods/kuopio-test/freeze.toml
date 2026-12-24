@@ -25,4 +25,14 @@ assets = [
     "building.agricultural.grain_farm_1",
     "building.industrial.coal_mine_1",
     "building.power.power_plant_1",
+    "building.industrial.steel_mill_1",
+    "building.industrial.electronics_plant_1",
 ]
+
+[[added]]
+assets = ["building.industrial.steel_mill_1", "building.industrial.electronics_plant_1"]
+source_version = "0.3.5"
+source_commit = "none (not a Git folder)"
+copied = "2026-12-22T16:14:39"
+frozen = "2026-12-23"
+version = "1.1.0"

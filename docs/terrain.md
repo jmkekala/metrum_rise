@@ -24541,8 +24541,9 @@ Current deterministic rules:
 - each chunk payload is one dense row-major `f32` source-terrain block
 - only chunks containing at least one non-base terrain sample are persisted
 - authored resource deposits are stored as zero or more `world_resource_deposit_chunks` rows
-- resource deposit chunks are terrain-aligned `u16` richness grids keyed by `resource_id`,
-  starting with `coal`
+- resource deposit chunks are terrain-aligned `u16` richness grids keyed by `resource_id`:
+  `coal`, and `peat` since `ECON-51` round PT-1. Each kind has its own sparse grid and its own
+  rows; the table and the format are unchanged, and a kind with no painted cell writes no row
 - loading a `WorldDefinition` resets runtime state to a fresh blank city on that world
 - City load and blank-world reset share transient cleanup, including terrain brush state, render
   ownership, undo history, diagnostics and camera culling bounds. The final network-render
@@ -24564,7 +24565,7 @@ Current deterministic rules:
   - terrain config
   - source terrain chunks
   - authored water records
-  - authored coal deposit chunks
+  - authored coal and peat deposit chunks
 - the current `WorldDefinition` format does not store:
   - roads
   - zoning paint
@@ -28138,6 +28139,7 @@ Current deterministic rules:
   - `Open Water`
 - world editor resource authoring is live through:
   - `Coal`
+  - `Peat`
   - `Erase`
 - terrain brush picking uses `intersect_terrain()` and therefore targets authored source terrain,
   not the visible graded surface
@@ -28164,11 +28166,17 @@ Current deterministic rules:
   - `Surface +m` adjusts the previewed surface
   - `OK` confirms
   - `Cancel` / `Esc` dismisses the preview without writing authored state
-- `Coal` paints authored deposit richness into a sparse terrain-aligned resource layer
-- the shared Deposits overlay currently renders richer coal deposits darker through terrain overlay mode `4`
-- `Erase` clears authored coal cells without modifying terrain height, water, zoning, roads, or
-  economy state
-- coal deposit rendering must stay shader-overlay based; it must not introduce terrain-following
+- `Coal` and `Peat` paint authored deposit richness into the sparse terrain-aligned layer of
+  their own kind (`DepositKind`); painting one leaves the other, so a cell may hold both.
+  Shift erases the active brush's kind only
+- the shared Deposits overlay (terrain overlay mode `4`) shows coal black and peat brown, richer
+  deposits darker. One RGBA8 texture carries both: alpha is the richness shown and red, green and
+  blue are the coal's, so a coal cell keeps its bytes and red below alpha means peat. Where both
+  kinds lie the richer one shows, coal on a tie. The payload costs one grid read a kind for each
+  terrain cell, O(cells), and is built only when the view opens or a deposit changes
+- `Erase` clears authored coal and peat cells without modifying terrain height, water, zoning,
+  roads, or economy state
+- deposit rendering must stay shader-overlay based; it must not introduce terrain-following
   mesh decals or CDT geometry just to show authored richness
 - world editor save/load is `WorldDefinition` only, not city-save persistence
 

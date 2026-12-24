@@ -88,8 +88,10 @@ pub(crate) struct OperationalClockRuntimeTuning {
 /// Runtime controls for batched freight.
 #[derive(Clone, Serialize, Deserialize, Debug)]
 pub(crate) struct LogisticsRuntimeTuning {
-    /// Maximum cargo mass carried by one physical freight vehicle, independent of batching.
+    /// Maximum cargo mass of one truck, independent of batching.
     pub truck_payload_kg: f32,
+    /// Maximum cargo mass of one truck and trailer (`carrier = "combination"`).
+    pub combination_payload_kg: f32,
     /// Heaviest shipment a delivery van carries, kg; a heavier one goes by truck.
     pub van_payload_kg: f32,
     /// Carrier contract fee per dispatched vehicle, independent of cargo mass.
@@ -275,6 +277,9 @@ pub(crate) struct ResourceMeasure {
     pub shipment_batch_kg: f32,
     /// Whether every load goes by truck and trailer (`carrier = "combination"`, `TRAFFIC-50`).
     pub by_combination: bool,
+    /// Largest single load in kg: the payload of the vehicle the resource ships by, the
+    /// combination's or the truck's.
+    pub payload_kg: f32,
 }
 
 /// One compiled runtime resource port.
@@ -286,6 +291,8 @@ pub(crate) struct RuntimeResourcePort {
     pub units_per_day: f32,
     /// Resource-specific ordinary freight batch, precompiled to avoid hot-path lookups.
     pub shipment_batch_kg: f32,
+    /// Largest single load in kg ([`ResourceMeasure::payload_kg`]), precompiled as the batch is.
+    pub payload_kg: f32,
 }
 
 /// One compiled business-service need (`ECON-41`): an authored input whose resource is a service
@@ -352,6 +359,8 @@ pub(crate) struct EconomyProfileRuntime {
     pub kind: EconomyProfileRuntimeKind,
     /// Optional authored work schedule profile id.
     pub work_schedule_profile: Option<String>,
+    /// Shifts of the work schedule: its arrival windows; 1 without a stated schedule.
+    pub shifts: u32,
     /// Optional authored freight timing profile id.
     pub freight_timing_profile: Option<String>,
     /// Fixed baseline unit sale price for the profile's main output.
@@ -396,6 +405,9 @@ pub(crate) struct EconomyProfileRuntime {
     pub utility_service: Option<String>,
     /// Physical measure of utility throughput and billing; absent for non-utilities.
     pub utility_quantity_unit: Option<QuantityUnit>,
+    /// Residents a full crew of a water or sewage plant serves; its positions follow the
+    /// residents it serves (`ECON-44`). `None` opens every position at any load.
+    pub full_crew_residents: Option<u32>,
     /// Compiled typed input ports used by the live runtime.
     pub inputs: Vec<RuntimeResourcePort>,
     /// Compiled typed output ports used by the live runtime.
@@ -408,6 +420,22 @@ pub(crate) struct EconomyProfileRuntime {
 }
 
 impl EconomyProfileRuntime {
+    /// One shift's crew: the authored worker slots shared over the schedule's shifts, rounded up;
+    /// every slot of a schedule of one shift. O(1).
+    pub(crate) fn shift_crew(&self) -> u32 {
+        self.worker_capacity.div_ceil(self.shifts)
+    }
+
+    /// Fewest workers a private project of this profile opens with when the town cannot house its
+    /// crew (`DEM-02-C`): any worker for a store or a service store, one shift's crew for a
+    /// factory, whose line needs its hands (`ECON-44`). O(1).
+    pub(crate) fn least_opening_crew(&self) -> u32 {
+        match self.kind {
+            EconomyProfileRuntimeKind::Store | EconomyProfileRuntimeKind::ServiceStore => 1,
+            _ => self.shift_crew(),
+        }
+    }
+
     /// Checks the crop's area minimum for previews and commits, before land or cash changes.
     pub(crate) fn validate_field_area(&self, area_m2: f32) -> Result<(), String> {
         if area_m2 < self.minimum_field_area_m2 {
@@ -629,6 +657,19 @@ impl RuntimeEconomyCatalog {
     pub(crate) fn ships_by_combination(&self, resource: ResourceRuntimeId) -> bool {
         self.resource_measure(resource)
             .is_some_and(|measure| measure.by_combination)
+    }
+
+    /// Sets the largest single load of `resource`, on its measure and every port.
+    #[cfg(test)]
+    pub(crate) fn set_payload_kg(&mut self, resource: ResourceRuntimeId, payload_kg: f32) {
+        self.resource_measures[resource as usize - 1].payload_kg = payload_kg;
+        for profile in &mut self.profiles {
+            for port in profile.inputs.iter_mut().chain(&mut profile.outputs) {
+                if port.resource_runtime_id == resource {
+                    port.payload_kg = payload_kg;
+                }
+            }
+        }
     }
 
     /// Returns one compiled runtime profile by authored id.

@@ -43,10 +43,13 @@ impl ShipmentSystem {
             return false;
         }
 
+        let payload_kg = catalog
+            .resource_measure(resource_runtime_id)
+            .map_or(0.0, |measure| measure.payload_kg);
         // Use the actual charge price (including any outside-window premium) for the
         // affordability check so the building cannot be charged more than it can afford.
         let effective_unit_price = adjusted_unit_price(unit_price, freight_profile, minute_of_day);
-        let max_affordable_amount = (input_purchase_budget(allocator, dest_idx)
+        let max_affordable_amount = (input_purchase_budget(allocator, catalog, dest_idx)
             - logistics_tuning.dispatch_fee_currency)
             .max(0.0)
             / effective_unit_price.max(f32::EPSILON);
@@ -56,7 +59,7 @@ impl ShipmentSystem {
             max_affordable_amount,
             shipment_batch_kg,
             allow_emergency,
-            logistics_tuning.truck_payload_kg,
+            payload_kg,
         ) else {
             return false;
         };
@@ -77,11 +80,11 @@ impl ShipmentSystem {
             if quantize_requested_amount(
                 desired_amount,
                 f32::MAX,
-                (input_purchase_budget(allocator, dest_idx) - fee).max(0.0)
+                (input_purchase_budget(allocator, catalog, dest_idx) - fee).max(0.0)
                     / effective_unit_price.max(f32::EPSILON),
                 shipment_batch_kg,
                 allow_emergency,
-                logistics_tuning.truck_payload_kg,
+                payload_kg,
             )
             .is_none()
             {
@@ -99,11 +102,11 @@ impl ShipmentSystem {
         let Some(amount) = quantize_requested_amount(
             desired_amount,
             f32::MAX,
-            (input_purchase_budget(allocator, dest_idx) - freight_cost).max(0.0)
+            (input_purchase_budget(allocator, catalog, dest_idx) - freight_cost).max(0.0)
                 / effective_unit_price.max(f32::EPSILON),
             shipment_batch_kg,
             allow_emergency,
-            logistics_tuning.truck_payload_kg,
+            payload_kg,
         ) else {
             return false;
         };

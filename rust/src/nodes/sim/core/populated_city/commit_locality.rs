@@ -251,7 +251,7 @@ pub(super) fn add_background(
     tiers: &[usize],
 ) -> serde_json::Value {
     use crate::simulation::buildings::allocator::LandId;
-    use crate::simulation::economy::demand::{DemandBuildingActionPlan, DemandSpawnAction};
+    use crate::simulation::economy::demand::DemandSpawnAction;
     use crate::simulation::parcels::frontage::LineValue;
     let largest = tiers.iter().copied().max().unwrap_or(0).max(count);
     let (used, laid) = (background_streets(count), background_streets(largest));
@@ -344,13 +344,12 @@ pub(super) fn add_background(
                 let Some(key) = super::super::street_scene::free_parcel_at(core, at) else {
                     continue;
                 };
-                let mut plan = DemandBuildingActionPlan::default();
-                plan.residential.spawns.push(DemandSpawnAction {
+                let house = DemandSpawnAction {
                     parcel_id: LandId::free(key),
                     asset_id: BACKGROUND_HOUSE.to_owned(),
-                });
+                };
                 assert_eq!(
-                    super::place_on_parcels(core, &plan),
+                    super::place_on_parcels(core, ZoneType::Residential, &[house]),
                     1,
                     "background house at {at:?} refused"
                 );

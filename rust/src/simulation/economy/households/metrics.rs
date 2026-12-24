@@ -2,6 +2,7 @@
 
 //! Shared household economy metrics and profile helpers.
 
+use super::building_economy::utility_plant_operates;
 use super::{Household, REPLENISHMENT_SHOPPING_RETURNING, REPLENISHMENT_SHOPPING_TO_STORE};
 use crate::simulation::buildings::allocator::{Building, BuildingAllocator};
 use crate::simulation::economy::agents::{
@@ -794,15 +795,16 @@ fn scaled_service_worker_capacity(capacity: u32, funding_factor: f32) -> u32 {
     }
 }
 
-fn service_funding_factor_for_building(
-    service_funding_by_building: &[f32],
-    building_idx: usize,
-) -> f32 {
-    service_funding_by_building
-        .get(building_idx)
-        .copied()
-        .unwrap_or(1.0)
-        .clamp(0.0, 1.0)
+/// What limits the positions of one building beside its physical crew.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) enum ServiceFunding {
+    /// Every physical position: any building the city does not scale.
+    #[default]
+    Full,
+    /// A power producer's funded share of its positions.
+    Share(f32),
+    /// Positions a water or sewage plant opens for the residents it serves (`ECON-44`).
+    Positions(u32),
 }
 
 /// A service's funding ratio: its own override when set (`>= 0`), else the city's.
@@ -814,48 +816,146 @@ pub(crate) fn effective_service_funding(building_override: f32, city_funding: f3
     }
 }
 
-/// Writes each building's electricity service funding into `out`: the effective funding of
-/// power producers, `1.0` for every other building. O(buildings), parallel, and
-/// allocation-free once `out` has grown.
-pub(crate) fn write_electricity_funding_by_building(
+/// Positions a plant staffed by load (`EconomyProfileRuntime::full_crew_residents`) opens for its
+/// part of `residents` shared by `plants` plants: its crew in proportion to the residents a full
+/// crew serves, rounded up, at least one shift's crew. O(1).
+pub(crate) fn load_staffed_positions(
+    profile: &EconomyProfileRuntime,
+    full_crew_residents: u32,
+    residents: u64,
+    plants: u64,
+) -> u32 {
+    let crew = u64::from(profile.worker_capacity);
+    (crew * residents)
+        .div_ceil(u64::from(full_crew_residents) * plants)
+        .clamp(u64::from(profile.shift_crew()), crew) as u32
+}
+
+/// What the city's service funding is counted from: the electricity funding and, for the plants
+/// staffed by load, the housed residents and the operating plants of each utility service.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct ServiceFundingBasis {
+    electricity: f32,
+    residents: u64,
+    operating: [u64; UTILITY_SERVICES.len()],
+}
+
+impl ServiceFundingBasis {
+    /// Counts the basis of one state of the city: one parallel pass over the buildings and, when
+    /// a plant is staffed by load, one over the households. O(B + H), allocation-free.
+    pub(crate) fn new(
+        buildings: &[Building],
+        households: &[Household],
+        catalog: &RuntimeEconomyCatalog,
+        electricity: f32,
+    ) -> Self {
+        // Main-thread funding changes reach here outside any pool (CODE-17).
+        crate::thread_pools::install(|| {
+            let (load_staffed, operating) = buildings
+                .par_iter()
+                .map(|building| {
+                    let mut operating = [0; UTILITY_SERVICES.len()];
+                    let service = load_staffed_service(catalog, building);
+                    if let Some((service, profile)) = service {
+                        operating[service] =
+                            u64::from(utility_plant_operates(catalog, building, profile));
+                    }
+                    (service.is_some(), operating)
+                })
+                .reduce(
+                    || (false, [0; UTILITY_SERVICES.len()]),
+                    |left, right| {
+                        (
+                            left.0 || right.0,
+                            std::array::from_fn(|service| left.1[service] + right.1[service]),
+                        )
+                    },
+                );
+            let residents = if load_staffed {
+                households
+                    .par_iter()
+                    .filter(|household| household.home_building_id < buildings.len())
+                    .map(|household| u64::from(household.member_count))
+                    .sum()
+            } else {
+                0
+            };
+            Self {
+                electricity,
+                residents,
+                operating,
+            }
+        })
+    }
+
+    /// `building`'s funding on this basis. A plant staffed by load serves an equal part of the
+    /// housed residents with the operating plants of its service; one that does not operate yet
+    /// counts itself, so it hires for the part it will take over. O(output and input ports).
+    pub(crate) fn funding(
+        &self,
+        catalog: &RuntimeEconomyCatalog,
+        building: &Building,
+    ) -> ServiceFunding {
+        let Some(profile) = catalog.profile_by_runtime_id(building.economy_profile_runtime_id)
+        else {
+            return ServiceFunding::Full;
+        };
+        if profile.utility_service.as_deref() == Some(UTILITY_SERVICE_POWER) {
+            return ServiceFunding::Share(effective_service_funding(
+                building.service_funding_override,
+                self.electricity,
+            ));
+        }
+        let Some((service, profile)) = load_staffed_service(catalog, building) else {
+            return ServiceFunding::Full;
+        };
+        let joins = u64::from(!utility_plant_operates(catalog, building, profile));
+        ServiceFunding::Positions(load_staffed_positions(
+            profile,
+            profile.full_crew_residents.unwrap_or(1),
+            self.residents,
+            self.operating[service] + joins,
+        ))
+    }
+}
+
+// The service index and profile of a plant staffed by load; `None` for every other building. O(1).
+fn load_staffed_service<'a>(
+    catalog: &'a RuntimeEconomyCatalog,
+    building: &Building,
+) -> Option<(usize, &'a EconomyProfileRuntime)> {
+    let profile = catalog.profile_by_runtime_id(building.economy_profile_runtime_id)?;
+    profile.full_crew_residents?;
+    let service = utility_service_index(profile.utility_service.as_deref())?;
+    Some((service, profile))
+}
+
+/// Writes each building's service funding into `out` ([`ServiceFundingBasis::funding`]).
+/// O(B + H), parallel, and allocation-free once `out` has grown.
+pub(crate) fn write_service_funding_by_building(
     buildings: &[Building],
+    households: &[Household],
     catalog: &RuntimeEconomyCatalog,
-    city_funding: f32,
-    out: &mut Vec<f32>,
+    city_electricity_funding: f32,
+    out: &mut Vec<ServiceFunding>,
 ) {
+    let basis =
+        ServiceFundingBasis::new(buildings, households, catalog, city_electricity_funding);
     out.clear();
-    out.resize(buildings.len(), 1.0);
-    // Main-thread funding changes reach here outside any pool (CODE-17).
+    out.resize(buildings.len(), ServiceFunding::Full);
     crate::thread_pools::install(|| {
         out.par_iter_mut()
             .zip(buildings)
-            .for_each(|(value, building)| {
-                if catalog
-                    .profile_by_runtime_id(building.economy_profile_runtime_id)
-                    .is_some_and(|profile| {
-                        profile.utility_service.as_deref() == Some(UTILITY_SERVICE_POWER)
-                    })
-                {
-                    *value =
-                        effective_service_funding(building.service_funding_override, city_funding);
-                }
-            });
+            .for_each(|(value, building)| *value = basis.funding(catalog, building));
     });
 }
 
-pub(crate) fn service_funded_worker_capacity(
-    capacity: u32,
-    profile: &EconomyProfileRuntime,
-    building_idx: usize,
-    service_funding_by_building: &[f32],
-) -> u32 {
-    if profile.utility_service.as_deref() == Some(UTILITY_SERVICE_POWER) {
-        scaled_service_worker_capacity(
-            capacity,
-            service_funding_factor_for_building(service_funding_by_building, building_idx),
-        )
-    } else {
-        capacity
+/// Positions of `capacity` that `funding` pays for. O(1).
+pub(crate) fn service_funded_worker_capacity(capacity: u32, funding: ServiceFunding) -> u32 {
+    match funding {
+        ServiceFunding::Full => capacity,
+        ServiceFunding::Share(share) => scaled_service_worker_capacity(capacity, share),
+        ServiceFunding::Positions(positions) => positions.min(capacity),
     }
 }
 

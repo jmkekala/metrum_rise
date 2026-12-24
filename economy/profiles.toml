@@ -75,6 +75,43 @@ quantity_unit = "kg"
 shipment_batch_kg = 100.0
 runtime_id = 12
 
+[[resources]]
+id = "logs"
+quantity_unit = "kg"
+carrier = "combination"
+shipment_batch_kg = 40000.0
+runtime_id = 13
+import_unit_price_currency = 0.10
+
+[[resources]]
+id = "sawn_timber"
+quantity_unit = "kg"
+shipment_batch_kg = 100.0
+runtime_id = 14
+
+[[resources]]
+id = "pulp"
+quantity_unit = "kg"
+shipment_batch_kg = 100.0
+runtime_id = 15
+
+[[resources]]
+id = "paper"
+quantity_unit = "kg"
+shipment_batch_kg = 100.0
+runtime_id = 16
+
+[[resources]]
+id = "furniture"
+quantity_unit = "kg"
+shipment_batch_kg = 100.0
+runtime_id = 17
+
+[[resources]]
+id = "business_services"
+quantity_unit = "service"
+runtime_id = 18
+
 [[profiles]]
 id = "grain_farm_basic"
 electricity = { idle_kwh_per_day = 2.0, operating_kwh_per_day = 3.0, per_resident_kwh_per_day = 0.0 }
@@ -112,12 +149,12 @@ units_per_day = 0.1
 
 [[profiles]]
 id = "food_processor_basic"
-electricity = { idle_kwh_per_day = 4.0, operating_kwh_per_day = 28.0, per_resident_kwh_per_day = 0.0 }
+electricity = { idle_kwh_per_day = 4.0, operating_kwh_per_day = 84.0, per_resident_kwh_per_day = 0.0 }
 display_name = "Food Processing Plant"
 kind = "processor"
 description = "Starter industrial processor converting grain into packaged food for grocery stores."
-worker_capacity = 10
-base_rate_units_per_day = 200.0
+worker_capacity = 24
+base_rate_units_per_day = 600.0
 wage_min_currency_per_day = 80.0
 wage_max_currency_per_day = 100.0
 unit_price_currency = 12.0
@@ -131,15 +168,19 @@ freight_timing_profile = "always_open"
 
 [[profiles.inputs]]
 resource = "grain"
-units_per_day = 200.0
+units_per_day = 600.0
 
 [[profiles.outputs]]
 resource = "packaged_food"
-units_per_day = 200.0
+units_per_day = 600.0
 
 [[profiles.inputs]]
 resource = "machinery"
-units_per_day = 2.0
+units_per_day = 6.0
+
+[[profiles.inputs]]
+resource = "business_services"
+units_per_day = 6.0
 
 [[profiles]]
 id = "grocery_basic"
@@ -151,7 +192,7 @@ worker_capacity = 15
 base_rate_units_per_day = 200.0
 wage_min_currency_per_day = 80.0
 wage_max_currency_per_day = 100.0
-unit_price_currency = 25.0
+unit_price_currency = 27.0
 stock_target_days = 3.0
 reorder_threshold_days = 2.0
 critical_threshold_days = 0.5
@@ -167,6 +208,10 @@ units_per_day = 200.0
 [[profiles.outputs]]
 resource = "household_supplies"
 units_per_day = 200.0
+
+[[profiles.inputs]]
+resource = "business_services"
+units_per_day = 3.75
 
 [[profiles]]
 id = "personal_service_small"
@@ -185,11 +230,14 @@ critical_threshold_days = 0.0
 consumption_rate_per_resident = 0.0
 starting_inventory_days = 0.0
 work_schedule_profile = "daytime_work"
-inputs = []
 
 [[profiles.outputs]]
 resource = "personal_services"
 units_per_day = 80.0
+
+[[profiles.inputs]]
+resource = "business_services"
+units_per_day = 1.0
 
 [[profiles]]
 id = "health_essentials_small"
@@ -208,11 +256,14 @@ critical_threshold_days = 0.0
 consumption_rate_per_resident = 0.0
 starting_inventory_days = 0.0
 work_schedule_profile = "daytime_work"
-inputs = []
 
 [[profiles.outputs]]
 resource = "health_essentials"
 units_per_day = 120.0
+
+[[profiles.inputs]]
+resource = "business_services"
+units_per_day = 1.5
 
 [[profiles]]
 id = "basic_household_demand"
@@ -345,7 +396,7 @@ electricity = { idle_kwh_per_day = 4.0, operating_kwh_per_day = 8.0, per_residen
 display_name = "Water Treatment Plant"
 kind = "utility_producer"
 description = "Basic water treatment plant supplying water to connected buildings. If absent, the city falls back to OWA water at higher cost."
-worker_capacity = 3
+worker_capacity = 9
 base_rate_units_per_day = 0.0
 wage_min_currency_per_day = 90.0
 wage_max_currency_per_day = 110.0
@@ -357,6 +408,7 @@ consumption_rate_per_resident = 0.0
 starting_inventory_days = 0.0
 utility_service = "water"
 utility_quantity_unit = "m3"
+full_crew_residents = 1200
 work_schedule_profile = "three_shift_work"
 freight_timing_profile = "always_open"
 outputs = []
@@ -371,7 +423,7 @@ electricity = { idle_kwh_per_day = 4.0, operating_kwh_per_day = 10.0, per_reside
 display_name = "Wastewater Treatment"
 kind = "utility_processor"
 description = "Basic wastewater treatment plant handling sewage from connected buildings. If absent, the city falls back to OWA sewage at higher cost."
-worker_capacity = 3
+worker_capacity = 12
 base_rate_units_per_day = 0.0
 wage_min_currency_per_day = 90.0
 wage_max_currency_per_day = 110.0
@@ -383,6 +435,7 @@ consumption_rate_per_resident = 0.0
 starting_inventory_days = 0.0
 utility_service = "sewage"
 utility_quantity_unit = "m3"
+full_crew_residents = 1400
 work_schedule_profile = "three_shift_work"
 freight_timing_profile = "always_open"
 outputs = []
@@ -393,12 +446,12 @@ units_per_day = 0.5
 
 [[profiles]]
 id = "machinery_factory_basic"
-electricity = { idle_kwh_per_day = 4.0, operating_kwh_per_day = 26.0, per_resident_kwh_per_day = 0.0 }
+electricity = { idle_kwh_per_day = 4.0, operating_kwh_per_day = 104.0, per_resident_kwh_per_day = 0.0 }
 display_name = "Small Machinery Factory"
 kind = "processor"
-description = "Small industrial factory converting steel and non-steel metals into machinery and spare parts. Produces 42 kg/day, including 2 kg for its own upkeep (40 kg net)."
-worker_capacity = 4
-base_rate_units_per_day = 42.0
+description = "Small industrial factory converting steel and non-steel metals into machinery and spare parts. Produces 168 kg/day, including 8 kg for its own upkeep (160 kg net)."
+worker_capacity = 16
+base_rate_units_per_day = 168.0
 wage_min_currency_per_day = 80.0
 wage_max_currency_per_day = 100.0
 unit_price_currency = 20.0
@@ -410,19 +463,23 @@ freight_timing_profile = "always_open"
 
 [[profiles.inputs]]
 resource = "steel"
-units_per_day = 30.0
+units_per_day = 120.0
 
 [[profiles.inputs]]
 resource = "metals"
-units_per_day = 10.0
+units_per_day = 40.0
 
 [[profiles.inputs]]
 resource = "machinery"
-units_per_day = 2.0
+units_per_day = 8.0
 
 [[profiles.outputs]]
 resource = "machinery"
-units_per_day = 42.0
+units_per_day = 168.0
+
+[[profiles.inputs]]
+resource = "business_services"
+units_per_day = 4.0
 
 [[profiles]]
 id = "building_electricity_default"
@@ -444,7 +501,7 @@ worker_capacity = 2
 base_rate_units_per_day = 25.0
 wage_min_currency_per_day = 80.0
 wage_max_currency_per_day = 100.0
-unit_price_currency = 25.0
+unit_price_currency = 27.0
 # Two days between the reorder line and the target are 50 kg: one packaged-food batch, so a
 # delivery of 50 kg arrives about every two days.
 stock_target_days = 4.0
@@ -463,17 +520,21 @@ units_per_day = 25.0
 resource = "household_supplies"
 units_per_day = 25.0
 
+[[profiles.inputs]]
+resource = "business_services"
+units_per_day = 0.5
+
 # Steel's price is the mill's: the resource carries no import price of its own.
 [[profiles]]
 id = "steel_mill_basic"
-# A blast furnace and rolling line: heavy against the machinery factory's 26 kWh.
-electricity = { idle_kwh_per_day = 40.0, operating_kwh_per_day = 160.0, per_resident_kwh_per_day = 0.0 }
+# A blast furnace and rolling line: heavy against the machinery factory's 104 kWh.
+electricity = { idle_kwh_per_day = 40.0, operating_kwh_per_day = 240.0, per_resident_kwh_per_day = 0.0 }
 display_name = "Steel Mill"
 kind = "processor"
 description = "Steel mill smelting imported iron ore with coal into steel for machinery factories."
 education = "none"
-worker_capacity = 12
-base_rate_units_per_day = 1000.0
+worker_capacity = 18
+base_rate_units_per_day = 1500.0
 wage_min_currency_per_day = 110.0
 wage_max_currency_per_day = 140.0
 unit_price_currency = 3.2
@@ -487,23 +548,27 @@ freight_timing_profile = "always_open"
 
 [[profiles.inputs]]
 resource = "iron_ore"
-units_per_day = 1600.0
+units_per_day = 2400.0
 
 [[profiles.inputs]]
 resource = "coal"
-units_per_day = 800.0
+units_per_day = 1200.0
 
 [[profiles.inputs]]
 resource = "machinery"
-units_per_day = 4.0
+units_per_day = 6.0
 
 [[profiles.outputs]]
 resource = "steel"
-units_per_day = 1000.0
+units_per_day = 1500.0
+
+[[profiles.inputs]]
+resource = "business_services"
+units_per_day = 4.5
 
 [[profiles]]
 id = "electronics_plant_basic"
-# A clean assembly plant: light against the steel mill's 160 kWh.
+# A clean assembly plant: light against the steel mill's 240 kWh.
 electricity = { idle_kwh_per_day = 20.0, operating_kwh_per_day = 100.0, per_resident_kwh_per_day = 0.0 }
 display_name = "Electronics Plant"
 kind = "processor"
@@ -513,7 +578,7 @@ worker_capacity = 20
 base_rate_units_per_day = 80.0
 wage_min_currency_per_day = 160.0
 wage_max_currency_per_day = 200.0
-unit_price_currency = 80.0
+unit_price_currency = 83.0
 stock_target_days = 4.0
 reorder_threshold_days = 2.0
 critical_threshold_days = 1.0
@@ -538,6 +603,10 @@ units_per_day = 1.0
 resource = "electronics"
 units_per_day = 80.0
 
+[[profiles.inputs]]
+resource = "business_services"
+units_per_day = 5.0
+
 # The village gas station's business (`ECON-48`): the kiosk's supplies store at a larger scale.
 [[profiles]]
 id = "fuel_station_small"
@@ -549,7 +618,7 @@ worker_capacity = 3
 base_rate_units_per_day = 45.0
 wage_min_currency_per_day = 80.0
 wage_max_currency_per_day = 100.0
-unit_price_currency = 25.0
+unit_price_currency = 27.0
 stock_target_days = 4.0
 reorder_threshold_days = 2.0
 critical_threshold_days = 0.5
@@ -566,19 +635,194 @@ units_per_day = 45.0
 resource = "household_supplies"
 units_per_day = 45.0
 
+[[profiles.inputs]]
+resource = "business_services"
+units_per_day = 0.75
+
+[[profiles]]
+id = "sawmill_basic"
+electricity = { idle_kwh_per_day = 20.0, operating_kwh_per_day = 120.0, per_resident_kwh_per_day = 0.0 }
+display_name = "Sawmill"
+kind = "processor"
+description = "Sawmill cutting imported logs into dried sawn timber."
+education = "none"
+worker_capacity = 24
+base_rate_units_per_day = 16000.0
+wage_min_currency_per_day = 80.0
+wage_max_currency_per_day = 100.0
+unit_price_currency = 0.53
+stock_target_days = 4.0
+reorder_threshold_days = 2.0
+critical_threshold_days = 1.0
+consumption_rate_per_resident = 0.0
+starting_inventory_days = 0.0
+work_schedule_profile = "three_shift_work"
+freight_timing_profile = "always_open"
+
+[[profiles.inputs]]
+resource = "logs"
+units_per_day = 40000.0
+
+[[profiles.inputs]]
+resource = "machinery"
+units_per_day = 6.0
+
+[[profiles.outputs]]
+resource = "sawn_timber"
+units_per_day = 16000.0
+
+[[profiles.inputs]]
+resource = "business_services"
+units_per_day = 6.0
+
+[[profiles]]
+id = "pulp_mill_basic"
+electricity = { idle_kwh_per_day = 40.0, operating_kwh_per_day = 80.0, per_resident_kwh_per_day = 0.0 }
+display_name = "Pulp Mill"
+kind = "processor"
+description = "Pulp mill cooking imported logs into pulp for paper mills."
+education = "none"
+worker_capacity = 36
+base_rate_units_per_day = 20000.0
+wage_min_currency_per_day = 110.0
+wage_max_currency_per_day = 140.0
+unit_price_currency = 0.83
+stock_target_days = 4.0
+reorder_threshold_days = 2.0
+critical_threshold_days = 1.0
+consumption_rate_per_resident = 0.0
+starting_inventory_days = 0.0
+work_schedule_profile = "three_shift_work"
+freight_timing_profile = "always_open"
+
+[[profiles.inputs]]
+resource = "logs"
+units_per_day = 80000.0
+
+[[profiles.inputs]]
+resource = "machinery"
+units_per_day = 10.0
+
+[[profiles.outputs]]
+resource = "pulp"
+units_per_day = 20000.0
+
+[[profiles.inputs]]
+resource = "business_services"
+units_per_day = 9.0
+
+[[profiles]]
+id = "paper_mill_small"
+electricity = { idle_kwh_per_day = 40.0, operating_kwh_per_day = 400.0, per_resident_kwh_per_day = 0.0 }
+display_name = "Paper Mill"
+kind = "processor"
+description = "Small paper mill making special paper from pulp."
+education = "none"
+worker_capacity = 16
+base_rate_units_per_day = 5000.0
+wage_min_currency_per_day = 160.0
+wage_max_currency_per_day = 200.0
+unit_price_currency = 1.85
+stock_target_days = 4.0
+reorder_threshold_days = 2.0
+critical_threshold_days = 1.0
+consumption_rate_per_resident = 0.0
+starting_inventory_days = 0.0
+work_schedule_profile = "three_shift_work"
+freight_timing_profile = "always_open"
+
+[[profiles.inputs]]
+resource = "pulp"
+units_per_day = 5000.0
+
+[[profiles.inputs]]
+resource = "machinery"
+units_per_day = 6.0
+
+[[profiles.outputs]]
+resource = "paper"
+units_per_day = 5000.0
+
+[[profiles.inputs]]
+resource = "business_services"
+units_per_day = 4.0
+
+[[profiles]]
+id = "furniture_factory_basic"
+electricity = { idle_kwh_per_day = 5.0, operating_kwh_per_day = 30.0, per_resident_kwh_per_day = 0.0 }
+display_name = "Furniture Factory"
+kind = "processor"
+description = "Furniture factory making furniture from sawn timber."
+education = "none"
+worker_capacity = 14
+base_rate_units_per_day = 500.0
+wage_min_currency_per_day = 80.0
+wage_max_currency_per_day = 100.0
+unit_price_currency = 4.8
+stock_target_days = 4.0
+reorder_threshold_days = 2.0
+critical_threshold_days = 1.0
+consumption_rate_per_resident = 0.0
+starting_inventory_days = 0.0
+work_schedule_profile = "daytime_work"
+freight_timing_profile = "always_open"
+
+[[profiles.inputs]]
+resource = "sawn_timber"
+units_per_day = 600.0
+
+[[profiles.inputs]]
+resource = "machinery"
+units_per_day = 1.0
+
+[[profiles.outputs]]
+resource = "furniture"
+units_per_day = 500.0
+
+[[profiles.inputs]]
+resource = "business_services"
+units_per_day = 3.5
+
+[[profiles]]
+id = "office_small"
+# Twenty desks: five times the barber's four workers' draw.
+electricity = { idle_kwh_per_day = 10.0, operating_kwh_per_day = 20.0, per_resident_kwh_per_day = 0.0 }
+display_name = "Small Office"
+kind = "service_store"
+description = "Small office selling business services to local processors and stores. Outputs aggregate service capacity rather than stored goods."
+education = "none"
+worker_capacity = 20
+base_rate_units_per_day = 125.0
+wage_min_currency_per_day = 160.0
+wage_max_currency_per_day = 200.0
+unit_price_currency = 40.0
+stock_target_days = 0.0
+reorder_threshold_days = 0.0
+critical_threshold_days = 0.0
+consumption_rate_per_resident = 0.0
+starting_inventory_days = 0.0
+work_schedule_profile = "daytime_work"
+inputs = []
+
+[[profiles.outputs]]
+resource = "business_services"
+units_per_day = 125.0
+
 [runtime_tuning]
 owa_import_price_multiplier = 1.25
 owa_export_price_multiplier = 1.0
 owa_distress_liquidation_multiplier = 0.25
 startup_treasury_balance = 500000.0
-unemployment_daily_benefit_per_member = 30.0
+unemployment_daily_benefit_per_member = 35.0
 unemployment_max_days = 30
-pension_daily_benefit_per_elder = 30.0
-child_support_daily_benefit_per_child = 20.0
+pension_daily_benefit_per_elder = 35.0
+child_support_daily_benefit_per_child = 30.0
 
 [runtime_tuning.logistics]
 # Maximum cargo mass for one simulated freight vehicle; batching is per resource.
 truck_payload_kg = 20000.0
+# Payload of a resource with carrier = "combination" (truck and trailer, 25 m and 60 t).
+combination_payload_kg = 40000.0
 # A shipment of at most this mass goes by delivery van, any other by truck.
 van_payload_kg = 1200.0
 dispatch_fee_currency = 4.0
@@ -695,7 +939,7 @@ residential_move_in_min_reserve_days_by_level = [
 ]
 residential_income_ratio_min_by_level = [
     0.0,
-    2.0,
+    1.9,
     3.5,
 ]
 residential_stay_min_reserve_days_by_level = [

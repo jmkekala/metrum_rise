@@ -1128,7 +1128,10 @@ void fragment() {
 					if (overlay_mode == 4) {
 						float richness = clamp(heatmap_col.a, 0.0, 1.0);
 						vec3 coal_color = mix(vec3(0.16, 0.135, 0.105), vec3(0.025, 0.023, 0.021), richness);
-						color = mix(color, coal_color, richness * 0.78);
+						// Alpha is the shown deposit's richness, red the coal's: red below alpha is peat.
+						vec3 peat_color = mix(vec3(0.36, 0.22, 0.12), vec3(0.20, 0.105, 0.045), richness);
+						float peat_share = clamp((heatmap_col.a - heatmap_col.r) / heatmap_col.a, 0.0, 1.0);
+						color = mix(color, mix(coal_color, peat_color, peat_share), richness * 0.78);
 					} else {
 						color = mix(color, heatmap_col.rgb, heatmap_col.a * 0.6);
 					}

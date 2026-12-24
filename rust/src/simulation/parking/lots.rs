@@ -8,7 +8,7 @@ use super::{
     validation::{
         AnchorBay, DockWayInput, DriveLines, KERB_CUT_IN_JUNCTION, ProofClass, car_row_path,
         dock_ways, driveway_points_inward, is_dock_class, is_freight_class,
-        kerb_cut_clear_of_junctions, opens_onto_street, validate_bay, validate_car_route,
+        kerb_cut_clear_of_junctions, lot_passages, opens_onto_street, validate_bay, validate_car_route,
         validate_dock,
     },
 };
@@ -387,8 +387,17 @@ pub(crate) fn lot_proof(
             .iter()
             .map(|&(anchor, ..)| {
                 let anchor = &anchors[anchor as usize];
+                let class = ProofClass::of_dock(anchor.vehicle_class.as_deref());
+                let passages = if class == ProofClass::Combination {
+                    lot_passages(&parts.asset.manifest.mesh_parts, class)
+                        .map(|rect| rect.map(lot_point))
+                        .collect()
+                } else {
+                    Vec::new()
+                };
                 DockWayInput {
-                    class: ProofClass::of_dock(anchor.vehicle_class.as_deref()),
+                    class,
+                    passages,
                     route_in: anchor.route_in.iter().copied().map(lot_point).collect(),
                     route_out: anchor.route_out.iter().copied().map(lot_point).collect(),
                     exit: anchor.exit.as_deref().map(|exit| {

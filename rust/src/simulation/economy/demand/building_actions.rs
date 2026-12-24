@@ -27,7 +27,7 @@ use crate::simulation::buildings::allocator::{
     construction_duration_hours, free_land_available,
 };
 use crate::simulation::economy::definitions::{
-    ResourceRuntimeId, RuntimeEconomyCatalog, RuntimeEconomyTuning,
+    EconomyProfileRuntimeKind, ResourceRuntimeId, RuntimeEconomyCatalog, RuntimeEconomyTuning,
 };
 use crate::simulation::economy::fiscal::{CityFiscalPolicy, daily_property_tax};
 use crate::simulation::economy::hiring::JobFunding;
@@ -217,6 +217,7 @@ fn nonresidential_spawn_rejection(
     completion_hour: u16,
     prices: OperationPrices,
     exports: f32,
+    claimable: u32,
     supply: &mut impl ProjectSupply,
 ) -> Option<SpawnRejection> {
     let Some(profile) = candidate_economy_profile(allocator, catalog, asset_id) else {
@@ -229,12 +230,15 @@ fn nonresidential_spawn_rejection(
         absorption.market(),
         prices,
         exports,
+        claimable,
         supply,
     ) {
-        let no_customers = supply.supported_workers(absorption.candidate_workers(profile)) == 0;
+        let workers = supply.supported_workers(absorption.candidate_workers(profile));
         supply.reject();
-        return Some(if no_customers {
+        return Some(if workers == 0 {
             SpawnRejection::Customers
+        } else if workers > claimable {
+            SpawnRejection::Workforce
         } else {
             SpawnRejection::OperatingIncome
         });
@@ -249,16 +253,17 @@ fn nonresidential_spawn_rejection(
     None
 }
 
-// A business spawn's proof on `asset` at `parcel`: the full crew, then, for a store short only
-// of workers, the crew the calendar can house, serving that crew's share (`DEM-02-C`). A
-// passing proof leaves its claims staged in `supply`.
+// A business spawn's proof on `asset` at `parcel`: the full crew, then, when short only of
+// workers, the crew the calendar can house, serving that crew's share, if it is at least the
+// profile's least opening crew (`DEM-02-C`, `ECON-44`). Such a proof claims every worker left, so
+// no second one of the same completion hour passes. A passing proof leaves its claims staged in
+// `supply`. At most two probes.
 #[allow(clippy::too_many_arguments)]
 fn business_spawn_rejection(
     allocator: &BuildingAllocator,
     catalog: &RuntimeEconomyCatalog,
     absorption: &OutputAbsorptionContext,
     workforce: &WorkforceReservations,
-    zone_type: ZoneType,
     parcel: LandId,
     asset: &str,
     completion_hour: u16,
@@ -277,6 +282,27 @@ fn business_spawn_rejection(
         supply.reject();
         return Some(SpawnRejection::Customers);
     }
+    // A factory that cannot open even with a part crew needs its crew at once: with nobody left it
+    // is refused unread, and with too few before its inputs are priced (`PERF-45`), since free
+    // industrial land in a town at full employment refuses every lot every hour. A store's reason
+    // chooses the lots of the contest rounds (`ECON-36`), so a store is always priced.
+    let profile = candidate_economy_profile(allocator, catalog, asset);
+    let available = workforce.available(completion_hour);
+    let claimable = match profile {
+        Some(profile)
+            if !matches!(
+                profile.kind,
+                EconomyProfileRuntimeKind::Store | EconomyProfileRuntimeKind::ServiceStore
+            ) && available < profile.least_opening_crew() =>
+        {
+            available
+        }
+        _ => u32::MAX,
+    };
+    if claimable == 0 {
+        supply.reject();
+        return Some(SpawnRejection::Workforce);
+    }
     let mut probe = |crew_cap: Option<u32>| {
         let carrier_quote = supply.begin(parcel, asset);
         if let Some(workers) = crew_cap {
@@ -294,21 +320,21 @@ fn business_spawn_rejection(
                 ..prices
             },
             exports,
+            claimable,
             supply,
         )
     };
     let full = probe(None);
-    if zone_type == ZoneType::Commercial && matches!(full, Some(SpawnRejection::Workforce)) {
-        let available = workforce.available(completion_hour);
-        if available > 0 {
-            return probe(Some(available));
-        }
+    if matches!(full, Some(SpawnRejection::Workforce))
+        && profile.is_some_and(|profile| available >= profile.least_opening_crew())
+    {
+        return probe(Some(available));
     }
     full
 }
 
 // Commits a proved business spawn on `asset`: its workers by `completion_hour`, its customers
-// (a store's crew share of them) and its staged supply. Without the workers it commits nothing
+// (a part crew's share of them) and its staged supply. Without the workers it commits nothing
 // and returns false.
 #[allow(clippy::too_many_arguments)]
 fn commit_business_spawn(
@@ -360,7 +386,6 @@ fn new_business_prices(
         property_tax: daily_property_tax(zone_type, 1, fiscal_policy),
         imports: tuning.owa_import_price_multiplier,
         carrier_quote: f32::INFINITY,
-        truck_payload: tuning.logistics.truck_payload_kg,
     }
 }
 
@@ -404,7 +429,6 @@ fn reserve_business_level_change(
         property_tax: daily_property_tax(building.zone_type, target_level, fiscal_policy),
         imports: tuning.owa_import_price_multiplier,
         carrier_quote: f32::INFINITY,
-        truck_payload: tuning.logistics.truck_payload_kg,
     };
     let paid_cargo = funded_jobs.paid_cargo_capital(candidate.building_idx);
     if target_level < building.level
@@ -657,25 +681,9 @@ impl DemandSystem {
                     std::mem::take(&mut self.building_actions.use_plan_mut(use_kind).spawns);
                 let planned = spawns.len();
                 spawns.retain(|action| {
-                    // Cheat mode planned them without proofs. A store a contest round selected
-                    // is proven again the same way: today's proof, then rounds 0, 1, ... until
-                    // one funds it (`ECON-36`).
+                    // Cheat mode planned them without proofs. A planned store is proven in the
+                    // contest rounds first and by today's proof last (`ECON-36`), as a queued one.
                     (cheat
-                        || business_spawn_rejection(
-                            allocator,
-                            catalog,
-                            &absorption_context,
-                            &self.workforce_reservations,
-                            zone_type,
-                            action.parcel_id,
-                            &action.asset_id,
-                            completion_hour,
-                            prices,
-                            economy_tuning.owa_export_price_multiplier,
-                            Some(&store_sizes),
-                            supply,
-                        )
-                        .is_none()
                         || (zone_type == ZoneType::Commercial
                             && contest_reproof(
                                 ContestProof {
@@ -690,7 +698,21 @@ impl DemandSystem {
                                 &absorption_context,
                                 &self.workforce_reservations,
                                 &store_sizes,
-                            )))
+                            ))
+                        || business_spawn_rejection(
+                            allocator,
+                            catalog,
+                            &absorption_context,
+                            &self.workforce_reservations,
+                            action.parcel_id,
+                            &action.asset_id,
+                            completion_hour,
+                            prices,
+                            economy_tuning.owa_export_price_multiplier,
+                            Some(&store_sizes),
+                            supply,
+                        )
+                        .is_none())
                         && commit_business_spawn(
                             allocator,
                             catalog,
@@ -820,7 +842,6 @@ impl DemandSystem {
                                 catalog,
                                 &absorption_context,
                                 workforce,
-                                zone_type,
                                 parcel,
                                 asset,
                                 completion_hour,
@@ -1577,7 +1598,6 @@ impl ContestProof<'_> {
             self.catalog,
             absorption,
             workforce,
-            ZoneType::Commercial,
             parcel,
             asset,
             self.completion_hour,
@@ -1591,10 +1611,10 @@ impl ContestProof<'_> {
     }
 }
 
-// A planned store spawn today's proof refuses, proven again in the contest rounds (`ECON-36`):
-// rounds 0, 1, ... until one funds it, or none once its workers are short; no fill share, as it
-// was judged when the store was selected. A passing proof leaves its claims staged. O(passes)
-// proofs at most.
+// The contest part of a planned store spawn's proofs (`pipeline_proofs`, `ECON-36`): rounds 0, 1,
+// ... until one funds it, or none once its workers are short; no fill share, as it was judged when
+// the store was selected. A passing proof leaves its claims staged; a refused spawn is left to
+// today's proof. O(passes) proofs at most.
 fn contest_reproof(
     proof: ContestProof<'_>,
     action: &DemandSpawnAction,
@@ -1603,14 +1623,11 @@ fn contest_reproof(
     workforce: &WorkforceReservations,
     store_sizes: &StoreSizes,
 ) -> bool {
-    for round in 0..supply.contest_passes() {
+    for contest in super::supply::pipeline_proofs(supply.contest_passes()).flatten() {
         let rejection = proof.prove(
             action.parcel_id,
             &action.asset_id,
-            ContestRound {
-                round,
-                fill_share: 0.0,
-            },
+            contest,
             supply,
             absorption,
             workforce,

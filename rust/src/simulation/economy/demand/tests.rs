@@ -12,6 +12,7 @@ use super::spawn_need::{
 use super::types::DemandUse;
 use super::*;
 use crate::simulation::zoning::ZoningProfileRegistry;
+use crate::simulation::economy::definitions::fixture_economy_catalog as load_runtime_economy_catalog;
 use std::sync::Arc;
 use crate::assets::AssetManifest;
 use crate::assets::asset::{Anchor, AnchorType, BuildingData, MeshPart, PlacementMode, ZoneClass};
@@ -1410,6 +1411,7 @@ fn max_demand_cheat_plans_commercial_spawn_without_consumer_need() {
 
 #[test]
 fn industrial_opening_requires_enough_homes_ready_by_completion() {
+    crate::simulation::economy::definitions::fixture_economy_catalog().unwrap();
     let mut allocator = BuildingAllocator::new();
     register_test_asset(&mut allocator, "industrial_labor", ZoneType::Industrial);
     let mut households = HouseholdSystem::new();
@@ -1426,21 +1428,31 @@ fn industrial_opening_requires_enough_homes_ready_by_completion() {
             > 0
     );
 
-    let home = register_test_asset(&mut allocator, "available_home", ZoneType::Residential);
-    allocator
-        .buildings
-        .push(building(ZoneType::Residential, 0.0, 0, 0, home.clone()));
+    // One free place of a standing home brings two workers at most; a shift of the factory needs
+    // four (`ECON-44`).
+    let asset = register_test_asset(&mut allocator, "available_home", ZoneType::Residential);
+    let mut full = building(ZoneType::Residential, 0.0, 0, 0, asset.clone());
+    full.occupancy = 5;
+    allocator.buildings.push(full);
     allocator.rebuild_zone_index();
     run_hourly_pass_on(&mut demand, &allocator, &mut households, (&graph, &profiles, &book), 100_000.0);
     assert!(
         demand.building_actions.industrial.spawns.is_empty(),
-        "six homes cannot supply ten workers"
+        "fewer workers than one shift open no factory"
+    );
+    assert!(
+        demand
+            .last_building_action_diagnostics
+            .industrial
+            .spawn_rejected_workforce
+            > 0
     );
 
-    let mut second_home = building(ZoneType::Residential, 0.0, 0, 0, home);
-    second_home.construction_total_hours = 18;
-    second_home.set_construction_hours_left(18);
-    allocator.buildings.push(second_home);
+    // A second home's six places staff the shift, once ready in time.
+    let mut home = building(ZoneType::Residential, 0.0, 0, 0, asset);
+    home.construction_total_hours = 18;
+    home.set_construction_hours_left(18);
+    allocator.buildings.push(home);
     allocator.rebuild_zone_index();
     run_hourly_pass_on(&mut demand, &allocator, &mut households, (&graph, &profiles, &book), 100_000.0);
     assert!(
@@ -1981,7 +1993,9 @@ fn rejected_applicant_does_not_block_later_affordable_households() {
     allocator.rebuild_entrance_cache(&graph, &network.lane_system);
     let profiles = empty_zoning();
     let mut demand = DemandSystem::new();
-    let policy = CityFiscalPolicy::from_runtime_tuning(demand.runtime_tuning());
+    // At the shipped support an average wage carries a parent of four; at this one it does not.
+    let mut policy = CityFiscalPolicy::from_runtime_tuning(demand.runtime_tuning());
+    policy.child_support_per_child_per_day = 20.0;
     publish_census(&mut allocator, &mut households, &graph, 100_000.0);
     demand.run_hourly_pass(&allocator, &mut households, &graph, WorldConfig::default().zone_cell_m, &profiles, 100_000.0);
     assert!(demand.households_to_admit_today > 0);
@@ -2037,6 +2051,48 @@ fn job_funding_changes_do_not_release_employed_workers_to_new_projects() {
         assert_eq!(snapshot.existing_unemployed_member_count, unemployed);
         assert_eq!(snapshot.open_job_slots, open);
     }
+}
+
+#[test]
+fn workers_held_over_funding_are_taken_off_the_open_jobs_of_other_stores() {
+    let mut allocator = BuildingAllocator::new();
+    let store = register_test_asset(&mut allocator, "netted_store", ZoneType::Commercial);
+    for _ in 0..2 {
+        allocator
+            .buildings
+            .push(building(ZoneType::Commercial, 0.0, 0, 0, store.clone()));
+    }
+    allocator.rebuild_zone_index();
+    let mut households = HouseholdSystem::new();
+    let graph = graph_with_connected_border();
+    let config = load_builtin_demand_config().unwrap();
+    let mut wages = Vec::new();
+    // The cut store releases its workers at its own daily wages; until then they hold a claim on
+    // the entrant's jobs (`ECON-44`).
+    for (funded, workers, open) in [
+        ([10, 12], [15, 0], 7),
+        ([10, 12], [10, 0], 12),
+        ([10, 12], [9, 0], 13),
+        ([1, 3], [15, 0], 0),
+        ([0, 12], [15, 0], 0),
+        ([0, 15], [12, 0], 3),
+    ] {
+        households.job_funding.capacities = funded.to_vec();
+        for index in 0..2 {
+            households.job_funding.set_activity(index, 1.0);
+            allocator.buildings[index].worker_count = workers[index];
+        }
+        let snapshot =
+            DailyDemandSnapshot::from_runtime(&allocator, &households, &graph, &config, 100_000.0);
+        assert_eq!(snapshot.funded_worker_capacity, funded.iter().sum::<u32>());
+        assert_eq!(snapshot.open_job_slots, open, "{funded:?} {workers:?}");
+        assert_eq!(snapshot.move_in_job_slots, open);
+        if open > 0 {
+            wages.push(snapshot.average_move_in_job_wage_per_day);
+        }
+    }
+    // The net count scales the wage sum with the jobs, so the mean wage stays the store's.
+    assert!(wages[0] > 0.0 && wages.iter().all(|wage| (wage - wages[0]).abs() < 1.0e-3));
 }
 
 #[test]
@@ -3278,7 +3334,6 @@ fn service_opening_requires_first_worker_and_overhead_from_unreserved_market() {
         ),
         imports: tuning.owa_import_price_multiplier,
         carrier_quote: tuning.logistics.dispatch_fee_currency,
-        truck_payload: tuning.logistics.truck_payload_kg,
     };
     for (id, demand_id) in [
         ("personal_service_small", "personal_service_demand"),
@@ -3363,7 +3418,6 @@ fn industrial_openings_require_profitable_unreserved_customers() {
         ),
         imports: tuning.owa_import_price_multiplier,
         carrier_quote: tuning.logistics.dispatch_fee_currency,
-        truck_payload: tuning.logistics.truck_payload_kg,
     };
     for id in ["food_processor_basic", "machinery_factory_basic"] {
         let profile = catalog.profile_for_id(id).unwrap();

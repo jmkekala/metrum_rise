@@ -317,8 +317,10 @@ fn the_town_stocks_docks_are_its_frozen_yards_with_a_freight_gate() {
             "kuopio-test:building.commercial.grocery_store_1",
             "kuopio-test:building.commercial.pharmacy_1",
             "kuopio-test:building.industrial.coal_mine_1",
+            "kuopio-test:building.industrial.electronics_plant_1",
             "kuopio-test:building.industrial.food_processing_factory_1",
             "kuopio-test:building.industrial.machinery_factory_1",
+            "kuopio-test:building.industrial.steel_mill_1",
             "kuopio-test:building.power.power_plant_1",
         ],
         "the kinds with a freight gate"

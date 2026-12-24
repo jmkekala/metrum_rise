@@ -41,7 +41,7 @@ use crate::simulation::network::graph::{Edge, RegionGraph};
 use crate::simulation::network::types::{
     EdgeClass, NodeType, TransitFlags, TransitType, VehicleFrontageAccess,
 };
-use crate::simulation::resources::{COAL_RESOURCE_ID, ResourceDepositSystem};
+use crate::simulation::resources::{COAL_RESOURCE_ID, DepositKind, ResourceDepositSystem};
 use crate::simulation::terrain::TerrainSystem;
 use crate::simulation::vegetation::VegetationConfig;
 use crate::simulation::vegetation::edits::{
@@ -497,8 +497,10 @@ fn sqlite_round_trip_preserves_authoritative_state() {
         .replace_baseline_depth_from_dense(&baseline_depth)
         .expect("baseline water depth dimensions should match");
     let mut resource_deposits = ResourceDepositSystem::from_world_config(&config);
-    resource_deposits.set_coal_richness_at(2, 3, 450);
-    resource_deposits.set_coal_richness_at(8, 7, 900);
+    resource_deposits.set_richness_at(DepositKind::Coal, 2, 3, 450);
+    resource_deposits.set_richness_at(DepositKind::Coal, 8, 7, 900);
+    resource_deposits.set_richness_at(DepositKind::Peat, 8, 7, 300);
+    resource_deposits.set_richness_at(DepositKind::Peat, 11, 4, 1000);
     let (mut graph, edge_id) = snapshot_test_graph();
     let n0 = graph.edge(edge_id).start_node;
     let n1 = graph.edge(edge_id).end_node;
@@ -754,6 +756,15 @@ fn sqlite_round_trip_preserves_authoritative_state() {
         leg_started_hour: 0,
         trip_event_slot: 0,
         cargo_loaded: false,
+    });
+    // A full truck and trailer of logs under way (`ECON-47`).
+    logistics.shipments.push(Shipment {
+        id: 1,
+        resource_runtime_id: catalog.resource_runtime_id_for_id("logs").unwrap(),
+        amount: 40_000.0,
+        carrier_class: CarrierClass::Combination,
+        total_cost: 5_052.0,
+        ..logistics.shipments[0].clone()
     });
     // Ids continue past dropped shipments, and the request queue keeps its order (`SIM-02-J`).
     logistics.next_shipment_id = 5;
@@ -1386,6 +1397,16 @@ fn sqlite_round_trip_preserves_authoritative_state() {
     }
     conn.execute("UPDATE shipments SET freight_cost = 16", [])
         .unwrap();
+    // Each cargo is held to its own carrier's payload: a truck's, or a truck and trailer's.
+    for (id, amount, over) in [(0, 80.0, 20_040.0), (1, 40_000.0, 40_001.0)] {
+        let set = "UPDATE shipments SET amount = ?2 WHERE shipment_id = ?1";
+        conn.execute(set, rusqlite::params![id, over]).unwrap();
+        assert!(
+            load_from_sqlite(&path, &allocator.registry).is_err(),
+            "shipment {id} of {over} kg"
+        );
+        conn.execute(set, rusqlite::params![id, amount]).unwrap();
+    }
     conn.execute("UPDATE households SET replenishment_offset_hours = 23", [])
         .unwrap();
     let current = load_from_sqlite(&path, &allocator.registry).expect("load current offsets");
@@ -1482,10 +1503,13 @@ fn sqlite_round_trip_preserves_authoritative_state() {
         loaded.water.clone_baseline_depth_dense(),
         water.clone_baseline_depth_dense()
     );
-    assert_eq!(
-        loaded.resource_deposits.clone_coal_richness_dense(),
-        resource_deposits.clone_coal_richness_dense()
-    );
+    for kind in DepositKind::ALL {
+        assert!(loaded.resource_deposits.has_deposits(kind));
+        assert_eq!(
+            loaded.resource_deposits.clone_richness_dense(kind),
+            resource_deposits.clone_richness_dense(kind)
+        );
+    }
     assert_eq!(
         loaded.demand.households_to_admit_today,
         demand.households_to_admit_today
@@ -1696,7 +1720,10 @@ fn sqlite_round_trip_preserves_authoritative_state() {
         loaded.allocator.buildings[0].inventory_units(packaged_food),
         42.0
     );
-    assert_eq!(loaded.logistics.shipments.len(), 1);
+    assert_eq!(
+        format!("{:?}", loaded.logistics.shipments),
+        format!("{:?}", logistics.shipments)
+    );
     assert_eq!(
         loaded.logistics.shipments[0].destination,
         ShipmentEndpoint::Building(0)
@@ -2717,7 +2744,7 @@ fn footpath_widths_round_trip_in_the_current_format() {
     conn.execute_batch(SCHEMA).unwrap();
     let maps = build_snapshot_maps(&graph, &BuildingAllocator::new()).unwrap();
     let tx = conn.transaction().unwrap();
-    assert_eq!(SAVE_VERSION, 142);
+    assert_eq!(SAVE_VERSION, 143);
     tx.execute(
         "INSERT INTO save_meta VALUES (?1, 0, 'test')",
         [SAVE_VERSION],

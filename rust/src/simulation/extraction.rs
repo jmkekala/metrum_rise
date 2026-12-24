@@ -16,7 +16,7 @@ use crate::simulation::economy::households::{
     scaled_output_buffer_capacity_units_for_building,
 };
 use crate::simulation::network::roadbed::RoadbedSystem;
-use crate::simulation::resources::{COAL_RESOURCE_ID, ResourceDepositSystem};
+use crate::simulation::resources::{COAL_RESOURCE_ID, DepositKind, ResourceDepositSystem};
 use crate::simulation::work_area::{
     explicit_work_area_scale, remove_work_area_owner, top_up_explicit_work_area_startup_budget,
 };
@@ -422,9 +422,11 @@ fn reserve_units_for_resource(
     reserve_density_kg_per_m2: f32,
 ) -> Result<f32, String> {
     match resource_id {
-        COAL_RESOURCE_ID => {
-            Ok(deposits.coal_reserve_units_for_polygon(polygon_world, reserve_density_kg_per_m2))
-        }
+        COAL_RESOURCE_ID => Ok(deposits.reserve_units_for_polygon(
+            DepositKind::Coal,
+            polygon_world,
+            reserve_density_kg_per_m2,
+        )),
         other => Err(format!(
             "resource extractor deposits for '{other}' are not implemented yet"
         )),
@@ -767,8 +769,8 @@ mod tests {
 
         // A bare 40 m deposit grid at 10 m: a unit fixture below the world rules.
         let mut deposits = ResourceDepositSystem::with_chunking(5, 5, 10.0, 52);
-        deposits.set_coal_richness_at(2, 2, RESOURCE_RICHNESS_MAX);
-        deposits.set_coal_richness_at(3, 2, RESOURCE_RICHNESS_MAX);
+        deposits.set_richness_at(DepositKind::Coal, 2, 2, RESOURCE_RICHNESS_MAX);
+        deposits.set_richness_at(DepositKind::Coal, 3, 2, RESOURCE_RICHNESS_MAX);
         let manifest = serde_json::from_value(serde_json::json!({
             "asset_id": "mine", "display_name": "Mine fixture",
             "building": {
@@ -861,8 +863,8 @@ mod tests {
     fn coal_reserve_uses_polygon_area_and_richness() {
         // A bare 40 m deposit grid at 10 m: a unit fixture below the world rules.
         let mut deposits = ResourceDepositSystem::with_chunking(5, 5, 10.0, 2);
-        deposits.set_coal_richness_at(2, 2, RESOURCE_RICHNESS_MAX);
-        deposits.set_coal_richness_at(3, 2, RESOURCE_RICHNESS_MAX / 2);
+        deposits.set_richness_at(DepositKind::Coal, 2, 2, RESOURCE_RICHNESS_MAX);
+        deposits.set_richness_at(DepositKind::Coal, 3, 2, RESOURCE_RICHNESS_MAX / 2);
         let polygon = vec![
             Vector2::new(-5.0, -5.0),
             Vector2::new(15.0, -5.0),
@@ -870,7 +872,7 @@ mod tests {
             Vector2::new(-5.0, 5.0),
         ];
 
-        let reserve = deposits.coal_reserve_units_for_polygon(&polygon, 2.0);
+        let reserve = deposits.reserve_units_for_polygon(DepositKind::Coal, &polygon, 2.0);
 
         assert!((reserve - 300.0).abs() <= 0.001);
     }

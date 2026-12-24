@@ -801,7 +801,8 @@ draw and list the results.
 - **A truck and trailer's bay** (`PARK-49`) is a loading bay of vehicle class `combination`, which
   no other access point may carry. It is proven on its own row
   ([rules](traffic.md#a-dock-for-a-truck-and-trailer-park-49-as-built)): a drive-through between two
-  freight Driveways at least 16 m wide, a 9 m strip of clear paving, bends of at most 15° on at
+  freight Driveways at least 16 m wide, a 9 m strip of clear paving (3.5 m between walls from 28 m after
+  a bend to 16 m before the next, `PARK-50`), bends of at most 15° on at
   least 12 m (Add arc with radius 12 or more), the last 22 m straight along the bay, a bay at least
   10 m long and Passages at least 4.5 m high. Trucks and vans use it too. `metrum-asset check` and
   `explain` name the class.
@@ -1464,13 +1465,13 @@ A building asset may mark lawn areas its yard grows trees, shrubs or flowers in 
 
 ```toml
 [[building.yard_planting]]
-plants = "trees"                                     # trees | bushes | mixed | flowers
+plants = "trees"                                     # trees | bushes | mixed | flowers | small_trees
 name = "back yard"                                   # optional editor label
 vertices = [[-9, -14], [9, -14], [9, -6.5], [-9, -6.5]]
 ```
 
 The editor keeps planting areas among the yard surfaces (Site → Surfaces, `Plant trees`, `Plant
-bushes`, `Plant mixed`, `Plant flowers`, or Create → Yard planting), as a surface whose material is the plant kind,
+bushes`, `Plant mixed`, `Plant flowers`, `Plant small trees`, or Create → Yard planting), as a surface whose material is the plant kind,
 so they are drawn, dragged and edited like paving and preview as a green wash. Their labels are
 near-white in the dark theme and near-black in the light one, not the wash's green, which
 vanished against the lawn (`UI-07`); every site label carries a 10-pixel halo. Export writes them as
@@ -1478,7 +1479,7 @@ vanished against the lawn (`UI-07`); every site label carries a 10-pixel halo. E
 surfaces. They are validated like surfaces: inside the lot, three or more vertices, non-zero area,
 no self-intersection. They do not cut the yard hedge.
 
-When a zoned building is placed, each area is filled on a jittered grid in the lot's frame: trees
+When a building is placed, each area is filled on a jittered grid in the lot's frame: trees
 (the brush's scattered broadleaf-led mix) about one per 50 m², shrubs (the six yard shrubs) about one
 per 14 m², mixed as a few trees among fewer shrubs and a few drifts of flowers, and flowers as a
 bed: a perennial (peony, lupine, phlox or summer bedding) about every 1.6 m² in drifts of one kind
@@ -1493,6 +1494,23 @@ vegetation, recorded per yard (save version `69`, table `yard_planting_plants`);
 standing goes with its building, and undoing a bulldoze plants the same set again. Plants the
 player added are never recorded. Planting costs O(area / spacing²) bounded clearance tests per
 area, each with a scan of the few dozen plants that area already planted, once per spawn.
+
+`small_trees` (`VEG-45`) is for a lawn in front of a facade: the garden's three apple trees (at
+most `4.8 m` tall) about one per 60 m², among a yard shrub about every 45 m². An apple
+tree clears paving and walls by its stem only, as in a garden, so draw the area in from a path its
+crown must not reach over (up to `2.9 m` from the stem, the leaning tree's `4.7 m` on one side).
+None is planted where a wild plant stands within its crown's radius.
+
+A building the player places (a school, a church, a water plant) lays the same hedge and plants the
+same areas (`VEG-44`). It stands on no parcel, so its yard is recorded under its stable handle: a
+yard's key is one number and the build generation, and a parcel's numbers and a handle's never meet
+(`YardOwner`). The number is saved in the yard tables' `parcel_id` column, whose format is
+unchanged. Its plants are seeded by the building's own saved seed, not by the handle, which is new
+after an undo: a bulldoze's undo plants the same set again. The wild vegetation reads its lot as
+zoned land, the open planting instead of a stand; as on a parcel, wild trees keep fully clear only
+of its pad and paving, so an open-planting tree may stand on a front lawn. The cost is one bounded site
+lookup for each wild plant that stands by its stand alone. A save made before keeps the hand-placed
+buildings it holds bare until they are placed again.
 
 Plants keep off the walls as hedges do (above): with a `footprint`, inside the parts' boxes only
 its solids and the 3 m strip round its outer ring (`BUILD-06` F3).

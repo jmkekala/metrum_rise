@@ -202,21 +202,21 @@ fn ledger_nets_machinery_upkeep_before_pricing_external_inputs() {
     let balance = ledger.business(
         profile,
         profile.worker_capacity,
-        40.0,
+        160.0,
         Market {
             imports: f64::from(tuning.owa_import_price_multiplier),
             input_freight: 1.0,
             output_price: 1.0,
         },
     );
-    // Forty saleable units need one complete 42-unit production cycle, not 40/42 of its inputs.
+    // 160 saleable units need one complete 168-unit production cycle, not 160/168 of its inputs.
     assert!(
         (balance.inputs
-            - (30.0 * 3.2 + 10.0 * 6.4) * f64::from(tuning.owa_import_price_multiplier))
+            - (120.0 * 3.2 + 40.0 * 6.4) * f64::from(tuning.owa_import_price_multiplier))
         .abs()
             < 1e-4
     );
-    assert!((balance.sales - 40.0 * 20.0).abs() < 1e-4);
+    assert!((balance.sales - 160.0 * 20.0).abs() < 1e-4);
 }
 
 #[test]
@@ -230,12 +230,12 @@ fn household_ledger_reconciles_wages_vat_property_and_transfers() {
         elder_count: 0,
     };
     let balance = ledger.household(composition, 1, false, 90.0, 1.75);
-    // Net 79.20 + child support 20 - (2 * 36.84 + property 2), including the home electricity reserve.
-    assert!((balance.surplus() - 23.52).abs() < 1e-4);
+    // Net 79.20 + child support 30 - (2 * 39.00 + property 2), including the home electricity reserve.
+    assert!((balance.surplus() - 29.20).abs() < 1e-4);
     // Treasury gets withheld income tax + grocery VAT + property, never VAT on service sales.
-    assert!((balance.taxes - (10.8 + 4.0 + 2.0)).abs() < 1e-4);
+    assert!((balance.taxes - (10.8 + 4.32 + 2.0)).abs() < 1e-4);
     let unemployed = ledger.household(composition, 0, false, 90.0, 1.75);
-    assert!((unemployed.transfers - 20.0).abs() < 1e-4);
+    assert!((unemployed.transfers - 30.0).abs() < 1e-4);
 }
 
 #[test]
