@@ -46,8 +46,8 @@
 //! kinds: the custom data picks the profile), to [`EDGE_DRAW_DISTANCE_M`], no shadow casting, rows
 //! of the pose and four floats of custom data. The industrial plots' steel fences (`PARCEL-13`
 //! round P13w, [`fences`]) draw through a fourth: a bucket for each piece, variant and tier, the
-//! near tiers split by cell as the cars' are, shadows cast, to
-//! [`fences::FENCE_DRAW_DISTANCE_M`].
+//! near tiers split by cell as the cars' are (a piece with few rows in a chunk kept whole too,
+//! `PARCEL-96`), shadows cast, to [`fences::FENCE_DRAW_DISTANCE_M`].
 
 use super::super::backend::{
     Drawn, RenderBackend, Role, Shadow, SlotId, SlotKind, SlotPool, capacity_class,
@@ -84,7 +84,8 @@ pub(crate) const EDGE_DRAW_DISTANCE_M: f32 = 300.0;
 /// on the 30k city (`docs/vehicles.md`): 64 m cells shade 0.05 ms less on the GPU but take 3.3
 /// times the slots (5,860 for 1,758 with three looks) and more render CPU.
 pub(crate) const NEAR_CELLS: u16 = 4;
-/// The most cars of one look a chunk's near tier keeps in one batch (`RENDER-99`): more are split
+/// The most cars of one look a chunk's near tier keeps in one batch (`RENDER-99`), and the most
+/// rows of one lot piece and variant each of its tiers does (`PARCEL-96`): more are split
 /// by [`NEAR_CELLS`]. Without it a chunk with a few cars of each of ten looks takes a batch a car.
 /// Measured on the 30k city (`docs/vehicles.md`).
 pub(crate) const SPLIT_ABOVE_CARS: u32 = 32;
@@ -208,13 +209,16 @@ impl ParkedLayer {
     /// The industrial plots' fences' layer (`PARCEL-13` round P13w): rows of the pose and custom
     /// data (the piece's code and variant), the sun's shadow cast (the posts plainly, the chain
     /// link by its cutout's rule), to [`fences::LOT_LAYER_DRAW_DISTANCE_M`]: the houses' yard
-    /// props (round P13x) draw through it too, each piece's bands ending at its own far cut.
+    /// props (round P13x) draw through it too, each piece's bands ending at its own far cut. A
+    /// piece and variant with few rows in a chunk keeps one batch a tier, and the limit is the
+    /// cars' (`PARCEL-96`).
     pub(crate) fn lot_fences() -> Self {
         let mut layer = Self::new(
-            fences::FENCE_SLOT_LIMIT,
+            SLOT_LIMIT,
             fences::FENCE_SPARE_LIMIT,
             fences::LOT_LAYER_DRAW_DISTANCE_M,
-        );
+        )
+        .splitting_above(SPLIT_ABOVE_CARS);
         layer.stride = EDGE_STRIDE;
         layer
     }

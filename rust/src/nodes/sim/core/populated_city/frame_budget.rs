@@ -21,6 +21,7 @@ use preemption::RunQueueWaits;
 use std::time::Instant;
 
 mod lane_entry_audit;
+mod lot_slots;
 mod parked_tiers;
 // The K22 commit breakdown reads the same waits around its commits (`TERRAIN-78` round R2b).
 pub(super) mod preemption;
