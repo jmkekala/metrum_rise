@@ -20775,6 +20775,13 @@ their mirrors).
    the recipe lays both yards, but the game's dock proof (`dock_ways`) proves one arrival gate a
    building, so the second dock would be rejected after placement; no shipped asset has two
    loading doors (21.17).
+   A stated door (`loading_door`, 21.5) behind the face it opens on is served at the face. **On
+   the front face it is served at the door** (`PARCEL-93`) when no edge of the asset's walls has a
+   point strictly inside `[a_l - 1,750, B0 - 8,000, a_l + 1,750, b_l - 600]`: the bay's width
+   straight out from the door, 600 before it (the walk test's recess, so the door's own wall is
+   not met) to a bay's length before the face (so a wall round the whole recess is met at its
+   street side). The recess is then `rho = b_l - B0`; 0 at the face, for a side door and for an
+   asset without a footprint.
 5. *The plot*: its polygon and frontage flags.
 
 **Constants** (mm, *for review*): the shop recipe's (the side gap 2,000, a place 2,500 by 5,000,
@@ -20811,7 +20818,10 @@ of it, so a deeper rung of the slope ladder deepens `R` less, down to the apron'
 6. **The docks**, in a fixed order: the front door's alone, else the left door's, then the
    right's. A loading door at `(a_l, b)` in `R`:
    - *on the front face*: the shop recipe's step 6 (the lane `[a_l - 2,250, 0, a_l + 2,250, b]`,
-     its gate, the bay against the door, one straight way);
+     its gate, the bay against the door, one straight way). In a clear recess (input 4,
+     `PARCEL-93`) the bay, its anchor and the aisle point derived from it stand `rho` further in,
+     on the yard rectangle's asphalt; the lane, `Fs`, `R`, the court and the paving are laid from
+     the point on the face, as with `rho = 0`;
    - *on the right face*: the bay `[a_l, b - 1,750, a_l + 8,000, b + 1,750]`, square to the wall,
      its anchor `dock` at the middle of its entry edge `(a_l + 8,000, b)`, forward `-a`, class
      freight, `stand = tail_in`, no route, no exit; the gate, a freight Driveway on `b = 0` at `g
@@ -26363,6 +26373,52 @@ the 101 lot props: two slots a prop while the chunks are sparse.
 (5.99 m) never stands there, one container does. A district as dense in shops as the census over
 the layer's whole reach would pass 8,192 slots, where a chunk keeps its last drawing: to be
 counted on the benchmark city once the pack ships props. Then fixture bays, light, other recipes.
+
+---
+
+### 21.38 As built: a recessed front dock (`PARCEL-93`)
+
+**Status (2026-12-24): built, stopped at its stop condition, not to be landed as it is.** A
+factory's loading door in a recess behind the front face is served at the door instead of at the
+face, but the lot proof refuses the bay on many poses (below) and the truck then stops at the kerb.
+Industry, front face; shops and side docks are as before. No save step: docks are laid from the
+asset at a load, and saved dock indices keep their order.
+
+**The rule** (21.4 "Industry", input 4 and step 6). `IndustryInputs::read` tests the bay's 3.5 m
+strip straight out from the door against the walls' edges, once an asset, `O(wall points)`, no
+allocation. Clear: `recess = b_l - B0`, one more integer of the layout, moves the bay, its anchor
+and the aisle point derived from it, and nothing else. The lot proof (`dock_ways`) then proves the
+bay like any other.
+
+**Two points the design's strip left open**, for review. Its strip began at the face, where a
+wall round the whole recess has no edge strictly inside it: a solid box would have read as clear.
+It begins a bay's length before the face instead, and an asset without a footprint is held at the
+face by name.
+
+**The stop: a bay flush with a wall.** The recipe ends the bay on the door's point, and on the three
+assets that point lies exactly on the wall's edge. The lot proof places both in the world in `f32`
+and takes any overlap as a hit, so rounding decides. Docks proven over 40 poses (ten places, both
+street sides, a straight and a turned street, 1 km world; `furniture_factory_1`, `paper_mill_1`,
+`components_factory_1`):
+
+| Bay ends | Paper mill | Furniture | Components |
+| --- | --- | --- | --- |
+| at the face (before) | 40 | 40 | 40 |
+| on the door | 4 | 24 | 28 |
+| 1, 10 or 50 mm before the door (the door moved out in a copy of the pack) | 40 each | 40 each | 40 each |
+
+To decide: the recess less a small clearance (recommended), or a lot proof that forgives a
+touching wall as it forgives 5 cm of paving, which every dock and place would read.
+
+**Checked** (fresh, 2026-12-24). The bay moves on three assets: `furniture_factory_1` 10.30 m,
+`paper_mill_1` 6.35 m, `components_factory_1` 0.25 m (its model reaches that far past its wall).
+In every generated plot on the five sample parcels of every building that loads, of the frozen packs and of
+the pack copy, all else is the same to the byte; so are the verdicts, pads and ramps of the
+factories' street sweep (climb 0, 2.5, 6, 10 % by across 0, 6, 10 %, both sides). A one-box
+factory with a recess holds the rule at every rung with own gates and one gate, proven by the lot
+proof at one pose each.
+
+---
 
 ## 22. Removing the old zoning (`PARCEL-12`)
 
