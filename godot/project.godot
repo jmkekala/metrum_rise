@@ -230,6 +230,10 @@ terrain_relief_light={
 "type": "vec2",
 "value": Vector2(1, 0)
 }
+peat_game_day={
+"type": "int",
+"value": 0
+}
 
 [rendering]
 

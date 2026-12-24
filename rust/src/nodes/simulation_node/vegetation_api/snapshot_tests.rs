@@ -250,6 +250,50 @@ fn snapshot_queries_equal_live_queries_bitwise_on_a_populated_fixture() {
     );
 }
 
+// `ECON-51` round PT-4c: an extraction area over the generated scatter and across the patches'
+// lines hides the same plants from the core and from a snapshot, and none outside it.
+#[test]
+fn an_extraction_area_hides_the_same_plants_live_and_in_a_snapshot() {
+    let mut core = populated();
+    let (low, high) = (Vector2::new(-190.0, -290.0), Vector2::new(20.0, -140.0));
+    // World positions of the plants the live core draws, one list a patch.
+    let placed = |core: &SimCore| -> Vec<Vec<f32>> {
+        (requests(core).iter())
+            .map(|r| decorative_tree_patch(core, r.origin, r.span, r.understory))
+            .collect()
+    };
+    let inside = |plant: &[f32; 6], by: f32| {
+        plant[0] > low.x - by
+            && plant[0] < high.x + by
+            && plant[2] > low.y - by
+            && plant[2] < high.y + by
+    };
+    let before = placed(&core);
+    core.allocator.extraction_clearance_mut().set(
+        1,
+        &[low, Vector2::new(high.x, low.y), high, Vector2::new(low.x, high.y)],
+    );
+    let after = placed(&core);
+    let mut hidden = 0;
+    for ((request, was), now) in requests(&core).iter().zip(&before).zip(&after) {
+        let inputs = snapshot(&mut core, request);
+        let copied = decorative_tree_patch(&inputs, request.origin, request.span, request.understory);
+        assert_eq!(bits(now), bits(&copied), "placements of {:?}", request.key);
+        let (was, now) = (was.as_chunks::<6>().0, now.as_chunks::<6>().0);
+        assert!(now.iter().all(|plant| !inside(plant, 0.0)));
+        // Beyond the largest clearance footprint every plant stays, bitwise.
+        let outside = |plants: &[[f32; 6]]| -> Vec<u32> {
+            (plants.iter())
+                .filter(|plant| !inside(plant, CANOPY_CLEAR_RADIUS_M))
+                .flat_map(|plant| bits(plant))
+                .collect()
+        };
+        assert_eq!(outside(was), outside(now), "outside, {:?}", request.key);
+        hidden += was.len() - now.len();
+    }
+    assert!(hidden > 100, "{hidden} plants hidden");
+}
+
 // Lands the products of `requests` in `order` and returns each key's delivered product.
 fn delivered(
     products: &[VegetationProduct],

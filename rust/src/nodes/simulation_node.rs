@@ -33,18 +33,18 @@
 //! | | `paint_world_deposit` | `world_editor.gd` |
 //! | | `erase_world_deposit` | `world_editor.gd` |
 //! | | `get_world_deposit_overlay_data` | `terrain.gd` |
-//! | | `get_coal_pit_overlay_data` | `terrain.gd` |
-//! | | `get_coal_pit_overlay_size` | `terrain.gd` |
-//! | | `get_coal_pit_overlay_world_bounds` | `terrain.gd` |
+//! | | `get_coal_pit_overlay_data` | `terrain_work_area_mask.gd` |
+//! | | `get_coal_pit_overlay_size` | `terrain_work_area_mask.gd` |
+//! | | `get_coal_pit_overlay_world_bounds` | `terrain_work_area_mask.gd` |
 //! | | `get_coal_pit_overlay_revision` | `terrain.gd` |
-//! | | `get_agriculture_field_overlay_data` | `terrain.gd` |
-//! | | `get_agriculture_field_overlay_size` | `terrain.gd` |
-//! | | `get_agriculture_field_overlay_world_bounds` | `terrain.gd` |
+//! | | `get_agriculture_field_overlay_data` | `terrain_work_area_mask.gd` |
+//! | | `get_agriculture_field_overlay_size` | `terrain_work_area_mask.gd` |
+//! | | `get_agriculture_field_overlay_world_bounds` | `terrain_work_area_mask.gd` |
 //! | | `get_agriculture_field_overlay_revision` | `terrain.gd` |
-//! | | `get_peat_field_overlay_data` | none yet (`ECON-51` round PT-4b) |
-//! | | `get_peat_field_overlay_size` | none yet (`ECON-51` round PT-4b) |
-//! | | `get_peat_field_overlay_world_bounds` | none yet (`ECON-51` round PT-4b) |
-//! | | `get_peat_field_overlay_strip_table` | none yet (`ECON-51` round PT-4b) |
+//! | | `get_peat_field_overlay_data` | `terrain_work_area_mask.gd` |
+//! | | `get_peat_field_overlay_size` | `terrain_work_area_mask.gd` |
+//! | | `get_peat_field_overlay_world_bounds` | `terrain_work_area_mask.gd` |
+//! | | `get_peat_field_overlay_strip_table` | `terrain.gd` |
 //! | **Environment** | `get_pollution_image_data` | `overlay_manager.gd` |
 //! | | `get_noise_image_data` | `overlay_manager.gd` |
 //! | | `get_desirability_image_data` | `overlay_manager.gd` |

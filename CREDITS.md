@@ -66,6 +66,7 @@ under `GPL-3.0-or-later`. Each asset folder has a `credits.txt` with the exact t
   - [Clean Asphalt](https://polyhaven.com/a/clean_asphalt)
   - [Withered Grass](https://polyhaven.com/a/withered_grass)
   - [Dark Rock](https://polyhaven.com/a/dark_rock)
+  - [Forest Ground 06](https://polyhaven.com/a/forest_ground_06)
 
 ## Third-party software
 

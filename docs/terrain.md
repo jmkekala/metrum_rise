@@ -3004,6 +3004,10 @@ patch that holds none. The verdict is re-derived per fetch rather than stored, s
 surface restores the plant bit for bit, which is already how a generated candidate behaves. The
 existing terrain payload revision drives the rebuild, because every road, site and terraform edit
 funnels through `bump_terrain_payload_patch_generations`, which `_is_patch_stale` already reads.
+A farm's committed field and a mine's committed extraction area hide every plant on them by the
+same test (`VegetationWorld::work_area_covers`) and, moving no ground, advance the vegetation
+revision of their patches when they are drawn, redrawn, removed or restored by an undo
+(`invalidate_vegetation_over`; extraction areas since `ECON-51` round PT-4c).
 Clearing a radius still finds and counts an authored plant hidden under a surface, which prunes
 it from the store.
 
@@ -5126,19 +5130,28 @@ km.
   cliffs. The slope-aware rock weighting reads the rendered normal, as it reads the CDT mesh's
   normals today.
 - **Coal pits** are an overlay today (`get_coal_pit_overlay_data`, an L8 mask the terrain shader
-  paints), not a cut. They stay an overlay ([T15](#terrain-07-open-questions)). The mask takes
-  peat fields too until they have their own look (`ECON-51` round PT-4b).
-- **Peat fields** have a mask of their own, built and handed over but not drawn yet (`ECON-51`
-  round PT-4a). `get_peat_field_overlay_data` is RG8: red is the coverage, with the grain field's
-  2 m feather and size rules; green is the field's slot, unfiltered: the peat sites in site order,
-  1 to 255, 0 where the coverage byte is 0. Where two fields meet the larger coverage names the
-  texel, the lower slot on a tie; fields after the 255th share slot 255.
-  `get_peat_field_overlay_strip_table` has one row of four floats a slot: the unit normal of the
-  polygon's longest side into the field, an offset, and that side's length, so
-  `dot(xz, normal) - offset` is 0 on that side and grows into the field (within 10 mm at 30 km in
-  f32). All three work area masks (pit, grain, peat) share one site collector and one rasteriser,
-  O(texels x edges in the texel's bucket), run only when a site changes; pit and peat share
-  `get_coal_pit_overlay_revision`, which moves for a site of any extractor.
+  paints), not a cut. They stay an overlay ([T15](#terrain-07-open-questions)). The mask holds coal
+  sites only.
+- **Peat fields** (`ECON-51` rounds PT-4a and PT-4b) are painted from a mask of their own; the ground
+  is not levelled. `get_peat_field_overlay_data` is RG8: red the coverage (the grain field's 2 m
+  feather and size rules), green the field's slot, unfiltered: the peat sites in site order, 1 to
+  255, 0 where the coverage is 0; the larger coverage names a shared texel, the lower slot on a tie,
+  and fields after the 255th share slot 255. `get_peat_field_overlay_strip_table` has a row a slot:
+  the unit normal of the longest side into the field, an offset and that side's length, so
+  `s = dot(xz, normal) - offset` is 0 on that side and grows inward (within 10 mm at 30 km in f32).
+  The three masks share one collector and rasteriser, O(texels x edges in the texel's bucket), and
+  `terrain_work_area_mask.gd`: one upload when the sites' revision moves, none otherwise; pit and
+  peat share `get_coal_pit_overlay_revision`.
+- **The peat's look** (`terrain_peat.gdshaderinc`), all from `s`: 20 m strips with a 1.5 m ditch
+  between them (dark; close by its cut banks and standing water) and a slight camber, harrow lines, wet patches by slow
+  noise beside the ditches, an 8 m haul track inside the longest side, an edge ditch where the
+  coverage runs from 0.25 to 0.6. Each strip shows one of four states (milled, drying, ridged,
+  collected) by a hash of strip, slot and game day (`peat_game_day`, a global set once a day; nothing
+  saved). Every line is its share of the pixel's footprint, so it fades into the strips' mean. The
+  ground set is one texture (normal x and y, brightness, roughness). Cost a pixel: outside the
+  fields' rectangle a bounds test, in it one mask read, in a field four reads more (eight on the
+  rim's texels). Grass is bare where the mask is set. The Compatibility renderer has one sampler
+  left (`TERRAIN-16`; `graded_cells_shader_test` guards it) and draws the field in its mean brown.
 - **Retaining walls.** The exact cut promotes structural sources (tunnel portals, bridge abutments)
   to wall faces. The graded terrain builds them as structure walls along the `SeamKind::Wall`
   seams of [`TERRAIN-07-C`](#terrain-07-c--sites-pads-paving-and-structure-ends)
@@ -13935,7 +13948,8 @@ the street lights set trees back), the water's visible depth (its `Arc` grid,
 `WaterSystem::visible_depth`) and the generator. Copied for the patch's window (the patch grown
 by 64 m, which holds every read of the scatter, the stand cover's 16 m margin and texel, the
 largest crown, the clearance and lamp setbacks): the edited vegetation cells and their blocks
-(`VegetationEdits::window`), the committed fields' chunks (`FieldClearanceIndex::window`), the
+(`VegetationEdits::window`), the committed fields' and
+extraction areas' chunks (`FieldClearanceIndex::window`), the
 terrain query index's tiles one tile further out (`TerrainQueryIndex::window`; a query that
 reaches a tile outside it takes the index-free gather, whose answers equal the index's bitwise,
 `ready_for`), and every building site whose lot centre lies within the largest site radius of

@@ -17,13 +17,15 @@
 //! `{"op":"zone"}` zones the parcel system's land by frontage lines (`PARCEL-09` round F2) and
 //! `{"op":"place_parcel"}` puts one building on an exact free parcel (`PARCEL-08` round G3);
 //! `{"op":"drag"}`, `{"op":"hover"}`, `{"op":"undo"}` and `{"op":"redo"}` drive the zoning tool
-//! as a player does (`PARCEL-09` round F4).
+//! as a player does (`PARCEL-09` round F4); `{"op":"work_area"}` draws the field or extraction
+//! area of a farm or a mine (`ECON-51` round PT-4b).
 
 mod drive;
 mod parcels;
 mod run;
 mod walk;
 mod walkers;
+mod work_area;
 
 use super::Outcome;
 use crate::nodes::sim::core::SimCore;
@@ -61,6 +63,7 @@ enum Op {
     Zone(parcels::Zoning),
     PlaceParcel(parcels::Placing),
     Gesture(parcels::Gesture),
+    WorkArea { target: Target, polygon: Vec<[f32; 2]> },
 }
 
 /// A scene's state the operations work on: the core, its lot rows, its clock and the reports.
@@ -197,6 +200,15 @@ fn parse(op: &Value) -> Outcome<Op> {
                 .ok_or("street expects \"points\": [[X, Z], [X, Z], ...], two or more")?;
             Ok(Op::Street(points))
         }
+        "work_area" => {
+            known(op, &["lot", "building", "polygon"])?;
+            let polygon: Vec<[f32; 2]> = op
+                .get("polygon")
+                .and_then(|points| serde_json::from_value(points.clone()).ok())
+                .filter(|points: &Vec<[f32; 2]>| points.len() >= 3)
+                .ok_or("work_area expects \"polygon\": [[X, Z], ...], three corners or more")?;
+            Ok(Op::WorkArea { target: target(op)?, polygon })
+        }
         "zone" => Ok(Op::Zone(parcels::parse_zone(op)?)),
         "place_parcel" => Ok(Op::PlaceParcel(parcels::parse_place(op)?)),
         "drag" | "hover" | "undo" | "redo" => Ok(Op::Gesture(parcels::parse_gesture(op)?)),
@@ -206,7 +218,7 @@ fn parse(op: &Value) -> Outcome<Op> {
         }
         other => Err(format!(
             "unknown op '{other}' (run, walk, door_walkers, yard_walkers, truck, commuter, drive, street, zone, \
-             place_parcel, drag, hover, undo, redo, free_lots, grow_full, grow_scan, \
+             place_parcel, work_area, drag, hover, undo, redo, free_lots, grow_full, grow_scan, \
              fill_parking, bulldoze:I)"
         )
         .into()),
@@ -370,6 +382,13 @@ impl Stage<'_> {
                 }
                 Op::Gesture(gesture) => {
                     let row = parcels::gesture(self.core, &gesture);
+                    self.report.push(row);
+                }
+                Op::WorkArea { target, polygon } => {
+                    let row = match self.building(target)? {
+                        Some(idx) => work_area::draw(self.core, idx, &polygon)?,
+                        None => Self::skipped("work_area", target),
+                    };
                     self.report.push(row);
                 }
             }

@@ -623,7 +623,7 @@ godot_main_chain() {
     run_rust_fixture_generator record_terrain_brush_street_fixture || return 1
     for script in \
         economy_machinery_test growth_meter_test field_edit_tool_test building_asset_reload_test \
-        environment_overlay_test surface_patch_debug_test simulation_speed_input_test \
+        environment_overlay_test terrain_work_area_mask_test surface_patch_debug_test simulation_speed_input_test \
         selection_gesture_test inspect_lifecycle_test crosswalk_toggle_test road_lane_edit_test road_cross_section_test road_turn_arrows_test road_pocket_test road_roundabouts_test road_mixed_junction_test ui_settings_test terrain_relief_setting_test \
         network_tool_chunk_renderer_test road_benchmark_metrics_test road_preview_metrics_test \
         stream_benchmark_report_test \

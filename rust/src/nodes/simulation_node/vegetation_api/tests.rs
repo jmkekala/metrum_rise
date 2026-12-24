@@ -763,6 +763,24 @@ fn vegetation_authored_plants_clear_under_a_surface_placed_later() {
 
 #[test]
 fn vegetation_clears_under_a_committed_field_and_returns_when_it_is_removed() {
+    clears_under_a_work_area(
+        |core, polygon| core.allocator.field_clearance_mut().set(0, polygon),
+        |core| core.allocator.field_clearance_mut().clear(),
+    );
+}
+
+// `ECON-51` round PT-4c: a mine's extraction area hides plants exactly as a farm's field.
+#[test]
+fn vegetation_clears_under_an_extraction_area_and_returns_when_it_is_removed() {
+    clears_under_a_work_area(
+        |core, polygon| core.allocator.extraction_clearance_mut().set(0, polygon),
+        |core| core.allocator.extraction_clearance_mut().clear(),
+    );
+}
+
+// Two authored plants, one inside the polygon `index` writes as a commit does, one outside;
+// `clear` drops it.
+fn clears_under_a_work_area(index: fn(&mut SimCore, &[Vector2]), clear: fn(&mut SimCore)) {
     let mut core = core();
     // Generator off, so the patch payload is exactly the two authored plants below.
     core.vegetation = VegetationGenerator::resolve(
@@ -779,9 +797,9 @@ fn vegetation_clears_under_a_committed_field_and_returns_when_it_is_removed() {
     let before = scatter(&core, true);
     assert_eq!(before.len(), 12);
 
-    // A farm's committed field, indexed the way agriculture indexes one on commit.
-    core.allocator.field_clearance_mut().set(
-        0,
+    // The committed area, indexed the way agriculture and extraction index one on commit.
+    index(
+        &mut core,
         &[
             Vector2::new(-120.0, -20.0),
             Vector2::new(-80.0, -20.0),
@@ -793,8 +811,8 @@ fn vegetation_clears_under_a_committed_field_and_returns_when_it_is_removed() {
     assert_eq!(after.len(), 6);
     assert_eq!(after[5], 1.0);
 
-    // The patch the field covers is restaled so the change reaches the renderer this session,
-    // and a patch the field does not reach keeps its revision.
+    // The patch the area covers is restaled so the change reaches the renderer this session,
+    // and a patch the area does not reach keeps its revision.
     let layout = PatchLayout::new(&core);
     let covered = layout.key(ploughed.x, ploughed.y);
     let remote = layout.key(layout.span * 2.0, layout.span * 2.0);
@@ -810,9 +828,9 @@ fn vegetation_clears_under_a_committed_field_and_returns_when_it_is_removed() {
         remote_before
     );
 
-    // Clearance is re-evaluated rather than destructive, so removing the field restores the
+    // Clearance is re-evaluated rather than destructive, so removing the area restores the
     // plant bit for bit, exactly as removing a road deck or a building pad does.
-    core.allocator.field_clearance_mut().clear();
+    clear(&mut core);
     assert_eq!(scatter(&core, true), before);
 }
 

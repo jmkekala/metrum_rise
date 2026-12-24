@@ -1234,10 +1234,10 @@ fn check_site(
                 GroundClass::Pad => !yard,
                 GroundClass::Natural | GroundClass::Graded => false,
             };
-            // A committed field is worked land, so it clears plants exactly as a road deck or a
-            // building pad does: the test is the same predicate, and nothing is destroyed, so the
-            // stand returns if the field is redrawn or the farm is removed. The mask answers the
-            // ground; a bridge deck over it is the roadbed's visible surface. A tunnel's deck
+            // A committed field or extraction area is worked land, so it clears plants exactly as
+            // a road deck or a building pad does: the test is the same predicate, and nothing is
+            // destroyed, so the stand returns if the area is redrawn or its building is removed.
+            // The mask answers the ground; a bridge deck over it is the roadbed's visible surface. A tunnel's deck
             // lies under the hill, which keeps its plants.
             let road = core.roadbed().exposed_height_at(p.x, p.y);
             if built {
@@ -1250,7 +1250,7 @@ fn check_site(
             }
             if road.is_some()
                 || (yard && core.blocks_yard_plant(p))
-                || core.field_covers(p)
+                || core.work_area_covers(p)
                 || core.yard_prop_covers(p)
             {
                 refusal = AddRefusal::BuiltSurface;

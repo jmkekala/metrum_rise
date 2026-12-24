@@ -7,9 +7,9 @@
 //! [`VegetationPatchInputs`] snapshot that a background worker queries off the simulation lock.
 //! The snapshot is the graded bakes' kind (`GradedInputs` in `graded_tiles_api.rs`): the
 //! heightmap, roadbed, road mesh chunks and water depth shared in `O(1)`, and for the patch's
-//! window only the building sites, the terrain query index entries, the committed fields, the
-//! yard props' footprints, the vegetation edits and the paint chunks copied. Inside its window every answer equals the
-//! core's bitwise, so a patch built from a snapshot equals the live patch.
+//! window only the building sites, the terrain query index entries, the committed fields and
+//! extraction areas, the yard props' footprints, the vegetation edits and the paint chunks
+//! copied. Inside its window every answer equals the core's bitwise, so a patch built from a snapshot equals the live patch.
 
 use super::*;
 use crate::simulation::agriculture::FieldClearanceIndex;
@@ -47,8 +47,8 @@ pub(crate) trait VegetationWorld: Sync {
     }
     /// Authored visible water depth.
     fn water_depth(&self, pos: Vector2) -> f32;
-    /// Whether a committed field covers the point.
-    fn field_covers(&self, pos: Vector2) -> bool;
+    /// Whether a committed field or extraction area covers the point.
+    fn work_area_covers(&self, pos: Vector2) -> bool;
     /// Whether a house's yard prop's grown footprint covers the point (`PARCEL-13` round P13x).
     fn yard_prop_covers(&self, pos: Vector2) -> bool;
     /// Whether a building site stops an authored plant at the point.
@@ -103,8 +103,9 @@ impl VegetationWorld for SimCore {
         self.watermap.visible_depth_world(pos.x, pos.y)
     }
 
-    fn field_covers(&self, pos: Vector2) -> bool {
+    fn work_area_covers(&self, pos: Vector2) -> bool {
         self.allocator.field_clearance.covers_point(pos)
+            || self.allocator.extraction_clearance.covers_point(pos)
     }
 
     fn yard_prop_covers(&self, pos: Vector2) -> bool {
@@ -156,6 +157,7 @@ pub(crate) struct VegetationPatchInputs {
     sites: SiteSnapshot,
     index: TerrainQueryIndex,
     fields: FieldClearanceIndex,
+    extraction: FieldClearanceIndex,
     // the houses' yard props' grown footprints (round P13x)
     props: FieldClearanceIndex,
     water: VisibleDepth,
@@ -173,8 +175,8 @@ impl VegetationPatchInputs {
     /// does not match the graph yet, the building site index is being rebuilt or, on a pool
     /// worker, a road commit's job holds the paint (`paint_readable`; elsewhere the book is
     /// adopted first); Godot then asks again. `O(1)` for the shared parts, plus
-    /// the window's sites, index tiles, fields, edited cells and paint chunks (32 KiB a chunk
-    /// held; nothing where nothing is painted).
+    /// the window's sites, index tiles, fields, extraction areas, edited cells and paint chunks
+    /// (32 KiB a chunk held; nothing where nothing is painted).
     pub(crate) fn take(core: &mut SimCore, origin: Vector2, span: f32) -> Option<Self> {
         if !core.transit_network.roadbed.is_current()
             || !super::painted_land::paint_readable(core)
@@ -216,6 +218,7 @@ impl VegetationPatchInputs {
             sites,
             index: core.terrain_query_index.window(tiles),
             fields: core.allocator.field_clearance.window(low, high),
+            extraction: core.allocator.extraction_clearance.window(low, high),
             props: core.lot_fences.clearance.window(low, high),
             water: core.watermap.visible_depth(),
             paint,
@@ -268,12 +271,12 @@ impl VegetationWorld for VegetationPatchInputs {
         self.water.at_world(pos.x, pos.y)
     }
 
-    fn field_covers(&self, pos: Vector2) -> bool {
+    fn work_area_covers(&self, pos: Vector2) -> bool {
         debug_assert!(
             self.holds(pos),
             "vegetation snapshot read outside its window"
         );
-        self.fields.covers_point(pos)
+        self.fields.covers_point(pos) || self.extraction.covers_point(pos)
     }
 
     fn yard_prop_covers(&self, pos: Vector2) -> bool {
