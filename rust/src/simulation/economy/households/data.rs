@@ -141,6 +141,20 @@ pub(crate) struct CityDayTotals {
     pub(crate) died: u32,
 }
 
+/// Births of one calendar day (`ECON-69`) and the due ones that did not come, each counted at
+/// the first test it failed. A log's figures only: not saved, a loaded city counts from zero.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct BirthTotals {
+    /// Children born.
+    pub(crate) born: u32,
+    /// Due in a household without a home.
+    pub(crate) unhoused: u32,
+    /// Due in a household of more than two adults.
+    pub(crate) third_adult: u32,
+    /// Due in a household of [`BIRTH_MAX_MEMBERS`](super::aging::BIRTH_MAX_MEMBERS) members.
+    pub(crate) full: u32,
+}
+
 impl CityDayTotals {
     /// Treasury transfers paid to households during the day.
     pub(crate) fn transfers(&self) -> f64 {
@@ -283,6 +297,10 @@ pub struct HouseholdSystem {
     pub(crate) day_totals: CityDayTotals,
     /// Flows of the last closed calendar day, removed buildings included.
     pub(crate) last_day_totals: CityDayTotals,
+    /// Births of the calendar day so far (`ECON-69`).
+    pub(crate) births: BirthTotals,
+    /// Births of the last closed calendar day.
+    pub(crate) last_births: BirthTotals,
     /// Fuel stocked at power plants at the latest hourly dispatch, for the budget report.
     pub(crate) coal_inventory_kg: f64,
     /// Households whose daily phase asked for a housing review (`SIM-02-G`), served by the
@@ -410,6 +428,8 @@ impl HouseholdSystem {
             daily_ledgers: Vec::new(),
             day_totals: CityDayTotals::default(),
             last_day_totals: CityDayTotals::default(),
+            births: BirthTotals::default(),
+            last_births: BirthTotals::default(),
             coal_inventory_kg: 0.0,
             housing_reviews: RequestQueue::default(),
             rehousing: RequestQueue::default(),
@@ -593,6 +613,8 @@ impl HouseholdSystem {
         self.daily_ledgers.clear();
         self.day_totals = CityDayTotals::default();
         self.last_day_totals = CityDayTotals::default();
+        self.births = BirthTotals::default();
+        self.last_births = BirthTotals::default();
         self.coal_inventory_kg = 0.0;
         self.housing_reviews.clear();
         self.rehousing.clear();
@@ -944,6 +966,12 @@ impl HouseholdSystem {
             0.0
         };
         self.last_day_totals = closed;
+        self.last_births = std::mem::take(&mut self.births);
+        crate::debug_log!(
+            crate::debug::Channel::EconomyPhases,
+            "births_day {:?}",
+            self.last_births
+        );
     }
 
     /// Ends household `household_id`'s 24-hour ledger window at its daily phase: the budget

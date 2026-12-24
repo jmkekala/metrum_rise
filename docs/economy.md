@@ -1222,8 +1222,8 @@ Work schedules come from the profile or zone (`work_profile_by_zone_type`).
 
 ### Ages (`ECON-69`)
 
-Residents come of age, retire and die by their age in days (rounds AE-A1 and AE-A2). Nobody is born
-in the city and no grown child moves out yet; new families still come from the border alone.
+Residents are born, come of age, retire and die by their age in days (rounds AE-A1 to AE-A3a). No
+grown child moves out yet; new families still come from the border.
 
 - **Birth day.** `day − age`, given on the day its household is created, in the four places an
   arrival becomes a household (at its door, beside its car, at a drop-off, unhoused when its home
@@ -1255,6 +1255,22 @@ in the city and no grown child moves out yet; new families still come from the b
   and its household is recounted, O(members). The last member's household leaves as a departing one
   does: its home is free, its car goes and its money leaves the city (`DepartedHouseholdCash`), at
   the cost of a departure's index remap.
+- **As built (round AE-A3a): births.** After its age (`HouseholdSystem::bear_child`), an adult of 20
+  to 39 is due a child one day in twenty, by the hash of its `schedule_seed` and the day: one
+  expected child per adult per life, so births replace the dead at most. A due child is born when
+  the household has a home, holds at most two adults and fewer than six members:
+  - the flat's size is not read. A family may outgrow its home, up to six people; the shipped flats
+    hold two, so with the admission rule nine births in ten would fail;
+  - a third adult is a grown child at home, which has no children there, so no parent will be the
+    one to move out from its child;
+  - the child stands inside the home, with `birth_day` the day, the household's car and no access to
+    it, and the household is recounted. Its own daily phase starts the next time its handle's phase
+    comes. It has no cost or gift of its own: child support, upkeep and supplies follow the new
+    member count.
+  - O(1) per resident a day, O(members) on a birth; nothing is allocated but the resident.
+- **Births counted** (`BirthTotals`): the day's births and the due ones refused, each at the first
+  test it failed (no home, a third adult, six members), for the running and the last closed day;
+  `births_day` logs the closed one. They are not saved: a loaded city counts from zero.
 - **Counts.** The day totals count comings of age, retirements and deaths, saved with them;
   `death_requests_hour` logs the hour's service and the deaths still waiting at its end.
 - A resident without a birth day never ages, so hand-built fixtures keep their people.

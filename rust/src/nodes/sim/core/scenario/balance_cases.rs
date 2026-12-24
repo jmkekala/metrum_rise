@@ -251,6 +251,10 @@ pub(super) fn assert_growth_continues_after_reload_into(
                 (b.came_of_age, b.retired, b.died)
             );
         }
+        // The births' log figures are not saved: whole days after the load agree.
+        if a.time.day_index > target_day - 29 {
+            assert_eq!(a.households.last_births, b.households.last_births);
+        }
         for (a, b) in source
             .core
             .households

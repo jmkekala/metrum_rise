@@ -1,15 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Residents' lives (`ECON-69`, `docs/economy.md#ages-econ-69`): a child comes of age, an adult
-//! retires and an elder dies by its age, one game day being one year. Each is decided at the
+//! Residents' lives (`ECON-69`, `docs/economy.md#ages-econ-69`): a child is born to an adult of
+//! 20 to 39 and comes of age, an adult retires and an elder dies by its age, one game day being
+//! one year. Each is decided at the
 //! resident's own daily phase, after its wage; the dead leave from a queue in the removal
 //! window. A resident without a birth day never ages.
 
 use super::HouseholdSystem;
 use super::employment::release_worker;
+use super::metrics::household_is_housed;
 use super::service_visits::active_household_replenishment_carrier;
 use crate::simulation::buildings::allocator::BuildingAllocator;
-use crate::simulation::economy::agents::ages::{ADULT_AGE, ELDER_AGE, NO_BIRTH_DAY, death_age};
+use crate::simulation::economy::agents::ages::{
+    ADULT_AGE, ELDER_AGE, NO_BIRTH_DAY, birth_due, death_age,
+};
 use crate::simulation::economy::agents::{
     ACTIVITY_HOME, ACTIVITY_SHOPPING, AGE_ADULT, AGE_CHILD, AGE_ELDER, AgentHandle, AgentSystem,
     NO_MEMBER, TRANSIT_IN_BUILDING,
@@ -18,6 +22,13 @@ use crate::simulation::economy::definitions::{
     RuntimeEconomyCatalog, load_runtime_economy_catalog,
 };
 use crate::simulation::parking::ParkingSystem;
+
+/// Members at which a household has no further child. Its flat's size is not read: a family may
+/// outgrow its home.
+pub(crate) const BIRTH_MAX_MEMBERS: u16 = 6;
+// Adults up to which a household has children. A grown child living with its parents has none, so
+// no parent is ever the one to move out from its child.
+const BIRTH_MAX_ADULTS: u16 = 2;
 
 impl HouseholdSystem {
     /// Applies resident `agent_idx`'s age on `day` at its daily phase: a child of 18 becomes an
@@ -65,6 +76,63 @@ impl HouseholdSystem {
             }
             _ => false,
         }
+    }
+
+    /// Resident `agent_idx`'s chance of a child on `day`, after its age ([`Self::age_resident`]):
+    /// when one is due ([`birth_due`]) and the household has a home, at most two adults and fewer
+    /// than [`BIRTH_MAX_MEMBERS`] members, the child is created inside the home with the
+    /// household's car, born on `day`. Returns whether one was. O(1), O(members) on a birth, which
+    /// allocates nothing but the new resident.
+    pub(crate) fn bear_child(
+        &mut self,
+        agent_idx: usize,
+        day: u32,
+        agents: &mut AgentSystem,
+        allocator: &BuildingAllocator,
+        catalog: &RuntimeEconomyCatalog,
+    ) -> bool {
+        let birth_day = agents.birth_day[agent_idx];
+        let household_id = agents.household_id[agent_idx];
+        if birth_day == NO_BIRTH_DAY
+            || household_id >= self.households.len()
+            || agents.age_group[agent_idx] != AGE_ADULT
+            || !birth_due(agents.schedule_seed[agent_idx], birth_day, day)
+        {
+            return false;
+        }
+        let household = &self.households[household_id];
+        debug_assert_eq!(
+            usize::from(household.member_count),
+            agents.household_members(household_id).count(),
+            "household {household_id} was not recounted"
+        );
+        if !household_is_housed(household, allocator) {
+            self.births.unhoused += 1;
+            return false;
+        }
+        if household.adult_count > BIRTH_MAX_ADULTS {
+            self.births.third_adult += 1;
+            return false;
+        }
+        if household.member_count >= BIRTH_MAX_MEMBERS {
+            self.births.full += 1;
+            return false;
+        }
+        let home = household.home_building_id;
+        let building = &allocator.buildings[home];
+        let (x, y) = allocator
+            .entrances
+            .get(home)
+            .map_or((building.center_x, building.center_y), |entrance| {
+                (entrance.door_pos.x, entrance.door_pos.y)
+            });
+        let child = agents.spawn_housed_agent_with_age_group(home, x, y, AGE_CHILD);
+        agents.agents.birth_day[child] = day as i32;
+        agents.agents.parking_trip[child].vehicle = agents.parking_trip[agent_idx].vehicle;
+        agents.assign_household_id(child, household_id);
+        self.recount_household(household_id, agents, allocator, catalog);
+        self.births.born += 1;
+        true
     }
 
     // Makes adults of household `household_id`'s children who are 18 on `day`; whether any was.
@@ -240,7 +308,84 @@ mod tests {
         assert_eq!(households.day_totals.died, residents);
     }
 
-    // Without a birth day nobody ages, whatever the day.
+    // A child comes only to a housed home of at most two adults and fewer than six members, and
+    // only on a parent's due day; each due birth that does not come is counted at its test.
+    #[test]
+    fn children_are_born_only_where_two_adults_or_one_have_a_home_and_room() {
+        let catalog = load_runtime_economy_catalog().unwrap();
+        let mut allocator = BuildingAllocator::new();
+        allocator.buildings.push(crate::simulation::buildings::allocator::indexed_test_building(
+            "test:home".to_owned(),
+            crate::simulation::zoning::ZoneType::Residential,
+            0,
+        ));
+        let day = 40;
+        // `groups` of one household, its first adult 25 and due today; what its birth adds.
+        let bear = |groups: &[u8], age: i32, homes: usize, due: bool| {
+            let mut agents = AgentSystem::new();
+            let mut households = HouseholdSystem::new();
+            let count = |group| groups.iter().filter(|&&g| g == group).count() as u16;
+            let composition = crate::simulation::economy::agents::HouseholdAgeComposition {
+                child_count: count(AGE_CHILD),
+                adult_count: count(AGE_ADULT),
+                elder_count: count(AGE_ELDER),
+            };
+            let size = groups.len() as u16;
+            let carrier =
+                agents.spawn_household_arrival_carrier(0, size, composition, 0, 0.0, 0.0);
+            agents.current_building[carrier] = 0;
+            agents.transit[carrier] = TRANSIT_IN_BUILDING;
+            assert!(households.materialize_arrival_carrier(carrier, &mut agents, &allocator, day));
+            households.households[0].home_building_id = homes;
+            let parent = (0..agents.len()).find(|&i| agents.age_group[i] == groups[0]).unwrap();
+            let birth_day = day as i32 - age;
+            agents.birth_day[parent] = birth_day;
+            agents.schedule_seed[parent] = (0..)
+                .find(|&seed| birth_due(seed, day as i32 - 25, day) == due)
+                .unwrap();
+            let car = crate::simulation::core::handles::Handle::from_bits(7);
+            agents.parking_trip[parent].vehicle = car;
+            let before = agents.len();
+            let born = households.bear_child(parent, day, &mut agents, &allocator, &catalog);
+            assert_eq!(agents.len(), before + usize::from(born));
+            agents.assert_household_members_match_rebuild();
+            let household = &households.households[0];
+            assert_eq!(usize::from(household.member_count), agents.len());
+            if born {
+                let child = before;
+                assert_eq!(agents.birth_day[child], day as i32);
+                assert_eq!(agents.age_group[child], AGE_CHILD);
+                assert_eq!((agents.home_building[child], agents.current_building[child]), (0, 0));
+                assert_eq!(agents.household_id[child], 0);
+                assert!(agents.parking_trip[child].vehicle == car);
+                assert!(!agents.has_car[child]);
+                assert_eq!(household.child_count, count(AGE_CHILD) + 1);
+            }
+            households.births
+        };
+        use super::super::data::BirthTotals;
+        let none = BirthTotals::default();
+        let born = BirthTotals { born: 1, ..none };
+        let full = BirthTotals { full: 1, ..none };
+        let third_adult = BirthTotals { third_adult: 1, ..none };
+        let unhoused = BirthTotals { unhoused: 1, ..none };
+        let (c, a, e) = (AGE_CHILD, AGE_ADULT, AGE_ELDER);
+        assert_eq!(bear(&[a], 25, 0, true), born);
+        assert_eq!(bear(&[a, a], 25, 0, true), born);
+        assert_eq!(bear(&[a, a, c, c, c], 25, 0, true), born);
+        assert_eq!(bear(&[a, a, c, c, c, c], 25, 0, true), full);
+        assert_eq!(bear(&[a, a, a], 25, 0, true), third_adult);
+        assert_eq!(bear(&[a, a, e], 25, 0, true), born);
+        assert_eq!(bear(&[a, a], 25, usize::MAX, true), unhoused);
+        assert_eq!(bear(&[a, a], 25, 0, false), none);
+        for age in [18, 19, 40, 64] {
+            assert_eq!(bear(&[a, a], age, 0, true), none, "aged {age}");
+        }
+        assert_eq!(bear(&[e, a], 25, 0, true), none, "an elder");
+        assert_eq!(bear(&[c, a], 25, 0, true), none, "a child");
+    }
+
+    // Without a birth day nobody ages or has a child, whatever the day.
     #[test]
     fn a_resident_without_a_birth_day_never_ages() {
         let catalog = load_runtime_economy_catalog().unwrap();
@@ -256,6 +401,7 @@ mod tests {
         for day in [0, 65, 90, 100_000] {
             for i in 0..agents.len() {
                 assert!(!households.age_resident(i, day, &mut agents, &mut allocator, &catalog));
+                assert!(!households.bear_child(i, day, &mut agents, &allocator, &catalog));
             }
         }
         assert_eq!(agents.age_group, groups);

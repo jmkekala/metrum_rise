@@ -32,6 +32,8 @@ mod worker_shopping;
 pub(crate) use employment::WorkplaceCommute;
 pub(crate) use admission::QueuedAdmission;
 pub(crate) use building_economy::{produce_building_hour, refresh_activity_floor};
+#[cfg(test)]
+pub(crate) use data::BirthTotals;
 pub(crate) use data::{
     DailyPowerSettlementSummary, HouseholdBuildingUndo, PendingHouseholdArrivals,
 };

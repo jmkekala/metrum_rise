@@ -14,6 +14,10 @@ pub const NO_BIRTH_DAY: i32 = i32::MIN;
 pub(crate) const ADULT_AGE: i32 = 18;
 /// First age of an elder.
 pub(crate) const ELDER_AGE: i32 = 65;
+// First and last age of an adult who may have a child.
+const PARENT_AGES: std::ops::RangeInclusive<i32> = 20..=39;
+// Days between an adult's children on average: one expected child in its twenty such days.
+const BIRTH_DAYS: u64 = 20;
 // Ages at death, `DEATH_AGE_MIN` and the `DEATH_AGE_SPAN` ages from it on.
 const DEATH_AGE_MIN: i32 = 70;
 const DEATH_AGE_SPAN: u64 = 21;
@@ -23,11 +27,20 @@ const PARENT_AGE_MAX: i32 = DEATH_AGE_MIN - ADULT_AGE;
 // Salts keep the two ages independent of each other and of the seed's other draws.
 const AGE_SALT: u64 = 0x4147_4544_5241_5721;
 const DEATH_SALT: u64 = 0x4147_4544_4541_5448;
+const BIRTH_SALT: u64 = 0x4147_4542_4952_5448;
 
 /// The age in days at which the resident with this seed dies, 70 to 90. O(1).
 pub(crate) fn death_age(schedule_seed: u32) -> i32 {
     DEATH_AGE_MIN
         + (stable_hash64(u64::from(schedule_seed) ^ DEATH_SALT) % DEATH_AGE_SPAN) as i32
+}
+
+/// Whether an adult born on `birth_day` is due a child on `day`: aged 20 to 39, one day in
+/// twenty by its seed and the day. O(1).
+pub(crate) fn birth_due(schedule_seed: u32, birth_day: i32, day: u32) -> bool {
+    let roll = (u64::from(day) << 32) | u64::from(schedule_seed);
+    PARENT_AGES.contains(&(day as i32 - birth_day))
+        && stable_hash64(roll ^ BIRTH_SALT).is_multiple_of(BIRTH_DAYS)
 }
 
 /// The age of a new household's member, drawn evenly from its group's ages by its seed: an adult
@@ -67,6 +80,43 @@ mod tests {
             );
             assert!(even > 0.0 || count == 0, "{what} aged {age}: outside its ages");
         }
+    }
+
+    // One day in twenty, in every one of an adult's twenty days, and none outside them. Days are
+    // drawn apart: as many adults stay without a child as twenty draws of 1 in 20 leave.
+    #[test]
+    fn a_birth_is_due_one_day_in_twenty_between_20_and_39() {
+        let mut by_age = [0_u32; 100];
+        let mut childless = 0;
+        for seed in 0..SEEDS {
+            // Adults of every birth day, so no calendar day is special.
+            let birth_day = (seed % 500) as i32 - 100;
+            let mut due = 0;
+            for age in (0..100).filter(|age| birth_day + age >= 0) {
+                if birth_due(seed, birth_day, (birth_day + age) as u32) {
+                    by_age[age as usize] += 1;
+                    due += 1;
+                }
+            }
+            childless += u32::from(due == 0 && birth_day + 20 >= 0);
+        }
+        // Adults born 100 to 21 days before the first day miss some of their days.
+        let mut days = 0.0;
+        for (age, &due) in by_age.iter().enumerate() {
+            if !(20..=39).contains(&age) {
+                assert_eq!(due, 0, "a birth at {age}");
+                continue;
+            }
+            let adults = (0..SEEDS).filter(|seed| (seed % 500) as usize + age >= 100).count();
+            days += adults as f64;
+            let rate = f64::from(due) / adults as f64;
+            assert!((rate * 20.0 - 1.0).abs() < 0.06, "{rate:.5} a day at {age}");
+        }
+        let rate = f64::from(by_age.iter().sum::<u32>()) / days;
+        assert!((rate * 20.0 - 1.0).abs() < 0.01, "{rate:.5} a day");
+        let whole = (0..SEEDS).filter(|seed| seed % 500 >= 80).count() as f64;
+        let share = f64::from(childless) / whole;
+        assert!((share - 0.95_f64.powi(20)).abs() < 0.01, "{share:.4} childless");
     }
 
     #[test]
