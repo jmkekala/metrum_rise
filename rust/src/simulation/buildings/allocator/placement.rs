@@ -710,15 +710,7 @@ impl BuildingAllocator {
                 }
             })?;
         if placed_business {
-            // Without a zone nothing stands in for a timing profile the profile leaves out: no
-            // truck would be sent and no shift would start.
-            if profile.kind != EconomyProfileRuntimeKind::Processor
-                || profile.worker_capacity == 0
-                || profile.inputs.is_empty()
-                || profile.outputs.is_empty()
-                || profile.freight_timing_profile.is_none()
-                || profile.work_schedule_profile.is_none()
-            {
+            if !profile.can_run_placed() {
                 return Err(ExplicitServicePlacementRejection::ProcessorProfileUnavailable);
             }
         } else if let Some(resource_id) = self.registry.extractor_resource(asset_id) {

@@ -2622,8 +2622,9 @@ V1 inspector and viewport contract:
      editor's service subtype order, unknown classes after them by name;
   3. `Parking lots`: explicit buildings of service class `parking`;
   4. `Resource extractor · <resource>` (an explicit `[building.extractor]`), then
-     `Farm · <resource>` (an explicit `[building.field]`); an explicit building's kind follows
-     the editor's authoring precedence: extractor, field, service class, plain explicit;
+     `Farm · <resource>` (an explicit `[building.field]`), then `Placed industry`
+     (`private_business`, `ECON-66`); an explicit building's kind follows the editor's authoring
+     precedence: placed industry, extractor, field, service class, plain explicit;
   5. `Other explicit buildings`, then `Props · <category>`, `Vehicles`, `Characters` and a
      fallback `Other assets`.
 - Members of one upgrade family (the same `asset_set`) in one pack and group form one row, named
@@ -2651,7 +2652,7 @@ V1 inspector and viewport contract:
   names without an asset that no pack fills, each as a greyed, non-selectable `(0)` row in group
   order: each built-in zoning profile's zone and density, each service subtype the editor
   creates that an executable economy profile serves (by the editor's own profile test; today
-  power, water and wastewater), parking lots, and each resource an executable extractor or field
+  power, water and wastewater), parking lots, placed industry, and each resource an executable extractor or field
   economy profile produces. A subtype without gameplay (police, fire, ...) is never listed as
   missing, though a pack's assets of it still show in their group. Other explicit buildings, props, vehicles and characters have no such list and never
   appear there. A group with any asset in any pack is not missing, even if no level-1 asset
@@ -3094,7 +3095,7 @@ Optional fields:
 - The incoming small Machinery factory uses `placement_mode = "zoned_private"`, `zone_type = "industrial"`, `density = "low"`, `level = 1`, and `economy_profile = "machinery_factory_basic"`. Leave `service_class`, field and extractor metadata unset. Choose lot dimensions that fit the mesh; provide the usual `entrance/main` and freight-capable road access/site anchors. The profile supplies four jobs and consumes 12 Steel, 4 Metals and 2 Machinery per day to produce 42 Machinery (40 net). No factory-specific script or new asset schema is needed. Steel/Metals/Machinery imports work before upstream assets exist; see [`economy.md`](economy.md#machinery-upkeep-econ-09).
 - `[building.extractor]`: optional explicit extraction contract with `resource` and `area_mode = "player_polygon"`.
 - `[building.field]`: optional explicit agricultural field contract with `resource` and `area_mode = "player_polygon"`; the economy profile must be a `field_producer` that outputs the same resource, and its authored daily output is interpreted per 10,000 m2 of committed field area.
-- `private_business`: boolean, default `false` (`ECON-66`). A processor the player places and a private owner runs as a grown factory is run; it has no drawn area. The editor neither shows nor writes the key yet, and its export refuses an explicit building on a processor's profile.
+- `private_business`: boolean, default `false` (`ECON-66`). A processor the player places and a private owner runs as a grown factory is run; it has no drawn area. The editor's asset type `Placed industry` sets it and offers the processor profiles that can run placed; export writes the key only when it is set and refuses any other profile. Choosing another type clears it.
 - Field/extractor economy profiles use `worker_capacity_area_m2` for staffing independently of hectare-based output. It defaults to 10,000 m2; the grain farm uses one worker per 100,000 m2. The economy editor exposes this as “Area for Worker Capacity (m²)”.
 - `min_zone_width_cells`, `min_zone_depth_cells`: retired keys of the old zoning (`PARCEL-12`),
   still parsed so an older manifest loads and read by nothing
@@ -4051,7 +4052,7 @@ screen-size LOD policy and staged package publisher. The shipped contract is:
 - With no document open, a welcome screen offers New asset and Browse asset library; File retains Open Draft.
   There is no dummy building, visible lot, inspector, validation count or automatic modal;
   document-only menu actions are disabled. Cancelling creation/open leaves the welcome state intact.
-- New asset asks for Residential, Commercial, Industrial, Resource extractor, Farm,
+- New asset asks for Residential, Commercial, Industrial, Resource extractor, Farm, Placed industry,
   Service/utility (with subtype), or Other explicitly placed building, then name, destination
   pack and optional model. These are presets of existing Rust contracts, not runtime categories.
   Unsupported asset classes and unimplemented simulation options are not offered.

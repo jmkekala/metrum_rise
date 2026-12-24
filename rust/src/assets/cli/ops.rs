@@ -152,6 +152,18 @@ pub(super) fn set_asset_set(asset: &mut Asset, family: &str) -> Op {
     })
 }
 
+/// The inspector's type change (`authoring::conversion`): the fields of other types are cleared.
+/// `profile` binds the economy profile in the same edit, since a type that needs one is refused
+/// without it.
+pub(super) fn set_type(asset: &mut Asset, target: &str, service: &str, profile: Option<&str>) -> Op {
+    let mut converted = crate::assets::authoring::conversion(asset.params(), target, service)?;
+    *asset.params_mut() = converted["document"].take();
+    if let Some(profile) = profile {
+        asset.params_mut()["economy_profile"] = json!(profile.trim());
+    }
+    Ok(format!("set the type to {target}"))
+}
+
 /// Mark or unmark surface `name` as a setback drive or walk (`BUILD-05`): the checkbox writes
 /// `setback = true` or removes the key.
 pub(super) fn set_setback(asset: &mut Asset, name: &str, on: bool) -> Op {
