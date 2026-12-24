@@ -3074,6 +3074,26 @@ run-to-run spread (the control's baseline 30k moved 4.09–4.57 ms across two se
 The cities hold no footpath and their walking proof holds. Commands and results are in
 [`roads.md`](roads.md#footpath-junctions-and-the-bend-crossing-fallback-pre-d).
 
+### Landing of int-10 (`PERF-47`, `PARK-56`, `TOOLS-75`)
+
+Level L on 2026-12-24, same boot, control `int-9` as landed; each side on its own prepared cities, whose
+contents differ by `PARK-56` (where cars stand, who walks).
+
+| 30k city | before | `int-10` | |
+| --- | --- | --- | --- |
+| 1x worst unpreempted frame, each run | 13.74 ms (one run) | 5.79, 5.68 ms | limit 8 ms: passes |
+| 1x p99.9 | 3.72 ms | 3.30, 3.23 ms | better |
+| 1x mean frame | 1.158 ms | 1.194 ms | 3.2 % slower, tolerance 1.7 % |
+| 32x worst unpreempted frame, each run | 19.42, 19.43 ms | 12.70, 12.18 ms | limit 8 ms: missed, `PERF-38` |
+| 32x p99.9 | 17.10, 17.14 ms | 10.29, 9.72 ms | better, over the limit |
+| 32x mean frame | 3.739 ms | 3.730 ms | level |
+| K22 road commit | 9.50 ms (`int-9`'s landing) | 9.00 ms | one row, no control in this session |
+
+The economy contract passes: the hour's mean at 30k is 3.8 ms. The 1x mean is slower by 0.04 ms, in the
+agents' tick and the snapshot alike (3 % each) and not in the slots; the 32x mean is level. It rests on one
+control run and on cities that differ, and no cause was searched. The frames over 8 ms that are left at 32x
+are midnight and 00:30 to 00:34 (`PERF-48`).
+
 #### Job-search keys per search batch (`PERF-32`)
 
 `job_search_keys` counts the distinct home keys (home, and the car a searcher may use) that a

@@ -172,8 +172,9 @@ fn a_slot_prepares_a_fixed_number_of_workplace_targets() {
     };
     let (first, _) = hour(&mut core, 0);
     let (kept, unsearched) = core.households.job_target_counts_for_test();
+    // 160 in this city since a car parks only on its own destination's lot (`PARK-56`), 172 before.
     assert!(
-        first > 5 * TARGET_SEARCHES_PER_SLOT,
+        first > 4 * TARGET_SEARCHES_PER_SLOT,
         "{first} targets are too few to show a bound"
     );
     assert_eq!((kept, unsearched), (first, 0), "ready before the board is read");
