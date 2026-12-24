@@ -19,6 +19,9 @@ use crate::simulation::economy::logistics::{Shipment, ShipmentEndpoint};
 use std::path::PathBuf;
 
 const FOOD_FACTORY: &str = "kuopio-test:building.industrial.food_processing_factory_1";
+const PLANT: &str = "kuopio-test:building.power.power_plant_1";
+const MINE: &str = "kuopio-test:building.industrial.coal_mine_1";
+const FARM: &str = "kuopio-test:building.agricultural.grain_farm_1";
 const MILL: &str = "test:placed_mill";
 const MILL_PROFILE: &str = "food_processor_basic";
 // On the trunk between the border and the town, clear of its cross streets.
@@ -321,6 +324,198 @@ fn a_town_with_a_placed_processor_saves_the_same_bytes_and_continues_alike() {
     for path in [first, second] {
         std::fs::remove_file(path).unwrap();
     }
+}
+
+// The Industry menu's assets: the farms and mines with their area as before, and the mill, which
+// draws none.
+#[test]
+fn the_industry_menu_adds_the_placed_processor_alone() {
+    let mut town = GrowthScenario::starter_town();
+    let core = &mut town.core;
+    let menu = |core: &SimCore| -> Vec<(String, String, String)> {
+        let registry = &core.allocator.registry;
+        let mut menu: Vec<_> = (registry.qualified_ids())
+            .filter_map(|id| {
+                let (kind, resource) = registry.industry_area_kind(id)?;
+                Some((id.to_owned(), kind.to_owned(), resource.to_owned()))
+            })
+            .collect();
+        menu.sort_unstable();
+        menu
+    };
+    let before = menu(core);
+    let registry = &core.allocator.registry;
+    let areas = (registry.qualified_ids()).filter(|id| registry.is_industry_area_asset(id));
+    assert_eq!(before.len(), areas.count());
+    for (id, kind, resource) in &before {
+        let drawn = match kind.as_str() {
+            "extractor" => registry.extractor_resource(id),
+            "field" => registry.field_resource(id),
+            other => panic!("{id}: {other}"),
+        };
+        assert_eq!(drawn, Some(resource.as_str()), "{id}");
+    }
+    assert!(before.iter().any(|(_, kind, _)| kind == "extractor"));
+    assert!(before.iter().any(|(_, kind, _)| kind == "field"));
+    register_mill(core, "placed_mill", MILL_PROFILE);
+    let mut after = before;
+    after.push((MILL.to_owned(), "none".to_owned(), String::new()));
+    after.sort_unstable();
+    assert_eq!(menu(core), after);
+}
+
+// The price every placed building follows, 2,500 a lot cell, as the hover shows it and the
+// treasury pays it, once: the sawmill's lot and the pulp mill's.
+#[test]
+fn a_mills_price_is_its_lots_cells_shown_and_charged_alike() {
+    for (width, depth, price) in [(8, 7, 140_000.0), (12, 7, 210_000.0)] {
+        let mut town = GrowthScenario::starter_town();
+        let core = &mut town.core;
+        core.benchmark_mode = false;
+        register_mill(core, "placed_mill", MILL_PROFILE);
+        let mut manifest = core.allocator.registry.get(MILL).unwrap().manifest.clone();
+        let building = manifest.building.as_mut().unwrap();
+        (building.lot_width_cells, building.lot_depth_cells) = (width, depth);
+        // the larger lot's street edge has no driveway or paving of the smaller one
+        manifest.anchors.retain(|anchor| anchor.name == "main");
+        manifest.site_surfaces.clear();
+        (core.allocator.registry).register("test", manifest, String::new());
+        core.refresh_after_asset_registry();
+        let hover = (core.get_industry_building_placement_preview_internal(MILL, SITE.0, SITE.1))
+            .expect("the hover");
+        assert!(hover.preview.valid, "{:?}", hover.preview.rejection);
+        assert_eq!(core.explicit_building_build_cost(MILL), price);
+        let (balance, spent) = (core.treasury.balance, core.treasury.lifetime_build_cost);
+        (core.place_industry_building_internal(MILL, SITE.0, SITE.1)).expect("the mill");
+        assert_eq!(balance - core.treasury.balance, price);
+        assert_eq!(core.treasury.lifetime_build_cost - spent, price);
+    }
+    // the power plant's, the mine's and the farm's are as they were
+    for (id, price) in [(PLANT, 135_000.0), (MINE, 62_500.0), (FARM, 30_000.0)] {
+        let mut town = GrowthScenario::starter_town();
+        let core = &mut town.core;
+        core.benchmark_mode = false;
+        assert_eq!(core.explicit_building_build_cost(id), price);
+        let balance = core.treasury.balance;
+        if id == PLANT {
+            core.place_service_building_internal(id, SITE.0, SITE.1)
+        } else {
+            core.place_industry_building_internal(id, SITE.0, SITE.1)
+        }
+        .expect(id);
+        assert_eq!(balance - core.treasury.balance, price, "{id}");
+    }
+}
+
+// The note under the price names the profile's jobs while fewer people are without work, for a
+// mill, a mine and a service building alike, and refuses nothing. A parking lot has no jobs.
+#[test]
+fn a_hover_notes_more_jobs_than_people_without_work() {
+    let mut town = GrowthScenario::starter_town();
+    let core = &mut town.core;
+    register_mill(core, "placed_mill", MILL_PROFILE);
+    let workers = |core: &SimCore, id: &str| {
+        let catalog = core.demand.runtime_catalog();
+        (core.allocator.worker_capacity_for_asset_with_catalog(id, catalog)).unwrap()
+    };
+    assert_eq!(workers(core, MILL), 24);
+    let hover = |core: &mut SimCore, id: &str| {
+        let hover = if core.allocator.registry.is_city_service_asset(id) {
+            core.get_service_building_placement_preview_internal(id, SITE.0, SITE.1)
+        } else {
+            core.get_industry_building_placement_preview_internal(id, SITE.0, SITE.1)
+        }
+        .unwrap();
+        assert!(hover.preview.valid, "{id}: {:?}", hover.preview.rejection);
+        hover.warnings
+    };
+    for id in [MILL, PLANT, MINE] {
+        let jobs = workers(core, id);
+        for (unemployed, noted) in [(0, true), (jobs - 1, true), (jobs, false), (500, false)] {
+            core.demand.set_unemployed_for_test(unemployed);
+            let expected: Vec<String> = noted
+                .then(|| format!("{jobs} jobs, {unemployed} people without work"))
+                .into_iter()
+                .collect();
+            assert_eq!(hover(core, id), expected, "{id}");
+        }
+    }
+    core.demand.set_unemployed_for_test(0);
+    core.place_industry_building_internal(MILL, SITE.0, SITE.1)
+        .expect("a note refuses nothing");
+    let refused = (core.get_industry_building_placement_preview_internal(MILL, SITE.0, SITE.1))
+        .unwrap();
+    assert!(!refused.preview.valid && refused.warnings.is_empty());
+}
+
+// A road of the given lanes through `points`, joined to what it meets.
+fn lay_road(core: &mut SimCore, points: &[(f32, f32)], fwd_lanes: i32, bkw_lanes: i32) {
+    let outcome = core.commit_road(
+        RoadCommitRequest {
+            points: (points.iter())
+                .map(|&(x, z)| Vector3::new(x, 0.0, z))
+                .collect(),
+            fwd_lanes,
+            bkw_lanes,
+            snap_to_existing_roads: true,
+            profile: crate::simulation::network::road_edit::RoadProfile::FollowGround,
+            median: None,
+            parking: crate::simulation::network::graph::RoadParking::NONE,
+            attributes: crate::simulation::network::road_types::RoadAttributes::DEFAULT,
+            preview: None,
+        },
+        Instant::now(),
+        Default::default(),
+    );
+    assert!(outcome.rejection_reason.is_empty(), "{}", outcome.rejection_reason);
+    // The parcel book's job is finished outside the pool, as the frame does.
+    if let Some(completion) = core.parcel_book_completion() {
+        completion.wait();
+    }
+    core.finalize_network_render_products();
+}
+
+// The note names a door no truck from a border reaches: a street of its own, until it is joined
+// to the town's; and on a one-way road the lot across the lanes, for a profile whose goods go by
+// truck and trailer, which never crosses a lane to a door (`PARK-49`), and for no other. While the
+// border tables are not of the present roads the hover notes nothing and sweeps nothing.
+#[test]
+fn a_hover_notes_a_door_no_truck_reaches() {
+    const NOTE: &str = "no truck route to a border";
+    let mut town = GrowthScenario::starter_town();
+    register_mill(&mut town.core, "placed_mill", MILL_PROFILE);
+    let sawmill = register_mill(&mut town.core, "placed_sawmill", "sawmill_basic");
+    let noted = |town: &mut GrowthScenario, id: &str, (x, z): (f32, f32)| {
+        let core = &mut town.core;
+        let hover = core
+            .get_industry_building_placement_preview_internal(id, x, z)
+            .unwrap();
+        assert!(hover.preview.valid, "{:?}", hover.preview.rejection);
+        hover.warnings.iter().any(|note| note == NOTE)
+    };
+    lay_road(&mut town.core, &[(-900.0, 600.0), (-600.0, 600.0)], 1, 1);
+    let island = (-750.0, 608.0);
+    assert!(!noted(&mut town, MILL, island), "the tables are not of these roads");
+    town.run_days(1);
+    assert!(!noted(&mut town, MILL, SITE));
+    assert!(noted(&mut town, MILL, island) && noted(&mut town, &sawmill, island));
+    let handles = town.core.allocator.buildings.len();
+    town.core
+        .place_industry_building_internal(MILL, island.0, island.1)
+        .expect("a note refuses nothing");
+    assert_eq!(town.core.allocator.buildings.len(), handles + 1);
+    assert!(town.core.bulldoze_building(handles));
+
+    lay_road(&mut town.core, &[(-900.0, 600.0), (-900.0, 0.0)], 1, 1);
+    // a one-way way round from the trunk and back to it
+    let round = [(-500.0, 0.0), (-500.0, 300.0), (-250.0, 300.0), (-250.0, 200.0), (-400.0, 200.0), (-400.0, 0.0)];
+    lay_road(&mut town.core, &round, 1, 0);
+    town.run_days(1);
+    assert!(!noted(&mut town, MILL, island) && !noted(&mut town, &sawmill, island));
+    let sides = [(-375.0, 308.0), (-375.0, 292.0)];
+    assert_eq!(sides.map(|at| noted(&mut town, MILL, at)), [false, false]);
+    let far = sides.map(|at| noted(&mut town, &sawmill, at));
+    assert_eq!(far.iter().filter(|&&note| note).count(), 1, "{far:?}");
 }
 
 #[test]

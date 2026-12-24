@@ -227,6 +227,10 @@ pub struct ExportParams {
     /// Reference to an authored economy profile selected from the current economy catalog.
     #[serde(default)]
     pub economy_profile: Option<String>,
+    /// Whether the player places it and a private owner runs it (`ECON-66`); only `true` is
+    /// written.
+    #[serde(default)]
+    pub private_business: Option<bool>,
     /// Optional resource id extracted by this explicit industry building.
     #[serde(default)]
     pub extractor_resource: Option<String>,
@@ -388,6 +392,9 @@ fn build_asset_toml(p: &ExportParams) -> Result<String, String> {
             }
             if let Some(set) = non_empty_optional_string(&p.yard_set) {
                 out.push_str(&format!("yard_set = {}\n", toml_string(set)));
+            }
+            if p.private_business == Some(true) {
+                out.push_str("private_business = true\n");
             }
             if let Some(resource) = non_empty_optional_string(&p.extractor_resource) {
                 let area_mode =
@@ -861,13 +868,27 @@ fn validate_building_export_contract(params: &ExportParams) -> Result<(), String
             {
                 return Err("explicit buildings must not export zone_type or density".to_owned());
             }
-            if economy_profile.is_some()
+            if params.private_business == Some(true) {
+                // The manifest's own validation refuses the key beside an extractor, a field, a
+                // service class or an upgrade family.
+                let Some(id) = economy_profile else {
+                    return Err("placed industry requires economy_profile".to_owned());
+                };
+                let catalog = load_runtime_economy_catalog()?;
+                if !(catalog.profile_for_id(id))
+                    .is_some_and(|profile| profile.runtime_supported && profile.can_run_placed())
+                {
+                    return Err(format!(
+                        "economy_profile '{id}' is not a processor with workers, inputs, outputs and both timing profiles"
+                    ));
+                }
+            } else if economy_profile.is_some()
                 && extractor_resource.is_none()
                 && field_resource.is_none()
                 && !service_class.is_some_and(is_utility_service_class)
             {
                 return Err(
-                    "economy_profile requires an extractor, farm or utility building contract"
+                    "economy_profile requires an extractor, farm, placed industry or utility building contract"
                         .into(),
                 );
             }
@@ -1081,6 +1102,10 @@ pub(crate) fn manifest_document(pack_id: &str, m: &AssetManifest) -> serde_json:
         // only a building that names a set carries the key, so other documents stay as they were
         if let Some(set) = &b.yard_set {
             obj["yard_set"] = serde_json::json!(set);
+        }
+        // Only a placed business carries the key, so other documents stay as they were.
+        if b.private_business {
+            obj["private_business"] = serde_json::json!(true);
         }
         obj["extractor_resource"] = serde_json::json!(
             b.extractor
@@ -1947,6 +1972,60 @@ mod tests {
             !result.is_empty(),
             "expected validation error for zero lot cells"
         );
+    }
+
+    // `ECON-66`: the export writes and re-reads the placed business's key, only when it is set,
+    // and refuses it without a processor's profile or beside another role.
+    #[test]
+    fn a_placed_business_exports_its_key_on_a_processors_profile() {
+        let document = serde_json::json!({
+            "pack_id": "test-pack", "pack_name": "Test Pack", "pack_author": "Tester",
+            "asset_class": "building", "asset_id": "building.industrial.mill",
+            "display_name": "Mill", "placement_mode": "explicit", "private_business": true,
+            "lot_width_cells": 8, "lot_depth_cells": 7,
+            "economy_profile": "food_processor_basic",
+            "mesh_parts": one_mesh_part_json(),
+            "anchors": [{
+                "anchor_type": "entrance", "name": "main",
+                "position": [0.0, 0.0, 0.5], "forward": [0.0, 0.0, 1.0]
+            }]
+        });
+        let toml = |document: &serde_json::Value| {
+            let params = serde_json::from_value(document.clone()).unwrap();
+            validated_tomls(&params).map(|(asset, _)| asset)
+        };
+        let written = toml(&document).unwrap();
+        assert!(written.contains("private_business = true\n"), "{written}");
+        let manifest: AssetManifest = written.parse().unwrap();
+        assert!(manifest.building.as_ref().unwrap().private_business);
+        let mut reopened = manifest_document("test-pack", &manifest);
+        // the pack's own fields are read from its manifest
+        for key in ["pack_name", "pack_author"] {
+            reopened[key] = document[key].clone();
+        }
+        assert_eq!(reopened["private_business"], true);
+        assert_eq!(toml(&reopened).unwrap(), written);
+
+        let with = |key: &str, value: serde_json::Value| {
+            let mut changed = document.clone();
+            changed[key] = value;
+            toml(&changed).unwrap_err()
+        };
+        let null = serde_json::Value::Null;
+        assert!(with("economy_profile", null).contains("requires economy_profile"));
+        for profile in ["grocery_basic", "coal_mine_basic", "no_such_profile"] {
+            let error = with("economy_profile", serde_json::json!(profile));
+            assert!(error.contains("is not a processor"), "{profile}: {error}");
+        }
+        let error = with("service_class", serde_json::json!("fire"));
+        assert!(error.contains("private_business requires"), "{error}");
+        let error = with("private_business", serde_json::json!(false));
+        assert!(error.contains("economy_profile requires"), "{error}");
+        let mut plain = document.clone();
+        for key in ["private_business", "economy_profile"] {
+            plain[key] = serde_json::Value::Null;
+        }
+        assert!(!toml(&plain).unwrap().contains("private_business"));
     }
 
     #[test]

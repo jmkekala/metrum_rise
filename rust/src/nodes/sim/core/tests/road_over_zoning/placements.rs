@@ -22,16 +22,20 @@ struct Assets {
     mine: String,
 }
 
-fn register_assets(core: &mut SimCore) -> Assets {
-    use crate::assets::asset::{BuildingExtractorData, BuildingFieldData};
-    let lot = register_lot(core);
-    // Coal under the whole street: a mine's area needs a deposit (`ECON-51`).
+// Coal under the whole street: a mine's area needs a deposit (`ECON-51`).
+fn paint_coal(core: &mut SimCore) {
     assert!(core.paint_world_deposit_internal(
         crate::simulation::resources::DepositKind::Coal,
         Vector2::ZERO,
         600.0,
         100.0,
     ));
+}
+
+fn register_assets(core: &mut SimCore) -> Assets {
+    use crate::assets::asset::{BuildingExtractorData, BuildingFieldData};
+    let lot = register_lot(core);
+    paint_coal(core);
     let farm = register_test_asset(&mut core.allocator, "zone11_farm", ZoneType::Industrial);
     let mut manifest = core.allocator.registry.get(&farm).unwrap().manifest.clone();
     let building = manifest.building.as_mut().unwrap();
@@ -367,6 +371,7 @@ fn record_placement_demolition_fixture() {
         .expect("METRUM_PLACEMENT_DEMOLITION_FIXTURE: path of the fixture save to write");
     let (mut core, houses) = street_with_frozen_parcel_houses();
     let lot = register_lot(&mut core);
+    paint_coal(&mut core);
     let hover = core
         .get_service_building_placement_preview_internal(&lot, 0.0, -30.0)
         .unwrap();

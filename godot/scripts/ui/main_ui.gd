@@ -852,7 +852,9 @@ func _rebuild_industry_asset_menu() -> void:
 		var asset_id := str(asset.get("asset_id", ""))
 		if asset_id.is_empty():
 			continue
-		var button := AssetPanel.asset_tile(asset, str(asset.get("area_kind", "")))
+		# A placed business draws no area and shows the industry icon.
+		var area_kind := str(asset.get("area_kind", ""))
+		var button := AssetPanel.asset_tile(asset, "industry" if area_kind == "none" else area_kind)
 		button.pressed.connect(func(): _select_industry_asset(asset_id))
 		industry_asset_menu.add_child(button)
 		_industry_asset_buttons[asset_id] = button

@@ -463,6 +463,19 @@ impl EconomyProfileRuntime {
         zone == ZoneType::None && self.kind == EconomyProfileRuntimeKind::Processor
     }
 
+    /// Whether an asset the player places may bind this profile as a private business
+    /// (`ECON-66`): a processor that hires, buys and sells, with both timing profiles, since
+    /// without a zone nothing stands in for one it leaves out (no truck would be sent and no
+    /// shift would start). O(1).
+    pub(crate) fn can_run_placed(&self) -> bool {
+        self.kind == EconomyProfileRuntimeKind::Processor
+            && self.worker_capacity > 0
+            && !self.inputs.is_empty()
+            && !self.outputs.is_empty()
+            && self.freight_timing_profile.is_some()
+            && self.work_schedule_profile.is_some()
+    }
+
     /// The zone whose property tax a business of this profile in `zone` reckons with: a placed
     /// processor's is a factory's ([`Self::runs_placed`]), any other building's its own. O(1).
     pub(crate) fn property_tax_zone(&self, zone: ZoneType) -> ZoneType {

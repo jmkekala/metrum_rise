@@ -47,6 +47,11 @@ metrum-asset <command> <asset folder> [arguments] [--json] [--dry-run] [--check]
   set-lot WIDTH DEPTH                     lot size in 10 m cells
   copy-asset NEW_ID [--name DISPLAY]      copy the folder to a new asset id
   asset-set FAMILY                        the upgrade family (asset_set); '' for none
+  set-type TYPE [--profile P] [--service S]
+                                          the editor's type change: residential, commercial,
+                                          industrial, extractor, farm, placed_industry, service
+                                          (--service: its subtype) or explicit, its other fields
+                                          cleared; --profile: the economy profile it then runs on
   setback SURFACE on|off                  mark or unmark a setback drive or walk
   material SURFACE MATERIAL               asphalt, concrete or a planting kind
   yard-hedge low|medium|tall|none [EDGE]...
@@ -561,6 +566,13 @@ fn edit(asset: &mut Asset, command: &str, rest: &[String], args: &Args) -> Resul
             let r = Rest(rest, "asset-set <asset> FAMILY");
             r.exactly(1)?;
             ops::set_asset_set(asset, r.text(0)?)
+        }
+        "set-type" => {
+            args.known(&["--profile", "--service"])?;
+            let r = Rest(rest, "set-type <asset> TYPE [--profile P] [--service S]");
+            r.exactly(1)?;
+            let service = args.value("--service").unwrap_or_default();
+            ops::set_type(asset, r.text(0)?, service, args.value("--profile"))
         }
         "setback" => {
             let r = Rest(rest, "setback <asset> SURFACE on|off");

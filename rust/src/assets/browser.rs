@@ -48,6 +48,8 @@ pub(crate) enum BrowserGroup<'a> {
     Extractor(&'a str),
     /// An explicit building growing the named resource on a field.
     Field(&'a str),
+    /// A processor the player places and a private owner runs (`private_business`, `ECON-66`).
+    PlacedIndustry,
     /// An explicit building with no service class, extractor or field.
     OtherBuilding,
     /// A prop, by its authored content-browser category.
@@ -89,6 +91,9 @@ impl<'a> BrowserGroup<'a> {
                 Self::zoned(zone, building.density_key().unwrap_or("low"))
             }
             PlacementMode::Explicit => {
+                if building.private_business {
+                    return Self::PlacedIndustry;
+                }
                 if let Some(resource) = building
                     .extractor
                     .as_ref()
@@ -146,6 +151,7 @@ impl<'a> BrowserGroup<'a> {
             Self::Parking => "Parking lots".to_owned(),
             Self::Extractor(resource) => format!("Resource extractor · {resource}"),
             Self::Field(resource) => format!("Farm · {resource}"),
+            Self::PlacedIndustry => "Placed industry".to_owned(),
             Self::OtherBuilding => "Other explicit buildings".to_owned(),
             Self::Prop("") => "Props".to_owned(),
             Self::Prop(category) => format!("Props · {category}"),
@@ -168,6 +174,7 @@ impl<'a> BrowserGroup<'a> {
             Self::Service { .. } | Self::Parking => "service",
             Self::Extractor(_) => "extractor",
             Self::Field(_) => "farm",
+            Self::PlacedIndustry => "placed_industry",
             Self::OtherBuilding => "explicit",
             Self::Prop(_) | Self::Vehicle | Self::Character | Self::Other => "",
         }
@@ -402,8 +409,8 @@ fn group_rows<'a>(
 
 /// The groups the game names without any asset existing, in group order and without
 /// repeats: each zoning profile's zone and density (`zoned`), the service subtypes with
-/// gameplay (`services`, see [`executable_services`]), parking lots, and each resource an
-/// executable extractor or field profile produces. Other explicit buildings, props, vehicles and
+/// gameplay (`services`, see [`executable_services`]), parking lots, placed industry, and each
+/// resource an executable extractor or field profile produces. Other explicit buildings, props, vehicles and
 /// characters have no such list.
 pub(crate) fn catalogue_groups<'a>(
     zoned: impl IntoIterator<Item = (ZoneClass, &'a str)>,
@@ -415,7 +422,7 @@ pub(crate) fn catalogue_groups<'a>(
         .into_iter()
         .map(|(zone, density)| BrowserGroup::zoned(zone, density))
         .chain(services.into_iter().map(BrowserGroup::service))
-        .chain([BrowserGroup::Parking])
+        .chain([BrowserGroup::Parking, BrowserGroup::PlacedIndustry])
         .chain(extractor_resources.into_iter().map(BrowserGroup::Extractor))
         .chain(field_resources.into_iter().map(BrowserGroup::Field))
         .collect();
@@ -632,6 +639,14 @@ forward = [0.0, 0.0, 1.0]
                     "economy_profile = \"coal_mine_basic\"\n[building.extractor]\nresource = \"coal\"\narea_mode = \"player_polygon\"",
                 ),
             ),
+            (
+                "base",
+                explicit(
+                    "b.mill",
+                    "Mill",
+                    "economy_profile = \"food_processor_basic\"\nprivate_business = true",
+                ),
+            ),
             // The id says commercial; the manifest says residential, and the manifest wins.
             (
                 "base",
@@ -662,6 +677,7 @@ forward = [0.0, 0.0, 1.0]
                         "Service · Fire",
                         "Parking lots",
                         "Resource extractor · coal",
+                        "Placed industry",
                         "Other explicit buildings",
                     ]
                     .map(str::to_owned)
@@ -671,6 +687,8 @@ forward = [0.0, 0.0, 1.0]
         );
         let station = BrowserGroup::of(&registry.get("base:b.station").unwrap().manifest);
         assert_eq!(station.creation_type(), "service");
+        let mill = BrowserGroup::of(&registry.get("base:b.mill").unwrap().manifest);
+        assert_eq!(mill.creation_type(), "placed_industry");
         let flat = BrowserGroup::of(
             &registry
                 .get("base:building.commercial.flat")

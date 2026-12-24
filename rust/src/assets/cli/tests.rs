@@ -690,3 +690,33 @@ fn check_of_a_yard_prop_blocks_an_invalid_block() {
     assert!(text.contains("[prop.yard] variants"), "{text}");
     let _ = std::fs::remove_dir_all(&root);
 }
+
+// `ECON-66`: the editor's type change, with the profile the type needs bound in the same edit.
+#[test]
+fn a_building_becomes_placed_industry_and_back() {
+    let fixture = Fixture::new("set-type");
+    let before = fixture.manifest();
+    let refusal = fixture.run(&["set-type", "placed_industry"]).unwrap_err();
+    assert!(refusal.contains("requires economy_profile"), "{refusal}");
+    let refusal = fixture.run(&["set-type", "mill"]).unwrap_err();
+    assert!(refusal.contains("Unsupported building authoring type"), "{refusal}");
+    assert_eq!(fixture.manifest(), before);
+    let mill = ["set-type", "placed_industry", "--profile", "food_processor_basic"];
+    fixture.run(&mill).unwrap();
+    let manifest = fixture.manifest();
+    for line in [
+        "placement_mode = \"explicit\"\n",
+        "economy_profile = \"food_processor_basic\"\n",
+        "private_business = true\n",
+    ] {
+        assert!(manifest.contains(line), "{manifest}");
+    }
+    assert!(!manifest.contains("zone_type") && !manifest.contains("household_capacity"));
+    assert_eq!(fixture.run(&["round-trip"]).unwrap().1, 0);
+    // the kind again changes nothing but the profile it names
+    fixture.run(&mill).unwrap();
+    assert_eq!(fixture.manifest(), manifest);
+    fixture.run(&["set-type", "service", "--service", "parks"]).unwrap();
+    assert!(fixture.manifest().contains("service_class = \"parks\"\n"));
+    assert!(!fixture.manifest().contains("private_business"));
+}
