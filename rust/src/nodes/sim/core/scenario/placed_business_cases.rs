@@ -448,6 +448,76 @@ fn a_hover_notes_more_jobs_than_people_without_work() {
     assert!(!refused.preview.valid && refused.warnings.is_empty());
 }
 
+// A road of the given lanes through `points`, joined to what it meets.
+fn lay_road(core: &mut SimCore, points: &[(f32, f32)], fwd_lanes: i32, bkw_lanes: i32) {
+    let outcome = core.commit_road(
+        RoadCommitRequest {
+            points: (points.iter())
+                .map(|&(x, z)| Vector3::new(x, 0.0, z))
+                .collect(),
+            fwd_lanes,
+            bkw_lanes,
+            snap_to_existing_roads: true,
+            profile: crate::simulation::network::road_edit::RoadProfile::FollowGround,
+            median: None,
+            parking: crate::simulation::network::graph::RoadParking::NONE,
+            attributes: crate::simulation::network::road_types::RoadAttributes::DEFAULT,
+            preview: None,
+        },
+        Instant::now(),
+        Default::default(),
+    );
+    assert!(outcome.rejection_reason.is_empty(), "{}", outcome.rejection_reason);
+    // The parcel book's job is finished outside the pool, as the frame does.
+    if let Some(completion) = core.parcel_book_completion() {
+        completion.wait();
+    }
+    core.finalize_network_render_products();
+}
+
+// The note names a door no truck from a border reaches: a street of its own, until it is joined
+// to the town's; and on a one-way road the lot across the lanes, for a profile whose goods go by
+// truck and trailer, which never crosses a lane to a door (`PARK-49`), and for no other. While the
+// border tables are not of the present roads the hover notes nothing and sweeps nothing.
+#[test]
+fn a_hover_notes_a_door_no_truck_reaches() {
+    const NOTE: &str = "no truck route to a border";
+    let mut town = GrowthScenario::starter_town();
+    register_mill(&mut town.core, "placed_mill", MILL_PROFILE);
+    let sawmill = register_mill(&mut town.core, "placed_sawmill", "sawmill_basic");
+    let noted = |town: &mut GrowthScenario, id: &str, (x, z): (f32, f32)| {
+        let core = &mut town.core;
+        let hover = core
+            .get_industry_building_placement_preview_internal(id, x, z)
+            .unwrap();
+        assert!(hover.preview.valid, "{:?}", hover.preview.rejection);
+        hover.warnings.iter().any(|note| note == NOTE)
+    };
+    lay_road(&mut town.core, &[(-900.0, 600.0), (-600.0, 600.0)], 1, 1);
+    let island = (-750.0, 608.0);
+    assert!(!noted(&mut town, MILL, island), "the tables are not of these roads");
+    town.run_days(1);
+    assert!(!noted(&mut town, MILL, SITE));
+    assert!(noted(&mut town, MILL, island) && noted(&mut town, &sawmill, island));
+    let handles = town.core.allocator.buildings.len();
+    town.core
+        .place_industry_building_internal(MILL, island.0, island.1)
+        .expect("a note refuses nothing");
+    assert_eq!(town.core.allocator.buildings.len(), handles + 1);
+    assert!(town.core.bulldoze_building(handles));
+
+    lay_road(&mut town.core, &[(-900.0, 600.0), (-900.0, 0.0)], 1, 1);
+    // a one-way way round from the trunk and back to it
+    let round = [(-500.0, 0.0), (-500.0, 300.0), (-250.0, 300.0), (-250.0, 200.0), (-400.0, 200.0), (-400.0, 0.0)];
+    lay_road(&mut town.core, &round, 1, 0);
+    town.run_days(1);
+    assert!(!noted(&mut town, MILL, island) && !noted(&mut town, &sawmill, island));
+    let sides = [(-375.0, 308.0), (-375.0, 292.0)];
+    assert_eq!(sides.map(|at| noted(&mut town, MILL, at)), [false, false]);
+    let far = sides.map(|at| noted(&mut town, &sawmill, at));
+    assert_eq!(far.iter().filter(|&&note| note).count(), 1, "{far:?}");
+}
+
 #[test]
 fn growth_never_offers_a_placed_processor() {
     use crate::assets::ZoneClass;

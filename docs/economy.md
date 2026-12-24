@@ -411,9 +411,16 @@ keeps 2 kg of its own output for upkeep. A profile without a matching asset cann
     services': 2,500 a lot cell, paid once by the city when it is placed and not returned
     (8 x 7 cells 140,000, 12 x 7 cells 210,000). The firm's equity is its owner's.
   - The hover of every explicit building carries `warnings`, short notes on what the place lacks
-    that refuse nothing. Built: "N jobs, M people without work", while the last admission pass
-    found fewer people without work than the profile has workers (O(1), a kept count).
-    Not built: "no truck route to a border" (`ECON-66`, the roadmap row says why).
+    that refuse nothing. "N jobs, M people without work", while the last admission pass found
+    fewer people without work than the profile has workers (O(1), a kept count). "no truck route
+    to a border", for a profile that buys or sells goods, when no truck from a border reaches the
+    door by the border tables freight quotes read. The quote reads the door's lanes on both sides
+    of the road; the note reads the near lane alone when any of the profile's goods go by truck
+    and trailer, which never crosses a lane to a door
+    ([`traffic.md`](traffic.md), `PARK-49`). O(ports + lanes at the door), no sweep.
+    - Limit: the route note is silent while the border tables are not of the present roads. The
+      hourly planning prepares them, so it says nothing from a road edit to the next planning
+      slot, and never while the game stays paused after one.
 - **Missing asset:** the building becomes a *broken asset*: placement is preserved, it takes no
   part in the economy, and it recovers if the pack returns.
 - **Missing profile:** the building becomes *economy-broken*: it stays visible but inert, and

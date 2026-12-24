@@ -624,6 +624,34 @@ impl BuildingAllocator {
         )
     }
 
+    /// The entrance an explicit building would have at `preview`'s pose, as the placed one's is
+    /// derived; for `near_side` from its near lane alone, as a truck and trailer uses it
+    /// (`PARK-49`). `None` for an asset not registered. O(anchors + lanes at the frontage).
+    pub(crate) fn explicit_site_entrance(
+        &self,
+        asset_id: &str,
+        preview: &super::placement::ExplicitServicePlacementPreview,
+        near_side: bool,
+        graph: &RegionGraph,
+        lanes: &LaneSystem,
+    ) -> Option<BuildingEntrance> {
+        let site = Site::of_asset(self.registry.get(asset_id)?);
+        let mut entrance = Self::derive_site_entrance(
+            preview.center_2d,
+            preview.facing_dir,
+            preview.edge_idx,
+            preview.side,
+            Some(&site),
+            graph,
+            lanes,
+        );
+        if near_side {
+            entrance.vehicle_frontage_access = VehicleFrontageAccess::SameSideOnly;
+            Self::refresh_entrance_lanes(&mut entrance, graph, lanes);
+        }
+        Some(entrance)
+    }
+
     /// Uses the placement transform and actual asset door without allocating a temporary building.
     /// Work is bounded by the candidate asset's anchors and its frontage lane geometry.
     pub(crate) fn demand_site_entrance(

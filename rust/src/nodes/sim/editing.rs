@@ -2222,7 +2222,7 @@ impl SimCore {
         )?;
         let take = taken.filter(|_| preview.valid).unwrap_or_default();
         let warnings = if preview.valid {
-            self.explicit_placement_warnings(asset_id)
+            self.explicit_placement_warnings(asset_id, &preview)
         } else {
             Vec::new()
         };
@@ -2246,9 +2246,16 @@ impl SimCore {
             })
     }
 
-    // The notes under an explicit building's price (`ECON-66`): its profile's jobs when the last
-    // admission pass found fewer people without work. O(1).
-    fn explicit_placement_warnings(&self, asset_id: &str) -> Vec<String> {
+    // The notes under an explicit building's price (`ECON-66`): no way for the trucks of a profile
+    // that buys or sells from a border to its door, by the near lane alone when it ships anything
+    // by truck and trailer, and nothing while the border tables are not of the present roads; and
+    // its profile's jobs when the last admission pass found fewer people without work.
+    // O(the profile's ports + lanes at the frontage).
+    fn explicit_placement_warnings(
+        &self,
+        asset_id: &str,
+        preview: &ExplicitServicePlacementPreview,
+    ) -> Vec<String> {
         let mut warnings = Vec::new();
         let registry = &self.allocator.registry;
         let Some(profile) = (registry.get(asset_id))
@@ -2257,6 +2264,31 @@ impl SimCore {
         else {
             return warnings;
         };
+        let catalog = self.demand.runtime_catalog();
+        let mut goods = (profile.inputs.iter().map(|port| port.resource_runtime_id))
+            .chain(profile.outputs.iter().map(|port| port.resource_runtime_id))
+            .peekable();
+        if goods.peek().is_some() {
+            let near_side = goods.any(|resource| catalog.ships_by_combination(resource));
+            let route = (self.allocator)
+                .explicit_site_entrance(
+                    asset_id,
+                    preview,
+                    near_side,
+                    &self.region_graph,
+                    &self.transit_network.lane_system,
+                )
+                .and_then(|door| {
+                    (self.logistics).prepared_border_route(
+                        &door,
+                        &self.transit_network,
+                        &self.region_graph,
+                    )
+                });
+            if route == Some(false) {
+                warnings.push("no truck route to a border".to_owned());
+            }
+        }
         let jobs = profile.worker_capacity;
         let unemployed = (self.demand.last_admission_debug_summary()).existing_unemployed_member_count;
         if unemployed < jobs {

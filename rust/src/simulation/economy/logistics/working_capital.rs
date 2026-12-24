@@ -237,6 +237,26 @@ impl ShipmentSystem {
             })
     }
 
+    /// Whether a truck from a border reaches a proposed door, by the border tables the economy last
+    /// prepared; `None` while those are not of the present roads (after a road edit, until the
+    /// next planning slot prepares them). O(lanes at the door), no sweep and no allocation.
+    pub(crate) fn prepared_border_route(
+        &self,
+        entrance: &BuildingEntrance,
+        network: &TransitNetwork,
+        graph: &RegionGraph,
+    ) -> Option<bool> {
+        let cch = &network.cch_graph;
+        (self.freight_route_cache_cch_generation == cch.build_generation
+            && self.freight_route_cache_metric_revision == cch.metric_revision
+            && self.freight_route_cache.border_minimum_prepared(graph))
+        .then(|| {
+            (self.freight_route_cache)
+                .prepared_minimum_border_eta(entrance, network, graph)
+                .is_some()
+        })
+    }
+
     /// Quotes the reachable outside route used by actual freight dispatch, using its cached
     /// border sweeps. Their exact minima cost O(N*K) once per routing/border revision for N
     /// road nodes and K borders. Warm work is O(B), parallel across buildings.

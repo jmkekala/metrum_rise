@@ -444,6 +444,8 @@ impl BuildingAllocator {
             center_2d: placement.center_2d,
             support_height_m: placement.support_height_m,
             facing_dir: placement.facing_dir,
+            edge_idx: placement.edge_idx,
+            side: placement.side,
             valid: rejection.is_none(),
             rejection,
         })
@@ -2097,6 +2099,10 @@ pub(crate) struct ExplicitServicePlacementPreview {
     pub(crate) support_height_m: f32,
     /// Unit vector pointing from the candidate frontage toward the road.
     pub(crate) facing_dir: Vector2,
+    /// Road edge the lot fronts.
+    pub(crate) edge_idx: usize,
+    /// Side of that edge the lot stands on, -1 or 1.
+    pub(crate) side: i8,
     /// True when the preview can be committed without changing its current placement.
     pub(crate) valid: bool,
     /// Rejection reason for snapable previews that cannot be committed.
