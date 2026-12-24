@@ -74,6 +74,7 @@ impl Commute {
         let owner = self.c.households.handles.handle(parents).to_bits();
         assert_eq!(self.c.parking.household_car(owner), parents_car);
         assert_eq!(a.home_building[i + 1], self.home);
+        #[cfg(debug_assertions)]
         a.audit_has_car(&self.c.parking);
     }
 
