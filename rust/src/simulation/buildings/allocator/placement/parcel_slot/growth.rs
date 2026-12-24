@@ -57,6 +57,8 @@
 //! minute the book's trial decides (`ParcelBook::add_built_lot`): a refused lot is resolved
 //! again on the whole plot.
 
+mod kept;
+
 use crate::simulation::zoning::ZoningProfileRegistry;
 use super::super::super::geometry::frontage_side_offset_m;
 use super::{
@@ -94,6 +96,8 @@ use crate::simulation::parcels::types::{Block, SplitMethod};
 use crate::simulation::terrain::TerrainSystem;
 use crate::simulation::zoning::{ZoneType};
 use godot::prelude::Vector2;
+use kept::KeptScans;
+pub(crate) use kept::KeptBlockScans;
 use rayon::prelude::*;
 use std::collections::BTreeMap;
 
@@ -305,13 +309,40 @@ struct Scratch {
     // per free parcel of the block: 0 not offered, 1 offered and unresolved, 2 resolved (a
     // candidate of its own, a member of a joined plot's, or no asset to try)
     state: Vec<u8>,
-    // the asset id of the placement being tried
-    asset: String,
+    // the asset id of the placement being tried, and what its solves read
+    solves: Solves,
     // the lot function's buffers (a lot at a landing)
     lot: LotScratch,
     // per free parcel of the block, on a land use that takes turns: the best asset for its land
     // so far, alone or on the joined plot it names
     turns: Vec<Option<Turn>>,
+}
+
+// The asset id of the placement being tried, its buffer reused, and the interval that holds every
+// one the neighbour band of a site solve started from (`prepare_site_support_cached`).
+struct Solves {
+    asset: String,
+    starts: (f32, f32),
+    // the corners of the lots and pads tried: the kept scans' premise that they lie in the
+    // block's free parcels
+    #[cfg(test)]
+    tried: Vec<Vector2>,
+}
+
+impl Solves {
+    // The interval of no solve.
+    const NONE: (f32, f32) = (f32::INFINITY, f32::NEG_INFINITY);
+}
+
+impl Default for Solves {
+    fn default() -> Self {
+        Self {
+            asset: String::new(),
+            starts: Self::NONE,
+            #[cfg(test)]
+            tried: Vec::new(),
+        }
+    }
 }
 
 // The best asset found for a land so far: its place among the profile's candidates, its
@@ -343,7 +374,14 @@ impl BuildingAllocator {
     /// road edge, side and place along it of its attachment, so it sorts with the cell lots'.
     /// Writes nothing: the site solves go to the shared feasibility cache, as the lots' do.
     ///
-    /// Bound: `O(F x N + J)` placements for the `F` free parcels of the painted blocks, the `N`
+    /// A block's candidates are kept between hours and scanned again only when what its scan
+    /// reads moved (`PERF-46`, module [`kept`]); the second value is whether any block's
+    /// moved, came or went since this scan's last. The result does not depend on what was kept:
+    /// each candidate's sort key is a total order over the land.
+    ///
+    /// Bound with nothing moved: `O(B log B + C)` for the `B` painted blocks and `C` candidates,
+    /// allocating the merged list alone. For the blocks scanned: `O(F x N + J)` placements for
+    /// the `F` free parcels of those blocks, the `N`
     /// distinct needs of their land uses' assets and the `J` joined plots walked (per block and
     /// distinct need, for the needs that fit no single free parcel, every plot of its order,
     /// each placed once: one lot function and at most two poses, and the walk's sort by land
@@ -365,9 +403,10 @@ impl BuildingAllocator {
         environment: BuildingSiteEnvironment<'_>,
         assets_by_profile: &BTreeMap<u16, SpawnProfileAssetCandidates>,
         only: Option<ZoneType>,
-    ) -> DemandSpawnCandidateSortBuckets {
+    ) -> (DemandSpawnCandidateSortBuckets, bool) {
         if book.painted_block_count() == 0 {
-            return DemandSpawnCandidateSortBuckets::default();
+            self.kept_scans.clear();
+            return (DemandSpawnCandidateSortBuckets::default(), true);
         }
         let table = self.use_assets(profiles, catalog, priorities, assets_by_profile, only);
         let total = table
@@ -375,17 +414,20 @@ impl BuildingAllocator {
             .flatten()
             .map(|u| u.assets.len())
             .sum::<usize>();
-        let keys: Vec<u64> = (book.painted_blocks())
-            .filter(|(_, entry)| {
+        let blocks: Vec<(u64, u64)> = (book.painted_blocks_stamped())
+            .filter(|(_, entry, _)| {
                 let free = &entry.cut.land_use[..entry.cut.free as usize];
                 free.iter()
                     .flatten()
                     .any(|u| table[u.id() as usize].is_some())
             })
-            .map(|(key, _)| key)
+            .map(|(key, _, stamp)| (key, stamp))
             .collect();
-        let scan = |(mut out, mut scratch): (DemandSpawnCandidateSortBuckets, Scratch),
-                    &key: &u64| {
+        let scan = |s: &mut Scratch, key: u64| {
+            let mut found = DemandSpawnCandidateSortBuckets::default();
+            s.solves.starts = Solves::NONE;
+            #[cfg(test)]
+            s.solves.tried.clear();
             self.scan_block(
                 key,
                 book,
@@ -395,31 +437,65 @@ impl BuildingAllocator {
                 graph,
                 environment,
                 assets_by_profile,
-                &mut scratch,
-                &mut out,
+                s,
+                &mut found,
             );
-            (out, scratch)
+            #[cfg(test)]
+            kept::assert_in_parcels(book, key, &s.solves.tried);
+            (found, s.solves.starts)
         };
-        crate::thread_pools::install(|| {
-            keys.par_iter()
-                .fold(
-                    || {
-                        (
-                            DemandSpawnCandidateSortBuckets::default(),
-                            Scratch::default(),
-                        )
-                    },
-                    scan,
-                )
-                .map(|(out, _)| out)
-                .reduce(
-                    DemandSpawnCandidateSortBuckets::default,
-                    |mut left, right| {
-                        left.extend(right);
-                        left
-                    },
-                )
-        })
+        // A stale road surface or site list refuses solves that stand a moment later: nothing
+        // is kept of such a scan, and what is kept waits for the next.
+        let keeps =
+            environment.road_surface.is_current() && self.building_sites.len() == self.buildings.len();
+        let mut kept = if keeps {
+            self.kept_scans.take()
+        } else {
+            KeptScans::default()
+        };
+        kept.follow(self, book, graph, environment, zone_cell_m);
+        let held = kept.scan_of(only, &table, assets_by_profile);
+        let stale: Vec<(u64, u64)> = (blocks.iter().copied())
+            .filter(|&(key, stamp)| !held.holds(key, stamp, book.built().releases(key)))
+            .collect();
+        // Test builds: every kept block equals its scan made now.
+        #[cfg(test)]
+        if crate::debug::work::city_checks() {
+            crate::thread_pools::install(|| {
+                (blocks.par_iter())
+                    .filter(|block| stale.binary_search(block).is_err())
+                    .for_each_init(Scratch::default, |s, &(key, _)| {
+                        let (found, starts) = scan(s, key);
+                        held.assert_equals(key, &found, starts);
+                    });
+            });
+        }
+        let mut moved = !stale.is_empty();
+        if moved {
+            let fresh: Vec<_> = crate::thread_pools::install(|| {
+                (stale.par_iter())
+                    .map_init(Scratch::default, |s, &(key, _)| scan(s, key))
+                    .collect()
+            });
+            for (&(key, stamp), (found, starts)) in stale.iter().zip(fresh) {
+                held.keep(key, stamp, book.built().releases(key), found, starts);
+            }
+        }
+        moved |= held.keep_only(&blocks);
+        let out = held.merged();
+        #[cfg(test)]
+        self.kept_scans.count(stale.len());
+        crate::debug_log!(
+            "spawn",
+            "parcel_scan only={:?} blocks={} scanned={}",
+            only,
+            blocks.len(),
+            stale.len(),
+        );
+        if keeps {
+            self.kept_scans.put(kept);
+        }
+        (out, moved)
     }
 
     // The scan's table of land uses, by land use id: `None` for a land use of another zone.
@@ -447,7 +523,7 @@ impl BuildingAllocator {
                 continue;
             };
             let candidates = assets_by_profile.get(&profile);
-            let assets: Vec<(usize, ParcelNeed<'_>, usize)> = (candidates.into_iter())
+            let mut assets: Vec<(usize, ParcelNeed<'_>, usize)> = (candidates.into_iter())
                 .flat_map(|c| c.candidates.iter().enumerate())
                 .filter(|(_, c)| !c.params.retired_corner_side)
                 .filter_map(|(i, c)| {
@@ -460,6 +536,16 @@ impl BuildingAllocator {
                     Some((i, need, priority))
                 })
                 .collect();
+            // Only the order of the priorities is read: their dense ranks, so a kept block
+            // stands while the order does (`PERF-46`).
+            if zone_type == ZoneType::Commercial {
+                let mut ranks: Vec<usize> = assets.iter().map(|a| a.2).collect();
+                ranks.sort_unstable();
+                ranks.dedup();
+                for asset in &mut assets {
+                    asset.2 = ranks.partition_point(|&p| p < asset.2);
+                }
+            }
             let n = assets.len();
             table[use_.id() as usize] = Some(UseAssets {
                 profile,
@@ -584,7 +670,7 @@ impl BuildingAllocator {
                     (&need, &pose),
                     graph,
                     environment,
-                    &mut s.asset,
+                    &mut s.solves,
                     &mut best,
                 );
             }
@@ -653,7 +739,7 @@ impl BuildingAllocator {
                     };
                     let placed = (&need, pose);
                     let stands =
-                        self.stand_parcel_asset(&tried, ci, placed, graph, environment, &mut s.asset);
+                        self.stand_parcel_asset(&tried, ci, placed, graph, environment, &mut s.solves);
                     let Some(sort_key) = stands else {
                         // refused by the site solve: the next plot
                         continue;
@@ -743,7 +829,7 @@ impl BuildingAllocator {
                 let before = best.map(|b| b.0);
                 let placed = (&need, pose);
                 self.try_parcel_asset(
-                    &tried, ci, priority, placed, graph, environment, &mut s.asset, &mut best,
+                    &tried, ci, priority, placed, graph, environment, &mut s.solves, &mut best,
                 );
                 if best.map(|b| b.0) != before {
                     *turn = best.map(|best| (best, Some((at as u32, j))));
@@ -781,7 +867,7 @@ impl BuildingAllocator {
         placed: (&ParcelNeed<'_>, &ParcelPose),
         graph: &RegionGraph,
         environment: BuildingSiteEnvironment<'_>,
-        asset: &mut String,
+        solves: &mut Solves,
         best: &mut Option<Best>,
     ) {
         if best.is_some_and(|(b, p, _)| {
@@ -790,7 +876,7 @@ impl BuildingAllocator {
             return;
         }
         if let Some(sort_key) =
-            self.stand_parcel_asset(tried, ci, placed, graph, environment, asset)
+            self.stand_parcel_asset(tried, ci, placed, graph, environment, solves)
         {
             *best = Some((ci, priority, sort_key));
         }
@@ -800,7 +886,7 @@ impl BuildingAllocator {
     // and the cached site solve, its sort key when it does. A house climbs its plot's ladder
     // (`climb`, `docs/parcels.md` section 21.18): a rung the slope refuses tries the next, at
     // most `LADDER_RUNGS`; on ground the first rung passes, nothing more than before. The asset
-    // id is written into `asset`, which is reused: nothing is allocated here once it has grown.
+    // id is written into `solves`, which is reused: nothing is allocated here once it has grown.
     fn stand_parcel_asset(
         &self,
         tried: &Tried<'_>,
@@ -808,9 +894,10 @@ impl BuildingAllocator {
         (need, pose): (&ParcelNeed<'_>, &ParcelPose),
         graph: &RegionGraph,
         environment: BuildingSiteEnvironment<'_>,
-        asset: &mut String,
+        solves: &mut Solves,
     ) -> Option<DemandSpawnCandidateSortKey> {
         let candidate = &tried.candidates.candidates[ci];
+        let asset = &mut solves.asset;
         asset.clear();
         asset.push_str(&candidate.qualified_id);
         let mut pose = *pose;
@@ -824,8 +911,10 @@ impl BuildingAllocator {
                 |p: ResolvedPlacement| p.asset_id,
             );
             let at = placement.insert(parcel_placement(id, tried, candidate, pose, graph));
+            #[cfg(test)]
+            self.note_tried(at, &mut solves.tried);
             self.check_parcel_placement(at, graph)?;
-            (self.prepare_site_support_cached(at, graph, environment))
+            (self.prepare_site_support_cached(at, graph, environment, &mut solves.starts))
                 .map_err(ParcelSlotRejection::Site)
         })
         .is_ok();
@@ -975,7 +1064,7 @@ impl BuildingAllocator {
         let block = book.block(found.block)?;
         let mut scratch = RectScratch::default();
         let mut lot = LotScratch::default();
-        let mut asset = String::new();
+        let mut solves = Solves::default();
         let mut best = None;
         for (ci, candidate) in candidates.candidates.iter().enumerate() {
             let id = candidate.qualified_id.as_str();
@@ -1013,7 +1102,7 @@ impl BuildingAllocator {
                 (&need, &pose),
                 graph,
                 environment,
-                &mut asset,
+                &mut solves,
                 &mut best,
             );
         }

@@ -138,7 +138,7 @@ impl DemandBuildingActionPlan {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct DemandSpawnCandidate {
     pub(crate) action: DemandSpawnAction,
 }

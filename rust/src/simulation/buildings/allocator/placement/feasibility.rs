@@ -248,11 +248,14 @@ impl Clone for SiteFeasibilityCache {
 }
 
 impl BuildingAllocator {
+    // `starts` is widened to hold the interval the solve's neighbour band started from, when it
+    // read one, whatever the verdict: what a standing pad must narrow to change it (`PERF-46`).
     pub(super) fn prepare_site_support_cached(
         &self,
         p: &mut ResolvedPlacement,
         graph: &RegionGraph,
         env: BuildingSiteEnvironment<'_>,
+        starts: &mut (f32, f32),
     ) -> Result<(), DemandSpawnPlacementRejection> {
         // Failed or pending compilation must not authorize placement from retained old surfaces.
         if !env.road_surface.is_current() {
@@ -273,6 +276,12 @@ impl BuildingAllocator {
                 .and_then(|poses| poses.get(&key))
                 .cloned()
         };
+        let mut widen = |dependencies: &Dependencies| {
+            if let Some(neighbours) = &dependencies.neighbours {
+                let (low, high) = neighbours.read.start;
+                *starts = (starts.0.min(low), starts.1.max(high));
+            }
+        };
         let verdict =
             if let Some(previous) = previous.filter(|old| old.is_current(epoch, self, env)) {
                 if previous.epoch != epoch
@@ -286,9 +295,12 @@ impl BuildingAllocator {
                 {
                     old.epoch = epoch;
                 }
+                widen(&previous.dependencies);
                 previous.verdict
             } else {
-                self.cache_site_solution(p, graph, env, key, epoch)
+                let solved = self.cache_site_solution(p, graph, env, key, epoch);
+                widen(&solved.dependencies);
+                solved.verdict
             };
         p.support_height_m = verdict?;
         Ok(())
@@ -301,7 +313,7 @@ impl BuildingAllocator {
         env: BuildingSiteEnvironment<'_>,
         key: PoseKey,
         epoch: Epoch,
-    ) -> Verdict {
+    ) -> CachedSite {
         #[cfg(test)]
         self.site_feasibility
             .solves
@@ -310,7 +322,11 @@ impl BuildingAllocator {
         let verdict = self
             .prepare_site_support(p, &[], graph, env.road_surface, env.terrain, &mut read)
             .map(|()| p.support_height_m);
-        let dependencies = Arc::new(Dependencies::capture(self, p, env, read));
+        let site = CachedSite {
+            epoch,
+            dependencies: Arc::new(Dependencies::capture(self, p, env, read)),
+            verdict,
+        };
         if let LandKind::Free(_) = LandId::from_raw(key.parcel).kind() {
             (self.site_feasibility.free_land).store(true, std::sync::atomic::Ordering::Relaxed);
         }
@@ -320,15 +336,8 @@ impl BuildingAllocator {
         if key.parcel == 0 && poses.len() >= 256 {
             poses.clear();
         }
-        poses.insert(
-            key,
-            CachedSite {
-                epoch,
-                dependencies,
-                verdict,
-            },
-        );
-        verdict
+        poses.insert(key, site.clone());
+        site
     }
 
     /// Drops the cached poses of assets the registry no longer holds, during hourly
@@ -398,6 +407,7 @@ impl BuildingAllocator {
     #[cfg(test)]
     pub(crate) fn refuse_sites_at(&self, at: godot::prelude::Vector2) {
         self.site_feasibility.refused_at.lock().unwrap().push(at);
+        self.kept_scans.clear();
     }
 
     // Whether the test's ground refuses a site centred at `at` (`refuse_sites_at`).

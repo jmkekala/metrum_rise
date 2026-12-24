@@ -26,8 +26,8 @@ use crate::simulation::core::timing_wheel::{TimedEvent, TimingWheel};
 use crate::simulation::core::weather::WeatherState;
 use crate::simulation::economy::agents::AgentSystem;
 use crate::simulation::economy::demand::{
-    DemandBuildingActionPlan, DemandSpawnAction, DemandSystem, PlanningPreparation, PlanningSlot,
-    SpawnPermit, StartRefusal,
+    DemandBuildingActionPlan, DemandSpawnAction, DemandSpawnCandidatesByUse, DemandSystem,
+    PlanningPreparation, PlanningSlot, SpawnPermit, StartRefusal,
 };
 use crate::simulation::economy::fiscal::CityFiscalPolicy;
 use crate::simulation::economy::hiring::{
@@ -1579,26 +1579,39 @@ impl SimCore {
     }
 
     // The road surface compiled at load, as the first setup compiles it: a site solve on a
-    // stale surface is refused uncached. Then the free parcels (`PERF-38`, `PERF-45`): the scan
-    // the hour's zone slots run keeps their site solves, and the doors of the business assets it
+    // stale surface is refused uncached. Then the free parcels (`PERF-38`, `PERF-45`): the scans
+    // the hour's zone slots run keep their site solves and the painted blocks' scans (`PERF-46`;
+    // the shops' while they rank as with no unmet demand), and the doors of the business assets it
     // prefers are derived, so the first hour after a load finds both kept as a later hour does.
     fn warm_loaded_site_feasibility(&mut self) {
         self.transit_network
             .roadbed
             .compile_dirty(&self.region_graph);
         let parcels = (!self.parcels.in_job()).then_some(&self.parcels);
-        let candidates = self.allocator.collect_demand_spawn_candidates_by_use(
-            self.config.zone_cell_m,
-            &self.zone_profiles,
-            &self.region_graph,
-            self.demand.runtime_catalog(),
-            &[],
-            crate::simulation::buildings::allocator::BuildingSiteEnvironment {
-                road_surface: &self.transit_network.roadbed,
-                terrain: &self.heightmap,
-                parcels,
-            },
-        );
+        let catalog = self.demand.runtime_catalog();
+        let assets = self
+            .allocator
+            .collect_spawn_asset_candidates_by_profile(&self.zone_profiles, catalog);
+        let mut candidates = DemandSpawnCandidatesByUse::default();
+        for zone in [ZoneType::Residential, ZoneType::Commercial, ZoneType::Industrial] {
+            let mut found = self.allocator.collect_demand_spawn_candidates_from_assets(
+                self.config.zone_cell_m,
+                &self.zone_profiles,
+                &self.region_graph,
+                catalog,
+                &[],
+                crate::simulation::buildings::allocator::BuildingSiteEnvironment {
+                    road_surface: &self.transit_network.roadbed,
+                    terrain: &self.heightmap,
+                    parcels,
+                },
+                &assets,
+                Some(zone),
+            );
+            for candidate in found.take_zone_type(zone) {
+                candidates.push_zone_type(zone, candidate);
+            }
+        }
         self.demand.warm_free_land_doors(
             &candidates,
             &self.allocator,
