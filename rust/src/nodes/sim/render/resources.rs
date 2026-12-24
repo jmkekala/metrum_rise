@@ -137,9 +137,9 @@ impl SimCore {
     fn peat_strip_table(&self) -> Vec<f32> {
         let mut table = vec![0.0; (PEAT_FIELD_MAX_SLOT + 1) * PEAT_STRIP_ROW_LEN];
         if let Some((sites, _)) = self.mask_sites_and_bounds(WorkAreaMask::PeatField) {
-            let rows = table.chunks_exact_mut(PEAT_STRIP_ROW_LEN).skip(1);
-            for (row, site) in rows.zip(&sites) {
-                row.copy_from_slice(&peat_strip_row(site.polygon));
+            let rows = table.as_chunks_mut::<PEAT_STRIP_ROW_LEN>().0;
+            for (row, site) in rows.iter_mut().skip(1).zip(&sites) {
+                *row = peat_strip_row(site.polygon);
             }
         }
         table
