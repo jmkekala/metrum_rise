@@ -14,6 +14,8 @@ use serde_json::Value;
 struct FlatYard {
     site: BuildingSiteClient,
     edits: VegetationEdits,
+    // the grave beds, kept clear of plants as a placed cemetery keeps them (`PARCEL-98`)
+    beds: Vec<crate::assets::asset::GraveBed>,
 }
 
 impl HedgeSite for FlatYard {
@@ -35,6 +37,9 @@ impl HedgeSite for FlatYard {
         // Identical nine samples and wall/paving predicate to a flat developed game site.
         clear_footprint(plant.x, plant.z, 0.0, radius, 0.0, |x, z| {
             let p = Vector2::new(x, z);
+            if self.beds.iter().any(|bed| bed.contains([x, z])) {
+                return None;
+            }
             (!self.site.contains_point(p) || !self.site.blocks_yard_plant(p)).then_some(0.0)
         })
     }
@@ -173,6 +178,7 @@ pub(crate) fn plan(data: &Value, parts: &[MeshPart], salt: u64) -> Vec<Plant> {
             surfaces,
         },
         edits: VegetationEdits::default(),
+        beds: serde_json::from_value(data["grave_beds"].clone()).unwrap_or_default(),
     };
     let mut result = Vec::new();
     if let Some(preset) = YardHedgeKind::from_name(data["yard_hedge"].as_str().unwrap_or_default())

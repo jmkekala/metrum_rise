@@ -15,6 +15,7 @@ const PreviewMaterials = preload("res://scripts/editors/asset_editor/preview_mat
 const PickGeometry = preload("res://scripts/editors/asset_editor/mesh_pick_geometry.gd")
 const GroundShader = preload("res://scripts/editors/asset_editor/preview_ground.gdshader")
 const TreeSpecies = preload("res://scripts/renderers/tree_species.gd")
+const BuildingMeshes = preload("res://scripts/renderers/building_meshes.gd")
 
 # Zone cell size in metres — must match `WorldConfig::editor_sandbox()` (zone_cell_m = 10.0).
 const CELL_M := 10.0
@@ -106,6 +107,9 @@ const PLANTING_KINDS := ["trees", "bushes", "mixed", "flowers", "small_trees"]
 const PLANTING := "planting"
 var _planting_fill: StandardMaterial3D
 var _yard_hedge: MultiMeshInstance3D
+# One MultiMeshInstance3D a grave row prop (`PARCEL-98`), and the loader of their models.
+var _grave_rows: Node3D
+var _grave_meshes := BuildingMeshes.new()
 # Share of the light a previewed hedge stops. It stands where planting areas meet the lot edge,
 # so it is a translucent preview of what the game lays: a label reaching past it stays readable,
 # while the house, which is opaque, still hides the labels behind it.
@@ -225,6 +229,8 @@ func _ready() -> void:
 	_yard_hedge.multimesh = MultiMesh.new()
 	_yard_hedge.multimesh.transform_format = MultiMesh.TRANSFORM_3D
 	add_child(_yard_hedge)
+	_grave_rows = Node3D.new()
+	add_child(_grave_rows)
 
 	_ghost_root = Node3D.new()
 	add_child(_ghost_root)
@@ -287,6 +293,27 @@ func _ready() -> void:
 # ──────────────────────────────────────────────────────────────────────────────
 # Public API
 # ──────────────────────────────────────────────────────────────────────────────
+
+## The grave rows of the asset's beds (`PARCEL-98`), from `AssetAuthoringPolicy.grave_rows`: a
+## dictionary a row prop with its `model` and its `rows`, 16 floats each: the transform, then the
+## lot layer's piece code and variant as custom data. Drawn in the model's own colours.
+func set_grave_rows(groups: Array) -> void:
+	for child in _grave_rows.get_children():
+		child.free()
+	for group: Dictionary in groups:
+		var mesh := _grave_meshes.load_mesh(group["model"])
+		if mesh == null:
+			continue
+		var rows: PackedFloat32Array = group["rows"]
+		var instance := MultiMeshInstance3D.new()
+		instance.multimesh = MultiMesh.new()
+		instance.multimesh.transform_format = MultiMesh.TRANSFORM_3D
+		instance.multimesh.use_custom_data = true
+		instance.multimesh.mesh = mesh
+		instance.multimesh.instance_count = rows.size() / 16
+		instance.multimesh.buffer = rows
+		instance.position.y = LOT_PLANE_Y
+		_grave_rows.add_child(instance)
 
 ## Draws the yard hedge rows Rust planned for the document (`[{from: [x, z], to: [x, z]}]` in
 ## asset-local metres), as boxes of the given hedge (0 low, 1 medium, 2 tall); none for -1.

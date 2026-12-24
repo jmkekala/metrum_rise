@@ -218,6 +218,35 @@ fn yard_pieces(registry: &crate::assets::AssetRegistry, pieces: &mut Vec<FenceCa
     }
 }
 
+// The registered grave rows as pieces, by code (`lot_fences.rs` `GRAVE_PIECE_BASE` plus the
+// prop's index in the registry's grave rows), their tiers by the model's size as a yard prop's
+// (`PARCEL-98`), appended to `pieces`. O(grave rows).
+fn grave_pieces(registry: &crate::assets::AssetRegistry, pieces: &mut Vec<FenceCataloguePiece>) {
+    let base = crate::nodes::sim::core::lot_fences::GRAVE_PIECE_BASE as u32;
+    for (index, id) in registry.grave_row_ids().enumerate() {
+        let Some(entry) = registry.get(id) else {
+            continue;
+        };
+        let manifest = &entry.manifest;
+        let (Some(prop), Some(row)) = (manifest.prop.as_ref(), manifest.prop_grave_row()) else {
+            continue;
+        };
+        let size = prop.bounding_size_m.iter().fold(0.0f32, |m, &v| m.max(v));
+        let lods = lod_files(entry);
+        pieces.push(FenceCataloguePiece {
+            code: base + index as u32,
+            asset: id.to_string(),
+            dir: entry.asset_dir.clone(),
+            starts: yard_tier_starts(size, lods.len().min(FENCE_TIERS as usize), &[]),
+            lods,
+            variants: row.variants.clone(),
+            cutout: None,
+            end: yard_prop_end(size, None),
+            lamp: None,
+        });
+    }
+}
+
 // An asset's tiers' model files, joined to its folder.
 fn lod_files(entry: &crate::assets::AssetEntry) -> Vec<String> {
     (entry.manifest.lods.iter())
@@ -238,13 +267,15 @@ fn cutout_facts(cut: &crate::assets::asset::LineCutout) -> [f32; 3] {
 }
 
 /// The registered fence family's pieces as the renderer loads them, by code, then the
-/// registered yard props' (round P13x, [`yard_tier_starts`]); empty when neither is registered
-/// (`AssetRegistry::fence_family`, `AssetRegistry::yard_prop_ids`), and nothing is drawn. The
+/// registered yard props' (round P13x, [`yard_tier_starts`]), then the grave rows'
+/// (`PARCEL-98`); empty when none is registered (`AssetRegistry::fence_family`,
+/// `AssetRegistry::yard_prop_ids`, `AssetRegistry::grave_row_ids`), and nothing is drawn. The
 /// post's tiers start by its diameter, every other fence piece's by the bay's frame depth
 /// (`bounding_size_m`'s depth). O(pieces).
 pub(crate) fn fence_catalogue(registry: &crate::assets::AssetRegistry) -> Vec<FenceCataloguePiece> {
     let mut pieces = Vec::new();
     yard_pieces(registry, &mut pieces);
+    grave_pieces(registry, &mut pieces);
     let Some(family) = registry.fence_family() else {
         return pieces;
     };
@@ -558,6 +589,7 @@ pub(crate) mod tests {
             "leikkimokki" => (&[308, 196, 148], 1),
             "pihakeinu" => (&[524, 180], 1),
             "trampoliini" => (&[620, 188], 2),
+            "hautarivi_1" | "hautarivi_2" | "hautarivi_3" => (&[310, 94, 66, 52], 1),
             "verkkoaita_post" => (&TRIANGLES[0], 1),
             "verkkoaita_panel" | "verkkoaita_panel_half" => (&TRIANGLES[1], 2),
             "verkkoaita_gate_6m_right" | "verkkoaita_gate_6m_left" => (&TRIANGLES[5], 2),
@@ -748,6 +780,58 @@ pub(crate) mod tests {
             lights.len()
         );
         assert!(book.lot_heads().len() >= 40 && all.0 > street.0 && all.1 == 0, "{all:?}");
+    }
+
+    /// `PARCEL-98`'s count against the layer's slots: every row of the design's churchyard (78 rows,
+    /// three models) takes a slot a model and tier, 12; its large cemetery (420 rows) is split by
+    /// cell, at most 48 across a corner of the far cells. The fullest city measured holds 14,670
+    /// (`PARCEL-96`, 30k with the shops); 25 churchyards and four large cemeteries at their worst
+    /// still leave it whole.
+    #[test]
+    fn grave_rows_fit_the_lot_layers_slots() {
+        use crate::assets::asset::{GraveBed, GraveLines, grave_row::tests::row_toml, plan_grave_rows};
+        use crate::assets::registry::GravePlan;
+        use crate::nodes::sim::core::lot_fences::{GRAVE_PIECE_BASE, grave_rows};
+        let mut registry = crate::assets::AssetRegistry::default();
+        for n in 1..=3 {
+            registry.register("graves", row_toml(n).parse().unwrap(), "graves".into());
+        }
+        let pieces = fence_catalogue(&registry);
+        let codes: Vec<u32> = pieces.iter().map(|p| p.code).collect();
+        assert_eq!(codes, [0, 1, 2].map(|k| GRAVE_PIECE_BASE as u32 + k));
+        // tiers by the row's 5.83 m as a yard prop's: 10.65, 21.30 and 42.60 m, its end the layer's
+        assert_eq!(pieces[0].starts, yard_tier_starts(5.83, 4, &[]));
+        assert_eq!(pieces[0].end, LOT_LAYER_DRAW_DISTANCE_M);
+        let kinds: Vec<_> = (registry.grave_row_ids())
+            .map(|id| Some(registry.get(id).unwrap().manifest.prop_grave_row().unwrap().kind()))
+            .collect();
+        let slots = |size: [f32; 2], at: [f32; 2]| {
+            let bed = GraveBed {
+                min: [-size[0] / 2.0, -size[1] / 2.0],
+                max: [size[0] / 2.0, size[1] / 2.0],
+                lines: GraveLines::X,
+                rows: (1..=3).map(|n| format!("prop.grave.hautarivi_{n}")).collect(),
+                service_way_m: 3.0,
+            };
+            let rows = plan_grave_rows(&[bed], &kinds, [0.0, 200.0]);
+            let props = (0..3).map(|k| Some((k, 6.0))).collect();
+            let count = rows.len();
+            let mut out = Vec::new();
+            grave_rows(&GravePlan { rows, props }, [at, [1.0, 0.0], [0.0, 1.0]], count, |_| 0.0, &mut out);
+            let mut layer = ParkedLayer::lot_fences();
+            register_catalogue(&mut layer, &registry, &pieces);
+            let mut groups = FenceGroups::default();
+            groups.split(&out, |bucket| layer.has_mesh(bucket));
+            assert!(layer.install(&mut Recorder::new(), (0, 0), groups.buckets()));
+            (count, layer.pool().live())
+        };
+        let churchyard = slots([39.0, 41.5], [256.0, 256.0]);
+        let inside = slots([87.0, 96.0], [192.0, 192.0]);
+        let corner = slots([87.0, 96.0], [256.0, 256.0]);
+        eprintln!("PARCEL-98 slots: (rows, slots) churchyard {churchyard:?}, cemetery in one cell {inside:?}, on a corner {corner:?}");
+        assert_eq!((churchyard, inside.0), ((78, 12), 420));
+        assert!(inside.1 <= corner.1 && corner.1 <= 48, "{inside:?} {corner:?}");
+        assert!(14_670 + 25 * churchyard.1 + 4 * corner.1 <= SLOT_LIMIT);
     }
 
     // The fence test pack's triangles a tier, by piece code (its model facts), and draw calls

@@ -8,7 +8,8 @@
 ## variant's albedo beside it), builds their materials through `WindowMaterials.create` with each
 ## tier's band of camera distance and the chain link's cutout facts, registers them by RID, and
 ## hands changed chunks over, one question a frame. The houses' yard props (round P13x, 21.33) are
-## pieces of the same catalogue (codes from 16, each with its own far cut, `end`), drawn alike. A
+## pieces of the same catalogue (codes from 16, each with its own far cut, `end`), drawn alike, and so
+## are the grave rows of cemeteries (`PARCEL-98`, codes from 512). A
 ## prop with a `lamp` (`PARCEL-94`) draws its emission mask as a street lamp's lens, and the street
 ## lights take its heads from the same changed chunks (`street_lights.gd`): no call a frame.
 ## `parked_cars.gd` makes it only while a fence family or a yard prop is registered: without

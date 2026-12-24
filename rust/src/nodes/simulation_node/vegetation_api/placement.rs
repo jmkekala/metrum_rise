@@ -507,6 +507,8 @@ pub(crate) fn publish_yards(core: &mut SimCore) {
             YardEvent::Fence(key) => {
                 super::yard_border::plan_fence(core, key, false, &layout);
             }
+            // a placed cemetery's rows (`PARCEL-98`): not saved either
+            YardEvent::Graves(key) => super::yard_props::plan_graves(core, key),
             YardEvent::Removed(key) => remove_yard(core, key, &layout),
         }
     }
@@ -530,6 +532,7 @@ pub(super) fn remove_yard(core: &mut SimCore, key: yard::YardKey, layout: &Patch
     super::yard_border::drop_fence(core, key, layout);
     // a house or a shop gone takes its yard props (round P13x)
     super::yard_props::drop_props(core, key);
+    super::yard_props::drop_graves(core, key);
     if let Some(laid) = core.vegetation_edits.take_yard_hedge(key) {
         let laid = super::yard_border::hand_over(core, key, laid);
         let laid = super::yard_border::clear_fenced_lines(core, key, laid, layout);

@@ -1456,6 +1456,7 @@ fn register_test_asset_with(
             yard_planting: Vec::new(),
             private_business: false,
             yard_set: None,
+            grave_beds: Vec::new(),
             corner_side: None,
         }),
         prop: None,

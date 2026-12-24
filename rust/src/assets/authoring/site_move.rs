@@ -28,6 +28,8 @@ pub(crate) struct MovedSite {
     pub(crate) anchors: Vec<MovedAnchor>,
     /// Each site surface's (and planting area's) new `vertices`.
     pub(crate) surfaces: Vec<Vec<[f64; 2]>>,
+    /// Each grave bed's new `min` and `max` (`PARCEL-98`).
+    pub(crate) beds: Vec<[[f64; 2]; 2]>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -154,10 +156,20 @@ pub(crate) fn move_site(
         }
         surfaces.push(vertices);
     }
+    let mut beds = Vec::new();
+    for (index, bed) in list(&params["grave_beds"]).iter().enumerate() {
+        let moved = ["min", "max"]
+            .map(|key| shift([number(&bed[key][0]), number(&bed[key][1])], [dx, dz]));
+        if !moved.iter().all(|&[x, z]| inside(x, z)) {
+            return Err(outside(format!("grave bed {}", index + 1)));
+        }
+        beds.push(moved);
+    }
     Ok(MovedSite {
         parts,
         anchors,
         surfaces,
+        beds,
     })
 }
 

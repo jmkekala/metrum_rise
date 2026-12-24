@@ -152,6 +152,7 @@ func _document_changed() -> void:
 	# After rendering, so the parts' bounds are the loaded meshes'.
 	_editor._parcel_page.refresh(state)
 	_preview_yard_hedge()
+	_preview_grave_rows()
 	colours.refresh(state)
 	selection_changed()
 	view.undo_button.disabled = not document.can_undo()
@@ -510,6 +511,10 @@ func extend_lot_at_back(cells: int) -> void:
 		for vertex: Array in surface.get("vertices", []):
 			vertex[0] = float(vertex[0]) + shift.x
 			vertex[1] = float(vertex[1]) + shift.y
+	for bed: Dictionary in p.get("grave_beds", []):
+		for corner: Array in [bed["min"], bed["max"]]:
+			corner[0] = float(corner[0]) + shift.x
+			corner[1] = float(corner[1]) + shift.y
 	document.apply(state, "Extend lot at back" if cells > 0 else "Trim lot at back")
 
 ## The document with the loaded mesh parts as they stand, for the yard's plans: Rust reads their
@@ -534,6 +539,16 @@ func _preview_yard_hedge() -> void:
 	var rows = JSON.parse_string(policy.yard_hedge_rows_json(yard_document(), part_bounds()))
 	_editor._preview.set_yard_hedge(rows if rows is Array else [],
 		["low", "medium", "tall"].find(str(params.get("yard_hedge", ""))))
+
+## Every grave row of the beds, as the game lays them (`PARCEL-98`): planned in Rust, the row props
+## read from the pack the asset belongs to.
+func _preview_grave_rows() -> void:
+	var beds = params.get("grave_beds")
+	if not (beds is Array) or beds.is_empty():
+		_editor._preview.set_grave_rows([])
+		return
+	var assets := ProjectSettings.globalize_path("user://mods/%s/assets" % params.get("pack_id", ""))
+	_editor._preview.set_grave_rows(policy.grave_rows(JSON.stringify(params), assets))
 
 ## Revalidate button: validates and says what it found, since an unchanged issue list otherwise
 ## looks as if nothing happened.

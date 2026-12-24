@@ -87,6 +87,9 @@ pub(crate) enum YardEvent {
     /// The yard props of the house or shop on the generated plot of the key are planned again, as
     /// it stands: a load (`PARCEL-13` round P13x, `PARCEL-92`; props are not saved).
     Props(YardKey),
+    /// The grave rows of the placed building of the key are planned (`PARCEL-98`): its placement,
+    /// a load, an asset reload; they are not saved.
+    Graves(YardKey),
     /// A building was removed.
     Removed(YardKey),
 }
@@ -108,6 +111,12 @@ fn yard_shapes(site: &Site<'_>) -> YardShapes {
         .filter_map(structure_footprint)
         .collect();
     (surfaces, structures)
+}
+
+// Whether the site is a placed building's whose asset has grave beds. O(1).
+fn holds_beds(site: &Site<'_>) -> bool {
+    !site.is_generated()
+        && (site.asset.manifest.building.as_ref()).is_some_and(|b| !b.grave_beds.is_empty())
 }
 
 impl BuildingAllocator {
@@ -161,7 +170,10 @@ impl BuildingAllocator {
             self.pending_yards.push(YardEvent::Border(key));
             return;
         }
+        // before the planting: no plant of the yard stands on a bed (`PARCEL-98`)
+        let graves = holds_beds(&site).then_some(YardEvent::Graves(key));
         if site.yard_hedge.is_none() && site.yard_planting.is_empty() {
+            self.pending_yards.extend(graves);
             return;
         }
         let frontage = site.asset.manifest.building_frontage_forward();
@@ -187,7 +199,7 @@ impl BuildingAllocator {
             rows,
             planting,
         };
-        self.pending_yards.push(event);
+        self.pending_yards.extend(graves.into_iter().chain([event]));
     }
 
     // The building at `building_idx` with its site, if the site has a yard hedge.
@@ -460,6 +472,8 @@ impl BuildingAllocator {
     /// prop is registered (`PARCEL-13` round P13x, `YardEvent::Props`), and of every shop, while a
     /// lot prop is (`PARCEL-92`): props are not saved.
     ///
+    /// And the grave rows of every placed building with beds (`PARCEL-98`): not saved either.
+    ///
     /// O(buildings).
     pub(crate) fn queue_loaded_borders(&mut self, has_hedge: impl Fn(YardKey) -> bool) {
         use crate::simulation::parcels::plot::BorderKind;
@@ -497,6 +511,20 @@ impl BuildingAllocator {
             }
         }
         self.pending_yards.extend(events);
+        self.queue_graves([]);
+    }
+
+    /// Queues the grave rows of every placed building with beds and of every yard of `held`
+    /// (those a store holds, whose asset may have lost its beds) to be planned again: a load, an
+    /// asset reload. O(buildings).
+    pub(crate) fn queue_graves(&mut self, held: impl IntoIterator<Item = YardKey>) {
+        let mut keys: std::collections::BTreeSet<YardKey> = held.into_iter().collect();
+        for (index, building) in self.buildings.iter().enumerate() {
+            if self.sites().site_of(building).is_some_and(|site| holds_beds(&site)) {
+                keys.extend(self.yard_key(index));
+            }
+        }
+        self.pending_yards.extend(keys.into_iter().map(YardEvent::Graves));
     }
 
     /// Queues the border of the building at `building_idx` on its generated plot to be laid
