@@ -1459,20 +1459,16 @@ impl SimCore {
                 undo.extractor_sites,
                 &mut self.allocator,
             );
-        // Only the removed field changes land coverage. The swap-moved field keeps its
-        // polygon, so restoring its owner index must not invalidate distant cells or plants.
-        let restored_field_bounds = undo
-            .field_sites
-            .iter()
-            .find(|site| site.building_idx == building_idx)
-            .and_then(|site| super::editing::polygon_world_bounds(&site.polygon_world));
         self.agriculture.restore_sites_after_building_removal_undo(
             building_idx,
             last_idx,
             undo.field_sites,
             &mut self.allocator,
         );
-        if let Some(bounds) = restored_field_bounds {
+        // Only the removed building's field or extraction area changes land coverage. The
+        // swap-moved one keeps its polygon, so restoring its owner index must not invalidate
+        // distant cells or plants.
+        if let Some(bounds) = self.work_area_bounds(building_idx) {
             self.invalidate_vegetation_over(bounds);
         }
 
