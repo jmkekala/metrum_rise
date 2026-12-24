@@ -273,6 +273,31 @@ impl EducationTier {
     }
 }
 
+/// Jobs by level or people by schooling, lowest first.
+pub(crate) type TierCounts = [u32; EDUCATION_TIERS];
+
+/// `total` by tier, of which `schooled` are secondary and higher ones. O(1).
+pub(crate) fn by_tier(total: u32, schooled: [u32; 2]) -> TierCounts {
+    let [secondary, higher] = schooled;
+    [total.saturating_sub(secondary.saturating_add(higher)), secondary, higher]
+}
+
+/// Fills `jobs` with `people`, the highest schooling first, each person taking the highest open
+/// job it may hold: those left over at a level fall to the one below. Returns the jobs filled;
+/// `jobs` keeps the rest. As a person may hold every job at or below its schooling, no other
+/// order fills more. O(1).
+pub(crate) fn fill_jobs(jobs: &mut TierCounts, people: TierCounts) -> TierCounts {
+    let mut filled = [0; EDUCATION_TIERS];
+    let mut free = 0_u32;
+    for level in (0..EDUCATION_TIERS).rev() {
+        free = free.saturating_add(people[level]);
+        filled[level] = free.min(jobs[level]);
+        jobs[level] -= filled[level];
+        free -= filled[level];
+    }
+    filled
+}
+
 /// Whole percents of a number of jobs or people with higher and with secondary schooling; the
 /// rest has none.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -288,6 +313,11 @@ impl SchoolingShares {
     /// Whether both shares fit in the whole.
     pub(crate) fn is_valid(self) -> bool {
         u32::from(self.higher) + u32::from(self.secondary) <= 100
+    }
+
+    /// Percent who may hold a job of each level, lowest first: those of its schooling or above.
+    pub(crate) fn may_hold(self) -> TierCounts {
+        [100, u32::from(self.higher) + u32::from(self.secondary), u32::from(self.higher)]
     }
 
     /// `jobs` jobs by level, lowest first: every fraction falls to the lower level, so a crew of
@@ -776,6 +806,17 @@ pub(crate) struct RuntimeEconomyCatalog {
 }
 
 impl RuntimeEconomyCatalog {
+    /// This catalog with `profile`'s jobs of the levels in `shares`, all paid alike, so that only
+    /// who may hold them differs.
+    #[cfg(test)]
+    pub(crate) fn with_job_shares(mut self, profile: &str, shares: SchoolingShares) -> Self {
+        self.identity = Default::default();
+        let profile = self.profiles.iter_mut().find(|found| found.id == profile).unwrap();
+        profile.job_shares = shares;
+        profile.level_wage_factors = [1.0; EDUCATION_TIERS];
+        self
+    }
+
     /// Lifetime-safe identity for derived caches; immutable catalog clones share the token.
     pub(crate) fn cache_identity(&self) -> &std::sync::Arc<()> {
         &self.identity

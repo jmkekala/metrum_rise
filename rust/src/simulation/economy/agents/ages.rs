@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! A resident's age (`ECON-69`): the birth day it is given when its household is created, and
-//! the day of its life's end, both drawn from its saved `schedule_seed`, as is an arriving
-//! adult's schooling (`ECON-35`). One game day is one
-//! year of age; `HouseholdSystem::age_resident` applies it.
+//! the day of its life's end, both drawn from its saved `schedule_seed`. One game day is one
+//! year of age; `HouseholdSystem::age_resident` applies it. An arriving adult's schooling
+//! (`ECON-35`) is drawn from the offer that brings its family.
 
 use super::determinism::{stable_hash64, stable_index};
 use super::{AGE_ADULT, AGE_ELDER};
@@ -69,9 +69,17 @@ pub(crate) fn arrival_age(age_group: u8, schedule_seed: u32, youngest_adult: i32
     first + stable_index(u64::from(schedule_seed) ^ AGE_SALT, ages) as i32
 }
 
-/// The schooling an adult with this seed arrives with, in `shares`. O(1).
-pub(crate) fn arrival_schooling(schedule_seed: u32, shares: SchoolingShares) -> EducationTier {
-    let percent = stable_hash64(u64::from(schedule_seed) ^ SCHOOL_SALT) % 100;
+/// The schooling adult `adult` of an applicant household arrives with, in `shares`, drawn from
+/// its offer (the home's applicant seed and the household seed): admission, the workforce
+/// calendar and the housing need know it before the family exists. O(1).
+pub(crate) fn arrival_schooling(
+    home_seed: usize,
+    household_seed: usize,
+    adult: u16,
+    shares: SchoolingShares,
+) -> EducationTier {
+    let offer = stable_hash64(home_seed as u64 ^ SCHOOL_SALT).wrapping_add(household_seed as u64);
+    let percent = stable_hash64(stable_hash64(offer).wrapping_add(u64::from(adult))) % 100;
     let higher = u64::from(shares.higher);
     if percent < higher {
         EducationTier::Higher
@@ -107,15 +115,27 @@ mod tests {
     #[test]
     fn arriving_adults_schooling_is_drawn_in_its_shares() {
         let shares = SchoolingShares { higher: 5, secondary: 25 };
-        let mut counts = [0_u32; 3];
-        for seed in 0..SEEDS {
-            counts[arrival_schooling(seed, shares) as usize] += 1;
+        let even = [0.70, 0.25, 0.05];
+        // Over the homes of one applicant, the applicants of one home, and both adults: a second
+        // adult's schooling does not follow the first's.
+        let mut counts = [[0_u32; 3]; 3];
+        let mut pairs = [[0_u32; 3]; 3];
+        for seed in 0..SEEDS as usize {
+            counts[0][arrival_schooling(seed, 3, 0, shares) as usize] += 1;
+            counts[1][arrival_schooling(5, seed, 0, shares) as usize] += 1;
+            counts[2][arrival_schooling(seed / 300, seed % 300, 1, shares) as usize] += 1;
+            let [first, second] = [0, 1].map(|adult| arrival_schooling(9, seed, adult, shares));
+            pairs[first as usize][second as usize] += 1;
         }
-        for (count, share) in counts.into_iter().zip([0.70, 0.25, 0.05]) {
+        let close = |count: u32, share: f64| {
             let found = f64::from(count) / f64::from(SEEDS);
             assert!((found - share).abs() < 0.005, "{found:.4} against {share}");
+        };
+        for tier in 0..3 {
+            counts.iter().for_each(|counts| close(counts[tier], even[tier]));
+            (0..3).for_each(|second| close(pairs[tier][second], even[tier] * even[second]));
         }
-        assert_eq!(arrival_schooling(7, SchoolingShares::default()), EducationTier::None);
+        assert_eq!(arrival_schooling(7, 7, 0, SchoolingShares::default()), EducationTier::None);
     }
 
     // One day in twenty, in every one of an adult's twenty days, and none outside them. Days are

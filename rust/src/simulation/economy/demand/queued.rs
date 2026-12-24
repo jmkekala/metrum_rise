@@ -10,8 +10,8 @@ use crate::simulation::buildings::allocator::{
     BuildingAllocator, BuildingEntrance, LandId, construction_duration_hours, free_land_available,
 };
 use crate::simulation::parcels::book::ParcelBook;
-use crate::simulation::economy::definitions::RuntimeEconomyCatalog;
-use crate::simulation::economy::households::applicant_places_and_members;
+use crate::simulation::economy::definitions::{RuntimeEconomyCatalog, TierCounts};
+use crate::simulation::economy::households::applicant_places;
 use crate::simulation::zoning::ZoneType;
 
 /// A queued parcel's promised capacity and actual operational completion tick.
@@ -28,8 +28,9 @@ pub(super) struct QueuedConstruction {
     /// with and the applicant seed it is placed with (`SIM-02-I`, `DEM-03`), so planning and
     /// permits count the applicants it draws once placed.
     pub(super) home_seed: usize,
-    /// Adults the applicant stream offers these places (`DEM-02-C`), seeded by `home_seed`.
-    pub(super) household_workers: u32,
+    /// Adults the applicant stream offers these places (`DEM-02-C`), seeded by `home_seed`, by
+    /// schooling.
+    pub(super) household_workers: TierCounts,
     /// Members of those applicants, whose shopping needs store workers.
     pub(super) household_members: u32,
     /// Authored flat size, for applicants offered places left after displaced residents.
@@ -88,8 +89,12 @@ impl DemandSystem {
             };
             let flat_size_m2 = allocator.registry.flat_size_m2(&action.asset_id);
             let home_seed = action.parcel_id.raw() as usize;
-            let (places, household_members) =
-                applicant_places_and_members(flat_size_m2, home_seed, 0..household_slots);
+            let places = applicant_places(
+                flat_size_m2,
+                home_seed,
+                0..household_slots,
+                self.runtime_tuning.education.arrivals,
+            );
             self.queued_construction.push(QueuedConstruction {
                 active: true,
                 spawn_id,
@@ -103,8 +108,8 @@ impl DemandSystem {
                     )),
                 household_slots,
                 home_seed,
-                household_workers: places[1] + 2 * places[2],
-                household_members,
+                household_workers: places.workers,
+                household_members: places.members,
                 flat_size_m2,
                 profile_runtime_id: candidate_economy_profile(
                     allocator,
@@ -176,7 +181,7 @@ impl DemandSystem {
             .map(|project| {
                 (
                     project.home_seed,
-                    project.household_workers,
+                    project.household_workers.iter().sum(),
                     project.household_members,
                 )
             })

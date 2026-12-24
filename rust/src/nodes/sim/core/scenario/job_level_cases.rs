@@ -5,6 +5,7 @@
 use super::GrowthScenario;
 use super::balance_cases::assert_growth_continues_after_reload_into;
 use super::census_cases::busy_town;
+use crate::debug::work::Work;
 use crate::nodes::sim::core::populated_city::envelope::MoneyCheck;
 use crate::simulation::economy::definitions::{
     EducationTier, TestEconomy, load_runtime_economy_catalog, stand_on_test_economy,
@@ -22,6 +23,12 @@ fn a_town_with_mixed_jobs_keeps_its_counts_for_a_hundred_days() {
     let mut town = busy_town();
     let mut money = MoneyCheck::new(&town.core);
     let start = job_search_work();
+    let walks = || {
+        let work = crate::debug::work::snapshot();
+        [Work::PlanningPasses, Work::HousingNeedOffers, Work::HousingNeedBoundHits]
+            .map(|counter| work[counter as usize])
+    };
+    let walked = walks();
     // Days on which a worker below its schooling stood beside an open job of a higher level it
     // may hold, in a row, and the longest such row.
     let mut below: std::collections::HashMap<u64, u32> = Default::default();
@@ -29,13 +36,14 @@ fn a_town_with_mixed_jobs_keeps_its_counts_for_a_hundred_days() {
     let mut tiers = [[0_u32; 3]; 3];
     // Open jobs of each level, summed over the days' ends.
     let mut open_days = [0_u32; 3];
+    let mut last_open = [0_u32; 3];
     let catalog = load_runtime_economy_catalog().unwrap();
-    for _ in 0..100 {
+    for day in 0..100 {
         town.run_days(1);
         let core = &town.core;
         let (residual, _) = money.advance(core);
         assert!(residual.abs() < 0.5, "day {}: {residual} appeared", core.time.day_index);
-        assert_worker_counts_match_assignments(&core.agents, &core.allocator);
+        assert_worker_counts_match_assignments(&core.agents, &core.allocator, &core.households);
         let mut open = [0_u32; 3];
         for building in &core.allocator.buildings {
             if let Some(profile) = catalog.profile_by_runtime_id(building.economy_profile_runtime_id)
@@ -46,6 +54,9 @@ fn a_town_with_mixed_jobs_keeps_its_counts_for_a_hundred_days() {
             }
         }
         open_days.iter_mut().zip(open).for_each(|(sum, open)| *sum += open);
+        if day >= 70 {
+            last_open.iter_mut().zip(open).for_each(|(sum, open)| *sum += open);
+        }
         let a = &core.agents;
         let mut waiting = std::collections::HashMap::new();
         for i in (0..a.len()).filter(|&i| a.work_building[i] != usize::MAX) {
@@ -75,6 +86,11 @@ fn a_town_with_mixed_jobs_keeps_its_counts_for_a_hundred_days() {
     eprintln!(
         "MIXED_JOBS worker days by schooling and job level {tiers:?}, open job days by level {open_days:?}, longest row of days below an open job {longest}, last {:?}",
         town.record()
+    );
+    let [passes, offers, bound_hits] = std::array::from_fn(|i| walks()[i] - walked[i]);
+    eprintln!(
+        "MIXED_JOBS housing need: {offers} offers in {passes} planning passes, {bound_hits} walks \
+         ended at their bound; open jobs by level over the last 30 days {last_open:?}"
     );
     assert!(tiers[1][1] > 0 && tiers[2][2] > 0, "{tiers:?}");
 }

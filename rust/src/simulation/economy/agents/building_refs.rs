@@ -134,6 +134,7 @@ impl AgentSystem {
         self.agents.pending_household_size[agent_idx] = 0;
         self.agents.pending_household_adults[agent_idx] = 0;
         self.agents.pending_household_elders[agent_idx] = 0;
+        self.agents.pending_household_schooling[agent_idx] = 0;
         self.agents.target_building[agent_idx] = usize::MAX;
         self.agents.planned_target_building[agent_idx] = usize::MAX;
         self.clear_route_and_lane_state(agent_idx);
@@ -189,6 +190,7 @@ impl AgentSystem {
         self.agents.pending_household_size[agent_idx] = 0;
         self.agents.pending_household_adults[agent_idx] = 0;
         self.agents.pending_household_elders[agent_idx] = 0;
+        self.agents.pending_household_schooling[agent_idx] = 0;
         self.clear_schedule_building_cache(agent_idx);
     }
 

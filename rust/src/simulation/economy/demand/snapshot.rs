@@ -21,8 +21,9 @@ use crate::debug_log;
 use crate::simulation::buildings::allocator::{Building, BuildingAllocator};
 use crate::simulation::core::handles::HandleTable;
 use crate::simulation::economy::definitions::{
-    EconomyProfileRuntime, EconomyProfileRuntimeKind, EducationTier, HOME_LEVELS,
-    ResourceRuntimeId, RuntimeEconomyCatalog, RuntimeEconomyTuning,
+    EDUCATION_TIERS, EconomyProfileRuntime, EconomyProfileRuntimeKind, EducationTier, HOME_LEVELS,
+    ResourceRuntimeId, RuntimeEconomyCatalog, RuntimeEconomyTuning, SchoolingShares, TierCounts,
+    by_tier, fill_jobs,
 };
 #[cfg(test)]
 use crate::simulation::economy::definitions::{
@@ -215,8 +216,9 @@ pub(super) struct UnhousedWorkforce {
     pub(super) reserve_days: f32,
     /// Home levels whose income test it passes: bit L for level L (`ECON-40`).
     pub(super) income_levels: u8,
-    /// Adults with no current workplace assignment; already employed adults are excluded.
-    pub(super) workers: u32,
+    /// Adults with no current workplace assignment, by schooling; already employed adults are
+    /// excluded.
+    pub(super) workers: TierCounts,
 }
 
 impl UnhousedWorkforce {
@@ -235,11 +237,7 @@ impl UnhousedWorkforce {
         .then(|| Self {
             reserve_days: household_reserve_days(catalog, tuning, household),
             income_levels: terms.income_levels(household),
-            workers: u32::from(
-                household
-                    .adult_count
-                    .saturating_sub(household.employed_adults),
-            ),
+            workers: household.unemployed_by_tier(),
         })
     }
 }
@@ -337,6 +335,8 @@ pub(super) struct DailyDemandSnapshot {
     pub(super) pension_daily_benefit_per_elder: f32,
     pub(super) child_support_daily_benefit_per_child: f32,
     pub(super) existing_unemployed_member_count: u32,
+    /// Those of them with secondary and with higher schooling (`ECON-35`).
+    pub(super) existing_unemployed_schooled: [u32; 2],
     /// Residents whose shopping no store is staffed for yet, as the published census left them
     /// ([`unfunded_shoppers`]); the workforce calendar charges their store labour (`ECON-28`).
     pub(super) unfunded_shoppers: f64,
@@ -344,9 +344,17 @@ pub(super) struct DailyDemandSnapshot {
     pub(super) existing_elder_count: u32,
     /// Funded jobs not yet filled, less the workers held over funding elsewhere (`ECON-44`).
     pub(super) open_job_slots: u32,
+    /// Those of them of the secondary and of the higher level (`ECON-35`).
+    pub(super) open_jobs_schooled: [u32; 2],
+    /// Open jobs left for arrivals, once the adults without a job have taken the highest each
+    /// may hold.
     pub(super) move_in_job_slots: u32,
-    pub(super) move_in_job_equivalent_slots: f32,
-    pub(super) average_move_in_job_wage_per_day: f32,
+    /// Those of them of the secondary and of the higher level.
+    pub(super) move_in_jobs_schooled: [u32; 2],
+    /// Mean net daily wage of the jobs left for arrivals, by level.
+    pub(super) move_in_wages_per_day: [f32; EDUCATION_TIERS],
+    /// Schooling of the adults who arrive.
+    pub(super) arrivals: SchoolingShares,
     pub(super) physical_worker_capacity: u32,
     pub(super) funded_worker_capacity: u32,
     pub(super) open_jobs_unfunded: u32,
@@ -389,17 +397,22 @@ impl SnapshotTotals {
 }
 
 /// The jobs of operating workplaces: open funded jobs and their net daily wage sum, and the
-/// physical, funded and unfunded worker capacities.
+/// physical, funded and unfunded worker capacities. The `schooled` parts of its totals are the
+/// secondary and the higher jobs' (`ECON-35`). The rolling sweep keeps the totals only, which no
+/// plan reads: planning counts the jobs on the live city ([`WorkforceView`]).
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct JobTotals {
     // Summed per workplace; [`DailyDemandSnapshot::compose`] nets `over_funded_workers` off it.
     open_job_slots: u32,
     open_job_wage_sum: f32,
+    open_jobs_schooled: [u32; 2],
+    open_wages_schooled: [f32; 2],
     physical_worker_capacity: u32,
     funded_worker_capacity: u32,
     open_jobs_unfunded: u32,
     // Workers held over their workplace's funded jobs, until its daily wages release them.
     over_funded_workers: u32,
+    over_funded_schooled: [u32; 2],
 }
 
 impl JobTotals {
@@ -465,6 +478,20 @@ impl JobTotals {
         self.over_funded_workers = self
             .over_funded_workers
             .saturating_add(filled_workers.saturating_sub(funded_worker_capacity));
+        if filled_workers > funded_worker_capacity {
+            // By the job they hold, the lowest level first where more than the excess are over
+            // their level's jobs.
+            let mut excess = filled_workers - funded_worker_capacity;
+            let jobs = profile.jobs_by_level(funded_worker_capacity);
+            let holders = building.workers_by_level();
+            for level in 0..EDUCATION_TIERS {
+                let over = holders[level].saturating_sub(jobs[level]).min(excess);
+                excess -= over;
+                if let Some(schooled) = level.checked_sub(1) {
+                    self.over_funded_schooled[schooled] += over;
+                }
+            }
+        }
         if physical_worker_capacity > 0 {
             self.physical_worker_capacity = self
                 .physical_worker_capacity
@@ -484,7 +511,12 @@ impl JobTotals {
                 open_slots -= jobs;
                 let wage = profile.daily_wage(level);
                 let net_daily_wage = wage - tax_amount(wage, income_tax_rate);
-                self.open_job_wage_sum += jobs as f32 * net_daily_wage.max(0.0);
+                let wages = jobs as f32 * net_daily_wage.max(0.0);
+                self.open_job_wage_sum += wages;
+                if let Some(schooled) = (level as usize).checked_sub(1) {
+                    self.open_jobs_schooled[schooled] += jobs;
+                    self.open_wages_schooled[schooled] += wages;
+                }
             }
         }
     }
@@ -492,6 +524,11 @@ impl JobTotals {
     fn merge(&mut self, other: Self) {
         self.open_job_slots = self.open_job_slots.saturating_add(other.open_job_slots);
         self.open_job_wage_sum += other.open_job_wage_sum;
+        for schooled in 0..2 {
+            self.open_jobs_schooled[schooled] += other.open_jobs_schooled[schooled];
+            self.open_wages_schooled[schooled] += other.open_wages_schooled[schooled];
+            self.over_funded_schooled[schooled] += other.over_funded_schooled[schooled];
+        }
         self.physical_worker_capacity = self
             .physical_worker_capacity
             .saturating_add(other.physical_worker_capacity);
@@ -518,6 +555,8 @@ impl JobTotals {
 #[derive(Clone, Debug, Default)]
 pub(super) struct WorkforceView {
     housed_unemployed: u32,
+    // Those of them with secondary and with higher schooling (`ECON-35`).
+    housed_unemployed_schooled: [u32; 2],
     unhoused: Vec<UnhousedWorkforce>,
     jobs: JobTotals,
 }
@@ -527,11 +566,16 @@ impl WorkforceView {
     pub(super) fn write_saved(&self, out: &mut Vec<u8>) {
         use super::setup::{put_f32, put_len, put_u8, put_u32};
         put_u32(out, self.housed_unemployed);
+        for adults in self.housed_unemployed_schooled {
+            put_u32(out, adults);
+        }
         put_len(out, self.unhoused.len());
         for unhoused in &self.unhoused {
             put_f32(out, unhoused.reserve_days);
             put_u8(out, unhoused.income_levels);
-            put_u32(out, unhoused.workers);
+            for adults in unhoused.workers {
+                put_u32(out, adults);
+            }
         }
         let jobs = &self.jobs;
         put_u32(out, jobs.open_job_slots);
@@ -540,18 +584,28 @@ impl WorkforceView {
         put_u32(out, jobs.funded_worker_capacity);
         put_u32(out, jobs.open_jobs_unfunded);
         put_u32(out, jobs.over_funded_workers);
+        for jobs in jobs.open_jobs_schooled {
+            put_u32(out, jobs);
+        }
+        for wages in jobs.open_wages_schooled {
+            put_f32(out, wages);
+        }
+        for workers in jobs.over_funded_schooled {
+            put_u32(out, workers);
+        }
     }
 
     // Reads what [`Self::write_saved`] wrote; `None` on a malformed buffer.
     pub(super) fn read_saved(reader: &mut super::setup::SavedReader<'_>) -> Option<Self> {
         let housed_unemployed = reader.u32()?;
+        let housed_unemployed_schooled = [reader.u32()?, reader.u32()?];
         let count = reader.count()?;
         let mut unhoused = Vec::with_capacity(count);
         for _ in 0..count {
             unhoused.push(UnhousedWorkforce {
                 reserve_days: reader.f32()?,
                 income_levels: reader.u8()?,
-                workers: reader.u32()?,
+                workers: [reader.u32()?, reader.u32()?, reader.u32()?],
             });
         }
         let jobs = JobTotals {
@@ -561,9 +615,13 @@ impl WorkforceView {
             funded_worker_capacity: reader.u32()?,
             open_jobs_unfunded: reader.u32()?,
             over_funded_workers: reader.u32()?,
+            open_jobs_schooled: [reader.u32()?, reader.u32()?],
+            open_wages_schooled: [reader.f32()?, reader.f32()?],
+            over_funded_schooled: [reader.u32()?, reader.u32()?],
         };
         Some(Self {
             housed_unemployed,
+            housed_unemployed_schooled,
             unhoused,
             jobs,
         })
@@ -573,6 +631,7 @@ impl WorkforceView {
     pub(super) fn of_totals(totals: &SnapshotTotals) -> Self {
         Self {
             housed_unemployed: totals.households.housed_unemployed_count,
+            housed_unemployed_schooled: totals.households.housed_unemployed_schooled,
             unhoused: totals.unhoused_workforce.clone(),
             jobs: totals.buildings.jobs,
         }
@@ -595,7 +654,7 @@ impl WorkforceView {
         let census = &households.job_funding;
         let unhoused = &mut self.unhoused;
         // Three independent read-only passes, side by side (`SIM-02-K`).
-        let ((housed_unemployed, ()), jobs) = crate::thread_pools::install(|| {
+        let ((housed, ()), jobs) = crate::thread_pools::install(|| {
             rayon::join(
                 || {
                     rayon::join(
@@ -607,14 +666,13 @@ impl WorkforceView {
                                     household.member_count > 0
                                         && household_is_housed(household, allocator)
                                 })
-                                .map(|household| {
-                                    u32::from(
-                                        household
-                                            .adult_count
-                                            .saturating_sub(household.employed_adults),
-                                    )
+                                .map(Household::unemployed_by_tier)
+                                .reduce(TierCounts::default, |mut sums, adults| {
+                                    for (sum, adults) in sums.iter_mut().zip(adults) {
+                                        *sum = sum.saturating_add(adults);
+                                    }
+                                    sums
                                 })
-                                .reduce(|| 0, u32::saturating_add)
                         },
                         || {
                             unhoused.clear();
@@ -652,7 +710,8 @@ impl WorkforceView {
                 },
             )
         });
-        self.housed_unemployed = housed_unemployed;
+        self.housed_unemployed = housed.iter().sum();
+        self.housed_unemployed_schooled = [housed[1], housed[2]];
         self.jobs = jobs;
     }
 }
@@ -823,10 +882,17 @@ impl DailyDemandSnapshot {
             funded_worker_capacity,
             open_jobs_unfunded,
             over_funded_workers,
+            open_jobs_schooled: unfilled_jobs_schooled,
+            open_wages_schooled,
+            over_funded_schooled,
         } = workforce.jobs;
         // Workers held over funding take the open jobs of other workplaces when their employer
-        // releases them, so no household may be admitted for those jobs (`ECON-44`).
-        let open_job_slots = unfilled_job_slots.saturating_sub(over_funded_workers);
+        // releases them, so no household may be admitted for those jobs (`ECON-44`): up to the
+        // level of the job they hold, which their schooling allows (`ECON-35`).
+        let unfilled_jobs = by_tier(unfilled_job_slots, unfilled_jobs_schooled);
+        let mut open_jobs = unfilled_jobs;
+        fill_jobs(&mut open_jobs, by_tier(over_funded_workers, over_funded_schooled));
+        let open_job_slots = open_jobs.iter().sum::<u32>();
         let committed_commercial_output_capacity_by_resource =
             &building_accumulator.committed_commercial_output_capacity_by_resource;
         let business_input_need_by_resource = &building_accumulator.business_input_need_by_resource;
@@ -835,6 +901,10 @@ impl DailyDemandSnapshot {
         let existing_unemployed_member_count = workforce
             .housed_unemployed
             .saturating_add(households.pending_arrivals.adults);
+        let existing_unemployed_schooled = std::array::from_fn(|schooled| {
+            workforce.housed_unemployed_schooled[schooled]
+                .saturating_add(households.pending_arrivals.schooled_adults[schooled])
+        });
         let unfunded_shoppers = unfunded_shoppers(households);
 
         let vacant_household_slots = total_household_slots.saturating_sub(occupied_household_slots);
@@ -906,22 +976,30 @@ impl DailyDemandSnapshot {
         } else {
             clamp01(zero_budget_household_count as f32 / total_household_count as f32)
         };
-        let net_open_job_slots = open_job_slots.saturating_sub(existing_unemployed_member_count);
-        let net_open_job_wage_sum = if unfilled_job_slots == 0 {
-            0.0
-        } else {
-            open_job_wage_sum * net_open_job_slots as f32 / unfilled_job_slots as f32
-        };
+        // The adults without a job take the highest open job each may hold (`ECON-35`).
+        let mut move_in_jobs = open_jobs;
+        fill_jobs(
+            &mut move_in_jobs,
+            by_tier(existing_unemployed_member_count, existing_unemployed_schooled),
+        );
         // A household cannot finance its arrival with jobs its own future spending might
         // create. Only existing open jobs enter admission's finite recurring-income budget.
         // Housing need converts them into homes with admission's applicant stream.
-        let move_in_job_slots = net_open_job_slots;
-        let move_in_job_equivalent_slots = net_open_job_slots as f32;
-        let average_move_in_job_wage_per_day = if move_in_job_equivalent_slots <= EPSILON {
-            0.0
-        } else {
-            net_open_job_wage_sum / move_in_job_equivalent_slots
-        };
+        let move_in_job_slots = move_in_jobs.iter().sum::<u32>();
+        let [secondary_wages, higher_wages] = open_wages_schooled;
+        let open_wages = [
+            open_job_wage_sum - (secondary_wages + higher_wages),
+            secondary_wages,
+            higher_wages,
+        ];
+        let move_in_wages_per_day = std::array::from_fn(|level| {
+            let (jobs, unfilled) = (move_in_jobs[level] as f32, unfilled_jobs[level] as f32);
+            if jobs == 0.0 {
+                0.0
+            } else {
+                (open_wages[level] * jobs / unfilled) / jobs
+            }
+        });
 
         debug_log!(
             "spawn",
@@ -958,13 +1036,16 @@ impl DailyDemandSnapshot {
             pension_daily_benefit_per_elder: fiscal_policy.pension_per_elder_per_day,
             child_support_daily_benefit_per_child: fiscal_policy.child_support_per_child_per_day,
             existing_unemployed_member_count,
+            existing_unemployed_schooled,
             unfunded_shoppers,
             existing_child_count: live_child_count,
             existing_elder_count: live_elder_count,
             open_job_slots,
+            open_jobs_schooled: [open_jobs[1], open_jobs[2]],
             move_in_job_slots,
-            move_in_job_equivalent_slots,
-            average_move_in_job_wage_per_day,
+            move_in_jobs_schooled: [move_in_jobs[1], move_in_jobs[2]],
+            move_in_wages_per_day,
+            arrivals: tuning.education.arrivals,
             physical_worker_capacity,
             funded_worker_capacity,
             open_jobs_unfunded,
@@ -1320,6 +1401,8 @@ struct HouseholdSnapshotAccumulator {
     // By home class: entry `c` counts homes of level `c + 1` or higher.
     housed_residents_by_class: [u32; HOME_LEVELS],
     housed_unemployed_count: u32,
+    // Its secondary and higher part, which the rolling sweep does not keep (`JobTotals`).
+    housed_unemployed_schooled: [u32; 2],
     live_child_count: u32,
     live_elder_count: u32,
     housed_household_count: u32,
@@ -1378,11 +1461,12 @@ impl HouseholdSnapshotAccumulator {
             for residents in &mut self.housed_residents_by_class[..=home_level_index(home.level)] {
                 *residents = residents.saturating_add(household.member_count as u32);
             }
-            self.housed_unemployed_count = self.housed_unemployed_count.saturating_add(u32::from(
-                household
-                    .adult_count
-                    .saturating_sub(household.employed_adults),
-            ));
+            let [unschooled, secondary, higher] = household.unemployed_by_tier();
+            self.housed_unemployed_count = self
+                .housed_unemployed_count
+                .saturating_add(unschooled + secondary + higher);
+            self.housed_unemployed_schooled[0] += secondary;
+            self.housed_unemployed_schooled[1] += higher;
         } else {
             self.unhoused_household_count = self.unhoused_household_count.saturating_add(1);
             if config
@@ -1408,6 +1492,9 @@ impl HouseholdSnapshotAccumulator {
         self.housed_unemployed_count = self
             .housed_unemployed_count
             .saturating_add(other.housed_unemployed_count);
+        for schooled in 0..2 {
+            self.housed_unemployed_schooled[schooled] += other.housed_unemployed_schooled[schooled];
+        }
         self.live_child_count = self.live_child_count.saturating_add(other.live_child_count);
         self.live_elder_count = self.live_elder_count.saturating_add(other.live_elder_count);
         self.housed_household_count = self

@@ -1501,8 +1501,8 @@ locked again.
 
 A workplace may have jobs of three levels, and the job decides the pay. A person has a schooling
 tier, `EducationTier`: `None`, `Secondary` or `Higher` (0, 1, 2), and may hold any job at or below
-it. As built (round AE-T1a, 2026-12-24); every shipped profile still has jobs without schooling
-only (a catalog test pins it), so no town changes yet.
+it. As built (rounds AE-T1a and AE-T1b, 2026-12-25); every shipped profile still has jobs without
+schooling only (a catalog test pins it), so no town changes yet.
 
 **The jobs.** A profile's optional key `job_shares = { higher = 30, secondary = 40 }` gives whole
 percents; their sum is at most 100, absent means none, and an unknown key fails the load. With `F`
@@ -1524,9 +1524,11 @@ split above, `wages_of` that of the workers there are. The first pays wages and 
 household's income and every job option; the second sizes plans, opening equity and the first
 worker's money; the third is what a business keeps back when it orders inputs.
 
-**The people.** An adult of a family from the border draws its schooling from its
-`schedule_seed`: 70 / 25 / 5 % none / secondary / higher (`runtime_tuning.education.arrivals`,
-`arrival_schooling`). A child has none.
+**The people.** An adult of a family from the border draws its schooling from the offer that
+brought the family, its home's and its own seed and the adult's number: 70 / 25 / 5 % none /
+secondary / higher (`runtime_tuning.education.arrivals`, `arrival_schooling`). So admission and the
+workforce calendar know it before the family sets out; the queued admission and the carrier keep it
+(`AdultSchooling`, one byte) until the household forms. A child has none.
 
 **The holders.** `job_level` is set at hiring and saved with the person. A building counts its
 secondary and higher holders beside `worker_count` (`Building::schooled_workers`), changed by the same
@@ -1558,24 +1560,47 @@ A key for a level with few open jobs never fills its 24, so it looks at every me
 once, one comparison each and no route for those without such a job: O(members), today's bound in a
 town with fewer than 24 open workplaces.
 
-**Not yet:** the open jobs, admission and the workforce calendar count adults and jobs by number, not
-by level. A mixed private workplace would so be built for adults who may not hold its jobs, which is why no
-profile states shares before that round.
+**What the town plans with** (round AE-T1b). Three numbers stand wherever demand counted jobs or
+adults, lowest level first, and one rule matches them (`fill_jobs`): the highest schooling first,
+each adult takes the highest job left at or below it.
+
+- *Open jobs and adults without a job* by level, the pending arrivals among the adults
+  ([admission](demand.md#household-admission)). A person working below its schooling is employed and
+  not counted. A household keeps its schooled adults without a job
+  (`Household::unemployed_schooled`), changed where `employed_adults` is and counted from the
+  residents at a load.
+- *Admission* claims a job for each adult and sums their wages: a town with only higher jobs open
+  admits families with a higher-schooled adult and refuses the others.
+- *Housing need* walks the arrivals until they fill what is open. Its bound follows the levels:
+  1,392 open jobs at 70 / 25 / 5 give at most 14,060 offers, where the jobs alone gave 5,568. The
+  walk runs in the residential planning slot. With shipped data nothing changes; its time with mixed
+  jobs is to be measured at the landing, before any profile states shares.
+- *The workforce calendar* claims a [crew by level](demand.md#workforce-calendar): a private
+  workplace waits until adults who may hold its jobs are there or have homes on the way.
+
+The save holds the family's schooling with the queued admission and the carrier, and the held
+planning setup's counts by level; the rest is recounted at a load. The rolling snapshot keeps totals
+only, since no plan reads its jobs.
 
 **Measured** on the starter town with a test catalog of mixed workplaces (`mixed_jobs_source`: a
 fifth of the grocery's and the plain factories' jobs, more in the utilities, the pharmacy and the
-steel and electronics plants), a hundred days, 393 residents, 211 workers
-(`a_town_with_mixed_jobs_keeps_its_counts_for_a_hundred_days`): the counts equal a recount on
-every day. 0.27 keys an hour for jobs without schooling, 0.16 for secondary and 0.01 for higher
-ones; a key looks at 10 to 11 of the board's members and asks for 1.1, 9.8 and 1.1 commutes. Nobody
-stood below an open job of a level it may hold for more than 7 days in a row. At a day's end 33
-secondary jobs stand open, 0.5 higher ones and 0.1 without schooling: about 22 secondary jobs are
-held, the town has no more people for them, and admission does not know it yet.
+steel and electronics plants), a hundred days
+(`a_town_with_mixed_jobs_keeps_its_counts_for_a_hundred_days`): the counts equal a recount on every
+day, and a reload goes on identically for 30 days. At a day's end 16.5 secondary jobs stand open (33
+before this round), 0.4 higher ones and 1.5 without schooling. The rest is no longer admission's:
+all 184 homes are taken, housing need asked for more on each of 14 sampled days, and none of the
+nine free residential lots takes a home. The housing need looks at 4.1 offers an hour and never ended at its
+bound in the hundred days; on a synthetic stream it staffs 1,392 jobs of a 70 / 25 / 5 mix after
+1,030 offers, six higher ones after 28. Job search: 0.53 keys an hour for jobs without schooling,
+0.28 for secondary and 0.01 for higher ones; a key looks at 7 to 8 of the board's members and asks
+for 2.6, 6.0 and 1.1 commutes. Nobody stood below an open job of a level it may hold for more than 8
+days in a row.
 
-**No product moved** (2026-12-25, against the branch's base): the 10k city after 14 days is the
-same save in 80 of 81 tables, and in the residents' table only the new `education` differs (2,821
-of 13,633 people have a schooling); 28 days of the starter town give the same record and the same
-60 work counters (1,091 job search keys, 68,023 point searches).
+**No product moved** (2026-12-25, against the round's base): 20 days of the starter and of the
+producer town give the same record and the same work counters. The 10k city after 14 days is the
+same save in 78 of 81 tables; in the residents' table only `education` differs, drawn from the offer
+instead of the resident's seed, the queued admissions gained their column, and the held setup its
+counts by level, all zero.
 
 ### Building throughput depends on staffing
 

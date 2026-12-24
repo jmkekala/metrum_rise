@@ -416,6 +416,7 @@ fn housed_household(
         child_count: 0,
         adult_count: member_count,
         employed_adults: 0,
+        unemployed_schooled: [0; 2],
         gross_daily_wages: 0.0,
         shopping_has_car: false,
         elder_count: 0,
@@ -690,13 +691,16 @@ fn vacant_admission_snapshot() -> DailyDemandSnapshot {
         pension_daily_benefit_per_elder: 30.0,
         child_support_daily_benefit_per_child: 10.0,
         existing_unemployed_member_count: 0,
+        existing_unemployed_schooled: [0; 2],
         unfunded_shoppers: 0.0,
         existing_child_count: 0,
         existing_elder_count: 0,
         open_job_slots: 2,
+        open_jobs_schooled: [0; 2],
         move_in_job_slots: 2,
-        move_in_job_equivalent_slots: 2.0,
-        average_move_in_job_wage_per_day: 79.2,
+        move_in_jobs_schooled: [0; 2],
+        move_in_wages_per_day: [79.2, 0.0, 0.0],
+        arrivals: Default::default(),
         physical_worker_capacity: 0,
         funded_worker_capacity: 0,
         open_jobs_unfunded: 0,
@@ -1724,7 +1728,7 @@ fn queued_homes_obey_deadlines_and_are_claimed_only_once() {
     );
     workforce.reserve_existing();
     assert!(
-        !workforce.claim(1, 1),
+        !workforce.claim(1, [1, 0, 0]),
         "the queued home cannot complete by this factory deadline"
     );
     // Each place supplies its applicant's adults net of the store workers their shopping
@@ -1733,11 +1737,11 @@ fn queued_homes_obey_deadlines_and_are_claimed_only_once() {
     let store_workers = (f64::from(project.household_members)
         * super::workforce::resident_store_labor(&demand.runtime_catalog))
     .ceil() as u32;
-    let workers = project.household_workers - store_workers;
-    assert!(workers > 0);
+    let workers = [project.household_workers.iter().sum::<u32>() - store_workers, 0, 0];
+    assert!(workers[0] > 0);
     assert!(workforce.claim(24, workers));
     assert!(
-        !workforce.claim(24, 1),
+        !workforce.claim(24, [1, 0, 0]),
         "another project cannot reuse the claimed housing"
     );
 
@@ -1759,7 +1763,7 @@ fn queued_homes_obey_deadlines_and_are_claimed_only_once() {
         None,
         |_| true,
     );
-    assert!(!workforce.claim(1, 1));
+    assert!(!workforce.claim(1, [1, 0, 0]));
     assert!(workforce.claim(24, workers));
 }
 
@@ -1775,6 +1779,7 @@ fn admitted_families_store_labour_is_charged_until_a_census_funds_it() {
             adult_count: 2,
             child_count: 3,
             elder_count: 1,
+            ..Default::default()
         },
     );
     households.households.extend([
@@ -1810,7 +1815,8 @@ fn admitted_families_store_labour_is_charged_until_a_census_funds_it() {
             |_| true,
         );
         workforce.reserve_existing();
-        workforce.available(12)
+        let available = |workers| workforce.can_claim(12, [workers, 0, 0]);
+        (0..=100).rev().find(|&workers| available(workers)).unwrap()
     };
     assert_eq!(available(&snapshot), 20);
     snapshot.unfunded_shoppers = 18.0;
@@ -1855,7 +1861,7 @@ fn queued_shop_reserves_customers_but_never_admission_wages() {
         &[],
     );
     let live_jobs = snapshot.move_in_job_slots;
-    let live_wages = snapshot.average_move_in_job_wage_per_day;
+    let live_wages = snapshot.move_in_wages_per_day;
     snapshot.reserve_queued_construction(&demand.runtime_catalog, &demand.queued_construction);
     assert_eq!(
         snapshot
@@ -1868,7 +1874,7 @@ fn queued_shop_reserves_customers_but_never_admission_wages() {
         0.0
     );
     assert_eq!(snapshot.move_in_job_slots, live_jobs);
-    assert_eq!(snapshot.average_move_in_job_wage_per_day, live_wages);
+    assert_eq!(snapshot.move_in_wages_per_day, live_wages);
 }
 
 #[test]
@@ -2014,7 +2020,8 @@ fn rejected_applicant_does_not_block_later_affordable_households() {
         HouseholdAgeComposition {
             adult_count: 1,
             child_count: 4,
-            elder_count: 0
+            elder_count: 0,
+            ..Default::default()
         },
         5,
         1,
@@ -2099,7 +2106,7 @@ fn workers_held_over_funding_are_taken_off_the_open_jobs_of_other_stores() {
         assert_eq!(snapshot.open_job_slots, open, "{funded:?} {workers:?}");
         assert_eq!(snapshot.move_in_job_slots, open);
         if open > 0 {
-            wages.push(snapshot.average_move_in_job_wage_per_day);
+            wages.push(snapshot.move_in_wages_per_day[0]);
         }
     }
     // The net count scales the wage sum with the jobs, so the mean wage stays the store's.
@@ -2135,7 +2142,7 @@ fn unhoused_employees_do_not_consume_housed_unemployed_workers() {
     );
     assert_eq!(snapshot.existing_unemployed_member_count, 2);
     assert_eq!(snapshot.unhoused_workforce.len(), 1);
-    assert_eq!(snapshot.unhoused_workforce[0].workers, 1);
+    assert_eq!(snapshot.unhoused_workforce[0].workers, [1, 0, 0]);
 }
 
 #[test]
@@ -2164,7 +2171,7 @@ fn runtime_snapshot_uses_existing_unemployed_before_new_household_job_pull() {
     let config = load_builtin_demand_config().expect("built-in demand config must load");
     let before =
         DailyDemandSnapshot::from_runtime(&allocator, &households, &graph, &config, 100_000.0);
-    assert!(before.move_in_job_equivalent_slots > 0.0);
+    assert!(before.move_in_job_slots > 0);
     households.pending_arrivals.households = 5;
     households.pending_arrivals.adults = before.open_job_slots;
     households.pending_arrivals.elders = 2;
@@ -2184,10 +2191,8 @@ fn runtime_snapshot_uses_existing_unemployed_before_new_household_job_pull() {
 
     assert!(snapshot.open_job_slots > 0);
     assert!(snapshot.existing_unemployed_member_count >= snapshot.open_job_slots);
-    assert_eq!(snapshot.move_in_job_slots, 0);
-    assert_eq!(snapshot.move_in_job_slots, 0);
-    assert!(
-        snapshot.move_in_job_equivalent_slots <= 0.001,
+    assert_eq!(
+        snapshot.move_in_job_slots, 0,
         "raw open jobs should not pull immigrants while existing unemployed adults can fill them"
     );
 }
@@ -2763,7 +2768,7 @@ fn household_failures_and_city_size_do_not_veto_affordable_admission() {
 fn actual_admission_accounts_for_transfer_treasury_coverage() {
     let mut snapshot = vacant_admission_snapshot();
     snapshot.existing_unemployed_member_count = 100;
-    snapshot.move_in_job_equivalent_slots = 0.0;
+    snapshot.move_in_job_slots = 0;
     snapshot.daily_essential_cost_per_resident = 20.0;
     let config = load_builtin_demand_config().unwrap();
     let mut policy = CityFiscalPolicy::from_runtime_tuning(&load_runtime_economy_tuning().unwrap());
@@ -3992,8 +3997,8 @@ fn demand_snapshot_is_bitwise_identical_across_worker_counts() {
                         100_000.0,
                     );
                     let scalar_bits = [
-                        snapshot.move_in_job_equivalent_slots,
-                        snapshot.average_move_in_job_wage_per_day,
+                        snapshot.move_in_job_slots as f32,
+                        snapshot.move_in_wages_per_day[0],
                     ]
                     .map(f32::to_bits);
                     let resource_bits: Vec<_> = snapshot

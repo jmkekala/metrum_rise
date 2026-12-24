@@ -97,6 +97,7 @@ impl AgentSystem {
         self.agents.pending_household_size[agent_idx] = household_size.max(1);
         self.agents.pending_household_adults[agent_idx] = composition.adult_count;
         self.agents.pending_household_elders[agent_idx] = composition.elder_count;
+        self.agents.pending_household_schooling[agent_idx] = composition.schooling.bits();
         // The carrier waits at the border for its paced departure (`SIM-02-E`).
         self.hold_departure(agent_idx);
         let handle = self.agent_handle(agent_idx);
@@ -468,6 +469,11 @@ impl AgentSystem {
             elder_count,
             child_count: self.agents.pending_household_size[agent_idx]
                 .saturating_sub(adult_count.saturating_add(elder_count)),
+            schooling: super::AdultSchooling::from_bits(
+                self.agents.pending_household_schooling[agent_idx],
+                adult_count,
+            )
+            .unwrap_or_default(),
         }
     }
 
@@ -1212,6 +1218,7 @@ impl AgentSystem {
             pending_household_size: 0,
             pending_household_adults: 0,
             pending_household_elders: 0,
+            pending_household_schooling: 0,
             freight_shipment_id: u64::MAX,
             work_building: usize::MAX,
             pos_x: init_x,

@@ -9,10 +9,10 @@ use crate::debug_log;
 use crate::simulation::buildings::allocator::{Building, BuildingAllocator};
 use crate::simulation::core::handles::Handle;
 use crate::simulation::core::scheduler::SLOTS_PER_HOUR;
-use crate::simulation::economy::agents::ages::{ELDER_AGE, arrival_age, arrival_schooling};
+use crate::simulation::economy::agents::ages::{ELDER_AGE, arrival_age};
 use crate::simulation::economy::agents::{
-    AGE_ADULT, AGE_CHILD, AgentHandle, AgentSystem, HouseholdAgeComposition, NO_MEMBER,
-    TRANSIT_IN_BUILDING,
+    AGE_ADULT, AGE_CHILD, AdultSchooling, AgentHandle, AgentSystem, HouseholdAgeComposition,
+    NO_MEMBER, TRANSIT_IN_BUILDING,
 };
 use crate::simulation::economy::definitions::{
     RuntimeEconomyCatalog, RuntimeEconomyTuning, load_runtime_economy_catalog,
@@ -28,7 +28,7 @@ pub(crate) struct QueuedAdmission {
     pub(crate) home: Handle<Building>,
     /// Members, at least one.
     pub(crate) size: u16,
-    /// Approved adults, elders and children.
+    /// Approved adults, elders and children, and the adults' schooling.
     pub(crate) composition: HouseholdAgeComposition,
     /// Border node the carrier sets out from; `u32::MAX` when a save found it gone.
     pub(crate) border_node: u32,
@@ -38,14 +38,16 @@ pub(crate) struct QueuedAdmission {
 const ADMISSION_CREDIT: u32 = SLOTS_PER_HOUR as u32;
 
 // Gives every member of the household just created its birth day, `day` less the age its seed
-// draws (`arrival_age`, `ECON-69`), and every adult its schooling (`arrival_schooling`,
-// `ECON-35`); a child has none yet. A household with children has an adult: its composition
+// draws (`arrival_age`, `ECON-69`), and every adult the schooling its family was admitted with
+// (`ECON-35`); a child has none yet. A household with children has an adult: its composition
 // comes from `household_age_composition`. O(members), no allocation.
-fn assign_ages_and_schooling(household_id: usize, agents: &mut AgentSystem, day: u32) {
-    let shares = load_runtime_economy_tuning()
-        .unwrap_or_else(|err| panic!("could not load built-in economy runtime tuning: {err}"))
-        .education
-        .arrivals;
+fn assign_ages_and_schooling(
+    household_id: usize,
+    schooling: AdultSchooling,
+    agents: &mut AgentSystem,
+    day: u32,
+) {
+    let mut adults = 0;
     let youngest_adult = agents
         .household_members(household_id)
         .filter(|&member| agents.age_group[member] == AGE_ADULT)
@@ -65,7 +67,8 @@ fn assign_ages_and_schooling(household_id: usize, agents: &mut AgentSystem, day:
         );
         agents.birth_day[member] = day as i32 - age;
         if age_group == AGE_ADULT {
-            agents.education[member] = arrival_schooling(agents.schedule_seed[member], shares) as u8;
+            agents.education[member] = schooling.tier(adults) as u8;
+            adults += 1;
         }
         member = agents.next_household_member(member);
     }
@@ -110,6 +113,9 @@ impl HouseholdSystem {
         self.pending_arrivals.adults += u32::from(composition.adult_count);
         self.pending_arrivals.elders += u32::from(composition.elder_count);
         self.pending_arrivals.children += u32::from(composition.child_count);
+        let [_, secondary, higher] = composition.adults_by_tier();
+        self.pending_arrivals.schooled_adults[0] += secondary;
+        self.pending_arrivals.schooled_adults[1] += higher;
     }
 
     // Takes a materialized family off the pending count, as the next recount, which no longer
@@ -127,6 +133,10 @@ impl HouseholdSystem {
         pending.children = pending
             .children
             .saturating_sub(u32::from(composition.child_count));
+        let [_, schooled @ ..] = composition.adults_by_tier();
+        for (pending, arrived) in pending.schooled_adults.iter_mut().zip(schooled) {
+            *pending = pending.saturating_sub(arrived);
+        }
     }
 
     pub(crate) fn admit_immigrant_household(
@@ -185,6 +195,7 @@ impl HouseholdSystem {
             child_count: age_composition.child_count,
             adult_count: age_composition.adult_count,
             employed_adults: 0,
+            unemployed_schooled: [0; 2],
             gross_daily_wages: 0.0,
             shopping_has_car: false,
             elder_count: age_composition.elder_count,
@@ -251,6 +262,24 @@ impl HouseholdSystem {
         agents.arrival_carriers = carriers;
     }
 
+    /// Counts the schooled adults among the pending arrivals from the admission queue and the
+    /// carriers under way, before a planning slot reads them (`ECON-35`). The saved counts stay
+    /// as the last [`Self::recount_pending_arrivals`] took them, so the schooled ones, which are
+    /// not saved, are read from what a loaded game holds as well. O(carriers in flight + queued
+    /// admissions).
+    pub(crate) fn recount_pending_schooling(&mut self, agents: &AgentSystem) {
+        let queued = self.admission_requests.iter().map(|admission| admission.composition);
+        let carried = (agents.arrival_carriers.iter())
+            .filter_map(|&carrier| agents.resolve_agent(carrier))
+            .filter(|&agent_idx| agents.pending_household_size[agent_idx] > 0)
+            .map(|agent_idx| agents.pending_household_composition(agent_idx));
+        self.pending_arrivals.schooled_adults =
+            queued.chain(carried).fold([0; 2], |[secondary, higher], composition| {
+                let adults = composition.adults_by_tier();
+                [secondary + adults[1], higher + adults[2]]
+            });
+    }
+
     /// Turns an arrival carrier that reached its home into a resident household; false while
     /// it is still on its way or once it carries no household. O(household size).
     pub(crate) fn materialize_arrival_carrier(
@@ -285,7 +314,7 @@ impl HouseholdSystem {
             agents.assign_household_id(resident_idx, household_id);
         }
         // Counted from its members at once, as a reload rebuilds its car access from them.
-        assign_ages_and_schooling(household_id, agents, day);
+        assign_ages_and_schooling(household_id, composition.schooling, agents, day);
         self.recount_household(household_id, agents, allocator, &catalog);
         for category in [crate::debug::Channel::Economy, crate::debug::Channel::Spawn] {
             debug_log!(
@@ -370,7 +399,7 @@ impl HouseholdSystem {
             };
             agents.assign_household_id(resident, household_id);
         }
-        assign_ages_and_schooling(household_id, agents, day);
+        assign_ages_and_schooling(household_id, composition.schooling, agents, day);
         self.recount_household(household_id, agents, allocator, &catalog);
         for category in [crate::debug::Channel::Economy, crate::debug::Channel::Spawn] {
             debug_log!(
@@ -450,7 +479,7 @@ impl HouseholdSystem {
             }
             agents.assign_household_id(resident, household_id);
         }
-        assign_ages_and_schooling(household_id, agents, day);
+        assign_ages_and_schooling(household_id, composition.schooling, agents, day);
         self.recount_household(household_id, agents, allocator, &catalog);
         for category in [crate::debug::Channel::Economy, crate::debug::Channel::Spawn] {
             debug_log!(
@@ -514,7 +543,7 @@ impl HouseholdSystem {
         if carried.drop_off {
             agents.turn_drop_off_back(agent_idx);
         }
-        assign_ages_and_schooling(household_id, agents, day);
+        assign_ages_and_schooling(household_id, composition.schooling, agents, day);
         self.recount_household(household_id, agents, allocator, &catalog);
         for category in [crate::debug::Channel::Economy, crate::debug::Channel::Spawn] {
             debug_log!(

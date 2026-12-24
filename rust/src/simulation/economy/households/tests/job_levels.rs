@@ -61,6 +61,9 @@ impl Street {
         let mut family = make_household(0, 1 + children, 5.0, 5.0);
         family.adult_count = 1;
         family.child_count = children;
+        if let Some(schooled) = usize::from(education).checked_sub(1) {
+            family.unemployed_schooled[schooled] = 1;
+        }
         self.households.households.push(family);
         let adult = self.agents.spawn_housed_agent(0, 0.0, 0.0);
         self.agents.assign_household_id(adult, household);
@@ -79,7 +82,7 @@ impl Street {
             &self.graph,
             420,
         );
-        assert_worker_counts_match_assignments(&self.agents, &self.allocator);
+        assert_worker_counts_match_assignments(&self.agents, &self.allocator, &self.households);
     }
 
     // The workplace and job level of `agent`.

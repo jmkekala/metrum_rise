@@ -377,7 +377,11 @@ fn admission_offers_a_vacancy_the_calendar_family_first() {
         town.allocator.flat_size_m2(0),
         town.allocator.applicant_seed(0),
     );
-    let applicant = |position| applicant_offer(flat, seed, position).unwrap();
+    let arrivals = crate::simulation::economy::definitions::load_runtime_economy_tuning()
+        .unwrap()
+        .education
+        .arrivals;
+    let applicant = |position| applicant_offer(flat, seed, position, arrivals).unwrap();
     // The families admission offers a batch of one starting at `next_household_id`, accepting
     // the `accept`th offer.
     let offered = |next_household_id: usize, accept: usize| {

@@ -62,6 +62,7 @@ impl HouseholdSystem {
         let (mut members, mut children, mut adults, mut elders) = (0_u32, 0_u32, 0_u32, 0_u32);
         let mut shopping_has_car = false;
         let mut employed = 0_u16;
+        let mut unemployed_schooled = [0_u16; 2];
         let mut wages = 0.0_f64;
         for member in agents.household_members(household_id) {
             let age_group = agents.age_group[member];
@@ -81,6 +82,8 @@ impl HouseholdSystem {
             // even if the employer has stopped operating or paying wages.
             if work != usize::MAX {
                 employed = employed.saturating_add(1);
+            } else if let Some(schooled) = usize::from(agents.education[member]).checked_sub(1) {
+                unemployed_schooled[schooled] += 1;
             }
             wages += expected_wage(member, agents, allocator, catalog).unwrap_or(0.0);
         }
@@ -100,7 +103,25 @@ impl HouseholdSystem {
             clear_replenishment_request(household);
         }
         household.employed_adults = employed;
+        household.unemployed_schooled = unemployed_schooled;
         household.gross_daily_wages = wages as f32;
+    }
+
+    /// Counts every household's schooled adults without a job from its members, which the save
+    /// keeps with the agents only (`ECON-35`). Load only: O(agents).
+    pub(crate) fn count_unemployed_schooled(&mut self, agents: &AgentSystem) {
+        for household in &mut self.households {
+            household.unemployed_schooled = [0; 2];
+        }
+        for (agent, &household) in agents.household_id.iter().enumerate() {
+            if age_group_can_work(agents.age_group[agent])
+                && agents.work_building[agent] == usize::MAX
+                && let Some(household) = self.households.get_mut(household)
+                && let Some(schooled) = usize::from(agents.education[agent]).checked_sub(1)
+            {
+                household.unemployed_schooled[schooled] += 1;
+            }
+        }
     }
 
     /// Every household's phase recount at once, in household order.
@@ -142,7 +163,19 @@ pub(super) fn expected_wage(
 pub(crate) fn assert_worker_counts_match_assignments(
     agents: &AgentSystem,
     allocator: &BuildingAllocator,
+    households: &HouseholdSystem,
 ) {
+    for (index, household) in households.households.iter().enumerate() {
+        let mut unemployed = [0_u32; 3];
+        for member in agents.household_members(index) {
+            if age_group_can_work(agents.age_group[member])
+                && agents.work_building[member] == usize::MAX
+            {
+                unemployed[usize::from(agents.education[member])] += 1;
+            }
+        }
+        assert_eq!(household.unemployed_by_tier(), unemployed, "household {index} without a job");
+    }
     let mut counts = vec![0_u32; allocator.buildings.len()];
     let mut by_level = vec![[0_u32; 3]; allocator.buildings.len()];
     for (i, (&work, &age_group)) in agents.work_building.iter().zip(&agents.age_group).enumerate() {

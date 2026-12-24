@@ -4,18 +4,13 @@
 
 use super::{Building, BuildingAllocator};
 use crate::simulation::economy::definitions::{
-    EDUCATION_TIERS, EconomyProfileRuntime, EducationTier,
+    EDUCATION_TIERS, EconomyProfileRuntime, EducationTier, by_tier,
 };
 
 impl Building {
     /// Its workers by the level of the job they hold, lowest first. O(1).
     pub(crate) fn workers_by_level(&self) -> [u32; EDUCATION_TIERS] {
-        let [secondary, higher] = self.schooled_workers;
-        [
-            self.worker_count.saturating_sub(secondary + higher),
-            secondary,
-            higher,
-        ]
+        by_tier(self.worker_count, self.schooled_workers)
     }
 
     /// Free jobs of each level, lowest first, when `funded` jobs of `profile` are funded: the

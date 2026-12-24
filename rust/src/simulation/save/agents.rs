@@ -11,9 +11,9 @@ use crate::simulation::buildings::allocator::BuildingAllocator;
 use crate::simulation::economy::definitions::EducationTier;
 use crate::simulation::economy::agents::{
     ACCESS_FREIGHT_BORDER_DESTINATION, ACCESS_IMMIGRATION_ORIGIN, ACCESS_PLAN_VALID,
-    ACCESS_WALK_STRANDED, ACCESS_WALK_TO_SIDEWALK, AGE_ELDER, Agent, AgentSystem, MODE_CAR,
-    MODE_WALK, TRANSIT_ACCESS_EGRESS, TRANSIT_ACCESS_INGRESS, TRANSIT_IMMIGRATING,
-    TRANSIT_IN_BUILDING, TRANSIT_INTERSECTION, TRANSIT_NETWORK, age_group_can_work,
+    ACCESS_WALK_STRANDED, ACCESS_WALK_TO_SIDEWALK, AGE_ELDER, AdultSchooling, Agent, AgentSystem,
+    MODE_CAR, MODE_WALK, TRANSIT_ACCESS_EGRESS, TRANSIT_ACCESS_INGRESS, TRANSIT_IMMIGRATING,
+    TRANSIT_INTERSECTION, TRANSIT_IN_BUILDING, TRANSIT_NETWORK, age_group_can_work,
 };
 use crate::simulation::network::TransitNetwork;
 use crate::simulation::network::graph::RegionGraph;
@@ -40,6 +40,8 @@ pub(super) struct LoadedAgentRecord {
     pub pending_household_adults: u16,
     /// Approved incoming elder count.
     pub pending_household_elders: u16,
+    /// Approved incoming adults' schooling.
+    pub pending_household_schooling: u8,
     pub freight_shipment_id: u64,
     pub work_building: usize,
     pub current_building: usize,
@@ -91,7 +93,7 @@ pub(super) fn save_agents(
     maps: &SnapshotMaps,
 ) -> SaveLoadResult<()> {
     lanes::save_lane_references(tx, graph, network, maps)?;
-    let mut stmt = tx.prepare("INSERT INTO agents(agent_id, home_building, household_id, age_group, pending_household_size, freight_shipment_id, work_building, current_building, target_building, freight_target_border_node, current_node, planned_attach_node, planned_detach_node, planned_attach_lane_id, planned_detach_lane_id, planned_attach_lane_d, planned_detach_lane_d, access_flags, next_replan_time, current_edge, current_lane_id, lane_distance, pos_x, pos_y, activity, transit, transit_mode, happiness, journey_start_time, schedule_seed, cached_commute_minutes, next_commute_refresh_time, next_departure_day, next_departure_minute, next_departure_origin_building, next_departure_target_building, next_departure_activity, cached_schedule_work_building, cached_work_profile_index, has_car, vehicle_type, current_path_index, pending_household_adults, pending_household_elders, speed, planned_target_building, planned_activity, network_replan_failures, lane_change_from_lane_id, lane_change_start_d, lane_change_length_m, overtake_blocked_time_s, overtake_cooldown_s, job_lock_until_day, consecutive_unpaid_days, parking_trip, birth_day, education, schooling, job_level) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33, ?34, ?35, ?36, ?37, ?38, ?39, ?40, ?41, ?42, ?43, ?44, ?45, ?46, ?47, ?48, ?49, ?50, ?51, ?52, ?53, ?54, ?55, ?56, ?57, ?58, ?59, ?60)")?;
+    let mut stmt = tx.prepare("INSERT INTO agents(agent_id, home_building, household_id, age_group, pending_household_size, freight_shipment_id, work_building, current_building, target_building, freight_target_border_node, current_node, planned_attach_node, planned_detach_node, planned_attach_lane_id, planned_detach_lane_id, planned_attach_lane_d, planned_detach_lane_d, access_flags, next_replan_time, current_edge, current_lane_id, lane_distance, pos_x, pos_y, activity, transit, transit_mode, happiness, journey_start_time, schedule_seed, cached_commute_minutes, next_commute_refresh_time, next_departure_day, next_departure_minute, next_departure_origin_building, next_departure_target_building, next_departure_activity, cached_schedule_work_building, cached_work_profile_index, has_car, vehicle_type, current_path_index, pending_household_adults, pending_household_elders, speed, planned_target_building, planned_activity, network_replan_failures, lane_change_from_lane_id, lane_change_start_d, lane_change_length_m, overtake_blocked_time_s, overtake_cooldown_s, job_lock_until_day, consecutive_unpaid_days, parking_trip, birth_day, education, schooling, job_level, pending_household_schooling) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33, ?34, ?35, ?36, ?37, ?38, ?39, ?40, ?41, ?42, ?43, ?44, ?45, ?46, ?47, ?48, ?49, ?50, ?51, ?52, ?53, ?54, ?55, ?56, ?57, ?58, ?59, ?60, ?61)")?;
     let mut crossing_stmt = tx.prepare(
         "INSERT INTO agent_crossings(agent_id, lane_id, wait_s) VALUES (?1, ?2, ?3)",
     )?;
@@ -188,6 +190,7 @@ pub(super) fn save_agents(
             i64::from(agents.education[i]),
             i64::from(agents.schooling[i]),
             i64::from(agents.job_level[i]),
+            i64::from(agents.pending_household_schooling[i]),
         ])?;
 
         // Only a vehicle crossing its road, or waiting to, has a row (`PARK-32`).
@@ -230,7 +233,7 @@ pub(super) fn load_agents(
     let mut agents = AgentSystem::new();
     agents.sim_time = sim_time;
     {
-        let mut stmt = conn.prepare("SELECT agent_id, home_building, household_id, age_group, pending_household_size, freight_shipment_id, work_building, current_building, target_building, freight_target_border_node, current_node, planned_attach_node, planned_detach_node, planned_attach_lane_id, planned_detach_lane_id, planned_attach_lane_d, planned_detach_lane_d, access_flags, next_replan_time, current_edge, current_lane_id, lane_distance, pos_x, pos_y, activity, transit, transit_mode, happiness, journey_start_time, schedule_seed, cached_commute_minutes, next_commute_refresh_time, next_departure_day, next_departure_minute, next_departure_origin_building, next_departure_target_building, next_departure_activity, cached_schedule_work_building, cached_work_profile_index, has_car, vehicle_type, current_path_index, pending_household_adults, pending_household_elders, speed, planned_target_building, planned_activity, network_replan_failures, lane_change_from_lane_id, lane_change_start_d, lane_change_length_m, overtake_blocked_time_s, overtake_cooldown_s, job_lock_until_day, consecutive_unpaid_days, parking_trip, birth_day, education, schooling, job_level FROM agents ORDER BY agent_id")?;
+        let mut stmt = conn.prepare("SELECT agent_id, home_building, household_id, age_group, pending_household_size, freight_shipment_id, work_building, current_building, target_building, freight_target_border_node, current_node, planned_attach_node, planned_detach_node, planned_attach_lane_id, planned_detach_lane_id, planned_attach_lane_d, planned_detach_lane_d, access_flags, next_replan_time, current_edge, current_lane_id, lane_distance, pos_x, pos_y, activity, transit, transit_mode, happiness, journey_start_time, schedule_seed, cached_commute_minutes, next_commute_refresh_time, next_departure_day, next_departure_minute, next_departure_origin_building, next_departure_target_building, next_departure_activity, cached_schedule_work_building, cached_work_profile_index, has_car, vehicle_type, current_path_index, pending_household_adults, pending_household_elders, speed, planned_target_building, planned_activity, network_replan_failures, lane_change_from_lane_id, lane_change_start_d, lane_change_length_m, overtake_blocked_time_s, overtake_cooldown_s, job_lock_until_day, consecutive_unpaid_days, parking_trip, birth_day, education, schooling, job_level, pending_household_schooling FROM agents ORDER BY agent_id")?;
         let mut rows = stmt.query([])?;
         while let Some(row) = rows.next()? {
             let aid = i64_to_usize(row.get(0)?)?;
@@ -240,13 +243,15 @@ pub(super) fn load_agents(
             let pending_size = i64_to_u16(row.get(4)?)?;
             let (pending_adults, pending_elders) =
                 (i64_to_u16(row.get(42)?)?, i64_to_u16(row.get(43)?)?);
+            let pending_schooling = i64_to_u8(row.get(60)?)?;
             if pending_size > 0
                 && (u32::from(pending_adults) + u32::from(pending_elders) > u32::from(pending_size)
                     || pending_adults + pending_elders == 0
                     || pending_adults
                         > crate::simulation::economy::agents::MAX_ADULTS_PER_HOUSEHOLD
                     || pending_elders
-                        > crate::simulation::economy::agents::MAX_ELDERS_PER_HOUSEHOLD)
+                        > crate::simulation::economy::agents::MAX_ELDERS_PER_HOUSEHOLD
+                    || AdultSchooling::from_bits(pending_schooling, pending_adults).is_none())
             {
                 return Err(SaveLoadError::custom(
                     "invalid pending household composition",
@@ -265,6 +270,7 @@ pub(super) fn load_agents(
                     pending_household_size: pending_size,
                     pending_household_adults: pending_adults,
                     pending_household_elders: pending_elders,
+                    pending_household_schooling: pending_schooling,
                     freight_shipment_id: db_to_optional_u64(row.get(5)?)?,
                     work_building: db_to_optional_usize(row.get(6)?)?,
                     current_building: db_to_optional_usize(row.get(7)?)?,
@@ -364,6 +370,7 @@ pub(super) fn push_loaded_agent(agents: &mut AgentSystem, rec: LoadedAgentRecord
         pending_household_size: rec.pending_household_size,
         pending_household_adults: rec.pending_household_adults,
         pending_household_elders: rec.pending_household_elders,
+        pending_household_schooling: rec.pending_household_schooling,
         freight_shipment_id: rec.freight_shipment_id,
         work_building: rec.work_building,
         pos_x: rec.pos_x,

@@ -96,7 +96,7 @@ fn a_town_ages_for_a_hundred_days_and_its_books_stay_whole() {
         let (residual, flows) = money.advance(core);
         assert!(residual.abs() < 0.5, "day {day}: {residual} appeared");
         departed_cash -= flows[MoneyFlow::DepartedHouseholdCash as usize];
-        assert_worker_counts_match_assignments(&core.agents, &core.allocator);
+        assert_worker_counts_match_assignments(&core.agents, &core.allocator, &core.households);
         core.agents.assert_household_members_match_rebuild();
         let a = &core.agents;
         for i in 0..a.len() {

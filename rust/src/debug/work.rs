@@ -149,11 +149,15 @@ pub(crate) enum Work {
     /// Backward searches of workplace targets for the job searches (`PERF-47`): once per
     /// target and metric.
     CchTargetSearches,
+    /// Applicant offers the housing need's walk examined (`DEM-02-C`).
+    HousingNeedOffers,
+    /// Walks of it that ended at the offer bound with jobs still open.
+    HousingNeedBoundHits,
 }
 
 /// Number of [`Work`] counters.
 #[cfg_attr(not(test), allow(dead_code))]
-pub(crate) const WORK_COUNT: usize = Work::CchTargetSearches as usize + 1;
+pub(crate) const WORK_COUNT: usize = Work::HousingNeedBoundHits as usize + 1;
 
 #[cfg(test)]
 static COUNTS: [std::sync::atomic::AtomicU64; WORK_COUNT] =
@@ -317,6 +321,8 @@ pub(crate) const WORK_NAMES: [&str; WORK_COUNT] = [
     "fence_rows",
     "access_path_rejoins",
     "cch_target_searches",
+    "housing_need_offers",
+    "housing_need_bound_hits",
 ];
 
 /// Hashes a value's `Debug` rendering without building the string. Exact state comparison for

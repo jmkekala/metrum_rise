@@ -493,6 +493,8 @@ pub(super) fn put_household(out: &mut Writer, household: &Household) {
         child_count,
         adult_count,
         employed_adults,
+        // The census does not read who is out of work by schooling.
+        unemployed_schooled: _,
         gross_daily_wages,
         shopping_has_car,
         elder_count,
@@ -576,6 +578,7 @@ pub(super) fn read_household(reader: &mut Reader<'_>) -> Result<Household, Strin
         child_count,
         adult_count,
         employed_adults,
+        unemployed_schooled: [0; 2],
         gross_daily_wages,
         shopping_has_car,
         elder_count,
