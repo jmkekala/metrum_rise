@@ -89,7 +89,7 @@ class Machine:
 
 
 # The machine-wide lock files `locks` reports.
-LOCK_FILES = (".gate.lock", ".run.lock", ".timing.lock", ".build.lock", ".build.lock.2")
+LOCK_FILES = (".gate.lock", ".run.lock", ".timing.lock", ".build.lock", ".build.lock.2", ".suite.lock")
 
 
 def lock_table(machine, proc_locks="/proc/locks"):
@@ -346,6 +346,9 @@ def short(value, width=60):
 
 BUILD_KINDS = ("bins", "so", "test")
 
+# Each build profile's cargo arguments; its files land in rust/target/<profile>.
+BUILD_PROFILES = {"release": ["--release"], "quick": ["--profile", "quick"], "debug": []}
+
 
 def bin_names(wt):
     """The crate's `[[bin]]` names in `wt`'s Cargo.toml."""
@@ -386,14 +389,23 @@ def command_build(args, machine):
         raise Failure(f"--what {','.join(unknown)}: choose from {','.join(BUILD_KINDS)}")
     out = rnd / "bin" / args.tag
     log = rnd / "logs" / f"build-{args.tag}.log"
-    # `--debug`: the worktree's warm debug profile, for a round that shoots stills of its own
-    # tree without a release build (minutes, not a quarter of an hour; slower to run).
-    profile = "debug" if args.debug else "release"
+    # `quick`: release code in 16 codegen units, for city runs, scenes, stills and editor jobs; the
+    # timing runner and the benchmarks refuse it (`TOOLS-75`). `debug`: the worktree's warm debug
+    # profile, for a round that shoots stills of its own tree (slower to run).
+    profile = args.profile
+    if args.debug:
+        if profile not in (None, "debug"):
+            raise Failure(f"--debug with --profile {profile}: choose one")
+        profile = "debug"
+    profile = profile or "release"
+    if profile not in BUILD_PROFILES:
+        raise Failure(f"--profile {profile}: choose from {', '.join(BUILD_PROFILES)}")
+    flags = BUILD_PROFILES[profile]
     release = wt / "rust/target" / profile
     files = {}
     started = time.monotonic()
     if "bins" in what or "so" in what:
-        cargo = ["build"] + ([] if args.debug else ["--release"]) + (["--bins"] if "bins" in what else []) + (["--lib"] if "so" in what else [])
+        cargo = ["build"] + flags + (["--bins"] if "bins" in what else []) + (["--lib"] if "so" in what else [])
         if run_logged(slot(machine, cargo), log, cwd=wt / "rust"):
             raise Failure(f"build failed; see {log}")
         if "bins" in what:
@@ -402,7 +414,7 @@ def command_build(args, machine):
             files["libmetrum_rise.so"] = release / "libmetrum_rise.so"
     if "test" in what:
         messages = rnd / "logs" / f"build-{args.tag}-test.jsonl"
-        command = slot(machine, ["test"] + ([] if args.debug else ["--release"]) + ["--lib", "--no-run", "--message-format=json"])
+        command = slot(machine, ["test"] + flags + ["--lib", "--no-run", "--message-format=json"])
         with messages.open("w") as stdout, log.open("a") as stderr:
             if subprocess.run(command, cwd=wt / "rust", stdout=stdout, stderr=stderr).returncode:
                 raise Failure(f"test build failed; see {log}")
@@ -424,15 +436,16 @@ def command_build(args, machine):
         record["files"][name] = {"sha256": sha256(out / name), "size": (out / name).stat().st_size}
     previous = out / "build.json"
     if previous.is_file():
-        # Earlier kinds of the same tag stay listed (a tag built in two calls).
+        # Earlier kinds of the same tag stay listed (a tag built in two calls), of this profile only:
+        # the record states one profile for all its files.
         old = json.loads(previous.read_text())
-        if old.get("commit") == record["commit"]:
+        if old.get("commit") == record["commit"] and old.get("profile", "release") == profile:
             for name, entry in old.get("files", {}).items():
                 if name not in record["files"] and (out / name).is_file():
                     record["files"][name] = entry
             record["needs_worktree"] = record["needs_worktree"] or old.get("needs_worktree")
     write_json(out / "build.json", record)
-    text = [f"built {args.tag}: {record['commit'][:10]}{' dirty' if record['dirty'] else ''}, "
+    text = [f"built {args.tag}: {record['commit'][:10]}{' dirty' if record['dirty'] else ''}, {profile}, "
             f"{', '.join(sorted(record['files']))} in {duration(record['seconds'])} -> {out}"]
     if record["needs_worktree"]:
         text.append(f"lib-test needs {wt}: `clean` keeps it while {out}/lib-test is kept")
@@ -1686,7 +1699,8 @@ class Step:
         kind, spec = self.kind, self.spec
         if kind == "build":
             return [("build", self.game("build", "--wt", self.path(self.need("wt")), "--tag", self.need("tag"),
-                                        "--what", ",".join(spec.get("what", ["bins"]))), self.rnd, None, False)]
+                                        "--what", ",".join(spec.get("what", ["bins"])),
+                                        "--profile", spec.get("profile", "release")), self.rnd, None, False)]
         if kind == "clippy":
             wt = self.path(self.need("wt"))
             return [("clippy", slot(self.machine, ["clippy", "--all-targets"]), wt / "rust", None, False)]
@@ -2196,9 +2210,10 @@ A round's folder: --round DIR, METRUM_ROUND, or the current folder when it is on
 
 HELP = {
     "build": """\
-build --wt WT --tag T [--what bins,so,test] [--debug] [--round DIR]
-  Builds the worktree in release (or its debug profile with --debug: a round's own stills
-  without a release build) through the build slot (shared .timing.lock) and copies into
+build --wt WT --tag T [--what bins,so,test] [--profile release|quick|debug] [--round DIR]
+  Builds the worktree in release, in quick (release code in 16 codegen units, for city runs,
+  scenes, SIM-02, stills and editor jobs: minutes instead of a quarter of an hour, never timed:
+  ./run.sh --timing and the benchmarks refuse it) or in debug (also --debug) through the build slot (shared .timing.lock) and copies into
   <round>/bin/T/: bins (every [[bin]]: metrum-game, metrum-asset), so (libmetrum_rise.so),
   test (the library test executable, as lib-test). build.json records the commit, the changed
   rust/ paths, each file's SHA-256 and `needs_worktree` (a test executable reads its fixtures
@@ -2272,7 +2287,7 @@ chain FILE [--detach] [--from STEP] [--dry-run] [--round DIR]
 chain stop DIR [--timeout-min M]
   Runs a round's steps in order; a failed step stops the chain unless it says "continue".
   Status in <round>/chain/NAME/status.json, a log per step beside it. Kinds and their locks:
-    build {wt, tag, what}          the build command (shared .timing.lock, build slot)
+    build {wt, tag, what, profile} the build command (shared .timing.lock, build slot)
     clippy {wt}                    cargo clippy --all-targets (shared .timing.lock, build slot)
     gate {wt, import: true}        isolated import, then .gate.lock + exclusive .timing.lock,
                                    no displays, METRUM_SKIP_GODOT_IMPORT_REPAIR=1; guarded
@@ -2398,6 +2413,7 @@ def parser():
     build.add_argument("--wt")
     build.add_argument("--tag")
     build.add_argument("--what", default="bins")
+    build.add_argument("--profile")
     build.add_argument("--debug", action="store_true")
     worktree = sub("worktree")
     worktree.add_argument("action", nargs="?", choices=("new", "import", "rebase"))
