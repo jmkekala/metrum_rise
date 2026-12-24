@@ -41,6 +41,10 @@
 //! | | `get_agriculture_field_overlay_size` | `terrain.gd` |
 //! | | `get_agriculture_field_overlay_world_bounds` | `terrain.gd` |
 //! | | `get_agriculture_field_overlay_revision` | `terrain.gd` |
+//! | | `get_peat_field_overlay_data` | none yet (`ECON-51` round PT-4b) |
+//! | | `get_peat_field_overlay_size` | none yet (`ECON-51` round PT-4b) |
+//! | | `get_peat_field_overlay_world_bounds` | none yet (`ECON-51` round PT-4b) |
+//! | | `get_peat_field_overlay_strip_table` | none yet (`ECON-51` round PT-4b) |
 //! | **Environment** | `get_pollution_image_data` | `overlay_manager.gd` |
 //! | | `get_noise_image_data` | `overlay_manager.gd` |
 //! | | `get_desirability_image_data` | `overlay_manager.gd` |
