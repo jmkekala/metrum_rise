@@ -293,7 +293,8 @@ impl HouseholdSystem {
     }
 
     // Creates the household arrival carrier `agent_idx` carries to `home` (`usize::MAX` for
-    // none) and takes it off the pending count. Returns the catalog its recount reads, the
+    // none), counts its members as the day's arrivals and takes it off the pending count: the
+    // one way in from outside the city. Returns the catalog its recount reads, the
     // household and its composition. O(1).
     fn admit_carried_household(
         &mut self,
@@ -314,6 +315,7 @@ impl HouseholdSystem {
         // The family is a resident now: leaving the pending count at once, not at the next
         // hourly recount, keeps its adults and transfer claims from counting twice (`ECON-28`).
         self.record_materialized_arrival(composition);
+        self.day_totals.arrived += u32::from(size);
         (catalog, household_id, composition)
     }
 

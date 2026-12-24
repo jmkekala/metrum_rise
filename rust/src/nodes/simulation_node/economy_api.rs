@@ -109,6 +109,30 @@ impl SimulationNode {
         dict
     }
 
+    /// Returns the population page's figures: the housed residents by group (`children`,
+    /// `adults`, `elders`), their `mean_age` in years, and the last closed day's `born`, `died`,
+    /// `arrived`, `departed`, `came_of_age` and `retired`. O(residents), for a visible page only.
+    #[func]
+    pub fn get_population_overview(&self) -> VarDictionary {
+        let core = self.lock_core();
+        let population =
+            core.households
+                .population_overview(&core.agents, &core.allocator, core.time.day_index);
+        let yesterday = &core.households.last_day_totals;
+        vdict! {
+            "children": population.children as i64,
+            "adults": population.adults as i64,
+            "elders": population.elders as i64,
+            "mean_age": population.mean_age(),
+            "born": yesterday.born as i64,
+            "died": yesterday.died as i64,
+            "arrived": yesterday.arrived as i64,
+            "departed": yesterday.departed as i64,
+            "came_of_age": yesterday.came_of_age as i64,
+            "retired": yesterday.retired as i64,
+        }
+    }
+
     /// Applies a live city service funding value. Returns `false` for unknown service ids.
     #[func]
     pub fn set_economy_service_funding(&mut self, service_id: GString, funding: f32) -> bool {

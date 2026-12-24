@@ -139,14 +139,18 @@ pub(crate) struct CityDayTotals {
     pub(crate) retired: u32,
     /// Residents who died of age.
     pub(crate) died: u32,
-}
-
-/// Births of one calendar day (`ECON-69`) and the due ones that did not come, each counted at
-/// the first test it failed. A log's figures only: not saved, a loaded city counts from zero.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct BirthTotals {
     /// Children born.
     pub(crate) born: u32,
+    /// Members of the households formed by families from outside the city.
+    pub(crate) arrived: u32,
+    /// Members of the households that left the city, alive.
+    pub(crate) departed: u32,
+}
+
+/// Due births of one calendar day (`ECON-69`) that did not come, each counted at the first test
+/// it failed. A log's figures only: not saved, a loaded city counts from zero.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct BirthTotals {
     /// Due in a household without a home.
     pub(crate) unhoused: u32,
     /// Due in a household of more than two adults.
@@ -318,9 +322,9 @@ pub struct HouseholdSystem {
     pub(crate) day_totals: CityDayTotals,
     /// Flows of the last closed calendar day, removed buildings included.
     pub(crate) last_day_totals: CityDayTotals,
-    /// Births of the calendar day so far (`ECON-69`).
+    /// Refused births of the calendar day so far (`ECON-69`).
     pub(crate) births: BirthTotals,
-    /// Births of the last closed calendar day.
+    /// Refused births of the last closed calendar day.
     pub(crate) last_births: BirthTotals,
     /// Requests to move out of the calendar day so far (`ECON-69`).
     pub(crate) move_outs_day: MoveOutTotals,
@@ -1002,7 +1006,8 @@ impl HouseholdSystem {
         self.last_births = std::mem::take(&mut self.births);
         crate::debug_log!(
             crate::debug::Channel::EconomyPhases,
-            "births_day {:?}",
+            "births_day born={} {:?}",
+            self.last_day_totals.born,
             self.last_births
         );
         self.last_move_outs = std::mem::take(&mut self.move_outs_day);

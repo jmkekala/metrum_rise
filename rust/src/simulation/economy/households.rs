@@ -19,6 +19,7 @@ mod job_targets;
 mod membership;
 mod metrics;
 mod move_out;
+mod population;
 mod relocation;
 mod removal;
 mod replenishment;
@@ -51,6 +52,7 @@ pub(crate) use home_level::{
 pub(crate) use job_targets::TARGET_SEARCHES_PER_SLOT;
 pub(crate) use job_board::{JobBoardRoll, SavedJobBoard, SavedJobBoardSweep};
 pub(crate) use metrics::HouseholdEssentials;
+pub(crate) use population::household_ages;
 pub(crate) use removal::HouseholdExitPolicy;
 pub use replenishment::{
     REPLENISHMENT_COOLDOWN, REPLENISHMENT_FAILED_TERMINAL, REPLENISHMENT_FULFILLED,

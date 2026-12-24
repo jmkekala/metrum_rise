@@ -9,6 +9,7 @@ extends Window
 const GameSettings = preload("res://scripts/core/game_settings.gd")
 const UIStyle = preload("res://scripts/ui/ui_style.gd")
 const TrendGraph = preload("res://scripts/ui/economy_trend_graph.gd")
+const Card = preload("res://scripts/ui/inspector_card.gd")
 const WindowResizeHandles = preload("res://scripts/ui/window_resize_handles.gd")
 
 const SERVICE_ELECTRICITY := "electricity"
@@ -49,6 +50,11 @@ var _services_timeframe: OptionButton
 var _service_rows: VBoxContainer
 var _service_details: VBoxContainer
 var _service_graph: Control
+
+var _tabs: TabContainer
+var _population_tab: Control
+var _population_groups: VBoxContainer
+var _population_changes: VBoxContainer
 
 var _policy_timeframe: OptionButton
 var _policy_rows: VBoxContainer
@@ -98,6 +104,7 @@ func refresh() -> void:
 	_refresh_budget_tab()
 	_refresh_services_tab()
 	_refresh_policy_tab()
+	_refresh_population_tab()
 
 func _on_visibility_changed() -> void:
 	if visible:
@@ -130,6 +137,7 @@ func _build_ui() -> void:
 	tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	UIStyle.set_font_size(tabs, CONTROL_FONT_SIZE)
 	margin.add_child(tabs)
+	_tabs = tabs
 
 	var budget_tab := _build_budget_tab()
 	budget_tab.name = "Budget"
@@ -142,6 +150,11 @@ func _build_ui() -> void:
 	var policy_tab := _build_policy_tab()
 	policy_tab.name = "Policy"
 	tabs.add_child(policy_tab)
+
+	_population_tab = _build_population_tab()
+	_population_tab.name = "Population"
+	tabs.add_child(_population_tab)
+	tabs.tab_changed.connect(func(_tab: int): _refresh_population_tab())
 
 func _build_budget_tab() -> Control:
 	var root := VBoxContainer.new()
@@ -346,6 +359,19 @@ func _build_services_tab() -> Control:
 
 	return root
 
+func _build_population_tab() -> Control:
+	var root := HBoxContainer.new()
+	root.add_theme_constant_override("separation", 10)
+
+	_population_groups = VBoxContainer.new()
+	_population_groups.add_theme_constant_override("separation", 6)
+	root.add_child(_section_panel("Residents", _population_groups))
+
+	_population_changes = VBoxContainer.new()
+	_population_changes.add_theme_constant_override("separation", 4)
+	root.add_child(_section_panel("Yesterday", _population_changes))
+	return root
+
 func _make_timeframe_selector() -> OptionButton:
 	var selector := OptionButton.new()
 	selector.add_item("Today", 1)
@@ -437,6 +463,36 @@ func _refresh_budget_tab() -> void:
 func _refresh_services_tab() -> void:
 	_refresh_service_rows()
 	_refresh_service_details()
+
+# The population call reads every resident, so it is made only while its page is the visible one.
+func _refresh_population_tab() -> void:
+	if not visible or _tabs.get_current_tab_control() != _population_tab:
+		return
+	if simulation_node == null or not simulation_node.has_method("get_population_overview"):
+		return
+	_show_population(simulation_node.get_population_overview())
+
+# Three bars of the residents by age group with count and share, their mean age, and the six
+# counts of the last closed day.
+func _show_population(population: Dictionary) -> void:
+	var counts: Array[int] = []
+	for group in ["children", "adults", "elders"]:
+		counts.append(int(population.get(group, 0)))
+	var residents: int = counts[0] + counts[1] + counts[2]
+	_clear(_population_groups)
+	var labels := ["Children (under 18)", "Adults", "Elders (65 and over)"]
+	for i in range(counts.size()):
+		var share := float(counts[i]) / float(maxi(residents, 1))
+		_add_metric(_population_groups, labels[i], "%s  %s" % [UIStyle.thousands(counts[i]), _percent(share)])
+		_population_groups.add_child(Card.meter([[share, Card.AGE_COLORS[i]]], 8))
+	_add_metric(_population_groups, "Mean age", "%.1f" % float(population.get("mean_age", 0.0)))
+
+	_clear(_population_changes)
+	for row in [
+		["Born", "born"], ["Died", "died"], ["Arrived", "arrived"], ["Departed", "departed"],
+		["Came of age", "came_of_age"], ["Retired", "retired"],
+	]:
+		_add_metric(_population_changes, row[0], UIStyle.thousands(int(population.get(row[1], 0))))
 
 func _refresh_policy_tab() -> void:
 	if _policy_rows == null:

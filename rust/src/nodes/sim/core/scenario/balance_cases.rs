@@ -303,8 +303,12 @@ pub(super) fn assert_growth_continues_after_reload_into(
                 (a.came_of_age, a.retired, a.died),
                 (b.came_of_age, b.retired, b.died)
             );
+            assert_eq!(
+                (a.born, a.arrived, a.departed),
+                (b.born, b.arrived, b.departed)
+            );
         }
-        // The births' log figures are not saved: whole days after the load agree.
+        // The refused births' log figures are not saved: whole days after the load agree.
         if a.time.day_index > target_day - 29 {
             assert_eq!(a.households.last_births, b.households.last_births);
             assert_eq!(a.households.last_move_outs, b.households.last_move_outs);
