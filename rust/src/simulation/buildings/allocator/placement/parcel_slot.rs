@@ -55,10 +55,13 @@ use godot::prelude::Vector2;
 #[cfg(test)]
 mod doors_tests;
 mod growth;
+pub(crate) use growth::KeptBlockScans;
 #[cfg(test)]
 mod growth_tests;
 #[cfg(test)]
 mod industry_tests;
+#[cfg(test)]
+mod kept_tests;
 #[cfg(test)]
 mod lot_tests;
 #[cfg(test)]

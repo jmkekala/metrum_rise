@@ -127,7 +127,7 @@ impl ParkingSystem {
     /// Whether a carrier of `vehicle_type` may stand in `dock` (`PARK-49`): a truck and trailer
     /// only in one of its class, any other in every dock. One compare for any other. O(1).
     pub(crate) fn dock_admits(&self, dock: Handle<Place>, vehicle_type: u8) -> bool {
-        vehicle_type != crate::simulation::economy::agents::VEHICLE_FREIGHT_COMBINATION
+        !crate::simulation::economy::agents::is_combination(vehicle_type)
             || self.dock_takes_combination(dock)
     }
 

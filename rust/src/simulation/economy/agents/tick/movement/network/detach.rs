@@ -3,7 +3,7 @@
 //! Network-lane detach into local access ingress movement.
 
 use super::super::super::super::{
-    ACCESS_PLAN_VALID, MODE_CAR, MODE_WALK, TRANSIT_ACCESS_INGRESS, VEHICLE_FREIGHT_COMBINATION,
+    ACCESS_PLAN_VALID, MODE_CAR, MODE_WALK, TRANSIT_ACCESS_INGRESS, is_combination,
 };
 use super::super::super::access::{
     CROSSING_GAVE_UP, CROSSING_GIVE_UP_S, LinePlaces, crossing_at, crossing_clear, gate_line_d,
@@ -139,7 +139,7 @@ pub(super) unsafe fn try_network_detach(
             // A truck and trailer never crosses (`PARK-49`): 20 m of it would still lie across the
             // lane as its point leaves it. It asks for its way round at once and, should no road
             // lead back, again each `CROSSING_GIVE_UP_S`, standing in its lane meanwhile.
-            let near_only = *slices.vehicle_type.get(i) == VEHICLE_FREIGHT_COMBINATION;
+            let near_only = is_combination(*slices.vehicle_type.get(i));
             let asks = near_only && *slices.crossing_wait.get(i) == 0.0;
             // A car that gave up a crossing on this leg never waits for one again: should a later
             // replan bring it back to the far side, it gives up at once (no loop of waits).

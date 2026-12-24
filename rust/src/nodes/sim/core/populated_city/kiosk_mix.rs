@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! The store mix of a populated city with a second store size (`ECON-32`): groceries and kiosks
-//! standing and built each day, and each kind's share of household-supply sales. The city stock's
-//! `kiosk_1` is the one-cell kiosk (`TOOLS-57` TP3 retired the synthetic test kiosk):
+//! standing and built each day, and each kind's share of household-supply sales. The city stock
+//! has held no kiosk since `TOOLS-74`: its small store of household supplies is the village gas
+//! station (`fuel_station_small`).
 //!
 //! `METRUM_KIOSK_MIX_RESIDENTS=10000 METRUM_KIOSK_MIX_DAYS=4 $TEST_BINARY
 //! nodes::sim::core::populated_city::kiosk_mix::kiosk_mix --exact --ignored --nocapture`

@@ -13,16 +13,28 @@ use crate::simulation::economy::logistics::{
     CarrierClass, Shipment, ShipmentEndpoint, ShipmentStatus,
 };
 
-/// A carrier of class `class` with a loaded shipment of packaged food from building `source` to
-/// building `destination`, dispatched now through [`dispatch_shipment`]: the game's carrier spawn and
-/// plan. Returns the carrier agent; `None` when the logistics system refuses it (no route).
-///
-/// [`dispatch_shipment`]: crate::simulation::economy::logistics::ShipmentSystem::dispatch_shipment
+/// [`dispatch_load`] with packaged food.
+#[cfg(test)]
 pub(crate) fn dispatch_truck(
     core: &mut SimCore,
     source: usize,
     destination: usize,
     class: CarrierClass,
+) -> Option<usize> {
+    dispatch_load(core, source, destination, class, "packaged_food")
+}
+
+/// A carrier of class `class` with a loaded shipment of the resource named `resource` from building
+/// `source` to building `destination`, dispatched now through [`dispatch_shipment`]: the game's
+/// carrier spawn and plan. Returns the carrier agent; `None` when the logistics system refuses it (no route).
+///
+/// [`dispatch_shipment`]: crate::simulation::economy::logistics::ShipmentSystem::dispatch_shipment
+pub(crate) fn dispatch_load(
+    core: &mut SimCore,
+    source: usize,
+    destination: usize,
+    class: CarrierClass,
+    resource: &str,
 ) -> Option<usize> {
     // The scene's last road edit may still be building its routes: without them only a drive that
     // needs no turn on the way is planned (`PARK-49`: a truck and trailer often goes round).
@@ -31,7 +43,7 @@ pub(crate) fn dispatch_truck(
     let id = core.logistics.next_shipment_id;
     core.logistics.shipments.push(Shipment {
         id,
-        resource_runtime_id: catalog.resource_runtime_id_for_id("packaged_food")?,
+        resource_runtime_id: catalog.resource_runtime_id_for_id(resource)?,
         amount: 40.0,
         source: ShipmentEndpoint::Building(source),
         destination: ShipmentEndpoint::Building(destination),

@@ -97,9 +97,10 @@ const STROKE_OFFSET_M: f32 = 12.0;
 pub(crate) const LAND_NAME: &str = "parcels";
 
 // The layout's fill with the city stock, sizing a tier's grid: residents per m² of the side,
-// which the headroom widens, so the map's side follows the tier. Measured on parcels (round F2):
-// a full grid houses about 1,000 residents per km² of its area, so 1,100.
-const RESIDENTS_PER_M2: f32 = 1.1e-3;
+// which the headroom widens, so the map's side follows the tier. Measured on parcels with the
+// city-centre band (`TOOLS-74`): a full grid of 5,600 x 5,470 m houses 28,980 residents, 946 per
+// km² of its area, so 1,040, a tenth more as before the band (1,000 and 1,100, round F2).
+const RESIDENTS_PER_M2: f32 = 1.04e-3;
 // Admission stops at the requested residents, so the grid keeps some homes empty.
 const SIDE_HEADROOM: f32 = 1.08;
 // The stock's homes hold one household of 1.75 people on average (a filled 10k grid, `TOOLS-57`
@@ -121,13 +122,15 @@ const fn district(zone: ZoneType, density: ZoneDensity) -> District {
 // Bands repeat this pattern from south to north; each band's depth is its land use's
 // (`District::depth_m`). Measured (TP3): a factory band beside each home band
 // employs about half the residents (the stock's factories hire four to ten on 20-24 cells), and
-// two shop bands in eleven stand a grocery for every 60-80 residents.
-const DISTRICTS: [District; 11] = [
+// two shop bands in the eleven of then stood a grocery for every 60-80 residents. The city-centre band
+// (`TOOLS-74`) holds the medium density shops and offices.
+const DISTRICTS: [District; 12] = [
     district(ZoneType::Residential, ZoneDensity::Medium),
     district(ZoneType::Industrial, ZoneDensity::Low),
     district(ZoneType::Residential, ZoneDensity::Medium),
     district(ZoneType::Industrial, ZoneDensity::Low),
     district(ZoneType::Commercial, ZoneDensity::Low),
+    district(ZoneType::Commercial, ZoneDensity::Medium),
     district(ZoneType::Industrial, ZoneDensity::Low),
     district(ZoneType::Residential, ZoneDensity::Medium),
     district(ZoneType::Industrial, ZoneDensity::Low),

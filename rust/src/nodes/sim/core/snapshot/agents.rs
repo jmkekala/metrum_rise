@@ -61,7 +61,7 @@ use crate::simulation::economy::agents::walker_gait::{
     walker_size, walker_step_beat,
 };
 use crate::simulation::economy::agents::{
-    MODE_CAR, TRANSIT_NETWORK, VEHICLE_FREIGHT_COMBINATION, transit_is_visible,
+    MODE_CAR, TRANSIT_NETWORK, is_combination, transit_is_visible,
 };
 use crate::simulation::network::lanes::LanePlanarBox;
 use crate::simulation::network::lanes::LaneSystem;
@@ -509,7 +509,7 @@ impl SimCore {
     // How far car `i` may be drawn from its simulated place: `other`, or `combination` for a truck
     // and trailer, whose gate turn is wider (`RENDER-101`). One compare.
     fn drawn_offset_m(&self, i: usize, other: f32, combination: f32) -> f32 {
-        if self.agents.vehicle_type[i] == VEHICLE_FREIGHT_COMBINATION {
+        if is_combination(self.agents.vehicle_type[i]) {
             combination
         } else {
             other

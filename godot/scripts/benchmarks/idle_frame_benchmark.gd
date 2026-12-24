@@ -210,7 +210,7 @@ func run(bench: Node) -> void:
 	var field_text := OS.get_environment("METRUM_IDLE_BENCH_FIELD").split(",", false)
 	if field_text.size() == 4:
 		_paint_field(Vector4(float(field_text[0]), float(field_text[1]), float(field_text[2]),
-			float(field_text[3])), int(bench.simulation_node.get_agriculture_field_overlay_revision()))
+			float(field_text[3])))
 	var render_scale := OS.get_environment("METRUM_IDLE_BENCH_RENDER_SCALE")
 	if render_scale.is_valid_float():
 		var root := bench.get_tree().root
@@ -410,18 +410,12 @@ func _apply_variant(variant: String) -> void:
 		_lighting.cloud_shadows_allowed = false
 
 # A render-only grain field over `bounds` (x, z, width, depth): the terrain and the grass read only
-# the overlay, so the field looks as a farm's would. Its revision is the simulation's, so the
-# terrain keeps it until a real field changes.
-func _paint_field(bounds: Vector4, revision: int) -> void:
+# the overlay, so the field looks as a farm's would, until a real field changes.
+func _paint_field(bounds: Vector4) -> void:
 	# One texel of margin keeps the field's edge inside the overlay's bounds.
 	var image := Image.create(64, 64, false, Image.FORMAT_L8)
 	image.fill_rect(Rect2i(1, 1, 62, 62), Color.WHITE)
-	_terrain.field_overlay_image = image
-	_terrain.field_overlay_texture = ImageTexture.create_from_image(image)
-	_terrain.field_overlay_world_bounds = bounds
-	_terrain.field_overlay_dirty = false
-	_terrain.cached_field_overlay_revision = revision
-	_terrain._apply_field_overlay_texture()
+	_terrain.show_grain_field(ImageTexture.create_from_image(image), bounds)
 
 # Screenshot-only: TreeSpecies caches every vegetation ShaderMaterial in static containers.
 func _set_vegetation_wind(strength: float) -> void:

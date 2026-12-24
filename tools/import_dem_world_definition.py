@@ -19,8 +19,13 @@ which is world X = E - centre_e and world Z = centre_n - N (north is -Z).
 
 `--hydrography` adds lakes and rivers from a national hydrography GeoPackage in the same
 coordinate system (layers `jarvi`, `virtavesialue`, `matalikko`); see `dem_water.py` for
-the bed, shore and fill rules and the river width rule. The output is deterministic: the same inputs give the same
-bytes.
+the bed, shore and fill rules and the river width rule.
+
+`--peat` and `--peat-joined` add peat ground: every terrain sample strictly inside one of their
+polygons, inside the world's border and not under water gets full richness in the `peat` deposit
+chunks. The importer writes no coal.
+
+The output is deterministic: the same inputs give the same bytes.
 """
 
 from __future__ import annotations
@@ -102,6 +107,8 @@ TERRAIN_CHUNK_M = 512.0
 ALLOWED_TERRAIN_CELLS_M = (2.0, 4.0, 8.0)
 WORLD_SIDE_MULTIPLE_M = 128.0
 DEFAULT_BASE_ELEVATION_M = 0.0
+# 100 % in the deposit chunks' u16 (`RESOURCE_RICHNESS_MAX` in `resources.rs`).
+RESOURCE_RICHNESS_MAX = 1000
 
 
 def resolve_repo_path(value: str) -> Path:
@@ -319,14 +326,13 @@ def read_interior_point(feature) -> tuple[float, float] | None:
     return float(coordinates[0]), float(coordinates[1])
 
 
-def load_hydrography(path: Path, epsg: int):
-    """Lakes (`jarvi`, level from `keskikorkeus` in mm), rivers (`virtavesialue`, no level: an
-    imported river takes the level of the lakes it joins, `dem_water._river_joins`) and shoals
-    (`matalikko`)."""
+def layer_reader(path: Path, epsg: int):
+    """A function giving a named layer of the vector file `path` as `(feature, flat shapely
+    geometry)` rows; it refuses a layer that is missing or not in the DEM's coordinates. Vertex
+    heights are dropped: the themed download stores 3D polygons, the whole-country database flat
+    ones."""
     import shapely
     from osgeo import ogr
-
-    from dem_water import WaterBody
 
     ogr.UseExceptions()
     source = ogr.Open(str(path))
@@ -344,9 +350,19 @@ def load_hydrography(path: Path, epsg: int):
         rows = []
         for feature in layer:
             geometry = shapely.from_wkb(bytes(feature.GetGeometryRef().ExportToIsoWkb()))
-            rows.append((feature, geometry))
+            rows.append((feature, shapely.force_2d(geometry)))
         return rows
 
+    return features
+
+
+def load_hydrography(path: Path, epsg: int):
+    """Lakes (`jarvi`, level from `keskikorkeus` in mm), rivers (`virtavesialue`, no level: an
+    imported river takes the level of the lakes it joins, `dem_water._river_joins`) and shoals
+    (`matalikko`)."""
+    from dem_water import WaterBody
+
+    features = layer_reader(path, epsg)
     bodies = []
     for feature, geometry in features("jarvi"):
         level = feature.GetField("keskikorkeus")
@@ -357,23 +373,21 @@ def load_hydrography(path: Path, epsg: int):
                 key=int(feature.GetField("mtk_id")),
                 kind="lake",
                 level_mm=int(level),
-                geometry=shapely.force_2d(geometry),
+                geometry=geometry,
                 interior_en=read_interior_point(feature),
             )
         )
     for feature, geometry in features("virtavesialue"):
-        # The themed download stores 3D polygons, the whole-country database flat ones; the
-        # vertex heights are not used.
         bodies.append(
             WaterBody(
                 key=int(feature.GetField("mtk_id")),
                 kind="river",
                 level_mm=None,
-                geometry=shapely.force_2d(geometry),
+                geometry=geometry,
                 interior_en=read_interior_point(feature),
             )
         )
-    keyed = sorted((int(f.GetField("mtk_id")), shapely.force_2d(g)) for f, g in features("matalikko"))
+    keyed = sorted((int(f.GetField("mtk_id")), g) for f, g in features("matalikko"))
     shoals = [geometry for _, geometry in keyed]
     return bodies, shoals
 
@@ -382,38 +396,59 @@ def load_depths(path: Path, epsg: int):
     """Depth contours (`syvyyskayra`, lines) and soundings (`syvyyspiste`, points) of the
     topographic database's height theme, depth below the water `syvyysarvo` in mm, sorted by
     `mtk_id`; vertex heights are not used."""
-    import shapely
-    from osgeo import ogr
-
     from dem_water import DepthChart
 
-    ogr.UseExceptions()
-    source = ogr.Open(str(path))
-    if source is None:
-        raise RuntimeError(f"OGR failed to open {path}")
+    features = layer_reader(path, epsg)
 
-    def features(layer_name):
-        layer = source.GetLayerByName(layer_name)
-        if layer is None:
-            raise ValueError(f"{path} has no layer {layer_name}")
-        srs = layer.GetSpatialRef()
-        code = srs.GetAuthorityCode(None) if srs is not None else None
-        if code is None or not same_crs(int(code), epsg):
-            raise ValueError(f"{path} layer {layer_name} is EPSG:{code}, the DEM EPSG:{epsg}")
+    def charted(layer_name):
         rows = []
-        for feature in layer:
+        for feature, geometry in features(layer_name):
             depth = feature.GetField("syvyysarvo")
             if depth is None or depth <= 0:
                 raise ValueError(f"{layer_name} {feature.GetField('mtk_id')} has no positive syvyysarvo")
-            geometry = shapely.force_2d(shapely.from_wkb(bytes(feature.GetGeometryRef().ExportToIsoWkb())))
             rows.append((int(feature.GetField("mtk_id")), int(depth), geometry))
         return tuple(sorted(rows, key=lambda row: row[0]))
 
-    return DepthChart(contours=features("syvyyskayra"), soundings=features("syvyyspiste"))
+    return DepthChart(contours=charted("syvyyskayra"), soundings=charted("syvyyspiste"))
+
+
+def load_peat(path: Path, joined_path: Path | None, epsg: int) -> list:
+    """Peat polygons in source coordinates: the topographic database's swamps (`suo`) and paludified
+    ground (`soistuma`), and the layer `peat_joined` of ground added between them."""
+    features = layer_reader(path, epsg)
+    polygons = [geometry for name in ("suo", "soistuma") for _, geometry in features(name)]
+    if joined_path is not None:
+        polygons += [geometry for _, geometry in layer_reader(joined_path, epsg)("peat_joined")]
+    return polygons
+
+
+def peat_richness(grid, polygons, water: np.ndarray | None) -> np.ndarray:
+    """Richness per terrain sample: full strictly inside any polygon cut to the world, 0 elsewhere
+    and under `water` (a mask of the wet samples; None in a world without hydrography)."""
+    from dem_water import _samples_inside
+
+    richness = np.zeros((grid.height, grid.width), dtype=np.uint16)
+    for polygon in polygons:
+        richness[_samples_inside(grid, polygon)] = RESOURCE_RICHNESS_MAX
+    # A sample on the world's border lies on the edge of a polygon cut to the world, not inside it.
+    richness[[0, -1], :] = 0
+    richness[:, [0, -1]] = 0
+    if water is not None:
+        richness[water] = 0
+    return richness
 
 
 def pack_f32_slice(values: np.ndarray) -> bytes:
     return np.asarray(values, dtype="<f4").tobytes(order="C")
+
+
+def sample_chunks(values: np.ndarray, chunk_size: int):
+    """`(chunk_x, chunk_z, samples)` of a grid's storage chunks, row by row."""
+    for chunk_z, origin_z in enumerate(range(0, values.shape[0], chunk_size)):
+        for chunk_x, origin_x in enumerate(range(0, values.shape[1], chunk_size)):
+            yield chunk_x, chunk_z, values[
+                origin_z : origin_z + chunk_size, origin_x : origin_x + chunk_size
+            ]
 
 
 def write_world_definition(
@@ -429,10 +464,10 @@ def write_world_definition(
     source_heights_runtime: np.ndarray,
     lake_fills: list[tuple[float, float, float]] = (),
     open_water_fills: list[tuple[float, float, float]] = (),
+    peat: np.ndarray | None = None,
 ) -> None:
     if source_heights_runtime.ndim != 2:
         raise ValueError("source terrain array must be 2D")
-    height_samples, width_samples = source_heights_runtime.shape
     chunk_size = max(1, int(math.ceil(terrain_chunk_m / terrain_cell_m)))
 
     if output_path.exists():
@@ -462,33 +497,24 @@ def write_world_definition(
             ),
         )
 
-        chunk_cols = math.ceil(width_samples / chunk_size)
-        chunk_rows = math.ceil(height_samples / chunk_size)
         base = np.float32(terrain_base_elevation_m)
-        for chunk_z in range(chunk_rows):
-            for chunk_x in range(chunk_cols):
-                origin_x = chunk_x * chunk_size
-                origin_z = chunk_z * chunk_size
-                chunk = source_heights_runtime[
-                    origin_z : min(origin_z + chunk_size, height_samples),
-                    origin_x : min(origin_x + chunk_size, width_samples),
-                ]
-                if not np.any(chunk != base):
-                    continue
-                conn.execute(
-                    """
-                    INSERT INTO world_terrain_chunks(
-                        chunk_x, chunk_z, width_samples, height_samples, source_height_blob_f32_le
-                    ) VALUES (?, ?, ?, ?, ?)
-                    """,
-                    (
-                        chunk_x,
-                        chunk_z,
-                        int(chunk.shape[1]),
-                        int(chunk.shape[0]),
-                        pack_f32_slice(chunk),
-                    ),
-                )
+        for chunk_x, chunk_z, chunk in sample_chunks(source_heights_runtime, chunk_size):
+            if not np.any(chunk != base):
+                continue
+            conn.execute(
+                """
+                INSERT INTO world_terrain_chunks(
+                    chunk_x, chunk_z, width_samples, height_samples, source_height_blob_f32_le
+                ) VALUES (?, ?, ?, ?, ?)
+                """,
+                (
+                    chunk_x,
+                    chunk_z,
+                    int(chunk.shape[1]),
+                    int(chunk.shape[0]),
+                    pack_f32_slice(chunk),
+                ),
+            )
         conn.executemany(
             "INSERT INTO world_lake_fills(world_x, world_z, surface_elevation_m) VALUES (?, ?, ?)",
             lake_fills,
@@ -497,6 +523,19 @@ def write_world_definition(
             "INSERT INTO world_open_water_fills(world_x, world_z, surface_elevation_m) VALUES (?, ?, ?)",
             open_water_fills,
         )
+        if peat is not None:
+            conn.executemany(
+                """
+                INSERT INTO world_resource_deposit_chunks(
+                    resource_id, chunk_x, chunk_z, width_samples, height_samples, richness_blob_u16_le
+                ) VALUES ('peat', ?, ?, ?, ?, ?)
+                """,
+                (
+                    (x, z, chunk.shape[1], chunk.shape[0], chunk.astype("<u2").tobytes(order="C"))
+                    for x, z, chunk in sample_chunks(peat, chunk_size)
+                    if np.any(chunk)
+                ),
+            )
         conn.commit()
     finally:
         conn.close()
@@ -545,6 +584,16 @@ def parse_args() -> argparse.Namespace:
         "--depths",
         help="Height-theme GeoPackage with layers syvyyskayra and syvyyspiste: charted lakes take "
         "their bed from the surveyed depths (needs --hydrography)",
+    )
+    parser.add_argument(
+        "--peat",
+        help="Topographic-database GeoPackage with layers suo and soistuma: their ground outside "
+        "water becomes peat deposits of full richness",
+    )
+    parser.add_argument(
+        "--peat-joined",
+        help="GeoJSON with layer peat_joined, in source coordinates: more peat ground "
+        "(needs --peat)",
     )
     parser.add_argument("--lake-slope", type=float, default=0.15, help="Bed slope from the shore")
     parser.add_argument("--lake-depth-cap-m", type=float, default=12.0, help="Deepest synthetic bed")
@@ -597,6 +646,8 @@ def main() -> int:
         raise SystemExit("terrain_base_elevation_m must be finite")
     if args.depths and not args.hydrography:
         raise SystemExit("--depths needs --hydrography")
+    if args.peat_joined and not args.peat:
+        raise SystemExit("--peat-joined needs --peat")
 
     source_paths = discover_tifs(input_dir)
     min_e, min_n, max_e, max_n, source_sample_m, nodata = source_metadata(source_paths)
@@ -639,16 +690,10 @@ def main() -> int:
 
     lake_fills = []
     open_water_fills = []
-    if args.hydrography:
-        from dem_water import SampleGrid, WaterRule, apply_hydrography
+    grid = epsg = water_samples = peat = None
+    if args.hydrography or args.peat:
+        from dem_water import SampleGrid
 
-        rule = WaterRule(
-            slope=args.lake_slope,
-            depth_cap_m=args.lake_depth_cap_m,
-            shoal_depth_cap_m=args.shoal_depth_cap_m,
-            shore_margin_m=args.shore_margin_m,
-            min_river_width_cells=args.min_river_width_cells,
-        )
         grid = SampleGrid(
             west_e=min_e,
             north_n=max_n,
@@ -657,6 +702,16 @@ def main() -> int:
             height=elevation_m.shape[0],
         )
         epsg = source_epsg(source_paths[0])
+    if args.hydrography:
+        from dem_water import WaterRule, apply_hydrography
+
+        rule = WaterRule(
+            slope=args.lake_slope,
+            depth_cap_m=args.lake_depth_cap_m,
+            shoal_depth_cap_m=args.shoal_depth_cap_m,
+            shore_margin_m=args.shore_margin_m,
+            min_river_width_cells=args.min_river_width_cells,
+        )
         bodies, shoals = load_hydrography(resolve_repo_path(args.hydrography), epsg)
         depths = load_depths(resolve_repo_path(args.depths), epsg) if args.depths else None
         water = apply_hydrography(elevation_m, grid, bodies, shoals, rule, depths)
@@ -681,6 +736,7 @@ def main() -> int:
                 **chart,
             )
         elevation_m = water.heights
+        water_samples = water.group_of_sample >= 0
         print(
             f"water: {water.report['bodies_in_world']} polygons, "
             f"{len(water.report['rivers_dropped_narrow'])} narrow rivers not imported "
@@ -697,6 +753,13 @@ def main() -> int:
                 f"{chart['charted_samples']} charted samples, deepest {chart['deepest_charted_m']:.2f} m"
             )
 
+    if args.peat:
+        joined = resolve_repo_path(args.peat_joined) if args.peat_joined else None
+        polygons = load_peat(resolve_repo_path(args.peat), joined, epsg)
+        peat = peat_richness(grid, polygons, water_samples)
+        samples = int(np.count_nonzero(peat))
+        print(f"peat: {samples} samples, {samples * args.terrain_cell_m**2 / 10_000:.1f} ha")
+
     write_world_definition(
         output_path=output_path,
         world_name=args.world_name,
@@ -710,6 +773,7 @@ def main() -> int:
         source_heights_runtime=elevation_m,
         lake_fills=lake_fills,
         open_water_fills=open_water_fills,
+        peat=peat,
     )
 
     width_samples = int(round(width_m / args.terrain_cell_m)) + 1

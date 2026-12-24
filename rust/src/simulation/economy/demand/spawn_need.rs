@@ -421,7 +421,8 @@ impl OutputAbsorptionContext {
 
 /// Share of a store's full daily volume the unmet demand must fill before a store of that size
 /// opens, when the registry can build another size of store for the same resource (`ECON-32`),
-/// and the share a contest proof's quote must fill before any store opens (`ECON-49`).
+/// the share a contest proof's quote must fill before any store opens (`ECON-49`), and the share
+/// today's proof must fill beside a store of the same good (`ECON-70`).
 pub(super) const STORE_FILL_SHARE: f32 = 0.5;
 
 // One buildable store size: a `store` profile with a legal level-one asset, the resource it
@@ -568,10 +569,7 @@ impl StoreSizes {
         };
         let same_good = || self.sizes.iter().filter(|size| size.resource == this.resource);
         let fills = |store: &StoreSize| {
-            let smaller: f32 = same_good()
-                .filter(|size| size.units < store.units)
-                .map(|size| size.stores * size.units)
-                .sum();
+            let smaller = self.smaller_units(store);
             let unmet = (market.consumer_demand(store.resource)
                 - (market.placed_capacity(store.resource) - smaller).max(0.0))
             .max(0.0);
@@ -579,6 +577,29 @@ impl StoreSizes {
         };
         same_good().any(|size| size.units > this.units && fills(size))
             || (same_good().nth(1).is_some() && !fills(this))
+    }
+
+    /// Whether the city already has a store of a good `profile` sells, of its size or larger:
+    /// standing and not deserted, under construction, queued or planned this pass, as the capacity
+    /// in `market` counts them (`ECON-70`). Smaller stores do not count, as in [`Self::defers`]:
+    /// they hold customers of a larger one and open no more once its case is filled, so counting
+    /// them would leave a small town with neither. O(outputs + sizes).
+    pub(super) fn has_store_beside(
+        &self,
+        profile: &EconomyProfileRuntime,
+        market: &OutputAbsorptionContext,
+    ) -> bool {
+        let smaller = self.size(profile.runtime_id).map_or(0.0, |size| self.smaller_units(size));
+        (profile.outputs.iter())
+            .any(|port| market.placed_capacity(port.resource_runtime_id) - smaller > EPSILON)
+    }
+
+    // The daily volume of the city's stores of `store`'s good smaller than it. O(sizes).
+    fn smaller_units(&self, store: &StoreSize) -> f32 {
+        (self.sizes.iter())
+            .filter(|size| size.resource == store.resource && size.units < store.units)
+            .map(|size| size.stores * size.units)
+            .sum()
     }
 
     /// The size rule for a city filled without economic proofs (the populated test cities'

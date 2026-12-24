@@ -12,7 +12,6 @@ tests/mods/kuopio-test
     building.residential.house_1_right
     building.residential.house_1_right_level_2
     building.residential.rowhouse_1
-    building.commercial.kiosk_1
     building.commercial.barber_1
     building.commercial.pharmacy_1
     building.commercial.grocery_store_1
@@ -23,5 +22,14 @@ tests/mods/kuopio-test
     building.agricultural.grain_farm_1
     building.industrial.coal_mine_1
     building.power.power_plant_1
+    building.industrial.components_factory_1
+    building.industrial.furniture_factory_1
+    building.industrial.paper_mill_1
+    building.commercial.office_1
+    building.commercial.fuel_station_small_1
+    building.commercial.restaurant_1
+    building.commercial.clinic_1
+    building.commercial.service_station_1
+    building.commercial.home_goods_store_1
 bootstrap/mods/parking
 bootstrap/mods/vehicles

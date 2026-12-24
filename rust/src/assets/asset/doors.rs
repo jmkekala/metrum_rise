@@ -223,7 +223,8 @@ mod tests {
     /// The doors pack's factories, drafted from their facts: each vehicle door is a loading door
     /// on a side face, standing up to 0.3 m inside the box in a recess (the food factory's) and
     /// served at the face, so the industry recipe makes its side apron. The steel mill and the
-    /// electronics plant (`TOOLS-57` L4b) state two vehicle doors on one side face, which the
+    /// electronics plant (`TOOLS-57` L4b) and the component, furniture and paper factories
+    /// (`TOOLS-74`) state two vehicle doors on one side face, which the
     /// recipe refuses: the shipped assets name one of them by an authored loading bay, a draft
     /// has none.
     #[test]
@@ -236,7 +237,11 @@ mod tests {
             let id = entry.manifest.asset_id.as_str();
             let docks = IndustryInputs::read(&entry, workers(&entry)).map(|inputs| inputs.docks());
             let want = match id {
-                "building.industrial.steel_mill_1" | "building.industrial.electronics_plant_1" => {
+                "building.industrial.steel_mill_1"
+                | "building.industrial.electronics_plant_1"
+                | "building.industrial.components_factory_1"
+                | "building.industrial.furniture_factory_1"
+                | "building.industrial.paper_mill_1" => {
                     Err(IndustryRefusal::LoadingDoor)
                 }
                 _ => Ok(1),
@@ -296,7 +301,7 @@ mod tests {
             );
             checked += 1;
         }
-        assert_eq!(checked, 29);
+        assert_eq!(checked, 47);
         let row = (doors_entries().unwrap().into_iter())
             .find(|(_, m, _)| m.asset_id == "building.residential.rowhouse_1")
             .unwrap()
@@ -312,8 +317,8 @@ mod tests {
 
     /// Bar P13f-3's draft: no asset of the doors pack states a site (no Driveway, parking, loading
     /// bay, paving or yard); the pharmacy states no loading door (its facts hold no vehicle door),
-    /// the grocery and the machinery and food factories one each, the steel mill and the electronics
-    /// plant two each, the houses none.
+    /// the grocery, the home goods store and the machinery and food factories one each, the other
+    /// five factories two each, the rest none.
     #[test]
     fn a_draft_for_a_recipe_writes_doors_and_no_site() {
         for (_, manifest, _) in doors_entries().unwrap() {
@@ -333,7 +338,12 @@ mod tests {
             );
             let doors = manifest.loading_doors(5.0).count();
             let want = match id.as_str() {
-                "building.industrial.steel_mill_1" | "building.industrial.electronics_plant_1" => 2,
+                "building.industrial.steel_mill_1"
+                | "building.industrial.electronics_plant_1"
+                | "building.industrial.components_factory_1"
+                | "building.industrial.furniture_factory_1"
+                | "building.industrial.paper_mill_1" => 2,
+                "building.commercial.home_goods_store_1" => 1,
                 _ => usize::from(id.contains("grocery") || id.contains("industrial")),
             };
             assert_eq!(doors, want, "{id}");

@@ -600,7 +600,11 @@ FROZEN_ASSETS = (
     "building.commercial.pharmacy_1", "building.commercial.grocery_store_1",
     "building.industrial.food_processing_factory_1", "building.industrial.machinery_factory_1",
     "building.agricultural.grain_farm_1", "building.industrial.coal_mine_1", "building.power.power_plant_1",
-    "building.industrial.steel_mill_1", "building.industrial.electronics_plant_1")
+    "building.industrial.steel_mill_1", "building.industrial.electronics_plant_1",
+    "building.industrial.components_factory_1", "building.industrial.furniture_factory_1",
+    "building.industrial.paper_mill_1", "building.commercial.office_1", "building.commercial.fuel_station_small_1",
+    "building.commercial.restaurant_1", "building.commercial.clinic_1", "building.commercial.service_station_1",
+    "building.commercial.home_goods_store_1")
 # The bounds file holds every part's LOD0 bounds of the frozen pack and of the bundled parking
 # pack, whose small lot the hillside fixture places beside it (folders under godot/).
 BOUNDS_FILE = "tests/lod0_bounds.txt"

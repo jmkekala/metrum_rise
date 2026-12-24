@@ -29,7 +29,7 @@ func _vehicle_meshes(sim: SimulationNode) -> void:
 	unlit.lamps_enabled = false
 	lit.refresh(sim)
 	unlit.refresh(sim)
-	_expect(lit.looks.size() == 13, "the bundled pack gives thirteen looks: %d" % lit.looks.size())
+	_expect(lit.looks.size() == 17, "the bundled pack gives seventeen looks: %d" % lit.looks.size())
 	for look in lit.looks.size():
 		for tier in VehicleResources.TIERS:
 			var key := look * VehicleResources.TIERS + tier

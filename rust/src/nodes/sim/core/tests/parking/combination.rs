@@ -7,10 +7,12 @@ use super::*;
 use crate::nodes::sim::core::frame::FRAME_DT_S;
 use crate::nodes::sim::core::scenario::save_cases::save_and_load;
 use crate::nodes::sim::core::street_scene::{
-    add_street, blank_world, dispatch_truck, hillside_setback_entries, place_kind_at,
+    add_street, blank_world, dispatch_load, dispatch_truck, hillside_setback_entries, place_kind_at,
     register_entries,
 };
-use crate::simulation::economy::agents::{TRANSIT_INTERSECTION, VEHICLE_FREIGHT_COMBINATION};
+use crate::simulation::economy::agents::{
+    TRANSIT_INTERSECTION, VEHICLE_FREIGHT_BULK_COMBINATION, VEHICLE_FREIGHT_COMBINATION,
+};
 use crate::simulation::economy::logistics::CarrierClass;
 use godot::prelude::Vector2;
 
@@ -92,6 +94,25 @@ fn a_combination_saved_mid_junction_goes_on_as_the_running_game() {
         assert_eq!(core.agents.lane_buckets, loaded.agents.lane_buckets, "frame {frame}");
     }
     assert!(!crossing(&core), "the combination drove on");
+}
+
+// A peat load's truck and trailer keeps its own vehicle type in a save (`ECON-51`) and still
+// counts as a combination.
+#[test]
+fn a_saved_peat_load_keeps_its_vehicle_type() {
+    let (mut core, yards) = street_with_two_yards();
+    let class = CarrierClass::Combination;
+    let lead = dispatch_load(&mut core, yards[1], yards[0], class, "peat").unwrap();
+    assert_eq!(core.agents.vehicle_type[lead], VEHICLE_FREIGHT_BULK_COMBINATION);
+    let path = std::env::temp_dir().join(format!("metrum-econ51-{}.sqlite", std::process::id()));
+    let loaded = save_and_load(&mut core, &path);
+    std::fs::remove_file(&path).unwrap();
+    assert_eq!(loaded.agents.vehicle_type[lead], VEHICLE_FREIGHT_BULK_COMBINATION);
+    assert_eq!((core.agents.combinations, loaded.agents.combinations), (1, 1));
+    let shipments = |core: &SimCore| -> Vec<_> {
+        (core.logistics.shipments.iter()).map(|s| (s.resource_runtime_id, s.carrier_class)).collect()
+    };
+    assert_eq!(shipments(&core), shipments(&loaded));
 }
 
 // Drawn through the snapshot and the frame job, a combination on the road is the timber truck with

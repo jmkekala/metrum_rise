@@ -531,7 +531,8 @@ asset legality.
 A pack may have stores of more than one size for one good: the grocery and the kiosk both sell
 household supplies. The store sizes are the `store` profiles with a legal level-one asset in the
 pass, grouped by the good they sell; a good with one size (every pack without a kiosk) changes
-nothing here (its fill counts only in the [contest rounds](#contest-rounds-econ-36), `ECON-49`).
+nothing here (its fill counts only beside another store and in the
+[contest rounds](#contest-rounds-econ-36), `ECON-70`, `ECON-49`).
 With several sizes, one comparison runs before a store's proof:
 
 - A size is **filled** when the unmet demand for its good is at least `STORE_FILL_SHARE` (0.5) of
@@ -635,7 +636,8 @@ than the proof still funds it by day and by night. "Served from far" is not a di
 far when a store there would reach it in an earlier round than its claimer did. A household with no
 such lot keeps its far store and still shops.
 
-- **Commercial slot.** Phase 1 is today's loop, unchanged. A lot it refuses for customers or
+- **Commercial slot.** Phase 1 is today's loop, with the fill bar beside another store
+  (`ECON-70`, below). A lot it refuses for customers or
   operating income (a size deferral included) is kept. Phase 2: for each round `a` below the
   census's pass count, for each kept lot in candidate order (rounds outside, lots inside, so the
   lot that funds from the smallest ring opens): skip when no component of the door of any of the
@@ -683,6 +685,20 @@ homes opens its grocery alone; one of 564 residents (47 row houses) opens two gr
 pharmacy on 66 units with a crew of 4 and one barber on 41 with a crew of 3, all four standing as
 such seven days later. Without the bar the same district opened two groceries, no pharmacy and two
 barbers, one of them without a funded job after two days.
+
+**Why today's proof has the bar beside another store (`ECON-70`, 2026-12-24).** A store in the
+pipeline holds only what the first round that funds it quotes, and the next census may give it all
+the rest: while better homes filled in a day, a restaurant under construction held 8.1 of the 13.2
+units a day needed, today's proof opened a second one on what was left, and that one never had a
+customer. A new store of a good that already has one (standing and not deserted, under
+construction, queued or planned this pass) must therefore fill `STORE_FILL_SHARE` of its full-crew
+volume in today's proof too; else its lot goes on to the contest rounds. A good's first store, a
+planned, queued or constructing store proven again and an office are not judged. Smaller stores of the
+good do not count as one that stands: they hold a grocery's customers and, by the
+[size rule](#store-sizes-econ-32), open no more once its case is filled. If they counted, neither
+would open: a town of 128 residents stayed with three kiosks, no grocery and 25 households out of
+stock. The test reads the pass's capacity of the good and the stores counted by size: O(sizes) a
+proof, no scan and no state.
 
 The prepared populated cities are not changed: they have no free commercial lot. Their generator
 places a store on every lot without a proof (272 pharmacies at 10,000 residents), and the census's
@@ -923,6 +939,8 @@ them only for a family that passes the income half. Growth
 and the residential downgrades read them. The
 `building action diagnostics` line of the residential slot ends with them:
 `homes_l2l3 waiting=[2, 3] free=[2, 3] building=[2, 3]`, level 2 first.
+The city panel's residential entry shows the player the same `waiting` counts by level, with the
+advice to zone residential land, and nothing while no family waits (`demand/display.rs`).
 
 ## Failed-site clearance
 
@@ -994,6 +1012,37 @@ feasibility cache: loading derives both, so the first setup and plan after a loa
   minute. Free parcels take supply owners after the lots' (a slot per free parcel key, with a
   change log), and their proposed doors are kept until the book's free parcels change. With
   nothing painted the scan costs one count a slot.
+- **Kept block scans** (`PERF-46`): what the scan finds in a painted block is kept between hours,
+  per scan (its zone and its assets), and the block is scanned again only when what its scan
+  reads moves. Kept and fresh blocks merge by the candidates' own sort keys, a total order, so
+  the scans, plans and saves are those of a scan of every block. Kept scans are derived and never
+  saved.
+  - *Every block again:* a road edit or its undo (the road surface's generation), a road's
+    no-build flag set, a terrain edit, an asset pack loaded or changed, a farm field written or
+    its farm's row removed or moved, the undo of a building's removal. Of what the simulation does by itself only a removal that takes
+    or moves a farm's row does this.
+  - *One zone's shops again:* the order of the shops' priorities by unmet demand moved. A demand
+    that moves without changing the order drops nothing.
+  - *One block again:* its entry in the parcel book was made again (its zoning or land changed, a
+    building landed or was released in it, land was taken in it), a free parcel's key came to be
+    held twice or no longer is, or its release count moved
+    (`ParcelBook::painted_blocks_stamped`).
+  - *The blocks near a changed building:* the change log names building rows, so the pads and
+    heights are kept by row, and the old and the new pad are compared. A pad that touches the
+    block drops it; one within 64 m only when its height could narrow a neighbour band
+    (`TERRAIN-83`) of a solve of that block. On level ground a landing or an upgrade across the
+    street drops nothing.
+  - *Bound:* O(A + B log B + C) an hour with nothing moved, for A assets, B painted blocks and C
+    candidates, allocating the merged list and its ids only; plus the scan of the blocks that
+    moved.
+  - *Memory:* about 220 bytes a block, 8 a free parcel and 130 a candidate, once for each scan that
+    reads the block (homes: one a level asked for); 32 bytes and 8 a pad corner for each building.
+    1,000 painted blocks of 20 free parcels with a candidate each hold 3 MB a scan, and at most
+    8 scans are kept.
+  - *Proof:* in test builds every kept block is compared with its scan made at that moment, on
+    every scan of every fixture (`city_checks`).
+  - A load runs the three zones' scans, so the first hour finds the homes' and factories' blocks
+    kept; the shops' stand if their priorities rank as with no unmet demand.
 - **Costs:**
   - snapshots and candidate collection are O(B) parallel passes (the actions slot collects every
     zone's downgrade candidates in one O(B/p) pass, `SIM-02-K` part 5);

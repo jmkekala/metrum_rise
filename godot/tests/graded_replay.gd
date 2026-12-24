@@ -31,8 +31,8 @@ func _initialize() -> void:
 		push_error("graded_replay: no trace (METRUM_GRADED_REPLAY)")
 		quit(2)
 		return
-	# The patches' own shader: a cell set's material sync walks its uniforms under the budget, so
-	# the replay's patches must list the same ones (their values stay unset).
+	# The patches' own shader. A cell set's material sync walks the uniforms the trace recorded, not
+	# the ones this shader lists (their values stay unset), so a new uniform moves no replay.
 	_shader = load("res://assets/materials/terrain.gdshader")
 	var failed := 0
 	for path in paths.split(";", false):

@@ -288,6 +288,75 @@ fn a_work_area_may_cover_its_owners_lot_and_old_polygon() {
     }
 }
 
+// `ECON-51` round PT-4c: a farm's field and a mine's extraction area hide the plants on them
+// through the player's edits alike: gone at the commit, back where a redraw gives ground back
+// and at the bulldoze, hidden again at its undo and after a save and load, with the patches'
+// vegetation revision moved each time (what the renderer refreshes by). The painted plants
+// themselves stay stored throughout.
+#[test]
+fn work_areas_hide_plants_and_give_them_back() {
+    use crate::nodes::simulation_node::vegetation_api::{add_plant_at, plant_at, wild_trees_in};
+    let (mut core, _, assets) = street_on_parcels();
+    for (asset, x, field) in [(&assets.farm, -100.0, true), (&assets.mine, 100.0, false)] {
+        let owner = core
+            .place_industry_building_internal(asset, x, 8.0)
+            .unwrap();
+        let (_, _, _, back) = bounds(&core.allocator.building_sites[owner].lot_footprint_world);
+        let area = |far: f32| rectangle(x - 65.0, x + 65.0, back + 1.0, far);
+        let commit = |core: &mut SimCore, polygon| {
+            if field {
+                core.commit_field_polygon_internal(owner, polygon)
+                    .map(|_| ())
+            } else {
+                core.commit_extractor_polygon_internal(owner, polygon)
+                    .map(|_| ())
+            }
+        };
+        // Near and far in the first area; the redraw leaves out the far one; the last never lies
+        // in one.
+        let plants = [back + 60.0, 430.0, 480.0].map(|z| Vector2::new(x, z));
+        for plant in plants {
+            assert!(add_plant_at(&mut core, plant, 0), "a plant at {plant}");
+        }
+        let edits = core.vegetation_edits.len();
+        let drawn = |core: &SimCore| plants.map(|plant| plant_at(core, plant).is_some());
+        let wild = |core: &SimCore| {
+            wild_trees_in(core, Vector2::new(x - 65.0, back + 1.0), Vector2::new(x + 65.0, 390.0))
+        };
+        let revision = |core: &SimCore| -> u64 {
+            (core.vegetation_edits.patch_generations())
+                .map(|(_, generation)| generation)
+                .sum()
+        };
+        let (wild_before, mut seen) = (wild(&core), revision(&core));
+        let mut check = |core: &SimCore, want: [bool; 3], wild_trees: usize, step: &str| {
+            assert_eq!(drawn(core), want, "{asset}: {step}");
+            assert_eq!(wild(core), wild_trees, "{asset}: wild trees, {step}");
+            assert_eq!(core.vegetation_edits.len(), edits, "{asset}: {step}");
+            assert!(revision(core) > seen, "{asset}: no refresh, {step}");
+            seen = revision(core);
+        };
+        assert_eq!(drawn(&core), [true; 3], "{asset}: before");
+        assert!(wild_before > 0, "{asset}: no wild tree in the area");
+        commit(&mut core, area(450.0)).unwrap();
+        check(&core, [false, false, true], 0, "commit");
+        commit(&mut core, area(400.0)).unwrap();
+        check(&core, [false, true, true], 0, "redraw");
+        assert!(core.bulldoze_building(owner));
+        check(&core, [true; 3], wild_before, "bulldoze");
+        assert!(core.undo_action_internal());
+        check(&core, [false, true, true], 0, "undo");
+        let path = temp_save_path(if field { "field_plants" } else { "area_plants" });
+        core.save_game_internal(path.to_str().unwrap(), None)
+            .unwrap();
+        let mut loaded = test_core();
+        loaded.allocator.registry = core.allocator.registry.clone();
+        loaded.load_game_internal(path.to_str().unwrap()).unwrap();
+        std::fs::remove_file(path).unwrap();
+        assert_eq!(drawn(&loaded), [false, true, true], "{asset}: load");
+    }
+}
+
 // Decision D-extraction-blocks: no cell is generated and no parcel accepted inside an area; a
 // painted cell standing under an area drawn before areas blocked zoning (an old save) keeps its
 // paint, and the next edit of the area takes it. On parcels (`PARCEL-12` round p12-P1-7): the

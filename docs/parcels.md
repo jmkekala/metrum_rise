@@ -21147,6 +21147,13 @@ drawn and `tiers_m` where its further tiers start; without them the renderer's p
 stand. A building's `yard_set` names a set of its own beside its recipe's.
 `metrum-asset yard-draft ... --use SET:SLOT` (repeatable) writes the rows.
 
+**A lamp** (`PARCEL-94`, [21.39](#2139-as-built-lot-lamps-light-the-ground-parcel-94)): a yard prop's
+`lamp = { height_m, offset_m, count }` states its heads: the lens' height over the pivot (at most
+12 m and the prop's own), its distance from the pivot's axis (0 by default) and how many heads turn
+evenly about the axis, the first toward +Z (1 by default, at most 4). Lights side by side on a mast
+are one head. `metrum-asset yard-draft ... --lamp HEIGHT:OFFSET:HEADS` writes it, and `check` blocks
+a head outside the model's bounds.
+
 **A yard prop among the model parts** (`PARCEL-92`): `yard = true` on a `[[mesh_parts]]` marks a
 part that is a yard prop of an authored lot or an apartment's. The level pad and the recipe's
 building box leave it out, and it is drawn at the ground's height under its pivot; it keeps its
@@ -23150,9 +23157,10 @@ the kerb, its deliveries at the kerb stop; so no asset of the new form is offere
 (`doors_tests.rs` `the_doors_pack_stands_on_cell_lots_without_a_site`).
 
 **The test pack** `godot/tests/mods/kuopio-doors` (pack id `kuopio-doors`, tests only, in no city):
-the frozen models with facts drafted in the new form (nine, and since `TOOLS-57` round L4b the
+the frozen models with facts drafted in the new form (nine; since `TOOLS-57` round L4b the
 steel mill and the electronics plant, whose two doors on one side face the industry recipe refuses
-without an authored bay), beside the frozen pack rather than in it,
+without an authored bay; since `TOOLS-74` nine more: its three factories are refused as those
+two, and the two stations, whose drafts state no pump islands, as `ShopRefusal::Forecourt`), beside the frozen pack rather than in it,
 since the frozen folder is pinned by its digests and replaced whole by a refresh and the cities
 register the packs they name. Each manifest is the draft's rules on the frozen ledger's facts and
 role, written by the editor's export (`model_draft/doors_pack.rs`, which proves it byte for byte and
@@ -26339,8 +26347,8 @@ most `LOT_PROPS_MAX` 12 a plot, one colour draw a prop asset and plot. **Bound**
   street's. Plants keep off every prop's grown box, as off a house's prop (21.33).
 
 **The renderer.** The props share the houses' prop layer, their codes after the houses' own. A
-prop ends at the least of its 2-pixel distance, the layer's 1,871 m and its `end_m`. A lamp is
-unlit.
+prop ends at the least of its 2-pixel distance, the layer's 1,871 m and its `end_m`. A lamp was
+unlit until `PARCEL-94` (21.39).
 
 **The marked part.** `support_footprint_local` and the recipes' building box skip a part with
 `yard = true`. The ground under it is read with the lot's paving edges (`lot_edges.rs`), so an
@@ -26447,6 +26455,82 @@ plot is the same to the byte, gas station included, and these two but for the ba
 pieces; so are the commercial assets' street sweep (the factories' grid above) and every plot need.
 The frozen pack's grocery, which the benchmark cities and the painted town hold, states an authored
 bay and no loading door: it does not move.
+
+---
+
+### 21.39 As built: lot lamps light the ground (`PARCEL-94`)
+
+**Status (landed 2026-12-24, for review): a yard prop that states a lamp lights the ground
+at night as a street lamp does.** Drawing only: nothing of the simulation reads a lamp, nothing is
+saved (`SAVE_VERSION` stays 144). The key is in 21.5.
+
+**One light system.** The heads join the street lamps' book (`street_lights/lots.rs`; [street
+lights](roads.md#street-lights-road-59)) under keys of their own, the lot layer's 512 m chunks: the
+lamp cell grid, the far light map and the pool of 32 real lights read them as any lamp's. Each lamp
+prop is a kind after the five street kinds, with its height's range and ground light; the energy, the
+cone and the time rule are the street lamps'. All shine one colour, sRGB (255, 232, 204), the full
+tone of the lamp models' emission masks.
+
+**The hand-over.** `lot_fences.gd` gives the book the catalogue's lamps at a pack load and each
+changed payload of rows it draws, so a lamp comes and goes with its plot's props; nothing is asked a
+frame, and a chunk whose lamps stand as they stood changes nothing. The prop's emission mask glows
+with the street lamps' luminance and night factor (`WindowMaterials.create`'s `lamp_lens`).
+
+**Bounds.** A changed chunk: O(its rows), its heads' patch of the far map, and the cells round the
+bounds its heads had and have. A re-centre stays O(l log l + l k), `l` now the street heads and the
+lot heads of the window, `k` at most 25 cells a head: a 12 m mast reaches 32 m, five cells a side at
+most. No allocation a frame; a pool choice every 0.2 s also reads the lot chunks within 83 m.
+
+**Checked** (fresh, 2026-12-24).
+- Street lamps: the recorded grid, map and pool goldens unedited; a town's grid, map and pool with
+  lot lamps come and gone equal the ones before, bit for bit. No lamp prop: no kind, no call.
+- The lots: every cell of the grid against a brute reading of all heads, the edits' re-pack
+  equal to a full pack, the pool the nearest 32 of both.
+- The painted town with every shop: 10 lot heads, the fullest cell 10 of 16; the same heads after a
+  reload, a save and load, a removal and its undo; each hour's city and the save's bytes equal
+  with the pack and without (21.37's test, its lamps now stating heads).
+- 21.37's census of 100 plots, a main street lit on both sides every 30 m before each row:
+  100 lot heads beside 560 street lamps; the fullest cell holds 8 of 16 with the streets alone and
+  12 with the lots, no head left out.
+
+**The lot layer's slots on the 30,000 city** (counted 2026-12-24 from the saved city's plots by the
+layer's own rule, an estimate: 2,586 shops, 1,153 factories, 1,949 houses). The layer drops nothing
+by distance, so the whole city counts against its 8,192 slots:
+
+| Pieces | Slots now | A piece's rows whole up to 32 a chunk |
+| --- | --- | --- |
+| Fences and house props (no lot prop) | 14,300 | 7,700 |
+| The shops' lot props alone | 10,500 | 3,800 |
+| Shops' and six factory props, fences, house props | 35,400 | 14,100 |
+
+**Open.** The slots above (counted in the layer and mended since: `PARCEL-96`, 21.40). Factories take no lot prop yet, so no mast stands in one. A
+lamp that is a model part of an authored lot is no yard prop and stays dark.
+
+---
+
+### 21.40 As built: the lot layer's few pieces are not split (`PARCEL-96`)
+
+**Status (landed 2026-12-24, for review): the lot layer draws a whole 30,000 city.** The parked
+cars' rule (`RENDER-99`) on the lot layer (`ParkedLayer::lot_fences`): a piece and variant with at most
+32 rows in a chunk keeps one batch a tier, the last tier too, and the limit is the cars' 16,384 slots
+(8,192 before). A whole batch's range reaches every piece it holds; bands and far ends stand.
+
+**Counted by the layer** (`lot_layer_slots_on_a_saved_city`, ignored; the saved city, 200,647 fence
+pieces; the means of 91 cameras 2 to 200 m over factory gates, every direction taken as in view):
+
+| Packs | Slots before | After | Draw calls | Triangles submitted |
+| --- | --- | --- | --- | --- |
+| Fences, house props (1,572 props) | 19,193, 55 of 96 chunks refused | 11,319, none refused | 444 to 311 | 405,000 to 431,000 (+6 %) |
+| The same and the shops' (8,153 props) | 29,979, 96 of 132 refused | 14,670, none refused | 897 to 519 | 496,000 to 548,000 (+11 %) |
+
+No camera has more draw calls; the worst submits 1.20 times the triangles. The budget tests stand
+unedited: 100 fenced factories from 40 and 150 m 140 and 120 draw calls to 108 and 88, triangles
+equal; 21.37's census 585 slots to 364, from 40, 150, 700 and 1,500 m 176, 176, 98 and 53 draw calls
+to 118, 116, 62 and 33, triangles 2, 0, 6 and 17 % more.
+
+**Open.** 21.39's estimate gives the fences one colour and one gate, so it reads low. It says 14,064
+with six factory props too; its 2,550 slots for those on top of the 14,670 counted are about 17,200, over
+the limit: to be settled before factories take props.
 
 ---
 

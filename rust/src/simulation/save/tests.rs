@@ -717,13 +717,25 @@ fn sqlite_round_trip_preserves_authoritative_state() {
             vec![
                 vec![(1 << 32 | 3, -1, 0, ([4, 0], 1), ([2, 5], 2), vec![2, 5, 9])],
                 vec![(0, 2, 2, ([0, 0], 0), ([1, 0], 1), vec![]) ],
+                // The stores of the four services of better homes: none here.
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
             ],
         )),
         sweep: Some(SavedDestinationSweep {
             building_handles: 2,
             hour: 8,
             next_chunk: 300,
-            entries: vec![vec![(1, 0, -3, ([6, 0], 1), ([0, 0], 0), vec![6])], Vec::new()],
+            entries: vec![
+                vec![(1, 0, -3, ([6, 0], 1), ([0, 0], 0), vec![6])],
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+            ],
         }),
     };
     households.destinations = DestinationRoll::restore(destinations.clone()).unwrap();
@@ -2810,6 +2822,6 @@ fn the_destinations_of_each_visited_service_round_trip() {
     set_leisure(5);
     let front = load().unwrap().front.unwrap().1;
     assert_eq!(front, [vec![entry(1)], vec![entry(2), entry(3)], Vec::new()]);
-    set_leisure(21);
+    set_leisure(25);
     assert!(load().is_err());
 }

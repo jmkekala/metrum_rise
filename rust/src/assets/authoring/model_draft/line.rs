@@ -170,9 +170,10 @@ fn cutout(w: &mut String, facts: &Facts, table: &str) {
 /// with its `[prop.yard]` (the facts' footprint, `front` as the command says, the variants with
 /// the default first) and the cutout as `[prop.yard.cutout]`. Refused for facts with a line
 /// block, without a footprint, or whose manifest is not a valid yard prop (under 13 m along every
-/// axis). Each of `uses`, `set:slot`, writes a `[[prop.yard.use]]` row (`PARCEL-92`); one that
-/// names no slot is refused with the manifest's message. O(the facts).
-pub(crate) fn yard_toml(facts: &Facts, front: bool, uses: &[&str]) -> Result<String, String> {
+/// axis). `lamp`, `height:offset:heads`, writes its `lamp` (`PARCEL-94`), and each of `uses`,
+/// `set:slot`, a `[[prop.yard.use]]` row (`PARCEL-92`); one the contract refuses is refused with
+/// the manifest's message. O(the facts).
+pub(crate) fn yard_toml(facts: &Facts, front: bool, lamp: Option<&str>, uses: &[&str]) -> Result<String, String> {
     if facts.line.is_some() {
         return Err(format!("{}: the facts hold a line block (line-draft)", facts.name));
     }
@@ -185,6 +186,11 @@ pub(crate) fn yard_toml(facts: &Facts, front: bool, uses: &[&str]) -> Result<Str
     let _ = writeln!(w, "\n[prop.yard]\nfootprint = [{}]", points.join(", "));
     let _ = writeln!(w, "front = {front}");
     let _ = writeln!(w, "variants = {}", variants(facts));
+    if let Some(lamp) = lamp {
+        let [height, offset, heads] = (lamp.split(':').collect::<Vec<_>>().try_into())
+            .map_err(|_| format!("--lamp {lamp}: say height:offset:heads"))?;
+        let _ = writeln!(w, "lamp = {{ height_m = {height}, offset_m = {offset}, count = {heads} }}");
+    }
     cutout(w, facts, "[prop.yard.cutout]");
     for row in uses {
         let (set, slot) = row
@@ -232,9 +238,9 @@ fn asset_files(facts: &Facts) -> Vec<&str> {
 pub(crate) enum DraftKind<'a> {
     /// A line piece (`line-draft`), of the family named or its name's first word.
     Line(Option<&'a str>),
-    /// A yard prop (`yard-draft`, round P13x), with a front or not, and a lot prop's uses as
-    /// `set:slot` (`PARCEL-92`).
-    Yard(bool, &'a [&'a str]),
+    /// A yard prop (`yard-draft`, round P13x), with a front or not, a lamp's
+    /// `height:offset:heads` (`PARCEL-94`), and a lot prop's uses as `set:slot` (`PARCEL-92`).
+    Yard(bool, Option<&'a str>, &'a [&'a str]),
 }
 
 /// Drafts the line piece or yard prop of `sidecar` into the pack folder `pack`
@@ -260,7 +266,7 @@ pub(crate) fn draft(
     facts.verify_files(export)?;
     let (toml, prefix) = match kind {
         DraftKind::Line(family) => (line_toml(&facts, family)?, ID_PREFIX),
-        DraftKind::Yard(front, uses) => (yard_toml(&facts, front, uses)?, YARD_PREFIX),
+        DraftKind::Yard(front, lamp, uses) => (yard_toml(&facts, front, lamp, uses)?, YARD_PREFIX),
     };
     let id = format!("{prefix}{}", facts.name);
     let files = asset_files(&facts);
@@ -351,7 +357,7 @@ mod tests {
         for path in &sources {
             let facts = read(path);
             let front = matches!(facts.name.as_str(), "grillikatos" | "leikkimokki");
-            let toml = yard_toml(&facts, front, &[]).unwrap();
+            let toml = yard_toml(&facts, front, None, &[]).unwrap();
             let id = format!("{YARD_PREFIX}{}", facts.name);
             let written =
                 std::fs::read_to_string(pack.join("assets").join(&id).join("asset.toml")).unwrap();
@@ -362,11 +368,11 @@ mod tests {
         }
         let fence = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../godot/tests/mods/verkkoaita-fence/model_sources/verkkoaita_post.model.json");
-        assert!(yard_toml(&read(&fence), false, &[]).is_err());
+        assert!(yard_toml(&read(&fence), false, None, &[]).is_err());
         // `--use` (`PARCEL-92`): a row each after the block, the check naming a slot it does not know
         let swing = read(&pack.join("model_sources/pihakeinu.model.json"));
-        let plain = yard_toml(&swing, true, &[]).unwrap();
-        let lot = yard_toml(&swing, true, &["shop:island", "grocery:street_corner"]).unwrap();
+        let plain = yard_toml(&swing, true, None, &[]).unwrap();
+        let lot = yard_toml(&swing, true, None, &["shop:island", "grocery:street_corner"]).unwrap();
         assert_eq!(
             lot.strip_prefix(&plain),
             Some(
@@ -376,8 +382,15 @@ mod tests {
         );
         let manifest = lot.parse::<crate::assets::AssetManifest>().unwrap();
         assert!(manifest.prop_yard().unwrap().is_lot_prop());
+        // `--lamp` (`PARCEL-94`)
+        let lit = yard_toml(&swing, true, Some("1.5:0.4:2"), &[]).unwrap();
+        assert!(lit.contains("\nlamp = { height_m = 1.5, offset_m = 0.4, count = 2 }\n"), "{lit}");
+        for (lamp, says) in [("1.5", "say height:offset:heads"), ("9:0:1", "height_m")] {
+            let error = yard_toml(&swing, true, Some(lamp), &[]).unwrap_err();
+            assert!(error.contains(says), "{error}");
+        }
         for (row, says) in [("shop:roof", "unknown variant `roof`"), ("shop", "say set:slot")] {
-            let error = yard_toml(&swing, true, &[row]).unwrap_err();
+            let error = yard_toml(&swing, true, None, &[row]).unwrap_err();
             assert!(error.contains(says), "{error}");
         }
     }

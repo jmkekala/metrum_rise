@@ -37,7 +37,7 @@
 //! (`access_state.rs` `stand_in_yard`, `plan_way_out_of_dock` below).
 
 use super::super::super::{
-    AgentHandle, AgentSystem, TRANSIT_ACCESS_INGRESS, TRANSIT_NETWORK, VEHICLE_FREIGHT_COMBINATION,
+    AgentHandle, AgentSystem, TRANSIT_ACCESS_INGRESS, TRANSIT_NETWORK, is_combination,
 };
 use crate::simulation::buildings::allocator::BuildingAllocator;
 use crate::simulation::core::handles::Handle;
@@ -142,7 +142,7 @@ impl AgentSystem {
         let passes = waiting.iter().any(|&(b, _, j)| {
             let trip = &self.agents.parking_trip[j];
             b == building
-                && self.agents.vehicle_type[j] == VEHICLE_FREIGHT_COMBINATION
+                && is_combination(self.agents.vehicle_type[j])
                 && trip.phase == ParkingTripPhase::AtKerb
                 && trip.destination.is_none()
         });
@@ -174,7 +174,7 @@ impl AgentSystem {
         // PARK-49: with no way round either, a truck and trailer stands on its lane, never across
         // the road, and asks again on the retry wheel.
         if on_lane
-            && self.agents.vehicle_type[i] == VEHICLE_FREIGHT_COMBINATION
+            && is_combination(self.agents.vehicle_type[i])
             && gate_line(building, allocator, network, graph)
                 .is_some_and(|(_, near, _)| near != self.agents.current_lane_id[i])
         {

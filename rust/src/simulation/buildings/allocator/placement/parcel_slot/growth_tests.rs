@@ -574,6 +574,8 @@ fn parcel_scan_record_on_the_benchmark_city() {
         .map(|(_, e)| e.cut.free as usize)
         .sum();
     let scan = |book: Option<&ParcelBook>, zone: ZoneType| {
+        // every block scanned, none kept (`PERF-46`)
+        core.allocator.kept_scans.clear();
         let t = Instant::now();
         let found = core.allocator.collect_demand_spawn_candidates_from_assets(
             core.config.zone_cell_m,
@@ -842,6 +844,8 @@ fn landing_scan_timed_record_on_the_benchmark_city() {
             .allocator
             .collect_spawn_asset_candidates_by_profile(&core.zone_profiles, &catalog);
         let scan = || {
+            // every block scanned, none kept (`PERF-46`)
+            core.allocator.kept_scans.clear();
             let t = Instant::now();
             let found = core.allocator.collect_demand_spawn_candidates_from_assets(
                 core.config.zone_cell_m,

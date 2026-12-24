@@ -218,7 +218,7 @@ pub(crate) fn fixture_economy_catalog() -> Result<Arc<RuntimeEconomyCatalog>, St
 }
 
 /// The shipped catalog plus a business-service town (`ECON-41`), over
-/// `fixture_profiles_source`: service `svc` (id 20), office
+/// `fixture_profiles_source`: service `svc` (id 24), office
 /// `svc_office` (service store, 20 workers, 120 a day at 40) and buyer `svc_buyer` (processor,
 /// 24 workers, the steel mill's recipe plus 6 `svc` a day).
 #[cfg(test)]
@@ -237,7 +237,7 @@ pub(crate) fn business_service_town_source() -> String {
 id = \"svc\"
 quantity_unit = \"service\"
 shipment_batch_kg = 0.0
-runtime_id = 20
+runtime_id = 24
 
 [[profiles]]
 id = \"svc_office\"
@@ -272,18 +272,26 @@ units_per_day = 6.0
 }
 
 /// `fixture_profiles_source` plus a service only homes of level 2 or higher buy (`ECON-67`):
-/// service `leisure` (id 20, visited), `leisure_shop` (service store, 10 workers, 120 a day at 12) and
-/// `leisure_demand` (0.2 a resident a day = 2.4 of money).
+/// service `leisure` (id 24, visited), `leisure_shop` (service store, 10 workers, 120 a day at 12) and
+/// `leisure_demand` (0.2 a resident a day = 2.4 of money). The shipped services of better homes
+/// are not visited here, so `leisure` is the town's only second visited service.
 #[cfg(test)]
 pub(crate) fn gated_service_town_source() -> String {
+    let mut fixture = fixture_profiles_source();
+    for id in ["dining", "health_care", "car_services", "home_goods"] {
+        let service = format!("id = \"{id}\"\nquantity_unit = \"service\"\n");
+        let visited = format!("{service}visits = true\n");
+        assert_eq!(fixture.matches(&visited).count(), 1);
+        fixture = fixture.replace(&visited, &service);
+    }
     format!(
-        "{}
+        "{fixture}
 [[resources]]
 id = \"leisure\"
 quantity_unit = \"service\"
 shipment_batch_kg = 0.0
 visits = true
-runtime_id = 20
+runtime_id = 24
 
 [[profiles]]
 id = \"leisure_shop\"
@@ -311,8 +319,7 @@ home_level_min = 2
 [[profiles.inputs]]
 resource = \"leisure\"
 units_per_day = 1.0
-",
-        fixture_profiles_source()
+"
     )
 }
 

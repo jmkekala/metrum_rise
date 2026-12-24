@@ -108,12 +108,14 @@ metrum-asset line-draft <pack folder> <model folder | folder of models>... [--fa
                                           copied, kept raw, the sidecar under model_sources/;
                                           the models are only read
 metrum-asset yard-draft <pack folder> <model folder | folder of models>... [--front]
-                         [--use SET:SLOT]... [--dry-run] [--json]
+                         [--lamp HEIGHT:OFFSET:HEADS] [--use SET:SLOT]... [--dry-run] [--json]
                                           a prop asset (prop.yard.<model>) with its [prop.yard]
                                           drafted from each model's facts (footprint, variants,
                                           cutout), as line-draft writes a line piece; --front:
                                           the models have a front (+Z, turned to the house), a
-                                          fact the sidecars do not state; --use: a lot prop of
+                                          fact the sidecars do not state; --lamp: a lamp whose
+                                          heads, that high and that far from the pivot's axis,
+                                          light the ground at night; --use: a lot prop of
                                           the plots of those buildings instead of a house's back
                                           yard (sets shop or a building's yard_set; slots island,
                                           drive_mouth, court_side, street_corner)
@@ -291,7 +293,7 @@ fn execute(args: &[String]) -> Result<(String, i32), String> {
     if command == "line-draft" || command == "yard-draft" {
         use crate::assets::authoring::model_draft::line::DraftKind;
         let line = command == "line-draft";
-        args.known(if line { &["--family"] } else { &["--use"] })?;
+        args.known(if line { &["--family"] } else { &["--lamp", "--use"] })?;
         let uses = args.all("--use");
         let uses: Vec<&str> = uses.iter().map(String::as_str).collect();
         let usage = format!("Usage: {command} <pack folder> <model folder>...");
@@ -311,7 +313,7 @@ fn execute(args: &[String]) -> Result<(String, i32), String> {
                 let kind = if line {
                     DraftKind::Line(args.value("--family"))
                 } else {
-                    DraftKind::Yard(args.switch("--front"), &uses)
+                    DraftKind::Yard(args.switch("--front"), args.value("--lamp"), &uses)
                 };
                 match crate::assets::authoring::model_draft::line::draft(&sidecar, pack, kind, args.switch("--dry-run")) {
                     Ok(line) => drafted.push(line),

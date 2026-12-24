@@ -1,0 +1,471 @@
+asset_id = "vehicle.utility.peat_truck"
+display_name = "Peat Truck"
+thumbnail = "thumbnail.webp"
+tags = ["vehicle", "peat_truck"]
+
+[[lods]]
+file = "turve_auto_lod0.glb"
+distance_min_m = 0.0
+distance_max_m = 66.0
+
+[[lods]]
+file = "turve_auto_lod1.glb"
+distance_min_m = 66.0
+distance_max_m = 221.0
+
+[[lods]]
+file = "turve_auto_lod2.glb"
+distance_min_m = 221.0
+distance_max_m = 884.0
+
+[[lods]]
+file = "turve_auto_lod3.glb"
+distance_min_m = 884.0
+
+[vehicle]
+vehicle_class = "utility"
+vehicle_family = "truck"
+body_class = "peat_truck"
+length_m = 9.95
+width_m = 2.54
+height_m = 4.18
+seats = 2
+orm = "turve_auto_orm.png"
+emission = "turve_auto_emission.png"
+normal = "turve_auto_normal.png"
+tow = [0, 0.9, -4.6]
+towed = ["vehicle.utility.timber_dolly", "vehicle.utility.peat_trailer"]
+
+[[vehicle.variants]]
+name = "plain"
+albedo = "turve_auto_albedo_plain.png"
+paint = true
+
+[[vehicle.variants]]
+name = "helma_vihrea"
+albedo = "turve_auto_albedo_helma_vihrea.png"
+paint = true
+
+[[vehicle.wheels]]
+part = 1
+side = "left"
+centre = [1.04, 0.5, 3.575]
+radius_m = 0.5
+width_m = 0.325
+steer = true
+twin = false
+
+[[vehicle.wheels]]
+part = 2
+side = "right"
+centre = [-1.04, 0.5, 3.575]
+radius_m = 0.5
+width_m = 0.325
+steer = true
+twin = false
+
+[[vehicle.wheels]]
+part = 3
+side = "left"
+centre = [0.95, 0.5, -1.7]
+radius_m = 0.5
+width_m = 0.6
+steer = false
+twin = true
+
+[[vehicle.wheels]]
+part = 4
+side = "right"
+centre = [-0.95, 0.5, -1.7]
+radius_m = 0.5
+width_m = 0.6
+steer = false
+twin = true
+
+[[vehicle.wheels]]
+part = 5
+side = "left"
+centre = [0.95, 0.5, -3.04]
+radius_m = 0.5
+width_m = 0.6
+steer = false
+twin = true
+
+[[vehicle.wheels]]
+part = 6
+side = "right"
+centre = [-0.95, 0.5, -3.04]
+radius_m = 0.5
+width_m = 0.6
+steer = false
+twin = true
+
+[[vehicle.lamps]]
+group = "tail_brake"
+lamp = 3
+side = "left"
+position = "rear"
+colour = "red"
+centre = [0.87, 1.12, -4.975]
+facing = [0, 0, -1]
+width_m = 0.18
+height_m = 0.1
+
+[[vehicle.lamps]]
+group = "tail_brake"
+lamp = 3
+side = "right"
+position = "rear"
+colour = "red"
+centre = [-0.87, 1.12, -4.975]
+facing = [0, 0, -1]
+width_m = 0.18
+height_m = 0.1
+
+[[vehicle.lamps]]
+group = "indicator_left"
+lamp = 4
+side = "left"
+position = "front"
+colour = "amber"
+centre = [0.92, 0.68, 4.975]
+facing = [0, 0, 1]
+width_m = 0.1
+height_m = 0.16
+
+[[vehicle.lamps]]
+group = "indicator_left"
+lamp = 4
+side = "left"
+position = "rear"
+colour = "amber"
+centre = [1.04, 1.12, -4.975]
+facing = [0, 0, -1]
+width_m = 0.16
+height_m = 0.1
+
+[[vehicle.lamps]]
+group = "indicator_left"
+lamp = 4
+side = "left"
+position = "side"
+colour = "amber"
+centre = [1.26, 1.36, 4.56]
+facing = [1, 0, 0]
+width_m = 0.1
+height_m = 0.04
+
+[[vehicle.lamps]]
+group = "indicator_right"
+lamp = 5
+side = "right"
+position = "front"
+colour = "amber"
+centre = [-0.92, 0.68, 4.975]
+facing = [0, 0, 1]
+width_m = 0.1
+height_m = 0.16
+
+[[vehicle.lamps]]
+group = "indicator_right"
+lamp = 5
+side = "right"
+position = "rear"
+colour = "amber"
+centre = [-1.04, 1.12, -4.975]
+facing = [0, 0, -1]
+width_m = 0.16
+height_m = 0.1
+
+[[vehicle.lamps]]
+group = "indicator_right"
+lamp = 5
+side = "right"
+position = "side"
+colour = "amber"
+centre = [-1.26, 1.36, 4.56]
+facing = [-1, 0, 0]
+width_m = 0.1
+height_m = 0.04
+
+[[vehicle.lamps]]
+group = "reverse"
+lamp = 6
+side = "left"
+position = "rear"
+colour = "white"
+centre = [0.71, 1.12, -4.975]
+facing = [0, 0, -1]
+width_m = 0.14
+height_m = 0.1
+
+[[vehicle.lamps]]
+group = "reverse"
+lamp = 6
+side = "right"
+position = "rear"
+colour = "white"
+centre = [-0.71, 1.12, -4.975]
+facing = [0, 0, -1]
+width_m = 0.14
+height_m = 0.1
+
+[[vehicle.lamps]]
+group = "low_beam"
+lamp = 7
+side = "left"
+position = "front"
+colour = "white"
+centre = [0.795, 0.68, 4.975]
+facing = [0, 0, 1]
+width_m = 0.15
+height_m = 0.16
+
+[[vehicle.lamps]]
+group = "low_beam"
+lamp = 7
+side = "right"
+position = "front"
+colour = "white"
+centre = [-0.795, 0.68, 4.975]
+facing = [0, 0, 1]
+width_m = 0.15
+height_m = 0.16
+
+[[vehicle.lamps]]
+group = "high_beam"
+lamp = 8
+side = "left"
+position = "front"
+colour = "white"
+centre = [0.65, 0.68, 4.975]
+facing = [0, 0, 1]
+width_m = 0.14
+height_m = 0.16
+
+[[vehicle.lamps]]
+group = "high_beam"
+lamp = 8
+side = "left"
+position = "front"
+colour = "white"
+centre = [0.47, 3.911, 4.13]
+facing = [0, 0, 1]
+width_m = 0.18
+height_m = 0.098
+
+[[vehicle.lamps]]
+group = "high_beam"
+lamp = 8
+side = "left"
+position = "front"
+colour = "white"
+centre = [0.23, 3.911, 4.13]
+facing = [0, 0, 1]
+width_m = 0.18
+height_m = 0.098
+
+[[vehicle.lamps]]
+group = "high_beam"
+lamp = 8
+side = "right"
+position = "front"
+colour = "white"
+centre = [-0.65, 0.68, 4.975]
+facing = [0, 0, 1]
+width_m = 0.14
+height_m = 0.16
+
+[[vehicle.lamps]]
+group = "high_beam"
+lamp = 8
+side = "right"
+position = "front"
+colour = "white"
+centre = [-0.23, 3.911, 4.13]
+facing = [0, 0, 1]
+width_m = 0.18
+height_m = 0.098
+
+[[vehicle.lamps]]
+group = "high_beam"
+lamp = 8
+side = "right"
+position = "front"
+colour = "white"
+centre = [-0.47, 3.911, 4.13]
+facing = [0, 0, 1]
+width_m = 0.18
+height_m = 0.098
+
+[[vehicle.lamps]]
+group = "daytime"
+lamp = 9
+side = "left"
+position = "front"
+colour = "white"
+centre = [0.78, 0.79, 4.975]
+facing = [0, 0, 1]
+width_m = 0.38
+height_m = 0.03
+
+[[vehicle.lamps]]
+group = "daytime"
+lamp = 9
+side = "right"
+position = "front"
+colour = "white"
+centre = [-0.78, 0.79, 4.975]
+facing = [0, 0, 1]
+width_m = 0.38
+height_m = 0.03
+
+[[vehicle.lamps]]
+group = "marker"
+lamp = 15
+side = "left"
+position = "front"
+colour = "white"
+centre = [0.95, 3.8835, 4.13]
+facing = [0, 0, 1]
+width_m = 0.1
+height_m = 0.043
+
+[[vehicle.lamps]]
+group = "marker"
+lamp = 15
+side = "right"
+position = "front"
+colour = "white"
+centre = [-0.95, 3.8835, 4.13]
+facing = [0, 0, 1]
+width_m = 0.1
+height_m = 0.043
+
+[[vehicle.lamps]]
+group = "marker"
+lamp = 15
+side = "left"
+position = "rear"
+colour = "red"
+centre = [1.16, 1.12, -4.975]
+facing = [0, 0, -1]
+width_m = 0.08
+height_m = 0.1
+
+[[vehicle.lamps]]
+group = "marker"
+lamp = 15
+side = "right"
+position = "rear"
+colour = "red"
+centre = [-1.16, 1.12, -4.975]
+facing = [0, 0, -1]
+width_m = 0.08
+height_m = 0.1
+
+[[vehicle.lamps]]
+group = "marker"
+lamp = 15
+side = "left"
+position = "side"
+colour = "amber"
+centre = [1.26, 0.95, 2.84]
+facing = [1, 0, 0]
+width_m = 0.12
+height_m = 0.05
+
+[[vehicle.lamps]]
+group = "marker"
+lamp = 15
+side = "left"
+position = "side"
+colour = "amber"
+centre = [1.262, 1.24, 0.3]
+facing = [1, 0, 0]
+width_m = 0.12
+height_m = 0.05
+
+[[vehicle.lamps]]
+group = "marker"
+lamp = 15
+side = "left"
+position = "side"
+colour = "amber"
+centre = [1.262, 1.24, -2.37]
+facing = [1, 0, 0]
+width_m = 0.12
+height_m = 0.05
+
+[[vehicle.lamps]]
+group = "marker"
+lamp = 15
+side = "left"
+position = "side"
+colour = "amber"
+centre = [1.262, 1.24, -4.78]
+facing = [1, 0, 0]
+width_m = 0.1
+height_m = 0.05
+
+[[vehicle.lamps]]
+group = "marker"
+lamp = 15
+side = "right"
+position = "side"
+colour = "amber"
+centre = [-1.26, 0.95, 2.84]
+facing = [-1, 0, 0]
+width_m = 0.12
+height_m = 0.05
+
+[[vehicle.lamps]]
+group = "marker"
+lamp = 15
+side = "right"
+position = "side"
+colour = "amber"
+centre = [-1.262, 1.24, 0.3]
+facing = [-1, 0, 0]
+width_m = 0.12
+height_m = 0.05
+
+[[vehicle.lamps]]
+group = "marker"
+lamp = 15
+side = "right"
+position = "side"
+colour = "amber"
+centre = [-1.262, 1.24, -2.37]
+facing = [-1, 0, 0]
+width_m = 0.12
+height_m = 0.05
+
+[[vehicle.lamps]]
+group = "marker"
+lamp = 15
+side = "right"
+position = "side"
+colour = "amber"
+centre = [-1.262, 1.24, -4.78]
+facing = [-1, 0, 0]
+width_m = 0.1
+height_m = 0.05
+
+[[vehicle.doors]]
+side = "left"
+row = "front"
+centre = [1.25, 0, 4.17]
+width_m = 0.9
+
+[[vehicle.doors]]
+side = "right"
+row = "front"
+centre = [-1.25, 0, 4.17]
+width_m = 0.9
+
+[[vehicle.doors]]
+side = "rear"
+row = "cargo"
+centre = [0, 0, -4.945]
+width_m = 2.38

@@ -26,6 +26,7 @@ terrain_behavior = "conform_to_surface"
 footprint = [[-0.175, -0.175], [0.175, -0.175], [0.175, 0.175], [-0.175, 0.175]]
 front = true
 variants = ["galvanised", "dark_grey"]
+lamp = { height_m = 6.0, offset_m = 0.75, count = 2 }
 
 [[prop.yard.use]]
 set = "shop"

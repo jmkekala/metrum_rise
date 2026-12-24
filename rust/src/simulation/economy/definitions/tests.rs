@@ -106,7 +106,8 @@ fn catalog_rejects_invalid_units_batches_and_created_mass() {
 }
 
 /// A resource may name the truck and trailer as its carrier (`TRAFFIC-50`), which gives it that
-/// payload; any other word fails the load. Of the shipped resources only `logs` names it.
+/// payload, or the same one with bulk bodies (`ECON-51`); any other word fails the load. Of the
+/// shipped resources `logs` names the first and `peat` the second.
 #[test]
 fn a_resource_may_only_name_the_combination_as_its_carrier() {
     let shipped = include_str!("../../../../../economy/profiles.toml");
@@ -132,15 +133,22 @@ fn a_resource_may_only_name_the_combination_as_its_carrier() {
     let flags = flagged(&catalog);
     let logs = named.resources.iter().position(|r| r.id == "logs").unwrap();
     let only = |rows: &[usize]| (0..flags.len()).map(|at| rows.contains(&at)).collect::<Vec<_>>();
-    assert_eq!(flags, only(&[0, logs]));
-    for word in ["truck", "van", "barge", ""] {
+    let peat = named.resources.iter().position(|r| r.id == "peat").unwrap();
+    assert_eq!(flags, only(&[0, logs, peat]));
+    let bulk = |catalog: &super::RuntimeEconomyCatalog| -> Vec<bool> {
+        (1..=flags.len() as u16).map(|resource| catalog.drawn_as_bulk(resource)).collect()
+    };
+    assert_eq!(bulk(&catalog), only(&[peat]));
+    let catalog = compile(&with_carrier("bulk_combination").unwrap());
+    assert_eq!((flagged(&catalog), bulk(&catalog)), (only(&[0, logs, peat]), only(&[0, peat])));
+    for word in ["truck", "van", "barge", "bulk", ""] {
         assert!(with_carrier(word).is_err(), "carrier {word:?}");
     }
     let catalog = super::load_runtime_economy_catalog().unwrap();
-    assert_eq!(flagged(&catalog), only(&[logs]));
+    assert_eq!(flagged(&catalog), only(&[logs, peat]));
     // Every other resource, and each port that carries it, keeps the truck's payload.
     let payload = |resource| {
-        if usize::from(resource) == logs + 1 { 40_000.0_f32 } else { 20_000.0 }
+        if [logs + 1, peat + 1].contains(&usize::from(resource)) { 40_000.0_f32 } else { 20_000.0 }
     };
     for resource in 1..=catalog.resource_count() as u16 {
         let measure = catalog.resource_measure(resource).unwrap();
@@ -457,6 +465,10 @@ fn a_business_service_input_compiles_out_of_the_physical_inputs() {
             ("paper_mill_small", 4.0),
             ("furniture_factory_basic", 3.5),
             ("components_factory_basic", 4.0),
+            ("restaurant_small", 1.5),
+            ("clinic_small", 3.0),
+            ("service_station", 1.0),
+            ("home_goods_store", 2.0),
         ]
     );
 }
@@ -541,8 +553,8 @@ fn one_shifts_crew_is_the_crew_over_the_schedules_shifts() {
     }
 }
 
-// `ECON-67`: the level compiles onto the profile and its resource; every shipped sink is bought
-// by every home.
+// `ECON-67`: the level compiles onto the profile and its resource; of the shipped sinks dining,
+// health care, car services and home goods ask for a better home.
 #[test]
 fn a_demand_sinks_home_level_compiles_onto_its_resource() {
     let catalog = super::compile_test_catalog(&super::gated_service_town_source()).unwrap();
@@ -550,8 +562,26 @@ fn a_demand_sinks_home_level_compiles_onto_its_resource() {
     assert_eq!(catalog.profile_for_id("leisure_demand").unwrap().home_level_min, 2);
     assert_eq!(catalog.home_class_min(leisure), 1);
     let shipped = super::load_runtime_economy_catalog().unwrap();
-    assert!(shipped.all_profiles().iter().all(|profile| profile.home_level_min == 1));
-    assert!((1..=shipped.resource_count() as u16).all(|id| shipped.home_class_min(id) == 0));
+    let gated: Vec<(&str, u8)> = shipped
+        .all_profiles()
+        .iter()
+        .filter(|profile| profile.home_level_min > 1)
+        .map(|profile| (profile.id.as_str(), profile.home_level_min))
+        .collect();
+    assert_eq!(
+        gated,
+        [
+            ("dining_demand", 2),
+            ("health_care_demand", 2),
+            ("car_services_demand", 2),
+            ("home_goods_demand", 2),
+        ]
+    );
+    let classed: Vec<&str> = (1..=shipped.resource_count() as u16)
+        .filter(|&id| shipped.home_class_min(id) != 0)
+        .map(|id| shipped.resource_id_for_runtime_id(id).unwrap())
+        .collect();
+    assert_eq!(classed, ["dining", "health_care", "car_services", "home_goods"]);
 }
 
 // `ECON-67`, the load failures: each message names the profile and the rule.
@@ -564,7 +594,9 @@ fn a_home_level_fails_the_load_where_the_rules_refuse_it() {
     };
     let supplies = "id = \"basic_household_demand\"\n";
     let shop = "id = \"leisure_shop\"\n";
-    let gate = "home_level_min = 2\n";
+    // The leisure sink's level: the shipped sinks state levels too.
+    let gate = "consumption_rate_per_resident = 0.2\nhome_level_min = 2\n";
+    let level = |level: i8| format!("consumption_rate_per_resident = 0.2\nhome_level_min = {level}\n");
     let sink = |resource: &str, level: u8| {
         format!(
             "{town}
@@ -582,15 +614,15 @@ units_per_day = 1.0
         )
     };
     for (source, expected) in [
-        (edit(gate, "home_level_min = 0\n"), "profile 'leisure_demand'.home_level_min must be 1 to 3"),
-        (edit(gate, "home_level_min = 4\n"), "profile 'leisure_demand'.home_level_min must be 1 to 3"),
-        (edit(gate, "home_level_min = -1\n"), "profile 'leisure_demand'.home_level_min must be 1 to 3"),
+        (edit(gate, &level(0)), "profile 'leisure_demand'.home_level_min must be 1 to 3"),
+        (edit(gate, &level(4)), "profile 'leisure_demand'.home_level_min must be 1 to 3"),
+        (edit(gate, &level(-1)), "profile 'leisure_demand'.home_level_min must be 1 to 3"),
         (
-            edit(supplies, &format!("{supplies}{gate}")),
+            edit(supplies, &format!("{supplies}home_level_min = 2\n")),
             "profile 'basic_household_demand'.home_level_min above 1 requires",
         ),
         (
-            edit(shop, &format!("{shop}{gate}")),
+            edit(shop, &format!("{shop}home_level_min = 2\n")),
             "profile 'leisure_shop'.home_level_min above 1 requires a demand sink",
         ),
         (
@@ -611,7 +643,8 @@ units_per_day = 1.0
 }
 
 // `ECON-67`: the flag names the services residents are seen visiting; a home class's rate sums
-// those it buys. The shipped catalog has personal services alone, for every home.
+// those it buys. The shipped catalog has personal services for every home, and dining, health
+// care, car services and home goods from level 2 on.
 #[test]
 fn the_visits_flag_compiles_onto_the_services_and_the_home_classes_rates() {
     let visited = |catalog: &super::RuntimeEconomyCatalog| -> Vec<(String, usize, f32)> {
@@ -626,12 +659,21 @@ fn the_visits_flag_compiles_onto_the_services_and_the_home_classes_rates() {
     };
     let shipped = super::load_runtime_economy_catalog().unwrap();
     let personal = ("personal_services".to_owned(), 0, 0.1);
-    assert_eq!(visited(&shipped), std::slice::from_ref(&personal));
-    assert_eq!([0, 1, 2].map(|class| shipped.visit_rate(class)), [0.1; 3]);
+    let dining = ("dining".to_owned(), 1, 0.15);
+    let health = ("health_care".to_owned(), 1, 0.05);
+    let car = ("car_services".to_owned(), 1, 0.1);
+    let goods = ("home_goods".to_owned(), 1, 0.05);
+    assert_eq!(
+        visited(&shipped),
+        [personal.clone(), dining, health, car, goods]
+    );
+    let better = 0.1_f32 + 0.15 + 0.05 + 0.1 + 0.05;
+    assert_eq!([0, 1, 2].map(|class| shipped.visit_rate(class)), [0.1, better, better]);
 
     let source = super::gated_service_town_source();
     let town = super::compile_test_catalog(&source).unwrap();
-    assert_eq!(visited(&town), [personal, ("leisure".to_owned(), 1, 0.2)]);
+    let leisure = ("leisure".to_owned(), 1, 0.2);
+    assert_eq!(visited(&town), [personal, leisure]);
     let both = 0.1_f32 + 0.2;
     assert_eq!([0, 1, 2].map(|class| town.visit_rate(class)), [0.1, both, both]);
 

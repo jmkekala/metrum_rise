@@ -1,0 +1,137 @@
+asset_id = "building.commercial.fuel_station_small_1"
+display_name = "Fuel Station Small 1"
+thumbnail = "thumbnail.webp"
+
+[building]
+window_brightness = 3
+placement_mode = "zoned_private"
+zone_type = "commercial"
+density = "low"
+lot_width_cells = 4
+lot_depth_cells = 4
+frontage_forward = [0, 0, 1]
+level = 1
+economy_profile = "fuel_station_small"
+
+[[mesh_parts]]
+name = "huoltamo_tasakatto_pesuhalli_lod0.glb"
+position = [0, 0, -6.75]
+rotation_degrees = [0, 0, 0]
+scale = 1
+pivot_offset = [0, 0, 0]
+footprint = [
+    [[-9, -13.25], [-3, -13.25], [-3, -11.25], [7, -11.25], [7, -3.25], [-9, -3.25]],
+]
+
+[[mesh_parts.lods]]
+file = "huoltamo_tasakatto_pesuhalli_lod0.glb"
+distance_min_m = 0
+distance_max_m = 35
+
+[[mesh_parts.lods]]
+file = "huoltamo_tasakatto_pesuhalli_lod1.glb"
+distance_min_m = 35
+distance_max_m = 70
+
+[[mesh_parts.lods]]
+file = "huoltamo_tasakatto_pesuhalli_lod2.glb"
+distance_min_m = 70
+distance_max_m = 120
+
+[[mesh_parts.lods]]
+file = "huoltamo_tasakatto_pesuhalli_lod3.glb"
+distance_min_m = 120
+
+[[mesh_parts.passages]]
+name = "lane_shop"
+position = [9, 0, 0.5]
+forward = [-1, 0, 0]
+width_m = 4.5
+length_m = 18
+clear_height_m = 4
+through = true
+
+[[mesh_parts.passages]]
+name = "lane_middle"
+position = [9, 0, 6.75]
+forward = [-1, 0, 0]
+width_m = 6
+length_m = 18
+clear_height_m = 4
+through = true
+
+[[mesh_parts.passages]]
+name = "lane_street"
+position = [9, 0, 12]
+forward = [-1, 0, 0]
+width_m = 2.5
+length_m = 18
+clear_height_m = 4
+through = true
+
+[[mesh_parts.passages]]
+name = "wash_bay"
+position = [-6, 0, 13.25]
+forward = [0, 0, -1]
+width_m = 3
+length_m = 16.5
+clear_height_m = 4
+through = false
+
+[[anchors]]
+type = "entrance"
+name = "main"
+position = [0.5, 0, -10]
+forward = [0, 0, 1]
+
+[[anchors]]
+type = "service_door"
+name = "wc"
+position = [7, 0, -14.75]
+forward = [1, 0, 0]
+
+[[anchors]]
+type = "service_door"
+name = "service"
+position = [5, 0, -18]
+forward = [0, 0, -1]
+
+[building.appearance]
+default_scheme = "brown_cream"
+spawn = "random_scheme"
+
+[[building.appearance.schemes]]
+id = "brown_cream"
+name = "Brown Cream"
+
+[[building.appearance.schemes.overrides]]
+part = "huoltamo_tasakatto_pesuhalli_lod0.glb"
+materials = ["huoltamo_tasakatto_pesuhalli", "huoltamo_tasakatto_pesuhalli", "huoltamo_tasakatto_pesuhalli", "huoltamo_tasakatto_pesuhalli"]
+albedo = "colours/huoltamo_tasakatto_pesuhalli_albedo_brown_cream.png"
+
+[[building.appearance.schemes]]
+id = "burgundy_grey"
+name = "Burgundy Grey"
+
+[[building.appearance.schemes.overrides]]
+part = "huoltamo_tasakatto_pesuhalli_lod0.glb"
+materials = ["huoltamo_tasakatto_pesuhalli", "huoltamo_tasakatto_pesuhalli", "huoltamo_tasakatto_pesuhalli", "huoltamo_tasakatto_pesuhalli"]
+albedo = "colours/huoltamo_tasakatto_pesuhalli_albedo_burgundy_grey.png"
+
+[[building.appearance.schemes]]
+id = "graphite_white"
+name = "Graphite White"
+
+[[building.appearance.schemes.overrides]]
+part = "huoltamo_tasakatto_pesuhalli_lod0.glb"
+materials = ["huoltamo_tasakatto_pesuhalli", "huoltamo_tasakatto_pesuhalli", "huoltamo_tasakatto_pesuhalli", "huoltamo_tasakatto_pesuhalli"]
+albedo = "colours/huoltamo_tasakatto_pesuhalli_albedo_graphite_white.png"
+
+[[building.appearance.schemes]]
+id = "olive_cream"
+name = "Olive Cream"
+
+[[building.appearance.schemes.overrides]]
+part = "huoltamo_tasakatto_pesuhalli_lod0.glb"
+materials = ["huoltamo_tasakatto_pesuhalli", "huoltamo_tasakatto_pesuhalli", "huoltamo_tasakatto_pesuhalli", "huoltamo_tasakatto_pesuhalli"]
+albedo = "colours/huoltamo_tasakatto_pesuhalli_albedo_olive_cream.png"

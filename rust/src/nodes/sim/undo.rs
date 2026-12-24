@@ -1459,20 +1459,16 @@ impl SimCore {
                 undo.extractor_sites,
                 &mut self.allocator,
             );
-        // Only the removed field changes land coverage. The swap-moved field keeps its
-        // polygon, so restoring its owner index must not invalidate distant cells or plants.
-        let restored_field_bounds = undo
-            .field_sites
-            .iter()
-            .find(|site| site.building_idx == building_idx)
-            .and_then(|site| super::editing::polygon_world_bounds(&site.polygon_world));
         self.agriculture.restore_sites_after_building_removal_undo(
             building_idx,
             last_idx,
             undo.field_sites,
             &mut self.allocator,
         );
-        if let Some(bounds) = restored_field_bounds {
+        // Only the removed building's field or extraction area changes land coverage. The
+        // swap-moved one keeps its polygon, so restoring its owner index must not invalidate
+        // distant cells or plants.
+        if let Some(bounds) = self.work_area_bounds(building_idx) {
             self.invalidate_vegetation_over(bounds);
         }
 
@@ -1539,7 +1535,9 @@ impl SimCore {
         self.allocator.bump_building_ref_revision();
         self.allocator.entrance_ref_revision = self.allocator.entrance_ref_revision.wrapping_add(1);
         let handle = self.allocator.building_handles.handle(building_idx);
-        self.repair_entrances_after_edit(&HashSet::new(), &[building_idx]);
+        // The building it displaced has its record of the removal's moment back too, which a road
+        // edit may have taken before it derived that building's place on the changed road.
+        self.repair_entrances_after_edit(&HashSet::new(), &[building_idx, last_idx]);
         self.allocator.parking_site_changes.push(handle);
         // Its paving is back: it and the sites it touches plan their edges again (`RENDER-83`).
         let bounds = undo

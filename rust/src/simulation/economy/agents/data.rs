@@ -434,7 +434,7 @@ impl AgentSystem {
             .agents
             .vehicle_type
             .iter()
-            .filter(|&&vehicle_type| vehicle_type == super::VEHICLE_FREIGHT_COMBINATION)
+            .filter(|&&vehicle_type| super::is_combination(vehicle_type))
             .count();
     }
 

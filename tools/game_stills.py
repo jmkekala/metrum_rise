@@ -346,6 +346,8 @@ def command_shoot(args, machine):
                "weather": WEATHER[job.get("weather", "clear")], "grass": job.get("grass", True),
                "fill_parking": job.get("fill_parking", True), "walls": job.get("walls", "textured"),
                "fov": job.get("fov", 60.0), "parcels": job.get("parcels", False), "env": job.get("env", {})}
+    if "far" in job:
+        capture["far"] = job["far"]  # the camera's far plane, metres (the script's 3000 without it)
     env = dict(os.environ, **capture["env"])
     started = time.monotonic()
     record = {"v": 1, "job": job["file"], "name": job["name"], "started": game.now(), "capture": capture,

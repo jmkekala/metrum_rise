@@ -1,0 +1,196 @@
+{
+  "sidecar": {
+    "bounds": {
+      "max": [
+        8.6,
+        5.7883,
+        7.78
+      ],
+      "min": [
+        -8.6,
+        0.0,
+        -7.78
+      ]
+    },
+    "default_variant": "yellow_brick",
+    "doors": [
+      {
+        "facing": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "floor_y_m": 0.02,
+        "height_m": 2.1,
+        "id": "main",
+        "kind": "entrance",
+        "main": true,
+        "position": [
+          0.6,
+          0.0,
+          7.0
+        ],
+        "storey": 0,
+        "width_m": 1.0
+      },
+      {
+        "facing": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "floor_y_m": 0.15,
+        "height_m": 2.1,
+        "id": "terrace",
+        "kind": "entrance",
+        "main": false,
+        "position": [
+          2.0,
+          0.15,
+          5.4
+        ],
+        "storey": 0,
+        "width_m": 0.9
+      },
+      {
+        "facing": [
+          0.0,
+          0.0,
+          -1.0
+        ],
+        "floor_y_m": 0.02,
+        "height_m": 2.1,
+        "id": "kitchen",
+        "kind": "service",
+        "main": false,
+        "position": [
+          1.4,
+          0.0,
+          -7.0
+        ],
+        "storey": 0,
+        "width_m": 1.0
+      }
+    ],
+    "dwellings": 0,
+    "footprint": [
+      [
+        -8.0,
+        -7.0
+      ],
+      [
+        8.0,
+        -7.0
+      ],
+      [
+        8.0,
+        4.0
+      ],
+      [
+        2.0,
+        4.0
+      ],
+      [
+        2.0,
+        7.0
+      ],
+      [
+        -8.0,
+        7.0
+      ]
+    ],
+    "hero": false,
+    "license": "CC-BY-4.0",
+    "lods": [
+      {
+        "file": "ravintola_brick_hip_lod0.glb",
+        "sha256": "fd45134b755d3b523f81625904ca95e1b909b2b05fa5b72481f80304b0061a39",
+        "triangles": 2220
+      },
+      {
+        "file": "ravintola_brick_hip_lod1.glb",
+        "sha256": "5de4e7cf719e56f2a16632cffcb9069d279ffdc5c420dada71182f1fcc673ad1",
+        "triangles": 1780
+      },
+      {
+        "file": "ravintola_brick_hip_lod2.glb",
+        "sha256": "25c7f52ed1acbc7143aaf6587d5178d505967dc28a4d463d4cb4857467e82216",
+        "triangles": 946
+      },
+      {
+        "file": "ravintola_brick_hip_lod3.glb",
+        "sha256": "e79f8a70d0d26ef1af173082c811280ad59c5062c8f89e516e6e5ed0e27db1d9",
+        "triangles": 492
+      }
+    ],
+    "name": "ravintola_brick_hip",
+    "path": "buildings/commercial/ravintola_brick_hip",
+    "preview": {
+      "file": "../preview.png",
+      "sha256": "6979684f07721f58568300a55a89b8fb376a4def3c90e84f2e976e8d1a5aec01"
+    },
+    "schema": "metrum-model-facts",
+    "source": {
+      "blender": "5.3.1",
+      "commit": "6a4f19180f663bb6abf43af23fe79a59b431814d",
+      "dirty": false
+    },
+    "storeys": [
+      {
+        "area_m2": 206.0,
+        "floor_y_m": 0.0
+      }
+    ],
+    "textures": {
+      "emission": {
+        "file": "ravintola_brick_hip_emission.png",
+        "sha256": "866b7b9ffe70b7663716d0168a4bc82717f8193d16e68882ccb3f2180cde89ef"
+      },
+      "normal": {
+        "file": "ravintola_brick_hip_normal.png",
+        "sha256": "b6ef1d0227554b13b5f674e6498652f0d6dc067f6426b3e20798bbf2243e05cf"
+      },
+      "orm": {
+        "file": "ravintola_brick_hip_orm.png",
+        "sha256": "3eaf569b13f915f05ce0e441b02ccac341b8b7a56ccc593d5863ac1fccd6db90"
+      }
+    },
+    "variants": [
+      {
+        "albedo": "ravintola_brick_hip_albedo_yellow_brick.png",
+        "id": "yellow_brick",
+        "sha256": "02421963ca086d2d6b2888a3f1835331d18e245fd807381c93501b91096ec3c9"
+      },
+      {
+        "albedo": "ravintola_brick_hip_albedo_red_brick.png",
+        "id": "red_brick",
+        "sha256": "8c68d7a732c844a0e80c27b48ba8cc8b355b80dfd0c48ba30038cd03a5aa5054"
+      },
+      {
+        "albedo": "ravintola_brick_hip_albedo_white_brick.png",
+        "id": "white_brick",
+        "sha256": "a2af9dcc7660f166ab12613b5ad11c80bed0ff7a97497ff6fdf7b99fef90b5df"
+      },
+      {
+        "albedo": "ravintola_brick_hip_albedo_brown_brick.png",
+        "id": "brown_brick",
+        "sha256": "fbe3f6e6981d1915dfe66708287fd00dea5d1190031621b689037cd152ce979e"
+      }
+    ],
+    "version": 4
+  },
+  "role": {
+    "asset_id": "building.commercial.restaurant_1",
+    "density": "medium",
+    "display_name": "Restaurant",
+    "economy_profile": "restaurant_small",
+    "level": 1,
+    "lot_cells": [
+      3,
+      3
+    ],
+    "pack_id": "kuopio",
+    "zone_type": "commercial"
+  },
+  "source_commit": "105dcca"
+}

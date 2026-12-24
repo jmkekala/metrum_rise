@@ -302,7 +302,11 @@ day.
 | `paper` (16) | kg | 100 | Made by `paper_mill_small`, which owns the 1.85/kg price; no import price, export only |
 | `furniture` (17) | kg | 100 | Made by `furniture_factory_basic`, which owns the 4.8/kg price; no import price, export only |
 | `business_services` (18) | service | — | Sold by `office_small`, which owns the 40 price; bought by businesses, never freight |
-| `peat` (19) | kg | 40 | Extracted from finite peat ground by `peat_field_basic`, which owns the 0.04/kg price; no import price, so bought peat costs 0.04 x 1.25 = 0.05/kg; a power plant's fuel (`power_fuel`, `ECON-51`) |
+| `peat` (19) | kg | 40 | Extracted from finite peat ground by `peat_field_basic`, which owns the 0.04/kg price; no import price, so bought peat costs 0.04 x 1.25 = 0.05/kg; a power plant's fuel (`power_fuel`, `ECON-51`); goes by truck and trailer (`carrier = "bulk_combination"`) |
+| `dining` (20) | service | — | Sold by `restaurant_small`, which owns the 30 price; bought by residents of level 2 and higher homes, visited |
+| `health_care` (21) | service | — | Sold by `clinic_small`, which owns the 60 price; bought by residents of level 2 and higher homes, visited |
+| `car_services` (22) | service | — | Sold by `service_station`, which owns the 20 price; bought by residents of level 2 and higher homes, visited |
+| `home_goods` (23) | service | — | Sold by `home_goods_store`, which owns the 30 price; bought by residents of level 2 and higher homes, visited |
 | Electricity | kWh | — | Utility layer; MWh in large displays |
 | Water / sewage | m³ | — | Utility layer |
 
@@ -319,8 +323,11 @@ comparison when the shipment is created (`CarrierClass::for_load`), saved with i
 timeout do not depend on the vehicle; the van's lane length and picture are in
 [`vehicles.md`](vehicles.md#lane-length-by-body-class-traffic-38). A resource with `carrier =
 "combination"` in `profiles.toml` goes by truck and trailer whatever its mass (`TRAFFIC-50`);
-any other word fails the load. Only `logs` sets it, with a batch equal to the payload: the vehicle
-never drives part loaded, and a mill that cannot pay a full load and its freight orders none.
+`"bulk_combination"` is the same vehicle and payload drawn with closed bulk bodies
+([`vehicles.md`](vehicles.md#truck-and-trailer-in-its-lane-traffic-50)); any other word fails the load.
+`logs` sets the first, with a batch equal to the payload: the vehicle never drives part loaded, and a
+mill that cannot pay a full load and its freight orders none. `peat` sets the second and keeps its
+40 kg batch, so a plant with a small store is still refilled, by a part load.
 Vehicle volume is not modeled.
 
 ### Profile kinds
@@ -357,6 +364,10 @@ At full operation, before staffing, input, stock, deposit and customer limits:
 | `furniture_factory_basic` | 14 | 600 kg sawn timber + 1 kg machinery | 500 kg furniture | 4.8 |
 | `personal_service_small` | 4 | — | 80 service | 20 |
 | `health_essentials_small` | 6 | — | 120 service | 14 |
+| `restaurant_small` | 6 | — | 90 service (dining) | 30 |
+| `clinic_small` | 12 | — | 60 service (health care) | 60 |
+| `service_station` | 4 | — | 80 service (car services) | 20 |
+| `home_goods_store` | 8 | — | 120 service (home goods) | 30 |
 | `power_plant_basic` | 20 | up to 10,800 kg coal + 4 kg machinery | up to 24,000 kWh (1,000 kW) | 0.20/kWh |
 | `peat_power_plant_basic` | 20 | up to 24,000 kg peat + 4 kg machinery | up to 24,000 kWh (1,000 kW) | 0.20/kWh |
 | `water_plant_basic` | 9 | 0.5 kg machinery | provider presence | 2.0/m³ |
@@ -366,11 +377,13 @@ At full operation, before staffing, input, stock, deposit and customer limits:
 | `components_factory_basic` | 16 | 130 kg metals + 80 kg steel + 1 kg machinery | 180 kg components | 24 |
 
 Wages are authored ranges (80–100 for most industry and retail, 50–70 barber, 70–95 pharmacy,
-100–130 power plants, 90–110 water, 160–200 office). Each processor, store and service store but
+100–130 power plants, 90–110 water, 160–200 office, 70–95 restaurant, 160–200 clinic, 80–100 service station and home
+goods store). Each processor, store and service store but
 the office also buys [business services](#business-services-econ-41) (`ECON-41`), 0.25 a worker a
 day. The two water plants' workers are their full crews; they open
 positions [by load](#utility-service-layer). Household demand sinks: 1 kg supplies, 0.10 personal-service
-and 0.16 health equivalents per resident/day.
+and 0.16 health equivalents per resident/day; in homes of level 2 and higher also 0.15 dining,
+0.05 health-care, 0.10 car-service and 0.05 home-goods units (`ECON-67`).
 
 **Why household supplies cost 27.** At 25 the grocery's business services, 187.5 a day at full
 crew, left even a full grocery short of the [contest gate](demand.md#contest-rounds-econ-36), which
@@ -763,8 +776,9 @@ its activity for its electricity meter. Money a removed store did not draw carri
 pool. The pool is saved and counted with city cash by the money-conservation checks.
 
 **Services by home level (`ECON-67`, 2026-12-24).** A resident buys a demand sink's service only
-in a home of its `home_level_min` or higher. No shipped sink states one yet, and the rule then
-moves nothing. One comparison, no household state:
+in a home of its `home_level_min` or higher. Shipped: `dining_demand`, `health_care_demand`,
+`car_services_demand` and `home_goods_demand` state 2; no shipped asset is a restaurant, a clinic,
+a service station or a home goods store yet. One comparison, no household state:
 - **Never an essential.** A gated service is paid from what the essentials leave. The income test
   for a home level (`ECON-40`), the reserve days, admission, job choice and the store labour an
   arrival is charged read the sinks of level 1 only.
@@ -786,13 +800,54 @@ moves nothing. One comparison, no household state:
 - **Saved** (format 144): the pool's class table `service_sales_classes` and the snapshot
   buffers' class counts.
 
+**The four services in a grown town (`ECON-67`, round L8-T, 2026-12-24).** Scenes of
+`service_town_cases.rs`: full row houses on streets off a main street, factories for their
+residents, a level 2 row house in the pack (a test twin), free land for it and for shops, one test
+building of each service. Families move up as in `ECON-52`. The assets are registered after five
+days, so all waiting families move within a day, or after one, so they move as they come to pass.
+The town of level 1 homes (451 and 682 residents, 218 and 304 families passing level 2's test)
+started no store of the four in 60 days. The others, 60 days:
+
+| Level 2 residents at the end, move | Restaurants: crews of 6 | Clinics: of 12 | Service stations: of 4 | Home goods stores: of 8 |
+| ---: | --- | --- | --- | --- |
+| 119, slow | 2 | none | none | none |
+| 202, in a day | 3, **0** | 2 | 2 | 1 |
+| 333, slow | 4 | 4 | 2 | 2 |
+| 426, in a day | 4, 1 | 5 | 3 | 2 |
+| 962, slow | 6, 4 | 10 | 4, 1 | 4 |
+| 1,075, in a day | 6, 4, 2, **0** | 11 | 4, 2 | 4 |
+
+- **Opening.** A first store opens on far less than half a crew's need: restaurants were started
+  with 36 to 129 level 2 residents, the others with 84 to 267.
+- **Money.** Every store with customers earned more than its costs from its tenth open day (151 to
+  1,728 a day); none went bankrupt. No family left level 2 or failed its stay rule, with the four
+  or without them; level 2 held 426 residents against 414 and 1,075 against 1,082 without.
+- **One store too many, closed by `ECON-70` (2026-12-24).** The two restaurants marked 0 never had
+  a customer and lost 30.9 a day of 3,465 in owner capital. A store in the pipeline is proven again in the
+  [contest rounds](demand.md#contest-rounds-econ-36) and holds what the first round that funds it
+  quotes. A restaurant is funded by one worker's few units from the nearest rings, so while level 2
+  grew it held 8.1 of the 13.2 units a day needed, and today's proof, which had no fill bar, opened
+  a second restaurant on the rest. The next census then gave the first store everything. Beside
+  another store of its good, a new one must now fill half its volume there too
+  ([demand](demand.md#contest-rounds-econ-36)). Run again over 60 days, the town of 202 has one
+  store of each service with crews of 3, 2, 2 and 1, earning 536, 165, 153 and 154 a day after
+  their tenth open day; the town that had 1,075 has 1,051 level 2 residents, two restaurants (crews
+  of 6 and 5), a clinic (11), a service station (4) and a home goods store (4), all of them paying.
+
+Permanent tests: the level 1 town, the town of 333 over its first 8 days with one paying store of
+each service, and the town of 202 on the day its stores open (`ECON-70`).
+`better_homes_services_report` (ignored) prints a scene day by day.
+
 A service store's active worker slots follow its own funded census activity: the share of output
 its reachable, affordable households reserved. There is no inventory, freight, VAT or
 liquidation for services.
 
 **Visible visits (`households/service_visits.rs`).** Services whose resource states `visits = true`
 also schedule capped representative visits for visible city life; these never change accounting.
-Shipped: `personal_services` alone.
+Shipped: `personal_services`, `dining`,
+`health_care`, `car_services` and `home_goods`. A home of level 2 or higher draws over all five, so
+its barber visits fall in other hours than with the barber alone, at the same expected rate, also
+while no store sells the other four.
 - **Draw** (`ECON-67`, 2026-12-24). At its hourly phase a household draws one visit at the summed
   rate of the visited services its home's level buys, by a stable hash of household, home and
   hour. Other bits of the same hash pick the service, each in proportion to its rate. With one
@@ -2029,6 +2084,56 @@ taken by families without a home. The test opens 103 factories in its first hour
 homes are most of what was built. In the 10,000 band scene, where land is short, 63.8 % of the waiting
 families had moved (bar 90 %). The prepared 10,000 city has no free land and plays the same days with
 and without the round. The user accepted the missed bars 2026-12-24.
+
+#### Landing of `int-9` (`ECON-51`, `ECON-67`, `ECON-70`, `PERF-46`, `PARK-54`, `PARCEL-94`, `PARCEL-96`, `TOOLS-74`)
+
+Two sessions, 2026-12-24, one boot. The code against `dev` `869e6c456` (test binary
+`067260d2ef4712e3`) on the same cities, level F, `78ffdc40f` (`d5b5acf6669ab050`); then the final tree
+`a46f3d216` (`2732a048f19ce8de`), whose only game change since is the undo of a displaced building's
+entrance, with its own new cities (`TOOLS-74`), level L.
+
+| 30k city | `dev`, old city | `int-9`, old city | Change | `dev`, old city, second session | `int-9`, new city |
+| --- | ---: | ---: | --- | ---: | ---: |
+| 32x mean frame | 3.651 ms | 3.616 ms | -0.9 %, level | 3.717 ms | 3.737 ms |
+| 32x hourly slot, mean a frame | 1.009 ms | 0.976 ms | -3.2 % | 1.014 ms | 1.152 ms |
+| 32x p99, p99.9 | 8.24, 10.58 ms | 7.22, 9.12 ms | -12.3, -13.8 % | 8.38, 10.82 ms | 7.80, 17.62 ms |
+| 32x worst unpreempted frame, each run | 10.84, 11.09 ms | 10.04, 10.53 ms | -6.2 % | 11.50, 11.37 ms | **19.75, 19.29 ms** |
+| 1x mean frame | 1.218 ms | 1.208 ms | level | | 1.162 ms |
+| 1x worst unpreempted frame, each run | 7.38 ms | 7.05 ms | level | | **14.19, 14.07 ms** (limit 8 ms) |
+| K22 road commit | 8.97 ms | 8.32 ms | one row a side | 8.12 ms | 9.50 ms |
+
+**The economy contract passes on the new cities**, `cch_searches` too (`PERF-42`); `dev` fails it on
+the old ones in the same session (94,925 to 358,612 and 102,811 to 396,964, limit 3.466 times). The
+hour's mean at 30k is 3.7 ms (`dev` 8.5) and its planning 3.7 ms over four passes (`dev` 8.1): growth
+keeps its block scans (`PERF-46`), and the 6 ms step at each hour's second minute is gone.
+
+**Missed bar: the worst frames in the new city.** About ten times a day a slot takes 10 to 13 ms.
+A profile puts them in one step: the hour's first job search prepares a route search backward from
+every workplace with a free job at once (`SharedNetworkQuotes::prepare_targets`, `CchBuckets::build`).
+The old city had 39 free jobs, the new one 1,392, so `dev`'s cities never showed it; the code of this
+step is `dev`'s. `PERF-47` spreads it. The landing was accepted with this miss (2026-12-24), the fix
+to follow it directly.
+
+**Populated-map locality** (the five tests of [roads.md](roads.md) "Commit locality", one process each,
+same pinning): all pass, so the neighbourhood's products are equal at 0, 1,000, 10,000 and 30,000
+background houses (parking to 10,000). At 30,000 the eight-road batch takes 84.7 ms and the lot edges'
+`demolish_ms` 9.0 (89.3 and 10.3 in the record of 2026-12-17), one lot's parking rows 0.26 ms at any size.
+The code is level with `dev` on the old city; the new city's rows differ because other buildings stand
+along the same strokes (the second stroke takes three instead of two):
+
+| At 30,000 background houses (ms) | `dev`, old city | `int-9`, old city | `int-9`, new city |
+| --- | ---: | ---: | ---: |
+| Stroke `commit_ms`, three strokes | 51.0, 48.1, 66.8 | 51.2, 49.3, 65.6 | 52.3, 71.5, 68.0 |
+| Widening, pocket, ring `edit_ms` | 74.8, 9.9, 24.6 | 75.1, 10.0, 25.1 | 67.8, 15.2, 31.9 |
+| Service, farm, mine `placement_ms` | 16.6, 16.9, 18.3 | 16.2, 16.9, 18.0 | 13.0, 13.3, 17.5 |
+
+The flat 30k city of the graded tiles (`city_30k_tiles_lie_in_one_patch_and_keep_their_products`) is
+recorded again on the new city: 6,784 m, 150 patches, 7,549 tiles; the old record was stale on `dev` too.
+
+**The recorded `SIM-02` days** are the new cities': 18,230 households and about 24,970 employed at 30k,
+6,542 and 9,069 at 10k, no failed trip on 56 days. On the old cities every day's households and
+employed equal `dev`'s; the day hashes moved, as they cover each building's stock list and the visits'
+hours.
 
 **Commit breakdown cities (`ROAD-68-K22`).** The same snapshot code saves the cities of the road
 commit breakdown ([`roads.md`](roads.md#method)): the city as `PopulatedCity::build` leaves it, at

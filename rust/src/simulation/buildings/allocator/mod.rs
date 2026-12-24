@@ -561,7 +561,7 @@ impl BuildingAllocator {
     /// (`PARK-49`). O(1).
     pub(crate) fn freight_gate_serves(&self, handle: u64, vehicle_type: u8) -> bool {
         self.freight_gates.get(&handle).is_some_and(|gate| {
-            vehicle_type != crate::simulation::economy::agents::VEHICLE_FREIGHT_COMBINATION
+            !crate::simulation::economy::agents::is_combination(vehicle_type)
                 || gate.combination
         })
     }
@@ -794,6 +794,8 @@ pub struct BuildingAllocator {
     pub(crate) yard_land_marks: Vec<[f64; 4]>,
     // Geometry-only feasibility, independent of demand and dropped on allocator snapshots.
     site_feasibility: placement::SiteFeasibilityCache,
+    // Growth's block scans kept between hours (`PERF-46`): derived, never saved.
+    kept_scans: placement::KeptBlockScans,
     // Admission's border arrival sweeps, kept per routing revision; derived, never saved.
     border_arrival: lifecycle::BorderArrivalCosts,
     // The zone-index rebuild's reused storage.
@@ -1260,6 +1262,7 @@ impl BuildingAllocator {
             yards_all_pending: false,
             yard_land_marks: Vec::new(),
             site_feasibility: Default::default(),
+            kept_scans: Default::default(),
             border_arrival: Default::default(),
             index_scratch: Default::default(),
             kept_index: Default::default(),
@@ -1495,6 +1498,7 @@ impl BuildingAllocator {
         let had_entrances = !self.entrances.is_empty();
         let had_sites = !self.building_sites.is_empty();
         self.site_feasibility = placement::SiteFeasibilityCache::default();
+        self.kept_scans.clear();
         self.buildings.clear();
         self.building_handles.clear();
         self.parcel_buildings.clear();

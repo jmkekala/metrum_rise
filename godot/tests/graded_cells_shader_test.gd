@@ -15,9 +15,22 @@ const PAVING_EDGE_M := 35.5
 const PAVING_SIZE_PX := 512
 const BACKGROUND := Color(1.0, 0.0, 1.0)
 
+# The terrain shaders' build errors: the Compatibility renderer logs a program that does not link
+# (too many samplers) and draws on without it, so a variant no cell here uses fails unseen.
+class ShaderErrors extends Logger:
+	var count := 0
+
+	func _log_error(_function: String, _file: String, _line: int, code: String, rationale: String,
+			_editor_notify: bool, _error_type: int, _script_backtraces: Array[ScriptBacktrace]) -> void:
+		var text := code + rationale
+		if text.contains("linking failed") or text.contains("compilation failed"):
+			count += 1
+
 var _failures := 0
+var _shader_errors := ShaderErrors.new()
 
 func _initialize() -> void:
+	OS.add_logger(_shader_errors)
 	call_deferred("_run")
 
 func _expect(condition: bool, message: String) -> void:
@@ -191,5 +204,7 @@ func _run() -> void:
 		paved += int(image.get_pixel(outside - 1, y).r < 0.5)
 	_expect(toothed == 0, "the paving must end on its edge: %d of %d pixel rows outside it are paved" % [toothed, 54 * px_per_m])
 	_expect(paved == 54 * px_per_m, "the paving must reach its edge: %d of %d pixel rows" % [paved, 54 * px_per_m])
+	_expect(_shader_errors.count == 0, "every terrain shader must compile and link")
+	OS.remove_logger(_shader_errors)
 	print("Graded cells shader tests: %d failures" % _failures)
 	quit(0 if _failures == 0 else 1)
