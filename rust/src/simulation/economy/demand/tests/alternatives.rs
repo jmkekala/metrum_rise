@@ -2470,6 +2470,7 @@ fn business_projects_share_financed_customers_through_replay_and_rollback() {
                     market.market(),
                     prices,
                     0.0,
+                    u32::MAX,
                     &mut supply
                 ),
                 funded
@@ -2518,6 +2519,7 @@ fn business_projects_share_financed_customers_through_replay_and_rollback() {
                 market.market(),
                 planner_prices,
                 0.0,
+                u32::MAX,
                 &mut supply
             ));
             supply.accept();
@@ -2623,6 +2625,7 @@ fn business_projects_share_financed_customers_through_replay_and_rollback() {
                     market.market(),
                     prices,
                     0.0,
+                    u32::MAX,
                     &mut supply
                 ),
                 "the next project cannot reuse the shop's purchases"
@@ -3075,6 +3078,82 @@ fn service_projects_share_live_customers_and_replacement_rollback() {
         Default::default()
     );
     supply.reject();
+}
+
+// `PERF-45`: a proof told how many workers are left refuses a crew above them once the customers
+// set it, before any input is priced; with the crew available it prices every input.
+#[test]
+fn a_crew_nobody_can_fill_is_refused_before_its_inputs_are_priced() {
+    use super::super::spawn_need::project_covers_operation;
+    use super::super::supply::{ProjectCustomers, ProjectSupply};
+    use crate::simulation::economy::definitions::{EconomyProfileRuntime, RuntimeEconomyCatalog};
+    use crate::simulation::economy::operation::{
+        InputRequirement, InputSupplyCosts, OperationPlan,
+    };
+    #[derive(Default)]
+    struct Quote {
+        workers: u32,
+        quotes: usize,
+    }
+    impl ProjectSupply for Quote {
+        fn customers(
+            &mut self,
+            _: &EconomyProfileRuntime,
+            _: f32,
+            _: OperationPrices,
+            _: f32,
+            _: super::super::spawn_need::OutputMarket<'_>,
+        ) -> Option<ProjectCustomers> {
+            Some(ProjectCustomers {
+                activity: 1.0,
+                revenue: 1e9,
+                export_freight: 0.0,
+            })
+        }
+        fn set_supported_plan(&mut self, plan: OperationPlan) {
+            self.workers = plan.workers;
+        }
+        fn begin(&mut self, _: LandId, _: &str) -> Option<f32> {
+            None
+        }
+        fn quote(
+            &mut self,
+            input: InputRequirement,
+            catalog: &RuntimeEconomyCatalog,
+            prices: OperationPrices,
+        ) -> InputSupplyCosts {
+            self.quotes += 1;
+            input.imported(catalog, prices)
+        }
+        fn accept(&mut self) {}
+        fn reject(&mut self) {}
+    }
+    let catalog = crate::simulation::economy::definitions::load_runtime_economy_catalog().unwrap();
+    let profile = catalog.profile_for_id("machinery_factory_basic").unwrap();
+    let crew = profile.worker_capacity;
+    let market = OutputAbsorptionContext::empty(catalog.resource_count());
+    let prices = OperationPrices {
+        utilities: [0.0; 3],
+        property_tax: 0.0,
+        imports: 1.0,
+        carrier_quote: 0.0,
+    };
+    for (claimable, covered, quotes) in [
+        (0, false, 0),
+        (crew - 1, false, 0),
+        (crew, true, profile.inputs.len()),
+        (u32::MAX, true, profile.inputs.len()),
+    ] {
+        let mut supply = Quote::default();
+        assert_eq!(
+            project_covers_operation(
+                profile, &catalog, market.market(), prices, 0.0, claimable, &mut supply
+            ),
+            covered,
+            "{claimable} workers left"
+        );
+        assert_eq!((supply.workers, supply.quotes), (crew, quotes));
+    }
 }
 
 #[test]
@@ -4631,13 +4710,11 @@ fn an_unreachable_factory_does_not_block_other_sites() {
         demand.building_actions.industrial.spawns[0].parcel_id,
         first
     );
-    assert_eq!(
-        demand
-            .last_building_action_diagnostics
-            .industrial
-            .spawn_rejected_viability,
-        1
-    );
+    // The reachable site's factory takes the four workers, so the lot nobody can reach is short
+    // of workers before its inputs are priced (`PERF-45`).
+    let diagnostics = &demand.last_building_action_diagnostics.industrial;
+    assert_eq!(diagnostics.spawn_rejected_workforce, 1);
+    assert_eq!(diagnostics.spawn_rejected_viability, 0);
 }
 
 #[test]
@@ -5279,6 +5356,7 @@ fn a_shipped_office_proposal_returns_the_live_books() {
         market.market(),
         planner_prices,
         0.0,
+        u32::MAX,
         &mut supply
     ));
     supply.accept();

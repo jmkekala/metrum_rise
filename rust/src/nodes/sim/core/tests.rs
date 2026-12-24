@@ -3476,17 +3476,20 @@ fn queued_buyers_and_supplier_replacement_survive_reload_at_every_step() {
                     &core.transit_network,
                     &core.region_graph,
                 );
-                assert_eq!(core.demand.kept_free_land_doors_for_test(), 1);
+                // Loading warms the free lots' doors as well (`PERF-45`), so a reloaded city keeps
+                // more of them than the one probed here.
+                let kept = core.demand.kept_free_land_doors_for_test();
+                assert!(kept >= 1 && (reload || kept == 1), "reload={reload}: {kept}");
                 proofs = core.run_planning_slot_actions_for_test(&plan, 1, minute);
                 assert_eq!(
                     core.allocator.buildings[supplier].asset_id, target,
                     "reload={reload}"
                 );
                 // The replacement's proof reads the book as the hour's plans do, so the kept
-                // door stands; a proof without the book drops every free parcel's door.
+                // doors stand; a proof without the book drops every free parcel's door.
                 assert_eq!(
                     core.demand.kept_free_land_doors_for_test(),
-                    1,
+                    kept,
                     "reload={reload}"
                 );
                 let first = proofs[0]

@@ -686,6 +686,7 @@ pub(super) fn replacement_market_covers_operation(
         prices,
         exports,
         building.worker_count,
+        u32::MAX,
         supply,
     ) else {
         return false;
@@ -726,17 +727,22 @@ pub(super) fn replacement_market_covers_operation(
 
 /// Evaluates one candidate against source-specific finite quotes without committing its claims.
 /// The caller commits only after customer, workforce, and placement checks also succeed.
+/// A candidate whose customers need more than `claimable` workers is refused before its inputs
+/// are priced, with its crew left in `supply`; `u32::MAX` prices every candidate.
 pub(super) fn project_covers_operation(
     profile: &EconomyProfileRuntime,
     catalog: &RuntimeEconomyCatalog,
     market: OutputMarket<'_>,
     prices: OperationPrices,
     exports: f32,
+    claimable: u32,
     supply: &mut impl super::supply::ProjectSupply,
 ) -> bool {
     let capital = supply.startup_capital(profile, catalog, prices);
-    project_operation_costs(profile, catalog, market, prices, exports, 0, supply)
-        .is_some_and(|costs| supply.fund(profile, prices, costs, capital, market))
+    project_operation_costs(
+        profile, catalog, market, prices, exports, 0, claimable, supply,
+    )
+    .is_some_and(|costs| supply.fund(profile, prices, costs, capital, market))
 }
 
 // A planned operation's crew at `activity`, as its census will fund it: a sales store's
@@ -749,6 +755,7 @@ fn project_crew(profile: &EconomyProfileRuntime, activity: f32) -> u32 {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn project_operation_costs(
     profile: &EconomyProfileRuntime,
     catalog: &RuntimeEconomyCatalog,
@@ -756,6 +763,7 @@ fn project_operation_costs(
     prices: OperationPrices,
     exports: f32,
     minimum_workers: u32,
+    claimable: u32,
     supply: &mut impl super::supply::ProjectSupply,
 ) -> Option<OperatingCosts> {
     // A replacement retains incumbents only within the target's physical job slots.
@@ -779,7 +787,8 @@ fn project_operation_costs(
             area: 1.0,
         };
         supply.set_supported_plan(plan);
-        if workers == 0 {
+        // The inputs are the proof's costly part: suppliers searched along the roads.
+        if workers == 0 || workers > claimable {
             return None;
         }
         let mut costs = OperatingCosts::for_plan_with_input_quotes(

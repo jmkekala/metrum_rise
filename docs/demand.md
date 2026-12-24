@@ -514,6 +514,14 @@ before any claim is committed:
    and all fill as the homes do. The hour's check of the queue lets one factory through with a
    part crew.
 
+   **Workers before inputs, for a factory (`PERF-45`).** When the calendar holds fewer workers than
+   that least crew, a factory whose customers ask for more than are left is refused as short of
+   workers as soon as its crew is known, before a supplier is searched; with nobody left at all it
+   is refused at once. It would be refused in any case, so the plan is the same; only the
+   diagnostics change, which count such a lot as short of workers where its customers or its income
+   failed before. A store is always priced: the reason of its refusal
+   chooses the lots of the contest rounds.
+
 If the preferred asset fails, other legal assets on the same lot are tried, for example a smaller
 factory or another service category. Cheat mode bypasses these economic checks but keeps site and
 asset legality.
