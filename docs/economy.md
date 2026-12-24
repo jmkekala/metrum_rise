@@ -822,16 +822,21 @@ started no store of the four in 60 days. The others, 60 days:
 - **Money.** Every store with customers earned more than its costs from its tenth open day (151 to
   1,728 a day); none went bankrupt. No family left level 2 or failed its stay rule, with the four
   or without them; level 2 held 426 residents against 414 and 1,075 against 1,082 without.
-- **Open defect: one store too many.** The two restaurants marked 0 never had a customer and lose
-  30.9 a day of 3,465 in owner capital. A store in the pipeline is proven again in the
+- **One store too many, closed by `ECON-70` (2026-12-24).** The two restaurants marked 0 never had
+  a customer and lost 30.9 a day of 3,465 in owner capital. A store in the pipeline is proven again in the
   [contest rounds](demand.md#contest-rounds-econ-36) and holds what the first round that funds it
   quotes. A restaurant is funded by one worker's few units from the nearest rings, so while level 2
-  grew it held 8.1 of the 13.2 units a day needed, and today's proof, which has no fill bar, opened
-  a second restaurant on the rest. The next census then gave the first store everything. No rule
-  was changed in this round.
+  grew it held 8.1 of the 13.2 units a day needed, and today's proof, which had no fill bar, opened
+  a second restaurant on the rest. The next census then gave the first store everything. Beside
+  another store of its good, a new one must now fill half its volume there too
+  ([demand](demand.md#contest-rounds-econ-36)). Run again over 60 days, the town of 202 has one
+  store of each service with crews of 3, 2, 2 and 1, earning 536, 165, 153 and 154 a day after
+  their tenth open day; the town that had 1,075 has 1,051 level 2 residents, two restaurants (crews
+  of 6 and 5), a clinic (11), a service station (4) and a home goods store (4), all of them paying.
 
-Permanent tests: the level 1 town, and the town of 333 over its first 12 days with one paying store
-of each service. `better_homes_services_report` (ignored) prints a scene day by day.
+Permanent tests: the level 1 town, the town of 333 over its first 8 days with one paying store of
+each service, and the town of 202 on the day its stores open (`ECON-70`).
+`better_homes_services_report` (ignored) prints a scene day by day.
 
 A service store's active worker slots follow its own funded census activity: the share of output
 its reachable, affordable households reserved. There is no inventory, freight, VAT or

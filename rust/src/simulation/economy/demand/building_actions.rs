@@ -258,7 +258,8 @@ fn nonresidential_spawn_rejection(
 
 // A business spawn's proof on `asset` at `parcel`: the full crew, then, when short only of
 // workers, the crew the calendar can house, serving that crew's share, if it is at least the
-// profile's least opening crew (`DEM-02-C`, `ECON-44`). Such a proof claims every worker left, so
+// profile's least opening crew (`DEM-02-C`, `ECON-44`). `opens` is false for a planned store
+// proven again, which no fill share judges. Such a proof claims every worker left, so
 // no second one of the same completion hour passes. A passing proof leaves its claims staged in
 // `supply`. At most two probes.
 #[allow(clippy::too_many_arguments)]
@@ -273,6 +274,7 @@ fn business_spawn_rejection(
     prices: OperationPrices,
     exports: f32,
     store_sizes: Option<&StoreSizes>,
+    opens: bool,
     supply: &mut impl ProjectSupply,
 ) -> Option<SpawnRejection> {
     // The market leaves this store's customers to a store of another size (`ECON-32`): no
@@ -290,6 +292,18 @@ fn business_spawn_rejection(
     // industrial land in a town at full employment refuses every lot every hour. A store's reason
     // chooses the lots of the contest rounds (`ECON-36`), so a store is always priced.
     let profile = candidate_economy_profile(allocator, catalog, asset);
+    // Beside another store of its good a new store must fill half its volume (`ECON-70`): one in
+    // the pipeline holds a contest round's quote, and the next census can give it all the rest.
+    let fill_share = match (profile, store_sizes) {
+        (Some(profile), Some(sizes))
+            if opens
+                && super::supply::is_contest_store(ZoneType::Commercial, profile, catalog)
+                && sizes.has_store_beside(profile, absorption) =>
+        {
+            STORE_FILL_SHARE
+        }
+        _ => 0.0,
+    };
     let available = workforce.available(completion_hour);
     let claimable = match profile {
         Some(profile)
@@ -311,6 +325,7 @@ fn business_spawn_rejection(
         if let Some(workers) = crew_cap {
             supply.set_crew_cap(workers);
         }
+        supply.set_fill_share(fill_share);
         nonresidential_spawn_rejection(
             allocator,
             catalog,
@@ -720,6 +735,7 @@ impl DemandSystem {
                             prices,
                             economy_tuning.owa_export_price_multiplier,
                             Some(&store_sizes),
+                            false,
                             supply,
                         )
                         .is_none())
@@ -886,6 +902,7 @@ impl DemandSystem {
                                 prices,
                                 economy_tuning.owa_export_price_multiplier,
                                 Some(&store_sizes),
+                                true,
                                 supply,
                             )
                         };
@@ -1671,6 +1688,7 @@ impl ContestProof<'_> {
             self.prices,
             self.exports,
             None,
+            false,
             supply,
         );
         supply.set_contest(None);
