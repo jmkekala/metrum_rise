@@ -798,7 +798,9 @@ liquidation for services.
 **Visible visits (`households/service_visits.rs`).** Services whose resource states `visits = true`
 also schedule capped representative visits for visible city life; these never change accounting.
 Shipped: `personal_services`, `dining`
-and `health_care`.
+and `health_care`. A home of level 2 or higher draws over all three, so its barber visits fall in
+other hours than with the barber alone, at the same expected rate, also while no store sells the
+other two.
 - **Draw** (`ECON-67`, 2026-12-24). At its hourly phase a household draws one visit at the summed
   rate of the visited services its home's level buys, by a stable hash of household, home and
   hour. Other bits of the same hash pick the service, each in proportion to its rate. With one
