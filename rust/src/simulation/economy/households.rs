@@ -14,6 +14,7 @@ mod electricity;
 mod employment;
 mod home_level;
 mod job_board;
+mod job_targets;
 mod membership;
 mod metrics;
 mod relocation;
@@ -43,6 +44,7 @@ pub(crate) use employment::{WORKPLACE_QUOTE_PASSES, WagePayment};
 pub(crate) use home_level::{
     ALL_INCOME_LEVELS, HomeLevelTerms, home_level_index, income_allows_level,
 };
+pub(crate) use job_targets::TARGET_SEARCHES_PER_SLOT;
 pub(crate) use job_board::{JobBoardRoll, SavedJobBoard, SavedJobBoardSweep};
 pub(crate) use metrics::HouseholdEssentials;
 pub(crate) use removal::HouseholdExitPolicy;
