@@ -10,7 +10,7 @@ use super::super::{
     BAND_CLEARANCE_MM, DriveSide, FRONT_GAP_MM, LANDING_MM, PlotForm, REAR_GAP_MM, Refusal,
     SIDE_GAP_MM, Walk,
 };
-use super::{AISLE_MM, BAY_LENGTH_MM, COLUMN_MM, DOCK_REACH_MM, LANE_MM, ShopInputs};
+use super::{AISLE_MM, BAY_LENGTH_MM, BAY_WIDTH_MM, COLUMN_MM, DOCK_REACH_MM, LANE_MM, ShopInputs};
 use crate::assets::SiteSurfaceMaterial;
 use crate::assets::asset::PlotNeed;
 
@@ -33,8 +33,10 @@ pub struct ShopLayout {
     door: [i32; 2],
     // the court's left edge `a`
     court: i32,
-    // the loading door [a, b], when `docked`
+    // the loading door [a, b], when `docked`, a door in a recess at its point on the face
     dock: [i32; 2],
+    // how far behind that point the bay stands (`PARCEL-94`)
+    recess: i32,
     front: [i8; 2],
     places: u8,
     columns: u8,
@@ -155,6 +157,7 @@ impl ShopLayout {
             door: [n(p + shop.door[0]), n(q + shop.door[1])],
             court: n(court),
             dock,
+            recess: n(shop.recess),
             front: shop.front,
             places: shop.places,
             columns: columns as u8,
@@ -312,9 +315,10 @@ impl ShopLayout {
     }
 
     /// The dock, when the shop has a loading door: the lane `[a - 2,250, 0, a + 2,250, b]` from
-    /// the curb to the door `[a, b]`; its freight Driveway on `b = 0` at the lane's middle,
-    /// 4,500 wide; the bay 3,500 by 8,000 against the door, its anchor on its entry edge
-    /// `[a, b - 8,000]`, forward `+b`, the truck backing in (`tail_in`). O(1).
+    /// the curb to the door `[a, b]`, a door in a recess at its point on the face; its freight
+    /// Driveway on `b = 0` at the lane's middle, 4,500 wide; the bay 3,500 by 8,000 against
+    /// [`Self::loading_door`], its anchor on its entry edge, forward `+b`, the truck backing in
+    /// (`tail_in`). O(1).
     pub fn lane(&self) -> Option<[i64; 4]> {
         let [a, b] = self.dock.map(i64::from);
         self.docked
@@ -323,13 +327,14 @@ impl ShopLayout {
 
     /// The loading bay's anchor (its entry edge's middle; forward `+b`), when docked. O(1).
     pub fn bay_anchor(&self) -> Option<[i64; 2]> {
-        let [a, b] = self.dock.map(i64::from);
-        self.docked.then_some([a, b - BAY_LENGTH_MM])
+        self.loading_door().map(|[a, b]| [a, b - BAY_LENGTH_MM])
     }
 
-    /// The loading door `[a, b]`, when docked. O(1).
+    /// The loading door `[a, b]` as the bay meets it, its far end's middle, when docked: in a
+    /// clear recess behind the front face (`PARCEL-94`) the wall clearance before the door. O(1).
     pub fn loading_door(&self) -> Option<[i64; 2]> {
-        self.docked.then_some(self.dock.map(i64::from))
+        let [a, b] = self.dock.map(i64::from);
+        self.docked.then_some([a, b + i64::from(self.recess)])
     }
 
     /// The paved surfaces (step 7) in a fixed order, those of zero area left out:
@@ -341,7 +346,9 @@ impl ShopLayout {
     ///   on to the door's walk;
     /// - the porch: concrete, 1,200 wide, from the face to a door standing behind it;
     /// - the dock lane: asphalt, a setback surface over `[0, RUN]`, on the pad over `[RUN, b]` to
-    ///   the loading door;
+    ///   the loading door, or to the face before a door in a recess;
+    /// - the recess (`PARCEL-94`): asphalt on the pad, the bay's width, from the face to the end of
+    ///   a bay that stands in it;
     /// - with a forecourt, the right gate's ramp over `[0, RUN]`, the forecourt, one asphalt
     ///   rectangle on the pad from the box's left end to that gate's outer side over `[RUN, b_d -
     ///   1,200]`, `b_d` the door's line, and the front path's part right of the door's walk.
@@ -365,6 +372,9 @@ impl ShopLayout {
             let run = self.run();
             push([l0, 0, l1, run], Asphalt, true, "lane");
             push([l0, run, l1, lb], Asphalt, false, "lane pad");
+            let (a, half) = (i64::from(self.dock[0]), BAY_WIDTH_MM / 2);
+            let end = lb + i64::from(self.recess);
+            push([a - half, lb, a + half, end], Asphalt, false, "recess");
         }
         if let Some([g0, _, g1, bd]) = self.right_lane() {
             use SiteSurfaceMaterial::{Asphalt, Concrete};

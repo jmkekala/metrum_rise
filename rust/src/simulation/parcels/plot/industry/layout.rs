@@ -239,7 +239,7 @@ impl IndustryLayout {
             door: [n(p + shop.door[0]), n(q + shop.door[1])],
             court: n(p0 + court),
             doors: [at(shop.dock), at(left), at(right)],
-            recess: n(factory.recess),
+            recess: n(shop.recess),
             front: shop.front,
             places: shop.places,
             columns: columns as u8,

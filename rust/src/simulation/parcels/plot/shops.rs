@@ -49,7 +49,9 @@ pub use inputs::ShopInputs;
 pub use layout::{ShopLayout, ShopSurface};
 pub use plot::ShopPlot;
 pub(super) use layout::SETBACK_RUN_MM;
-pub(super) use inputs::{DEFAULT_BAY_LENGTH_M, LIMIT_MM, building_box, faces_front, mm};
+pub(super) use inputs::{
+    DEFAULT_BAY_LENGTH_M, LIMIT_MM, building_box, dock_recess, faces_front, meets_walls, mm,
+};
 pub use site::ShopSite;
 
 use super::super::place::{PlacedSite, Plot, SavedSite};
@@ -82,6 +84,12 @@ pub const LANE_GAP_MM: i64 = 600;
 pub const BAY_WIDTH_MM: i64 = 3_500;
 /// A loading bay's length: the truck's body (`CLASS_TABLE`'s least bay), millimetres.
 pub const BAY_LENGTH_MM: i64 = 8_000;
+/// What a bay in a recess keeps clear of the door it stands against (`PARCEL-93`), millimetres. A
+/// stated door lies on its wall's edge, and the lot proof takes any overlap of the bay with a wall
+/// as a hit: a bay flush with the wall is refused wherever `f32` rounding of the two in the world
+/// lays them over each other. 5 cm is what the proof already forgives for paving and other bays,
+/// and holds the rounding (2 mm a coordinate) at 30 km from the origin.
+pub const DOCK_WALL_CLEARANCE_MM: i64 = 50;
 /// The dock lane's least length from the gate to the loading door, millimetres: the truck's lead
 /// to its approach (4,250), its lead before the bay (4,250), the bay (8,000) and 500 between
 /// the approach and the aisle point, so the truck's way in is one straight line with no bend.
