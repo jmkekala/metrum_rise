@@ -959,11 +959,32 @@ handle slot over the hour's slots and published at its last slot for the next ho
   filled since its chunk is no option. Membership lags the census by one hour: the board
   folded during hour h−1 reads h−1's published funded jobs, so a job the hour's census opens at
   a building not on the board waits for the next board; an hour without a board builds one at
-  once. Its network side (buckets, arrival ends, prepared targets) is rebuilt per board hour
+  once. Its network side (buckets, arrival ends) is rebuilt per board hour
   and CCH, metric and lane revision, and when a member's own door changes
   (`BuildingEntranceKey` per entry), not on any building's door; top walking and car speeds are
   cached by CCH build and metric revision. Saved: front, back and cursor
   (`job_board_members.buffer`, `household_queue_state.job_*`).
+  - **Route targets** (`PERF-47`, `households/job_targets.rs`, `CchBuckets`): a commute quote
+    joins the home's forward labels with those of one backward search from the workplace's
+    arrival end. Each end's labels are kept while the CCH build and metric hold, so a board
+    searches only the ends it adds: of the 30,000 resident city's 2,581 ends (488 open
+    workplaces, walking and driving ends) a new board adds 0 to 38, where each changed board
+    used to search them all again, about 25,000 searches a day.
+  - **A slot searches at most 32 ends ahead** (`TARGET_SEARCHES_PER_SLOT`), of the board in use
+    first and then of the members swept so far, and looks at no more than 32 members. A search
+    takes about 20 µs there, so this is at most 0.6 ms of one worker, and an hour's slots reach
+    30,720 ends. A load searches both boards' ends before its first slot.
+  - **A quote that comes to an end first searches it itself**, once whichever workers ask, with
+    the same labels: what was prepared changes no answer, and none of it is saved. This happens
+    to a board built at once, to ends that moved since the sweep and, for about 81 slots (five
+    game minutes) there, after a road change. In those slots the searches follow the ends the
+    slot's searchers ask for, not the fixed number: 107 in the one such slot of a day whose
+    metric was moved on purpose, all on one worker, and one searcher asks for up to 330.
+  - **Cost:** O(labels) a search with one allocation, the kept labels; O(labels of the end) a
+    quote, about 135 there; a source's own search no longer depends on the number of open
+    workplaces. Memory O(ends × labels) at 24 bytes a label: 8.4 MB for the 2,581 ends (11.2 MB
+    before), 4.5 MB for 1,400. Ends on no board since the hour are dropped once they outnumber
+    the others in a set of 1,024 or more.
 
 ### Request queues
 
