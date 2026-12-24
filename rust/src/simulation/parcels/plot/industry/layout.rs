@@ -62,8 +62,9 @@ pub enum DockFace {
 pub struct IndustryDock {
     /// The face the loading door opens on.
     pub face: DockFace,
-    /// The loading door: the bay's far end, its middle. In a clear recess behind the front face
-    /// (`PARCEL-93`) the door itself, else its point on the face.
+    /// The loading door as the bay meets it: the bay's far end, its middle. In a clear recess
+    /// behind the front face (`PARCEL-93`) the point the wall clearance before the door, else the
+    /// door's point on the face.
     pub door: [i64; 2],
     /// The freight Driveway's point on `b = 0`, pointing in, [`LANE_MM`] wide.
     pub gate: [i64; 2],

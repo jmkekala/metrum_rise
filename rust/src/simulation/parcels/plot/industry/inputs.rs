@@ -12,7 +12,7 @@ use super::super::shops::{
     building_box, faces_front, mm,
 };
 use super::super::{DOOR_RECESS_MM, DoorFace, WALK_WIDTH_MM};
-use super::IndustryRefusal;
+use super::{DOCK_WALL_CLEARANCE_MM, IndustryRefusal};
 use crate::assets::AssetEntry;
 use crate::assets::asset::walls::AssetWalls;
 use crate::simulation::buildings::allocator::main_entrance_anchor;
@@ -27,8 +27,8 @@ pub struct IndustryInputs {
     pub(super) main: ShopInputs,
     // the loading doors on the left and the right face, `[left, right]`
     pub(super) sides: [Option<[i64; 2]>; 2],
-    // how far behind the box's face the front loading door's bay stands, against a door in a
-    // clear recess (`PARCEL-93`); 0 at the face. `main.dock` is the point on the face
+    // how far behind the box's face the front loading door's bay stands, the wall clearance short
+    // of a door in a clear recess (`PARCEL-93`); 0 at the face. `main.dock` is the point on the face
     pub(super) recess: i64,
 }
 
@@ -93,12 +93,12 @@ impl IndustryInputs {
     /// wider than the box ([`IndustryRefusal::Court`]).
     ///
     /// **The recess** (`PARCEL-93`): a stated front door behind the box's face has its bay moved
-    /// in to the door when the truck's bay goes in: no edge of the yard's walls has a point
-    /// strictly inside the bay's width straight out from the door, from
-    /// [`super::super::DOOR_RECESS_MM`] before it (the door's own wall is not met) to a bay's
-    /// length before the face (so a wall round the whole recess is met at its street side). Else,
-    /// and for an asset without a footprint (its wall is its plan box), the bay stays at the
-    /// face.
+    /// in to [`DOCK_WALL_CLEARANCE_MM`] before the door (one no deeper than that stays at the
+    /// face) when the truck's bay goes in: no edge of the yard's walls has a point strictly inside
+    /// the bay's width straight out from the door, from [`super::super::DOOR_RECESS_MM`] before it
+    /// (the door's own wall is not met) to a bay's length before the face (so a wall round the
+    /// whole recess is met at its street side). Else, and for an asset without a footprint (its
+    /// wall is its plan box), the bay stays at the face.
     ///
     /// The walk test of 21.3 step 6 is made here, against the porch strip from the door to the
     /// box's face less its first [`super::super::DOOR_RECESS_MM`]: no edge of the yard's walls
@@ -188,7 +188,7 @@ impl IndustryInputs {
             let (half, b0) = (BAY_WIDTH_MM / 2, box_lo[1]);
             let end = (lb - DOOR_RECESS_MM).max(b0);
             if !meets_walls(walls, fi, [la - half, b0 - BAY_LENGTH_MM, la + half, end]) {
-                factory.recess = lb - b0;
+                factory.recess = (lb - b0 - DOCK_WALL_CLEARANCE_MM).max(0);
             }
         }
         Ok(factory)

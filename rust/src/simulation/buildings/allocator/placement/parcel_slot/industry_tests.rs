@@ -379,8 +379,48 @@ fn a_recessed_front_docks_bay_is_proven_at_every_rung() {
             .filter(|a| a.anchor_type == AnchorType::LoadingBay)
             .collect();
         assert_eq!(bays.len(), 1, "{form:?}");
-        // its far end the door, 6 m behind the face
+        // its far end 5 cm before the door, which stands 6 m behind the face
         let far = bays[0].position[2] + bays[0].forward[2] * 8.0;
-        assert!((far - 4.0).abs() < 1e-4, "{form:?}: {far}");
+        assert!((far - 4.05).abs() < 1e-4, "{form:?}: {far}");
     }
+}
+
+/// `PARCEL-93`: the recessed dock is proven wherever the factory stands, not by the luck of the
+/// `f32` rounding that lays the bay over the wall it is flush with: on both sides of a straight
+/// and of a turned street, five places along each, at the origin and 8.6 km out along both axes
+/// (a world of 18 km, where a coordinate's step is 1 mm): 40 poses, of which 20 lost the dock with
+/// no clearance.
+#[test]
+fn a_recessed_front_dock_is_proven_at_every_pose() {
+    use crate::nodes::sim::core::street_scene::{add_street, blank_world_of, place_kind_at};
+    use crate::simulation::parcels::plot::industry::tests::{RECESSED, recessed_manifest};
+    let mut refused = Vec::new();
+    for (world_m, far) in [(1_024.0, 0.0), (18_176.0, 8_600.0)] {
+        for angle in [0.0f32, 0.3] {
+            for side in [1.0f32, -1.0] {
+                for k in 0..5 {
+                    let mut core = blank_world_of(world_m, |_| {});
+                    let manifest = recessed_manifest(vec![RECESSED.to_vec()]);
+                    core.allocator.registry.register("test", manifest, String::new());
+                    let (centre, dir) = (Vector2::new(far, far), Vector2::from_angle(angle));
+                    add_street(&mut core, &[centre - dir * 80.0, centre + dir * 80.0])
+                        .expect("the street");
+                    let along = 3.37 * k as f32;
+                    let name = format!("{far} m, {angle} rad, side {side}, {along} m along");
+                    let index = place_kind_at(&mut core, "test:factory_test", 0, along, side, None)
+                        .unwrap_or_else(|why| panic!("{name}: {why}"));
+                    let proof = crate::simulation::parking::lots::lot_proof(
+                        &core.allocator,
+                        index,
+                        &core.region_graph,
+                        &core.transit_network.roadbed,
+                    );
+                    if proof.docks.len() != 1 || !proof.dock_issues.is_empty() {
+                        refused.push((name, proof.dock_issues));
+                    }
+                }
+            }
+        }
+    }
+    assert!(refused.is_empty(), "{} poses: {refused:#?}", refused.len());
 }

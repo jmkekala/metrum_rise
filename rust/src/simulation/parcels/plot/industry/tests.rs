@@ -842,8 +842,9 @@ fn a_front_door_in_a_clear_recess_has_its_bay_at_the_door() {
     use super::super::court_ladder;
     let read = |rings| IndustryInputs::read(&registered(recessed_manifest(rings)), 6).unwrap();
     let f = read(vec![RECESSED.to_vec()]);
-    // served from the point on the face, 6 m in
-    assert_eq!((f.main.dock, f.recess), (Some([-9_000, -10_000]), 6_000));
+    // served from the point on the face, 6 m in less the clearance to the door's wall
+    let recess = 6_000 - DOCK_WALL_CLEARANCE_MM;
+    assert_eq!((f.main.dock, f.recess), (Some([-9_000, -10_000]), recess));
     let mut at_face = f.clone();
     at_face.recess = 0;
     let mut walks = [0, 0];
@@ -853,13 +854,14 @@ fn a_front_door_in_a_clear_recess_has_its_bay_at_the_door() {
         walks[usize::from(layout.joined())] += 1;
         assert_layout(&layout);
         let [dock, old] = [&layout, &before].map(|l| l.docks().next().expect("a dock"));
-        assert_eq!(layout.local_mm(dock.door), [-9_000, 4_000], "{form:?}: at the door");
+        let end = [-9_000, 4_000 + DOCK_WALL_CLEARANCE_MM];
+        assert_eq!(layout.local_mm(dock.door), end, "{form:?}: at the door");
         assert_eq!(dock.bay[3], dock.door[1], "{form:?}");
-        let moved = |[a, b]: [i64; 2]| [a, b + 6_000];
+        let moved = |[a, b]: [i64; 2]| [a, b + recess];
         let [a0, b0, a1, b1] = old.bay;
         let want = IndustryDock {
             door: moved(old.door),
-            bay: [a0, b0 + 6_000, a1, b1 + 6_000],
+            bay: [a0, b0 + recess, a1, b1 + recess],
             entry: moved(old.entry),
             aisle_point: moved(old.aisle_point),
             ..old
@@ -869,7 +871,7 @@ fn a_front_door_in_a_clear_recess_has_its_bay_at_the_door() {
         let [mut site, mut was] = [layout.to_site(&f), before.to_site(&at_face)];
         let [bay, bay_was] = [&mut site, &mut was].map(|s| s.anchors.pop().expect("the bay"));
         assert_eq!(bay.anchor_type, AnchorType::LoadingBay);
-        assert!((bay_was.position[2] - bay.position[2] - 6.0).abs() < 1e-5, "{form:?}");
+        assert!((bay_was.position[2] - bay.position[2] - 5.95).abs() < 1e-5, "{form:?}");
         assert_eq!(format!("{site:?}"), format!("{was:?}"), "{form:?}: the rest of the site");
     }
     assert!(walks[0] > 0 && walks[1] > 0, "{walks:?}");
@@ -901,7 +903,18 @@ fn a_front_door_behind_a_wall_is_served_at_the_face() {
         assert_eq!(format!("{site:?}"), format!("{was:?}"), "{name}");
     }
     let beside = read(vec![RECESSED.to_vec(), rect(-7.2, 6.0, -7.0, 7.0)]);
-    assert_eq!(beside.recess, 6_000, "a step beside the bay");
+    assert_eq!(beside.recess, 6_000 - DOCK_WALL_CLEARANCE_MM, "a step beside the bay");
+    // a door no further behind the face than the clearance keeps its bay at the face
+    for (z, recess) in [(9.95, 0), (9.94, 10)] {
+        let mut manifest = recessed_manifest(vec![vec![
+            [-15.0, -10.0], [15.0, -10.0], [15.0, 10.0], [-7.0, 10.0],
+            [-7.0, z], [-11.0, z], [-11.0, 10.0], [-15.0, 10.0],
+        ]]);
+        let door = (manifest.anchors.iter_mut()).find(|a| a.anchor_type == AnchorType::LoadingDoor);
+        door.expect("the door").position[2] = z;
+        let f = IndustryInputs::read(&registered(manifest), 6).unwrap();
+        assert_eq!(f.recess, recess, "a door at {z}");
+    }
     let mut side = factory_manifest(
         "\n[[anchors]]\ntype = \"loading_door\"\nname = \"dock\"\nposition = [14.6, 0, 0]\n\
          forward = [1, 0, 0]\nwidth_m = 2.6\n",
