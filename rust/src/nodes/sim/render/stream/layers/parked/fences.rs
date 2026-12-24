@@ -159,6 +159,9 @@ pub(crate) struct FenceCataloguePiece {
     /// Where its last tier ends, metres of camera distance: [`FENCE_DRAW_DISTANCE_M`] for a
     /// fence's piece, [`yard_prop_end`] for a yard prop's.
     pub(crate) end: f32,
+    /// The lamp of a yard prop that is one (`[prop.yard.lamp]`, `PARCEL-94`): its lens glows and
+    /// its heads join the street lamps' book.
+    pub(crate) lamp: Option<crate::assets::asset::YardLamp>,
 }
 
 /// The camera distances, metres, at which a yard prop's tiers start (round P13x), of a prop whose
@@ -209,6 +212,7 @@ fn yard_pieces(registry: &crate::assets::AssetRegistry, pieces: &mut Vec<FenceCa
             variants: yard.variants.clone(),
             cutout,
             end: yard_prop_end(size, yard.end_m),
+            lamp: yard.lamp,
         });
     }
 }
@@ -272,6 +276,7 @@ pub(crate) fn fence_catalogue(registry: &crate::assets::AssetRegistry) -> Vec<Fe
             variants: line.variants.clone(),
             cutout,
             end: FENCE_DRAW_DISTANCE_M,
+            lamp: None,
         });
     }
     fence.append(&mut pieces);
@@ -565,7 +570,9 @@ mod tests {
     /// seen from above the grid's middle at 40, 150, 700 and 1,500 m, every batch taken as in
     /// view: the MultiMeshes and draw calls whose range holds the camera, the triangles
     /// submitted and rasterized, and the layer's slots, all resident at every distance. The bar:
-    /// at most 6,000 of the layer's slots.
+    /// at most 6,000 of the layer's slots. Then its lamps in the street lamps' book (`PARCEL-94`),
+    /// each row of plots on a main street lit on both sides every 30 m (closer than any street's
+    /// lamps stand): no lamp cell holds more than its 16 heads.
     #[test]
     fn a_hundred_mixed_plots_draw_counts() {
         use crate::assets::AssetRegistry;
@@ -703,6 +710,33 @@ mod tests {
             assert!(seen[0][0] <= seen[1][0]);
         }
         assert!(props[0] >= 40 && slots <= 6_000, "{slots} slots");
+        let mut book = crate::nodes::sim::render::street_lights::LampBook::default();
+        let lamps: Vec<_> = pieces.iter().filter_map(|p| Some((p.code, p.lamp?))).collect();
+        assert_eq!(lamps.len(), 2);
+        let mut lights = Vec::new();
+        for n in 0..10 * 28 {
+            let (x, z) = (-420.0 + 30.0 * (n % 28) as f32, -300.0 + 60.0 * (n / 28) as f32);
+            // the arms (+X) over the street, 10.5 m between the poles' lines
+            lights.push([x, 0.0, z - 1.5, std::f32::consts::FRAC_PI_2, 2.0]);
+            lights.push([x, 0.0, z - 12.0, -std::f32::consts::FRAC_PI_2, 2.0]);
+        }
+        book.set_world_lights(&lights);
+        let mut cells = vec![0u8; 128 * 128 * 16 * 16];
+        book.recentre_grid([0, 0], &mut cells);
+        let street = book.fullest_cell();
+        book.set_lot_lamps(&lamps, [1.0; 4], &mut []);
+        for (&key, rows) in &chunks {
+            book.set_lot_rows(key, rows, &mut []);
+        }
+        book.recentre_grid([0, 0], &mut cells);
+        let all = book.fullest_cell();
+        eprintln!(
+            "PARCEL-94 census: {} lot heads beside {} street lamps; the fullest cell and the heads \
+             left out: streets alone {street:?}, with the lots {all:?}",
+            book.lot_heads().len(),
+            lights.len()
+        );
+        assert!(book.lot_heads().len() >= 40 && all.0 > street.0 && all.1 == 0, "{all:?}");
     }
 
     // The fence test pack's triangles a tier, by piece code (its model facts), and draw calls

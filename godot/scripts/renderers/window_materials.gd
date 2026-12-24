@@ -23,10 +23,11 @@ static func channel(index: int) -> Vector4:
 # (agents.gd, parked_cars.gd; `RENDER-28`, `RENDER-48`): the material dithers the car out over it.
 # `tier_band_m`, when set, is a fence piece's tier band `[begin, end)` of camera distance and
 # `screen_door` its chain link's cutout facts (coverage, texels a diamond) for an alpha-scissor
-# surface (lot_fences.gd, `PARCEL-13` round P13w); every other material is built as before.
+# surface (lot_fences.gd, `PARCEL-13` round P13w). `lamp_lens`: the emission mask is a lot lamp's
+# lens, lit as the street lamps' (`PARCEL-94`), not windows. Every other material is built as before.
 static func create(source: BaseMaterial3D, preview: bool = false, brightness: float = DEFAULT_BRIGHTNESS,
 		draw_fade_m := Vector2.ZERO, follows_ground := false, tier_band_m := Vector2.ZERO,
-		screen_door := Vector2.ZERO) -> ShaderMaterial:
+		screen_door := Vector2.ZERO, lamp_lens := false) -> ShaderMaterial:
 	var flags := ""
 	if draw_fade_m != Vector2.ZERO: flags += "#define AGENT_DRAW_FADE\n"
 	if tier_band_m != Vector2.ZERO: flags += "#define WINDOW_TIER_BAND\n"
@@ -35,6 +36,7 @@ static func create(source: BaseMaterial3D, preview: bool = false, brightness: fl
 	# A yard's hedge run stands on a held terrain stroke's live ground (`TERRAIN-74`).
 	if follows_ground: flags += "#define WINDOW_FOLLOWS_GROUND\n"
 	if source.emission_texture != null: flags += "#define WINDOW_EMISSION\n"
+	if lamp_lens and source.emission_texture != null: flags += "#define WINDOW_LAMP_LENS\n"
 	if source.normal_enabled: flags += "#define WINDOW_NORMAL\n"
 	if source.ao_enabled: flags += "#define WINDOW_AO\n"
 	if source.vertex_color_use_as_albedo: flags += "#define WINDOW_VERTEX_COLOR\n"

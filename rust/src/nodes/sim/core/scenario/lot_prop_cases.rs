@@ -15,6 +15,8 @@ use super::save_cases::{save, save_and_load};
 use super::yard_prop_cases::{prop_rows, props, with_yard_props};
 use super::*;
 use crate::nodes::sim::core::lot_fences::grown_world;
+use crate::nodes::sim::render::stream::layers::parked::fences::fence_catalogue;
+use crate::nodes::sim::render::street_lights::LampBook;
 use crate::nodes::simulation_node::vegetation_api::{lot_plan_of, plants_on_props};
 use crate::simulation::parcels::plot::lot_props::LotPlan;
 use crate::simulation::parcels::plot::yard_props::YardProp;
@@ -77,6 +79,37 @@ fn lots(core: &SimCore) -> Vec<(u64, u32, Vec<YardProp>)> {
     out
 }
 
+// A lamp head's position, as bits, and its kind.
+type LampHead = ([u32; 3], u8);
+
+// The lamps of the town in a book of their own (`PARCEL-94`): the lots' heads as the renderer reads
+// them from the published rows, beside the streets' real lamps, and the fullest lamp cell round
+// the first of them with the heads left out.
+fn lamps(core: &mut SimCore) -> (Vec<LampHead>, (u8, usize)) {
+    prop_rows(core);
+    let mesh = core
+        .transit_network
+        .try_generate_mesh_data(&core.region_graph, &core.heightmap)
+        .expect("the current roadbed");
+    let street: Vec<[f32; 5]> = (mesh.street_lights.iter())
+        .map(|l| [l.position.x, l.position.y, l.position.z, l.yaw, f32::from(l.kind as u8)])
+        .collect();
+    assert!(!street.is_empty());
+    let mut book = LampBook::default();
+    book.set_world_lights(&street);
+    let kinds: Vec<_> = (fence_catalogue(&core.allocator.registry).iter())
+        .filter_map(|p| Some((p.code, p.lamp?)))
+        .collect();
+    book.set_lot_lamps(&kinds, [1.0; 4], &mut []);
+    for (&key, chunk) in core.lot_fences.publication().chunks.iter() {
+        book.set_lot_rows(key, &chunk.rows(), &mut []);
+    }
+    let heads = book.lot_heads();
+    let at = heads.first().map_or([0.0; 3], |h| h.0.map(f32::from_bits));
+    book.recentre_grid([at[0], at[2]].map(|p| (p / 16.0).floor() as i32), &mut vec![0; 128 * 128 * 16 * 16]);
+    (heads, book.fullest_cell())
+}
+
 /// Every rebuild path gives the town's shops the props they were placed with (the module's bars),
 /// and their rows; each prop's grown corners stand on ground level to 250 mm; no plant on one.
 #[test]
@@ -115,7 +148,17 @@ fn the_towns_shops_lay_their_lot_props_and_rebuild_them_on_every_path() {
     assert!(by_shop.iter().any(|(asset, n)| asset == "grocery_store_1" && *n >= 2), "{by_shop:?}");
     assert!(steepest <= 0.252, "{steepest}");
     assert_eq!(plants_on_props(core), 0, "no plant on a prop");
+    // the lamps (`PARCEL-94`): a head for each the standing props state, and no cell overfull
+    let (lit, fullest) = lamps(core);
+    let ids: Vec<String> = core.allocator.registry.yard_prop_ids().map(str::to_string).collect();
+    let stated: usize = (lots(core).iter().flat_map(|p| &p.2))
+        .filter_map(|p| core.allocator.registry.get(&ids[usize::from(p.kind)])?.manifest.prop_yard()?.lamp)
+        .map(|lamp| usize::from(lamp.count))
+        .sum();
+    eprintln!("PARCEL-94 town: {stated} lot heads, the fullest cell and the heads left out {fullest:?}");
+    assert!(stated > 0 && lit.len() == stated && fullest.1 == 0, "{stated} {}", lit.len());
     reload(core);
+    assert_eq!(lamps(core).0, lit, "the reload's lamps");
     assert_eq!((lots(core), props(core)), (before.clone(), houses.clone()), "the reload");
     assert_eq!(prop_rows(core), rows, "the reload's rows");
     let path = std::env::temp_dir().join(format!("metrum-lot-props-{}.sqlite", std::process::id()));
@@ -124,6 +167,7 @@ fn the_towns_shops_lay_their_lot_props_and_rebuild_them_on_every_path() {
     settle(&mut loaded);
     assert_eq!((lots(&loaded), props(&loaded)), (before.clone(), houses.clone()), "the load");
     assert_eq!(prop_rows(&mut loaded), rows, "the load's rows");
+    assert_eq!(lamps(&mut loaded).0, lit, "the load's lamps");
     // a shop removed takes its props and changes no other plot's; its undo gives them back
     let key = before[0].0;
     let index = (0..core.allocator.buildings.len())
@@ -132,11 +176,14 @@ fn the_towns_shops_lay_their_lot_props_and_rebuild_them_on_every_path() {
     assert!(core.bulldoze_building(index));
     settle(core);
     assert_eq!(lots(core), before[1..], "the removal");
+    let left = lamps(core).0;
+    assert!(left.iter().all(|head| lit.contains(head)), "the removal's lamps");
     assert!(core.undo_action_internal(), "the undo");
     settle(core);
     let (back, was) = (lots(core), &before[0]);
     assert_eq!(back.iter().find(|p| p.0 == key).map(|p| &p.2), Some(&was.2), "the undo");
     assert_eq!(back.len(), before.len());
+    assert_eq!(lamps(core).0, lit, "the undo's lamps");
 }
 
 /// The lot props add nothing to the town's growth, its save or the houses' props (each hour's
