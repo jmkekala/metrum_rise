@@ -800,6 +800,39 @@ a service station or a home goods store yet. One comparison, no household state:
 - **Saved** (format 144): the pool's class table `service_sales_classes` and the snapshot
   buffers' class counts.
 
+**The four services in a grown town (`ECON-67`, round L8-T, 2026-12-24).** Scenes of
+`service_town_cases.rs`: full row houses on streets off a main street, factories for their
+residents, a level 2 row house in the pack (a test twin), free land for it and for shops, one test
+building of each service. Families move up as in `ECON-52`. The assets are registered after five
+days, so all waiting families move within a day, or after one, so they move as they come to pass.
+The town of level 1 homes (451 and 682 residents, 218 and 304 families passing level 2's test)
+started no store of the four in 60 days. The others, 60 days:
+
+| Level 2 residents at the end, move | Restaurants: crews of 6 | Clinics: of 12 | Service stations: of 4 | Home goods stores: of 8 |
+| ---: | --- | --- | --- | --- |
+| 119, slow | 2 | none | none | none |
+| 202, in a day | 3, **0** | 2 | 2 | 1 |
+| 333, slow | 4 | 4 | 2 | 2 |
+| 426, in a day | 4, 1 | 5 | 3 | 2 |
+| 962, slow | 6, 4 | 10 | 4, 1 | 4 |
+| 1,075, in a day | 6, 4, 2, **0** | 11 | 4, 2 | 4 |
+
+- **Opening.** A first store opens on far less than half a crew's need: restaurants were started
+  with 36 to 129 level 2 residents, the others with 84 to 267.
+- **Money.** Every store with customers earned more than its costs from its tenth open day (151 to
+  1,728 a day); none went bankrupt. No family left level 2 or failed its stay rule, with the four
+  or without them; level 2 held 426 residents against 414 and 1,075 against 1,082 without.
+- **Open defect: one store too many.** The two restaurants marked 0 never had a customer and lose
+  30.9 a day of 3,465 in owner capital. A store in the pipeline is proven again in the
+  [contest rounds](demand.md#contest-rounds-econ-36) and holds what the first round that funds it
+  quotes. A restaurant is funded by one worker's few units from the nearest rings, so while level 2
+  grew it held 8.1 of the 13.2 units a day needed, and today's proof, which has no fill bar, opened
+  a second restaurant on the rest. The next census then gave the first store everything. No rule
+  was changed in this round.
+
+Permanent tests: the level 1 town, and the town of 333 over its first 12 days with one paying store
+of each service. `better_homes_services_report` (ignored) prints a scene day by day.
+
 A service store's active worker slots follow its own funded census activity: the share of output
 its reachable, affordable households reserved. There is no inventory, freight, VAT or
 liquidation for services.
