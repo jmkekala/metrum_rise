@@ -32,11 +32,13 @@ pub(crate) const FENCE_SPARE_LIMIT: usize = 1_024;
 /// 60 degree view, its chain link a veil of 18 % and its tubes a tenth of a pixel; beyond it the
 /// batches are dropped unseen and the last tier's material draws no instance.
 pub(crate) const FENCE_DRAW_DISTANCE_M: f32 = 500.0;
-/// How far the layer draws, metres: the yard props' far cut (round P13x), where a prop of the
-/// greatest size a yard prop may have (`YARD_PROP_MAX_M`, 4 m) covers 2 pixels on a 1080-line,
-/// 60 degree view. A fence's batches still end at [`FENCE_DRAW_DISTANCE_M`], its bands' end.
+/// How far the layer draws, metres: 1,871 m, where a prop 4 m large covers 2 pixels on a
+/// 1080-line, 60 degree view (round P13x). A larger prop ends there too (`PARCEL-92`): what is
+/// large of a lamp or a mast is a pole, a sixth of a pixel wide at that distance, and holding
+/// chunks to a 13 m prop's 2 pixels (6,080 m) would hold ten times as many. A fence's batches
+/// still end at [`FENCE_DRAW_DISTANCE_M`], its bands' end.
 pub(crate) const LOT_LAYER_DRAW_DISTANCE_M: f32 =
-    crate::assets::asset::YARD_PROP_MAX_M * FENCE_PIXELS_PER_M_AT_1M / YARD_LAST_PIXELS;
+    4.0 * FENCE_PIXELS_PER_M_AT_1M / YARD_LAST_PIXELS;
 /// The pixels a yard prop's greatest extent covers where it is drawn no more (round P13x).
 pub(crate) const YARD_LAST_PIXELS: f32 = 2.0;
 /// Tiers a piece is drawn in.
@@ -161,20 +163,26 @@ pub(crate) struct FenceCataloguePiece {
 
 /// The camera distances, metres, at which a yard prop's tiers start (round P13x), of a prop whose
 /// greatest extent is `size_m` with `tiers` tiers: 0, then where it covers the building props'
-/// switch pixels (`lod_policy::switch_pixels`: 512, 256, ...), as a building's tiers. O(1).
-pub(crate) fn yard_tier_starts(size_m: f32, tiers: usize) -> Vec<f32> {
+/// switch pixels (`lod_policy::switch_pixels`: 512, 256, ...), as a building's tiers, or where
+/// the manifest's `stated` (`tiers_m`) says; never before the tier in front of it. O(1).
+pub(crate) fn yard_tier_starts(size_m: f32, tiers: usize, stated: &[f32]) -> Vec<f32> {
     use crate::assets::lod_policy::{LodQuality, switch_pixels};
-    let mut starts = vec![0.0];
+    let mut starts = vec![0.0f32];
     for k in 0..tiers.saturating_sub(1) {
-        starts.push(size_m * FENCE_PIXELS_PER_M_AT_1M / switch_pixels(k, LodQuality::Balanced));
+        let ruled = size_m * FENCE_PIXELS_PER_M_AT_1M / switch_pixels(k, LodQuality::Balanced);
+        let start = stated.get(k).copied().unwrap_or(ruled);
+        starts.push(start.max(starts[k]));
     }
     starts
 }
 
 /// Where a yard prop of greatest extent `size_m` is drawn no more (round P13x): it covers
-/// [`YARD_LAST_PIXELS`] there. O(1).
-pub(crate) fn yard_prop_end(size_m: f32) -> f32 {
-    size_m * FENCE_PIXELS_PER_M_AT_1M / YARD_LAST_PIXELS
+/// [`YARD_LAST_PIXELS`] there, or the layer ends ([`LOT_LAYER_DRAW_DISTANCE_M`]), or the
+/// manifest's `stated` (`end_m`) says so, the nearest. O(1).
+pub(crate) fn yard_prop_end(size_m: f32, stated: Option<f32>) -> f32 {
+    (size_m * FENCE_PIXELS_PER_M_AT_1M / YARD_LAST_PIXELS)
+        .min(LOT_LAYER_DRAW_DISTANCE_M)
+        .min(stated.unwrap_or(f32::INFINITY))
 }
 
 // The registered yard props as pieces, by code (`lot_fences.rs` `YARD_PIECE_BASE` plus the
@@ -196,11 +204,11 @@ fn yard_pieces(registry: &crate::assets::AssetRegistry, pieces: &mut Vec<FenceCa
             code: base + index as u32,
             asset: id.to_string(),
             dir: entry.asset_dir.clone(),
-            starts: yard_tier_starts(size, lods.len().min(FENCE_TIERS as usize)),
+            starts: yard_tier_starts(size, lods.len().min(FENCE_TIERS as usize), &yard.tiers_m),
             lods,
             variants: yard.variants.clone(),
             cutout,
-            end: yard_prop_end(size),
+            end: yard_prop_end(size, yard.end_m),
         });
     }
 }
@@ -453,10 +461,10 @@ mod tests {
         ];
         let mut layer = ParkedLayer::lot_fences();
         for (k, (size, tris, _)) in PROPS.iter().enumerate() {
-            let starts = yard_tier_starts(*size, tris.len());
+            let starts = yard_tier_starts(*size, tris.len(), &[]);
             for variant in 0..2 {
                 for tier in 0..tris.len() as u32 {
-                    let end = starts.get(tier as usize + 1).copied().unwrap_or(yard_prop_end(*size));
+                    let end = starts.get(tier as usize + 1).copied().unwrap_or(yard_prop_end(*size, None));
                     let half = size / 2.0;
                     let bounds = Aabb { position: [-half, 0.0, -half], size: [*size, *size, *size] };
                     let code = 16 + k as u32;
@@ -506,8 +514,8 @@ mod tests {
                 calls += surfaces;
                 batches += 1;
                 submitted += count as u64 * tris[tier];
-                let starts = yard_tier_starts(size, tris.len());
-                let end = starts.get(tier + 1).copied().unwrap_or(yard_prop_end(size));
+                let starts = yard_tier_starts(size, tris.len(), &[]);
+                let end = starts.get(tier + 1).copied().unwrap_or(yard_prop_end(size, None));
                 for pose in multimesh.rows[..count * 16].as_chunks::<16>().0 {
                     let e = ((pose[3] - eye[0]).powi(2) + (pose[7] - eye[1]).powi(2) + (pose[11] - eye[2]).powi(2)).sqrt();
                     if e >= starts[tier] && e < end {
@@ -527,6 +535,174 @@ mod tests {
         assert_eq!((seen[0].3, seen[1].3, seen[2].3), (125, 125, 125), "{seen:?}");
         assert!(seen[3].3 > 0 && seen[3].3 <= 32, "{seen:?}");
         assert!(seen[3].1 <= seen[0].1 && seen[3].2 <= seen[0].2, "{seen:?}");
+    }
+
+    // The models' triangles a tier and surfaces, by asset name: the lot props' (`PARCEL-92`), the
+    // houses' yard props' and the fence's.
+    fn model_facts(asset: &str) -> (&'static [u64], u64) {
+        match asset.rsplit('.').next().unwrap() {
+            "pysakointivalaisin_kaksivartinen" => (&[316, 124, 84], 1),
+            "pysakointivalaisin_yksivartinen" => (&[240, 92, 64], 1),
+            "kierratyspiste_nelja" => (&[596, 176, 108], 1),
+            "keraysastia_kartonki" => (&[136, 136, 104], 1),
+            "keraysastia_metalli" => (&[104, 104, 88], 1),
+            "jateastia_660l_pari" => (&[584, 200, 72], 1),
+            "postilaatikkorivi_kahdeksan" => (&[220, 188, 76], 1),
+            "grillikatos" => (&[642, 184, 160], 1),
+            "leikkimokki" => (&[308, 196, 148], 1),
+            "pihakeinu" => (&[524, 180], 1),
+            "trampoliini" => (&[620, 188], 2),
+            "verkkoaita_post" => (&TRIANGLES[0], 1),
+            "verkkoaita_panel" | "verkkoaita_panel_half" => (&TRIANGLES[1], 2),
+            "verkkoaita_gate_6m_right" => (&TRIANGLES[5], 2),
+            _ => (&TRIANGLES[3], 2),
+        }
+    }
+
+    /// `PARCEL-92`'s census: 100 mixed plots on a 10 by 10 grid (80 by 60 m): 40 shops (the frozen
+    /// pack's four in turn, the grocery in the `grocery` set) with the lot props their plans
+    /// give, 40 houses with one yard prop or two, 10 fenced factories and 10 row houses bare,
+    /// seen from above the grid's middle at 40, 150, 700 and 1,500 m, every batch taken as in
+    /// view: the MultiMeshes and draw calls whose range holds the camera, the triangles
+    /// submitted and rasterized, and the layer's slots, all resident at every distance. The bar:
+    /// at most 6,000 of the layer's slots.
+    #[test]
+    fn a_hundred_mixed_plots_draw_counts() {
+        use crate::assets::AssetRegistry;
+        use crate::nodes::sim::core::lot_fences::{YARD_PIECE_BASE, YardPlot, yard_rows};
+        use crate::simulation::parcels::place::Plot;
+        use crate::simulation::parcels::plot::AssetPlots;
+        use crate::simulation::parcels::plot::lot_props::{LotPlan, LotWants, shop_yard};
+        use crate::simulation::parcels::plot::yard_props::YardPlan;
+        use crate::simulation::parcels::types::BlockInput;
+        let mut registry = AssetRegistry::default();
+        for (pack, manifest, dir) in crate::nodes::sim::core::street_scene::town_entries_with_kiosk().unwrap() {
+            registry.register(&pack, manifest, dir);
+        }
+        for pack in ["yard-props", "lot-props", "verkkoaita-fence"] {
+            let dir = format!("{}/../godot/tests/mods/{pack}/assets", env!("CARGO_MANIFEST_DIR"));
+            for folder in std::fs::read_dir(dir).unwrap() {
+                let text = std::fs::read_to_string(folder.unwrap().path().join("asset.toml")).unwrap();
+                registry.register(pack, text.parse().unwrap(), "lot".into());
+            }
+        }
+        let pieces = fence_catalogue(&registry);
+        let mut layer = ParkedLayer::lot_fences();
+        for piece in &pieces {
+            let prop = registry.get(&piece.asset).unwrap().manifest.prop.as_ref().unwrap();
+            let [x, y, z] = prop.bounding_size_m;
+            let bounds = Aabb { position: [-x / 2.0, 0.0, -z / 2.0], size: [x, y, z] };
+            let tiers = piece.starts.len() as u32;
+            assert_eq!(tiers as usize, model_facts(&piece.asset).0.len(), "{}", piece.asset);
+            for variant in 0..piece.variants.len() as u32 {
+                for tier in 0..tiers {
+                    let end = piece.starts.get(tier as usize + 1).copied().unwrap_or(piece.end);
+                    let bucket = fence_bucket(piece.code, variant, tier);
+                    layer.register(bucket, bucket, bounds, [piece.starts[tier as usize], end], fence_cells(tier, tiers));
+                }
+            }
+        }
+        const SHOPS: [&str; 4] = ["kiosk_1", "barber_1", "pharmacy_1", "grocery_store_1"];
+        let mut chunks: std::collections::BTreeMap<(i32, i32), Vec<f32>> = Default::default();
+        let (mut shops, mut houses, mut props) = (0usize, 0usize, [0usize; 2]);
+        for n in 0..100 {
+            let (x, z) = (-400.0 + 80.0 * (n % 10) as f32, -300.0 + 60.0 * (n / 10) as f32);
+            let key = (((x + 37.5) / 512.0).floor() as i32, ((z + 26.25) / 512.0).floor() as i32);
+            let rows = chunks.entry(key).or_default();
+            // the kinds mixed over the grid: of ten plots four shops, four houses, a factory, a row
+            match (n * 3 + n / 10) % 10 {
+                0..4 => {
+                    let name = SHOPS[shops % 4];
+                    shops += 1;
+                    let entry = registry.get(&format!("kuopio-test:building.commercial.{name}")).unwrap();
+                    let Some(Ok(plots)) = &entry.plots else { panic!("{name}") };
+                    let need = plots.need();
+                    let polygon = [[0, 0], [need.width + 4_000, 0], [need.width + 4_000, need.depth + 4_000], [0, need.depth + 4_000]];
+                    let origin = [(x * 1000.0) as i64, (z * 1000.0) as i64];
+                    let plot = Plot { origin, polygon: &polygon, front: &[true, false, false, false] };
+                    let on = plots.plot_on(&plot, &BlockInput::default(), 7, 1, &mut Default::default()).unwrap();
+                    let AssetPlots::Shop(shop) = &**plots else { panic!("{name}") };
+                    let own = if name == "grocery_store_1" { "grocery" } else { "" };
+                    let wants = LotWants { rows: [registry.lot_uses("shop"), registry.lot_uses(own)], level: 1 };
+                    let world = polygon.map(|p| [p[0] + origin[0], p[1] + origin[1]]);
+                    let mut plan = LotPlan::default();
+                    let form = on.choice.court_form().unwrap();
+                    let frame = shop_yard(&world, &on.placed.saved, shop, form, wants, |_| Some(0), &mut Default::default(), &mut plan).unwrap();
+                    props[0] += plan.count;
+                    let lot = plan.props.iter().flatten().map(|p| p.1).collect();
+                    let yard = YardPlot { generation: 0, plan: YardPlan::default(), lot, frame, chunk: key, bounds: [0.0; 4] };
+                    yard_rows(&yard, |_| 0.0, rows);
+                }
+                4..8 => {
+                    for p in 0..1 + usize::from(houses % 4 == 0) {
+                        let code = YARD_PIECE_BASE + (props[1] % 4) as f32;
+                        let variant = ((props[1] / 4) % 2) as f32;
+                        rows.extend_from_slice(&[
+                            1.0, 0.0, 0.0, x + 8.0 + 6.0 * p as f32, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, z + 30.0, code, variant, 0.0, 0.0,
+                        ]);
+                        props[1] += 1;
+                    }
+                    houses += 1;
+                }
+                8 => factory(x, z, rows),
+                _ => {}
+            }
+        }
+        assert_eq!((shops, houses), (40, 40));
+        let mut backend = Recorder::new();
+        let mut groups = FenceGroups::default();
+        for (&key, rows) in &chunks {
+            groups.split(rows, |bucket| layer.has_mesh(bucket));
+            assert!(layer.install(&mut backend, key, groups.buckets()));
+        }
+        let slots = layer.pool().live();
+        let by_code = |code: u32| pieces.iter().find(|p| p.code == code).unwrap();
+        let of_lot = (backend.visible(Scenario::Main))
+            .filter(|(_, instance)| {
+                let bucket = backend.multimeshes[&instance.base].mesh.unwrap();
+                by_code(bucket / FENCE_TIERS / FENCE_VARIANTS).asset.starts_with("lot-props")
+            })
+            .count();
+        eprintln!(
+            "PARCEL-92 census: 100 plots, {} lot props on 40 shops, {} yard props on 40 houses, \
+             10 fences; layer slots {slots} of {FENCE_SLOT_LIMIT}, the lot props' {of_lot}",
+            props[0], props[1]
+        );
+        for height in [40.0f32, 150.0, 700.0, 1_500.0] {
+            // [the lot props', all]: MultiMeshes, draw calls, triangles submitted, rasterized
+            let mut seen = [[0u64; 4]; 2];
+            for (_, instance) in backend.visible(Scenario::Main) {
+                let multimesh = &backend.multimeshes[&instance.base];
+                let bucket = multimesh.mesh.unwrap();
+                let (tier, piece) = ((bucket % FENCE_TIERS) as usize, by_code(bucket / FENCE_TIERS / FENCE_VARIANTS));
+                let c = multimesh.aabb.center();
+                let d = (c[0].powi(2) + (c[1] - height).powi(2) + c[2].powi(2)).sqrt();
+                if d < instance.range[0] || d >= instance.range[1] {
+                    continue;
+                }
+                let (tris, surfaces) = model_facts(&piece.asset);
+                let count = multimesh.visible_count.unwrap_or(multimesh.capacity) as usize;
+                let end = piece.starts.get(tier + 1).copied().unwrap_or(piece.end);
+                let drawn = (multimesh.rows[..count * 16].as_chunks::<16>().0.iter())
+                    .filter(|pose| {
+                        let e = (pose[3].powi(2) + (pose[7] - height).powi(2) + pose[11].powi(2)).sqrt();
+                        e >= piece.starts[tier] && e < end
+                    })
+                    .count() as u64;
+                let lot = piece.asset.starts_with("lot-props");
+                for row in &mut seen[usize::from(!lot)..] {
+                    for (sum, v) in row.iter_mut().zip([1, surfaces, count as u64 * tris[tier], drawn * tris[tier]]) {
+                        *sum += v;
+                    }
+                }
+            }
+            eprintln!(
+                "PARCEL-92 census: camera {height} m: MultiMeshes, draw calls, triangles submitted, rasterized: lot props {:?}, all {:?}",
+                seen[0], seen[1]
+            );
+            assert!(seen[0][0] <= seen[1][0]);
+        }
+        assert!(props[0] >= 40 && slots <= 6_000, "{slots} slots");
     }
 
     // The fence test pack's triangles a tier, by piece code (its model facts), and draw calls

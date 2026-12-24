@@ -62,6 +62,7 @@ mod tests {
                     yard_hedge: None,
                     yard_planting: Vec::new(),
                     private_business: false,
+                    yard_set: None,
                     corner_side: None,
                 }),
                 prop: None,

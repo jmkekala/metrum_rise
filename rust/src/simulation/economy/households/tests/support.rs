@@ -220,6 +220,7 @@ fn test_building_data(zone: Option<ZoneClass>) -> BuildingData {
         yard_hedge: None,
         yard_planting: Vec::new(),
         private_business: false,
+        yard_set: None,
         corner_side: None,
     }
 }

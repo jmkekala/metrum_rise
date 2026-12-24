@@ -1385,13 +1385,18 @@ variant), and the stream node draws them through a fourth parked-style layer
   pixels, a veil of the tile's coverage.
 - Yard props (round P13x, [21.33](parcels.md#2133-as-built-round-p13x)): a prop asset with a
   `[prop.yard]` block (`footprint` in plan metres, `front` when one side faces the house,
-  `variants`, `[prop.yard.cutout]` for a net; under 4 m along every axis) stands in a house's
-  back yard. Drafted from a model's facts by `metrum-asset yard-draft <pack> <model folder>
-  [--front]`, checked by `metrum-asset check` (an invalid block refused with its message, the
+  `variants`, `[prop.yard.cutout]` for a net; under 13 m along every axis) stands in a house's
+  back yard, or on a shop's lot when it has `[[prop.yard.use]]` rows (`PARCEL-92`: `set`, `slot`
+  of `island`, `drive_mouth`, `court_side` or `street_corner`, `levels`, `share`, `count`, `rank`;
+  a building names a set of its own with `yard_set`). `end_m` states its far cut and `tiers_m`
+  the starts of its further tiers. `yard = true` on a building's `[[mesh_parts]]` marks a part
+  that is a yard prop: off the level pad, drawn on the ground under it
+  ([parcels](parcels.md#215-the-buildings-manifest-contract)). Drafted from a model's facts by `metrum-asset yard-draft <pack> <model folder>
+  [--front] [--use SET:SLOT]...`, checked by `metrum-asset check` (an invalid block refused with its message, the
   footprint inside the plan, `LOD0` within `bounding_size_m`). The catalogue lists the props
   after the fence's pieces from code 16 (the registry's yard props by id); the same layer
   and bridge draw them, their tiers starting where the prop's greatest extent covers 512 and 256
-  pixels and ending where it covers 2. A pack's share archive carries each colour's albedo.
+  pixels and ending where it covers 2 (or at `tiers_m`, `end_m` and 1,871 m). A pack's share archive carries each colour's albedo.
 
 ### Yard Hedges
 

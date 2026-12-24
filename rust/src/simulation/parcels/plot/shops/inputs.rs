@@ -39,6 +39,7 @@ pub struct ShopInputs {
 
 // The box `[lo, hi]` of an asset's structure parts in `(along, back)` for the frontage `front`,
 // lower ends `floor(1000 x)`, upper ends `ceil(1000 x)`: input 1 of 21.3, read the same way.
+// A yard prop of an authored lot (`MeshPart::yard`, `PARCEL-92`) is no part of the building.
 // `None` without a part over the dressing height. O(parts).
 pub(in crate::simulation::parcels::plot) fn building_box(
     entry: &AssetEntry,
@@ -50,6 +51,7 @@ pub(in crate::simulation::parcels::plot) fn building_box(
         .manifest
         .mesh_parts
         .iter()
+        .filter(|part| !part.yard)
         .filter_map(structure_footprint)
     {
         for p in [[x0, z0], [x0, z1], [x1, z1], [x1, z0]] {

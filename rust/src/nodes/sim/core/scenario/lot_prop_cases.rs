@@ -1,0 +1,175 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The lot props of shops on generated plots in the running game (`PARCEL-92`, `docs/parcels.md`
+//! section 21.37), with the lot props' and the yard props' test packs registered
+//! (`godot/tests/mods`) and the grocery in the `grocery` set: the painted town with every shop of
+//! the pack, grown a day. The props the same after an asset reload, a save and a load, a removal
+//! and its undo, on one worker and on eight; nothing added to the town's growth or its save; no
+//! plant on a grown footprint; the houses' props as without the lot props.
+
+use super::border_cases::reload;
+use super::generated_plot_cases::{generated, in_pool};
+use super::generated_shop_cases::{SHOPS, force_shop};
+use super::parcel_cases::{hour_hash, run_hours};
+use super::save_cases::{save, save_and_load};
+use super::yard_prop_cases::{prop_rows, props, with_yard_props};
+use super::*;
+use crate::nodes::sim::core::lot_fences::grown_world;
+use crate::nodes::simulation_node::vegetation_api::{lot_plan_of, plants_on_props};
+use crate::simulation::parcels::plot::lot_props::LotPlan;
+use crate::simulation::parcels::plot::yard_props::YardProp;
+
+/// Registers the lot props' test pack beside the core's assets and puts its groceries in the
+/// `grocery` set.
+fn with_lot_props(core: &mut SimCore) {
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../godot/tests/mods/lot-props/assets");
+    let registry = &mut core.allocator.registry;
+    for folder in std::fs::read_dir(dir).unwrap() {
+        let text = std::fs::read_to_string(folder.unwrap().path().join("asset.toml")).unwrap();
+        registry.register("lot-props", text.parse().unwrap(), String::new());
+    }
+    let grocery = registry.get(SHOPS[3]).unwrap();
+    let (mut manifest, dir) = (grocery.manifest.clone(), grocery.asset_dir.clone());
+    manifest.building.as_mut().unwrap().yard_set = Some("grocery".into());
+    registry.register("kuopio-test", manifest, dir);
+}
+
+// The painted town with every shop of the frozen pack on its land, run `hours` hours, with the
+// houses' props and, when `lot`, the lot props; each hour's city.
+fn town(hours: u32, lot: bool) -> (GrowthScenario, Vec<u64>) {
+    let mut town = GrowthScenario::starter_town();
+    let entries = crate::nodes::sim::core::street_scene::town_entries_with_kiosk()
+        .unwrap_or_else(|error| panic!("{error}"));
+    town.core.replace_asset_registry(entries);
+    with_yard_props(&mut town.core);
+    if lot {
+        with_lot_props(&mut town.core);
+    }
+    for asset in SHOPS {
+        force_shop(&mut town.core, asset);
+    }
+    let mut hashes = Vec::new();
+    run_hours(
+        &mut town,
+        hours,
+        |_| {},
+        |core, _| {
+            core.adopt_book_and_seal_take();
+            hashes.push(hour_hash(core));
+        },
+    );
+    settle(&mut town.core);
+    (town, hashes)
+}
+
+fn settle(core: &mut SimCore) {
+    core.adopt_book_and_seal_take();
+    core.publish_pending_building_site_changes();
+}
+
+// Every shop's lot props that stand, by parcel: (parcel, generation, props).
+fn lots(core: &SimCore) -> Vec<(u64, u32, Vec<YardProp>)> {
+    let mut out: Vec<_> = (core.lot_fences.yards.iter())
+        .filter(|(_, y)| !y.lot.is_empty())
+        .map(|(&k, y)| (k, y.generation, y.lot.to_vec()))
+        .collect();
+    out.sort_by_key(|p| p.0);
+    out
+}
+
+/// Every rebuild path gives the town's shops the props they were placed with (the module's bars),
+/// and their rows; each prop's grown corners stand on ground level to 250 mm; no plant on one.
+#[test]
+fn the_towns_shops_lay_their_lot_props_and_rebuild_them_on_every_path() {
+    let (mut town, _) = town(24, true);
+    let core = &mut town.core;
+    let (before, houses, rows) = (lots(core), props(core), prop_rows(core));
+    let mut refused = [0usize; 7];
+    let mut by_shop = Vec::new();
+    for index in generated(core)[1].clone() {
+        let b = &core.allocator.buildings[index];
+        let (key, asset) = ((b.parcel_id.raw(), b.build_generation), b.asset_id.clone());
+        let plan: LotPlan = lot_plan_of(core, key).expect("a shop's plan");
+        for (sum, n) in refused.iter_mut().zip(plan.refused) {
+            *sum += usize::from(n);
+        }
+        let kept = core.lot_fences.yards.get(&key.0).map_or(Vec::new(), |y| y.lot.to_vec());
+        let again: Vec<YardProp> = plan.props.iter().flatten().map(|p| p.1).collect();
+        assert_eq!(kept, again, "{asset}: the plan made again");
+        by_shop.push((asset.rsplit('.').next().unwrap().to_string(), kept.len()));
+    }
+    let mut steepest = 0.0f32;
+    for yard in core.lot_fences.yards.values().filter(|y| !y.lot.is_empty()) {
+        for prop in yard.props() {
+            let h = grown_world(&yard.frame, prop)
+                .map(|p| core.get_world_surface_height_internal(p));
+            let (lo, hi) = h.iter().fold((f32::MAX, f32::MIN), |(l, g), &v| (l.min(v), g.max(v)));
+            steepest = steepest.max(hi - lo);
+        }
+    }
+    eprintln!(
+        "PARCEL-92 town: props by shop {by_shop:?}, left out (level, share, room, parcel, paving, \
+         slope, full) {refused:?}, steepest ground {steepest:.3} m; {} rows",
+        rows.len()
+    );
+    assert!(by_shop.iter().any(|(asset, n)| asset == "grocery_store_1" && *n >= 2), "{by_shop:?}");
+    assert!(steepest <= 0.252, "{steepest}");
+    assert_eq!(plants_on_props(core), 0, "no plant on a prop");
+    reload(core);
+    assert_eq!((lots(core), props(core)), (before.clone(), houses.clone()), "the reload");
+    assert_eq!(prop_rows(core), rows, "the reload's rows");
+    let path = std::env::temp_dir().join(format!("metrum-lot-props-{}.sqlite", std::process::id()));
+    let mut loaded = save_and_load(core, &path);
+    std::fs::remove_file(&path).unwrap();
+    settle(&mut loaded);
+    assert_eq!((lots(&loaded), props(&loaded)), (before.clone(), houses.clone()), "the load");
+    assert_eq!(prop_rows(&mut loaded), rows, "the load's rows");
+    // a shop removed takes its props and changes no other plot's; its undo gives them back
+    let key = before[0].0;
+    let index = (0..core.allocator.buildings.len())
+        .find(|&i| core.allocator.buildings[i].parcel_id.raw() == key)
+        .unwrap();
+    assert!(core.bulldoze_building(index));
+    settle(core);
+    assert_eq!(lots(core), before[1..], "the removal");
+    assert!(core.undo_action_internal(), "the undo");
+    settle(core);
+    let (back, was) = (lots(core), &before[0]);
+    assert_eq!(back.iter().find(|p| p.0 == key).map(|p| &p.2), Some(&was.2), "the undo");
+    assert_eq!(back.len(), before.len());
+}
+
+/// The lot props add nothing to the town's growth, its save or the houses' props (each hour's
+/// city, the save's bytes and the houses' plans the same with the pack and without), and their
+/// plans and rows are alike on one worker and on eight.
+#[test]
+fn the_lot_props_change_no_growth_no_save_and_no_house_and_run_alike_on_any_pool() {
+    let run = |lot: bool| {
+        let (mut town, hashes) = town(24, lot);
+        let path = std::env::temp_dir().join(format!(
+            "metrum-lot-save-{lot}-{:?}-{}.sqlite",
+            std::thread::current().id(),
+            std::process::id()
+        ));
+        save(&mut town.core, &path);
+        let bytes = std::fs::read(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        let core = &mut town.core;
+        (hashes, bytes, props_of_houses(core), lots(core), prop_rows(core))
+    };
+    let one = in_pool(1, || run(true));
+    let eight = in_pool(8, || run(true));
+    let bare = in_pool(8, || run(false));
+    assert!(!one.3.is_empty() && !one.2.is_empty() && bare.3.is_empty());
+    assert_eq!((&one.3, &one.4), (&eight.3, &eight.4), "1 and 8 workers");
+    assert_eq!(one.0, eight.0, "1 and 8 workers' hours");
+    assert_eq!(eight.0, bare.0, "each hour's city with the lot props and without");
+    assert!(eight.1 == bare.1, "the save with the lot props and without, byte for byte");
+    assert_eq!(eight.2, bare.2, "the houses' props with the lot props and without");
+}
+
+// The houses' props alone: the plots without a lot prop.
+fn props_of_houses(core: &SimCore) -> Vec<(u64, u32, crate::simulation::parcels::plot::yard_props::YardPlan)> {
+    let shops: Vec<u64> = lots(core).into_iter().map(|p| p.0).collect();
+    props(core).into_iter().filter(|p| !shops.contains(&p.0)).collect()
+}

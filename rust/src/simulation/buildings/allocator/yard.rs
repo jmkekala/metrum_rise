@@ -84,8 +84,8 @@ pub(crate) enum YardEvent {
     /// The fence of the industrial plot of the key is planned again, as it stands, with no
     /// neighbour's border laid again: a load (`PARCEL-13` round P13v; fences are not saved).
     Fence(YardKey),
-    /// The yard props of the house on the generated plot of the key are planned again, as it
-    /// stands: a load (`PARCEL-13` round P13x; props are not saved).
+    /// The yard props of the house or shop on the generated plot of the key are planned again, as
+    /// it stands: a load (`PARCEL-13` round P13x, `PARCEL-92`; props are not saved).
     Props(YardKey),
     /// A building was removed.
     Removed(YardKey),
@@ -457,13 +457,14 @@ impl BuildingAllocator {
     ///   again, so they take the lines it held (`YardEvent::Removed` of a standing bare plot).
     ///
     /// And the yard props of every house on a generated plot of the house recipe, while a yard
-    /// prop is registered (`PARCEL-13` round P13x, `YardEvent::Props`): props are not saved.
+    /// prop is registered (`PARCEL-13` round P13x, `YardEvent::Props`), and of every shop, while a
+    /// lot prop is (`PARCEL-92`): props are not saved.
     ///
     /// O(buildings).
     pub(crate) fn queue_loaded_borders(&mut self, has_hedge: impl Fn(YardKey) -> bool) {
         use crate::simulation::parcels::plot::BorderKind;
         let fenced = self.registry.fence_family().is_some();
-        let propped = self.registry.yard_prop_ids().next().is_some();
+        let (house_props, lot_props) = self.registry.holds_yard_props();
         let mut events = Vec::new();
         for building in &self.buildings {
             let Some(site) = self.sites().site_of(building) else {
@@ -474,7 +475,12 @@ impl BuildingAllocator {
                 .filter(|_| site.is_generated());
             let border = plots.map(|plots| plots.recipe().border());
             let key = (building.parcel_id.raw(), building.build_generation);
-            if propped && plots.is_some_and(|plots| plots.recipe() == Recipe::House) {
+            let propped = plots.is_some_and(|plots| match plots.recipe() {
+                Recipe::House => house_props,
+                Recipe::Shop => lot_props,
+                Recipe::Row | Recipe::Industry => false,
+            });
+            if propped {
                 events.push(YardEvent::Props(key));
             }
             match border {

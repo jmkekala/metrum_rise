@@ -9,7 +9,9 @@
 //! when the ground changes under one of its pieces off its pad (a terrain stroke, an undo, a
 //! road's or a site's graded reach); a load or a ground reset marks every building. A snapshot
 //! plans up to `EDGE_SIDES_PER_SNAPSHOT` surface sides of marked buildings in parallel and
-//! republishes the chunks whose rows changed. Render data only: nothing reads it in the
+//! republishes the chunks whose rows changed. With them it reads the ground under the yard prop
+//! parts of an authored lot (`MeshPart::yard`, `PARCEL-92`), for the building layer to stand them
+//! on. Render data only: nothing reads it in the
 //! simulation and nothing is saved.
 
 use std::collections::HashMap;
@@ -33,6 +35,10 @@ const EDGE_SIDES_PER_SNAPSHOT: usize = 96;
 // How far around a site its neighbours' paving and walls are read, and how far around a change a
 // touching site is marked: beyond the planner's probe.
 const NEIGHBOUR_REACH_M: f32 = 0.1;
+// How far a yard prop part may stand from its site's bounds, metres, for an edit of the ground
+// under it to read it again (`MeshPart::yard`, `PARCEL-92`): the bounds hold the pad and the
+// paving, not the bare ground of the lot. Farther out it is read at the site's next change.
+const YARD_PART_REACH_M: f32 = 32.0;
 
 /// The paving edges' store: the rows by chunk and, per building with pieces off its pad, the
 /// bounds of those pieces, which a ground change there marks.
@@ -122,10 +128,14 @@ impl SimCore {
     }
 
     /// Marks the edges of every building with a piece off its pad within `rect`, whose ground
-    /// changed (world `[min_x, min_z, max_x, max_z]`). O(sites in its cells).
+    /// changed (world `[min_x, min_z, max_x, max_z]`). O(sites in the cells of `rect`, grown by
+    /// `YARD_PART_REACH_M` while a building holds a yard prop part).
     pub(crate) fn mark_lot_edge_ground(&mut self, rect: [f32; 4]) {
         let mut marked = Vec::new();
-        self.visit_sites_meeting(rect, |_, id| {
+        // no farther than the change itself while no building holds a yard prop part
+        let held = !self.allocator.yard_part_ground.is_empty();
+        let reach = if held { YARD_PART_REACH_M } else { 0.0 };
+        self.visit_sites_meeting(grown(rect, reach), |_, id| {
             if self
                 .lot_edges
                 .off_pad
@@ -183,7 +193,14 @@ impl SimCore {
             site.surfaces.iter().map(|s| s.vertices_world.len()).sum()
         };
         let taken = self.lot_edges.rows.take(EDGE_SIDES_PER_SNAPSHOT, sides);
-        let built = self.plan_lot_edges(taken);
+        let mut built = self.plan_lot_edges(taken);
+        for ((id, _, _), off_pad) in &mut built {
+            if let Some(under) = self.stand_yard_parts(*id) {
+                *off_pad = Some(off_pad.map_or(under, |b| {
+                    [b[0].min(under[0]), b[1].min(under[1]), b[2].max(under[2]), b[3].max(under[3])]
+                }));
+            }
+        }
         for ((id, _, _), off_pad) in &built {
             match off_pad {
                 Some(bounds) => self.lot_edges.off_pad.insert(*id, *bounds),
@@ -193,6 +210,43 @@ impl SimCore {
         self.lot_edges
             .rows
             .install(built.into_iter().map(|(rows, _)| rows).collect());
+    }
+
+    // Reads the ground under the yard prop parts of the building with handle bits `id` into the
+    // allocator (a changed height asks the building layer to place them again), and gives their
+    // pivots' bounds, `None` for a building without one. O(parts), one height read a yard part.
+    fn stand_yard_parts(&mut self, id: u64) -> Option<[f32; 4]> {
+        let allocator = &self.allocator;
+        let pivots = (allocator.building_handles.resolve(Handle::from_bits(id)))
+            .and_then(|index| {
+                let building = &allocator.buildings[index];
+                let manifest = &allocator.registry.get(&building.asset_id)?.manifest;
+                let forward = manifest.building_frontage_forward();
+                let yard = manifest.mesh_parts.iter().filter(|part| part.yard);
+                let at = yard.map(|part| {
+                    let p = part.local_transform().translation;
+                    building_local_xz_pos(building, [p.x, 0.0, p.z], forward)
+                });
+                Some(at.collect::<Vec<_>>()).filter(|at| !at.is_empty())
+            });
+        let Some(pivots) = pivots else {
+            self.allocator.yard_part_ground.remove(&id);
+            return None;
+        };
+        let ground: Box<[f32]> = self.with_graded_surface(|surface, scratch| {
+            (pivots.iter())
+                .map(|p| surface.surface_height_at(f64::from(p.x), f64::from(p.y), scratch) as f32)
+                .collect()
+        });
+        let allocator = &mut self.allocator;
+        if allocator.yard_part_ground.get(&id) != Some(&ground) {
+            allocator.yard_part_ground.insert(id, ground);
+            allocator.building_visual_revision = allocator.building_visual_revision.wrapping_add(1);
+        }
+        let first = [pivots[0].x, pivots[0].y, pivots[0].x, pivots[0].y];
+        Some(pivots.iter().fold(first, |b, p| {
+            [b[0].min(p.x), b[1].min(p.y), b[2].max(p.x), b[3].max(p.y)]
+        }))
     }
 
     /// The planned rows of `buildings` and the bounds of their pieces off the pad, in parallel

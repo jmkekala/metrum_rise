@@ -1,0 +1,32 @@
+asset_id = "prop.yard.jateastia_660l_pari"
+display_name = "Jateastia 660l Pari"
+tags = ["yard"]
+
+[[lods]]
+file = "jateastia_660l_pari_lod0.glb"
+distance_min_m = 0.0
+distance_max_m = 30.0
+
+[[lods]]
+file = "jateastia_660l_pari_lod1.glb"
+distance_min_m = 30.0
+distance_max_m = 100.0
+
+[[lods]]
+file = "jateastia_660l_pari_lod2.glb"
+distance_min_m = 100.0
+
+[prop]
+category = "yard"
+bounding_size_m = [2.68, 1.165, 0.775]
+snap_mode = "free"
+terrain_behavior = "conform_to_surface"
+
+[prop.yard]
+footprint = [[-1.13, -0.22], [1.13, -0.22], [1.13, 0.22], [-1.13, 0.22]]
+front = true
+variants = ["grey", "green"]
+
+[[prop.yard.use]]
+set = "shop"
+slot = "court_side"

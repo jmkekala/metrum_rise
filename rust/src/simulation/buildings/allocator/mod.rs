@@ -748,6 +748,10 @@ pub struct BuildingAllocator {
     production_changes: crate::simulation::core::change_log::IndexChangeLog,
     /// Appearance-only revision; does not invalidate routing or entrance references.
     pub(crate) building_visual_revision: u64,
+    /// The ground's height, metres, under each yard prop part (`MeshPart::yard`, `PARCEL-92`) of a
+    /// building, in its parts' order, by handle bits: read with the lot's paving edges
+    /// (`lot_edges.rs`), for drawing only, never saved.
+    pub(crate) yard_part_ground: HashMap<u64, Box<[f32]>>,
     /// Revision bumped whenever derived building entrance/access data changes.
     pub(crate) entrance_ref_revision: u64,
     /// Derived building entrance/access cache keyed by building index.
@@ -1240,6 +1244,7 @@ impl BuildingAllocator {
             production_revision: 0,
             production_changes: Default::default(),
             building_visual_revision: 0,
+            yard_part_ground: HashMap::new(),
             entrance_ref_revision: 0,
             entrances: Vec::new(),
             walk_ways: Default::default(),

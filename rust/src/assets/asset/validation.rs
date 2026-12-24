@@ -292,6 +292,12 @@ impl AssetManifest {
             for surface in &self.site_surfaces {
                 validate_building_site_surface(self, b, surface)?;
             }
+            if b.yard_set.as_deref().is_some_and(|set| !super::id_ok(set)) {
+                return Err(ManifestError::Validation(format!(
+                    "asset_id '{}': yard_set must be an id of lowercase letters, digits and underscores",
+                    self.asset_id
+                )));
+            }
             for area in &b.yard_planting {
                 validate_lot_polygon(
                     &self.asset_id,

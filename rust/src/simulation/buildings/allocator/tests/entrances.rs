@@ -180,6 +180,7 @@ fn test_rebuild_entrance_cache_uses_authored_anchor_meters_without_preview_scale
             yard_hedge: None,
             yard_planting: Vec::new(),
             private_business: false,
+            yard_set: None,
             corner_side: None,
         }),
         prop: None,

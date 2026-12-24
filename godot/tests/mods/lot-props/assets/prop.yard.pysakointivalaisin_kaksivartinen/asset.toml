@@ -1,0 +1,33 @@
+asset_id = "prop.yard.pysakointivalaisin_kaksivartinen"
+display_name = "Pysakointivalaisin Kaksivartinen"
+tags = ["yard"]
+
+[[lods]]
+file = "pysakointivalaisin_kaksivartinen_lod0.glb"
+distance_min_m = 0.0
+distance_max_m = 30.0
+
+[[lods]]
+file = "pysakointivalaisin_kaksivartinen_lod1.glb"
+distance_min_m = 30.0
+distance_max_m = 100.0
+
+[[lods]]
+file = "pysakointivalaisin_kaksivartinen_lod2.glb"
+distance_min_m = 100.0
+
+[prop]
+category = "yard"
+bounding_size_m = [0.35, 6.1089, 1.938]
+snap_mode = "free"
+terrain_behavior = "conform_to_surface"
+
+[prop.yard]
+footprint = [[-0.175, -0.175], [0.175, -0.175], [0.175, 0.175], [-0.175, 0.175]]
+front = true
+variants = ["galvanised", "dark_grey"]
+
+[[prop.yard.use]]
+set = "shop"
+slot = "island"
+rank = 0

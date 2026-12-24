@@ -32,7 +32,7 @@ mod world;
 mod yard_border;
 mod yard_props;
 #[cfg(test)]
-pub(crate) use yard_props::{inside_quad, plants_on_props, yard_plan_of};
+pub(crate) use yard_props::{inside_quad, lot_plan_of, plants_on_props, yard_plan_of};
 #[cfg(test)]
 pub(crate) use yard_border::hedge_module_clear;
 #[cfg(test)]

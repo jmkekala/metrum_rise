@@ -1,0 +1,33 @@
+asset_id = "prop.yard.keraysastia_metalli"
+display_name = "Keraysastia Metalli"
+tags = ["yard"]
+
+[[lods]]
+file = "keraysastia_metalli_lod0.glb"
+distance_min_m = 0.0
+distance_max_m = 30.0
+
+[[lods]]
+file = "keraysastia_metalli_lod1.glb"
+distance_min_m = 30.0
+distance_max_m = 100.0
+
+[[lods]]
+file = "keraysastia_metalli_lod2.glb"
+distance_min_m = 100.0
+
+[prop]
+category = "yard"
+bounding_size_m = [1.08, 1.75, 1.5]
+snap_mode = "free"
+terrain_behavior = "conform_to_surface"
+
+[prop.yard]
+footprint = [[-0.38, -0.6], [0.38, -0.6], [0.38, 0.6], [-0.38, 0.6]]
+front = true
+variants = ["grey", "green"]
+
+[[prop.yard.use]]
+set = "grocery"
+slot = "street_corner"
+rank = 1
