@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Residents are born, come of age, retire and die in a running town (`ECON-69`).
+//! Residents are born, come of age, move out, retire and die in a running town (`ECON-69`).
 
 use super::GrowthScenario;
 use super::balance_cases::assert_growth_continues_after_reload_into;
@@ -13,7 +13,9 @@ use crate::simulation::economy::agents::ages::death_age;
 use crate::simulation::economy::agents::{
     ACTIVITY_WORK, AGE_ADULT, AGE_CHILD, AGE_ELDER, NO_BIRTH_DAY, TRANSIT_IN_BUILDING,
 };
-use crate::simulation::economy::households::{BirthTotals, assert_worker_counts_match_assignments};
+use crate::simulation::economy::households::{
+    BirthTotals, MoveOutTotals, assert_worker_counts_match_assignments,
+};
 
 // Residents who stand in a workplace without a job: only on the day their job ended.
 fn left_at_work(core: &SimCore) -> Vec<u64> {
@@ -31,7 +33,8 @@ fn left_at_work(core: &SimCore) -> Vec<u64> {
 }
 
 // A hundred days of the starter town, longer than any arriving adult lives: everyone who lived
-// there at the start dies, children are born in the homes and the border refills the free ones.
+// there at the start dies, children are born in the homes and move out of them grown, and the
+// border refills the free ones.
 // Each day no money appeared or vanished, every newborn has an adult in a home of at most six,
 // the workplaces' counts are their workers, the member lists are a rebuild's, every resident
 // stands in the group of its age, no household is children only and nobody who retired is left
@@ -45,8 +48,11 @@ fn a_town_ages_for_a_hundred_days_and_its_books_stay_whole() {
     let mut most_waiting = 0;
     let mut departed_cash = 0.0;
     let mut births = BirthTotals::default();
+    let mut moves = MoveOutTotals::default();
+    // Homes, vacant homes, households and those of three adults or more, summed over the days.
+    let mut homes = [0; 4];
     for _ in 0..100 {
-        town.run_days(1);
+        let record = town.run_days(1).pop().unwrap();
         let core = &town.core;
         let day = core.time.day_index;
         let (residual, flows) = money.advance(core);
@@ -81,6 +87,23 @@ fn a_town_ages_for_a_hundred_days_and_its_books_stay_whole() {
         births.unhoused += born.unhoused;
         births.third_adult += born.third_adult;
         births.full += born.full;
+        let day_moves = &core.households.last_move_outs;
+        moves.asked += day_moves.asked;
+        moves.moved += day_moves.moved;
+        moves.no_job += day_moves.no_job;
+        moves.busy += day_moves.busy;
+        moves.no_home += day_moves.no_home;
+        moves.unaffordable += day_moves.unaffordable;
+        moves.lapsed += day_moves.lapsed;
+        let crowded = (core.households.households.iter()).filter(|h| h.adult_count > 2).count();
+        for (sum, now) in homes.iter_mut().zip([
+            record.vacant_homes as usize + record.households as usize,
+            record.vacant_homes as usize,
+            record.households as usize,
+            crowded,
+        ]) {
+            *sum += now;
+        }
         for h in 0..core.households.households.len() {
             let mut members = a.household_members(h).peekable();
             assert!(members.peek().is_some(), "day {day}: household {h} is empty");
@@ -102,10 +125,22 @@ fn a_town_ages_for_a_hundred_days_and_its_books_stay_whole() {
             .count()
     });
     eprintln!(
-        "AGING_TOWN births={births:?} came_of_age={came_of_age} retired={retired} died={died} most_waiting={most_waiting} departed_cash={departed_cash:.0} groups={groups:?} last={:?}",
+        "AGING_TOWN births={births:?} moves={moves:?} homes/vacant/households/crowded sums={homes:?} came_of_age={came_of_age} retired={retired} died={died} most_waiting={most_waiting} departed_cash={departed_cash:.0} groups={groups:?} last={:?}",
         town.record()
     );
     assert!(births.born > 50 && came_of_age > 0 && retired > 0 && died > 50);
+    assert!(moves.moved > 20, "{moves:?}");
+    assert_eq!(
+        moves.asked,
+        moves.moved
+            + moves.no_job
+            + moves.busy
+            + moves.no_home
+            + moves.unaffordable
+            + moves.lapsed
+            + town.core.households.move_outs.len() as u32,
+        "every request is answered: {moves:?}"
+    );
     assert!(departed_cash > 0.0, "a dead last member's money leaves the city");
 }
 
@@ -122,5 +157,34 @@ fn a_town_saved_with_deaths_waiting_continues_identically() {
         assert!(town.day() < end, "a birth and a waiting death on one of twenty days");
         town.core.step_frame(FRAME_DT_S);
     }
+    assert_growth_continues_after_reload_into(town, GrowthScenario::starter_town);
+}
+
+// Saved in mid-day with a grown child's request to move out in the queue, the town goes on for
+// thirty days as the running one: the next slot serves it in both, and everyone lives in the same
+// household and home on every frame.
+#[test]
+fn a_town_saved_with_a_move_out_waiting_continues_identically() {
+    let mut town = busy_town();
+    let end = town.day() + 60;
+    // The queue empties in the slot that fills it unless that slot is kept free of queues, so the
+    // requests are asked here, between two frames.
+    loop {
+        assert!(town.day() < end, "somebody may move out within sixty days");
+        town.core.step_frame(FRAME_DT_S);
+        let core = &mut town.core;
+        if core.time.minute_of_day < 600 || core.allocator.arrival_vacancy(0).is_none() {
+            continue;
+        }
+        for agent in 0..core.agents.len() {
+            core.households.request_move_out(agent, &core.agents);
+        }
+        if core.households.move_outs.is_empty() {
+            continue;
+        }
+        break;
+    }
+    let asked = town.core.households.move_outs.len();
+    eprintln!("MOVE_OUT_SAVE day={} asked={asked}", town.day());
     assert_growth_continues_after_reload_into(town, GrowthScenario::starter_town);
 }

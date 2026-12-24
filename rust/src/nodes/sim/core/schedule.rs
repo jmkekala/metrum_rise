@@ -172,7 +172,7 @@ pub(crate) enum SimSystem {
     /// Plans the oldest queued freight requests, `FREIGHT_REQUEST_QUOTA` per slot (`SIM-02-J`).
     FreightRequests,
     /// Serves the oldest queued rehousings and housing reviews, `HOUSING_REQUEST_QUOTA` per
-    /// slot (`SIM-02-J`).
+    /// slot (`SIM-02-J`), then with the rest of it grown children moving out (`ECON-69`).
     HousingRequests,
     /// Plans the oldest queued restocks, `RESTOCK_REQUEST_QUOTA` per slot (`SIM-02-J`).
     RestockRequests,
@@ -1004,7 +1004,7 @@ impl SimCore {
                 self.serve_freight_request_queue(slot, FREIGHT_REQUEST_QUOTA as usize);
             }
             SimSystem::HousingRequests => {
-                self.serve_housing_request_queue(HOUSING_REQUEST_QUOTA as usize);
+                self.serve_housing_request_queue(slot, HOUSING_REQUEST_QUOTA as usize);
             }
             SimSystem::RestockRequests => {
                 self.serve_restock_request_queue(slot, RESTOCK_REQUEST_QUOTA as usize);

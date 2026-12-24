@@ -240,6 +240,9 @@ pub(super) fn assert_growth_continues_after_reload_into(
         // The residents' lives (`ECON-69`).
         let (a, b) = (&source.core, &loaded.core);
         assert_eq!(a.households.deaths, b.households.deaths);
+        assert_eq!(a.households.move_outs, b.households.move_outs);
+        assert_eq!(a.agents.household_id, b.agents.household_id);
+        assert_eq!(a.agents.home_building, b.agents.home_building);
         assert_eq!(a.agents.age_group, b.agents.age_group);
         assert_eq!(a.agents.birth_day, b.agents.birth_day);
         for (a, b) in [
@@ -254,6 +257,7 @@ pub(super) fn assert_growth_continues_after_reload_into(
         // The births' log figures are not saved: whole days after the load agree.
         if a.time.day_index > target_day - 29 {
             assert_eq!(a.households.last_births, b.households.last_births);
+            assert_eq!(a.households.last_move_outs, b.households.last_move_outs);
         }
         for (a, b) in source
             .core

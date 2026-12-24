@@ -3,7 +3,7 @@
 //! Household admission and arrived carrier materialization.
 
 use super::data::{DailyHouseholdLedger, Household, HouseholdSystem};
-use super::metrics::household_demand_profile;
+use super::metrics::{household_demand_profile, stock_days};
 use super::replenishment::{REPLENISHMENT_STABLE, stable_replenishment_offset_hours};
 use crate::debug_log;
 use crate::simulation::buildings::allocator::{Building, BuildingAllocator};
@@ -129,8 +129,6 @@ impl HouseholdSystem {
         member_count: u16,
         age_composition: HouseholdAgeComposition,
     ) -> usize {
-        // Restored household records may not have transient daily ledgers yet.
-        self.ensure_daily_ledger_len();
         let profile = household_demand_profile(catalog);
         let consumption_rate = profile.consumption_rate_per_resident;
         let target_days = profile.stock_target_days;
@@ -144,11 +142,37 @@ impl HouseholdSystem {
             0.0,
             starting_budget,
         );
-        self.households.push(Household {
+        let stock = member_count as f32 * consumption_rate * starting_stock_days;
+        let mut household = self.new_household(
+            catalog,
+            home_building_id,
+            member_count,
+            age_composition,
+            starting_budget,
+            stock,
+        );
+        household.stock_days = starting_stock_days;
+        self.found_household(household)
+    }
+
+    // The record of a household about to form in `home_building_id` with `budget` and `stock`: a
+    // newcomer's counters, no job, no errand. It joins the store by [`Self::found_household`].
+    // O(1).
+    pub(super) fn new_household(
+        &self,
+        catalog: &RuntimeEconomyCatalog,
+        home_building_id: usize,
+        member_count: u16,
+        age_composition: HouseholdAgeComposition,
+        budget: f32,
+        stock: f32,
+    ) -> Household {
+        let consumption_rate = household_demand_profile(catalog).consumption_rate_per_resident;
+        Household {
             home_building_id,
             power_arrears: Default::default(),
-            budget: starting_budget,
-            stock: member_count as f32 * consumption_rate * starting_stock_days,
+            budget,
+            stock,
             member_count,
             child_count: age_composition.child_count,
             adult_count: age_composition.adult_count,
@@ -157,7 +181,7 @@ impl HouseholdSystem {
             shopping_has_car: false,
             elder_count: age_composition.elder_count,
             consumption_rate,
-            stock_days: starting_stock_days,
+            stock_days: stock_days(stock, member_count, consumption_rate),
             replenishment_state: REPLENISHMENT_STABLE,
             cooldown_hours: 0,
             replenishment_failure_count: 0,
@@ -174,16 +198,24 @@ impl HouseholdSystem {
                 home_building_id,
                 self.households.len() as u32,
             ),
-        });
-        self.handles.register_appended(self.households.len());
-        self.parking_changes.push(self.handles.handle(self.households.len() - 1));
-        let ledger = DailyHouseholdLedger {
-            budget_before: starting_budget,
-            budget_after: starting_budget,
+        }
+    }
+
+    // Appends `household` with its handle, its ledger window from its budget and its parking
+    // event, which decides its car. Returns its index. O(1).
+    pub(super) fn found_household(&mut self, household: Household) -> usize {
+        // Restored household records may not have transient daily ledgers yet.
+        self.ensure_daily_ledger_len();
+        self.daily_ledgers.push(DailyHouseholdLedger {
+            budget_before: household.budget,
+            budget_after: household.budget,
             ..Default::default()
-        };
-        self.daily_ledgers.push(ledger);
-        self.households.len() - 1
+        });
+        self.households.push(household);
+        self.handles.register_appended(self.households.len());
+        let household_id = self.households.len() - 1;
+        self.parking_changes.push(self.handles.handle(household_id));
+        household_id
     }
 
     /// Recounts the households still on their way in from [`AgentSystem::arrival_carriers`],

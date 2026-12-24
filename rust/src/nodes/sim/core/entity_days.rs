@@ -5,7 +5,7 @@
 //! Every building, household and agent settles its own 24-hour window at its daily phase
 //! instead of all at midnight: a building's zoning check (an expired one queues its removal,
 //! `SIM-02-J`), bankruptcy, taxes, bills and distress; a household's transfers, taxes and bills, its housing review and exit check; a
-//! worker's wage, a resident's age and children (`ECON-69`) and its daily happiness. Each slot visits the entities of one daily phase in
+//! worker's wage, a resident's age, children and wish to move out (`ECON-69`) and its daily happiness. Each slot visits the entities of one daily phase in
 //! handle order, about N / 23,040 of them. The calendar close in `state.rs` only rolls the city's
 //! day totals.
 
@@ -122,8 +122,8 @@ impl SimCore {
         self.household_phase_scratch = phase;
     }
 
-    /// The day of the agents whose daily phase is `slot`'s: wages, age, births and daily
-    /// happiness. A child born here joins the store at its end with its handle, outside the
+    /// The day of the agents whose daily phase is `slot`'s: wages, age, births, requests
+    /// to move out and daily happiness. A child born here joins the store at its end with its handle, outside the
     /// handles this slot visits.
     pub(super) fn run_agent_days(&mut self, slot: u64, observer: &mut impl EconomyObserver) {
         self.agents.handles.register_appended(self.agents.len());
@@ -179,6 +179,7 @@ impl SimCore {
                     &self.allocator,
                     &catalog,
                 );
+                self.households.request_move_out(agent_idx, &self.agents);
                 self.agents
                     .daily_update_agent(agent_idx, &self.pollution, &self.config);
             }

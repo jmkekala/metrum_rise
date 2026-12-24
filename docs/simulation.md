@@ -1039,7 +1039,8 @@ with format 138. The notes below are history.
   serves both oldest first, merged by (queue slot, household), a household's rehousing before
   its review of the same slot. Reviews read the live vacancy lists: the admission order keeps
   its rehousing homes per level and 512 m chunk (`by_level_chunk`), and a review's nearest
-  affordable home is a ring search over that level's chunks. Exits are served by the
+  affordable home is a ring search over that level's chunks. What the two leave of a slot's 64
+  serves grown children moving out ([ages](economy.md#ages-econ-69), `ECON-69`). Exits are served by the
   `departures` queue (part 3).
 - **Restock** (quota 64): after its hour a household queues its restock when the hourly pass's
   test (`restock_due`) holds for the hour of its phase and a member is free to shop, at home or

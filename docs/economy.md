@@ -1222,8 +1222,8 @@ Work schedules come from the profile or zone (`work_profile_by_zone_type`).
 
 ### Ages (`ECON-69`)
 
-Residents are born, come of age, retire and die by their age in days (rounds AE-A1 to AE-A3a). No
-grown child moves out yet; new families still come from the border.
+Residents are born, come of age, move out of their parents' home, retire and die by their age in
+days (rounds AE-A1 to AE-A3b); new families still come from the border.
 
 - **Birth day.** `day − age`, given on the day its household is created, in the four places an
   arrival becomes a household (at its door, beside its car, at a drop-off, unhoused when its home
@@ -1235,8 +1235,7 @@ grown child moves out yet; new families still come from the border.
   is grown. The death age is 70 to 90, from the same seed (`death_age`), not saved.
 - **Saved** (format 145): the agent columns `birth_day`, `education`, `schooling` and `job_level`,
   7 bytes a person, the last three zero; `household_member_requests`, the queues of deaths and of
-  grown children moving out as agent handles, in order, the second empty; and the day totals'
-  counts of lives.
+  grown children moving out as agent handles, in order; and the day totals' counts of lives.
 - **As built (round AE-A2): the daily phase.** After its wage, a resident with a birth day has its
   age compared once (`HouseholdSystem::age_resident`), O(1), O(members) on a change:
   - a child of 18 becomes an adult: its household is recounted and its car's custody republished, so
@@ -1271,6 +1270,48 @@ grown child moves out yet; new families still come from the border.
 - **Births counted** (`BirthTotals`): the day's births and the due ones refused, each at the first
   test it failed (no home, a third adult, six members), for the running and the last closed day;
   `births_day` logs the closed one. They are not saved: a loaded city counts from zero.
+- **As built (round AE-A3b): moving out.** A household keeps two adults. After its births, the
+  youngest adult beyond them (the latest birth day, ties to the lower handle; an elder is no adult)
+  asks at its daily phase to move out, if it has a job (`HouseholdSystem::request_move_out`): O(1),
+  O(members) in a household of more than two adults.
+  - **Service** (`serve_move_outs`): the `housing requests` queue's slots, with what its rehousings
+    and reviews leave of the slot's 64, so their order and share are as before. The request is
+    tested again; a refused one is dropped, and the person's next daily phase asks again.
+  - **Home:** the first vacancy an arriving family would be offered
+    (`BuildingAllocator::arrival_vacancy` from the hour's applicant seed): a basic home, never one
+    of a higher level. It is claimed when the person's equal share of the household's money and
+    supplies, alone in it with its own wage, passes the ordinary
+    [move-in test](#income-test-for-a-home-level-econ-40).
+  - **The new household** is a newcomer's in every counter. The share leaves the old household and
+    the two parts add up to the bit; unpaid electricity stays with the parents. A wage already paid
+    in the open 24-hour window goes with the person, so neither home draws a benefit for it. The
+    job, birth day, handle and trip stay. Its car is decided at the parking publication, as every
+    new household's; the parents keep theirs.
+  - **Where it is:** the household's own member move ([`PARK-51`, `PARK-54`](traffic.md#recovery-park-02)):
+    indoors at the old home it stands in the new one, on foot or at work it goes there next.
+  - **Busy:** shopping or visiting, held for such a trip, out with the household car or walking
+    from it, or in a household without a home: it stays until a later day. The daily phase comes at
+    one time of day, so a person who has the car out at that hour each day waits for a day without it.
+  - A due child comes only to at most two adults, so the youngest beyond two has none, and no parent
+    moves away from its child.
+  - Cost: O(members + sizes x log V) a request, O(1) in a slot without one; nothing is allocated but
+    the household's record.
+- **Moves counted** (`MoveOutTotals`): the day's requests, those moved and those refused, each at the
+  first test it failed (no job, busy, no home, too little to take along, no longer the youngest),
+  for the running and the last closed day; `move_outs_day` logs the closed one. Not saved.
+- **Measured** over a hundred days of the starter town (`a_town_ages_for_a_hundred_days_and_its_books_stay_whole`,
+  184 homes, no free residential land): 337 of 487 due births came (0.69; 0.62 before moving out),
+  554 deaths, 404 comings of age. Of 1,561 requests 72 moved, 968 found no home (0.1 homes stand
+  vacant on average), 322 were busy, 199 had no job. 7.9 % of households hold three adults or more;
+  2.1 residents a home. In a full town the freed homes are few and go to arriving families first
+  come, first served.
+- **Open: the groceries of an ageing town run low.** Over two years of the starter town the two
+  groceries make about 1.5 % less than the town eats (381 of 387 units a day around day 150), their
+  shelves fall from some 650 units to 45 by day 120 and stay there, and 1 to 10 homes a day stand
+  without food although they have money: the store has nothing left when they ask. The same towns
+  with residents who never age hold 1,000 units and make exactly what is eaten. The shortfall came
+  with aging (round AE-A2), and in the producer town the shelves drained before this round too, more
+  slowly behind a third grocery (518 units on day 32 and 115 on day 272, against 561 and 45 now).
 - **Counts.** The day totals count comings of age, retirements and deaths, saved with them;
   `death_requests_hour` logs the hour's service and the deaths still waiting at its end.
 - A resident without a birth day never ages, so hand-built fixtures keep their people.

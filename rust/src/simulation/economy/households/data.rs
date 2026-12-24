@@ -155,6 +155,27 @@ pub(crate) struct BirthTotals {
     pub(crate) full: u32,
 }
 
+/// Requests of grown children to move out in one calendar day (`ECON-69`) and what came of them,
+/// each refused one counted at the first test it failed. A log's figures only: not saved, a
+/// loaded city counts from zero.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct MoveOutTotals {
+    /// Youngest adults beyond two of their household, at their daily phase.
+    pub(crate) asked: u32,
+    /// Moved into a home of their own.
+    pub(crate) moved: u32,
+    /// Had no job.
+    pub(crate) no_job: u32,
+    /// Out with the household car, shopping or visiting, or in a household without a home.
+    pub(crate) busy: u32,
+    /// Found no vacant basic home.
+    pub(crate) no_home: u32,
+    /// Had too little to take along for the move-in test.
+    pub(crate) unaffordable: u32,
+    /// Were no longer the youngest adult beyond two when served.
+    pub(crate) lapsed: u32,
+}
+
 impl CityDayTotals {
     /// Treasury transfers paid to households during the day.
     pub(crate) fn transfers(&self) -> f64 {
@@ -301,6 +322,10 @@ pub struct HouseholdSystem {
     pub(crate) births: BirthTotals,
     /// Births of the last closed calendar day.
     pub(crate) last_births: BirthTotals,
+    /// Requests to move out of the calendar day so far (`ECON-69`).
+    pub(crate) move_outs_day: MoveOutTotals,
+    /// Requests to move out of the last closed calendar day.
+    pub(crate) last_move_outs: MoveOutTotals,
     /// Fuel stocked at power plants at the latest hourly dispatch, for the budget report.
     pub(crate) coal_inventory_kg: f64,
     /// Households whose daily phase asked for a housing review (`SIM-02-G`), served by the
@@ -317,8 +342,8 @@ pub struct HouseholdSystem {
     /// Residents who reached the end of their life at their daily phase, oldest first, served
     /// with the departures ([`Self::serve_deaths`], `ECON-69`). Saved in order.
     pub(crate) deaths: std::collections::VecDeque<AgentHandle>,
-    /// Grown children who leave their parents' home, oldest first. Nothing fills or serves it
-    /// yet (`ECON-69`). Saved in order.
+    /// Grown children who asked at their daily phase to leave their parents' home, oldest first,
+    /// served after the housing requests ([`Self::serve_move_outs`], `ECON-69`). Saved in order.
     pub(crate) move_outs: std::collections::VecDeque<AgentHandle>,
     /// Households the hour's actions slot admitted, in admission order, until the `admissions`
     /// queue creates them and their arrival carriers (`SIM-02-J`). Saved in order.
@@ -430,6 +455,8 @@ impl HouseholdSystem {
             last_day_totals: CityDayTotals::default(),
             births: BirthTotals::default(),
             last_births: BirthTotals::default(),
+            move_outs_day: MoveOutTotals::default(),
+            last_move_outs: MoveOutTotals::default(),
             coal_inventory_kg: 0.0,
             housing_reviews: RequestQueue::default(),
             rehousing: RequestQueue::default(),
@@ -615,6 +642,8 @@ impl HouseholdSystem {
         self.last_day_totals = CityDayTotals::default();
         self.births = BirthTotals::default();
         self.last_births = BirthTotals::default();
+        self.move_outs_day = MoveOutTotals::default();
+        self.last_move_outs = MoveOutTotals::default();
         self.coal_inventory_kg = 0.0;
         self.housing_reviews.clear();
         self.rehousing.clear();
@@ -971,6 +1000,12 @@ impl HouseholdSystem {
             crate::debug::Channel::EconomyPhases,
             "births_day {:?}",
             self.last_births
+        );
+        self.last_move_outs = std::mem::take(&mut self.move_outs_day);
+        crate::debug_log!(
+            crate::debug::Channel::EconomyPhases,
+            "move_outs_day {:?}",
+            self.last_move_outs
         );
     }
 

@@ -37,6 +37,7 @@ mod employment;
 mod farms;
 mod housing;
 mod machinery;
+mod moving_out;
 mod replenishment;
 mod business_services;
 mod service_sales;

@@ -82,12 +82,7 @@ impl HouseholdSystem {
             if work != usize::MAX {
                 employed = employed.saturating_add(1);
             }
-            if let Some(building) = allocator.buildings.get(work)
-                && let Some(profile) = active_work_profile(catalog, building)
-                && agents.consecutive_unpaid_days[member] == 0
-            {
-                wages += f64::from(profile.average_daily_wage());
-            }
+            wages += expected_wage(member, agents, allocator, catalog).unwrap_or(0.0);
         }
         let count = |value: u32| value.min(u32::from(u16::MAX)) as u16;
         let household = &mut self.households[household_id];
@@ -121,6 +116,20 @@ impl HouseholdSystem {
             self.recount_household(household_id, agents, allocator, &catalog);
         }
     }
+}
+
+// The gross daily wage agent `member` of working age may expect: its job's, at an employer that
+// operates and paid it last. O(1).
+pub(super) fn expected_wage(
+    member: usize,
+    agents: &AgentSystem,
+    allocator: &BuildingAllocator,
+    catalog: &RuntimeEconomyCatalog,
+) -> Option<f64> {
+    let building = allocator.buildings.get(agents.work_building[member])?;
+    let profile = active_work_profile(catalog, building)?;
+    (agents.consecutive_unpaid_days[member] == 0)
+        .then(|| f64::from(profile.average_daily_wage()))
 }
 
 /// Asserts that every building's `worker_count` equals its assigned working-age agents. The

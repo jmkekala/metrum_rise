@@ -273,7 +273,11 @@ fn a_store_under_construction_holds_what_the_next_census_gives_it() {
             });
             // The grocery's full crew sells 200 units a day.
             let book = f64::from(activity) * 200.0;
-            assert_eq!(workers, census.capacities[store], "{book} units held, {units} claimed");
+            // One worker of difference: the crew is a whole number, and the few units the book may
+            // be off by, now that births move the town's demand between the pass and the census
+            // (`ECON-69`), can lie across a worker's step.
+            let crew = census.capacities[store];
+            assert!(workers.abs_diff(crew) <= 1, "{workers} held, {crew} funded: {book} units held, {units} claimed");
             assert!((book - units).abs() < 0.05 * units, "{book} units held, {units} claimed");
         }
     }

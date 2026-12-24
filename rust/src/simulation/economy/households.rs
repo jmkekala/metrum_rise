@@ -17,6 +17,7 @@ mod home_level;
 mod job_board;
 mod membership;
 mod metrics;
+mod move_out;
 mod relocation;
 mod removal;
 mod replenishment;
@@ -33,7 +34,7 @@ pub(crate) use employment::WorkplaceCommute;
 pub(crate) use admission::QueuedAdmission;
 pub(crate) use building_economy::{produce_building_hour, refresh_activity_floor};
 #[cfg(test)]
-pub(crate) use data::BirthTotals;
+pub(crate) use data::{BirthTotals, MoveOutTotals};
 pub(crate) use data::{
     DailyPowerSettlementSummary, HouseholdBuildingUndo, PendingHouseholdArrivals,
 };
