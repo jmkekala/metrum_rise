@@ -1552,10 +1552,14 @@ steel and electronics plants), a hundred days, 393 residents, 211 workers
 (`a_town_with_mixed_jobs_keeps_its_counts_for_a_hundred_days`): the counts equal a recount on
 every day. 0.27 keys an hour for jobs without schooling, 0.16 for secondary and 0.01 for higher
 ones; a key looks at 10 to 11 of the board's members and asks for 1.1, 9.8 and 1.1 commutes. Nobody
-stood below an open job of a level it may hold for more than 7 days in a row. The last day has 41
-of 252 jobs open, nearly all of them secondary: the unschooled may not take them, and
-admission does not know it yet.
-## Production
+stood below an open job of a level it may hold for more than 7 days in a row. At a day's end 33
+secondary jobs stand open, 0.5 higher ones and 0.1 without schooling: about 22 secondary jobs are
+held, the town has no more people for them, and admission does not know it yet.
+
+**No product moved** (2026-12-25, against the branch's base): the 10k city after 14 days is the
+same save in 80 of 81 tables, and in the residents' table only the new `education` differs (2,821
+of 13,633 people have a schooling); 28 days of the starter town give the same record and the same
+60 work counters (1,091 job search keys, 68,023 point searches).
 
 ### Building throughput depends on staffing
 
