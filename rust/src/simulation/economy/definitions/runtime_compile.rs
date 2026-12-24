@@ -3,7 +3,7 @@
 //! Compilation from authored economy profiles into compact runtime catalog data.
 
 use super::runtime::{
-    EconomyProfileRuntime, EconomyProfileRuntimeKind, QuantityUnit, ResourceMeasure,
+    EconomyProfileRuntime, EconomyProfileRuntimeKind, HOME_LEVELS, QuantityUnit, ResourceMeasure,
     ResourceRuntimeId, RuntimeEconomyCatalog, RuntimeEconomyTuning, RuntimeResourcePort,
     RuntimeServiceNeed,
 };
@@ -162,7 +162,45 @@ pub(super) fn compile_runtime_catalog(
         }
     }
     bind_service_needs(&mut catalog, runtime_tuning.owa_import_price_multiplier)?;
+    bind_home_levels(&mut catalog)?;
     Ok(catalog)
+}
+
+// Records the lowest home level that buys each resource. Only a service may ask for a level
+// above 1, and the sinks of one resource agree, so a resource has one class of buyers.
+fn bind_home_levels(catalog: &mut RuntimeEconomyCatalog) -> Result<(), String> {
+    let mut sink_by_resource: Vec<Option<&EconomyProfileRuntime>> =
+        vec![None; catalog.resource_count()];
+    let mut levels = vec![1; catalog.resource_count()];
+    for profile in &catalog.profiles {
+        if profile.kind != EconomyProfileRuntimeKind::DemandSink {
+            continue;
+        }
+        for port in &profile.inputs {
+            let slot = port.resource_runtime_id as usize - 1;
+            let resource = &catalog.resource_id_by_runtime_id[slot];
+            if profile.home_level_min > 1
+                && catalog.resource_measures[slot].unit != QuantityUnit::Service
+            {
+                return Err(format!(
+                    "profile '{}'.home_level_min above 1 requires a service, and '{resource}' is not one",
+                    profile.id
+                ));
+            }
+            if let Some(other) = sink_by_resource[slot]
+                && other.home_level_min != profile.home_level_min
+            {
+                return Err(format!(
+                    "profiles '{}' and '{}' consume '{resource}' with different home_level_min",
+                    other.id, profile.id
+                ));
+            }
+            sink_by_resource[slot] = Some(profile);
+            levels[slot] = profile.home_level_min;
+        }
+    }
+    catalog.home_level_min_by_resource = levels;
+    Ok(())
 }
 
 // The one fuel among a power profile's inputs (`ECON-51`).
@@ -407,6 +445,24 @@ fn compile_runtime_profile(
             profile.id
         ));
     }
+    let home_level_min = u8::try_from(profile.home_level_min)
+        .ok()
+        .filter(|level| (1..=HOME_LEVELS).contains(&usize::from(*level)))
+        .ok_or_else(|| {
+            format!(
+                "profile '{}'.home_level_min must be 1 to {HOME_LEVELS}",
+                profile.id
+            )
+        })?;
+    if home_level_min > 1
+        && (kind != EconomyProfileRuntimeKind::DemandSink
+            || profile.id == HOUSEHOLD_DEMAND_PROFILE_ID)
+    {
+        return Err(format!(
+            "profile '{}'.home_level_min above 1 requires a demand sink other than '{HOUSEHOLD_DEMAND_PROFILE_ID}'",
+            profile.id
+        ));
+    }
     if let Some(maximum) = profile.area_worker_capacity_max
         && (!crate::simulation::work_area::profile_kind_uses_explicit_work_area(kind)
             || maximum < crate::simulation::work_area::minimum_work_area_workers(kind).max(1))
@@ -488,6 +544,7 @@ fn compile_runtime_profile(
         reorder_threshold_days: profile.reorder_threshold_days,
         critical_threshold_days: profile.critical_threshold_days,
         consumption_rate_per_resident: profile.consumption_rate_per_resident,
+        home_level_min,
         utility_service: profile.utility_service.clone(),
         utility_quantity_unit: profile.utility_quantity_unit,
         // Bound to the marked resources by catalog compilation.

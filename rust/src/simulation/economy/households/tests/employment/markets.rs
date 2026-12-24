@@ -2416,3 +2416,74 @@ fn a_contested_claim_takes_late_claimed_budget_and_the_pass_restores_the_book() 
     book.end_pass();
     assert_eq!(book.live_fingerprint_for_test(), live);
 }
+
+// `ECON-67`: a town whose only seller is a shop of a service bought from home level 2 on. A
+// family below holds an empty account that no claim visits; one at level 2 holds its basket's
+// share of its budget, and the census's claims visit those families only.
+#[test]
+fn the_census_claims_a_gated_service_from_homes_of_its_level_only() {
+    use crate::simulation::economy::definitions::{compile_test_catalog, gated_service_town_source};
+    const FAMILIES: usize = 30;
+    let catalog = std::sync::Arc::new(compile_test_catalog(&gated_service_town_source()).unwrap());
+    let leisure = catalog.resource_runtime_id_for_id("leisure").unwrap();
+    let tuning = load_runtime_economy_tuning().unwrap();
+    for upper in [0, 10] {
+        let mut graph = RegionGraph::new();
+        let a = graph.add_node(Vector3::ZERO, NodeType::Border);
+        let b = graph.add_node(Vector3::new(1_000.0, 0.0, 0.0), NodeType::Junction);
+        graph.add_edge(make_road_edge(a, b, 0.0, 1_000.0));
+        let mut allocator = BuildingAllocator::new();
+        let shop = register_test_asset(&mut allocator, "test", "gate_shop", ZoneClass::Commercial);
+        let home = register_test_asset(&mut allocator, "test", "gate_home", ZoneClass::Residential);
+        let mut store = make_building(20.0, ZoneType::Commercial, &shop, 0.0);
+        store.economy_profile_runtime_id =
+            catalog.profile_for_id("leisure_shop").unwrap().runtime_id;
+        store.worker_count = 10;
+        store.operating_budget = 1_000_000.0;
+        allocator.buildings.push(store);
+        let mut families = Vec::new();
+        for index in 0..FAMILIES {
+            let mut building =
+                make_building(100.0 + index as f32 * 4.0, ZoneType::Residential, &home, 0.0);
+            building.level = if index < upper { 2 } else { 1 };
+            allocator.buildings.push(building);
+            let mut family = make_household(index + 1, 20, 10_000.0, 0.0);
+            family.employed_adults = 20;
+            family.gross_daily_wages = 10_000.0;
+            families.push(family);
+        }
+        let mut network = TransitNetwork::new();
+        network.lane_system.rebuild(&mut graph);
+        network.cch_graph = CchGraph::build(&graph);
+        allocator.rebuild_zone_index();
+        allocator.rebuild_entrance_cache(&graph, &network.lane_system);
+        let mut market = MarketFixture {
+            catalog: catalog.clone(),
+            graph,
+            network,
+            allocator,
+            families,
+            funding: JobFunding::default(),
+            logistics: ShipmentSystem::new(),
+        };
+        market.refresh(&tuning);
+        let book = &market.funding.customers;
+        let [visited, _] = book.claim_work();
+        assert!(visited <= upper as u64, "{visited} visits, {upper} families");
+        assert_eq!(visited == 0, upper == 0);
+        // Ten families of twenty buy 0.2 a day each member: 40 of the shop's 120 units.
+        assert_eq!(market.funding.activities()[0] > 0.0, upper > 0);
+        let claimed: usize = (0..FAMILIES)
+            .filter(|&family| book.claim_tag_for_tool(family, leisure).is_some())
+            .count();
+        assert_eq!(claimed, upper);
+
+        let mut budgets = crate::simulation::economy::customers::ConsumerBudgets::default();
+        let policy = CityFiscalPolicy::from_runtime_tuning(&tuning);
+        budgets.reset(&market.families, &market.allocator, &catalog, &tuning, &policy, 0.0);
+        for family in 0..FAMILIES {
+            let units = if family < upper { f64::from(20.0_f32 * 0.2) } else { 0.0 };
+            assert_eq!(budgets.available(family, leisure, 12.0), units, "family {family}");
+        }
+    }
+}

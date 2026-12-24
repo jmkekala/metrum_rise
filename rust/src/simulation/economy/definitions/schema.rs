@@ -131,6 +131,9 @@ pub(super) struct EconomyProfile {
     pub(super) critical_threshold_days: f32,
     #[serde(default)]
     pub(super) consumption_rate_per_resident: f32,
+    /// Lowest home level whose residents buy this demand sink's service (1 to `HOME_LEVELS`).
+    #[serde(default = "default_home_level_min")]
+    pub(super) home_level_min: i64,
     #[serde(default)]
     pub(super) starting_inventory_days: f32,
     #[serde(default)]
@@ -159,6 +162,10 @@ impl EconomyProfile {
     pub(super) fn workers_per_hectare(&self) -> f32 {
         self.worker_capacity as f32 * (EXPLICIT_WORK_AREA_BASE_M2 / self.worker_capacity_area_m2)
     }
+}
+
+fn default_home_level_min() -> i64 {
+    1
 }
 
 fn default_worker_capacity_area_m2() -> f32 {

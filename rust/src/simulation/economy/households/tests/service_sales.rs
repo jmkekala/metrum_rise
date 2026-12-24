@@ -6,6 +6,10 @@
 use super::super::metrics::{OPERATIONAL_HOURS_PER_DAY, service_need_units_per_day};
 use super::support::*;
 use super::*;
+use crate::simulation::economy::definitions::{
+    RuntimeEconomyCatalog, compile_test_catalog, fixture_profiles_source, gated_service_town_source,
+};
+use crate::simulation::economy::fiscal::CityFiscalPolicy;
 
 // One home with a large household and two fully staffed barbers the census funds in full.
 fn barber_street() -> (HouseholdSystem, BuildingAllocator) {
@@ -106,4 +110,143 @@ fn service_sales_pool_conserves_money_when_a_store_leaves_before_its_draw() {
     let third_draw = allocator.buildings[1].revenue - first_draw - second_draw;
     assert!((f64::from(third_draw) - carried_and_paid).abs() < 1e-4);
     assert!((city_cash(&households, &allocator) + removed_cash + bought - initial).abs() < 1e-6);
+}
+
+// `ECON-67`: a street with one family in a home of each level, a barber every home visits and a
+// shop for homes of level 2 and higher, both fully staffed.
+fn gated_street() -> (RuntimeEconomyCatalog, HouseholdSystem, BuildingAllocator) {
+    let catalog = compile_test_catalog(&gated_service_town_source()).unwrap();
+    let mut allocator = BuildingAllocator::new();
+    let home = register_test_asset(&mut allocator, "test", "gated_home", ZoneClass::Residential);
+    let shop = register_test_asset(&mut allocator, "test", "gated_shop", ZoneClass::Commercial);
+    let mut households = HouseholdSystem::new();
+    for level in 1..=3 {
+        let mut building = make_building(0.0, ZoneType::Residential, &home, 0.0);
+        building.level = level;
+        allocator.buildings.push(building);
+        let mut family = make_household(usize::from(level) - 1, 8 * u16::from(level), 0.0, 0.0);
+        family.budget = 1_000.0;
+        households.households.push(family);
+        households.daily_ledgers.push(Default::default());
+    }
+    for id in ["personal_service_small", "leisure_shop"] {
+        let profile = catalog.profile_for_id(id).unwrap();
+        let mut store = make_building(10.0, ZoneType::Commercial, &shop, 0.0);
+        store.economy_profile_runtime_id = profile.runtime_id;
+        store.worker_count = profile.worker_capacity;
+        store.commercial_activity_floor_scale = 1.0;
+        store.operating_budget = 0.0;
+        allocator.buildings.push(store);
+    }
+    (catalog, households, allocator)
+}
+
+// One hour of household and store phases, then the hour's end; what each household paid.
+fn gated_hour(
+    catalog: &RuntimeEconomyCatalog,
+    households: &mut HouseholdSystem,
+    allocator: &mut BuildingAllocator,
+) -> [f32; 3] {
+    let before: Vec<f32> = households.households.iter().map(|h| h.budget).collect();
+    for id in 0..households.households.len() {
+        households.buy_household_services(id, allocator);
+    }
+    for building in &mut allocator.buildings[3..] {
+        households.settle_store_service_sales(catalog, building);
+    }
+    households.service_sales.close_hour(catalog);
+    std::array::from_fn(|id| before[id] - households.households[id].budget)
+}
+
+// `ECON-67`: 8, 16 and 24 residents at levels 1, 2 and 3. The barber (0.10 x 20 = 2 a day) sells
+// to all 48, the gated shop (0.2 x 12 = 2.4 a day) to the 40 at level 2 or higher, so a member
+// pays 2 / 24 an hour at level 1 and 4.4 / 24 above.
+#[test]
+fn only_homes_of_the_level_pay_for_a_gated_service() {
+    let (catalog, mut households, mut allocator) = gated_street();
+    let initial = city_cash(&households, &allocator);
+    let conserved = |households: &HouseholdSystem, allocator: &BuildingAllocator| {
+        assert!((city_cash(households, allocator) - initial).abs() < 1e-3);
+        assert!(households.service_sales.is_valid());
+    };
+    let close = |paid: [f32; 3], expected: [f32; 3]| {
+        for (paid, expected) in paid.into_iter().zip(expected) {
+            assert!((paid - expected).abs() < 5e-3, "{paid} {expected}");
+        }
+    };
+    // The first hour only counts residents.
+    assert_eq!(gated_hour(&catalog, &mut households, &mut allocator), [0.0; 3]);
+    assert_eq!(households.service_sales.residents, [48, 40, 24]);
+    for _ in 0..24 {
+        let paid = gated_hour(&catalog, &mut households, &mut allocator);
+        close(paid, [8.0 * 2.0 / 24.0, 16.0 * 4.4 / 24.0, 24.0 * 4.4 / 24.0]);
+        conserved(&households, &allocator);
+    }
+    // Each shop drew the hours before the last one's collections: 23 hours.
+    let drawn = [allocator.buildings[3].revenue, allocator.buildings[4].revenue];
+    assert!((drawn[0] - 23.0 * 48.0 * 2.0 / 24.0).abs() < 0.05, "{drawn:?}");
+    assert!((drawn[1] - 23.0 * 40.0 * 2.4 / 24.0).abs() < 0.05, "{drawn:?}");
+
+    // A family that moves to a level 1 home pays the barber alone from its next phase on; the
+    // price it left behind is the last hour's until the hour closes.
+    households.households[1].home_building_id = 0;
+    let paid = gated_hour(&catalog, &mut households, &mut allocator);
+    close(paid, [8.0 * 2.0 / 24.0, 16.0 * 2.0 / 24.0, 24.0 * 4.4 / 24.0]);
+    assert_eq!(households.service_sales.residents, [48, 24, 24]);
+    // With no home of the level left, nobody is priced for the gated shop.
+    households.households[2].home_building_id = 0;
+    gated_hour(&catalog, &mut households, &mut allocator);
+    assert_eq!(households.service_sales.residents, [48, 0, 0]);
+    assert_eq!(households.service_sales.gross_by_class[1..], [0.0; 2]);
+    let paid = gated_hour(&catalog, &mut households, &mut allocator);
+    close(paid, [8.0, 16.0, 24.0].map(|members| members * 2.0 / 24.0));
+    for _ in 0..2 {
+        gated_hour(&catalog, &mut households, &mut allocator);
+        conserved(&households, &allocator);
+    }
+}
+
+// `ECON-67`: a gated service is no essential. Every test of what a family can afford reads the
+// same bits with and without it, over the eleven households of the `ECON-40` table.
+#[test]
+fn a_gated_service_moves_no_test_of_what_a_family_can_afford() {
+    let shipped = compile_test_catalog(&fixture_profiles_source()).unwrap();
+    let gated = compile_test_catalog(&gated_service_town_source()).unwrap();
+    let tuning = load_runtime_economy_tuning().unwrap();
+    let fiscal = CityFiscalPolicy::from_runtime_tuning(&tuning);
+    let vat = fiscal.household_vat_rate;
+    let essentials = [&shipped, &gated].map(|catalog| {
+        let essentials = HouseholdEssentials::new(catalog, &tuning, vat);
+        [essentials.per_member, essentials.per_home].map(f32::to_bits)
+    });
+    assert_eq!(essentials[0], essentials[1]);
+    for (adults, children, gross) in [
+        (1, 0, 90.0),
+        (1, 0, 60.0),
+        (2, 0, 180.0),
+        (2, 0, 90.0),
+        (2, 2, 180.0),
+        (1, 0, 125.0),
+        (2, 2, 250.0),
+        (1, 0, 180.0),
+        (2, 0, 270.0),
+        (2, 0, 360.0),
+        (2, 2, 360.0),
+    ] {
+        let mut family = make_household(usize::MAX, adults + children, 1_000.0, 3.0);
+        family.adult_count = adults;
+        family.child_count = children;
+        family.gross_daily_wages = gross;
+        let read = [&shipped, &gated].map(|catalog| {
+            let terms = HomeLevelTerms::new(catalog, &tuning, &fiscal);
+            let costs = [1, 2, 3].map(|level| terms.essential_cost(&family, level).to_bits());
+            let reserve = household_reserve_days(catalog, &tuning, &family).to_bits();
+            (costs, reserve, terms.income_levels(&family))
+        });
+        assert_eq!(read[0], read[1], "{adults} adults, {children} children, wages {gross}");
+    }
+    // The consumer basket grows only from level 2 on.
+    let [plain, with] = [&shipped, &gated].map(|catalog| consumer_basket_cost(catalog, 0.0));
+    assert_eq!(with[0].to_bits(), plain[0].to_bits());
+    assert!((with[1] - plain[1] - 2.4).abs() < 1e-6 && with[1] == with[2]);
 }

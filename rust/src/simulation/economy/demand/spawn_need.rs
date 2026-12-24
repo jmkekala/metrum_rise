@@ -603,10 +603,14 @@ impl StoreSizes {
             .iter()
             .map(|size| (size.resource, size.stores * size.units))
             .collect();
+        // The admitted population's home levels are not known here: it counts for what every
+        // home buys only.
+        let mut rates = super::snapshot::demand_sink_rates_by_resource(catalog);
+        rates.retain(|&(resource, _)| catalog.home_class_min(resource) == 0);
         let mut market = OutputAbsorptionContext::from_resource_amounts(
             catalog.resource_count(),
             &placed,
-            &super::snapshot::demand_sink_rates_by_resource(catalog),
+            &rates,
             residents,
             &[],
         );

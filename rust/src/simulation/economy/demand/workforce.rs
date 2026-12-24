@@ -680,13 +680,13 @@ impl WorkforceReservations {
 }
 
 /// Store workers one resident's authored consumption needs (`DEM-02-C`): for each resource
-/// households buy from stores, the consumption rate times the workers per daily unit of the
+/// every home buys from stores (an arrival's home is of level 1), the consumption rate times the workers per daily unit of the
 /// largest store selling it (`ECON-32`; equal sizes: the first profile). Arrivals offer their adults net of this labor, so stores
 /// their shopping needs keep workers. O(profiles x ports), once per calendar reset.
 pub(super) fn resident_store_labor(catalog: &RuntimeEconomyCatalog) -> f64 {
     let mut labor = 0.0;
     for sink in catalog.all_profiles() {
-        if sink.kind != EconomyProfileRuntimeKind::DemandSink {
+        if sink.kind != EconomyProfileRuntimeKind::DemandSink || sink.home_level_min > 1 {
             continue;
         }
         for input in &sink.inputs {

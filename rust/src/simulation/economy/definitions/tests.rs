@@ -540,3 +540,72 @@ fn one_shifts_crew_is_the_crew_over_the_schedules_shifts() {
         assert_eq!(least(id), 1, "{id}");
     }
 }
+
+// `ECON-67`: the level compiles onto the profile and its resource; every shipped sink is bought
+// by every home.
+#[test]
+fn a_demand_sinks_home_level_compiles_onto_its_resource() {
+    let catalog = super::compile_test_catalog(&super::gated_service_town_source()).unwrap();
+    let leisure = catalog.resource_runtime_id_for_id("leisure").unwrap();
+    assert_eq!(catalog.profile_for_id("leisure_demand").unwrap().home_level_min, 2);
+    assert_eq!(catalog.home_class_min(leisure), 1);
+    let shipped = super::load_runtime_economy_catalog().unwrap();
+    assert!(shipped.all_profiles().iter().all(|profile| profile.home_level_min == 1));
+    assert!((1..=shipped.resource_count() as u16).all(|id| shipped.home_class_min(id) == 0));
+}
+
+// `ECON-67`, the load failures: each message names the profile and the rule.
+#[test]
+fn a_home_level_fails_the_load_where_the_rules_refuse_it() {
+    let town = super::gated_service_town_source();
+    let edit = |from: &str, to: &str| {
+        assert_eq!(town.matches(from).count(), 1, "{from}");
+        town.replace(from, to)
+    };
+    let supplies = "id = \"basic_household_demand\"\n";
+    let shop = "id = \"leisure_shop\"\n";
+    let gate = "home_level_min = 2\n";
+    let sink = |resource: &str, level: u8| {
+        format!(
+            "{town}
+[[profiles]]
+id = \"second_demand\"
+display_name = \"Second\"
+kind = \"demand_sink\"
+consumption_rate_per_resident = 0.1
+home_level_min = {level}
+
+[[profiles.inputs]]
+resource = \"{resource}\"
+units_per_day = 1.0
+"
+        )
+    };
+    for (source, expected) in [
+        (edit(gate, "home_level_min = 0\n"), "profile 'leisure_demand'.home_level_min must be 1 to 3"),
+        (edit(gate, "home_level_min = 4\n"), "profile 'leisure_demand'.home_level_min must be 1 to 3"),
+        (edit(gate, "home_level_min = -1\n"), "profile 'leisure_demand'.home_level_min must be 1 to 3"),
+        (
+            edit(supplies, &format!("{supplies}{gate}")),
+            "profile 'basic_household_demand'.home_level_min above 1 requires",
+        ),
+        (
+            edit(shop, &format!("{shop}{gate}")),
+            "profile 'leisure_shop'.home_level_min above 1 requires a demand sink",
+        ),
+        (
+            sink("household_supplies", 2),
+            "profile 'second_demand'.home_level_min above 1 requires a service, and 'household_supplies'",
+        ),
+        (
+            sink("leisure", 3),
+            "profiles 'leisure_demand' and 'second_demand' consume 'leisure' with different",
+        ),
+    ] {
+        let Err(error) = super::compile_test_catalog(&source) else {
+            panic!("must fail the load: {expected}");
+        };
+        assert!(error.contains(expected), "{error}");
+    }
+    assert!(super::compile_test_catalog(&sink("leisure", 2)).is_ok(), "equal levels agree");
+}
