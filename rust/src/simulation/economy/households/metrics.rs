@@ -105,9 +105,10 @@ pub(super) fn household_supply_unit_price(catalog: &RuntimeEconomyCatalog) -> f3
 }
 
 /// Household-sized baskets financed by wages and the transfers the treasury pays, the
-/// unemployment benefit while it lasts among them (`ECON-25`). Each family's desired category
-/// shares scale together within its own disposable income. Savings are a bridge, not sales
-/// promised to an employer. By home class: entry `c` counts homes of level `c + 1` or higher.
+/// unemployment benefit while it lasts among them (`ECON-25`), or by savings that pay the
+/// difference for `customer_savings_days` (`ECON-73`). Each family's desired category shares
+/// scale together within its own budget. By home class: entry `c` counts homes of level `c + 1`
+/// or higher.
 /// O(households + profile ports), allocation-free. The ordered pass is deliberate: households
 /// share a finite treasury in the same unemployment/pension/child-support order as settlement.
 pub(crate) fn affordable_consumer_residents(
@@ -141,6 +142,7 @@ pub(crate) struct ConsumerBudgetTerms {
     basket: [f64; HOME_LEVELS],
     base_utility: f32,
     member_utility: f32,
+    savings_days: f64,
 }
 
 impl ConsumerBudgetTerms {
@@ -159,10 +161,11 @@ impl ConsumerBudgetTerms {
             basket: consumer_basket_cost(catalog, policy.household_vat_rate),
             base_utility,
             member_utility,
+            savings_days: f64::from(tuning.households.customer_savings_days),
         }
     }
 
-    /// Adds one household's residents whose basket its recurring budget pays for to its home
+    /// Adds one household's residents whose basket its daily budget pays for to its home
     /// class and every class below, after it claims its transfers from `treasury` in settlement
     /// order. A household without members or a home adds none; its claims still draw on
     /// `treasury`. O(1).
@@ -192,8 +195,11 @@ impl ConsumerBudgetTerms {
 
     // One household's step of the walk: its transfer claims on `treasury`, then, when housed,
     // its goods budget including VAT: net wages and the transfers the walk pays it, the
-    // unemployment benefit among them, less its bills. Savings stay out. Returned with the
-    // home's class.
+    // unemployment benefit among them, less its bills. When that is short of its members' whole
+    // basket and its cash, as it stands before those transfers, pays the gap for `savings_days`,
+    // the budget is the whole basket (`ECON-73`): the family buys all of it at the till, and a
+    // store staffed for less runs empty. The gap includes the bills the income leaves open.
+    // Returned with the home's class.
     fn budget(
         &self,
         household: &Household,
@@ -245,7 +251,12 @@ impl ConsumerBudgetTerms {
                 home.level,
                 policy,
             ));
-        Some((home_level_index(home.level), (income - bills).max(0.0)))
+        let home_class = home_level_index(home.level);
+        let left = income - bills;
+        let basket = members * self.basket[home_class];
+        let gap = basket - left;
+        let saved = gap > 0.0 && f64::from(household.budget) >= self.savings_days * gap;
+        Some((home_class, if saved { basket } else { left.max(0.0) }))
     }
 }
 
@@ -341,9 +352,10 @@ impl HouseholdEssentials {
     }
 }
 
-/// Visits each housed family's recurring goods budget after taxes, utilities and property, for
+/// Visits each housed family's daily goods budget after taxes, utilities and property, for
 /// the households in `range`. The callback receives household index, desired resident count, home
-/// class and gross spending including VAT. The benefits the walk pays enter the budget, savings do not;
+/// class and gross spending including VAT. The benefits the walk pays enter the budget, and savings
+/// that pay the open part of the basket for `customer_savings_days` fill it up (`ECON-73`);
 /// finite benefit claims draw on the walk's running `treasury` (start it at the balance clamped to
 /// zero) in settlement's deterministic household order, so consecutive ranges visited in order
 /// visit exactly what one walk over every household does, bit for bit (`SIM-02-K`).

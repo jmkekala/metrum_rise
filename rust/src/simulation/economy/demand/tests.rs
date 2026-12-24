@@ -706,7 +706,7 @@ fn vacant_admission_snapshot() -> DailyDemandSnapshot {
 #[test]
 fn customer_reservations_require_household_income() {
     // ECON-25: income is wages and the transfers the treasury pays, the unemployment benefit
-    // while it lasts; savings stay out.
+    // while it lasts. ECON-73: savings that pay the rest of the basket for a week count as well.
     let mut allocator = BuildingAllocator::new();
     let home = register_test_asset(&mut allocator, "consumer_home", ZoneType::Residential);
     allocator
@@ -715,7 +715,7 @@ fn customer_reservations_require_household_income() {
     let mut households = HouseholdSystem::new();
     households
         .households
-        .push(housed_household(0, 5, 1_000_000.0, 3.0));
+        .push(housed_household(0, 5, 0.0, 3.0));
     let graph = graph_with_connected_border();
     let config = load_builtin_demand_config().unwrap();
     let catalog = load_runtime_economy_catalog().unwrap();
@@ -733,7 +733,9 @@ fn customer_reservations_require_household_income() {
         "the benefit funds part: {benefit}"
     );
     households.households[0].unemployment_days_elapsed = u32::MAX;
-    assert_eq!(snapshot(&households), 0.0, "savings alone fund nothing");
+    assert_eq!(snapshot(&households), 0.0, "no income and no savings fund nothing");
+    households.households[0].budget = 1_000_000.0;
+    assert_eq!(snapshot(&households), 5.0, "savings for a week fund the whole basket");
     households.households[0].gross_daily_wages = 1_000.0;
     households.households[0].employed_adults = 5;
     households.households[0].budget = 0.0;

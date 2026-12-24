@@ -748,8 +748,9 @@ claim workers first. The unfunded shoppers (`snapshot::unfunded_shoppers`) are:
   counted no wage since a hire (its members and employed adults change at once, its wages at
   its hourly phase). Each counts `members - min(members, budget / basket)` from the census's
   own consumer budget walk (`customers::ConsumerBudgets`, `hiring::UnfundedShoppers`). The budget
-  counts the unemployment benefit the walk pays (`ECON-25`), so a jobless adult's family is
-  charged only for the part of its basket its benefit does not reach.
+  counts the unemployment benefit the walk pays (`ECON-25`) and savings that fill it up for a
+  week (`ECON-73`), so a jobless adult's family is charged only for the part of its basket
+  neither reaches.
 
 The census, not a household flag, decides when a family is funded, so no state is saved: the
 record is derived with every census, including the one a load recomputes. Without per-family

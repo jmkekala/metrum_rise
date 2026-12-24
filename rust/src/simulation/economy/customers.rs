@@ -57,8 +57,9 @@ struct Receipt {
     next: usize,
 }
 
-/// Reusable per-family consumer accounts; neither savings nor another family's income
-/// can fund a claim. Resource categories retain their authored basket spending shares.
+/// Reusable per-family consumer accounts of the daily goods budgets; another family's money
+/// never funds a claim, and a family's savings only fill its budget up to its members' whole
+/// basket while they last for days ahead (`ECON-73`). Resource categories retain their authored basket spending shares.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct ConsumerBudgets {
     categories: Vec<Category>,
@@ -127,7 +128,7 @@ impl ConsumerBudgets {
         self.unfunded_wageless_residents = 0.0;
     }
 
-    /// Prepares actual recurring family budgets in O(households * consumer categories +
+    /// Prepares the families' daily budgets in O(households * consumer categories +
     /// authored profile ports). Benefit claims are ordered; independent category accounts
     /// are filled with Rayon. All quote/journal storage is reserved before any claims.
     #[cfg(test)]
@@ -655,8 +656,8 @@ impl ConsumerBudgets {
         units
     }
 
-    /// Catalog-priced diagnostic total, calculated from the same per-family budget census.
-    #[cfg(test)]
+    /// Residents whose whole basket the budgets pay for, from the same walk: a diagnostic
+    /// total. O(1).
     pub(crate) fn affordable_residents(&self) -> f64 {
         self.affordable_residents
     }

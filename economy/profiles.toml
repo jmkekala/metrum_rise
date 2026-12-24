@@ -1264,6 +1264,7 @@ immigrant_starting_stock_days = 3.0
 immigrant_starting_budget_per_member = 15.0
 household_starting_budget_floor = 10.0
 water_sewage_cost_per_member_per_day = 2.0
+customer_savings_days = 7.0
 residential_move_in_min_reserve_days_by_level = [
     0.5,
     6.0,

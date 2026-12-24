@@ -40,7 +40,8 @@ fn snapshot_uses_funded_recipe_activity_instead_of_rounded_jobs_or_owner_assets(
     allocator.buildings.push(shop);
     allocator.rebuild_entrance_cache(&graph, &network.lane_system);
     let mut households = HouseholdSystem::new();
-    let mut family = housed_household(0, 30, 100_000.0, 10.0);
+    // No savings: they would keep it a whole customer without its wage (`ECON-73`).
+    let mut family = housed_household(0, 30, 0.0, 10.0);
     family.employed_adults = 30;
     family.gross_daily_wages = 10_000.0;
     households.households.push(family);

@@ -203,6 +203,12 @@ pub(in crate::simulation::economy::definitions) fn validate_runtime_tuning(
         f32::INFINITY,
         "runtime_tuning.households.water_sewage_cost_per_member_per_day",
     )?;
+    validate_range(
+        tuning.households.customer_savings_days,
+        0.0,
+        f32::INFINITY,
+        "runtime_tuning.households.customer_savings_days",
+    )?;
     validate_nonempty_level_array(
         &tuning
             .households

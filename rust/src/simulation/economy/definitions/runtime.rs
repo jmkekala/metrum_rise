@@ -194,6 +194,9 @@ pub(crate) struct HouseholdRuntimeTuning {
     pub household_starting_budget_floor: f32,
     /// Combined daily water/sewage charge per resident; electricity is metered separately.
     pub water_sewage_cost_per_member_per_day: f32,
+    /// Days a household's cash must pay the part of its basket and bills its recurring income
+    /// leaves open for the stores' census to count the household as whole customers (`ECON-73`).
+    pub customer_savings_days: f32,
     /// Minimum reserve-days required to move into each residential level.
     pub residential_move_in_min_reserve_days_by_level: Vec<f32>,
     /// Minimum recurring net income required to move into each residential level, as a multiple

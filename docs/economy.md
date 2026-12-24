@@ -1053,7 +1053,18 @@ answer to "how much of this operation can run":
   order, for a housed family's adults without a job while `unemployment_days_elapsed` is below
   `unemployment_max_days`, and a short treasury pays less and counts what it pays. It is income
   the family spends at its store every day; when it ends, the claim leaves in the next census.
-  Savings are excluded. O(1) per household in the existing walk, no state. The last round has no
+  Savings count when they last (`ECON-73`, decided 2026-12-24, reversing `ECON-25`'s choice to
+  leave them out): with `gap = members × basket − (income after bills, not clamped at zero)`, a
+  family with a gap whose cash pays it for `customer_savings_days` (7) has the whole basket as its
+  budget, and counts for all its members; with less cash it counts by its income. The cash is the
+  household's money before the transfers the walk pays it, and the gap holds the bills its income
+  leaves open. The reason: such a family buys all it eats at the till, so a census without its
+  savings staffs the stores below what they sell. In the ageing starter town, where a pensioner has
+  35 a day against essentials of about 41, that was 18 units a day, and the shelves ran empty.
+  A family whose income pays its basket is counted as before to the bit. `customer_savings_days`
+  is authored in `[runtime_tuning.households]` of `economy/profiles.toml`. O(1) per household in
+  the existing walk, no state; the demand snapshot folds every household afresh each hour, so a
+  family that crosses the line needs no mark. The last round has no
   cap, so there is no distance limit: a household is claimed by a near store with room, and by
   a far one only when no nearer store had room. Service stores keep their own step.
 - **Business buyers:** business buyers claim inputs from local suppliers in recipe order, with
@@ -1305,13 +1316,23 @@ days (rounds AE-A1 to AE-A3b); new families still come from the border.
   vacant on average), 322 were busy, 199 had no job. 7.9 % of households hold three adults or more;
   2.1 residents a home. In a full town the freed homes are few and go to arriving families first
   come, first served.
-- **Open: the groceries of an ageing town run low.** Over two years of the starter town the two
+- **Closed by `ECON-73`: the groceries of an ageing town ran low.** Over two years of the starter town the two
   groceries make about 1.5 % less than the town eats (381 of 387 units a day around day 150), their
   shelves fall from some 650 units to 45 by day 120 and stay there, and 1 to 10 homes a day stand
   without food although they have money: the store has nothing left when they ask. The same towns
   with residents who never age hold 1,000 units and make exactly what is eaten. The shortfall came
   with aging (round AE-A2), and in the producer town the shelves drained before this round too, more
   slowly behind a third grocery (518 units on day 32 and 115 on day 272, against 561 and 45 now).
+  The cause was the [census](#funding-census-econ-17): it left out what families buy from their
+  savings, on average 11 of some 390 residents, pensioners most of all. With their savings counted
+  (2026-12-24, the same two years, before -> after): the last year's stores make 394.6 of 395.3
+  units eaten a day (382.5 of 389.2), empty pantries with money in the last year 725 -> 0, the
+  lowest shelf after day 20 is 364 units, and the crews are permitted below the need on 431 -> 4 of
+  the days after day 20 on which the stores are not both full. On those four one store is at its
+  15 workers and the residents counted through the day pass the day's end by two or three, 0.1 of a
+  worker at most. On 84 days the town eats more than two stores can make; the shelves carry it. Two
+  further groceries opened on day 632, at 417 residents, and none after (one on day 617 before).
+  A town whose residents never age keeps its homes, residents and jobs on every day.
 - **Counts.** The day totals count comings of age, retirements and deaths, saved with them;
   `death_requests_hour` logs the hour's service and the deaths still waiting at its end.
 - A resident without a birth day never ages, so hand-built fixtures keep their people.
