@@ -2111,7 +2111,24 @@ keeps its block scans (`PERF-46`), and the 6 ms step at each hour's second minut
 A profile puts them in one step: the hour's first job search prepares a route search backward from
 every workplace with a free job at once (`SharedNetworkQuotes::prepare_targets`, `CchBuckets::build`).
 The old city had 39 free jobs, the new one 1,392, so `dev`'s cities never showed it; the code of this
-step is `dev`'s. `PERF-47` spreads it.
+step is `dev`'s. `PERF-47` spreads it. The landing was accepted with this miss (2026-12-24), the fix
+to follow it directly.
+
+**Populated-map locality** (the five tests of [roads.md](roads.md) "Commit locality", one process each,
+same pinning): all pass, so the neighbourhood's products are equal at 0, 1,000, 10,000 and 30,000
+background houses (parking to 10,000). At 30,000 the eight-road batch takes 84.7 ms and the lot edges'
+`demolish_ms` 9.0 (89.3 and 10.3 in the record of 2026-12-17), one lot's parking rows 0.26 ms at any size.
+The code is level with `dev` on the old city; the new city's rows differ because other buildings stand
+along the same strokes (the second stroke takes three instead of two):
+
+| At 30,000 background houses (ms) | `dev`, old city | `int-9`, old city | `int-9`, new city |
+| --- | ---: | ---: | ---: |
+| Stroke `commit_ms`, three strokes | 51.0, 48.1, 66.8 | 51.2, 49.3, 65.6 | 52.3, 71.5, 68.0 |
+| Widening, pocket, ring `edit_ms` | 74.8, 9.9, 24.6 | 75.1, 10.0, 25.1 | 67.8, 15.2, 31.9 |
+| Service, farm, mine `placement_ms` | 16.6, 16.9, 18.3 | 16.2, 16.9, 18.0 | 13.0, 13.3, 17.5 |
+
+The flat 30k city of the graded tiles (`city_30k_tiles_lie_in_one_patch_and_keep_their_products`) is
+recorded again on the new city: 6,784 m, 150 patches, 7,549 tiles; the old record was stale on `dev` too.
 
 **The recorded `SIM-02` days** are the new cities': 18,230 households and about 24,970 employed at 30k,
 6,542 and 9,069 at 10k, no failed trip on 56 days. On the old cities every day's households and

@@ -153,10 +153,13 @@ const KUOPIO: &str = "lists=fc64a3a163274cb7 patches=24 tiles=295 gl0=bea76e06db
 // middle: more lots built, so more sites and tiles, 5,788 to 5,824) with the stock's LOD0 bounds
 // (`SAVE-19`, which alone moved only the levels' digests). Recorded again on the parcels' city
 // (`PARCEL-12` round p12-P1-7; the cells' city: lists=86180d2ed7d8c482 patches=106 tiles=5824,
-// 5,888 m): its wider grid gives 6,656 m, 140 patches and 7,832 tiles.
-const CITY_30K: &str = "lists=446b3674a64d6a34 patches=140 tiles=7832 gl0=1457a60fbe400031 \
-     gl1=1662a8ab6f315c9f gl2=c211eb5acce3f1fa gl3s2=24f0702cb6eaad72 gl3s4=a40d3fe25fc0ccfe \
-     gl3s8=2f45df89537e1218";
+// 5,888 m): its wider grid gives 6,656 m, 140 patches and 7,832 tiles. Recorded again on the
+// cities of `TOOLS-74` (nine more assets, a city-centre band): 6,784 m, 150 patches and 7,549
+// tiles. The old record was already stale (`dev` 869e6c456: 127 patches, 7,048 tiles, as growth
+// and the stock had moved since); the two fixed worlds above hold on the same tree.
+const CITY_30K: &str = "lists=c13a768fcef1b7ce patches=150 tiles=7549 gl0=3a1be420ec44de15 \
+     gl1=babb90c77a634d9f gl2=e4058a55796b839d gl3s2=fa2e99d5678bb7bc gl3s4=ecf2f2672e6db0be \
+     gl3s8=e6f842a798237685";
 
 #[test]
 fn default_world_tiles_lie_in_one_patch_and_keep_their_products() {
@@ -180,7 +183,7 @@ fn kuopio_tiles_lie_in_one_patch_and_keep_their_products() {
 // The 30k benchmark city's street grid (the floored grid, as `PopulatedCity::build(30_000)`
 // builds it on the frozen stock since `TOOLS-57` TP3; one block wider on the Kenney stock),
 // parking lots, districts and every lot built (no households admitted, no days run: the graded
-// products read roads and sites only), in its world rounded up to the 128 m step (6,656 m on
+// products read roads and sites only), in its world rounded up to the 128 m step (6,784 m on
 // parcels; 5,888 m on the cells). Ignored for its build time: 34 s in release on parcels; in the
 // test profile the parcels' city did not build within 30 minutes (round p12-P1-7); round A3 runs
 // it.
@@ -193,7 +196,7 @@ fn city_30k_tiles_lie_in_one_patch_and_keep_their_products() {
     // The parcels' city since `PARCEL-12` round p12-P1-7 (round F2 kept the cells' record).
     let side_m = side_m_for(30_000);
     let mut core = zoned_city_with_crosses(side_m, crosses_for(side_m));
-    assert_eq!(core.config.width_m, 6_656.0);
+    assert_eq!(core.config.width_m, 6_784.0);
     core.precompute_road_mesh_data();
     core.allocator
         .prepare_building_site_query_index(core.config.zone_cell_m);
