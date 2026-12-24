@@ -38,6 +38,8 @@ uniform sampler2D field_overlay_texture : repeat_disable, filter_linear;
 uniform vec4 field_overlay_world_bounds;
 uniform sampler2D coal_pit_texture : repeat_disable, filter_linear;
 uniform vec4 coal_pit_overlay_world_bounds;
+uniform sampler2D peat_field_texture : hint_default_black, repeat_disable, filter_linear;
+uniform vec4 peat_field_world_bounds;
 uniform sampler2D surface_mask : repeat_disable, filter_linear;
 uniform vec4 mask_world_bounds;
 uniform sampler2D terrain_grain_albedo : source_color, repeat_enable, filter_linear_mipmap;
@@ -196,6 +198,7 @@ void vertex() {
 		keep = natural > 0.99 && textureLod(watermap, water_uv, 0.0).r < 0.001
 			&& dot(surface.yz, surface.yz) < 0.36
 			&& overlay_at(coal_pit_texture, coal_pit_overlay_world_bounds, xz) < 0.01
+			&& overlay_at(peat_field_texture, peat_field_world_bounds, xz) < 0.01
 			&& cell_random(cell, 197u + part_salt) < mix(1.0, 0.24, forest_cover);
 	}
 	if (keep) {

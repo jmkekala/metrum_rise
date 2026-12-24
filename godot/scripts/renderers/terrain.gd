@@ -8,12 +8,9 @@
 ##   get_terrain_border_loop(), get_heightmap_size(), get_terrain_world_size(),
 ##   is_terrain_dirty(), acknowledge_terrain_patches(), intersect_terrain(),
 ##   get_pollution_image_data(), get_noise_image_data(), get_current_day(),
-##   get_desirability_image_data(), get_coal_pit_overlay_data(),
-##   get_coal_pit_overlay_size(), get_coal_pit_overlay_world_bounds(),
-##   get_coal_pit_overlay_revision(), get_agriculture_field_overlay_data(),
-##   get_agriculture_field_overlay_size(),
-##   get_agriculture_field_overlay_world_bounds(),
-##   get_agriculture_field_overlay_revision()
+##   get_desirability_image_data(), get_coal_pit_overlay_revision(),
+##   get_agriculture_field_overlay_revision(), get_peat_field_overlay_strip_table(),
+##   and the masks' own of terrain_work_area_mask.gd
 extends Node3D
 
 # Temporary render clients must restore their saved resources before a patch is changed/recycled
@@ -58,6 +55,10 @@ const TerrainBackdrop := preload("res://scripts/renderers/terrain_backdrop.gd")
 const BORDER_SKIRT_SHADER := preload("res://scripts/renderers/terrain_border.gdshader")
 const TERRAIN_COAL_ALBEDO_PATH := "res://assets/textures/general/coal/dark_rock_diff_2k.jpg"
 const TERRAIN_GRAIN_ALBEDO_PATH := "res://assets/textures/general/grain/withered_grass_diff_2k.jpg"
+const TERRAIN_PEAT_GROUND_PATH := "res://assets/textures/general/peat/forest_ground_06_peat_2k.png"
+# The peat strip table's rows, one a field slot (`get_peat_field_overlay_strip_table`).
+const PEAT_STRIP_ROWS := 256
+const WorkAreaMask := preload("res://scripts/renderers/terrain_work_area_mask.gd")
 const TERRAIN_ROCK_SLOPE_START := 0.15
 const TERRAIN_ROCK_SLOPE_END := 0.34
 const TERRAIN_RELIEF_START_M := 2.0
@@ -174,12 +175,15 @@ var _mask_layer_size := Vector2i.ZERO
 var patch_span_m: float = 1.0
 var overlay_texture: ImageTexture
 var overlay_image: Image
-var coal_pit_texture: ImageTexture
-var coal_pit_image: Image
-var coal_pit_overlay_world_bounds: Vector4 = Vector4.ZERO
-var field_overlay_texture: ImageTexture
-var field_overlay_image: Image
-var field_overlay_world_bounds: Vector4 = Vector4.ZERO
+# The drawn work areas (docs/terrain.md, "Cliffs, coal pits, retaining walls").
+var coal_pit_mask := WorkAreaMask.new(&"get_coal_pit_overlay", Image.FORMAT_L8,
+	&"coal_pit_texture", &"coal_pit_overlay_world_bounds")
+var grain_field_mask := WorkAreaMask.new(&"get_agriculture_field_overlay", Image.FORMAT_L8,
+	&"field_overlay_texture", &"field_overlay_world_bounds")
+var peat_field_mask := WorkAreaMask.new(&"get_peat_field_overlay", Image.FORMAT_RG8,
+	&"peat_field_texture", &"peat_field_world_bounds")
+# The peat fields' strip frames, a row a slot of their mask; null until a field is drawn.
+var peat_strip_table: ImageTexture
 var empty_water_texture: ImageTexture
 # The backdrop's cell mesh and block materials (`TERRAIN-41` D2), handed to the StreamNode.
 var _backdrop := TerrainBackdrop.new()
@@ -187,6 +191,7 @@ var grass_albedo_texture: Texture2D
 var grass_height_texture: Texture2D
 var coal_albedo_texture: Texture2D
 var grain_albedo_texture: Texture2D
+var peat_ground_texture: Texture2D
 var patches: Dictionary = {}
 var resident_patch_lookup: Dictionary = {}
 var patch_payload_requested: Dictionary = {}
@@ -244,10 +249,7 @@ var water_texture_sync_background: Array[Vector2i] = []
 var water_texture_sync_lookup: Dictionary = {}
 var cached_overlay_mode: int = -1
 var cached_overlay_day: int = -1
-var cached_coal_pit_overlay_revision: int = -1
-var cached_field_overlay_revision: int = -1
-var coal_pit_overlay_dirty: bool = true
-var field_overlay_dirty: bool = true
+var cached_peat_day: int = -1
 var border_loop_positions: PackedVector3Array = PackedVector3Array()
 var border_revision: int = 0
 var border_skirt_instance: MeshInstance3D
@@ -374,8 +376,9 @@ func rebuild_from_simulation_state() -> void:
 		graded_tiles = null
 	_prewarm_regular_terrain_mesh_variants()
 	_ensure_overlay_texture()
-	_ensure_coal_pit_texture()
-	_ensure_field_overlay_texture()
+	for mask: WorkAreaMask in [coal_pit_mask, grain_field_mask, peat_field_mask]:
+		mask.dirty = true
+	_refresh_work_area_masks()
 	_ensure_empty_water_texture()
 	_ensure_grass_textures()
 	_ensure_border_visuals()
@@ -389,22 +392,12 @@ func rebuild_from_simulation_state() -> void:
 	# The streaming core hands the terrain's resident entries to the graded book from here on.
 	graded_tiles.attach_stream(_stream)
 	mark_overlay_dirty()
-	_refresh_overlay_texture(int(simulation_node.get_current_day()))
-	var coal_pit_updated := _update_coal_pit_texture()
-	if coal_pit_updated:
-		_apply_coal_pit_texture()
-	var field_updated := _update_field_overlay_texture()
-	if field_updated:
-		_apply_field_overlay_texture()
+	var current_day := int(simulation_node.get_current_day())
+	_refresh_overlay_texture(current_day)
+	_refresh_peat_day(current_day)
 	_rebuild_border_skirt()
 	_queue_all_water_patch_texture_syncs()
 	_process_water_patch_texture_sync_queue(PATCH_WATER_TEXTURE_SYNC_BUDGET_PER_FRAME)
-	cached_coal_pit_overlay_revision = (
-		int(simulation_node.get_coal_pit_overlay_revision()) if coal_pit_updated else -1
-	)
-	cached_field_overlay_revision = (
-		int(simulation_node.get_agriculture_field_overlay_revision()) if field_updated else -1
-	)
 	if _terrain_debug_enabled:
 		_terrain_debug_log(
 			"renderer ready patch_grid=%dx%d patch_span=%.1fm chunk_span=%.1fm force_full_world=%s force_lod1=%s visual=%d"
@@ -480,25 +473,10 @@ func _process(delta: float) -> void:
 	)
 	water_sync_elapsed_ms = float(Time.get_ticks_usec() - water_sync_start_us) / 1000.0
 
-	_refresh_overlay_texture(int(simulation_node.get_current_day()))
-	var coal_pit_revision := int(simulation_node.get_coal_pit_overlay_revision())
-	if (
-		coal_pit_texture == null
-		or coal_pit_overlay_dirty
-		or coal_pit_revision != cached_coal_pit_overlay_revision
-	):
-		if _update_coal_pit_texture():
-			_apply_coal_pit_texture()
-			cached_coal_pit_overlay_revision = coal_pit_revision
-	var field_revision := int(simulation_node.get_agriculture_field_overlay_revision())
-	if (
-		field_overlay_texture == null
-		or field_overlay_dirty
-		or field_revision != cached_field_overlay_revision
-	):
-		if _update_field_overlay_texture():
-			_apply_field_overlay_texture()
-			cached_field_overlay_revision = field_revision
+	var current_day := int(simulation_node.get_current_day())
+	_refresh_overlay_texture(current_day)
+	_refresh_peat_day(current_day)
+	_refresh_work_area_masks()
 
 	if graded_tiles != null:
 		_process_graded_tiles()
@@ -1008,15 +986,13 @@ func _create_patch(key: Vector2i, initial_lod_step: int, allow_async: bool = tru
 	_apply_patch_masks(key, material, _terrain_patch_mask_image(patch_data), texture_width, texture_height)
 	var masks_us := Time.get_ticks_usec() if _build_perf else 0
 	material.set_shader_parameter("overlay_texture", overlay_texture)
-	material.set_shader_parameter("coal_pit_texture", coal_pit_texture)
-	material.set_shader_parameter("coal_pit_overlay_world_bounds", coal_pit_overlay_world_bounds)
-	material.set_shader_parameter("field_overlay_texture", field_overlay_texture)
-	material.set_shader_parameter("field_overlay_world_bounds", field_overlay_world_bounds)
+	_bind_work_areas(material)
 	material.set_shader_parameter("watermap", empty_water_texture)
 	material.set_shader_parameter("terrain_grass_albedo", grass_albedo_texture)
 	material.set_shader_parameter("terrain_grass_height", grass_height_texture)
 	material.set_shader_parameter("terrain_coal_albedo", coal_albedo_texture)
 	material.set_shader_parameter("terrain_grain_albedo", grain_albedo_texture)
+	material.set_shader_parameter("peat_ground_texture", peat_ground_texture)
 	material.set_shader_parameter("overlay_mode", overlay_mode)
 	material.set_shader_parameter("world_size", terrain_world_size)
 	material.set_shader_parameter("terrain_debug_patch_key", Vector2(key.x, key.y))
@@ -1703,14 +1679,12 @@ func _configure_backdrop_material(material: ShaderMaterial) -> void:
 	_apply_constant_patch_parameters(material)
 	material.set_shader_parameter("overlay_texture", overlay_texture)
 	material.set_shader_parameter("overlay_mode", overlay_mode)
-	material.set_shader_parameter("coal_pit_texture", coal_pit_texture)
-	material.set_shader_parameter("coal_pit_overlay_world_bounds", coal_pit_overlay_world_bounds)
-	material.set_shader_parameter("field_overlay_texture", field_overlay_texture)
-	material.set_shader_parameter("field_overlay_world_bounds", field_overlay_world_bounds)
+	_bind_work_areas(material)
 	material.set_shader_parameter("terrain_grass_albedo", grass_albedo_texture)
 	material.set_shader_parameter("terrain_grass_height", grass_height_texture)
 	material.set_shader_parameter("terrain_coal_albedo", coal_albedo_texture)
 	material.set_shader_parameter("terrain_grain_albedo", grain_albedo_texture)
+	material.set_shader_parameter("peat_ground_texture", peat_ground_texture)
 	material.set_shader_parameter("world_size", terrain_world_size)
 	material.set_shader_parameter(
 		"scene_shadow_max_distance_m", SceneLightingConfig.shadow_max_distance_m()
@@ -2624,38 +2598,6 @@ func _ensure_overlay_texture() -> bool:
 	overlay_texture = texture
 	return true
 
-func _ensure_coal_pit_texture() -> bool:
-	var dims: Vector2 = simulation_node.get_coal_pit_overlay_size()
-	var width := int(dims.x)
-	var height := int(dims.y)
-	if width <= 0 or height <= 0:
-		coal_pit_image = null
-		coal_pit_texture = null
-		return false
-	if (
-		coal_pit_image != null
-		and coal_pit_texture != null
-		and coal_pit_image.get_width() == width
-		and coal_pit_image.get_height() == height
-	):
-		return true
-
-	var image := Image.create(width, height, false, Image.FORMAT_L8)
-	if image == null or image.is_empty():
-		coal_pit_image = null
-		coal_pit_texture = null
-		return false
-	image.fill(Color(0.0, 0.0, 0.0, 0.0))
-	var texture := ImageTexture.create_from_image(image)
-	if texture == null:
-		coal_pit_image = null
-		coal_pit_texture = null
-		return false
-	coal_pit_image = image
-	coal_pit_texture = texture
-	coal_pit_overlay_dirty = true
-	return true
-
 func _update_overlay_texture() -> bool:
 	if not _ensure_overlay_texture():
 		return false
@@ -2680,79 +2622,52 @@ func _update_overlay_texture() -> bool:
 	overlay_texture.update(overlay_image)
 	return true
 
-func _update_coal_pit_texture() -> bool:
-	if not _ensure_coal_pit_texture():
-		return false
-	var width := coal_pit_image.get_width()
-	var height := coal_pit_image.get_height()
-	coal_pit_overlay_world_bounds = (
-		simulation_node.get_coal_pit_overlay_world_bounds()
-		if simulation_node.has_method("get_coal_pit_overlay_world_bounds")
-		else Vector4.ZERO
-	)
-	var overlay_bytes: PackedByteArray = simulation_node.get_coal_pit_overlay_data()
-	if overlay_bytes.is_empty():
-		coal_pit_image.fill(Color(0.0, 0.0, 0.0, 0.0))
+# Takes the work area masks whose sites changed and binds them everywhere; two revision reads and
+# compares a frame otherwise. Pits and peat fields share the extractors' revision.
+func _refresh_work_area_masks() -> void:
+	var extractors := int(simulation_node.get_coal_pit_overlay_revision())
+	var pits: bool = coal_pit_mask.refresh(simulation_node, extractors)
+	var peat: bool = peat_field_mask.refresh(simulation_node, extractors)
+	if peat:
+		_update_peat_strip_table()
+	var fields: bool = grain_field_mask.refresh(
+		simulation_node, int(simulation_node.get_agriculture_field_overlay_revision()))
+	if pits or peat or fields:
+		_rebind_work_areas()
+
+func _rebind_work_areas() -> void:
+	for key in patches.keys():
+		_bind_work_areas(patches[key]["material"])
+	for material in _backdrop.materials:
+		_bind_work_areas(material)
+
+# A render-only grain field (the idle frame benchmark's), shown until a real field changes.
+func show_grain_field(texture: ImageTexture, bounds: Vector4) -> void:
+	grain_field_mask.texture = texture
+	grain_field_mask.world_bounds = bounds
+	_rebind_work_areas()
+
+func _bind_work_areas(material: ShaderMaterial) -> void:
+	coal_pit_mask.bind(material)
+	grain_field_mask.bind(material)
+	peat_field_mask.bind(material)
+	material.set_shader_parameter("peat_strip_table", peat_strip_table)
+
+func _update_peat_strip_table() -> void:
+	var rows: PackedFloat32Array = simulation_node.get_peat_field_overlay_strip_table()
+	var image := Image.create_from_data(
+		PEAT_STRIP_ROWS, 1, false, Image.FORMAT_RGBAF, rows.to_byte_array())
+	if peat_strip_table == null:
+		peat_strip_table = ImageTexture.create_from_image(image)
 	else:
-		if overlay_bytes.size() != width * height:
-			return false
-		coal_pit_image.set_data(width, height, false, Image.FORMAT_L8, overlay_bytes)
-	coal_pit_texture.update(coal_pit_image)
-	coal_pit_overlay_dirty = false
-	return true
+		peat_strip_table.update(image)
 
-func _ensure_field_overlay_texture() -> bool:
-	var dims: Vector2 = simulation_node.get_agriculture_field_overlay_size()
-	var width := int(dims.x)
-	var height := int(dims.y)
-	if width <= 0 or height <= 0:
-		field_overlay_image = null
-		field_overlay_texture = null
-		return false
-	if (
-		field_overlay_image != null
-		and field_overlay_texture != null
-		and field_overlay_image.get_width() == width
-		and field_overlay_image.get_height() == height
-	):
-		return true
-
-	var image := Image.create(width, height, false, Image.FORMAT_L8)
-	if image == null or image.is_empty():
-		field_overlay_image = null
-		field_overlay_texture = null
-		return false
-	image.fill(Color(0.0, 0.0, 0.0, 0.0))
-	var texture := ImageTexture.create_from_image(image)
-	if texture == null:
-		field_overlay_image = null
-		field_overlay_texture = null
-		return false
-	field_overlay_image = image
-	field_overlay_texture = texture
-	field_overlay_dirty = true
-	return true
-
-func _update_field_overlay_texture() -> bool:
-	if not _ensure_field_overlay_texture():
-		return false
-	var width := field_overlay_image.get_width()
-	var height := field_overlay_image.get_height()
-	field_overlay_world_bounds = (
-		simulation_node.get_agriculture_field_overlay_world_bounds()
-		if simulation_node.has_method("get_agriculture_field_overlay_world_bounds")
-		else Vector4.ZERO
-	)
-	var overlay_bytes: PackedByteArray = simulation_node.get_agriculture_field_overlay_data()
-	if overlay_bytes.is_empty():
-		field_overlay_image.fill(Color(0.0, 0.0, 0.0, 0.0))
-	else:
-		if overlay_bytes.size() != width * height:
-			return false
-		field_overlay_image.set_data(width, height, false, Image.FORMAT_L8, overlay_bytes)
-	field_overlay_texture.update(field_overlay_image)
-	field_overlay_dirty = false
-	return true
+# The peat strips show another state each game day (terrain_peat.gdshaderinc).
+func _refresh_peat_day(current_day: int) -> void:
+	if current_day == cached_peat_day:
+		return
+	cached_peat_day = current_day
+	RenderingServer.global_shader_parameter_set(&"peat_game_day", current_day)
 
 func _refresh_overlay_texture(current_day: int) -> void:
 	# The three environmental fields change at daily settlement; resource deposits use explicit invalidation.
@@ -2775,10 +2690,10 @@ func mark_overlay_dirty() -> void:
 	cached_overlay_mode = -1
 
 func mark_coal_pit_overlay_dirty() -> void:
-	coal_pit_overlay_dirty = true
+	coal_pit_mask.dirty = true
 
 func mark_field_overlay_dirty() -> void:
-	field_overlay_dirty = true
+	grain_field_mask.dirty = true
 
 func _apply_overlay_mode() -> void:
 	if graded_tiles != null:
@@ -2791,24 +2706,6 @@ func _apply_overlay_mode() -> void:
 	for material in _backdrop.materials:
 		material.set_shader_parameter("overlay_mode", overlay_mode)
 		material.set_shader_parameter("overlay_texture", overlay_texture)
-
-func _apply_coal_pit_texture() -> void:
-	for key in patches.keys():
-		var material: ShaderMaterial = patches[key]["material"]
-		material.set_shader_parameter("coal_pit_texture", coal_pit_texture)
-		material.set_shader_parameter("coal_pit_overlay_world_bounds", coal_pit_overlay_world_bounds)
-	for material in _backdrop.materials:
-		material.set_shader_parameter("coal_pit_texture", coal_pit_texture)
-		material.set_shader_parameter("coal_pit_overlay_world_bounds", coal_pit_overlay_world_bounds)
-
-func _apply_field_overlay_texture() -> void:
-	for key in patches.keys():
-		var material: ShaderMaterial = patches[key]["material"]
-		material.set_shader_parameter("field_overlay_texture", field_overlay_texture)
-		material.set_shader_parameter("field_overlay_world_bounds", field_overlay_world_bounds)
-	for material in _backdrop.materials:
-		material.set_shader_parameter("field_overlay_texture", field_overlay_texture)
-		material.set_shader_parameter("field_overlay_world_bounds", field_overlay_world_bounds)
 
 func _ensure_empty_water_texture() -> void:
 	if empty_water_texture != null:
@@ -2826,6 +2723,8 @@ func _ensure_grass_textures() -> void:
 		coal_albedo_texture = WorldMaterials.load_texture_or_solid(TERRAIN_COAL_ALBEDO_PATH, Color(0.04, 0.04, 0.04, 1.0))
 	if grain_albedo_texture == null:
 		grain_albedo_texture = WorldMaterials.load_texture_or_solid(TERRAIN_GRAIN_ALBEDO_PATH, FIELD_OVERLAY_FALLBACK_COLOR)
+	if peat_ground_texture == null:
+		peat_ground_texture = WorldMaterials.load_texture_or_solid(TERRAIN_PEAT_GROUND_PATH, Color(0.5, 0.5, 0.5, 1.0))
 
 func _bind_empty_water_texture(patch: Dictionary, material: ShaderMaterial) -> void:
 	_graded_material_changed(patch.get("key"))

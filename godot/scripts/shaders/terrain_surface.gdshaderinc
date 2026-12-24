@@ -213,6 +213,7 @@ vec2 watermap_centered_uv(vec2 patch_uv) {
 }
 
 #include "res://scripts/shaders/terrain_grain.gdshaderinc"
+#include "res://scripts/shaders/terrain_peat.gdshaderinc"
 
 float sample_world_height(vec2 uv) {
 	vec2 clamped_uv = clamp(uv, vec2(0.0), vec2(1.0));
@@ -1112,10 +1113,14 @@ void fragment() {
 					color = mix(color, grain_albedo, field_mask * terrain_field_strength);
 				}
 			}
+			// A bounds test outside the peat fields' rectangle, one mask read inside it. The peat's
+			// own reads take the gradients formed above, so no other lane of the quad needs it.
+			PeatGround peat = peat_ground(var_world_pos.xz, across, along);
+			color = mix(color, peat.albedo, peat.share);
 			// Wind waves rolling over the grass and grain; the forest floor is sheltered and the
-			// coal pit bare.
+			// coal pit and the peat field bare.
 			color *= mix(grass_wind_sheen(var_world_pos.xz, length(fwidth(var_world_pos.xz)),
-				field_mask, floor_cover), 1.0, coal_pit_mask);
+				field_mask, floor_cover), 1.0, max(coal_pit_mask, peat.share));
 			float hillshade = hillshade_mask(normal);
 			color = mix(color, cliff_face_color, cliff_face * cliff_face_strength);
 			vec3 hillshade_tint = mix(hillshade_shadow_tint, hillshade_light_tint, hillshade);
@@ -1183,6 +1188,7 @@ void fragment() {
 			color = mix(color, vec3(dot(color, vec3(0.2126, 0.7152, 0.0722))), scene_ambient_desaturation);
 			// Wet before the ambient floor is emitted from it, so rain darkens both.
 			float ground_roughness = mix(mix(0.96, 0.76, rock_mask), 0.90, cliff_face * 0.70);
+			ground_roughness = mix(ground_roughness, peat.roughness, peat.share);
 			weather_wet_surface(weather_wetness((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).y), 1.0,
 				color, ground_roughness);
 			ALBEDO = color;
@@ -1190,6 +1196,7 @@ void fragment() {
 				* scene_ambient_light.rgb;
 			ROUGHNESS = ground_roughness;
 			SPECULAR = 0.08;
+			turf_tilt = mix(turf_tilt, peat.tilt, peat.share);
 			// light() reads the turf's lean, so the sun rakes it.
 			NORMAL = normalize(NORMAL + (VIEW_MATRIX * vec4(turf_tilt.x, 0.0, turf_tilt.y, 0.0)).xyz);
 #ifdef TERRAIN_BACKDROP
