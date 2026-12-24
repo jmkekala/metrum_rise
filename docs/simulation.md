@@ -941,8 +941,8 @@ handle slot over the hour's slots and published at its last slot for the next ho
 [request queues](#request-queues).
 
 - **Household destinations** (`households/destinations.rs`, after the demand snapshot): the
-  stores selling household supplies and the service stores hosting visits, in buckets by foot
-  and car component and 512 m chunk. Restock and visit requests resolve each handle and check
+  stores selling household supplies and, per visited service (`ECON-67`), the service stores
+  hosting visits, in buckets by foot and car component and 512 m chunk. Restock and visit requests resolve each handle and check
   the store again (sold out, closed), so only eligibility lags; a store restocked since its
   chunk waits for the next sweep. A store that left or sold out since its chunk counts against
   its own cap, the size of the live inspection cap, so a scan inspects at most 384 live stores

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Representative personal-service visit tests.
+//! Representative service visit tests.
 
 use super::support::*;
 use super::*;
@@ -368,6 +368,173 @@ fn personal_service_visitor_returns_home_on_next_household_pass() {
 
     assert_eq!(agents.planned_target_building[visitor], 0);
     assert_eq!(agents.planned_activity[visitor], ACTIVITY_HOME);
+}
+
+// `ECON-67`: 10,000 visits drawn by the homes of each level, on a catalog whose second visited
+// service (`leisure`, 0.2 a resident a day beside 0.1) is bought from level 2 on.
+#[test]
+fn a_homes_level_and_the_rates_decide_which_service_its_visits_go_to() {
+    use crate::simulation::core::scheduler::SLOTS_PER_HOUR;
+    use crate::simulation::economy::definitions::{TestEconomy, stand_on_test_economy};
+    const HOMES: usize = 1_000;
+    const MEMBERS: u16 = 4;
+    const VISITS: usize = 10_000;
+    stand_on_test_economy(TestEconomy::LeisureTown);
+    let catalog = load_runtime_economy_catalog().unwrap();
+    let mut allocator = BuildingAllocator::new();
+    let asset = register_test_asset(&mut allocator, "test", "draw_home", ZoneClass::Residential);
+    let mut households = HouseholdSystem::new();
+    for home in 0..HOMES {
+        allocator
+            .buildings
+            .push(make_building(home as f32, ZoneType::Residential, &asset, 0.0));
+        households
+            .households
+            .push(make_household(home, MEMBERS, 10.0, 10.0));
+    }
+    households.handles.register_appended(HOMES);
+    for (level, rates) in [(1, [0.1, 0.0]), (2, [0.1, 0.2]), (3, [0.1, 0.2])] {
+        for home in &mut allocator.buildings {
+            home.level = level;
+        }
+        let mut visits = [0_usize; 2];
+        let mut household_hours = 0_usize;
+        'hours: for hour in 0.. {
+            let slot = hour * SLOTS_PER_HOUR + 7;
+            for household in 0..HOMES {
+                household_hours += 1;
+                households.request_service_visit(household, slot, &catalog, &allocator);
+                let Some((queued, handle)) = households.visit_requests.pop() else {
+                    continue;
+                };
+                assert_eq!((queued, households.handles.resolve(handle)), (slot, Some(household)));
+                let service = super::super::service_visits::requested_service(
+                    queued,
+                    household,
+                    &households.households[household],
+                    &catalog,
+                    &allocator,
+                );
+                visits[service.expect("a drawn visit has a service")] += 1;
+                if visits.iter().sum::<usize>() == VISITS {
+                    break 'hours;
+                }
+            }
+        }
+        let rate: f64 = rates.iter().sum();
+        let near = |got: f64, expected: f64| (got - expected).abs() <= 0.05 * expected;
+        let drawn = household_hours as f64 * f64::from(MEMBERS) * rate / 24.0;
+        assert!(near(VISITS as f64, drawn), "level {level}: {drawn} visits expected");
+        for (service, got) in visits.into_iter().enumerate() {
+            let expected = VISITS as f64 * rates[service] / rate;
+            assert!(near(got as f64, expected), "level {level}: {visits:?}");
+        }
+    }
+}
+
+// The same catalog on a street with a barber and a leisure shop: each visitor goes to the store
+// of the service its household drew, only the level 2 home's to the leisure shop, and comes
+// home from either. Without a leisure shop in the hour's front its visits are not queued.
+#[test]
+fn a_visitor_goes_to_a_store_of_the_service_its_household_drew() {
+    use crate::simulation::core::scheduler::SLOTS_PER_HOUR;
+    use crate::simulation::economy::definitions::{TestEconomy, stand_on_test_economy};
+    stand_on_test_economy(TestEconomy::LeisureTown);
+    let catalog = load_runtime_economy_catalog().unwrap();
+    let mut allocator = BuildingAllocator::new();
+    let home = register_test_asset(&mut allocator, "test", "street_home", ZoneClass::Residential);
+    for (x, level) in [(0.0, 1), (10.0, 2)] {
+        let mut building = make_building(x, ZoneType::Residential, &home, 0.0);
+        building.level = level;
+        allocator.buildings.push(building);
+    }
+    // Buildings 2 and 3 sell the visited services 0 and 1.
+    for (x, profile) in [(30.0, "personal_service_small"), (60.0, "leisure_shop")] {
+        let asset =
+            register_test_commercial_asset_with_profile(&mut allocator, "test", profile, profile);
+        let mut store = make_building(x, ZoneType::Commercial, &asset, 0.0);
+        store.economy_profile_runtime_id = catalog.profile_for_id(profile).unwrap().runtime_id;
+        store.worker_count = 1;
+        store.commercial_activity_floor_scale = 1.0;
+        allocator.buildings.push(store);
+    }
+    let (graph, network) = simple_work_graph();
+    allocator.rebuild_zone_index();
+    allocator.rebuild_entrance_cache(&graph, &network.lane_system);
+
+    let mut households = HouseholdSystem::new();
+    let mut agents = AgentSystem::new();
+    for household in 0..2 {
+        // Enough members to draw a visit every hour.
+        households
+            .households
+            .push(make_household(household, 1_000, 10.0, 10.0));
+        let visitor = agents.spawn_housed_agent(household, 0.0, 0.0);
+        agents.assign_household_id(visitor, household);
+    }
+    let mut targets = [[0; 2]; 2];
+    for hour in 0..48 {
+        for agent in 0..2 {
+            agents.planned_target_building[agent] = usize::MAX;
+            agents.planned_activity[agent] = ACTIVITY_HOME;
+        }
+        households.run_visible_service_visits_for_test(
+            &mut agents,
+            &mut allocator,
+            &network,
+            &graph,
+            hour,
+        );
+        for agent in 0..2 {
+            let service = super::super::service_visits::requested_service(
+                u64::from(hour) * SLOTS_PER_HOUR,
+                agent,
+                &households.households[agent],
+                &catalog,
+                &allocator,
+            )
+            .unwrap();
+            assert_eq!(agents.planned_target_building[agent], 2 + service, "hour {hour}");
+            targets[agent][service] += 1;
+        }
+    }
+    assert_eq!(targets[0], [48, 0]);
+    assert!(targets[1][0] > 0 && targets[1][1] > targets[1][0], "{targets:?}");
+    // A front list per kind: no grocery, a barber, a leisure shop.
+    let (_, front) = households.destinations.saved().front.unwrap();
+    assert_eq!(front.iter().map(Vec::len).collect::<Vec<_>>(), [0, 1, 1]);
+
+    // Either visit ends with the visitor's way home.
+    for store in [2, 3] {
+        arrive_agent_at_building(&mut agents, 1, store, ACTIVITY_SHOPPING);
+        assert!(!households.end_service_visit(1, &mut agents, &allocator));
+        assert_eq!(agents.planned_target_building[1], 1);
+        assert_eq!(agents.planned_activity[1], ACTIVITY_HOME);
+    }
+
+    // The leisure shop closes: once the hour's front lacks it, only barber visits queue.
+    allocator.buildings[3].broken = true;
+    arrive_agent_at_building(&mut agents, 1, 1, ACTIVITY_HOME);
+    let mut queued = [0; 2];
+    for hour in 48..96_u32 {
+        let slot = u64::from(hour) * SLOTS_PER_HOUR;
+        let front =
+            households.destination_front(slot, &mut allocator, &network, &graph, &catalog, None);
+        households.destinations.restore_front(front);
+        households.request_service_visit(1, slot, &catalog, &allocator);
+        let service = super::super::service_visits::requested_service(
+            slot,
+            1,
+            &households.households[1],
+            &catalog,
+            &allocator,
+        )
+        .unwrap();
+        let taken = households.visit_requests.pop().is_some();
+        assert_eq!(taken, service == 0, "hour {hour}");
+        queued[service] += 1;
+    }
+    assert!(queued.iter().all(|&count| count > 0), "{queued:?}");
 }
 
 #[test]

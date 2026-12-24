@@ -273,7 +273,9 @@ values.
 
 Resource `runtime_id`s are explicit, contiguous from 1 and persisted in saves: append new IDs and
 never renumber. Profile runtime IDs are append-only by authored order. Import-only resources may
-declare `import_unit_price_currency` until a producing profile owns their price.
+declare `import_unit_price_currency` until a producing profile owns their price. A service that
+residents are seen visiting states `visits = true` ([visits](#services), `ECON-67`); the flag on a
+resource that is not a service fails the load.
 
 ### Resource units and freight payload
 
@@ -786,10 +788,26 @@ moves nothing. One comparison, no household state:
 
 A service store's active worker slots follow its own funded census activity: the share of output
 its reachable, affordable households reserved. There is no inventory, freight, VAT or
-liquidation for services. Personal services also schedule capped representative visits for
-visible city life (`households/service_visits.rs`); these never change accounting. A visit goes
-to the quickest hosting store in the visitor's mode by the same scan as the restock's (`ECON-22`
-part S step 2, its own eight kept, no claimer).
+liquidation for services.
+
+**Visible visits (`households/service_visits.rs`).** Services whose resource states `visits = true`
+also schedule capped representative visits for visible city life; these never change accounting.
+Shipped: `personal_services` alone.
+- **Draw** (`ECON-67`, 2026-12-24). At its hourly phase a household draws one visit at the summed
+  rate of the visited services its home's level buys, by a stable hash of household, home and
+  hour. Other bits of the same hash pick the service, each in proportion to its rate. With one
+  visited service every draw is as before the flag.
+- **Queue.** At most 64 requests wait and 64 are served an hour, for all visited services
+  together. A request whose service has no store in the hour's front is not queued. A request does
+  not name its service: when served, the slot it was queued in gives the same draw again, among
+  what the home buys by then.
+- **Store.** The hour's destination front has one list of stores per visited service. The visit
+  goes to the quickest hosting store of its service in the visitor's mode by the same scan as the
+  restock's (`ECON-22` part S step 2, its own eight kept, no claimer).
+- **Cost.** O(visited services) a household-hour, no allocation; the rates are compiled with the
+  catalog. The destination sweep tests each building once per visited service.
+- **Saved** (format 144): `household_destinations.kind` is 0 for a grocery store, else the runtime
+  id of the visited service.
 
 ### Household housing affordability, relocation, and eviction
 

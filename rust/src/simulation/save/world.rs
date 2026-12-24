@@ -611,14 +611,19 @@ pub(super) fn save_world(
 // The visit credit, the shopper departure leveler, the household destination roll, the job
 // board and the queued job searches (`SIM-02-J`), for a game whose road components are of CCH
 // build `layout`, `None` while a road change waits for the next rebuild. The destination front's
-// entries are buffer 0 and the sweep's buffer 1, each kind (0 stores, 1 service stores) in its
-// own order.
+// entries are buffer 0 and the sweep's buffer 1, each kind in its own order: 0 the stores, else
+// the runtime id of the visited service its service stores sell (`ECON-67`).
 pub(super) fn save_household_queue_state(
     tx: &Transaction,
     households: &HouseholdSystem,
     layout: Option<u32>,
 ) -> SaveLoadResult<()> {
     let roll = households.destinations.saved_for(layout);
+    let catalog = load_runtime_economy_catalog().map_err(SaveLoadError::custom)?;
+    let services = catalog.visited_services().iter();
+    let kinds: Vec<_> = std::iter::once(0)
+        .chain(services.map(|service| i64::from(service.resource)))
+        .collect();
     let (sweep_handles, sweep_hour, sweep_next_chunk) = match &roll.sweep {
         Some(sweep) => (
             u64_to_i64(sweep.building_handles)?,
@@ -701,13 +706,13 @@ pub(super) fn save_household_queue_state(
         let Some(entries) = entries else {
             continue;
         };
-        for (kind, entries) in entries.iter().enumerate() {
+        for (&kind, entries) in kinds.iter().zip(entries) {
             for (position, (building, x, y, (foot, foot_count), (car, car_count), parking_car)) in
                 entries.iter().enumerate()
             {
                 stmt.execute(params![
                     buffer,
-                    usize_to_i64(kind)?,
+                    kind,
                     usize_to_i64(position)?,
                     i64::from((*building >> 32) as u32),
                     i64::from(*building as u32),
@@ -739,7 +744,7 @@ type QueueStateRow = (
     (i64, i64, i64, i64),
 );
 
-fn load_household_queue_state(
+pub(super) fn load_household_queue_state(
     conn: &Connection,
     households: &mut HouseholdSystem,
 ) -> SaveLoadResult<()> {
@@ -824,18 +829,33 @@ fn load_household_queue_state(
     let counts = unpack_u16_blob(&counts, LEVELER_MINUTES)?;
     households.shopper_departures = MinuteLeveler::restore(i64_to_u64(first_minute)?, &counts)
         .ok_or_else(|| SaveLoadError::custom("invalid shopper departure counts"))?;
-    let mut buffers: [[Vec<SavedDestination>; 2]; 2] = Default::default();
+    let catalog = load_runtime_economy_catalog().map_err(SaveLoadError::custom)?;
+    let services = catalog.visited_services();
+    let mut buffers: [Vec<Vec<SavedDestination>>; 2] =
+        std::array::from_fn(|_| vec![Vec::new(); 1 + services.len()]);
     let mut stmt = conn.prepare("SELECT buffer, kind, building_slot, building_generation, chunk_x, chunk_y, foot_count, foot_a, foot_b, car_count, car_a, car_b, parking_components FROM household_destinations ORDER BY buffer, kind, position")?;
     let mut rows = stmt.query([])?;
     let chunk = |value: i64| {
         i32::try_from(value).map_err(|_| SaveLoadError::custom("destination chunk out of range"))
     };
     while let Some(row) = rows.next()? {
+        let invalid = || SaveLoadError::custom("invalid household destination buffer");
+        let kind = u16::try_from(row.get::<_, i64>(1)?).map_err(|_| invalid())?;
+        let position = match kind {
+            0 => 0,
+            _ => match services.iter().position(|service| service.resource == kind) {
+                Some(position) => 1 + position,
+                // A service the catalog no longer has residents visit.
+                None if catalog.resource_measure(kind).is_some() => continue,
+                None => return Err(invalid()),
+            },
+        };
         let entries = usize::try_from(row.get::<_, i64>(0)?)
             .ok()
-            .zip(usize::try_from(row.get::<_, i64>(1)?).ok())
-            .and_then(|(buffer, kind)| buffers.get_mut(buffer)?.get_mut(kind))
-            .ok_or_else(|| SaveLoadError::custom("invalid household destination buffer"))?;
+            .and_then(|buffer| buffers.get_mut(buffer))
+            .ok_or_else(invalid)?
+            .get_mut(position)
+            .ok_or_else(invalid)?;
         entries.push((
             u64::from(i64_to_u32(row.get(2)?)?) << 32 | u64::from(i64_to_u32(row.get(3)?)?),
             chunk(row.get(4)?)?,
@@ -852,7 +872,7 @@ fn load_household_queue_state(
         ));
     }
     let [front, back] = buffers;
-    let has_entries = |entries: &[Vec<SavedDestination>; 2]| entries.iter().any(|e| !e.is_empty());
+    let has_entries = |entries: &[Vec<SavedDestination>]| entries.iter().any(|e| !e.is_empty());
     if (front_hour == NONE_REF && has_entries(&front))
         || (sweep_handles == NONE_REF && has_entries(&back))
     {

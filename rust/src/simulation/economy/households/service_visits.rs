@@ -2,15 +2,19 @@
 
 //! Sampled visible service visits layered over aggregate commercial service demand.
 //!
-//! A household's hourly phase draws whether it visits that hour and queues the visit; the
+//! Residents visit the services whose resource states `visits = true` (`ECON-67`). A household's
+//! hourly phase draws, at the summed rate of those its home's level buys, whether it visits that
+//! hour, and queues the visit; the same hash picks the service in proportion to the rates. The
 //! `visit requests` queue serves them oldest first at `VISIBLE_SERVICE_VISITS_PER_HOUR`, the
-//! cap the hourly pass applied, against the hour's destination front (`SIM-02-J`).
+//! cap the hourly pass applied, against the service's destination front of the hour
+//! (`SIM-02-J`).
 
 use std::sync::atomic::AtomicU32;
 
 use super::candidate_visits::CandidateVisits;
 use super::data::{Household, HouseholdSystem};
-use super::destinations::{DestinationIndex, service_hosts_visits};
+use super::destinations::{DestinationIndex, service_hosts_visits, service_kind};
+use super::home_level::home_level_index;
 use super::metrics::OPERATIONAL_HOURS_PER_DAY;
 use super::replenishment::{
     ModeBounds, QuickestScanCounts, QuickestSearch, REPLENISHMENT_FULFILLED,
@@ -37,8 +41,6 @@ use crate::simulation::network::graph::RegionGraph;
 use crate::simulation::network::types::TransitFlags;
 use rayon::prelude::*;
 
-const PERSONAL_SERVICE_RESOURCE_ID: &str = "personal_services";
-const VISIBLE_PERSONAL_SERVICE_VISIT_SAMPLE_RATE: f32 = 1.0;
 /// Visible service visits served an hour, one per 15 slots; also the most that wait.
 pub(crate) const VISIBLE_SERVICE_VISITS_PER_HOUR: u32 = 64;
 const SERVICE_VISIT_SEARCH_CANDIDATES: usize = 8;
@@ -78,7 +80,7 @@ struct ServiceVisitPlan {
     service_building_id: usize,
 }
 
-// The service stores of the hour's destination front (`households/destinations.rs`), read
+// One service's stores in the hour's destination front (`households/destinations.rs`), read
 // through their handles: a store that left or stopped hosting visits is skipped.
 struct ServiceVisitIndex<'a> {
     services: &'a DestinationIndex,
@@ -199,18 +201,12 @@ impl HouseholdSystem {
     ) -> bool {
         let catalog = load_runtime_economy_catalog()
             .unwrap_or_else(|err| panic!("could not load built-in runtime economy catalog: {err}"));
-        let Some(personal_services) =
-            catalog.resource_runtime_id_for_id(PERSONAL_SERVICE_RESOURCE_ID)
-        else {
-            return false;
-        };
         if agent_can_be_returned_from_visible_service_visit(
             agent_idx,
             agents,
             &self.households,
             allocator,
             &catalog,
-            personal_services,
         ) {
             let home_idx = agents.home_building[agent_idx];
             agents.planned_target_building[agent_idx] = home_idx;
@@ -237,26 +233,35 @@ impl HouseholdSystem {
             && !active_household_replenishment_carrier(agent_idx, agents, &self.households)
     }
 
-    /// Queues household `household_id`'s visible service visit at its hourly phase in absolute
-    /// hour `absolute_hour` (`SIM-02-J`) when the hour's sampled draw picks it, unless an hour
-    /// of visits already waits. O(1).
+    /// Queues household `household_id`'s visible service visit at its hourly phase in the
+    /// hour of `slot` (`SIM-02-J`) when the hour's sampled draw picks it, unless an hour of
+    /// visits already waits or the hour's front lists no store of the drawn service. The request
+    /// does not name the service: its slot gives the same draw again when it is served.
+    /// O(visited services).
     pub(super) fn request_service_visit(
         &mut self,
         household_id: usize,
         slot: u64,
-        building_count: usize,
-        visit_rate_per_resident: f32,
+        catalog: &RuntimeEconomyCatalog,
+        allocator: &BuildingAllocator,
     ) {
+        if self.visit_requests.len() >= VISIBLE_SERVICE_VISITS_PER_HOUR as usize {
+            return;
+        }
         let household = &self.households[household_id];
-        if self.visit_requests.len() >= VISIBLE_SERVICE_VISITS_PER_HOUR as usize
-            || !visit_due(
-                household_id,
-                household,
-                building_count,
-                (slot / SLOTS_PER_HOUR) as u32,
-                visit_rate_per_resident,
-            )
-        {
+        let Some(home) = allocator.buildings.get(household.home_building_id) else {
+            return;
+        };
+        let home_class = home_level_index(home.level);
+        let hour = slot / SLOTS_PER_HOUR;
+        let draw = visit_draw(household_id, household, hour);
+        if !visit_due(household, draw, catalog.visit_rate(home_class)) {
+            return;
+        }
+        let Some(service) = drawn_service(catalog, home_class, draw) else {
+            return;
+        };
+        if !self.destinations.lists(hour, service_kind(service)) {
             return;
         }
         self.visit_requests
@@ -286,9 +291,9 @@ impl HouseholdSystem {
     }
 
     /// Takes up to `count` visit requests and sends each household's first member at home to
-    /// the nearest reachable service store of the hour's destination front; the visitor is
-    /// held for its departure. A request whose household left is dropped. Returns the requests
-    /// taken. Each costs its household's members and at most
+    /// the nearest reachable store of its drawn service in the hour's destination front; the
+    /// visitor is held for its departure. A request whose household left is dropped. Returns the
+    /// requests taken. Each costs its household's members and at most
     /// `SERVICE_VISIT_ROUTE_SCAN_CANDIDATES` inspected stores and as many passed over because
     /// they closed, after a front built at once if the hour had none.
     #[allow(clippy::too_many_arguments)]
@@ -306,12 +311,12 @@ impl HouseholdSystem {
         let mut batch = std::mem::take(&mut self.visit_batch);
         batch.clear();
         while taken < count {
-            let Some((_, handle)) = self.visit_requests.pop() else {
+            let Some((queued_slot, handle)) = self.visit_requests.pop() else {
                 break;
             };
             taken += 1;
             if let Some(household_id) = self.handles.resolve(handle) {
-                batch.push(household_id);
+                batch.push((queued_slot, household_id));
             }
         }
         if !batch.is_empty() {
@@ -323,13 +328,13 @@ impl HouseholdSystem {
         taken
     }
 
-    // Plans the visits of `batch`, households in queue order, in parallel, then holds the
-    // visitors whose plans still hold, in that order.
+    // Plans the visits of `batch`, request slots and households in queue order, in parallel, then
+    // holds the visitors whose plans still hold, in that order.
     #[allow(clippy::too_many_arguments)]
     fn plan_and_hold_visits(
         &mut self,
         slot: u64,
-        batch: &[usize],
+        batch: &[(u64, usize)],
         agents: &mut AgentSystem,
         allocator: &mut BuildingAllocator,
         transit_network: &TransitNetwork,
@@ -338,23 +343,15 @@ impl HouseholdSystem {
     ) {
         let catalog = load_runtime_economy_catalog()
             .unwrap_or_else(|err| panic!("could not load built-in runtime economy catalog: {err}"));
-        let Some(personal_services) = personal_services_resource(&catalog) else {
+        if catalog.visited_services().is_empty() {
             return;
-        };
+        }
         agents.register_appended_household_members();
         let front = self.destination_front(slot, allocator, transit_network, graph, &catalog, parking);
-        let service_index = ServiceVisitIndex {
-            services: &front.services,
-            catalog: &catalog,
-            resource_runtime_id: personal_services,
-            walking: self.job_funding.customers.walking_proofs(transit_network),
-        };
-        let bounds = ModeBounds {
-            speeds: self
-                .destination_topology
-                .max_commute_speeds(transit_network, graph),
-            destination_door_offset: front.services.max_door_offset(allocator),
-        };
+        let walking = self.job_funding.customers.walking_proofs(transit_network);
+        let speeds = self
+            .destination_topology
+            .max_commute_speeds(transit_network, graph);
         let mut diagnostics = std::mem::take(&mut self.visit_hour);
         diagnostics.attempts += batch.len() as u32;
         let (foot_components, car_components) = (
@@ -372,7 +369,7 @@ impl HouseholdSystem {
                         crate::simulation::economy::agents::tick::TripQueryScratch::prepare_thread(transit_network, graph);
                         Vec::with_capacity(SERVICE_VISIT_SEARCH_CANDIDATES)
                     },
-                    |candidates, &household_id| {
+                    |candidates, &(queued_slot, household_id)| {
                         let mut diagnostics = ServiceVisitDiagnostics::default();
                         let visitor = first_eligible_shopper(
                             shared_agents,
@@ -382,10 +379,27 @@ impl HouseholdSystem {
                         let plan = if visitor == usize::MAX {
                             diagnostics.failed_no_shopper += 1;
                             None
-                        } else if !service_index.has_any() {
-                            diagnostics.failed_no_service_candidates += 1;
-                            None
-                        } else {
+                        } else if let Some(service_index) = requested_service(
+                            queued_slot,
+                            household_id,
+                            &households[household_id],
+                            &catalog,
+                            shared_allocator,
+                        )
+                        .map(|service| ServiceVisitIndex {
+                            services: &front.services[service],
+                            catalog: &catalog,
+                            resource_runtime_id: catalog.visited_services()[service].resource,
+                            walking,
+                        })
+                        .filter(ServiceVisitIndex::has_any)
+                        {
+                            let bounds = ModeBounds {
+                                speeds,
+                                destination_door_offset: service_index
+                                    .services
+                                    .max_door_offset(shared_allocator),
+                            };
                             plan_visible_service_visit(
                                 household_id,
                                 visitor,
@@ -402,6 +416,9 @@ impl HouseholdSystem {
                                 &mut diagnostics,
                                 parking,
                             )
+                        } else {
+                            diagnostics.failed_no_service_candidates += 1;
+                            None
                         };
                         (plan, diagnostics)
                     },
@@ -479,34 +496,54 @@ fn log_service_visit_diagnostics(queue: &QueueStats, diagnostics: &ServiceVisitD
     );
 }
 
-/// The rate of personal-service visits per resident and day.
-pub(super) fn service_visit_rate(catalog: &RuntimeEconomyCatalog) -> f32 {
-    personal_services_resource(catalog).map_or(0.0, |resource| {
-        service_visit_rate_per_resident(catalog, resource)
-            * VISIBLE_PERSONAL_SERVICE_VISIT_SAMPLE_RATE
-    })
+// Household `household_id`'s visit draw of absolute hour `hour`: a stable hash of household,
+// home and hour. O(1).
+fn visit_draw(household_id: usize, household: &Household, hour: u64) -> u64 {
+    stable_service_visit_hash(
+        household_id as u64,
+        household.home_building_id as u64,
+        u64::from(hour as u32),
+    )
 }
 
-/// The personal-services resource visible visits buy, if the catalog has it.
-pub(super) fn personal_services_resource(
-    catalog: &RuntimeEconomyCatalog,
-) -> Option<ResourceRuntimeId> {
-    catalog.resource_runtime_id_for_id(PERSONAL_SERVICE_RESOURCE_ID)
+// The visited service `draw` picks for a home of `home_class`, by its position in the catalog:
+// each the class buys in proportion to its rate, by bits of the draw that `visit_due` does not
+// read. `None` when the class buys none. O(visited services).
+fn drawn_service(catalog: &RuntimeEconomyCatalog, home_class: usize, draw: u64) -> Option<usize> {
+    let mut left = stable_hash_unit_interval(draw << 24) * catalog.visit_rate(home_class);
+    let mut picked = None;
+    for (position, service) in catalog.visited_services().iter().enumerate() {
+        if service.home_class_min > home_class || service.rate_per_resident <= 0.0 {
+            continue;
+        }
+        picked = Some(position);
+        if left < service.rate_per_resident {
+            break;
+        }
+        left -= service.rate_per_resident;
+    }
+    picked
 }
 
-// Whether household `household_id` draws a visible service visit in absolute hour
-// `absolute_hour`: a housed, stocked household with money and no restock pending, picked with
-// its members' hourly visit probability by a stable hash of household, home and hour. O(1).
-fn visit_due(
+// The service of household `household_id`'s visit request of `queued_slot`: the draw it was
+// queued with, among what its home buys now. O(visited services).
+pub(super) fn requested_service(
+    queued_slot: u64,
     household_id: usize,
     household: &Household,
-    building_count: usize,
-    absolute_hour: u32,
-    visit_rate_per_resident: f32,
-) -> bool {
+    catalog: &RuntimeEconomyCatalog,
+    allocator: &BuildingAllocator,
+) -> Option<usize> {
+    let home = allocator.buildings.get(household.home_building_id)?;
+    let draw = visit_draw(household_id, household, queued_slot / SLOTS_PER_HOUR);
+    drawn_service(catalog, home_level_index(home.level), draw)
+}
+
+// Whether `draw` gives the housed `household` a visible service visit: a stocked household with
+// money and no restock pending, picked with its members' hourly visit probability. O(1).
+fn visit_due(household: &Household, draw: u64, visit_rate_per_resident: f32) -> bool {
     if visit_rate_per_resident <= 0.0
         || household.member_count == 0
-        || household.home_building_id >= building_count
         || household.budget <= 0.0
         || household.stock_days == 0.0
         || !matches!(
@@ -516,11 +553,6 @@ fn visit_due(
     {
         return false;
     }
-    let draw = stable_service_visit_hash(
-        household_id as u64,
-        household.home_building_id as u64,
-        u64::from(absolute_hour),
-    );
     let hourly_visit_probability =
         household.member_count as f32 * visit_rate_per_resident / OPERATIONAL_HOURS_PER_DAY;
     hourly_visit_probability > 0.0
@@ -601,7 +633,6 @@ fn agent_can_be_returned_from_visible_service_visit(
     households: &[Household],
     allocator: &BuildingAllocator,
     catalog: &RuntimeEconomyCatalog,
-    personal_services: ResourceRuntimeId,
 ) -> bool {
     if agent_idx >= agents.len()
         || agents.transit[agent_idx] != TRANSIT_IN_BUILDING
@@ -618,7 +649,7 @@ fn agent_can_be_returned_from_visible_service_visit(
         .buildings
         .get(agents.current_building[agent_idx])
         .is_some_and(|building| {
-            service_profile_outputs_resource(catalog, building, personal_services)
+            sells_visited_service(catalog, building)
         })
 }
 
@@ -638,35 +669,17 @@ fn active_household_replenishment_carrier(
         )
 }
 
-fn service_profile_outputs_resource(
-    catalog: &RuntimeEconomyCatalog,
-    building: &Building,
-    resource_runtime_id: ResourceRuntimeId,
-) -> bool {
+// Whether `building` is a service store of a visited service. O(visited services × outputs).
+fn sells_visited_service(catalog: &RuntimeEconomyCatalog, building: &Building) -> bool {
     catalog
         .profile_by_runtime_id(building.economy_profile_runtime_id)
         .is_some_and(|profile| {
             profile.kind == EconomyProfileRuntimeKind::ServiceStore
-                && profile.output_port(resource_runtime_id).is_some()
+                && catalog
+                    .visited_services()
+                    .iter()
+                    .any(|service| profile.output_port(service.resource).is_some())
         })
-}
-
-fn service_visit_rate_per_resident(
-    catalog: &RuntimeEconomyCatalog,
-    resource_runtime_id: ResourceRuntimeId,
-) -> f32 {
-    catalog
-        .all_profiles()
-        .iter()
-        .filter(|profile| profile.kind == EconomyProfileRuntimeKind::DemandSink)
-        .flat_map(|profile| {
-            profile
-                .inputs
-                .iter()
-                .filter(move |input| input.resource_runtime_id == resource_runtime_id)
-                .map(move |_| profile.consumption_rate_per_resident.max(0.0))
-        })
-        .sum()
 }
 
 fn stable_service_visit_hash(household_id: u64, home_building_id: u64, absolute_hour: u64) -> u64 {

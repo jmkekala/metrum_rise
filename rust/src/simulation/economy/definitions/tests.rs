@@ -609,3 +609,37 @@ units_per_day = 1.0
     }
     assert!(super::compile_test_catalog(&sink("leisure", 2)).is_ok(), "equal levels agree");
 }
+
+// `ECON-67`: the flag names the services residents are seen visiting; a home class's rate sums
+// those it buys. The shipped catalog has personal services alone, for every home.
+#[test]
+fn the_visits_flag_compiles_onto_the_services_and_the_home_classes_rates() {
+    let visited = |catalog: &super::RuntimeEconomyCatalog| -> Vec<(String, usize, f32)> {
+        catalog
+            .visited_services()
+            .iter()
+            .map(|service| {
+                let id = catalog.resource_id_for_runtime_id(service.resource).unwrap();
+                (id.to_owned(), service.home_class_min, service.rate_per_resident)
+            })
+            .collect()
+    };
+    let shipped = super::load_runtime_economy_catalog().unwrap();
+    let personal = ("personal_services".to_owned(), 0, 0.1);
+    assert_eq!(visited(&shipped), std::slice::from_ref(&personal));
+    assert_eq!([0, 1, 2].map(|class| shipped.visit_rate(class)), [0.1; 3]);
+
+    let source = super::gated_service_town_source();
+    let town = super::compile_test_catalog(&source).unwrap();
+    assert_eq!(visited(&town), [personal, ("leisure".to_owned(), 1, 0.2)]);
+    let both = 0.1_f32 + 0.2;
+    assert_eq!([0, 1, 2].map(|class| town.visit_rate(class)), [0.1, both, both]);
+
+    let supplies = "id = \"household_supplies\"\nquantity_unit = \"kg\"\n";
+    assert_eq!(source.matches(supplies).count(), 1);
+    let flagged = source.replace(supplies, &format!("{supplies}visits = true\n"));
+    let Err(error) = super::compile_test_catalog(&flagged) else {
+        panic!("a visited good must fail the load");
+    };
+    assert!(error.contains("resource 'household_supplies'.visits requires a service"), "{error}");
+}

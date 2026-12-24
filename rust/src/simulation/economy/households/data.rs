@@ -326,7 +326,7 @@ pub struct HouseholdSystem {
     pub(super) job_supply: Option<super::employment::JobSupplySnapshot>,
     // Reused batches of the slot's restock, visit and job requests.
     pub(super) restock_batch: Vec<(u64, usize)>,
-    pub(super) visit_batch: Vec<usize>,
+    pub(super) visit_batch: Vec<(u64, usize)>,
     pub(super) job_batch: Vec<usize>,
     // This hour's job search work: queue service, home keys, plans and milliseconds.
     pub(super) job_queue_stats: super::requests::QueueStats,
