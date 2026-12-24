@@ -597,6 +597,10 @@ mod tests {
 
     // One extractor building of `profile` on `resource`, its lot centred at (`x`, 0).
     fn extractor_fixture(profile: &str, resource: &str, x: f32) -> BuildingAllocator {
+        extractor_fixture_at(profile, resource, x, 0.0)
+    }
+
+    fn extractor_fixture_at(profile: &str, resource: &str, x: f32, z: f32) -> BuildingAllocator {
         use crate::simulation::buildings::allocator::indexed_test_building;
         use crate::simulation::zoning::ZoneType;
 
@@ -618,6 +622,7 @@ mod tests {
             .unwrap()
             .runtime_id;
         building.center_x = x;
+        building.center_y = z;
         allocator.buildings.push(building);
         allocator.push_building_site_client(0, 10.0);
         allocator
@@ -922,6 +927,52 @@ mod tests {
             );
             assert!((summary.total_reserve_units / taken / days - 1.0).abs() < 1.0e-5);
         }
+    }
+
+    /// `ECON-51` round PT-6: the shipped Kuopio holds 492.6 ha of full peat ground and no coal. A
+    /// 60 ha peat field commits on the swamps of its south-west corner and is refused on dry ground
+    /// 2 km east of them.
+    #[test]
+    fn the_shipped_kuopio_takes_a_peat_field_on_its_swamps() {
+        let world = crate::simulation::world_definition::load_world_definition_from_sqlite(
+            std::path::Path::new(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../godot/bootstrap/worlds/kuopio_18432m_8m.sqlite"
+            )),
+        )
+        .unwrap();
+        let deposits = &world.resource_deposits;
+        assert!(!deposits.has_deposits(DepositKind::Coal));
+        let richness = deposits.clone_richness_dense(DepositKind::Peat);
+        let peat = richness.iter().filter(|&&r| r > 0).count();
+        assert!(
+            richness
+                .iter()
+                .all(|&r| r == 0 || r == RESOURCE_RICHNESS_MAX)
+        );
+        assert_eq!(peat, 76_973, "492.6 ha of 8 m samples");
+
+        let commit = |x: f32, z: f32| {
+            let mut allocator =
+                extractor_fixture_at("peat_field_basic", "peat", x - 20.0, z + 500.0);
+            ResourceExtractionSystem::new().commit_site(
+                0,
+                rectangle(x, x + 600.0, z, z + 1000.0),
+                deposits,
+                &mut allocator,
+                &RoadbedSystem::new(512.0),
+                |_| Ok(Vec::new()),
+            )
+        };
+        let field = commit(-8792.0, 8200.0).unwrap();
+        assert_eq!(field.area_m2, 600_000.0);
+        let peat_ha =
+            field.total_reserve_units / new_site_density_kg_per_m2(DepositKind::Peat) / 10_000.0;
+        assert!((42.0..45.0).contains(&peat_ha), "{peat_ha} ha of peat");
+        assert_eq!(
+            commit(-6928.0, 7976.0).unwrap_err(),
+            "there is no peat deposit under this area"
+        );
     }
 
     /// `ECON-51` round PT-2: an area needs a deposit of its own resource somewhere under it.

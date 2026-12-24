@@ -1,7 +1,10 @@
 """DEM importer regressions: the world frame and the synthetic lake rule; no GDAL or Godot."""
 
 from collections import deque
+from pathlib import Path
+import sqlite3
 import sys
+import tempfile
 import unittest
 
 # The importer's third-party modules are optional on a gate machine: without them the whole
@@ -19,7 +22,7 @@ except ImportError as missing:
     raise unittest.SkipTest(f"missing Python module {missing.name or missing}") from None
 
 from dem_water import DepthChart, SampleGrid, WaterBody, WaterRule, apply_hydrography, synthetic_bed
-from import_dem_world_definition import world_frame
+from import_dem_world_definition import peat_richness, world_frame, write_world_definition
 
 
 def flood(heights, seed, level):
@@ -374,6 +377,73 @@ class DepthChartTest(unittest.TestCase):
         np.testing.assert_allclose(depth[rows, seam], 12.0, atol=1e-5)
         step = np.abs(depth[rows, seam - 1] - depth[rows, seam])
         self.assertLessEqual(float(step.max()), 1.2)
+
+
+class PeatTest(unittest.TestCase):
+    TABLES = ("world_definition_meta", "world_terrain_chunks", "world_lake_fills", "world_open_water_fills")
+
+    def setUp(self):
+        # 1,024 m at 8 m: 129 samples a side, three storage chunks of 64, 64 and 1.
+        self.grid = SampleGrid(west_e=1000.0, north_n=9000.0, cell_m=8.0, width=129, height=129)
+        lake = WaterBody(
+            key=1, kind="lake", level_mm=50_000, geometry=self.samples_box(40, 40, 60, 60)
+        )
+        dem = np.full((129, 129), 60.0, dtype=np.float32)
+        self.water = apply_hydrography(dem, self.grid, [lake], [], WaterRule())
+        self.wet = self.water.group_of_sample >= 0
+
+    def samples_box(self, i0, j0, i1, j1):
+        # A polygon with exactly the samples i0..=i1, j0..=j1 strictly inside it.
+        west, north = self.grid.west_e - 4.0, self.grid.north_n + 4.0
+        return shapely.box(west + i0 * 8.0, north - (j1 + 1) * 8.0, west + (i1 + 1) * 8.0, north - j0 * 8.0)
+
+    def write(self, path, peat):
+        write_world_definition(
+            path, "Peat", 1024.0, 1024.0, 8.0, 512.0, 0.0, 40.0, 10.0, self.water.heights,
+            [(f.world_x, f.world_z, f.surface_elevation_m) for f in self.water.fills], peat=peat,
+        )
+        connection = sqlite3.connect(path)
+        try:
+            rows = {t: connection.execute(f"SELECT * FROM {t} ORDER BY rowid").fetchall() for t in self.TABLES}
+            deposits = connection.execute(
+                "SELECT * FROM world_resource_deposit_chunks ORDER BY rowid"
+            ).fetchall()
+        finally:
+            connection.close()
+        return rows, deposits, path.read_bytes()
+
+    def test_peat_is_the_dry_ground_strictly_inside_its_polygons(self):
+        self.assertEqual(int(self.wet.sum()), 21 * 21)
+        # Two overlapping polygons across the lake's shore, and one past the world's north-west corner.
+        polygons = [self.samples_box(50, 50, 70, 70), self.samples_box(65, 65, 80, 66), self.samples_box(-5, -5, 2, 2)]
+        expected = np.zeros((129, 129), dtype=np.uint16)
+        expected[50:71, 50:71] = 1000
+        expected[65:67, 65:81] = 1000
+        expected[1:3, 1:3] = 1000
+        expected[self.wet] = 0
+        peat = peat_richness(self.grid, polygons, self.wet)
+        np.testing.assert_array_equal(peat, expected)
+        self.assertFalse(np.any(peat[self.wet]))
+        self.assertTrue(np.any(peat_richness(self.grid, polygons, None)[self.wet]))
+
+    def test_peat_adds_only_deposit_rows(self):
+        peat = peat_richness(self.grid, [self.samples_box(50, 50, 70, 70)], self.wet)
+        with tempfile.TemporaryDirectory() as folder:
+            folder = Path(folder)
+            without, no_deposits, _ = self.write(folder / "without.sqlite", None)
+            rows, deposits, data = self.write(folder / "peat.sqlite", peat)
+            _, _, again = self.write(folder / "again.sqlite", peat)
+        self.assertEqual(rows, without)
+        self.assertEqual(no_deposits, [])
+        self.assertEqual(data, again)
+        read = np.zeros_like(peat)
+        for resource, x, z, width, height, blob in deposits:
+            self.assertEqual(resource, "peat")
+            read[z * 64 : z * 64 + height, x * 64 : x * 64 + width] = np.frombuffer(blob, "<u2").reshape(
+                height, width
+            )
+        np.testing.assert_array_equal(read, peat)
+        self.assertEqual([row[1:3] for row in deposits], [(0, 0), (1, 0), (0, 1), (1, 1)])
 
 
 if __name__ == "__main__":
