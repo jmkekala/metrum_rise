@@ -3011,6 +3011,9 @@ user instruction.
   runs one forward ancestor search, then joins matching state buckets in ascending state order.
   Strict improvement preserves the point query's lowest-state meeting tie, exact f32 operands
   and reconstructed node path. Invalid and zero-hop cases keep their ordinary query semantics.
+  Since `PERF-47` the labels are kept per target instead of per state and joined only for the
+  targets asked for, in the same state order; a changed open-workplace set adds its new targets
+  and rebuilds nothing ([job board](simulation.md#snapshots)).
 - `SharedNetworkQuotes` owns target tables per walking/driving mode, alongside its existing
   exact leg cache. Topology, customized costs or lane rebuilds invalidate both; a changed
   open-workplace set rebuilds tables while retaining valid pair quotes. The shared leg cache
