@@ -203,7 +203,7 @@ fn profile_cch(label: &str, header: &str, graph: &RegionGraph, cch: &CchGraph) {
         let begin = Instant::now();
         for &(start, edge) in &sources {
             buckets.query_source(cch, start, edge, &mut source);
-            black_box(buckets.cost(0, &source));
+            black_box(buckets.cost(0, cch, &source));
         }
         samples.push(begin.elapsed().as_secs_f64() * 1e6 / sources.len() as f64);
     }
@@ -301,8 +301,7 @@ fn benchmark_populated_cch_batches() {
         assert!(
             buckets
                 .targets()
-                .iter()
-                .map(|&(node, _)| node)
+                .map(|(node, _)| node)
                 .eq(restricted.targets().iter().copied())
         );
         let chunk_size = sources.len().div_ceil(rayon::current_num_threads()).max(1);
@@ -355,7 +354,7 @@ fn benchmark_populated_cch_batches() {
                 &mut check_restricted,
             );
             for (index, &cost) in costs.iter().enumerate() {
-                let point = buckets.cost(index, &check_bucket).unwrap_or(f32::INFINITY);
+                let point = buckets.cost(index, cch, &check_bucket).unwrap_or(f32::INFINITY);
                 assert_eq!(point.is_finite(), cost.is_finite());
                 if point.to_bits() != cost.to_bits() {
                     bits_differ += 1;

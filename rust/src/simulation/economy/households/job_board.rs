@@ -123,6 +123,18 @@ impl JobBoardRoll {
         self.front.as_ref().map_or(&[], |(_, members)| members)
     }
 
+    /// The board in use and the one being swept, each with the absolute hour whose searches read
+    /// it and its members so far; hour `u64::MAX` and no members for one there is not. O(1).
+    pub(super) fn boards(&self) -> [(u64, &[Handle<Building>]); 2] {
+        const NONE: (u64, &[Handle<Building>]) = (u64::MAX, &[]);
+        [
+            self.front
+                .as_ref()
+                .map_or(NONE, |(hour, members)| (*hour, members)),
+            self.sweep.map_or(NONE, |sweep| (sweep.hour, &self.back)),
+        ]
+    }
+
     /// Saved form; [`Self::restore`] rebuilds a roll that continues identically.
     pub(crate) fn saved(&self) -> SavedJobBoard {
         SavedJobBoard {
