@@ -653,7 +653,8 @@ fn agent_can_be_returned_from_visible_service_visit(
         })
 }
 
-fn active_household_replenishment_carrier(
+// Whether agent `agent_idx` is its household's shopper with a purchase under way. O(1).
+pub(super) fn active_household_replenishment_carrier(
     agent_idx: usize,
     agents: &AgentSystem,
     households: &[Household],

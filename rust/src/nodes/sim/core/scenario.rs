@@ -16,6 +16,8 @@ use std::sync::OnceLock;
 use std::time::Instant;
 
 #[cfg(test)]
+mod aging_cases;
+#[cfg(test)]
 mod balance_cases;
 #[cfg(test)]
 pub(super) mod border_cases;

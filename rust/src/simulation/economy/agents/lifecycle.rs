@@ -1137,6 +1137,21 @@ impl AgentSystem {
         index: usize,
         allocator: &mut BuildingAllocator,
     ) -> Option<(usize, usize)> {
+        self.remove_resident(index, allocator, "left the city with its household")
+    }
+
+    /// [`Self::kill_agent`] for a resident at the end of its life (`ECON-69`): an open
+    /// inspection says so. O(1).
+    pub(crate) fn remove_dead_resident(&mut self, index: usize, allocator: &mut BuildingAllocator) {
+        self.remove_resident(index, allocator, "died");
+    }
+
+    fn remove_resident(
+        &mut self,
+        index: usize,
+        allocator: &mut BuildingAllocator,
+        reason: &'static str,
+    ) -> Option<(usize, usize)> {
         if index >= self.agents.len() {
             return None;
         }
@@ -1154,7 +1169,7 @@ impl AgentSystem {
             );
         }
 
-        self.remove_agent_record(index, "left the city with its household")
+        self.remove_agent_record(index, reason)
     }
 
     // `reason` explains the removal when it ends an inspection.

@@ -29,7 +29,7 @@ mod commit_locality;
 mod contract;
 pub(crate) mod day_record;
 #[cfg(test)]
-mod envelope;
+pub(super) mod envelope;
 #[cfg(test)]
 mod factory_staffing;
 #[cfg(test)]

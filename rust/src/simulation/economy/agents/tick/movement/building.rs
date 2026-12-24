@@ -12,7 +12,7 @@ use super::super::trip_failures::{FailureCause, FailureOutcome, TripFailure};
 use super::{BUILDING_REPLAN_DELAY_S, transit_mode_label};
 use crate::simulation::buildings::allocator::BuildingAllocator;
 use crate::simulation::core::time::TimeSystem;
-use crate::simulation::economy::agents::age_group_can_work;
+use crate::simulation::economy::agents::{ACTIVITY_WORK, AGE_ELDER, age_group_can_work};
 use crate::simulation::economy::definitions::{
     OperationalClockRuntimeTuning, RuntimeEconomyCatalog,
 };
@@ -76,7 +76,10 @@ pub(super) unsafe fn handle_in_building(
         if *s_plan_b.get(i) == usize::MAX
             && curr_bldg != usize::MAX
             && curr_bldg < allocator.buildings.len()
-            && age_group_can_work(*s_age_group.get(i))
+            && (age_group_can_work(*s_age_group.get(i))
+                // One who retired inside its workplace (`ECON-69`) is sent home as any worker
+                // whose job ended there.
+                || (*s_age_group.get(i) == AGE_ELDER && *s_activity.get(i) == ACTIVITY_WORK))
         {
             let mut schedule_cache = ScheduleCacheMut {
                 cached_commute_minutes: s_cached_commute_minutes.get_mut(i),

@@ -70,7 +70,8 @@ This section describes the current cadence. Its replacement is planned in
 - **Operational clock:** travel, work, deliveries, consumption, wages and production. At 1×
   speed one game day is 24 real minutes (`seconds_per_day = 1440`), so one game hour is 60 real
   seconds and one game minute is one real second. Supported speeds are 0–32×.
-- **Demographic clock:** aging and schooling, deliberately separate. There is no aging yet.
+- **Demographic clock:** the operational day count: one game day is one year of a resident's age
+  ([ages](#ages-econ-69)). There is no schooling yet.
 - The saved day duration is authoritative for an existing world; configuration supplies the
   default for new worlds. Day durations must be finite and at least 60 seconds.
 - Trip estimators return physical seconds. Schedules convert them to operational minutes with the
@@ -1188,7 +1189,8 @@ Work schedules come from the profile or zone (`work_profile_by_zone_type`).
 
 ### Ages (`ECON-69`)
 
-Nobody ages yet (round AE-A1): a resident only has a birth day, and no rule reads it.
+Residents come of age, retire and die by their age in days (rounds AE-A1 and AE-A2). Nobody is born
+in the city and no grown child moves out yet; new families still come from the border alone.
 
 - **Birth day.** `day − age`, given on the day its household is created, in the four places an
   arrival becomes a household (at its door, beside its car, at a drop-off, unhoused when its home
@@ -1200,7 +1202,29 @@ Nobody ages yet (round AE-A1): a resident only has a birth day, and no rule read
   is grown. The death age is 70 to 90, from the same seed (`death_age`), not saved.
 - **Saved** (format 145): the agent columns `birth_day`, `education`, `schooling` and `job_level`,
   7 bytes a person, the last three zero; `household_member_requests`, the queues of deaths and of
-  grown children moving out as agent handles, in order, both empty.
+  grown children moving out as agent handles, in order, the second empty; and the day totals'
+  counts of lives.
+- **As built (round AE-A2): the daily phase.** After its wage, a resident with a birth day has its
+  age compared once (`HouseholdSystem::age_resident`), O(1), O(members) on a change:
+  - a child of 18 becomes an adult: its household is recounted and its car's custody republished, so
+    the new adult may drive; its next hourly phase looks for work;
+  - an adult of 65 has its last wage, loses its job, then becomes an elder, and its household is
+    recounted. The job goes first because the workplace's and the household's counts follow workers
+    of working age only. One inside its workplace goes home as any worker whose job ends there; one
+    held to shop on its way home still shops (`ECON-38`). The pension starts at the household's next
+    daily phase;
+  - an elder at its death age joins the `deaths` queue, once. Its household's children of 18 come of
+    age first, whatever the order of the phases: an adult who arrived with a child 52 years younger
+    may die on the child's eighteenth birthday, and no household is ever left with children only.
+- **Death.** The queue is served with the departures, in the hour's removal window, two residents a
+  slot (19,968 a day). One in a trip, held for one, shopping, or out with the household car goes back
+  to the tail; one idle at home, or with no home and in no trip, dies: it leaves the city's records,
+  and its household is recounted, O(members). The last member's household leaves as a departing one
+  does: its home is free, its car goes and its money leaves the city (`DepartedHouseholdCash`), at
+  the cost of a departure's index remap.
+- **Counts.** The day totals count comings of age, retirements and deaths, saved with them;
+  `death_requests_hour` logs the hour's service and the deaths still waiting at its end.
+- A resident without a birth day never ages, so hand-built fixtures keep their people.
 
 ### Agents supply labor
 

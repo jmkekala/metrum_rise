@@ -237,6 +237,20 @@ pub(super) fn assert_growth_continues_after_reload_into(
             source.core.households.households.len(),
             loaded.core.households.households.len()
         );
+        // The residents' lives (`ECON-69`).
+        let (a, b) = (&source.core, &loaded.core);
+        assert_eq!(a.households.deaths, b.households.deaths);
+        assert_eq!(a.agents.age_group, b.agents.age_group);
+        assert_eq!(a.agents.birth_day, b.agents.birth_day);
+        for (a, b) in [
+            (&a.households.day_totals, &b.households.day_totals),
+            (&a.households.last_day_totals, &b.households.last_day_totals),
+        ] {
+            assert_eq!(
+                (a.came_of_age, a.retired, a.died),
+                (b.came_of_age, b.retired, b.died)
+            );
+        }
         for (a, b) in source
             .core
             .households

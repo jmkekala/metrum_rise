@@ -133,6 +133,12 @@ pub(crate) struct CityDayTotals {
     pub(crate) utility_providers: [u32; 3],
     /// Local water and sewage revenue by service, shared among the next day's providers.
     pub(crate) utility_local_revenue: [f32; 3],
+    /// Children who became adults at 18 (`ECON-69`).
+    pub(crate) came_of_age: u32,
+    /// Adults who retired at 65.
+    pub(crate) retired: u32,
+    /// Residents who died of age.
+    pub(crate) died: u32,
 }
 
 impl CityDayTotals {
@@ -290,8 +296,8 @@ pub struct HouseholdSystem {
     /// Households that chose to leave at their daily phase, oldest first, removed by the
     /// `departures` queue in the hour's removal window (`SIM-02-J`). Saved in order.
     pub(crate) exits: std::collections::VecDeque<Handle<Household>>,
-    /// Residents who reached the end of their life, oldest first. Nothing fills or serves it
-    /// yet (`ECON-69`). Saved in order.
+    /// Residents who reached the end of their life at their daily phase, oldest first, served
+    /// with the departures ([`Self::serve_deaths`], `ECON-69`). Saved in order.
     pub(crate) deaths: std::collections::VecDeque<AgentHandle>,
     /// Grown children who leave their parents' home, oldest first. Nothing fills or serves it
     /// yet (`ECON-69`). Saved in order.
@@ -307,6 +313,8 @@ pub struct HouseholdSystem {
     // The `admissions` and `departures` queues' service this hour, logged at its last slot.
     pub(crate) admission_stats: crate::simulation::core::request_queue::QueueStats,
     pub(crate) departure_stats: crate::simulation::core::request_queue::QueueStats,
+    // The `deaths` queue's service this hour, logged with them.
+    pub(super) death_stats: crate::simulation::core::request_queue::QueueStats,
     /// Households whose hourly phase called for a restock, served by the `restock requests`
     /// queue (`SIM-02-J`). Saved in order.
     pub(crate) restock_requests: RequestQueue<Household>,
@@ -414,6 +422,7 @@ impl HouseholdSystem {
             admission_rate: 0,
             admission_stats: Default::default(),
             departure_stats: Default::default(),
+            death_stats: Default::default(),
             restock_requests: RequestQueue::default(),
             visit_requests: RequestQueue::default(),
             visit_credit: 0,
@@ -596,6 +605,7 @@ impl HouseholdSystem {
         self.admission_rate = 0;
         self.admission_stats = Default::default();
         self.departure_stats = Default::default();
+        self.death_stats = Default::default();
         self.restock_requests.clear();
         self.visit_requests.clear();
         self.visit_credit = 0;

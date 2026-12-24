@@ -2701,6 +2701,55 @@ fn a_held_worker_shops_on_after_losing_its_job_or_moving_home() {
     assert_eq!(world.agents.planned_target_building[world.driver], 3);
 }
 
+// `ECON-69`: a worker held to shop on its way home who retires shops on without its job, and its
+// death waits for the delivery.
+#[test]
+fn a_held_worker_shops_on_after_retiring_and_dies_after_the_delivery() {
+    use crate::simulation::economy::agents::ages::death_age;
+    let mut world = worker_world(2_500.0, Some(1_500.0), false);
+    let (catalog, day) = (load_runtime_economy_catalog().unwrap(), 200);
+    let driver = world.driver;
+    world.dispatch();
+    let slot = world.worker_slot();
+    let work = world.agents.work_building[driver];
+    let workers = world.allocator.buildings[work].worker_count;
+    let age = |world: &mut CarAwayWorld, years: i32| {
+        world.agents.birth_day[driver] = day as i32 - years;
+        world.households.age_resident(
+            driver, day, &mut world.agents, &mut world.allocator, &catalog,
+        );
+    };
+    age(&mut world, 65);
+    assert_eq!(world.agents.work_building[driver], usize::MAX);
+    assert_eq!(world.allocator.buildings[work].worker_count, workers.saturating_sub(1));
+    world.assert_worker_held();
+    let end = death_age(world.agents.schedule_seed[driver]);
+    age(&mut world, end);
+    let waits = |world: &mut CarAwayWorld, when: &str| {
+        let died = world.households.serve_deaths(
+            2, &mut world.agents, &mut world.allocator, &world.parking,
+        );
+        assert_eq!((died, world.households.deaths.len()), (0, 1), "{when}");
+    };
+    waits(&mut world, "held for the trip");
+    assert!(world.depart_at(slot));
+    waits(&mut world, "on its way");
+    arrive_agent_at_building(&mut world.agents, driver, 1, ACTIVITY_SHOPPING);
+    world.check();
+    assert_eq!(world.agents.planned_target_building[driver], 0);
+    waits(&mut world, "with the goods");
+    // The way home gives the car back, as an arrival does in the tick.
+    world.bring_car_home();
+    arrive_agent_at_building(&mut world.agents, driver, 0, ACTIVITY_SHOPPING);
+    world.check();
+    assert_eq!(world.households.households[0].replenishment_state, REPLENISHMENT_FULFILLED);
+    let died = world.households.serve_deaths(
+        2, &mut world.agents, &mut world.allocator, &world.parking,
+    );
+    assert_eq!((died, world.households.deaths.len()), (1, 0));
+    assert_eq!(world.households.households[0].member_count, 1, "the other member stays");
+}
+
 // `ECON-38`: the comparison at the departure (`ECON-50`) is a home shopper's. A worker leaves
 // although the car is out with another member and waiting for it would be quicker.
 #[test]

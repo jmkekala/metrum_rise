@@ -107,8 +107,8 @@ impl HouseholdSystem {
         self.remove_households(&mut ids, agents, allocator)
     }
 
-    /// Logs and resets the hour's departure and admission queue service, at the hour's last
-    /// slot (`SIM-02-J`).
+    /// Logs and resets the hour's departure, admission and death queue service, at the hour's
+    /// last slot (`SIM-02-J`), with the deaths then waiting (`ECON-69`).
     pub(crate) fn close_departure_and_admission_hour(&mut self) {
         for (name, stats) in [
             (
@@ -123,6 +123,15 @@ impl HouseholdSystem {
             if stats.taken > 0 {
                 debug_log!(crate::debug::Channel::EconomyPhases, "{} {}", name, stats);
             }
+        }
+        let deaths = std::mem::take(&mut self.death_stats);
+        if deaths.taken > 0 || !self.deaths.is_empty() {
+            debug_log!(
+                crate::debug::Channel::EconomyPhases,
+                "death_requests_hour {} waiting={}",
+                deaths,
+                self.deaths.len()
+            );
         }
     }
 

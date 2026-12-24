@@ -3,6 +3,7 @@
 //! Household storage, settlement, and shared household economy helpers.
 
 pub(crate) mod admission;
+mod aging;
 mod benefits;
 mod building_economy;
 mod business_services;
@@ -52,6 +53,8 @@ pub use replenishment::{
     REPLENISHMENT_STABLE, REPLENISHMENT_WAITING_FOR_SHOPPER,
 };
 
+#[cfg(test)]
+pub(crate) use membership::assert_worker_counts_match_assignments;
 #[cfg(test)]
 pub(crate) use metrics::{
     applicant_workers, candidate_immigrant_household_size_from_flat_size,

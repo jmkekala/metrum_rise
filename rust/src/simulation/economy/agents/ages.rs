@@ -2,7 +2,7 @@
 
 //! A resident's age (`ECON-69`): the birth day it is given when its household is created, and
 //! the day of its life's end, both drawn from its saved `schedule_seed`. One game day is one
-//! year of age. Nobody ages yet: nothing reads these but the household's creation.
+//! year of age; `HouseholdSystem::age_resident` applies it.
 
 use super::determinism::{stable_hash64, stable_index};
 use super::{AGE_ADULT, AGE_ELDER};
@@ -10,8 +10,9 @@ use super::{AGE_ADULT, AGE_ELDER};
 /// Birth day of an agent that has none: a vehicle, an arrival carrier, one spawned by hand.
 pub const NO_BIRTH_DAY: i32 = i32::MIN;
 
-// First age of an adult and of an elder.
-const ADULT_AGE: i32 = 18;
+/// First age of an adult.
+pub(crate) const ADULT_AGE: i32 = 18;
+/// First age of an elder.
 pub(crate) const ELDER_AGE: i32 = 65;
 // Ages at death, `DEATH_AGE_MIN` and the `DEATH_AGE_SPAN` ages from it on.
 const DEATH_AGE_MIN: i32 = 70;

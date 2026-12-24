@@ -18,7 +18,9 @@
 
 use std::time::Instant;
 
-use super::demand_requests::{BUILDING_REMOVAL_QUOTA, DEPARTURE_QUOTA, LEVEL_CHANGE_QUOTA};
+use super::demand_requests::{
+    BUILDING_REMOVAL_QUOTA, DEATH_QUOTA, DEPARTURE_QUOTA, LEVEL_CHANGE_QUOTA,
+};
 use super::frame::{EconomyObserver, FrameStepReport, record_crash_phase_for_core, run_sim_phase};
 use super::state::SimCore;
 use super::trips::TripEvent;
@@ -186,6 +188,8 @@ pub(crate) enum SimSystem {
     BuildingRemovals,
     /// Removes the oldest households that claimed a departure, `DEPARTURE_QUOTA` per slot of
     /// the hour's removal window (`SIM-02-J`).
+    /// Then the residents at the end of their lives, `DEATH_QUOTA` looked at per slot
+    /// (`ECON-69`).
     Departures,
     /// Creates the hour's admitted households as the admission credit allows (`SIM-02-J`).
     Admissions,
@@ -992,7 +996,8 @@ impl SimCore {
     }
 
     // One share of queue `system`'s work in `slot`: its quota of requests, or one slot of its
-    // credit (`QUEUE_FREE_SLOTS`). Departures serve only within the removal window.
+    // credit (`QUEUE_FREE_SLOTS`). Departures, and the deaths with them (`ECON-69`), serve only
+    // within the removal window.
     fn serve_queue_share(&mut self, system: SimSystem, slot: u64) {
         match system {
             SimSystem::FreightRequests => {
@@ -1011,6 +1016,7 @@ impl SimCore {
             SimSystem::Departures => {
                 if removals_allowed(slot) {
                     self.serve_departure_queue(DEPARTURE_QUOTA as usize);
+                    self.serve_death_queue(DEATH_QUOTA as usize);
                 }
             }
             SimSystem::Admissions => self.serve_admission_queue(slot),

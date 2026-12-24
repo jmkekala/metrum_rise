@@ -255,7 +255,7 @@ pub(crate) struct WagePayment {
 }
 
 // Ends `agent_idx`'s assignment to `work` and updates the workplace's count. O(1).
-fn release_worker(
+pub(super) fn release_worker(
     households: &mut [Household],
     agents: &mut AgentSystem,
     allocator: &mut BuildingAllocator,
