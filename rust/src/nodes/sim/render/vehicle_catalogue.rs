@@ -460,9 +460,11 @@ pub(crate) fn turned([x, y, z]: [f32; 3]) -> [f32; 3] {
 /// The body class a simulated vehicle type is drawn as. O(1).
 fn drawn_class(vehicle_type: u8) -> BodyClass {
     use crate::simulation::economy::agents::{
-        VEHICLE_FREIGHT_COMBINATION, VEHICLE_FREIGHT_DELIVERY, VEHICLE_FREIGHT_VAN,
+        VEHICLE_FREIGHT_BULK_COMBINATION, VEHICLE_FREIGHT_COMBINATION, VEHICLE_FREIGHT_DELIVERY,
+        VEHICLE_FREIGHT_VAN,
     };
     match vehicle_type {
+        VEHICLE_FREIGHT_BULK_COMBINATION => BodyClass::PeatTruck,
         VEHICLE_FREIGHT_COMBINATION => BodyClass::TimberTruck,
         VEHICLE_FREIGHT_DELIVERY => BodyClass::Truck,
         VEHICLE_FREIGHT_VAN => BodyClass::Van,
@@ -568,11 +570,12 @@ impl crate::nodes::sim::core::SimCore {
     }
 
     // `LOAD_HIDDEN` for a truck and trailer whose shipment is delivered, on its way back, else 0.
-    // One compare for every other vehicle; O(log shipments), no allocation.
+    // A closed bulk body has no load part and shows no difference; the timber pair that stands in
+    // for a missing one does. One compare for every other vehicle; O(log shipments), no allocation.
     fn load_hidden(&self, i: usize) -> u32 {
-        use crate::simulation::economy::agents::VEHICLE_FREIGHT_COMBINATION;
+        use crate::simulation::economy::agents::is_combination;
         use crate::simulation::economy::logistics::ShipmentStatus;
-        if self.agents.vehicle_type[i] != VEHICLE_FREIGHT_COMBINATION {
+        if !is_combination(self.agents.vehicle_type[i]) {
             return 0;
         }
         let empty = self

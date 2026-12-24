@@ -561,7 +561,7 @@ impl BuildingAllocator {
     /// (`PARK-49`). O(1).
     pub(crate) fn freight_gate_serves(&self, handle: u64, vehicle_type: u8) -> bool {
         self.freight_gates.get(&handle).is_some_and(|gate| {
-            vehicle_type != crate::simulation::economy::agents::VEHICLE_FREIGHT_COMBINATION
+            !crate::simulation::economy::agents::is_combination(vehicle_type)
                 || gate.combination
         })
     }

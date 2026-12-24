@@ -21,7 +21,7 @@ use crate::simulation::core::sparse_chunk_grid::SparseChunkGrid;
 use crate::simulation::core::weather::{WeatherSample, WeatherState};
 use crate::simulation::economy::agents::tick::GridlockReport;
 use crate::simulation::economy::agents::{
-    Agent, MODE_CAR, VEHICLE_FREIGHT_COMBINATION, is_freight_carrier,
+    Agent, MODE_CAR, is_combination, is_freight_carrier,
 };
 use crate::simulation::economy::households::HouseholdBuildingUndo;
 use crate::simulation::economy::logistics::ShipmentBuildingUndo;
@@ -352,7 +352,7 @@ const COMBINATION_GATE_HOP_OFFSET_M: f32 = 45.1;
 // read it (`PARK-31`).
 fn gate_radius(core: &SimCore, agent_idx: usize) -> f32 {
     use crate::simulation::parking::turns::{CAR_GATE_RADIUS_M, FREIGHT_GATE_RADIUS_M};
-    if core.agents.vehicle_type[agent_idx] == VEHICLE_FREIGHT_COMBINATION {
+    if is_combination(core.agents.vehicle_type[agent_idx]) {
         COMBINATION_GATE_RADIUS_M
     } else if is_freight_carrier(core.agents.vehicle_type[agent_idx]) {
         FREIGHT_GATE_RADIUS_M

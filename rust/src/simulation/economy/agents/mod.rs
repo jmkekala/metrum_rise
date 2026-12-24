@@ -150,12 +150,23 @@ pub const VEHICLE_FREIGHT_VAN: u8 = 5;
 /// Truck and trailer: the carrier of a resource whose economy entry names it
 /// (`CarrierClass::Combination`, `TRAFFIC-50`). Its lane distance is the truck's centre.
 pub const VEHICLE_FREIGHT_COMBINATION: u8 = 6;
+/// The same truck and trailer drawn with closed bulk bodies, for a resource whose economy entry
+/// says `carrier = "bulk_combination"` (`ECON-51`). Every rule asks [`is_combination`], so the
+/// two differ in the picture alone.
+pub const VEHICLE_FREIGHT_BULK_COMBINATION: u8 = 7;
 
 /// Whether a vehicle type is a shipment's carrier, truck or van. Both use the same docks, gates,
 /// kerb stops, waiting places and timeouts; only the lane length and the drawn model differ.
 #[inline(always)]
 pub(crate) fn is_freight_carrier(vehicle_type: u8) -> bool {
     vehicle_type >= VEHICLE_FREIGHT_DELIVERY
+}
+
+/// Whether a vehicle type is a 25 m truck and trailer (`TRAFFIC-50`), whatever it carries. One
+/// compare.
+#[inline(always)]
+pub(crate) fn is_combination(vehicle_type: u8) -> bool {
+    vehicle_type >= VEHICLE_FREIGHT_COMBINATION
 }
 
 /// Returns whether an age group may hold a workplace.

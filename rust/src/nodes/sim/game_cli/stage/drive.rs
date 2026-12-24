@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! `{"op":"truck"}`, `{"op":"commuter"}` and `{"op":"drive"}` (`PARK-41`): a freight truck (or,
-//! with `"class":"combination"`, a truck and trailer, `TRAFFIC-50`) dispatched between two buildings (`core::street_scene::dispatch_truck`) or a resident's car
+//! with `"class":"combination"` or `"bulk_combination"`, a truck and trailer, `TRAFFIC-50`, the
+//! second with peat) dispatched between two buildings (`core::street_scene::dispatch_load`) or a resident's car
 //! commute between two (`SimCore::debug_add_parking_commuter`), then vehicle movement alone,
 //! ticked in the parking tests' 0.1 s steps with the parking phase and its retries (the clock
 //! stands), for `seconds`. Every car or truck the snapshot draws is followed through its joins
@@ -13,7 +14,9 @@
 
 use crate::nodes::sim::core::SimCore;
 use crate::nodes::sim::render::lane_pose::sample_lane_pose;
-use crate::simulation::economy::agents::{VEHICLE_FREIGHT_COMBINATION, is_freight_carrier};
+use crate::simulation::economy::agents::{
+    VEHICLE_FREIGHT_BULK_COMBINATION, is_combination, is_freight_carrier,
+};
 use crate::simulation::economy::logistics::CarrierClass;
 use godot::prelude::Vector2;
 use serde_json::{Value, json};
@@ -25,21 +28,36 @@ const DELTA_S: f32 = 0.1;
 /// sides of the lane point, with room for the hop and the yard's first bend.
 pub(super) const JOIN_REACH_M: f32 = 12.0;
 
-/// The carrier class a truck operation's `class` names: a rigid truck unless it says otherwise.
-pub(super) fn carrier_class(class: Option<&Value>) -> Result<CarrierClass, String> {
-    match class.map(Value::as_str) {
-        None | Some(Some("truck")) => Ok(CarrierClass::Truck),
-        Some(Some("combination")) => Ok(CarrierClass::Combination),
-        _ => Err("op truck: class is truck or combination".into()),
-    }
+/// What a truck operation's `class` sends: the carrier class and the resource it is loaded with,
+/// which tells the bulk truck and trailer from the other.
+#[derive(Debug)]
+pub(super) struct TruckLoad {
+    word: &'static str,
+    class: CarrierClass,
+    resource: &'static str,
 }
 
-/// A truck of class `class` from building `from` to building `to`; the report row.
-pub(super) fn truck(core: &mut SimCore, from: usize, to: usize, class: CarrierClass) -> Value {
-    let agent = crate::nodes::sim::core::street_scene::dispatch_truck(core, from, to, class);
+const LOADS: [TruckLoad; 3] = [
+    TruckLoad { word: "truck", class: CarrierClass::Truck, resource: "packaged_food" },
+    TruckLoad { word: "combination", class: CarrierClass::Combination, resource: "packaged_food" },
+    TruckLoad { word: "bulk_combination", class: CarrierClass::Combination, resource: "peat" },
+];
+
+/// The load a truck operation's `class` names: a rigid truck's unless it says otherwise.
+pub(super) fn truck_load(class: Option<&Value>) -> Result<&'static TruckLoad, String> {
+    let word = class.map_or(Some("truck"), Value::as_str);
+    (LOADS.iter().find(|load| Some(load.word) == word))
+        .ok_or_else(|| "op truck: class is truck, combination or bulk_combination".into())
+}
+
+/// A truck with `load` from building `from` to building `to`; the report row.
+pub(super) fn truck(core: &mut SimCore, from: usize, to: usize, load: &TruckLoad) -> Value {
+    let TruckLoad { word, class, resource } = *load;
+    let agent =
+        crate::nodes::sim::core::street_scene::dispatch_load(core, from, to, class, resource);
     let mut row = json!({"op": "truck", "from": from, "to": to, "agent": agent});
     if class == CarrierClass::Combination {
-        row["class"] = "combination".into();
+        row["class"] = word.into();
     }
     if let Some(i) = agent {
         let trip = core.agents.parking_trip[i];
@@ -176,7 +194,9 @@ pub(super) fn drive(core: &mut SimCore, seconds: f32, trace: bool) -> Vec<Value>
         }
     }
     for (i, followed) in joins.iter().enumerate().filter(|(_, j)| !j.is_empty()) {
-        let vehicle = if core.agents.vehicle_type[i] == VEHICLE_FREIGHT_COMBINATION {
+        let vehicle = if core.agents.vehicle_type[i] == VEHICLE_FREIGHT_BULK_COMBINATION {
+            "bulk_combination"
+        } else if is_combination(core.agents.vehicle_type[i]) {
             "combination"
         } else if is_freight_carrier(core.agents.vehicle_type[i]) {
             "truck"

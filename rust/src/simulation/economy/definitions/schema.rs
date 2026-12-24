@@ -82,6 +82,8 @@ pub(super) struct EconomyResource {
 pub(super) enum ResourceCarrier {
     /// The truck and trailer (`CarrierClass::Combination`, `TRAFFIC-50`).
     Combination,
+    /// The same truck and trailer, drawn with closed bulk bodies (`ECON-51`).
+    BulkCombination,
 }
 
 #[derive(Clone, Serialize, Deserialize)]

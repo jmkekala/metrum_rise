@@ -174,11 +174,23 @@ impl Yard {
 
     // [`Yard::dispatch_from`] by a carrier of `carrier_class`.
     fn dispatch_as(&mut self, id: u64, source: usize, carrier_class: CarrierClass) -> usize {
+        self.dispatch_load(id, source, carrier_class, PACKAGED_FOOD, 40.0)
+    }
+
+    // [`Yard::dispatch_as`] with `amount` kg of `resource`.
+    fn dispatch_load(
+        &mut self,
+        id: u64,
+        source: usize,
+        carrier_class: CarrierClass,
+        resource: &str,
+        amount: f32,
+    ) -> usize {
         let catalog = load_runtime_economy_catalog().unwrap();
         self.shipments.shipments.push(Shipment {
             id,
-            resource_runtime_id: catalog.resource_runtime_id_for_id(PACKAGED_FOOD).unwrap(),
-            amount: 40.0,
+            resource_runtime_id: catalog.resource_runtime_id_for_id(resource).unwrap(),
+            amount,
             source: ShipmentEndpoint::Building(source),
             destination: ShipmentEndpoint::Building(1),
             carrier_class,

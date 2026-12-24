@@ -2080,6 +2080,7 @@ reopening requires a current reproduction, not an assumption that the old geomet
 
 ## Recent Structural Changes
 
+- Peat goes by truck and trailer with its own look `ECON-51` (2026-12-24, on a branch, not landed; [as built](vehicles.md#truck-and-trailer-in-its-lane-traffic-50)): `carrier = "bulk_combination"`, the timber train's body, docks, rules and 40 t payload, drawn as a closed peat truck and trailer. No save step.
 - A truck reaches a recessed front dock of a shop too `PARCEL-87` (2026-12-24, on a branch, not landed; [as built](parcels.md#2138-as-built-a-recessed-front-dock-parcel-93-parcel-87)): the factories' rule, and asphalt from the face to the bay's end, cut round the paths that cross it. No save step.
 - A truck reaches a recessed front dock of a factory `PARCEL-93` (2026-12-24, on a branch, not landed; [as built](parcels.md#2138-as-built-a-recessed-front-dock-parcel-93-parcel-87)): the bay stands 5 cm before a loading door behind the front face when the walls leave its 3.5 m clear; the plot, the court and the paving stay. No save step.
 - Yard props on the lots of zoned shops `PARCEL-92` (2026-12-24, on a branch, not landed; [as built](parcels.md#2137-as-built-lot-props-parcel-92)): lamps, containers, bins and mailboxes stand where the shop recipe's layout leaves room, named by `use` rows of the prop assets; a building's model part may be marked as a yard prop, off the level pad and on the ground. Drawing only, no save step.

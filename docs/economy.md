@@ -302,7 +302,7 @@ day.
 | `paper` (16) | kg | 100 | Made by `paper_mill_small`, which owns the 1.85/kg price; no import price, export only |
 | `furniture` (17) | kg | 100 | Made by `furniture_factory_basic`, which owns the 4.8/kg price; no import price, export only |
 | `business_services` (18) | service | — | Sold by `office_small`, which owns the 40 price; bought by businesses, never freight |
-| `peat` (19) | kg | 40 | Extracted from finite peat ground by `peat_field_basic`, which owns the 0.04/kg price; no import price, so bought peat costs 0.04 x 1.25 = 0.05/kg; a power plant's fuel (`power_fuel`, `ECON-51`) |
+| `peat` (19) | kg | 40 | Extracted from finite peat ground by `peat_field_basic`, which owns the 0.04/kg price; no import price, so bought peat costs 0.04 x 1.25 = 0.05/kg; a power plant's fuel (`power_fuel`, `ECON-51`); goes by truck and trailer (`carrier = "bulk_combination"`) |
 | Electricity | kWh | — | Utility layer; MWh in large displays |
 | Water / sewage | m³ | — | Utility layer |
 
@@ -319,8 +319,11 @@ comparison when the shipment is created (`CarrierClass::for_load`), saved with i
 timeout do not depend on the vehicle; the van's lane length and picture are in
 [`vehicles.md`](vehicles.md#lane-length-by-body-class-traffic-38). A resource with `carrier =
 "combination"` in `profiles.toml` goes by truck and trailer whatever its mass (`TRAFFIC-50`);
-any other word fails the load. Only `logs` sets it, with a batch equal to the payload: the vehicle
-never drives part loaded, and a mill that cannot pay a full load and its freight orders none.
+`"bulk_combination"` is the same vehicle and payload drawn with closed bulk bodies
+([`vehicles.md`](vehicles.md#truck-and-trailer-in-its-lane-traffic-50)); any other word fails the load.
+`logs` sets the first, with a batch equal to the payload: the vehicle never drives part loaded, and a
+mill that cannot pay a full load and its freight orders none. `peat` sets the second and keeps its
+40 kg batch, so a plant with a small store is still refilled, by a part load.
 Vehicle volume is not modeled.
 
 ### Profile kinds
