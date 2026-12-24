@@ -108,6 +108,10 @@ pub struct BuildingData {
     /// (`PARCEL-92`, `[[prop.yard.use]]` `set`); only the recipe's when omitted.
     #[serde(default)]
     pub yard_set: Option<String>,
+    /// Beds of the lot filled with rows of graves (`[[building.grave_beds]]`, `PARCEL-98`); none
+    /// when omitted. Only a placed building's ([`PlacementMode::Explicit`]).
+    #[serde(default)]
+    pub grave_beds: Vec<super::GraveBed>,
     /// A retired key of the old zoning (`ZONE-15`, retired by `PARCEL-12`): the lot side that
     /// fronted a corner asset's side street. Parsed so older manifests load and read only where
     /// the asset is registered, to keep such an asset out of growth

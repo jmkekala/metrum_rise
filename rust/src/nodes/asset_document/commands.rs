@@ -737,6 +737,13 @@ fn move_site(params: &mut VarDictionary, args: &VarDictionary) -> Result<(), Str
     write("site_surfaces", &mut |i, surface| {
         surface.set("vertices", points(&moved.surfaces[i]));
     });
+    if !moved.beds.is_empty() {
+        write("grave_beds", &mut |i, bed| {
+            for (key, [x, z]) in ["min", "max"].into_iter().zip(moved.beds[i]) {
+                bed.set(key, varray![x, z]);
+            }
+        });
+    }
     Ok(())
 }
 

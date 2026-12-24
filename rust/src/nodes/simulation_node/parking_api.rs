@@ -170,7 +170,7 @@ impl SimulationNode {
     /// The registered fence family's pieces as the fence renderer loads them (`PARCEL-13` round
     /// P13w, `lot_fences.gd`): `revision`, the asset registry's; `tiers`, the most a piece has;
     /// `pieces`, by code (0 the post, 1 the bay, 2 the half bay, then the gates; from 16 the
-    /// houses' yard props, round P13x), each with its
+    /// houses' and shops' yard props, round P13x; from 512 the grave rows, `PARCEL-98`), each with its
     /// `code`, `asset`, `dir`, `lods` (its tiers' model files), `starts` (where each tier starts,
     /// metres of camera distance), `end` (the last tier's end: the fence's draw distance, a yard
     /// prop's far cut), `variants`

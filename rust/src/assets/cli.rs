@@ -358,7 +358,7 @@ fn execute(args: &[String]) -> Result<(String, i32), String> {
         ),
         _ => return Err("--pack and --id go together".into()),
     };
-    let yard = command == "check" && line_check::is_yard_prop(&folder);
+    let yard = command == "check" && line_check::is_lot_prop(&folder);
     if command == "check" && (yard || line_check::is_line_piece(&folder)) {
         args.known(&[])?;
         let report = if yard {

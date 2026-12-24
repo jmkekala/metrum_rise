@@ -233,6 +233,7 @@ func _run() -> void:
 	await _optional_capture_and_measure(editor)
 	await _test_comparison_preview(editor)
 	await _test_yard_preview(editor)
+	_test_grave_rows(editor)
 	editor._session.create_asset({"type": "residential", "name": "New fixture", "pack": {"pack_id": _pack}})
 	_expect(editor._parts.is_empty(), "new asset clears document and preview selection")
 	_expect(editor._lod_preview.states.is_empty(), "new asset releases all LOD preview state")
@@ -329,6 +330,39 @@ func _test_yard_preview(editor: Node3D) -> void:
 	editor._view.yard_preview_button.pressed.emit()
 	editor._session.set_field("display_name", "Edited planted yard")
 	_expect(not yard.active and preview._ground.material_overlay != null, "document edits exit preview before rebuilding overlays")
+
+# `PARCEL-98`: the beds of a document lay the rows of the pack's row prop, all of them in the preview.
+func _test_grave_rows(editor: Node3D) -> void:
+	var assets := ProjectSettings.globalize_path("user://grave_rows_test/assets")
+	var folder := assets.path_join("prop.grave.row")
+	DirAccess.make_dir_recursive_absolute(folder)
+	_write_model(folder.path_join("row.glb"), 0)
+	_write(folder.path_join("asset.toml"), '''asset_id = "prop.grave.row"
+display_name = "Row"
+
+[prop]
+category = "cemetery"
+bounding_size_m = [5.83, 1.26, 0.74]
+snap_mode = "free"
+terrain_behavior = "conform_to_surface"
+
+[prop.grave_row]
+graves = 5
+cell_m = [6.0, 2.5]
+variants = ["granite"]
+
+[[lods]]
+file = "row.glb"
+distance_min_m = 0
+''')
+	var bed := {"min": [-19.5, -24.9], "max": [19.5, 16.6], "lines": "x", "rows": ["prop.grave.row"], "service_way_m": 3.0}
+	var groups: Array = editor._session.policy.grave_rows(JSON.stringify({"grave_beds": [bed], "anchors": []}), assets)
+	_expect(groups.size() == 1 and groups[0]["rows"].size() == 78 * 16, "a bed of 39 by 41.5 m holds 78 rows")
+	editor._preview.set_grave_rows(groups)
+	var shown: Array = editor._preview._grave_rows.get_children()
+	_expect(shown.size() == 1 and shown[0].multimesh.instance_count == 78, "the preview shows every row")
+	editor._preview.set_grave_rows([])
+	_expect(editor._preview._grave_rows.get_child_count() == 0, "an asset without beds shows none")
 
 func _test_export_savepoint(editor: Node3D, manifest_path: String) -> void:
 	var session = editor._session
