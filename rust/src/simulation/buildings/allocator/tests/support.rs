@@ -39,6 +39,7 @@ pub(crate) fn indexed_test_building(asset_id: String, zone_type: ZoneType, idx: 
         cell_y: 0,
         occupancy: 0,
         worker_count: 0,
+        schooled_workers: [0; 2],
         service_funding_override: -1.0,
         asset_id,
         level: 1,

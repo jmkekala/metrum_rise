@@ -1159,7 +1159,7 @@ fn cannot_fund_one_worker(
         .iter()
         .chain(&profile.outputs)
         .all(|port| building.inventory_units(port.resource_runtime_id) == 0.0)
-        && f64::from(building.operating_budget) + cargo < f64::from(profile.average_daily_wage())
+        && f64::from(building.operating_budget) + cargo < profile.daily_payroll(1)
 }
 
 // Bounds the rounding of the f32 quotes that `cannot_profit_at_best_prices` dominates.

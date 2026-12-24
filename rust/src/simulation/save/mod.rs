@@ -882,6 +882,7 @@ pub(crate) fn load_from_sqlite(
     transit_network.cch_graph = CchGraph::build(&graph);
     congestion::load(&conn, &graph, &mut transit_network)?;
     agents::validate_loaded_agents(&mut agents, &graph, &allocator)?;
+    agents::count_schooled_workers(&agents, &mut allocator);
     agents.clear_routes_with_illegal_turns(&transit_network.lane_system, &graph);
     workplace_quotes::load(
         &conn,

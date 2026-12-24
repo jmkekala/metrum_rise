@@ -17,6 +17,7 @@ use crate::simulation::economy::agents::tick::{
     BuiltTripPlan, plan_border_arrival, plan_car_trip_between_entrances,
     plan_entrance_to_border_trip,
 };
+use crate::simulation::economy::definitions::EducationTier;
 use crate::simulation::parking::{ParkingSystem, ParkingTrip, ParkingTripPhase, Place, route_budget};
 use crate::simulation::network::TransitNetwork;
 use crate::simulation::network::graph::RegionGraph;
@@ -1166,10 +1167,7 @@ impl AgentSystem {
             && work != usize::MAX
             && work < allocator.buildings.len()
         {
-            allocator.set_worker_count(
-                work,
-                allocator.buildings[work].worker_count.saturating_sub(1),
-            );
+            allocator.remove_worker(work, EducationTier::from_u8(self.agents.job_level[index]));
         }
 
         self.remove_agent_record(index, reason)

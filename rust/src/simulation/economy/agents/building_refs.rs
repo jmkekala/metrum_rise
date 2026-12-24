@@ -349,7 +349,8 @@ impl AgentSystem {
         )
     }
 
-    /// Assigns or clears an agent's workplace and invalidates derived work-trip caches.
+    /// Assigns or clears an agent's workplace and invalidates derived work-trip caches. The job is
+    /// one that asks for no schooling; hiring sets another level after this.
     pub(crate) fn assign_work_building(
         &mut self,
         agent_idx: usize,
@@ -364,6 +365,7 @@ impl AgentSystem {
             job_lock_days = 0;
         }
 
+        self.agents.job_level[agent_idx] = 0;
         let old_work = self.agents.work_building[agent_idx];
         if old_work != work_building {
             self.agents.work_building[agent_idx] = work_building;
@@ -481,6 +483,7 @@ impl AgentSystem {
 
             if self.agents.work_building[i] == building_id {
                 self.agents.work_building[i] = usize::MAX;
+                self.agents.job_level[i] = 0;
                 clear_schedule_cache = true;
             }
             if self.agents.home_building[i] == building_id {
@@ -683,6 +686,7 @@ impl AgentSystem {
 
             if self.agents.work_building[agent_idx] == building_id {
                 self.agents.work_building[agent_idx] = usize::MAX;
+                self.agents.job_level[agent_idx] = 0;
                 self.agents.job_lock_until_day[agent_idx] = 0;
                 self.clear_schedule_building_cache(agent_idx);
             }
@@ -1199,6 +1203,7 @@ mod tests {
             cell_y: 0,
             occupancy,
             worker_count: 0,
+            schooled_workers: [0; 2],
             service_funding_override: -1.0,
             asset_id: asset_id.to_owned(),
             level: 1,

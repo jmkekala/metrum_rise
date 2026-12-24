@@ -8,6 +8,7 @@ pub(super) use lanes::{place_lanes_at_saved_ids, restore_lane_references};
 use crate::simulation::economy::agents::tick::{CROSSING_GAVE_UP, NO_JOIN_HOLD};
 use crate::config::DEFAULT_URBAN_ROAD_SPEED_MS;
 use crate::simulation::buildings::allocator::BuildingAllocator;
+use crate::simulation::economy::definitions::EducationTier;
 use crate::simulation::economy::agents::{
     ACCESS_FREIGHT_BORDER_DESTINATION, ACCESS_IMMIGRATION_ORIGIN, ACCESS_PLAN_VALID,
     ACCESS_WALK_STRANDED, ACCESS_WALK_TO_SIDEWALK, AGE_ELDER, Agent, AgentSystem, MODE_CAR,
@@ -467,6 +468,7 @@ pub(super) fn validate_loaded_agents(
             && agents.work_building[i] >= allocator.buildings.len()
         {
             agents.work_building[i] = usize::MAX;
+            agents.job_level[i] = 0;
         }
         if agents.work_building[i] != usize::MAX && !age_group_can_work(agents.age_group[i]) {
             return Err(SaveLoadError::custom(format!(
@@ -584,6 +586,18 @@ pub(super) fn validate_loaded_agents(
 // A car or truck at its access mouth waiting to join its lane with no place held there keeps
 // `NO_JOIN_HOLD` in its `lane_distance` (`TRAFFIC-45`), the running game's state: clearing it
 // sent the vehicle into its destination (`SAVE-19`). Off the road only.
+/// Counts every building's workers by the level of the job they hold, which the save keeps with
+/// the agents only (`ECON-35`). O(agents).
+pub(super) fn count_schooled_workers(agents: &AgentSystem, allocator: &mut BuildingAllocator) {
+    for (&work, &level) in agents.work_building.iter().zip(&agents.job_level) {
+        if let Some(building) = allocator.buildings.get_mut(work)
+            && let Some(schooled) = (EducationTier::from_u8(level) as usize).checked_sub(1)
+        {
+            building.schooled_workers[schooled] += 1;
+        }
+    }
+}
+
 fn waits_to_join_without_hold(agents: &AgentSystem, i: usize) -> bool {
     agents.transit[i] == TRANSIT_ACCESS_EGRESS
         && agents.current_lane_id[i] == usize::MAX

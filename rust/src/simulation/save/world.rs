@@ -1562,6 +1562,8 @@ pub(super) fn load_buildings(
             cell_y: i64_to_u16(row.get(6)?)?,
             occupancy: i64_to_u32(row.get(8)?)?,
             worker_count: i64_to_u32(row.get(9)?)?,
+            // Counted once the agents are loaded.
+            schooled_workers: [0; 2],
             service_funding_override: row.get::<_, f32>(10)?.clamp(-1.0, 1.0),
             asset_id,
             revenue: row.get(11)?,

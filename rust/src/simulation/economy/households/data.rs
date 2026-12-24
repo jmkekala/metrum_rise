@@ -389,7 +389,7 @@ pub struct HouseholdSystem {
     pub(super) job_batch: Vec<usize>,
     // This hour's job search work: queue service, home keys, plans and milliseconds.
     pub(super) job_queue_stats: super::requests::QueueStats,
-    pub(super) job_hour: (u32, u32, f64),
+    pub(super) job_hour: ([u32; 3], u32, f64),
     // Outcomes of this hour's restock and visit requests, logged at its last slot.
     pub(super) replenishment_hour: super::replenishment::ReplenishmentDiagnostics,
     pub(super) restock_queue_stats: super::requests::QueueStats,

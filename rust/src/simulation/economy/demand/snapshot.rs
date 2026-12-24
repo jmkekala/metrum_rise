@@ -21,8 +21,8 @@ use crate::debug_log;
 use crate::simulation::buildings::allocator::{Building, BuildingAllocator};
 use crate::simulation::core::handles::HandleTable;
 use crate::simulation::economy::definitions::{
-    EconomyProfileRuntime, EconomyProfileRuntimeKind, HOME_LEVELS, ResourceRuntimeId,
-    RuntimeEconomyCatalog, RuntimeEconomyTuning,
+    EconomyProfileRuntime, EconomyProfileRuntimeKind, EducationTier, HOME_LEVELS,
+    ResourceRuntimeId, RuntimeEconomyCatalog, RuntimeEconomyTuning,
 };
 #[cfg(test)]
 use crate::simulation::economy::definitions::{
@@ -473,14 +473,18 @@ impl JobTotals {
                 .funded_worker_capacity
                 .saturating_add(funded_worker_capacity);
         }
-        if funded_worker_capacity > 0 {
-            let average_daily_wage = profile.average_daily_wage();
-            if average_daily_wage > 0.1 {
-                let open_slots = funded_worker_capacity.saturating_sub(filled_workers);
-                let net_daily_wage =
-                    average_daily_wage - tax_amount(average_daily_wage, income_tax_rate);
-                self.open_job_slots = self.open_job_slots.saturating_add(open_slots);
-                self.open_job_wage_sum += open_slots as f32 * net_daily_wage.max(0.0);
+        if funded_worker_capacity > 0 && profile.average_daily_wage() > 0.1 {
+            let mut open_slots = funded_worker_capacity.saturating_sub(filled_workers);
+            self.open_job_slots = self.open_job_slots.saturating_add(open_slots);
+            // Each open job at its level's wage. A level held above its count leaves more
+            // free places at the others than open slots; the lowest count first.
+            let free = building.free_jobs_by_level(profile, funded_worker_capacity);
+            for level in EducationTier::ALL {
+                let jobs = free[level as usize].min(open_slots);
+                open_slots -= jobs;
+                let wage = profile.daily_wage(level);
+                let net_daily_wage = wage - tax_amount(wage, income_tax_rate);
+                self.open_job_wage_sum += jobs as f32 * net_daily_wage.max(0.0);
             }
         }
     }

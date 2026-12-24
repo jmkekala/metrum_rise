@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! A resident's age (`ECON-69`): the birth day it is given when its household is created, and
-//! the day of its life's end, both drawn from its saved `schedule_seed`. One game day is one
+//! the day of its life's end, both drawn from its saved `schedule_seed`, as is an arriving
+//! adult's schooling (`ECON-35`). One game day is one
 //! year of age; `HouseholdSystem::age_resident` applies it.
 
 use super::determinism::{stable_hash64, stable_index};
 use super::{AGE_ADULT, AGE_ELDER};
+use crate::simulation::economy::definitions::{EducationTier, SchoolingShares};
 
 /// Birth day of an agent that has none: a vehicle, an arrival carrier, one spawned by hand.
 pub const NO_BIRTH_DAY: i32 = i32::MIN;
@@ -28,6 +30,7 @@ const PARENT_AGE_MAX: i32 = DEATH_AGE_MIN - ADULT_AGE;
 const AGE_SALT: u64 = 0x4147_4544_5241_5721;
 const DEATH_SALT: u64 = 0x4147_4544_4541_5448;
 const BIRTH_SALT: u64 = 0x4147_4542_4952_5448;
+const SCHOOL_SALT: u64 = 0x4147_4553_4348_4f4c;
 
 /// The age in days at which the resident with this seed dies, 70 to 90. O(1).
 pub(crate) fn death_age(schedule_seed: u32) -> i32 {
@@ -60,6 +63,19 @@ pub(crate) fn arrival_age(age_group: u8, schedule_seed: u32, youngest_adult: i32
     first + stable_index(u64::from(schedule_seed) ^ AGE_SALT, ages) as i32
 }
 
+/// The schooling an adult with this seed arrives with, in `shares`. O(1).
+pub(crate) fn arrival_schooling(schedule_seed: u32, shares: SchoolingShares) -> EducationTier {
+    let percent = stable_hash64(u64::from(schedule_seed) ^ SCHOOL_SALT) % 100;
+    let higher = u64::from(shares.higher);
+    if percent < higher {
+        EducationTier::Higher
+    } else if percent < higher + u64::from(shares.secondary) {
+        EducationTier::Secondary
+    } else {
+        EducationTier::None
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::AGE_CHILD;
@@ -80,6 +96,20 @@ mod tests {
             );
             assert!(even > 0.0 || count == 0, "{what} aged {age}: outside its ages");
         }
+    }
+
+    #[test]
+    fn arriving_adults_schooling_is_drawn_in_its_shares() {
+        let shares = SchoolingShares { higher: 5, secondary: 25 };
+        let mut counts = [0_u32; 3];
+        for seed in 0..SEEDS {
+            counts[arrival_schooling(seed, shares) as usize] += 1;
+        }
+        for (count, share) in counts.into_iter().zip([0.70, 0.25, 0.05]) {
+            let found = f64::from(count) / f64::from(SEEDS);
+            assert!((found - share).abs() < 0.005, "{found:.4} against {share}");
+        }
+        assert_eq!(arrival_schooling(7, SchoolingShares::default()), EducationTier::None);
     }
 
     // One day in twenty, in every one of an adult's twenty days, and none outside them. Days are

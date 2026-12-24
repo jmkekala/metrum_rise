@@ -36,6 +36,7 @@ mod electricity;
 mod employment;
 mod farms;
 mod housing;
+mod job_levels;
 mod machinery;
 mod moving_out;
 mod replenishment;

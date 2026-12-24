@@ -39,6 +39,8 @@ pub(crate) enum TestEconomy {
     GatedPersonalServices,
     /// `gated_service_town_source`: `leisure`, a second visited service, from home level 2 on.
     LeisureTown,
+    /// `mixed_jobs_source`: workplaces with jobs of several levels.
+    MixedJobs,
 }
 
 /// The catalog the calling thread stands on.
@@ -348,6 +350,44 @@ fn leisure_town_catalog() -> Result<Arc<RuntimeEconomyCatalog>, String> {
         .clone()
 }
 
+/// The shipped profiles with jobs that ask for schooling (`ECON-35`), as (higher, secondary)
+/// percent: a fifth of the grocery's and the plain factories' jobs, more in a utility, a steel
+/// mill, a pharmacy and an electronics plant, all of an office's. Three funded jobs of a
+/// restaurant are one of each level.
+#[cfg(test)]
+pub(crate) fn mixed_jobs_source() -> String {
+    let mut source = include_str!("../../../../../economy/profiles.toml").to_owned();
+    for (profile, higher, secondary) in [
+        ("grocery_basic", 0, 20),
+        ("food_processor_basic", 0, 20),
+        ("machinery_factory_basic", 0, 20),
+        ("steel_mill_basic", 10, 40),
+        ("electronics_plant_basic", 30, 40),
+        ("health_essentials_small", 40, 40),
+        ("power_plant_basic", 10, 60),
+        ("water_plant_basic", 10, 60),
+        ("wastewater_treatment_basic", 10, 60),
+        ("office_small", 50, 50),
+        ("restaurant_small", 34, 33),
+        ("personal_service_small", 0, 50),
+    ] {
+        let id = format!("id = \"{profile}\"\n");
+        assert_eq!(source.matches(&id).count(), 1, "{profile}");
+        let shares = format!("job_shares = {{ higher = {higher}, secondary = {secondary} }}\n");
+        source = source.replace(&id, &format!("{id}{shares}"));
+    }
+    source
+}
+
+/// The compiled `mixed_jobs_source`.
+#[cfg(test)]
+fn mixed_jobs_catalog() -> Result<Arc<RuntimeEconomyCatalog>, String> {
+    static MIXED: OnceLock<Result<Arc<RuntimeEconomyCatalog>, String>> = OnceLock::new();
+    MIXED
+        .get_or_init(|| compile_test_catalog(&mixed_jobs_source()).map(Arc::new))
+        .clone()
+}
+
 /// Loads the shipped economy-side runtime tuning from `economy/profiles.toml`.
 pub(crate) fn load_runtime_economy_tuning() -> Result<Arc<RuntimeEconomyTuning>, String> {
     Ok(Arc::clone(&runtime_definitions()?.tuning))
@@ -361,6 +401,7 @@ pub(crate) fn load_runtime_economy_catalog() -> Result<Arc<RuntimeEconomyCatalog
         TestEconomy::Fixture => return fixture_economy_catalog(),
         TestEconomy::GatedPersonalServices => return gated_personal_services_catalog(),
         TestEconomy::LeisureTown => return leisure_town_catalog(),
+        TestEconomy::MixedJobs => return mixed_jobs_catalog(),
     }
     Ok(Arc::clone(&runtime_definitions()?.catalog))
 }
