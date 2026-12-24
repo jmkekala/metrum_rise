@@ -71,6 +71,9 @@ pub(super) struct EconomyResource {
     /// Whether power plants burn this resource; a power profile has exactly one such input.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(super) power_fuel: bool,
+    /// Whether residents are seen visiting the stores that sell this service (`ECON-67`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(super) visits: bool,
 }
 
 /// A vehicle a resource may name as its only carrier; any other word fails the load.

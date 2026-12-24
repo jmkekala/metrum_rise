@@ -37,6 +37,8 @@ pub(crate) enum TestEconomy {
     Fixture,
     /// The shipped catalog with personal services bought from home level 2 on.
     GatedPersonalServices,
+    /// `gated_service_town_source`: `leisure`, a second visited service, from home level 2 on.
+    LeisureTown,
 }
 
 /// The catalog the calling thread stands on.
@@ -270,7 +272,7 @@ units_per_day = 6.0
 }
 
 /// `fixture_profiles_source` plus a service only homes of level 2 or higher buy (`ECON-67`):
-/// service `leisure` (id 20), `leisure_shop` (service store, 10 workers, 120 a day at 12) and
+/// service `leisure` (id 20, visited), `leisure_shop` (service store, 10 workers, 120 a day at 12) and
 /// `leisure_demand` (0.2 a resident a day = 2.4 of money).
 #[cfg(test)]
 pub(crate) fn gated_service_town_source() -> String {
@@ -280,6 +282,7 @@ pub(crate) fn gated_service_town_source() -> String {
 id = \"leisure\"
 quantity_unit = \"service\"
 shipment_batch_kg = 0.0
+visits = true
 runtime_id = 20
 
 [[profiles]]
@@ -329,6 +332,15 @@ fn gated_personal_services_catalog() -> Result<Arc<RuntimeEconomyCatalog>, Strin
         .clone()
 }
 
+/// The compiled `gated_service_town_source`.
+#[cfg(test)]
+fn leisure_town_catalog() -> Result<Arc<RuntimeEconomyCatalog>, String> {
+    static LEISURE: OnceLock<Result<Arc<RuntimeEconomyCatalog>, String>> = OnceLock::new();
+    LEISURE
+        .get_or_init(|| compile_test_catalog(&gated_service_town_source()).map(Arc::new))
+        .clone()
+}
+
 /// Loads the shipped economy-side runtime tuning from `economy/profiles.toml`.
 pub(crate) fn load_runtime_economy_tuning() -> Result<Arc<RuntimeEconomyTuning>, String> {
     Ok(Arc::clone(&runtime_definitions()?.tuning))
@@ -341,6 +353,7 @@ pub(crate) fn load_runtime_economy_catalog() -> Result<Arc<RuntimeEconomyCatalog
         TestEconomy::Shipped => {}
         TestEconomy::Fixture => return fixture_economy_catalog(),
         TestEconomy::GatedPersonalServices => return gated_personal_services_catalog(),
+        TestEconomy::LeisureTown => return leisure_town_catalog(),
     }
     Ok(Arc::clone(&runtime_definitions()?.catalog))
 }

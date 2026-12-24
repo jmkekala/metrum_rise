@@ -5,7 +5,7 @@
 use super::runtime::{
     EconomyProfileRuntime, EconomyProfileRuntimeKind, HOME_LEVELS, QuantityUnit, ResourceMeasure,
     ResourceRuntimeId, RuntimeEconomyCatalog, RuntimeEconomyTuning, RuntimeResourcePort,
-    RuntimeServiceNeed,
+    RuntimeServiceNeed, VisitedService,
 };
 use super::schema::{
     AuthoredProfileKind, EconomyProfile, EconomyResource, PROFILE_KIND_DEMAND_SINK, ResourceCarrier, ResourcePort,
@@ -74,6 +74,12 @@ pub(super) fn compile_runtime_catalog(
         if !batch.is_finite() || !valid_batch {
             return Err(format!(
                 "resource '{}' needs a positive kg batch within its carrier's {payload_kg} kg, or a non-freight service measure",
+                resource.id
+            ));
+        }
+        if resource.visits && resource.quantity_unit != QuantityUnit::Service {
+            return Err(format!(
+                "resource '{}'.visits requires a service",
                 resource.id
             ));
         }
@@ -163,6 +169,7 @@ pub(super) fn compile_runtime_catalog(
     }
     bind_service_needs(&mut catalog, runtime_tuning.owa_import_price_multiplier)?;
     bind_home_levels(&mut catalog)?;
+    bind_visited_services(&mut catalog, authored_resources);
     Ok(catalog)
 }
 
@@ -201,6 +208,43 @@ fn bind_home_levels(catalog: &mut RuntimeEconomyCatalog) -> Result<(), String> {
     }
     catalog.home_level_min_by_resource = levels;
     Ok(())
+}
+
+// Records the services residents are seen visiting (`ECON-67`), after their home levels, with
+// the rate its demand sinks consume each at and the summed rate of every home class.
+fn bind_visited_services(
+    catalog: &mut RuntimeEconomyCatalog,
+    authored_resources: &[EconomyResource],
+) {
+    let mut resources: Vec<ResourceRuntimeId> = authored_resources
+        .iter()
+        .filter(|resource| resource.visits)
+        .map(|resource| resource.runtime_id)
+        .collect();
+    resources.sort_unstable();
+    for resource in resources {
+        let rate_per_resident: f32 = catalog
+            .profiles
+            .iter()
+            .filter(|profile| profile.kind == EconomyProfileRuntimeKind::DemandSink)
+            .flat_map(|profile| {
+                profile
+                    .inputs
+                    .iter()
+                    .filter(move |input| input.resource_runtime_id == resource)
+                    .map(move |_| profile.consumption_rate_per_resident.max(0.0))
+            })
+            .sum();
+        let home_class_min = catalog.home_class_min(resource);
+        for rate in &mut catalog.visit_rate_by_class[home_class_min..] {
+            *rate += rate_per_resident;
+        }
+        catalog.visited_services.push(VisitedService {
+            resource,
+            home_class_min,
+            rate_per_resident,
+        });
+    }
 }
 
 // The one fuel among a power profile's inputs (`ECON-51`).

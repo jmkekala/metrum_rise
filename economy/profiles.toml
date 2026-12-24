@@ -35,6 +35,7 @@ runtime_id = 5
 [[resources]]
 id = "personal_services"
 quantity_unit = "service"
+visits = true
 runtime_id = 6
 
 [[resources]]

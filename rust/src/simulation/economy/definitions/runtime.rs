@@ -627,6 +627,17 @@ impl EconomyProfileRuntime {
     }
 }
 
+/// A service residents are seen visiting: a resource with `visits = true` (`ECON-67`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct VisitedService {
+    /// The service.
+    pub(crate) resource: ResourceRuntimeId,
+    /// Lowest home class (level less 1) whose residents visit it.
+    pub(crate) home_class_min: usize,
+    /// Visits a resident of such a home makes a day: what its demand sinks consume.
+    pub(crate) rate_per_resident: f32,
+}
+
 /// Cached compiled runtime economy catalog derived from authored `economy_profile` data.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct RuntimeEconomyCatalog {
@@ -650,6 +661,10 @@ pub(crate) struct RuntimeEconomyCatalog {
     /// Lowest home level whose residents buy each resource, by slot `runtime id - 1`; 1 for a
     /// resource no demand sink consumes.
     pub(super) home_level_min_by_resource: Vec<u8>,
+    /// The services residents are seen visiting, in runtime id order.
+    pub(super) visited_services: Vec<VisitedService>,
+    /// Summed rate of the visited services residents of each home class buy.
+    pub(super) visit_rate_by_class: [f32; HOME_LEVELS],
 }
 
 impl RuntimeEconomyCatalog {
@@ -762,6 +777,17 @@ impl RuntimeEconomyCatalog {
             .checked_sub(1)
             .and_then(|slot| self.home_level_min_by_resource.get(usize::from(slot)))
             .map_or(0, |&level| usize::from(level) - 1)
+    }
+
+    /// The services residents are seen visiting, in runtime id order. O(1).
+    pub(crate) fn visited_services(&self) -> &[VisitedService] {
+        &self.visited_services
+    }
+
+    /// Visits a day of one resident of home class `home_class` to all the visited services it
+    /// buys. O(1).
+    pub(crate) fn visit_rate(&self, home_class: usize) -> f32 {
+        self.visit_rate_by_class[home_class]
     }
 
     /// Whether some business needs `resource` as a service input (`ECON-41`); such a resource is
