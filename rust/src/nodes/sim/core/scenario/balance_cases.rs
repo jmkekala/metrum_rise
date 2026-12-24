@@ -2450,7 +2450,7 @@ fn register_peat_works(core: &mut SimCore) {
 }
 
 /// `ECON-51` round PT-2: with no plant that burns peat a 60 ha field sells every load outside,
-/// its reserve falls by what it dug, the pit mask shows it, and the town saves the same bytes
+/// its reserve falls by what it dug, the peat mask alone shows it, and the town saves the same bytes
 /// after a load.
 #[test]
 fn a_peat_field_exports_its_peat_and_saves_the_same_bytes() {
@@ -2467,13 +2467,10 @@ fn a_peat_field_exports_its_peat_and_saves_the_same_bytes() {
         60.0,
         -1900.0,
     );
-    // Both masks show the field, and the revision they share tells the renderer.
-    for bounds in [
-        core.get_coal_pit_overlay_world_bounds_internal(),
-        core.get_peat_field_overlay_world_bounds_internal(),
-    ] {
-        assert_ne!(bounds, godot::prelude::Vector4::ZERO);
-    }
+    // The field is in its own mask and no pit; the revision the two share tells the renderer.
+    let nowhere = godot::prelude::Vector4::ZERO;
+    assert_ne!(core.get_peat_field_overlay_world_bounds_internal(), nowhere);
+    assert_eq!(core.get_coal_pit_overlay_world_bounds_internal(), nowhere);
     assert_ne!(core.get_coal_pit_overlay_revision_internal(), revision);
     let report = scenario.run_diagnosed_days(20);
     verify_accounting(&report);

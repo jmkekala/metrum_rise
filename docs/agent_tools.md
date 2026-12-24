@@ -449,6 +449,8 @@ script is written by hand. A job file names the builds, the pack copy, the light
   (heights above the ground), `{"file": "views.txt"}` (an earlier round's `name:cx,cz,...;...`
   views), or `{"name": "saved"}` for the save's own camera. A scene of a `save` takes `packs` for
   its views when no side file lies beside it; two scenes may share a save (another `hours`).
+- **`"far"`** (`ECON-51` round PT-4b): the camera's far plane in metres, 3000 when left out; a view
+  from kilometres away needs more.
 - **One launch per side.** The committed capture script (`godot/scripts/benchmarks/
   stills_capture.gd`, this tree's copy on every side, so a base without it still shoots) loads
   each save in a fresh Main scene in the same process, as the rounds' capture scripts loaded

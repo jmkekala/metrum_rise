@@ -5,6 +5,10 @@
 // and terrain_graded.gdshader (TERRAIN_GRADED: graded cells with height, normal, exact seam mask
 // and material class). Both share the grass and paving includes, the baked world noise, the
 // patch masks, the overlays, the shoreline sampling and the cloud shadow in light().
+// Samplers: the graded variants hold 30 on the Compatibility renderer, global ones counted, and that
+// is the limit: a driver of 32 texture units links no more, the engine taking the rest (16 units
+// never link, `TERRAIN-16`). `graded_cells_shader_test` fails on one more. Forward+ has no such
+// limit; a sampler for it alone is compiled out of Compatibility, as in terrain_peat.gdshaderinc.
 uniform sampler2D heightmap; // Heights in metres.
 uniform bool terrain_brush_live_height = false;
 // Debug view 3 shades terrain height in grey over a ramp of this many metres.

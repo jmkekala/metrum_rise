@@ -49,8 +49,8 @@ impl SimCore {
         ))
     }
 
-    /// Returns committed extraction polygons as a high-resolution L8 pit mask: coal pits, and
-    /// peat fields until they have their own look (`ECON-51` round PT-4b).
+    /// Returns the committed coal extraction polygons as a high-resolution L8 pit mask; peat
+    /// fields have [`Self::get_peat_field_overlay_data_internal`].
     pub fn get_coal_pit_overlay_data_internal(&self) -> PackedByteArray {
         PackedByteArray::from_iter(self.coverage_pixels(WorkAreaMask::CoalPit))
     }
@@ -169,18 +169,18 @@ impl SimCore {
         mask: WorkAreaMask,
     ) -> Option<(Vec<PolygonMaskSite<'_>>, PolygonOverlayBounds)> {
         let padding_m = mask.edge_feather_m() + POLYGON_OVERLAY_TARGET_CELL_M;
-        let extracted = |shown: fn(DepositKind) -> bool| {
+        let extracted = |kind| {
             let sites = self.resource_extraction.sites().iter();
             sites
-                .filter(move |site| {
-                    DepositKind::from_resource_id(&site.resource_id).is_some_and(shown)
-                })
+                .filter(move |site| DepositKind::from_resource_id(&site.resource_id) == Some(kind))
                 .map(|site| site.polygon_world.as_slice())
         };
         match mask {
-            WorkAreaMask::CoalPit => self.clipped_mask_sites(extracted(|_| true), padding_m),
+            WorkAreaMask::CoalPit => {
+                self.clipped_mask_sites(extracted(DepositKind::Coal), padding_m)
+            }
             WorkAreaMask::PeatField => {
-                self.clipped_mask_sites(extracted(|kind| kind == DepositKind::Peat), padding_m)
+                self.clipped_mask_sites(extracted(DepositKind::Peat), padding_m)
             }
             WorkAreaMask::GrainField => {
                 let fields = self.agriculture.sites().iter();
@@ -675,7 +675,8 @@ mod tests {
         core
     }
 
-    // Recorded before the site collectors were shared (`ECON-51` round PT-4a).
+    // Recorded before the site collectors were shared (`ECON-51` round PT-4a) and the peat fields
+    // left the pit mask (round PT-4b): a peat field between the pits moves no byte.
     #[test]
     fn coal_pit_and_grain_field_masks_keep_their_recorded_bytes() {
         let west = [
@@ -691,7 +692,9 @@ mod tests {
             (30.0, 111.0),
             (-55.0, 170.0),
         ];
-        let core = core_with_sites(&[("coal", &west), ("peat", &east)], &[&east, &west]);
+        let peat = [(-90.0, -600.0), (400.0, -600.0), (400.0, 40.0)];
+        let extractors: [(&str, &[_]); 3] = [("coal", &west), ("peat", &peat), ("coal", &east)];
+        let core = core_with_sites(&extractors, &[&east, &west]);
         let row = |mask| {
             let (_, bounds) = core.mask_sites_and_bounds(mask).unwrap();
             let bytes = core.coverage_pixels(mask);
