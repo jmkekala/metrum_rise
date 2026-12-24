@@ -60,6 +60,14 @@ debug = 1
 # for 1.2-1.6x these build times (`docs/simulation.md`, release codegen units).
 codegen-units = 1
 
+# Release code in rustc's default 16 codegen units, for city runs, scenes, stills and editor jobs
+# (`TOOLS-75`): a fraction of the release build time, the same floating-point results. Which
+# helpers are inlined follows the crate's split, so its times compare with nothing: the timing
+# runner and the benchmarks refuse it (`tools/perf_contract.py`, `require_release`).
+[profile.quick]
+inherits = "release"
+codegen-units = 16
+
 [profile.test]
 opt-level = 1
 # Line tables only: backtraces keep files and lines, without full variable info, which cost

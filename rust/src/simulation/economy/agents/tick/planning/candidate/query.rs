@@ -39,7 +39,7 @@ pub(crate) struct TripQueryScratch {
     deferred_shared: bool,
     dirty_quote_slots: Vec<usize>,
     dirty_quote_flags: Vec<bool>,
-    batch_revision: [Option<u64>; 2],
+    batch_revision: [Option<(u64, usize)>; 2],
     batch_sources: [[BatchSource; 2]; 2],
 }
 
@@ -304,7 +304,11 @@ impl SharedNetworkQuotes {
     pub(crate) fn sync(&mut self, network: &TransitNetwork) {
         let revision = network_quote_revision(network);
         if self.revision != Some(revision) {
+            // Target searches read the hierarchy alone, so a change of the lanes keeps them.
+            let targets = std::mem::take(&mut self.targets);
             self.clear();
+            self.targets =
+                targets.map(|set| set.filter(|set| set.is_current(&network.cch_graph)));
             // Fewer than four slots per lane, independent of the number of homes/jobs.
             // Allocation occurs only during network preparation, before parallel queries.
             let buckets = network.lane_system.lanes.len().max(1).next_power_of_two();
@@ -330,36 +334,67 @@ impl SharedNetworkQuotes {
         self.targets = Default::default();
     }
 
-    /// Prepares open workplace attachment nodes, each with the frontage edge its trips leave
-    /// on, once per distinct canonical target set and metric.
-    /// Existing exact leg quotes remain valid when only workplace availability changes.
-    /// Returns the number of backward target searches for routing-work instrumentation.
+    /// Adds workplace attachment nodes of travel mode `mode`, each with the frontage edge its
+    /// trips leave on, to the targets kept under this metric, stamped with board hour `hour`,
+    /// after [`Self::sync`]. None is searched here: [`Self::search_targets`] does so ahead, and
+    /// a leg that asks for an unsearched one first searches it itself. O(nodes).
+    pub(crate) fn add_targets(
+        &mut self,
+        mode: u8,
+        nodes: impl IntoIterator<Item = (u32, usize)>,
+        hour: u64,
+        network: &TransitNetwork,
+    ) {
+        let cch = &network.cch_graph;
+        let targets = self.targets[usize::from(mode)]
+            .get_or_insert_with(|| CchBuckets::new(cch, transit_flags_for_mode(mode)));
+        for (node, exit) in nodes {
+            targets.insert(cch, node, exit, hour);
+        }
+    }
+
+    /// Searches at most `limit` of the targets no leg asked for yet; returns the backward
+    /// searches it ran, for routing-work instrumentation. O(1) with nothing left to search.
+    pub(crate) fn search_targets(&mut self, network: &TransitNetwork, limit: usize) -> usize {
+        let mut searches = 0;
+        for targets in self.targets.iter_mut().flatten() {
+            if targets.is_current(&network.cch_graph) {
+                searches += targets.search_next(&network.cch_graph, limit - searches);
+            }
+        }
+        searches
+    }
+
+    /// Upper bound of the targets still to search.
+    pub(crate) fn unsearched_targets(&self) -> usize {
+        self.targets.iter().flatten().map(CchBuckets::unsearched).sum()
+    }
+
+    /// Drops targets on no board since hour `hour`, once they outnumber the others.
+    pub(crate) fn forget_targets_before(&mut self, hour: u64) {
+        for targets in self.targets.iter_mut().flatten() {
+            targets.retain_since(hour);
+        }
+    }
+
+    /// Adds and searches the nodes of both modes at once; returns the searches.
+    #[cfg(test)]
     pub(crate) fn prepare_targets(
         &mut self,
-        mut nodes: [Vec<(u32, usize)>; 2],
+        nodes: [Vec<(u32, usize)>; 2],
         network: &TransitNetwork,
     ) -> usize {
         self.sync(network);
-        let mut searches = 0;
-        for (mode, nodes) in nodes.iter_mut().enumerate() {
-            CchBuckets::canonical_targets(
-                &network.cch_graph,
-                nodes,
-                transit_flags_for_mode(mode as u8),
-            );
-            if self.targets[mode].as_ref().is_some_and(|targets| {
-                targets.is_current(&network.cch_graph) && targets.targets() == nodes.as_slice()
-            }) {
-                continue;
-            }
-            searches += nodes.len();
-            self.targets[mode] = Some(CchBuckets::build(
-                &network.cch_graph,
-                nodes,
-                transit_flags_for_mode(mode as u8),
-            ));
+        for (mode, nodes) in nodes.into_iter().enumerate() {
+            self.add_targets(mode as u8, nodes, 0, network);
         }
-        searches
+        self.search_targets(network, usize::MAX)
+    }
+
+    /// Targets kept of both modes.
+    #[cfg(test)]
+    pub(crate) fn targets_for_test(&self) -> usize {
+        self.targets.iter().flatten().map(CchBuckets::len).sum()
     }
 
     /// Whether the leg storage is sized for the network's current revision.
@@ -1083,23 +1118,30 @@ impl TripQueryScratch {
 
     fn prepare_batch(&mut self, shared: &SharedNetworkQuotes, network: &TransitNetwork) {
         for mode in 0..2 {
-            let id = shared.targets[mode].as_ref().map(|targets| targets.id);
-            if self.batch_revision[mode] == id {
+            let revision = shared.targets[mode]
+                .as_ref()
+                .map(|targets| (targets.id, targets.len()));
+            if self.batch_revision[mode] == revision {
                 continue;
             }
+            // Targets that only joined leave a source's labels and frontiers valid.
+            let renumbered =
+                self.batch_revision[mode].map(|(id, _)| id) != revision.map(|(id, _)| id);
             for source in &mut self.batch_sources[mode] {
-                source.key = None;
-                source.frontier_key = None;
+                if renumbered {
+                    source.key = None;
+                    source.frontier_key = None;
+                }
                 if let Some(targets) = &shared.targets[mode] {
                     source.source.prepare(targets, &network.cch_graph);
                     if mode != usize::from(MODE_CAR) {
                         source
                             .frontiers
-                            .resize(targets.targets().len(), WalkingFrontier::default());
+                            .resize(targets.len(), WalkingFrontier::default());
                     }
                 }
             }
-            self.batch_revision[mode] = id;
+            self.batch_revision[mode] = revision;
         }
     }
 
@@ -1128,8 +1170,11 @@ impl TripQueryScratch {
         });
         if let Some((shared, targets, target)) = batch {
             // Each worker owns two origins per mode, matching the existing entrance ranks.
-            // Prepare on a target revision, then reuse labels/results for every workplace.
+            // Prepare on a target revision, then reuse the labels for every workplace.
             self.prepare_batch(shared, network);
+            if targets.search_target(&network.cch_graph, target) {
+                pathfind_count.fetch_add(1, Ordering::Relaxed);
+            }
             let source = &mut self.batch_sources[usize::from(mode)][usize::from(origin_rank)];
             let key = (
                 targets.id,
@@ -1146,13 +1191,13 @@ impl TripQueryScratch {
                     .connectors
                     .proves_path(origin, destination, network, graph)
             {
-                return targets.cost(target, &source.source);
+                return targets.cost(target, &network.cch_graph, &source.source);
             }
             source.prepare_frontiers(targets, origin, network.lane_system.revision());
             let cached = source.frontiers[target];
             let (seconds, connected) = if cached.epoch == source.frontier_epoch {
                 (
-                    targets.cost(target, &source.source)?,
+                    targets.cost(target, &network.cch_graph, &source.source)?,
                     frontier_reaches(&cached.lanes[..cached.count], destination.lane_id, network),
                 )
             } else {

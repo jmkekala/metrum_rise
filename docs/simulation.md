@@ -959,11 +959,32 @@ handle slot over the hour's slots and published at its last slot for the next ho
   filled since its chunk is no option. Membership lags the census by one hour: the board
   folded during hour h−1 reads h−1's published funded jobs, so a job the hour's census opens at
   a building not on the board waits for the next board; an hour without a board builds one at
-  once. Its network side (buckets, arrival ends, prepared targets) is rebuilt per board hour
+  once. Its network side (buckets, arrival ends) is rebuilt per board hour
   and CCH, metric and lane revision, and when a member's own door changes
   (`BuildingEntranceKey` per entry), not on any building's door; top walking and car speeds are
   cached by CCH build and metric revision. Saved: front, back and cursor
   (`job_board_members.buffer`, `household_queue_state.job_*`).
+  - **Route targets** (`PERF-47`, `households/job_targets.rs`, `CchBuckets`): a commute quote
+    joins the home's forward labels with those of one backward search from the workplace's
+    arrival end. Each end's labels are kept while the CCH build and metric hold, so a board
+    searches only the ends it adds: of the 30,000 resident city's 2,581 ends (488 open
+    workplaces, walking and driving ends) a new board adds 0 to 38, where each changed board
+    used to search them all again, about 25,000 searches a day.
+  - **A slot searches at most 32 ends ahead** (`TARGET_SEARCHES_PER_SLOT`), of the board in use
+    first and then of the members swept so far, and looks at no more than 32 members. A search
+    takes about 20 µs there, so this is at most 0.6 ms of one worker, and an hour's slots reach
+    30,720 ends. A load searches both boards' ends before its first slot.
+  - **A quote that comes to an end first searches it itself**, once whichever workers ask, with
+    the same labels: what was prepared changes no answer, and none of it is saved. This happens
+    to a board built at once, to ends that moved since the sweep and, for about 81 slots (five
+    game minutes) there, after a road change. In those slots the searches follow the ends the
+    slot's searchers ask for, not the fixed number: 107 in the one such slot of a day whose
+    metric was moved on purpose, all on one worker, and one searcher asks for up to 330.
+  - **Cost:** O(labels) a search with one allocation, the kept labels; O(labels of the end) a
+    quote, about 135 there; a source's own search no longer depends on the number of open
+    workplaces. Memory O(ends × labels) at 24 bytes a label: 8.4 MB for the 2,581 ends (11.2 MB
+    before), 4.5 MB for 1,400. Ends on no board since the hour are dropped once they outnumber
+    the others in a set of 1,024 or more.
 
 ### Request queues
 
@@ -1726,7 +1747,8 @@ closed to F; docs, tools, tests and Godot need no timing. The rule cannot see a 
 an R path that also runs per frame; R's component comparison is the net for it. Since `CODE-39`
 release builds are one codegen unit, so code added elsewhere (tests included) no longer moves
 another module's inlining; a release library test build (deps built) takes about 15.5 min
-instead of 4 ([record](#release-codegen-units-code-39)).
+instead of 4 ([record](#release-codegen-units-code-39)); runs that are not timed use a
+[quick build](#quick-builds-tools-75).
 
 **Prepare before the locks.** The runner generates or verifies every snapshot each binary needs
 (baseline, fiscal and K22 commit cities) before the timed phase, then runs the prepares again: a
@@ -1913,6 +1935,48 @@ two targets one after the other, so a release run grows from about 32 to about 4
 one-unit build's peak (6.5 GB without debug info) is below the 16 units' here but close to a
 7 GB macOS runner's memory: try the workflow on a test branch (as `release.md` describes)
 before this reaches `main`.
+
+### Quick builds (`TOOLS-75`)
+
+One unit exists to keep timings comparable; a run that is not timed does not need it. The Cargo
+profile `quick` (`rust/Cargo.toml`) is the release profile with 16 codegen units, built into
+`target/quick`.
+
+| Profile | Used for |
+| --- | --- |
+| `release` | everything timed (`./run.sh --timing`, `perf_contract.py`, `sim02_gate.py perf07`, Criterion, the rendered benchmarks) and the players' builds |
+| `quick` | `SIM-02` envelope and determinism runs, `compare sim02`, `record sim02`, scenes, stills, editor jobs and other city runs |
+| `test` / debug | the test suite and the gate |
+
+`tools/game.py build --profile quick` builds it and `build.json` names the profile. The timing
+tools refuse any file that is not a release build before they run anything (`require_release` in
+`tools/perf_contract.py`): they read the crate's codegen unit names from the file's debug
+information, one unit for a release build, so a renamed or copied file is refused too. That also
+refuses a release build from before `CODE-39`. `cargo bench` builds its own benchmarks in release;
+only an explicit `--profile quick` on that command line would time a quick one.
+
+**Measured** (2026-12-24, fresh, one boot, nothing else building; one run each after a one-line
+edit with dependencies built; peak anonymous memory of the build's scope):
+
+| | `release` | `quick` |
+| --- | --- | --- |
+| Library and both tools | 413 s, 12.8 GB | 116 s, 11.3 GB |
+| Library test build | 921 s, 24.6 GB | 234 s, 21.7 GB |
+| 30k day at 1x, frames' sum (two runs) | 99.2, 101.1 s | 100.1, 100.4 s |
+| 30k day at 32x, frames' sum (two runs) | 10.04, 10.03 s | 10.13, 10.21 s |
+
+The results are equal bit for bit: `SIM-02` 56 of 56 days (10k and 30k, both workloads) between
+the two and against the recorded days, the determinism check on both, and the timed 30k days' end
+records.
+
+**The build slot covers compiling only.** A whole suite (`cargo nextest run` without a filter)
+given to the machine's build slot script is built in the slot and then runs under a suite lock
+of its own, so two suites never run side by side and a build may run beside one. That run cannot
+compile: a source edited after the build fails it. A filtered test run keeps the slot to its end.
+Every build takes its slot first and the shared timing lock second, so a waiting build holds
+nothing. Measured in the same session, 4394 tests, no failure in either run: the suite 671 s
+alone and 713 s beside a quick library test build, which took 488 instead of 234 s; the pair
+713 s, one after the other 905 s.
 
 ### Parking frame and load acceptance (`PARK-02`)
 

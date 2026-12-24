@@ -869,12 +869,25 @@ fn home_quotes(
     )
 }
 
+// Makes `building` a parking lot, whose places every door in reach lists (`PARK-56`).
+fn open_places_of(building: usize, allocator: &mut BuildingAllocator) {
+    let asset = &allocator.buildings[building].asset_id;
+    let mut manifest = allocator.registry.get(asset).unwrap().manifest.clone();
+    manifest.building.as_mut().unwrap().service_class = Some("parking".into());
+    allocator.registry.register("parking", manifest, String::new());
+}
+
 // `ECON-37` oracle: the car taken as parked at home quotes exactly what the real car quotes once
 // it stands free in that bay. The car is parked at work (bay W) first; `road_home` then sends it
-// home with the home bay H reserved. `shared`: H lies in the store's catchment.
+// home with the home bay H reserved. `shared`: H, open to all, lies in the store's catchment.
 fn assert_home_oracle(home_x: f32, work_x: f32, road_home: bool, shared: bool) {
     use crate::simulation::economy::agents::tick::ResidentMobility;
-    let (mut agents, mut parking, allocator, network, graph) = fixture_at(home_x, work_x, work_x);
+    let (mut agents, mut parking, mut allocator, network, graph) =
+        fixture_at(home_x, work_x, work_x);
+    if shared {
+        open_places_of(0, &mut allocator);
+        parking.rebuild_candidates(&[0, 1], &allocator, &network, &graph, None);
+    }
     let car = agents.parking_trip[0].vehicle;
     let driver = agents.agent_handle(1);
     let home_bay = parking.vehicle_place(car).unwrap();
@@ -923,7 +936,7 @@ fn assert_home_oracle(home_x: f32, work_x: f32, road_home: bool, shared: bool) {
 
 #[test]
 fn a_car_assumed_at_home_quotes_as_the_car_parked_there_when_home_and_store_share_bays() {
-    // Thirty metres apart, each bay lies in both doors' catchments.
+    // Thirty metres apart, and the home's bay open to all: it lies in both doors' catchments.
     assert_home_oracle(45.0, 75.0, false, true);
 }
 

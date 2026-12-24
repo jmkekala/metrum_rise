@@ -24,7 +24,7 @@ pub(crate) enum PlaceSource {
     Dock { building: u64, anchor: u32 },
 }
 
-/// One public bay. Membership offsets make chunk/source removal O(1).
+/// One bay, for its building's trips or open to all (`PARK-56`). Membership offsets make chunk/source removal O(1).
 #[derive(StructOfArray)]
 #[soa_derive(Debug, Clone)]
 pub(crate) struct Place {

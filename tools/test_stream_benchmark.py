@@ -33,7 +33,8 @@ def fake_godot(temp):
     (godot / "tests").mkdir()
     (godot / "tests/city_packs.txt").write_text("# no packs\n")
     library = temp / "lib.so"
-    library.write_text("so")
+    # A release build's mark, one codegen unit (`TOOLS-75`).
+    library.write_text("so metrum_rise.0f-cgu.0")
     return godot, library
 
 
@@ -134,7 +135,7 @@ class SeriesTests(unittest.TestCase):
             temp = Path(temp)
             godot, library = fake_godot(temp)
             control = temp / "ctl.so"
-            control.write_text("ctl")
+            control.write_text("so metrum_rise.0f-cgu.0")
             argv = ["series", "--input-label", "30k", "--ctl-library", str(control), "--library", str(library),
                     "--godot-dir", str(godot), "--out", str(temp / "out"), "--save", str(library)]
             wrapper = ["flock", "/locks/.run.lock", "flock", "-x", "/locks/.timing.lock"]
