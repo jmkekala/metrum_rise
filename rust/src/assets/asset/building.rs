@@ -99,6 +99,10 @@ pub struct BuildingData {
     /// Lawn areas a spawned building plants with trees or shrubs; none when omitted.
     #[serde(default)]
     pub yard_planting: Vec<super::YardPlanting>,
+    /// The set of lot props the building takes on a generated plot beside its recipe's own
+    /// (`PARCEL-92`, `[[prop.yard.use]]` `set`); only the recipe's when omitted.
+    #[serde(default)]
+    pub yard_set: Option<String>,
     /// A retired key of the old zoning (`ZONE-15`, retired by `PARCEL-12`): the lot side that
     /// fronted a corner asset's side street. Parsed so older manifests load and read only where
     /// the asset is registered, to keep such an asset out of growth

@@ -35,6 +35,17 @@ impl ShopPlot {
         let inputs = ShopInputs::read(entry, workers)?;
         let main = main_entrance_anchor(&entry.manifest.anchors);
         let paths = DoorPaths::read(entry, inputs.front, |a| !main.is_some_and(|m| std::ptr::eq(a, m)));
+        Ok(Self::laid(inputs, paths))
+    }
+
+    /// The plots of `inputs` without another walked door, as [`Self::read`] makes them from an
+    /// asset (tests by coordinates).
+    #[cfg(test)]
+    pub(crate) fn of_inputs(inputs: ShopInputs) -> ShopPlot {
+        Self::laid(inputs, DoorPaths::default())
+    }
+
+    fn laid(inputs: ShopInputs, paths: DoorPaths) -> ShopPlot {
         let forms = std::array::from_fn(|i| {
             let layout = ShopLayout::of_form(&inputs, PlotForm::of_index(2 * i))?;
             let mut site = layout.to_site(&inputs);
@@ -42,11 +53,11 @@ impl ShopPlot {
             layout.door_paths(&paths, &mut site);
             Some((layout, site))
         });
-        Ok(ShopPlot {
+        ShopPlot {
             inputs,
             paths,
             forms: Box::new(forms),
-        })
+        }
     }
 
     // The layout and site of `form`, when the shop takes it.

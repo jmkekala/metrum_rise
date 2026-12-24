@@ -22,6 +22,7 @@ mod poses;
 mod published;
 mod strand;
 mod taken_trips;
+mod yard_parts;
 
 pub(in crate::nodes::sim::core::tests) fn core() -> SimCore {
     let mut core = SimCore::new(

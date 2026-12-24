@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The yard props of houses on generated plots on the simulation core (`PARCEL-13` round P13x,
-//! `docs/parcels.md` sections 21.3 step 9 and 21.33): planned when the yards are published, with
-//! the house's border, and kept in the fences' store (`lot_fences.rs`), whose rows draw them.
+//! The yard props of houses and shops on generated plots on the simulation core (`PARCEL-13` round
+//! P13x, `PARCEL-92`; `docs/parcels.md` sections 21.3 step 9, 21.33 and 21.37): planned when the
+//! yards are published, with the house's border, and kept in the fences' store (`lot_fences.rs`),
+//! whose rows draw them.
 //!
 //! **Rebuilt on explicit paths, never saved.** A house's props are planned at each
 //! `YardEvent::Border` of its plot (its placement, a level change, the undo of its removal, an
@@ -10,6 +11,9 @@
 //! loaded houses' props, after the store was cleared); they go at `YardEvent::Removed` when the
 //! house of that build no longer stands. Every plan replaces the parcel's props whole, so a plan
 //! made twice from the same inputs is the same plan.
+//!
+//! A shop's lot props (`PARCEL-92`, `plot/lot_props.rs`) are planned at the same events and kept
+//! in the same store.
 //!
 //! **Planting keeps clear.** The props' grown footprints are kept in the store's clearance index;
 //! the vegetation's site test refuses a plant there as it refuses one on a committed field
@@ -20,55 +24,55 @@
 //! **Cost.** A plan reads the house's parcel, its saved rectangle and its asset's expanded site:
 //! `O(n + s)` to turn them into the plot's frame and `O(POSES (n + s))` a prop, at most four
 //! height reads a pose (`plan_yard_props`); no allocation once the store's scratch has grown.
-//! Never in a tick or a frame.
+//! Never in a tick or a frame. A shop's plan is one pose a prop, its bound `plot/lot_props.rs`';
+//! keeping it allocates the plot's exact list of props once a plan.
 
 use super::*;
-use crate::nodes::sim::core::lot_fences::{YardPlot, chunk_of};
+use crate::nodes::sim::core::lot_fences::{YardPlot, chunk_of, grown_world};
 use crate::simulation::buildings::allocator::yard::YardKey;
 use crate::simulation::buildings::allocator::{LandId, LandKind};
-use crate::simulation::parcels::plot::yard_props::{YardPlan, house_yard};
-use crate::simulation::parcels::plot::{AssetPlots, Recipe};
+use crate::simulation::parcels::plot::lot_props::{LotPlan, LotWants, shop_yard};
+use crate::simulation::parcels::plot::yard_props::{PlotFrame, YardPlan, YardProp, house_yard};
+use crate::simulation::parcels::plot::AssetPlots;
 
-/// Plans the yard props of the house of `key` (round P13x) and keeps them in the fences' store,
-/// replacing what its parcel held; a plot that takes none (not a hedged house's generated plot of
-/// that build, no yard prop registered, or none stands) drops what it held. The patches under
-/// the footprints that came or went are bumped. See the module header for the cost.
+/// Plans the yard props of the house (round P13x) or the shop (`PARCEL-92`) of `key` and keeps them
+/// in the fences' store, replacing what its parcel held; a plot that takes none (not a
+/// generated plot of that build of either recipe, no prop registered for it, or none stands)
+/// drops what it held. The patches under the footprints that came or went are bumped. See the
+/// module header for the cost.
 pub(super) fn plan_props(core: &mut SimCore, key: YardKey) {
-    let mut plan = YardPlan::default();
-    let frame = plan_of(core, key, &mut plan);
-    let plot = frame
-        .filter(|_| plan.props.iter().any(Option::is_some))
-        .map(|frame| {
-            let corners = plan
-                .props
-                .map(|p| p.map(|p| p.grown.map(|c| frame.to_world(c))));
-            let grown =
-                corners.map(|c| c.map(|c| c.map(|[x, z]| Vector2::new(x as f32, z as f32))));
-            let bounds = (grown.iter().flatten().flatten())
-                .fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |b, p| {
-                    [b[0].min(p.x), b[1].min(p.y), b[2].max(p.x), b[3].max(p.y)]
-                });
-            let mm = |v: f32| (f64::from(v) * 1000.0).round() as i64;
-            let centre = [
-                mm((bounds[0] + bounds[2]) * 0.5),
-                mm((bounds[1] + bounds[3]) * 0.5),
-            ];
-            let plot = YardPlot {
-                generation: key.1,
-                plan,
-                frame,
-                chunk: chunk_of(centre),
-                bounds,
-            };
-            (plot, grown)
-        });
-    if let Some((plot, _)) = &plot {
+    let (mut plan, mut lot) = (YardPlan::default(), LotPlan::default());
+    let frame = plan_of(core, key, &mut plan).or_else(|| lot_plan(core, key, &mut lot));
+    let lot: Box<[YardProp]> = lot.props.iter().flatten().map(|&(_, prop)| prop).collect();
+    let plot = frame.and_then(|frame| yard_plot(key, plan, lot, frame));
+    if let Some(plot) = &plot {
         core.invalidate_vegetation_over(span(plot.bounds));
     }
     let was = core.lot_fences.set_yard(key, plot);
     if let Some(was) = was {
         core.invalidate_vegetation_over(span(was));
     }
+}
+
+// The plot of `key` as the store keeps it, or `None` when no prop stands. O(props).
+fn yard_plot(key: YardKey, plan: YardPlan, lot: Box<[YardProp]>, frame: PlotFrame) -> Option<YardPlot> {
+    let mut plot = YardPlot {
+        generation: key.1,
+        plan,
+        lot,
+        frame,
+        chunk: (0, 0),
+        bounds: [f32::MAX, f32::MAX, f32::MIN, f32::MIN],
+    };
+    plot.props().next()?;
+    plot.bounds = (plot.props().flat_map(|prop| grown_world(&frame, prop)))
+        .fold(plot.bounds, |b, p| {
+            [b[0].min(p.x), b[1].min(p.y), b[2].max(p.x), b[3].max(p.y)]
+        });
+    let mm = |v: f32| (f64::from(v) * 1000.0).round() as i64;
+    let b = plot.bounds;
+    plot.chunk = chunk_of([mm((b[0] + b[2]) * 0.5), mm((b[1] + b[3]) * 0.5)]);
+    Some(plot)
 }
 
 /// At a removal (`YardEvent::Removed`): the props of the plot of `key` go when its house of that
@@ -104,6 +108,30 @@ pub(super) struct House<'a> {
 /// The house of `key`, or `None`: not a standing house of that build on a generated plot of the
 /// house recipe, or no saved rectangle. O(1).
 pub(super) fn house_of(core: &SimCore, key: YardKey) -> Option<House<'_>> {
+    let plot = plot_of(core, key)?;
+    let AssetPlots::House(plots) = plot.plots else {
+        return None;
+    };
+    Some(House {
+        form: plot.choice.form()?,
+        plots,
+        polygon: plot.polygon,
+        saved: plot.saved,
+    })
+}
+
+// A standing building on its generated plot.
+struct GeneratedPlot<'a> {
+    asset: &'a crate::assets::AssetEntry,
+    choice: crate::simulation::parcels::plot::PlotChoice,
+    plots: &'a AssetPlots,
+    polygon: &'a [crate::simulation::parcels::types::Point],
+    saved: &'a crate::simulation::parcels::place::SavedSite,
+}
+
+// The building of `key` on its generated plot, or `None`: none of that build stands, or on an
+// authored site. O(1).
+fn plot_of(core: &SimCore, key: YardKey) -> Option<GeneratedPlot<'_>> {
     let LandKind::Built(id) = LandId::from_raw(key.0).kind() else {
         return None;
     };
@@ -113,7 +141,6 @@ pub(super) fn house_of(core: &SimCore, key: YardKey) -> Option<House<'_>> {
     if building.build_generation != key.1 {
         return None;
     }
-    let form = building.plot_choice?.form()?;
     let site = core.allocator.site_of(index)?;
     if !site.is_generated() {
         return None;
@@ -121,19 +148,51 @@ pub(super) fn house_of(core: &SimCore, key: YardKey) -> Option<House<'_>> {
     let Some(Ok(plots)) = site.asset.plots.as_ref() else {
         return None;
     };
-    if plots.recipe() != Recipe::House {
-        return None;
-    }
-    let AssetPlots::House(plots) = &**plots else {
-        return None;
-    };
     let book = &core.parcels;
-    Some(House {
-        form,
+    Some(GeneratedPlot {
+        asset: site.asset,
+        choice: building.plot_choice?,
         plots,
         polygon: &book.built().get(id)?.polygon,
         saved: book.built().site(id)?,
     })
+}
+
+// The lot props' plan of the shop of `key` into `plan` and the plot's frame, or `None` when its
+// plot takes none: not a shop's generated plot, or no lot prop is registered.
+fn lot_plan(core: &mut SimCore, key: YardKey, plan: &mut LotPlan) -> Option<PlotFrame> {
+    if !core.allocator.registry.holds_yard_props().1 {
+        return None;
+    }
+    let mut scratch = std::mem::take(&mut core.lot_fences.scratch);
+    let frame = plot_of(core, key).and_then(|plot| {
+        let AssetPlots::Shop(shop) = plot.plots else {
+            return None;
+        };
+        let building = plot.asset.manifest.building.as_ref()?;
+        let recipe = plot.plots.recipe().lot_set();
+        let own = building.yard_set.as_deref().filter(|set| *set != recipe);
+        let registry = &core.allocator.registry;
+        let wants = LotWants {
+            rows: [registry.lot_uses(recipe), own.map_or(&[], |set| registry.lot_uses(set))],
+            level: building.level,
+        };
+        let form = plot.choice.court_form()?;
+        core.with_graded_surface(|surface, query| {
+            shop_yard(
+                plot.polygon,
+                plot.saved,
+                shop,
+                form,
+                wants,
+                |[x, z]| Some((surface.surface_height_at(x, z, query) * 1000.0).round() as i64),
+                &mut scratch,
+                plan,
+            )
+        })
+    });
+    core.lot_fences.scratch = scratch;
+    frame
 }
 
 // The plan of the house of `key` into `plan` and the plot's frame, or `None` when its plot takes
@@ -142,7 +201,7 @@ fn plan_of(
     core: &mut SimCore,
     key: YardKey,
     plan: &mut YardPlan,
-) -> Option<crate::simulation::parcels::plot::yard_props::PlotFrame> {
+) -> Option<PlotFrame> {
     let store = &mut core.lot_fences;
     let (mut kinds, mut scratch) = (
         std::mem::take(&mut store.kinds),
@@ -167,6 +226,14 @@ fn plan_of(
     frame
 }
 
+/// The lot plan of the shop of `key` made again as `plan_props` makes it, kept or not (tests).
+/// `None` for a plot that takes none.
+#[cfg(test)]
+pub(crate) fn lot_plan_of(core: &mut SimCore, key: YardKey) -> Option<LotPlan> {
+    let mut plan = LotPlan::default();
+    lot_plan(core, key, &mut plan).map(|_| plan)
+}
+
 /// The plan of the house of `key` made again as `plan_props` makes it, kept or not (tests: the
 /// counts of a house whose props all were refused). `None` for a plot that takes none.
 #[cfg(test)]
@@ -182,7 +249,7 @@ pub(crate) fn yard_plan_of(core: &mut SimCore, key: YardKey) -> Option<YardPlan>
 pub(crate) fn plants_on_props(core: &SimCore) -> usize {
     let mut on = 0;
     for plot in core.lot_fences.yards.values() {
-        let quads: Vec<[[f64; 2]; 4]> = (plot.plan.props.iter().flatten())
+        let quads: Vec<[[f64; 2]; 4]> = (plot.props())
             .map(|p| p.grown.map(|c| plot.frame.to_world(c)))
             .collect();
         let b = plot.bounds;

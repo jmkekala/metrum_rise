@@ -21111,11 +21111,11 @@ copied, each with a `keep` import file; the sidecar under the pack's `model_sour
 **The yard props** (round P13x, [21.33](#2133-as-built-round-p13x)). A house's back-yard prop is a
 prop asset with a `[prop.yard]` block mirroring its model's facts (`assets/asset/yard_prop.rs`
 `PropYard`): `footprint` (the facts' ground outline, `[x, z]` metres about the pivot in glTF
-axes, a simple polygon of three points or more within 2 m), `front` (whether its +Z faces the
+axes, a simple polygon of three points or more within 6.5 m), `front` (whether its +Z faces the
 house; **not in the facts**, stated by the draft's `--front`), `variants` (the default first; a
 row's variant code indexes it) and the cutout tile `[prop.yard.cutout]` (the fields of
 `[prop.line.cutout]`, read by the renderer as the chain link's). Its `bounding_size_m` is under
-4 m along every axis (`YARD_PROP_MAX_M`, the renderer's far cut). An invalid block refuses the
+13 m along every axis (`YARD_PROP_MAX_M`; 4 m until `PARCEL-92`). An invalid block refuses the
 manifest; the registry lists the valid yard props sorted by id (`yard_prop_ids`), a house's
 props drawn from them by index; a pack without yard props gives none and no error.
 `metrum-asset yard-draft <pack> <model folder | folder of models>... [--front]` drafts each as
@@ -21123,6 +21123,21 @@ props drawn from them by index; a pack without yard props gives none and no erro
 variant albedos copied with `keep` import files, the sidecar under `model_sources/`), and
 `metrum-asset check` on a yard prop reports its contract: an invalid block blocks with the
 manifest's message, LOD0's bounds against `bounding_size_m` and the footprint inside LOD0's plan.
+
+**The lot props** (`PARCEL-92`, [21.37](#2137-as-built-lot-props-parcel-92)). A `[prop.yard]` with
+`use` rows is a prop of a shop's lot and never of a house's yard; one without them stays a
+house's prop. Each `[[prop.yard.use]]` row: `set` (a recipe's, `shop`, or a building's own),
+`slot` (`island`, `drive_mouth`, `court_side`, `street_corner`), `levels` (empty: every level),
+`share` (percent of the plots, 100 by default), `count` (at most this many, 1 by default) and `rank`
+(rows of a slot are laid by rank, then asset id). `end_m` states where the prop stops being
+drawn and `tiers_m` where its further tiers start; without them the renderer's pixel rules
+stand. A building's `yard_set` names a set of its own beside its recipe's.
+`metrum-asset yard-draft ... --use SET:SLOT` (repeatable) writes the rows.
+
+**A yard prop among the model parts** (`PARCEL-92`): `yard = true` on a `[[mesh_parts]]` marks a
+part that is a yard prop of an authored lot or an apartment's. The level pad and the recipe's
+building box leave it out, and it is drawn at the ground's height under its pivot; it keeps its
+place in the lot's other tests (it still blocks a walk or a car place). Absent: as before.
 
 Not in the contract until a consumer exists: a **garage door** (a sidecar `vehicle` door on a house;
 the house recipe would put its place in front of it; no shipped model has one) and **sides that
@@ -26288,6 +26303,72 @@ different parts keeps it); across a 5 mm seam step the strip is measured from th
 (2,000 or 2,005 mm from the other); the fenced street row above.
 
 ---
+
+### 21.37 As built: lot props (`PARCEL-92`)
+
+**Status (2026-12-24, for review): shops on generated plots stand their lot's props** (lamps,
+containers, bins, mailboxes) in rooms the recipe's layout leaves free. Drawing only: nothing in
+the simulation reads a prop, nothing is saved (`SAVE_VERSION` stays 144), no court moves.
+
+**The slot pass** (`plot/lot_props.rs` `plan_lot_props`; the contract is in 21.5). For each slot
+in the fixed order island, drive mouth, court side, street corner, for each `use` row of the
+recipe's set and then the building's `yard_set`, by rank and asset id: its level; one draw of the
+share a plot; then up to `count` copies, each into the first room with space left. A copy must
+have its grown corners (500 mm) inside the parcel, 2,000 mm in from its lines on bare ground,
+stand off or on the paving as its slot asks, and find its corners' ground level to 250 mm. A
+copy that fails is left out and counted by cause (level, share, room, parcel, paving, slope,
+full); at most `LOT_PROPS_MAX` 12 a plot. One colour draw per prop asset and plot. Integers
+decide every place. **Bound**: O(slots x rows x rooms + props x (n + s)) for a parcel of n points
+and a layout of s surface vertices, no allocation (test), once per placement, load or undo.
+
+- `island`: the court's head line between two rows of places first, then its outer lines. The
+  footprint itself must fit the island's 400 mm; its base stands on the paving.
+- `drive_mouth`: beside the Driveway inside the street line.
+- `court_side` and `street_corner`: the bare strip beside the court, halved: the building's half
+  and the street's. Both start beyond the lane's or forecourt's gate.
+- Plants keep off every prop's grown box, as off a house's prop (21.33).
+
+**The renderer.** The props share the houses' prop layer, rows and codes (after the houses' own,
+so a house's codes do not move). The layer draws to 1,871 m; a prop ends at the least of its
+2-pixel distance, that and its `end_m`. A lamp is unlit: its pool of light is a later round.
+
+**The marked part.** `support_footprint_local` and the recipes' building box skip a part with
+`yard = true`. The ground under it is read with the lot's paving edges (`lot_edges.rs`), so an
+edit of that ground reads it again; the building layer adds the difference to the part's height.
+
+**Checked** (fresh, 2026-12-24).
+
+- Every shop of the frozen pack in every form (84 plots) by an independent checker: 0 faults; 301
+  props stand (islands 132, mouths 73, court side 24, street corner 72); 465 wanted copies found
+  no room, 74 fell to a share of 50 %, none to the parcel, the paving or the slope.
+- The painted town after a day with every shop: 10 props on 4 shops, equal after a reload, a save
+  and load, and a removal and its undo; each hour's city and the save's bytes equal with the pack
+  and without, on 1 and 8 workers; no plant on a prop. Houses' plans and rows: the fingerprints of
+  21.33 unedited.
+- The mark: on a slope of 8 %, a lot with a marked part off its pad has the pad, the height and
+  10,201 ground heights of the lot without it, bit for bit; unmarked it does not. Every asset
+  of the frozen pack with a plot has the same plot with a marked part beside it.
+
+**Census** (`a_hundred_mixed_plots_draw_counts`: 40 shops with their lot props, 40 houses with
+one or two yard props, 10 fenced factories, 10 bare row houses, from above the middle, every
+batch taken as in view):
+
+| Camera | MultiMeshes | Draw calls | Triangles submitted | Of these the lot props |
+| --- | --- | --- | --- | --- |
+| 40 m | 136 | 176 | 50,016 | 54 calls, 7,996 |
+| 150 m | 136 | 176 | 50,016 | 54 calls, 7,996 |
+| 700 m | 87 | 98 | 14,820 | 42 calls, 6,400 |
+| 1,500 m | 42 | 53 | 7,216 | 30 calls, 4,640 |
+
+The layer holds 585 of its 8,192 slots at every distance (bar: at most 6,000), 202 of them for
+the 101 lot props: two slots a prop while the chunks are sparse.
+
+**Open.** The grocery's strips beside its court are 0.15 and 2.75 m wide: a row of four containers
+(5.99 m) never stands there, one container does; it waits for a bay with a fixture. The layer's
+slots are held at every distance for the chunks within 1,871 m: a district as dense in shops as
+the census over that whole reach would pass 8,192, where a chunk keeps its last drawing; to be
+counted on the benchmark city once the pack ships props. Then the lamps' light, factories and
+row houses.
 
 ## 22. Removing the old zoning (`PARCEL-12`)
 

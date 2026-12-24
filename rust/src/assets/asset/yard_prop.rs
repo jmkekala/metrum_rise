@@ -7,15 +7,22 @@
 //! lists the valid yard props by id ([`crate::assets::AssetRegistry`]); a generated house plot
 //! takes its props from that list (`simulation/parcels/plot/yard_props.rs`). Read at
 //! registration and by `metrum-asset`'s check; never in a tick.
+//!
+//! **Lot props** (`PARCEL-92`): a yard prop with `[[prop.yard.use]]` rows is never a house's. Each
+//! row names a set of buildings and a slot, a place the plot's recipe knows ([`LotSlot`]); a plot
+//! takes the rows of its building's sets (`simulation/parcels/plot/lot_props.rs`), which the
+//! registry keeps sorted ([`LotUse`]).
 
 use super::AssetManifest;
 use super::line::LineCutout;
 use crate::assets::ManifestError;
 use serde::Deserialize;
 
-/// The largest a yard prop may be along any axis, metres: the renderer's far cut is set by it
-/// (a prop under 4 m covers under two pixels beyond 1,871 m on the game's default view).
-pub const YARD_PROP_MAX_M: f32 = 4.0;
+/// The largest a yard prop may be along any axis, metres (`PARCEL-92`: a light mast is 12.15 m).
+/// The renderer's far cut does not follow it (`fences.rs` `LOT_LAYER_DRAW_DISTANCE_M`).
+pub const YARD_PROP_MAX_M: f32 = 13.0;
+/// The most camera distances `tiers_m` may state: the starts of the tiers after the first.
+const TIERS_M_MAX: usize = 3;
 
 /// A prop's place in a back yard (`[prop.yard]`).
 #[derive(Debug, Clone, Deserialize)]
@@ -31,6 +38,93 @@ pub struct PropYard {
     /// The cutout tile, when the model has one (the trampoline's net), as `[prop.line.cutout]`.
     #[serde(default)]
     pub cutout: Option<LineCutout>,
+    /// Where the prop is drawn no more, metres of camera distance, when that is nearer than
+    /// where it covers two pixels (a model whose last tier is still heavy).
+    #[serde(default)]
+    pub end_m: Option<f32>,
+    /// Where the tiers after the first start, metres of camera distance, rising; a tier not
+    /// stated starts by the building props' pixel rule.
+    #[serde(default)]
+    pub tiers_m: Vec<f32>,
+    /// Where the prop stands on generated plots other than a house's (`[[prop.yard.use]]`,
+    /// `PARCEL-92`). Empty: a prop of a house's back yard.
+    #[serde(default, rename = "use")]
+    pub uses: Vec<YardUse>,
+}
+
+/// One use of a lot prop (`[[prop.yard.use]]`, `PARCEL-92`): which buildings take it, where on
+/// their plot and how many of them.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct YardUse {
+    /// The set of buildings: a recipe's (`shop`, `row`, `industry`) or one a building names
+    /// (`[building] yard_set`).
+    pub set: String,
+    /// The slot the prop stands in.
+    pub slot: LotSlot,
+    /// The building levels that take it; all when omitted.
+    #[serde(default)]
+    pub levels: Vec<u8>,
+    /// Plots in 100 that take it.
+    #[serde(default = "default_share")]
+    pub share: u8,
+    /// The most copies on a plot.
+    #[serde(default = "default_count")]
+    pub count: u8,
+    /// The order within the slot, the lowest first: a smaller prop of a higher rank takes the
+    /// room a larger one did not fit.
+    #[serde(default)]
+    pub rank: u8,
+}
+
+fn default_share() -> u8 {
+    100
+}
+
+fn default_count() -> u8 {
+    1
+}
+
+/// A slot of a generated plot, in the order a plot fills them: a place its recipe knows without
+/// a search (`simulation/parcels/plot/lot_props.rs` gives each one's rooms).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LotSlot {
+    /// The middle of a head line of the court's parking places, facing them, on the paving.
+    Island,
+    /// The unpaved ground between the street and a column of places, facing the street.
+    DriveMouth,
+    /// The unpaved ground beside the court, at its building end, facing the building.
+    CourtSide,
+    /// The same ground at its street end, facing the street.
+    StreetCorner,
+}
+
+impl LotSlot {
+    /// Every slot, in the order a plot fills them.
+    pub const ALL: [LotSlot; 4] = [
+        LotSlot::Island,
+        LotSlot::DriveMouth,
+        LotSlot::CourtSide,
+        LotSlot::StreetCorner,
+    ];
+
+    /// The slot's name in a manifest.
+    pub fn name(self) -> &'static str {
+        match self {
+            LotSlot::Island => "island",
+            LotSlot::DriveMouth => "drive_mouth",
+            LotSlot::CourtSide => "court_side",
+            LotSlot::StreetCorner => "street_corner",
+        }
+    }
+}
+
+// An id of lowercase letters, digits and underscores.
+pub(crate) fn id_ok(s: &str) -> bool {
+    !s.is_empty()
+        && s.bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
 }
 
 impl PropYard {
@@ -42,13 +136,8 @@ impl PropYard {
                 "asset_id '{asset_id}': [prop.yard] {message}"
             )))
         };
-        let name_ok = |s: &str| {
-            !s.is_empty()
-                && s.bytes()
-                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
-        };
         if bounds.iter().any(|&b| b.is_nan() || b >= YARD_PROP_MAX_M) {
-            return fail("a yard prop's bounding_size_m must be under 4 m along every axis");
+            return fail("a yard prop's bounding_size_m must be under 13 m along every axis");
         }
         if self.footprint.len() < 3 {
             return fail("footprint must hold three points or more");
@@ -59,7 +148,7 @@ impl PropYard {
             .iter()
             .any(|p| !(p[0].abs() <= half && p[1].abs() <= half))
         {
-            return fail("footprint points must be finite and within 2 m of the pivot");
+            return fail("footprint points must be finite and within 6.5 m of the pivot");
         }
         let mm = self.footprint_mm();
         if !crate::simulation::parcels::geom::is_simple(&mm)
@@ -67,7 +156,7 @@ impl PropYard {
         {
             return fail("footprint must be a simple polygon with an area");
         }
-        if self.variants.is_empty() || !self.variants.iter().all(|v| name_ok(v)) {
+        if self.variants.is_empty() || !self.variants.iter().all(|v| id_ok(v)) {
             return fail(
                 "variants must list at least one id of lowercase letters, digits and underscores",
             );
@@ -89,7 +178,38 @@ impl PropYard {
                 );
             }
         }
+        let rising = self.tiers_m.iter().chain(&self.end_m);
+        if self.tiers_m.len() > TIERS_M_MAX
+            || !rising
+                .scan(0.0f32, |last, &v| {
+                    let ok = v.is_finite() && v > *last;
+                    *last = v;
+                    Some(ok)
+                })
+                .all(|ok| ok)
+        {
+            return fail("tiers_m must hold at most three rising distances above 0, end_m past them");
+        }
+        for (i, u) in self.uses.iter().enumerate() {
+            let wrong = if !id_ok(&u.set) {
+                "set must be an id of lowercase letters, digits and underscores"
+            } else if u.levels.iter().any(|l| !(1..=8).contains(l)) {
+                "levels must be 1 to 8"
+            } else if !(1..=100).contains(&u.share) {
+                "share must be 1 to 100"
+            } else if u.count == 0 {
+                "count must be at least 1"
+            } else {
+                continue;
+            };
+            return fail(&format!("use row {}: {wrong}", i + 1));
+        }
         Ok(())
+    }
+
+    /// Whether the prop is a lot prop: placed by its `use` rows, never in a house's back yard.
+    pub fn is_lot_prop(&self) -> bool {
+        !self.uses.is_empty()
     }
 
     /// The footprint in whole millimetres, each coordinate rounded to the nearest. O(points).
@@ -124,6 +244,42 @@ pub struct YardKind {
     pub front: bool,
     /// The colour variants' count, at least one.
     pub variants: u8,
+}
+
+/// One `use` row as a plot reads it (`plot/lot_props.rs`, `PARCEL-92`), kept sorted by slot, rank,
+/// asset id and row in the registry ([`crate::assets::AssetRegistry`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct LotUse {
+    /// Where it stands.
+    pub slot: LotSlot,
+    /// The order within the slot.
+    pub rank: u8,
+    /// The prop's index in the registry's yard props, the houses' first (a row's piece code).
+    pub prop: u8,
+    /// The building levels that take it, level `l` in bit `l - 1`.
+    pub levels: u8,
+    /// Plots in 100 that take it.
+    pub share: u8,
+    /// The most copies on a plot.
+    pub count: u8,
+    /// The prop's numbers.
+    pub kind: YardKind,
+}
+
+impl YardUse {
+    /// The row as a plot reads it, of the prop at `prop` with the numbers `kind`. O(levels).
+    pub(crate) fn plan_row(&self, prop: u8, kind: YardKind) -> LotUse {
+        let levels = (self.levels.iter()).fold(0u8, |bits, l| bits | 1 << (l - 1));
+        LotUse {
+            slot: self.slot,
+            rank: self.rank,
+            prop,
+            levels: if self.levels.is_empty() { u8::MAX } else { levels },
+            share: self.share,
+            count: self.count,
+            kind,
+        }
+    }
 }
 
 impl AssetManifest {
@@ -192,7 +348,7 @@ mod tests {
     }
 
     /// Bar P13x-1: an invalid `[prop.yard]` refuses its manifest with the block's message: a prop
-    /// of 4 m or more, a footprint of two points or crossing itself, no variant, an unknown key.
+    /// of 13 m or more, a footprint of two points or crossing itself, no variant, an unknown key.
     #[test]
     fn an_invalid_yard_block_refuses_its_manifest() {
         let (_, swing) = pack().remove(2);
@@ -200,8 +356,8 @@ mod tests {
         for (from, to, says) in [
             (
                 "bounding_size_m = [2.6",
-                "bounding_size_m = [4.2",
-                "under 4 m",
+                "bounding_size_m = [13.2",
+                "under 13 m",
             ),
             (
                 "footprint = [[",
@@ -214,11 +370,33 @@ mod tests {
                 "variants",
             ),
             ("front = false", "front = false\nextra = 1", "unknown field"),
+            ("front = false", "front = false\nend_m = 4.0\ntiers_m = [5.0]", "tiers_m"),
+            ("front = false", "front = false\ntiers_m = [1.0, 2.0, 3.0, 4.0]", "tiers_m"),
         ] {
             assert!(swing.contains(from), "{from}");
             let text = swing.replacen(from, to, 1);
             let error = text.parse::<AssetManifest>().unwrap_err().to_string();
             assert!(error.contains(says), "{from}: {error}");
+        }
+        // the `use` rows (`PARCEL-92`)
+        for (row, says) in [
+            ("set = \"shop\", slot = \"island\"", None),
+            ("set = \"shop\", slot = \"roof\"", Some("roof")),
+            ("set = \"Shop A\", slot = \"island\"", Some("use row 1: set")),
+            ("set = \"shop\", slot = \"island\", share = 0", Some("share")),
+            ("set = \"shop\", slot = \"island\", count = 0", Some("count")),
+            ("set = \"shop\", slot = \"island\", levels = [9]", Some("levels")),
+        ] {
+            let to = format!("front = false
+end_m = 40.0
+tiers_m = [5.0, 12.0]
+use = [{{ {row} }}]");
+            let read = swing.replacen("front = false", &to, 1).parse::<AssetManifest>();
+            match (read, says) {
+                (Ok(_), None) => {}
+                (Err(e), Some(says)) => assert!(e.to_string().contains(says), "{row}: {e}"),
+                (read, _) => panic!("{row}: {:?}", read.err()),
+            }
         }
         let start = swing.find("footprint = ").unwrap();
         let end = start + swing[start..].find('\n').unwrap();

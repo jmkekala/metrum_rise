@@ -496,12 +496,12 @@ pub(crate) fn publish_yards(core: &mut SimCore) {
             // A house on a generated plot: its hedge on its parcel's border (round P13d).
             YardEvent::Border(key) => {
                 super::yard_border::lay_border(core, key, &layout);
-                // a house's yard props with its border (round P13x)
+                // a house's or a shop's yard props with its border (round P13x, `PARCEL-92`)
                 super::yard_props::plan_props(core, key);
                 // then its garden, clear of the props (round P13y)
                 super::yard_planting::plant_garden(core, key, &layout);
             }
-            // A loaded house's yard props (round P13x): props are not saved.
+            // A loaded house's or shop's yard props (round P13x): props are not saved.
             YardEvent::Props(key) => super::yard_props::plan_props(core, key),
             // A loaded industrial plot's fence (round P13v): fences are not saved.
             YardEvent::Fence(key) => {
@@ -528,7 +528,7 @@ pub(super) fn remove_yard(core: &mut SimCore, key: yard::YardKey, layout: &Patch
     };
     // a fenced plot gone takes its fence with it, and the borders beside it close the line
     super::yard_border::drop_fence(core, key, layout);
-    // a house gone takes its yard props (round P13x)
+    // a house or a shop gone takes its yard props (round P13x)
     super::yard_props::drop_props(core, key);
     if let Some(laid) = core.vegetation_edits.take_yard_hedge(key) {
         let laid = super::yard_border::hand_over(core, key, laid);

@@ -183,6 +183,7 @@ fn register_test_asset(
             field: None,
             yard_hedge: None,
             yard_planting: Vec::new(),
+            yard_set: None,
             corner_side: None,
         }),
         prop: None,

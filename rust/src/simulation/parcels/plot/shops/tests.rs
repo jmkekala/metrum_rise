@@ -18,7 +18,7 @@ use crate::simulation::parcels::types::Point;
 use crate::simulation::parking::validation::ProofClass;
 
 // id, box low corner, box high corner, door, places, loading door
-type PackRow = (
+pub(in crate::simulation::parcels::plot) type PackRow = (
     &'static str,
     [i64; 2],
     [i64; 2],
@@ -31,7 +31,7 @@ type PackRow = (
 /// the main door, the places (the economy profile's workers) and the loading door, in the need's
 /// frame from the asset's origin, millimetres. Every one fronts `+Z` and its door opens on the
 /// front face.
-pub(super) const PACK: [PackRow; 5] = [
+pub(in crate::simulation::parcels::plot) const PACK: [PackRow; 5] = [
     (
         "barber_1",
         [-5454, 516],
@@ -74,7 +74,7 @@ pub(super) const PACK: [PackRow; 5] = [
     ),
 ];
 
-fn pack_shop(i: usize) -> ShopInputs {
+pub(in crate::simulation::parcels::plot) fn pack_shop(i: usize) -> ShopInputs {
     let (_, lo, hi, door, places, dock) = PACK[i];
     ShopInputs::of(lo, hi, door, places, dock)
 }
@@ -176,7 +176,7 @@ pub(in crate::simulation::parcels::plot) fn plot<'a>(
     }
 }
 
-fn on(polygon: &[Point], front: &[bool], shop: &ShopInputs) -> Result<ShopOnLand, ShopRefusal> {
+pub(in crate::simulation::parcels::plot) fn on(polygon: &[Point], front: &[bool], shop: &ShopInputs) -> Result<ShopOnLand, ShopRefusal> {
     plot_shop_on(&plot(polygon, front), shop, &mut RectScratch::default())
 }
 

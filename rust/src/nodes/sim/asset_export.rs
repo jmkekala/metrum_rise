@@ -130,6 +130,10 @@ pub struct MeshPartParams {
     /// validated with the manifest; empty: the part's box is its wall.
     #[serde(default)]
     pub footprint: Vec<Vec<[f32; 2]>>,
+    /// A yard prop of the lot (`PARCEL-92`): out of the level pad, on the ground under it; only
+    /// `true` writes the key.
+    #[serde(default)]
+    pub yard: bool,
 }
 
 /// Flat JSON payload sent by the building importer form.
@@ -202,6 +206,9 @@ pub struct ExportParams {
     /// Retired like `min_zone_width_cells`.
     #[serde(default)]
     pub corner_side: Option<serde_json::Value>,
+    /// The set of lot props the building takes beside its recipe's own (`PARCEL-92`).
+    #[serde(default)]
+    pub yard_set: Option<String>,
     /// Development level (1 = lowest density / newest; higher = denser / upgraded).
     #[serde(default = "default_level", deserialize_with = "whole_number")]
     pub level: u8,
@@ -379,6 +386,9 @@ fn build_asset_toml(p: &ExportParams) -> Result<String, String> {
             {
                 out.push_str(&format!("economy_profile = {}\n", toml_string(ep)));
             }
+            if let Some(set) = non_empty_optional_string(&p.yard_set) {
+                out.push_str(&format!("yard_set = {}\n", toml_string(set)));
+            }
             if let Some(resource) = non_empty_optional_string(&p.extractor_resource) {
                 let area_mode =
                     non_empty_optional_string(&p.extractor_area_mode).unwrap_or("player_polygon");
@@ -433,6 +443,9 @@ fn build_asset_toml(p: &ExportParams) -> Result<String, String> {
         out.push_str(&format!("scale = {}\n", part.scale));
         if let Some([px, py, pz]) = part.pivot_offset {
             out.push_str(&format!("pivot_offset = [{px}, {py}, {pz}]\n"));
+        }
+        if part.yard {
+            out.push_str("yard = true\n");
         }
         // One ring a line; only a part with a footprint carries the key (`BUILD-06`).
         if !part.footprint.is_empty() {
@@ -975,8 +988,11 @@ pub(crate) fn manifest_document(pack_id: &str, m: &AssetManifest) -> serde_json:
                 "distance_max_m": l.distance_max_m,
             })).collect::<Vec<_>>(),
             });
-            // Only a part with a footprint or passages carries the key, so other documents stay
-            // as they were.
+            // Only a part with a footprint, a yard mark or passages carries the key, so other
+            // documents stay as they were.
+            if part.yard {
+                entry["yard"] = serde_json::json!(true);
+            }
             if !part.footprint.is_empty() {
                 entry["footprint"] = serde_json::json!(part.footprint);
             }
@@ -1062,6 +1078,10 @@ pub(crate) fn manifest_document(pack_id: &str, m: &AssetManifest) -> serde_json:
         obj["worker_capacity"] = serde_json::json!(b.worker_capacity);
         obj["service_class"] = serde_json::json!(b.service_class.as_deref().unwrap_or("none"));
         obj["economy_profile"] = serde_json::json!(b.economy_profile);
+        // only a building that names a set carries the key, so other documents stay as they were
+        if let Some(set) = &b.yard_set {
+            obj["yard_set"] = serde_json::json!(set);
+        }
         obj["extractor_resource"] = serde_json::json!(
             b.extractor
                 .as_ref()
@@ -1769,6 +1789,22 @@ mod tests {
         let params: ExportParams = serde_json::from_value(data).unwrap();
         let manifest = AssetManifest::from_str(&build_asset_toml(&params).unwrap()).unwrap();
         assert!(manifest.building.unwrap().yard_hedge.is_none());
+    }
+
+    #[test]
+    fn a_yard_part_and_a_yard_set_export_only_when_set() {
+        let mut data: serde_json::Value =
+            serde_json::from_str(&minimal_building_json("building.commercial.marked")).unwrap();
+        let toml = |data: &serde_json::Value| {
+            build_asset_toml(&serde_json::from_value(data.clone()).unwrap()).unwrap()
+        };
+        let plain = toml(&data);
+        assert!(!plain.contains("yard = true") && !plain.contains("yard_set"));
+        data["yard_set"] = serde_json::json!("grocery");
+        data["mesh_parts"][0]["yard"] = serde_json::json!(true);
+        let manifest = AssetManifest::from_str(&toml(&data)).unwrap();
+        assert!(manifest.mesh_parts[0].yard);
+        assert_eq!(manifest.building.unwrap().yard_set.as_deref(), Some("grocery"));
     }
 
     #[test]
