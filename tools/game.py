@@ -12,7 +12,7 @@ test executables need; stills and the real asset editor through Godot live in
     tools/game.py help COMMAND              one command, with an example
 
 Locks (`TOOLS-29`): `.gate.lock` or `.run.lock` before `.timing.lock`, never the other way.
-Builds and untimed work hold `.timing.lock` shared, the gate holds it exclusive, a timing
+Builds (once they have their slot) and untimed work hold `.timing.lock` shared, the gate holds it exclusive, a timing
 session takes its own. Every Godot step stats the player's editor settings and app_userdata
 before and after; a change is exit status 4 and a loud line.
 
@@ -168,8 +168,10 @@ class Held:
 
 
 def slot(machine, cargo_args):
-    """A cargo command through the build slot under the shared timing lock."""
-    return locked(machine, ["timing-shared"], [machine.build_slot, "cargo", *cargo_args])
+    """A cargo command through the build slot, which takes the shared timing lock itself once it has
+    a slot. Never under that lock from here: a build waiting for a slot would hold it against the
+    quiet window that holds the slots (a deadlock, 2026-12-24)."""
+    return [str(part) for part in (machine.build_slot, "cargo", *cargo_args)]
 
 
 def guard_paths(home=None):

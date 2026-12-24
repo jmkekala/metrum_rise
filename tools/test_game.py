@@ -100,7 +100,9 @@ class LockOrderTests(Temp):
                     self.assertEqual(order.count(".timing.lock"), 1, label)
         self.assertEqual(seen["gate"], [".gate.lock", ".timing.lock"])
         self.assertEqual(seen["sim02"], [".run.lock", ".timing.lock"])
-        self.assertEqual(seen["clippy"], [".timing.lock"])
+        # The build slot takes the timing lock after its slot: a waiting build holds nothing (`TOOLS-75`).
+        self.assertEqual(seen["clippy"], [])
+        self.assertEqual(game.slot(self.machine, ["build"]), [str(self.machine.build_slot), "cargo", "build"])
         gate = game.Chain(file, self.machine).steps[2].plan()
         self.assertEqual([label for label, *_ in gate], ["import", "gate"])
         self.assertIn("-x", gate[1][1])
