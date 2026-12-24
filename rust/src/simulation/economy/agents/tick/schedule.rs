@@ -98,12 +98,12 @@ pub(super) fn maybe_schedule_work_trip(
         cache.clear_departure_if_cached();
         return None;
     }
-    // A job can end or change while its worker is still inside the old workplace.
-    // Return through the ordinary trip planner before using the new job's schedule.
+    // A resident inside a building that is neither its home nor its workplace, with no errand
+    // there, goes home through the ordinary trip planner, a driver with its car: its job ended or
+    // its household moved while it was in there or on the way (`PARK-54`).
     if home_building != usize::MAX
         && current_building != home_building
         && current_building != work_building
-        && current_activity == ACTIVITY_WORK
     {
         cache.clear_departure_if_cached();
         return Some((home_building, ACTIVITY_HOME));
@@ -112,11 +112,6 @@ pub(super) fn maybe_schedule_work_trip(
         cache.clear_departure_if_cached();
         return None;
     }
-    if current_building != home_building && current_building != work_building {
-        cache.clear_departure_if_cached();
-        return None;
-    }
-
     if home_building == work_building {
         cache.clear_departure_if_cached();
         *cache.cached_commute_minutes = 0;

@@ -6,10 +6,11 @@
 
 use super::*;
 use crate::nodes::sim::game_cli::scene_core;
+use crate::simulation::economy::agents::{ACTIVITY_SHOPPING, TRANSIT_IN_BUILDING};
 use crate::simulation::economy::definitions::load_runtime_economy_catalog;
 use crate::simulation::parcels::{frontage::LineValue, land_use::LandUse};
 use serde_json::json;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 const ROW_HOUSE: &str = "kuopio-test:building.residential.rowhouse_1";
 // Each service's profile, the stock shop whose lot and doors its test building takes, and the
@@ -159,16 +160,48 @@ fn residents_by_level(core: &SimCore) -> [u32; 3] {
     residents
 }
 
+// The residents indoors who have nothing to do where they are (`PARK-54`): not at home, at work,
+// set to leave or on an errand. An errand is none when they stood there on it a day before, which
+// `errands`, kept from day to day, holds.
+fn idle_elsewhere(core: &SimCore, errands: &mut BTreeSet<(u64, usize)>) -> Vec<String> {
+    let a = &core.agents;
+    let before = std::mem::take(errands);
+    (0..a.len())
+        .filter(|&i| {
+            let here = a.current_building[i];
+            let away = a.household_id[i] != usize::MAX
+                && a.pending_household_size[i] == 0
+                && a.transit[i] == TRANSIT_IN_BUILDING
+                && a.home_building[i] != usize::MAX
+                && here != a.home_building[i]
+                && here != a.work_building[i]
+                && a.planned_target_building[i] == usize::MAX;
+            let stay = (a.handles.handle(i).to_bits(), here);
+            let errand = away && a.activity[i] == ACTIVITY_SHOPPING && errands.insert(stay);
+            away && (!errand || before.contains(&stay))
+        })
+        .map(|i| {
+            format!(
+                "agent {i} in {} of home {} work {}",
+                a.current_building[i], a.home_building[i], a.work_building[i]
+            )
+        })
+        .collect()
+}
+
 // Runs the town `days` days, a row a day of the services' stores and the level 2 families; the
-// report's lines with `print`.
+// report's lines with `print`. Nobody is ever left idle in a building it has nothing to do in.
 fn watch(scenario: &mut GrowthScenario, days: u32, print: bool) -> Watched {
     let catalog = load_runtime_economy_catalog().unwrap();
     let profiles = SERVICES.map(|(id, ..)| catalog.profile_for_id(id).unwrap());
     let mut seen = Watched::default();
     let mut better_off = Vec::new();
+    let mut errands = BTreeSet::new();
     for _ in 0..days {
         let record = scenario.run_days(1)[0];
         let core = &scenario.core;
+        let idle = idle_elsewhere(core, &mut errands);
+        assert!(idle.is_empty(), "day {}: {idle:?}", record.day);
         let mut claimed = BTreeMap::<usize, f64>::new();
         core.households
             .job_funding
