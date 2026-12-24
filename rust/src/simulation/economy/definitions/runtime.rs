@@ -91,7 +91,8 @@ pub(crate) struct OperationalClockRuntimeTuning {
 pub(crate) struct LogisticsRuntimeTuning {
     /// Maximum cargo mass of one truck, independent of batching.
     pub truck_payload_kg: f32,
-    /// Maximum cargo mass of one truck and trailer (`carrier = "combination"`).
+    /// Maximum cargo mass of one truck and trailer (`carrier = "combination"` or
+    /// `"bulk_combination"`).
     pub combination_payload_kg: f32,
     /// Heaviest shipment a delivery van carries, kg; a heavier one goes by truck.
     pub van_payload_kg: f32,
@@ -276,8 +277,11 @@ pub(crate) struct ResourceMeasure {
     pub unit: QuantityUnit,
     /// Minimum freight batch in kg; services have no freight batch.
     pub shipment_batch_kg: f32,
-    /// Whether every load goes by truck and trailer (`carrier = "combination"`, `TRAFFIC-50`).
+    /// Whether every load goes by truck and trailer (`carrier = "combination"` or
+    /// `"bulk_combination"`, `TRAFFIC-50`).
     pub by_combination: bool,
+    /// Whether that truck and trailer is drawn with closed bulk bodies (`"bulk_combination"`).
+    pub drawn_as_bulk: bool,
     /// Largest single load in kg: the payload of the vehicle the resource ships by, the
     /// combination's or the truck's.
     pub payload_kg: f32,
@@ -713,6 +717,12 @@ impl RuntimeEconomyCatalog {
     pub(crate) fn ships_by_combination(&self, resource: ResourceRuntimeId) -> bool {
         self.resource_measure(resource)
             .is_some_and(|measure| measure.by_combination)
+    }
+
+    /// Whether the truck and trailer of `resource` is drawn with closed bulk bodies. O(1).
+    pub(crate) fn drawn_as_bulk(&self, resource: ResourceRuntimeId) -> bool {
+        self.resource_measure(resource)
+            .is_some_and(|measure| measure.drawn_as_bulk)
     }
 
     /// Sets the largest single load of `resource`, on its measure and every port.

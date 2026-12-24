@@ -20,7 +20,9 @@ pub(crate) use test_pack::{
     test_pack_manifest, town_entries_with_kiosk,
 };
 
+#[cfg(test)]
 pub(crate) use vehicles::dispatch_truck;
+pub(crate) use vehicles::dispatch_load;
 pub(crate) use walkers::{
     along_line, door_line, door_walker, drop_off_walker, point_along, yard_places,
 };

@@ -27,8 +27,8 @@ its roadmap row. The owner accepted the plan on 2026-11-21.
 | Brake lights, indicators, reverse lamp, steered and rolling wheels (stage 1b) | as built | `RENDER-66` |
 | Low and high beam, hazard lights, later lamps, glass features | planned | `RENDER-67` |
 | Lane length by body class | as built | `TRAFFIC-38` |
-| Truck and trailer in its lane | as built, no shipped resource uses it | `TRAFFIC-50` |
-| Dolly and trailer drawn behind the truck | as built, with the bundled timber models | `RENDER-101` |
+| Truck and trailer in its lane | as built; `logs` and `peat` go by it | `TRAFFIC-50` |
+| Dolly and trailer drawn behind the truck | as built, with the bundled timber and peat models | `RENDER-101` |
 | Waiting position at junctions | planned | `TRAFFIC-39` |
 | Night lamps (glows, beams, the headlight pool) | as built, from the sidecar lenses | `RENDER-26` |
 
@@ -72,7 +72,7 @@ results.
   pilot truck 2.53 m wide, nominal.
 
 **The last eight, as built (`TOOLS-72`):** they are read, drafted and checked; the bundled pack holds
-the three timber units. A timber truck draws a truck and trailer's agent with its towed units behind it
+the three timber units and the two peat units. A timber or peat truck draws a truck and trailer's agent with its towed units behind it
 ([below](#as-built-the-drawn-train-render-101)); nothing draws or simulates the others. One table, `CLASS_RULES` in
 `rust/src/assets/asset/vehicle.rs`, drives the sidecar reader and the pack check; the first four
 classes keep their rules.
@@ -551,6 +551,13 @@ change. A resource asks for it with `carrier = "combination"`, which also gives 
 payload; `logs` does (`ECON-47`, [`economy.md`](economy.md#resource-units-and-freight-payload)).
 `metrum-game` stages one with `{"op":"truck","class":"combination"}`.
 
+**The bulk one (`ECON-51`, 2026-12-24).** `carrier = "bulk_combination"`, which `peat` sets, is the
+same `CarrierClass::Combination` in every rule: body, docks, near side, tail rule and payload. Only its
+carrier's `vehicle_type` is 7 instead of 6, a new value in the same saved column (no save step), which
+the catalogue draws as the peat train. The rules ask `is_combination(vehicle_type)`, one compare;
+the type is chosen at the dispatch from the load's resource (`Shipment::vehicle_type`, O(1)).
+Staged by `"class":"bulk_combination"`, with peat.
+
 | | Length | Lane distance is | Bucket entry | Half length |
 | --- | --- | --- | --- | --- |
 | Every other class | 0.5 to 8.0 m | the body's centre | the lane distance | half the length |
@@ -1000,6 +1007,8 @@ disabled. Every file is imported as `keep`, so an exported game reads them raw (
 | `vehicles:vehicle.civil.suv_mid` | mid-size SUV, seats 5, weight 0.7 | `plain` |
 | `vehicles:vehicle.civil.van_small_glazed` | small glazed van, seats 5, weight 0.3, car class | `plain` |
 | `vehicles:vehicle.utility.panel_van_large` | the large panel van, seats 3 | `plain` |
+| `vehicles:vehicle.utility.peat_trailer` | the peat trailer's closed box, towed on the timber trailer's dolly | `plain`, `helma_vihrea` (green) |
+| `vehicles:vehicle.utility.peat_truck` | the peat truck with a closed box, seats 2, tows the dolly and the peat trailer | `plain`, `helma_vihrea` (green) |
 | `vehicles:vehicle.utility.rigid_box_18t` | the pilot rigid box truck, seats 2 | `plain`, `haulier` (`paint: false`) |
 | `vehicles:vehicle.utility.timber_dolly` | the timber trailer's dolly, towed | `plain` |
 | `vehicles:vehicle.utility.timber_trailer` | the timber trailer's body, towed | `plain` |
@@ -1021,7 +1030,7 @@ A draft never replaces an asset: remove `assets/<asset_id>/` and `model_sources/
 first. The pack was imported from models commit `0f4757e` (version 3 sidecars from clean trees,
 with doors; the files are byte-identical to the earlier `428a413` import), the panel van from
 `5dd0f5f`, the seven cars (the estate again, for its new maps) from `088e682`
-and the three timber units from `4d17862`;
+the three timber units from `4d17862` and the two peat units from `c544ce4`;
 without `--write` the command is a dry run, which drafts into a temporary copy of the packs. Roles
 with `towed` are drafted last, so a leader finds its followers.
 
@@ -1058,15 +1067,16 @@ and the size.
 class (then van, then car, whichever has models), a delivery van (type 5) from the van class (then
 car, then truck: the truck's 7.9 m body would reach into its neighbours in a van's 6 m place), any
 other vehicle from the car class; the class `timber_truck` has the order timber truck, truck, van,
-car, and a truck and trailer (type 6) asks for it; `peat_truck` has the same after its own and no
-vehicle type asks for it yet; the towed and
+car, and a truck and trailer (type 6) asks for it; `peat_truck` has the same after its own and a bulk
+truck and trailer (type 7) asks for it, so without the peat models it is the timber train; the towed and
 off-road classes are never drawn by a pick; a splitmix64 hash of the identity picks the model by spawn
 weight, the variant uniformly, the paint by palette weight (from a second mix) and a blink phase.
 The identity is the parking vehicle handle when the car has one (moving and parked alike, so a car
 keeps its look across the handoff), else the agent's render id. O(models of the class + paints), no
 allocation. With the bundled pack every car is one of the seven car models by weight, every delivery van the
 panel van, every freight truck the truck, about half of them `haulier`, and every truck and trailer the timber
-truck with its dolly and trailer.
+truck with its dolly and trailer, or for peat the peat truck, half of them green, with the dolly and a
+trailer of its own variant.
 The saved model and colour bytes are no longer read. The vehicle type names that meant models are
 gone; the freight types 4 (truck) and 5 (van) stay.
 
@@ -1321,7 +1331,8 @@ forward without it).
 ([`TRAFFIC-50`](#truck-and-trailer-in-its-lane-traffic-50)) is one agent at its truck's centre. Its
 dolly and trailer are presentation only: the agents' frame job keeps two points a drawn train
 (`rust/src/nodes/sim/render/train_follow.rs`), never saved and never read by the simulation. The
-bundled pack's timber truck, dolly and trailer draw it.
+bundled pack's timber truck, dolly and trailer draw it, and for a bulk load (type 7) the peat truck and
+trailer on the same dolly, 24.805 m coupled.
 
 **The follow.** After the frame's cars are smoothed, solved and recorded, for each drawn truck whose
 model has `towed`, dolly first, then the trailer from the dolly's `tow`:
@@ -1345,8 +1356,9 @@ class, so these buckets hold no car. Uploads, the draw fade and the shadow twins
 The paint is an index: a train's models must list the same paints, or none.
 
 **The load.** `custom.z` bit 7 hides part 9 in the body shader, moving and in the shadow passes. The
-snapshot sets it for a type 6 vehicle whose shipment is `Returning`, found by a binary search:
-O(log shipments), no allocation, one compare for any other vehicle.
+snapshot sets it for a type 6 or 7 vehicle whose shipment is `Returning`, found by a binary search:
+O(log shipments), no allocation, one compare for any other vehicle. The peat units' boxes are closed
+and have no part 9: a peat train looks the same loaded and empty.
 
 **Lamps.** A towed model without low beams gets no headlight glow, beam or place in the headlight pool,
 only its tail glow; one without rear lamps (the dolly) gets no lamp surface. Its lenses light by the
@@ -1366,14 +1378,15 @@ snapshot's early cull widens by that for this class alone. Drawn only.
 
 A follower bucket is written only in a frame that changed a truck bucket feeding it, and the
 follow is O(drawn trains) with every buffer reused. A train adds at most two buckets a tier. With the
-timber train's models a train has 10,608 / 3,984 / 948 / 160 triangles by tier. A city
+timber train's models a train has 10,608 / 3,984 / 948 / 160 triangles by tier; the peat train has
+7,188 / 2,948 / 740 / 116. A city
 without a train draws what it drew: the drawn-product hashes of the 10k city are identical in eight
 views of 300 frames. The frame job's time with 1,000 drawn trains is not measured yet (the ignored
 release test `a_thousand_drawn_trains_in_the_frame_job` prints it).
 
 **Limits.** The follow takes one step a frame, so at 32x the cut in a corner is coarse. A
 truck that enters the view mid-turn has its trailer straight for the first metres. The camera cull
-tests the truck alone; its 200 m padding hides that. The peat train has no vehicle type.
+tests the truck alone; its 200 m padding hides that.
 
 **Tests.** `train_follow/tests.rs` (the closed form on a 12 m hitch circle, the coupled lengths, closed
 joints on a winding hilly way, first sight and snap, rest, counts and storage over 1,000 frames, shared

@@ -7,11 +7,11 @@ use std::collections::{BTreeMap, HashMap, VecDeque};
 use crate::simulation::buildings::allocator::BuildingAllocator;
 use crate::simulation::core::scheduler::MinuteLeveler;
 use crate::simulation::economy::agents::{
-    AgentHandle, AgentSystem, VEHICLE_FREIGHT_COMBINATION, VEHICLE_FREIGHT_DELIVERY,
-    VEHICLE_FREIGHT_VAN,
+    AgentHandle, AgentSystem, VEHICLE_FREIGHT_BULK_COMBINATION, VEHICLE_FREIGHT_COMBINATION,
+    VEHICLE_FREIGHT_DELIVERY, VEHICLE_FREIGHT_VAN,
 };
 use crate::simulation::economy::definitions::{
-    LogisticsRuntimeTuning, ResourceRuntimeId, load_runtime_economy_tuning,
+    LogisticsRuntimeTuning, ResourceRuntimeId, RuntimeEconomyCatalog, load_runtime_economy_tuning,
 };
 use crate::simulation::network::graph::RegionGraph;
 use crate::simulation::network::types::NodeType;
@@ -82,7 +82,7 @@ impl CarrierClass {
         }
     }
 
-    /// The vehicle type a carrier of this class is spawned with.
+    /// The vehicle type of this class; a load's carrier takes [`Shipment::vehicle_type`].
     pub(crate) fn vehicle_type(self) -> u8 {
         match self {
             CarrierClass::Truck => VEHICLE_FREIGHT_DELIVERY,
@@ -193,6 +193,20 @@ pub struct Shipment {
     /// Whether the cargo has left the source building's stock: loaded at the end of the slot that
     /// planned it, carried from the carrier's departure on (`SIM-02-E`, `SIM-02-J`).
     pub(crate) cargo_loaded: bool,
+}
+
+impl Shipment {
+    /// The vehicle type this load's carrier is spawned with: its class's, and for a truck and
+    /// trailer the bulk one when `catalog` draws the resource so (`ECON-51`). O(1).
+    pub(crate) fn vehicle_type(&self, catalog: &RuntimeEconomyCatalog) -> u8 {
+        if self.carrier_class == CarrierClass::Combination
+            && catalog.drawn_as_bulk(self.resource_runtime_id)
+        {
+            VEHICLE_FREIGHT_BULK_COMBINATION
+        } else {
+            self.carrier_class.vehicle_type()
+        }
+    }
 }
 
 /// Stable key for unresolved input-freight request failure tracking.

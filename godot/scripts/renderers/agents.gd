@@ -276,7 +276,7 @@ func update_swarm(delta: float = 0.0):
 	if parked_renderer != null and frame.has("parked"):
 		parked_renderer.apply_publication(frame["parked"])
 	var frame_us := Time.get_ticks_usec()
-	_follow_vehicle_catalogue(int(frame.get("vehicle_revision", 0)))
+	var remade := _follow_vehicle_catalogue(int(frame.get("vehicle_revision", 0)))
 	walker_buffers = frame["walkers"]
 	# A bucket absent from the buffers left the view: it draws none.
 	var changed_walkers: PackedInt64Array = frame["changed_walkers"]
@@ -285,7 +285,8 @@ func update_swarm(delta: float = 0.0):
 		_upload(walker_mmis.get(p_type), walker_buffers.get(p_type, PackedFloat32Array()), WALKER_STRIDE)
 	var walkers_us := Time.get_ticks_usec()
 	car_buffers = frame["cars"]
-	for type_key in frame["changed_cars"]:
+	# Remade nodes are empty: a car at rest is drawn again too, though its bucket did not change.
+	for type_key in (car_buffers.keys() if remade else frame["changed_cars"]):
 		var buffer: PackedFloat32Array = car_buffers.get(type_key, PackedFloat32Array())
 		if not buffer.is_empty() and not car_mmis.has(type_key):
 			_add_car_bucket(type_key)
@@ -358,16 +359,17 @@ func _register_caster(kind: int, key: int, mmi: MultiMeshInstance3D) -> void:
 		mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 # Remakes the car nodes when the frame's buckets are keyed by another catalogue revision than the
-# meshes (packs loaded, `RENDER-65`). One integer compare a frame otherwise.
-func _follow_vehicle_catalogue(wanted: int) -> void:
+# meshes (packs loaded, `RENDER-65`); returns whether it did. One integer compare a frame otherwise.
+func _follow_vehicle_catalogue(wanted: int) -> bool:
 	if not _vehicles.refresh(simulation_node, wanted):
-		return
+		return false
 	for mmi: MultiMeshInstance3D in car_mmis.values():
 		mmi.queue_free()
 	car_mmis.clear()
 	_headlights.forget_models()
 	if _casters_attached:
 		_caster_stream().unregister_agent_casters(1)
+	return true
 
 # A car bucket's node: its look's tier mesh, rows with custom data (`RENDER-65`).
 func _add_car_bucket(key: int) -> void:

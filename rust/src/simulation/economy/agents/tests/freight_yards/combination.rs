@@ -79,6 +79,42 @@ fn a_van_a_truck_and_a_combination_use_a_combination_dock() {
     }
 }
 
+// A full load of peat (`ECON-51`) goes by a vehicle type of its own, and in and out of the dock as
+// a full load of logs does: the same place at every tick, bit for bit.
+#[test]
+fn a_peat_load_docks_where_a_log_load_docks() {
+    let run = |resource: &str, vehicle_type: u8| {
+        let mut yard = yard(0);
+        publish_drive_through_deep(&mut yard, 1, 60.0);
+        open_to_combinations(&mut yard, 1);
+        let i = yard.dispatch_load(0, 0, CarrierClass::Combination, resource, 40_000.0);
+        assert_eq!(yard.agents.agents.vehicle_type[i], vehicle_type);
+        assert_eq!(yard.agents.combinations, 1);
+        let mut way = Vec::new();
+        let mut drive = |yard: &mut Yard, done: &dyn Fn(&Yard) -> bool| {
+            yard.tick_until(|y| {
+                way.push((at(y, i).x.to_bits(), at(y, i).y.to_bits(), y.phase(i)));
+                done(y)
+            });
+        };
+        let dock = yard.dock(0);
+        drive(&mut yard, &|y| y.phase(i) == ParkingTripPhase::AtDock);
+        assert!(yard.holds(i, dock));
+        // The grocery buys neither, so what it unloads is food.
+        let shipment = &mut yard.shipments.shipments[0];
+        assert_eq!(shipment.amount, 40_000.0);
+        let catalog = load_runtime_economy_catalog().unwrap();
+        shipment.resource_runtime_id = catalog.resource_runtime_id_for_id(PACKAGED_FOOD).unwrap();
+        shipment.amount = 40.0;
+        assert!(yard.check(0));
+        drive(&mut yard, &|y| y.at_kerb(i, 0));
+        assert!(!yard.check(0));
+        assert_eq!(yard.status(0), ShipmentStatus::Fulfilled, "{resource}");
+        way
+    };
+    assert!(run("logs", VEHICLE_FREIGHT_COMBINATION) == run("peat", VEHICLE_FREIGHT_BULK_COMBINATION));
+}
+
 // Behind a held dock whose way in is 80 m long, two combinations wait on it 26 m apart, the third
 // at the kerb; a truck behind them keeps the same spacing. They dock in the order they came.
 // Equal on 1 and 3 workers.

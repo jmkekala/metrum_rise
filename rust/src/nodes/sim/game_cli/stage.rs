@@ -29,7 +29,6 @@ mod work_area;
 
 use super::Outcome;
 use crate::nodes::sim::core::SimCore;
-use crate::simulation::economy::logistics::CarrierClass;
 use serde_json::{Value, json};
 
 pub(super) use parcels::land_use_name;
@@ -57,7 +56,7 @@ enum Op {
     Walk { seconds: f32 },
     DoorWalkers { target: Target, at: Vec<f32>, leaving: walkers::Leaving },
     YardWalkers { target: Target, at: walkers::Fractions },
-    Truck { from: Target, to: Target, class: CarrierClass },
+    Truck { from: Target, to: Target, load: &'static drive::TruckLoad },
     Commuter { from: Target, to: Target },
     Drive { seconds: f32, trace: bool },
     Zone(parcels::Zoning),
@@ -168,8 +167,8 @@ fn parse(op: &Value) -> Outcome<Op> {
         }
         "truck" => {
             known(op, &["from", "to", "class"])?;
-            let class = drive::carrier_class(op.get("class"))?;
-            Ok(Op::Truck { from: end(op, "from")?, to: end(op, "to")?, class })
+            let load = drive::truck_load(op.get("class"))?;
+            Ok(Op::Truck { from: end(op, "from")?, to: end(op, "to")?, load })
         }
         "commuter" => {
             known(op, &["from", "to"])?;
@@ -361,9 +360,9 @@ impl Stage<'_> {
                     };
                     self.report.push(row);
                 }
-                Op::Truck { from, to, class } => {
+                Op::Truck { from, to, load } => {
                     let row = self.between("truck", from, to, |core, a, b| {
-                        drive::truck(core, a, b, class)
+                        drive::truck(core, a, b, load)
                     })?;
                     self.report.push(row);
                 }

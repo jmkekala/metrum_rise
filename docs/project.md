@@ -2080,6 +2080,7 @@ reopening requires a current reproduction, not an assumption that the old geomet
 
 ## Recent Structural Changes
 
+- Peat goes by truck and trailer with its own look `ECON-51` (2026-12-24, on a branch, not landed; [as built](vehicles.md#truck-and-trailer-in-its-lane-traffic-50)): `carrier = "bulk_combination"`, the timber train's body, docks, rules and 40 t payload, drawn as a closed peat truck and trailer. No save step.
 - Peat fields have a look of their own `ECON-51` round PT-4b (2026-12-24, on a branch, not landed; [the mask and the look](terrain.md#cliffs-coal-pits-retaining-walls)): ditched 20 m strips from the field's longest side, a haul track, an edge ditch and a state a strip and day, painted by the terrain shader; the coal pit mask holds coal only. Peat fields and coal pits hide the plants on them as a farm's field does (round PT-4c). Drawing only, no save step.
 - Homes for families that wait for a better one `ECON-52` (rounds U1, U2, landed 2026-12-24; [level changes](demand.md#level-changes)): a family that can pay waits in its home, growth builds a home of the next level for it, poorer families stay and newcomers get basic homes. Save format 144.
 - Mills the player places `ECON-66` (landed 2026-12-24; [economy](economy.md#building-bankruptcy)): a private processor on a placed site works, trades, pays and fails as a grown factory; the Industry menu shows its price, its jobs and a note without a truck route to a border.

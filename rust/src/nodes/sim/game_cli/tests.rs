@@ -264,6 +264,7 @@ fn staging_ops_and_clock_times_are_checked() {
         {"op": "walk"}, {"op": "door_walkers", "lot": 0, "at": [0.5]}, {"op": "yard_walkers", "building": 1, "from": 0.1, "step": 0.2},
         {"op": "truck", "from": {"lot": 0}, "to": {"building": 1}}, {"op": "commuter", "from": {"lot": 1}, "to": {"lot": 0}},
         {"op": "truck", "from": {"lot": 0}, "to": {"lot": 1}, "class": "combination"},
+        {"op": "truck", "from": {"lot": 0}, "to": {"lot": 1}, "class": "bulk_combination"},
         {"op": "drive", "seconds": 5, "trace": false}]}"#;
     assert!(SceneSpec::parse(ok).is_ok());
     for bad in [

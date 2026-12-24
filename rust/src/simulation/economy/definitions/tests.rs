@@ -106,7 +106,8 @@ fn catalog_rejects_invalid_units_batches_and_created_mass() {
 }
 
 /// A resource may name the truck and trailer as its carrier (`TRAFFIC-50`), which gives it that
-/// payload; any other word fails the load. Of the shipped resources only `logs` names it.
+/// payload, or the same one with bulk bodies (`ECON-51`); any other word fails the load. Of the
+/// shipped resources `logs` names the first and `peat` the second.
 #[test]
 fn a_resource_may_only_name_the_combination_as_its_carrier() {
     let shipped = include_str!("../../../../../economy/profiles.toml");
@@ -132,15 +133,22 @@ fn a_resource_may_only_name_the_combination_as_its_carrier() {
     let flags = flagged(&catalog);
     let logs = named.resources.iter().position(|r| r.id == "logs").unwrap();
     let only = |rows: &[usize]| (0..flags.len()).map(|at| rows.contains(&at)).collect::<Vec<_>>();
-    assert_eq!(flags, only(&[0, logs]));
-    for word in ["truck", "van", "barge", ""] {
+    let peat = named.resources.iter().position(|r| r.id == "peat").unwrap();
+    assert_eq!(flags, only(&[0, logs, peat]));
+    let bulk = |catalog: &super::RuntimeEconomyCatalog| -> Vec<bool> {
+        (1..=flags.len() as u16).map(|resource| catalog.drawn_as_bulk(resource)).collect()
+    };
+    assert_eq!(bulk(&catalog), only(&[peat]));
+    let catalog = compile(&with_carrier("bulk_combination").unwrap());
+    assert_eq!((flagged(&catalog), bulk(&catalog)), (only(&[0, logs, peat]), only(&[0, peat])));
+    for word in ["truck", "van", "barge", "bulk", ""] {
         assert!(with_carrier(word).is_err(), "carrier {word:?}");
     }
     let catalog = super::load_runtime_economy_catalog().unwrap();
-    assert_eq!(flagged(&catalog), only(&[logs]));
+    assert_eq!(flagged(&catalog), only(&[logs, peat]));
     // Every other resource, and each port that carries it, keeps the truck's payload.
     let payload = |resource| {
-        if usize::from(resource) == logs + 1 { 40_000.0_f32 } else { 20_000.0 }
+        if [logs + 1, peat + 1].contains(&usize::from(resource)) { 40_000.0_f32 } else { 20_000.0 }
     };
     for resource in 1..=catalog.resource_count() as u16 {
         let measure = catalog.resource_measure(resource).unwrap();

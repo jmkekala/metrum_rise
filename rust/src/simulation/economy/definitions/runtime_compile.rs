@@ -60,7 +60,7 @@ pub(super) fn compile_runtime_catalog(
         }
         catalog.resource_id_by_runtime_id.push(resource.id.clone());
         let batch = resource.shipment_batch_kg;
-        let by_combination = resource.carrier == Some(ResourceCarrier::Combination);
+        let by_combination = resource.carrier.is_some();
         let payload_kg = if by_combination {
             runtime_tuning.logistics.combination_payload_kg
         } else {
@@ -87,6 +87,7 @@ pub(super) fn compile_runtime_catalog(
             unit: resource.quantity_unit,
             shipment_batch_kg: batch,
             by_combination,
+            drawn_as_bulk: resource.carrier == Some(ResourceCarrier::BulkCombination),
             payload_kg,
         });
         if let Some(price) = resource.import_unit_price_currency {

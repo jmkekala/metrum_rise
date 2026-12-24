@@ -116,6 +116,7 @@ runtime_id = 18
 [[resources]]
 id = "peat"
 quantity_unit = "kg"
+carrier = "bulk_combination"
 shipment_batch_kg = 40.0
 power_fuel = true
 runtime_id = 19
@@ -1152,7 +1153,7 @@ child_support_daily_benefit_per_child = 30.0
 [runtime_tuning.logistics]
 # Maximum cargo mass for one simulated freight vehicle; batching is per resource.
 truck_payload_kg = 20000.0
-# Payload of a resource with carrier = "combination" (truck and trailer, 25 m and 60 t).
+# Payload of a resource with carrier = "combination" or "bulk_combination" (truck and trailer, 25 m and 60 t).
 combination_payload_kg = 40000.0
 # A shipment of at most this mass goes by delivery van, any other by truck.
 van_payload_kg = 1200.0

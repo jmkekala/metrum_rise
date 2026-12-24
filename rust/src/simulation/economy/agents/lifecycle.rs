@@ -7,7 +7,7 @@ use super::determinism::{stable_index, stable_unit_f32};
 use super::{
     ACCESS_FREIGHT_BORDER_DESTINATION, ACTIVITY_WORK, AGE_ADULT, AGE_CHILD, MODE_CAR, MODE_WALK,
     TRANSIT_ACCESS_EGRESS, TRANSIT_IMMIGRATING, TRANSIT_IN_BUILDING, TRANSIT_NETWORK,
-    VEHICLE_FREIGHT_COMBINATION, age_group_can_work, is_freight_carrier,
+    age_group_can_work, is_combination, is_freight_carrier,
 };
 use crate::config::DEFAULT_URBAN_ROAD_SPEED_MS;
 use crate::simulation::buildings::allocator::BuildingAllocator;
@@ -469,7 +469,7 @@ impl AgentSystem {
 
     /// Spawns a physical freight carrier for one building-to-building shipment: standing in the
     /// source's first free dock when it has one, else at its door (`PARK-20`). `vehicle_type` is
-    /// its class's (`CarrierClass::vehicle_type`), here and in the two spawns below.
+    /// its load's (`Shipment::vehicle_type`), here and in the two spawns below.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn spawn_city_freight_carrier(
         &mut self,
@@ -1167,8 +1167,7 @@ impl AgentSystem {
         let moved_household = self.unlink_for_swap_remove(index);
         self.swap_remove_lane_bucket_agent(index);
         self.handles.swap_remove(index, self.agents.len());
-        self.combinations -=
-            usize::from(self.agents.vehicle_type[index] == VEHICLE_FREIGHT_COMBINATION);
+        self.combinations -= usize::from(is_combination(self.agents.vehicle_type[index]));
         self.agents.swap_remove(index);
         self.relink_after_swap_remove(index, moved_household);
         self.repair_inspection_after_remove(index, last, reason);
@@ -1254,7 +1253,7 @@ impl AgentSystem {
 
     fn insert_agent(&mut self, agent: Agent) -> usize {
         let index = self.agents.len();
-        self.combinations += usize::from(agent.vehicle_type == VEHICLE_FREIGHT_COMBINATION);
+        self.combinations += usize::from(is_combination(agent.vehicle_type));
         self.agents.push(agent);
         if self.parking_retries.capacity() < self.agents.len() { self.parking_retries.reserve(self.agents.len() - self.parking_retries.len()); }
         if self.completed_parking_deliveries.capacity() < self.agents.len() {
@@ -1431,7 +1430,7 @@ fn near_side<'a>(
     graph: &RegionGraph,
     lanes: &LaneSystem,
 ) -> Cow<'a, BuildingEntrance> {
-    if vehicle_type != VEHICLE_FREIGHT_COMBINATION {
+    if !is_combination(vehicle_type) {
         return Cow::Borrowed(access);
     }
     let mut near = access.clone();

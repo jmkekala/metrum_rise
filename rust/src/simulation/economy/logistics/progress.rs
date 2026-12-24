@@ -97,7 +97,10 @@ impl ShipmentSystem {
         {
             return false;
         }
-        let vehicle_type = shipment.carrier_class.vehicle_type();
+        let vehicle_type = shipment.vehicle_type(
+            &load_runtime_economy_catalog()
+                .unwrap_or_else(|err| panic!("could not load built-in economy catalog: {err}")),
+        );
         let carrier = match (shipment.source, shipment.destination) {
             (ShipmentEndpoint::Building(source), ShipmentEndpoint::Building(destination)) => agents
                 .spawn_city_freight_carrier(
