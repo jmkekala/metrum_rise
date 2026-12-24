@@ -10,7 +10,8 @@
 ## surface, so a batch is one draw call. At night the
 ## lamp grid, far light map and pool of real lights follow the camera; Rust builds them and the
 ## chunks' instance buffers (`StreetLightBook`, `RENDER-32-H`), this uploads the two textures and
-## places the pool's lights.
+## places the pool's lights. The lots' lamps (yard props with a lamp, `PARCEL-94`) join the same book:
+## `lot_fences.gd` finds this node by its group and hands their kinds and changed rows over.
 extends Node3D
 
 const SceneLighting := preload("res://scripts/core/scene_lighting.gd")
@@ -29,6 +30,11 @@ const LAMP_COLORS: Array[Color] = [
 	Color(0.96, 0.92, 0.86),
 	Color(1.0, 0.82, 0.62),
 ]
+## The group the scene's street lights stand in.
+const GROUP := &"street_lights"
+# Every lot lamp's colour (sRGB): the full tone of the lamp models' emission masks, so the ground's
+# light matches the lens.
+const LOT_LAMP_COLOR := Color8(255, 232, 204)
 # Distance bands from each 64 m cell's centre, one per level of detail (the GLBs' _LOD0.._LOD2);
 # the Rust draw (`street_lights/draw.rs`) picks each cell's level by these with 10 m of hysteresis.
 const LOD_RANGES: Array[Vector2] = [Vector2(0.0, 140.0), Vector2(140.0, 420.0), Vector2(420.0, 1400.0)]
@@ -50,6 +56,9 @@ var _kinds_set := false
 # The book draws the batches once it has this node's world (`_attach_draw`).
 var _draw_attached := false
 var _pool: Array[SpotLight3D] = []
+# Lamp colours and light ranges by kind: the street lights', then the lots' lamps.
+var _colors: Array[Color] = LAMP_COLORS.duplicate()
+var _ranges := StreetLightBook.kind_ranges()
 var _kind_texture: ImageTexture
 var _cell_texture: ImageTexture
 var _far_texture: ImageTexture
@@ -58,6 +67,7 @@ func configure_chunks(span_m: float, origin: Vector2) -> void:
 	_book.configure_chunks(span_m, origin)
 
 func _enter_tree() -> void:
+	add_to_group(GROUP)
 	# The pole levels follow the camera Godot draws from: after every script moved it.
 	if not RenderingServer.frame_pre_draw.is_connected(_before_draw):
 		RenderingServer.frame_pre_draw.connect(_before_draw)
@@ -74,16 +84,28 @@ func _exit_tree() -> void:
 # the shader, and the range shared with the real light.
 func _upload_kinds() -> void:
 	var data := PackedFloat32Array()
-	var linear := PackedColorArray()
-	var ranges := StreetLightBook.kind_ranges()
-	for kind in LAMP_COLORS.size():
-		linear.append(LAMP_COLORS[kind].srgb_to_linear())
-		var color := linear[kind] * LAMP_ENERGY
-		data.append_array([color.r, color.g, color.b, ranges[kind]])
-	_kind_texture = ImageTexture.create_from_image(Image.create_from_data(LAMP_COLORS.size(), 1,
+	for kind in _colors.size():
+		var color := _colors[kind].srgb_to_linear() * LAMP_ENERGY
+		data.append_array([color.r, color.g, color.b, _ranges[kind]])
+	_kind_texture = ImageTexture.create_from_image(Image.create_from_data(_colors.size(), 1,
 		false, Image.FORMAT_RGBAF, data.to_byte_array()))
 	RenderingServer.global_shader_parameter_set("street_lamp_kinds", _kind_texture)
 	RenderingServer.global_shader_parameter_set("street_lamp_far_fade", FAR_FADE_M)
+
+## Sets the lots' lamps (`lot_fences.gd`, at a catalogue load; empty when it goes): each lamp piece's
+## code in the lot rows, sorted, and its head height, offset and count. The lamps held go.
+func set_lot_lamps(codes: PackedInt32Array, lamps: PackedFloat32Array) -> void:
+	_book.set_lot_lamps(codes, lamps, LOT_LAMP_COLOR.srgb_to_linear())
+	_ranges = StreetLightBook.kind_ranges() + _book.lot_ranges()
+	_colors = LAMP_COLORS.duplicate()
+	while _colors.size() < _ranges.size():
+		_colors.append(LOT_LAMP_COLOR)
+	_upload_kinds()
+
+## Takes the lamps of a lot payload (`SimulationNode.get_lot_fences`); chunks whose lamps did not
+## change cost their rows' read.
+func apply_lot_rows(payload: Dictionary) -> void:
+	_book.apply_lot_rows(payload)
 
 # The book needs the lamp colours and which models loaded before its first chunk.
 func _set_kinds() -> void:
@@ -194,7 +216,6 @@ func _place_pool() -> void:
 	var fade_begin := pool[0]
 	var fade_length := pool[1]
 	var count := int(pool[3])
-	var ranges := StreetLightBook.kind_ranges()
 	RenderingServer.global_shader_parameter_set("street_lamp_fade", Vector2(fade_begin, pool[2]))
 	for i in _pool.size():
 		var light := _pool[i]
@@ -206,9 +227,9 @@ func _place_pool() -> void:
 		light.position = Vector3(pool[at], pool[at + 1], pool[at + 2])
 		light.distance_fade_begin = fade_begin
 		light.distance_fade_length = fade_length
-		light.light_color = LAMP_COLORS[kind]
+		light.light_color = _colors[kind]
 		# Use the same range sphere as the material lamp.
-		light.spot_range = ranges[kind]
+		light.spot_range = _ranges[kind]
 		light.visible = true
 
 func _before_draw() -> void:

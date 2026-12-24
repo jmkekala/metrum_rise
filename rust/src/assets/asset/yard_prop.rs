@@ -12,6 +12,10 @@
 //! row names a set of buildings and a slot, a place the plot's recipe knows ([`LotSlot`]); a plot
 //! takes the rows of its building's sets (`simulation/parcels/plot/lot_props.rs`), which the
 //! registry keeps sorted ([`LotUse`]).
+//!
+//! **Lamps** (`PARCEL-94`): a yard prop with `[prop.yard.lamp]` lights the ground at night: its
+//! heads ([`YardLamp`]) join the street lamps' book (`nodes/sim/render/street_lights/lots.rs`),
+//! and its model's emission mask is the lens. Render data only.
 
 use super::AssetManifest;
 use super::line::LineCutout;
@@ -21,6 +25,11 @@ use serde::Deserialize;
 /// The largest a yard prop may be along any axis, metres (`PARCEL-92`: a light mast is 12.15 m).
 /// The renderer's far cut does not follow it (`fences.rs` `LOT_LAYER_DRAW_DISTANCE_M`).
 pub const YARD_PROP_MAX_M: f32 = 13.0;
+/// The highest a lamp's head may be, metres: its light reaches 20 m past its height, and a
+/// reach of 32 m touches at most 25 of the 16 m lamp cells, the stated bound of a head's pack.
+pub const YARD_LAMP_MAX_M: f32 = 12.0;
+/// The most heads a lamp may have.
+pub const YARD_LAMP_HEADS_MAX: u8 = 4;
 /// The most camera distances `tiers_m` may state: the starts of the tiers after the first.
 const TIERS_M_MAX: usize = 3;
 
@@ -46,10 +55,64 @@ pub struct PropYard {
     /// stated starts by the building props' pixel rule.
     #[serde(default)]
     pub tiers_m: Vec<f32>,
+    /// The prop's lamp, when it is one (`[prop.yard.lamp]`, `PARCEL-94`).
+    #[serde(default)]
+    pub lamp: Option<YardLamp>,
     /// Where the prop stands on generated plots other than a house's (`[[prop.yard.use]]`,
     /// `PARCEL-92`). Empty: a prop of a house's back yard.
     #[serde(default, rename = "use")]
     pub uses: Vec<YardUse>,
+}
+
+/// A yard prop's lamp (`[prop.yard.lamp]`, `PARCEL-94`): where its heads shine down from. A mast's
+/// lights side by side are one head: each head takes a place in every lamp cell it reaches.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct YardLamp {
+    /// The lens' height over the pivot, metres, at most [`YARD_LAMP_MAX_M`].
+    pub height_m: f32,
+    /// How far the lens stands from the pivot's axis, metres.
+    #[serde(default)]
+    pub offset_m: f32,
+    /// The heads, turned evenly about the axis, the first toward the model's front (+Z).
+    #[serde(default = "default_count")]
+    pub count: u8,
+}
+
+impl YardLamp {
+    /// The heads about the pivot, metres, glTF axes. O(heads).
+    pub fn heads(self) -> impl Iterator<Item = [f32; 3]> {
+        (0..self.count).map(move |k| {
+            // the quarter and half turns exact
+            let (x, z) = match (self.count, k) {
+                (_, 0) => (0.0, 1.0),
+                (2, _) | (4, 2) => (0.0, -1.0),
+                (4, 1) => (1.0, 0.0),
+                (4, _) => (-1.0, 0.0),
+                _ => {
+                    let turn = f32::from(k) / f32::from(self.count) * std::f32::consts::TAU;
+                    (turn.sin(), turn.cos())
+                }
+            };
+            [x * self.offset_m, self.height_m, z * self.offset_m]
+        })
+    }
+
+    // What is wrong with the lamp of a prop of bounds `bounds`, if anything. O(1).
+    fn wrong(&self, bounds: [f32; 3]) -> Option<&'static str> {
+        let top = YARD_LAMP_MAX_M.min(bounds[1]);
+        if !(self.height_m > 0.0 && self.height_m <= top) {
+            Some("lamp height_m must be above 0, at most 12 m and within the prop's height")
+        } else if !(self.offset_m >= 0.0 && self.offset_m <= bounds[0].max(bounds[2])) {
+            Some("lamp offset_m must be 0 or more and within the prop's plan")
+        } else if !(1..=YARD_LAMP_HEADS_MAX).contains(&self.count) {
+            Some("lamp count must be 1 to 4")
+        } else if self.count > 1 && self.offset_m == 0.0 {
+            Some("a lamp of several heads needs their offset_m")
+        } else {
+            None
+        }
+    }
 }
 
 /// One use of a lot prop (`[[prop.yard.use]]`, `PARCEL-92`): which buildings take it, where on
@@ -177,6 +240,9 @@ impl PropYard {
                      cell_m above 0",
                 );
             }
+        }
+        if let Some(wrong) = self.lamp.and_then(|lamp| lamp.wrong(bounds)) {
+            return fail(wrong);
         }
         let rising = self.tiers_m.iter().chain(&self.end_m);
         if self.tiers_m.len() > TIERS_M_MAX
@@ -347,6 +413,20 @@ mod tests {
         assert!(post.prop_yard().is_none());
     }
 
+    /// `PARCEL-94`: a lamp's heads turned evenly about its axis, the first toward +Z.
+    #[test]
+    fn a_lamps_heads_turn_evenly_about_its_axis() {
+        let heads = |count| -> Vec<[f32; 3]> {
+            super::YardLamp { height_m: 6.0, offset_m: 0.75, count }.heads().collect()
+        };
+        assert_eq!(heads(1), [[0.0, 6.0, 0.75]]);
+        assert_eq!(heads(2), [[0.0, 6.0, 0.75], [0.0, 6.0, -0.75]]);
+        assert_eq!(heads(4)[1..], [[0.75, 6.0, 0.0], [0.0, 6.0, -0.75], [-0.75, 6.0, 0.0]]);
+        let three = heads(3);
+        let sum = three.iter().fold([0.0f32; 2], |s, h| [s[0] + h[0], s[1] + h[2]]);
+        assert!(three.len() == 3 && sum.iter().all(|v| v.abs() < 1e-6), "{three:?}");
+    }
+
     /// Bar P13x-1: an invalid `[prop.yard]` refuses its manifest with the block's message: a prop
     /// of 13 m or more, a footprint of two points or crossing itself, no variant, an unknown key.
     #[test]
@@ -396,6 +476,27 @@ use = [{{ {row} }}]");
                 (Ok(_), None) => {}
                 (Err(e), Some(says)) => assert!(e.to_string().contains(says), "{row}: {e}"),
                 (read, _) => panic!("{row}: {:?}", read.err()),
+            }
+        }
+        // the lamp (`PARCEL-94`): the swing is 2.05 m high
+        for (lamp, says) in [
+            ("height_m = 1.5", None),
+            ("height_m = 1.5, offset_m = 0.4, count = 2", None),
+            ("offset_m = 0.4", Some("height_m")),
+            ("height_m = 0.0", Some("height_m")),
+            ("height_m = 5.0", Some("height_m")),
+            ("height_m = 1.5, offset_m = -0.1", Some("offset_m")),
+            ("height_m = 1.5, offset_m = 9.0", Some("offset_m")),
+            ("height_m = 1.5, offset_m = 0.4, count = 5", Some("count")),
+            ("height_m = 1.5, count = 2", Some("offset_m")),
+            ("height_m = 1.5, colour = 1", Some("unknown field")),
+        ] {
+            let to = format!("front = false\nlamp = {{ {lamp} }}");
+            let read = swing.replacen("front = false", &to, 1).parse::<AssetManifest>();
+            match (read, says) {
+                (Ok(m), None) => assert!(m.prop_yard().unwrap().lamp.is_some()),
+                (Err(e), Some(says)) => assert!(e.to_string().contains(says), "{lamp}: {e}"),
+                (read, _) => panic!("{lamp}: {:?}", read.err()),
             }
         }
         let start = swing.find("footprint = ").unwrap();

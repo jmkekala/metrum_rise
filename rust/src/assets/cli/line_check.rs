@@ -10,8 +10,8 @@
 //!
 //! A yard prop (`[prop.yard]`, round P13x, section 21.33) is checked here too: its manifest valid
 //! (an invalid block blocks with the manifest's own message, never falling to the site check),
-//! and its LOD0 model's bounds against its `bounding_size_m` and its footprint. O(one model
-//! read).
+//! and its LOD0 model's bounds against its `bounding_size_m`, its footprint and its lamp's heads
+//! (`PARCEL-94`). O(one model read).
 
 use crate::assets::{AssetManifest, GateHand, LineRole, family_issues};
 use serde_json::{Value, json};
@@ -70,6 +70,11 @@ pub(super) fn yard_report(dir: &Path) -> Result<Value, String> {
                 }) {
                     issues.push("the footprint reaches past the model's plan".into());
                 }
+                if (yard.lamp.iter().flat_map(|lamp| lamp.heads()))
+                    .any(|head| (0..3).any(|i| head[i] < min[i] - t || head[i] > max[i] + t))
+                {
+                    issues.push("a lamp head stands outside the model's bounds".into());
+                }
             }
         },
     }
@@ -79,7 +84,8 @@ pub(super) fn yard_report(dir: &Path) -> Result<Value, String> {
         "verdict": verdict,
         "issues": issues,
         "warnings": [],
-        "yard": {"front": yard.front, "variants": yard.variants, "cutout": yard.cutout.as_ref().map(|c| c.file.clone())},
+        "yard": {"front": yard.front, "variants": yard.variants, "cutout": yard.cutout.as_ref().map(|c| c.file.clone()),
+            "lamp_heads": yard.lamp.map(|lamp| lamp.heads().collect::<Vec<_>>())},
     }))
 }
 
