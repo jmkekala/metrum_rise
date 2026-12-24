@@ -2176,14 +2176,14 @@ minutes, one drives 2,297, one has no commute on record.
 | `service_station_1` | 34 / 3 / 3 | 108 / 9 / 10 |
 | `fuel_station_small_1` | **0** | **0** |
 
-- **The small fuel station stands nowhere**, as the kiosk did not before it: the fill keeps the
-  largest food store first (`ECON-32`, `StoreSizes`), 90 groceries at 10k already sell more than
+- **The small fuel station stands nowhere**, as the kiosk did not before it. This follows from
+  the fill's rule and is accepted: the largest food store goes first (`ECON-32`, `StoreSizes`), 90 groceries at 10k already sell more than
   the residents eat, so no smaller store finds demand. No lot refuses it: 668 of the 10k city's
   free lots take its site.
 - **The four services stand mostly idle**: their customers live in level 2 homes, 29 of the 10k
   city's homes at the start.
 - **Jobs stay open** because the fill's crew claim counts the factories and the stores, not the
-  offices, which then share a workforce already spoken for.
+  offices, which then share a workforce already spoken for (`ECON-71`).
 
 ### Factories the city can staff (`ECON-44`)
 
