@@ -2580,6 +2580,8 @@ mod tests {
                 "peat_power_plant_basic",
                 "restaurant_small",
                 "clinic_small",
+                "service_station",
+                "home_goods_store",
             ],
             "an office sells to businesses, not to households"
         );

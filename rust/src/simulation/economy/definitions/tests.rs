@@ -459,6 +459,8 @@ fn a_business_service_input_compiles_out_of_the_physical_inputs() {
             ("components_factory_basic", 4.0),
             ("restaurant_small", 1.5),
             ("clinic_small", 3.0),
+            ("service_station", 1.0),
+            ("home_goods_store", 2.0),
         ]
     );
 }
@@ -543,8 +545,8 @@ fn one_shifts_crew_is_the_crew_over_the_schedules_shifts() {
     }
 }
 
-// `ECON-67`: the level compiles onto the profile and its resource; of the shipped sinks only
-// dining and health care ask for a better home.
+// `ECON-67`: the level compiles onto the profile and its resource; of the shipped sinks dining,
+// health care, car services and home goods ask for a better home.
 #[test]
 fn a_demand_sinks_home_level_compiles_onto_its_resource() {
     let catalog = super::compile_test_catalog(&super::gated_service_town_source()).unwrap();
@@ -558,12 +560,20 @@ fn a_demand_sinks_home_level_compiles_onto_its_resource() {
         .filter(|profile| profile.home_level_min > 1)
         .map(|profile| (profile.id.as_str(), profile.home_level_min))
         .collect();
-    assert_eq!(gated, [("dining_demand", 2), ("health_care_demand", 2)]);
+    assert_eq!(
+        gated,
+        [
+            ("dining_demand", 2),
+            ("health_care_demand", 2),
+            ("car_services_demand", 2),
+            ("home_goods_demand", 2),
+        ]
+    );
     let classed: Vec<&str> = (1..=shipped.resource_count() as u16)
         .filter(|&id| shipped.home_class_min(id) != 0)
         .map(|id| shipped.resource_id_for_runtime_id(id).unwrap())
         .collect();
-    assert_eq!(classed, ["dining", "health_care"]);
+    assert_eq!(classed, ["dining", "health_care", "car_services", "home_goods"]);
 }
 
 // `ECON-67`, the load failures: each message names the profile and the rule.
@@ -625,8 +635,8 @@ units_per_day = 1.0
 }
 
 // `ECON-67`: the flag names the services residents are seen visiting; a home class's rate sums
-// those it buys. The shipped catalog has personal services for every home, and dining and health
-// care from level 2 on.
+// those it buys. The shipped catalog has personal services for every home, and dining, health
+// care, car services and home goods from level 2 on.
 #[test]
 fn the_visits_flag_compiles_onto_the_services_and_the_home_classes_rates() {
     let visited = |catalog: &super::RuntimeEconomyCatalog| -> Vec<(String, usize, f32)> {
@@ -643,11 +653,13 @@ fn the_visits_flag_compiles_onto_the_services_and_the_home_classes_rates() {
     let personal = ("personal_services".to_owned(), 0, 0.1);
     let dining = ("dining".to_owned(), 1, 0.15);
     let health = ("health_care".to_owned(), 1, 0.05);
+    let car = ("car_services".to_owned(), 1, 0.1);
+    let goods = ("home_goods".to_owned(), 1, 0.05);
     assert_eq!(
         visited(&shipped),
-        [personal.clone(), dining.clone(), health.clone()]
+        [personal.clone(), dining, health, car, goods]
     );
-    let better = 0.1_f32 + 0.15 + 0.05;
+    let better = 0.1_f32 + 0.15 + 0.05 + 0.1 + 0.05;
     assert_eq!([0, 1, 2].map(|class| shipped.visit_rate(class)), [0.1, better, better]);
 
     let source = super::gated_service_town_source();

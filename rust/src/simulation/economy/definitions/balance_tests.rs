@@ -475,10 +475,10 @@ fn an_office_selling_all_its_capacity_clears_five_hundred_a_day() {
     assert!(balance.profit() >= 500.0, "{:.1}/day", balance.profit());
 }
 
-// `ECON-67`: the two services of better homes at the top wage with every cost, before the profit
+// `ECON-67`: the four services of better homes at the top wage with every cost, before the profit
 // tax: full sale, half sale with half the crew, and one worker at full work.
 #[test]
-fn restaurant_and_clinic_rows_match_the_paper_at_top_wage() {
+fn services_of_better_homes_rows_match_at_top_wage() {
     let catalog = load_runtime_economy_catalog().unwrap();
     let tuning = load_runtime_economy_tuning().unwrap();
     let power = f64::from(
@@ -491,6 +491,8 @@ fn restaurant_and_clinic_rows_match_the_paper_at_top_wage() {
     for (id, paper) in [
         ("restaurant_small", [2023.0, 998.0, 315.0]),
         ("clinic_small", [1020.0, 497.0, 61.0]),
+        ("service_station", [1122.0, 548.0, 261.0]),
+        ("home_goods_store", [2670.0, 1322.0, 311.0]),
     ] {
         let profile = catalog.profile_for_id(id).unwrap();
         let full = DailyBalance::at_full_staffing(profile, &catalog, &tuning, 1.0);
@@ -514,18 +516,54 @@ fn restaurant_and_clinic_rows_match_the_paper_at_top_wage() {
 
 // `ECON-67`: a gated service is no essential: a level-one member pays what it paid without them.
 #[test]
-fn restaurant_and_clinic_leave_the_essentials_of_a_level_one_member() {
+fn services_of_better_homes_leave_the_essentials_of_a_level_one_member() {
     let catalog = load_runtime_economy_catalog().unwrap();
     let tuning = load_runtime_economy_tuning().unwrap();
     let mut without = (*catalog).clone();
     without
         .profiles
-        .retain(|profile| !["dining_demand", "health_care_demand"].contains(&profile.id.as_str()));
-    assert_eq!(without.profiles.len() + 2, catalog.profiles.len());
+        .retain(|profile| {
+            ![
+                "dining_demand",
+                "health_care_demand",
+                "car_services_demand",
+                "home_goods_demand",
+            ]
+            .contains(&profile.id.as_str())
+        });
+    assert_eq!(without.profiles.len() + 4, catalog.profiles.len());
     let essentials = |catalog: &RuntimeEconomyCatalog| {
         HouseholdEssentials::new(catalog, &tuning, tuning.fiscal.household_vat_rate).per_member
     };
     let (before, after) = (essentials(&without), essentials(&catalog));
     println!("essentials of a level-one member: {before:.4} before, {after:.4} after");
     assert_eq!(before.to_bits(), after.to_bits());
+
+    // What a level-two member pays for the four services, against what the poorest level-two
+    // household keeps after its essentials: its income is the level's ratio times them.
+    let services: f64 = catalog
+        .all_profiles()
+        .iter()
+        .filter(|sink| sink.kind == EconomyProfileRuntimeKind::DemandSink && sink.home_level_min == 2)
+        .flat_map(|sink| {
+            sink.inputs.iter().map(|port| {
+                f64::from(sink.consumption_rate_per_resident)
+                    * f64::from(port.units_per_day)
+                    * unit_price(&catalog, port.resource_runtime_id)
+            })
+        })
+        .sum();
+    let essentials = HouseholdEssentials::new(&catalog, &tuning, tuning.fiscal.household_vat_rate);
+    let ratio = f64::from(tuning.households.residential_income_ratio_min_by_level[1]);
+    for members in [1.0, 2.0, 4.0, 8.0, 1000.0] {
+        let cost = f64::from(essentials.per_member) * members + f64::from(essentials.per_home);
+        let share = services * members / ((ratio - 1.0) * cost);
+        println!(
+            "{members} members: essentials {cost:.2}, services {:.2}, {:.1} % of the rest",
+            services * members,
+            share * 100.0
+        );
+        assert!(share <= 0.5);
+    }
+    assert!((services - 11.0).abs() < 1e-5, "{services}");
 }

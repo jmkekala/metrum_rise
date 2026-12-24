@@ -132,6 +132,18 @@ quantity_unit = "service"
 visits = true
 runtime_id = 21
 
+[[resources]]
+id = "car_services"
+quantity_unit = "service"
+visits = true
+runtime_id = 22
+
+[[resources]]
+id = "home_goods"
+quantity_unit = "service"
+visits = true
+runtime_id = 23
+
 [[profiles]]
 id = "grain_farm_basic"
 electricity = { idle_kwh_per_day = 2.0, operating_kwh_per_day = 3.0, per_resident_kwh_per_day = 0.0 }
@@ -1026,6 +1038,105 @@ outputs = []
 
 [[profiles.inputs]]
 resource = "health_care"
+units_per_day = 1.0
+
+[[profiles]]
+id = "service_station"
+electricity = { idle_kwh_per_day = 6.0, operating_kwh_per_day = 10.0, per_resident_kwh_per_day = 0.0 }
+display_name = "Service Station"
+kind = "service_store"
+description = "Service station servicing the cars of residents of better homes. Outputs aggregate service capacity rather than stored goods."
+education = "none"
+worker_capacity = 4
+base_rate_units_per_day = 80.0
+wage_min_currency_per_day = 80.0
+wage_max_currency_per_day = 100.0
+unit_price_currency = 20.0
+stock_target_days = 0.0
+reorder_threshold_days = 0.0
+critical_threshold_days = 0.0
+consumption_rate_per_resident = 0.0
+starting_inventory_days = 0.0
+work_schedule_profile = "daytime_work"
+
+[[profiles.outputs]]
+resource = "car_services"
+units_per_day = 80.0
+
+[[profiles.inputs]]
+resource = "business_services"
+units_per_day = 1.0
+
+[[profiles]]
+id = "home_goods_store"
+electricity = { idle_kwh_per_day = 6.0, operating_kwh_per_day = 20.0, per_resident_kwh_per_day = 0.0 }
+display_name = "Home Goods Store"
+kind = "service_store"
+description = "Home goods store selling to residents of better homes. Outputs aggregate service capacity rather than stored goods."
+# Business services are its only input for now; goods and fuel come in later rounds.
+education = "none"
+worker_capacity = 8
+base_rate_units_per_day = 120.0
+wage_min_currency_per_day = 80.0
+wage_max_currency_per_day = 100.0
+unit_price_currency = 30.0
+stock_target_days = 0.0
+reorder_threshold_days = 0.0
+critical_threshold_days = 0.0
+consumption_rate_per_resident = 0.0
+starting_inventory_days = 0.0
+work_schedule_profile = "daytime_work"
+
+[[profiles.outputs]]
+resource = "home_goods"
+units_per_day = 120.0
+
+[[profiles.inputs]]
+resource = "business_services"
+units_per_day = 2.0
+
+[[profiles]]
+id = "car_services_demand"
+display_name = "Car Services Demand"
+kind = "demand_sink"
+description = "Aggregate demand of residents of homes of level 2 or higher for car services."
+home_level_min = 2
+worker_capacity = 0
+base_rate_units_per_day = 0.0
+wage_min_currency_per_day = 0.0
+wage_max_currency_per_day = 0.0
+unit_price_currency = 0.0
+stock_target_days = 0.0
+reorder_threshold_days = 0.0
+critical_threshold_days = 0.0
+consumption_rate_per_resident = 0.10
+starting_inventory_days = 0.0
+outputs = []
+
+[[profiles.inputs]]
+resource = "car_services"
+units_per_day = 1.0
+
+[[profiles]]
+id = "home_goods_demand"
+display_name = "Home Goods Demand"
+kind = "demand_sink"
+description = "Aggregate demand of residents of homes of level 2 or higher for home goods."
+home_level_min = 2
+worker_capacity = 0
+base_rate_units_per_day = 0.0
+wage_min_currency_per_day = 0.0
+wage_max_currency_per_day = 0.0
+unit_price_currency = 0.0
+stock_target_days = 0.0
+reorder_threshold_days = 0.0
+critical_threshold_days = 0.0
+consumption_rate_per_resident = 0.05
+starting_inventory_days = 0.0
+outputs = []
+
+[[profiles.inputs]]
+resource = "home_goods"
 units_per_day = 1.0
 
 [runtime_tuning]
