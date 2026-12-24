@@ -516,7 +516,7 @@ fn a_docked_shop_takes_no_land_whose_gate_falls_in_a_junction_mouth() {
 }
 
 
-/// `PARCEL-94`: a shop's dock in a recess is proven wherever the shop stands, the poses of
+/// `PARCEL-87`: a shop's dock in a recess is proven wherever the shop stands, the poses of
 /// `industry_tests.rs`' `a_recessed_front_dock_is_proven_at_every_pose`: a one-box shop's and the
 /// doors pack's grocery's, 40 each, half of them 8.6 km out along both axes.
 #[test]

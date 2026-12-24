@@ -35,7 +35,7 @@ pub struct ShopLayout {
     court: i32,
     // the loading door [a, b], when `docked`, a door in a recess at its point on the face
     dock: [i32; 2],
-    // how far behind that point the bay stands (`PARCEL-94`)
+    // how far behind that point the bay stands (`PARCEL-87`)
     recess: i32,
     front: [i8; 2],
     places: u8,
@@ -331,7 +331,7 @@ impl ShopLayout {
     }
 
     /// The loading door `[a, b]` as the bay meets it, its far end's middle, when docked: in a
-    /// clear recess behind the front face (`PARCEL-94`) the wall clearance before the door. O(1).
+    /// clear recess behind the front face (`PARCEL-87`) the wall clearance before the door. O(1).
     pub fn loading_door(&self) -> Option<[i64; 2]> {
         let [a, b] = self.dock.map(i64::from);
         self.docked.then_some([a, b + i64::from(self.recess)])
@@ -347,8 +347,6 @@ impl ShopLayout {
     /// - the porch: concrete, 1,200 wide, from the face to a door standing behind it;
     /// - the dock lane: asphalt, a setback surface over `[0, RUN]`, on the pad over `[RUN, b]` to
     ///   the loading door, or to the face before a door in a recess;
-    /// - the recess (`PARCEL-94`): asphalt on the pad, the bay's width, from the face to the end of
-    ///   a bay that stands in it;
     /// - with a forecourt, the right gate's ramp over `[0, RUN]`, the forecourt, one asphalt
     ///   rectangle on the pad from the box's left end to that gate's outer side over `[RUN, b_d -
     ///   1,200]`, `b_d` the door's line, and the front path's part right of the door's walk.
@@ -372,9 +370,6 @@ impl ShopLayout {
             let run = self.run();
             push([l0, 0, l1, run], Asphalt, true, "lane");
             push([l0, run, l1, lb], Asphalt, false, "lane pad");
-            let (a, half) = (i64::from(self.dock[0]), BAY_WIDTH_MM / 2);
-            let end = lb + i64::from(self.recess);
-            push([a - half, lb, a + half, end], Asphalt, false, "recess");
         }
         if let Some([g0, _, g1, bd]) = self.right_lane() {
             use SiteSurfaceMaterial::{Asphalt, Concrete};
@@ -442,6 +437,32 @@ impl ShopLayout {
         }
     }
 
+    /// The recess's paving (step 11a, `PARCEL-87`): asphalt on the pad, the bay's width, from the
+    /// front face to the end of a bay that stands behind it, less the paths `paths` to the other
+    /// doors that cross it (a door in the recess's side wall), so paved surfaces stay apart and
+    /// each path stays whole. Appended to `out` (not cleared), the pieces from the street back: a
+    /// path across the whole recess leaves the piece before it and the one behind it, `n` such
+    /// paths at most `n + 1` pieces; any other at most three more a path. No piece is dropped,
+    /// however thin: the bay stands on paving throughout. Nothing for a bay at the face.
+    /// O(paths × pieces); allocates the pieces.
+    pub fn recess(&self, paths: &[[i64; 4]], out: &mut Vec<ShopSurface>) {
+        let ([a, face], half) = (self.dock.map(i64::from), BAY_WIDTH_MM / 2);
+        let end = face + i64::from(self.recess);
+        if !self.docked || end <= face {
+            return;
+        }
+        let mut pieces = vec![[a - half, face, a + half, end]];
+        for path in paths {
+            pieces = pieces.iter().flat_map(|&piece| less(piece, *path)).collect();
+        }
+        out.extend(pieces.into_iter().map(|rect| ShopSurface {
+            rect,
+            material: SiteSurfaceMaterial::Asphalt,
+            setback: false,
+            name: "recess",
+        }));
+    }
+
     /// The door way (step 8), made, not searched: the door, the front path's middle line `Fs -
     /// 600` at the door's `a`, the same line at the middle of the aisle nearest the door, and
     /// that aisle's middle on `b = 0`. O(aisles).
@@ -455,4 +476,17 @@ impl ShopLayout {
     pub fn stop_way(&self, i: u8) -> [[i64; 2]; 5] {
         self.court_plan().stop_way(i, self.door())
     }
+}
+
+// `r` less `cut`: at most four rectangles, apart, covering the rest: the part before the cut along
+// `b`, the parts beside it, the part behind it; `r` itself when the two do not overlap. O(1).
+fn less(r: [i64; 4], cut: [i64; 4]) -> impl Iterator<Item = [i64; 4]> {
+    let [a0, b0, a1, b1] =
+        [r[0].max(cut[0]), r[1].max(cut[1]), r[2].min(cut[2]), r[3].min(cut[3])];
+    let parts = if a0 < a1 && b0 < b1 {
+        [[r[0], r[1], r[2], b0], [r[0], b0, a0, b1], [a1, b0, r[2], b1], [r[0], b1, r[2], r[3]]]
+    } else {
+        [r, [0; 4], [0; 4], [0; 4]]
+    };
+    parts.into_iter().filter(|p| p[0] < p[2] && p[1] < p[3])
 }
