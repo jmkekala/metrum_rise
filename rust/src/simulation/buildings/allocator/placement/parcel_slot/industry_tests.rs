@@ -352,3 +352,35 @@ fn a_factory_whose_aisle_falls_in_a_t_mouth_takes_one_gate() {
         Some("Site(DrivewayAtJunction)")
     );
 }
+
+/// `PARCEL-93`: a factory whose loading door stands in a clear recess of its front face, placed
+/// on flat industrial land at every rung of its ladder (own gates and one gate): the game's dock
+/// proof accepts the bay the recipe moved in to the door, with every place and way as on any
+/// generated plot (`check_generated_plot`).
+#[test]
+fn a_recessed_front_docks_bay_is_proven_at_every_rung() {
+    use crate::assets::AnchorType;
+    use crate::simulation::parcels::plot::court_ladder;
+    use crate::simulation::parcels::plot::industry::tests::{RECESSED, recessed_manifest};
+    const FACTORY: &str = "test:factory_test";
+    for form in court_ladder(true).into_iter().flatten() {
+        let mut core = slope_street(Vector2::ZERO, MACHINERY);
+        let manifest = recessed_manifest(vec![RECESSED.to_vec()]);
+        core.allocator.registry.register("test", manifest, String::new());
+        let force = super::Forced {
+            only: Some((form.walk(), form.step())),
+            ..Default::default()
+        };
+        let index = place_generated(&mut core, FACTORY, LandUse::IndustrialLow, force)
+            .unwrap_or_else(|why| panic!("{form:?}: {why}"));
+        check_generated_plot(&core, index, &format!("{form:?}"));
+        let site = core.allocator.site_of(index).unwrap();
+        let bays: Vec<_> = (site.anchors.iter())
+            .filter(|a| a.anchor_type == AnchorType::LoadingBay)
+            .collect();
+        assert_eq!(bays.len(), 1, "{form:?}");
+        // its far end the door, 6 m behind the face
+        let far = bays[0].position[2] + bays[0].forward[2] * 8.0;
+        assert!((far - 4.0).abs() < 1e-4, "{form:?}: {far}");
+    }
+}
