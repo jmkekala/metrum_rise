@@ -26402,7 +26402,7 @@ Docks of 40 poses (ten places, both street sides, a straight and a turned street
 | --- | --- | --- | --- |
 | at the face (before) | 40 | 40 | 40 |
 | on the door | 4 | 24 | 28 |
-| 50 mm before the door (as built) | @@P@@ | @@F@@ | @@C@@ |
+| 50 mm before the door (as built) | 40 | 40 | 40 |
 
 5 cm is what the proof forgives for paving and other bays, and holds the rounding (2 mm a
 coordinate) at 30 km from the origin. A recess of 5 cm or less stays at the face.
