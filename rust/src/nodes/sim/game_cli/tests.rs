@@ -501,6 +501,45 @@ fn a_street_operation_joins_the_scenes_roads_and_gives_land() {
     assert!(SceneSpec::parse(one_point).is_err());
 }
 
+// `ECON-51` round PT-4b: a scene draws a farm's field and a mine's extraction area, whose deposit
+// it paints; a building of neither kind and a polygon of two corners are refused.
+#[test]
+fn a_scene_draws_the_work_areas_of_a_farm_and_a_mine() {
+    let dir = scratch("work_areas");
+    // The area starts a metre behind the lot: a field lies within 10 m of its building.
+    let scene = |asset: &str| {
+        let spec = format!(
+            r#"{{"v": 1, "world": {{"size": 1024}}, "streets": [{{"points": [[-300, 0], [300, 0]]}}],
+            "packs": ["test"], "lots": [{{"asset": "{asset}", "side": 1, "along": 0}}]}}"#
+        );
+        let spec = SceneSpec::parse(&spec).unwrap();
+        let (entries, _) = load_packs(&spec.packs, &dir).unwrap();
+        let mut built = build(&spec, &dir, &entries).unwrap();
+        let lot = &built.lots[0];
+        let number = |value: &serde_json::Value| value.as_f64().unwrap();
+        let (z, depth) = (number(&lot["centre"][1]), number(&lot["depth"]));
+        let near = z + z.signum() * (0.5 * depth + 1.0);
+        let far = near + z.signum() * 250.0;
+        let op = json!({"op": "work_area", "lot": 0,
+            "polygon": [[-100, near], [100, near], [100, far], [-100, far]]});
+        let mut report = Vec::new();
+        let drawn =
+            stage::Stage { core: &mut built.core, lots: &built.lots, clock: &mut built.clock, report: &mut report }
+                .apply(&[op]);
+        drawn.map(|()| (built.core, report.remove(0)))
+    };
+    let (core, row) = scene("kuopio-test:building.agricultural.grain_farm_1").unwrap();
+    assert!((row["area_m2"].as_f64().unwrap() - 50_000.0).abs() < 1.0, "{row}");
+    assert_eq!(core.agriculture.sites().len(), 1);
+    let (core, row) = scene("kuopio-test:building.industrial.coal_mine_1").unwrap();
+    assert_eq!(row["resource"], "coal", "{row}");
+    let site = &core.resource_extraction.sites()[0];
+    assert!((site.area_m2 - 50_000.0).abs() < 1.0 && site.total_reserve_units > 0.0);
+    assert!(scene("kuopio-test:building.commercial.kiosk_1").is_err());
+    let line = r#"{"v": 1, "ops": [{"op": "work_area", "lot": 0, "polygon": [[0, 0], [9, 9]]}]}"#;
+    assert!(SceneSpec::parse(line).is_err());
+}
+
 // `PARCEL-08` round G3 (bar G3-7), `PARCEL-09` round F2 (bar F2-6): a scene zones the land beside
 // its street by frontage lines through the game's line step (a stretch on each side of the world
 // cell's line at x = 0), puts one building on a named free parcel (by a point in it, then another
