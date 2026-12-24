@@ -76,7 +76,8 @@ pub(super) unsafe fn handle_in_building(
         if *s_plan_b.get(i) == usize::MAX
             && curr_bldg != usize::MAX
             && curr_bldg < allocator.buildings.len()
-            && age_group_can_work(*s_age_group.get(i))
+            // Away from home anyone may have nothing more to do there (`PARK-54`).
+            && (curr_bldg != *s_home.get(i) || age_group_can_work(*s_age_group.get(i)))
         {
             let mut schedule_cache = ScheduleCacheMut {
                 cached_commute_minutes: s_cached_commute_minutes.get_mut(i),

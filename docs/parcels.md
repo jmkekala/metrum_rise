@@ -26503,8 +26503,34 @@ by distance, so the whole city counts against its 8,192 slots:
 | The shops' lot props alone | 10,500 | 3,800 |
 | Shops' and six factory props, fences, house props | 35,400 | 14,100 |
 
-**Open.** The slots above (`PARCEL-96`). Factories take no lot prop yet, so no mast stands in one. A
+**Open.** The slots above (counted in the layer and mended since: `PARCEL-96`, 21.40). Factories take no lot prop yet, so no mast stands in one. A
 lamp that is a model part of an authored lot is no yard prop and stays dark.
+
+---
+
+### 21.40 As built: the lot layer's few pieces are not split (`PARCEL-96`)
+
+**Status (2026-12-24, on a branch, for review): the lot layer draws a whole 30,000 city.** The parked
+cars' rule (`RENDER-99`) on the lot layer (`ParkedLayer::lot_fences`): a piece and variant with at most
+32 rows in a chunk keeps one batch a tier, the last tier too, and the limit is the cars' 16,384 slots
+(8,192 before). A whole batch's range reaches every piece it holds; bands and far ends stand.
+
+**Counted by the layer** (`lot_layer_slots_on_a_saved_city`, ignored; the saved city, 200,647 fence
+pieces; the means of 91 cameras 2 to 200 m over factory gates, every direction taken as in view):
+
+| Packs | Slots before | After | Draw calls | Triangles submitted |
+| --- | --- | --- | --- | --- |
+| Fences, house props (1,572 props) | 19,193, 55 of 96 chunks refused | 11,319, none refused | 444 to 311 | 405,000 to 431,000 (+6 %) |
+| The same and the shops' (8,153 props) | 29,979, 96 of 132 refused | 14,670, none refused | 897 to 519 | 496,000 to 548,000 (+11 %) |
+
+No camera has more draw calls; the worst submits 1.20 times the triangles. The budget tests stand
+unedited: 100 fenced factories from 40 and 150 m 140 and 120 draw calls to 108 and 88, triangles
+equal; 21.37's census 585 slots to 364, from 40, 150, 700 and 1,500 m 176, 176, 98 and 53 draw calls
+to 118, 116, 62 and 33, triangles 2, 0, 6 and 17 % more.
+
+**Open.** 21.39's estimate gives the fences one colour and one gate, so it reads low. It says 14,064
+with six factory props too; its 2,550 slots for those on top of the 14,670 counted are about 17,200, over
+the limit: to be settled before factories take props.
 
 ---
 

@@ -313,12 +313,13 @@ impl AgentSystem {
             }
             if self.agents.planned_target_building[agent_idx] == old_home {
                 self.agents.planned_target_building[agent_idx] = usize::MAX;
-                // The eviction cancelled this shopper's trip and its return home; the schedule
-                // skips an agent shopping still owns, so hand it back explicitly.
-                if self.agents.activity[agent_idx] == ACTIVITY_SHOPPING {
-                    self.agents.activity[agent_idx] = ACTIVITY_HOME;
-                }
                 needs_replan = !on_access;
+            }
+            // The eviction cancelled this shopper's trip and its return home, and a visitor has no
+            // home to return to when its visit ends; the schedule skips an agent on an errand, so
+            // hand it back explicitly: it goes to the household's next home (`PARK-54`).
+            if self.agents.activity[agent_idx] == ACTIVITY_SHOPPING {
+                self.agents.activity[agent_idx] = ACTIVITY_HOME;
             }
             if needs_replan {
                 self.clear_plan_in_place(agent_idx);
