@@ -1535,7 +1535,9 @@ impl SimCore {
         self.allocator.bump_building_ref_revision();
         self.allocator.entrance_ref_revision = self.allocator.entrance_ref_revision.wrapping_add(1);
         let handle = self.allocator.building_handles.handle(building_idx);
-        self.repair_entrances_after_edit(&HashSet::new(), &[building_idx]);
+        // The building it displaced has its record of the removal's moment back too, which a road
+        // edit may have taken before it derived that building's place on the changed road.
+        self.repair_entrances_after_edit(&HashSet::new(), &[building_idx, last_idx]);
         self.allocator.parking_site_changes.push(handle);
         // Its paving is back: it and the sites it touches plan their edges again (`RENDER-83`).
         let bounds = undo
