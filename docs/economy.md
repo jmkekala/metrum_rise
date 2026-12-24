@@ -1283,9 +1283,10 @@ days (rounds AE-A1 to AE-A3b); new families still come from the border.
     comes. It has no cost or gift of its own: child support, upkeep and supplies follow the new
     member count.
   - O(1) per resident a day, O(members) on a birth; nothing is allocated but the resident.
-- **Births counted** (`BirthTotals`): the day's births and the due ones refused, each at the first
-  test it failed (no home, a third adult, six members), for the running and the last closed day;
-  `births_day` logs the closed one. They are not saved: a loaded city counts from zero.
+- **Refused births counted** (`BirthTotals`): the day's due births that did not come, each at the
+  first test it failed (no home, a third adult, six members), for the running and the last closed
+  day; `births_day` logs the closed one after the day's births. They are not saved: a loaded city
+  counts from zero.
 - **As built (round AE-A3b): moving out.** A household keeps two adults. After its births, the
   youngest adult beyond them (the latest birth day, ties to the lower handle; an elder is no adult)
   asks at its daily phase to move out, if it has a job (`HouseholdSystem::request_move_out`): O(1),
@@ -1360,6 +1361,21 @@ days (rounds AE-A1 to AE-A3b); new families still come from the border.
 - **Counts.** The day totals count comings of age, retirements and deaths, saved with them;
   `death_requests_hour` logs the hour's service and the deaths still waiting at its end.
 - A resident without a birth day never ages, so hand-built fixtures keep their people.
+- **As built (round AE-V1a): what the player reads.**
+  - **The day's counts** (`CityDayTotals`, saved for the running and the last closed day): born, died,
+    arrived, departed, came of age and retired, in residents, each posted O(1) by the mutator that
+    does it. Arrived counts a family's members when its household forms, the one way in from outside
+    the city (`admit_carried_household`); departed counts the members a household leaves the city
+    with (`remove_households`). A death is in died only, a move out inside the city in neither. So
+    the residents, those without a home among them, change over a day by
+    born + arrived − died − departed; the hundred-day town test asserts it every day.
+  - **Population page** of the Economy Overview (`get_population_overview`): the residents of housed
+    households by age group with count and share, their mean age, and the six counts of yesterday.
+    One parallel pass, O(residents), made once a second and only while the page is the visible one;
+    a household waiting for a home is not in the bars.
+  - **Inspectors:** a person's age in whole years ("none" for a vehicle or a family on its way in);
+    on a home's People page a line a household with its members' ages, oldest first, for the first
+    twelve households.
 
 ### Agents supply labor
 

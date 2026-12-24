@@ -17,12 +17,25 @@ func _expect(condition: bool, message: String) -> void:
 		_failures += 1
 		push_error(message)
 
+func _label_texts(root_control: Node) -> Array[String]:
+	var texts: Array[String] = []
+	for child in root_control.find_children("*", "Label", true, false):
+		texts.append((child as Label).text)
+	return texts
+
 func _run() -> void:
 	var overview := EconomyOverview.new()
 	_expect(overview._expense_money(100.0) == "-$100", "Input purchases display as expenses")
 	_expect(overview._expense_money(-100.0) == "+$100", "Input refunds display as returned money")
 	_expect(overview._electricity_energy(500.0) == "500.0 kWh", "Electricity displays kWh")
 	_expect(overview._electricity_energy(1500.0) == "1.5 MWh", "Large electricity totals display MWh")
+	var population: Control = overview._build_population_tab()
+	overview._show_population({"children": 25, "adults": 50, "elders": 25, "mean_age": 41.2,
+		"born": 1, "died": 2, "arrived": 3, "departed": 4, "came_of_age": 5, "retired": 6})
+	var shown := _label_texts(population)
+	for text in ["25  25%", "50  50%", "41.2", "Born", "1", "Died", "2", "Arrived", "3", "Departed", "4", "Came of age", "5", "Retired", "6"]:
+		_expect(shown.has(text), "The population page shows %s: %s" % [text, shown])
+	population.free()
 	overview.free()
 	var inspector := BuildingInspector.new()
 	_expect(inspector._resource_units(750.0) == "750.0 kg", "Small deposits display kilograms")
@@ -35,12 +48,12 @@ func _run() -> void:
 		"zone_type": "residential", "household_stock_total": 12.0,
 		"electricity_consumption_kwh": 1500.0, "electricity_local_kwh": 1000.0,
 		"electricity_imported_kwh": 500.0, "electricity_cost": 325.0,
+		"household_count": 3, "household_ages": [PackedInt32Array([44, 41, 9]), PackedInt32Array([70])],
 		"inventory": [{"name": "packaged_food", "unit": "kg", "amount": 100.0, "daily_input_units": 200.0}],
 	})
 	# Rows sit inside the inspector's tabs.
-	var labels: Array[String] = []
-	for child in body.find_children("*", "Label", true, false):
-		labels.append((child as Label).text)
+	var labels := _label_texts(body)
+	_expect(labels.has("44, 41, 9") and labels.has("70") and labels.has("and 1 more"), "A home lists its households' ages: %s" % [labels])
 	_expect(labels.has("12.0 kg"), "Household supplies display kilograms")
 	_expect(labels.has("1.5 MWh") and labels.has("1.0 MWh") and labels.has("500.0 kWh"), "Building consumption, local supply and imports carry energy units")
 	_expect(labels.has("$325"), "Building electricity cost remains money")

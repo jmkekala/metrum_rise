@@ -4,6 +4,10 @@
 
 use super::*;
 use crate::assets::scanner::PackStamp;
+use crate::simulation::economy::households::household_ages;
+
+// Households a home's inspector lists with their members' ages.
+const INSPECTED_HOUSEHOLDS: usize = 12;
 
 /// What the last [`SimulationNode::load_asset_packs`] read, and the registry it left.
 pub(crate) struct LoadedPacks {
@@ -386,10 +390,18 @@ impl SimulationNode {
         let mut household_replenishment_active = 0i32;
         let mut first_replenishment_state = None;
         let mut mixed_replenishment_state = false;
+        // A home's first households with their members' ages, for its People page.
+        let mut ages_by_household = VarArray::new();
         if has_household_details {
-            for h in &core.households.households {
+            for (household_id, h) in core.households.households.iter().enumerate() {
                 if h.home_building_id == best_idx {
                     household_count += 1;
+                    if b.zone_type == ZoneType::Residential
+                        && ages_by_household.len() < INSPECTED_HOUSEHOLDS
+                    {
+                        let ages = household_ages(household_id, &core.agents, core.time.day_index);
+                        ages_by_household.push(&PackedInt32Array::from(ages).to_variant());
+                    }
                     total_agents += h.member_count as i32;
                     child_agents += h.child_count as i32;
                     adult_agents += h.adult_count as i32;
@@ -438,6 +450,7 @@ impl SimulationNode {
                 }
             };
             dict.set("household_count", household_count);
+            dict.set("household_ages", ages_by_household);
             dict.set("household_budget_total", household_budget_total as f64);
             dict.set("household_power_arrears", household_power_arrears as f64);
             dict.set(

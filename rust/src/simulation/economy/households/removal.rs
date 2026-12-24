@@ -199,8 +199,8 @@ impl HouseholdSystem {
         self.remove_households(&mut ids, agents, allocator)
     }
 
-    /// Removes households `ids` with their members and releases their homes; returns how many
-    /// left. The ids are sorted descending first, so swap-removal cannot move one still to
+    /// Removes households `ids` with their members, the day's departures, and releases their
+    /// homes; returns how many households left. The ids are sorted descending first, so swap-removal cannot move one still to
     /// remove. O(members log members + removed households) plus the parallel O(agents)
     /// household remap.
     pub(crate) fn remove_households(
@@ -227,6 +227,8 @@ impl HouseholdSystem {
             agent_indices.extend(agents.household_members(household_id));
         }
         agent_indices.sort_unstable_by(|a, b| b.cmp(a));
+        // A household whose last member died has none left to depart.
+        self.day_totals.departed += agent_indices.len() as u32;
         for agent_idx in agent_indices.iter().copied() {
             agents.kill_agent(agent_idx, allocator);
         }

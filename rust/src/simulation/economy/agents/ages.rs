@@ -29,6 +29,12 @@ const AGE_SALT: u64 = 0x4147_4544_5241_5721;
 const DEATH_SALT: u64 = 0x4147_4544_4541_5448;
 const BIRTH_SALT: u64 = 0x4147_4542_4952_5448;
 
+/// The age on `day` of the resident born on `birth_day`, one game day being one year; `None`
+/// without a birth day. O(1).
+pub(crate) fn age_on(birth_day: i32, day: u32) -> Option<i32> {
+    (birth_day != NO_BIRTH_DAY).then(|| day as i32 - birth_day)
+}
+
 /// The age in days at which the resident with this seed dies, 70 to 90. O(1).
 pub(crate) fn death_age(schedule_seed: u32) -> i32 {
     DEATH_AGE_MIN
