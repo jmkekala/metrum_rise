@@ -76,6 +76,19 @@ fn monthly_trajectory(year: &[GrowthDayRecord]) -> String {
         .join("\n")
 }
 
+/// The mean residents and employed of the first 30 days on which the town is full, from the day its
+/// households first reach their greatest count, and of the last 30 days. People age (`ECON-69`), so
+/// single days swing with the retirements, births and arrivals of their week.
+fn full_and_last_month(days: &[GrowthDayRecord]) -> [[f64; 2]; 2] {
+    let most = days.iter().map(|day| day.households).max().unwrap();
+    let full = days.iter().position(|day| day.households == most).unwrap();
+    assert!(full + 60 <= days.len(), "the town filled on day {} only", days[full].day);
+    [&days[full..full + 30], &days[days.len() - 30..]].map(|month| {
+        [|day: &GrowthDayRecord| day.residents, |day: &GrowthDayRecord| day.employed]
+            .map(|count| month.iter().map(|day| f64::from(count(day))).sum::<f64>() / 30.0)
+    })
+}
+
 /// `DEM-02-C`: while nothing has left and arrivals have no open job or homeless household to
 /// house, vacancy may exceed the reserve by at most one whole home of the largest kind.
 fn assert_no_housing_overbuild(days: &[GrowthDayRecord], largest_home: u32) {
@@ -232,15 +245,16 @@ fn starter_town_funds_industry_services_households_and_city_for_two_years() {
     assert!(report.recurring_city_balance(90) > 0.0, "{report}");
     assert!(report.days.iter().all(|day| day.treasury > 0.0), "{report}");
     let established = &report.days[year_days - 1];
-    let end = report.days.last().unwrap();
     // Paid employment must sustain the established population while export-led growth continues.
     assert!(
         established.residents > report.days[0].residents && established.employed > 0,
         "{report}"
     );
+    let [full, last] = full_and_last_month(&report.days);
     assert!(
-        end.residents >= established.residents && end.employed >= established.employed,
-        "{report}"
+        last[0] >= full[0] && last[1] >= full[1],
+        "the town shrank: mean residents and employed {full:?} -> {last:?}\n{}",
+        monthly_trajectory(&report.days)
     );
 }
 
@@ -276,15 +290,9 @@ fn producer_town_grows_and_funds_its_firms_households_and_city_for_a_year() {
     assert_individual_firms_reconcile(&report);
 
     let first = &report.days[0];
-    let late = &report.days[DAYS_PER_YEAR as usize - 91];
     let end = report.days.last().unwrap();
     assert!(
         end.residents > first.residents && end.employed > first.employed,
-        "{}\n{report}",
-        monthly_trajectory(&report.days)
-    );
-    assert!(
-        end.residents >= late.residents && end.employed >= late.employed,
         "{}\n{report}",
         monthly_trajectory(&report.days)
     );
@@ -308,4 +316,10 @@ fn producer_town_grows_and_funds_its_firms_households_and_city_for_a_year() {
     assert_eq!(report.unpaid_household_transfers(90), 0.0, "{report}");
     assert!(report.recurring_city_balance(90) > 0.0, "{report}");
     assert_no_housing_overbuild(&report.days, largest_home);
+    let [full, last] = full_and_last_month(&report.days);
+    assert!(
+        last[0] >= 0.98 * full[0] && last[1] >= 0.98 * full[1],
+        "the town shrank by over 2 %: mean residents and employed {full:?} -> {last:?}\n{}",
+        monthly_trajectory(&report.days)
+    );
 }

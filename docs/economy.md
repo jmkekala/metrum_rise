@@ -1333,6 +1333,19 @@ days (rounds AE-A1 to AE-A3b); new families still come from the border.
   worker at most. On 84 days the town eats more than two stores can make; the shelves carry it. Two
   further groceries opened on day 632, at 417 residents, and none after (one on day 617 before).
   A town whose residents never age keeps its homes, residents and jobs on every day.
+- **The long-run towns (round TWN, 2026-12-24, `tests/growth_scenario.rs`).** The full town that
+  ages has fewer workers than the one that just filled, and then keeps them. Mean employed of the
+  first 30 full days -> the last 30: the starter town over two years 238.3 -> 231.6 (-2.8 %,
+  residents 392.9 -> 395.2), the producer town over one 244.3 -> 235.3 (-3.7 %, residents 400.4 ->
+  392.6). Both tests stand red on it: the starter town's asks for no fall, the producer town's
+  for one of 2 % at most.
+  - Cause: the border sends mostly adults below 65, so the full town starts with 74 to 76 elders and
+    has about 94 from its third month on (82 to 103 in single months). They keep their homes until
+    they die, no home is free and no land is left, so no worker replaces them. All but 5 or 6
+    adults have a job, and 15 to 25 jobs in 256 to 259 stand open: homes limit the town, not jobs.
+  - No decline after that: from day 57 on, the starter town's halves hold 230.9 and 235.3 employed,
+    the producer town's 233.4 and 232.3. Single 30-day means spread by 7 to 8 (one standard
+    deviation, 3 %), so 2 % between two of them is inside their noise.
 - **Counts.** The day totals count comings of age, retirements and deaths, saved with them;
   `death_requests_hour` logs the hour's service and the deaths still waiting at its end.
 - A resident without a birth day never ages, so hand-built fixtures keep their people.

@@ -56,7 +56,9 @@ costs.
    test does:
    - two concurrent runs record identical days and accounting;
    - city, business and household cash residuals stay below 0.1;
-   - residents and employment rise above day 1, and day 365 is not below day 275 on either;
+   - residents and employment rise above day 1, and the last 30 days' means of both are at most 2 %
+     below those of the first 30 days of the full town (day 365 against day 275 before people aged);
+     [red since aging](economy.md#ages-econ-69), employment falls by 3.7 %;
    - no business that opens goes bankrupt or needs replacement capital, and every opened profile
      has positive operating cash over the last 90 days;
    - over the last 90 days: no empty-household days, no unpaid household transfers and a
