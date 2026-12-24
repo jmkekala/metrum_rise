@@ -391,6 +391,7 @@ def command_build(args, machine):
         raise Failure(f"--what {','.join(unknown)}: choose from {','.join(BUILD_KINDS)}")
     out = rnd / "bin" / args.tag
     log = rnd / "logs" / f"build-{args.tag}.log"
+    log.parent.mkdir(parents=True, exist_ok=True)  # a round's first build may be of the tests alone
     # `quick`: release code in 16 codegen units, for city runs, scenes, stills and editor jobs; the
     # timing runner and the benchmarks refuse it (`TOOLS-75`). `debug`: the worktree's warm debug
     # profile, for a round that shoots stills of its own tree (slower to run).
