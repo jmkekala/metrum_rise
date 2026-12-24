@@ -455,7 +455,8 @@ fn active_budget_backed_worker_capacity(
     if active_worker_capacity == 0 {
         return 0;
     }
-    let average_daily_wage = profile.average_daily_wage();
+    // Workers its money pays at the mean wage of the full crew.
+    let average_daily_wage = profile.mean_daily_wage(active_worker_capacity);
     let budget_capacity = if allocator_city_funded {
         active_worker_capacity
     } else if average_daily_wage > 0.1 {
@@ -1252,7 +1253,7 @@ impl SimCore {
                 });
             let budget_worker_capacity = profile
                 .map(|p| {
-                    let wage = p.average_daily_wage();
+                    let wage = p.mean_daily_wage(funded_worker_capacity);
                     let budget_capacity =
                         if self.allocator.is_city_service_building(b) || wage <= 0.1 {
                             funded_worker_capacity

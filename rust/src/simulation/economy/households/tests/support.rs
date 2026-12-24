@@ -63,6 +63,7 @@ pub(super) fn make_building(
         cell_y: 0,
         occupancy: 0,
         worker_count: 0,
+        schooled_workers: [0; 2],
         service_funding_override: -1.0,
         asset_id: asset_id.to_owned(),
         level: 1,

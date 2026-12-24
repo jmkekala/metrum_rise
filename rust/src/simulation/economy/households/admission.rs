@@ -9,7 +9,7 @@ use crate::debug_log;
 use crate::simulation::buildings::allocator::{Building, BuildingAllocator};
 use crate::simulation::core::handles::Handle;
 use crate::simulation::core::scheduler::SLOTS_PER_HOUR;
-use crate::simulation::economy::agents::ages::{ELDER_AGE, arrival_age};
+use crate::simulation::economy::agents::ages::{ELDER_AGE, arrival_age, arrival_schooling};
 use crate::simulation::economy::agents::{
     AGE_ADULT, AGE_CHILD, AgentHandle, AgentSystem, HouseholdAgeComposition, NO_MEMBER,
     TRANSIT_IN_BUILDING,
@@ -38,9 +38,14 @@ pub(crate) struct QueuedAdmission {
 const ADMISSION_CREDIT: u32 = SLOTS_PER_HOUR as u32;
 
 // Gives every member of the household just created its birth day, `day` less the age its seed
-// draws (`arrival_age`, `ECON-69`). A household with children has an adult: its composition
+// draws (`arrival_age`, `ECON-69`), and every adult its schooling (`arrival_schooling`,
+// `ECON-35`); a child has none yet. A household with children has an adult: its composition
 // comes from `household_age_composition`. O(members), no allocation.
-fn assign_birth_days(household_id: usize, agents: &mut AgentSystem, day: u32) {
+fn assign_ages_and_schooling(household_id: usize, agents: &mut AgentSystem, day: u32) {
+    let shares = load_runtime_economy_tuning()
+        .unwrap_or_else(|err| panic!("could not load built-in economy runtime tuning: {err}"))
+        .education
+        .arrivals;
     let youngest_adult = agents
         .household_members(household_id)
         .filter(|&member| agents.age_group[member] == AGE_ADULT)
@@ -59,6 +64,9 @@ fn assign_birth_days(household_id: usize, agents: &mut AgentSystem, day: u32) {
             youngest_adult.unwrap_or(ELDER_AGE - 1),
         );
         agents.birth_day[member] = day as i32 - age;
+        if age_group == AGE_ADULT {
+            agents.education[member] = arrival_schooling(agents.schedule_seed[member], shares) as u8;
+        }
         member = agents.next_household_member(member);
     }
 }
@@ -277,7 +285,7 @@ impl HouseholdSystem {
             agents.assign_household_id(resident_idx, household_id);
         }
         // Counted from its members at once, as a reload rebuilds its car access from them.
-        assign_birth_days(household_id, agents, day);
+        assign_ages_and_schooling(household_id, agents, day);
         self.recount_household(household_id, agents, allocator, &catalog);
         for category in [crate::debug::Channel::Economy, crate::debug::Channel::Spawn] {
             debug_log!(
@@ -362,7 +370,7 @@ impl HouseholdSystem {
             };
             agents.assign_household_id(resident, household_id);
         }
-        assign_birth_days(household_id, agents, day);
+        assign_ages_and_schooling(household_id, agents, day);
         self.recount_household(household_id, agents, allocator, &catalog);
         for category in [crate::debug::Channel::Economy, crate::debug::Channel::Spawn] {
             debug_log!(
@@ -442,7 +450,7 @@ impl HouseholdSystem {
             }
             agents.assign_household_id(resident, household_id);
         }
-        assign_birth_days(household_id, agents, day);
+        assign_ages_and_schooling(household_id, agents, day);
         self.recount_household(household_id, agents, allocator, &catalog);
         for category in [crate::debug::Channel::Economy, crate::debug::Channel::Spawn] {
             debug_log!(
@@ -506,7 +514,7 @@ impl HouseholdSystem {
         if carried.drop_off {
             agents.turn_drop_off_back(agent_idx);
         }
-        assign_birth_days(household_id, agents, day);
+        assign_ages_and_schooling(household_id, agents, day);
         self.recount_household(household_id, agents, allocator, &catalog);
         for category in [crate::debug::Channel::Economy, crate::debug::Channel::Spawn] {
             debug_log!(

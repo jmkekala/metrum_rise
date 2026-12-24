@@ -4408,11 +4408,11 @@ fn a_store_whose_sales_land_on_a_whole_crew_funds_its_refill_worker() {
     );
 }
 
-// `ECON-35`: a synthetic catalog in which the water plant requires secondary schooling. A `none`
-// searcher is offered nothing there and keeps the other options in the same order; a
-// `secondary` searcher, or the shipped catalog, offers every workplace.
+// `ECON-35`: a synthetic catalog in which every job of the water plant asks for secondary
+// schooling. The list of jobs without schooling leaves it out and keeps the other options in the
+// same order; the list of secondary jobs holds it alone, and nothing asks for higher schooling.
 #[test]
-fn a_searcher_below_a_workplaces_education_tier_is_offered_nothing_there() {
+fn each_job_levels_list_holds_the_workplaces_with_a_free_job_of_it() {
     use crate::simulation::economy::definitions::{
         EducationTier, RuntimeEconomyCatalog, compile_test_catalog,
     };
@@ -4420,7 +4420,7 @@ fn a_searcher_below_a_workplaces_education_tier_is_offered_nothing_there() {
     let water = "id = \"water_plant_basic\"\n";
     assert_eq!(authored.matches(water).count(), 1);
     let secondary = compile_test_catalog(
-        &authored.replace(water, &format!("{water}education = \"secondary\"\n")),
+        &authored.replace(water, &format!("{water}job_shares = {{ secondary = 100 }}\n")),
     )
     .unwrap();
     let shipped = load_runtime_economy_catalog().unwrap();
@@ -4432,8 +4432,8 @@ fn a_searcher_below_a_workplaces_education_tier_is_offered_nothing_there() {
         secondary
             .profile_for_id("water_plant_basic")
             .unwrap()
-            .education,
-        EducationTier::Secondary
+            .jobs_by_level(3),
+        [0, 3, 0]
     );
     assert_eq!(
         secondary.profile_by_runtime_id(water_plant).unwrap().id,
@@ -4505,8 +4505,8 @@ fn a_searcher_below_a_workplaces_education_tier_is_offered_nothing_there() {
     assert_eq!(
         options(&secondary, EducationTier::None),
         [1, 3],
-        "a `none` searcher is offered nothing at the secondary workplace, the rest unchanged"
+        "no job without schooling at the secondary workplace, the rest unchanged"
     );
-    assert_eq!(options(&secondary, EducationTier::Secondary), every);
-    assert_eq!(options(&secondary, EducationTier::Higher), every);
+    assert_eq!(options(&secondary, EducationTier::Secondary), [2]);
+    assert!(options(&secondary, EducationTier::Higher).is_empty());
 }

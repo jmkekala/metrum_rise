@@ -194,6 +194,8 @@ pub(super) fn put_building(out: &mut Writer, building: &Building, edge: &impl Fn
         cell_y,
         occupancy,
         worker_count,
+        // Not saved: the census reads the funded jobs and the number of workers only.
+        schooled_workers: _,
         service_funding_override,
         asset_id,
         level,
@@ -440,6 +442,7 @@ pub(super) fn read_building(reader: &mut Reader<'_>) -> Result<Building, String>
         cell_y,
         occupancy,
         worker_count,
+        schooled_workers: [0; 2],
         service_funding_override,
         asset_id,
         level,

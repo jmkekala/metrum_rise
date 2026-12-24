@@ -3,7 +3,7 @@
 //! Compilation from authored economy profiles into compact runtime catalog data.
 
 use super::runtime::{
-    EconomyProfileRuntime, EconomyProfileRuntimeKind, HOME_LEVELS, QuantityUnit, ResourceMeasure,
+    EDUCATION_TIERS, EconomyProfileRuntime, EconomyProfileRuntimeKind, HOME_LEVELS, QuantityUnit, ResourceMeasure,
     ResourceRuntimeId, RuntimeEconomyCatalog, RuntimeEconomyTuning, RuntimeResourcePort,
     RuntimeServiceNeed, VisitedService,
 };
@@ -128,6 +128,11 @@ pub(super) fn compile_runtime_catalog(
         let runtime_id = u16::try_from(idx + 1)
             .map_err(|_| "runtime economy catalog exceeds u16 profile id range".to_owned())?;
         let mut compiled = compile_runtime_profile(runtime_id, profile, &catalog.resource_by_id)?;
+        compiled.level_wage_factors = [
+            1.0,
+            runtime_tuning.education.secondary_wage_factor,
+            runtime_tuning.education.higher_wage_factor,
+        ];
         if let Some(work_profile) = profile.work_schedule_profile.as_deref() {
             compiled.shifts = shifts_by_work_profile[work_profile].max(1);
         }
@@ -458,6 +463,12 @@ fn compile_runtime_profile(
             &format!("profile '{}'.area_utility_units_per_hectare", profile.id),
         )?;
     }
+    if !profile.job_shares.is_valid() {
+        return Err(format!(
+            "profile '{}'.job_shares must sum to at most 100",
+            profile.id
+        ));
+    }
     if !profile.worker_capacity_area_m2.is_finite() || profile.worker_capacity_area_m2 <= 0.0 {
         return Err(format!(
             "profile '{}'.worker_capacity_area_m2 must be finite and > 0",
@@ -575,7 +586,9 @@ fn compile_runtime_profile(
         base_rate_units_per_day,
         wage_min_currency_per_day: profile.wage_min_currency_per_day,
         wage_max_currency_per_day: profile.wage_max_currency_per_day,
-        education: profile.education,
+        job_shares: profile.job_shares,
+        // The tuning's, set by catalog compilation.
+        level_wage_factors: [1.0; EDUCATION_TIERS],
         worker_capacity: profile.worker_capacity,
         workers_per_hectare,
         area_worker_capacity_max: profile.area_worker_capacity_max,

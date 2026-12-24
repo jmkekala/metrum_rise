@@ -361,6 +361,7 @@ fn building(
         cell_y: 0,
         occupancy,
         worker_count,
+        schooled_workers: [0; 2],
         service_funding_override: -1.0,
         asset_id,
         level: 1,

@@ -1852,7 +1852,7 @@ impl BuildingAllocator {
                     .expect("explicit industry area profile checked above");
                 explicit_work_area_startup_budget(
                     profile.workers_per_hectare,
-                    profile.average_daily_wage(),
+                    |workers| profile.daily_payroll(workers),
                     work_area_scale,
                     minimum_work_area_workers(profile.kind),
                     profile.area_worker_capacity_max,
@@ -1921,6 +1921,7 @@ impl BuildingAllocator {
             depth_cells: placement.depth_cells as u16,
             occupancy: 0,
             worker_count: 0,
+            schooled_workers: [0; 2],
             service_funding_override: -1.0,
             asset_id: placement.asset_id,
             level: placement.initial_level,

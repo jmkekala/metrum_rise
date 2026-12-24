@@ -1052,6 +1052,7 @@ fn add_test_complete_building(core: &mut SimCore, asset_id: String, zone_type: Z
         cell_y: 0,
         occupancy: 0,
         worker_count: 0,
+        schooled_workers: [0; 2],
         service_funding_override: -1.0,
         asset_id,
         level: 1,

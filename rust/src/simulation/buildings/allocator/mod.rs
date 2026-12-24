@@ -286,6 +286,10 @@ pub struct Building {
     pub occupancy: u32,
     /// Total workers currently assigned to this building.
     pub worker_count: u32,
+    /// Its workers in secondary and in higher-level jobs (`ECON-35`); the rest of
+    /// [`Self::worker_count`] hold jobs that ask for no schooling. Counted from the agents' job
+    /// levels after a load, not saved.
+    pub schooled_workers: [u32; 2],
     /// Per-building service funding override in `0.0..=1.0`; negative means inherit city policy.
     pub service_funding_override: f32,
     /// Qualified asset ID identifying the model for this building.

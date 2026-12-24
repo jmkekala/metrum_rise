@@ -46,6 +46,8 @@ pub(crate) use destinations::{
 };
 pub(crate) use electricity::ElectricityProfiles;
 pub(crate) use employment::{WORKPLACE_QUOTE_PASSES, WagePayment};
+#[cfg(test)]
+pub(crate) use employment::job_search_work;
 pub(crate) use home_level::{
     ALL_INCOME_LEVELS, HomeLevelTerms, home_level_index, income_allows_level,
 };
