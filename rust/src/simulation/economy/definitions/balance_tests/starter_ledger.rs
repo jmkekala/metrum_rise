@@ -126,7 +126,7 @@ impl<'a> Ledger<'a> {
         }
     }
 
-    // All modeled consumer categories are available and paid. Inventory groceries charge VAT;
+    // All consumer categories of a level-one home are available and paid. Inventory groceries charge VAT;
     // aggregate service sales currently do not. No rent payment exists in the current model.
     fn consumer_costs(&self, imports: f64) -> (f64, f64) {
         let mut spending = f64::from(
@@ -141,7 +141,7 @@ impl<'a> Ledger<'a> {
             .catalog
             .all_profiles()
             .iter()
-            .filter(|p| p.kind == EconomyProfileRuntimeKind::DemandSink)
+            .filter(|p| p.kind == EconomyProfileRuntimeKind::DemandSink && p.home_level_min == 1)
         {
             for port in &sink.inputs {
                 let value = f64::from(sink.consumption_rate_per_resident)
