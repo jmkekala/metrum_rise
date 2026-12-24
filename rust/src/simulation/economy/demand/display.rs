@@ -7,6 +7,7 @@ use std::fmt::Write;
 use super::diagnostics::{
     BuildingActionDiagnostics, BuildingActionDiagnosticsByUse, HouseholdAdmissionDiagnostics,
 };
+use super::snapshot::UpperLevelCounts;
 use super::system::DemandSystem;
 
 /// One zone's growth for the HUD: the figures as numbers for icons, the conditions they cannot
@@ -120,6 +121,7 @@ fn describe_growth(
                 record.spawn_not_needed
             ));
         }
+        notes.extend(waiting_note(record.home_levels.waiting));
     }
     if !record.sites.has_assets {
         notes.push("No eligible building assets for this use.".to_owned());
@@ -184,6 +186,28 @@ fn describe_growth(
         notes,
         text,
     }
+}
+
+// The families waiting for a better home (`ECON-52`), level 2 first; none while nobody waits.
+fn waiting_note(waiting: UpperLevelCounts) -> Option<String> {
+    let total: u64 = waiting.iter().map(|&count| u64::from(count)).sum();
+    if total == 0 {
+        return None;
+    }
+    let levels: Vec<String> = (2..)
+        .zip(waiting)
+        .filter(|&(_, count)| count > 0)
+        .map(|(level, count): (u8, u32)| format!("{count} (level {level})"))
+        .collect();
+    let (who, stay) = if total == 1 {
+        ("Family", "It stays in its home")
+    } else {
+        ("Families", "They stay in their home")
+    };
+    Some(format!(
+        "{who} waiting for a better home: {}\n{stay} until a better one is built. Zone residential land to make room.",
+        levels.join(", ")
+    ))
 }
 
 #[cfg(test)]
@@ -262,5 +286,42 @@ mod tests {
         ] {
             assert!(text.contains(reason), "{text}");
         }
+    }
+
+    #[test]
+    fn waiting_families_are_counted_by_level() {
+        let admission = HouseholdAdmissionDiagnostics {
+            connected_border_count: 1,
+            ..Default::default()
+        };
+        let text = |waiting, residential| {
+            let mut record = BuildingActionDiagnostics {
+                assessed: true,
+                ..Default::default()
+            };
+            record.home_levels.waiting = waiting;
+            describe_growth(record, &admission, residential, false)
+                .notes
+                .into_iter()
+                .find(|note| note.contains("waiting for a better home"))
+        };
+        let many = "They stay in their home until a better one is built. Zone residential land to make room.";
+        assert_eq!(text([0, 0], true), None);
+        assert_eq!(text([12, 3], false), None);
+        for (waiting, levels) in [
+            ([12, 0], "12 (level 2)"),
+            ([0, 3], "3 (level 3)"),
+            ([12, 3], "12 (level 2), 3 (level 3)"),
+            ([1, 1], "1 (level 2), 1 (level 3)"),
+        ] {
+            assert_eq!(
+                text(waiting, true).unwrap(),
+                format!("Families waiting for a better home: {levels}\n{many}")
+            );
+        }
+        assert_eq!(
+            text([0, 1], true).unwrap(),
+            "Family waiting for a better home: 1 (level 3)\nIt stays in its home until a better one is built. Zone residential land to make room."
+        );
     }
 }

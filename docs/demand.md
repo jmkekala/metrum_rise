@@ -923,6 +923,8 @@ them only for a family that passes the income half. Growth
 and the residential downgrades read them. The
 `building action diagnostics` line of the residential slot ends with them:
 `homes_l2l3 waiting=[2, 3] free=[2, 3] building=[2, 3]`, level 2 first.
+The city panel's residential entry shows the player the same `waiting` counts by level, with the
+advice to zone residential land, and nothing while no family waits (`demand/display.rs`).
 
 ## Failed-site clearance
 
