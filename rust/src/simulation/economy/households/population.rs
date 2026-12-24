@@ -117,7 +117,12 @@ mod tests {
         assert_eq!((nobody, nobody.mean_age()), (PopulationOverview::default(), 0.0));
 
         let day = 100;
-        let family = HouseholdAgeComposition { child_count: 1, adult_count: 2, elder_count: 1 };
+        let family = HouseholdAgeComposition {
+            child_count: 1,
+            adult_count: 2,
+            elder_count: 1,
+            ..Default::default()
+        };
         for _ in 0..2 {
             let carrier =
                 agents.spawn_household_arrival_carrier(usize::MAX, 4, family, 0, 0.0, 0.0);

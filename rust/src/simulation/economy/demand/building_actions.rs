@@ -22,7 +22,7 @@ use super::types::{DemandUse, EPSILON};
 use super::viability::{
     building_is_viable_for_downgrade, building_is_viable_for_upgrade, level_change_is_compatible,
 };
-use super::workforce::WorkforceReservations;
+use super::workforce::{WorkforceReservations, added_crew};
 use crate::simulation::buildings::allocator::{
     BuildingAllocator, BuildingSiteEnvironment, LandId, SpawnProfileAssetCandidates,
     construction_duration_hours, free_land_available,
@@ -248,7 +248,7 @@ fn nonresidential_spawn_rejection(
     }
     if !workforce.can_claim(
         completion_hour,
-        supply.supported_workers(absorption.candidate_workers(profile)),
+        profile.jobs_by_level(supply.supported_workers(absorption.candidate_workers(profile))),
     ) {
         supply.reject();
         return Some(SpawnRejection::Workforce);
@@ -304,7 +304,7 @@ fn business_spawn_rejection(
         }
         _ => 0.0,
     };
-    let available = workforce.available(completion_hour);
+    let available = profile.map_or(0, |profile| workforce.available(completion_hour, profile));
     let claimable = match profile {
         Some(profile)
             if !matches!(
@@ -370,7 +370,8 @@ fn commit_business_spawn(
         if !cheat
             && !workforce.claim(
                 completion_hour,
-                supply.supported_workers(absorption.candidate_workers(profile)),
+                profile
+                    .jobs_by_level(supply.supported_workers(absorption.candidate_workers(profile))),
             )
         {
             supply.reject();
@@ -504,11 +505,12 @@ fn reserve_business_level_change(
             0.0
         },
         supply,
-    ) || !workforce.claim_ready(
-        supply
-            .supported_workers(market.candidate_workers(target))
-            .saturating_sub(reserved_workers),
-    ) {
+    ) || !workforce.claim_ready(added_crew(
+        previous,
+        reserved_workers,
+        target,
+        supply.supported_workers(market.candidate_workers(target)),
+    )) {
         supply.reject();
         return false;
     }

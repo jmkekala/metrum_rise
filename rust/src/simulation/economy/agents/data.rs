@@ -58,6 +58,8 @@ pub struct Agent {
     pub pending_household_adults: u16,
     /// Elders approved for this arrival carrier; remaining pending members are children.
     pub pending_household_elders: u16,
+    /// Schooling of this arrival carrier's approved adults (`AdultSchooling`'s byte).
+    pub pending_household_schooling: u8,
     /// Stable freight shipment id carried by this vehicle; `u64::MAX` means ordinary resident.
     pub freight_shipment_id: u64,
     /// Index into `BuildingAllocator::buildings` for the agent's workplace. `usize::MAX` = unemployed.

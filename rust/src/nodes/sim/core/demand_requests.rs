@@ -111,6 +111,7 @@ impl SimCore {
         let count = self.allocator.decide_demand_household_admission(
             demand.households_to_admit_today,
             demand.admission_candidate_seed,
+            demand.arrival_shares(),
             &self.transit_network,
             &self.region_graph,
             |composition, members, home_level| {

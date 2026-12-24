@@ -414,6 +414,7 @@ pub(super) fn make_household(
         child_count: 0,
         adult_count: member_count,
         employed_adults: 0,
+        unemployed_schooled: [0; 2],
         gross_daily_wages: 0.0,
         shopping_has_car: false,
         elder_count: 0,

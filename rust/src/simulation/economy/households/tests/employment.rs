@@ -2752,7 +2752,11 @@ fn household_counts_and_wages_update_at_its_own_hourly_phase() {
         allocator.set_worker_count(1, allocator.buildings[1].worker_count + 1);
         agents.assign_work_building(member, 1, 0);
     }
-    super::super::membership::assert_worker_counts_match_assignments(&agents, &allocator);
+    super::super::membership::assert_worker_counts_match_assignments(
+        &agents,
+        &allocator,
+        &HouseholdSystem::new(),
+    );
     households
         .handles
         .register_appended(households.households.len());

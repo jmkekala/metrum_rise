@@ -329,6 +329,7 @@ mod tests {
                 child_count: count(AGE_CHILD),
                 adult_count: count(AGE_ADULT),
                 elder_count: count(AGE_ELDER),
+                ..Default::default()
             };
             let size = groups.len() as u16;
             let carrier =

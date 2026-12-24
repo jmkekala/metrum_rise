@@ -325,6 +325,14 @@ fn reassign_worker(
         } else {
             household.employed_adults.saturating_sub(1)
         };
+        if let Some(schooled) = usize::from(agents.education[agent_idx]).checked_sub(1) {
+            let unemployed = &mut household.unemployed_schooled[schooled];
+            *unemployed = if is_employed {
+                unemployed.saturating_sub(1)
+            } else {
+                unemployed.saturating_add(1)
+            };
+        }
     }
 }
 

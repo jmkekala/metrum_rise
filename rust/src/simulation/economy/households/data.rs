@@ -14,7 +14,7 @@ use crate::simulation::core::handles::{Handle, HandleTable};
 use crate::simulation::core::request_queue::RequestQueue;
 use crate::simulation::economy::agents::AgentHandle;
 use crate::simulation::economy::definitions::{
-    load_runtime_economy_catalog, load_runtime_economy_tuning,
+    TierCounts, by_tier, load_runtime_economy_catalog, load_runtime_economy_tuning,
 };
 
 /// Daily household accounting, including collected utility payments awaiting settlement.
@@ -207,6 +207,9 @@ pub struct Household {
     /// Assigned adults, kept by the job mutators and recounted at the household's hourly
     /// phase; distinct from funded vacancies.
     pub(crate) employed_adults: u16,
+    /// Its adults of secondary and of higher schooling without a job (`ECON-35`), kept with
+    /// [`Self::employed_adults`]; counted from the residents after a load, not saved.
+    pub(crate) unemployed_schooled: [u16; 2],
     /// Expected gross daily wages at the household's latest hourly phase; unpaid or inactive
     /// jobs contribute nothing.
     pub(crate) gross_daily_wages: f32,
@@ -252,6 +255,16 @@ pub struct Household {
     pub unemployment_days_elapsed: u32,
 }
 
+impl Household {
+    /// Its adults without a job, by schooling. O(1).
+    pub(crate) fn unemployed_by_tier(&self) -> TierCounts {
+        by_tier(
+            u32::from(self.adult_count.saturating_sub(self.employed_adults)),
+            self.unemployed_schooled.map(u32::from),
+        )
+    }
+}
+
 /// Incoming households counted during the existing arrival-carrier pass.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(crate) struct PendingHouseholdArrivals {
@@ -263,6 +276,9 @@ pub(crate) struct PendingHouseholdArrivals {
     pub(crate) elders: u32,
     /// Incoming child-support claimants.
     pub(crate) children: u32,
+    /// Those of [`Self::adults`] with secondary and with higher schooling (`ECON-35`); not
+    /// saved, see [`HouseholdSystem::recount_pending_schooling`].
+    pub(crate) schooled_adults: [u32; 2],
 }
 
 /// Collection of explicit household records for the live simulation.

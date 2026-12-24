@@ -48,7 +48,8 @@ pub(super) fn residential_missing_household_slots(
 /// residential vacancies admission will fill (`BuildingAllocator::arrival_vacancy`); with none,
 /// this pass's legal first-level home candidates in attachment order stand in for the homes the
 /// offers would reach. An empty connected town still offers its first home.
-/// O(offers walked x log V) for at most max(16, 4 x open jobs) offers, no allocation.
+/// O(offers walked x log V), no allocation: at most 4 offers per open job without schooling, more
+/// for a level few arrivals may hold ([`HouseholdAdmissionBudget::households_to_staff`]).
 pub(super) fn incoming_household_need(
     snapshot: &DailyDemandSnapshot,
     allocator: &BuildingAllocator,

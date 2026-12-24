@@ -293,6 +293,11 @@ net_open_jobs = funded jobs not yet filled − workers held over funding elsewhe
                 − existing unemployed adults (including pending arrivals)
 ```
 
+Both subtractions go by [job level](economy.md#job-levels-econ-35) (`ECON-35`): an adult takes the
+highest open job its schooling allows, a worker held over funding one up to the level of the job
+it holds. A job nobody in town may hold so stays open for arrivals beside any number of adults
+without schooling. The rate reads the sum of the levels.
+
 **Workers held over funding (`ECON-44`).** A census can cut a store's funded jobs below its staff,
 for example when a second store opens beside it. The store keeps the workers until its own daily
 wages release them, a day or two later, and they then need the open jobs of other workplaces. So the
@@ -305,7 +310,7 @@ This is execution capacity, not approval. Without a border, nobody is admitted.
 
 **Admission budget.** The pass reserves existing residents' and pending arrivals' transfer claims
 first, then keeps one finite budget for the batch:
-- remaining job-equivalents and their average net wage;
+- the jobs left for arrivals and their mean net wage, by [job level](economy.md#job-levels-econ-35);
 - per-member essential cost, including VAT and imported utilities;
 - one home electricity allowance per household;
 - the treasury coverage of transfers.
@@ -325,16 +330,17 @@ families that arrive therefore bring the adults and members projects claimed fro
 of 35 warm-ups). Housing need samples the hour's applicants of the same vacancies for its count
 of homes (`DEM-02-C`). For each physically launchable offer:
 
-- Employed adults are `min(adults, remaining job-equivalents)`.
-- Recurring income is employed adults × net wage, plus pension and child support scaled by
+- Each adult, the highest schooling first, claims the highest job left at or below its schooling
+  (`ECON-35`).
+- Recurring income is the sum of those jobs' net wages, plus pension and child support scaled by
   transfer reliability. Unemployment benefit and savings never count as recurring income.
 - The family is accepted only if recurring income covers its members' essentials, the home
   electricity allowance and property tax at the home's level.
-- Acceptance consumes all of the family's adults from the job budget and adds its transfer claims.
+- Acceptance takes those jobs from the budget and adds its transfer claims.
   A refusal changes nothing.
 
-The offer prices a family on the average open wage. Job choice then keeps the promise: it holds each
-wage to the same essentials, so a family takes a job that carries it while one is open
+The offer prices a family on the average open wage of each level. Job choice then keeps the promise:
+it holds each wage to the same essentials, so a family takes a job that carries it while one is open
 ([`ECON-23`](economy.md#agents-supply-labor)).
 
 **Worker homes.** Ready homes claimed by workplace planning stay available only to families with
@@ -443,7 +449,10 @@ admission examines this hour: offer `k` goes to the next first-level vacancy adm
 reaches from position `seed` on, around the list, with household seed `seed + k`, where `seed = day × 24 + hour`. It runs each offer through a copy of
 admission's income budget, skips the refused ones, and stops once the accepted families' adults
 cover the net open jobs. The accepted offers are the incoming need. Homes do not limit the walk;
-it is bounded by admission's own `max(16, 4 × net open jobs)` offers. Before any such home is
+it is bounded by `max(16, 4 × arrivals)` offers, admission's own rule for the arrivals the jobs ask
+for: the sum over the job levels of net open jobs over the share of arriving adults who may hold
+one (`ECON-35`; with jobs without schooling only, the net open jobs). A level no arrival may hold
+asks for none. Before any such home is
 vacant, this pass's legal first-level home sites, in attachment order, stand in for the homes the offers would
 reach (keyed by parcel ID). The walk skips admission's border-route check. Cost:
 O(offers walked × log V) per pass, with no allocation (`spawn_need.rs::incoming_household_need`,
@@ -733,6 +742,14 @@ Claims are made in this order:
 2. Constructing and queued projects claim next.
 3. New proposals claim last.
 
+A claim is a crew, its jobs by [level](economy.md#job-levels-econ-35) (`ECON-35`), and is granted
+whole or not at all: higher jobs from higher-schooled adults; secondary jobs from secondary ones,
+then spare higher ones; jobs without schooling from anyone. The homes' adults stand in a sum tree
+over the hours, by schooling; the latest hour before the deadline is drawn on first and in it the
+lowest schooling first. At most eight takes a claim, each O(log hours) per hour drawn on. A part
+crew is the largest whose jobs, split by level, all fit (O(log crew)). Store labor counts as jobs
+without schooling: which stores will sell to a shopper is not known.
+
 A future place supplies the adults of its applicant (`households::applicant_offer`), keyed by
 the home's stable applicant seed and by place ordinal: a demand home's parcel ID, which its
 proposal is counted with, its queue entry keeps and it keeps once placed (`DEM-03`), or a city
@@ -995,7 +1012,8 @@ The save stores:
   `SIM-02-I`), with the counts of families waiting for a better home per level (save format 144,
   `ECON-52`) and the residents by home class (`ECON-67`);
 - the setup a planning slot holds between its two halves (`demand_planning_setup`, save format
-  106): the workforce, the spawn sites and the building candidates, so a load between a setup and
+  106): the workforce, with its open jobs, wages and adults without a job by schooling (`ECON-35`),
+  the spawn sites and the building candidates, so a load between a setup and
   its plan plans as the unloaded game does.
 
 Reservation books, the workforce calendar, execution proofs and the other diagnostics are derived.
