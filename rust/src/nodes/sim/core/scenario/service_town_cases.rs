@@ -6,7 +6,7 @@
 
 use super::*;
 use crate::nodes::sim::game_cli::scene_core;
-use crate::simulation::economy::agents::{ACTIVITY_SHOPPING, TRANSIT_IN_BUILDING};
+use crate::simulation::economy::agents::{ACTIVITY_SHOPPING, ACTIVITY_WORK, TRANSIT_IN_BUILDING};
 use crate::simulation::economy::definitions::load_runtime_economy_catalog;
 use crate::simulation::parcels::{frontage::LineValue, land_use::LandUse};
 use serde_json::json;
@@ -162,7 +162,8 @@ fn residents_by_level(core: &SimCore) -> [u32; 3] {
 
 // The residents indoors who have nothing to do where they are (`PARK-54`): not at home, at work,
 // set to leave or on an errand. An errand is none when they stood there on it a day before, which
-// `errands`, kept from day to day, holds.
+// `errands`, kept from day to day, holds; so does a workplace whose worker changed jobs or lost
+// its own in the frame looked at, which it leaves in the next.
 fn idle_elsewhere(core: &SimCore, errands: &mut BTreeSet<(u64, usize)>) -> Vec<String> {
     let a = &core.agents;
     let before = std::mem::take(errands);
@@ -177,7 +178,9 @@ fn idle_elsewhere(core: &SimCore, errands: &mut BTreeSet<(u64, usize)>) -> Vec<S
                 && here != a.work_building[i]
                 && a.planned_target_building[i] == usize::MAX;
             let stay = (a.handles.handle(i).to_bits(), here);
-            let errand = away && a.activity[i] == ACTIVITY_SHOPPING && errands.insert(stay);
+            let errand = away
+                && matches!(a.activity[i], ACTIVITY_SHOPPING | ACTIVITY_WORK)
+                && errands.insert(stay);
             away && (!errand || before.contains(&stay))
         })
         .map(|i| {
