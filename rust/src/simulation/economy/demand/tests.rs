@@ -771,7 +771,7 @@ fn a_gas_station_opens_between_the_kiosks_volume_and_a_grocerys() {
     // workers per 200 kg, though the station needs fewer per kg.
     let mut labor = 0.0_f64;
     for sink in catalog.all_profiles() {
-        if sink.kind != EconomyProfileRuntimeKind::DemandSink {
+        if sink.kind != EconomyProfileRuntimeKind::DemandSink || sink.home_level_min > 1 {
             continue;
         }
         for input in &sink.inputs {

@@ -2578,6 +2578,8 @@ mod tests {
                 "grocery_kiosk",
                 "fuel_station_small",
                 "peat_power_plant_basic",
+                "restaurant_small",
+                "clinic_small",
             ],
             "an office sells to businesses, not to households"
         );

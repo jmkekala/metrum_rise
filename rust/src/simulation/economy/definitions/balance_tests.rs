@@ -15,6 +15,7 @@ use super::runtime::{
     RuntimeEconomyTuning,
 };
 use super::{load_runtime_economy_catalog, load_runtime_economy_tuning};
+use crate::simulation::economy::households::HouseholdEssentials;
 use crate::simulation::work_area::{
     minimum_work_area_workers, profile_kind_uses_explicit_work_area,
 };
@@ -266,13 +267,16 @@ fn jobs_to_supply(
     workers_per_unit_scale(producer) * scale + upstream
 }
 
-/// Jobs per resident in the closed supply chain: everything residents consume, made locally,
-/// with no exports. City-owned utilities are excluded.
+/// Jobs per resident in the closed supply chain: everything a resident of a level-one home
+/// consumes, made locally, with no exports. City-owned utilities are excluded, as are the services
+/// only better homes buy (`ECON-67`).
 fn closed_chain_jobs_per_resident(catalog: &RuntimeEconomyCatalog) -> f64 {
     catalog
         .all_profiles()
         .iter()
-        .filter(|profile| profile.kind == EconomyProfileRuntimeKind::DemandSink)
+        .filter(|profile| {
+            profile.kind == EconomyProfileRuntimeKind::DemandSink && profile.home_level_min == 1
+        })
         .flat_map(|sink| {
             sink.inputs
                 .iter()
@@ -469,4 +473,59 @@ fn an_office_selling_all_its_capacity_clears_five_hundred_a_day() {
         balance.profit()
     );
     assert!(balance.profit() >= 500.0, "{:.1}/day", balance.profit());
+}
+
+// `ECON-67`: the two services of better homes at the top wage with every cost, before the profit
+// tax: full sale, half sale with half the crew, and one worker at full work.
+#[test]
+fn restaurant_and_clinic_rows_match_the_paper_at_top_wage() {
+    let catalog = load_runtime_economy_catalog().unwrap();
+    let tuning = load_runtime_economy_tuning().unwrap();
+    let power = f64::from(
+        catalog
+            .profile_for_id("power_plant_basic")
+            .unwrap()
+            .unit_price_currency,
+    );
+    let tax = f64::from(tuning.fiscal.commercial_property_tax_per_building_per_day);
+    for (id, paper) in [
+        ("restaurant_small", [2023.0, 998.0, 315.0]),
+        ("clinic_small", [1020.0, 497.0, 61.0]),
+    ] {
+        let profile = catalog.profile_for_id(id).unwrap();
+        let full = DailyBalance::at_full_staffing(profile, &catalog, &tuning, 1.0);
+        let crew = f64::from(profile.worker_capacity);
+        for (workers, paper) in [crew, crew / 2.0, 1.0].into_iter().zip(paper) {
+            // Sales, wages and the service need all follow the funded crew.
+            let share = workers / crew;
+            let kwh = f64::from(profile.electricity_demand_kwh_per_day(0.0, share as f32, 0));
+            let margin = full.profit() * share - kwh * power - tax;
+            println!(
+                "{id}, {workers} workers: sales {:.1} - wages {:.1} - services {:.1} - power {:.1} - property tax {tax:.1} = {margin:.1}/day",
+                full.revenue * share,
+                full.wages * share,
+                full.service_cost * share,
+                kwh * power,
+            );
+            assert!((margin - paper).abs() < 1.0, "{id}: {margin:.1} against {paper}");
+        }
+    }
+}
+
+// `ECON-67`: a gated service is no essential: a level-one member pays what it paid without them.
+#[test]
+fn restaurant_and_clinic_leave_the_essentials_of_a_level_one_member() {
+    let catalog = load_runtime_economy_catalog().unwrap();
+    let tuning = load_runtime_economy_tuning().unwrap();
+    let mut without = (*catalog).clone();
+    without
+        .profiles
+        .retain(|profile| !["dining_demand", "health_care_demand"].contains(&profile.id.as_str()));
+    assert_eq!(without.profiles.len() + 2, catalog.profiles.len());
+    let essentials = |catalog: &RuntimeEconomyCatalog| {
+        HouseholdEssentials::new(catalog, &tuning, tuning.fiscal.household_vat_rate).per_member
+    };
+    let (before, after) = (essentials(&without), essentials(&catalog));
+    println!("essentials of a level-one member: {before:.4} before, {after:.4} after");
+    assert_eq!(before.to_bits(), after.to_bits());
 }

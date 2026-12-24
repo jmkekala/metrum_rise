@@ -303,6 +303,8 @@ day.
 | `furniture` (17) | kg | 100 | Made by `furniture_factory_basic`, which owns the 4.8/kg price; no import price, export only |
 | `business_services` (18) | service | — | Sold by `office_small`, which owns the 40 price; bought by businesses, never freight |
 | `peat` (19) | kg | 40 | Extracted from finite peat ground by `peat_field_basic`, which owns the 0.04/kg price; no import price, so bought peat costs 0.04 x 1.25 = 0.05/kg; a power plant's fuel (`power_fuel`, `ECON-51`) |
+| `dining` (20) | service | — | Sold by `restaurant_small`, which owns the 30 price; bought by residents of level 2 and higher homes, visited |
+| `health_care` (21) | service | — | Sold by `clinic_small`, which owns the 60 price; bought by residents of level 2 and higher homes, visited |
 | Electricity | kWh | — | Utility layer; MWh in large displays |
 | Water / sewage | m³ | — | Utility layer |
 
@@ -357,6 +359,8 @@ At full operation, before staffing, input, stock, deposit and customer limits:
 | `furniture_factory_basic` | 14 | 600 kg sawn timber + 1 kg machinery | 500 kg furniture | 4.8 |
 | `personal_service_small` | 4 | — | 80 service | 20 |
 | `health_essentials_small` | 6 | — | 120 service | 14 |
+| `restaurant_small` | 6 | — | 90 service (dining) | 30 |
+| `clinic_small` | 12 | — | 60 service (health care) | 60 |
 | `power_plant_basic` | 20 | up to 10,800 kg coal + 4 kg machinery | up to 24,000 kWh (1,000 kW) | 0.20/kWh |
 | `peat_power_plant_basic` | 20 | up to 24,000 kg peat + 4 kg machinery | up to 24,000 kWh (1,000 kW) | 0.20/kWh |
 | `water_plant_basic` | 9 | 0.5 kg machinery | provider presence | 2.0/m³ |
@@ -366,11 +370,12 @@ At full operation, before staffing, input, stock, deposit and customer limits:
 | `components_factory_basic` | 16 | 130 kg metals + 80 kg steel + 1 kg machinery | 180 kg components | 24 |
 
 Wages are authored ranges (80–100 for most industry and retail, 50–70 barber, 70–95 pharmacy,
-100–130 power plants, 90–110 water, 160–200 office). Each processor, store and service store but
+100–130 power plants, 90–110 water, 160–200 office, 70–95 restaurant, 160–200 clinic). Each processor, store and service store but
 the office also buys [business services](#business-services-econ-41) (`ECON-41`), 0.25 a worker a
 day. The two water plants' workers are their full crews; they open
 positions [by load](#utility-service-layer). Household demand sinks: 1 kg supplies, 0.10 personal-service
-and 0.16 health equivalents per resident/day.
+and 0.16 health equivalents per resident/day; in homes of level 2 and higher also 0.15 dining and
+0.05 health-care units (`ECON-67`).
 
 **Why household supplies cost 27.** At 25 the grocery's business services, 187.5 a day at full
 crew, left even a full grocery short of the [contest gate](demand.md#contest-rounds-econ-36), which
@@ -763,8 +768,8 @@ its activity for its electricity meter. Money a removed store did not draw carri
 pool. The pool is saved and counted with city cash by the money-conservation checks.
 
 **Services by home level (`ECON-67`, 2026-12-24).** A resident buys a demand sink's service only
-in a home of its `home_level_min` or higher. No shipped sink states one yet, and the rule then
-moves nothing. One comparison, no household state:
+in a home of its `home_level_min` or higher. Shipped: `dining_demand` and `health_care_demand`
+state 2; no shipped asset is a restaurant or a clinic yet. One comparison, no household state:
 - **Never an essential.** A gated service is paid from what the essentials leave. The income test
   for a home level (`ECON-40`), the reserve days, admission, job choice and the store labour an
   arrival is charged read the sinks of level 1 only.
@@ -792,7 +797,8 @@ liquidation for services.
 
 **Visible visits (`households/service_visits.rs`).** Services whose resource states `visits = true`
 also schedule capped representative visits for visible city life; these never change accounting.
-Shipped: `personal_services` alone.
+Shipped: `personal_services`, `dining`
+and `health_care`.
 - **Draw** (`ECON-67`, 2026-12-24). At its hourly phase a household draws one visit at the summed
   rate of the visited services its home's level buys, by a stable hash of household, home and
   hour. Other bits of the same hash pick the service, each in proportion to its rate. With one

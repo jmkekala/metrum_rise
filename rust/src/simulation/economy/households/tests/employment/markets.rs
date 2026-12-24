@@ -1045,9 +1045,9 @@ fn financing_links(
             "",
         );
     let mut catalog = authored.to_owned();
-    catalog.push_str("\n[[resources]]\nid = \"chain_feed\"\nquantity_unit = \"kg\"\nshipment_batch_kg = 50.0\nruntime_id = 20\nimport_unit_price_currency = 0.01\n");
+    catalog.push_str("\n[[resources]]\nid = \"chain_feed\"\nquantity_unit = \"kg\"\nshipment_batch_kg = 50.0\nruntime_id = 22\nimport_unit_price_currency = 0.01\n");
     for index in 0..length - usize::from(!cyclic) {
-        writeln!(catalog, "\n[[resources]]\nid = \"chain_goods_{index}\"\nquantity_unit = \"kg\"\nshipment_batch_kg = 50.0\nruntime_id = {}\nimport_unit_price_currency = {}.0", index + 21, 2 * (index + 1)).unwrap();
+        writeln!(catalog, "\n[[resources]]\nid = \"chain_goods_{index}\"\nquantity_unit = \"kg\"\nshipment_batch_kg = 50.0\nruntime_id = {}\nimport_unit_price_currency = {}.0", index + 23, 2 * (index + 1)).unwrap();
     }
     for index in 0..length {
         let input = if index > 0 {
