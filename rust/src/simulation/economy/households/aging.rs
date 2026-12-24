@@ -168,12 +168,14 @@ impl HouseholdSystem {
     /// One slot of the `deaths` queue: takes up to `quota` of the residents at the end of their
     /// lives, oldest first, and removes each who may die now ([`Self::may_die_now`]); another
     /// goes back to the tail. A last member's household leaves the city with its money, as a
-    /// departing one does. The caller serves only in the hour's removal window. Returns how many
-    /// died. O(1) with nothing queued, else O(quota × members), plus a household removal's
+    /// departing one does. Each is then buried on `day` from its home (`Graveyards::bury`,
+    /// `ECON-74`). The caller serves only in the hour's removal window. Returns how many died.
+    /// O(1) with nothing queued, else O(quota × (members + yards)), plus a household removal's
     /// parallel remaps per last member.
     pub(crate) fn serve_deaths(
         &mut self,
         quota: usize,
+        day: u32,
         agents: &mut AgentSystem,
         allocator: &mut BuildingAllocator,
         parking: &ParkingSystem,
@@ -200,18 +202,21 @@ impl HouseholdSystem {
                 continue;
             }
             let household_id = agents.household_id[agent_idx];
+            let home = agents.home_building[agent_idx];
             agents.remove_dead_resident(agent_idx, allocator);
             died += 1;
             if agents.first_household_member(household_id) == NO_MEMBER {
                 self.remove_households(&mut vec![household_id], agents, allocator);
-                continue;
+            } else {
+                self.recount_household(household_id, agents, allocator, &catalog);
+                let household = &self.households[household_id];
+                debug_assert!(
+                    household.adult_count + household.elder_count > 0,
+                    "a death left household {household_id} with children only"
+                );
             }
-            self.recount_household(household_id, agents, allocator, &catalog);
-            let household = &self.households[household_id];
-            debug_assert!(
-                household.adult_count + household.elder_count > 0,
-                "a death left household {household_id} with children only"
-            );
+            // Neither step moves a building: `home` still names it.
+            self.graveyards.bury(home, day, allocator);
         }
         self.day_totals.died += died;
         self.death_stats.record_slot(due, self.deaths.len());
@@ -293,7 +298,7 @@ mod tests {
                 let grown =
                     households.age_resident(i, day, &mut agents, &mut allocator, &catalog);
                 on_the_birthday += u32::from(grown && !was_child);
-                households.serve_deaths(2, &mut agents, &mut allocator, &parking);
+                households.serve_deaths(2, day, &mut agents, &mut allocator, &parking);
                 assert!(households.deaths.is_empty(), "an idle resident dies at once");
                 let mut members = agents.household_members(household).peekable();
                 assert!(

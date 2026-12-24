@@ -2149,6 +2149,7 @@ impl SimCore {
             world_z,
         )?;
         self.register_service_input_capacity(building_idx);
+        self.households.graveyards.place(building_idx, &self.allocator);
         self.finish_explicit_placement(building_idx, cache_was_current);
         Ok(building_idx)
     }

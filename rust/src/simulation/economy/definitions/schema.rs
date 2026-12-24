@@ -16,6 +16,7 @@ pub(super) const PROFILE_KIND_DEMAND_SINK: &str = "demand_sink";
 pub(super) const PROFILE_KIND_EXTRACTOR: &str = "extractor";
 pub(super) const PROFILE_KIND_UTILITY_PRODUCER: &str = "utility_producer";
 pub(super) const PROFILE_KIND_UTILITY_PROCESSOR: &str = "utility_processor";
+pub(super) const PROFILE_KIND_CEMETERY: &str = "cemetery";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum AuthoredProfileKind {
@@ -28,6 +29,7 @@ pub(super) enum AuthoredProfileKind {
     Extractor,
     UtilityProducer,
     UtilityProcessor,
+    Cemetery,
     Unsupported,
 }
 
@@ -43,6 +45,7 @@ impl AuthoredProfileKind {
             PROFILE_KIND_EXTRACTOR => Self::Extractor,
             PROFILE_KIND_UTILITY_PRODUCER => Self::UtilityProducer,
             PROFILE_KIND_UTILITY_PROCESSOR => Self::UtilityProcessor,
+            PROFILE_KIND_CEMETERY => Self::Cemetery,
             _ => Self::Unsupported,
         }
     }

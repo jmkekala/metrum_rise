@@ -340,6 +340,8 @@ pub(crate) enum EconomyProfileRuntimeKind {
     UtilityProducer,
     /// City utility building that processes a service output (sewage treatment).
     UtilityProcessor,
+    /// City cemetery or churchyard (`ECON-74`): jobs and electricity, nothing bought or sold.
+    Cemetery,
     /// Authored profile kind that the live starter runtime does not execute yet.
     Unsupported,
 }

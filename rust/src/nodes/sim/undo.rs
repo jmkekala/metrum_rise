@@ -1452,6 +1452,8 @@ impl SimCore {
             self.households.remap_building_indices(&inverse);
             self.logistics.remap_building_indices(&inverse);
         }
+        // A cemetery comes back with every grave free (`ECON-74`).
+        self.households.graveyards.place(building_idx, &self.allocator);
         self.resource_extraction
             .restore_sites_after_building_removal_undo(
                 building_idx,

@@ -1016,7 +1016,7 @@ impl SimCore {
             SimSystem::Departures => {
                 if removals_allowed(slot) {
                     self.serve_departure_queue(DEPARTURE_QUOTA as usize);
-                    self.serve_death_queue(DEATH_QUOTA as usize);
+                    self.serve_death_queue(DEATH_QUOTA as usize, slot_calendar(slot).0);
                 }
             }
             SimSystem::Admissions => self.serve_admission_queue(slot),

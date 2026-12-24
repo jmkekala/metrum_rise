@@ -685,3 +685,30 @@ fn the_visits_flag_compiles_onto_the_services_and_the_home_classes_rates() {
     };
     assert!(error.contains("resource 'household_supplies'.visits requires a service"), "{error}");
 }
+
+// `ECON-74`: a cemetery hires and uses electricity, no more; one that buys, sells, serves a
+// utility or has no job fails the load. None is shipped.
+#[test]
+fn a_cemetery_has_jobs_and_no_goods() {
+    use super::EconomyProfileRuntimeKind::Cemetery;
+    let source = super::churchyard_town_source();
+    let town = super::compile_test_catalog(&source).unwrap();
+    let churchyard = town.profile_for_id("churchyard_test").unwrap();
+    assert_eq!((churchyard.kind, churchyard.worker_capacity), (Cemetery, 5));
+    assert!(churchyard.runtime_supported);
+    assert_eq!(churchyard.average_daily_wage(), 90.0);
+    assert_eq!(churchyard.electricity_demand_kwh_per_day(1.0, 1.0, 0), 10.0);
+    let shipped = super::load_runtime_economy_catalog().unwrap();
+    assert!(shipped.all_profiles().iter().all(|profile| profile.kind != Cemetery));
+    for bad in [
+        source.replace("kind = \"cemetery\"\nworker_capacity = 5", "kind = \"cemetery\""),
+        format!("{source}\n[[profiles.inputs]]\nresource = \"machinery\"\nunits_per_day = 1.0\n"),
+        format!("{source}\n[[profiles.outputs]]\nresource = \"machinery\"\nunits_per_day = 1.0\n"),
+        format!("{source}utility_service = \"water\"\nutility_quantity_unit = \"m3\"\n"),
+    ] {
+        let Err(error) = super::compile_test_catalog(&bad) else {
+            panic!("a cemetery with goods or without jobs must fail the load");
+        };
+        assert!(error.contains("cemetery requires worker capacity"), "{error}");
+    }
+}

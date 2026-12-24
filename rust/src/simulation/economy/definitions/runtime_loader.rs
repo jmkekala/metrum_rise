@@ -39,6 +39,8 @@ pub(crate) enum TestEconomy {
     GatedPersonalServices,
     /// `gated_service_town_source`: `leisure`, a second visited service, from home level 2 on.
     LeisureTown,
+    /// The shipped catalog with a churchyard's profile (`churchyard_town_source`).
+    Churchyard,
 }
 
 /// The catalog the calling thread stands on.
@@ -348,6 +350,35 @@ fn leisure_town_catalog() -> Result<Arc<RuntimeEconomyCatalog>, String> {
         .clone()
 }
 
+/// The shipped `profiles.toml` plus `churchyard_test`, a churchyard's five jobs at 80 to 100 a day
+/// (`ECON-74`): no cemetery is shipped yet.
+#[cfg(test)]
+pub(crate) fn churchyard_town_source() -> String {
+    format!(
+        "{}
+[[profiles]]
+id = \"churchyard_test\"
+electricity = {{ idle_kwh_per_day = 2.0, operating_kwh_per_day = 8.0, per_resident_kwh_per_day = 0.0 }}
+display_name = \"Churchyard\"
+kind = \"cemetery\"
+worker_capacity = 5
+wage_min_currency_per_day = 80.0
+wage_max_currency_per_day = 100.0
+work_schedule_profile = \"daytime_work\"
+",
+        include_str!("../../../../../economy/profiles.toml")
+    )
+}
+
+/// The compiled `churchyard_town_source`.
+#[cfg(test)]
+fn churchyard_town_catalog() -> Result<Arc<RuntimeEconomyCatalog>, String> {
+    static CHURCHYARD: OnceLock<Result<Arc<RuntimeEconomyCatalog>, String>> = OnceLock::new();
+    CHURCHYARD
+        .get_or_init(|| compile_test_catalog(&churchyard_town_source()).map(Arc::new))
+        .clone()
+}
+
 /// Loads the shipped economy-side runtime tuning from `economy/profiles.toml`.
 pub(crate) fn load_runtime_economy_tuning() -> Result<Arc<RuntimeEconomyTuning>, String> {
     Ok(Arc::clone(&runtime_definitions()?.tuning))
@@ -361,6 +392,7 @@ pub(crate) fn load_runtime_economy_catalog() -> Result<Arc<RuntimeEconomyCatalog
         TestEconomy::Fixture => return fixture_economy_catalog(),
         TestEconomy::GatedPersonalServices => return gated_personal_services_catalog(),
         TestEconomy::LeisureTown => return leisure_town_catalog(),
+        TestEconomy::Churchyard => return churchyard_town_catalog(),
     }
     Ok(Arc::clone(&runtime_definitions()?.catalog))
 }

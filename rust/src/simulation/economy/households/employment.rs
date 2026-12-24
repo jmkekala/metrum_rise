@@ -1549,11 +1549,12 @@ fn building_offers_work(building: &Building, profile: &EconomyProfileRuntime) ->
             | EconomyProfileRuntimeKind::Extractor
             | EconomyProfileRuntimeKind::UtilityProducer
             | EconomyProfileRuntimeKind::UtilityProcessor
+            | EconomyProfileRuntimeKind::Cemetery
     ) || profile.runs_placed(building.zone_type)
 }
 
 // Whether a workplace's customers are the city's households (`ECON-44`): a store, a service store
-// that sells to them rather than to businesses, or a city utility. O(1).
+// that sells to them rather than to businesses, a city utility or a cemetery. O(1).
 fn serves_households(catalog: &RuntimeEconomyCatalog, profile: &EconomyProfileRuntime) -> bool {
     match profile.kind {
         EconomyProfileRuntimeKind::Store => true,
@@ -1563,6 +1564,8 @@ fn serves_households(catalog: &RuntimeEconomyCatalog, profile: &EconomyProfileRu
             .any(|output| catalog.business_service(output.resource_runtime_id)),
         // City utilities; without this line they rank with the other workplaces.
         EconomyProfileRuntimeKind::UtilityProducer | EconomyProfileRuntimeKind::UtilityProcessor => true,
+        // Funded by the city as they are, staffed whatever the town's size (`ECON-74`).
+        EconomyProfileRuntimeKind::Cemetery => true,
         _ => false,
     }
 }

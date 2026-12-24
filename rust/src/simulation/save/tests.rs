@@ -23,6 +23,7 @@ use crate::simulation::economy::agents::{
 use crate::simulation::economy::definitions::load_runtime_economy_catalog;
 use crate::simulation::economy::demand::{DemandSpawnAction, DemandSystem};
 use crate::simulation::economy::fiscal::CityFiscalPolicy;
+use crate::simulation::economy::graveyards::{Graveyards, Yard};
 use crate::simulation::economy::households::{
     DestinationRoll, Household, HouseholdSystem, JobBoardRoll, REPLENISHMENT_SHOPPING_TO_STORE,
     SavedDestinationRoll, SavedDestinationSweep, SavedJobBoard, SavedJobBoardSweep,
@@ -754,6 +755,8 @@ fn sqlite_round_trip_preserves_authoritative_state() {
     households.exits.push_back(first_household);
     households.deaths.push_back(Handle::from_parts(1, 0));
     households.move_outs.extend([Handle::from_parts(1, 0), Handle::from_parts(0, 0)]);
+    let ring = std::array::from_fn(|day| 300 + day as u16);
+    households.graveyards = Graveyards::restore(vec![Yard::restore(0, ring)], [7, 9]);
     let mut logistics = ShipmentSystem::new();
     let catalog = load_runtime_economy_catalog().expect("runtime economy catalog");
     let household_supplies = catalog
@@ -1291,6 +1294,8 @@ fn sqlite_round_trip_preserves_authoritative_state() {
     assert_eq!(loaded.households.exits, [first_household]);
     assert_eq!(loaded.households.deaths, households.deaths);
     assert_eq!(loaded.households.move_outs, households.move_outs);
+    assert_eq!(loaded.households.graveyards, households.graveyards);
+    assert_eq!(loaded.households.graveyards.yards()[0].used(), 7_800);
     assert_eq!(
         (
             loaded.allocator.city_input_day.total,
@@ -2782,7 +2787,7 @@ fn footpath_widths_round_trip_in_the_current_format() {
     conn.execute_batch(SCHEMA).unwrap();
     let maps = build_snapshot_maps(&graph, &BuildingAllocator::new()).unwrap();
     let tx = conn.transaction().unwrap();
-    assert_eq!(SAVE_VERSION, 145);
+    assert_eq!(SAVE_VERSION, 146);
     tx.execute(
         "INSERT INTO save_meta VALUES (?1, 0, 'test')",
         [SAVE_VERSION],

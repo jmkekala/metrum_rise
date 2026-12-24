@@ -437,6 +437,7 @@ fn daily_city_flow_work_bucket(
                 profile.kind,
                 EconomyProfileRuntimeKind::UtilityProducer
                     | EconomyProfileRuntimeKind::UtilityProcessor
+                    | EconomyProfileRuntimeKind::Cemetery
             ) {
                 Some(DailyCityFlowWorkBucket::Service)
             } else {

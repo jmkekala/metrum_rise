@@ -2727,7 +2727,7 @@ fn a_held_worker_shops_on_after_retiring_and_dies_after_the_delivery() {
     age(&mut world, end);
     let waits = |world: &mut CarAwayWorld, when: &str| {
         let died = world.households.serve_deaths(
-            2, &mut world.agents, &mut world.allocator, &world.parking,
+            2, day, &mut world.agents, &mut world.allocator, &world.parking,
         );
         assert_eq!((died, world.households.deaths.len()), (0, 1), "{when}");
     };
@@ -2744,7 +2744,7 @@ fn a_held_worker_shops_on_after_retiring_and_dies_after_the_delivery() {
     world.check();
     assert_eq!(world.households.households[0].replenishment_state, REPLENISHMENT_FULFILLED);
     let died = world.households.serve_deaths(
-        2, &mut world.agents, &mut world.allocator, &world.parking,
+        2, day, &mut world.agents, &mut world.allocator, &world.parking,
     );
     assert_eq!((died, world.households.deaths.len()), (1, 0));
     assert_eq!(world.households.households[0].member_count, 1, "the other member stays");

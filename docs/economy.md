@@ -341,6 +341,7 @@ Vehicle volume is not modeled.
 | `field_producer` | Player-drawn field; output and staffing scale with area (grain farm) |
 | `extractor` | Player-drawn extraction area over a finite deposit (coal mine, peat field) |
 | `utility_producer`, `utility_processor` | Power, water and sewage providers |
+| `cemetery` | Jobs and electricity of a cemetery or churchyard; no inputs, outputs or sales (`ECON-74`) |
 | `demand_sink` | Household consumption profiles; not bound to assets |
 | `unsupported` | Electricity fallback for occupied buildings without a recipe |
 
@@ -1360,6 +1361,32 @@ days (rounds AE-A1 to AE-A3b); new families still come from the border.
 - **Counts.** The day totals count comings of age, retirements and deaths, saved with them;
   `death_requests_hour` logs the hour's service and the deaths still waiting at its end.
 - A resident without a birth day never ages, so hand-built fixtures keep their people.
+
+### Cemeteries (`ECON-74`)
+
+A death takes a grave in the nearest cemetery with a free one. As built in round CH-C1; no cemetery
+is shipped yet, and no grave is drawn (`PARCEL-98` lays the rows out, none is shown).
+
+- **A cemetery** is a city service the player places, with `service_class = "cemetery"` and a profile
+  of the kind `cemetery`: jobs at its wages and electricity, no inputs, outputs, sales or utility (any
+  of them, or no job, fails the catalog's load). The city pays it as it pays a utility: wages, water,
+  sewage and electricity from the treasury, no property tax, no bankruptcy. Burials do not read its
+  staff. Its jobs rank with those that serve households (`ECON-44`).
+- **Yard** (`Graveyards`, `simulation/economy/graveyards.rs`): one row a placed cemetery, in building
+  index order: a ring of 25 counts, the graves taken on each day modulo 25. A cemetery holds the
+  graves its asset's beds lay out (`AssetRegistry::graves`), read when it is placed, after a load and
+  when the asset registry changes. An asset that loses its beds keeps the graves taken and takes no
+  more.
+- **Burial** (`Graveyards::bury`), at the death, inside the `deaths` service: of the yards with a free
+  grave the one nearest the home in a straight line, ties to the lower building index; a resident
+  without a home takes the first yard with room. With no free grave the death counts as buried outside
+  the city, for today and yesterday. No money moves. O(yards) a death, no allocation.
+- **Twenty-five days:** the calendar close frees the graves taken 25 days before, so a grave taken on
+  day `d` is free from the start of day `d` + 25. O(yards) a day.
+- **Demolition** drops the row, and the graves with it; its undo returns an empty yard. The rows follow
+  building removals as every household's building references do.
+- **Saved** (format 146): `graveyards` (building, ring) and `graveyard_totals` (buried outside today
+  and yesterday), 58 bytes a yard. A city without a cemetery runs as before.
 
 ### Agents supply labor
 

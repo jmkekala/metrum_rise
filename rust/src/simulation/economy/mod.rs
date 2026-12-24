@@ -20,6 +20,7 @@ pub mod definitions;
 pub mod demand;
 pub mod electricity;
 pub(crate) mod fiscal;
+pub(crate) mod graveyards;
 pub(crate) mod hiring;
 pub mod households;
 pub mod logistics;

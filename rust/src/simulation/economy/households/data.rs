@@ -342,6 +342,8 @@ pub struct HouseholdSystem {
     /// Residents who reached the end of their life at their daily phase, oldest first, served
     /// with the departures ([`Self::serve_deaths`], `ECON-69`). Saved in order.
     pub(crate) deaths: std::collections::VecDeque<AgentHandle>,
+    /// The cemeteries' graves, one of which each death takes (`ECON-74`). Saved.
+    pub(crate) graveyards: crate::simulation::economy::graveyards::Graveyards,
     /// Grown children who asked at their daily phase to leave their parents' home, oldest first,
     /// served after the housing requests ([`Self::serve_move_outs`], `ECON-69`). Saved in order.
     pub(crate) move_outs: std::collections::VecDeque<AgentHandle>,
@@ -465,6 +467,7 @@ impl HouseholdSystem {
             housing_diagnostics: Default::default(),
             exits: std::collections::VecDeque::new(),
             deaths: std::collections::VecDeque::new(),
+            graveyards: Default::default(),
             move_outs: std::collections::VecDeque::new(),
             admission_requests: std::collections::VecDeque::new(),
             admission_credit: 0,
@@ -653,6 +656,7 @@ impl HouseholdSystem {
         self.housing_diagnostics = Default::default();
         self.exits.clear();
         self.deaths.clear();
+        self.graveyards = Default::default();
         self.move_outs.clear();
         self.admission_requests.clear();
         self.admission_credit = 0;
@@ -742,6 +746,7 @@ impl HouseholdSystem {
     pub(crate) fn remap_building_among(&mut self, old: usize, new: usize, candidates: &[usize]) {
         let mapping = std::collections::HashMap::from([(old, new)]);
         self.note_building_structure_change();
+        self.graveyards.remap(&mapping);
         self.job_funding.remap_buildings(&mapping);
         self.census_inputs.remap_buildings(&mapping);
         self.ensure_daily_ledger_len();
@@ -772,6 +777,7 @@ impl HouseholdSystem {
         if !mapping.is_empty() {
             self.note_building_structure_change();
         }
+        self.graveyards.remap(mapping);
         self.job_funding.remap_buildings(mapping);
         self.census_inputs.remap_buildings(mapping);
         self.ensure_daily_ledger_len();
@@ -842,6 +848,7 @@ impl HouseholdSystem {
     ) {
         self.note_building_structure_change();
         self.job_funding.invalidate_building(removed_building);
+        self.graveyards.remove(removed_building);
         // Both removal paths swap-remove the building next (`SIM-02-I`).
         self.census_inputs
             .remove_building(removed_building, allocator);
