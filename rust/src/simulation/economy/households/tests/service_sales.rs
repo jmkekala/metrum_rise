@@ -250,3 +250,86 @@ fn a_gated_service_moves_no_test_of_what_a_family_can_afford() {
     assert_eq!(with[0].to_bits(), plain[0].to_bits());
     assert!((with[1] - plain[1] - 2.4).abs() < 1e-6 && with[1] == with[2]);
 }
+
+// `ECON-81`: a street with one family of `members` in a level 2 home and `shops` fully staffed
+// leisure shops (120 a day at 12, five an hour), each using a kilogram of packaged food a unit
+// sold and holding `stock` of it; `stock_days` is more of the shop's profile.
+fn goods_street(
+    members: u16,
+    shops: usize,
+    stock: f32,
+    stock_days: &str,
+) -> (RuntimeEconomyCatalog, HouseholdSystem, BuildingAllocator) {
+    let outputs = "[[profiles.outputs]]\nresource = \"leisure\"\n";
+    let source = gated_service_town_source();
+    assert_eq!(source.matches(outputs).count(), 1);
+    let goods = format!(
+        "{stock_days}\n[[profiles.inputs]]\nresource = \"packaged_food\"\nunits_per_day = 120.0\n\n{outputs}"
+    );
+    let catalog = compile_test_catalog(&source.replace(outputs, &goods)).unwrap();
+    let mut allocator = BuildingAllocator::new();
+    let home = register_test_asset(&mut allocator, "test", "goods_home", ZoneClass::Residential);
+    let shop = register_test_asset(&mut allocator, "test", "goods_shop", ZoneClass::Commercial);
+    let mut building = make_building(0.0, ZoneType::Residential, &home, 0.0);
+    building.level = 2;
+    allocator.buildings.push(building);
+    let mut households = HouseholdSystem::new();
+    let mut family = make_household(0, members, 0.0, 0.0);
+    family.budget = 100_000.0;
+    households.households.push(family);
+    households.daily_ledgers.push(Default::default());
+    let profile = catalog.profile_for_id("leisure_shop").unwrap();
+    let food = catalog.resource_runtime_id_for_id("packaged_food").unwrap();
+    for _ in 0..shops {
+        let mut store = make_building(10.0, ZoneType::Commercial, &shop, 0.0);
+        store.economy_profile_runtime_id = profile.runtime_id;
+        store.worker_count = profile.worker_capacity;
+        store.commercial_activity_floor_scale = 1.0;
+        store.operating_budget = 0.0;
+        store.set_inventory_units(food, stock);
+        allocator.buildings.push(store);
+    }
+    (catalog, households, allocator)
+}
+
+// One hour of the street in slot order; each shop's units sold and goods left.
+fn goods_hour(
+    catalog: &RuntimeEconomyCatalog,
+    households: &mut HouseholdSystem,
+    allocator: &mut BuildingAllocator,
+) -> Vec<(f32, f32)> {
+    let food = catalog.resource_runtime_id_for_id("packaged_food").unwrap();
+    households.buy_household_services(0, allocator);
+    let shops = allocator.buildings[1..].iter_mut().map(|building| {
+        produce_building_hour(catalog, building);
+        households.settle_store_service_sales(catalog, building);
+        (building.revenue / 12.0, building.inventory_units(food))
+    });
+    let shops = shops.collect();
+    households.service_sales.close_hour(catalog);
+    shops
+}
+
+// `ECON-81`: 40 residents buy a third of a unit an hour of a crew that could sell five. The shop
+// uses goods for what it sold: the crew's capacity would have used 5 kg an hour.
+#[test]
+fn a_service_store_uses_goods_for_what_it_sold() {
+    let (catalog, mut households, mut allocator) = goods_street(40, 1, 200.0, "");
+    let mut last = (0.0, 200.0);
+    for _ in 0..26 {
+        last = goods_hour(&catalog, &mut households, &mut allocator)[0];
+        assert!((last.0 + last.1 - 200.0).abs() < 1e-3, "{last:?}");
+    }
+    assert!((last.0 - 8.0).abs() < 1e-3, "24 hours of 40 x 0.2 a day: {last:?}");
+}
+
+// `ECON-81`: the capacity a shop records is limited by its scarcest hour of goods, as a
+// factory's is, and is 0 without them.
+#[test]
+fn a_service_store_without_goods_has_no_capacity() {
+    for (stock, capacity) in [(200.0, 1.0), (5.0, 1.0), (2.5, 0.5), (0.0, 0.0)] {
+        let (catalog, mut households, mut allocator) = goods_street(40, 1, stock, "");
+        goods_hour(&catalog, &mut households, &mut allocator);
+        assert_eq!(allocator.buildings[1].service_sales_capacity, capacity, "{stock} kg");
+    }
+}
