@@ -119,6 +119,62 @@ fn a_workplace_hires_whoever_one_of_its_free_jobs_admits() {
     }
 }
 
+// `ECON-76`: an adult without a job takes a workplace that has no worker before a nearer one that
+// has some, below the wage that carries it, the job's level and whom the workplace serves.
+#[test]
+fn a_jobless_adult_takes_an_empty_workplace_before_a_nearer_one_with_workers() {
+    const FACTORY: usize = 1;
+    const FARM: usize = 2;
+    const SHOP: usize = 3;
+    // A factory of ten jobs with one worker, then an empty farm.
+    let street = |shop: u32| {
+        let jobs = [
+            ("machinery_factory_basic", 10),
+            ("grain_farm_basic", 2),
+            ("grocery_basic", shop),
+        ];
+        let mut street = Street::new(&jobs);
+        let first = street.move_in(NONE, 0);
+        street.agents.assign_work_building(first, FACTORY, 9);
+        street.allocator.add_worker(FACTORY, EducationTier::None);
+        street.households.households[0].employed_adults = 1;
+        street
+    };
+    let hired = |mut street: Street, education| {
+        let adult = street.move_in(education, 0);
+        street.search();
+        (street.job(adult), street)
+    };
+    let (job, manned) = hired(street(0), NONE);
+    assert_eq!(job, (FARM, NONE), "the farm has no worker");
+    assert_eq!(hired(manned, NONE).0, (FACTORY, NONE), "with one worker it is the farther job");
+
+    // One worker is in the shop already, so only whom it serves ranks it first.
+    let mut served = street(2);
+    let clerk = served.move_in(NONE, 0);
+    served.search();
+    assert_eq!(served.job(clerk).0, SHOP);
+    assert_eq!(hired(served, NONE).0, (SHOP, NONE), "the shop serves households");
+    assert_eq!(hired(street(0), SCHOOL).0, (FACTORY, SCHOOL), "the higher level");
+
+    // An adult with a job, poor enough to look for a nearer one, goes by the commute as before.
+    let mut settled = street(0);
+    let adult = settled.move_in(NONE, 0);
+    let mut far = settled.allocator.buildings[FACTORY].clone();
+    far.center_x = 180.0;
+    far.worker_count = 0;
+    settled.allocator.buildings.push(far);
+    let lanes = &settled.network.lane_system;
+    settled.allocator.rebuild_entrance_cache(&settled.graph, lanes);
+    settled.agents.assign_work_building(adult, 4, 0);
+    settled.allocator.add_worker(4, EducationTier::None);
+    let household = &mut settled.households.households[1];
+    (household.employed_adults, household.gross_daily_wages) = (1, 90.0);
+    (household.budget, household.stock, household.stock_days) = (0.0, 0.0, 0.0);
+    settled.search();
+    assert_eq!(settled.job(adult), (FACTORY, NONE), "an adult with a job is not sent to the farm");
+}
+
 // After the funded jobs fell a level holds more than its count: nobody is moved or hired there,
 // and the places left are never more than all the free jobs.
 #[test]

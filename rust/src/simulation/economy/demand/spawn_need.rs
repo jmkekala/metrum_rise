@@ -2,7 +2,7 @@
 
 //! Demand spawn-need accounting and hard spawn gates.
 
-use crate::simulation::zoning::ZoningProfileRegistry;
+use crate::simulation::zoning::{ZoneType, ZoningProfileRegistry};
 use super::actions::{DemandSpawnAction, DemandSpawnCandidate};
 use super::admission::HouseholdAdmissionBudget;
 use super::snapshot::{DailyDemandSnapshot, HomeLevelCounts};
@@ -423,8 +423,100 @@ impl OutputAbsorptionContext {
 /// Share of a store's full daily volume the unmet demand must fill before a store of that size
 /// opens, when the registry can build another size of store for the same resource (`ECON-32`),
 /// the share a contest proof's quote must fill before any store opens (`ECON-49`), and the share
-/// today's proof must fill beside a store of the same good (`ECON-70`).
+/// today's proof must fill beside a store of the same good (`ECON-70`). The last two are not
+/// asked for a good whose stores are sold out ([`StoreShelves`], `ECON-75`).
 pub(super) const STORE_FILL_SHARE: f32 = 0.5;
+
+/// Which goods are sold out (`ECON-75`): a store sells out when its whole crew is hired and
+/// funded and its shelf holds less than one day of that crew's sales. By good, the daily volume
+/// of the largest store that sells out and of the largest that does not, or is not open yet.
+/// Service stores keep no shelf and are not in it, so a service never sells out. Rebuilt with each
+/// planning slot's pass over the buildings; never saved.
+#[derive(Clone, Debug, Default)]
+pub(super) struct StoreShelves {
+    goods: Vec<(ResourceRuntimeId, StoreVolumes)>,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+struct StoreVolumes {
+    sold_out: f32,
+    serving: f32,
+}
+
+impl StoreShelves {
+    /// Counts `building` when it is a store the market's capacity counts too. O(goods).
+    pub(super) fn add_building(&mut self, catalog: &RuntimeEconomyCatalog, building: &Building) {
+        if building.zone_type != ZoneType::Commercial
+            || building.broken
+            || building.economy_broken
+            || building.is_deserted
+        {
+            return;
+        }
+        let Some(profile) = catalog.profile_by_runtime_id(building.economy_profile_runtime_id)
+        else {
+            return;
+        };
+        let Some((resource, units)) = store_volume(profile) else {
+            return;
+        };
+        let crew = profile.worker_capacity;
+        let sold_out = !building.is_under_construction()
+            && building.worker_count >= crew
+            && building.funded_job_capacity >= crew
+            && building.inventory_units(resource) < units;
+        self.add(resource, units, sold_out);
+    }
+
+    /// Counts a store of `profile` queued or planned: it will serve its good. O(goods).
+    pub(super) fn add_planned(&mut self, profile: &EconomyProfileRuntime) {
+        if let Some((resource, units)) = store_volume(profile) {
+            self.add(resource, units, false);
+        }
+    }
+
+    /// The counts of two parts of the city together, whatever their order.
+    pub(super) fn merge(mut self, other: Self) -> Self {
+        for (resource, volumes) in other.goods {
+            self.add(resource, volumes.sold_out, true);
+            self.add(resource, volumes.serving, false);
+        }
+        self
+    }
+
+    fn add(&mut self, resource: ResourceRuntimeId, units: f32, sold_out: bool) {
+        let index = (self.goods.iter())
+            .position(|&(good, _)| good == resource)
+            .unwrap_or_else(|| {
+                self.goods.push((resource, StoreVolumes::default()));
+                self.goods.len() - 1
+            });
+        let volumes = &mut self.goods[index].1;
+        let largest = if sold_out { &mut volumes.sold_out } else { &mut volumes.serving };
+        *largest = largest.max(units);
+    }
+
+    /// Whether every store of the good `profile` sells, of its size or larger, sells out, and
+    /// there is one: the stores [`StoreSizes::has_store_beside`] counts. O(goods).
+    pub(super) fn sold_out(&self, profile: &EconomyProfileRuntime) -> bool {
+        store_volume(profile).is_some_and(|(resource, units)| {
+            (self.goods.iter()).any(|&(good, volumes)| {
+                good == resource && volumes.sold_out >= units && volumes.serving < units
+            })
+        })
+    }
+}
+
+// The one good a store sells from its shelf and its full daily output of it: a store converts
+// one input into it. `None` for any other profile.
+fn store_volume(profile: &EconomyProfileRuntime) -> Option<(ResourceRuntimeId, f32)> {
+    if profile.kind != EconomyProfileRuntimeKind::Store {
+        return None;
+    }
+    (profile.outputs.iter())
+        .map(|port| (port.resource_runtime_id, profile.net_output_units_per_day(port)))
+        .find(|&(_, units)| units > EPSILON)
+}
 
 // One buildable store size: a `store` profile with a legal level-one asset, the resource it
 // sells and its full daily output of it, with the city's stores of that profile counted in
@@ -446,28 +538,23 @@ struct StoreSize {
 pub(crate) struct StoreSizes {
     // Sorted by resource, then by size, largest first, then by profile.
     sizes: Vec<StoreSize>,
+    // The goods sold out, the stores in the pipeline counted (`ECON-75`).
+    shelves: StoreShelves,
 }
 
 impl StoreSizes {
     /// Adds `profile`'s size when it is a store selling goods. O(sizes).
     pub(crate) fn add(&mut self, profile: &EconomyProfileRuntime) {
-        if profile.kind != EconomyProfileRuntimeKind::Store
-            || self.sizes.iter().any(|size| size.profile == profile.runtime_id)
-        {
+        if self.sizes.iter().any(|size| size.profile == profile.runtime_id) {
             return;
         }
-        // A store converts one input into the one good it sells.
-        let Some(port) = profile
-            .outputs
-            .iter()
-            .find(|port| profile.net_output_units_per_day(port) > EPSILON)
-        else {
+        let Some((resource, units)) = store_volume(profile) else {
             return;
         };
         self.sizes.push(StoreSize {
             profile: profile.runtime_id,
-            resource: port.resource_runtime_id,
-            units: profile.net_output_units_per_day(port),
+            resource,
+            units,
             stores: 0.0,
         });
         self.sizes.sort_by(|left, right| {
@@ -555,7 +642,39 @@ impl StoreSizes {
     pub(super) fn commit(&mut self, profile: u16, scale: f32) {
         if let Some(size) = self.sizes.iter_mut().find(|size| size.profile == profile) {
             size.stores += scale;
+            self.shelves.add(size.resource, size.units, false);
         }
+    }
+
+    /// Takes the city's `shelves` and counts its `queued` stores in them (`ECON-75`).
+    pub(super) fn add_shelves<'a>(
+        &mut self,
+        shelves: StoreShelves,
+        queued: impl Iterator<Item = &'a EconomyProfileRuntime>,
+    ) {
+        self.shelves = std::mem::take(&mut self.shelves).merge(shelves);
+        queued.for_each(|profile| self.shelves.add_planned(profile));
+    }
+
+    /// The share of its volume a new store of `profile` must fill in today's proof:
+    /// [`STORE_FILL_SHARE`] beside another store of its good (`ECON-70`), none for the good's first
+    /// store or when the good is sold out (`ECON-75`). O(outputs + sizes + goods).
+    pub(super) fn opening_fill_share(
+        &self,
+        profile: &EconomyProfileRuntime,
+        market: &OutputAbsorptionContext,
+    ) -> f32 {
+        if self.has_store_beside(profile, market) && !self.sold_out(profile) {
+            STORE_FILL_SHARE
+        } else {
+            0.0
+        }
+    }
+
+    /// Whether the good `profile` sells is sold out ([`StoreShelves`]): a further store of it
+    /// need not fill [`STORE_FILL_SHARE`] of its volume and claims no workers (`ECON-75`). O(goods).
+    pub(super) fn sold_out(&self, profile: &EconomyProfileRuntime) -> bool {
+        self.shelves.sold_out(profile)
     }
 
     /// Whether a store of `profile` should leave the demand to a store of another size: a larger
@@ -585,7 +704,7 @@ impl StoreSizes {
     /// in `market` counts them (`ECON-70`). Smaller stores do not count, as in [`Self::defers`]:
     /// they hold customers of a larger one and open no more once its case is filled, so counting
     /// them would leave a small town with neither. O(outputs + sizes).
-    pub(super) fn has_store_beside(
+    fn has_store_beside(
         &self,
         profile: &EconomyProfileRuntime,
         market: &OutputAbsorptionContext,

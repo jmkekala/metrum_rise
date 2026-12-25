@@ -1518,7 +1518,7 @@ The test is O(1) per searcher on top of the O(options) scan: no allocation and n
 **Jobs that serve households come first.** An opening at a workplace whose customers are the
 city's households ranks before any other of its level, after the carrying rule and the
 [job's level](#job-levels-econ-35): the order of choice is
-`(carries, level, serves households, work score)`. Those workplaces are the stores, the service stores
+`(carries, level, serves households, empty for a jobless adult, work score)`. Those workplaces are the stores, the service stores
 that sell to households and the city utilities (`serves_households`); factories, farms, mines and
 offices, which sell to businesses or the `OWA`, are the others. Such a shop's customers stand at
 its door, so it would always pay what it takes to hire; the rank is that outcome without a moving
@@ -1526,6 +1526,10 @@ wage.
 It decides who goes short when a city has more funded jobs than adults.
 
 - An adult without a job takes such an opening first, wherever it is; there is no distance limit.
+- Among the openings left equal by these, an adult without a job takes a workplace that has no worker
+  before a nearer one that has some (`ECON-76`). Otherwise a lack of workers, which an ageing town
+  has for good, leaves the workplace farthest from the homes, often a farm, with none. An employed
+  adult's order does not read it, so nobody leaves a job for it. One comparison an option.
 - An adult on another job moves to one at its next search after its lock ends, whatever its
   savings or commute, unless it would trade a carrying wage for one that does not carry.
 - An adult on such a job leaves it only for another such job, by the score, for a job of a higher
@@ -1636,7 +1640,8 @@ leave. Shedding goes by the total, as before.
 - A level with no open job in the city makes no key. The three counts are read from the live
   members once a batch, O(members) like the snapshot's door check before it: counts kept with the
   board would have to be saved with it.
-- Choices rank by `(carries, level, serves households, score)`. An adult without a job so takes
+- Choices rank by `(carries, level, serves households, empty for a jobless adult, score)`
+  (`ECON-76`). An adult without a job so takes
   the highest level that carries its household, then the highest that does not.
 - An employed adult takes a job of a higher level without the score threshold when its lock ends, 5 to
   9 days after hiring, also out of a workplace that serves households, and never gives up a

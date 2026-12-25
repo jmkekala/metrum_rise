@@ -10,6 +10,7 @@ use rayon::prelude::*;
 use super::actions::DemandSpawnAction;
 use super::queued::QueuedConstruction;
 use super::snapshot::{DailyDemandSnapshot, UnhousedWorkforce};
+use super::spawn_need::StoreShelves;
 use crate::simulation::buildings::allocator::{
     Building, BuildingAllocator, construction_duration_hours,
 };
@@ -256,7 +257,8 @@ impl WorkforceReservations {
     /// buildings (`SIM-02-K`), O(B / p + Q + hours). A workplace the census did not see
     /// complete (`census_operating`) claims its constructing workers, as one still under
     /// construction does (`SIM-02-I`). Planning passes scan the free places beside their site
-    /// preparation instead ([`Self::scan_free_places`], [`Self::reset_scanned`]).
+    /// preparation instead ([`Self::scan_free_places`], [`Self::reset_scanned`]). Returns the
+    /// goods sold out in the standing stores, which the same pass reads (`ECON-75`).
     #[allow(clippy::too_many_arguments)]
     pub(super) fn reset(
         &mut self,
@@ -268,8 +270,9 @@ impl WorkforceReservations {
         new_start_hour: u64,
         reservations: Option<&super::supply::ProjectReservations>,
         census_operating: impl Fn(usize) -> bool + Sync,
-    ) {
-        let free_places = Self::scan_free_places(allocator, tuning, snapshot);
+    ) -> StoreShelves {
+        let mut free_places = Self::scan_free_places(allocator, catalog, tuning, snapshot);
+        let shelves = free_places.take_shelves();
         self.reset_scanned(
             free_places,
             allocator,
@@ -281,6 +284,7 @@ impl WorkforceReservations {
             reservations,
             census_operating,
         );
+        shelves
     }
 
     /// The part of a reset's pass over the buildings that reads neither the project books nor
@@ -289,21 +293,25 @@ impl WorkforceReservations {
     /// and hands it to [`Self::reset_scanned`]. O(B / p).
     pub(super) fn scan_free_places(
         allocator: &BuildingAllocator,
+        catalog: &RuntimeEconomyCatalog,
         tuning: &RuntimeEconomyTuning,
         snapshot: &DailyDemandSnapshot,
     ) -> FreePlaceScan {
         let places = FreePlaces::for_snapshot(snapshot, tuning);
-        FreePlaceScan(crate::thread_pools::install(|| {
+        crate::thread_pools::install(|| {
             allocator
                 .buildings
                 .par_iter()
                 .enumerate()
-                .fold(BuildingHours::default, |mut scan, (idx, building)| {
-                    scan.add_free_places(allocator, places, idx, building);
+                .fold(FreePlaceScan::default, |mut scan, (idx, building)| {
+                    scan.0.add_free_places(allocator, places, idx, building);
+                    scan.1.add_building(catalog, building);
                     scan
                 })
-                .reduce(BuildingHours::default, BuildingHours::merge)
-        }))
+                .reduce(FreePlaceScan::default, |left, right| {
+                    FreePlaceScan(left.0.merge(right.0), left.1.merge(right.1))
+                })
+        })
     }
 
     /// [`Self::reset`] on a scan [`Self::scan_free_places`] took of the same buildings and
@@ -326,7 +334,7 @@ impl WorkforceReservations {
     ) {
         let arrivals_possible = snapshot.connected_border_count > 0;
         let places = FreePlaces::for_snapshot(snapshot, tuning);
-        let FreePlaceScan(mut scan) = free_places;
+        let FreePlaceScan(mut scan, _) = free_places;
         scan.add_constructing_jobs(
             allocator,
             catalog,
@@ -856,8 +864,17 @@ struct BuildingHours {
 }
 
 /// The free places of every building, taken for one workforce reset
-/// ([`WorkforceReservations::scan_free_places`]).
-pub(super) struct FreePlaceScan(BuildingHours);
+/// ([`WorkforceReservations::scan_free_places`]), and the goods sold out, which the same pass
+/// over the buildings reads (`ECON-75`).
+#[derive(Default)]
+pub(super) struct FreePlaceScan(BuildingHours, StoreShelves);
+
+impl FreePlaceScan {
+    /// Takes the goods sold out in the standing stores, for the slot's store proofs and permits.
+    pub(super) fn take_shelves(&mut self) -> StoreShelves {
+        std::mem::take(&mut self.1)
+    }
+}
 
 // What a reset's free places supply: future homes with move-in thresholds by level, for the
 // displaced households to claim first; arrival workers by hour; or nothing (no arrivals).
