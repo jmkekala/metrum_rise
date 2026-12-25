@@ -24,13 +24,13 @@ pub(crate) use runtime::{
     FreightTimingProfile,
     HOME_LEVELS, HouseholdRuntimeTuning, LogisticsRuntimeTuning, MinuteWindow,
     OperationalClockRuntimeTuning, QuantityUnit, ResourceRuntimeId, RuntimeEconomyCatalog,
-    RuntimeEconomyTuning, RuntimeResourcePort, RuntimeServiceNeed, SchoolingShares,
+    RuntimeEconomyTuning, RuntimeResourcePort, RuntimeServiceNeed, SchoolProfile, SchoolingShares,
     WorkTimingProfile,
 };
 #[cfg(test)]
 pub(crate) use runtime_loader::{
     TestEconomy, business_service_town_source, churchyard_town_source, compile_test_catalog, fixture_economy_catalog,
-    fixture_profiles_source, gated_service_town_source, stand_on_test_economy, test_economy,
+    fixture_profiles_source, gated_service_town_source, school_town_source, stand_on_test_economy, test_economy,
 };
 pub(crate) use runtime_loader::{load_runtime_economy_catalog, load_runtime_economy_tuning};
 pub(crate) use serde_helpers::deserialize_unsigned_from_number;
@@ -39,3 +39,5 @@ pub(crate) use serde_helpers::deserialize_unsigned_from_number;
 pub(crate) const HOUSEHOLD_DEMAND_PROFILE_ID: &str = "basic_household_demand";
 /// Required physical resource used by household shopping and consumption.
 pub(crate) const HOUSEHOLD_SUPPLY_RESOURCE_ID: &str = "household_supplies";
+/// Work profile of pupils and students at any school (`ECON-78`); a catalog with a school has it.
+pub(crate) const SCHOOL_DAY_WORK_PROFILE: &str = "school_day";

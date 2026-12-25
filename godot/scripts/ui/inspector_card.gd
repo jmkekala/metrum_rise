@@ -19,6 +19,8 @@ const BAD := Color(0.96, 0.42, 0.42)
 ## Transparent margin around the card the shadow draws into, in base pixels.
 const SHADOW_PAD := 10
 const PAD := 14
+## Schooling by tier, as Rust numbers it: none, secondary, higher (`ECON-35`).
+const SCHOOLING := ["No schooling", "Secondary", "University"]
 ## Residents' age bands, children, adults and elders, in a home's KPI meter and the city's bars.
 const AGE_COLORS := [Color(0.98, 0.80, 0.36), Color(0.42, 0.80, 0.95), Color(0.78, 0.62, 0.95)]
 

@@ -494,7 +494,7 @@ script is written by hand. A job file names the builds, the pack copy, the light
   before any build is read (`tools/test_game.py`, `test_a_view_drives_the_zoning_tool_and_shows_the_interface`).
 - **Windows** (`ECON-74` round CH-V1). A named view's `"window"` opens one of the game's windows over
   the world and closes it after the shot: `{"building": [X, Z]}` the inspector of the building at that
-  ground point, as a click there opens it; `{"economy": "Budget"|"Services"|"Policy"|"Population"}` the
+  ground point, as a click there opens it; `{"economy": "Budget"|"Services"|"Policy"|"Population"|"Education"}` the
   Economy Overview on that page. `capture.json` records its texts (`tool.window`).
 - **Safety.** Only through an isolated profile (`godot_isolated.create`) holding a copy of the
   job's packs (a player path is refused, exit 4), gamescope headless at `size`, the P-cores,

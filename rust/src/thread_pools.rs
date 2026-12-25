@@ -232,6 +232,14 @@ test_economy_pool!(CHURCHYARD_BACKGROUND, Background, Churchyard, "metrum-church
 test_economy_pool!(MIXED_SHARED, Shared, MixedJobs, "metrum-mixed-{}");
 #[cfg(test)]
 test_economy_pool!(MIXED_BACKGROUND, Background, MixedJobs, "metrum-mixed-bg-{}");
+#[cfg(test)]
+test_economy_pool!(SCHOOL_SHARED, Shared, SchoolTown, "metrum-school-{}");
+#[cfg(test)]
+test_economy_pool!(SCHOOL_BACKGROUND, Background, SchoolTown, "metrum-school-bg-{}");
+#[cfg(test)]
+test_economy_pool!(PLAIN_SHARED, Shared, PlainJobs, "metrum-plain-{}");
+#[cfg(test)]
+test_economy_pool!(PLAIN_BACKGROUND, Background, PlainJobs, "metrum-plain-bg-{}");
 
 // The pool of `role` for the calling thread's work.
 fn pool(role: Role) -> &'static SharedPool {
@@ -248,6 +256,10 @@ fn pool(role: Role) -> &'static SharedPool {
         (TestEconomy::Churchyard, Role::Background) => return &CHURCHYARD_BACKGROUND,
         (TestEconomy::MixedJobs, Role::Shared) => return &MIXED_SHARED,
         (TestEconomy::MixedJobs, Role::Background) => return &MIXED_BACKGROUND,
+        (TestEconomy::SchoolTown, Role::Shared) => return &SCHOOL_SHARED,
+        (TestEconomy::SchoolTown, Role::Background) => return &SCHOOL_BACKGROUND,
+        (TestEconomy::PlainJobs, Role::Shared) => return &PLAIN_SHARED,
+        (TestEconomy::PlainJobs, Role::Background) => return &PLAIN_BACKGROUND,
     }
     match role {
         Role::Shared => &SHARED,

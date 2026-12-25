@@ -317,6 +317,15 @@ impl SimCore {
         self.demand.hold_parcel_owners(true);
         self.warm_loaded_planning();
         self.demand.hold_parcel_owners(false);
+        // What the player reads of yesterday's schooling is counted, not saved (`ECON-78`).
+        self.demand.count_loaded_labour(&self.allocator, &self.households, &self.fiscal_policy);
+        self.households.open_loaded_schooling_day(
+            self.time.day_index,
+            &self.agents,
+            &self.allocator,
+            self.demand.runtime_catalog(),
+            self.demand.labour_by_schooling,
+        );
         // And the first agent tick's scrub and lane buckets.
         self.agents.parking_retries.reserve(self.agents.len());
         self.prepare_loaded_parking_routes();

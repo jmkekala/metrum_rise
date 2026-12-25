@@ -321,26 +321,47 @@ fn reassign_worker(
     agents.assign_work_building(agent_idx, work_building, job_lock_days);
     agents.job_level[agent_idx] = level as u8;
     let is_employed = employed(agents);
-    if was_employed != is_employed
-        && let Some(household) = households.get_mut(agents.household_id[agent_idx])
-    {
-        household.employed_adults = if is_employed {
-            household.employed_adults.saturating_add(1)
+    if was_employed != is_employed {
+        count_employment(households, agents, agent_idx, is_employed);
+    }
+}
+
+// Moves resident `agent_idx`, who has just gained (`employed`) or lost a job, between its
+// household's employed and unemployed adults. O(1).
+fn count_employment(
+    households: &mut [Household],
+    agents: &AgentSystem,
+    agent_idx: usize,
+    employed: bool,
+) {
+    let Some(household) = households.get_mut(agents.household_id[agent_idx]) else {
+        return;
+    };
+    household.employed_adults = if employed {
+        household.employed_adults.saturating_add(1)
+    } else {
+        household.employed_adults.saturating_sub(1)
+    };
+    if let Some(schooled) = usize::from(agents.education[agent_idx]).checked_sub(1) {
+        let unemployed = &mut household.unemployed_schooled[schooled];
+        *unemployed = if employed {
+            unemployed.saturating_sub(1)
         } else {
-            household.employed_adults.saturating_sub(1)
+            unemployed.saturating_add(1)
         };
-        if let Some(schooled) = usize::from(agents.education[agent_idx]).checked_sub(1) {
-            let unemployed = &mut household.unemployed_schooled[schooled];
-            *unemployed = if is_employed {
-                unemployed.saturating_sub(1)
-            } else {
-                unemployed.saturating_add(1)
-            };
-        }
     }
 }
 
 impl HouseholdSystem {
+    /// Counts `agent_idx`, whose job goes with its workplace, out of its household's employed
+    /// adults (`ECON-79`): the removal takes the workplace's own counts along and clears the
+    /// assignment. Call it once, while the resident still holds the job. O(1).
+    pub(crate) fn count_job_lost(&mut self, agent_idx: usize, agents: &AgentSystem) {
+        if age_group_can_work(agents.age_group[agent_idx]) {
+            count_employment(&mut self.households, agents, agent_idx, false);
+        }
+    }
+
     #[cfg(test)]
     pub(super) fn assign_agent_workplaces(
         &mut self,
@@ -996,7 +1017,7 @@ impl HouseholdSystem {
 
     /// Settles agent `agent_idx`'s workday at its daily phase (`SIM-02-G`, `ECON-17`). An
     /// assignment to a workplace that no longer operates, or of an agent who cannot work, ends.
-    /// A store or work area above its funded staff releases a worker once its funded jobs have
+    /// A store, school or work area above its funded staff releases a worker once its funded jobs have
     /// been paid in the window. Otherwise the worker is
     /// paid one day's wage while the workplace has paid fewer than its funded jobs in its own
     /// 24-hour window: a short private employer first sells output at distress price, and a
@@ -1031,9 +1052,11 @@ impl HouseholdSystem {
             .funded_job_capacity
             .min(physical_worker_capacity_for_profile(building, profile));
         // Like the midnight shedding, the first workers keep the funded jobs: once the window
-        // has paid them, an overstaffed store or work area releases the rest.
-        if (profile.kind == EconomyProfileRuntimeKind::ServiceStore
-            || profile_kind_uses_explicit_work_area(profile.kind))
+        // has paid them, an overstaffed store, school or work area releases the rest.
+        if (matches!(
+            profile.kind,
+            EconomyProfileRuntimeKind::ServiceStore | EconomyProfileRuntimeKind::School
+        ) || profile_kind_uses_explicit_work_area(profile.kind))
             && building.worker_count > capacity
             && building.paid_workers_in_window >= capacity
         {
@@ -1608,11 +1631,12 @@ fn building_offers_work(building: &Building, profile: &EconomyProfileRuntime) ->
             | EconomyProfileRuntimeKind::UtilityProducer
             | EconomyProfileRuntimeKind::UtilityProcessor
             | EconomyProfileRuntimeKind::Cemetery
+            | EconomyProfileRuntimeKind::School
     ) || profile.runs_placed(building.zone_type)
 }
 
 // Whether a workplace's customers are the city's households (`ECON-44`): a store, a service store
-// that sells to them rather than to businesses, a city utility or a cemetery. O(1).
+// that sells to them rather than to businesses, a city utility, a cemetery or a school. O(1).
 fn serves_households(catalog: &RuntimeEconomyCatalog, profile: &EconomyProfileRuntime) -> bool {
     match profile.kind {
         EconomyProfileRuntimeKind::Store => true,
@@ -1622,8 +1646,8 @@ fn serves_households(catalog: &RuntimeEconomyCatalog, profile: &EconomyProfileRu
             .any(|output| catalog.business_service(output.resource_runtime_id)),
         // City utilities; without this line they rank with the other workplaces.
         EconomyProfileRuntimeKind::UtilityProducer | EconomyProfileRuntimeKind::UtilityProcessor => true,
-        // Funded by the city as they are, staffed whatever the town's size (`ECON-74`).
-        EconomyProfileRuntimeKind::Cemetery => true,
+        // Funded by the city as they are, staffed whatever the town's size (`ECON-74`, `ECON-78`).
+        EconomyProfileRuntimeKind::Cemetery | EconomyProfileRuntimeKind::School => true,
         _ => false,
     }
 }
@@ -2700,6 +2724,8 @@ mod tests {
                 "home_goods_store",
                 "churchyard_basic",
                 "cemetery_large",
+                "school_town",
+                "university",
             ],
             "an office sells to businesses, not to households"
         );

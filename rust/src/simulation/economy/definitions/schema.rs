@@ -17,6 +17,7 @@ pub(super) const PROFILE_KIND_EXTRACTOR: &str = "extractor";
 pub(super) const PROFILE_KIND_UTILITY_PRODUCER: &str = "utility_producer";
 pub(super) const PROFILE_KIND_UTILITY_PROCESSOR: &str = "utility_processor";
 pub(super) const PROFILE_KIND_CEMETERY: &str = "cemetery";
+pub(super) const PROFILE_KIND_SCHOOL: &str = "school";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum AuthoredProfileKind {
@@ -30,6 +31,7 @@ pub(super) enum AuthoredProfileKind {
     UtilityProducer,
     UtilityProcessor,
     Cemetery,
+    School,
     Unsupported,
 }
 
@@ -46,6 +48,7 @@ impl AuthoredProfileKind {
             PROFILE_KIND_UTILITY_PRODUCER => Self::UtilityProducer,
             PROFILE_KIND_UTILITY_PROCESSOR => Self::UtilityProcessor,
             PROFILE_KIND_CEMETERY => Self::Cemetery,
+            PROFILE_KIND_SCHOOL => Self::School,
             _ => Self::Unsupported,
         }
     }
@@ -152,6 +155,12 @@ pub(super) struct EconomyProfile {
     /// Residents a full crew serves; a water or sewage plant then opens positions by its load.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) full_crew_residents: Option<u32>,
+    /// A school's places for pupils (`ECON-78`); only for the kind `school`, which needs both.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) places: Option<u32>,
+    /// Schooling a school gives.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) gives: Option<SchoolGives>,
     #[serde(default)]
     pub(super) work_schedule_profile: Option<String>,
     #[serde(default)]
@@ -160,6 +169,16 @@ pub(super) struct EconomyProfile {
     pub(super) inputs: Vec<ResourcePort>,
     #[serde(default)]
     pub(super) outputs: Vec<ResourcePort>,
+}
+
+/// The schooling a school may give; any other word fails the load.
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum SchoolGives {
+    /// Secondary schooling, to children of 7 to 17.
+    Secondary,
+    /// Higher education.
+    Higher,
 }
 
 impl EconomyProfile {

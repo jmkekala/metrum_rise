@@ -9,7 +9,7 @@ use crate::debug_log;
 use crate::simulation::buildings::allocator::{Building, BuildingAllocator};
 use crate::simulation::core::handles::Handle;
 use crate::simulation::core::scheduler::SLOTS_PER_HOUR;
-use crate::simulation::economy::agents::ages::{ELDER_AGE, arrival_age};
+use crate::simulation::economy::agents::ages::{ELDER_AGE, arrival_age, arrival_school_days};
 use crate::simulation::economy::agents::{
     AGE_ADULT, AGE_CHILD, AdultSchooling, AgentHandle, AgentSystem, HouseholdAgeComposition,
     NO_MEMBER, TRANSIT_IN_BUILDING,
@@ -39,8 +39,8 @@ const ADMISSION_CREDIT: u32 = SLOTS_PER_HOUR as u32;
 
 // Gives every member of the household just created its birth day, `day` less the age its seed
 // draws (`arrival_age`, `ECON-69`), and every adult the schooling its family was admitted with
-// (`ECON-35`); a child has none yet. A household with children has an adult: its composition
-// comes from `household_age_composition`. O(members), no allocation.
+// (`ECON-35`); a child has none yet and brings its earlier years' school days (`ECON-78`). A
+// household with children has an adult: its composition comes from `household_age_composition`. O(members), no allocation.
 fn assign_ages_and_schooling(
     household_id: usize,
     schooling: AdultSchooling,
@@ -69,6 +69,8 @@ fn assign_ages_and_schooling(
         if age_group == AGE_ADULT {
             agents.education[member] = schooling.tier(adults) as u8;
             adults += 1;
+        } else if age_group == AGE_CHILD {
+            agents.schooling[member] = arrival_school_days(age);
         }
         member = agents.next_household_member(member);
     }

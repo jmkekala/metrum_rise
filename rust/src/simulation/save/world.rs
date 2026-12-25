@@ -625,7 +625,9 @@ pub(super) fn save_world(
 // board and the queued job searches (`SIM-02-J`), for a game whose road components are of CCH
 // build `layout`, `None` while a road change waits for the next rebuild. The destination front's
 // entries are buffer 0 and the sweep's buffer 1, each kind in its own order: 0 the stores, else
-// the runtime id of the visited service its service stores sell (`ECON-67`).
+// the runtime id of the visited service its service stores sell (`ECON-67`), or `SCHOOL_KIND`.
+const SCHOOL_KIND: i64 = -1;
+
 pub(super) fn save_household_queue_state(
     tx: &Transaction,
     households: &HouseholdSystem,
@@ -636,6 +638,7 @@ pub(super) fn save_household_queue_state(
     let services = catalog.visited_services().iter();
     let kinds: Vec<_> = std::iter::once(0)
         .chain(services.map(|service| i64::from(service.resource)))
+        .chain([SCHOOL_KIND])
         .collect();
     let (sweep_handles, sweep_hour, sweep_next_chunk) = match &roll.sweep {
         Some(sweep) => (
@@ -846,7 +849,7 @@ pub(super) fn load_household_queue_state(
     let catalog = load_runtime_economy_catalog().map_err(SaveLoadError::custom)?;
     let services = catalog.visited_services();
     let mut buffers: [Vec<Vec<SavedDestination>>; 2] =
-        std::array::from_fn(|_| vec![Vec::new(); 1 + services.len()]);
+        std::array::from_fn(|_| vec![Vec::new(); 2 + services.len()]);
     let mut stmt = conn.prepare("SELECT buffer, kind, building_slot, building_generation, chunk_x, chunk_y, foot_count, foot_a, foot_b, car_count, car_a, car_b, parking_components FROM household_destinations ORDER BY buffer, kind, position")?;
     let mut rows = stmt.query([])?;
     let chunk = |value: i64| {
@@ -854,10 +857,12 @@ pub(super) fn load_household_queue_state(
     };
     while let Some(row) = rows.next()? {
         let invalid = || SaveLoadError::custom("invalid household destination buffer");
-        let kind = u16::try_from(row.get::<_, i64>(1)?).map_err(|_| invalid())?;
-        let position = match kind {
-            0 => 0,
-            _ => match services.iter().position(|service| service.resource == kind) {
+        let kind = row.get::<_, i64>(1)?;
+        let position = match u16::try_from(kind) {
+            Err(_) if kind == SCHOOL_KIND => 1 + services.len(),
+            Err(_) => return Err(invalid()),
+            Ok(0) => 0,
+            Ok(kind) => match services.iter().position(|service| service.resource == kind) {
                 Some(position) => 1 + position,
                 // A service the catalog no longer has residents visit.
                 None if catalog.resource_measure(kind).is_some() => continue,
@@ -1568,6 +1573,7 @@ pub(super) fn load_buildings(
             worker_count: i64_to_u32(row.get(9)?)?,
             // Counted once the agents are loaded.
             schooled_workers: [0; 2],
+            enrolled: 0,
             service_funding_override: row.get::<_, f32>(10)?.clamp(-1.0, 1.0),
             asset_id,
             revenue: row.get(11)?,

@@ -23,6 +23,7 @@ use std::time::Instant;
 mod lane_entry_audit;
 mod lot_slots;
 mod parked_tiers;
+mod school_walk;
 // The K22 commit breakdown reads the same waits around its commits (`TERRAIN-78` round R2b).
 pub(super) mod preemption;
 // Kept out of `populated_city.rs`, whose bytes are part of the snapshot fixture revision.
@@ -137,6 +138,7 @@ fn perf07_frame_budget() {
     let mut city = snapshot::load_snapshot(residents(), &cache_dir());
     let load_s = load.elapsed().as_secs_f64();
     let core = &mut city.core;
+    school_walk::stage_from_env(core);
     // The walked ways' memory (`PARK-40`): the entrance row's size and the way column's.
     let allocator = &core.allocator;
     eprintln!(

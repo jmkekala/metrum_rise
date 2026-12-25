@@ -19,21 +19,23 @@ signal follow_pressed
 signal building_pressed(building: Dictionary)
 
 const UIStyle = preload("res://scripts/ui/ui_style.gd")
+const Card = preload("res://scripts/ui/inspector_card.gd")
 const WindowResizeHandles = preload("res://scripts/ui/window_resize_handles.gd")
 
 const LAYOUT_ID := "agent_inspector"
 const TITLE_FONT_SIZE := 16
 const ROW_FONT_SIZE := 14
 const ROWS := [
-	"Mode", "State", "Speed", "Activity", "Age", "Home", "Work", "Destination", "Inside", "Lane",
+	"Mode", "State", "Speed", "Activity", "Age", "Schooling", "School", "Home", "Work", "Destination", "Inside", "Lane",
 	"Route", "Route end", "Last failure",
 ]
 ## Rows whose value is a link to the building.
-const LINK_ROWS := ["Home", "Work", "Destination"]
+const LINK_ROWS := ["School", "Home", "Work", "Destination"]
 
 var _title_label: Label
 var _follow_button: Button
 var _values := {}
+var _names := {}
 
 func _init() -> void:
 	title = "Agent Inspector"
@@ -89,6 +91,7 @@ func _ready() -> void:
 		UIStyle.set_font_size(name_label, ROW_FONT_SIZE)
 		name_label.add_theme_color_override("font_color", UIStyle.TEXT_DIM)
 		grid.add_child(name_label)
+		_names[row] = name_label
 		grid.add_child(_value_control(row))
 	WindowResizeHandles.install(self)
 
@@ -121,8 +124,15 @@ func show_agent(details: Dictionary) -> void:
 	# Vehicles and families still on their way in have no age (-1).
 	var age := int(details.get("age", -1))
 	_set_row("Age", "none" if age < 0 else str(age))
+	var education := int(details.get("education", -1))
+	_set_row("Schooling", "none" if education < 0 else Card.SCHOOLING[education])
 	for row in LINK_ROWS:
 		_set_link(row, details.get(row.to_lower(), {}))
+	# Only a pupil or student has a school, shown by its name.
+	var school: Dictionary = details.get("school", {})
+	_values["School"].text = String(school.get("name", ""))
+	_values["School"].visible = not school.is_empty()
+	_names["School"].visible = not school.is_empty()
 	_set_row("Inside", building_text(details.get("inside", {})))
 	var lane := int(details.get("lane", -1))
 	var edge := int(details.get("lane_edge", -1))
@@ -161,7 +171,7 @@ func title_text() -> String:
 func value_text(row: String) -> String:
 	return _values[row].text
 
-## The link button of `row` (`Home`, `Work` or `Destination`), for tests.
+## The link button of `row` (`School`, `Home`, `Work` or `Destination`), for tests.
 func link(row: String) -> LinkButton:
 	return _values[row]
 

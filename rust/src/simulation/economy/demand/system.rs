@@ -26,7 +26,9 @@ use crate::simulation::economy::definitions::{
 };
 use crate::simulation::economy::fiscal::CityFiscalPolicy;
 use crate::simulation::economy::hiring::{CensusKey, JobFunding};
-use crate::simulation::economy::households::{HouseholdExitPolicy, HouseholdSystem};
+use crate::simulation::economy::households::{
+    HouseholdExitPolicy, HouseholdSystem, LabourBySchooling,
+};
 use crate::simulation::economy::logistics::{ShipmentSystem, collect_connected_border_nodes};
 use crate::simulation::network::{TransitNetwork, graph::RegionGraph};
 use std::sync::Arc;
@@ -78,6 +80,9 @@ pub struct DemandSystem {
     pub(super) snapshot_sweep: DemandSnapshotSweep,
     // The live workforce each pass composes its snapshot with; storage only, not saved.
     pub(super) workforce_view: WorkforceView,
+    /// The latest planning pass's jobs and jobless by schooling, for the player only; counted at a
+    /// load, not saved.
+    pub(crate) labour_by_schooling: LabourBySchooling,
     // What a planning slot's setup slot counted and scanned for its plan (`SIM-02-K`); saved
     // between the two.
     pub(super) planning_setup: Option<super::setup::PlanningSetup>,
@@ -162,6 +167,7 @@ impl DemandSystem {
             last_building_action_diagnostics: BuildingActionDiagnosticsByUse::default(),
             snapshot_sweep: DemandSnapshotSweep::default(),
             workforce_view: WorkforceView::default(),
+            labour_by_schooling: LabourBySchooling::default(),
             planning_setup: None,
             workforce_reservations: super::workforce::WorkforceReservations::default(),
             construction_execution: super::execution::ConstructionExecution::default(),
@@ -462,6 +468,7 @@ impl DemandSystem {
                 None
             }
         };
+        self.labour_by_schooling = self.workforce_view.by_schooling();
         let mut snapshot = DailyDemandSnapshot::compose(
             &front.totals,
             &self.workforce_view,
@@ -693,6 +700,25 @@ impl DemandSystem {
         self.freight_border_nodes = borders;
     }
 
+    /// Counts [`Self::labour_by_schooling`] on a loaded city, apart from the planner's own
+    /// workforce, which a load leaves as it is. O((H + B)/p).
+    pub(crate) fn count_loaded_labour(
+        &mut self,
+        allocator: &BuildingAllocator,
+        households: &HouseholdSystem,
+        fiscal_policy: &CityFiscalPolicy,
+    ) {
+        let mut workforce = WorkforceView::default();
+        workforce.count_live(
+            allocator,
+            households,
+            &self.runtime_catalog,
+            &self.runtime_tuning,
+            fiscal_policy,
+        );
+        self.labour_by_schooling = workforce.by_schooling();
+    }
+
     /// Counts the live workforce as a planning pass does, for epochs opened without one.
     #[cfg(test)]
     pub(crate) fn count_workforce_for_test(
@@ -712,7 +738,8 @@ impl DemandSystem {
 
     /// The populated test cities' setup fill applies growth's staffing rule (`DEM-02-C`) to one
     /// round of factory `spawns`: each, in order, claims its profile's whole crew from the
-    /// workforce calendar of the standing city, and one whose crew cannot be claimed is dropped.
+    /// workforce calendar of the standing city, and one whose crew cannot be claimed whole is
+    /// dropped: the jobs an opening leaves open (`ECON-35`) would stand unreserved in the round.
     /// The calendar credits the placed homes with their applicants' adults, net of the store
     /// workers their shopping needs, and reserves the crews of the workplaces already placed.
     /// The fill completes every building at once, so construction hours do not count. Setup only:
@@ -755,7 +782,9 @@ impl DemandSystem {
         spawns.retain(|spawn| {
             super::spawn_need::candidate_economy_profile(allocator, catalog, &spawn.asset_id)
                 .is_none_or(|profile| {
-                    calendar.claim_by_hour(u64::MAX, profile.jobs_by_level(profile.worker_capacity))
+                    let crew = profile.worker_capacity;
+                    calendar.available_by_hour(u64::MAX, profile) >= crew
+                        && calendar.claim_by_hour(u64::MAX, profile.jobs_by_level(crew))
                 })
         });
     }

@@ -215,10 +215,12 @@ fn reference_violations(core: &SimCore, jobs: bool) -> (BTreeMap<&'static str, u
     let building_ref = |index: usize| index == usize::MAX || index < buildings;
     let mut homed = vec![0_u32; buildings];
     let mut workers = vec![0_u32; buildings];
+    let mut pupils = vec![0_u32; buildings];
     for i in 0..agents.len() {
         for (rule, index) in [
             ("agent_home", agents.home_building[i]),
             ("agent_work", agents.work_building[i]),
+            ("agent_school", agents.school_building[i]),
             ("agent_current", agents.current_building[i]),
             ("agent_target", agents.target_building[i]),
         ] {
@@ -227,6 +229,9 @@ fn reference_violations(core: &SimCore, jobs: bool) -> (BTreeMap<&'static str, u
             }
         }
         if let Some(count) = workers.get_mut(agents.work_building[i]) {
+            *count += 1;
+        }
+        if let Some(count) = pupils.get_mut(agents.school_building[i]) {
             *count += 1;
         }
         let household = agents.household_id[i];
@@ -350,6 +355,10 @@ fn reference_violations(core: &SimCore, jobs: bool) -> (BTreeMap<&'static str, u
                 "occupancy_capacity",
                 format!("building {index} homes {} of {capacity}", homed[index]),
             );
+        }
+        if building.enrolled != pupils[index] {
+            let detail = format!("building {index} enrolled {} pupils {}", building.enrolled, pupils[index]);
+            fail("enrolled", detail);
         }
         if jobs && building.worker_count != workers[index] {
             fail(

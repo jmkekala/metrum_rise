@@ -140,6 +140,16 @@ fn purchase_price(
     }
 }
 
+/// Daily wages of a crew of `workers` at the top of the band, each job at its level's factor
+/// (`ECON-35`).
+fn top_payroll(profile: &EconomyProfileRuntime, workers: u32) -> f64 {
+    let average = f64::from(profile.average_daily_wage());
+    if average <= 0.0 {
+        return 0.0;
+    }
+    profile.daily_payroll(workers) * f64::from(profile.wage_max_currency_per_day) / average
+}
+
 /// Daily money flows of one profile at its reference scale and full staffing.
 struct DailyBalance {
     revenue: f64,
@@ -172,9 +182,14 @@ impl DailyBalance {
             .sum();
         Self {
             revenue: revenue * scale,
-            wages: workers_per_unit_scale(profile)
-                * scale
-                * f64::from(profile.wage_max_currency_per_day),
+            // A hectare's workers may be a fraction; their jobs ask for no schooling.
+            wages: if profile_kind_uses_explicit_work_area(profile.kind) {
+                workers_per_unit_scale(profile)
+                    * scale
+                    * f64::from(profile.wage_max_currency_per_day)
+            } else {
+                top_payroll(profile, profile.worker_capacity)
+            },
             input_cost: input_cost * scale,
             service_cost: profile
                 .service_inputs
@@ -489,23 +504,26 @@ fn services_of_better_homes_rows_match_at_top_wage() {
     );
     let tax = f64::from(tuning.fiscal.commercial_property_tax_per_building_per_day);
     for (id, paper) in [
-        ("restaurant_small", [2023.0, 998.0, 315.0]),
-        ("clinic_small", [1020.0, 497.0, 61.0]),
+        // Before the shares of `ECON-35` (round AE-M1): 2,023 for the restaurant's whole crew,
+        // 1,020, 497 and 61 for the clinic, 2,670 for the home goods store's whole crew.
+        ("restaurant_small", [1994.5, 998.0, 315.0]),
+        ("clinic_small", [1640.0, 807.0, 161.0]),
         ("service_station", [1122.0, 548.0, 261.0]),
-        ("home_goods_store", [2670.0, 1322.0, 311.0]),
+        ("home_goods_store", [2640.0, 1322.0, 311.0]),
     ] {
         let profile = catalog.profile_for_id(id).unwrap();
         let full = DailyBalance::at_full_staffing(profile, &catalog, &tuning, 1.0);
         let crew = f64::from(profile.worker_capacity);
         for (workers, paper) in [crew, crew / 2.0, 1.0].into_iter().zip(paper) {
-            // Sales, wages and the service need all follow the funded crew.
+            // Sales and the service need follow the funded crew, wages its jobs by level.
             let share = workers / crew;
             let kwh = f64::from(profile.electricity_demand_kwh_per_day(0.0, share as f32, 0));
-            let margin = full.profit() * share - kwh * power - tax;
+            let wages = top_payroll(profile, workers as u32);
+            let margin = (full.profit() + full.wages) * share - wages - kwh * power - tax;
             println!(
                 "{id}, {workers} workers: sales {:.1} - wages {:.1} - services {:.1} - power {:.1} - property tax {tax:.1} = {margin:.1}/day",
                 full.revenue * share,
-                full.wages * share,
+                wages,
                 full.service_cost * share,
                 kwh * power,
             );

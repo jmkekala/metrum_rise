@@ -181,6 +181,10 @@ func _ready():
 		burial_notice.name = "BurialNotice"
 		burial_notice.simulation_node = simulation_node
 		add_child(burial_notice)
+		var schooling_notice := preload("res://scripts/ui/schooling_notice.gd").new()
+		schooling_notice.name = "SchoolingNotice"
+		schooling_notice.simulation_node = simulation_node
+		add_child(schooling_notice)
 
 	if has_node("../BuildingInspector"):
 		building_inspector = get_node("../BuildingInspector")

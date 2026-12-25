@@ -138,6 +138,45 @@ impl SimulationNode {
         }
     }
 
+    /// Returns the education page's figures (`ECON-78`): `school_places` and `pupils` of the
+    /// operating schools and the `school_age` children (7 to 17); `university_places`, `students`
+    /// and `university_refused`, yesterday's requests without a place; and by schooling, lowest
+    /// first (none, secondary, higher), the `adults` of working age, the `open_jobs` and the
+    /// `jobless` adults, the last two as the hour's demand pass counted them. O(residents +
+    /// schools), for a visible page only.
+    #[func]
+    pub fn get_education_overview(&self) -> VarDictionary {
+        let core = self.lock_core();
+        let page = core.households.education_overview(
+            &core.agents,
+            &core.allocator,
+            core.demand.runtime_catalog(),
+            core.time.day_index,
+        );
+        let labour = core.demand.labour_by_schooling;
+        let tiers = |counts: [u32; 3]| PackedInt64Array::from(counts.map(i64::from));
+        vdict! {
+            "school_places": i64::from(page.schools.places),
+            "pupils": i64::from(page.schools.enrolled),
+            "school_age": i64::from(page.population.school_age),
+            "university_places": i64::from(page.universities.places),
+            "students": i64::from(page.universities.enrolled),
+            "university_refused": i64::from(core.households.schooling.yesterday.university),
+            "adults": tiers(page.population.adults_by_schooling),
+            "open_jobs": tiers(labour.jobs),
+            "jobless": tiers(labour.jobless),
+        }
+    }
+
+    /// Yesterday's schooling the city warns of, as of the latest render snapshot (`ECON-78`):
+    /// `children` without a school place, 0 while a city without a school has fewer than a
+    /// hundred, and `jobs` whose schooling no adult without a job has. Never waits for the core.
+    #[func]
+    pub fn get_schooling_warnings(&self) -> VarDictionary {
+        let [children, jobs] = self.snapshot.read().unwrap().schooling_warnings;
+        vdict! { "children": i64::from(children), "jobs": i64::from(jobs) }
+    }
+
     /// Yesterday's dead the city warns of, as of the latest render snapshot: `no_grave`, buried
     /// outside the city because every grave was taken, and `not_fetched`, because no hearse brought
     /// them (`ECON-74`). Both 0 in a city without a cemetery. Never waits for the core.

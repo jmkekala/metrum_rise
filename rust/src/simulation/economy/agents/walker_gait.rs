@@ -6,11 +6,13 @@
 //! unchanged, and keep the simulation deterministic.
 //!
 //! The pace is simulation state: a walker on a foot lane or an access path moves at the mean
-//! walking speed times its pace ([`walker_speed`]). Trip planning keeps the mean. The side
+//! walking speed times its pace ([`walker_speed`]). Trip planning keeps the mean, but a
+//! pupil's departure for school reads its own (`ECON-78`). The side
 //! offset, size, stride and step beat are presentation only: the render snapshot draws a walker
-//! beside its lane's centre line at its size (a child's at a child's scale, from its age group),
+//! beside its lane's centre line at its size (a child's at a child's scale until it is 18),
 //! its legs keep its stride, and the simulation never reads them.
 
+use super::ages::{ADULT_AGE, age_on};
 use super::determinism::stable_unit_f32;
 use crate::config::AGENT_WALK_SPEED_MS;
 
@@ -72,13 +74,16 @@ pub(crate) fn walker_look(schedule_seed: u32) -> f32 {
     stable_unit_f32(u64::from(schedule_seed) ^ LOOK_SALT)
 }
 
-/// Whether a walker is drawn at a child's scale: a child of a household. The agents that carry
-/// `AGE_CHILD` only to stay out of employment (a stored car's delivery carrier, a drop-off's
-/// driver, a freight carrier) belong to no household and are drawn as adults should one ever
-/// walk. Presentation only.
+/// Whether a walker is drawn at a child's scale on `day`: a child of a household, born on
+/// `birth_day`, until it is 18. A student stays in the child group to 22 (`ECON-78`) and is drawn
+/// as an adult. The agents that carry `AGE_CHILD` only to stay out of employment (a stored car's
+/// delivery carrier, a drop-off's driver, a freight carrier) belong to no household and are drawn
+/// as adults should one ever walk. Presentation only.
 #[inline(always)]
-pub(crate) fn walker_is_child(age_group: u8, household_id: usize) -> bool {
-    age_group == super::AGE_CHILD && household_id != usize::MAX
+pub(crate) fn walker_is_child(age_group: u8, household_id: usize, birth_day: i32, day: u32) -> bool {
+    age_group == super::AGE_CHILD
+        && household_id != usize::MAX
+        && age_on(birth_day, day).is_none_or(|age| age < ADULT_AGE)
 }
 
 /// The walker's drawn size as a fraction of the model's: an adult's (or an elder's) in
@@ -199,12 +204,17 @@ mod tests {
 
     #[test]
     fn only_a_household_child_is_drawn_as_a_child() {
+        use super::super::ages::NO_BIRTH_DAY;
         use super::super::{AGE_ADULT, AGE_CHILD, AGE_ELDER};
-        assert!(walker_is_child(AGE_CHILD, 7));
+        assert!(walker_is_child(AGE_CHILD, 7, NO_BIRTH_DAY, 30));
         // The delivery carrier, the drop-off driver and freight carry `AGE_CHILD` with no
         // household (`PARK-34`).
-        assert!(!walker_is_child(AGE_CHILD, usize::MAX));
-        assert!(!walker_is_child(AGE_ADULT, 7));
-        assert!(!walker_is_child(AGE_ELDER, 7));
+        assert!(!walker_is_child(AGE_CHILD, usize::MAX, NO_BIRTH_DAY, 30));
+        assert!(!walker_is_child(AGE_ADULT, 7, 20, 30));
+        assert!(!walker_is_child(AGE_ELDER, 7, 20, 30));
+        // A pupil of 17, and students of 18 and 21 (`ECON-78`).
+        assert!(walker_is_child(AGE_CHILD, 7, 13, 30));
+        assert!(!walker_is_child(AGE_CHILD, 7, 12, 30));
+        assert!(!walker_is_child(AGE_CHILD, 7, 9, 30));
     }
 }

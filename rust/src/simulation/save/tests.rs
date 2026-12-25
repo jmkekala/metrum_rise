@@ -253,6 +253,7 @@ fn snapshot_test_building(
         occupancy: 2,
         worker_count: 0,
         schooled_workers: [0; 2],
+        enrolled: 0,
         service_funding_override: 0.65,
         asset_id: residential_asset,
         level: 1,
@@ -670,7 +671,8 @@ fn sqlite_round_trip_preserves_authoritative_state() {
     households.day_totals.coal_consumed_kg = 4.5;
     households.day_totals.unemployment_benefits = 3.25;
     households.day_totals.utility_providers = [0, 1, 2];
-    households.last_day_totals.private_payroll = 7.5;
+    // A sum of wages the default float parser reads as ...0317 (`SAVE-20`).
+    households.last_day_totals.private_payroll = 1427.5427415260315;
     // The six counts of lives the population page shows for yesterday (`ECON-69`).
     let lives = &mut households.last_day_totals;
     (lives.born, lives.died, lives.arrived) = (1, 2, 3);
@@ -730,6 +732,8 @@ fn sqlite_round_trip_preserves_authoritative_state() {
                 Vec::new(),
                 Vec::new(),
                 Vec::new(),
+                // The schools (`ECON-78`).
+                vec![(3, 1, 1, ([4, 0], 1), ([0, 0], 0), vec![])],
             ],
         )),
         sweep: Some(SavedDestinationSweep {
@@ -738,6 +742,7 @@ fn sqlite_round_trip_preserves_authoritative_state() {
             next_chunk: 300,
             entries: vec![
                 vec![(1, 0, -3, ([6, 0], 1), ([0, 0], 0), vec![6])],
+                Vec::new(),
                 Vec::new(),
                 Vec::new(),
                 Vec::new(),
@@ -856,6 +861,8 @@ fn sqlite_round_trip_preserves_authoritative_state() {
             pending_household_schooling: 0,
             freight_shipment_id: u64::MAX,
             work_building: usize::MAX,
+            school_building: usize::MAX,
+            school_asks: false,
             current_building: usize::MAX,
             target_building: 0,
             freight_target_border_node: u32::MAX,
@@ -913,6 +920,8 @@ fn sqlite_round_trip_preserves_authoritative_state() {
             pending_household_schooling: 0,
             freight_shipment_id: u64::MAX,
             work_building: usize::MAX,
+            school_building: usize::MAX,
+            school_asks: false,
             current_building: usize::MAX,
             target_building: usize::MAX,
             freight_target_border_node: u32::MAX,
@@ -1198,6 +1207,10 @@ fn sqlite_round_trip_preserves_authoritative_state() {
         );
     }
     let lives = &loaded.households.last_day_totals;
+    assert_eq!(
+        lives.private_payroll.to_bits(),
+        1427.5427415260315_f64.to_bits()
+    );
     assert_eq!((lives.born, lives.died, lives.arrived), (1, 2, 3));
     assert_eq!((lives.departed, lives.came_of_age, lives.retired), (4, 5, 6));
     assert_eq!(loaded.households.coal_inventory_kg, 11.0);
@@ -1888,6 +1901,7 @@ fn a_building_on_a_retired_zoning_lot_is_refused_by_name() {
         occupancy: 0,
         worker_count: 0,
         schooled_workers: [0; 2],
+        enrolled: 0,
         service_funding_override: -1.0,
         asset_id: residential_asset,
         level: 1,
@@ -2804,7 +2818,7 @@ fn footpath_widths_round_trip_in_the_current_format() {
     conn.execute_batch(SCHEMA).unwrap();
     let maps = build_snapshot_maps(&graph, &BuildingAllocator::new()).unwrap();
     let tx = conn.transaction().unwrap();
-    assert_eq!(SAVE_VERSION, 146);
+    assert_eq!(SAVE_VERSION, 147);
     tx.execute(
         "INSERT INTO save_meta VALUES (?1, 0, 'test')",
         [SAVE_VERSION],
@@ -2832,12 +2846,12 @@ fn the_destinations_of_each_visited_service_round_trip() {
     let entry = |building: u64| (building, 1, 2, ([3, 0], 1), ([4, 0], 1), vec![4]);
     let destinations = SavedDestinationRoll {
         current: [true, false],
-        front: Some((7, vec![vec![entry(1)], vec![entry(2), entry(3)], vec![entry(4)]])),
+        front: Some((7, vec![vec![entry(1)], vec![entry(2), entry(3)], vec![entry(4)], vec![entry(5)]])),
         sweep: Some(SavedDestinationSweep {
             building_handles: 5,
             hour: 8,
             next_chunk: 300,
-            entries: vec![Vec::new(), Vec::new(), vec![entry(4)]],
+            entries: vec![Vec::new(), Vec::new(), vec![entry(4)], vec![entry(5)]],
         }),
     };
     let mut households = HouseholdSystem::new();
@@ -2860,7 +2874,7 @@ fn the_destinations_of_each_visited_service_round_trip() {
     // `health_essentials`: a service, but no visited one.
     set_leisure(5);
     let front = load().unwrap().front.unwrap().1;
-    assert_eq!(front, [vec![entry(1)], vec![entry(2), entry(3)], Vec::new()]);
+    assert_eq!(front, [vec![entry(1)], vec![entry(2), entry(3)], Vec::new(), vec![entry(5)]]);
     set_leisure(25);
     assert!(load().is_err());
 }

@@ -4,7 +4,10 @@
 
 use super::*;
 use crate::assets::scanner::PackStamp;
-use crate::simulation::economy::households::household_ages;
+use crate::nodes::sim::render::agent_inspection::building_name;
+use crate::simulation::economy::households::{
+    filled_jobs_by_level, household_ages, school_has_staff,
+};
 
 // Households a home's inspector lists with their members' ages.
 const INSPECTED_HOUSEHOLDS: usize = 12;
@@ -184,13 +187,16 @@ impl SimulationNode {
     /// Keys: `asset_id`, `zone_type`, `level`, `occupancy`, `worker_count`,
     /// `worker_capacity`, compact business summary fields, `budget_distress`,
     /// `economy_broken`, `broken`, `pending_redevelopment`, `rezone_grace_days`,
+    /// of a school its `school_places`, `pupils`, `is_university`, `school_understaffed` (its day
+    /// does not count) and `daily_wages`, of a workplace with jobs of several levels
+    /// `job_levels` and `job_levels_filled` (none, secondary, higher),
     /// `economy_profile`, `center_x`, `center_z`, residential/farm household aggregates,
     /// extractor reserve fields, `footprint` (the building's outline as world points just above
     /// its base, the bulldoze highlight's), and `inventory` (Array of `{name, amount}`
     /// Dictionaries).
     #[func]
     pub fn get_building_info_at(&self, world_x: f32, world_z: f32) -> VarDictionary {
-        use crate::simulation::economy::definitions::EconomyProfileRuntimeKind;
+        use crate::simulation::economy::definitions::{EconomyProfileRuntimeKind, EducationTier};
         use crate::simulation::economy::households::{
             REPLENISHMENT_COOLDOWN, REPLENISHMENT_FAILED_TERMINAL, REPLENISHMENT_FULFILLED,
             REPLENISHMENT_NEEDS, REPLENISHMENT_SHOPPING_RETURNING, REPLENISHMENT_SHOPPING_TO_STORE,
@@ -285,12 +291,7 @@ impl SimulationNode {
             );
             dict.set("footprint", footprint);
         }
-        let asset_display_name = core
-            .allocator
-            .registry
-            .get(&b.asset_id)
-            .map(|entry| entry.manifest.display_name.as_str())
-            .unwrap_or(b.asset_id.as_str());
+        let asset_display_name = building_name(&core, &b.asset_id);
         dict.set("asset_display_name", GString::from(asset_display_name));
         dict.set("zone_type", GString::from(zone_type_str));
         dict.set("level", b.level as i32);
@@ -491,6 +492,15 @@ impl SimulationNode {
             dict.set("hearses_out", out as i64);
             dict.set("bodies_waiting", (yard.open_fetches() - out) as i64);
         }
+        // A school's pupils, staff rule and the daily wages of its present workers (`ECON-78`).
+        let school_staffed = school_has_staff(catalog, b);
+        if let Some((profile, school)) = profile.and_then(|p| Some((p, p.school.as_ref()?))) {
+            dict.set("school_places", i64::from(school.places));
+            dict.set("pupils", i64::from(b.enrolled));
+            dict.set("is_university", school.gives == EducationTier::Higher);
+            dict.set("school_understaffed", school_staffed == Some(false));
+            dict.set("daily_wages", profile.wages_of(b.workers_by_level()));
+        }
         dict.set("worker_count", b.worker_count as i32);
         dict.set("worker_capacity", worker_capacity as i32);
         dict.set("operating_budget", b.operating_budget as f64);
@@ -511,6 +521,8 @@ impl SimulationNode {
                 "Under construction"
             } else if b.budget_distress || b.operating_budget < 0.0 {
                 "Distressed"
+            } else if let Some(staffed) = school_staffed {
+                if staffed { "Open" } else { "Too few staff" }
             } else if factors.active_worker_capacity > 0 && factors.effective_workers == 0 {
                 "No workers"
             } else if factors.input_factor < 0.5 {
@@ -532,12 +544,24 @@ impl SimulationNode {
             dict.set("business_status", GString::from(business_status));
             dict.set("business_profit_today", profit_today as f64);
             dict.set("business_profit_yesterday", b.last_day_profit as f64);
-            // A plant staffed by load shows the positions the last census funded.
-            let open_positions = if profile.full_crew_residents.is_some() {
-                factors.active_worker_capacity.min(b.funded_job_capacity)
+            // A plant staffed by load, a school and a workplace with jobs of several levels show
+            // the positions the last census funded.
+            let funded = factors.active_worker_capacity.min(b.funded_job_capacity);
+            let job_levels = filled_jobs_by_level(b, profile, funded);
+            let open_positions = if profile.full_crew_residents.is_some()
+                || profile.school.is_some()
+                || job_levels.is_some()
+            {
+                funded
             } else {
                 factors.active_worker_capacity
             };
+            // Workers and jobs of each level, lowest first (`ECON-35`).
+            if let Some(levels) = job_levels {
+                let (filled, jobs) = (levels.map(|l| l[0] as i32), levels.map(|l| l[1] as i32));
+                dict.set("job_levels_filled", PackedInt32Array::from(filled));
+                dict.set("job_levels", PackedInt32Array::from(jobs));
+            }
             dict.set("business_active_worker_capacity", open_positions as i32);
             dict.set(
                 "business_production_ratio",

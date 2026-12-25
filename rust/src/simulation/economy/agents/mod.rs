@@ -116,6 +116,8 @@ pub const ACTIVITY_HOME: u8 = 0;
 pub const ACTIVITY_WORK: u8 = 1;
 /// Agent owns a shopping trip (through home delivery acknowledgement) or another visit.
 pub const ACTIVITY_SHOPPING: u8 = 2;
+/// Pupil or student is at its school or travelling there (`ECON-78`).
+pub const ACTIVITY_SCHOOL: u8 = 3;
 
 /// Agent is inside a building and hidden until the next trip trigger fires.
 pub const TRANSIT_IN_BUILDING: u8 = 0;

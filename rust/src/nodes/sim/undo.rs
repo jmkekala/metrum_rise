@@ -645,6 +645,7 @@ impl SimCore {
     ) -> bool {
         agents.home_building[idx] == building_idx
             || agents.work_building[idx] == building_idx
+            || agents.school_building[idx] == building_idx
             || agents.current_building[idx] == building_idx
             || agents.target_building[idx] == building_idx
             || agents.planned_target_building[idx] == building_idx
@@ -1499,7 +1500,17 @@ impl SimCore {
             self.agents.agents.push(moved);
             self.agents.agents.replace(carrier_idx, carrier);
         }
+        let mut rejoined: Vec<usize> =
+            undo.agents.iter().map(|(_, agent)| agent.household_id).collect();
+        rejoined.sort_unstable();
+        rejoined.dedup();
         for (agent_idx, mut agent) in undo.agents {
+            // A pupil of the removed school who came of age since stays an adult (`ECON-78`).
+            if agent.school_building == building_idx
+                && self.agents.age_group[agent_idx] != agent.age_group
+            {
+                continue;
+            }
             agent.parking_trip.prepare_route_buffer(&mut agent.current_path);
             self.agents.agents.replace(agent_idx, agent);
             // A restored row may stand where its leg ends with no step to note it (`PERF-40`).
@@ -1510,8 +1521,13 @@ impl SimCore {
         self.agents.recount_combinations();
         self.agents.rebuild_parking_work();
         self.agents.invalidate_lane_bucket_snapshot();
+        // A pupil may have found another school since the removal (`ECON-78`).
+        self.allocator.count_pupils(&self.agents);
 
         self.households.restore_building_undo(undo.households);
+        // Its staff have their jobs back, whose households the removal counted them out of
+        // (`ECON-79`).
+        self.households.recount_jobs(&rejoined, &self.agents);
         let restored_shipments = self.logistics.restore_building_undo(undo.logistics);
         for (shipment_id, handle) in restored_carriers {
             self.logistics.rebind_carrier(shipment_id, handle);

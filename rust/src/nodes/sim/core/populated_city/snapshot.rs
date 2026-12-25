@@ -869,6 +869,8 @@ fn first_movement_difference(
             || a.current_path[index] != b.current_path[index]
             || a.activity[index] != b.activity[index]
             || a.work_building[index] != b.work_building[index]
+            || a.school_building[index] != b.school_building[index]
+            || a.school_asks[index] != b.school_asks[index]
             || a.current_building[index] != b.current_building[index]
             || a.target_building[index] != b.target_building[index]
             || a.planned_target_building[index] != b.planned_target_building[index]

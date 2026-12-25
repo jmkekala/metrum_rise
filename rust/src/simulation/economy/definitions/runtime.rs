@@ -425,8 +425,30 @@ pub(crate) enum EconomyProfileRuntimeKind {
     UtilityProcessor,
     /// City cemetery or churchyard (`ECON-74`): jobs and electricity, nothing bought or sold.
     Cemetery,
+    /// City school or university (`ECON-78`): jobs for its pupils and electricity.
+    School,
     /// Authored profile kind that the live starter runtime does not execute yet.
     Unsupported,
+}
+
+/// Pupils a member of a school's staff is funded for.
+const PUPILS_PER_WORKER: u32 = 10;
+
+/// What a school profile states (`ECON-78`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct SchoolProfile {
+    /// Pupils it has room for.
+    pub places: u32,
+    /// Schooling it gives, secondary or higher.
+    pub gives: EducationTier,
+}
+
+impl SchoolProfile {
+    /// Jobs funded for `enrolled` pupils: one per ten, rounded up; the caller keeps them within
+    /// the profile's workers. O(1).
+    pub(crate) fn positions(&self, enrolled: u32) -> u32 {
+        enrolled.div_ceil(PUPILS_PER_WORKER)
+    }
 }
 
 /// Daily electricity coefficients; operating load is per hectare for field/mine profiles.
@@ -510,6 +532,9 @@ pub(crate) struct EconomyProfileRuntime {
     /// Residents a full crew of a water or sewage plant serves; its positions follow the
     /// residents it serves (`ECON-44`). `None` opens every position at any load.
     pub full_crew_residents: Option<u32>,
+    /// A school's places and what it gives (`ECON-78`): `Some` for the kind
+    /// [`EconomyProfileRuntimeKind::School`] and for no other.
+    pub school: Option<SchoolProfile>,
     /// Compiled typed input ports used by the live runtime.
     pub inputs: Vec<RuntimeResourcePort>,
     /// Compiled typed output ports used by the live runtime.

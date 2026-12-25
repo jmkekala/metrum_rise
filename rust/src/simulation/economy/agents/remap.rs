@@ -83,6 +83,7 @@ impl AgentSystem {
             for column in [
                 &mut agents.home_building,
                 &mut agents.work_building,
+                &mut agents.school_building,
                 &mut agents.current_building,
                 &mut agents.target_building,
                 &mut agents.planned_target_building,
@@ -91,7 +92,7 @@ impl AgentSystem {
                 &mut agents.cached_schedule_work_building,
             ] {
                 // A swap removal moves exactly one ID. Compare it directly instead of hashing
-                // eight mostly unchanged references per agent. Columns are independent and
+                // nine mostly unchanged references per agent. Columns are independent and
                 // retain simultaneous-map semantics, including cycles in larger remaps.
                 if mapping.len() == 1 {
                     let (&old, &new) = mapping.iter().next().unwrap();
@@ -118,6 +119,7 @@ impl AgentSystem {
         for column in [
             &mut agents.home_building,
             &mut agents.work_building,
+            &mut agents.school_building,
             &mut agents.current_building,
             &mut agents.target_building,
             &mut agents.planned_target_building,

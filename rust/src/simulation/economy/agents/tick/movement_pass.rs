@@ -64,6 +64,10 @@ impl AgentSystem {
 
         let mut slices = MovementSlices::new(&mut self.agents);
         slices.parking = parking;
+        #[cfg(test)]
+        {
+            slices.pupils_stay_home = self.pupils_stay_home;
+        }
         slices.parking_quotes = Some(&self.parking_work.quotes);
         slices.kerb_lines = &self.parking_work.kerb_lines;
         slices.exit_holds = &self.parking_work.exit_holds;

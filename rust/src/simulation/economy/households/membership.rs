@@ -124,6 +124,30 @@ impl HouseholdSystem {
         }
     }
 
+    /// Counts the adults with a job and the schooled ones without of each of `household_ids` from
+    /// its members, whose rows an undo has put back (`ECON-79`). O(members).
+    pub(crate) fn recount_jobs(&mut self, household_ids: &[usize], agents: &AgentSystem) {
+        for &household_id in household_ids {
+            let Some(household) = self.households.get_mut(household_id) else {
+                continue;
+            };
+            household.employed_adults = 0;
+            household.unemployed_schooled = [0; 2];
+            for member in agents.household_members(household_id) {
+                if !age_group_can_work(agents.age_group[member]) {
+                    continue;
+                }
+                if agents.work_building[member] != usize::MAX {
+                    household.employed_adults = household.employed_adults.saturating_add(1);
+                } else if let Some(schooled) =
+                    usize::from(agents.education[member]).checked_sub(1)
+                {
+                    household.unemployed_schooled[schooled] += 1;
+                }
+            }
+        }
+    }
+
     /// Every household's phase recount at once, in household order.
     #[cfg(test)]
     pub(crate) fn recount_every_household(

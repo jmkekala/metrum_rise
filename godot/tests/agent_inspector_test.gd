@@ -145,6 +145,9 @@ func _run() -> void:
 	_expect(int(details.get("age", 0)) == -1 and panel.value_text("Age") == "none", "a car has no age: %s" % details.get("age"))
 	panel.show_agent(details.merged({"age": 41}, true))
 	_expect(panel.value_text("Age") == "41", "a resident's age must show in years")
+	_expect(int(details.get("education", 0)) == -1 and panel.value_text("Schooling") == "none" and not panel.link("School").visible, "a car has no schooling: %s" % details.get("education"))
+	panel.show_agent(details.merged({"age": 19, "education": 1, "school": {"id": 3, "name": "Town University"}}, true))
+	_expect(panel.value_text("Schooling") == "Secondary" and panel.link("School").visible and panel.value_text("School") == "Town University", "a student's schooling and school must show")
 	# The route rows fill at the first panel refresh after a route rebuild the core answered (`DEBUG-08`).
 	_expect(await _eventually(func() -> bool: return panel.value_text("Route end").begins_with("path ends at node")), "the panel must say where the route ends: %s" % panel.value_text("Route end"))
 	_expect(details.get("last_failure", null) == "" and panel.value_text("Last failure") == "none", "a car that has not failed must show no failure: %s" % details.get("last_failure"))

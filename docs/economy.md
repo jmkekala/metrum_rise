@@ -115,7 +115,7 @@ it runs in steps over the second half, and it publishes at the next hour's first
 before this pass, copying funded jobs and activity onto the buildings. Every reader that hour
 sees that census; its copy is 31–60 minutes old when it publishes. Membership is a maintained
 list of each household's members (`SIM-02-I`): each household recounts its members, car access, stock days, employed adults and expected wages at its own
-hourly phase, a job change also updates the household's employed adults at once, and
+hourly phase, a job change or a workplace's removal (`ECON-79`) also updates the household's employed adults at once, and
 buildings' worker counts follow every job change.
 
 Hourly phases (`nodes/sim/core/entity_phases.rs`): a building sets its activity floor from the
@@ -172,6 +172,8 @@ Work and freight timing are authored as minute windows in
   buffer.
 - `three_shift_work` (industry, farms, mines, utilities): three arrival and departure windows,
   10-minute buffer.
+- `school_day` (pupils and students, [schools](#schools-econ-78)): arrive 08:05–08:55, leave
+  14:00–15:00, 5-minute buffer.
 - Freight profiles `always_open`, `daytime_receive` and `early_morning_preferred` are soft
   preferences: deliveries outside the window pay a cost multiplier (1.10 and 1.05) and an ETA
   penalty.
@@ -342,6 +344,7 @@ Vehicle volume is not modeled.
 | `extractor` | Player-drawn extraction area over a finite deposit (coal mine, peat field) |
 | `utility_producer`, `utility_processor` | Power, water and sewage providers |
 | `cemetery` | Jobs and electricity of a cemetery or churchyard; no inputs, outputs or sales (`ECON-74`) |
+| `school` | Places, jobs and electricity of a school; no inputs, outputs or sales (`ECON-78`) |
 | `demand_sink` | Household consumption profiles; not bound to assets |
 | `unsupported` | Electricity fallback for occupied buildings without a recipe |
 
@@ -378,9 +381,9 @@ At full operation, before staffing, input, stock, deposit and customer limits:
 | `office_small` | 20 | — | 125 service (business services) | 40 |
 | `components_factory_basic` | 16 | 130 kg metals + 80 kg steel + 1 kg machinery | 180 kg components | 24 |
 
-Wages are authored ranges (80–100 for most industry and retail, 50–70 barber, 70–95 pharmacy,
-100–130 power plants, 90–110 water, 160–200 office, 70–95 restaurant, 160–200 clinic, 80–100 service station and home
-goods store). Each processor, store and service store but
+Wages are authored ranges for a job without schooling (80–100 everywhere but 50–70 barber and 70–95
+pharmacy and restaurant); a job that asks for schooling pays its [level's factor](#job-levels-econ-35)
+of that, and that section's table has each profile's shares. Each processor, store and service store but
 the office also buys [business services](#business-services-econ-41) (`ECON-41`), 0.25 a worker a
 day. The two water plants' workers are their full crews; they open
 positions [by load](#utility-service-layer). Household demand sinks: 1 kg supplies, 0.10 personal-service
@@ -1251,21 +1254,23 @@ days (rounds AE-A1 to AE-A3b); new families still come from the border.
   household's youngest adult, so that adult was 18 or older at the birth and lives until the child
   is grown. The death age is 70 to 90, from the same seed (`death_age`), not saved.
 - **Saved** (format 145): the agent columns `birth_day`, `education`, `schooling` and `job_level`,
-  7 bytes a person (`education` and `job_level` are [job levels](#job-levels-econ-35), `schooling` is
-  still zero); `household_member_requests`, the queues of deaths and of
+  7 bytes a person (`education` and `job_level` are [job levels](#job-levels-econ-35), `schooling`
+  the [school days](#schools-econ-78)); `household_member_requests`, the queues of deaths and of
   grown children moving out as agent handles, in order; and the day totals' counts of lives.
 - **As built (round AE-A2): the daily phase.** After its wage, a resident with a birth day has its
   age compared once (`HouseholdSystem::age_resident`), O(1), O(members) on a change:
   - a child of 18 becomes an adult: its household is recounted and its car's custody republished, so
-    the new adult may drive; its next hourly phase looks for work;
+    the new adult may drive; its next hourly phase looks for work. Its schooling is what it earned
+    at school; a [university student](#schools-econ-78) stays in the child group until 22;
   - an adult of 65 has its last wage, loses its job, then becomes an elder, and its household is
     recounted. The job goes first because the workplace's and the household's counts follow workers
     of working age only. One inside its workplace goes home as any worker whose job ends there; one
     held to shop on its way home still shops (`ECON-38`). The pension starts at the household's next
     daily phase;
   - an elder at its death age joins the `deaths` queue, once. Its household's children of 18 come of
-    age first, whatever the order of the phases: an adult who arrived with a child 52 years younger
-    may die on the child's eighteenth birthday, and no household is ever left with children only.
+    age first, whatever the order of the phases (students go on while another adult stays): an
+    adult who arrived with a child 52 years younger may die on the child's eighteenth birthday, and
+    no household is ever left with children only.
 - **Death.** The queue is served with the departures, in the hour's removal window, two residents a
   slot (19,968 a day). One in a trip, held for one, shopping, or out with the household car goes back
   to the tail; one idle at home, or with no home and in no trip, dies: it leaves the city's records,
@@ -1465,6 +1470,135 @@ Two profiles are shipped, both on the `daytime_work` schedule at wages of 80 to 
   yesterday). A hearse is a saved agent, its check a saved event. A city without a cemetery runs as
   before.
 
+### Schools (`ECON-78`)
+
+A school the city builds takes children from their homes' neighbourhood, and its pupils decide its
+jobs. As built in rounds AE-S1a (places, enrolment, jobs and wages), AE-S1b (the school day, the
+schooling earned, the university), AE-S2 (the walk to school) and AE-V1b (what the player sees).
+
+- **The walk to school.** Every pupil and student walks to its school and home every day, however
+  far, whatever car the household has, and every one is shown. The scheduler that sends adults to
+  work sends them (`maybe_schedule_work_trip`): only the destination and the work profile differ,
+  `school_day`: arrive 08:05–08:55, leave 14:00–15:00, each at its own stable minute, 5-minute
+  buffer, so that they are there from 08:00 to 09:00. A pupil leaves by its own walking pace, up to 18 % off the mean one a worker's departure
+  is estimated at (`seconds_at_own_pace`, round AE-S2b). A student of 18 or more is drawn as an
+  adult, though it stays in the child group. A catalog with a school and without that profile fails to load.
+- **What ends the walk or the day.** Coming of age, a move, a household that leaves, a death and a
+  demolished school take the paths a released worker takes (`leave_day_place`): who is inside goes
+  home by the scheduler, who is on the road walks home from the end of its lane.
+- **Schooling does not read the walk**: a pupil that is late has its school day.
+- **Cost of the walk.** O(1) a child at its schedule check, no scan and no new saved column. A city
+  without a school reads one column more (`school_building`) for a child, in the branch that already
+  reads an adult's work; the 84 save tables of the 10,000 city after 14 days are those of round
+  AE-S1b.
+- **Measured** (2026-12-25) in a test town with a school and a university, 30 days: 1,859 walks of
+  178 minutes on average and 356 at most, all home the same day. All 1,721 walks from a place and home
+  held since midnight arrived within 08:00–09:00. In the 10,000 city with a place for every child
+  93.9 % of 1,985 did (about 80 % with a worker's departure, 87.6 % with the window 08:00–09:00 and a
+  1-minute buffer); the aim of 95 % is missed there by 1.1 points, and 36 pupils came after 09:10. The
+  walk estimate counts each street from node to node and not the way over the crossings, 4 to 5
+  minutes of a walk of two hours and more of a longer one, and one walk of twenty stands 7 minutes or
+  more on the way. Who gets a place or moves in the morning leaves at once and is late, as a new
+  worker is.
+
+| Profile | Name | Gives | Places | Workers | Jobs asking higher / secondary / none | Electricity, idle + operating kWh a day |
+| --- | --- | --- | ---: | ---: | --- | ---: |
+| `school_town` | School | `secondary` | 150 | 15 | 50 / 40 / 10 % | 5 + 30 |
+| `university` | University | `higher` | 520 | 52 | 60 / 30 / 10 % | 20 + 100 |
+
+Both work the `daytime_work` schedule at basic wages of 80 to 100 a day, a schooled job at its
+[level's wage](#job-levels-econ-35).
+
+- **A school** is a city service the player places, with `service_class = "education"` and a profile
+  of the kind `school`. One function (`school_rule`) refuses either without the other at export, in
+  `metrum-asset check` and at placement. Its profile states `places`, what it `gives` (`secondary`
+  or `higher`), jobs, wages, `job_shares` and electricity; one without places, a gift or jobs, or
+  with inputs, outputs, sales or a utility, fails the catalog's load, and so do `places` or `gives`
+  on another kind. The city pays it as it pays a utility: wages, water, sewage and electricity from
+  the treasury, no property tax, no bankruptcy.
+- **A child's place** (`households/enrolment.rs`). At its own daily phase, before its age is
+  applied, a child of 7 to 17 without a school asks for one. It gets a place at the school giving
+  `secondary` with a free one that is the quickest on foot from its home, ties to the lower building index,
+  without a distance limit. The schools are one more kind of the hour's destination front, scanned
+  as the shops are (`scan_quickest`, exact stop bound). When every place is taken, the request ends
+  in O(1) and the child asks again the next day. A new school is seen from the next hourly sweep
+  on; a place freed within a slot is given from the next slot on.
+- **The school day** (`attend_school`). At its daily phase, before it may ask for a school, a pupil
+  gains one school day (`schooling`, a byte of its saved record) when its school operates with at
+  least half the workers its enrolment funds: `2 × workers ≥ min(ceil(enrolled / 10), its workers)`.
+  A day at an understaffed school does not count. The days stay with a child whose school goes. A
+  child that moves into the city brings `max(0, age − 7)` of them, at most 11, set where its age is
+  drawn; one born here starts at none.
+- **Leaving school.** On the day it turns 18, that day's school day counted, a child with 9 or more
+  has secondary schooling (`education`), any other none; the days and the place are cleared.
+- **The university.** Who finishes school asks on that day, once, for a place at a university (a
+  profile that gives `higher`), by the scan above. Without a place, or without a home, it is an
+  adult from that day and never asks again; nobody who arrives as an adult studies. With one it is a
+  student: it stays in the child group until 22, so its household feeds it and draws child support
+  for it as for a child, and it does not work, drive, shop, have children or move out. Its days
+  count by the same rule from 0. At 22 it becomes an adult with higher education if it has 3 or
+  more, else with secondary schooling. When its university goes it becomes an adult at its next daily
+  phase with what its days have earned by the same rule.
+- **A student whose last parent dies.** An elder's end makes adults of its household's children of
+  18 and more ([ages](#ages-econ-69)). While another adult, or an elder with days to live, stays,
+  students go on, and a child who may finish school that day waits for its own phase. Without one
+  they are adults at once with what they have, so no home is ever children only.
+- **It keeps the place** until it is 18 (a student 22), leaves the city, dies or the school goes
+  (`AgentSystem::school_building`, kept through building removal as `work_building` is). When its
+  home changes it asks anew (`school_asks`) and keeps its old place meanwhile: it moves to a
+  quicker school with a free place, goes on asking while a quicker one is full, and stops when its
+  own is the quickest. A student does the same among universities.
+- **Its jobs follow its pupils**: `ceil(enrolled / 10)`, at most its workers, split by the job-level
+  rule and read by the hourly census as a water plant's load is (`ServiceFunding::Positions`).
+  Without pupils it has no jobs and costs its idle electricity. It serves households in the order
+  in which adults choose jobs. A school with more staff than funded jobs lets workers go as a
+  service store does.
+- **The enrolled number** (`Building::enrolled`) changes only where an agent's school does, and is
+  counted from the agents after a load and after an undone demolition, since a pupil may have
+  found another school in between; one who came of age in between stays an adult. O(1) a change.
+- **Cost.** O(1) a resident a day; a slot with a request sums the free places once, O(schools), and
+  each request with a free place in the city is one ring scan. No city scan, no allocation in the
+  loop. The loop is serial, as the residents' day is.
+- **What the player sees** (round AE-V1b, 2026-12-25). Rust gives the numbers.
+  - *A school's inspector* (`get_building_info_at`, O(1)), tab People: "Pupils: 132 of 150 places"
+    ("Students" at a university) and "Wages: $1,312 a day", those of its present workers at their
+    levels. The workers tile counts its funded jobs; its electricity is the Power tab, as a
+    utility's. "Too few staff: today does not count" stands above while the half-staff rule fails.
+    No stock, sales or profit.
+  - *A workplace with jobs of more than one level* (`filled_jobs_by_level`), tab People, highest
+    first: "University jobs: 1 of 2 filled", "School jobs: 3 of 4 filled", "Other jobs: 10 of 12
+    filled", of its funded jobs; a level without jobs has no row.
+  - *A person's inspector*: "Schooling: No schooling", "Secondary" or "University", and the name of
+    a pupil's or student's school, a link to it.
+  - *Education page* of the Economy Overview (`get_education_overview`): school places, children of
+    7 to 17 and pupils; university places, students and yesterday's requests that got no place (such
+    a person is an adult from that day, so nobody waits for one); adults of working age, open jobs
+    and adults without a job by schooling. The residents are counted in the population page's own
+    pass, for the visible page only; the places are summed over the hour's schools; jobs and jobless
+    are the latest planning pass's count (`DemandSystem::labour_by_schooling`).
+  - *Two warnings* on the HUD's yellow plates (`schooling_notice.gd`, with the burial notice on
+    `daily_notice.gd`), standing for the day after: "N children have no school place. Build a
+    school.", the children who asked yesterday and got none, only where a school operates or from
+    100 of them on; and "N jobs need schooling that no jobless adult has.", the open jobs above the
+    lowest level left when every adult without a job takes the highest it may hold (`fill_jobs`), at
+    the day's last planning pass. O(1) a request, O(schools) at the day's close
+    (`households/schooling.rs`).
+  - *Not saved*: a load counts the children without a place and the jobs as they stand, which hold
+    until the first whole day closes. The refused university requests start at none.
+- **Saved** (format 147): `school_building` and `school_asks` of each agent, and the schools and
+  universities of the destination front as kind −1 of `household_destinations`. A city without a
+  school builds nothing for them. Its children who came with nine days or more still have secondary
+  schooling at 18: 156 residents after 14 days of the 10,000 city, where `schooling` and `education`
+  of the residents' table are the only cells that differ from round AE-S1a's; the other 83 tables
+  are the same.
+- **Measured** (round AE-S1b), a town of 1,600 residents in 834 homes after 90 days, with one school
+  and one university of the shipped profiles, against the same town without them. Adults by schooling
+  none / secondary / higher: 291 / 68 / 551 against 911 / 47 / 13. The school is full (149 or 150
+  pupils), the university has 59 students. Over the last 30 days the city pays 2,923 a day in
+  wages for the two, child support is 9,683 a day against 8,686, and the treasury gains 2,999 a day
+  against 8,393. Homes without food: 3.5 against 5.3. A university with free places takes nearly
+  everyone who finishes school, so the town ends with few adults of secondary schooling.
+
 ### Agents supply labor
 
 Working-age adults without a job accept any reachable funded offer, regardless of savings. This
@@ -1592,8 +1726,27 @@ locked again.
 
 A workplace may have jobs of three levels, and the job decides the pay. A person has a schooling
 tier, `EducationTier`: `None`, `Secondary` or `Higher` (0, 1, 2), and may hold any job at or below
-it. As built (rounds AE-T1a and AE-T1b, 2026-12-25); every shipped profile still has jobs without
-schooling only (a catalog test pins it), so no town changes yet.
+it. As built (rounds AE-T1a and AE-T1b, 2026-12-25); the shipped workplaces state their shares since
+round AE-M1 (2026-12-25), the utilities' lowered in round AE-M2.
+
+**The shipped shares**, pinned by `shipped_job_shares_and_wage_bands_match_the_table`:
+
+| Profile | Jobs asking higher / secondary / none, % | Wage band |
+| --- | --- | --- |
+| food processor, grocery, machinery factory, sawmill, furniture factory, home goods store | 0 / 20 / 80 | 80–100 |
+| restaurant | 0 / 20 / 80 | 70–95 |
+| steel mill, components factory, pulp mill | 10 / 40 / 50 | 80–100 (110–140 before) |
+| electronics plant, paper mill | 30 / 40 / 30 | 80–100 (160–200 before) |
+| power plant, peat power plant | 0 / 20 / 80 (10 / 60 / 30 in AE-M1) | 80–100 (100–130 before) |
+| water plant, wastewater plant | 0 / 20 / 80 (10 / 60 / 30 in AE-M1) | 80–100 (90–110 before) |
+| pharmacy | 40 / 40 / 20 | 70–95 |
+| clinic | 40 / 50 / 10 | 80–100 (160–200 before) |
+| office | 50 / 50 / 0 | 80–100 (160–200 before) |
+| school | 50 / 40 / 10 | 80–100 |
+| university | 60 / 30 / 10 | 80–100 |
+| farm, mine, peat field, barber, kiosk, gas station, service station, churchyard, cemetery | 0 / 0 / 100 | barber 50–70, others 80–100 |
+
+On the 80–100 band a job pays 90, 117 or 180 a day, at the pharmacy 82.5, 107.25 or 165.
 
 **The jobs.** A profile's optional key `job_shares = { higher = 30, secondary = 40 }` gives whole
 percents; their sum is at most 100, absent means none, and an unknown key fails the load. With `F`
@@ -1665,18 +1818,65 @@ each adult takes the highest job left at or below it.
   admits families with a higher-schooled adult and refuses the others.
 - *Housing need* walks the arrivals until they fill what is open. Its bound follows the levels:
   1,392 open jobs at 70 / 25 / 5 give at most 14,060 offers, where the jobs alone gave 5,568. The
-  walk runs in the residential planning slot. With shipped data nothing changes; its time with mixed
-  jobs is to be measured at the landing, before any profile states shares.
+  walk runs in the residential planning slot; its counts with the shipped shares are below.
 - *The workforce calendar* claims a [crew by level](demand.md#workforce-calendar): a private
-  workplace waits until adults who may hold its jobs are there or have homes on the way.
+  workplace waits until adults who may hold 80 % of its jobs are there or have homes on the way.
 
 The save holds the family's schooling with the queued admission and the carrier, and the held
 planning setup's counts by level; the rest is recounted at a load. The rolling snapshot keeps totals
 only, since no plan reads its jobs.
 
-**Measured** on the starter town with a test catalog of mixed workplaces (`mixed_jobs_source`: a
-fifth of the grocery's and the plain factories' jobs, more in the utilities, the pharmacy and the
-steel and electronics plants), a hundred days
+**Measured with the shipped shares** (round AE-M2, 2026-12-25; in brackets the same code without
+shares; towns settled by the arrivals' 70 / 25 / 5 %, two plants of each utility, no school unless
+named):
+
+- *Fewer adults than jobs, with or without shares.* The bar "utilities, shops, clinic, food,
+  furniture, machinery and home goods at least 80 % staffed from day 20, no building below it for
+  over three days in a row" is missed, and it is missed without shares too: at day 40 the 10k city
+  has 7,083 adults (7,113) for 9,568 funded jobs (9,562).
+
+  | Staffed, % / longest row of days below 80 % | Starter town, days 20–731 | 10k city, days 20–43 |
+  | --- | --- | --- |
+  | power plant | 98 / 0 (99 / 0) | 100 / 0 (100 / 0) |
+  | water, wastewater plant | 99 / 2 (99 / 2) | 100 / 0 (100 / 0) |
+  | food processor | 65 / 205 (58 / 614) | 85 / 24 (73 / 24) |
+  | machinery factory | 86 / 28 (94 / 37) | 87 / 24 (77 / 24) |
+  | furniture factory | – | 86 / 24 (77 / 24) |
+  | pharmacy | 84 / 69 (99 / 1) | 99 / 1 (100 / 1) |
+  | grocery, barber | 100 / 2 (100 / 2) | 100 / 1 (100 / 1) |
+  | clinic, home goods, restaurant, service station | – | 99–101 / 1 (99–101 / 1) |
+  | office | – | 36 / 24 (71 / 24) |
+  | paper mill / electronics plant, staffed | – | 51 (70) / 52 (76) |
+  | components factory / steel mill, staffed | – / 54 (79) | 59 (75) / 64 (82) |
+
+  Without utility plants the starter town keeps every judged kind at 87 % or more on average, with
+  rows of up to 16 days (141).
+- *What want of schooling adds.* Fractions fall to the level below, so a 0 / 20 / 80 crew keeps 80 %
+  without any schooled worker, with nobody to spare: one more job open and it is below. Of the
+  days a building stood below 80 %, its open secondary and higher jobs alone would have lifted it
+  above on 380 of 383 at the starter town's pharmacy, 384 of 861 at its food processors, 764 of 876
+  at its machinery factories, and in the 10k city on 170 of 462 (food), 101 of 296 (furniture) and
+  143 of 262 (machinery). The arrivals' mix does not last without a school: residents age, and their
+  children have no schooling.
+- *Openings under the 80 % rule* are few: with the utility plants one in the starter town (13 of 16;
+  the whole crew after 522 days) and none in the 10k city, without them three in the starter town
+  (the whole crew within three days), and among the first buildings three in the school town and
+  eleven at 30k, whose crews were not followed.
+- *With a school and a university* (a town of about 1,600, days 60–93) the schooled jobs are filled:
+  office 99 (70), electronics 96 (67), paper 86 (64), the school 100. What stands open asks for no
+  schooling, 374 jobs a day against 2.8 secondary and 0.3 higher ones, and falls on the factories:
+  food 41 (46), furniture 48 (73), machinery 64 (64), steel 64 (53), components 77 (78).
+- *Homes, business and the city's money.* Household-days with an empty stock: starter town 412
+  (419), 10k 102 (131), school town 709 (817). Bankruptcies only in the school town, 27 (27). The
+  treasury gains 85,600 a day at 10k (111,700) and 2,200 in the school town (900), and loses 340 in
+  the starter town (320).
+- *Pay* (round AE-M1, 10k at day 17): 99.6 on average (122.9); by schooling 89.5 / 116.7 / 178.7.
+  39.4 % of the homes pass the income test of level 2 (51.8) and 1.0 % that of level 3 (6.7).
+- *The housing need's walk* looks at 12,905 offers in its worst slot at 30k (3,531) and at 8,901 an
+  hour (2,159), as in round AE-M1. No walk ended at its bound.
+
+**Measured before the shares shipped**, on the starter town with a test catalog of mixed workplaces
+(`mixed_jobs_source`), a hundred days
 (`a_town_with_mixed_jobs_keeps_its_counts_for_a_hundred_days`): the counts equal a recount on every
 day, and a reload goes on identically for 30 days. At a day's end 16.5 secondary jobs stand open (33
 before this round), 0.4 higher ones and 1.5 without schooling. The rest is no longer admission's:
@@ -1788,8 +1988,9 @@ partly on a deposit is taken. A saved area with no reserve still loads.
 A business may buy a service from offices, as households buy theirs from service stores
 (round L5b, 2026-12-22; data with `ECON-35` round L6).
 
-**Shipped data.** `office_small` (service store, 20 workers, wages 160-200, `daytime_work`, no
-education requirement, no inputs, electricity 10 idle and 20 operating kWh a day) sells 125
+**Shipped data.** `office_small` (service store, 20 workers, half of its jobs higher and half
+secondary ones on wages of 80-100 ([job levels](#job-levels-econ-35)), `daytime_work`, no inputs,
+electricity 10 idle and 20 operating kWh a day) sells 125
 `business_services` a day at 40. No asset binds it yet, so no city builds one and every buyer
 pays the outside price, 50 (the price times the `OWA` import multiplier). Processors, stores and
 service stores buy 0.25 a worker a day at full authored staffing, 12.5 a worker a day at the
@@ -2077,8 +2278,17 @@ It then runs frame by frame at 32×. `rust/tests/growth_scenario.rs`:
 - `read_only_observer_preserves_growth`: observers do not change outcomes.
 - `starter_town_funds_industry_services_households_and_city_for_two_years`: the two-year
   healthy-growth acceptance, with firms reconciled individually.
-- `producer_town_grows_and_funds_its_firms_households_and_city_for_a_year`: `DEM-02-A`, using
-  `GrowthScenario::producer_town` (the same streets plus a placed farm, coal mine and power plant).
+- `producer_town_grows_and_funds_its_firms_households_and_city_for_two_years`: `DEM-02-A`, using
+  `GrowthScenario::producer_town_with_school` (the same streets plus a placed farm, coal mine and
+  power plant, and a school of 150 places from the founding, since the shipped workplaces ask for
+  schooled workers, `ECON-35`). The full town's population moves in waves of births and deaths of a
+  few percent, and a year is shorter than such a wave can average out. Over two years a real decline
+  still fails the 2 % bar. Measured 2026-12-25, second half against first, residents and employed:
+  -4.9 % and -6.0 % over one year, -0.2 % and -1.0 % over two; the means of three years are 392, 394
+  and 393 residents and 235, 235 and 233 employed. The checks on the last 90 days (every kind of
+  firm earns cash, no empty household, no unpaid transfer, a positive city balance) hold at the end
+  of each year. The mine's 1 ha deposit is worked out on day 518, so its cash is not checked in the
+  second year.
 
 Both two-year and producer-town tests also assert the `DEM-02-C` vacancy bound.
 
@@ -3450,6 +3660,33 @@ Level L on 2026-12-25, same boot, control the ageing city as landed.
 The economy contract passes: the hour's mean at 30k is 4.9 ms. What is left at 32x is the funding census
 of 00:30 to 00:33 and midnight (`PERF-48`). The test city has no cemetery, so the hearses and the
 burials are not in these numbers.
+
+### Landing of the schools (`ECON-78`, `ECON-35`, `PARCEL-99`)
+
+Save format 147. The recorded `SIM-02` days all move with the schooled jobs and were recorded anew. Level L
+on 2026-12-25, same boot, control the city with cemeteries as landed; each build made its own 30k city, so
+the two cities differ in who works where.
+
+| 30k city | with cemeteries | with schools and schooled jobs | |
+| --- | --- | --- | --- |
+| 1x worst unpreempted frame, each run | 6.98 ms (one run) | 7.13, 7.30 ms | limit 8 ms: passes |
+| 1x p99.9 | 3.89 ms | 3.35, 3.40 ms | 13 % better |
+| 1x mean frame | 1.120 ms | 0.954, 0.965 ms | 14 % better |
+| 32x worst unpreempted frame, each run | 15.17, 15.46 ms | 16.69, 16.64 ms | limit 8 ms: missed, `PERF-38` |
+| 32x p99.9 | 14.99, 14.50 ms | 12.75, 12.67 ms | 14 % better |
+| 32x mean frame | 4.000 ms | 3.797 ms | 5 % better |
+| 32x frames over 8 ms a day | 39.5 | 27 | |
+| K22 road commit | 9.14 ms | 8.56 ms | one row each |
+
+The worst 32x frame is the funding census at 00:31 (`PERF-48`), 14.6 ms of slot work against 13.3; the
+housing need counted by schooling is not among the worst slots at either speed. The economy contract passes
+(the hour's mean at 30k is 5.0 ms).
+The timed city has no school. With a school place for every child added to it (39 schools and 5 universities,
+5,703 pupils and 6 students among 37,691 residents) and all of them walking, one run each: at 32x a mean frame
+of 3.81 ms against 3.65 with the pupils kept at home, worst unpreempted 11.7 and 11.6 ms; at 1x a mean of
+1.07 ms, p99.9 3.30 ms, and one frame a day over 8 ms, 8.9 ms at 11:16, when nobody walks to or from school: 7.4 ms
+of it is that minute's slot work (`PERF-38`). `load_s` is level.
+The preparation of this session found `PARCEL-99`: the 30k fiscal city lost two food factories at its load.
 
 #### Job-search keys per search batch (`PERF-32`)
 

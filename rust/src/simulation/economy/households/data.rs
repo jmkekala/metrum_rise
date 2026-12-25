@@ -346,6 +346,8 @@ pub struct HouseholdSystem {
     pub(crate) move_outs_day: MoveOutTotals,
     /// Requests to move out of the last closed calendar day.
     pub(crate) last_move_outs: MoveOutTotals,
+    /// What the player reads about yesterday's schooling (`ECON-78`).
+    pub(crate) schooling: super::schooling::SchoolingReport,
     /// Fuel stocked at power plants at the latest hourly dispatch, for the budget report.
     pub(crate) coal_inventory_kg: f64,
     /// Households whose daily phase asked for a housing review (`SIM-02-G`), served by the
@@ -481,6 +483,7 @@ impl HouseholdSystem {
             last_births: BirthTotals::default(),
             move_outs_day: MoveOutTotals::default(),
             last_move_outs: MoveOutTotals::default(),
+            schooling: Default::default(),
             coal_inventory_kg: 0.0,
             housing_reviews: RequestQueue::default(),
             rehousing: RequestQueue::default(),
@@ -670,6 +673,7 @@ impl HouseholdSystem {
         self.last_births = BirthTotals::default();
         self.move_outs_day = MoveOutTotals::default();
         self.last_move_outs = MoveOutTotals::default();
+        self.schooling = Default::default();
         self.coal_inventory_kg = 0.0;
         self.housing_reviews.clear();
         self.rehousing.clear();

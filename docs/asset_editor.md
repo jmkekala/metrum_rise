@@ -1572,6 +1572,9 @@ A cemetery is the building class `cemetery` ("Cemetery" among the service subtyp
 and a freight loading bay for its hearses; the export, `metrum-asset check` and placement refuse
 anything else (`ECON-74`, [economy.md](economy.md#cemeteries-econ-74)).
 
+A school is the building class `education`, with a profile of the kind `school` (`school_town` by
+default); neither goes without the other (`ECON-78`, [economy.md](economy.md#schools-econ-78)).
+
 The building, a placed one (`placement_mode = "explicit"`), states up to 32 beds:
 
 ```toml

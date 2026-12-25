@@ -612,6 +612,8 @@ impl SimCore {
                 ServiceFunding::Positions(profile.shift_crew())
             } else if profile.utility_service.as_deref() == Some("power") {
                 ServiceFunding::Share(self.effective_electricity_funding_for_building(building_idx))
+            } else if let Some(school) = &profile.school {
+                ServiceFunding::Positions(school.positions(building.enrolled))
             } else {
                 ServiceFunding::Full
             };

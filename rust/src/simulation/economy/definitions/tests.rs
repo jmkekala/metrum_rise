@@ -388,14 +388,45 @@ fn runtime_tuning_rejects_invalid_home_income_ratios() {
     }
 }
 
-// `ECON-35`: every job of every shipped workplace asks for no schooling. This stays until the
-// workforce calendar and admission count adults by tier: before that a mixed workplace would be
-// built and its schooled jobs found by nobody.
+// `ECON-35`: the shipped shares of higher and secondary jobs and the wage bands, the table of
+// `docs/economy.md#job-levels-econ-35`. A profile outside it has jobs without schooling only.
 #[test]
-fn every_shipped_profile_requires_no_education() {
+fn shipped_job_shares_and_wage_bands_match_the_table() {
+    let table = [
+        ("food_processor_basic", (0, 20), (80.0, 100.0)),
+        ("grocery_basic", (0, 20), (80.0, 100.0)),
+        ("machinery_factory_basic", (0, 20), (80.0, 100.0)),
+        ("sawmill_basic", (0, 20), (80.0, 100.0)),
+        ("furniture_factory_basic", (0, 20), (80.0, 100.0)),
+        ("home_goods_store", (0, 20), (80.0, 100.0)),
+        ("restaurant_small", (0, 20), (70.0, 95.0)),
+        ("steel_mill_basic", (10, 40), (80.0, 100.0)),
+        ("components_factory_basic", (10, 40), (80.0, 100.0)),
+        ("pulp_mill_basic", (10, 40), (80.0, 100.0)),
+        ("electronics_plant_basic", (30, 40), (80.0, 100.0)),
+        ("paper_mill_small", (30, 40), (80.0, 100.0)),
+        ("power_plant_basic", (0, 20), (80.0, 100.0)),
+        ("peat_power_plant_basic", (0, 20), (80.0, 100.0)),
+        ("water_plant_basic", (0, 20), (80.0, 100.0)),
+        ("wastewater_treatment_basic", (0, 20), (80.0, 100.0)),
+        ("health_essentials_small", (40, 40), (70.0, 95.0)),
+        ("clinic_small", (40, 50), (80.0, 100.0)),
+        ("office_small", (50, 50), (80.0, 100.0)),
+        ("school_town", (50, 40), (80.0, 100.0)),
+        ("university", (60, 30), (80.0, 100.0)),
+    ];
     let catalog = super::load_runtime_economy_catalog().unwrap();
-    assert!(!catalog.all_profiles().is_empty());
-    for profile in catalog.all_profiles() {
+    for (id, (higher, secondary), band) in table {
+        let profile = catalog.profile_for_id(id).unwrap();
+        assert_eq!(profile.job_shares, super::SchoolingShares { higher, secondary }, "{id}");
+        let stated = (profile.wage_min_currency_per_day, profile.wage_max_currency_per_day);
+        assert_eq!(stated, band, "{id}");
+    }
+    let plain = catalog
+        .all_profiles()
+        .iter()
+        .filter(|profile| table.iter().all(|row| row.0 != profile.id));
+    for profile in plain {
         assert_eq!(profile.job_shares, super::SchoolingShares::default(), "{}", profile.id);
         for workers in [1, 7, profile.worker_capacity] {
             assert_eq!(profile.jobs_by_level(workers), [workers, 0, 0]);
@@ -419,8 +450,8 @@ fn a_crews_jobs_split_by_level_and_every_fraction_falls_to_the_lower_one() {
     for (name, shares, crew, full, one, two) in [
         ("electronics plant", (30, 40), 20, (6, 8, 6), (0, 0, 1), (0, 1, 1)),
         ("steel mill", (10, 40), 12, (1, 5, 6), (0, 0, 1), (0, 1, 1)),
-        ("power plant", (10, 60), 20, (2, 12, 6), (0, 0, 1), (0, 1, 1)),
-        ("water plant", (10, 60), 3, (0, 2, 1), (0, 0, 1), (0, 1, 1)),
+        ("power plant", (0, 20), 20, (0, 4, 16), (0, 0, 1), (0, 0, 2)),
+        ("water plant", (0, 20), 3, (0, 0, 3), (0, 0, 1), (0, 0, 2)),
         ("pharmacy", (40, 40), 6, (2, 2, 2), (0, 0, 1), (0, 1, 1)),
         ("school", (50, 40), 15, (7, 6, 2), (0, 0, 1), (1, 0, 1)),
         ("university", (60, 30), 52, (31, 15, 6), (0, 0, 1), (1, 0, 1)),
@@ -449,12 +480,9 @@ fn a_crews_jobs_split_by_level_and_every_fraction_falls_to_the_lower_one() {
 #[test]
 fn a_job_levels_wage_is_its_factor_of_the_average_and_bad_shares_fail_the_load() {
     let authored = include_str!("../../../../../economy/profiles.toml");
-    let grocery = "id = \"grocery_basic\"\n";
-    assert_eq!(authored.matches(grocery).count(), 1);
     let with = |shares: &str| {
-        super::compile_test_catalog(
-            &authored.replace(grocery, &format!("{grocery}job_shares = {shares}\n")),
-        )
+        let source = super::runtime_loader::with_job_shares(authored, "grocery_basic", shares);
+        super::compile_test_catalog(&source)
     };
     let mixed = with("{ higher = 40, secondary = 40 }").unwrap();
     let store = mixed.profile_for_id("grocery_basic").unwrap();
@@ -779,5 +807,53 @@ fn a_cemetery_has_jobs_and_no_goods() {
             panic!("a cemetery with goods or without jobs must fail the load");
         };
         assert!(error.contains("cemetery requires worker capacity"), "{error}");
+    }
+}
+
+// `ECON-78`: a school has places, jobs and what it gives, no more; one without any of them or with
+// goods fails the load, and so do places on another kind. Two are shipped.
+#[test]
+fn a_school_has_places_and_jobs_and_no_goods() {
+    use super::EconomyProfileRuntimeKind::School;
+    use super::{EducationTier, SchoolProfile};
+    let source = super::school_town_source();
+    let shipped = super::load_runtime_economy_catalog().unwrap();
+    let schools: Vec<_> = (shipped.all_profiles().iter())
+        .filter(|profile| profile.kind == School)
+        .map(|profile| {
+            assert!(profile.runtime_supported);
+            assert_eq!(profile.average_daily_wage(), 90.0);
+            let jobs = profile.jobs_by_level(profile.worker_capacity);
+            (profile.id.as_str(), profile.school.unwrap(), jobs)
+        })
+        .collect();
+    let gives = |places, gives| SchoolProfile { places, gives };
+    assert_eq!(
+        schools,
+        [
+            ("school_town", gives(150, EducationTier::Secondary), [2, 6, 7]),
+            ("university", gives(520, EducationTier::Higher), [6, 15, 31]),
+        ]
+    );
+    for profile in shipped.all_profiles() {
+        assert_eq!(profile.school.is_some(), profile.kind == School, "{}", profile.id);
+    }
+    assert!(super::compile_test_catalog(&source).is_ok());
+    for (bad, says) in [
+        (source.replace("places = 30\n", ""), "school requires"),
+        (source.replace("places = 30\n", "places = 0\n"), "school requires"),
+        (source.replace("places = 30\ngives = \"secondary\"\n", "places = 30\n"), "school requires"),
+        (source.replace("worker_capacity = 3\njob_shares = { higher = 50", "job_shares = { higher = 50"), "school requires"),
+        (source.replace("places = 30\ngives = \"secondary\"\n", "places = 30\ngives = \"none\"\n"), "unknown variant"),
+        (format!("{source}\n[[profiles.inputs]]\nresource = \"machinery\"\nunits_per_day = 1.0\n"), "school requires"),
+        (format!("{source}\n[[profiles.outputs]]\nresource = \"machinery\"\nunits_per_day = 1.0\n"), "school requires"),
+        (format!("{source}utility_service = \"water\"\nutility_quantity_unit = \"m3\"\n"), "school requires"),
+        (source.replace("kind = \"cemetery\"\n", "kind = \"cemetery\"\nplaces = 5\n"), "require the kind 'school'"),
+    ] {
+        assert_ne!(bad, source);
+        let Err(error) = super::compile_test_catalog(&bad) else {
+            panic!("the load must fail: {says}");
+        };
+        assert!(error.contains(says), "{error}");
     }
 }

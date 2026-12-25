@@ -13,10 +13,10 @@ use crate::simulation::economy::agents::tick::{
     PlannedRoute, RouteEnd, planned_route, yard_walk_points,
 };
 use crate::simulation::economy::agents::{
-    ACTIVITY_HOME, ACTIVITY_SHOPPING, ACTIVITY_WORK, MODE_BIKE, MODE_BUS_PASSENGER, MODE_CAR,
-    MODE_TRAIN_PASSENGER, MODE_WALK, TRANSIT_ACCESS_EGRESS, TRANSIT_ACCESS_INGRESS,
-    TRANSIT_IMMIGRATING, TRANSIT_IN_BUILDING, TRANSIT_INTERSECTION, TRANSIT_NETWORK,
-    VEHICLE_HEARSE,
+    ACTIVITY_HOME, ACTIVITY_SCHOOL, ACTIVITY_SHOPPING, ACTIVITY_WORK, MODE_BIKE,
+    MODE_BUS_PASSENGER, MODE_CAR, MODE_TRAIN_PASSENGER, MODE_WALK, TRANSIT_ACCESS_EGRESS,
+    TRANSIT_ACCESS_INGRESS, TRANSIT_IMMIGRATING, TRANSIT_IN_BUILDING, TRANSIT_INTERSECTION,
+    TRANSIT_NETWORK, VEHICLE_HEARSE,
 };
 use crate::simulation::network::graph::RegionGraph;
 use crate::simulation::network::lanes::{Lane, LaneSystem};
@@ -122,6 +122,10 @@ pub(crate) fn inspection_details(core: &SimCore, idx: usize) -> VarDictionary {
         "speed_mps": agents.speed[idx],
         "activity": activity_label(agents.activity[idx]),
         "age": age_on(agents.birth_day[idx], core.time.day_index).map_or(-1, i64::from),
+        // Schooling by tier; -1 for a vehicle, which has no age either.
+        "education": age_on(agents.birth_day[idx], core.time.day_index)
+            .map_or(-1, |_| i64::from(agents.education[idx])),
+        "school": building_details(core, agents.school_building[idx]),
         "carrier": carrier_label(agents.vehicle_type[idx], agents.freight_shipment_id[idx]),
         "home": building_details(core, agents.home_building[idx]),
         "work": building_details(core, agents.work_building[idx]),
@@ -319,6 +323,12 @@ fn on_ground(core: &SimCore, point: Vector2, lift: f32) -> Vector3 {
     )
 }
 
+/// The name the player reads for a building of asset `asset_id`. O(1).
+pub(crate) fn building_name<'a>(core: &'a SimCore, asset_id: &'a str) -> &'a str {
+    (core.allocator.registry.get(asset_id))
+        .map_or(asset_id, |entry| entry.manifest.display_name.as_str())
+}
+
 fn building_details(core: &SimCore, building_id: usize) -> VarDictionary {
     let Some(building) = core.allocator.buildings.get(building_id) else {
         return VarDictionary::new();
@@ -338,6 +348,7 @@ fn building_details(core: &SimCore, building_id: usize) -> VarDictionary {
     };
     vdict! {
         "id": building_id as i64,
+        "name": building_name(core, &building.asset_id),
         "kind": kind,
         "profile": profile.map(|profile| profile.id.as_str()).unwrap_or_default(),
         "position": on_ground(core, Vector2::new(building.center_x, building.center_y), 0.0),
@@ -382,6 +393,7 @@ pub(crate) fn activity_label(activity: u8) -> &'static str {
     match activity {
         ACTIVITY_HOME => "home",
         ACTIVITY_WORK => "work",
+        ACTIVITY_SCHOOL => "school",
         ACTIVITY_SHOPPING => "shopping or visit",
         _ => "unknown",
     }

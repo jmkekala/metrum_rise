@@ -989,18 +989,18 @@ impl StreamNode {
     /// Builds the backdrop's product now and uploads it (`TERRAIN-41` D2; `terrain.gd` at a world's
     /// setup, after `set_backdrop_drawing`), so the cells draw from the load's first frame: the
     /// build on the background pool's workers, waited for here (about 1 ms on the shipped map, 4 ms
-    /// at 59,904 m), the textures made at once (27 on the shipped map). Nothing when the sources
-    /// cannot be read now (a busy core or a running job: the frame's own check builds it then).
-    /// Returns whether the product of this world exists.
+    /// at 59,904 m), the textures made at once (27 on the shipped map). Waits for the simulation
+    /// core when it is held (`TERRAIN-99`), so it is for a world's setup only, never for a frame.
+    /// Returns whether the product of this world exists: false only without a simulation.
     #[func]
     pub fn build_backdrop(&mut self) -> bool {
         let Some(spawner) = self.backdrop.as_ref() else {
             return false;
         };
         let built = async_backdrop::run_now(spawner);
-        if let (true, Some(backend)) = (built, self.backdrop_backend.as_mut())
-            && let Ok(mut state) = spawner.shared.state.try_lock()
-        {
+        if let (true, Some(backend)) = (built, self.backdrop_backend.as_mut()) {
+            // A land cover note or a job's install holds the state for a moment, never the core.
+            let mut state = spawner.shared.state.lock().unwrap();
             let world = spawner.shared.world();
             let product = state.product.as_mut().filter(|product| product.world == world);
             self.backdrop_layer

@@ -12,6 +12,7 @@ impl AgentSystem {
     pub(super) fn scrub_invalid_building_refs(&mut self, bldg_count: usize, n: usize) {
         let s_home = RawSlice::new(&mut self.agents.home_building);
         let s_work = RawSlice::new(&mut self.agents.work_building);
+        let s_school = RawSlice::new(&mut self.agents.school_building);
         let s_cur_b = RawSlice::new(&mut self.agents.current_building);
         let s_tgt_b = RawSlice::new(&mut self.agents.target_building);
         let s_plan_b = RawSlice::new(&mut self.agents.planned_target_building);
@@ -37,6 +38,9 @@ impl AgentSystem {
             if *s_work.get(i) != usize::MAX && *s_work.get(i) >= bldg_count {
                 *s_work.get_mut(i) = usize::MAX;
                 clear_schedule_cache = true;
+            }
+            if *s_school.get(i) != usize::MAX && *s_school.get(i) >= bldg_count {
+                *s_school.get_mut(i) = usize::MAX;
             }
             if *s_cur_b.get(i) != usize::MAX && *s_cur_b.get(i) >= bldg_count {
                 *s_cur_b.get_mut(i) = usize::MAX;

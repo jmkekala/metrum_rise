@@ -33,6 +33,10 @@ use crate::simulation::zoning::ZoneType;
 #[allow(clippy::single_range_in_vec_init)]
 const LEVEL_TIERS: [&[Range<usize>]; EDUCATION_TIERS] = [&[0..3], &[1..2, 2..3], &[2..3]];
 
+// Percent of a new private workplace's jobs that adults who may hold them must be found for
+// before it opens (`ECON-35`), rounded up over its whole crew: a crew under five needs everybody.
+const OPENING_CREW_PERCENT: u32 = 80;
+
 // A sum tree of workers by schooling over operational hours, not buildings. A claim consumes the
 // latest eligible supply first, leaving early homes available for projects with earlier completion
 // dates, and the lowest schooling first within an hour.
@@ -560,14 +564,15 @@ impl WorkforceReservations {
         self.unfilled_existing = deficit.iter().sum::<u32>() - taken.iter().sum::<u32>();
     }
 
-    /// Checks a proposed crew, its jobs by level, without consuming it before placement can
-    /// succeed. O(log H).
+    /// Whether a new workplace with this crew, its jobs by level, may open: adults are found for
+    /// `OPENING_CREW_PERCENT` of it. Consumes nothing before placement can succeed. O(log H).
     pub(super) fn can_claim(&self, completion_hour: u16, crew: TierCounts) -> bool {
-        can_fill(crew, self.supply(self.project_hour(completion_hour), true))
+        can_open(crew, self.supply(self.project_hour(completion_hour), true))
     }
 
     /// The largest crew of `profile` a project completing after `completion_hour` could still
-    /// claim, its levels' jobs with it (`ECON-35`). O(log H + log crew).
+    /// claim whole, its levels' jobs with it (`ECON-35`): the crew a part-crew opening plans
+    /// with. O(log H + log crew).
     pub(super) fn available(&self, completion_hour: u16, profile: &EconomyProfileRuntime) -> u32 {
         largest_crew(profile, self.supply(self.project_hour(completion_hour), true))
     }
@@ -581,22 +586,29 @@ impl WorkforceReservations {
         largest_crew(profile, self.supply(self.deadline_hour(completion_hour), true))
     }
 
-    /// Atomically reserves a project's crew, its jobs by level; rejection leaves all supply
-    /// untouched.
+    /// Reserves the adults found for a new workplace's crew, its jobs by level, up to all of
+    /// it, when it may open ([`Self::can_claim`]); rejection leaves all supply untouched. The jobs
+    /// nobody was found for are open jobs of the project from the next pass on.
     pub(super) fn claim(&mut self, completion_hour: u16, crew: TierCounts) -> bool {
-        self.claim_at(self.project_hour(completion_hour), true, crew)
+        self.claim_at(self.project_hour(completion_hour), crew)
     }
 
     /// Reserves a queued deadline against placed housing, including distant saved due dates.
     /// The final prepared source bin covers later deadlines without allocating empty hours.
     pub(super) fn claim_by_hour(&mut self, completion_hour: u64, crew: TierCounts) -> bool {
-        self.claim_at(self.deadline_hour(completion_hour), true, crew)
+        self.claim_at(self.deadline_hour(completion_hour), crew)
     }
 
     /// Immediate upgrades may claim only unemployed adults and homes that are already ready.
-    /// Unlike queued construction, this does not inherit the next project's start-hour delay.
+    /// Unlike queued construction, this does not inherit the next project's start-hour delay, and
+    /// as no workplace opens, the added crew is claimed whole or not at all.
     pub(super) fn claim_ready(&mut self, crew: TierCounts) -> bool {
-        self.claim_at(0, false, crew)
+        if !self.can_claim_ready(crew) {
+            return false;
+        }
+        let taken = self.take(0, crew);
+        debug_assert_eq!(taken, crew, "a crew that fits is taken whole");
+        true
     }
 
     /// Checks immediate staffing without spending workers before physical placement succeeds.
@@ -604,13 +616,12 @@ impl WorkforceReservations {
         can_fill(crew, self.supply(0, false))
     }
 
-    fn claim_at(&mut self, hour: usize, optional: bool, crew: TierCounts) -> bool {
-        if !can_fill(crew, self.supply(hour, optional)) {
-            return false;
+    fn claim_at(&mut self, hour: usize, crew: TierCounts) -> bool {
+        let opens = can_open(crew, self.supply(hour, true));
+        if opens {
+            self.take(hour, crew);
         }
-        let taken = self.take(hour, crew);
-        debug_assert_eq!(taken, crew, "a crew that fits is taken whole");
-        true
+        opens
     }
 
     // The adults a claim by `hour` may draw on, by schooling, those of `optional` homes among
@@ -804,6 +815,13 @@ fn add_tiers(sums: &mut TierCounts, adults: TierCounts) {
 fn can_fill(mut jobs: TierCounts, people: TierCounts) -> bool {
     fill_jobs(&mut jobs, people);
     jobs == TierCounts::default()
+}
+
+// Whether `people` can fill `OPENING_CREW_PERCENT` of `jobs`, counted over all levels. O(1).
+fn can_open(mut jobs: TierCounts, people: TierCounts) -> bool {
+    let crew = jobs.iter().map(|&jobs| u64::from(jobs)).sum::<u64>();
+    let found = fill_jobs(&mut jobs, people).iter().map(|&jobs| u64::from(jobs)).sum::<u64>();
+    found * 100 >= crew * u64::from(OPENING_CREW_PERCENT)
 }
 
 // The largest crew of `profile` that `people` can fill: the jobs of each level or above never
@@ -1124,7 +1142,7 @@ mod tests {
         let mut supply = calendar(2);
         supply.committed.add(6, [4, 0, 0]);
         supply.committed.add(18, [10, 0, 0]);
-        assert!(!supply.claim(12, [7, 0, 0]));
+        assert!(!supply.claim(12, [8, 0, 0]), "six are under four fifths of eight");
         assert_eq!(supply.unemployed, [2, 0, 0]);
         assert!(supply.claim(12, [6, 0, 0]));
         assert!(!supply.claim(12, [1, 0, 0]));
@@ -1379,35 +1397,55 @@ mod tests {
     }
 
     #[test]
-    fn a_crew_is_claimed_whole_from_adults_who_may_hold_its_jobs() {
+    fn a_crew_opens_with_four_fifths_of_it_found_among_adults_who_may_hold_its_jobs() {
         // Every crew of up to four jobs a level against the adults who may hold them.
+        let mut short = 0;
         for code in 0..125 {
             let crew = [code % 5, code / 5 % 5, code / 25];
             let mut supply = mixed_calendar();
             let people = supply.supply(9, true);
             assert_eq!(people, [4, 3, 2]);
-            let fits = crew[2] <= 2 && crew[1] + crew[2] <= 5 && crew.iter().sum::<u32>() <= 9;
-            assert_eq!(supply.claim_at(9, true, crew), fits, "{crew:?}");
+            let jobs: u32 = crew.iter().sum();
+            // Jobs of a level or above beyond the adults who may hold them stay open.
+            let open = [(crew[2], 2), (crew[1] + crew[2], 5), (jobs, 9)]
+                .map(|(jobs, adults): (u32, u32)| jobs.saturating_sub(adults));
+            let found = jobs - open.iter().max().unwrap();
+            let opens = found >= (jobs * 4).div_ceil(5);
+            assert_eq!(supply.claim_at(9, crew), opens, "{crew:?}");
+            // It takes every adult it finds, each once, or nobody.
             let left = supply.supply(9, true);
-            let taken = if fits { crew.iter().sum() } else { 0 };
+            let taken = if opens { found } else { 0 };
             assert_eq!(left.iter().sum::<u32>(), 9 - taken, "{crew:?}");
             // The higher jobs hold higher adults, the secondary ones secondary or higher ones.
-            if fits {
-                assert!(left[2] <= 2 - crew[2] && left[1] + left[2] <= 5 - crew[1] - crew[2]);
+            if opens {
+                let schooled = crew[1] + crew[2] - open[0].max(open[1]);
+                assert!(left[2] <= 2 - (crew[2] - open[0]) && left[1] + left[2] <= 5 - schooled);
             }
+            assert!(jobs >= 5 || opens == (found == jobs), "under five all are needed: {crew:?}");
+            short += u32::from(opens && found < jobs);
         }
+        assert!(short > 0, "a crew opens short");
+    }
+
+    #[test]
+    fn an_added_crew_is_claimed_whole_by_ready_adults() {
+        let mut supply = calendar(9);
+        assert!(!supply.can_claim_ready([10, 0, 0]) && !supply.claim_ready([10, 0, 0]));
+        assert!(supply.can_claim(12, [10, 0, 0]), "a new workplace may open with nine of ten");
+        assert!(supply.claim_ready([9, 0, 0]));
+        assert_eq!(supply.unemployed, [0; 3]);
     }
 
     #[test]
     fn a_later_project_finds_the_schooled_adults_a_plain_one_left() {
         let mut supply = mixed_calendar();
-        assert!(!supply.claim_at(3, true, [0, 0, 2]), "one higher adult by hour 3");
+        assert!(!supply.claim_at(3, [0, 0, 2]), "one higher adult by hour 3");
         // Secondary jobs take the secondary adults of every source before a higher one.
-        assert!(supply.claim_at(3, true, [3, 2, 0]));
+        assert!(supply.claim_at(3, [3, 2, 0]));
         assert_eq!(supply.supply(3, true), [0, 0, 1]);
-        assert!(supply.claim_at(3, true, [0, 0, 1]));
+        assert!(supply.claim_at(3, [0, 0, 1]));
         assert_eq!(supply.supply(9, true), [1, 1, 1]);
-        assert!(supply.claim_at(9, true, [1, 2, 0]), "a spare higher adult takes the other");
+        assert!(supply.claim_at(9, [1, 2, 0]), "a spare higher adult takes the other");
         assert_eq!(supply.supply(9, true), [0; 3]);
     }
 

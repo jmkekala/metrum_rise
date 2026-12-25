@@ -3,17 +3,19 @@
 //! Compilation from authored economy profiles into compact runtime catalog data.
 
 use super::runtime::{
-    EDUCATION_TIERS, EconomyProfileRuntime, EconomyProfileRuntimeKind, HOME_LEVELS, QuantityUnit, ResourceMeasure,
+    EDUCATION_TIERS, EconomyProfileRuntime, EconomyProfileRuntimeKind, EducationTier, HOME_LEVELS,
+    QuantityUnit, ResourceMeasure,
     ResourceRuntimeId, RuntimeEconomyCatalog, RuntimeEconomyTuning, RuntimeResourcePort,
-    RuntimeServiceNeed, VisitedService,
+    RuntimeServiceNeed, SchoolProfile, VisitedService,
 };
 use super::schema::{
     AuthoredProfileKind, EconomyProfile, EconomyResource, PROFILE_KIND_DEMAND_SINK, ResourceCarrier, ResourcePort,
+    SchoolGives,
 };
 use super::validation::validate_range;
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::{HOUSEHOLD_DEMAND_PROFILE_ID, HOUSEHOLD_SUPPLY_RESOURCE_ID};
+use super::{HOUSEHOLD_DEMAND_PROFILE_ID, HOUSEHOLD_SUPPLY_RESOURCE_ID, SCHOOL_DAY_WORK_PROFILE};
 
 pub(super) fn compile_runtime_catalog(
     authored_profiles: &[EconomyProfile],
@@ -114,6 +116,14 @@ pub(super) fn compile_runtime_catalog(
             return Err(format!(
                 "profile '{}' references missing work_schedule_profile '{}'",
                 profile.id, work_profile
+            ));
+        }
+        if profile.authored_kind() == AuthoredProfileKind::School
+            && !shifts_by_work_profile.contains_key(SCHOOL_DAY_WORK_PROFILE)
+        {
+            return Err(format!(
+                "profile '{}' is a school and there is no work profile '{SCHOOL_DAY_WORK_PROFILE}'",
+                profile.id
             ));
         }
         if let Some(freight_profile) = profile.freight_timing_profile.as_deref()
@@ -493,6 +503,7 @@ fn compile_runtime_profile(
         AuthoredProfileKind::UtilityProducer => EconomyProfileRuntimeKind::UtilityProducer,
         AuthoredProfileKind::UtilityProcessor => EconomyProfileRuntimeKind::UtilityProcessor,
         AuthoredProfileKind::Cemetery => EconomyProfileRuntimeKind::Cemetery,
+        AuthoredProfileKind::School => EconomyProfileRuntimeKind::School,
         AuthoredProfileKind::Unsupported => EconomyProfileRuntimeKind::Unsupported,
     };
 
@@ -575,6 +586,37 @@ fn compile_runtime_profile(
         ));
     }
 
+    let school = match (kind == EconomyProfileRuntimeKind::School, profile.places, profile.gives) {
+        (true, Some(places @ 1..), Some(gives))
+            if profile.worker_capacity > 0
+                && compiled_inputs.is_empty()
+                && compiled_outputs.is_empty()
+                && profile.utility_service.is_none() =>
+        {
+            Some(SchoolProfile {
+                places,
+                gives: match gives {
+                    SchoolGives::Secondary => EducationTier::Secondary,
+                    SchoolGives::Higher => EducationTier::Higher,
+                },
+            })
+        }
+        (true, ..) => {
+            return Err(format!(
+                "profile '{}' school requires worker capacity, places and what it gives, and has \
+                 no inputs, outputs or utility",
+                profile.id
+            ));
+        }
+        (false, None, None) => None,
+        (false, ..) => {
+            return Err(format!(
+                "profile '{}' places and gives require the kind 'school'",
+                profile.id
+            ));
+        }
+    };
+
     let runtime_supported = match kind {
         EconomyProfileRuntimeKind::Producer
         | EconomyProfileRuntimeKind::FieldProducer
@@ -585,7 +627,8 @@ fn compile_runtime_profile(
         EconomyProfileRuntimeKind::ServiceStore => !compiled_outputs.is_empty(),
         EconomyProfileRuntimeKind::UtilityProducer
         | EconomyProfileRuntimeKind::UtilityProcessor
-        | EconomyProfileRuntimeKind::Cemetery => true,
+        | EconomyProfileRuntimeKind::Cemetery
+        | EconomyProfileRuntimeKind::School => true,
         EconomyProfileRuntimeKind::DemandSink | EconomyProfileRuntimeKind::Unsupported => false,
     };
 
@@ -622,6 +665,7 @@ fn compile_runtime_profile(
         // Bound to the marked resources by catalog compilation.
         power_fuel: None,
         full_crew_residents: profile.full_crew_residents,
+        school,
         inputs: compiled_inputs,
         outputs: compiled_outputs,
         service_inputs: Vec::new(),
