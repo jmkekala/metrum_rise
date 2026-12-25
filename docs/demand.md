@@ -1069,13 +1069,15 @@ is planned by them. The figure beside the projects is the lack, rounded up.
 | Bar | Lack | Tenth of | At least |
 | --- | --- | --- | --- |
 | Residential (`housing_needed`) | unhoused + incoming − (vacant + in building + about to be freed) first-level homes: the planner's need without its vacancy reserve | ready homes | 10 homes |
-| Commercial (`shops_needed`) | for each good households buy, the daily demand no standing, constructing or queued store serves, over the volume of the store that would open for it, summed | open shops, offices left out | 1 shop |
+| Commercial (`shops_needed`) | for each good households buy, the daily demand growth plans new stores by, which no standing, constructing or queued store serves, over the volume of the store that would open for it, summed | open shops, offices left out | 1 shop |
 | Industrial (`jobs_needed`) | adults without a job that no open funded job and no crew of a private workplace queued or being built can take | funded jobs | 10 jobs |
 
 - Shops: the store is the largest size the lack fills to `STORE_FILL_SHARE`, chosen as the planner
   chooses a size (`StoreSizes::shops_lacking`, O(goods × sizes)). A lack that fills no store counts
-  nothing, so a good's first store can open while the bar is empty: the planner asks no share of it
-  (`ECON-70`). The demand is all housed residents', also of those who cannot pay for it now.
+  nothing beside another store of the good. While none sells it, standing, in building or queued
+  (`ECON-70`), it counts as its share of the smallest store, so a small town's missing first pharmacy
+  shows. The demand is what residents can pay for a day, without the refill of their pantries, read
+  before the hour's own selections.
 - Jobs: each adult takes the highest job it may hold, as in the snapshot's matching, so an open higher
   job serves no adult without schooling (`WorkforceReservations::jobs_lacking`, O(hours)). Adults of
   unhoused families count for the homes bar only.

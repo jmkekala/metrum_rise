@@ -546,6 +546,16 @@ impl StoreShelves {
     }
 }
 
+// Whether the capacity `market` counts, standing, under construction, queued and planned, holds
+// more of `resource` than the `smaller` stores' daily volume (`ECON-70`).
+fn has_store_of(
+    resource: ResourceRuntimeId,
+    smaller: f32,
+    market: &OutputAbsorptionContext,
+) -> bool {
+    market.placed_capacity(resource) - smaller > EPSILON
+}
+
 // The one good a store sells from its shelf and its full daily output of it: a store converts
 // one input into it. `None` for any other profile.
 fn store_volume(profile: &EconomyProfileRuntime) -> Option<(ResourceRuntimeId, f32)> {
@@ -750,30 +760,42 @@ impl StoreSizes {
             || (same_good().nth(1).is_some() && !fills(this))
     }
 
-    /// The shops the city lacks for the growth bar (`UI-21`): the sum over the goods of `unmet`,
-    /// the daily demand of households that no standing, constructing or queued store serves,
-    /// over the daily volume of the store that would open for it: the largest size it fills, the
-    /// smaller stores' capacity not counted against it, as [`Self::defers`] chooses. A lack below
-    /// [`STORE_FILL_SHARE`] of every buildable store's volume counts nothing, nor does a good no
-    /// asset sells. Reads the stores [`Self::count_stores`] counted. O(goods × sizes).
-    pub(super) fn shops_lacking(&self, unmet: &[(ResourceRuntimeId, f32)]) -> f32 {
+    /// The shops the city lacks for the growth bar (`UI-21`): the sum over the household `goods`
+    /// of the demand `market` leaves unmet, which new stores are planned by, over the daily volume
+    /// of the store that would open for it: the largest size it fills, the smaller stores'
+    /// capacity not counted against it, as [`Self::defers`] chooses. A lack below
+    /// [`STORE_FILL_SHARE`] of every buildable store's volume counts only while no store sells the
+    /// good (`ECON-70`), as its share of the smallest one's; a good no asset sells counts
+    /// nothing. Reads the stores [`Self::count_stores`] counted. O(goods × sizes).
+    pub(super) fn shops_lacking(
+        &self,
+        goods: impl Iterator<Item = ResourceRuntimeId>,
+        market: &OutputAbsorptionContext,
+    ) -> f32 {
         let volume = |resource: ResourceRuntimeId, lack: f32| {
-            (self.sizes.iter())
-                .filter(|size| size.resource == resource)
+            let sizes = || self.sizes.iter().filter(move |size| size.resource == resource);
+            let services = || {
+                (self.services.iter())
+                    .filter(move |&&(good, units)| good == resource && units > EPSILON)
+                    .map(|&(_, units)| units)
+            };
+            let filled = sizes()
                 .find(|size| lack + self.smaller_units(size) >= STORE_FILL_SHARE * size.units)
                 .map(|size| size.units)
                 .or_else(|| {
-                    (self.services.iter())
-                        .filter(|&&(good, units)| {
-                            good == resource && units > EPSILON && lack >= STORE_FILL_SHARE * units
-                        })
-                        .map(|&(_, units)| units)
+                    services()
+                        .filter(|units| lack >= STORE_FILL_SHARE * units)
                         .max_by(f32::total_cmp)
-                })
+                });
+            if filled.is_some() || has_store_of(resource, 0.0, market) {
+                return filled;
+            }
+            sizes().map(|size| size.units).chain(services()).min_by(f32::total_cmp)
         };
-        (unmet.iter())
-            .filter(|&&(_, lack)| lack > EPSILON)
-            .filter_map(|&(resource, lack)| Some(lack / volume(resource, lack)?))
+        goods
+            .map(|resource| (resource, market.unmet_units(resource)))
+            .filter(|&(_, lack)| lack > EPSILON)
+            .filter_map(|(resource, lack)| Some(lack / volume(resource, lack)?))
             .fold(0.0, |sum, shops| sum + shops)
     }
 
@@ -789,7 +811,7 @@ impl StoreSizes {
     ) -> bool {
         let smaller = self.size(profile.runtime_id).map_or(0.0, |size| self.smaller_units(size));
         (profile.outputs.iter())
-            .any(|port| market.placed_capacity(port.resource_runtime_id) - smaller > EPSILON)
+            .any(|port| has_store_of(port.resource_runtime_id, smaller, market))
     }
 
     // The daily volume of the city's stores of `store`'s good smaller than it. O(sizes).

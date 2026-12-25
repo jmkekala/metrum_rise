@@ -289,13 +289,8 @@ fn an_adult_is_served_only_by_a_job_it_may_hold() {
 fn households_without_a_store_lack_shops_until_one_is_queued() {
     let graph = graph_with_connected_border();
     let (mut allocator, mut households) = full_town(20, 0);
-    // Full pantries: no refill on top of what the residents eat.
-    for couple in &mut households.households {
-        couple.stock = 1_000.0;
-    }
     let grocery = register_test_asset(&mut allocator, "grocery", ZoneType::Commercial);
-    // Its good's lack fills less than half of one: it counts nothing.
-    register_family_asset_with_economy_profile(
+    let pharmacy = register_family_asset_with_economy_profile(
         &mut allocator,
         "pharmacy",
         ZoneType::Commercial,
@@ -305,16 +300,16 @@ fn households_without_a_store_lack_shops_until_one_is_queued() {
     );
     let catalog = load_runtime_economy_catalog().unwrap();
     let supplies = catalog.resource_runtime_id_for_id("household_supplies").unwrap();
-    let lack = |snapshot: &DailyDemandSnapshot| {
-        (snapshot.committed_unmet_commercial_consumer_demand_by_resource.iter())
-            .find(|&&(good, _)| good == supplies)
-            .map_or(0.0, |&(_, units)| units)
-    };
+    let health_shop = catalog.profile_for_id("health_essentials_small").unwrap();
+    let health = health_shop.outputs[0].resource_runtime_id;
+    let lack = |demand: &DemandSystem| demand.last_building_action_diagnostics.commercial.lack;
     let (demand, snapshot) = plan_hour(&allocator, &households, &graph);
-    // The 240 residents' supplies, of a grocery's 200 a day.
-    let units = lack(&snapshot);
-    assert_eq!(units, 240.0);
-    assert_eq!(demand.last_building_action_diagnostics.commercial.lack, units / 200.0);
+    // What the 240 residents eat, of a grocery's 200 a day, without the refill of their pantries,
+    // and the missing first pharmacy's share, under half of one.
+    assert_eq!(snapshot.output_absorption.unmet_units(supplies), 240.0);
+    let first = snapshot.output_absorption.unmet_units(health) / 120.0;
+    assert!((0.3..0.35).contains(&first), "{first}");
+    assert_eq!(lack(&demand), 240.0 / 200.0 + first);
     assert_eq!(bars(&demand), [(0, 0.0), (2, 1.0), (0, 0.0)]);
 
     let (_, book) = parcel_run(&graph, ZoneType::Commercial);
@@ -325,8 +320,9 @@ fn households_without_a_store_lack_shops_until_one_is_queued() {
     let mut queued = DemandSystem::new();
     set_queued_on(&mut queued, &allocator, &book, 0, [(1, ZoneType::Commercial, &action)]);
     let (queued, snapshot) = plan_hour_on(&allocator, &households, &graph, None, queued);
-    assert_eq!(lack(&snapshot), units - 200.0, "the queue is taken off the book's field");
-    assert_eq!(bars(&queued)[1], (0, 0.0));
+    // The queue is taken off; the 40 left fill no second grocery.
+    assert_eq!(snapshot.output_absorption.unmet_units(supplies), 40.0);
+    assert_eq!(bars(&queued)[1], (1, first));
 
     // Shops scale the bar once they are open; a site does not.
     let shop = building(ZoneType::Commercial, 0.0, 0, 0, grocery);
@@ -336,7 +332,27 @@ fn households_without_a_store_lack_shops_until_one_is_queued() {
     allocator.rebuild_zone_index();
     let (demand, _) = plan_hour(&allocator, &households, &graph);
     let shops = demand.last_building_action_diagnostics.commercial;
-    assert_eq!((shops.stock, shops.lack), (1, 0.0));
+    assert_eq!((shops.stock, shops.lack), (1, first));
+
+    // A site is a pharmacy of the good already.
+    let mut site = building(ZoneType::Commercial, 0.0, 0, 0, pharmacy);
+    site.economy_profile_runtime_id = health_shop.runtime_id;
+    site.set_construction_hours_left(5);
+    allocator.buildings.push(site);
+    allocator.rebuild_zone_index();
+    assert_eq!(bars(&plan_hour(&allocator, &households, &graph).0)[1], (0, 0.0));
+
+    // Residents who cannot pay need no shop.
+    allocator.buildings.truncate(20);
+    allocator.rebuild_zone_index();
+    for couple in &mut households.households {
+        (couple.budget, couple.employed_adults) = (0.0, 0);
+        couple.unemployment_days_elapsed = u32::MAX;
+    }
+    let (demand, snapshot) = plan_hour(&allocator, &households, &graph);
+    let field = &snapshot.committed_unmet_commercial_consumer_demand_by_resource;
+    assert!(field.iter().any(|&(good, units)| good == supplies && units >= 240.0));
+    assert_eq!(bars(&demand)[1], (0, 0.0));
 }
 
 #[test]
@@ -346,26 +362,45 @@ fn a_lack_of_goods_is_counted_in_the_store_that_would_open() {
         .map(|id| catalog.profile_for_id(id).unwrap());
     let [supplies, health] =
         [grocery, pharmacy].map(|profile| profile.outputs[0].resource_runtime_id);
+    let goods = [supplies, health];
+    // The daily capacity of the stores of each good, and the demand for it.
+    let market = |placed: [f32; 2], demand: [f32; 2]| {
+        let amounts = |units: [f32; 2]| [(supplies, units[0]), (health, units[1])];
+        OutputAbsorptionContext::from_resource_amounts(
+            catalog.resource_count(),
+            &amounts(placed),
+            &amounts(demand),
+            1,
+            &[],
+        )
+    };
     let mut sizes = StoreSizes::default();
-    assert_eq!(sizes.shops_lacking(&[(supplies, 500.0)]), 0.0, "no asset sells it");
+    let unsold = market([0.0; 2], [500.0, 0.0]);
+    assert_eq!(sizes.shops_lacking(goods.into_iter(), &unsold), 0.0, "no asset sells it");
     for profile in [kiosk, pharmacy, grocery] {
         sizes.add(profile);
     }
     // Groceries sell 200 a day, kiosks 25, pharmacies 120.
-    for (unmet, shops) in [
-        (vec![], 0.0),
-        (vec![(supplies, 12.0)], 0.0),
-        (vec![(supplies, 50.0)], 2.0),
-        (vec![(supplies, 100.0)], 0.5),
-        (vec![(supplies, 500.0)], 2.5),
-        (vec![(health, 59.0)], 0.0),
-        (vec![(supplies, 300.0), (health, 60.0)], 2.0),
+    for (placed, demand, shops) in [
+        ([0.0, 0.0], [0.0, 0.0], 0.0),
+        ([0.0, 0.0], [50.0, 0.0], 2.0),
+        ([0.0, 0.0], [100.0, 0.0], 0.5),
+        ([0.0, 0.0], [500.0, 0.0], 2.5),
+        ([0.0, 0.0], [300.0, 60.0], 2.0),
+        // Below half a store: its share of the good's first store, nothing beside another.
+        ([0.0, 0.0], [5.0, 0.0], 0.2),
+        ([200.0, 0.0], [205.0, 0.0], 0.0),
+        ([0.0, 0.0], [0.0, 30.0], 0.25),
+        ([0.0, 120.0], [0.0, 150.0], 0.0),
+        ([0.0, 120.0], [0.0, 180.0], 0.5),
     ] {
-        assert_eq!(sizes.shops_lacking(&unmet), shops, "{unmet:?}");
+        let lacking = sizes.shops_lacking(goods.into_iter(), &market(placed, demand));
+        assert_eq!(lacking, shops, "{placed:?} {demand:?}");
     }
     // Four kiosks' customers fill a grocery with what is left over.
     sizes.commit(kiosk.runtime_id, 4.0);
-    assert_eq!(sizes.shops_lacking(&[(supplies, 10.0)]), 0.05);
+    let kiosks = market([100.0, 0.0], [110.0, 0.0]);
+    assert_eq!(sizes.shops_lacking(goods.into_iter(), &kiosks), 0.05);
 }
 
 #[test]

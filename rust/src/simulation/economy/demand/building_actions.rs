@@ -882,8 +882,12 @@ impl DemandSystem {
                 }
                 DemandUse::Commercial => (
                     0,
+                    // Before this pass's own selections, as the homes and the jobs: the market
+                    // already holds the queued and constructing stores.
                     store_sizes.shops_lacking(
-                        &snapshot.committed_unmet_commercial_consumer_demand_by_resource,
+                        (snapshot.committed_unmet_commercial_consumer_demand_by_resource.iter())
+                            .map(|&(resource, _)| resource),
+                        &absorption_context,
                     ),
                     open_shops,
                 ),
