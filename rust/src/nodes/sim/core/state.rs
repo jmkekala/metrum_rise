@@ -2023,6 +2023,12 @@ impl SimCore {
         self.allocator.note_ramp_pending_yards();
         self.allocator
             .resolve_pending_site_ramps(&self.transit_network.roadbed);
+        // An edit may publish sites between its roadbed's compile and that change's own
+        // publication (a removed street's buildings, a re-seat on followed roads): the yards
+        // below read the ground through the index, so it follows the roadbed first
+        // (`TERRAIN-101`). O(1) with no such change.
+        self.terrain_query_index
+            .follow_roadbed(&self.transit_network.roadbed, &self.allocator);
         // The shops' and factories' yards (round YD2): the changed sites' and those the
         // changes' graded reach meets; their own changes ride on this publication.
         self.resolve_publication_yards();
