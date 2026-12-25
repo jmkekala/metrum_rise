@@ -6,7 +6,7 @@
 //! `home` runs [`super::perf07_frame_budget`] in it; unset, that benchmark is as it was.
 
 use super::super::super::frame::FRAME_DT_S;
-use super::super::super::scenario::school_cases::school;
+use super::super::super::scenario::school;
 use super::super::super::state::SimCore;
 use super::super::contract::{cache_dir, residents, timing_mode};
 use super::super::snapshot;

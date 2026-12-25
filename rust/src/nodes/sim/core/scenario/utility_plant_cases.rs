@@ -4,9 +4,12 @@
 //! small town and releases the workers over its positions, the same for any worker count and
 //! across a save in the middle of the release.
 
+use super::generated_plot_cases::in_pool;
 use super::save_cases::{differing_tables, save};
 use super::*;
 use crate::simulation::core::scheduler::SLOTS_PER_HOUR;
+use crate::simulation::economy::agents::ages::{ELDER_AGE, age_on};
+use crate::simulation::economy::definitions::{TestEconomy, stand_on_test_economy};
 use crate::simulation::economy::households::ServiceFunding;
 use std::path::PathBuf;
 
@@ -72,7 +75,11 @@ fn town_releasing_workers() -> (SimCore, usize) {
     let extra: Vec<usize> = (0..core.agents.len())
         .filter(|&agent| {
             let work = core.agents.work_building[agent];
-            work < core.allocator.buildings.len() && work != plant
+            // Nobody who retires before the release ends (`ECON-69`).
+            let age = age_on(core.agents.birth_day[agent], core.time.day_index);
+            work < core.allocator.buildings.len()
+                && work != plant
+                && age.is_some_and(|age| age < ELDER_AGE - 5)
         })
         .take(6)
         .collect();
@@ -93,24 +100,22 @@ fn town_releasing_workers() -> (SimCore, usize) {
 
 #[test]
 fn a_plant_releases_workers_identically_on_one_and_three_workers_and_after_a_reload() {
+    // The town of 3 funded positions, whose jobs ask for no schooling (`ECON-35`).
+    stand_on_test_economy(TestEconomy::PlainJobs);
     let runs = [1, 3].map(|workers| {
-        rayon::ThreadPoolBuilder::new()
-            .num_threads(workers)
-            .build()
-            .unwrap()
-            .install(|| {
-                let (mut core, plant) = town_releasing_workers();
-                let handle = core.allocator.building_handles.handle(plant);
-                let mid = temp(&format!("mid-{workers}"));
-                save(&mut core, &mid);
-                run_hours(&mut core, 72);
-                let plant = core.allocator.building_handles.resolve(handle).unwrap();
-                let plant = &core.allocator.buildings[plant];
-                assert_eq!((plant.funded_job_capacity, plant.worker_count), (3, 3));
-                let end = temp(&format!("end-{workers}"));
-                save(&mut core, &end);
-                (mid, end, core.time.speed_multiplier)
-            })
+        in_pool(workers, || {
+            let (mut core, plant) = town_releasing_workers();
+            let handle = core.allocator.building_handles.handle(plant);
+            let mid = temp(&format!("mid-{workers}"));
+            save(&mut core, &mid);
+            run_hours(&mut core, 72);
+            let plant = core.allocator.building_handles.resolve(handle).unwrap();
+            let plant = &core.allocator.buildings[plant];
+            assert_eq!((plant.funded_job_capacity, plant.worker_count), (3, 3));
+            let end = temp(&format!("end-{workers}"));
+            save(&mut core, &end);
+            (mid, end, core.time.speed_multiplier)
+        })
     });
     assert_same_saves(&runs[0].0, &runs[1].0, "1 and 3 workers, mid-release");
     assert_same_saves(&runs[0].1, &runs[1].1, "1 and 3 workers, released");

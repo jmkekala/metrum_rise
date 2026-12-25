@@ -21,7 +21,9 @@ const FIGURES := {
 	"selected": ["selected", "Newly selected"],
 	"queued": ["queued", "Queued"],
 	"constructing": ["constructing", "Under construction"],
-	"housing_needed": ["housing_needed", "Household places needed"],
+	"housing_needed": ["housing_needed", "Homes needed"],
+	"shops_needed": ["commercial", "Shops needed"],
+	"jobs_needed": ["job_slots", "Jobs needed for adults without work"],
 	"vacant_homes": ["residential", "Vacant homes"],
 	"job_slots": ["job_slots", "Open jobs for arrivals"],
 	"free_lots": ["free_lots", "Free zoned lots"],
@@ -105,17 +107,15 @@ func set_stats(treasury: float, agents: int) -> void:
 	_treasury.text = CityStatusPanel.format_currency(treasury)
 	_agents.text = CityStatusPanel.format_count(agents)
 
-## One entry per zone: `projects` and Rust's multi-line `detail`, as `get_growth_overview` gives.
+## One entry per zone: `projects`, the `bar` (0 to 1) the HUD meter draws too, `figures` and
+## `notes`, as `get_growth_overview` gives.
 func set_growth(growth: Dictionary) -> void:
-	var scale := 1
-	for zone in ZONES:
-		scale = maxi(scale, int(Dictionary(growth.get(zone, {})).get("projects", 0)))
 	for zone in ZONES:
 		var entry: Dictionary = growth.get(zone, {})
 		var row: Dictionary = _zone_rows[zone]
 		var projects := maxi(0, int(entry.get("projects", 0)))
 		row.count.text = "%d project%s" % [projects, "" if projects == 1 else "s"]
-		row.fill.anchor_right = float(projects) / float(scale)
+		row.fill.anchor_right = clampf(float(entry.get("bar", 0.0)), 0.0, 1.0)
 		# Chips and notes update in place: rebuilding them on every refresh would drop the hover
 		# (and its tooltip) of the chip under the mouse while the city runs.
 		var chips: Dictionary = row.chip_nodes
@@ -126,7 +126,7 @@ func set_growth(growth: Dictionary) -> void:
 			if not chips.has(key):
 				chips[key] = _chip(str(key))
 				row.chips.add_child(chips[key])
-			_set_chip(chips[key], str(key), int(figures[key]))
+			_set_chip(chips[key], int(figures[key]))
 		# Before the first assessment the only note is "Waiting…", not a warning.
 		var notes := PackedStringArray(entry.get("notes", PackedStringArray()))
 		var warning := not figures.is_empty()
@@ -186,11 +186,9 @@ func _chip(key: String) -> Control:
 	Tooltip.new().attach(chip, str(spec[1]))
 	return chip
 
-# Zero dims, except zero free lots, which warns.
-func _set_chip(chip: Control, key: String, value: int) -> void:
+# Zero dims.
+func _set_chip(chip: Control, value: int) -> void:
 	var color := UIStyle.TEXT_PRIMARY if value > 0 else UIStyle.TEXT_DIM
-	if key == "free_lots" and value == 0:
-		color = WARN
 	var label: Label = chip.get_child(1)
 	label.text = CityStatusPanel.format_count(value)
 	label.add_theme_color_override("font_color", color)

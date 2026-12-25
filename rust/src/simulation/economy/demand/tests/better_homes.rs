@@ -169,7 +169,7 @@ fn arrivals_are_offered_no_vacant_better_home() {
     let config = load_builtin_demand_config().unwrap();
     let budget = HouseholdAdmissionBudget::from_snapshot(&snapshot, &config);
     let need = |allocator: &BuildingAllocator| {
-        incoming_household_need(&snapshot, allocator, &budget, &policy, 0, &[])
+        incoming_household_need(&snapshot, allocator, &budget, &policy, 0, &[], &Default::default())
     };
     let ready = |allocator: &BuildingAllocator| {
         let mut calendar = WorkforceReservations::default();

@@ -256,7 +256,7 @@ pub(super) fn street_side(block: &Block, a: Point, b: Point) -> Option<u32> {
 
 // The size in frame units of a side of `mm` millimetres in a frame of `|dir|^2 = l2`: the least
 // whole `r` with `r^2 >= mm^2 l2`, as `rect_fit` sizes its rectangle.
-fn frame_size(mm: i64, l2: i128) -> i128 {
+pub(super) fn frame_size(mm: i64, l2: i128) -> i128 {
     let v = (i128::from(mm) * i128::from(mm) * l2) as u128;
     let r = isqrt(v);
     (if r * r < v { r + 1 } else { r }) as i128

@@ -427,7 +427,7 @@ const _: () = assert!(
 // How far along the rest's outline rule 6 lets its land move (`PARCEL-45`): 1 mm for the
 // clip's rounding of its crossings to the lattice, and the take-out's seam, which a later cut
 // that takes the lot out of an earlier cut's built parcel cuts off the rest.
-const REST_REACH_MM: i128 = 1 + SEAM_DIAGONAL_MM as i128;
+pub(crate) const REST_REACH_MM: i128 = 1 + SEAM_DIAGONAL_MM as i128;
 
 /// Whether the new free parcels of a block cut with a lot built, of twice the area `new_area`
 /// together, hold the rest `rest` that [`landing_lot`] found (rule 6 of section 20.28): some

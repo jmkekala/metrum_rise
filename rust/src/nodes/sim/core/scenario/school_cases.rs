@@ -4,8 +4,7 @@
 //! schooling there and study at a university (`ECON-78`).
 
 use super::balance_cases::assert_growth_continues_after_reload_into;
-use super::{GrowthScenario, commit_road};
-use crate::assets::asset::AssetManifest;
+use super::{GrowthScenario, commit_road, school};
 use crate::nodes::sim::core::frame::FRAME_DT_S;
 use crate::nodes::sim::core::populated_city::envelope::MoneyCheck;
 use crate::nodes::sim::core::state::SimCore;
@@ -37,49 +36,6 @@ const PROFESSORS: &str = "schools:professors";
 const COLLEGE: &str = "schools:college";
 // On the trunk west of the homes, and on a street of its own north-east of them.
 const AT: [(f32, f32); 2] = [(-450.0, 8.0), (208.0, 550.0)];
-
-/// A school asset `name` of service class `class` with an economy profile and its workers.
-pub(in crate::nodes::sim::core) fn school(
-    name: &str,
-    class: &str,
-    profile: Option<(&str, u32)>,
-) -> AssetManifest {
-    let profile = profile.map_or(String::new(), |(id, workers)| {
-        format!("economy_profile = \"{id}\"\nworker_capacity = {workers}\n")
-    });
-    let mut manifest: AssetManifest = format!(
-        r#"asset_id = "{name}"
-display_name = "School"
-
-[building]
-placement_mode = "explicit"
-service_class = "{class}"
-{profile}lot_width_cells = 3
-lot_depth_cells = 3
-frontage_forward = [0, 0, 1]
-household_capacity = 0
-window_brightness = 0
-
-[[mesh_parts]]
-name = "school"
-position = [0, 0, 5]
-scale = 1
-[[mesh_parts.lods]]
-file = "school.glb"
-distance_min_m = 0
-
-[[anchors]]
-type = "entrance"
-name = "main"
-position = [0, 0, 7.1]
-forward = [0, 0, 1]
-"#
-    )
-    .parse()
-    .unwrap();
-    manifest.mesh_parts[0].imported_bounds = Some([[-4.0, 0.0, -2.0], [4.0, 5.0, 2.0]]);
-    manifest
-}
 
 // The starter town with the school assets and a street to the second of `AT`.
 fn town() -> GrowthScenario {
@@ -887,7 +843,16 @@ fn live(town: &mut GrowthScenario, days: u32) -> Lives {
                 staffed.entry(*school).or_default().insert(staffed_by_half(&town.core, *school));
             }
             let hour = town.core.time.minute_of_day / 60;
-            run_to_hour(&mut town.core, day + u32::from(hour == 23), (hour + 1) % 24);
+            if hour < 23 {
+                run_to_hour(&mut town.core, day, hour + 1);
+                continue;
+            }
+            // Slot by slot over midnight: a whole frame would run the new day's first phases, and
+            // the residents of those would come out a day older than the day looked at.
+            while town.day() == day {
+                let last_minute = town.core.time.minute_of_day == 24 * 60 - 1;
+                town.core.step_frame(if last_minute { FRAME_DT_S / 16.0 } else { FRAME_DT_S });
+            }
         }
         let core = &town.core;
         let now = residents(core);
