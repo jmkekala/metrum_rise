@@ -204,19 +204,37 @@ fn the_dump_corner_house_stands_square_to_its_street() {
     );
     assert_eq!(gap, 4_315);
     assert!(gap > STREET_END_REACH_MM);
-    // at a load the saved rectangle does not stand (its frame is the chord of a run that turns),
-    // so the building takes the missing-asset path; the new one stands
+    // the save's frame is the chord of a run that turns, the new one's is not
     let world: Vec<Point> = (DUMP_CORNER.iter())
         .map(|p| [p[0] + plot.origin[0], p[1] + plot.origin[1]])
         .collect();
-    assert!(!saved_frame_stands(&world, &saved));
-    assert!(saved_frame_stands(&world, &on.placed.saved));
+    assert!(!frame_on_one_street(&world, &saved));
+    assert!(frame_on_one_street(&world, &on.placed.saved));
+}
+
+// Whether the rectangle `saved` stands on a frame the round P13u rule gives on the plot
+// `polygon` (world millimetres): the frame's anchor is a vertex of it, and its direction is
+// either the edge from it or the chord from it to a later vertex over edges none of which turns
+// against the chord (`rect_fit_room`'s test).
+fn frame_on_one_street(polygon: &[Point], saved: &SavedSite) -> bool {
+    let n = polygon.len();
+    let anchor = [
+        saved.anchor[0] + saved.block_origin[0],
+        saved.anchor[1] + saved.block_origin[1],
+    ];
+    let Some(k) = polygon.iter().position(|&p| p == anchor) else {
+        return false;
+    };
+    let Some(len) = (1..n).find(|&len| sub(polygon[(k + len) % n], anchor) == saved.dir) else {
+        return false;
+    };
+    len == 1 || !crate::simulation::parcels::rect::run_turns(polygon, k, len, saved.dir)
 }
 
 /// One list's counts of the sweep (round P13u, bars P13u-2): generated plots found, those on a
 /// corner parcel (some frontage edge turns against the longest one by section 20.2's rule 1),
 /// those whose frame is the chord of a run that turns (the tilted plot of the user's save:
-/// `saved_frame_stands` false), those whose frame is not along a frontage edge of 5 m or more
+/// `frame_on_one_street` false), those whose frame is not along a frontage edge of 5 m or more
 /// within 26.57 degrees (`dot > 0`, `2 |cross| <= dot`), the frames on a run with no edge of
 /// 5 m (a curved street sampled in short chords), and the
 /// Driveways and setback street ends further than [`STREET_END_REACH_MM`] from the street edge,
@@ -322,7 +340,7 @@ pub(crate) fn sweep_plot(
         along: 0,
         across: 0,
     };
-    out.turning_chord += u64::from(!saved_frame_stands(plot.polygon, &frame));
+    out.turning_chord += u64::from(!frame_on_one_street(plot.polygon, &frame));
     out.not_along += u64::from(!along);
     out.corner_not_along += u64::from(corner && !along);
     out.no_long_edge += u64::from(!front.iter().any(|i| long(&i)));

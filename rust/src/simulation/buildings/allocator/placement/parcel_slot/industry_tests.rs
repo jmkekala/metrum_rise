@@ -168,7 +168,7 @@ fn first_need(core: &SimCore, asset: &str) -> crate::assets::asset::PlotNeed {
 
 /// Item 5 of round P13n: a factory built before the yard (its recipe rectangle round P13t's, the
 /// first rung) is posed at a load from its saved rectangle by the new recipe where the larger
-/// rectangle still lies in its built parcel (`rect_stands_in`, the exact test
+/// rectangle still lies in its built parcel (`rect_stands_in`, the test
 /// `generated_plot_stands` makes; 21.3, "A recipe's change and standing plots"), else broken and
 /// cleared by the missing-asset path. On the fixture's industrial land the plot the book gave the
 /// old rectangle holds the machinery factory's new one (it changes in place) and not the food
@@ -179,8 +179,10 @@ fn a_factory_built_before_the_yard_stands_where_its_larger_plot_fits() {
     use crate::simulation::parcels::book::tests::block_at;
     use crate::simulation::parcels::joined::PlotRequest;
     use crate::simulation::parcels::place::SavedSite;
+    use crate::simulation::parcels::lot::REST_REACH_MM;
     use crate::simulation::parcels::plot::rect_stands_in;
     use crate::simulation::parcels::rect::{RectScratch, rect_fit_room};
+    let reach = REST_REACH_MM as i64;
     // round P13t's first rungs, `W x D`; since round U2b (`PARCEL-39`, 20.32) the fixture's
     // industrial land is a zoned block of open land, whose plot for the food factory's old
     // rectangle holds its new one too: it changes in place
@@ -210,7 +212,7 @@ fn a_factory_built_before_the_yard_stands_where_its_larger_plot_fits() {
         };
         let site = saved(&plot.polygon, &plot.front);
         assert_eq!(
-            rect_stands_in(&world(&plot.polygon), &site, &need),
+            rect_stands_in(&world(&plot.polygon), &site, &need, reach),
             stands,
             "{asset}: the larger plot in the old one's joined plot"
         );
@@ -222,8 +224,8 @@ fn a_factory_built_before_the_yard_stands_where_its_larger_plot_fits() {
             depth: d,
             ..need
         };
-        assert!(rect_stands_in(&exact, &site, &old));
-        assert!(!rect_stands_in(&exact, &site, &need), "{asset}: cleared");
+        assert!(rect_stands_in(&exact, &site, &old, reach));
+        assert!(!rect_stands_in(&exact, &site, &need, reach), "{asset}: cleared");
     }
 }
 
