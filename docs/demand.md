@@ -507,31 +507,32 @@ before any claim is committed:
    separately from owner equity.
 3. **Inputs.** The proposal's inputs are reserved from residual local supply in recipe order,
    with local-first sourcing.
-4. **Workforce.** The calendar must supply the supported workers by construction completion.
-   A store (`Store` or `ServiceStore`) that passes every other check but cannot get its full
-   crew is assessed again with the crew the calendar can supply. It claims only that crew's
+4. **Workforce.** The calendar must find adults for 80 % of the supported workers by
+   construction completion ([the opening rule](#workforce-calendar)).
+   A store (`Store` or `ServiceStore`) that passes every other check but cannot get that much of
+   its crew is assessed again with the crew the calendar can supply. It claims only that crew's
    share of its output from the customer book, so the remaining customers stay available to
    another store. Queued revalidation applies the same rule, so no extra queue state is saved
    (`DEM-02-C`). The retry costs one more probe of the same site.
 
    **A factory opens with one shift's crew (`ECON-44`).** The same retry holds for a factory, with
    a least crew: one shift's, `ceil(crew / shifts)` (`least_opening_crew`; machinery and steel 6,
-   food processing 8). With fewer workers than that it does not open; with more it opens with those
-   the calendar can house, makes their share of its output and receives its ordinary opening
-   equity. Such a factory claims every worker left at its completion, and while it is queued or
-   under construction every later pass reserves its whole crew before any new project: another
-   opens only once standing, constructing or planned homes hold the first one's whole crew. In a
-   growing town that can be the next hour, so its first factories open one an hour on part crews
-   and all fill as the homes do. The hour's check of the queue lets one factory through with a
-   part crew.
+   food processing 8). With fewer workers than that it does not open; with more, but under 80 % of
+   its whole crew, it opens with the largest crew the calendar can house whole, makes their share of
+   its output and receives its ordinary opening equity. Such a factory claims every worker left at
+   its completion, and while it is queued or under construction every later pass reserves its whole
+   crew before any new project: another opens only once standing, constructing or planned homes hold
+   the first one's whole crew. In a growing town that can be the next hour, so its first factories
+   open one an hour on part crews and all fill as the homes do. The hour's check of the queue lets
+   one factory through with a part crew.
 
    **Workers before inputs, for a factory (`PERF-45`).** When the calendar holds fewer workers than
-   that least crew, a factory whose customers ask for more than are left is refused as short of
-   workers as soon as its crew is known, before a supplier is searched; with nobody left at all it
-   is refused at once. It would be refused in any case, so the plan is the same; only the
-   diagnostics change, which count such a lot as short of workers where its customers or its income
-   failed before. A store is always priced: the reason of its refusal
-   chooses the lots of the contest rounds.
+   that least crew, a factory whose customers ask for a crew the calendar cannot find 80 % of is
+   refused as short of workers as soon as its crew is known, before a supplier is searched; with
+   nobody left at all it is refused at once. It would be refused in any case, so the plan is the
+   same; only the diagnostics change, which count such a lot as short of workers where its customers
+   or its income failed before. A store is always priced: the reason of its refusal chooses the lots
+   of the contest rounds.
 
 If the preferred asset fails, other legal assets on the same lot are tried, for example a smaller
 factory or another service category. Cheat mode bypasses these economic checks but keeps site and
@@ -797,8 +798,21 @@ Claims are made in this order:
 3. New proposals claim last. A store of a sold-out good claims nobody, as a proposal and in the
    queue ([contest rounds](#contest-rounds-econ-36), `ECON-75`); once built it is an incumbent.
 
-A claim is a crew, its jobs by [level](economy.md#job-levels-econ-35) (`ECON-35`), and is granted
-whole or not at all: higher jobs from higher-schooled adults; secondary jobs from secondary ones,
+A claim is a crew, its jobs by [level](economy.md#job-levels-econ-35) (`ECON-35`). **A new private
+workplace opens when adults who may hold them are found for at least 80 % of its jobs**, rounded up
+and counted over the whole crew (`OPENING_CREW_PERCENT`, round AE-M2, 2026-12-25; the whole crew
+before): 4 of 5, 12 of 15, 20 of 24; a crew under five needs everybody. The claim takes the adults
+it finds, up to the whole crew, and never one twice. The jobs it finds nobody for are open jobs. The
+project is planned, financed and built for its whole crew, and from the next pass on it reserves all
+of its jobs before any new proposal: from the adults there by its completion, then from later homes,
+optional ones among them, which are built for it. So no second workplace is planned on the same
+people. Once it stands they are open jobs like any other: the housing need and admission count them,
+and families come for them. Nothing about it is saved. One rule holds for every shop, factory and
+office. Three claims stay whole: a part crew (it is by its definition the largest that can be
+filled), the jobs an upgrade or another level change adds to a running workplace, and the crews of the
+test cities' setup. Public buildings are the player's and claim nothing before they are placed.
+
+Within a claim, higher jobs draw on higher-schooled adults; secondary jobs from secondary ones,
 then spare higher ones; jobs without schooling from anyone. The homes' adults stand in a sum tree
 over the hours, by schooling; the latest hour before the deadline is drawn on first and in it the
 lowest schooling first. At most eight takes a claim, each O(log hours) per hour drawn on. A part

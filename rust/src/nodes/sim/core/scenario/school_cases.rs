@@ -887,7 +887,16 @@ fn live(town: &mut GrowthScenario, days: u32) -> Lives {
                 staffed.entry(*school).or_default().insert(staffed_by_half(&town.core, *school));
             }
             let hour = town.core.time.minute_of_day / 60;
-            run_to_hour(&mut town.core, day + u32::from(hour == 23), (hour + 1) % 24);
+            if hour < 23 {
+                run_to_hour(&mut town.core, day, hour + 1);
+                continue;
+            }
+            // Slot by slot over midnight: a whole frame would run the new day's first phases, and
+            // the residents of those would come out a day older than the day looked at.
+            while town.day() == day {
+                let last_minute = town.core.time.minute_of_day == 24 * 60 - 1;
+                town.core.step_frame(if last_minute { FRAME_DT_S / 16.0 } else { FRAME_DT_S });
+            }
         }
         let core = &town.core;
         let now = residents(core);

@@ -45,6 +45,9 @@ pub(crate) enum TestEconomy {
     MixedJobs,
     /// `school_town_source`: the shipped catalog with a school of 30 places.
     SchoolTown,
+    /// `plain_jobs_source`: the shipped catalog before its workplaces asked for schooling, for the
+    /// towns whose recorded growth is their own and not the job levels'.
+    PlainJobs,
 }
 
 /// The catalog the calling thread stands on.
@@ -132,15 +135,75 @@ const FIXTURE_PROFILES: [FixtureProfile; 5] = [
     },
 ];
 
-/// The shipped `profiles.toml` with the five profiles of `FIXTURE_PROFILES` at their fixture
-/// values, for tests that author recipes on top of it.
+/// The wage bands before the shipped workplaces stated their job shares (`ECON-35`, round AE-M1).
 #[cfg(test)]
-pub(crate) fn fixture_profiles_source() -> String {
+const FIXTURE_WAGES: [(&str, &str, &str); 11] = [
+    ("power_plant_basic", "100.0", "130.0"),
+    ("peat_power_plant_basic", "100.0", "130.0"),
+    ("water_plant_basic", "90.0", "110.0"),
+    ("wastewater_treatment_basic", "90.0", "110.0"),
+    ("steel_mill_basic", "110.0", "140.0"),
+    ("components_factory_basic", "110.0", "140.0"),
+    ("pulp_mill_basic", "110.0", "140.0"),
+    ("electronics_plant_basic", "160.0", "200.0"),
+    ("paper_mill_small", "160.0", "200.0"),
+    ("office_small", "160.0", "200.0"),
+    ("clinic_small", "160.0", "200.0"),
+];
+
+/// The shipped `profiles.toml` whose workplaces but the schools have jobs without schooling only,
+/// on the wages of `FIXTURE_WAGES`: `mixed_jobs_source` has the others.
+#[cfg(test)]
+fn plain_jobs_source() -> String {
     let shipped = include_str!("../../../../../economy/profiles.toml");
     let mut source = String::with_capacity(shipped.len());
-    let (mut fixture, mut ports, mut resource) = (None, None, "");
+    let (mut wages, mut school) = (None, false);
     let mut pinned = 0;
     for line in shipped.split_inclusive('\n') {
+        let text = line.trim_end();
+        if text == "[[profiles]]" || text == "[[resources]]" {
+            (wages, school) = (None, false);
+        } else if let Some(id) = text.strip_prefix("id = ") {
+            wages = FIXTURE_WAGES.iter().find(|row| row.0 == id.trim_matches('"'));
+        }
+        school |= text == "kind = \"school\"";
+        if text.starts_with("job_shares = ") && !school {
+            continue;
+        }
+        if let Some((_, low, high)) = wages {
+            let bound = [("wage_min", low), ("wage_max", high)]
+                .into_iter()
+                .find(|(key, _)| text.starts_with(key));
+            if let Some((key, value)) = bound {
+                pinned += 1;
+                source.push_str(&format!("{key}_currency_per_day = {value}\n"));
+                continue;
+            }
+        }
+        source.push_str(line);
+    }
+    assert_eq!(pinned, 2 * FIXTURE_WAGES.len(), "every wage replaces a shipped line");
+    source
+}
+
+/// The compiled `plain_jobs_source`.
+#[cfg(test)]
+fn plain_jobs_catalog() -> Result<Arc<RuntimeEconomyCatalog>, String> {
+    static PLAIN: OnceLock<Result<Arc<RuntimeEconomyCatalog>, String>> = OnceLock::new();
+    PLAIN
+        .get_or_init(|| compile_test_catalog(&plain_jobs_source()).map(Arc::new))
+        .clone()
+}
+
+/// `plain_jobs_source` with the five profiles of `FIXTURE_PROFILES` at their fixture values, for
+/// tests that author recipes on top of it.
+#[cfg(test)]
+pub(crate) fn fixture_profiles_source() -> String {
+    let plain = plain_jobs_source();
+    let mut source = String::with_capacity(plain.len());
+    let (mut fixture, mut ports, mut resource) = (None, None, "");
+    let mut pinned = 0;
+    for line in plain.split_inclusive('\n') {
         let text = line.trim_end();
         if text == "[[profiles]]" || text == "[[resources]]" {
             (fixture, ports) = (None, None);
@@ -441,35 +504,35 @@ fn school_town_catalog() -> Result<Arc<RuntimeEconomyCatalog>, String> {
         .clone()
 }
 
-/// The shipped profiles with jobs that ask for schooling (`ECON-35`), as (higher, secondary)
-/// percent: a fifth of the grocery's and the plain factories' jobs, more in a utility, a steel
-/// mill, a pharmacy and an electronics plant, all of an office's. Three funded jobs of a
-/// restaurant are one of each level. With `churchyard_test`, whose five jobs are two of none, two
-/// of secondary and one of higher schooling (`ECON-74`).
+/// `source` with `shares` as `profile`'s `job_shares`, instead of those it states, if any.
+#[cfg(test)]
+pub(crate) fn with_job_shares(source: &str, profile: &str, shares: &str) -> String {
+    let id = format!("id = \"{profile}\"\n");
+    assert_eq!(source.matches(&id).count(), 1, "{profile}");
+    let (before, rest) = source.split_once(&id).unwrap();
+    let (own, after) = rest.split_at(rest.find("\n[").unwrap_or(rest.len()));
+    let own: String = own
+        .split_inclusive('\n')
+        .filter(|line| !line.starts_with("job_shares"))
+        .collect();
+    format!("{before}{id}job_shares = {shares}\n{own}{after}")
+}
+
+/// The shipped profiles, whose workplaces have jobs of several levels (`ECON-35`), with three more
+/// mixes the tests stand on: three funded jobs of a restaurant are one of each level, half of a
+/// barber's jobs are secondary ones, and the five jobs of `churchyard_test` (`ECON-74`) are two of
+/// none, two of secondary and one of higher schooling.
 #[cfg(test)]
 pub(crate) fn mixed_jobs_source() -> String {
-    let mut source = churchyard_town_source();
-    for (profile, higher, secondary) in [
-        ("grocery_basic", 0, 20),
-        ("food_processor_basic", 0, 20),
-        ("machinery_factory_basic", 0, 20),
-        ("steel_mill_basic", 10, 40),
-        ("electronics_plant_basic", 30, 40),
-        ("health_essentials_small", 40, 40),
-        ("power_plant_basic", 10, 60),
-        ("water_plant_basic", 10, 60),
-        ("wastewater_treatment_basic", 10, 60),
-        ("office_small", 50, 50),
-        ("restaurant_small", 34, 33),
-        ("personal_service_small", 0, 50),
-        ("churchyard_test", 20, 40),
-    ] {
-        let id = format!("id = \"{profile}\"\n");
-        assert_eq!(source.matches(&id).count(), 1, "{profile}");
-        let shares = format!("job_shares = {{ higher = {higher}, secondary = {secondary} }}\n");
-        source = source.replace(&id, &format!("{id}{shares}"));
-    }
-    source
+    [
+        ("restaurant_small", "{ higher = 34, secondary = 33 }"),
+        ("personal_service_small", "{ higher = 0, secondary = 50 }"),
+        ("churchyard_test", "{ higher = 20, secondary = 40 }"),
+    ]
+    .into_iter()
+    .fold(churchyard_town_source(), |source, (profile, shares)| {
+        with_job_shares(&source, profile, shares)
+    })
 }
 
 /// The compiled `mixed_jobs_source`.
@@ -497,6 +560,7 @@ pub(crate) fn load_runtime_economy_catalog() -> Result<Arc<RuntimeEconomyCatalog
         TestEconomy::Churchyard => return churchyard_town_catalog(),
         TestEconomy::MixedJobs => return mixed_jobs_catalog(),
         TestEconomy::SchoolTown => return school_town_catalog(),
+        TestEconomy::PlainJobs => return plain_jobs_catalog(),
     }
     Ok(Arc::clone(&runtime_definitions()?.catalog))
 }

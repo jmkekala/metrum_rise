@@ -459,8 +459,13 @@ fn whatever_ends_a_place_takes_its_pupil_home() {
     let first = if first == last { second } else { first };
     assert_eq!(core.allocator.buildings[first].asset_id, SMALL);
     assert_counts_match_recount(&core);
+    // A family without a home finds one at an hour of its own and walks to it from the map's edge.
+    let housed: Vec<bool> = pupils
+        .iter()
+        .map(|&p| core.agents.home_building[core.agents.resolve_agent(p).unwrap()] != usize::MAX)
+        .collect();
     run_to_hour(&mut core, day, 23);
-    for pupil in pupils {
+    for (pupil, housed) in pupils.into_iter().zip(housed) {
         let i = core.agents.resolve_agent(pupil).unwrap();
         let home = core.agents.home_building[i];
         assert!(
@@ -469,7 +474,12 @@ fn whatever_ends_a_place_takes_its_pupil_home() {
             (home, core.agents.current_building[i], core.agents.transit[i], core.agents.activity[i])
         );
         if core.agents.age_group[i] == AGE_CHILD && home != usize::MAX {
-            assert!(inside(&core, i, home), "child {i}");
+            assert!(
+                inside(&core, i, home)
+                    || !housed && core.agents.planned_target_building[i] == home,
+                "child {i} of home {home}: {:?}",
+                (core.agents.current_building[i], core.agents.transit[i], core.agents.activity[i])
+            );
             assert_eq!(core.agents.activity[i], ACTIVITY_HOME);
         }
     }

@@ -2471,7 +2471,7 @@ fn business_projects_share_financed_customers_through_replay_and_rollback() {
                     market.market(),
                     prices,
                     0.0,
-                    u32::MAX,
+                    &|_| true,
                     &mut supply
                 ),
                 funded
@@ -2520,7 +2520,7 @@ fn business_projects_share_financed_customers_through_replay_and_rollback() {
                 market.market(),
                 planner_prices,
                 0.0,
-                u32::MAX,
+                &|_| true,
                 &mut supply
             ));
             supply.accept();
@@ -2626,7 +2626,7 @@ fn business_projects_share_financed_customers_through_replay_and_rollback() {
                     market.market(),
                     prices,
                     0.0,
-                    u32::MAX,
+                    &|_| true,
                     &mut supply
                 ),
                 "the next project cannot reuse the shop's purchases"
@@ -3139,7 +3139,7 @@ fn a_crew_nobody_can_fill_is_refused_before_its_inputs_are_priced() {
         imports: 1.0,
         carrier_quote: 0.0,
     };
-    for (claimable, covered, quotes) in [
+    for (left, covered, quotes) in [
         (0, false, 0),
         (crew - 1, false, 0),
         (crew, true, profile.inputs.len()),
@@ -3148,10 +3148,10 @@ fn a_crew_nobody_can_fill_is_refused_before_its_inputs_are_priced() {
         let mut supply = Quote::default();
         assert_eq!(
             project_covers_operation(
-                profile, &catalog, market.market(), prices, 0.0, claimable, &mut supply
+                profile, &catalog, market.market(), prices, 0.0, &|crew| crew <= left, &mut supply
             ),
             covered,
-            "{claimable} workers left"
+            "{left} workers left"
         );
         assert_eq!((supply.workers, supply.quotes), (crew, quotes));
     }
@@ -5435,7 +5435,7 @@ fn a_shipped_office_proposal_returns_the_live_books() {
         market.market(),
         planner_prices,
         0.0,
-        u32::MAX,
+        &|_| true,
         &mut supply
     ));
     supply.accept();
