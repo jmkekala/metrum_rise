@@ -231,6 +231,8 @@ func _run() -> void:
 		z += 50.0
 
 	# The Gravel Road's button picks the Road tool and draws a gravel road of the 2-Lane Road's layout.
+	# (The library refresh above rebuilt the row's buttons.)
+	gravel_button = menu.button_for(GRAVEL)
 	gravel_button.pressed.emit()
 	_expect(_input.current_tool == _input.Tool.ROAD and gravel_button.button_pressed and _tool.intent().road_type_id == GRAVEL,
 		"the Gravel Road's button picks it")
