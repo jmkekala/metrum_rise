@@ -296,6 +296,8 @@ pub(super) fn assert_growth_continues_after_reload_into(
         assert_eq!(a.agents.home_building, b.agents.home_building);
         assert_eq!(a.agents.age_group, b.agents.age_group);
         assert_eq!(a.agents.birth_day, b.agents.birth_day);
+        assert_eq!(a.agents.school_building, b.agents.school_building);
+        assert_eq!(a.agents.school_asks, b.agents.school_asks);
         for (a, b) in [
             (&a.households.day_totals, &b.households.day_totals),
             (&a.households.last_day_totals, &b.households.last_day_totals),
@@ -338,6 +340,7 @@ pub(super) fn assert_growth_continues_after_reload_into(
             assert_eq!(a.center_x, b.center_x);
             assert_eq!(a.center_y, b.center_y);
             assert_eq!(a.worker_count, b.worker_count);
+            assert_eq!(a.enrolled, b.enrolled);
             assert!(
                 (a.operating_budget - b.operating_budget).abs() < 0.01,
                 "firm cash differs after reload at day {} minute {} ({}): {} vs {}",

@@ -1236,6 +1236,7 @@ impl AgentSystem {
             allocator.remove_worker(work, EducationTier::from_u8(self.agents.job_level[index]));
         }
 
+        self.set_school(index, usize::MAX, allocator);
         self.remove_agent_record(index, reason)
     }
 
@@ -1281,6 +1282,8 @@ impl AgentSystem {
             pending_household_schooling: 0,
             freight_shipment_id: u64::MAX,
             work_building: usize::MAX,
+            school_building: usize::MAX,
+            school_asks: false,
             pos_x: init_x,
             pos_y: init_y,
             render_id,

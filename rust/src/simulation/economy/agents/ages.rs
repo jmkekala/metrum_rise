@@ -12,6 +12,8 @@ use crate::simulation::economy::definitions::{EducationTier, SchoolingShares};
 /// Birth day of an agent that has none: a vehicle, an arrival carrier, one spawned by hand.
 pub const NO_BIRTH_DAY: i32 = i32::MIN;
 
+/// First age of a pupil, who asks for a school until it is an adult (`ECON-78`).
+pub(crate) const SCHOOL_AGE: i32 = 7;
 /// First age of an adult.
 pub(crate) const ADULT_AGE: i32 = 18;
 /// First age of an elder.

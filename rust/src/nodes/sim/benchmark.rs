@@ -184,6 +184,8 @@ impl SimCore {
                 pending_household_schooling: 0,
                 freight_shipment_id: u64::MAX,
                 work_building: usize::MAX,
+                school_building: usize::MAX,
+                school_asks: false,
                 pos_x: node_pos.x,
                 pos_y: node_pos.z,
                 render_id,

@@ -196,6 +196,7 @@ pub(super) fn put_building(out: &mut Writer, building: &Building, edge: &impl Fn
         worker_count,
         // Not saved: the census reads the funded jobs and the number of workers only.
         schooled_workers: _,
+        enrolled,
         service_funding_override,
         asset_id,
         level,
@@ -269,7 +270,11 @@ pub(super) fn put_building(out: &mut Writer, building: &Building, edge: &impl Fn
     out.u64(*construction_complete_slot);
     out.bool(*broken);
     out.u16(*economy_profile_runtime_id);
-    out.bool(*economy_broken);
+    // A school's pupils, whose number funds its jobs (`ECON-78`), only with any.
+    out.u8(u8::from(*economy_broken) | u8::from(*enrolled > 0) << 1);
+    if *enrolled > 0 {
+        out.u32(*enrolled);
+    }
     out.len(resource_inventory.len());
     for &amount in resource_inventory {
         out.f32(amount);
@@ -365,7 +370,11 @@ pub(super) fn read_building(reader: &mut Reader<'_>) -> Result<Building, String>
     let construction_complete_slot = reader.u64()?;
     let broken = reader.bool()?;
     let economy_profile_runtime_id = reader.u16()?;
-    let economy_broken = reader.bool()?;
+    let (economy_broken, enrolled) = match reader.u8()? {
+        flags @ 0..=1 => (flags == 1, 0),
+        flags @ 2..=3 => (flags == 3, reader.u32()?),
+        _ => return Err("census input building has an unknown flag".into()),
+    };
     let resource_inventory = (0..reader.len(4)?)
         .map(|_| reader.f32())
         .collect::<Result<_, _>>()?;
@@ -443,6 +452,7 @@ pub(super) fn read_building(reader: &mut Reader<'_>) -> Result<Building, String>
         occupancy,
         worker_count,
         schooled_workers: [0; 2],
+        enrolled,
         service_funding_override,
         asset_id,
         level,

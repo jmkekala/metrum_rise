@@ -5,6 +5,7 @@
 //! Queries run on document/catalog changes, never in a simulation or rendering hot path.
 
 use crate::simulation::economy::graveyards::CEMETERY_SERVICE_CLASS;
+use crate::simulation::economy::schools::EDUCATION_SERVICE_CLASS;
 use crate::simulation::economy::definitions::{
     EconomyProfileRuntime, EconomyProfileRuntimeKind as ProfileKind, RuntimeEconomyCatalog,
 };
@@ -114,6 +115,10 @@ fn utility_service(data: &Value) -> Option<&'static str> {
     }
 }
 
+fn is_school(data: &Value) -> bool {
+    text(data, "service_class") == EDUCATION_SERVICE_CLASS
+}
+
 fn is_cemetery(data: &Value) -> bool {
     text(data, "service_class") == CEMETERY_SERVICE_CLASS
 }
@@ -143,6 +148,7 @@ pub(crate) fn profile_matches(
         }
         "placed_industry" => profile.can_run_placed(),
         "service" if is_cemetery(data) => profile.kind == ProfileKind::Cemetery,
+        "service" if is_school(data) => profile.kind == ProfileKind::School,
         "service" => utility_service(data).is_some_and(|service| {
             matches!(
                 profile.kind,
@@ -185,8 +191,9 @@ pub(crate) fn inspect(source: &str, catalog: Option<&RuntimeEconomyCatalog>) -> 
 pub(crate) fn describe(data: &Value, catalog: Option<&RuntimeEconomyCatalog>) -> Value {
     let kind = kind(data);
     let zoned = matches!(kind, "residential" | "commercial" | "industrial");
-    // A utility or a cemetery runs on an economy profile (`ECON-74`).
-    let staffed = kind == "service" && (utility_service(data).is_some() || is_cemetery(data));
+    // A utility, a cemetery (`ECON-74`) or a school (`ECON-78`) runs on an economy profile.
+    let staffed = kind == "service"
+        && (utility_service(data).is_some() || is_cemetery(data) || is_school(data));
     let has_profiles = matches!(
         kind,
         "commercial" | "industrial" | "extractor" | "farm" | "placed_industry"
@@ -595,6 +602,9 @@ pub(crate) fn conversion(data: &Value, target: &str, subtype: &str) -> Result<Va
             candidate["service_class"] = json!(subtype);
             if subtype == CEMETERY_SERVICE_CLASS {
                 candidate["economy_profile"] = json!("churchyard_basic");
+            }
+            if subtype == EDUCATION_SERVICE_CLASS {
+                candidate["economy_profile"] = json!("school_town");
             }
         }
         _ => {}

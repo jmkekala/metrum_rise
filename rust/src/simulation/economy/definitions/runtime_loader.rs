@@ -43,6 +43,8 @@ pub(crate) enum TestEconomy {
     Churchyard,
     /// `mixed_jobs_source`: workplaces with jobs of several levels.
     MixedJobs,
+    /// `school_town_source`: the shipped catalog with a school of 30 places.
+    SchoolTown,
 }
 
 /// The catalog the calling thread stands on.
@@ -381,6 +383,38 @@ fn churchyard_town_catalog() -> Result<Arc<RuntimeEconomyCatalog>, String> {
         .clone()
 }
 
+/// The shipped `profiles.toml` plus `school_test`, a school of 30 places and three workers
+/// (`ECON-78`), too small for the starter town.
+#[cfg(test)]
+pub(crate) fn school_town_source() -> String {
+    include_str!("../../../../../economy/profiles.toml").to_owned() + SCHOOL_TEST_PROFILE
+}
+
+#[cfg(test)]
+const SCHOOL_TEST_PROFILE: &str = "
+[[profiles]]
+id = \"school_test\"
+electricity = { idle_kwh_per_day = 2.0, operating_kwh_per_day = 8.0, per_resident_kwh_per_day = 0.0 }
+display_name = \"Small School\"
+kind = \"school\"
+places = 30
+gives = \"secondary\"
+worker_capacity = 3
+job_shares = { higher = 50, secondary = 40 }
+wage_min_currency_per_day = 80.0
+wage_max_currency_per_day = 100.0
+work_schedule_profile = \"daytime_work\"
+";
+
+/// The compiled `school_town_source`.
+#[cfg(test)]
+fn school_town_catalog() -> Result<Arc<RuntimeEconomyCatalog>, String> {
+    static SCHOOLS: OnceLock<Result<Arc<RuntimeEconomyCatalog>, String>> = OnceLock::new();
+    SCHOOLS
+        .get_or_init(|| compile_test_catalog(&school_town_source()).map(Arc::new))
+        .clone()
+}
+
 /// The shipped profiles with jobs that ask for schooling (`ECON-35`), as (higher, secondary)
 /// percent: a fifth of the grocery's and the plain factories' jobs, more in a utility, a steel
 /// mill, a pharmacy and an electronics plant, all of an office's. Three funded jobs of a
@@ -436,6 +470,7 @@ pub(crate) fn load_runtime_economy_catalog() -> Result<Arc<RuntimeEconomyCatalog
         TestEconomy::LeisureTown => return leisure_town_catalog(),
         TestEconomy::Churchyard => return churchyard_town_catalog(),
         TestEconomy::MixedJobs => return mixed_jobs_catalog(),
+        TestEconomy::SchoolTown => return school_town_catalog(),
     }
     Ok(Arc::clone(&runtime_definitions()?.catalog))
 }

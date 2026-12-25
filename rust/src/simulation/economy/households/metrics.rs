@@ -841,7 +841,8 @@ pub(crate) enum ServiceFunding {
     Full,
     /// A power producer's funded share of its positions.
     Share(f32),
-    /// Positions a water or sewage plant opens for the residents it serves (`ECON-44`).
+    /// Positions a water or sewage plant opens for the residents it serves (`ECON-44`), or a
+    /// school for its pupils (`ECON-78`).
     Positions(u32),
 }
 
@@ -938,6 +939,9 @@ impl ServiceFundingBasis {
         else {
             return ServiceFunding::Full;
         };
+        if let Some(school) = &profile.school {
+            return ServiceFunding::Positions(school.positions(building.enrolled));
+        }
         if profile.utility_service.as_deref() == Some(UTILITY_SERVICE_POWER) {
             return ServiceFunding::Share(effective_service_funding(
                 building.service_funding_override,

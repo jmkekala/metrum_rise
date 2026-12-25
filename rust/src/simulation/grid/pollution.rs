@@ -122,6 +122,7 @@ mod tests {
             occupancy: 0,
             worker_count: 0,
             schooled_workers: [0; 2],
+            enrolled: 0,
             service_funding_override: -1.0,
             asset_id: String::new(),
             level: 1,

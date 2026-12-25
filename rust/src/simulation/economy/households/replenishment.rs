@@ -703,6 +703,11 @@ impl<const N: usize> ShoppingShortlist<N> {
         self.entries[position] = (candidate, distance);
     }
 
+    /// The first candidate. `None` when empty.
+    pub(super) fn first(&self) -> Option<usize> {
+        self.entries[..self.len].first().map(|entry| entry.0)
+    }
+
     /// The first candidate's distance: the quickest store's estimated seconds in a
     /// quickest-store scan. `None` when empty.
     pub(super) fn first_distance(&self) -> Option<f32> {

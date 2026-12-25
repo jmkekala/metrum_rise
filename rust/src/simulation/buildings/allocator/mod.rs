@@ -155,6 +155,8 @@ pub(crate) enum ExplicitServicePlacementRejection {
     UtilityProfileUnavailable,
     /// The selected asset breaks the cemetery's rule (`ECON-74`).
     Cemetery(crate::assets::asset::CemeteryFault),
+    /// The selected asset breaks the school's rule (`ECON-78`).
+    School(crate::simulation::economy::schools::SchoolFault),
     /// The selected extractor asset references an unsupported or mismatched runtime profile.
     ExtractorProfileUnavailable,
     /// The selected field asset references an unsupported or mismatched runtime profile.
@@ -293,6 +295,9 @@ pub struct Building {
     /// [`Self::worker_count`] hold jobs that ask for no schooling. Counted from the agents' job
     /// levels after a load, not saved.
     pub schooled_workers: [u32; 2],
+    /// Children enrolled at this school (`ECON-78`), 0 for any other building. Counted from the
+    /// agents' schools after a load, not saved.
+    pub enrolled: u32,
     /// Per-building service funding override in `0.0..=1.0`; negative means inherit city policy.
     pub service_funding_override: f32,
     /// Qualified asset ID identifying the model for this building.

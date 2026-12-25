@@ -645,6 +645,7 @@ impl SimCore {
     ) -> bool {
         agents.home_building[idx] == building_idx
             || agents.work_building[idx] == building_idx
+            || agents.school_building[idx] == building_idx
             || agents.current_building[idx] == building_idx
             || agents.target_building[idx] == building_idx
             || agents.planned_target_building[idx] == building_idx
@@ -1510,6 +1511,8 @@ impl SimCore {
         self.agents.recount_combinations();
         self.agents.rebuild_parking_work();
         self.agents.invalidate_lane_bucket_snapshot();
+        // A pupil may have found another school since the removal (`ECON-78`).
+        self.allocator.count_pupils(&self.agents);
 
         self.households.restore_building_undo(undo.households);
         let restored_shipments = self.logistics.restore_building_undo(undo.logistics);

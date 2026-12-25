@@ -3,6 +3,7 @@
 //! Allocation-free production-input mutations and conservative census change tracking.
 
 use super::{Building, BuildingAllocator};
+use crate::simulation::economy::agents::AgentSystem;
 use crate::simulation::economy::definitions::{
     EDUCATION_TIERS, EconomyProfileRuntime, EducationTier, by_tier,
 };
@@ -63,6 +64,19 @@ impl BuildingAllocator {
         if let Some(schooled) = (level as usize).checked_sub(1) {
             let holders = &mut self.buildings[index].schooled_workers[schooled];
             *holders = holders.saturating_sub(1);
+        }
+    }
+
+    /// Counts every school's pupils from the agents (`ECON-78`), as a load and an undo do, whose
+    /// agent rows come back as they were. O(agents).
+    pub(crate) fn count_pupils(&mut self, agents: &AgentSystem) {
+        for building in &mut self.buildings {
+            building.enrolled = 0;
+        }
+        for &school in &agents.school_building {
+            if let Some(school) = self.buildings.get_mut(school) {
+                school.enrolled += 1;
+            }
         }
     }
 

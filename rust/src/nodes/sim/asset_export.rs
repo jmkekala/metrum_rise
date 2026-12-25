@@ -14,6 +14,7 @@ use crate::assets::pack::toml_string;
 use crate::assets::{AssetManifest, PackManifest};
 use crate::debug_log;
 use crate::simulation::economy::graveyards::CEMETERY_SERVICE_CLASS;
+use crate::simulation::economy::schools::{EDUCATION_SERVICE_CLASS, school_rule};
 use crate::simulation::economy::definitions::{
     EconomyProfileRuntimeKind, load_runtime_economy_catalog,
 };
@@ -777,8 +778,9 @@ fn validate_field_profile_matches_resource(
     Ok(())
 }
 
-// The cemetery's rule (`ECON-74`, `cemetery_rule`) on an explicit building. O(catalog + anchors).
-fn validate_cemetery(
+// The cemetery's rule (`ECON-74`, `cemetery_rule`) and the school's (`ECON-78`, `school_rule`) on
+// an explicit building. O(catalog + anchors).
+fn validate_city_service(
     params: &ExportParams,
     service_class: Option<&str>,
     economy_profile: Option<&str>,
@@ -794,6 +796,8 @@ fn validate_cemetery(
             && is_hearse_bay(AnchorType::LoadingBay, a.vehicle_class.as_deref())
     });
     cemetery_rule(service_class, profile, !params.grave_beds.is_empty(), bay)
+        .map_err(|fault| fault.message().to_owned())?;
+    school_rule(service_class, profile.map(|profile| profile.0))
         .map_err(|fault| fault.message().to_owned())
 }
 
@@ -908,7 +912,7 @@ fn validate_building_export_contract(params: &ExportParams) -> Result<(), String
             {
                 return Err("explicit buildings must not export zone_type or density".to_owned());
             }
-            validate_cemetery(params, service_class, economy_profile)?;
+            validate_city_service(params, service_class, economy_profile)?;
             if params.private_business == Some(true) {
                 // The manifest's own validation refuses the key beside an extractor, a field, a
                 // service class or an upgrade family.
@@ -927,7 +931,7 @@ fn validate_building_export_contract(params: &ExportParams) -> Result<(), String
                 && extractor_resource.is_none()
                 && field_resource.is_none()
                 && !service_class.is_some_and(is_utility_service_class)
-                && service_class != Some(CEMETERY_SERVICE_CLASS)
+                && !matches!(service_class, Some(CEMETERY_SERVICE_CLASS | EDUCATION_SERVICE_CLASS))
             {
                 return Err(
                     "economy_profile requires an extractor, farm, placed industry or utility building contract"

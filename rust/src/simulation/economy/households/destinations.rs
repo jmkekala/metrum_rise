@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Where households shop and visit (`SIM-02-J`): the stores selling household supplies and the
-//! service stores hosting visible visits, one list per visited service (`ECON-67`), as building handles in buckets by foot and car
+//! Where households shop, visit and send their children (`SIM-02-J`): the stores selling
+//! household supplies, the service stores hosting visible visits, one list per visited service
+//! (`ECON-67`), and the schools (`ECON-78`), as building handles in buckets by foot and car
 //! component and 512 m chunk.
 //!
 //! The index is a rolling snapshot (`docs/simulation.md#snapshots`). The hour's first slot
@@ -27,7 +28,8 @@ use crate::simulation::economy::accessibility::{
     max_speed_for_modes,
 };
 use crate::simulation::economy::definitions::{
-    EconomyProfileRuntimeKind, ResourceRuntimeId, RuntimeEconomyCatalog,
+    EconomyProfileRuntimeKind, EducationTier, ResourceRuntimeId, RuntimeEconomyCatalog,
+    SchoolProfile,
 };
 use crate::simulation::network::TransitNetwork;
 use crate::simulation::network::graph::RegionGraph;
@@ -214,17 +216,21 @@ pub(super) struct DestinationFront {
     pub(super) stores: DestinationIndex,
     // By position in the catalog's visited services.
     pub(super) services: Vec<DestinationIndex>,
+    // The last kind: the schools that give secondary schooling.
+    pub(super) schools: DestinationIndex,
 }
 
 impl DestinationFront {
-    // From the entries of each kind.
-    fn new(hour: u64, components: Option<u32>, entries: Vec<Vec<DestinationEntry>>) -> Self {
+    // From the entries of each kind: the stores, each visited service's, the schools.
+    fn new(hour: u64, components: Option<u32>, mut entries: Vec<Vec<DestinationEntry>>) -> Self {
+        let schools = DestinationIndex::from_entries(entries.pop().unwrap_or_default());
         let mut kinds = entries.into_iter().map(DestinationIndex::from_entries);
         Self {
             hour,
             components,
             stores: kinds.next().unwrap_or_default(),
             services: kinds.collect(),
+            schools,
         }
     }
 
@@ -277,6 +283,23 @@ pub(super) fn service_hosts_visits(
         && building_operation_factors(catalog, building, profile).throughput_factor > 0.0
 }
 
+/// The school at `building` that takes children now: an operating one that gives secondary
+/// schooling, whether it has a free place or not (`ECON-78`). O(1).
+pub(super) fn school_of<'a>(
+    catalog: &'a RuntimeEconomyCatalog,
+    building: &Building,
+) -> Option<&'a SchoolProfile> {
+    if building.broken
+        || building.is_deserted
+        || building.is_under_construction()
+        || building.edge_idx == usize::MAX
+    {
+        return None;
+    }
+    (economy_profile_for_building(catalog, building)?.school.as_ref())
+        .filter(|school| school.gives == EducationTier::Secondary)
+}
+
 /// Live state a fold reads.
 pub(super) struct DestinationFold<'a> {
     pub(super) allocator: &'a BuildingAllocator,
@@ -289,6 +312,11 @@ pub(super) struct DestinationFold<'a> {
 
 impl DestinationFold<'_> {
     fn kind_count(&self) -> usize {
+        self.school_kind() + 1
+    }
+
+    // The schools' kind, after every visited service's.
+    fn school_kind(&self) -> usize {
         service_kind(self.catalog.visited_services().len())
     }
 
@@ -296,6 +324,7 @@ impl DestinationFold<'_> {
     fn serves(&self, building: &Building, kind: usize) -> bool {
         match kind.checked_sub(service_kind(0)) {
             None => store_sells_supplies(self.catalog, building, self.supplies),
+            Some(_) if kind == self.school_kind() => school_of(self.catalog, building).is_some(),
             Some(position) => service_hosts_visits(
                 self.catalog,
                 building,
@@ -476,6 +505,11 @@ impl DestinationRoll {
             .is_none_or(|front| front.kind(kind).is_some_and(DestinationIndex::has_any))
     }
 
+    /// Whether the latest front, of whatever hour, lists a school. O(1).
+    pub(super) fn knows_a_school(&self) -> bool {
+        self.front.as_ref().is_some_and(|front| front.schools.has_any())
+    }
+
     /// Takes back a front lent by [`Self::take_front`].
     pub(super) fn restore_front(&mut self, front: DestinationFront) {
         self.front = Some(front);
@@ -531,6 +565,7 @@ impl DestinationRoll {
                     front.hour,
                     std::iter::once(&front.stores)
                         .chain(&front.services)
+                        .chain([&front.schools])
                         .map(|index| entries(&index.entries))
                         .collect(),
                 )

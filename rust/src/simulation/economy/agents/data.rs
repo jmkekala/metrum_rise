@@ -64,6 +64,10 @@ pub struct Agent {
     pub freight_shipment_id: u64,
     /// Index into `BuildingAllocator::buildings` for the agent's workplace. `usize::MAX` = unemployed.
     pub work_building: usize,
+    /// Index of the school a child has a place at (`ECON-78`); `usize::MAX` for none.
+    pub school_building: usize,
+    /// Whether a child with a place asks for a quicker one, its home having changed.
+    pub school_asks: bool,
 
     /// World-space X position (metres).
     pub pos_x: f32,

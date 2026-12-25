@@ -66,11 +66,12 @@ impl AgentSystem {
     }
 
     // The agent columns that hold building indices, as `remap_building_indices` remaps them.
-    pub(super) fn building_columns(&self) -> [&Vec<usize>; 8] {
+    pub(super) fn building_columns(&self) -> [&Vec<usize>; 9] {
         let agents = &self.agents;
         [
             &agents.home_building,
             &agents.work_building,
+            &agents.school_building,
             &agents.current_building,
             &agents.target_building,
             &agents.planned_target_building,
@@ -220,6 +221,7 @@ impl AgentSystem {
 
         if self.agents.home_building[agent_idx] != new_home {
             self.agents.home_building[agent_idx] = new_home;
+            self.ask_for_a_nearer_school(agent_idx);
             self.clear_schedule_building_cache(agent_idx);
         }
 
@@ -349,6 +351,38 @@ impl AgentSystem {
             self.agents.transit[agent_idx],
             TRANSIT_ACCESS_EGRESS | TRANSIT_ACCESS_INGRESS
         )
+    }
+
+    /// Gives child `agent_idx` a place at school `school` (`usize::MAX` for none) in place of its
+    /// present one, and keeps both schools' numbers of pupils (`ECON-78`). O(1).
+    pub(crate) fn set_school(
+        &mut self,
+        agent_idx: usize,
+        school: usize,
+        allocator: &mut BuildingAllocator,
+    ) {
+        let old = std::mem::replace(&mut self.agents.school_building[agent_idx], school);
+        self.agents.school_asks[agent_idx] = false;
+        if let Some(old) = allocator.buildings.get_mut(old) {
+            old.enrolled = old.enrolled.saturating_sub(1);
+        }
+        if let Some(new) = allocator.buildings.get_mut(school) {
+            new.enrolled += 1;
+        }
+    }
+
+    // A child with a place whose home changed asks for a quicker school. O(1).
+    fn ask_for_a_nearer_school(&mut self, agent_idx: usize) {
+        self.agents.school_asks[agent_idx] = self.agents.school_building[agent_idx] != usize::MAX;
+    }
+
+    // Ends the place of a pupil of building `building_id`, which goes with its number of pupils.
+    // O(1).
+    fn leave_removed_school(&mut self, agent_idx: usize, building_id: usize) {
+        if self.agents.school_building[agent_idx] == building_id {
+            self.agents.school_building[agent_idx] = usize::MAX;
+            self.agents.school_asks[agent_idx] = false;
+        }
     }
 
     /// Assigns or clears an agent's workplace and invalidates derived work-trip caches. The job is
@@ -483,6 +517,7 @@ impl AgentSystem {
             // its home or its workplace; a store or home gone leaves it at work.
             self.drop_trip_held_at_work(i);
 
+            self.leave_removed_school(i, building_id);
             if self.agents.work_building[i] == building_id {
                 self.agents.work_building[i] = usize::MAX;
                 self.agents.job_level[i] = 0;
@@ -683,9 +718,11 @@ impl AgentSystem {
                     .flatten()
                     .unwrap_or(usize::MAX);
                 self.agents.home_building[agent_idx] = home_after_removal;
+                self.ask_for_a_nearer_school(agent_idx);
                 self.clear_schedule_building_cache(agent_idx);
             }
 
+            self.leave_removed_school(agent_idx, building_id);
             if self.agents.work_building[agent_idx] == building_id {
                 self.agents.work_building[agent_idx] = usize::MAX;
                 self.agents.job_level[agent_idx] = 0;
@@ -1207,6 +1244,7 @@ mod tests {
             occupancy,
             worker_count: 0,
             schooled_workers: [0; 2],
+            enrolled: 0,
             service_funding_override: -1.0,
             asset_id: asset_id.to_owned(),
             level: 1,

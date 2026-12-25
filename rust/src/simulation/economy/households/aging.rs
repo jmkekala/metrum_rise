@@ -32,7 +32,7 @@ const BIRTH_MAX_ADULTS: u16 = 2;
 
 impl HouseholdSystem {
     /// Applies resident `agent_idx`'s age on `day` at its daily phase: a child of 18 becomes an
-    /// adult; an adult of 65 loses its job, then becomes an elder; a resident at its death age
+    /// adult and leaves its school; an adult of 65 loses its job, then becomes an elder; a resident at its death age
     /// queues its death, once, after its household's children of 18 came of age, whose own
     /// phases may be later in the day. Returns whether a child came of age, whose access to the
     /// household car the caller republishes. O(1), O(members) on a change; no allocation but the
@@ -54,6 +54,7 @@ impl HouseholdSystem {
         match agents.age_group[agent_idx] {
             AGE_CHILD if age >= ADULT_AGE => {
                 agents.agents.age_group[agent_idx] = AGE_ADULT;
+                agents.set_school(agent_idx, usize::MAX, allocator);
                 self.day_totals.came_of_age += 1;
                 self.recount_household(household_id, agents, allocator, catalog);
                 true
@@ -135,14 +136,15 @@ impl HouseholdSystem {
         true
     }
 
-    // Makes adults of household `household_id`'s children who are 18 on `day`; whether any was.
+    // Makes adults of household `household_id`'s children who are 18 on `day`, who leave their
+    // schools; whether any was.
     // O(members).
     fn bring_children_of_age(
         &mut self,
         household_id: usize,
         day: u32,
         agents: &mut AgentSystem,
-        allocator: &BuildingAllocator,
+        allocator: &mut BuildingAllocator,
         catalog: &RuntimeEconomyCatalog,
     ) -> bool {
         let mut came_of_age = 0;
@@ -154,6 +156,7 @@ impl HouseholdSystem {
                 && day as i32 - birth_day >= ADULT_AGE
             {
                 agents.agents.age_group[member] = AGE_ADULT;
+                agents.set_school(member, usize::MAX, allocator);
                 came_of_age += 1;
             }
             member = agents.next_household_member(member);

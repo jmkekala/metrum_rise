@@ -22,6 +22,7 @@ pub mod electricity;
 pub(crate) mod fiscal;
 pub(crate) mod graveyards;
 pub(crate) mod hiring;
+pub(crate) mod schools;
 pub mod households;
 pub mod logistics;
 pub(crate) mod operation;

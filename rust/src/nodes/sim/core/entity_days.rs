@@ -5,7 +5,8 @@
 //! Every building, household and agent settles its own 24-hour window at its daily phase
 //! instead of all at midnight: a building's zoning check (an expired one queues its removal,
 //! `SIM-02-J`), bankruptcy, taxes, bills and distress; a household's transfers, taxes and bills, its housing review and exit check; a
-//! worker's wage, a resident's age, children and wish to move out (`ECON-69`) and its daily happiness. Each slot visits the entities of one daily phase in
+//! worker's wage, a resident's age, children and wish to move out (`ECON-69`), a child's request for a
+//! school (`ECON-78`) and its daily happiness. Each slot visits the entities of one daily phase in
 //! handle order, about N / 23,040 of them. The calendar close in `state.rs` only rolls the city's
 //! day totals.
 
@@ -123,7 +124,7 @@ impl SimCore {
     }
 
     /// The day of the agents whose daily phase is `slot`'s: wages, age, births, requests
-    /// to move out and daily happiness. A child born here joins the store at its end with its handle, outside the
+    /// to move out, for a school and daily happiness. A child born here joins the store at its end with its handle, outside the
     /// handles this slot visits.
     pub(super) fn run_agent_days(&mut self, slot: u64, observer: &mut impl EconomyObserver) {
         self.agents.handles.register_appended(self.agents.len());
@@ -142,6 +143,8 @@ impl SimCore {
                     panic!("could not load built-in economy runtime tuning: {err}")
                 })
                 .owa_distress_liquidation_multiplier;
+            // Opened by the slot's first request for a school.
+            let mut enrolment = None;
             for &handle in &phase {
                 let Some(agent_idx) = self.agents.handles.resolve(handle) else {
                     continue;
@@ -180,8 +183,35 @@ impl SimCore {
                     &catalog,
                 );
                 self.households.request_move_out(agent_idx, &self.agents);
+                let day = day_of_slot(slot);
+                if self.households.wants_school(agent_idx, day, &self.agents, &self.allocator) {
+                    let round = enrolment.get_or_insert_with(|| {
+                        self.households.open_enrolment(
+                            slot,
+                            &mut self.allocator,
+                            &self.transit_network,
+                            &self.region_graph,
+                            &catalog,
+                            &self.parking,
+                        )
+                    });
+                    if let Some(round) = round {
+                        self.households.seek_school(
+                            agent_idx,
+                            round,
+                            &mut self.agents,
+                            &mut self.allocator,
+                            &self.transit_network,
+                            &self.region_graph,
+                            &catalog,
+                        );
+                    }
+                }
                 self.agents
                     .daily_update_agent(agent_idx, &self.pollution, &self.config);
+            }
+            if let Some(Some(round)) = enrolment {
+                self.households.close_enrolment(round);
             }
         }
         self.agent_phase_scratch = phase;
