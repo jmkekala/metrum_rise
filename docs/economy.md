@@ -369,16 +369,16 @@ At full operation, before staffing, input, stock, deposit and customer limits:
 | `furniture_factory_basic` | 14 | 600 kg sawn timber + 1 kg machinery | 500 kg furniture | 4.8 |
 | `personal_service_small` | 4 | — | 80 service | 20 |
 | `health_essentials_small` | 6 | — | 120 service | 14 |
-| `restaurant_small` | 6 | — | 90 service (dining) | 30 |
+| `restaurant_small` | 6 | 50 kg packaged food | 90 service (dining) | 30 |
 | `clinic_small` | 12 | — | 60 service (health care) | 60 |
-| `service_station` | 4 | — | 80 service (car services) | 20 |
+| `service_station` | 4 | 8 kg machinery | 80 service (car services) | 20 |
 | `home_goods_store` | 8 | — | 120 service (home goods) | 30 |
 | `power_plant_basic` | 20 | up to 10,800 kg coal + 4 kg machinery | up to 24,000 kWh (1,000 kW) | 0.20/kWh |
 | `peat_power_plant_basic` | 20 | up to 24,000 kg peat + 4 kg machinery | up to 24,000 kWh (1,000 kW) | 0.20/kWh |
 | `water_plant_basic` | 9 | 0.5 kg machinery | provider presence | 2.0/m³ |
 | `wastewater_treatment_basic` | 12 | 0.5 kg machinery | provider presence | 1.5/m³ |
 | `fuel_station_small` | 3 | 45 kg packaged food | 45 kg household supplies | 27 |
-| `office_small` | 20 | — | 125 service (business services) | 40 |
+| `office_small` | 20 | 20 kg paper | 125 service (business services) | 40 |
 | `components_factory_basic` | 16 | 130 kg metals + 80 kg steel + 1 kg machinery | 180 kg components | 24 |
 
 Wages are authored ranges for a job without schooling (80–100 everywhere but 50–70 barber and 70–95
@@ -849,8 +849,10 @@ liquidation.
 
 #### Goods of a service store (`ECON-81`)
 
-A service store may state inputs in kilograms. **No shipped profile does yet**; the rule stands on
-a test catalog (`TestEconomy::GoodsBarber`). The store buys, stocks and pays for them as a factory
+A service store may state inputs in kilograms. The restaurant (packaged food), the service station
+(machinery, as spare parts) and the small office (paper) do; the rule's own tests stand on a test
+catalog (`TestEconomy::GoodsBarber`). Each holds 4 days of its full crew's use, orders below 2 and
+is critical below half a day, and receives by day. The store buys, stocks and pays for them as a factory
 does, with the same code: orders below the reorder line, a local supplier first, else an import,
 delivery at its dock or its kerb stop, inputs priced in its opening proof and in the census.
 - **It opens without goods.** Its owner's equity holds the first buffer at the import price; it
@@ -2013,8 +2015,8 @@ A business may buy a service from offices, as households buy theirs from service
 (round L5b, 2026-12-22; data with `ECON-35` round L6).
 
 **Shipped data.** `office_small` (service store, 20 workers, half of its jobs higher and half
-secondary ones on wages of 80-100 ([job levels](#job-levels-econ-35)), `daytime_work`, no inputs,
-electricity 10 idle and 20 operating kWh a day) sells 125
+secondary ones on wages of 80-100 ([job levels](#job-levels-econ-35)), `daytime_work`, 20 kg of
+[paper](#goods-of-a-service-store-econ-81) a day, electricity 10 idle and 20 operating kWh a day) sells 125
 `business_services` a day at 40. No asset binds it yet, so no city builds one and every buyer
 pays the outside price, 50 (the price times the `OWA` import multiplier). Processors, stores and
 service stores buy 0.25 a worker a day at full authored staffing, 12.5 a worker a day at the

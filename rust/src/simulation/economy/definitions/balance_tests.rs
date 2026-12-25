@@ -27,8 +27,9 @@ mod starter_ledger;
 /// Closed-chain jobs per 1,000 residents for the shipped profiles. Update it deliberately when
 /// a tuning change moves the figure; `ECON-14` is expected to. It was 144.65: `ECON-44`'s food
 /// factory makes 25 kg a worker instead of 20 (50 jobs become 40), and the offices that sell the
-/// chain's businesses their services (`ECON-41`) add 5.19.
-const CLOSED_CHAIN_JOBS_PER_1000_RESIDENTS: f64 = 139.83;
+/// chain's businesses their services (`ECON-41`) add 5.19. The paper those offices buy
+/// (`ECON-81`) adds 0.03.
+const CLOSED_CHAIN_JOBS_PER_1000_RESIDENTS: f64 = 139.86;
 
 /// Privately run profiles whose payroll must be covered by sales.
 fn is_business(kind: EconomyProfileRuntimeKind) -> bool {
@@ -506,9 +507,11 @@ fn services_of_better_homes_rows_match_at_top_wage() {
     for (id, paper) in [
         // Before the shares of `ECON-35` (round AE-M1): 2,023 for the restaurant's whole crew,
         // 1,020, 497 and 61 for the clinic, 2,670 for the home goods store's whole crew.
-        ("restaurant_small", [1994.5, 998.0, 315.0]),
+        // Before its goods (`ECON-81`): 1,994.5, 998 and 315 for the restaurant, 1,122, 548 and
+        // 261 for the service station.
+        ("restaurant_small", [1394.5, 698.0, 215.0]),
         ("clinic_small", [1640.0, 807.0, 161.0]),
-        ("service_station", [1122.0, 548.0, 261.0]),
+        ("service_station", [962.0, 468.0, 221.0]),
         ("home_goods_store", [2640.0, 1322.0, 311.0]),
     ] {
         let profile = catalog.profile_for_id(id).unwrap();

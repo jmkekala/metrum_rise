@@ -2,7 +2,7 @@
 
 //! A service store that needs goods (`ECON-81`) in a growing town: a barber that uses packaged
 //! food opens empty, buys it, gets it by van at its kerb and uses it for what it sells. The
-//! goods are the test catalog's (`TestEconomy::GoodsBarber`); no shipped service store has any.
+//! goods are the test catalog's (`TestEconomy::GoodsBarber`); the shipped barber has none.
 //! See `docs/economy.md#services`.
 
 use super::generated_industry_cases::with_food_factory;

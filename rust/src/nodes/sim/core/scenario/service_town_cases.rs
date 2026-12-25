@@ -4,10 +4,15 @@
 //! service station and a home goods store open once level 2 homes stand, never before.
 //! See `docs/economy.md#services`.
 
+use super::generated_industry_cases::FACTORIES;
+use super::generated_shop_cases::force_on;
 use super::*;
+use crate::nodes::sim::core::frame::EconomyObserver;
 use crate::nodes::sim::game_cli::scene_core;
+use crate::simulation::buildings::allocator::BuildingAllocator;
 use crate::simulation::economy::agents::{ACTIVITY_SHOPPING, ACTIVITY_WORK, TRANSIT_IN_BUILDING};
 use crate::simulation::economy::definitions::load_runtime_economy_catalog;
+use crate::simulation::economy::logistics::{Shipment, ShipmentEndpoint};
 use crate::simulation::parcels::{frontage::LineValue, land_use::LandUse};
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
@@ -48,7 +53,7 @@ fn register(core: &mut SimCore, services: bool, better_homes: bool) {
 
 // `rows` sides of 16 full row houses, six homes each, on the south halves of `streets` streets
 // along a main street from the border, `works` sides of factory land on two streets west of them,
-// and `warm` days to fill the jobs; then the buildings `register` adds, shop land on the main
+// and `warm` days (none at 0) to fill the jobs; then the buildings `register` adds, shop land on the main
 // street and free land for row houses on the streets' north halves.
 pub(super) fn town(
     services: bool,
@@ -69,7 +74,9 @@ pub(super) fn town(
             .take(works)
             .map(|(x, half)| zone([x, 60 * half], [x, 850 * half])),
     );
-    ops.push(json!({"op": "run", "days": warm}));
+    if warm > 0 {
+        ops.push(json!({"op": "run", "days": warm}));
+    }
     let mut roads = vec![json!({"points": [[-2047, 0], [100, 0]]})];
     for x in homes_x.iter().copied().chain([-1600, -1850]) {
         roads.push(json!({"points": [[x, 0], [x, 900]]}));
@@ -333,6 +340,120 @@ fn a_store_in_the_pipeline_leaves_no_customers_for_a_second_one() {
     let kinds: Vec<usize> = open.iter().map(|&(kind, _)| kind).collect();
     assert_eq!(kinds, [0, 1, 2, 3], "{open:?}");
     assert!(open.iter().all(|&(_, claimed)| claimed > 0.0), "{open:?}");
+}
+
+// The shops that need goods (`ECON-81`) and the office that uses paper.
+const BUYERS: [&str; 3] = ["restaurant_small", "service_station", "office_small"];
+const PAPER_MILL: &str = "kuopio-test:building.industrial.paper_mill_1";
+
+// One shop's books by parcel and generation: kilograms delivered from a building of the city
+// and from outside, its deliveries, and its cash at each closed day.
+#[derive(Default)]
+struct Trade {
+    profile: usize,
+    local: f32,
+    imported: f32,
+    deliveries: u32,
+    cash: Vec<f32>,
+    sales: f32,
+    stock: f32,
+    failed: bool,
+}
+
+#[derive(Default)]
+struct Trades(BTreeMap<(u64, u32), Trade>);
+
+impl Trades {
+    // The books of building `index` if its profile is one of `BUYERS` or of `SERVICES`.
+    fn of(&mut self, allocator: &BuildingAllocator, index: usize) -> Option<&mut Trade> {
+        let catalog = load_runtime_economy_catalog().unwrap();
+        let building = &allocator.buildings[index];
+        let shops = BUYERS.into_iter().chain(["clinic_small", "home_goods_store"]);
+        let profile = shops.enumerate().find(|(_, id)| {
+            catalog.profile_for_id(id).unwrap().runtime_id == building.economy_profile_runtime_id
+        })?;
+        let trade = (self.0.entry((building.parcel_id.raw(), building.build_generation))).or_default();
+        trade.profile = profile.0;
+        Some(trade)
+    }
+}
+
+impl EconomyObserver for Trades {
+    fn freight_delivered(&mut self, shipment: &Shipment, allocator: &BuildingAllocator) {
+        let ShipmentEndpoint::Building(index) = shipment.destination else {
+            return;
+        };
+        let local = shipment.source.building_id().is_some();
+        if let Some(trade) = self.of(allocator, index) {
+            trade.deliveries += 1;
+            *(if local { &mut trade.local } else { &mut trade.imported }) += shipment.amount;
+        }
+    }
+
+    fn building_day_closed(&mut self, core: &SimCore, index: usize) {
+        let building = &core.allocator.buildings[index];
+        if building.is_under_construction() {
+            return;
+        }
+        if let Some(trade) = self.of(&core.allocator, index) {
+            trade.cash.push(building.operating_budget);
+            trade.sales = building.revenue;
+            trade.stock = building.resource_inventory.iter().sum();
+            trade.failed |= building.is_deserted;
+        }
+    }
+}
+
+// `ECON-81`: with the food, machinery and paper factories in the town the restaurant, the service
+// station and the office buy nine tenths of their goods from them, and every shop with customers
+// earns more than its costs from its tenth open day.
+#[test]
+fn shops_that_need_goods_buy_them_from_the_town_and_pay_their_way() {
+    // No warm day: growth would fill the industrial land before the three factories stand.
+    let mut scenario = town(true, true, [2, 2, 3], 0);
+    for asset in [FACTORIES[1], FACTORIES[0], PAPER_MILL] {
+        force_on(&mut scenario.core, asset, LandUse::IndustrialLow);
+    }
+    let time = &mut scenario.core.time;
+    time.speed_multiplier = SIMULATION_SPEED_STEPS[SIMULATION_SPEED_STEPS.len() - 1];
+    let mut trades = Trades::default();
+    let first_day = scenario.core.time.day_index;
+    while scenario.core.time.day_index < first_day + 40 {
+        scenario.core.step_frame_observed(FRAME_DT_S, &mut trades);
+    }
+    let mut seen = [0; 5];
+    let (mut local, mut imported) = (0.0, 0.0);
+    for (parcel, trade) in &trades.0 {
+        let days = trade.cash.len();
+        let name = BUYERS.into_iter().chain(["clinic_small", "home_goods_store"])
+            .nth(trade.profile)
+            .unwrap();
+        let earned = if days > 11 {
+            (trade.cash[days - 1] - trade.cash[10]) / (days - 11) as f32
+        } else {
+            0.0
+        };
+        let used = trade.local + trade.imported - trade.stock;
+        eprintln!(
+            "SHOP {name} {parcel:?}: {days} days, sales {:.0}, {used:.1} kg used, {:.1} kg local, {:.1} kg imported, {} deliveries, {earned:.1} a day from day 10, cash {:?}, failed {}",
+            trade.sales,
+            trade.local,
+            trade.imported,
+            trade.deliveries,
+            trade.cash.last(),
+            trade.failed
+        );
+        local += trade.local;
+        imported += trade.imported;
+        assert!(!trade.failed, "{name} went bankrupt");
+        if trade.sales > 0.0 {
+            seen[trade.profile] += 1;
+            assert!(days > 11 && earned > 0.0, "{name} loses {earned:.1} a day");
+        }
+    }
+    eprintln!("SHOPS by kind {seen:?}, {local:.1} kg local of {:.1}", local + imported);
+    assert!(seen[0] > 0 && seen[1] > 0 && seen[3] > 0 && seen[4] > 0, "{seen:?}");
+    assert!(local >= 0.9 * (local + imported), "{local} of {} kg local", local + imported);
 }
 
 #[test]

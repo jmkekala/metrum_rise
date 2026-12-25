@@ -185,7 +185,7 @@ id = "food_processor_basic"
 electricity = { idle_kwh_per_day = 4.0, operating_kwh_per_day = 84.0, per_resident_kwh_per_day = 0.0 }
 display_name = "Food Processing Plant"
 kind = "processor"
-description = "Starter industrial processor converting grain into packaged food for grocery stores."
+description = "Starter industrial processor converting grain into packaged food for the city's shops and for export."
 worker_capacity = 24
 job_shares = { higher = 0, secondary = 20 }
 base_rate_units_per_day = 600.0
@@ -488,7 +488,7 @@ id = "machinery_factory_basic"
 electricity = { idle_kwh_per_day = 4.0, operating_kwh_per_day = 104.0, per_resident_kwh_per_day = 0.0 }
 display_name = "Small Machinery Factory"
 kind = "processor"
-description = "Small industrial factory converting steel and non-steel metals into machinery and spare parts. Produces 168 kg/day, including 8 kg for its own upkeep (160 kg net)."
+description = "Small industrial factory converting steel and non-steel metals into machinery and spare parts for the city's shops and for export. Produces 168 kg/day, including 8 kg for its own upkeep (160 kg net)."
 worker_capacity = 16
 job_shares = { higher = 0, secondary = 20 }
 base_rate_units_per_day = 168.0
@@ -756,7 +756,7 @@ id = "paper_mill_small"
 electricity = { idle_kwh_per_day = 40.0, operating_kwh_per_day = 400.0, per_resident_kwh_per_day = 0.0 }
 display_name = "Paper Mill"
 kind = "processor"
-description = "Small paper mill making special paper from pulp."
+description = "Small paper mill making special paper from pulp for the city's shops and for export."
 worker_capacity = 16
 job_shares = { higher = 30, secondary = 40 }
 base_rate_units_per_day = 5000.0
@@ -836,13 +836,16 @@ base_rate_units_per_day = 125.0
 wage_min_currency_per_day = 80.0
 wage_max_currency_per_day = 100.0
 unit_price_currency = 40.0
-stock_target_days = 0.0
-reorder_threshold_days = 0.0
-critical_threshold_days = 0.0
+stock_target_days = 4.0
+reorder_threshold_days = 2.0
+critical_threshold_days = 0.5
 consumption_rate_per_resident = 0.0
 starting_inventory_days = 0.0
 work_schedule_profile = "daytime_work"
-inputs = []
+freight_timing_profile = "daytime_receive"
+[[profiles.inputs]]
+resource = "paper"
+units_per_day = 20.0
 
 [[profiles.outputs]]
 resource = "business_services"
@@ -962,12 +965,17 @@ base_rate_units_per_day = 90.0
 wage_min_currency_per_day = 70.0
 wage_max_currency_per_day = 95.0
 unit_price_currency = 30.0
-stock_target_days = 0.0
-reorder_threshold_days = 0.0
-critical_threshold_days = 0.0
+stock_target_days = 4.0
+reorder_threshold_days = 2.0
+critical_threshold_days = 0.5
 consumption_rate_per_resident = 0.0
 starting_inventory_days = 0.0
 work_schedule_profile = "daytime_work"
+freight_timing_profile = "daytime_receive"
+
+[[profiles.inputs]]
+resource = "packaged_food"
+units_per_day = 50.0
 
 [[profiles.outputs]]
 resource = "dining"
@@ -1059,12 +1067,17 @@ base_rate_units_per_day = 80.0
 wage_min_currency_per_day = 80.0
 wage_max_currency_per_day = 100.0
 unit_price_currency = 20.0
-stock_target_days = 0.0
-reorder_threshold_days = 0.0
-critical_threshold_days = 0.0
+stock_target_days = 4.0
+reorder_threshold_days = 2.0
+critical_threshold_days = 0.5
 consumption_rate_per_resident = 0.0
 starting_inventory_days = 0.0
 work_schedule_profile = "daytime_work"
+freight_timing_profile = "daytime_receive"
+
+[[profiles.inputs]]
+resource = "machinery"
+units_per_day = 8.0
 
 [[profiles.outputs]]
 resource = "car_services"
