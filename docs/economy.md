@@ -839,7 +839,7 @@ started no store of the four in 60 days. The others, 60 days:
   their tenth open day; the town that had 1,075 has 1,051 level 2 residents, two restaurants (crews
   of 6 and 5), a clinic (11), a service station (4) and a home goods store (4), all of them paying.
 
-Permanent tests: the level 1 town, the town of 333 over its first 8 days with one paying store of
+Permanent tests: the level 1 town, the town of 333 over its first 12 days with one paying store of
 each service, and a town with 228 residents at level 2 on the day its stores open (`ECON-70`; in the
 town of 202 the restaurant's goods, `ECON-81`, leave no second one to refuse).
 `better_homes_services_report` (ignored) prints a scene day by day.

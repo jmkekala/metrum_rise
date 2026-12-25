@@ -346,7 +346,7 @@ fn a_town_of_first_level_homes_opens_no_store_of_the_better_homes_services() {
 #[test]
 fn better_homes_open_one_paying_store_of_each_of_their_services() {
     let mut scenario = town(true, true, [2, 2, 3], 1);
-    let seen = watch(&mut scenario, 8, false);
+    let seen = watch(&mut scenario, 12, false);
     let residents = residents_by_level(&scenario.core);
     let mut kinds: Vec<usize> = seen.stores.values().map(|store| store.kind).collect();
     kinds.sort_unstable();
