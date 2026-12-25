@@ -461,13 +461,14 @@ pub(crate) fn turned([x, y, z]: [f32; 3]) -> [f32; 3] {
 fn drawn_class(vehicle_type: u8) -> BodyClass {
     use crate::simulation::economy::agents::{
         VEHICLE_FREIGHT_BULK_COMBINATION, VEHICLE_FREIGHT_COMBINATION, VEHICLE_FREIGHT_DELIVERY,
-        VEHICLE_FREIGHT_VAN,
+        VEHICLE_FREIGHT_VAN, VEHICLE_HEARSE,
     };
     match vehicle_type {
         VEHICLE_FREIGHT_BULK_COMBINATION => BodyClass::PeatTruck,
         VEHICLE_FREIGHT_COMBINATION => BodyClass::TimberTruck,
         VEHICLE_FREIGHT_DELIVERY => BodyClass::Truck,
-        VEHICLE_FREIGHT_VAN => BodyClass::Van,
+        // A hearse is drawn as a van until its own model ships (`ECON-74`).
+        VEHICLE_FREIGHT_VAN | VEHICLE_HEARSE => BodyClass::Van,
         _ => BodyClass::Car,
     }
 }

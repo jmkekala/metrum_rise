@@ -600,14 +600,18 @@ position convention and the hot-path cost are in [car following](traffic.md#car-
   half lengths plus `IDM_S_MIN`, plus the headway where a test adds it.
 - Class from saved columns, no new state and no save change: a walker 0.5 m, a freight truck
   (`vehicle_type` 4) the `truck` class 8.0 m, a delivery van (`vehicle_type` 5) the `van` class
-  6.0 m, a truck and trailer (`vehicle_type` 6) 25.0 m
-  ([below](#truck-and-trailer-in-its-lane-traffic-50)), every other vehicle the `car` class 4.5 m.
+  6.0 m, as a cemetery's hearse (`vehicle_type` 8), a truck and trailer (`vehicle_type` 6 and 7)
+  25.0 m ([below](#truck-and-trailer-in-its-lane-traffic-50)), every other vehicle the `car` class
+  4.5 m.
   The measurements below are from before the van,
   when every freight carrier was a truck. Bus 12.0 m waits for a simulated vehicle.
 - Which carrier a shipment gets is one comparison of its mass
   ([freight payload](economy.md#resource-units-and-freight-payload)). A van is a truck in everything but its lane
   length and its picture: the same docks and lot proofs, freight gates, kerb stop, waiting places
   9 m apart, freight quote and timeout (`is_freight_carrier`).
+- A hearse (`ECON-74`, [cemeteries](economy.md#cemeteries-econ-74)) is a van in every one of these but
+  the quote and the timeout: it carries no shipment, and its fetch ends at a day close. It is drawn
+  with the van's models until its own ships.
 - The lot proof table reads the same two lengths; the proofs are unchanged.
 - Walkers queue single file 0.6 m apart (0.5 m, a standing person's body depth, plus the
   standstill gap), where they kept the cars' 2.7 m. Since `TRAFFIC-40` only behind a walker

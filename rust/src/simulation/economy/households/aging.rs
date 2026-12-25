@@ -216,7 +216,7 @@ impl HouseholdSystem {
                 );
             }
             // Neither step moves a building: `home` still names it.
-            self.graveyards.bury(home, day, allocator);
+            self.graveyards.bury(home, day, allocator, parking);
         }
         self.day_totals.died += died;
         self.death_stats.record_slot(due, self.deaths.len());

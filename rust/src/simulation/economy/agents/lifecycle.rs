@@ -1120,6 +1120,28 @@ impl AgentSystem {
             && self.agents.freight_shipment_id[index] == shipment_id
     }
 
+    /// Whether carrier `i` stands where a leg to building `building` ends: in one of its docks
+    /// (`PARK-20`) or at its kerb stop (`PARK-36`). One waiting at the kerb for a dock has
+    /// arrived only when `needs_no_dock`. Inside the building is a carrier of a save from before
+    /// `PARK-36`. This is the whole of the yard's and the kerb's reading of arrivals. O(1).
+    pub(crate) fn freight_carrier_stands_at(
+        &self,
+        i: usize,
+        building: usize,
+        needs_no_dock: bool,
+        allocator: &BuildingAllocator,
+    ) -> bool {
+        let trip = &self.agents.parking_trip[i];
+        let here = building < allocator.buildings.len()
+            && trip.target == allocator.building_handles.handle(building).to_bits();
+        (self.agents.transit[i] == TRANSIT_IN_BUILDING
+            && self.agents.current_building[i] == building)
+            || (here && trip.phase == ParkingTripPhase::AtDock && trip.freight_gate)
+            || (here
+                && trip.phase == ParkingTripPhase::AtKerb
+                && (!trip.freight_gate || needs_no_dock))
+    }
+
     /// Removes only the expected freight carrier and returns any swap-remap pair.
     pub(crate) fn remove_freight_carrier(
         &mut self,

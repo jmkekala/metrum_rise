@@ -1364,8 +1364,9 @@ days (rounds AE-A1 to AE-A3b); new families still come from the border.
 
 ### Cemeteries (`ECON-74`)
 
-A death takes a grave in the nearest cemetery with a free one. As built in rounds CH-C1 and CH-X1;
-no grave is drawn yet (`PARCEL-98` lays the rows out, none is shown).
+A death takes a grave in the nearest cemetery with a free one, and one of the cemetery's hearses
+fetches the body from the home. As built in rounds CH-C1, CH-H1 and CH-X1; no grave is drawn yet
+(`PARCEL-98` lays the rows out, none is shown).
 
 Two profiles are shipped, both on the `daytime_work` schedule at wages of 80 to 100 a day:
 
@@ -1377,7 +1378,8 @@ Two profiles are shipped, both on the `daytime_work` schedule at wages of 80 to 
 - **A cemetery** is a city service the player places, with `service_class = "cemetery"` and a profile
   of the kind `cemetery`, at least one grave bed and a freight loading bay for its hearses. One
   function (`cemetery_rule`) refuses anything else at export, in `metrum-asset check` and at
-  placement (not at load, and a building already placed is left alone). Its profile gives jobs at its wages and electricity, no inputs, outputs, sales or utility (any
+  placement (not at load, and a building already placed is left alone). Its profile gives jobs at
+  its wages and electricity, no inputs, outputs, sales or utility (any
   of them, or no job, fails the catalog's load). The city pays it as it pays a utility: wages, water,
   sewage and electricity from the treasury, no property tax, no bankruptcy. Burials do not read its
   staff. Its jobs rank with those that serve households (`ECON-44`).
@@ -1392,10 +1394,32 @@ Two profiles are shipped, both on the `daytime_work` schedule at wages of 80 to 
   the city, for today and yesterday. No money moves. O(yards) a death, no allocation.
 - **Twenty-five days:** the calendar close frees the graves taken 25 days before, so a grave taken on
   day `d` is free from the start of day `d` + 25. O(yards) a day.
+- **Hearse** (CH-H1): a cemetery has as many hearses as it has published loading bays; one without a
+  bay buries without a hearse. A burial from a home leaves a **fetch** in its yard: the home's
+  handle, the day of the death, the hearse out for it or none. No shipment is made: nothing enters the
+  trade books, quotes or goods statistics, no money moves, and staff is not read.
+- **The trip** is a delivery van's ([vehicles](vehicles.md#lane-length-by-body-class-traffic-38)): from
+  a free bay in traffic to the home's kerb stop, a van's stand there (`KERB_STAND_FLOOR_MINUTES`),
+  back into a bay by the yard's way, and gone. Its arrivals are noted as a truck's (`PERF-40`) and
+  checked by `TripEvent::HearseCheck` (saved kind 12): at the home it turns back, in its bay the fetch
+  is done. The agent's `freight_shipment_id` names its cemetery (`hearse_trip`), which no shipment
+  id reaches.
+- **Sending:** the oldest waiting fetch goes when a hearse is at home: after a burial, at a hearse's
+  return and after the day close. Nothing polls. O(yards) after a death, O(log yards + hearses of the
+  yard) a check, each plus one route plan a hearse sent or turned back.
+- **Measured** (`hearses_serve_an_ageing_town_for_a_hundred_days`, the starter town, two cemeteries of
+  two bays, 100 days): 120 burials, 120 trips of 2.5 hours in the mean and 3.8 at most, none given up.
+- **Given up:** a fetch still open when the day after the death ends, at the day close; at once with no
+  route there or back; and when the home or the cemetery is removed. The hearse is taken off the
+  road, the grave is free again and the death counts as buried outside, not fetched
+  (`outside_not_fetched`, today and yesterday). O(yards + open fetches) a day and a removal. A
+  removal's undo brings no fetch and no hearse back.
 - **Demolition** drops the row, and the graves with it; its undo returns an empty yard. The rows follow
   building removals as every household's building references do.
-- **Saved** (format 146): `graveyards` (building, ring) and `graveyard_totals` (buried outside today
-  and yesterday), 58 bytes a yard. A city without a cemetery runs as before.
+- **Saved** (format 146): `graveyards` (building, ring), `graveyard_fetches` (the open fetches of each,
+  in order) and `graveyard_totals` (buried outside for want of a grave and not fetched, today and
+  yesterday). A hearse is a saved agent, its check a saved event. A city without a cemetery runs as
+  before.
 
 ### Agents supply labor
 

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Cemeteries in a running town (`ECON-74`): the deaths take their graves, the city pays their
-//! workers, a save continues the yards, and a yard goes and comes back with its building.
+//! workers, a save continues the yards, and a yard goes and comes back with its building; the
+//! hearses of a cemetery with loading bays fetch the dead from their homes.
 
 use super::balance_cases::assert_growth_continues_after_reload_into;
 use super::*;
@@ -9,7 +10,10 @@ use crate::assets::asset::AssetManifest;
 use crate::assets::asset::grave_row::tests::row_toml;
 use crate::nodes::sim::core::populated_city::envelope::MoneyCheck;
 use crate::simulation::economy::definitions::{TestEconomy, stand_on_test_economy};
+use crate::simulation::economy::agents::{AgentHandle, AgentSystem, VEHICLE_HEARSE};
 use crate::simulation::economy::households::assert_worker_counts_match_assignments;
+use crate::simulation::parking::ParkingTripPhase;
+use std::collections::HashMap;
 
 const CHURCHYARD: &str = "graves:churchyard";
 // Where the town's two churchyards stand: on the trunk west of the homes, and on a street of
@@ -18,6 +22,16 @@ const YARDS_AT: [(f32, f32); 2] = [(-450.0, 8.0), (208.0, 550.0)];
 
 // A churchyard of one line of three grave rows on a 30 x 30 m lot, or without its bed.
 fn churchyard(bed: bool) -> AssetManifest {
+    // A cemetery is placed only with a freight bay (`ECON-74`); [`cemetery`] states its own two.
+    let toml = churchyard_toml(bed)
+        + "\n[[anchors]]\ntype = \"loading_bay\"\nposition = [10, 0, 6]\nforward = [-1, 0, 0]\n\
+           width_m = 3\nlength_m = 8\nvehicle_class = \"freight\"\n";
+    let mut manifest: AssetManifest = toml.parse().unwrap();
+    manifest.mesh_parts[0].imported_bounds = Some([[-4.0, 0.0, -2.0], [4.0, 5.0, 2.0]]);
+    manifest
+}
+
+fn churchyard_toml(bed: bool) -> String {
     let bed = if bed {
         r#"
 [[building.grave_beds]]
@@ -29,7 +43,7 @@ rows = ["prop.grave.hautarivi_1"]
     } else {
         ""
     };
-    let mut manifest: AssetManifest = format!(
+    format!(
         r#"asset_id = "churchyard"
 display_name = "Churchyard"
 
@@ -57,24 +71,56 @@ type = "entrance"
 name = "main"
 position = [0, 0, 7.1]
 forward = [0, 0, 1]
-
-[[anchors]]
-type = "loading_bay"
-position = [10, 0, 6]
-forward = [-1, 0, 0]
-width_m = 3
-length_m = 8
-vehicle_class = "freight"
 "#
     )
-    .parse()
-    .unwrap();
+}
+
+const CEMETERY: &str = "graves:cemetery";
+
+// The churchyard on a paved 40 x 40 m lot with two stands for hearses behind each other, across
+// the yard between a gate in and a gate out: each drives in, stands and leaves forwards.
+fn cemetery() -> AssetManifest {
+    use crate::simulation::parking::validation::{ProofClass, arc_waypoints};
+    use godot::prelude::Vector2;
+    let limit = ProofClass::Freight.proof().bend_limit_deg;
+    // A left quarter turn on 7 m from `start`, `start` included.
+    let turn = |start: Vector2, heading: Vector2| -> Vec<[f32; 2]> {
+        std::iter::once(start)
+            .chain(arc_waypoints(start, heading, 7.0, 90.0, true, limit).unwrap())
+            .map(|p| [p.x, p.y].map(|v| (v * 10_000.0).round() / 10_000.0))
+            .collect()
+    };
+    // The chapel stands at the street between the gates, the graves behind the stands.
+    let mut toml = churchyard_toml(true)
+        .replace("\"churchyard\"", "\"cemetery\"")
+        .replace("_cells = 3", "_cells = 4")
+        .replace("position = [0, 0, 5]", "position = [0, 0, 14]")
+        .replace("position = [0, 0, 7.1]", "position = [0, 0, 16.1]");
+    for (name, x) in [("hearse_in", 14.0), ("hearse_out", -14.0)] {
+        toml += &format!(
+            "\n[[anchors]]\ntype = \"driveway\"\nname = \"{name}\"\nposition = [{x:.1}, 0.0, 20.0]\n\
+             forward = [0.0, 0.0, -1.0]\nwidth_m = 6.0\nvehicle_class = \"freight\"\n"
+        );
+    }
+    for (name, z) in [("stand_1", 2.0), ("stand_2", -2.5)] {
+        let route_in = turn(Vector2::new(14.0, z + 7.0), Vector2::new(0.0, -1.0));
+        let route_out = turn(Vector2::new(-7.0, z), Vector2::new(-1.0, 0.0));
+        toml += &format!(
+            "\n[[anchors]]\ntype = \"loading_bay\"\nname = \"{name}\"\nposition = [0.0, 0.0, {z:.1}]\n\
+             forward = [-1.0, 0.0, 0.0]\nwidth_m = 3.5\nlength_m = 8.0\nvehicle_class = \"freight\"\n\
+             exit = \"hearse_out\"\nroute_in = {route_in:?}\nroute_out = {route_out:?}\n"
+        );
+    }
+    toml += "\n[[site_surfaces]]\nmaterial = \"asphalt\"\n\
+             vertices = [[-20.0, -7.0], [20.0, -7.0], [20.0, 20.0], [-20.0, 20.0]]\n";
+    let mut manifest: AssetManifest = toml.parse().unwrap();
     manifest.mesh_parts[0].imported_bounds = Some([[-4.0, 0.0, -2.0], [4.0, 5.0, 2.0]]);
     manifest
 }
 
 fn register(core: &mut SimCore, bed: bool) {
     let registry = &mut core.allocator.registry;
+    registry.register("graves", cemetery(), String::new());
     registry.register("graves", row_toml(1).parse().unwrap(), String::new());
     registry.register("graves", churchyard(bed), String::new());
     core.refresh_after_asset_registry();
@@ -90,10 +136,14 @@ fn town() -> GrowthScenario {
 
 // `town` with a churchyard of 15 graves at each of `YARDS_AT` since its founding.
 fn town_with_yards() -> GrowthScenario {
+    town_with(CHURCHYARD)
+}
+
+fn town_with(asset: &str) -> GrowthScenario {
     let mut town = town();
     commit_road(&mut town.core, (200.0, 400.0), (200.0, 700.0));
     for (x, z) in YARDS_AT {
-        town.core.place_service_building_internal(CHURCHYARD, x, z).unwrap();
+        town.core.place_service_building_internal(asset, x, z).unwrap();
     }
     assert_eq!(graves(&town.core), [(0, 0, 15), (1, 0, 15)]);
     town
@@ -153,7 +203,7 @@ fn a_town_buries_its_dead_and_the_city_pays_its_churchyards() {
     // Each home's dead go to the churchyard on its own side.
     let empty = |core: &SimCore| {
         let mut yards = core.households.graveyards.clone();
-        (0..25).for_each(|day| yards.close_day(day));
+        (0..25).for_each(|day| yards.close_day(day, &mut AgentSystem::new()));
         yards
     };
     let mut sides = [0; 2];
@@ -168,7 +218,7 @@ fn a_town_buries_its_dead_and_the_city_pays_its_churchyards() {
             (building.center_x - home.center_x).hypot(building.center_y - home.center_y)
         });
         let side = usize::from(distances[1] < distances[0]);
-        let yard = empty(core).bury(home, 0, &core.allocator);
+        let yard = empty(core).bury(home, 0, &core.allocator, &core.parking);
         assert_eq!(yard, Some(graves(core)[side].0));
         sides[side] += 1;
     }
@@ -203,7 +253,7 @@ fn a_town_saved_in_mid_day_with_graves_taken_continues_identically() {
 fn a_yard_goes_and_comes_back_with_its_building() {
     let mut core = town_with_yards().core;
     let bury = |core: &mut SimCore, building: usize| {
-        core.households.graveyards.bury(building, 3, &core.allocator)
+        core.households.graveyards.bury(building, 3, &core.allocator, &core.parking)
     };
     for (building, burials) in [(0, 2), (1, 4)] {
         for _ in 0..burials {
@@ -220,4 +270,342 @@ fn a_yard_goes_and_comes_back_with_its_building() {
     assert_eq!(core.households.graveyards.outside_full, [1, 0]);
     register(&mut core, true);
     assert_eq!(graves(&core), [(0, 0, 15), (1, 4, 15)]);
+}
+
+// The hearses on the road, by agent.
+fn hearses(core: &SimCore) -> Vec<usize> {
+    (0..core.agents.len()).filter(|&i| core.agents.vehicle_type[i] == VEHICLE_HEARSE).collect()
+}
+
+// The bays of the cemetery at building `index`, and how many of them nobody holds.
+fn bays(core: &SimCore, index: usize) -> (usize, usize) {
+    let cemetery = core.allocator.building_handles.handle(index).to_bits();
+    let free = |&dock: &_| !core.agents.holds_freight_dock(core.parking.dock_holder(dock), dock);
+    let docks: Vec<_> = core.parking.building_docks(cemetery).collect();
+    (docks.len(), docks.iter().filter(|dock| free(dock)).count())
+}
+
+// Somebody who lived in building `home` dies now.
+fn die_at(core: &mut SimCore, home: usize) -> Option<usize> {
+    let day = core.time.day_index;
+    let yard = core.households.graveyards.bury(home, day, &core.allocator, &core.parking);
+    core.send_hearses();
+    yard
+}
+
+// A town on its first day with the cemetery at building 0 and three buildings on its street that
+// stand for homes, at a speed whose frames show every phase of a trip.
+fn first_day() -> SimCore {
+    let mut core = town().core;
+    core.time.speed_multiplier = 1.0;
+    core.place_service_building_internal(CEMETERY, YARDS_AT[0].0, YARDS_AT[0].1).unwrap();
+    for (x, z) in [(-400.0, 8.0), (-360.0, 8.0), (-360.0, -8.0)] {
+        core.place_service_building_internal(CHURCHYARD, x, z).unwrap();
+    }
+    only_the_cemetery_buries(&mut core);
+    core.publish_pending_building_site_changes();
+    assert_eq!(bays(&core, 0), (2, 2), "{:?}", core.parking.dock_diagnostics);
+    core
+}
+
+// Takes the yards of the buildings that stand for homes, which are churchyards.
+fn only_the_cemetery_buries(core: &mut SimCore) {
+    for building in 1..core.allocator.buildings.len() {
+        core.households.graveyards.remove(building);
+    }
+}
+
+// No fetch, hearse or held bay is left, and `taken` graves and `outside` bodies not fetched.
+fn assert_quiet(core: &SimCore, taken: u32, outside: u32) {
+    let yard = &core.households.graveyards.yards()[0];
+    assert_eq!((yard.open_fetches(), hearses(core)), (0, vec![]));
+    assert_eq!(bays(core, yard.building), (2, 2));
+    assert_eq!(yard.used(), taken);
+    assert_eq!(core.households.graveyards.outside_not_fetched, [outside, 0]);
+}
+
+// Three deaths, two bays: a hearse leaves each bay, by the gate out, stands at its home's kerb,
+// comes back into a bay by the gate in and is gone; the third body waits for the first return. No
+// shipment is made and no money moves.
+#[test]
+fn two_hearses_fetch_three_dead() {
+    let mut core = first_day();
+    let cemetery = core.allocator.building_handles.handle(0).to_bits();
+    for dock in core.parking.building_docks(cemetery) {
+        let (arrival, departure) = (core.parking.dock_kerb(dock), core.parking.dock_departure_kerb(dock));
+        assert!(arrival.is_some() && departure.is_some() && arrival != departure);
+    }
+    let shipments = core.logistics.next_shipment_id;
+    let rows = core.households.graveyards.yards()[0].fetches().as_ptr();
+    for home in 1..=3 {
+        assert_eq!(die_at(&mut core, home), Some(0));
+    }
+    let fetches = core.households.graveyards.yards()[0].fetches().to_vec();
+    assert_eq!(core.households.graveyards.yards()[0].fetches().as_ptr(), rows, "it had room");
+    assert_eq!((fetches.len(), hearses(&core).len(), bays(&core, 0)), (3, 2, (2, 0)));
+    assert!(!fetches[0].hearse.is_none() && !fetches[1].hearse.is_none());
+    assert!(fetches[2].hearse.is_none(), "it waits");
+    // What each hearse was seen doing, in order: the phase, and whether at its home.
+    type Step = (ParkingTripPhase, bool);
+    let mut seen: Vec<(AgentHandle, usize, Vec<Step>)> = Vec::new();
+    let mut third_sent = None;
+    for frame in 0..60_000 {
+        let before = core.households.graveyards.yards()[0].fetches().to_vec();
+        for fetch in &before {
+            let Some(i) = core.agents.resolve_agent(fetch.hearse) else { continue };
+            let trip = &core.agents.parking_trip[i];
+            let step = (trip.phase, trip.target == fetch.home.to_bits());
+            let home = core.allocator.building_handles.resolve(fetch.home).unwrap();
+            match seen.iter_mut().find(|row| row.0 == fetch.hearse) {
+                Some((.., steps)) if steps.last() == Some(&step) => {}
+                Some((.., steps)) => steps.push(step),
+                None => seen.push((fetch.hearse, home, vec![step])),
+            }
+        }
+        if before.is_empty() {
+            break;
+        }
+        core.step_frame(FRAME_DT_S);
+        let after = core.households.graveyards.yards()[0].fetches();
+        assert!(hearses(&core).len() <= 2);
+        if third_sent.is_none() && after.last().is_some_and(|fetch| !fetch.hearse.is_none()) {
+            assert_eq!((before.len(), after.len()), (3, 2), "sent as the first came home");
+            third_sent = Some(frame);
+        }
+    }
+    eprintln!("HEARSE_TRIPS {seen:?}");
+    assert_quiet(&core, 3, 0);
+    assert!(third_sent.is_some());
+    assert_eq!(core.logistics.next_shipment_id, shipments);
+    use ParkingTripPhase::{AtDock, AtKerb, PullIn, PullOut};
+    assert_eq!(seen.iter().map(|row| row.1).collect::<Vec<_>>(), [1, 2, 3]);
+    for (_, home, steps) in &seen {
+        // The yard's and the kerb's phases, the road between them left out.
+        let stops: Vec<_> = (steps.iter().copied())
+            .filter(|step| matches!(step.0, AtDock | PullIn | PullOut) || (step.0 == AtKerb && step.1))
+            .map(|step| step.0)
+            .collect();
+        assert_eq!(stops, [PullOut, AtKerb, PullIn, AtDock], "home {home}: {steps:?}");
+    }
+}
+
+// A body that cannot be fetched is buried outside the city and leaves no fetch, hearse or held bay:
+// at once without a road to the home, when its home or the cemetery is demolished in mid-trip, and
+// at the close of the day after the death. The demolitions are undone without the hearse.
+#[test]
+fn a_fetch_that_cannot_end_is_given_up() {
+    let mut core = first_day();
+    commit_road(&mut core, (-450.0, 900.0), (-250.0, 900.0));
+    let island = core.place_service_building_internal(CHURCHYARD, -350.0, 908.0).unwrap();
+    only_the_cemetery_buries(&mut core);
+    assert_eq!(die_at(&mut core, island), Some(0));
+    assert_quiet(&core, 0, 1);
+
+    let on_the_road = |core: &mut SimCore, home: usize| {
+        assert_eq!(die_at(core, home), Some(0));
+        let hearse = core.households.graveyards.yards()[0].fetches()[0].hearse;
+        for _ in 0..60_000 {
+            let i = core.agents.resolve_agent(hearse).expect("under way");
+            if core.agents.current_lane_id[i] != usize::MAX {
+                return;
+            }
+            core.step_frame(FRAME_DT_S);
+        }
+        panic!("the hearse reaches the road");
+    };
+    // The home, which is not the last building, so another takes its index.
+    on_the_road(&mut core, 2);
+    assert!(core.bulldoze_building(2));
+    assert_quiet(&core, 0, 2);
+    assert!(core.undo_action_internal());
+    only_the_cemetery_buries(&mut core);
+    assert_quiet(&core, 0, 2);
+
+    // The day close, on the day after and the one after that.
+    on_the_road(&mut core, 2);
+    let day = core.time.day_index;
+    let mut late = core.households.graveyards.clone();
+    late.close_day(day + 1, &mut AgentSystem::new());
+    assert_eq!((late.yards()[0].open_fetches(), late.outside_not_fetched), (1, [0, 2]));
+    core.households.graveyards.close_day(day + 2, &mut core.agents);
+    core.send_hearses();
+    assert_eq!(core.households.graveyards.outside_not_fetched, [0, 3]);
+    core.households.graveyards.outside_not_fetched = [3, 0];
+    assert_quiet(&core, 0, 3);
+
+    on_the_road(&mut core, 2);
+    assert!(core.bulldoze_building(0));
+    let graveyards = &core.households.graveyards;
+    assert_eq!((graveyards.yards().len(), graveyards.outside_not_fetched), (0, [4, 0]));
+    assert!(hearses(&core).is_empty());
+    assert!(core.undo_action_internal());
+    only_the_cemetery_buries(&mut core);
+    assert_quiet(&core, 0, 4);
+    // Everything works again.
+    on_the_road(&mut core, 2);
+}
+
+// A road through two houses while a hearse is out for each: both fetches are given up before the
+// first house's journal, so the undo gives both houses back, without the hearses. The houses are
+// new and empty: a household without another home leaves the town, which no undo brings back.
+#[test]
+fn houses_taken_by_a_road_come_back_without_their_hearses() {
+    let mut town = town_with(CEMETERY);
+    let core = &mut town.core;
+    let at = |core: &SimCore, home: usize| {
+        let building = &core.allocator.buildings[home];
+        (building.center_x, building.center_y)
+    };
+    // Two neighbours on one side of a residential street, with nobody in a house near them.
+    let pair = loop {
+        assert!(core.time.day_index < 5, "empty neighbours within five days");
+        core.step_frame(FRAME_DT_S);
+        let homes: Vec<_> = (0..core.allocator.buildings.len())
+            .filter(|&i| core.allocator.household_capacity(i) > 0)
+            .map(|i| (i, at(core, i), core.allocator.buildings[i].occupancy))
+            .collect();
+        let empty_near = |(x, z): (f32, f32)| {
+            homes.iter().all(|home| (home.1.0 - x).hypot(home.1.1 - z) > 60.0 || home.2 == 0)
+        };
+        let pair = (homes.iter())
+            .flat_map(|a| homes.iter().map(move |b| [a, b]))
+            .find(|[a, b]| {
+                (a.1.0 - b.1.0).abs() < 2.0
+                    && (10.0..40.0).contains(&(b.1.1 - a.1.1))
+                    && a.1.1.abs() > 60.0
+                    && empty_near(a.1)
+                    && empty_near(b.1)
+            });
+        if let Some(pair) = pair {
+            break pair.map(|home| home.0);
+        }
+    };
+    let [a, b] = pair.map(|home| at(core, home));
+    let handles = pair.map(|home| core.allocator.building_handles.handle(home));
+    for home in pair {
+        assert!(die_at(core, home).is_some());
+    }
+    for _ in 0..30 {
+        core.step_frame(FRAME_DT_S);
+    }
+    let out = |core: &SimCore| -> Vec<_> {
+        (core.households.graveyards.yards().iter())
+            .flat_map(|yard| yard.fetches())
+            .filter(|fetch| !fetch.hearse.is_none())
+            .map(|fetch| fetch.home)
+            .collect()
+    };
+    assert!(handles.iter().all(|home| out(core).contains(home)), "both are on their way");
+    let (buildings, hearses_out) = (core.allocator.buildings.len(), hearses(core).len());
+    commit_road(core, (a.0, a.1 - 10.0), (b.0, b.1 + 10.0));
+    core.adopt_book_and_seal_take();
+    assert!(core.allocator.buildings.len() + 2 <= buildings, "both houses are taken");
+    for undone in [false, true] {
+        if undone {
+            assert_eq!(core.undo_with_outcome(), crate::nodes::sim::undo::UndoOutcome::Done);
+        }
+        assert!(!out(core).iter().any(|home| handles.contains(home)));
+        assert_eq!(hearses(core).len(), out(core).len(), "each hearse has its fetch");
+        assert!(hearses(core).len() + 2 <= hearses_out);
+        assert!(core.households.graveyards.outside_not_fetched[0] >= 2);
+    }
+    assert_eq!(core.allocator.buildings.len(), buildings);
+    town.run_days(1);
+}
+
+// A hundred days of the ageing town with two cemeteries: no fetch outlives the day after its
+// death, the graves taken are the burials of the last 25 days less those given up, every hearse on
+// the road has its fetch, and no trip lasts two days.
+#[test]
+fn hearses_serve_an_ageing_town_for_a_hundred_days() {
+    let mut town = town_with(CEMETERY);
+    let hour_s = 60.0 * town.core.time.seconds_per_minute();
+    // Burials by day less the given up, and the start of each trip under way.
+    let mut graves_of: HashMap<u32, i64> = HashMap::new();
+    let mut started: HashMap<u64, f64> = HashMap::new();
+    let (mut trips, mut trip_hours, mut longest) = (0_u32, 0.0, 0.0_f64);
+    let (mut buried, mut given_up) = (0_i64, 0_i64);
+    let mut clock_s = 0.0;
+    let end = town.day() + 100;
+    let mut before: Vec<_> = Vec::new();
+    while town.day() < end {
+        let day = town.day();
+        let lost = town.core.households.graveyards.outside_not_fetched;
+        town.core.step_frame(FRAME_DT_S);
+        clock_s += FRAME_DT_S * f64::from(town.core.time.speed_multiplier);
+        let core = &town.core;
+        let graveyards = &core.households.graveyards;
+        let now: Vec<_> = graveyards.yards().iter().flat_map(|yard| yard.fetches()).copied().collect();
+        let closed = town.day() != day;
+        let lost = if closed {
+            graveyards.outside_not_fetched[1] - lost[0] + graveyards.outside_not_fetched[0]
+        } else {
+            graveyards.outside_not_fetched[0] - lost[0]
+        };
+        let gone: Vec<_> = (before.iter())
+            .filter(|old: &&crate::simulation::economy::graveyards::Fetch| {
+                !now.iter().any(|new| {
+                    (new.home, new.death_day) == (old.home, old.death_day)
+                        && (old.hearse.is_none() || new.hearse == old.hearse)
+                })
+            })
+            .copied()
+            .collect();
+        assert!(lost == 0 || lost as usize == gone.len(), "a frame gives up or ends, not both");
+        for fetch in &gone {
+            let start = started.remove(&fetch.hearse.to_bits());
+            if lost > 0 {
+                given_up += 1;
+                *graves_of.entry(fetch.death_day).or_default() -= 1;
+            } else {
+                let hours = (clock_s - start.expect("it was out")) / hour_s;
+                trips += 1;
+                trip_hours += hours;
+                longest = longest.max(hours);
+            }
+        }
+        for fetch in now.iter().filter(|fetch| !fetch.hearse.is_none()) {
+            started.entry(fetch.hearse.to_bits()).or_insert(clock_s);
+        }
+        assert_eq!(hearses(core).len(), started.len(), "each hearse has its fetch");
+        if closed {
+            let died = core.households.last_day_totals.died;
+            let here = i64::from(died - graveyards.outside_full[1]);
+            buried += here;
+            *graves_of.entry(day).or_default() += here;
+            let today = town.day();
+            assert!(now.iter().all(|fetch| fetch.death_day + 1 >= today), "day {today}: {now:?}");
+            let used: u32 = graveyards.yards().iter().map(|yard| yard.used()).sum();
+            let resting: i64 =
+                graves_of.iter().filter(|row| row.0 + 25 > today).map(|row| row.1).sum();
+            assert_eq!(i64::from(used), resting, "day {today}");
+        }
+        before = now;
+    }
+    eprintln!(
+        "HEARSES trips={trips} mean_hours={:.2} longest={longest:.2} buried={buried} given_up={given_up} open={} outside_full={:?}",
+        trip_hours / f64::from(trips),
+        before.len(),
+        town.core.households.graveyards.outside_full,
+    );
+    assert_eq!(buried, i64::from(trips) + given_up + before.len() as i64);
+    assert!(trips > 30 && longest < 48.0);
+}
+
+// Saved with a hearse on its way to a home, the town goes on for thirty days as the running one,
+// its fetches the same on every frame.
+#[test]
+fn a_town_saved_with_a_hearse_under_way_continues_identically() {
+    let mut town = town_with(CEMETERY);
+    let end = town.day() + 60;
+    loop {
+        assert!(town.day() < end, "somebody dies within sixty days");
+        town.core.step_frame(FRAME_DT_S);
+        let core = &town.core;
+        if hearses(core).iter().any(|&i| core.agents.current_lane_id[i] != usize::MAX) {
+            break;
+        }
+    }
+    eprintln!("HEARSE_SAVE day={} hearses={:?}", town.day(), hearses(&town.core));
+    assert_growth_continues_after_reload_into(town, self::town);
 }
