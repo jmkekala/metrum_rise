@@ -827,7 +827,7 @@ pub(super) fn replacement_market_covers_operation(
         prices,
         exports,
         building.worker_count,
-        u32::MAX,
+        &|_| true,
         supply,
     ) else {
         return false;
@@ -868,15 +868,15 @@ pub(super) fn replacement_market_covers_operation(
 
 /// Evaluates one candidate against source-specific finite quotes without committing its claims.
 /// The caller commits only after customer, workforce, and placement checks also succeed.
-/// A candidate whose customers need more than `claimable` workers is refused before its inputs
-/// are priced, with its crew left in `supply`; `u32::MAX` prices every candidate.
+/// A candidate whose customers need a crew that is not `claimable` is refused before its inputs
+/// are priced, with its crew left in `supply`.
 pub(super) fn project_covers_operation(
     profile: &EconomyProfileRuntime,
     catalog: &RuntimeEconomyCatalog,
     market: OutputMarket<'_>,
     prices: OperationPrices,
     exports: f32,
-    claimable: u32,
+    claimable: &dyn Fn(u32) -> bool,
     supply: &mut impl super::supply::ProjectSupply,
 ) -> bool {
     let capital = supply.startup_capital(profile, catalog, prices);
@@ -904,7 +904,7 @@ fn project_operation_costs(
     prices: OperationPrices,
     exports: f32,
     minimum_workers: u32,
-    claimable: u32,
+    claimable: &dyn Fn(u32) -> bool,
     supply: &mut impl super::supply::ProjectSupply,
 ) -> Option<OperatingCosts> {
     // A replacement retains incumbents only within the target's physical job slots.
@@ -929,7 +929,7 @@ fn project_operation_costs(
         };
         supply.set_supported_plan(plan);
         // The inputs are the proof's costly part: suppliers searched along the roads.
-        if workers == 0 || workers > claimable {
+        if workers == 0 || !claimable(workers) {
             return None;
         }
         let mut costs = OperatingCosts::for_plan_with_input_quotes(

@@ -712,7 +712,8 @@ impl DemandSystem {
 
     /// The populated test cities' setup fill applies growth's staffing rule (`DEM-02-C`) to one
     /// round of factory `spawns`: each, in order, claims its profile's whole crew from the
-    /// workforce calendar of the standing city, and one whose crew cannot be claimed is dropped.
+    /// workforce calendar of the standing city, and one whose crew cannot be claimed whole is
+    /// dropped: the jobs an opening leaves open (`ECON-35`) would stand unreserved in the round.
     /// The calendar credits the placed homes with their applicants' adults, net of the store
     /// workers their shopping needs, and reserves the crews of the workplaces already placed.
     /// The fill completes every building at once, so construction hours do not count. Setup only:
@@ -755,7 +756,9 @@ impl DemandSystem {
         spawns.retain(|spawn| {
             super::spawn_need::candidate_economy_profile(allocator, catalog, &spawn.asset_id)
                 .is_none_or(|profile| {
-                    calendar.claim_by_hour(u64::MAX, profile.jobs_by_level(profile.worker_capacity))
+                    let crew = profile.worker_capacity;
+                    calendar.available_by_hour(u64::MAX, profile) >= crew
+                        && calendar.claim_by_hour(u64::MAX, profile.jobs_by_level(crew))
                 })
         });
     }

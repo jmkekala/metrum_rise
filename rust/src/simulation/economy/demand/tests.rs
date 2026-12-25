@@ -1908,7 +1908,7 @@ fn admitted_families_store_labour_is_charged_until_a_census_funds_it() {
             |_| true,
         );
         workforce.reserve_existing();
-        let available = |workers| workforce.can_claim(12, [workers, 0, 0]);
+        let available = |workers| workforce.can_claim_ready([workers, 0, 0]);
         (0..=100).rev().find(|&workers| available(workers)).unwrap()
     };
     assert_eq!(available(&snapshot), 20);

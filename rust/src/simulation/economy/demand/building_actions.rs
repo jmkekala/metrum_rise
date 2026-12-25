@@ -231,7 +231,7 @@ fn nonresidential_spawn_rejection(
     completion_hour: u16,
     prices: OperationPrices,
     exports: f32,
-    claimable: u32,
+    priced: bool,
     sold_out: bool,
     supply: &mut impl ProjectSupply,
 ) -> Option<SpawnRejection> {
@@ -239,20 +239,22 @@ fn nonresidential_spawn_rejection(
         supply.reject();
         return Some(SpawnRejection::Customers);
     };
+    let claimable =
+        |crew| priced || workforce.can_claim(completion_hour, profile.jobs_by_level(crew));
     if !project_covers_operation(
         profile,
         catalog,
         absorption.market(),
         prices,
         exports,
-        claimable,
+        &claimable,
         supply,
     ) {
         let workers = supply.supported_workers(absorption.candidate_workers(profile));
         supply.reject();
         return Some(if workers == 0 {
             SpawnRejection::Customers
-        } else if workers > claimable {
+        } else if !claimable(workers) {
             SpawnRejection::Workforce
         } else {
             SpawnRejection::OperatingIncome
@@ -302,7 +304,7 @@ fn business_spawn_rejection(
         return Some(SpawnRejection::Customers);
     }
     // A factory that cannot open even with a part crew needs its crew at once: with nobody left it
-    // is refused unread, and with too few before its inputs are priced (`PERF-45`), since free
+    // is refused unread, and with too few to open before its inputs are priced (`PERF-45`), since free
     // industrial land in a town at full employment refuses every lot every hour. A store's reason
     // chooses the lots of the contest rounds (`ECON-36`), so a store is always priced.
     let profile = candidate_economy_profile(allocator, catalog, asset);
@@ -320,18 +322,14 @@ fn business_spawn_rejection(
     };
     let sold_out = profile.is_some_and(|profile| store_sizes.sold_out(profile));
     let available = profile.map_or(0, |profile| workforce.available(completion_hour, profile));
-    let claimable = match profile {
-        Some(profile)
-            if !matches!(
-                profile.kind,
-                EconomyProfileRuntimeKind::Store | EconomyProfileRuntimeKind::ServiceStore
-            ) && available < profile.least_opening_crew() =>
-        {
-            available
-        }
-        _ => u32::MAX,
-    };
-    if claimable == 0 {
+    let priced = profile.is_none_or(|profile| {
+        matches!(
+            profile.kind,
+            EconomyProfileRuntimeKind::Store | EconomyProfileRuntimeKind::ServiceStore
+        ) || available >= profile.least_opening_crew()
+    });
+    // Nobody left who may hold the lowest of its jobs fills none of a larger crew either.
+    if !priced && available == 0 {
         supply.reject();
         return Some(SpawnRejection::Workforce);
     }
@@ -353,7 +351,7 @@ fn business_spawn_rejection(
                 ..prices
             },
             exports,
-            claimable,
+            priced,
             sold_out,
             supply,
         )
