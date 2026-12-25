@@ -253,29 +253,26 @@ impl<L: RoadLandSource> RoadEditSite<'_, L> {
             let centre = (kerbs[0] + kerbs[1]) * 0.5;
             let slope =
                 project(centreline(graph.edge(arm.edge)), centre).map_or(0.0, |hit| hit.axis.y);
-            // A gravel road's crossing has no paint to take off (`ROAD-148`).
-            let action = if graph.edge(arm.edge).gravel {
-                Err(refusal("zebra_gravel"))
-            } else {
-                Ok(match removable_pair(graph, node, arm.edge) {
-                    Some([first, second]) => Action::Join {
-                        node,
-                        first,
-                        second,
-                    },
-                    None => Action::Override {
-                        node,
-                        edge: arm.edge,
-                        enabled: false,
-                    },
-                })
+            let action = match removable_pair(graph, node, arm.edge) {
+                Some([first, second]) => Action::Join {
+                    node,
+                    first,
+                    second,
+                },
+                None => Action::Override {
+                    node,
+                    edge: arm.edge,
+                    enabled: false,
+                },
             };
-            let preview = ZebraPreview {
-                pose: Some((kerbs, slope)),
-                removing: action.is_ok(),
-                rejection: action.as_ref().err().cloned(),
-            };
-            return Some((action, preview));
+            return Some((
+                Ok(action),
+                ZebraPreview {
+                    pose: Some((kerbs, slope)),
+                    removing: true,
+                    rejection: None,
+                },
+            ));
         }
 
         let half_width = record.width * 0.5;
@@ -306,6 +303,7 @@ impl<L: RoadLandSource> RoadEditSite<'_, L> {
             {
                 return Err(refusal("zebra_walkway"));
             }
+            // No new zebra on gravel (`ROAD-148`); an existing crossing is removed above.
             if record.gravel {
                 return Err(refusal("zebra_gravel"));
             }
