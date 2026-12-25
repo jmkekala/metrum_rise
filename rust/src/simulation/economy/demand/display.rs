@@ -15,6 +15,8 @@ use super::system::DemandSystem;
 #[derive(Debug, Default, PartialEq)]
 pub(crate) struct GrowthDisplay {
     pub(crate) projects: usize,
+    /// The growth bar's filled share, 0 to 1; the interface only draws it (`UI-21`).
+    pub(crate) bar: f32,
     /// (key, value) in display order; empty before the first assessment.
     pub(crate) figures: Vec<(&'static str, u64)>,
     /// Constraints and rejections the figures do not show, one sentence each.
@@ -42,20 +44,34 @@ impl DemandSystem {
         }
     }
 
-    /// Three R/C/I project counts and explanations from the last hourly assessment.
+    /// Three R/C/I bars, project counts and explanations from the last hourly assessment.
     /// O(1) in city size. Strings allocate only when the UI requests presentation data.
     pub(crate) fn growth_display(&self) -> [GrowthDisplay; 3] {
-        self.last_building_action_diagnostics
-            .iter()
-            .map(|(use_kind, record)| {
-                describe_growth(
-                    record,
-                    &self.last_admission_diagnostics,
-                    use_kind as usize == 0,
-                    self.cheat_max_demands_enabled,
-                )
-            })
+        let records = self.last_building_action_diagnostics;
+        let mut displays = records.iter().map(|(use_kind, record)| {
+            describe_growth(
+                record,
+                &self.last_admission_diagnostics,
+                use_kind as usize == 0,
+                self.cheat_max_demands_enabled,
+            )
+        });
+        let [homes, shops, industry] = &mut displays;
+        homes.bar = homes_bar(records.residential.housing_needed_slots, records.residential.homes);
+        [shops.bar, industry.bar] = projects_bars([shops.projects, industry.projects]);
+        displays
     }
+}
+
+// The residential bar: the homes needed over a tenth of the city's, that tenth at least 10 homes.
+fn homes_bar(needed: u32, homes: u32) -> f32 {
+    (needed as f32 / (homes as f32 / 10.0).max(10.0)).min(1.0)
+}
+
+// The commercial and industrial bars: their projects over the larger count of the two.
+fn projects_bars(projects: [usize; 2]) -> [f32; 2] {
+    let largest = projects[0].max(projects[1]).max(1);
+    projects.map(|count| count as f32 / largest as f32)
 }
 
 fn describe_growth(
@@ -68,6 +84,7 @@ fn describe_growth(
         let waiting = "Waiting for the next hourly growth assessment.".to_owned();
         return GrowthDisplay {
             projects: 0,
+            bar: 0.0,
             figures: Vec::new(),
             notes: vec![waiting.clone()],
             text: waiting,
@@ -182,6 +199,8 @@ fn describe_growth(
     }
     GrowthDisplay {
         projects,
+        // `DemandSystem::growth_display` fills the bars: a business's reads the other's projects.
+        bar: 0.0,
         figures,
         notes,
         text,
@@ -286,6 +305,34 @@ mod tests {
         ] {
             assert!(text.contains(reason), "{text}");
         }
+    }
+
+    #[test]
+    fn bars_measure_homes_needed_and_business_projects() {
+        for (needed, homes, bar) in [
+            (0, 0, 0.0),
+            (1, 0, 0.1),
+            (5, 60, 0.5),
+            (10, 100, 1.0),
+            (30, 1_000, 0.3),
+            (400, 1_000, 1.0),
+        ] {
+            assert_eq!(homes_bar(needed, homes), bar, "{needed} of {homes}");
+        }
+        assert_eq!(projects_bars([0, 0]), [0.0, 0.0]);
+        assert_eq!(projects_bars([3, 6]), [0.5, 1.0]);
+        assert_eq!(projects_bars([1, 0]), [1.0, 0.0]);
+        // Each entry takes its own rule: homes needed fill the bar without a project.
+        let mut demand = DemandSystem::new();
+        let records = &mut demand.last_building_action_diagnostics;
+        for record in [&mut records.residential, &mut records.commercial, &mut records.industrial] {
+            record.assessed = true;
+        }
+        (records.residential.housing_needed_slots, records.residential.homes) = (8, 160);
+        (records.commercial.queued, records.industrial.constructing) = (1, 4);
+        let growth = demand.growth_display();
+        assert_eq!(growth.each_ref().map(|entry| entry.bar), [0.5, 0.25, 1.0]);
+        assert_eq!(growth.each_ref().map(|entry| entry.projects), [0, 1, 4]);
     }
 
     #[test]

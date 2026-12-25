@@ -2,8 +2,8 @@
 
 ## Compact R/C/I demand meter for the gameplay HUD.
 ##
-## Displays selected, queued and constructing project counts from the last hourly
-## assessment. Rust supplies the explanations; the HUD only scales and draws counts.
+## Draws each zone's `bar` (0 to 1) of the last hourly assessment. Rust decides what a bar
+## measures (`demand/display.rs`) and supplies the project counts and explanations.
 extends VBoxContainer
 
 const UIStyle = preload("res://scripts/ui/ui_style.gd")
@@ -19,6 +19,10 @@ const BAR_COLORS := {
 	"industrial": UIStyle.ZONE_INDUSTRIAL,
 }
 
+# What each bar measures, as Rust's `demand/display.rs` fills it.
+const MEANING := ("Residential: homes needed, full at a tenth of the city's homes.\n"
+	+ "Commercial and industrial: projects selected, queued and under construction, on one scale.")
+
 var _chart: Control
 var _baseline: ColorRect
 var _bars: Dictionary = {}
@@ -29,6 +33,12 @@ var _projects := {
 	"residential": 0,
 	"commercial": 0,
 	"industrial": 0,
+}
+# The share of its track each bar fills, 0 to 1.
+var _fills := {
+	"residential": 0.0,
+	"commercial": 0.0,
+	"industrial": 0.0,
 }
 
 func _ready() -> void:
@@ -60,9 +70,9 @@ func _ready() -> void:
 		_chart.add_child(track)
 		_tracks.append(track)
 		track.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	# The hover names the meter; the reasons (tooltip_text) live in the Tab city panel.
+	# The hover says what the bars mean; the reasons (tooltip_text) live in the Tab city panel.
 	Tooltip.new().attach(self, "City growth")
-	set_meta(Tooltip.BODY_META, "")
+	set_meta(Tooltip.BODY_META, MEANING)
 	set_meta(Tooltip.SHORTCUT_META, "Tab")
 	mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 
@@ -96,6 +106,7 @@ func set_growth(growth: Dictionary) -> void:
 	for key in BAR_ORDER:
 		var entry: Dictionary = growth.get(key, {})
 		_projects[key] = maxi(0, int(entry.get("projects", 0)))
+		_fills[key] = clampf(float(entry.get("bar", 0.0)), 0.0, 1.0)
 		_details[key] = str(entry.get("detail", "Waiting for the next hourly growth assessment."))
 	_layout_chart()
 	_update_tooltip()
@@ -118,18 +129,15 @@ func _layout_chart() -> void:
 	var used_width := bar_width * float(BAR_ORDER.size()) + gap * float(BAR_ORDER.size() - 1)
 	var left := floorf((chart_size.x - used_width) * 0.5)
 	var max_height := maxf(1.0, baseline_y - 2.0)
-	var scale := 1
-	for key in BAR_ORDER:
-		scale = maxi(scale, int(_projects[key]))
 
 	for i in range(BAR_ORDER.size()):
 		var key: String = BAR_ORDER[i]
 		var bar: ColorRect = _bars[key]
-		var count: int = _projects[key]
+		var fill: float = _fills[key]
 		_tracks[i].position = Vector2(left + float(i) * (bar_width + gap), baseline_y - max_height)
 		_tracks[i].size = Vector2(bar_width, max_height)
-		bar.visible = count > 0
-		var height := max_height * float(count) / float(scale)
+		bar.visible = fill > 0.0
+		var height := max_height * fill
 		bar.position = Vector2(left + float(i) * (bar_width + gap), baseline_y - height)
 		bar.size = Vector2(bar_width, maxf(1.0, height))
 
@@ -141,7 +149,7 @@ func _update_tooltip() -> void:
 		if _counts.has(key):
 			_counts[key].text = "%s %d" % [key.left(1).to_upper(), int(_projects[key])]
 			_counts[key].tooltip_text = key.capitalize() + "\n" + detail
-	tooltip_text = "Growth: selected, queued and constructing projects. Bars share a scale.\n\n" + "\n\n".join(sections)
+	tooltip_text = MEANING + "\n\n" + "\n\n".join(sections)
 
 func _meter_bar_color(key: String) -> Color:
 	var base: Color = BAR_COLORS[key]

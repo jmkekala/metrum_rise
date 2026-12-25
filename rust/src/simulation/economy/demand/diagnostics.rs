@@ -90,6 +90,9 @@ pub(crate) struct BuildingActionDiagnostics {
     pub(crate) queued: u32,
     /// Missing household places before this pass selects actual residential capacities.
     pub(crate) housing_needed_slots: u32,
+    /// The city's ready homes, taken and vacant, which scale the need's bar (`UI-21`); zero for
+    /// businesses.
+    pub(crate) homes: u32,
     /// Families waiting for a better home, and the homes free or in building for them
     /// (`ECON-52`); zero for businesses.
     pub(crate) home_levels: HomeLevelCounts,

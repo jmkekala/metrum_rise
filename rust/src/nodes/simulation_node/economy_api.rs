@@ -8,7 +8,7 @@ use super::*;
 impl SimulationNode {
     /// Returns cached hourly R/C/I construction opportunities and their concrete constraints,
     /// from the published per-frame values (`CODE-26`): never the core lock. Per zone
-    /// `projects`, the full `detail` text, `figures` (name -> count, e.g. `queued`,
+    /// `projects`, the `bar` to draw (0 to 1), the full `detail` text, `figures` (name -> count, e.g. `queued`,
     /// `free_lots`, residential `vacant_homes`; empty before the first assessment) and `notes`
     /// (the constraint sentences the figures do not show).
     #[func]
@@ -26,6 +26,7 @@ impl SimulationNode {
             let notes: PackedStringArray = growth.notes.iter().map(GString::from).collect();
             let mut entry = VarDictionary::new();
             entry.set("projects", growth.projects as i64);
+            entry.set("bar", growth.bar);
             entry.set("detail", GString::from(&growth.text));
             entry.set("figures", figures);
             entry.set("notes", notes);

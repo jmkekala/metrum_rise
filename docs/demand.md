@@ -454,7 +454,10 @@ for: the sum over the job levels of net open jobs over the share of arriving adu
 one (`ECON-35`; with jobs without schooling only, the net open jobs). A level no arrival may hold
 asks for none. Before any such home is
 vacant, this pass's legal first-level home sites, in attachment order, stand in for the homes the offers would
-reach (keyed by parcel ID). The walk skips admission's border-route check. Cost:
+reach (keyed by parcel ID). With no site either, a city whose residential land is full, the first-level
+homes the zoning profiles hold stand in, in their selection order, offer `k` keyed by `seed + k`
+(`UI-21`): the need stays while the player has yet to zone, and nothing is built for it, as there
+is no site. Without a home asset the need is 0. The walk skips admission's border-route check. Cost:
 O(offers walked × log V) per pass, with no allocation (`spawn_need.rs::incoming_household_need`,
 `HouseholdAdmissionBudget::households_to_staff`).
 
@@ -1059,6 +1062,11 @@ capacity, and are ineligible for level changes.
 
 Admission records vacancies, live funded jobs, income rejections and worker-housing deferrals.
 The growth HUD presents these recorded decisions in O(1); it never reruns economic checks.
+Each use has a bar from 0 to 1 (`display.rs`, `UI-21`):
+- residential: homes needed over a tenth of the city's ready homes, that tenth at least 10 homes,
+  capped at 1. It stands when no residential land is free;
+- commercial and industrial: selected, queued and constructing projects over the larger count of
+  the two. These bars show what is being built, not what customers or workers ask for.
 Debug filters `economy` and `spawn` log the per-pass details.
 
 ## Saved state

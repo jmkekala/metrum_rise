@@ -7,12 +7,15 @@ use super::actions::{DemandSpawnAction, DemandSpawnCandidate};
 use super::admission::HouseholdAdmissionBudget;
 use super::snapshot::{DailyDemandSnapshot, HomeLevelCounts};
 use super::types::{EPSILON, RESIDENTIAL_SPAWN_VACANT_SLOT_RESERVE_RATIO};
-use crate::simulation::buildings::allocator::{Building, BuildingAllocator, LandId};
+use crate::assets::asset::ZoneClass;
+use crate::simulation::buildings::allocator::{
+    Building, BuildingAllocator, LandId, SpawnProfileAssetCandidates,
+};
 use crate::simulation::economy::definitions::{
     EconomyProfileRuntime, EconomyProfileRuntimeKind, ResourceRuntimeId, RuntimeEconomyCatalog,
 };
 use crate::simulation::economy::fiscal::CityFiscalPolicy;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::simulation::economy::operation::{
     InputRequirement, InputSupplyCosts, OperatingCosts, OperationPlan, OperationPrices,
@@ -47,8 +50,12 @@ pub(super) fn residential_missing_household_slots(
 /// against the jobs. This walks admission's own applicant stream instead. Offers sample the
 /// residential vacancies admission will fill (`BuildingAllocator::arrival_vacancy`); with none,
 /// this pass's legal first-level home candidates in attachment order stand in for the homes the
-/// offers would reach. An empty connected town still offers its first home.
-/// O(offers walked x log V), no allocation: at most 4 offers per open job without schooling, more
+/// offers would reach. With neither, a city without room for a home, the first-level homes of
+/// `assets`, this pass's prepared ones, stand in, so the need stays while no land is zoned
+/// (`UI-21`); nothing is built for it, as there is no candidate. An empty connected town still
+/// offers its first home.
+/// O(offers walked x log V), and only without a vacancy and a candidate one list of the A home
+/// assets: at most 4 offers per open job without schooling, more
 /// for a level few arrivals may hold ([`HouseholdAdmissionBudget::households_to_staff`]).
 pub(super) fn incoming_household_need(
     snapshot: &DailyDemandSnapshot,
@@ -57,6 +64,7 @@ pub(super) fn incoming_household_need(
     policy: &CityFiscalPolicy,
     seed: usize,
     candidates: &[DemandSpawnCandidate],
+    assets: &BTreeMap<u16, SpawnProfileAssetCandidates>,
 ) -> u32 {
     if snapshot.connected_border_count == 0 {
         return 0;
@@ -71,6 +79,14 @@ pub(super) fn incoming_household_need(
                 allocator.buildings[home].level,
             );
             Some((position, offer))
+        })
+    } else if candidates.is_empty() && !allocator.dirty_index {
+        // Offer `k` is a home of its own, keyed by `seed + k`. A stale index does not tell
+        // whether homes are vacant, so it asks for none here.
+        let flats = first_level_flats(allocator, assets);
+        budget.households_to_staff(policy, seed, |cursor| {
+            let flat_size_m2 = flats[cursor.checked_rem(flats.len())?];
+            Some((cursor, (cursor, flat_size_m2, 1)))
         })
     } else {
         budget.households_to_staff(policy, seed, |cursor| {
@@ -90,6 +106,23 @@ pub(super) fn incoming_household_need(
         })
     };
     households.max(u32::from(snapshot.total_household_count == 0))
+}
+
+// The flat sizes of the prepared first-level home assets, by profile in selection order. O(A).
+fn first_level_flats(
+    allocator: &BuildingAllocator,
+    assets: &BTreeMap<u16, SpawnProfileAssetCandidates>,
+) -> Vec<f32> {
+    let registry = &allocator.registry;
+    (assets.values().flat_map(|profile| profile.assets()))
+        .filter(|asset_id| {
+            registry.household_capacity(asset_id) > 0
+                && (registry.get(asset_id))
+                    .and_then(|entry| entry.manifest.building.as_ref())
+                    .is_some_and(|building| building.zone_type == Some(ZoneClass::Residential))
+        })
+        .map(|asset_id| registry.flat_size_m2(asset_id))
+        .collect()
 }
 
 /// Vacant household places retained by both housing construction and downsizing.

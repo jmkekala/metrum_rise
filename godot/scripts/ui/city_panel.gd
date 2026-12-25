@@ -105,17 +105,15 @@ func set_stats(treasury: float, agents: int) -> void:
 	_treasury.text = CityStatusPanel.format_currency(treasury)
 	_agents.text = CityStatusPanel.format_count(agents)
 
-## One entry per zone: `projects` and Rust's multi-line `detail`, as `get_growth_overview` gives.
+## One entry per zone: `projects`, the `bar` (0 to 1) the HUD meter draws too, `figures` and
+## `notes`, as `get_growth_overview` gives.
 func set_growth(growth: Dictionary) -> void:
-	var scale := 1
-	for zone in ZONES:
-		scale = maxi(scale, int(Dictionary(growth.get(zone, {})).get("projects", 0)))
 	for zone in ZONES:
 		var entry: Dictionary = growth.get(zone, {})
 		var row: Dictionary = _zone_rows[zone]
 		var projects := maxi(0, int(entry.get("projects", 0)))
 		row.count.text = "%d project%s" % [projects, "" if projects == 1 else "s"]
-		row.fill.anchor_right = float(projects) / float(scale)
+		row.fill.anchor_right = clampf(float(entry.get("bar", 0.0)), 0.0, 1.0)
 		# Chips and notes update in place: rebuilding them on every refresh would drop the hover
 		# (and its tooltip) of the chip under the mouse while the city runs.
 		var chips: Dictionary = row.chip_nodes

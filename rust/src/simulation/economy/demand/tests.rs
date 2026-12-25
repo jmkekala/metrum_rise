@@ -4,6 +4,7 @@
 
 mod alternatives;
 mod better_homes;
+mod homes_needed;
 mod rolling_snapshot;
 
 use super::spawn_need::{

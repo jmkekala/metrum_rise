@@ -863,6 +863,7 @@ impl DemandSystem {
                     fiscal_policy,
                     self.admission_candidate_seed,
                     &spawn_candidates,
+                    &spawn_assets,
                 );
                 self.last_admission_diagnostics.incoming_household_need = incoming as f32;
                 let slots = residential_missing_household_slots(snapshot, incoming, freed_homes);
@@ -1089,6 +1090,12 @@ impl DemandSystem {
                 constructing: snapshot.constructing_by_use[use_kind as usize],
                 queued: snapshot.queued_by_use[use_kind as usize],
                 housing_needed_slots,
+                homes: if use_kind == DemandUse::Residential {
+                    (snapshot.housed_household_count)
+                        .saturating_add(snapshot.vacant_household_slots)
+                } else {
+                    0
+                },
                 home_levels: if use_kind == DemandUse::Residential {
                     snapshot.home_levels
                 } else {

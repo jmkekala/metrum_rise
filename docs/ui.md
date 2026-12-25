@@ -461,10 +461,11 @@ Raise and lower, Trees, Shrubs, Flowers, Hedges, Rocks (again: that category's n
 Remove.
 The city-status panel shows a money icon, current treasury value and a small live agent count,
 and refreshes continuously so paused-state edits such as road building still update the value
-immediately. The growth meter shows exact Residential / Commercial / Industrial project counts
-from the last hourly assessment: newly selected, previously queued, and physically constructing.
-The green / blue / yellow bars share a scale whose maximum is the largest current count; they are
-not percentages. Three tinted tracks remain visible at zero; the exact counts and all three
+immediately. The growth meter draws the Residential / Commercial / Industrial `bar` Rust gives from
+the last hourly assessment (`UI-21`, [what each measures](demand.md#growth-diagnostics)): homes
+needed for Residential; projects newly selected, queued and under construction for the other two, which
+share a scale. The City panel's bars are the same, and the meter's hover says what they mean.
+Three tinted tracks remain visible at zero; the exact project counts and all three
 explanations are available in the shared styled tooltip. Rust supplies housing need, ready homes, live funded
 jobs, missing assets, free/unsuitable lots and customer/income/workforce rejections from recorded
 planner decisions. Reading the HUD never runs another city scan or changes a reservation. Until
@@ -1043,7 +1044,7 @@ ui/debug_console/        DebugConsole autoload controller, widget view, events L
 core/input_manager.gd   Tool state, keyboard shortcuts, camera, Ctrl+S/L save/load
 editors/world_editor.gd WorldEditor shell, tool UI, world load/save flow, camera policy owner
 editors/world_editor_camera_input.gd  WorldEditor camera input wrapper and UI-capture gating
-SimulationNode.get_growth_overview  Cached hourly project counts, figures, constraint notes and full text; O(1) in city size
+SimulationNode.get_growth_overview  Cached hourly bars, project counts, figures, constraint notes and full text; O(1) in city size
 SimulationNode.get_treasury_balance  HUD treasury source, snapshot-backed for paused-state edits
 SimulationNode.get_agent_count       HUD live-agent source, snapshot-backed
 ```
