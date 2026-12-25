@@ -20,8 +20,10 @@ const BAR_COLORS := {
 }
 
 # What each bar measures, as Rust's `demand/display.rs` fills it.
-const MEANING := ("Residential: homes needed, full at a tenth of the city's homes.\n"
-	+ "Commercial and industrial: projects selected, queued and under construction, on one scale.")
+const MEANING := ("What the city lacks, less what is being built. A full bar is a tenth of what it has.\n"
+	+ "Residential: homes for families without one and for workers of open jobs.\n"
+	+ "Commercial: shops for what residents want to buy and no shop sells.\n"
+	+ "Industrial: jobs for adults without work.")
 
 var _chart: Control
 var _baseline: ColorRect

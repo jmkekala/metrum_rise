@@ -21,7 +21,9 @@ const FIGURES := {
 	"selected": ["selected", "Newly selected"],
 	"queued": ["queued", "Queued"],
 	"constructing": ["constructing", "Under construction"],
-	"housing_needed": ["housing_needed", "Household places needed"],
+	"housing_needed": ["housing_needed", "Homes needed"],
+	"shops_needed": ["commercial", "Shops needed"],
+	"jobs_needed": ["job_slots", "Jobs needed for adults without work"],
 	"vacant_homes": ["residential", "Vacant homes"],
 	"job_slots": ["job_slots", "Open jobs for arrivals"],
 	"free_lots": ["free_lots", "Free zoned lots"],
@@ -124,7 +126,7 @@ func set_growth(growth: Dictionary) -> void:
 			if not chips.has(key):
 				chips[key] = _chip(str(key))
 				row.chips.add_child(chips[key])
-			_set_chip(chips[key], str(key), int(figures[key]))
+			_set_chip(chips[key], int(figures[key]))
 		# Before the first assessment the only note is "Waiting…", not a warning.
 		var notes := PackedStringArray(entry.get("notes", PackedStringArray()))
 		var warning := not figures.is_empty()
@@ -184,11 +186,9 @@ func _chip(key: String) -> Control:
 	Tooltip.new().attach(chip, str(spec[1]))
 	return chip
 
-# Zero dims, except zero free lots, which warns.
-func _set_chip(chip: Control, key: String, value: int) -> void:
+# Zero dims.
+func _set_chip(chip: Control, value: int) -> void:
 	var color := UIStyle.TEXT_PRIMARY if value > 0 else UIStyle.TEXT_DIM
-	if key == "free_lots" and value == 0:
-		color = WARN
 	var label: Label = chip.get_child(1)
 	label.text = CityStatusPanel.format_count(value)
 	label.add_theme_color_override("font_color", color)

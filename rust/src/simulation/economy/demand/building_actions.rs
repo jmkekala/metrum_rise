@@ -12,9 +12,10 @@ use super::diagnostics::BuildingActionDiagnostics;
 use super::snapshot::{DailyDemandSnapshot, HomeLevelCounts, ResidentialOccupantSnapshot};
 use super::spawn_need::{
     OutputAbsorptionContext, STORE_FILL_SHARE, StoreSizes, candidate_economy_profile,
-    incoming_household_need, project_covers_operation, replacement_market_covers_operation,
-    residential_missing_household_slots, residential_vacancy_reserve, select_residential_spawns,
-    second_level_homes, select_waiting_home_spawns,
+    homes_lacking, incoming_household_need, project_covers_operation,
+    replacement_market_covers_operation, residential_missing_household_slots,
+    residential_vacancy_reserve, second_level_homes, select_residential_spawns,
+    select_waiting_home_spawns,
 };
 use super::supply::{ContestRound, ProjectSupply};
 use super::system::DemandSystem;
@@ -667,6 +668,7 @@ impl DemandSystem {
                 snapshot,
             )
         });
+        let open_shops = free_places.open_shops();
         // The goods sold out, for the stores the slot opens (`ECON-75`).
         store_sizes.add_shelves(
             free_places.take_shelves(),
@@ -855,25 +857,41 @@ impl DemandSystem {
             let despawn_candidate_count = existing_candidates.despawns.len();
             // Only households need a capacity target; businesses claim their own shared
             // customers and workforce below. The minute queue paces physical placement.
-            let housing_needed_slots = if use_kind == DemandUse::Residential {
-                let incoming = incoming_household_need(
-                    snapshot,
-                    allocator,
-                    &self.admission_budget,
-                    fiscal_policy,
-                    self.admission_candidate_seed,
-                    &spawn_candidates,
-                    &spawn_assets,
-                );
-                self.last_admission_diagnostics.incoming_household_need = incoming as f32;
-                let slots = residential_missing_household_slots(snapshot, incoming, freed_homes);
-                if self.cheat_max_demands_enabled {
-                    slots.max(1)
-                } else {
-                    slots
+            // `lack` and `stock` are for the growth bars only: nothing is selected by them.
+            let (housing_needed_slots, lack, stock) = match use_kind {
+                DemandUse::Residential => {
+                    let incoming = incoming_household_need(
+                        snapshot,
+                        allocator,
+                        &self.admission_budget,
+                        fiscal_policy,
+                        self.admission_candidate_seed,
+                        &spawn_candidates,
+                        &spawn_assets,
+                    );
+                    self.last_admission_diagnostics.incoming_household_need = incoming as f32;
+                    let slots =
+                        residential_missing_household_slots(snapshot, incoming, freed_homes);
+                    let homes = (snapshot.housed_household_count)
+                        .saturating_add(snapshot.vacant_household_slots);
+                    (
+                        slots.max(u32::from(self.cheat_max_demands_enabled)),
+                        homes_lacking(snapshot, incoming, freed_homes) as f32,
+                        homes,
+                    )
                 }
-            } else {
-                0
+                DemandUse::Commercial => (
+                    0,
+                    store_sizes.shops_lacking(
+                        &snapshot.committed_unmet_commercial_consumer_demand_by_resource,
+                    ),
+                    open_shops,
+                ),
+                DemandUse::Industrial => (
+                    0,
+                    self.workforce_reservations.jobs_lacking(snapshot) as f32,
+                    snapshot.funded_worker_capacity,
+                ),
             };
             let mut spawn_rejected_absorption = 0_usize;
             let mut spawn_rejected_viability = 0_usize;
@@ -1090,12 +1108,8 @@ impl DemandSystem {
                 constructing: snapshot.constructing_by_use[use_kind as usize],
                 queued: snapshot.queued_by_use[use_kind as usize],
                 housing_needed_slots,
-                homes: if use_kind == DemandUse::Residential {
-                    (snapshot.housed_household_count)
-                        .saturating_add(snapshot.vacant_household_slots)
-                } else {
-                    0
-                },
+                lack,
+                stock,
                 home_levels: if use_kind == DemandUse::Residential {
                     snapshot.home_levels
                 } else {

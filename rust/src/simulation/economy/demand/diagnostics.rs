@@ -90,9 +90,11 @@ pub(crate) struct BuildingActionDiagnostics {
     pub(crate) queued: u32,
     /// Missing household places before this pass selects actual residential capacities.
     pub(crate) housing_needed_slots: u32,
-    /// The city's ready homes, taken and vacant, which scale the need's bar (`UI-21`); zero for
-    /// businesses.
-    pub(crate) homes: u32,
+    /// What the city lacks of this use, for its growth bar only (`UI-21`): first-level homes,
+    /// shops, or jobs for the adults without one. What is being built is taken off.
+    pub(crate) lack: f32,
+    /// What the city has of it, which scales the bar: ready homes, open shops or funded jobs.
+    pub(crate) stock: u32,
     /// Families waiting for a better home, and the homes free or in building for them
     /// (`ECON-52`); zero for businesses.
     pub(crate) home_levels: HomeLevelCounts,
@@ -224,7 +226,7 @@ impl DemandSystem {
                 "economy",
                 "building action diagnostics: day={} minute={} use={} \
                  spawn_candidates={} \
-                 housing_needed_slots={} spawn_plan={} \
+                 housing_needed_slots={} lack={:.2} stock={} spawn_plan={} \
                  spawn_selected={} spawn_reject_absorption={} spawn_reject_viability={} \
                  spawn_reject_workforce={} spawn_not_needed={} \
                  upgrade_candidates={} upgrade_budget={:.3} \
@@ -238,6 +240,8 @@ impl DemandSystem {
                 use_label,
                 diagnostics.spawn_candidates,
                 diagnostics.housing_needed_slots,
+                diagnostics.lack,
+                diagnostics.stock,
                 diagnostics.spawn_planned,
                 diagnostics.spawn_selected,
                 diagnostics.spawn_rejected_absorption,

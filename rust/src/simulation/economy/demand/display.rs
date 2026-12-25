@@ -9,6 +9,7 @@ use super::diagnostics::{
 };
 use super::snapshot::UpperLevelCounts;
 use super::system::DemandSystem;
+use super::types::DemandUse;
 
 /// One zone's growth for the HUD: the figures as numbers for icons, the conditions they cannot
 /// show as sentences, and the whole account as text.
@@ -47,37 +48,31 @@ impl DemandSystem {
     /// Three R/C/I bars, project counts and explanations from the last hourly assessment.
     /// O(1) in city size. Strings allocate only when the UI requests presentation data.
     pub(crate) fn growth_display(&self) -> [GrowthDisplay; 3] {
-        let records = self.last_building_action_diagnostics;
-        let mut displays = records.iter().map(|(use_kind, record)| {
+        self.last_building_action_diagnostics.iter().map(|(use_kind, record)| {
             describe_growth(
                 record,
                 &self.last_admission_diagnostics,
-                use_kind as usize == 0,
+                use_kind,
                 self.cheat_max_demands_enabled,
             )
-        });
-        let [homes, shops, industry] = &mut displays;
-        homes.bar = homes_bar(records.residential.housing_needed_slots, records.residential.homes);
-        [shops.bar, industry.bar] = projects_bars([shops.projects, industry.projects]);
-        displays
+        })
     }
 }
 
-// The residential bar: the homes needed over a tenth of the city's, that tenth at least 10 homes.
-fn homes_bar(needed: u32, homes: u32) -> f32 {
-    (needed as f32 / (homes as f32 / 10.0).max(10.0)).min(1.0)
-}
-
-// The commercial and industrial bars: their projects over the larger count of the two.
-fn projects_bars(projects: [usize; 2]) -> [f32; 2] {
-    let largest = projects[0].max(projects[1]).max(1);
-    projects.map(|count| count as f32 / largest as f32)
+// The bar of a use: what the city lacks over a tenth of what it has, that tenth at least 10
+// homes, 1 shop or 10 jobs.
+fn lack_bar(use_kind: DemandUse, lack: f32, stock: u32) -> f32 {
+    let least = match use_kind {
+        DemandUse::Commercial => 1.0,
+        DemandUse::Residential | DemandUse::Industrial => 10.0,
+    };
+    (lack / (stock as f32 / 10.0).max(least)).min(1.0)
 }
 
 fn describe_growth(
     record: BuildingActionDiagnostics,
     admission: &HouseholdAdmissionDiagnostics,
-    residential: bool,
+    use_kind: DemandUse,
     cheat: bool,
 ) -> GrowthDisplay {
     if !record.assessed {
@@ -101,17 +96,20 @@ fn describe_growth(
         "Latest hourly assessment\n{} newly selected · {} queued · {} under construction",
         record.spawn_selected, record.queued, record.constructing,
     );
-    if residential {
+    // What the bar shows, in whole homes, shops or jobs.
+    let lack = record.lack.ceil() as u64;
+    let (figure, meaning) = match use_kind {
+        DemandUse::Residential => ("housing_needed", "homes needed"),
+        DemandUse::Commercial => ("shops_needed", "shops needed for what residents want to buy"),
+        DemandUse::Industrial => ("jobs_needed", "jobs needed for adults without work"),
+    };
+    figures.push((figure, lack));
+    let _ = write!(text, "\n{lack} {meaning}, besides those being built.");
+    if use_kind == DemandUse::Residential {
         figures.extend([
-            ("housing_needed", u64::from(record.housing_needed_slots)),
             ("vacant_homes", u64::from(admission.vacant_household_slots)),
             ("job_slots", u64::from(admission.move_in_job_slots)),
         ]);
-        let _ = write!(
-            text,
-            "\n{} household places needed before selecting homes.",
-            record.housing_needed_slots
-        );
         let _ = write!(
             text,
             "\n{} ready vacant homes · {} live funded jobs available to arrivals.",
@@ -199,8 +197,7 @@ fn describe_growth(
     }
     GrowthDisplay {
         projects,
-        // `DemandSystem::growth_display` fills the bars: a business's reads the other's projects.
-        bar: 0.0,
+        bar: lack_bar(use_kind, record.lack, record.stock),
         figures,
         notes,
         text,
@@ -224,7 +221,7 @@ fn waiting_note(waiting: UpperLevelCounts) -> Option<String> {
         ("Families", "They stay in their home")
     };
     Some(format!(
-        "{who} waiting for a better home: {}\n{stay} until a better one is built. Zone residential land to make room.",
+        "{who} waiting for a better home: {}\n{stay} until a better one is built.",
         levels.join(", ")
     ))
 }
@@ -242,7 +239,7 @@ mod tests {
             ..Default::default()
         };
         let GrowthDisplay { projects, text, .. } =
-            describe_growth(record, &admission, false, false);
+            describe_growth(record, &admission, DemandUse::Industrial, false);
         assert_eq!(projects, 0);
         assert!(text.contains("No free zoned lots"));
         assert!(text.contains("No eligible building assets"));
@@ -260,7 +257,7 @@ mod tests {
         record.spawn_rejected_viability = 1;
         record.spawn_rejected_workforce = 2;
         let GrowthDisplay { projects, text, .. } =
-            describe_growth(record, &admission, false, false);
+            describe_growth(record, &admission, DemandUse::Industrial, false);
         assert_eq!(projects, 6);
         for reason in [
             "1 newly selected",
@@ -286,18 +283,18 @@ mod tests {
             ..Default::default()
         };
         assert!(
-            describe_growth(record, &admission, true, false)
+            describe_growth(record, &admission, DemandUse::Residential, false)
                 .text
                 .contains("Waiting")
         );
         let record = BuildingActionDiagnostics {
             assessed: true,
-            housing_needed_slots: 7,
+            lack: 7.0,
             ..record
         };
-        let text = describe_growth(record, &admission, true, true).text;
+        let text = describe_growth(record, &admission, DemandUse::Residential, true).text;
         for reason in [
-            "7 household places needed",
+            "7 homes needed",
             "outside road connection",
             "2 applicants could not cover",
             "1 applicants deferred",
@@ -308,31 +305,51 @@ mod tests {
     }
 
     #[test]
-    fn bars_measure_homes_needed_and_business_projects() {
-        for (needed, homes, bar) in [
-            (0, 0, 0.0),
-            (1, 0, 0.1),
-            (5, 60, 0.5),
-            (10, 100, 1.0),
-            (30, 1_000, 0.3),
-            (400, 1_000, 1.0),
+    fn a_bar_is_what_the_city_lacks_over_a_tenth_of_what_it_has() {
+        use DemandUse::{Commercial, Industrial, Residential};
+        for (use_kind, lack, stock, bar) in [
+            (Residential, 0.0, 0, 0.0),
+            (Residential, 1.0, 0, 0.1),
+            (Residential, 5.0, 60, 0.5),
+            (Residential, 30.0, 1_000, 0.3),
+            (Residential, 400.0, 1_000, 1.0),
+            (Commercial, 0.5, 0, 0.5),
+            (Commercial, 0.5, 10, 0.5),
+            (Commercial, 1.5, 30, 0.5),
+            (Commercial, 9.0, 30, 1.0),
+            (Industrial, 4.0, 20, 0.4),
+            (Industrial, 50.0, 1_000, 0.5),
+            (Industrial, 101.0, 1_000, 1.0),
         ] {
-            assert_eq!(homes_bar(needed, homes), bar, "{needed} of {homes}");
+            assert_eq!(lack_bar(use_kind, lack, stock), bar, "{use_kind:?}: {lack} of {stock}");
         }
-        assert_eq!(projects_bars([0, 0]), [0.0, 0.0]);
-        assert_eq!(projects_bars([3, 6]), [0.5, 1.0]);
-        assert_eq!(projects_bars([1, 0]), [1.0, 0.0]);
-        // Each entry takes its own rule: homes needed fill the bar without a project.
+        // Each entry shows its own lack beside its projects, which no longer fill a bar.
         let mut demand = DemandSystem::new();
+        let waiting = demand.growth_display_key();
         let records = &mut demand.last_building_action_diagnostics;
         for record in [&mut records.residential, &mut records.commercial, &mut records.industrial] {
             record.assessed = true;
+            record.queued = 3;
         }
-        (records.residential.housing_needed_slots, records.residential.homes) = (8, 160);
-        (records.commercial.queued, records.industrial.constructing) = (1, 4);
+        (records.residential.lack, records.residential.stock) = (8.0, 160);
+        (records.commercial.lack, records.commercial.stock) = (0.25, 4);
+        // The planner's need, with its vacancy reserve, is not the bar's.
+        records.residential.housing_needed_slots = 24;
         let growth = demand.growth_display();
-        assert_eq!(growth.each_ref().map(|entry| entry.bar), [0.5, 0.25, 1.0]);
-        assert_eq!(growth.each_ref().map(|entry| entry.projects), [0, 1, 4]);
+        assert_eq!(growth.each_ref().map(|entry| entry.bar), [0.5, 0.25, 0.0]);
+        assert_eq!(growth.each_ref().map(|entry| entry.projects), [3; 3]);
+        assert_eq!(
+            growth.each_ref().map(|entry| entry.figures[3]),
+            [("housing_needed", 8), ("shops_needed", 1), ("jobs_needed", 0)]
+        );
+        // The publisher's key moves with each input and stands without a change.
+        let key = demand.growth_display_key();
+        assert!(key != waiting && key == demand.growth_display_key());
+        demand.last_building_action_diagnostics.commercial.lack = 0.5;
+        assert!(key != demand.growth_display_key());
+        demand.last_building_action_diagnostics.commercial.lack = 0.25;
+        demand.last_building_action_diagnostics.industrial.stock = 1;
+        assert!(key != demand.growth_display_key());
     }
 
     #[test]
@@ -341,20 +358,20 @@ mod tests {
             connected_border_count: 1,
             ..Default::default()
         };
-        let text = |waiting, residential| {
+        let text = |waiting, use_kind| {
             let mut record = BuildingActionDiagnostics {
                 assessed: true,
                 ..Default::default()
             };
             record.home_levels.waiting = waiting;
-            describe_growth(record, &admission, residential, false)
+            describe_growth(record, &admission, use_kind, false)
                 .notes
                 .into_iter()
                 .find(|note| note.contains("waiting for a better home"))
         };
-        let many = "They stay in their home until a better one is built. Zone residential land to make room.";
-        assert_eq!(text([0, 0], true), None);
-        assert_eq!(text([12, 3], false), None);
+        let many = "They stay in their home until a better one is built.";
+        assert_eq!(text([0, 0], DemandUse::Residential), None);
+        assert_eq!(text([12, 3], DemandUse::Commercial), None);
         for (waiting, levels) in [
             ([12, 0], "12 (level 2)"),
             ([0, 3], "3 (level 3)"),
@@ -362,13 +379,13 @@ mod tests {
             ([1, 1], "1 (level 2), 1 (level 3)"),
         ] {
             assert_eq!(
-                text(waiting, true).unwrap(),
+                text(waiting, DemandUse::Residential).unwrap(),
                 format!("Families waiting for a better home: {levels}\n{many}")
             );
         }
         assert_eq!(
-            text([0, 1], true).unwrap(),
-            "Family waiting for a better home: 1 (level 3)\nIt stays in its home until a better one is built. Zone residential land to make room."
+            text([0, 1], DemandUse::Residential).unwrap(),
+            "Family waiting for a better home: 1 (level 3)\nIt stays in its home until a better one is built."
         );
     }
 }

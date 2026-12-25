@@ -11,6 +11,7 @@ use super::actions::DemandSpawnAction;
 use super::queued::QueuedConstruction;
 use super::snapshot::{DailyDemandSnapshot, UnhousedWorkforce};
 use super::spawn_need::StoreShelves;
+use super::supply::is_contest_store;
 use crate::simulation::buildings::allocator::{
     Building, BuildingAllocator, construction_duration_hours,
 };
@@ -245,6 +246,8 @@ pub(super) struct WorkforceReservations {
     optional_selected: Vec<bool>,
     arrivals_possible: bool,
     jobs_by_hour: Vec<TierCounts>,
+    // The crews of the workplaces under construction and queued, over every hour (`UI-21`).
+    coming_jobs: TierCounts,
     committed: ReadySupply,
     optional: ReadySupply,
     unemployed: TierCounts,
@@ -310,10 +313,15 @@ impl WorkforceReservations {
                 .fold(FreePlaceScan::default, |mut scan, (idx, building)| {
                     scan.0.add_free_places(allocator, places, idx, building);
                     scan.1.add_building(catalog, building);
+                    scan.2 += u32::from(open_shop(catalog, building));
                     scan
                 })
                 .reduce(FreePlaceScan::default, |left, right| {
-                    FreePlaceScan(left.0.merge(right.0), left.1.merge(right.1))
+                    FreePlaceScan(
+                        left.0.merge(right.0),
+                        left.1.merge(right.1),
+                        left.2 + right.2,
+                    )
                 })
         })
     }
@@ -338,7 +346,7 @@ impl WorkforceReservations {
     ) {
         let arrivals_possible = snapshot.connected_border_count > 0;
         let places = FreePlaces::for_snapshot(snapshot, tuning);
-        let FreePlaceScan(mut scan, _) = free_places;
+        let FreePlaceScan(mut scan, ..) = free_places;
         scan.add_constructing_jobs(
             allocator,
             catalog,
@@ -448,6 +456,10 @@ impl WorkforceReservations {
                 );
                 add_tiers(&mut self.jobs_by_hour[hour], profile.jobs_by_level(crew));
             }
+        }
+        self.coming_jobs = Default::default();
+        for &jobs in &self.jobs_by_hour {
+            add_tiers(&mut self.coming_jobs, jobs);
         }
         add_tiers(
             &mut self.jobs_by_hour[0],
@@ -562,6 +574,20 @@ impl WorkforceReservations {
         // workers simply because an existing project's original deadline has passed.
         let taken = self.take(self.horizon, deficit);
         self.unfilled_existing = deficit.iter().sum::<u32>() - taken.iter().sum::<u32>();
+    }
+
+    /// The adults of `snapshot` without a job that neither the open jobs nor the crews of the
+    /// workplaces in building and queued can take, each adult taking the highest job it may hold
+    /// as in the snapshot's own matching; for the growth bar only (`UI-21`). O(1).
+    pub(super) fn jobs_lacking(&self, snapshot: &DailyDemandSnapshot) -> u32 {
+        let mut jobs = by_tier(snapshot.open_job_slots, snapshot.open_jobs_schooled);
+        add_tiers(&mut jobs, self.coming_jobs);
+        let jobless = by_tier(
+            snapshot.existing_unemployed_member_count,
+            snapshot.existing_unemployed_schooled,
+        );
+        let hired = fill_jobs(&mut jobs, jobless);
+        jobless.iter().sum::<u32>() - hired.iter().sum::<u32>()
     }
 
     /// Whether a new workplace with this crew, its jobs by level, may open: adults are found for
@@ -882,12 +908,28 @@ struct BuildingHours {
 }
 
 /// The free places of every building, taken for one workforce reset
-/// ([`WorkforceReservations::scan_free_places`]), and the goods sold out, which the same pass
-/// over the buildings reads (`ECON-75`).
+/// ([`WorkforceReservations::scan_free_places`]), and the goods sold out (`ECON-75`) and the open
+/// shops (`UI-21`), which the same pass over the buildings reads.
 #[derive(Default)]
-pub(super) struct FreePlaceScan(BuildingHours, StoreShelves);
+pub(super) struct FreePlaceScan(BuildingHours, StoreShelves, u32);
+
+// Whether `building` is an open shop households buy from: no office, no closed or deserted store.
+fn open_shop(catalog: &RuntimeEconomyCatalog, building: &Building) -> bool {
+    building.zone_type == ZoneType::Commercial
+        && !building.broken
+        && !building.economy_broken
+        && !building.is_deserted
+        && !building.is_under_construction()
+        && (catalog.profile_by_runtime_id(building.economy_profile_runtime_id))
+            .is_some_and(|profile| is_contest_store(building.zone_type, profile, catalog))
+}
 
 impl FreePlaceScan {
+    /// The city's open shops, which scale the commercial growth bar.
+    pub(super) fn open_shops(&self) -> u32 {
+        self.2
+    }
+
     /// Takes the goods sold out in the standing stores, for the slot's store proofs and permits.
     pub(super) fn take_shelves(&mut self) -> StoreShelves {
         std::mem::take(&mut self.1)

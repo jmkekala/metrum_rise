@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The need for homes of a city with no room left (`UI-21`): the open jobs still ask for
-//! families, nothing is built for them, and every other city's need is as it was.
+//! What the growth bars say the city lacks (`UI-21`): homes, also with no room left, where the
+//! open jobs still ask for families and nothing is built for them; shops; and jobs.
 
 use super::super::admission::HouseholdAdmissionBudget;
-use super::super::spawn_need::incoming_household_need;
+use super::super::spawn_need::{StoreSizes, incoming_household_need};
+use super::super::workforce::WorkforceReservations;
 use super::*;
 use crate::simulation::buildings::allocator::BuildingSiteEnvironment;
 use crate::simulation::terrain::TerrainSystem;
@@ -35,20 +36,31 @@ fn full_town(full: usize, employers: usize) -> (BuildingAllocator, HouseholdSyst
     (allocator, households)
 }
 
-// Plans one hour of the town, with its jobs and homes as they stand.
+// Plans one hour of the town, with its jobs and homes as they stand, on unzoned land.
 fn plan_hour(
     allocator: &BuildingAllocator,
     households: &HouseholdSystem,
     graph: &RegionGraph,
 ) -> (DemandSystem, DailyDemandSnapshot) {
+    plan_hour_on(allocator, households, graph, None, DemandSystem::new())
+}
+
+// The hour planned by `demand`, which may hold a queue, on the zoned land of `parcels`.
+fn plan_hour_on(
+    allocator: &BuildingAllocator,
+    households: &HouseholdSystem,
+    graph: &RegionGraph,
+    parcels: Option<&ParcelBook>,
+    mut demand: DemandSystem,
+) -> (DemandSystem, DailyDemandSnapshot) {
     let catalog = load_runtime_economy_catalog().unwrap();
     let tuning = load_runtime_economy_tuning().unwrap();
     let config = load_builtin_demand_config().unwrap();
-    let snapshot =
+    let mut snapshot =
         DailyDemandSnapshot::from_runtime(allocator, households, graph, &config, 100_000.0);
+    snapshot.reserve_queued_construction(&catalog, &demand.queued_construction);
     let mut surface = RoadbedSystem::new(512.0);
     surface.compile_dirty(graph);
-    let mut demand = DemandSystem::new();
     demand.admission_budget = HouseholdAdmissionBudget::from_snapshot(&snapshot, &config);
     demand.plan_hour_for_test(
         allocator,
@@ -65,11 +77,20 @@ fn plan_hour(
         BuildingSiteEnvironment {
             road_surface: &surface,
             terrain: &TerrainSystem::new(4, 4),
-            parcels: None,
+            parcels,
         },
         |_: LandId, _: &str| Some(tuning.logistics.dispatch_fee_currency),
     );
     (demand, snapshot)
+}
+
+// Each bar's figure, as the city panel shows it, and the bar.
+fn bars(demand: &DemandSystem) -> [(u64, f32); 3] {
+    demand.growth_display().map(|entry| {
+        let figure = (entry.figures.iter())
+            .find(|(key, _)| ["housing_needed", "shops_needed", "jobs_needed"].contains(key));
+        (figure.unwrap().1, entry.bar)
+    })
 }
 
 #[test]
@@ -87,14 +108,21 @@ fn a_full_city_without_free_land_still_needs_homes_for_its_open_jobs() {
     let jobs = snapshot.move_in_job_slots;
     let [offers, bound_hits] = [after[0] - before[0], after[1] - before[1]];
     eprintln!("HOMES_NEEDED {jobs} jobs: {need} homes, {offers} offers, {bound_hits} bound hits");
-    assert_eq!((homes.sites.free_lots, homes.spawn_candidates, homes.homes), (0, 0, 12));
+    assert_eq!((homes.sites.free_lots, homes.spawn_candidates, homes.stock), (0, 0, 12));
     assert_eq!((jobs, snapshot.vacant_household_slots), (20, 0));
     // Families of one or two workers: between half a home a job and one.
     assert!((10.0..=20.0).contains(&need), "{need} homes for {jobs} jobs");
     assert!(offers <= 80 && bound_hits == 0, "{offers} offers, {bound_hits} bound hits");
-    // The need and the reserve of a tenth of the twelve families: more than the bar's ten homes.
+    // The planner's need has the reserve of a tenth of the twelve families, the bar's has not.
+    // Nobody is without a job, so no industry is lacking.
     assert_eq!(homes.housing_needed_slots, need as u32 + 2);
-    assert_eq!(demand.growth_display()[0].bar, 1.0);
+    assert_eq!(bars(&demand), [(need as u64, 1.0), (0, 0.0), (0, 0.0)]);
+    // The same with a parcel system in which no land is zoned.
+    let graph = graph_with_connected_border();
+    let unzoned = parcel_book(&graph);
+    let (unzoned, _) =
+        plan_hour_on(&allocator, &households, &graph, Some(&unzoned), DemandSystem::new());
+    assert_eq!(bars(&unzoned), bars(&demand));
 
     // No site: nothing is built or promised to an employer for the need.
     let plan = &demand.building_actions;
@@ -183,5 +211,208 @@ fn the_need_changes_only_without_a_vacancy_and_a_candidate() {
         // The same jobs ask a full city for as many homes as one with room, within a tenth.
         assert_eq!(total.map(|need| need > 0), [jobs > 0; 4]);
         assert!(total[3].abs_diff(total[0]) * 10 <= total[0], "{jobs} jobs: {total:?}");
+    }
+}
+
+#[test]
+fn a_full_city_without_an_open_job_lacks_no_home() {
+    let (allocator, households) = full_town(2, 0);
+    let (demand, _) = plan_hour(&allocator, &households, &graph_with_connected_border());
+    let homes = demand.last_building_action_diagnostics.residential;
+    assert_eq!(homes.housing_needed_slots, 2, "the planner keeps its reserve");
+    assert_eq!(bars(&demand), [(0, 0.0); 3]);
+}
+
+#[test]
+fn jobless_adults_without_an_open_job_lack_industry_and_no_homes() {
+    let graph = graph_with_connected_border();
+    let (mut allocator, mut households) = full_town(2, 0);
+    for couple in &mut households.households {
+        couple.employed_adults = 0;
+    }
+    let lacking = |allocator: &BuildingAllocator, demand| {
+        let (demand, snapshot) = plan_hour_on(allocator, &households, &graph, None, demand);
+        assert_eq!(snapshot.open_job_slots, 0);
+        let [homes, shops, jobs] = bars(&demand);
+        assert_eq!((homes, shops), ((0, 0.0), (0, 0.0)));
+        jobs
+    };
+    assert_eq!(lacking(&allocator, DemandSystem::new()), (24, 1.0));
+
+    // The crews of a workplace in the queue, then of one in building, are taken off.
+    let factory = register_test_asset(&mut allocator, "factory", ZoneType::Industrial);
+    let crew = u64::from(
+        (load_runtime_economy_catalog().unwrap().profile_for_id("food_processor_basic").unwrap())
+            .worker_capacity,
+    );
+    assert!((1..24).contains(&crew));
+    let left = 24 - crew;
+    let less = (left, (left as f32 / 10.0).min(1.0));
+    let (_, book) = parcel_run(&graph, ZoneType::Industrial);
+    let action = DemandSpawnAction {
+        parcel_id: free_land(&book, ZoneType::Industrial)[0],
+        asset_id: factory.clone(),
+    };
+    let mut queued = DemandSystem::new();
+    set_queued_on(&mut queued, &allocator, &book, 0, [(1, ZoneType::Industrial, &action)]);
+    assert_eq!(lacking(&allocator, queued), less);
+    let mut site = building(ZoneType::Industrial, 0.0, 0, 0, factory);
+    site.set_construction_hours_left(5);
+    allocator.buildings.push(site);
+    allocator.rebuild_zone_index();
+    assert_eq!(lacking(&allocator, DemandSystem::new()), less);
+}
+
+#[test]
+fn an_adult_is_served_only_by_a_job_it_may_hold() {
+    let calendar = WorkforceReservations::default();
+    let mut snapshot = vacant_admission_snapshot();
+    snapshot.existing_unemployed_member_count = 5;
+    // Secondary and higher adults among the five, open jobs, those by level, adults left.
+    for (schooled, open, open_schooled, left) in [
+        ([0, 0], 0, [0, 0], 5),
+        ([0, 0], 3, [0, 0], 2),
+        ([0, 0], 3, [0, 3], 5),
+        ([0, 0], 3, [3, 0], 5),
+        ([1, 1], 3, [0, 3], 4),
+        ([1, 1], 3, [3, 0], 3),
+        ([1, 1], 3, [0, 0], 2),
+        ([0, 0], 9, [0, 0], 0),
+    ] {
+        snapshot.existing_unemployed_schooled = schooled;
+        (snapshot.open_job_slots, snapshot.open_jobs_schooled) = (open, open_schooled);
+        assert_eq!(calendar.jobs_lacking(&snapshot), left, "{schooled:?} {open} {open_schooled:?}");
+    }
+}
+
+#[test]
+fn households_without_a_store_lack_shops_until_one_is_queued() {
+    let graph = graph_with_connected_border();
+    let (mut allocator, mut households) = full_town(20, 0);
+    // Full pantries: no refill on top of what the residents eat.
+    for couple in &mut households.households {
+        couple.stock = 1_000.0;
+    }
+    let grocery = register_test_asset(&mut allocator, "grocery", ZoneType::Commercial);
+    // Its good's lack fills less than half of one: it counts nothing.
+    register_family_asset_with_economy_profile(
+        &mut allocator,
+        "pharmacy",
+        ZoneType::Commercial,
+        None,
+        1,
+        Some("health_essentials_small"),
+    );
+    let catalog = load_runtime_economy_catalog().unwrap();
+    let supplies = catalog.resource_runtime_id_for_id("household_supplies").unwrap();
+    let lack = |snapshot: &DailyDemandSnapshot| {
+        (snapshot.committed_unmet_commercial_consumer_demand_by_resource.iter())
+            .find(|&&(good, _)| good == supplies)
+            .map_or(0.0, |&(_, units)| units)
+    };
+    let (demand, snapshot) = plan_hour(&allocator, &households, &graph);
+    // The 240 residents' supplies, of a grocery's 200 a day.
+    let units = lack(&snapshot);
+    assert_eq!(units, 240.0);
+    assert_eq!(demand.last_building_action_diagnostics.commercial.lack, units / 200.0);
+    assert_eq!(bars(&demand), [(0, 0.0), (2, 1.0), (0, 0.0)]);
+
+    let (_, book) = parcel_run(&graph, ZoneType::Commercial);
+    let action = DemandSpawnAction {
+        parcel_id: free_land(&book, ZoneType::Commercial)[0],
+        asset_id: grocery.clone(),
+    };
+    let mut queued = DemandSystem::new();
+    set_queued_on(&mut queued, &allocator, &book, 0, [(1, ZoneType::Commercial, &action)]);
+    let (queued, snapshot) = plan_hour_on(&allocator, &households, &graph, None, queued);
+    assert_eq!(lack(&snapshot), units - 200.0, "the queue is taken off the book's field");
+    assert_eq!(bars(&queued)[1], (0, 0.0));
+
+    // Shops scale the bar once they are open; a site does not.
+    let shop = building(ZoneType::Commercial, 0.0, 0, 0, grocery);
+    let mut site = shop.clone();
+    site.set_construction_hours_left(5);
+    allocator.buildings.extend([shop, site]);
+    allocator.rebuild_zone_index();
+    let (demand, _) = plan_hour(&allocator, &households, &graph);
+    let shops = demand.last_building_action_diagnostics.commercial;
+    assert_eq!((shops.stock, shops.lack), (1, 0.0));
+}
+
+#[test]
+fn a_lack_of_goods_is_counted_in_the_store_that_would_open() {
+    let catalog = load_runtime_economy_catalog().unwrap();
+    let [grocery, kiosk, pharmacy] = ["grocery_basic", "grocery_kiosk", "health_essentials_small"]
+        .map(|id| catalog.profile_for_id(id).unwrap());
+    let [supplies, health] =
+        [grocery, pharmacy].map(|profile| profile.outputs[0].resource_runtime_id);
+    let mut sizes = StoreSizes::default();
+    assert_eq!(sizes.shops_lacking(&[(supplies, 500.0)]), 0.0, "no asset sells it");
+    for profile in [kiosk, pharmacy, grocery] {
+        sizes.add(profile);
+    }
+    // Groceries sell 200 a day, kiosks 25, pharmacies 120.
+    for (unmet, shops) in [
+        (vec![], 0.0),
+        (vec![(supplies, 12.0)], 0.0),
+        (vec![(supplies, 50.0)], 2.0),
+        (vec![(supplies, 100.0)], 0.5),
+        (vec![(supplies, 500.0)], 2.5),
+        (vec![(health, 59.0)], 0.0),
+        (vec![(supplies, 300.0), (health, 60.0)], 2.0),
+    ] {
+        assert_eq!(sizes.shops_lacking(&unmet), shops, "{unmet:?}");
+    }
+    // Four kiosks' customers fill a grocery with what is left over.
+    sizes.commit(kiosk.runtime_id, 4.0);
+    assert_eq!(sizes.shops_lacking(&[(supplies, 10.0)]), 0.05);
+}
+
+#[test]
+fn an_empty_town_lacks_its_first_home_only() {
+    let mut allocator = BuildingAllocator::new();
+    for (name, zone) in [
+        ("home", ZoneType::Residential),
+        ("shop", ZoneType::Commercial),
+        ("factory", ZoneType::Industrial),
+    ] {
+        register_test_asset(&mut allocator, name, zone);
+    }
+    allocator.rebuild_zone_index();
+    let (demand, _) =
+        plan_hour(&allocator, &HouseholdSystem::new(), &graph_with_connected_border());
+    assert_eq!(bars(&demand), [(1, 0.1), (0, 0.0), (0, 0.0)]);
+}
+
+#[test]
+fn the_bars_figures_change_no_plan() {
+    let graph = graph_with_connected_border();
+    let (mut allocator, mut households) = full_town(20, 0);
+    register_test_asset(&mut allocator, "grocery", ZoneType::Commercial);
+    for couple in households.households.iter_mut().take(60) {
+        couple.employed_adults = 0;
+    }
+    for couple in &mut households.households {
+        couple.gross_daily_wages = 1_000.0;
+    }
+    for zone in [ZoneType::Residential, ZoneType::Commercial, ZoneType::Industrial] {
+        let (_, book) = parcel_run_both_sides(&graph, zone);
+        let plan = |demand| plan_hour_on(&allocator, &households, &graph, Some(&book), demand).0;
+        let plain = plan(DemandSystem::new());
+        // The last hour's figures, far off, and a reader of them leave the hour's plan as it is.
+        let mut shown = DemandSystem::new();
+        let records = &mut shown.last_building_action_diagnostics;
+        for record in [&mut records.residential, &mut records.commercial, &mut records.industrial] {
+            (record.assessed, record.lack, record.stock) = (true, 1.0e6, 7);
+        }
+        shown.growth_display();
+        let shown = plan(shown);
+        assert_eq!(format!("{:?}", shown.building_actions), format!("{:?}", plain.building_actions));
+        assert_eq!(format!("{:?}", shown.optional_homes), format!("{:?}", plain.optional_homes));
+        assert_eq!(shown.growth_display_key(), plain.growth_display_key());
+        if zone != ZoneType::Industrial {
+            let plan = &plain.building_actions;
+            assert!(plan.residential.spawns.len() + plan.commercial.spawns.len() > 0, "{zone:?}");
+        }
     }
 }

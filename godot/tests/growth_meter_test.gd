@@ -1,9 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-## Checks the cached growth bridge, exact project counts and that the HUD draws Rust's bars.
+## Checks the cached growth bridge, exact project counts and that the HUD and the City panel draw
+## Rust's bars and figures.
 extends SceneTree
 
 const DemandMeter = preload("res://scripts/ui/demand_meter.gd")
+const CityPanel = preload("res://scripts/ui/city_panel.gd")
 var _failures := 0
 
 func _initialize() -> void:
@@ -42,10 +44,33 @@ func _run() -> void:
 	_expect(is_equal_approx(meter._bars.residential.size.y, meter._bars.commercial.size.y * 2.0), "Bars fill Rust's share of the track")
 	_expect(meter.tooltip_text.contains("No free zoned lots."), "Rust constraints reach the tooltip")
 	_expect(not meter.tooltip_text.contains("%"), "Growth counts must not masquerade as pressure percentages")
+	for zone in ["Residential: homes", "Commercial: shops", "Industrial: jobs"]:
+		_expect(meter.tooltip_text.contains(zone), "The meter says what each bar means: " + zone)
 	_expect(meter.get_combined_minimum_size().y <= 70.0, "Meter fits its compact HUD strip")
 	if OS.get_environment("METRUM_GROWTH_METER_SCREENSHOT") != "":
 		await RenderingServer.frame_post_draw
 		root.get_texture().get_image().save_png(OS.get_environment("METRUM_GROWTH_METER_SCREENSHOT"))
 	meter.free()
+
+	var panel := CityPanel.new()
+	root.add_child(panel)
+	panel.set_growth({
+		"residential": {"projects": 0, "bar": 0.0, "figures": {"housing_needed": 0, "free_lots": 0}},
+		"commercial": {"projects": 3, "bar": 0.5, "figures": {"shops_needed": 2}},
+		"industrial": {"projects": 1, "bar": 1.0, "figures": {"jobs_needed": 24, "not_a_figure": 5}},
+	})
+	var shops: Dictionary = panel._zone_rows.commercial
+	var industry: Dictionary = panel._zone_rows.industrial
+	_expect(is_equal_approx(shops.fill.anchor_right, 0.5), "The City panel draws the same bar")
+	_expect(shops.count.text == "3 projects", "The number being built stays")
+	_expect(shops.chip_nodes.shops_needed.get_child(1).text == "2", "Shops needed show beside the projects")
+	_expect(industry.chip_nodes.jobs_needed.get_child(1).text == "24", "Jobs needed show beside the projects")
+	_expect(industry.chip_nodes.has("not_a_figure"), "An unknown figure still shows")
+	for row in [shops, industry]:
+		for chip in row.chip_nodes.values():
+			_expect(chip.get_child(0).texture != null, "Every figure has an icon")
+	var free_lots: Control = panel._zone_rows.residential.chip_nodes.free_lots
+	_expect(free_lots.get_child(0).modulate != CityPanel.WARN, "No free lot is no warning")
+	panel.free()
 	print("Growth meter tests: %d failures" % _failures)
 	quit(0 if _failures == 0 else 1)

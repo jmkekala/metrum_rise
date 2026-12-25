@@ -32,10 +32,16 @@ pub(super) fn residential_missing_household_slots(
     freed: u32,
 ) -> u32 {
     let reserve_slots = residential_vacancy_reserve(snapshot.total_household_count);
+    homes_lacking(snapshot, incoming_households.saturating_add(reserve_slots), freed)
+}
+
+/// The first-level homes the city lacks for its unhoused families and `wanted` more, as
+/// [`residential_missing_household_slots`] counts them, which adds the vacancy reserve; the
+/// residential bar leaves it out (`UI-21`).
+pub(super) fn homes_lacking(snapshot: &DailyDemandSnapshot, wanted: u32, freed: u32) -> u32 {
     snapshot
         .unhoused_household_count
-        .saturating_add(incoming_households)
-        .saturating_add(reserve_slots)
+        .saturating_add(wanted)
         .saturating_sub(
             snapshot
                 .arrival_household_slots()
@@ -573,15 +579,27 @@ pub(crate) struct StoreSizes {
     sizes: Vec<StoreSize>,
     // The goods sold out, the stores in the pipeline counted (`ECON-75`).
     shelves: StoreShelves,
+    // The buildable service stores' goods and full daily volumes, which have no size rule.
+    services: Vec<(ResourceRuntimeId, f32)>,
 }
 
 impl StoreSizes {
-    /// Adds `profile`'s size when it is a store selling goods. O(sizes).
+    /// Adds `profile`'s size when it is a store selling goods, or its volume when it sells a
+    /// service. O(sizes).
     pub(crate) fn add(&mut self, profile: &EconomyProfileRuntime) {
         if self.sizes.iter().any(|size| size.profile == profile.runtime_id) {
             return;
         }
         let Some((resource, units)) = store_volume(profile) else {
+            if profile.kind == EconomyProfileRuntimeKind::ServiceStore {
+                for port in &profile.outputs {
+                    let service =
+                        (port.resource_runtime_id, profile.net_output_units_per_day(port));
+                    if !self.services.contains(&service) {
+                        self.services.push(service);
+                    }
+                }
+            }
             return;
         };
         self.sizes.push(StoreSize {
@@ -730,6 +748,33 @@ impl StoreSizes {
         };
         same_good().any(|size| size.units > this.units && fills(size))
             || (same_good().nth(1).is_some() && !fills(this))
+    }
+
+    /// The shops the city lacks for the growth bar (`UI-21`): the sum over the goods of `unmet`,
+    /// the daily demand of households that no standing, constructing or queued store serves,
+    /// over the daily volume of the store that would open for it: the largest size it fills, the
+    /// smaller stores' capacity not counted against it, as [`Self::defers`] chooses. A lack below
+    /// [`STORE_FILL_SHARE`] of every buildable store's volume counts nothing, nor does a good no
+    /// asset sells. Reads the stores [`Self::count_stores`] counted. O(goods × sizes).
+    pub(super) fn shops_lacking(&self, unmet: &[(ResourceRuntimeId, f32)]) -> f32 {
+        let volume = |resource: ResourceRuntimeId, lack: f32| {
+            (self.sizes.iter())
+                .filter(|size| size.resource == resource)
+                .find(|size| lack + self.smaller_units(size) >= STORE_FILL_SHARE * size.units)
+                .map(|size| size.units)
+                .or_else(|| {
+                    (self.services.iter())
+                        .filter(|&&(good, units)| {
+                            good == resource && units > EPSILON && lack >= STORE_FILL_SHARE * units
+                        })
+                        .map(|&(_, units)| units)
+                        .max_by(f32::total_cmp)
+                })
+        };
+        (unmet.iter())
+            .filter(|&&(_, lack)| lack > EPSILON)
+            .filter_map(|&(resource, lack)| Some(lack / volume(resource, lack)?))
+            .fold(0.0, |sum, shops| sum + shops)
     }
 
     /// Whether the city already has a store of a good `profile` sells, of its size or larger:

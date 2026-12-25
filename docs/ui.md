@@ -462,9 +462,10 @@ Remove.
 The city-status panel shows a money icon, current treasury value and a small live agent count,
 and refreshes continuously so paused-state edits such as road building still update the value
 immediately. The growth meter draws the Residential / Commercial / Industrial `bar` Rust gives from
-the last hourly assessment (`UI-21`, [what each measures](demand.md#growth-diagnostics)): homes
-needed for Residential; projects newly selected, queued and under construction for the other two, which
-share a scale. The City panel's bars are the same, and the meter's hover says what they mean.
+the last hourly assessment (`UI-21`, [what each measures](demand.md#growth-diagnostics)): the homes,
+shops and jobs the city lacks, a full bar at a tenth of what it has. The City panel's bars are the
+same, with the lack as a figure beside the projects, and the meter's hover says what they mean.
+Neither tells the player to zone.
 Three tinted tracks remain visible at zero; the exact project counts and all three
 explanations are available in the shared styled tooltip. Rust supplies housing need, ready homes, live funded
 jobs, missing assets, free/unsuitable lots and customer/income/workforce rejections from recorded
