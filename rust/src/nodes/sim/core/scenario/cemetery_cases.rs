@@ -192,6 +192,10 @@ fn a_town_buries_its_dead_and_the_city_pays_its_churchyards() {
         let [today, yesterday] = core.households.graveyards.outside_full;
         assert_eq!(today, 0, "day {day} just began");
         buried.push(totals.died - yesterday);
+        // The population page's split, and the warning.
+        let graveyards = &core.households.graveyards;
+        assert_eq!(graveyards.buried_yesterday(day), totals.died - yesterday, "day {day}");
+        assert_eq!(graveyards.warnings(day), [yesterday, 0], "day {day}");
         outside += yesterday;
         let yards = graves(core);
         let used: u32 = yards.iter().map(|yard| yard.1).sum();

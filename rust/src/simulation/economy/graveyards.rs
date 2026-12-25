@@ -100,8 +100,22 @@ impl Yard {
         self.used
     }
 
+    /// Hearses on the road. O(hearses out).
+    pub(crate) fn hearses_out(&self) -> usize {
+        self.out().count()
+    }
+
+    /// Of those who died the day before `day`, today, the ones who have a grave here. O(1).
+    pub(crate) fn buried_yesterday(&self, day: u32) -> u32 {
+        u32::from(self.ring[(day as usize + GRAVE_REST_DAYS - 1) % GRAVE_REST_DAYS])
+    }
+
+    /// Graves whose 25 days end as the day after `day`, today, starts. O(1).
+    pub(crate) fn free_tomorrow(&self, day: u32) -> u32 {
+        u32::from(self.ring[(day as usize + 1) % GRAVE_REST_DAYS])
+    }
+
     /// Graves the yard holds. O(1).
-    #[cfg(test)]
     pub(crate) fn graves(&self) -> u32 {
         self.graves
     }
@@ -275,6 +289,26 @@ impl Graveyards {
     /// O(log yards + hearses of the yard).
     pub(crate) fn bay_of(&self, building: usize, hearse: AgentHandle) -> Option<u32> {
         self.yard(building)?.out().find(|fetch| fetch.hearse == hearse).map(|fetch| fetch.bay)
+    }
+
+    /// Of those who died the day before `day`, today, the ones who have a grave in the city.
+    /// O(yards).
+    pub(crate) fn buried_yesterday(&self, day: u32) -> u32 {
+        self.yards.iter().map(|yard| yard.buried_yesterday(day)).sum()
+    }
+
+    /// What the city's two daily warnings count on `day`: yesterday's burials outside the city for
+    /// want of a free grave, and those of bodies not fetched. Both 0 in a city without a cemetery;
+    /// the first is also 0 while no grave was taken before today, as the first cemetery is just
+    /// built and those deaths had none to go to. O(1), or O(yards) on such a day.
+    pub(crate) fn warnings(&self, day: u32) -> [u32; 2] {
+        let (full, not_fetched) = (self.outside_full[1], self.outside_not_fetched[1]);
+        let today = day as usize % GRAVE_REST_DAYS;
+        let in_use = |yard: &Yard| yard.used > u32::from(yard.ring[today]);
+        [
+            if full > 0 && self.yards.iter().any(in_use) { full } else { 0 },
+            if self.yards.is_empty() { 0 } else { not_fetched },
+        ]
     }
 
     /// The yards in building index order.
@@ -575,6 +609,59 @@ mod tests {
             assert_eq!(used(&graveyards), [(1, 94 - day)], "day {day}");
         }
         assert_eq!(graveyards.outside_full, [0; 2]);
+    }
+
+    // What the player reads of a yard: yesterday's burials and the graves the next close frees, a
+    // body given up counted in neither, equal what the days bring for sixty days.
+    #[test]
+    fn the_graves_told_for_tomorrow_are_those_the_close_frees() {
+        let (allocator, mut graveyards) = world(&[(0.0, 0.0), (0.0, 9.0)], &[(1, 200)]);
+        let (parking, mut agents) = (ParkingSystem::default(), AgentSystem::new());
+        let mut told = 0;
+        for day in 40..100_u32 {
+            let before = graveyards.yards[0].used();
+            graveyards.close_day(day, &mut agents);
+            let yard = &graveyards.yards[0];
+            assert_eq!(before - yard.used(), told, "day {day}");
+            let buried = |day: u32| if day < 40 { 0 } else { day % 4 + 1 };
+            assert_eq!(yard.buried_yesterday(day), buried(day - 1), "day {day}");
+            assert_eq!(graveyards.buried_yesterday(day), buried(day - 1));
+            // One more than stay: its fetch is given up.
+            for _ in 0..=buried(day) {
+                graveyards.bury(0, day, &allocator, &parking);
+            }
+            let Yard { ring, used, .. } = &mut graveyards.yards[0];
+            free_grave(ring, used, day);
+            told = graveyards.yards[0].free_tomorrow(day);
+            assert_eq!(told, if day < 64 { 0 } else { buried(day - 24) }, "day {day}");
+        }
+    }
+
+    // The warnings carry yesterday's numbers for one day; a city without a cemetery, or whose
+    // first one was placed today, is not told to build one for the dead of yesterday.
+    #[test]
+    fn a_city_is_warned_of_yesterdays_dead_buried_outside() {
+        let (allocator, mut graveyards) = world(&[(0.0, 0.0), (0.0, 9.0)], &[]);
+        let (parking, mut agents) = (ParkingSystem::default(), AgentSystem::new());
+        graveyards.bury(0, 7, &allocator, &parking);
+        graveyards.close_day(8, &mut agents);
+        assert_eq!((graveyards.outside_full, graveyards.warnings(8)), ([0, 1], [0, 0]));
+        // The first cemetery takes the dead of its own day.
+        graveyards.yards.push(Yard {
+            graves: 2,
+            ..Yard::restore(1, [0; GRAVE_REST_DAYS], Vec::new())
+        });
+        graveyards.bury(0, 8, &allocator, &parking);
+        assert_eq!(graveyards.warnings(8), [0, 0]);
+        for _ in 0..4 {
+            graveyards.bury(0, 8, &allocator, &parking);
+        }
+        graveyards.outside_not_fetched[0] = 2;
+        assert_eq!(graveyards.warnings(8), [0, 0], "told as the day ends");
+        graveyards.close_day(9, &mut agents);
+        assert_eq!(graveyards.warnings(9), [3, 2]);
+        graveyards.close_day(10, &mut agents);
+        assert_eq!(graveyards.warnings(10), [0, 0]);
     }
 
     // Swap-removes and an undo's reverse move: each row goes with its building, in index order.

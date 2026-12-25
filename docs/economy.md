@@ -1372,8 +1372,8 @@ days (rounds AE-A1 to AE-A3b); new families still come from the border.
     the residents, those without a home among them, change over a day by
     born + arrived − died − departed; the hundred-day town test asserts it every day.
   - **Population page** of the Economy Overview (`get_population_overview`): the residents of housed
-    households by age group with count and share, their mean age, and the six counts of yesterday.
-    One parallel pass, O(residents), made once a second and only while the page is the visible one;
+    households by age group with count and share, their mean age, and the six counts of yesterday,
+    the deaths with [where the dead were buried](#cemeteries-econ-74). One parallel pass, O(residents), made once a second and only while the page is the visible one;
     a household waiting for a home is not in the bars.
   - **Inspectors:** a person's age in whole years ("none" for a vehicle or a family on its way in);
     on a home's People page a line a household with its members' ages, oldest first, for the first
@@ -1445,6 +1445,21 @@ Two profiles are shipped, both on the `daytime_work` schedule at wages of 80 to 
   removal's undo brings no fetch and no hearse back.
 - **Demolition** drops the row, and the graves with it; its undo returns an empty yard. The rows follow
   building removals as every household's building references do.
+- **Shown** (CH-V1), all from the ring, the fetches and yesterday's counts, nothing new saved:
+  - *Inspector*, tab Graves (`get_building_info_at`, O(log yards + bays)): "312 of 390 in use (80 %)";
+    "Buried yesterday: 14, free again tomorrow: 13" (yesterday's entry of the ring, and the one the
+    next close clears; a body given up at that close frees one grave more); "Hearses: 1 of 2 out, 2
+    bodies waiting". Staff is the workers tile and the electricity bill the Power tab, as a
+    utility's. Its wages are kept for the city only, not by building, so no wage line.
+  - *Population page*: "Deaths yesterday: 125 (in the city 118, outside 7)": in the city are
+    yesterday's dead who have a grave (O(yards)), outside the others.
+  - *Two warnings* on the HUD's yellow plates (`burial_notice.gd`), standing for the day after:
+    "No free graves: N of yesterday's dead were buried outside the city. Build a churchyard." and
+    "The hearses cannot keep up: N of yesterday's dead were not fetched in time and were buried
+    outside the city." (`Graveyards::warnings`, in the render snapshot, O(1)). A city without a
+    cemetery gets neither, nor the first while no grave was taken before today. The second counts
+    every body given up yesterday: a late one died the day before, and those whose home or cemetery
+    was removed or has no road are in it.
 - **Saved** (format 146): `graveyards` (building, ring), `graveyard_fetches` (the open fetches of each,
   in order, each hearse out with its bay) and `graveyard_totals` (buried outside for want of a grave and not fetched, today and
   yesterday). A hearse is a saved agent, its check a saved event. A city without a cemetery runs as

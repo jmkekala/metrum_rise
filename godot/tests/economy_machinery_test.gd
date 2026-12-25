@@ -1,11 +1,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-## Checks economy money/quantity displays and the asset editor's economy profile selector.
+## Checks economy money/quantity displays, what a cemetery shows and warns of, and the asset editor's economy profile selector.
 ## Editor controllers stay detached so this test never changes user configuration.
 extends SceneTree
 
 const EconomyOverview = preload("res://scripts/ui/economy_overview.gd")
 const BuildingInspector = preload("res://scripts/ui/building_inspector.gd")
+const BurialNotice = preload("res://scripts/ui/burial_notice.gd")
 
 var _failures := 0
 
@@ -23,6 +24,29 @@ func _label_texts(root_control: Node) -> Array[String]:
 		texts.append((child as Label).text)
 	return texts
 
+# The two daily warnings, each shown while its number is not 0, from the bridge's own keys.
+func _check_burial_notice() -> void:
+	var simulation := SimulationNode.new()
+	root.add_child(simulation)
+	var notice := BurialNotice.new()
+	notice.simulation_node = simulation
+	root.add_child(notice)
+	await process_frame
+	var none: Dictionary = simulation.get_burial_warnings()
+	_expect(none == {"no_grave": 0, "not_fetched": 0}, "An empty city warns of nothing: %s" % none)
+	notice.refresh()
+	_expect(notice.texts().is_empty(), "No warning without dead: %s" % notice.texts())
+	notice.show_warnings({"no_grave": 12, "not_fetched": 1})
+	_expect(notice.texts() == PackedStringArray([
+		"No free graves: 12 of yesterday's dead were buried outside the city. Build a churchyard.",
+		"The hearses cannot keep up: 1 of yesterday's dead was not fetched in time and was buried outside the city.",
+	]), "Both warnings show: %s" % notice.texts())
+	notice.refresh()
+	_expect(notice.texts().is_empty(), "A new day without them hides both: %s" % notice.texts())
+	notice.queue_free()
+	simulation.queue_free()
+	await process_frame
+
 func _run() -> void:
 	var overview := EconomyOverview.new()
 	_expect(overview._expense_money(100.0) == "-$100", "Input purchases display as expenses")
@@ -31,9 +55,9 @@ func _run() -> void:
 	_expect(overview._electricity_energy(1500.0) == "1.5 MWh", "Large electricity totals display MWh")
 	var population: Control = overview._build_population_tab()
 	overview._show_population({"children": 25, "adults": 50, "elders": 25, "mean_age": 41.2,
-		"born": 1, "died": 2, "arrived": 3, "departed": 4, "came_of_age": 5, "retired": 6})
+		"born": 1, "died": 1250, "buried_in_city": 1180, "buried_outside": 70, "arrived": 3, "departed": 4, "came_of_age": 5, "retired": 6})
 	var shown := _label_texts(population)
-	for text in ["25  25%", "50  50%", "41.2", "Born", "1", "Died", "2", "Arrived", "3", "Departed", "4", "Came of age", "5", "Retired", "6"]:
+	for text in ["25  25%", "50  50%", "41.2", "Born", "1", "Deaths yesterday", "1,250 (in the city 1,180, outside 70)", "Arrived", "3", "Departed", "4", "Came of age", "5", "Retired", "6"]:
 		_expect(shown.has(text), "The population page shows %s: %s" % [text, shown])
 	population.free()
 	overview.free()
@@ -58,10 +82,24 @@ func _run() -> void:
 	_expect(labels.has("1.5 MWh") and labels.has("1.0 MWh") and labels.has("500.0 kWh"), "Building consumption, local supply and imports carry energy units")
 	_expect(labels.has("$325"), "Building electricity cost remains money")
 	_expect(labels.has("100.0 kg · uses 200.0 kg/day"), "Stock and recipe rate carry their resource unit")
+	# A cemetery shows its graves, hearses, staff and own power, and nothing of a business's.
+	inspector._populate({"window": window, "title_label": title, "stats_body": body}, {
+		"zone_type": "utility", "business_summary": true, "business_status": "Running",
+		"worker_count": 5, "worker_capacity": 5, "graves": 390, "graves_used": 312,
+		"buried_yesterday": 14, "graves_free_tomorrow": 13,
+		"hearses": 2, "hearses_out": 1, "bodies_waiting": 2, "electricity_cost": 3.0,
+	})
+	labels = _label_texts(body)
+	for text in ["312 of 390 in use (80 %)", "14, free again tomorrow: 13", "1 of 2 out, 2 bodies waiting", "5 / 5", "$3"]:
+		_expect(labels.has(text), "A cemetery shows %s: %s" % [text, labels])
+	for text in ["Output", "Stock", "Today", "Yesterday"]:
+		_expect(not labels.has(text), "A cemetery has no %s: %s" % [text, labels])
+	_expect(inspector._summary({"graves": 390}) == "" and inspector._eyebrow({"graves": 390}) == "Cemetery", "A cemetery has no budget line")
 	body.free()
 	title.free()
 	window.free()
 	inspector.free()
+	await _check_burial_notice()
 	var authoring := AssetAuthoringPolicy.new()
 	_expect(authoring.reload_catalog().is_empty(), "Authoring catalog loads")
 	var metadata := {"asset_class": "building", "placement_mode": "zoned_private", "zone_type": "industrial", "economy_profile": "machinery_factory_basic"}

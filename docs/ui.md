@@ -870,8 +870,8 @@ Color constants
   ZONE_INDUSTRIAL  = Color(0.55, 0.47, 0.14, 0.75)
 
 The `SIGN_*` colours are the Finnish traffic sign colours, used only with the signs' meanings:
-yellow warns (city panel warnings, the yellow alerts in the building inspector, and the gridlock
-and stranded-walker notices as yellow plates with a red edge); red forbids or removes (Bulldoze,
+yellow warns (city panel warnings, the yellow alerts in the building inspector, and the gridlock,
+stranded-walker and burial notices as yellow plates with a red edge); red forbids or removes (Bulldoze,
 zoning Erase and Free light red when selected, through `HudIcons.set_accent`, and broken states
 read in `TEXT_ALERT`).
 

@@ -111,7 +111,9 @@ impl SimulationNode {
 
     /// Returns the population page's figures: the housed residents by group (`children`,
     /// `adults`, `elders`), their `mean_age` in years, and the last closed day's `born`, `died`,
-    /// `arrived`, `departed`, `came_of_age` and `retired`. O(residents), for a visible page only.
+    /// `arrived`, `departed`, `came_of_age` and `retired`; of the `died`, those with a grave in the
+    /// city (`buried_in_city`) and the others (`buried_outside`). O(residents + cemeteries), for a
+    /// visible page only.
     #[func]
     pub fn get_population_overview(&self) -> VarDictionary {
         let core = self.lock_core();
@@ -119,6 +121,7 @@ impl SimulationNode {
             core.households
                 .population_overview(&core.agents, &core.allocator, core.time.day_index);
         let yesterday = &core.households.last_day_totals;
+        let in_city = core.households.graveyards.buried_yesterday(core.time.day_index);
         vdict! {
             "children": population.children as i64,
             "adults": population.adults as i64,
@@ -126,11 +129,22 @@ impl SimulationNode {
             "mean_age": population.mean_age(),
             "born": yesterday.born as i64,
             "died": yesterday.died as i64,
+            "buried_in_city": i64::from(in_city),
+            "buried_outside": i64::from(yesterday.died.saturating_sub(in_city)),
             "arrived": yesterday.arrived as i64,
             "departed": yesterday.departed as i64,
             "came_of_age": yesterday.came_of_age as i64,
             "retired": yesterday.retired as i64,
         }
+    }
+
+    /// Yesterday's dead the city warns of, as of the latest render snapshot: `no_grave`, buried
+    /// outside the city because every grave was taken, and `not_fetched`, because no hearse brought
+    /// them (`ECON-74`). Both 0 in a city without a cemetery. Never waits for the core.
+    #[func]
+    pub fn get_burial_warnings(&self) -> VarDictionary {
+        let [no_grave, not_fetched] = self.snapshot.read().unwrap().burial_warnings;
+        vdict! { "no_grave": i64::from(no_grave), "not_fetched": i64::from(not_fetched) }
     }
 
     /// Applies a live city service funding value. Returns `false` for unknown service ids.
