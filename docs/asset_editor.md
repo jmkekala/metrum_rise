@@ -1572,7 +1572,7 @@ A cemetery is the building class `cemetery` ("Cemetery" among the service subtyp
 and a freight loading bay for its hearses; the export, `metrum-asset check` and placement refuse
 anything else (`ECON-74`, [economy.md](economy.md#cemeteries-econ-74)).
 
-The building, a placed one (`placement_mode = "explicit"`), states up to 16 beds:
+The building, a placed one (`placement_mode = "explicit"`), states up to 32 beds:
 
 ```toml
 [[building.grave_beds]]

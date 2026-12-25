@@ -372,10 +372,12 @@ fn clear_id(parcel: u64, slot: usize) -> usize {
 }
 
 // The clearance index's id of a bed of the building of yard key `key` (a placed building's, its
-// handle's bits): apart from every prop's by the top bit, which no built id of a city reaches.
-const _: () = assert!(crate::assets::asset::GRAVE_BEDS_MAX <= 16);
+// handle's bits, `slot << 32 | generation`): apart from every prop's by the top bit, which no
+// built id of a city reaches. Under it the whole 32-bit slot, the generation's low 25 bits and
+// the bed in 5: two buildings share an id only after 2^25 reuses of one slot.
+const _: () = assert!(crate::assets::asset::GRAVE_BEDS_MAX <= 32);
 fn grave_clear_id(key: u64, bed: usize) -> usize {
-    (1 << 63 | key << 4 | bed as u64) as usize
+    (1 << 63 | (key >> 32) << 30 | (key & 0x01ff_ffff) << 5 | bed as u64) as usize
 }
 
 // Whether two boxes `[min x, min z, max x, max z]` meet.

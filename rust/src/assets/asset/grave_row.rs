@@ -28,8 +28,9 @@ pub const GRAVES_A_ROW: u32 = 5;
 pub const GRAVE_WALK_M: f32 = 1.5;
 /// The most graves a building may hold: its yard counts them in sixteen bits.
 pub const GRAVES_MAX: u32 = 65_535;
-/// The most beds a building may state.
-pub const GRAVE_BEDS_MAX: usize = 16;
+/// The most beds a building may state. It bounds the manifest's overlap check (`O(beds²)`, 496
+/// pairs at most), the editor's preview and the clearance ids a placed cemetery takes.
+pub const GRAVE_BEDS_MAX: usize = 32;
 /// The most row props a bed may alternate.
 pub const GRAVE_BED_PROPS_MAX: usize = 8;
 

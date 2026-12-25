@@ -255,6 +255,54 @@ fn the_yards_plants_keep_off_the_beds() {
     assert!(previewed.len() >= 3 && previewed.iter().all(|p| !on_bed(p.x, p.z)));
 }
 
+/// Every bed of a building with more than sixteen keeps its plants off, each under its own
+/// clearance id, and the building's removal frees them all.
+#[test]
+fn every_one_of_many_beds_keeps_its_plants_off() {
+    // Twenty beds of one line: two columns of ten, the planting over all of them.
+    let rects: Vec<[f32; 4]> = (0..20_u8)
+        .map(|i| {
+            let x = if i < 10 { -19.5 } else { 1.5 };
+            let z = -24.9 + 4.0 * f32::from(i % 10);
+            [x, z, x + 18.0, z + 2.5]
+        })
+        .collect();
+    let beds: String = (rects.iter())
+        .map(|[x0, z0, x1, z1]| {
+            format!(
+                "[[building.grave_beds]]\nmin = [{x0}, {z0}]\nmax = [{x1}, {z1}]\nlines = \"x\"\n\
+                 rows = [\"prop.grave.hautarivi_1\"]\n\n"
+            )
+        })
+        .collect();
+    let (from, to) = (CHURCHYARD.find("[[building.grave_beds]]"), CHURCHYARD.find("[[building.yard_planting]]"));
+    let source = format!("{}{beds}{}", &CHURCHYARD[..from.unwrap()], &CHURCHYARD[to.unwrap()..])
+        .replace("[[5, -24], [29, -24], [29, 16], [5, 16]]", "[[-25, -24], [25, -24], [25, 16], [-25, 16]]");
+    let mut manifest: AssetManifest = source.parse().unwrap();
+    manifest.mesh_parts[0].imported_bounds = Some([[-4.0, 0.0, -2.0], [4.0, 5.0, 2.0]]);
+    let mut core = core();
+    let registry = &mut core.allocator.registry;
+    registry.register("graves", row_toml(1).parse().unwrap(), String::new());
+    registry.register("graves", manifest, String::new());
+    let index = core
+        .place_service_building_internal("graves:building.civic.churchyard", 0.0, -35.0)
+        .unwrap();
+    publish(&mut core);
+    let key = core.allocator.yard_key(index).unwrap();
+    let [origin, x, z] = core.lot_fences.graves[&key.0].pose;
+    let planted = &core.vegetation_edits.yard_planting().find(|(k, _)| **k == key).unwrap().1;
+    assert!(planted.len() >= 3, "{}", planted.len());
+    for (_, plant) in planted.iter() {
+        let d = [plant.x - origin[0], plant.z - origin[1]];
+        let at = [d[0] * x[0] + d[1] * x[1], d[0] * z[0] + d[1] * z[1]];
+        let on = |r: &&[f32; 4]| (r[0]..=r[2]).contains(&at[0]) && (r[1]..=r[3]).contains(&at[1]);
+        assert_eq!(rects.iter().find(on), None, "a tree at {at:?}");
+    }
+    assert!(core.bulldoze_building(index));
+    publish(&mut core);
+    assert!(core.lot_fences.graves.is_empty() && core.lot_fences.clearance.is_empty());
+}
+
 // `ECON-74`: a cemetery is placed only with a cemetery's profile, a grave bed and a freight bay,
 // and only the cemetery class takes that profile. The preview gives the refusal placement does.
 #[test]
