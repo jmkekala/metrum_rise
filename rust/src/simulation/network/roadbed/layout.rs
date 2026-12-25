@@ -948,6 +948,14 @@ impl JunctionLayout {
         Ok(layout)
     }
 
+    /// Whether vehicle lanes end at the arms' mouths: at every node but a plain road end, where
+    /// they run on to the node. The one arm of a turning circle (`ROAD-149`) ends its lanes at its
+    /// mouth, where the loop round the disc begins. `O(1)`.
+    pub(crate) fn lanes_end_at_mouths(&self) -> bool {
+        self.kind != NodeKind::Terminal
+            || self.sectors.iter().any(|sector| sector.circle.is_some())
+    }
+
     // A layout without arms, for `rebuild` to fill.
     pub(super) fn empty() -> Self {
         Self {

@@ -445,6 +445,59 @@ pub(crate) fn finalize(graph: &mut RegionGraph) {
     graph.finalize_junction_endpoint_profiles(&nodes, None, &mut HashSet::new());
 }
 
+/// The cross-section of a road with a turning circle (`ROAD-149`): lanes from and to the circle,
+/// median, parking lane, sidewalks, gravel.
+#[derive(Clone, Copy)]
+pub(crate) struct Stem {
+    pub(crate) name: &'static str,
+    pub(crate) lanes: [u8; 2],
+    pub(crate) median: Option<RoadMedian>,
+    pub(crate) parking: RoadParking,
+    pub(crate) sidewalks: SidewalkSides,
+    pub(crate) gravel: bool,
+}
+
+/// A two-lane street with both sidewalks.
+pub(crate) const STREET: Stem = Stem {
+    name: "1+1",
+    lanes: [1, 1],
+    median: None,
+    parking: RoadParking::NONE,
+    sidewalks: SidewalkSides::BOTH,
+    gravel: false,
+};
+
+/// A straight road `length_m` long that leaves node 0 towards `angle_deg` and climbs at `grade`,
+/// with a turning circle at node 0 when `diameter_m` is given; `from_circle`: the edge starts there.
+pub(crate) fn cul_de_sac(
+    stem: Stem,
+    diameter_m: Option<f32>,
+    (angle_deg, grade, length_m): (f32, f32, f32),
+    from_circle: bool,
+) -> RegionGraph {
+    let mut graph = RegionGraph::new();
+    let (sin, cos) = angle_deg.to_radians().sin_cos();
+    let at = |along: f32| Vector3::new(37.5 + cos * along, 12.0 + grade * along, -12.25 + sin * along);
+    let count = (length_m / 10.0) as usize;
+    let mut points: Vec<_> = (0..=count).map(|i| at(length_m * i as f32 / count as f32)).collect();
+    let ends = [points[0], points[count]].map(|p| graph.add_node(p, NodeType::Junction));
+    let (a, b) = if from_circle { (ends[0], ends[1]) } else { (ends[1], ends[0]) };
+    if !from_circle {
+        points.reverse();
+    }
+    let [from, to] = stem.lanes;
+    let (fwd, bkw) = if from_circle { (from, to) } else { (to, from) };
+    let mut edge = divided(road_edge(a, b, points, 0.0), fwd, bkw, stem.median);
+    edge.parking = stem.parking;
+    edge.width = Edge::cross_section_width_m(fwd, bkw, stem.median, stem.parking);
+    edge.set_sidewalks(stem.sidewalks);
+    edge.gravel = stem.gravel;
+    graph.add_edge(edge);
+    graph.set_turning_circle(0, diameter_m.map(|diameter_m| 0.5 * diameter_m));
+    finalize(&mut graph);
+    graph
+}
+
 /// Footpath junction fixtures at node 0 (D5), each with its name: a footpath in a T's corner and
 /// beside one of its arms (at 30 and 20 degrees), at a road end straight on, to the side and on both sides (around angle
 /// 60 degrees, so the cap's sector holds them out of angle order), across a straight road, on

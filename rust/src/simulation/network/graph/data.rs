@@ -95,7 +95,7 @@ pub struct Edge {
     /// Arc length of `physical_geometry` in metres.
     pub physical_length: f32,
     /// Horizontal metres along the roadbed centreline from the start node to this arm's mouth in
-    /// that node's junction layout; zero at terminals and pass-through nodes. Lanes stop here,
+    /// that node's junction layout; zero at plain road ends and pass-through nodes. Lanes stop here,
     /// and the junction profile solve pins the arm to its node plane up to it.
     pub start_clip: f32,
     /// As `start_clip`, from the end node.

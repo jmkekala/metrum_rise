@@ -2,14 +2,15 @@
 
 //! Junction mouth clips from the junction layout (`ROAD-68-C`), and incident-edge collection.
 //!
-//! An edge's clip at a bend or junction node is its arm's mouth station in that node's layout:
+//! An edge's clip at a bend, a junction or a turning circle (`ROAD-149`) is its arm's mouth
+//! station in that node's layout:
 //! horizontal metres along the roadbed centreline from the node, footpaths included; a footpath
-//! attached to a road node (D5) is clipped at its mouth there, a road end included. Terminals,
+//! attached to a road node (D5) is clipped at its mouth there, a road end included. Plain road ends,
 //! pass-through nodes and nodes whose layout fails (a placement rejection) keep a zero clip. Each layout is
 //! `O(degree * arm points)`; a full rebuild lays out every node on the shared pool.
 
 use super::super::data::{Edge, RegionGraph};
-use crate::simulation::network::roadbed::{EdgeEnd, NodeArms, NodeKind};
+use crate::simulation::network::roadbed::{EdgeEnd, NodeArms};
 use crate::simulation::network::types::TransitType;
 use godot::prelude::Vector3;
 use rayon::prelude::*;
@@ -91,7 +92,7 @@ impl RegionGraph {
         // Adjacency is unchanged — no rebuild needed.
     }
 
-    // Mouth stations by `(edge, at_start)` at the bend and junction nodes among `nodes`.
+    // Mouth stations by `(edge, at_start)` at the bends, junctions and turning circles among `nodes`.
     fn layout_mouth_stations(&self, nodes: &[u32]) -> HashMap<(usize, bool), f32> {
         let per_node: Vec<Vec<((usize, bool), f32)>> = crate::thread_pools::install(|| {
             nodes
@@ -100,7 +101,7 @@ impl RegionGraph {
                     let Some(mut arms) = NodeArms::collect(self, node) else {
                         return Vec::new();
                     };
-                    // Terminals keep a zero clip on their own arm, so lanes run onto the cap;
+                    // A plain road end keeps a zero clip on its own arm, so lanes run onto the cap;
                     // attached footpaths stop at their mouths at any road node.
                     let Ok(layout) = arms.layout() else {
                         return Vec::new();
@@ -108,7 +109,7 @@ impl RegionGraph {
                     let arms = layout
                         .arms
                         .iter()
-                        .filter(|_| layout.kind != NodeKind::Terminal)
+                        .filter(|_| layout.lanes_end_at_mouths())
                         .map(|arm| (arm.key, arm.mouth_station_m));
                     let attached = layout
                         .attachments

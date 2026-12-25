@@ -14,8 +14,9 @@ Gravel roads: the rule, cost and save flag (round G1, save format 148), the leve
 G2), the gravel look and the Roads menu's button (round G3) are built on their branch, not landed. Two looks of the
 outer edge wait for a choice from stills. [Gravel roads (`ROAD-148`)](roads.md#gravel-roads-road-148).
 
-Cul-de-sacs: an open turning circle at a road's end has its shape and its save (round CD1, save format 149), built on
-its branch, not landed; the loop vehicles drive and the tool that places it follow.
+Cul-de-sacs: an open turning circle at a road's end has its shape and its save (round CD1, save format 149) and the
+loop vehicles drive round it (round CD2), built on its branch, not landed; a truck and trailer still cuts the kerb on
+the way in, and the tool that places it follows.
 [Turning circles (`ROAD-149`)](roads.md#turning-circles-road-149).
 
 Veeti's icon UI (`UI-12`: HUD, menus, save browser, card inspectors, select-tool pick and highlights), with road

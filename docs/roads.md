@@ -5615,7 +5615,8 @@ Spec corrections in `ROAD-68-C`:
 - **Mouth sections** are evaluated by node pieces on the arms' offset curves rather than by the
   span's section function, so `offset_point(mouth, l)` and the stored row are the same values.
 - **Clips** are horizontal metres along the roadbed centreline, the layout's station measure;
-  terminals keep a zero clip, so lanes still run onto the terminal cap.
+  terminals keep a zero clip, so lanes still run onto the terminal cap (a turning circle's do not,
+  `ROAD-149`).
 - **Terminal planes** run through the road end and the mouth centreline point and are read from
   the solved profile; the finalizer does not re-solve terminals.
 - **Mouth knots**: the finalizer inserts a knot at each pinned mouth (control polyline of an
@@ -12776,10 +12777,10 @@ the outer edge stays (below); the other then goes.
 
 #### Turning circles (ROAD-149)
 
-Status: round CD1 (the shape, the save, format 149) is built on its branch, not landed. No tool
-places a circle yet, vehicles still drive to its centre and turn there on a road end's small arc,
-and no edit clears one: rounds CD2 (the loop a vehicle drives) and CD3 (the Roundabout tool at a road's end, undo, bulldoze,
-drawing on).
+Status: rounds CD1 (the shape, the save, format 149) and CD2 (the loop a vehicle drives) are built on
+their branch, not landed. Open from CD2: a truck and trailer still leaves the surface (**Bodies**
+below). No tool places a circle yet and no edit clears one: round CD3 (the Roundabout tool at a
+road's end, undo, bulldoze, drawing on).
 
 A cul-de-sac: an open paved disc at the end of any two-way road on the ground, placed by the player
 and never by the game. Without one a road ends in its plain cap.
@@ -12795,10 +12796,36 @@ and never by the game. Without one a road ends in its plain cap.
   disc: fillet, circle, fillet, mirrored. Kerb, walk and shoulder are concentric with all three, at
   the arm's own widths and sides; a road with one walk narrows it round the disc as round a cap.
   The mouth lies at the fillets' foot, and no nearer than `1.732 x` the path radius, the lead-in
-  CD2's lane needs: 11.6 m before the centre for 18 m on a two-lane street, 22.1 m for 30 m.
-  The median and the centre line end at the mouth. The edge's clip stays zero, as at a cap, so
-  lanes and parking still run on to the node; CD2 clips them at the mouth. The surface is one plane, the road's end
-  grade carried on, no crossfall.
+  the loop's lane needs: 11.6 m before the centre for 18 m on a two-lane street, 22.1 m for 30 m.
+  The median and the centre line end at the mouth. The surface is one plane, the road's end grade
+  carried on, no crossfall.
+- **Clip.** The one arm of a drawn circle gets its clip at the layout's mouth, as a junction's arm
+  does (`JunctionLayout::lanes_end_at_mouths`); a plain road end's clip stays zero. Lanes end there,
+  a kerb cut may not reach into it, and a stroke whose end touches it meets the node (`touch_node`).
+- **Loop** (`VehicleTurn::round_circle`, `CirclePath`). From every arriving to every leaving lane, for
+  every vehicle: a biarc from the lane's end out to the path beside the node, half the path's circle
+  about the node, a biarc in, on the side the road is driven on and at the disc's height. No arc is
+  tighter than the path while the arriving lane lies on its own side of the axis or on it. On a road
+  with two lanes more one way than the other a lane lies across it and shifts a little tighter
+  (3+1 lanes on 20 m: 6.4 m for a path of 7 m). A node with a second arm, or a road too short for
+  its circle, has no loop.
+- **Bodies.** Least distance to the kerb line on the way round, the drawn train's follow included,
+  negative beyond it (`kerb_margins_of_every_body_round_the_circle`), metres:
+
+  | Road, circle | Car | Van | 8 m truck | Truck of a train | Its trailer |
+  |---|---:|---:|---:|---:|---:|
+  | 1+1, 18 m | 0.77 | 0.52 | 0.04 | -0.37 | -1.62 |
+  | 1+1, 30 m | 0.85 | 0.62 | 0.24 | -0.03 | -1.44 |
+  | 2+2, 20 m | 0.58 | 0.34 | -0.03 | -0.23 | -0.92 |
+  | 2+2, 30 m | 0.54 | 0.29 | -0.12 | -0.35 | -1.37 |
+
+  The trailer cuts the fillet on the way in, where the truck steers out towards the rim. On 2+2 lanes
+  with a 5 m median a van clears its floor of 25 m by 0.09 m and crosses the kerb line by 0.18 m on
+  30 m: a wide road's fillet starts after the lead-in does.
+- **Cost and speed.** No route reads the loop: a route's cost is its edges' own. A vehicle's speed on
+  it comes from the connector's length over the angle between its ends (`connector_turn_speed`), which
+  counts the lead-in as part of the turn: 5.7 m/s on 18 m, 6 m/s (the junction cap) on 30 m, where a
+  6 m radius alone would give 3.6 m/s.
 - **Walkers** go round the rim on the pavement: the cap's corner route, along the longer edge.
 - **Room.** The circle's own layout may use what `mouth_reserve_m` says it needs on a straight road
   (1 m past the mouth), and the road's other end leaves it as much, where a plain cap gets 1 m. So
@@ -12816,8 +12843,11 @@ and never by the game. Without one a road ends in its plain cap.
   whose piece does not build.
 - **Cost.** `O(points of the disc)` when the node is laid out or its piece built, at most 0.5 m
   apart: the core loop is shown simple by one pass round the node (`seen_whole`), not by the pair
-  test. Nothing per tick, vehicle or walker, and no larger `Edge` or `Lane`.
-- **Tests:** `roadbed/node/tests/circles.rs` (two and four lanes, a median, one walk, no walk,
+  test. A loop is `O(1)` a lane pair at a lane rebuild, 50 points on 18 m and 91 on 30 m. Nothing per
+  tick, vehicle or walker, and no larger `Edge` or `Lane`.
+- **Tests:** `lanes/turning_circle_tests.rs` (the clip, every loop's side, heading, radius and height on
+  seven roads and three sizes, bodies between the kerbs), `agents/tests/u_turns.rs` (a car past its door
+  drives round and back, on 1+1, 2+2 and gravel), `roadbed/node/tests/circles.rs` (two and four lanes, a median, one walk, no walk,
   parking on one side, gravel; three sizes, three headings, level and on 5 %, from both ends of the
   edge: watertight, on the road's plane, tangent, concentric, the walk round the rim, the room, the
   refusals). `save/tests.rs` (the round trip, bit for bit, and the refused rows).

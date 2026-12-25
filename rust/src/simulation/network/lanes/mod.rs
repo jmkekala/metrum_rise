@@ -630,3 +630,5 @@ pub mod tests;
 /// Junction connector trajectory invariants and the measurement the save sweep shares.
 #[cfg(test)]
 pub(crate) mod trajectory_tests;
+#[cfg(test)]
+mod turning_circle_tests;

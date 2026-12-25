@@ -6,8 +6,8 @@
 //! is tangent to the road and concentric with its bands, and the walk runs round it.
 
 use super::*;
-use crate::simulation::network::graph::{Edge, RoadMedian, RoadParking, SidewalkSides};
-use crate::simulation::network::roadbed::fixtures::{divided, finalize, grass};
+use crate::simulation::network::graph::{RoadParking, SidewalkSides};
+use crate::simulation::network::roadbed::fixtures::{STREET, Stem, cul_de_sac, finalize, grass};
 use crate::simulation::network::roadbed::{
     LayoutError, NodeWalkways, RoadProfile, SectorKind, far_end_reserve_m,
 };
@@ -19,31 +19,11 @@ use crate::simulation::network::types::{EdgeClass, TransitType};
 const GRADE: f32 = 0.05;
 const STEM_M: f32 = 120.0;
 
-// A road's cross-section: lanes each way, median, parking lane, sidewalks, gravel.
-#[derive(Clone, Copy)]
-struct Stem {
-    name: &'static str,
-    lanes: u8,
-    median: Option<RoadMedian>,
-    parking: RoadParking,
-    sidewalks: SidewalkSides,
-    gravel: bool,
-}
-
-const STREET: Stem = Stem {
-    name: "1+1",
-    lanes: 1,
-    median: None,
-    parking: RoadParking::NONE,
-    sidewalks: SidewalkSides::BOTH,
-    gravel: false,
-};
-
 fn stems() -> Vec<Stem> {
     vec![
         STREET,
-        Stem { name: "2+2", lanes: 2, ..STREET },
-        Stem { name: "2+2 median", lanes: 2, median: grass(5.0), ..STREET },
+        Stem { name: "2+2", lanes: [2, 2], ..STREET },
+        Stem { name: "2+2 median", lanes: [2, 2], median: grass(5.0), ..STREET },
         Stem { name: "left walk", sidewalks: SidewalkSides::LEFT, ..STREET },
         Stem { name: "right walk", sidewalks: SidewalkSides::RIGHT, ..STREET },
         Stem { name: "shoulders", sidewalks: SidewalkSides::NONE, ..STREET },
@@ -54,36 +34,6 @@ fn stems() -> Vec<Stem> {
         },
         Stem { name: "gravel", gravel: true, ..STREET },
     ]
-}
-
-// A straight road `length_m` long that leaves `at` towards `angle_deg` and climbs at `grade`,
-// with a circle at `at` (node 0) when `diameter_m` is given; `from_circle`: the edge starts there.
-fn cul_de_sac(
-    stem: Stem,
-    diameter_m: Option<f32>,
-    (angle_deg, grade, length_m): (f32, f32, f32),
-    from_circle: bool,
-) -> RegionGraph {
-    let mut graph = RegionGraph::new();
-    let (sin, cos) = angle_deg.to_radians().sin_cos();
-    let at = |along: f32| Vector3::new(37.5 + cos * along, 12.0 + grade * along, -12.25 + sin * along);
-    let count = (length_m / 10.0) as usize;
-    let mut points: Vec<_> = (0..=count).map(|i| at(length_m * i as f32 / count as f32)).collect();
-    let ends = [points[0], points[count]].map(|p| graph.add_node(p, NodeType::Junction));
-    let (a, b) = if from_circle { (ends[0], ends[1]) } else { (ends[1], ends[0]) };
-    if !from_circle {
-        points.reverse();
-    }
-    let mut edge = divided(road_edge(a, b, points, 0.0), stem.lanes, stem.lanes, stem.median);
-    edge.parking = stem.parking;
-    edge.width =
-        Edge::cross_section_width_m(stem.lanes, stem.lanes, stem.median, stem.parking);
-    edge.set_sidewalks(stem.sidewalks);
-    edge.gravel = stem.gravel;
-    graph.add_edge(edge);
-    graph.set_turning_circle(0, diameter_m.map(|diameter_m| 0.5 * diameter_m));
-    finalize(&mut graph);
-    graph
 }
 
 // Every stem at its floor, at 30 m and at the largest size, at three headings, level and on the

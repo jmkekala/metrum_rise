@@ -4,6 +4,7 @@
 
 use super::support::*;
 use super::*;
+use crate::simulation::network::roadbed::fixtures::{STREET, Stem, cul_de_sac};
 
 // Junctions A (0) and B (1) joined by the frontage road, edge 0. Every other arm is a dead-end
 // stub, where the lane builder creates U-turn connectors; A and B have three arms and none.
@@ -79,6 +80,81 @@ fn car_facing_away_from_its_destination_turns_back_legally() {
         let failures = &agents.trip_failures.lines;
         assert!(failures.is_empty(), "side={side}: {failures:?}");
         assert!(arrived, "side={side}: the car never reached its home");
+    }
+}
+
+// `ROAD-149`: a car past its home's door on a road that ends in a turning circle drives round the
+// disc and back, on every kind of road, whichever way the edge runs.
+#[test]
+fn a_car_drives_round_the_turning_circle_and_back_to_its_door() {
+    const ROAD_M: f32 = 200.0;
+    let four = Stem { name: "2+2", lanes: [2, 2], ..STREET };
+    let gravel = Stem { name: "gravel", gravel: true, ..STREET };
+    for (stem, diameter_m) in [(STREET, 18.0), (four, 20.0), (gravel, 30.0)] {
+        for from_circle in [true, false] {
+            let name = format!("{} {diameter_m} m, from circle {from_circle}", stem.name);
+            let mut graph =
+                cul_de_sac(stem, Some(diameter_m), (0.0, 0.0, ROAD_M), from_circle);
+            let edge = graph.edge_mut(0);
+            (edge.physical_length, edge.base_cost) = (ROAD_M, ROAD_M / 14.0);
+            let mut network = TransitNetwork::new();
+            network.lane_system.rebuild(&mut graph);
+            network.cch_graph = CchGraph::build(&graph);
+            let mut allocator = BuildingAllocator::new();
+            let asset_id =
+                register_test_asset(&mut allocator, "test", "road149_home", ZoneClass::Residential);
+            let mut home = create_test_building(0, 1);
+            home.asset_id = asset_id;
+            let edge = graph.edge(0);
+            let (from, to) = (edge.geometry[0], *edge.geometry.last().unwrap());
+            let along = (to - from).normalized();
+            let middle = (from + to) * 0.5 + Vector3::new(-along.z, 0.0, along.x) * 12.0;
+            (home.center_x, home.center_y) = (middle.x, middle.z);
+            allocator.buildings.push(home);
+            allocator.rebuild_entrance_cache(&graph, &network.lane_system);
+
+            // Bound for the circle, 50 m past the door.
+            let (arriving, leaving) = if from_circle {
+                (bkw_vehicle_lanes(&network, 0), fwd_vehicle_lanes(&network, 0))
+            } else {
+                (fwd_vehicle_lanes(&network, 0), bkw_vehicle_lanes(&network, 0))
+            };
+            let mut agents = AgentSystem::new();
+            let idx = agents.spawn_border_arrival_agent(0, 0, 0.0, 0.0);
+            agents.transit_mode[idx] = MODE_CAR;
+            agents.agents.enter_lane(idx, &network.lane_system, arriving[0], 150.0, 0);
+            agents.target_building[idx] = 0;
+            agents.speed[idx] = 10.0;
+
+            let mut driven = Vec::new();
+            let mut arrived = false;
+            for _ in 0..3000 {
+                agents.tick(&allocator, &mut network, &mut graph, 0.1, &test_clock(0, 0));
+                if matches!(
+                    agents.transit[idx],
+                    TRANSIT_ACCESS_INGRESS | TRANSIT_IN_BUILDING
+                ) {
+                    arrived = true;
+                    break;
+                }
+                let lane = agents.current_lane_id[idx];
+                if driven.last() != Some(&lane) {
+                    driven.push(lane);
+                }
+            }
+            let failures = &agents.trip_failures.lines;
+            assert!(failures.is_empty(), "{name}: {failures:?}");
+            assert!(arrived, "{name}: the car never reached its home, by {driven:?}");
+            let lanes = &network.lane_system.lanes;
+            let loops: Vec<_> = (driven.iter().copied())
+                .filter(|&lane| lanes[lane].edge_id == usize::MAX)
+                .collect();
+            let [round] = loops[..] else { panic!("{name}: by {driven:?}") };
+            assert_eq!(lanes[round].node_id, 0, "{name}");
+            let half_circle_m = std::f32::consts::PI * (0.5 * diameter_m - 3.0);
+            assert!(lanes[round].length > half_circle_m, "{name}: {}", lanes[round].length);
+            assert!(leaving.contains(driven.last().unwrap()), "{name}: by {driven:?}");
+        }
     }
 }
 
