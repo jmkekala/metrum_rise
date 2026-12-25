@@ -325,19 +325,40 @@ fn producer_town_grows_and_funds_its_firms_households_and_city_for_two_years() {
         .map(|firm| firm.profile_id.as_str())
         .collect();
     assert!(!profiles.is_empty(), "{report}");
-    for profile in profiles {
-        let all = report.business_cash_flow(profile, usize::MAX);
-        let last_quarter = report.business_cash_flow(profile, 90);
-        assert_eq!(all.bankruptcies, 0, "{profile}: {report}");
-        assert_eq!(all.replacement_startup_cash, 0.0, "{profile}: {report}");
+    // The last 90 days of each year; `later` is the number of days after that year.
+    for later in [DAYS_PER_YEAR as usize, 0] {
+        let quarter = later + 90;
+        for &profile in &profiles {
+            let all = report.business_cash_flow(profile, usize::MAX);
+            assert_eq!(all.bankruptcies, 0, "{profile}: {report}");
+            assert_eq!(all.replacement_startup_cash, 0.0, "{profile}: {report}");
+            // A mine whose deposit is worked out by the run's end has nothing left to sell.
+            let [left, taken] = report.deposit_units(profile);
+            if later == 0 && taken > 0.0 && left == 0.0 {
+                continue;
+            }
+            let earned = report.business_cash_flow(profile, quarter).operating_cash_change
+                - report.business_cash_flow(profile, later).operating_cash_change;
+            assert!(
+                earned > 0.0,
+                "{profile}: {earned} in the 90 days up to {later} days before the end: {report}"
+            );
+        }
+        assert_eq!(
+            report.empty_household_days(quarter),
+            report.empty_household_days(later),
+            "{report}"
+        );
+        assert_eq!(
+            report.unpaid_household_transfers(quarter),
+            report.unpaid_household_transfers(later),
+            "{report}"
+        );
         assert!(
-            last_quarter.operating_cash_change > 0.0,
-            "{profile}: {report}"
+            report.recurring_city_balance(quarter) > report.recurring_city_balance(later),
+            "{report}"
         );
     }
-    assert_eq!(report.empty_household_days(90), 0, "{report}");
-    assert_eq!(report.unpaid_household_transfers(90), 0.0, "{report}");
-    assert!(report.recurring_city_balance(90) > 0.0, "{report}");
     assert_no_housing_overbuild(&report.days, largest_home);
     assert_town_does_not_shrink("producer town", &report.days);
 }

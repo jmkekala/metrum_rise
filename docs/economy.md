@@ -2285,7 +2285,10 @@ It then runs frame by frame at 32×. `rust/tests/growth_scenario.rs`:
   few percent, and a year is shorter than such a wave can average out. Over two years a real decline
   still fails the 2 % bar. Measured 2026-12-25, second half against first, residents and employed:
   -4.9 % and -6.0 % over one year, -0.2 % and -1.0 % over two; the means of three years are 392, 394
-  and 393 residents and 235, 235 and 233 employed.
+  and 393 residents and 235, 235 and 233 employed. The checks on the last 90 days (every kind of
+  firm earns cash, no empty household, no unpaid transfer, a positive city balance) hold at the end
+  of each year. The mine's 1 ha deposit is worked out on day 518, so its cash is not checked in the
+  second year.
 
 Both two-year and producer-town tests also assert the `DEM-02-C` vacancy bound.
 
