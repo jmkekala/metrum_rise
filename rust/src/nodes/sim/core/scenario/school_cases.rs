@@ -638,7 +638,7 @@ fn schooling_is_earned_by_nine_days_at_school_and_three_at_a_university() {
         core.allocator.buildings[university].worker_count = workers;
         core.allocator.buildings[university].enrolled = if places { 1 } else { 520 };
         live_a_day(&mut core, child);
-        assert_eq!(core.agents.school_asks[child], false);
+        assert!(!core.agents.school_asks[child]);
         let a = &core.agents;
         (a.age_group[child], a.education[child], a.schooling[child], a.school_building[child])
     };
