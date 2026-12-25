@@ -562,6 +562,9 @@ pub(crate) struct BackdropState {
     pub(crate) sampled: Sampled,
     /// Whether a sampling job is queued or running.
     pub(crate) running: bool,
+    /// The serial of the last job started: a job that is no longer the last one (a world's setup
+    /// built in its place, `TERRAIN-99`) writes nothing.
+    pub(crate) job: u64,
     /// The sources' key as the terrain payload poll last read it.
     pub(crate) published: Option<SourceKey>,
     /// Counters.
@@ -578,10 +581,25 @@ pub(crate) struct BackdropShared {
     pub(crate) world: AtomicU64,
 }
 
+impl BackdropState {
+    /// Starts a job, in place of one still queued or running, and returns its serial. `O(1)`.
+    pub(crate) fn start_job(&mut self) -> u64 {
+        self.running = true;
+        self.job += 1;
+        self.job
+    }
+}
+
 impl BackdropShared {
     /// The current world serial.
     pub(crate) fn world(&self) -> u64 {
         self.world.load(Ordering::Acquire)
+    }
+
+    /// Whether the product of the current world exists. `O(1)` under the state's lock.
+    pub(crate) fn is_built(&self) -> bool {
+        let state = self.state.lock().unwrap();
+        state.product.as_ref().is_some_and(|product| product.world == self.world())
     }
 
     /// A world change: the product, the land cover noted early and the job's memory are dropped;
@@ -621,8 +639,13 @@ impl BackdropShared {
 
     /// Installs a full build of world `world` (when it is still the current world), with the
     /// land cover noted early. Returns whether it was installed.
-    pub(crate) fn install_build(&self, world: u64, layout: Layout, blocks: Vec<Block>) -> bool {
-        let mut state = self.state.lock().unwrap();
+    pub(crate) fn install_build(
+        &self,
+        state: &mut BackdropState,
+        world: u64,
+        layout: Layout,
+        blocks: Vec<Block>,
+    ) -> bool {
         if world != self.world() {
             return false;
         }
