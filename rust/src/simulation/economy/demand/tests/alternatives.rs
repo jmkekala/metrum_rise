@@ -3008,9 +3008,9 @@ fn service_projects_share_live_customers_and_replacement_rollback() {
         |_| true,
     );
     calendar.reserve_existing();
-    assert!(calendar.claim(12, 1));
+    assert!(calendar.claim(12, [1, 0, 0]));
     assert!(
-        !calendar.claim(12, 1),
+        !calendar.claim(12, [1, 0, 0]),
         "construction reserved its one customer-supported worker"
     );
     let prices = supply.prices(&catalog, ZoneType::Commercial, 1, &policy, None);
@@ -4502,7 +4502,7 @@ fn an_available_lower_tier_cannot_hide_a_viable_upgrade() {
 fn benchmark_active_level_change_planning() {
     use crate::simulation::economy::demand::workforce::resident_store_labor;
     use crate::simulation::economy::households::{
-        applicant_places_and_members, local_utility_service_costs,
+        applicant_places, local_utility_service_costs,
     };
     use crate::simulation::economy::operation::{OperatingCosts, OperationPlan};
     use std::hint::black_box;
@@ -4622,9 +4622,9 @@ fn benchmark_active_level_change_planning() {
         let mut members = 0;
         for idx in (0..pairs * 2).step_by(2) {
             let flat = allocator.flat_size_m2(idx);
-            let (places, _) = applicant_places_and_members(flat, idx, 0..8);
-            members += applicant_places_and_members(flat, idx, 0..16).1;
-            for (kept, places) in kept.iter_mut().zip(places) {
+            let places = |slots| applicant_places(flat, idx, slots, Default::default());
+            members += places(0..16).members;
+            for (kept, places) in kept.iter_mut().zip(places(0..8).by_adults) {
                 *kept += places;
             }
         }

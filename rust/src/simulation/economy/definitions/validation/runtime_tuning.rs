@@ -11,6 +11,20 @@ use crate::simulation::economy::definitions::runtime::{
 pub(in crate::simulation::economy::definitions) fn validate_runtime_tuning(
     tuning: &RuntimeEconomyTuning,
 ) -> Result<(), String> {
+    let education = &tuning.education;
+    if !(education.secondary_wage_factor >= 1.0
+        && education.higher_wage_factor >= education.secondary_wage_factor
+        && education.higher_wage_factor.is_finite())
+    {
+        return Err(
+            "runtime_tuning.education: a job level's wage factor must be finite, at least 1 and \
+             at least the level's below"
+                .to_owned(),
+        );
+    }
+    if !education.arrivals.is_valid() {
+        return Err("runtime_tuning.education.arrivals must sum to at most 100".to_owned());
+    }
     if !tuning.startup_treasury_balance.is_finite() {
         return Err("runtime_tuning.startup_treasury_balance must be finite".to_owned());
     }

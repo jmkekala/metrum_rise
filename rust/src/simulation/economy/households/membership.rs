@@ -11,7 +11,7 @@ use crate::simulation::buildings::allocator::BuildingAllocator;
 use crate::simulation::economy::agents::{
     AGE_ADULT, AGE_CHILD, AGE_ELDER, AgentSystem, age_group_can_shop, age_group_can_work,
 };
-use crate::simulation::economy::definitions::RuntimeEconomyCatalog;
+use crate::simulation::economy::definitions::{EducationTier, RuntimeEconomyCatalog};
 
 impl HouseholdSystem {
     pub(super) fn debug_validate_agent_household_refs(&self, _agents: &AgentSystem) {
@@ -62,6 +62,7 @@ impl HouseholdSystem {
         let (mut members, mut children, mut adults, mut elders) = (0_u32, 0_u32, 0_u32, 0_u32);
         let mut shopping_has_car = false;
         let mut employed = 0_u16;
+        let mut unemployed_schooled = [0_u16; 2];
         let mut wages = 0.0_f64;
         for member in agents.household_members(household_id) {
             let age_group = agents.age_group[member];
@@ -81,6 +82,8 @@ impl HouseholdSystem {
             // even if the employer has stopped operating or paying wages.
             if work != usize::MAX {
                 employed = employed.saturating_add(1);
+            } else if let Some(schooled) = usize::from(agents.education[member]).checked_sub(1) {
+                unemployed_schooled[schooled] += 1;
             }
             wages += expected_wage(member, agents, allocator, catalog).unwrap_or(0.0);
         }
@@ -100,7 +103,25 @@ impl HouseholdSystem {
             clear_replenishment_request(household);
         }
         household.employed_adults = employed;
+        household.unemployed_schooled = unemployed_schooled;
         household.gross_daily_wages = wages as f32;
+    }
+
+    /// Counts every household's schooled adults without a job from its members, which the save
+    /// keeps with the agents only (`ECON-35`). Load only: O(agents).
+    pub(crate) fn count_unemployed_schooled(&mut self, agents: &AgentSystem) {
+        for household in &mut self.households {
+            household.unemployed_schooled = [0; 2];
+        }
+        for (agent, &household) in agents.household_id.iter().enumerate() {
+            if age_group_can_work(agents.age_group[agent])
+                && agents.work_building[agent] == usize::MAX
+                && let Some(household) = self.households.get_mut(household)
+                && let Some(schooled) = usize::from(agents.education[agent]).checked_sub(1)
+            {
+                household.unemployed_schooled[schooled] += 1;
+            }
+        }
     }
 
     /// Every household's phase recount at once, in household order.
@@ -118,7 +139,7 @@ impl HouseholdSystem {
     }
 }
 
-// The gross daily wage agent `member` of working age may expect: its job's, at an employer that
+// The gross daily wage agent `member` of working age may expect: its job's level's, at an employer that
 // operates and paid it last. O(1).
 pub(super) fn expected_wage(
     member: usize,
@@ -129,27 +150,53 @@ pub(super) fn expected_wage(
     let building = allocator.buildings.get(agents.work_building[member])?;
     let profile = active_work_profile(catalog, building)?;
     (agents.consecutive_unpaid_days[member] == 0)
-        .then(|| f64::from(profile.average_daily_wage()))
+        .then(|| {
+            f64::from(profile.daily_wage(EducationTier::from_u8(agents.job_level[member])))
+        })
 }
 
-/// Asserts that every building's `worker_count` equals its assigned working-age agents. The
+/// Asserts that every building's `worker_count`, and its workers in each job level, equal its
+/// assigned working-age agents, none in a job above its schooling. The
 /// hiring, release and removal mutators maintain the counts; nothing recounts them
 /// (`SIM-02-I`).
 #[cfg(test)]
 pub(crate) fn assert_worker_counts_match_assignments(
     agents: &AgentSystem,
     allocator: &BuildingAllocator,
+    households: &HouseholdSystem,
 ) {
+    for (index, household) in households.households.iter().enumerate() {
+        let mut unemployed = [0_u32; 3];
+        for member in agents.household_members(index) {
+            if age_group_can_work(agents.age_group[member])
+                && agents.work_building[member] == usize::MAX
+            {
+                unemployed[usize::from(agents.education[member])] += 1;
+            }
+        }
+        assert_eq!(household.unemployed_by_tier(), unemployed, "household {index} without a job");
+    }
     let mut counts = vec![0_u32; allocator.buildings.len()];
-    for (&work, &age_group) in agents.work_building.iter().zip(&agents.age_group) {
+    let mut by_level = vec![[0_u32; 3]; allocator.buildings.len()];
+    for (i, (&work, &age_group)) in agents.work_building.iter().zip(&agents.age_group).enumerate() {
+        let level = agents.job_level[i];
         if age_group_can_work(age_group) && work < counts.len() {
             counts[work] += 1;
+            by_level[work][usize::from(level)] += 1;
+            assert!(level <= agents.education[i], "agent {i} works above its schooling");
+        } else {
+            assert_eq!(level, 0, "agent {i} has a job level and no job");
         }
     }
     for (index, (building, count)) in allocator.buildings.iter().zip(counts).enumerate() {
         assert_eq!(
             building.worker_count, count,
             "building {index} worker count"
+        );
+        assert_eq!(
+            building.workers_by_level(),
+            by_level[index],
+            "building {index} workers by level"
         );
     }
 }

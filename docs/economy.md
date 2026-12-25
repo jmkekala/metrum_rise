@@ -474,7 +474,7 @@ an `operating_budget`. Sales, export receipts, liquidation receipts and private 
 enter it; wages, input purchases, utilities and business taxes leave it.
 
 - **Startup capital.** A new private business receives owner equity once, at creation:
-  `max(workers × average wage × 7 + first imported input buffer, 500)`. A farm or mine receives its
+  `max(full crew's daily wages × 7 + first imported input buffer, 500)`. A farm or mine receives its
   area-scaled payroll, utilities and opening inputs on its first area commit; resizing never adds
   equity. A placed processor receives a grown factory's equity when it is placed. Equity is capital, not revenue, and there is no refill.
 - **City-owned facilities** (player-placed utilities and services) pay wages, construction and
@@ -1251,7 +1251,8 @@ days (rounds AE-A1 to AE-A3b); new families still come from the border.
   household's youngest adult, so that adult was 18 or older at the birth and lives until the child
   is grown. The death age is 70 to 90, from the same seed (`death_age`), not saved.
 - **Saved** (format 145): the agent columns `birth_day`, `education`, `schooling` and `job_level`,
-  7 bytes a person, the last three zero; `household_member_requests`, the queues of deaths and of
+  7 bytes a person (`education` and `job_level` are [job levels](#job-levels-econ-35), `schooling` is
+  still zero); `household_member_requests`, the queues of deaths and of
   grown children moving out as agent handles, in order; and the day totals' counts of lives.
 - **As built (round AE-A2): the daily phase.** After its wage, a resident with a birth day has its
   age compared once (`HouseholdSystem::age_resident`), O(1), O(members) on a change:
@@ -1284,9 +1285,10 @@ days (rounds AE-A1 to AE-A3b); new families still come from the border.
     comes. It has no cost or gift of its own: child support, upkeep and supplies follow the new
     member count.
   - O(1) per resident a day, O(members) on a birth; nothing is allocated but the resident.
-- **Births counted** (`BirthTotals`): the day's births and the due ones refused, each at the first
-  test it failed (no home, a third adult, six members), for the running and the last closed day;
-  `births_day` logs the closed one. They are not saved: a loaded city counts from zero.
+- **Refused births counted** (`BirthTotals`): the day's due births that did not come, each at the
+  first test it failed (no home, a third adult, six members), for the running and the last closed
+  day; `births_day` logs the closed one after the day's births. They are not saved: a loaded city
+  counts from zero.
 - **As built (round AE-A3b): moving out.** A household keeps two adults. After its births, the
   youngest adult beyond them (the latest birth day, ties to the lower handle; an elder is no adult)
   asks at its daily phase to move out, if it has a job (`HouseholdSystem::request_move_out`): O(1),
@@ -1361,6 +1363,21 @@ days (rounds AE-A1 to AE-A3b); new families still come from the border.
 - **Counts.** The day totals count comings of age, retirements and deaths, saved with them;
   `death_requests_hour` logs the hour's service and the deaths still waiting at its end.
 - A resident without a birth day never ages, so hand-built fixtures keep their people.
+- **As built (round AE-V1a): what the player reads.**
+  - **The day's counts** (`CityDayTotals`, saved for the running and the last closed day): born, died,
+    arrived, departed, came of age and retired, in residents, each posted O(1) by the mutator that
+    does it. Arrived counts a family's members when its household forms, the one way in from outside
+    the city (`admit_carried_household`); departed counts the members a household leaves the city
+    with (`remove_households`). A death is in died only, a move out inside the city in neither. So
+    the residents, those without a home among them, change over a day by
+    born + arrived − died − departed; the hundred-day town test asserts it every day.
+  - **Population page** of the Economy Overview (`get_population_overview`): the residents of housed
+    households by age group with count and share, their mean age, and the six counts of yesterday.
+    One parallel pass, O(residents), made once a second and only while the page is the visible one;
+    a household waiting for a home is not in the bars.
+  - **Inspectors:** a person's age in whole years ("none" for a vehicle or a family on its way in);
+    on a home's People page a line a household with its members' ages, oldest first, for the first
+    twelve households.
 
 ### Cemeteries (`ECON-74`)
 
@@ -1436,7 +1453,8 @@ Two profiles are shipped, both on the `daytime_work` schedule at wages of 80 to 
 Working-age adults without a job accept any reachable funded offer, regardless of savings. This
 matches the labor pool admission assumes. Employed adults reconsider when their job lock expires
 (5–9 days, spread per agent) or after 2 unpaid days, and switch only for a better score, to
-[carry their household](#agents-supply-labor) or to a workplace that serves households:
+[carry their household](#agents-supply-labor), to a job of a [higher level](#job-levels-econ-35) or
+to a workplace that serves households:
 
 ```text
 work_score = 0.35 × income_pressure + 0.35 × supply_pressure + 0.20 − 0.10 × commute_penalty
@@ -1481,8 +1499,9 @@ The test is O(1) per searcher on top of the O(options) scan: no allocation and n
 `HouseholdEssentials` is built once per search batch, O(profile ports²), allocation-free.
 
 **Jobs that serve households come first.** An opening at a workplace whose customers are the
-city's households ranks before any other, after the carrying rule: the order of choice is
-`(carries, serves households, work score)`. Those workplaces are the stores, the service stores
+city's households ranks before any other of its level, after the carrying rule and the
+[job's level](#job-levels-econ-35): the order of choice is
+`(carries, level, serves households, work score)`. Those workplaces are the stores, the service stores
 that sell to households and the city utilities (`serves_households`); factories, farms, mines and
 offices, which sell to businesses or the `OWA`, are the others. Such a shop's customers stand at
 its door, so it would always pay what it takes to hire; the rank is that outcome without a moving
@@ -1492,13 +1511,13 @@ It decides who goes short when a city has more funded jobs than adults.
 - An adult without a job takes such an opening first, wherever it is; there is no distance limit.
 - An adult on another job moves to one at its next search after its lock ends, whatever its
   savings or commute, unless it would trade a carrying wage for one that does not carry.
-- An adult on such a job leaves it only for another such job, by the score, or under the carrying
-  rule. After 2 unpaid days nothing holds it.
+- An adult on such a job leaves it only for another such job, by the score, for a job of a higher
+  level, or under the carrying rule. After 2 unpaid days nothing holds it.
 - Moves go one way, so they do not cycle. Nothing is saved.
 - A job opened after the city's adults are all at work waits for the first lock to end, up to 9
   days.
 
-**Job search.** Each searching resident key `(home, eligible household car)` keeps the 24 best options, ranked by
+**Job search.** Each searching resident key `(home, eligible household car, job level sought)` keeps the 24 best options, ranked by
 whether the workplace serves households, then commute penalty, then higher wage, capacity, vacancy
 and lower building ID. The job board's members are indexed in two disjoint groups, those that
 serve households and the others; a search scans the first, then the second. At most 16 of the 24
@@ -1548,41 +1567,110 @@ job is at home are assigned first; all others apply in agent order against live 
 worker who keeps its job, including one whose better options filled before it applied, is
 locked again.
 
-### Education tier (`ECON-35`)
+### Job levels (`ECON-35`)
 
-A workplace may require a schooling level of its workers. The tier is authored per profile, one
-for all of a workplace's jobs, as the optional key `education` in `economy/profiles.toml`:
+A workplace may have jobs of three levels, and the job decides the pay. A person has a schooling
+tier, `EducationTier`: `None`, `Secondary` or `Higher` (0, 1, 2), and may hold any job at or below
+it. As built (rounds AE-T1a and AE-T1b, 2026-12-25); every shipped profile still has jobs without
+schooling only (a catalog test pins it), so no town changes yet.
 
-| Value | Tier |
-| --- | --- |
-| `none` (default) | `EducationTier::None` (0) |
-| `secondary` | `EducationTier::Secondary` (1) |
-| `higher` | `EducationTier::Higher` (2) |
+**The jobs.** A profile's optional key `job_shares = { higher = 30, secondary = 40 }` gives whole
+percents; their sum is at most 100, absent means none, and an unknown key fails the load. With `F`
+the building's funded jobs (`SchoolingShares::split`, integers, O(1)):
 
-The tiers are ordered. Any other value (for example `"phd"`) fails the catalog load. The value is
-compiled to `EconomyProfileRuntime::education`; nothing is saved, because a building or agent
-stores nothing new.
+```text
+higher              = F × higher ÷ 100
+higher or secondary = F × (higher + secondary) ÷ 100
+none                = the rest
+```
 
-`open_job` copies the workplace's tier into the open job, and where a home key's options are
-collected an open job is an option only if its tier is at most the searcher's. The filter runs
-before the commute is routed and before ranking, so the ring stop and the 24 best options stay
-exact. It is one comparison per option, O(1), with no allocation.
+Every fraction falls to the lower level, so a crew of one has the lowest level its shares name.
+None of the three sums falls when `F` rises.
 
-Until the education track exists every searcher is `none` and every shipped profile is `none`
-(a catalog test pins it), so every option passes and job search is unchanged. A profile above
-`none` today would be built and never staffed: the workforce calendar counts adults, not adults
-by tier. The education track fills in:
+**The pay.** A job without schooling pays the middle of the profile's wage band, a secondary one 1.3
+times and a higher one 2.0 times that (`runtime_tuning.education`; a level's factor is never below
+the one under it). `daily_wage(level)` is a worker's, `daily_payroll(workers)` a crew's by the
+split above, `wages_of` that of the workers there are. The first pays wages and stands in a
+household's income and every job option; the second sizes plans, opening equity and the first
+worker's money; the third is what a business keeps back when it orders inputs.
 
-- an agent column for an adult's tier (a save format step) and the applicant stream's tier mix;
-- the tier in `HomeJobOptionsKey`, so the 24 best options are kept per `(home, car, tier)`: at
-  most three times the keys;
-- the workforce calendar and admission counting adults at or above a project's tier
-  (`net_open_jobs`);
-- a preference for a job that uses the adult's tier, beside the carrying rule (`ECON-23`);
-- the intended tiers: `secondary` for the power, water and sewage plants, the pharmacy and the
-  steel mill; `higher` for the electronics plant and the office; `none` for the rest.
+**The people.** An adult of a family from the border draws its schooling from the offer that
+brought the family, its home's and its own seed and the adult's number: 70 / 25 / 5 % none /
+secondary / higher (`runtime_tuning.education.arrivals`, `arrival_schooling`). So admission and the
+workforce calendar know it before the family sets out; the queued admission and the carrier keep it
+(`AdultSchooling`, one byte) until the household forms. A child has none.
 
-## Production
+**The holders.** `job_level` is set at hiring and saved with the person. A building counts its
+secondary and higher holders beside `worker_count` (`Building::schooled_workers`), changed by the same
+hires and releases and counted from the residents at a load. Free jobs of a level are its jobs
+less its holders, never more than all the building's free jobs, never below zero. After `F` fell a
+level may hold more than its count: nobody is moved, and nobody is hired there until its holders
+leave. Shedding goes by the total, as before.
+
+**The search.**
+
+- The level sought is part of the key: an adult without a job has one list of 24 options for each
+  level up to its schooling, an employed one from its job's level up. That is one key for everyone
+  without schooling and everyone at its own level, three at most. In one list the only open higher
+  job across town would stand behind the 24 nearest.
+- A workplace is an option when it has a free job of that level, tested before its commute is
+  routed, so the ring stop and the 24 best stay exact; order and the 16 places inside a list are
+  unchanged.
+- A level with no open job in the city makes no key. The three counts are read from the live
+  members once a batch, O(members) like the snapshot's door check before it: counts kept with the
+  board would have to be saved with it.
+- Choices rank by `(carries, level, serves households, score)`. An adult without a job so takes
+  the highest level that carries its household, then the highest that does not.
+- An employed adult takes a job of a higher level without the score threshold when its lock ends, 5 to
+  9 days after hiring, also out of a workplace that serves households, and never gives up a
+  carrying wage for it. Its own workplace is an option at the higher levels: a promotion. Nobody
+  looks below its level, so moves do not cycle.
+
+A key for a level with few open jobs never fills its 24, so it looks at every member in reach
+once, one comparison each and no route for those without such a job: O(members), today's bound in a
+town with fewer than 24 open workplaces.
+
+**What the town plans with** (round AE-T1b). Three numbers stand wherever demand counted jobs or
+adults, lowest level first, and one rule matches them (`fill_jobs`): the highest schooling first,
+each adult takes the highest job left at or below it.
+
+- *Open jobs and adults without a job* by level, the pending arrivals among the adults
+  ([admission](demand.md#household-admission)). A person working below its schooling is employed and
+  not counted. A household keeps its schooled adults without a job
+  (`Household::unemployed_schooled`), changed where `employed_adults` is and counted from the
+  residents at a load.
+- *Admission* claims a job for each adult and sums their wages: a town with only higher jobs open
+  admits families with a higher-schooled adult and refuses the others.
+- *Housing need* walks the arrivals until they fill what is open. Its bound follows the levels:
+  1,392 open jobs at 70 / 25 / 5 give at most 14,060 offers, where the jobs alone gave 5,568. The
+  walk runs in the residential planning slot. With shipped data nothing changes; its time with mixed
+  jobs is to be measured at the landing, before any profile states shares.
+- *The workforce calendar* claims a [crew by level](demand.md#workforce-calendar): a private
+  workplace waits until adults who may hold its jobs are there or have homes on the way.
+
+The save holds the family's schooling with the queued admission and the carrier, and the held
+planning setup's counts by level; the rest is recounted at a load. The rolling snapshot keeps totals
+only, since no plan reads its jobs.
+
+**Measured** on the starter town with a test catalog of mixed workplaces (`mixed_jobs_source`: a
+fifth of the grocery's and the plain factories' jobs, more in the utilities, the pharmacy and the
+steel and electronics plants), a hundred days
+(`a_town_with_mixed_jobs_keeps_its_counts_for_a_hundred_days`): the counts equal a recount on every
+day, and a reload goes on identically for 30 days. At a day's end 16.5 secondary jobs stand open (33
+before this round), 0.4 higher ones and 1.5 without schooling. The rest is no longer admission's:
+all 184 homes are taken, housing need asked for more on each of 14 sampled days, and none of the
+nine free residential lots takes a home. The housing need looks at 4.1 offers an hour and never ended at its
+bound in the hundred days; on a synthetic stream it staffs 1,392 jobs of a 70 / 25 / 5 mix after
+1,030 offers, six higher ones after 28. Job search: 0.53 keys an hour for jobs without schooling,
+0.28 for secondary and 0.01 for higher ones; a key looks at 7 to 8 of the board's members and asks
+for 2.6, 6.0 and 1.1 commutes. Nobody stood below an open job of a level it may hold for more than 8
+days in a row.
+
+**No product moved** (2026-12-25, against the round's base): 20 days of the starter and of the
+producer town give the same record and the same work counters. The 10k city after 14 days is the
+same save in 78 of 81 tables; in the residents' table only `education` differs, drawn from the offer
+instead of the resident's seed, the queued admissions gained their column, and the held setup its
+counts by level, all zero.
 
 ### Building throughput depends on staffing
 

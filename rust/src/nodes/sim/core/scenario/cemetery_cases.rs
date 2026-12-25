@@ -172,7 +172,7 @@ fn a_town_buries_its_dead_and_the_city_pays_its_churchyards() {
         let day = core.time.day_index;
         let (residual, _) = money.advance(core);
         assert!(residual.abs() < 0.5, "day {day}: {residual} appeared");
-        assert_worker_counts_match_assignments(&core.agents, &core.allocator);
+        assert_worker_counts_match_assignments(&core.agents, &core.allocator, &core.households);
         let totals = &core.households.last_day_totals;
         let [today, yesterday] = core.households.graveyards.outside_full;
         assert_eq!(today, 0, "day {day} just began");

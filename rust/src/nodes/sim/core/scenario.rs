@@ -36,6 +36,8 @@ mod construction_cases;
 #[cfg(test)]
 mod freight_yard_cases;
 #[cfg(test)]
+mod job_level_cases;
+#[cfg(test)]
 mod garden_cases;
 #[cfg(test)]
 mod garden_tier_cases;

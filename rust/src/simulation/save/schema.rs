@@ -517,7 +517,8 @@ CREATE TABLE admission_requests(
     child_count INTEGER NOT NULL,
     adult_count INTEGER NOT NULL,
     elder_count INTEGER NOT NULL,
-    border_node INTEGER NOT NULL
+    border_node INTEGER NOT NULL,
+    adult_schooling INTEGER NOT NULL
 );
 CREATE TABLE building_removal_requests(
     sequence INTEGER PRIMARY KEY,
@@ -757,6 +758,7 @@ CREATE TABLE agents(
     pending_household_size INTEGER NOT NULL DEFAULT 0,
     pending_household_adults INTEGER NOT NULL DEFAULT 0,
     pending_household_elders INTEGER NOT NULL DEFAULT 0,
+    pending_household_schooling INTEGER NOT NULL DEFAULT 0,
     freight_shipment_id INTEGER NOT NULL,
     work_building INTEGER NOT NULL,
     current_building INTEGER NOT NULL,

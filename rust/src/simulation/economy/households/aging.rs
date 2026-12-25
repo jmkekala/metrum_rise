@@ -131,7 +131,7 @@ impl HouseholdSystem {
         agents.agents.parking_trip[child].vehicle = agents.parking_trip[agent_idx].vehicle;
         agents.assign_household_id(child, household_id);
         self.recount_household(household_id, agents, allocator, catalog);
-        self.births.born += 1;
+        self.day_totals.born += 1;
         true
     }
 
@@ -334,6 +334,7 @@ mod tests {
                 child_count: count(AGE_CHILD),
                 adult_count: count(AGE_ADULT),
                 elder_count: count(AGE_ELDER),
+                ..Default::default()
             };
             let size = groups.len() as u16;
             let carrier =
@@ -366,14 +367,15 @@ mod tests {
                 assert!(!agents.has_car[child]);
                 assert_eq!(household.child_count, count(AGE_CHILD) + 1);
             }
-            households.births
+            (households.day_totals.born, households.births)
         };
         use super::super::data::BirthTotals;
-        let none = BirthTotals::default();
-        let born = BirthTotals { born: 1, ..none };
-        let full = BirthTotals { full: 1, ..none };
-        let third_adult = BirthTotals { third_adult: 1, ..none };
-        let unhoused = BirthTotals { unhoused: 1, ..none };
+        let refused = BirthTotals::default();
+        let none = (0, refused);
+        let born = (1, refused);
+        let full = (0, BirthTotals { full: 1, ..refused });
+        let third_adult = (0, BirthTotals { third_adult: 1, ..refused });
+        let unhoused = (0, BirthTotals { unhoused: 1, ..refused });
         let (c, a, e) = (AGE_CHILD, AGE_ADULT, AGE_ELDER);
         assert_eq!(bear(&[a], 25, 0, true), born);
         assert_eq!(bear(&[a, a], 25, 0, true), born);

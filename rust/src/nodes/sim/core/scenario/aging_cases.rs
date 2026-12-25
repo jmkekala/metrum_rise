@@ -14,7 +14,7 @@ use crate::simulation::economy::agents::{
     ACTIVITY_WORK, AGE_ADULT, AGE_CHILD, AGE_ELDER, NO_BIRTH_DAY, TRANSIT_IN_BUILDING,
 };
 use crate::simulation::economy::households::{
-    BirthTotals, MoveOutTotals, assert_worker_counts_match_assignments,
+    BirthTotals, MoveOutTotals, assert_worker_counts_match_assignments, household_is_housed,
 };
 
 // Residents who stand in a workplace without a job: only on the day their job ended.
@@ -32,10 +32,45 @@ fn left_at_work(core: &SimCore) -> Vec<u64> {
         .collect()
 }
 
+// Children, adults and elders of the city's households, with a home or without.
+fn residents_by_group(core: &SimCore) -> [u32; 3] {
+    let a = &core.agents;
+    [AGE_CHILD, AGE_ADULT, AGE_ELDER].map(|group| {
+        (0..a.len())
+            .filter(|&i| a.household_id[i] != usize::MAX && a.age_group[i] == group)
+            .count() as u32
+    })
+}
+
+// The population page's groups and mean age are a serial recount's over the members of the
+// housed households, and with the unhoused ones make every resident. Returns the unhoused.
+fn assert_population_page_matches_recount(core: &SimCore) -> u32 {
+    let day = core.time.day_index;
+    let page = core.households.population_overview(&core.agents, &core.allocator, day);
+    let (mut groups, mut ages, mut unhoused) = ([0_u32; 3], 0_i64, 0);
+    for (h, household) in core.households.households.iter().enumerate() {
+        for member in core.agents.household_members(h) {
+            if !household_is_housed(household, &core.allocator) {
+                unhoused += 1;
+                continue;
+            }
+            groups[usize::from(core.agents.age_group[member])] += 1;
+            ages += i64::from(day as i32 - core.agents.birth_day[member]);
+        }
+    }
+    let housed: u32 = groups.iter().sum();
+    let shown = [AGE_CHILD, AGE_ADULT, AGE_ELDER].map(|group| groups[usize::from(group)]);
+    assert_eq!([page.children, page.adults, page.elders], shown, "day {day}");
+    assert_eq!(page.mean_age(), ages as f64 / f64::from(housed), "day {day}");
+    assert_eq!(housed + unhoused, residents_by_group(core).iter().sum::<u32>(), "day {day}");
+    unhoused
+}
+
 // A hundred days of the starter town, longer than any arriving adult lives: everyone who lived
 // there at the start dies, children are born in the homes and move out of them grown, and the
 // border refills the free ones.
-// Each day no money appeared or vanished, every newborn has an adult in a home of at most six,
+// Each day no money appeared or vanished, the residents changed by the day's born, arrived, died
+// and departed, the population page shows a recount, every newborn has an adult in a home of at most six,
 // the workplaces' counts are their workers, the member lists are a rebuild's, every resident
 // stands in the group of its age, no household is children only and nobody who retired is left
 // at work. A death waits for its resident to be home, a day at most.
@@ -47,7 +82,10 @@ fn a_town_ages_for_a_hundred_days_and_its_books_stay_whole() {
     let (mut came_of_age, mut retired, mut died) = (0, 0, 0);
     let mut most_waiting = 0;
     let mut departed_cash = 0.0;
-    let mut births = BirthTotals::default();
+    let (mut born, mut arrived, mut departed) = (0, 0, 0);
+    let mut refused = BirthTotals::default();
+    let mut residents = residents_by_group(&town.core).iter().sum::<u32>();
+    let mut unhoused_days = 0;
     let mut moves = MoveOutTotals::default();
     // Homes, vacant homes, households and those of three adults or more, summed over the days.
     let mut homes = [0; 4];
@@ -58,7 +96,7 @@ fn a_town_ages_for_a_hundred_days_and_its_books_stay_whole() {
         let (residual, flows) = money.advance(core);
         assert!(residual.abs() < 0.5, "day {day}: {residual} appeared");
         departed_cash -= flows[MoneyFlow::DepartedHouseholdCash as usize];
-        assert_worker_counts_match_assignments(&core.agents, &core.allocator);
+        assert_worker_counts_match_assignments(&core.agents, &core.allocator, &core.households);
         core.agents.assert_household_members_match_rebuild();
         let a = &core.agents;
         for i in 0..a.len() {
@@ -82,11 +120,10 @@ fn a_town_ages_for_a_hundred_days_and_its_books_stay_whole() {
             assert!(household.member_count <= 6, "day {day}: {} members", household.member_count);
             assert!(household.adult_count > 0, "day {day}: a newborn without a parent");
         }
-        let born = &core.households.last_births;
-        births.born += born.born;
-        births.unhoused += born.unhoused;
-        births.third_adult += born.third_adult;
-        births.full += born.full;
+        let day_births = &core.households.last_births;
+        refused.unhoused += day_births.unhoused;
+        refused.third_adult += day_births.third_adult;
+        refused.full += day_births.full;
         let day_moves = &core.households.last_move_outs;
         moves.asked += day_moves.asked;
         moves.moved += day_moves.moved;
@@ -116,19 +153,28 @@ fn a_town_ages_for_a_hundred_days_and_its_books_stay_whole() {
         came_of_age += totals.came_of_age;
         retired += totals.retired;
         died += totals.died;
+        born += totals.born;
+        arrived += totals.arrived;
+        departed += totals.departed;
+        // Everybody who joined or left the city yesterday is in one of the day's four counts.
+        let now = residents_by_group(core).iter().sum::<u32>();
+        assert_eq!(
+            i64::from(now) - i64::from(residents),
+            i64::from(totals.born) + i64::from(totals.arrived)
+                - i64::from(totals.died)
+                - i64::from(totals.departed),
+            "day {day}: {residents} residents became {now}: {totals:?}"
+        );
+        residents = now;
+        unhoused_days += assert_population_page_matches_recount(core);
         most_waiting = most_waiting.max(core.households.deaths.len());
     }
-    let groups = [AGE_CHILD, AGE_ADULT, AGE_ELDER].map(|group| {
-        let a = &town.core.agents;
-        (0..a.len())
-            .filter(|&i| a.household_id[i] != usize::MAX && a.age_group[i] == group)
-            .count()
-    });
+    let groups = residents_by_group(&town.core);
     eprintln!(
-        "AGING_TOWN births={births:?} moves={moves:?} homes/vacant/households/crowded sums={homes:?} came_of_age={came_of_age} retired={retired} died={died} most_waiting={most_waiting} departed_cash={departed_cash:.0} groups={groups:?} last={:?}",
+        "AGING_TOWN births={born} refused={refused:?} arrived={arrived} departed={departed} unhoused_days={unhoused_days} moves={moves:?} homes/vacant/households/crowded sums={homes:?} came_of_age={came_of_age} retired={retired} died={died} most_waiting={most_waiting} departed_cash={departed_cash:.0} groups={groups:?} last={:?}",
         town.record()
     );
-    assert!(births.born > 50 && came_of_age > 0 && retired > 0 && died > 50);
+    assert!(born > 50 && arrived > 0 && came_of_age > 0 && retired > 0 && died > 50);
     assert!(moves.moved > 20, "{moves:?}");
     assert_eq!(
         moves.asked,
@@ -151,7 +197,7 @@ fn a_town_saved_with_deaths_waiting_continues_identically() {
     let mut town = busy_town();
     let end = town.day() + 20;
     while town.core.households.deaths.is_empty()
-        || town.core.households.births.born == 0
+        || town.core.households.day_totals.born == 0
         || town.core.time.minute_of_day < 120
     {
         assert!(town.day() < end, "a birth and a waiting death on one of twenty days");

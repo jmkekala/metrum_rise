@@ -19,6 +19,7 @@ mod job_targets;
 mod membership;
 mod metrics;
 mod move_out;
+mod population;
 mod relocation;
 mod removal;
 mod replenishment;
@@ -45,12 +46,15 @@ pub(crate) use destinations::{
 };
 pub(crate) use electricity::ElectricityProfiles;
 pub(crate) use employment::{WORKPLACE_QUOTE_PASSES, WagePayment};
+#[cfg(test)]
+pub(crate) use employment::job_search_work;
 pub(crate) use home_level::{
     ALL_INCOME_LEVELS, HomeLevelTerms, home_level_index, income_allows_level,
 };
 pub(crate) use job_targets::TARGET_SEARCHES_PER_SLOT;
 pub(crate) use job_board::{JobBoardRoll, SavedJobBoard, SavedJobBoardSweep};
 pub(crate) use metrics::HouseholdEssentials;
+pub(crate) use population::household_ages;
 pub(crate) use removal::HouseholdExitPolicy;
 pub use replenishment::{
     REPLENISHMENT_COOLDOWN, REPLENISHMENT_FAILED_TERMINAL, REPLENISHMENT_FULFILLED,
@@ -71,7 +75,7 @@ pub(crate) use metrics::{
     OPERATIONAL_HOURS_PER_DAY, ServiceFunding, ServiceFundingBasis,
     active_worker_capacity_for_profile_with_floor_scale,
     affordable_consumer_residents, applicant_offer, applicant_offer_limit,
-    applicant_places_and_members, building_inventory_fill_ratio,
+    applicant_places, building_inventory_fill_ratio,
     building_operation_factors, building_staffing_ratio, building_total_output_inventory,
     candidate_immigrant_household_size_for_vacancy, commercial_activity_floor,
     commercial_activity_sums_for_city,

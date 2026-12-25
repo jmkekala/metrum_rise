@@ -21,7 +21,7 @@ use super::supply::SiteSupply;
 use super::types::DEMAND_HOURLY_CADENCE_FRACTION;
 use crate::simulation::buildings::allocator::{BuildingAllocator, BuildingSiteEnvironment};
 use crate::simulation::economy::definitions::{
-    RuntimeEconomyCatalog, RuntimeEconomyTuning, load_runtime_economy_catalog,
+    RuntimeEconomyCatalog, RuntimeEconomyTuning, SchoolingShares, load_runtime_economy_catalog,
     load_runtime_economy_tuning,
 };
 use crate::simulation::economy::fiscal::CityFiscalPolicy;
@@ -196,6 +196,24 @@ impl DemandSystem {
     /// Returns the cached economy runtime tuning used by demand planning and execution.
     pub(crate) fn runtime_tuning(&self) -> &RuntimeEconomyTuning {
         self.runtime_tuning.as_ref()
+    }
+
+    /// Plans with `profile`'s jobs of the levels in `jobs` and arrivals schooled as `arrivals`.
+    #[cfg(test)]
+    pub(crate) fn set_schooling_for_test(
+        &mut self,
+        profile: &str,
+        jobs: SchoolingShares,
+        arrivals: SchoolingShares,
+    ) {
+        let catalog = self.runtime_catalog.as_ref().clone();
+        self.runtime_catalog = Arc::new(catalog.with_job_shares(profile, jobs));
+        Arc::make_mut(&mut self.runtime_tuning).education.arrivals = arrivals;
+    }
+
+    /// Schooling of the adults the applicant stream offers (`ECON-35`).
+    pub(crate) fn arrival_shares(&self) -> SchoolingShares {
+        self.runtime_tuning.education.arrivals
     }
 
     /// Advances the deterministic outside applicant stream even when a household is rejected.
@@ -735,7 +753,9 @@ impl DemandSystem {
         calendar.reserve_existing();
         spawns.retain(|spawn| {
             super::spawn_need::candidate_economy_profile(allocator, catalog, &spawn.asset_id)
-                .is_none_or(|profile| calendar.claim_by_hour(u64::MAX, profile.worker_capacity))
+                .is_none_or(|profile| {
+                    calendar.claim_by_hour(u64::MAX, profile.jobs_by_level(profile.worker_capacity))
+                })
         });
     }
 

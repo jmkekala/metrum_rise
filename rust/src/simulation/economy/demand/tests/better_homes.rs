@@ -36,7 +36,6 @@ fn levels_built(home_levels: HomeLevelCounts, vacant: u32, book: Option<&ParcelB
     snapshot.under_construction_household_slots = home_levels.building.iter().sum();
     snapshot.open_job_slots = 0;
     snapshot.move_in_job_slots = 0;
-    snapshot.move_in_job_equivalent_slots = 0.0;
     snapshot.output_absorption = OutputAbsorptionContext::empty(catalog.resource_count());
     let mut demand = DemandSystem::new();
     demand.plan_hour_for_test(
@@ -187,7 +186,7 @@ fn arrivals_are_offered_no_vacant_better_home() {
         calendar.reserve_existing();
         (
             calendar.unreserved_ready_homes(),
-            calendar.available(200) > 0,
+            calendar.can_claim(200, [1, 0, 0]),
         )
     };
     assert!(need(&allocator) > 0);

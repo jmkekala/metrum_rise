@@ -142,6 +142,9 @@ func _run() -> void:
 	_expect(not rect.has_point(click) and rect.grow(UIStyle.CURSOR_WINDOW_GAP + 1.0).has_point(click), "the window must open beside the click %s: %s" % [click, rect])
 	_expect(not panel.has_focus(), "the window must not take the keyboard")
 	_expect(panel.value_text("Mode") == "car" and panel.value_text("Destination") == "none", "the panel must show the fields")
+	_expect(int(details.get("age", 0)) == -1 and panel.value_text("Age") == "none", "a car has no age: %s" % details.get("age"))
+	panel.show_agent(details.merged({"age": 41}, true))
+	_expect(panel.value_text("Age") == "41", "a resident's age must show in years")
 	# The route rows fill at the first panel refresh after a route rebuild the core answered (`DEBUG-08`).
 	_expect(await _eventually(func() -> bool: return panel.value_text("Route end").begins_with("path ends at node")), "the panel must say where the route ends: %s" % panel.value_text("Route end"))
 	_expect(details.get("last_failure", null) == "" and panel.value_text("Last failure") == "none", "a car that has not failed must show no failure: %s" % details.get("last_failure"))

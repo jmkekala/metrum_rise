@@ -1301,6 +1301,7 @@ impl SimCore {
             adult_count: adults,
             elder_count: 0,
             child_count: members - adults,
+            ..Default::default()
         };
         let i = self.agents.spawn_household_arrival_carrier(home, members, composition, border, pos.x, pos.z);
         // Decided now, as no car: the departure keeps a decision once made.

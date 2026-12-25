@@ -14,7 +14,7 @@ use crate::simulation::core::handles::{Handle, HandleTable};
 use crate::simulation::core::request_queue::RequestQueue;
 use crate::simulation::economy::agents::AgentHandle;
 use crate::simulation::economy::definitions::{
-    load_runtime_economy_catalog, load_runtime_economy_tuning,
+    TierCounts, by_tier, load_runtime_economy_catalog, load_runtime_economy_tuning,
 };
 
 /// Daily household accounting, including collected utility payments awaiting settlement.
@@ -139,14 +139,18 @@ pub(crate) struct CityDayTotals {
     pub(crate) retired: u32,
     /// Residents who died of age.
     pub(crate) died: u32,
-}
-
-/// Births of one calendar day (`ECON-69`) and the due ones that did not come, each counted at
-/// the first test it failed. A log's figures only: not saved, a loaded city counts from zero.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct BirthTotals {
     /// Children born.
     pub(crate) born: u32,
+    /// Members of the households formed by families from outside the city.
+    pub(crate) arrived: u32,
+    /// Members of the households that left the city, alive.
+    pub(crate) departed: u32,
+}
+
+/// Due births of one calendar day (`ECON-69`) that did not come, each counted at the first test
+/// it failed. A log's figures only: not saved, a loaded city counts from zero.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct BirthTotals {
     /// Due in a household without a home.
     pub(crate) unhoused: u32,
     /// Due in a household of more than two adults.
@@ -203,6 +207,9 @@ pub struct Household {
     /// Assigned adults, kept by the job mutators and recounted at the household's hourly
     /// phase; distinct from funded vacancies.
     pub(crate) employed_adults: u16,
+    /// Its adults of secondary and of higher schooling without a job (`ECON-35`), kept with
+    /// [`Self::employed_adults`]; counted from the residents after a load, not saved.
+    pub(crate) unemployed_schooled: [u16; 2],
     /// Expected gross daily wages at the household's latest hourly phase; unpaid or inactive
     /// jobs contribute nothing.
     pub(crate) gross_daily_wages: f32,
@@ -248,6 +255,16 @@ pub struct Household {
     pub unemployment_days_elapsed: u32,
 }
 
+impl Household {
+    /// Its adults without a job, by schooling. O(1).
+    pub(crate) fn unemployed_by_tier(&self) -> TierCounts {
+        by_tier(
+            u32::from(self.adult_count.saturating_sub(self.employed_adults)),
+            self.unemployed_schooled.map(u32::from),
+        )
+    }
+}
+
 /// Incoming households counted during the existing arrival-carrier pass.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(crate) struct PendingHouseholdArrivals {
@@ -259,6 +276,9 @@ pub(crate) struct PendingHouseholdArrivals {
     pub(crate) elders: u32,
     /// Incoming child-support claimants.
     pub(crate) children: u32,
+    /// Those of [`Self::adults`] with secondary and with higher schooling (`ECON-35`); not
+    /// saved, see [`HouseholdSystem::recount_pending_schooling`].
+    pub(crate) schooled_adults: [u32; 2],
 }
 
 /// Collection of explicit household records for the live simulation.
@@ -318,9 +338,9 @@ pub struct HouseholdSystem {
     pub(crate) day_totals: CityDayTotals,
     /// Flows of the last closed calendar day, removed buildings included.
     pub(crate) last_day_totals: CityDayTotals,
-    /// Births of the calendar day so far (`ECON-69`).
+    /// Refused births of the calendar day so far (`ECON-69`).
     pub(crate) births: BirthTotals,
-    /// Births of the last closed calendar day.
+    /// Refused births of the last closed calendar day.
     pub(crate) last_births: BirthTotals,
     /// Requests to move out of the calendar day so far (`ECON-69`).
     pub(crate) move_outs_day: MoveOutTotals,
@@ -391,7 +411,7 @@ pub struct HouseholdSystem {
     pub(super) job_batch: Vec<usize>,
     // This hour's job search work: queue service, home keys, plans and milliseconds.
     pub(super) job_queue_stats: super::requests::QueueStats,
-    pub(super) job_hour: (u32, u32, f64),
+    pub(super) job_hour: ([u32; 3], u32, f64),
     // Outcomes of this hour's restock and visit requests, logged at its last slot.
     pub(super) replenishment_hour: super::replenishment::ReplenishmentDiagnostics,
     pub(super) restock_queue_stats: super::requests::QueueStats,
@@ -1009,7 +1029,8 @@ impl HouseholdSystem {
         self.last_births = std::mem::take(&mut self.births);
         crate::debug_log!(
             crate::debug::Channel::EconomyPhases,
-            "births_day {:?}",
+            "births_day born={} {:?}",
+            self.last_day_totals.born,
             self.last_births
         );
         self.last_move_outs = std::mem::take(&mut self.move_outs_day);

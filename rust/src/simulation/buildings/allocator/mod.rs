@@ -84,7 +84,8 @@ use crate::simulation::agriculture::FieldClearanceIndex;
 use crate::simulation::core::handles::{Handle, HandleTable};
 use crate::simulation::core::scheduler::{SLOTS_PER_HOUR, SLOTS_PER_MINUTE};
 use crate::simulation::economy::definitions::{
-    EconomyProfileRuntime, ResourceRuntimeId, RuntimeEconomyCatalog, load_runtime_economy_catalog,
+    EconomyProfileRuntime, ResourceRuntimeId, RuntimeEconomyCatalog, SchoolingShares,
+    load_runtime_economy_catalog, load_runtime_economy_tuning,
 };
 use crate::simulation::economy::households::physical_worker_capacity_for_profile;
 use crate::simulation::network::graph::RegionGraph;
@@ -288,6 +289,10 @@ pub struct Building {
     pub occupancy: u32,
     /// Total workers currently assigned to this building.
     pub worker_count: u32,
+    /// Its workers in secondary and in higher-level jobs (`ECON-35`); the rest of
+    /// [`Self::worker_count`] hold jobs that ask for no schooling. Counted from the agents' job
+    /// levels after a load, not saved.
+    pub schooled_workers: [u32; 2],
     /// Per-building service funding override in `0.0..=1.0`; negative means inherit city policy.
     pub service_funding_override: f32,
     /// Qualified asset ID identifying the model for this building.
@@ -1380,6 +1385,10 @@ impl BuildingAllocator {
         self.admit_households_from_demand(
             households_to_admit_today as usize,
             next_household_id,
+            load_runtime_economy_tuning()
+                .unwrap_or_else(|err| panic!("could not load built-in economy tuning: {err}"))
+                .education
+                .arrivals,
             transit_network,
             graph,
             claim_income,
@@ -1401,10 +1410,12 @@ impl BuildingAllocator {
     /// does, claiming each accepted family's home, without launching carriers: each decision
     /// joins `admitted` as `(home, size, composition, border)` for the admission queue, which
     /// creates the carriers over the hour (`SIM-02-J`). Returns how many were admitted.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn decide_demand_household_admission(
         &mut self,
         households_to_admit_today: u32,
         next_household_id: usize,
+        arrivals: SchoolingShares,
         transit_network: &crate::simulation::network::TransitNetwork,
         graph: &RegionGraph,
         claim_income: impl FnMut(
@@ -1422,6 +1433,7 @@ impl BuildingAllocator {
         self.admit_households_from_demand(
             households_to_admit_today as usize,
             next_household_id,
+            arrivals,
             transit_network,
             graph,
             claim_income,

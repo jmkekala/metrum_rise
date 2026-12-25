@@ -2,7 +2,30 @@
 
 //! Allocation-free production-input mutations and conservative census change tracking.
 
-use super::BuildingAllocator;
+use super::{Building, BuildingAllocator};
+use crate::simulation::economy::definitions::{
+    EDUCATION_TIERS, EconomyProfileRuntime, EducationTier, by_tier,
+};
+
+impl Building {
+    /// Its workers by the level of the job they hold, lowest first. O(1).
+    pub(crate) fn workers_by_level(&self) -> [u32; EDUCATION_TIERS] {
+        by_tier(self.worker_count, self.schooled_workers)
+    }
+
+    /// Free jobs of each level, lowest first, when `funded` jobs of `profile` are funded: the
+    /// level's jobs less their holders, and never more than all its free jobs, since after
+    /// `funded` fell a level may hold more than its count until its holders leave. O(1).
+    pub(crate) fn free_jobs_by_level(
+        &self,
+        profile: &EconomyProfileRuntime,
+        funded: u32,
+    ) -> [u32; EDUCATION_TIERS] {
+        let free = funded.saturating_sub(self.worker_count);
+        let (jobs, holders) = (profile.jobs_by_level(funded), self.workers_by_level());
+        std::array::from_fn(|level| jobs[level].saturating_sub(holders[level]).min(free))
+    }
+}
 
 impl BuildingAllocator {
     /// Prepares bounded history before staffing work; individual mutations never allocate.
@@ -19,6 +42,28 @@ impl BuildingAllocator {
         }
         self.buildings[index].worker_count = count;
         self.record_production_change(index);
+    }
+
+    /// Puts one more worker into a job of `level`. O(1).
+    pub(crate) fn add_worker(&mut self, index: usize, level: EducationTier) {
+        if let Some(schooled) = (level as usize).checked_sub(1) {
+            self.buildings[index].schooled_workers[schooled] += 1;
+        }
+        self.set_worker_count(index, self.buildings[index].worker_count.saturating_add(1));
+    }
+
+    /// Takes one worker out of a job of `level`. O(1).
+    pub(crate) fn remove_worker(&mut self, index: usize, level: EducationTier) {
+        self.leave_job_level(index, level);
+        self.set_worker_count(index, self.buildings[index].worker_count.saturating_sub(1));
+    }
+
+    /// The level's half of [`Self::remove_worker`], for a caller that sets the count itself.
+    pub(crate) fn leave_job_level(&mut self, index: usize, level: EducationTier) {
+        if let Some(schooled) = (level as usize).checked_sub(1) {
+            let holders = &mut self.buildings[index].schooled_workers[schooled];
+            *holders = holders.saturating_sub(1);
+        }
     }
 
     /// Updates sanitized productive area and records changed owners without allocating.

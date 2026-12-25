@@ -11,7 +11,9 @@ use crate::simulation::buildings::allocator::{
     zone_class_to_zone_type,
 };
 use crate::simulation::economy::agents::{AgentSystem, HouseholdAgeComposition};
-use crate::simulation::economy::definitions::{RuntimeEconomyCatalog, RuntimeEconomyTuning};
+use crate::simulation::economy::definitions::{
+    RuntimeEconomyCatalog, RuntimeEconomyTuning, SchoolingShares,
+};
 use crate::simulation::economy::demand::{
     DemandBuildingActionKey, DemandBuildingActionPlan, DemandLevelChangeAction,
     DemandLevelChangeGuard, DemandSpawnAction,
@@ -605,6 +607,7 @@ impl BuildingAllocator {
         &mut self,
         households_to_spawn: usize,
         next_household_id: usize,
+        arrivals: SchoolingShares,
         transit_network: &TransitNetwork,
         graph: &RegionGraph,
         mut claim_income: impl FnMut(HouseholdAgeComposition, u16, u8) -> bool,
@@ -655,6 +658,7 @@ impl BuildingAllocator {
                 self.flat_size_m2(home_idx),
                 self.applicant_seed(home_idx),
                 household_seed,
+                arrivals,
             ) else {
                 continue;
             };

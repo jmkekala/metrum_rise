@@ -1220,6 +1220,7 @@ fn an_arrival_whose_home_goes_with_no_vacancy_waits_unhoused_then_is_housed_or_m
                 adult_count: 2,
                 elder_count: 0,
                 child_count: 1,
+                ..Default::default()
             },
             0,
             5.0,

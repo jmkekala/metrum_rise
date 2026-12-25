@@ -13,7 +13,7 @@
 ## business status pill and a one-line summary); alert banners (broken in red; deserted,
 ## rezoning and construction in yellow); a strip of KPI tiles with meters (a business's workers,
 ## production, stock fill and today's profit; a home's households, residents by age, supplies and
-## money); then tabs of dense label/value grids: People, Money, Site, Power, Stock and Parking.
+## money); then tabs of dense label/value grids: People (a home's members' ages), Money, Site, Power, Stock and Parking.
 ## A tab with nothing to show is left out, the last tab picked stays picked for the next
 ## building, and Parking carries a warning icon when places are rejected. The card fits its
 ## height to the open tab; the tabs sit above the content, so only the bottom edge moves.
@@ -33,8 +33,6 @@ const ROW_FONT_SIZE := 13
 const CARD_WIDTH := 400
 ## Tab order; empty tabs are dropped per building.
 const TABS: Array[String] = ["People", "Money", "Site", "Power", "Stock", "Parking"]
-## Residents' age bands in the KPI meter and its legend.
-const AGE_COLORS := [Color(0.98, 0.80, 0.36), Color(0.42, 0.80, 0.95), Color(0.78, 0.62, 0.95)]
 
 # The tab the player last picked, kept for the next building inspected this session.
 static var _last_tab := "People"
@@ -382,7 +380,7 @@ func _add_home_kpis(strip: HBoxContainer, info: Dictionary, accent: Color) -> vo
 	if residents > 0:
 		var segments := []
 		for i in 3:
-			segments.append([float(ages[i]) / float(residents), AGE_COLORS[i]])
+			segments.append([float(ages[i]) / float(residents), Card.AGE_COLORS[i]])
 		residents_tile.get_child(0).add_child(Card.meter(segments, 4))
 	strip.add_child(residents_tile)
 	var days := float(info.get("household_stock_days_avg", 0.0))
@@ -402,7 +400,7 @@ func _age_legend(info: Dictionary) -> HBoxContainer:
 		var dot := ColorRect.new()
 		dot.custom_minimum_size = UIStyle.scaled_vector2(Vector2(7, 7))
 		dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		dot.color = AGE_COLORS[i]
+		dot.color = Card.AGE_COLORS[i]
 		legend.add_child(dot)
 		var text := Card._label("%d %s" % [counts[i], ["children", "adults", "elders"][i]], 12, UIStyle.TEXT_DIM)
 		text.custom_minimum_size.x = UIStyle.scaled_px(78.0)
@@ -491,13 +489,14 @@ func _add_alerts(stats_body: VBoxContainer, info: Dictionary) -> void:
 func _fill_people(page: VBoxContainer, info: Dictionary) -> void:
 	var zone: String = info.get("zone_type", "")
 	var is_farm := info.has("field_resource")
-	# A home's households and ages are the KPI strip and its legend already.
+	# A home's household and age group counts are the KPI strip and its legend already.
 	if is_farm:
 		_row(page, "Farm Household", "%d / %d" % [int(info.get("occupancy", 0)), int(info.get("household_capacity", 1))])
 		_row(page, "Children", str(info.get("child_count", 0)))
 		_row(page, "Adults", str(info.get("adult_count", 0)))
 		_row(page, "Elders", str(info.get("elder_count", 0)))
 	if zone == "residential":
+		_fill_household_ages(page, info)
 		return
 	# Workers and output are KPIs; the tab adds only a reduced shift and the utility's controls.
 	var is_power_utility := str(info.get("utility_service", "")) == "power"
@@ -514,6 +513,19 @@ func _fill_people(page: VBoxContainer, info: Dictionary) -> void:
 				_add_service_funding_slider(page, info)
 	if info.has("utility_service_available") and not info.has("utility_service"):
 		_row(page, "Utility", "Yes" if info["utility_service_available"] else "No")
+
+# A home's households, one line each with its members' ages, oldest first. Rust lists the first
+# twelve (`household_ages`); the rest are only counted.
+func _fill_household_ages(page: VBoxContainer, info: Dictionary) -> void:
+	var listed: Array = info.get("household_ages", [])
+	for i in range(listed.size()):
+		var ages: PackedInt32Array = listed[i]
+		_row(page, "Household %d" % (i + 1), ", ".join(Array(ages).map(func(age: int) -> String: return str(age))))
+		# Its own grid: short pairs would share a line.
+		_flush(page)
+	var more := int(info.get("household_count", 0)) - listed.size()
+	if not listed.is_empty() and more > 0:
+		_row(page, "and %d more" % more, "")
 
 # What the header and KPIs leave out: a business's profit yesterday and a utility's flows, then
 # the residents' money and supplies (a home's averages are KPIs, so only the rest here).

@@ -228,6 +228,10 @@ test_economy_pool!(LEISURE_BACKGROUND, Background, LeisureTown, "metrum-leisure-
 test_economy_pool!(CHURCHYARD_SHARED, Shared, Churchyard, "metrum-churchyard-{}");
 #[cfg(test)]
 test_economy_pool!(CHURCHYARD_BACKGROUND, Background, Churchyard, "metrum-churchyard-bg-{}");
+#[cfg(test)]
+test_economy_pool!(MIXED_SHARED, Shared, MixedJobs, "metrum-mixed-{}");
+#[cfg(test)]
+test_economy_pool!(MIXED_BACKGROUND, Background, MixedJobs, "metrum-mixed-bg-{}");
 
 // The pool of `role` for the calling thread's work.
 fn pool(role: Role) -> &'static SharedPool {
@@ -242,6 +246,8 @@ fn pool(role: Role) -> &'static SharedPool {
         (TestEconomy::LeisureTown, Role::Background) => return &LEISURE_BACKGROUND,
         (TestEconomy::Churchyard, Role::Shared) => return &CHURCHYARD_SHARED,
         (TestEconomy::Churchyard, Role::Background) => return &CHURCHYARD_BACKGROUND,
+        (TestEconomy::MixedJobs, Role::Shared) => return &MIXED_SHARED,
+        (TestEconomy::MixedJobs, Role::Background) => return &MIXED_BACKGROUND,
     }
     match role {
         Role::Shared => &SHARED,

@@ -253,7 +253,7 @@ impl OperatingCosts {
         let demand = profile.utility_demand_units_per_day(plan.area);
         let electricity = profile.electricity_demand_kwh_per_day(plan.area, activity, 0);
         let mut costs = Self {
-            payroll: f64::from(plan.workers) * f64::from(profile.average_daily_wage()),
+            payroll: profile.daily_payroll(plan.workers),
             overhead: f64::from(electricity) * f64::from(prices.utilities[0])
                 + f64::from(demand[1]) * f64::from(prices.utilities[1])
                 + f64::from(demand[2]) * f64::from(prices.utilities[2])

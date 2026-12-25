@@ -376,7 +376,8 @@ fn fold_dense<K>(handles: &HandleTable<K>, len: usize, slot: usize) -> Option<us
 }
 
 // Encoded buffer: little-endian scalars in field order, then each list as a `u32` length and
-// its items.
+// its items. Of the jobs and the adults without one it keeps the totals, not their levels: a
+// plan counts both on the live city, and a loaded buffer holds them as if none were schooled.
 fn encode(buffer: &SnapshotBuffer) -> Vec<u8> {
     let mut out = Vec::new();
     let put_u32 = |out: &mut Vec<u8>, value: u32| out.extend_from_slice(&value.to_le_bytes());
@@ -445,7 +446,7 @@ fn encode(buffer: &SnapshotBuffer) -> Vec<u8> {
     for workforce in &totals.unhoused_workforce {
         put_f32(&mut out, workforce.reserve_days);
         out.push(workforce.income_levels);
-        put_u32(&mut out, workforce.workers);
+        put_u32(&mut out, workforce.workers.iter().sum());
     }
     put_u32(&mut out, buffer.occupants.entries.len() as u32);
     for entry in &buffer.occupants.entries {
@@ -475,6 +476,7 @@ fn decode(bytes: &[u8]) -> Result<SnapshotBuffer, String> {
     let households = HouseholdSnapshotAccumulator {
         housed_residents_by_class,
         housed_unemployed_count,
+        housed_unemployed_schooled: [0; 2],
         live_child_count,
         live_elder_count,
         housed_household_count,
@@ -520,6 +522,7 @@ fn decode(bytes: &[u8]) -> Result<SnapshotBuffer, String> {
             funded_worker_capacity,
             open_jobs_unfunded,
             over_funded_workers,
+            ..Default::default()
         },
         committed_output_capacity_by_resource,
         committed_commercial_output_capacity_by_resource,
@@ -539,7 +542,7 @@ fn decode(bytes: &[u8]) -> Result<SnapshotBuffer, String> {
             Ok(UnhousedWorkforce {
                 reserve_days: reader.f32()?,
                 income_levels: reader.u8()?,
-                workers: reader.u32()?,
+                workers: [reader.u32()?, 0, 0],
             })
         })
         .collect::<Result<_, String>>()?;

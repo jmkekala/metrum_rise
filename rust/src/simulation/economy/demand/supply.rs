@@ -1140,10 +1140,13 @@ impl<'a> SiteSupply<'a> {
         workforce.reserve_existing();
         self.reserve_queued(projects, catalog, replay, policy, |project, workers| {
             let deadline = project.completion_hour.saturating_sub(elapsed);
-            if workforce.claim_by_hour(deadline, workers) {
+            let Some(profile) = catalog.profile_by_runtime_id(project.profile_runtime_id) else {
+                return Err(0);
+            };
+            if workforce.claim_by_hour(deadline, profile.jobs_by_level(workers)) {
                 Ok(())
             } else {
-                Err(workforce.available_by_hour(deadline))
+                Err(workforce.available_by_hour(deadline, profile))
             }
         });
     }

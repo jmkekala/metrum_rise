@@ -6,13 +6,14 @@ use super::building_economy::utility_plant_operates;
 use super::home_level::home_level_index;
 use super::{Household, REPLENISHMENT_SHOPPING_RETURNING, REPLENISHMENT_SHOPPING_TO_STORE};
 use crate::simulation::buildings::allocator::{Building, BuildingAllocator};
+use crate::simulation::economy::agents::ages::arrival_schooling;
 use crate::simulation::economy::agents::{
-    HouseholdAgeComposition, MAX_ADULTS_PER_HOUSEHOLD, household_age_composition,
+    AdultSchooling, HouseholdAgeComposition, MAX_ADULTS_PER_HOUSEHOLD, household_age_composition,
 };
 use crate::simulation::economy::definitions::{
     EconomyProfileRuntime, EconomyProfileRuntimeKind, HOME_LEVELS, HOUSEHOLD_DEMAND_PROFILE_ID,
     HOUSEHOLD_SUPPLY_RESOURCE_ID, ResourceRuntimeId, RuntimeEconomyCatalog, RuntimeEconomyTuning,
-    RuntimeResourcePort, RuntimeServiceNeed,
+    RuntimeResourcePort, RuntimeServiceNeed, SchoolingShares, TierCounts,
 };
 use crate::simulation::economy::reduction::ordered_fold;
 use crate::simulation::economy::resource_totals::add_resource_amount;
@@ -1363,12 +1364,14 @@ pub(crate) fn candidate_immigrant_household_size_for_vacancy(
 }
 
 /// Offers examined for a batch of `arrivals`: four per arrival, at least sixteen for a small
-/// town. Admission and the housing need walk share this bound.
+/// town. Admission's bound; the housing need's walk takes it for the arrivals its open jobs' levels
+/// ask for.
 pub(crate) fn applicant_offer_limit(arrivals: usize) -> usize {
     arrivals.saturating_mul(4).max(16)
 }
 
-/// The deterministic outside household offered one residential place: size and ages.
+/// The deterministic outside household offered one residential place: size, ages and its
+/// adults' schooling, drawn in `arrivals`' shares (`ECON-35`).
 ///
 /// `home_seed` is the home's applicant seed ([`Building::applicant_seed`]; a proposed or queued
 /// home's parcel id, the seed it is placed with, `DEM-03`) and
@@ -1381,35 +1384,53 @@ pub(crate) fn applicant_offer(
     flat_size_m2: f32,
     home_seed: usize,
     household_seed: usize,
+    arrivals: SchoolingShares,
 ) -> Option<(u16, HouseholdAgeComposition)> {
     let size = candidate_immigrant_household_size_for_vacancy(
         flat_size_m2,
         home_seed,
         household_seed as u32,
     )?;
-    Some((
-        size,
-        household_age_composition(home_seed, household_seed, size),
-    ))
+    let mut composition = household_age_composition(home_seed, household_seed, size);
+    composition.schooling = AdultSchooling::new(
+        (0..composition.adult_count)
+            .map(|adult| arrival_schooling(home_seed, household_seed, adult, arrivals)),
+    );
+    Some((size, composition))
 }
 
-/// Places `slots` of one home counted by the adults of the applicant offered each place,
-/// indexed `0..=MAX_ADULTS_PER_HOUSEHOLD`, together with the applicants' total members. A flat
-/// that fits no household counts nowhere. O(places).
-pub(crate) fn applicant_places_and_members(
+/// The applicants offered a range of one home's places ([`applicant_places`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct ApplicantPlaces {
+    /// Places by the adults of the applicant offered each, `0..=MAX_ADULTS_PER_HOUSEHOLD`.
+    pub(crate) by_adults: [u32; MAX_ADULTS_PER_HOUSEHOLD as usize + 1],
+    /// The applicants' adults by schooling.
+    pub(crate) workers: TierCounts,
+    /// Their members, children and elders among them.
+    pub(crate) members: u32,
+}
+
+/// The applicants offered places `slots` of one home. A flat that fits no household counts
+/// nowhere. O(places).
+pub(crate) fn applicant_places(
     flat_size_m2: f32,
     home_seed: usize,
     slots: std::ops::Range<u32>,
-) -> ([u32; MAX_ADULTS_PER_HOUSEHOLD as usize + 1], u32) {
-    let mut places = [0; MAX_ADULTS_PER_HOUSEHOLD as usize + 1];
-    let mut members = 0;
+    arrivals: SchoolingShares,
+) -> ApplicantPlaces {
+    let mut places = ApplicantPlaces::default();
     for slot in slots {
-        if let Some((size, composition)) = applicant_offer(flat_size_m2, home_seed, slot as usize) {
-            places[usize::from(composition.adult_count)] += 1;
-            members += u32::from(size);
+        if let Some((size, composition)) =
+            applicant_offer(flat_size_m2, home_seed, slot as usize, arrivals)
+        {
+            places.by_adults[usize::from(composition.adult_count)] += 1;
+            for (workers, adults) in places.workers.iter_mut().zip(composition.adults_by_tier()) {
+                *workers += adults;
+            }
+            places.members += u32::from(size);
         }
     }
-    (places, members)
+    places
 }
 
 /// Adults the applicants for places `slots` of one home would bring. O(places).
@@ -1419,11 +1440,9 @@ pub(crate) fn applicant_workers(
     home_seed: usize,
     slots: std::ops::Range<u32>,
 ) -> u32 {
-    applicant_places_and_members(flat_size_m2, home_seed, slots)
-        .0
+    applicant_places(flat_size_m2, home_seed, slots, SchoolingShares::default())
+        .workers
         .iter()
-        .enumerate()
-        .map(|(adults, &places)| adults as u32 * places)
         .sum()
 }
 
@@ -1627,6 +1646,7 @@ mod tests {
             child_count: 0,
             adult_count: 2,
             employed_adults: 0,
+            unemployed_schooled: [0; 2],
             gross_daily_wages: 0.0,
             shopping_has_car: false,
             elder_count: 0,

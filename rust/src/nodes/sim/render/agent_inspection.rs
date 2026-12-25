@@ -7,6 +7,7 @@
 
 use crate::nodes::sim::core::SimCore;
 use crate::nodes::sim::render::lane_pose::sample_lane_pose;
+use crate::simulation::economy::agents::ages::age_on;
 use crate::simulation::economy::agents::AgentSystem;
 use crate::simulation::economy::agents::tick::{
     PlannedRoute, RouteEnd, planned_route, yard_walk_points,
@@ -120,6 +121,7 @@ pub(crate) fn inspection_details(core: &SimCore, idx: usize) -> VarDictionary {
         "state": transit_label(agents.transit[idx]),
         "speed_mps": agents.speed[idx],
         "activity": activity_label(agents.activity[idx]),
+        "age": age_on(agents.birth_day[idx], core.time.day_index).map_or(-1, i64::from),
         "carrier": carrier_label(agents.vehicle_type[idx], agents.freight_shipment_id[idx]),
         "home": building_details(core, agents.home_building[idx]),
         "work": building_details(core, agents.work_building[idx]),

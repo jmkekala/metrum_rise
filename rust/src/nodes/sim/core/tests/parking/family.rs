@@ -16,6 +16,7 @@ pub(super) const COMPOSITION: HouseholdAgeComposition = HouseholdAgeComposition 
     adult_count: 2,
     elder_count: 1,
     child_count: 3,
+    schooling: crate::simulation::economy::agents::AdultSchooling::NONE,
 };
 pub(super) const FRAME_S: f64 = 1.0 / 60.0;
 pub(super) const SPEED: f32 = 8.0;

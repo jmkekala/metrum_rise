@@ -304,8 +304,12 @@ pub(super) fn assert_growth_continues_after_reload_into(
                 (a.came_of_age, a.retired, a.died),
                 (b.came_of_age, b.retired, b.died)
             );
+            assert_eq!(
+                (a.born, a.arrived, a.departed),
+                (b.born, b.arrived, b.departed)
+            );
         }
-        // The births' log figures are not saved: whole days after the load agree.
+        // The refused births' log figures are not saved: whole days after the load agree.
         if a.time.day_index > target_day - 29 {
             assert_eq!(a.households.last_births, b.households.last_births);
             assert_eq!(a.households.last_move_outs, b.households.last_move_outs);
@@ -2057,8 +2061,10 @@ fn a_town_with_a_gated_service_continues_identically_after_a_mid_hour_save_load(
     };
     stand_on_test_economy(TestEconomy::GatedPersonalServices);
     let mut source = GrowthScenario::starter_town();
-    // As above, nobody is on the way when the town saves.
-    source.run_days(8);
+    // The homes level up on day 6, while the town still has vacant homes: a shop is planned
+    // only with workers for its crew, and the full town (every home taken by day 8 under
+    // `PARK-56`, all its workers employed) opens no barber.
+    source.run_days(6);
     let homes = source.core.allocator.buildings.iter_mut();
     for home in homes
         .filter(|building| building.zone_type == ZoneType::Residential && building.occupancy > 0)
@@ -2068,7 +2074,8 @@ fn a_town_with_a_gated_service_continues_identically_after_a_mid_hour_save_load(
     }
     // The vacancy lists are kept by level.
     source.core.allocator.rebuild_zone_index();
-    source.run_days(2);
+    // As above, nobody is on the way when the town saves on day 10.
+    source.run_days(4);
     let source = assert_city_hours_continue_after_reload(source, "gated-service");
     let catalog = load_runtime_economy_catalog().unwrap();
     let service = catalog.resource_runtime_id_for_id("personal_services").unwrap();

@@ -260,6 +260,7 @@ impl SimCore {
         };
         self.environment_sweep = loaded.scheduler.environment;
         self.agents.rebuild_arrival_carriers();
+        self.households.recount_pending_schooling(&self.agents);
         // So are the visits that ran their hour on the way: from the loaded agents, households
         // and events (`PERF-40`).
         self.rebuild_overdue_visits();

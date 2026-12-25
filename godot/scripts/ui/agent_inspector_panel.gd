@@ -25,7 +25,7 @@ const LAYOUT_ID := "agent_inspector"
 const TITLE_FONT_SIZE := 16
 const ROW_FONT_SIZE := 14
 const ROWS := [
-	"Mode", "State", "Speed", "Activity", "Home", "Work", "Destination", "Inside", "Lane",
+	"Mode", "State", "Speed", "Activity", "Age", "Home", "Work", "Destination", "Inside", "Lane",
 	"Route", "Route end", "Last failure",
 ]
 ## Rows whose value is a link to the building.
@@ -118,6 +118,9 @@ func show_agent(details: Dictionary) -> void:
 	_set_row("State", String(details.get("state", "")))
 	_set_row("Speed", "%.1f m/s (%.0f km/h)" % [speed, speed * 3.6])
 	_set_row("Activity", String(details.get("activity", "")))
+	# Vehicles and families still on their way in have no age (-1).
+	var age := int(details.get("age", -1))
+	_set_row("Age", "none" if age < 0 else str(age))
 	for row in LINK_ROWS:
 		_set_link(row, details.get(row.to_lower(), {}))
 	_set_row("Inside", building_text(details.get("inside", {})))

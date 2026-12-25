@@ -565,7 +565,6 @@ electricity = { idle_kwh_per_day = 40.0, operating_kwh_per_day = 240.0, per_resi
 display_name = "Steel Mill"
 kind = "processor"
 description = "Steel mill smelting imported iron ore with coal into steel for machinery factories."
-education = "none"
 worker_capacity = 18
 base_rate_units_per_day = 1500.0
 wage_min_currency_per_day = 110.0
@@ -606,7 +605,6 @@ electricity = { idle_kwh_per_day = 20.0, operating_kwh_per_day = 100.0, per_resi
 display_name = "Electronics Plant"
 kind = "processor"
 description = "Electronics plant assembling imported components with metals into electronics for export."
-education = "none"
 worker_capacity = 20
 base_rate_units_per_day = 80.0
 wage_min_currency_per_day = 160.0
@@ -678,7 +676,6 @@ electricity = { idle_kwh_per_day = 20.0, operating_kwh_per_day = 120.0, per_resi
 display_name = "Sawmill"
 kind = "processor"
 description = "Sawmill cutting imported logs into dried sawn timber."
-education = "none"
 worker_capacity = 24
 base_rate_units_per_day = 16000.0
 wage_min_currency_per_day = 80.0
@@ -714,7 +711,6 @@ electricity = { idle_kwh_per_day = 40.0, operating_kwh_per_day = 80.0, per_resid
 display_name = "Pulp Mill"
 kind = "processor"
 description = "Pulp mill cooking imported logs into pulp for paper mills."
-education = "none"
 worker_capacity = 36
 base_rate_units_per_day = 20000.0
 wage_min_currency_per_day = 110.0
@@ -750,7 +746,6 @@ electricity = { idle_kwh_per_day = 40.0, operating_kwh_per_day = 400.0, per_resi
 display_name = "Paper Mill"
 kind = "processor"
 description = "Small paper mill making special paper from pulp."
-education = "none"
 worker_capacity = 16
 base_rate_units_per_day = 5000.0
 wage_min_currency_per_day = 160.0
@@ -786,7 +781,6 @@ electricity = { idle_kwh_per_day = 5.0, operating_kwh_per_day = 30.0, per_reside
 display_name = "Furniture Factory"
 kind = "processor"
 description = "Furniture factory making furniture from sawn timber."
-education = "none"
 worker_capacity = 14
 base_rate_units_per_day = 500.0
 wage_min_currency_per_day = 80.0
@@ -823,7 +817,6 @@ electricity = { idle_kwh_per_day = 10.0, operating_kwh_per_day = 20.0, per_resid
 display_name = "Small Office"
 kind = "service_store"
 description = "Small office selling business services to local processors and stores. Outputs aggregate service capacity rather than stored goods."
-education = "none"
 worker_capacity = 20
 base_rate_units_per_day = 125.0
 wage_min_currency_per_day = 160.0
@@ -847,7 +840,6 @@ electricity = { idle_kwh_per_day = 10.0, operating_kwh_per_day = 60.0, per_resid
 display_name = "Components Factory"
 kind = "processor"
 description = "Components factory making components from metals and steel."
-education = "none"
 worker_capacity = 16
 base_rate_units_per_day = 180.0
 wage_min_currency_per_day = 110.0
@@ -948,7 +940,6 @@ electricity = { idle_kwh_per_day = 6.0, operating_kwh_per_day = 30.0, per_reside
 display_name = "Small Restaurant"
 kind = "service_store"
 description = "Small restaurant serving meals to residents of better homes. Outputs aggregate service capacity rather than stored goods."
-education = "none"
 worker_capacity = 6
 base_rate_units_per_day = 90.0
 wage_min_currency_per_day = 70.0
@@ -976,7 +967,6 @@ display_name = "Small Clinic"
 kind = "service_store"
 description = "Small clinic giving health care to residents of better homes. Outputs aggregate service capacity rather than stored goods."
 # Its jobs are meant for a higher education tier once schools exist.
-education = "none"
 worker_capacity = 12
 base_rate_units_per_day = 60.0
 wage_min_currency_per_day = 160.0
@@ -1047,7 +1037,6 @@ electricity = { idle_kwh_per_day = 6.0, operating_kwh_per_day = 10.0, per_reside
 display_name = "Service Station"
 kind = "service_store"
 description = "Service station servicing the cars of residents of better homes. Outputs aggregate service capacity rather than stored goods."
-education = "none"
 worker_capacity = 4
 base_rate_units_per_day = 80.0
 wage_min_currency_per_day = 80.0
@@ -1075,7 +1064,6 @@ display_name = "Home Goods Store"
 kind = "service_store"
 description = "Home goods store selling to residents of better homes. Outputs aggregate service capacity rather than stored goods."
 # Business services are its only input for now; goods and fuel come in later rounds.
-education = "none"
 worker_capacity = 8
 base_rate_units_per_day = 120.0
 wage_min_currency_per_day = 80.0
@@ -1171,6 +1159,13 @@ unemployment_daily_benefit_per_member = 35.0
 unemployment_max_days = 30
 pension_daily_benefit_per_elder = 35.0
 child_support_daily_benefit_per_child = 30.0
+
+# A job's level decides its pay: its profile's average wage times its level's factor.
+[runtime_tuning.education]
+secondary_wage_factor = 1.3
+higher_wage_factor = 2.0
+# Percent of the arriving adults with each schooling; the rest has none.
+arrivals = { higher = 5, secondary = 25 }
 
 [runtime_tuning.logistics]
 # Maximum cargo mass for one simulated freight vehicle; batching is per resource.

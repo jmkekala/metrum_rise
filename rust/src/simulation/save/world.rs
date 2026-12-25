@@ -792,6 +792,7 @@ pub(super) fn load_household_queue_state(
         adults: i64_to_u32(pending_adults)?,
         elders: i64_to_u32(pending_elders)?,
         children: i64_to_u32(pending_children)?,
+        ..Default::default()
     };
     let mut board_buffers = [Vec::new(), Vec::new()];
     let mut stmt = conn.prepare(
@@ -1565,6 +1566,8 @@ pub(super) fn load_buildings(
             cell_y: i64_to_u16(row.get(6)?)?,
             occupancy: i64_to_u32(row.get(8)?)?,
             worker_count: i64_to_u32(row.get(9)?)?,
+            // Counted once the agents are loaded.
+            schooled_workers: [0; 2],
             service_funding_override: row.get::<_, f32>(10)?.clamp(-1.0, 1.0),
             asset_id,
             revenue: row.get(11)?,
@@ -2057,6 +2060,7 @@ pub(super) fn load_households(conn: &Connection) -> SaveLoadResult<HouseholdSyst
             // Refreshed only at the household's hourly recount, so saved (`PARK-02`).
             shopping_has_car: row.get::<_, i64>(31)? != 0,
             employed_adults: i64_to_u16(row.get(29)?)?,
+            unemployed_schooled: [0; 2],
             consumption_rate: row.get(8)?,
             stock_days: row.get(9)?,
             replenishment_state: i64_to_u8(row.get(10)?)?,

@@ -17,6 +17,7 @@ use crate::simulation::economy::agents::tick::{
     BuiltTripPlan, plan_border_arrival, plan_car_trip_between_entrances,
     plan_entrance_to_border_trip,
 };
+use crate::simulation::economy::definitions::EducationTier;
 use crate::simulation::parking::{ParkingSystem, ParkingTrip, ParkingTripPhase, Place, route_budget};
 use crate::simulation::network::TransitNetwork;
 use crate::simulation::network::graph::RegionGraph;
@@ -96,6 +97,7 @@ impl AgentSystem {
         self.agents.pending_household_size[agent_idx] = household_size.max(1);
         self.agents.pending_household_adults[agent_idx] = composition.adult_count;
         self.agents.pending_household_elders[agent_idx] = composition.elder_count;
+        self.agents.pending_household_schooling[agent_idx] = composition.schooling.bits();
         // The carrier waits at the border for its paced departure (`SIM-02-E`).
         self.hold_departure(agent_idx);
         let handle = self.agent_handle(agent_idx);
@@ -467,6 +469,11 @@ impl AgentSystem {
             elder_count,
             child_count: self.agents.pending_household_size[agent_idx]
                 .saturating_sub(adult_count.saturating_add(elder_count)),
+            schooling: super::AdultSchooling::from_bits(
+                self.agents.pending_household_schooling[agent_idx],
+                adult_count,
+            )
+            .unwrap_or_default(),
         }
     }
 
@@ -1226,10 +1233,7 @@ impl AgentSystem {
             && work != usize::MAX
             && work < allocator.buildings.len()
         {
-            allocator.set_worker_count(
-                work,
-                allocator.buildings[work].worker_count.saturating_sub(1),
-            );
+            allocator.remove_worker(work, EducationTier::from_u8(self.agents.job_level[index]));
         }
 
         self.remove_agent_record(index, reason)
@@ -1274,6 +1278,7 @@ impl AgentSystem {
             pending_household_size: 0,
             pending_household_adults: 0,
             pending_household_elders: 0,
+            pending_household_schooling: 0,
             freight_shipment_id: u64::MAX,
             work_building: usize::MAX,
             pos_x: init_x,
