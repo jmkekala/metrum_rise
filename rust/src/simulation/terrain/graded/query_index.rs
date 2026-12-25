@@ -95,6 +95,9 @@ pub(crate) struct TerrainQueryIndex {
     // queries whose tiles lie inside, and a query reaching outside takes the index-free path.
     // `None` for the live index, which holds every tile.
     window: Option<(TileKey, TileKey)>,
+    // The roadbed generation the entries' pieces were last brought to (`TERRAIN-101`,
+    // [`Self::follow_roadbed`]).
+    roadbed_generation: u64,
 }
 
 impl Default for TerrainQueryIndex {
@@ -105,6 +108,7 @@ impl Default for TerrainQueryIndex {
             identity: NEXT_IDENTITY.fetch_add(1, Ordering::Relaxed),
             generation: 1,
             window: None,
+            roadbed_generation: 0,
         }
     }
 }
@@ -195,6 +199,7 @@ impl TerrainQueryIndex {
             tiles,
             ready: self.ready,
             window: Some((low, high)),
+            roadbed_generation: self.roadbed_generation,
             ..Self::default()
         }
     }
@@ -263,6 +268,7 @@ impl TerrainQueryIndex {
 
     /// Rebuilds the complete sparse index after load or a world replacement.
     pub(crate) fn rebuild_all(&mut self, roadbed: &RoadbedSystem, sites: &BuildingAllocator) {
+        self.roadbed_generation = roadbed.generation();
         if !sites.ready() {
             self.tiles.clear();
             self.ready = false;
@@ -281,6 +287,31 @@ impl TerrainQueryIndex {
             self.rebuild_tile(key, roadbed, sites);
         }
         self.ready = true;
+        self.generation = self.generation.wrapping_add(1);
+    }
+
+    /// Brings the entries to `roadbed` when compiles changed its pieces and no publication has
+    /// taken the change yet (`TERRAIN-101`): an edit that compiles the roadbed and then removes
+    /// buildings publishes their sites first, and an entry built before the compile names pieces
+    /// `roadbed` no longer has and misses the new ones. The old and new pieces' bounds hold
+    /// every changed seam and portal, so the entries equal a rebuild's. The change is left for
+    /// the edit's publication, whose [`Self::update_roads`] rebuilds the same tiles again.
+    /// `O(1)` when the entries stand at the roadbed's generation, so once a compile however many
+    /// sites the edit publishes, else `O(tiles the changed pieces reach x their candidates)`.
+    pub(crate) fn follow_roadbed(&mut self, roadbed: &RoadbedSystem, sites: &BuildingAllocator) {
+        if self.roadbed_generation == roadbed.generation() || !roadbed.terrain_changes_pending() {
+            return;
+        }
+        if !self.ready || !sites.ready() {
+            self.rebuild_all(roadbed, sites);
+            return;
+        }
+        let mut keys = BTreeSet::new();
+        for &bounds in roadbed.pending_terrain_piece_bounds() {
+            push_tiles(grown(bounds, GRADED_CHANGE_REACH_M), &mut keys);
+        }
+        self.rebuild_keys(keys, roadbed, sites);
+        self.roadbed_generation = roadbed.generation();
         self.generation = self.generation.wrapping_add(1);
     }
 
@@ -315,6 +346,7 @@ impl TerrainQueryIndex {
             );
         }
         self.rebuild_keys(keys, roadbed, sites);
+        self.roadbed_generation = roadbed.generation();
         self.generation = self.generation.wrapping_add(1);
     }
 
