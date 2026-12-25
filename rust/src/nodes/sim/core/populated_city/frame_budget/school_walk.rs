@@ -216,7 +216,8 @@ fn school_walk_counters() {
             let handle = a.handles.handle(i).to_bits();
             let at = (a.pos_x[i], a.pos_y[i]);
             let way = ways.entry(handle).or_insert_with(|| Way {
-                due: 480 + (a.schedule_seed[i] ^ "school_day".len() as u32) % 60,
+                // The profile's arrival window, 08:05 to 08:55.
+                due: 485 + (a.schedule_seed[i] ^ "school_day".len() as u32) % 50,
                 settled: true,
                 estimate: 0,
                 pace: walker_pace(a.schedule_seed[i]),

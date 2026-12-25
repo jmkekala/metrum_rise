@@ -1270,15 +1270,16 @@ end_minute = 1320
 start_minute = 300
 end_minute = 360
 
-# Pupils and students, whatever their school's workers keep. The window is when they are there, so
-# the buffer is the least one.
+# Pupils and students, whatever their school's workers keep. They are there from 08:00 to 09:00: the
+# window is five minutes narrower at both ends and the buffer five minutes, for the way over the
+# crossings, which the walk's estimate leaves out.
 [[runtime_tuning.operational_clock.work_profiles]]
 id = "school_day"
-reliability_buffer_minutes = 1
+reliability_buffer_minutes = 5
 
 [[runtime_tuning.operational_clock.work_profiles.arrival_windows]]
-start_minute = 480
-end_minute = 540
+start_minute = 485
+end_minute = 535
 
 [[runtime_tuning.operational_clock.work_profiles.departure_windows]]
 start_minute = 840

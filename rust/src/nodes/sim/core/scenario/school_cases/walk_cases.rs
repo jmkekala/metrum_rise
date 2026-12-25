@@ -12,6 +12,8 @@ use crate::simulation::economy::agents::{
 const DAY: u32 = 24 * 60;
 const OPEN: u32 = 8 * 60;
 const LAST_ARRIVAL: u32 = 9 * 60;
+// The profile's arrival window keeps this many minutes from both.
+const MARGIN: u32 = 5;
 
 // One pupil's way to school and back, in minutes since day 0.
 #[derive(Clone, Copy, Debug)]
@@ -158,7 +160,10 @@ fn follow(core: &mut SimCore, days: u32, ends: &mut PathEnds) -> (Vec<Walk>, u32
                 (Place::Home, Place::Away) => {
                     let seed = a.schedule_seed[i];
                     was.walk = Some(Walk {
-                        due: OPEN + (seed ^ "school_day".len() as u32) % (LAST_ARRIVAL - OPEN),
+                        due: OPEN
+                            + MARGIN
+                            + (seed ^ "school_day".len() as u32)
+                                % (LAST_ARRIVAL - OPEN - 2 * MARGIN),
                         settled: since_midnight.get(&handle) == Some(&(home, school)),
                         stood_s: 0.0,
                         left: now,

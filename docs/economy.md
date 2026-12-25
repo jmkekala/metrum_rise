@@ -172,8 +172,8 @@ Work and freight timing are authored as minute windows in
   buffer.
 - `three_shift_work` (industry, farms, mines, utilities): three arrival and departure windows,
   10-minute buffer.
-- `school_day` (pupils and students, [schools](#schools-econ-78)): arrive 08:00–09:00, leave
-  14:00–15:00, 1-minute buffer.
+- `school_day` (pupils and students, [schools](#schools-econ-78)): arrive 08:05–08:55, leave
+  14:00–15:00, 5-minute buffer.
 - Freight profiles `always_open`, `daytime_receive` and `early_morning_preferred` are soft
   preferences: deliveries outside the window pay a cost multiplier (1.10 and 1.05) and an ETA
   penalty.
@@ -1480,8 +1480,8 @@ round.
 - **The walk to school.** Every pupil and student walks to its school and home every day, however
   far, whatever car the household has, and every one is shown. The scheduler that sends adults to
   work sends them (`maybe_schedule_work_trip`): only the destination and the work profile differ,
-  `school_day`: arrive 08:00–09:00, leave 14:00–15:00, each at its own stable minute, 1-minute
-  buffer. A pupil leaves by its own walking pace, up to 18 % off the mean one a worker's departure
+  `school_day`: arrive 08:05–08:55, leave 14:00–15:00, each at its own stable minute, 5-minute
+  buffer, so that they are there from 08:00 to 09:00. A pupil leaves by its own walking pace, up to 18 % off the mean one a worker's departure
   is estimated at (`seconds_at_own_pace`, round AE-S2b). A student of 18 or more is drawn as an
   adult, though it stays in the child group. A catalog with a school and without that profile fails to load.
 - **What ends the walk or the day.** Coming of age, a move, a household that leaves, a death and a
@@ -1492,14 +1492,14 @@ round.
   without a school reads one column more (`school_building`) for a child, in the branch that already
   reads an adult's work; the 84 save tables of the 10,000 city after 14 days are those of round
   AE-S1b.
-- **Measured** (round AE-S2b) in a test town with a school and a university, 30 days: 1,881 walks of
-  177 minutes on average and 348 at most, all home the same day. Of 1,740 walks from a place and home
-  held since midnight 94.7 % arrived within 08:00–09:00, none early, 93 late, at most 12 minutes off
-  their own minute (78 % and 52 minutes at the mean pace). In the 10,000 city with a place for every
-  child 87.6 % of 1,986 did (about 80 % at the mean pace). The aim is 95 %, not met: the walk
-  estimate counts each street from node to node and not the way over the crossings, 4 to 5 minutes
-  of a walk of two hours and more of a longer one. Standing on the way is rare, 4 minutes or more in
-  one walk of twenty. Who gets a place or moves in the morning leaves at once and is late, as a new
+- **Measured** (2026-12-25) in a test town with a school and a university, 30 days: 1,859 walks of
+  178 minutes on average and 356 at most, all home the same day. All 1,721 walks from a place and home
+  held since midnight arrived within 08:00–09:00. In the 10,000 city with a place for every child
+  93.9 % of 1,985 did (about 80 % with a worker's departure, 87.6 % with the window 08:00–09:00 and a
+  1-minute buffer); the aim of 95 % is missed there by 1.1 points, and 36 pupils came after 09:10. The
+  walk estimate counts each street from node to node and not the way over the crossings, 4 to 5
+  minutes of a walk of two hours and more of a longer one, and one walk of twenty stands 7 minutes or
+  more on the way. Who gets a place or moves in the morning leaves at once and is late, as a new
   worker is.
 
 | Profile | Name | Gives | Places | Workers | Jobs asking higher / secondary / none | Electricity, idle + operating kWh a day |
