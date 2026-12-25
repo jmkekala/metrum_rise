@@ -3661,6 +3661,33 @@ The economy contract passes: the hour's mean at 30k is 4.9 ms. What is left at 3
 of 00:30 to 00:33 and midnight (`PERF-48`). The test city has no cemetery, so the hearses and the
 burials are not in these numbers.
 
+### Landing of the schools (`ECON-78`, `ECON-35`, `PARCEL-99`)
+
+Save format 147. The recorded `SIM-02` days all move with the schooled jobs and were recorded anew. Level L
+on 2026-12-25, same boot, control the city with cemeteries as landed; each build made its own 30k city, so
+the two cities differ in who works where.
+
+| 30k city | with cemeteries | with schools and schooled jobs | |
+| --- | --- | --- | --- |
+| 1x worst unpreempted frame, each run | 6.98 ms (one run) | 7.13, 7.30 ms | limit 8 ms: passes |
+| 1x p99.9 | 3.89 ms | 3.35, 3.40 ms | 13 % better |
+| 1x mean frame | 1.120 ms | 0.954, 0.965 ms | 14 % better |
+| 32x worst unpreempted frame, each run | 15.17, 15.46 ms | 16.69, 16.64 ms | limit 8 ms: missed, `PERF-38` |
+| 32x p99.9 | 14.99, 14.50 ms | 12.75, 12.67 ms | 14 % better |
+| 32x mean frame | 4.000 ms | 3.797 ms | 5 % better |
+| 32x frames over 8 ms a day | 39.5 | 27 | |
+| K22 road commit | 9.14 ms | 8.56 ms | one row each |
+
+The worst 32x frame is the funding census at 00:31 (`PERF-48`), 14.6 ms of slot work against 13.3; the
+housing need counted by schooling is not among the worst slots at either speed. The economy contract passes
+(the hour's mean at 30k is 5.0 ms).
+The timed city has no school. With a school place for every child added to it (39 schools and 5 universities,
+5,703 pupils and 6 students among 37,691 residents) and all of them walking, one run each: at 32x a mean frame
+of 3.81 ms against 3.65 with the pupils kept at home, worst unpreempted 11.7 and 11.6 ms; at 1x a mean of
+1.07 ms, p99.9 3.30 ms, and one frame a day over 8 ms, 8.9 ms at 11:16, when nobody walks to or from school: 7.4 ms
+of it is that minute's slot work (`PERF-38`). `load_s` is level.
+The preparation of this session found `PARCEL-99`: the 30k fiscal city lost two food factories at its load.
+
 #### Job-search keys per search batch (`PERF-32`)
 
 `job_search_keys` counts the distinct home keys (home, and the car a searcher may use) that a
