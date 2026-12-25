@@ -275,6 +275,9 @@ fn school_walk_counters() {
         ("walk beyond its estimate, s", paths),
         ("stood on the way, s", stood),
     ] {
+        if values.is_empty() {
+            continue;
+        }
         values.sort_unstable_by(f32::total_cmp);
         let at = |share: f32| values[(share * (values.len() - 1) as f32) as usize];
         eprintln!("SCHOOL_ARRIVALS {what} {:?}", [0.0, 0.05, 0.5, 0.95, 1.0].map(at));
