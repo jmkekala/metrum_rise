@@ -64,11 +64,11 @@ pub use layout::PlotLayout;
 pub use recipe::{AssetPlots, BorderKind, PlotChoice, PlotOn, PlotRefusal, PlotsKey, RECIPES, Recipe};
 pub use site::PlotSite;
 
-use super::geom::{cross, dot, inside_land, sub};
+use super::geom::{cross, dot, inside_land, len2, sub};
 use super::types::Point;
 use crate::assets::asset::PlotNeed;
 use super::hash::mix;
-use super::place::{PlacedSite, Plot, SavedSite};
+use super::place::{PlacedSite, Plot, SavedSite, frame_size};
 use super::rect::{
     FoundRect, RectScratch, rect_depth_room, rect_fit_room_longest_where, rect_start_nearest,
 };
@@ -447,30 +447,6 @@ fn segment_distance(p: Point, a: Point, b: Point) -> i64 {
     (if r * r < d2 as u128 { r + 1 } else { r }) as i64
 }
 
-/// Whether the saved rectangle `saved` of a generated plot stands on a frame the round P13u
-/// rule gives on its land `polygon` (world millimetres, counter-clockwise; the built parcel's):
-/// the frame's anchor is a vertex of the polygon, and its direction is either the edge from it
-/// or the chord from it to a later vertex over edges none of which turns against the chord
-/// (`rect_fit_room`'s test). A chord over a run that turns (a rectangle stood on the chord round
-/// a street corner before round P13u) does not stand: the building takes the missing-asset path
-/// at a load or an asset reload (21.2's rebuild paths 2 and 3). An edge frame is not told apart
-/// from a curb return's chord without the roads, so it stands. `O(n)` for the polygon's `n`
-/// vertices; no allocation.
-pub fn saved_frame_stands(polygon: &[Point], saved: &SavedSite) -> bool {
-    let n = polygon.len();
-    let anchor = [
-        saved.anchor[0] + saved.block_origin[0],
-        saved.anchor[1] + saved.block_origin[1],
-    ];
-    let Some(k) = polygon.iter().position(|&p| p == anchor) else {
-        return false;
-    };
-    let Some(len) = (1..n).find(|&len| sub(polygon[(k + len) % n], anchor) == saved.dir) else {
-        return false;
-    };
-    len == 1 || !super::rect::run_turns(polygon, k, len, saved.dir)
-}
-
 /// The rectangle a level change stands on (`docs/parcels.md` section 21.2, path 4, `BUILD-09`):
 /// `saved`, the rectangle a building with the need `standing` stands on in the land `polygon`
 /// (world millimetres, counter-clockwise; its built parcel's), moved along its street line for
@@ -507,12 +483,19 @@ pub fn level_change_site(
     Some(SavedSite::of(saved.block_origin, &rect))
 }
 
-/// Whether the rectangle `saved` makes for `need` lies inside the land `polygon` (world
-/// millimetres, counter-clockwise), by the exact test (`inside_land`) in the frame's integer
-/// coordinates, a turn and a scaling of the block's: what a load and an asset reload ask of a
-/// house's recipe rectangle resized in place (`docs/parcels.md` sections 21.3 and 21.12). `O(n)`
-/// for the polygon's `n` vertices, plus `inside_land`'s cost; allocates the turned polygon.
-pub fn rect_stands_in(polygon: &[Point], saved: &SavedSite, need: &PlotNeed) -> bool {
+/// Whether the rectangle `saved` makes for `need`, drawn in by `reach` millimetres on every
+/// side, lies inside the land `polygon` (world millimetres, counter-clockwise), by the exact
+/// test (`inside_land`) in the frame's integer coordinates, a turn and a scaling of the block's:
+/// what a load and an asset reload ask of a building's recipe rectangle resized in place
+/// (`docs/parcels.md` sections 21.3 and 21.12). They give the reach a kept leaf holds its lot
+/// within (`REST_REACH_MM`, `PARCEL-99`); 0 is the rectangle itself. `O(n)` for the polygon's
+/// `n` vertices, plus `inside_land`'s cost; allocates the turned polygon.
+pub fn rect_stands_in(
+    polygon: &[Point],
+    saved: &SavedSite,
+    need: &PlotNeed,
+    reach: i64,
+) -> bool {
     let rect = saved.rect(need);
     let frame = |x: Point| {
         let d = sub([x[0] - saved.block_origin[0], x[1] - saved.block_origin[1]], rect.anchor);
@@ -526,11 +509,11 @@ pub fn rect_stands_in(polygon: &[Point], saved: &SavedSite, need: &PlotNeed) -> 
         })
         .collect();
     let corners = (|| {
-        let (t0, h0) = (i64::try_from(rect.along).ok()?, i64::try_from(rect.across).ok()?);
-        let (t1, h1) = (
-            t0.checked_add(i64::try_from(rect.width).ok()?)?,
-            h0.checked_add(i64::try_from(rect.depth).ok()?)?,
-        );
+        let inset = frame_size(reach, len2(rect.dir));
+        let end = |start: i128, size: i128| i64::try_from(start + size - inset).ok();
+        let start = |start: i128| i64::try_from(start + inset).ok();
+        let (t0, h0) = (start(rect.along)?, start(rect.across)?);
+        let (t1, h1) = (end(rect.along, rect.width)?, end(rect.across, rect.depth)?);
         Some([[t0, h0], [t1, h0], [t1, h1], [t0, h1]])
     })();
     land.zip(corners)

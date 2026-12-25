@@ -44,9 +44,10 @@ use crate::simulation::parcels::book::{BuiltRecord, ParcelBook, PlotToBuild};
 use crate::assets::AssetEntry;
 use crate::assets::asset::PlotNeed;
 use crate::simulation::parcels::plot::{
-    AssetPlots, DriveSide, PlotChoice, PlotForm, PlotOn, PlotsKey, Recipe, Walk,
+    AssetPlots, DriveSide, PlotChoice, PlotForm, PlotOn, PlotsKey, Recipe, Walk, rect_stands_in,
 };
 use crate::simulation::parcels::land_use::LandUse;
+use crate::simulation::parcels::lot::REST_REACH_MM;
 use crate::simulation::parcels::place::{PlacedSite, Plot, SavedSite, place_site};
 use crate::simulation::parcels::rect::{RectRule, RectScratch};
 use crate::simulation::terrain::TerrainSystem;
@@ -1112,8 +1113,9 @@ impl BuildingAllocator {
 /// and 3 of `docs/parcels.md` section 21.2, rounds P13c and P13e2): it has a plot choice, its
 /// asset's recipe serves it and keeps that choice, the recipe is the built parcel's land use's,
 /// and the recipe rectangle its layout gives on the saved rectangle lies inside the built parcel
-/// (`rect_stands_in`, the exact test; 21.3, "A recipe's change and standing plots") on a frame
-/// along one street (`saved_frame_stands`, round P13u). `O(v)` for the parcel's `v` vertices.
+/// (`rect_stands_in`; 21.3, "A recipe's change and standing plots") to the 9 mm within which a
+/// kept leaf holds the lot the rectangle was found on (`PARCEL-99`: the built parcel is then
+/// wider than the lot, whose corners need not be its). `O(v)` for the parcel's `v` vertices.
 pub(crate) fn generated_plot_stands(
     building: &crate::simulation::buildings::allocator::Building,
     book: &ParcelBook,
@@ -1132,8 +1134,7 @@ pub(crate) fn generated_plot_stands(
     else {
         return false;
     };
-    crate::simulation::parcels::plot::rect_stands_in(&record.polygon, site, &need)
-        && crate::simulation::parcels::plot::saved_frame_stands(&record.polygon, site)
+    rect_stands_in(&record.polygon, site, &need, REST_REACH_MM as i64)
 }
 
 impl BuildingAllocator {

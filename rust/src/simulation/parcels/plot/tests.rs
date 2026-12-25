@@ -813,7 +813,7 @@ fn a_street_side_has_one_line_and_a_shallow_parcel_takes_its_depths_room() {
             assert_eq!(on.layout.need().depth, d + 2_000 * i64::from(step));
             let need = on.layout.need();
             // origin [0, 0]: the block's frame is the world's
-            assert!(rect_stands_in(&polygon, &on.placed.saved, &need));
+            assert!(rect_stands_in(&polygon, &on.placed.saved, &need, 0));
         }
         // shallow: room for one step and a little, so a 10 m line stands at 8 m; none, at 6 m
         for (spare, top) in [(2_999, 1u8), (1_999, 0), (0, 0)] {
@@ -997,6 +997,32 @@ fn changed(polygon: &[Point], saved: &SavedSite, w0: PlotNeed, w: PlotNeed) -> O
     level_change_site(polygon, saved, &w0, &w, &mut RectScratch::default())
 }
 
+/// `PARCEL-99`: a load's rectangle stands in land whose lines lie up to the 9 mm of
+/// `REST_REACH_MM` inside its own, on a straight and on a slanted street, and not in land
+/// 10 mm inside; with no reach it stands only in land that holds it.
+#[test]
+fn a_rectangle_stands_within_the_reach_a_kept_leaf_holds_its_lot() {
+    use crate::simulation::parcels::lot::REST_REACH_MM;
+    let reach = REST_REACH_MM as i64;
+    let need = centred(20_000, 30_000);
+    // 3-4-5: a point `t` along the street and `h` into the land, both whole multiples of 5
+    for (dir, at) in [
+        ([1_000, 0], (|t, h| [t, h]) as fn(i64, i64) -> Point),
+        ([400, 300], |t, h| [(4 * t - 3 * h) / 5, (3 * t + 4 * h) / 5]),
+    ] {
+        // the frame's unit is the direction's length: the rectangle starts at the origin
+        let saved = saved_at(dir, 0, 0);
+        let land = |cut: i64| {
+            let (w, d) = (20_000, 30_000);
+            [[cut, cut], [w - cut, cut], [w - cut, d - cut], [cut, d - cut]].map(|[t, h]| at(t, h))
+        };
+        assert!(rect_stands_in(&land(0), &saved, &need, 0), "{dir:?}: its own land");
+        assert!(!rect_stands_in(&land(5), &saved, &need, 0), "{dir:?}: the exact test");
+        assert!(rect_stands_in(&land(5), &saved, &need, reach), "{dir:?}: within the reach");
+        assert!(!rect_stands_in(&land(10), &saved, &need, reach), "{dir:?}: beyond it");
+    }
+}
+
 /// The design's thresholds: on a parcel square to the street the target stands from its own
 /// width on, to the millimetre, where the first placement of its size stands; from the old corner
 /// the same parcel needs twice the target's width less the standing one.
@@ -1019,7 +1045,7 @@ fn a_level_change_keeps_the_middle_and_stands_from_the_targets_own_width() {
             if let (Some(site), Some(new)) = (site, place(w, d, &mut scratch)) {
                 assert!((site.along - new.along).abs() <= 1, "{w0} to {w} on {width}");
             }
-            let corner = rect_stands_in(&polygon, &saved, &centred(w, d));
+            let corner = rect_stands_in(&polygon, &saved, &centred(w, d), 0);
             assert_eq!(corner, width >= 2 * w - w0, "from the old corner on {width}");
         }
     }
@@ -1081,7 +1107,7 @@ fn a_level_changes_place_is_the_nearest_of_every_start_the_exact_test_takes() {
                     let far = along + (saved.rect(&standing).width - saved.rect(&need).width) as i64;
                     let want = (along + far).div_euclid(2);
                     let stands =
-                        |t: i64| rect_stands_in(polygon, &saved_at(dir, t, across), &need);
+                        |t: i64| rect_stands_in(polygon, &saved_at(dir, t, across), &need, 0);
                     let best = (along.min(far)..=along.max(far))
                         .filter(|&t| stands(t))
                         .min_by_key(|&t| ((t - want).abs(), t));
