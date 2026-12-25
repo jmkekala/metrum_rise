@@ -71,8 +71,9 @@ fn daily_margin(workers: u32, external_kwh: f32) -> f32 {
 #[test]
 fn reference_towns_cover_staffed_power_without_startup_capital() {
     // 170 residents * 5 + 85 occupied homes * 1 + 65 workplace kWh = 1,000 kWh/day.
-    // Before the job shares and the 80-100 band of `ECON-35`: 13.0125, 35.62 and 58.2125.
-    for (workers, expected_margin) in [(1, 38.0125), (2, 58.62), (3, 79.2125)] {
+    // `ECON-35`: 13.0125, 35.62 and 58.2125 before the job shares and the 80-100 band, then
+    // 38.0125, 58.62 and 79.2125 with 10 % higher and 60 % secondary jobs.
+    for (workers, expected_margin) in [(1, 38.0125), (2, 85.62), (3, 133.2125)] {
         let margin = daily_margin(workers, workers as f32 * 1000.0);
         assert!(
             (margin - expected_margin).abs() < 0.01,

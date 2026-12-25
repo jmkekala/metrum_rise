@@ -403,7 +403,7 @@ display_name = "Coal Power Plant"
 kind = "utility_producer"
 description = "Basic coal-fired power station providing electricity to connected buildings. If absent or unfueled, the city falls back to OWA power at higher cost."
 worker_capacity = 20
-job_shares = { higher = 10, secondary = 60 }
+job_shares = { higher = 0, secondary = 20 }
 power_capacity_kw = 1000.0
 wage_min_currency_per_day = 80.0
 wage_max_currency_per_day = 100.0
@@ -434,7 +434,7 @@ display_name = "Water Treatment Plant"
 kind = "utility_producer"
 description = "Basic water treatment plant supplying water to connected buildings. If absent, the city falls back to OWA water at higher cost."
 worker_capacity = 9
-job_shares = { higher = 10, secondary = 60 }
+job_shares = { higher = 0, secondary = 20 }
 base_rate_units_per_day = 0.0
 wage_min_currency_per_day = 80.0
 wage_max_currency_per_day = 100.0
@@ -462,7 +462,7 @@ display_name = "Wastewater Treatment"
 kind = "utility_processor"
 description = "Basic wastewater treatment plant handling sewage from connected buildings. If absent, the city falls back to OWA sewage at higher cost."
 worker_capacity = 12
-job_shares = { higher = 10, secondary = 60 }
+job_shares = { higher = 0, secondary = 20 }
 base_rate_units_per_day = 0.0
 wage_min_currency_per_day = 80.0
 wage_max_currency_per_day = 100.0
@@ -926,7 +926,7 @@ display_name = "Peat Power Plant"
 kind = "utility_producer"
 description = "Basic peat-fired power station providing electricity to connected buildings. If absent or unfueled, the city falls back to OWA power at higher cost."
 worker_capacity = 20
-job_shares = { higher = 10, secondary = 60 }
+job_shares = { higher = 0, secondary = 20 }
 power_capacity_kw = 1000.0
 wage_min_currency_per_day = 80.0
 wage_max_currency_per_day = 100.0
