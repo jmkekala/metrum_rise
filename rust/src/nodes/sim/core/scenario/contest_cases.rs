@@ -6,7 +6,7 @@
 use super::*;
 use crate::nodes::sim::game_cli::scene_core;
 use crate::simulation::economy::definitions::{
-    load_runtime_economy_catalog, load_runtime_economy_tuning,
+    TestEconomy, load_runtime_economy_catalog, load_runtime_economy_tuning, stand_on_test_economy,
 };
 use crate::simulation::economy::hiring::JobFunding;
 use serde_json::{Value, json};
@@ -305,6 +305,8 @@ const KIOSK: &str = "kuopio-test:building.commercial.kiosk_1";
 // over fill half of it. The town of row houses has land for one shop until its grocery is full.
 #[test]
 fn a_town_whose_only_grocery_is_full_gets_its_next_one() {
+    // Its shop land waits on customers alone, as no job asks for schooling (`ECON-35`).
+    stand_on_test_economy(TestEconomy::PlainJobs);
     use crate::simulation::parcels::{frontage::LineValue, land_use::LandUse};
     let mut scenario = super::service_town_cases::town(false, false, [2, 1, 1], 1);
     let zone = |scenario: &mut GrowthScenario, value, z: i64, [from, to]: [i64; 2]| {

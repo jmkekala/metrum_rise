@@ -18,6 +18,7 @@ use crate::nodes::sim::render::vegetation_product::{
 };
 use crate::nodes::simulation_node::vegetation_api::jobs::{PatchRequest, prepare_patch};
 use crate::nodes::simulation_node::vegetation_api::{add_plant_at, plant_at, remove_target};
+use crate::simulation::economy::definitions::{TestEconomy, stand_on_test_economy};
 use crate::simulation::vegetation::edits::{
     AuthoredPlant, GARDEN_MEMBERS, VegetationCell, garden_member, pack_patch_key,
 };
@@ -377,6 +378,8 @@ fn record_the_towns_garden_products() {
 /// built twice.
 #[test]
 fn the_towns_products_keep_their_lanes_and_draw_the_apple_trees_far() {
+    // The town of the recorded hash, whose jobs ask for no schooling (`ECON-35`).
+    stand_on_test_economy(TestEconomy::PlainJobs);
     let (bare, plants) = grown(false);
     assert_eq!(plants, 0);
     assert_eq!(lines_hash(&products(&bare, true)), TOWN_WITHOUT_GARDENS);

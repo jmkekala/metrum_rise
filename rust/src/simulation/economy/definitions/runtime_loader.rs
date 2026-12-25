@@ -45,6 +45,9 @@ pub(crate) enum TestEconomy {
     MixedJobs,
     /// `school_town_source`: the shipped catalog with a school of 30 places.
     SchoolTown,
+    /// `plain_jobs_source`: the shipped catalog before its workplaces asked for schooling, for the
+    /// towns whose recorded growth is their own and not the job levels'.
+    PlainJobs,
 }
 
 /// The catalog the calling thread stands on.
@@ -148,25 +151,20 @@ const FIXTURE_WAGES: [(&str, &str, &str); 11] = [
     ("clinic_small", "160.0", "200.0"),
 ];
 
-/// The shipped `profiles.toml` with the five profiles of `FIXTURE_PROFILES` at their fixture
-/// values, for tests that author recipes on top of it. Its workplaces but the schools have jobs
-/// without schooling only, on the wages of `FIXTURE_WAGES`: `mixed_jobs_source` has the others.
+/// The shipped `profiles.toml` whose workplaces but the schools have jobs without schooling only,
+/// on the wages of `FIXTURE_WAGES`: `mixed_jobs_source` has the others.
 #[cfg(test)]
-pub(crate) fn fixture_profiles_source() -> String {
+fn plain_jobs_source() -> String {
     let shipped = include_str!("../../../../../economy/profiles.toml");
     let mut source = String::with_capacity(shipped.len());
-    let (mut fixture, mut ports, mut resource) = (None, None, "");
     let (mut wages, mut school) = (None, false);
     let mut pinned = 0;
     for line in shipped.split_inclusive('\n') {
         let text = line.trim_end();
         if text == "[[profiles]]" || text == "[[resources]]" {
-            (fixture, ports) = (None, None);
             (wages, school) = (None, false);
         } else if let Some(id) = text.strip_prefix("id = ") {
-            let id = id.trim_matches('"');
-            fixture = fixture.or_else(|| FIXTURE_PROFILES.iter().find(|p| p.id == id));
-            wages = FIXTURE_WAGES.iter().find(|row| row.0 == id);
+            wages = FIXTURE_WAGES.iter().find(|row| row.0 == id.trim_matches('"'));
         }
         school |= text == "kind = \"school\"";
         if text.starts_with("job_shares = ") && !school {
@@ -181,6 +179,37 @@ pub(crate) fn fixture_profiles_source() -> String {
                 source.push_str(&format!("{key}_currency_per_day = {value}\n"));
                 continue;
             }
+        }
+        source.push_str(line);
+    }
+    assert_eq!(pinned, 2 * FIXTURE_WAGES.len(), "every wage replaces a shipped line");
+    source
+}
+
+/// The compiled `plain_jobs_source`.
+#[cfg(test)]
+fn plain_jobs_catalog() -> Result<Arc<RuntimeEconomyCatalog>, String> {
+    static PLAIN: OnceLock<Result<Arc<RuntimeEconomyCatalog>, String>> = OnceLock::new();
+    PLAIN
+        .get_or_init(|| compile_test_catalog(&plain_jobs_source()).map(Arc::new))
+        .clone()
+}
+
+/// `plain_jobs_source` with the five profiles of `FIXTURE_PROFILES` at their fixture values, for
+/// tests that author recipes on top of it.
+#[cfg(test)]
+pub(crate) fn fixture_profiles_source() -> String {
+    let plain = plain_jobs_source();
+    let mut source = String::with_capacity(plain.len());
+    let (mut fixture, mut ports, mut resource) = (None, None, "");
+    let mut pinned = 0;
+    for line in plain.split_inclusive('\n') {
+        let text = line.trim_end();
+        if text == "[[profiles]]" || text == "[[resources]]" {
+            (fixture, ports) = (None, None);
+        } else if let Some(id) = text.strip_prefix("id = ") {
+            let id = id.trim_matches('"');
+            fixture = fixture.or_else(|| FIXTURE_PROFILES.iter().find(|p| p.id == id));
         }
         let Some(profile) = fixture else {
             source.push_str(line);
@@ -228,8 +257,7 @@ pub(crate) fn fixture_profiles_source() -> String {
     let expected: usize = FIXTURE_PROFILES
         .iter()
         .map(|p| 3 + p.inputs.len() + p.outputs.len())
-        .sum::<usize>()
-        + 2 * FIXTURE_WAGES.len();
+        .sum();
     assert_eq!(
         pinned, expected,
         "every fixture value replaces a shipped line"
@@ -532,6 +560,7 @@ pub(crate) fn load_runtime_economy_catalog() -> Result<Arc<RuntimeEconomyCatalog
         TestEconomy::Churchyard => return churchyard_town_catalog(),
         TestEconomy::MixedJobs => return mixed_jobs_catalog(),
         TestEconomy::SchoolTown => return school_town_catalog(),
+        TestEconomy::PlainJobs => return plain_jobs_catalog(),
     }
     Ok(Arc::clone(&runtime_definitions()?.catalog))
 }

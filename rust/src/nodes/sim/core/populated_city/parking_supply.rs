@@ -5,6 +5,7 @@
 
 use super::super::state::SimCore;
 use super::{CROSS_SPACING_M, ROW_BLOCKS_PER_LOT, zoned_city};
+use crate::simulation::economy::definitions::{TestEconomy, stand_on_test_economy};
 use crate::simulation::network::graph::{RoadParking, SidewalkSides};
 use crate::simulation::parking::PlaceSource;
 use crate::simulation::buildings::allocator::LandId;
@@ -201,6 +202,9 @@ const REFUSED_WAY: &str = "the way in from the Driveway leaves the paved yard";
 #[test]
 fn the_fixtures_car_bays_and_rejections_keep_their_recorded_digest() {
     use crate::simulation::core::stable_hash64;
+    // The setup keeps the factories its homes can staff, so the jobs' levels (`ECON-35`) decide
+    // which stand: the recorded city's jobs ask for no schooling.
+    stand_on_test_economy(TestEconomy::PlainJobs);
     // The parcels' city (`PARCEL-47`): it publishes no rejected parking anchor but `REFUSED_LOTS`'.
     let core = zoned_city(2.0 * CROSS_SPACING_M);
     let text_hash = |hash: u64, text: &str| {
