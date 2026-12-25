@@ -1455,7 +1455,7 @@ Two profiles are shipped, both on the `daytime_work` schedule at wages of 80 to 
     yesterday's dead who have a grave (O(yards)), outside the others.
   - *Two warnings* on the HUD's yellow plates (`burial_notice.gd`), standing for the day after:
     "No free graves: N of yesterday's dead were buried outside the city. Build a churchyard." and
-    "The hearses cannot keep up: N of yesterday's dead were not fetched in time and were buried
+    "The hearses cannot keep up: N of the dead were not fetched in time yesterday and were buried
     outside the city." (`Graveyards::warnings`, in the render snapshot, O(1)). A city without a
     cemetery gets neither, nor the first while no grave was taken before today. The second counts
     every body given up yesterday: a late one died the day before, and those whose home or cemetery
