@@ -504,15 +504,47 @@ pub(super) fn push_triangle(
     mut uvs: [Vector2; 3],
     color: Color,
 ) {
-    let points = vertices.map(render_point);
-    let projected_winding = (points[1].x - points[0].x) * (points[2].z - points[0].z)
-        - (points[1].z - points[0].z) * (points[2].x - points[0].x);
-    if projected_winding < 0.0 {
+    if winds_backwards(vertices) {
         vertices.swap(1, 2);
         uvs.swap(1, 2);
     }
 
     push_triangle_preserving_winding(mesh, layer, vertices, uvs, color);
+}
+
+// Whether a top triangle's render vertices run against the layers' winding.
+fn winds_backwards(vertices: [RoadVec3; 3]) -> bool {
+    let points = vertices.map(render_point);
+    (points[1].x - points[0].x) * (points[2].z - points[0].z)
+        - (points[1].z - points[0].z) * (points[2].x - points[0].x)
+        < 0.0
+}
+
+// A triangle of a gravel road's surface (`ROAD-148`), on the road layer. Gravel carries no zebra
+// paint, so its `CUSTOM0` holds `surface` instead (`top_surface.rs`), with a zero where the shader
+// reads the paint's mark.
+pub(super) fn push_gravel_triangle(
+    mesh: &mut NetworkMeshData,
+    mut vertices: [RoadVec3; 3],
+    mut uvs: [Vector2; 3],
+    color: Color,
+    mut surface: [Vector4; 3],
+) {
+    if winds_backwards(vertices) {
+        vertices.swap(1, 2);
+        uvs.swap(1, 2);
+        surface.swap(1, 2);
+    }
+    let normal = top_normal(vertices);
+    push_triangle_to_layer_with_crossing(
+        mesh,
+        MeshLayer::Road,
+        vertices,
+        uvs,
+        color,
+        normal,
+        surface,
+    );
 }
 
 pub(super) fn push_triangle_preserving_winding(
@@ -522,18 +554,20 @@ pub(super) fn push_triangle_preserving_winding(
     uvs: [Vector2; 3],
     color: Color,
 ) {
-    let points = vertices.map(render_point);
-    let mut normal = (points[1] - points[0]).cross(points[2] - points[0]);
-    if normal.length_squared() <= 1e-8 {
-        normal = Vector3::UP;
-    } else {
-        if normal.y < 0.0 {
-            normal = -normal;
-        }
-        normal = normal.normalized();
-    }
+    push_triangle_to_layer(mesh, layer, vertices, uvs, color, top_normal(vertices));
+}
 
-    push_triangle_to_layer(mesh, layer, vertices, uvs, color, normal);
+// The upward unit normal of a triangle's render vertices.
+fn top_normal(vertices: [RoadVec3; 3]) -> Vector3 {
+    let points = vertices.map(render_point);
+    let normal = (points[1] - points[0]).cross(points[2] - points[0]);
+    if normal.length_squared() <= 1e-8 {
+        Vector3::UP
+    } else if normal.y < 0.0 {
+        (-normal).normalized()
+    } else {
+        normal.normalized()
+    }
 }
 
 pub(super) fn push_triangle_preserving_winding_with_exact_normal(
@@ -753,9 +787,12 @@ impl NetworkMeshData {
     }
 }
 
+// The road shader's gravel flag in the red channel (`ROAD-148`).
+const GRAVEL_BIT: u8 = 1 << 6;
+
 // Per-vertex road description for the asphalt shader (road_asphalt.gdshader), in 8-bit
 // channels. Red: forward lanes (bits 0-2), parking lanes on the left (bit 3) and right (bit 4)
-// kerb (`PARK-05`), left-hand traffic (bit 5). Green: backward lanes (bits 0-2) and the median's
+// kerb (`PARK-05`), left-hand traffic (bit 5), gravel (bit 6, `ROAD-148`). Green: backward lanes (bits 0-2) and the median's
 // width in half metres (bits 3-7), so the shader knows the carriageway is wider than its lanes.
 // Blue: the speed limit in km/h. Alpha: a cosmetic age in its upper half. Junction asphalt keeps
 // a zero alpha: it has no road space.
@@ -764,7 +801,8 @@ pub(super) fn road_space_color(edge: &crate::simulation::network::graph::Edge) -
     let red = edge.fwd_lanes.min(7)
         | (u8::from(edge.parking.left) << 3)
         | (u8::from(edge.parking.right) << 4)
-        | (u8::from(crate::config::DRIVE_ON_LEFT) << 5);
+        | (u8::from(crate::config::DRIVE_ON_LEFT) << 5)
+        | if edge.lies_level() { GRAVEL_BIT } else { 0 };
     let median_halves = (edge.median_half_width() * 4.0).round().min(31.0) as u8;
     let green = edge.bkw_lanes.min(7) | (median_halves << 3);
     Color::from_rgba(
@@ -794,6 +832,11 @@ pub(super) fn footpath_color(edge: Option<&crate::simulation::network::graph::Ed
 // Junction asphalt: zero alpha, so the asphalt shader draws it without road space.
 pub(super) fn road_color() -> Color {
     Color::from_rgba(0.0, 0.0, 0.0, 0.0)
+}
+
+// A junction where only gravel meets: the gravel flag and, as junction asphalt, no road space.
+pub(super) fn gravel_junction_color() -> Color {
+    Color::from_rgba(f32::from(GRAVEL_BIT) / 255.0, 0.0, 0.0, 0.0)
 }
 
 pub(super) fn curb_color() -> Color {

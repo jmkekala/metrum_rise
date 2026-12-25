@@ -12692,9 +12692,9 @@ fork's base, kept as dated history.
 
 #### Gravel roads (ROAD-148)
 
-Status: rounds G1 (the rule and the save, format 148) and G2 (the road lies level) are built on
-their branch, not landed. The road still wears a street's asphalt and paving: the look and the menu
-button are round G3; until then the Roads menu skips the type and Road Properties offers it.
+Status: rounds G1 (the rule and the save, format 148), G2 (the road lies level) and G3 (the look
+and the Roads menu's button) are built on their branch, not landed. Open: which of the two looks of
+the outer edge stays (below); the other then goes.
 
 - **One built-in type**, `builtin:gravel` "Gravel Road": one lane each way, sidewalks of 2.0 m on
   both sides (11 m, as the 2-Lane Road, so paving it later moves no lot line), 40 km/h, no street
@@ -12723,6 +12723,23 @@ button are round G3; until then the Roads menu skips the type and Road Propertie
   the walking room at the gravel arm's mouth (`sector_level`, `ring_level` in `roadbed/`). There is
   no ramp and no layout rule of its own. A gravel road that becomes a street, a deck or a tunnel at
   a node of two roads gets a node piece with the same face, never a pass-through.
+- **Drawing** (round G3, `emit_gravel_span`, `emit_gravel_node` in `standard_surface/top_surface.rs`;
+  `fr_gravel` in `road_surface_finnish.gdshaderinc`). Carriageway, kerb and walkway bands of a
+  gravel span, and of a node piece where every car arm is gravel, go to the road layer: one
+  surface, one material, no new draw call and fewer than a street has (its kerb, walkway and step
+  layers get nothing). Bit 6 of the vertex colour's red marks gravel. `CUSTOM0`, zebra paint's
+  slot, which gravel never carries, holds the metres to the junctions at the span's two ends,
+  zero, and the metres in from the outer edge. The shader reads the asphalt's two texture samples
+  at gravel's scales and no other. Everything but the wheel tracks lies in world space, so spans
+  and junctions meet without a seam; the tracks are faint, two on each lane, mirrored about the
+  centreline and faded out over the last 9 m before a junction. At a junction with a paved arm
+  the node piece stays asphalt and pavement, and the gravel begins at its own arm's mouth. A
+  bridge deck and a tunnel floor draw paved. `O(1)` a triangle at mesh time, `O(degree)` a node.
+- **The outer edge** has two looks until one is chosen, by the shader's `FR_GRAVEL_THINS`: A
+  (false) is plain gravel to the edge; B (true, the default) is full gravel to 1.3 m outside the
+  lanes and thins raggedly into grass over the last `FR_GRAVEL_THIN_M`, 0.7 m. The terrain ends at
+  the road's edge, so B's grass is the road shader's own colour, near the bank's and without its
+  blades.
 - **Walkers' height.** `Lane::walk_level` holds the walkway's level, set when the lane is built, in
   the record's padding (112 bytes, as before); drawing a walker reads only its lane. A gravel
   lane that ends under a raised corner has a point 1 cm on each side of the corner's face
@@ -12741,7 +12758,12 @@ button are round G3; until then the Roads menu skips the type and Road Propertie
   (`zebra_gravel`) and removes an existing one. Walkers cross where they do on a street.
 - **Routes** compare time at the speed limit: gravel at 40 km/h beats a 50 km/h street only when
   more than 20 % shorter.
-- **Tests:** `core/tests/road_gravel.rs` (gravel against the same section paved, on ground a kerb
+- **The menu.** The Gravel Road's tile stands after the other built-ins, one gravel surface under
+  its two lane arrows, with the name, speed and cost every type's card shows. The Roads palette's
+  ten digits were all taken, so it has no number key and the other tiles keep theirs.
+- **Tests:** `top_surface.rs` (a gravel T is the road layer alone, flagged, with its metres; one
+  paved arm makes the junction asphalt); `godot/tests/road_types_test.gd` (the tile, its card, the
+  road it draws, the row at 1280 x 720). `core/tests/road_gravel.rs` (gravel against the same section paved, on ground a kerb
   step higher: graph, lanes, walking lanes, parcels, buildings and routes equal; the in-place
   change; the refusals). `roadbed/node/tests/gravel.rs` (no face along a span or in an all-gravel
   junction; the mixed corner's faces, watertight). `core/tests/road_gravel_level.rs` (walkers within

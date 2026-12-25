@@ -154,14 +154,64 @@ void fr_zebra_paint(vec4 crossing, vec2 world_xz, float lane_width, float aa, ve
 	micro_slope *= 1.0 - 0.35 * film;
 }
 
-// age, wetness and grass in 0..1; half_width is half the carriageway, centred on road_m.y = 0,
+// The outer edge of a gravel road, for the choice between the two looks (`ROAD-148`): false is
+// plain gravel from edge to edge, true thins it into the bank's grass.
+const bool FR_GRAVEL_THINS = true;
+// The outermost metres that thin: a 2.0 m walking room keeps full gravel 1.3 m outside the lanes.
+const float FR_GRAVEL_THIN_M = 0.7;
+
+// A gravel road (`ROAD-148`), one surface from edge to edge: loose crushed rock packed in faint
+// wheel tracks along the lanes, no line and no change towards the walking room. Everything but the
+// tracks lies in world space, so stretches and junctions meet without a seam; the tracks are
+// mirrored about the centreline, so a stretch drawn the other way continues them, and fade before
+// a junction. `surface` is the vertex slot gravel uses instead of zebra paint: metres to the
+// junctions at the stretch's two ends, zero, metres in from the outer edge. `d` and `fine` are the
+// two detail reads the caller has made; none here.
+void fr_gravel(vec4 d, vec4 fine, vec2 world_xz, bool road_space, float l, float lane_width,
+		float mottle, float aa, vec4 surface, out vec3 albedo, out float roughness,
+		out float height_m, out vec2 micro_slope, out float water) {
+	float broad = fr_noise2(world_xz * 0.045 + 31.0);
+	float wander = fr_noise2(world_xz * 0.12 + 53.0) - 0.5;
+	// Pebbles of a few centimetres, faded to their mean before they are finer than a pixel; the
+	// lattice wraps so its hash keeps its precision far from the map's middle.
+	vec2 wrapped = mod(world_xz, 256.0);
+	float pebble = mix(0.5, fr_noise2(wrapped * 23.0 + 3.0), 1.0 - smoothstep(0.008, 0.025, aa));
+	float track = abs(abs(abs(l) - lane_width * 0.5 + wander * 0.35) - 0.80);
+	float rut = road_space ? 1.0 - smoothstep(0.12, 0.62, track + (mottle - 0.5) * 0.25) : 0.0;
+	rut *= smoothstep(1.0, 9.0, min(surface.x, surface.y)) * (0.55 + 0.45 * broad);
+	float loose = 1.0 - 0.6 * rut;
+	float level = 0.210 + 0.05 * (mottle - 0.5) + 0.05 * (broad - 0.5) - 0.018 * rut;
+	float stones = ((d.r - 0.34) * 1.9 + (pebble - 0.5) * 0.55) * loose + (fine.r - 0.34) * 0.9;
+	albedo = level * (1.0 + stones) * mix(vec3(1.15, 1.0, 0.78), vec3(1.10, 1.0, 0.84), broad);
+	roughness = 0.96 - 0.08 * rut;
+	height_m = 0.012 * (mottle - 0.5) - 0.014 * rut + 0.002 * (fine.a - 0.3) * loose;
+	micro_slope = (d.gb - 0.5) * (0.3 + 0.5 * loose) + (fine.gb - 0.5) * 0.15;
+	water = rut * smoothstep(0.5, 0.8, mottle);
+	if (FR_GRAVEL_THINS) {
+		// Clumps of about half a metre, tufts of a hand's width and the pebbles between them decide
+		// where the grass has come in, so the gravel ends in flecks and not along a line.
+		float tufts = mix(0.5, fr_noise2(wrapped * 7.0 + 11.0), 1.0 - smoothstep(0.03, 0.09, aa));
+		float ragged = fr_noise2(world_xz * 1.7 + 5.0) * 0.35 + tufts * 0.35 + pebble * 0.30;
+		float cover = surface.w / FR_GRAVEL_THIN_M;
+		float grass = 1.0 - smoothstep(-0.07, 0.07 + aa, cover - ragged);
+		// The bank's mean colour under the noon sun, mottled as its turf is.
+		vec3 turf = vec3(0.110, 0.166, 0.021) * (1.0 + (tufts - 0.5) * 0.6 + (pebble - 0.5) * 0.5 + (d.r - 0.34) * 0.8);
+		albedo = mix(albedo, turf, grass);
+		roughness = mix(roughness, 1.0, grass);
+		micro_slope *= 1.0 - 0.6 * grass;
+		water *= 1.0 - grass;
+	}
+}
+
+// age and wetness in 0..1; half_width is half the carriageway, centred on road_m.y = 0,
 // parking lanes and a median included. lane_l is the lateral position across the traffic lanes
 // from their left edge, parking lanes and a median left out, so wheel paths follow the lanes.
 // traffic in 0..1 scales the studded-tyre ruts: none on residential streets.
 // height_m is optical relief for fr_relief_normal, not geometry.
+// gravel draws fr_gravel instead, and crossing is then that surface's own slot.
 void fr_surface_painted(sampler2D detail_map, vec2 world_xz, vec2 road_m, bool road_space,
 		float half_width, float lane_l, float lane_width, float traffic, float age, float wetness,
-		bool gravel, float grass,
+		bool gravel,
 		float footprint_m, vec4 crossing, out vec3 albedo, out float roughness, out float height_m,
 		out vec2 micro_slope, out float water) {
 	float s = road_m.x;
@@ -169,18 +219,17 @@ void fr_surface_painted(sampler2D detail_map, vec2 world_xz, vec2 road_m, bool r
 	float a = clamp(age, 0.0, 1.0);
 	float w = clamp(wetness, 0.0, 1.0);
 	float along = road_space ? 1.0 : 0.0;
-	vec4 d = texture(detail_map, world_xz / (gravel ? 2.0 : 0.8));
+	vec4 d = texture(detail_map, world_xz / (gravel ? 1.0 : 0.8));
 	// Asphalt: the same aggregate at three times the size reads as ravelled patches of coarse
 	// stone, which survive mipmapping and a low render scale where the fine grain blurs out.
-	vec4 fine = texture(detail_map, (world_xz + vec2(5.3, 2.1)) / (gravel ? 0.31 : 2.6));
+	vec4 fine = texture(detail_map, (world_xz + vec2(5.3, 2.1)) / (gravel ? 3.3 : 2.6));
 	float macro = fr_noise(s * 0.17 + l * 0.63 + 48.0) * 0.6 + fr_noise(s * 0.41 - l * 0.9 + 17.0) * 0.4;
 	float aa = max(0.002, min(footprint_m * 0.5, 0.10));
-	float wander = (fr_noise(s * 0.095 + 71.0) - 0.5) * 0.42 + (fr_noise(s * 0.37 + 27.0) - 0.5) * 0.10;
-	float lc = gravel ? l - wander : mod(lane_l, lane_width) - lane_width * 0.5;
+	float lc = mod(lane_l, lane_width) - lane_width * 0.5;
 	float tw = 0.23 + 0.10 * fr_noise(s * 0.24 + 2.0);
 	// Wheel paths sit about 0.9 m either side of a lane centre. Only busy roads (traffic) show
 	// them: studded tyres rut and polish them. A residential street wears evenly.
-	float rut = along * (gravel ? 1.0 : traffic)
+	float rut = along * traffic
 		* (1.0 - smoothstep(tw, tw + 0.24, abs(abs(lc) - (0.88 + 0.045 * fr_noise(s * 0.19)))));
 	// Blotches from uneven binder, moisture and wear at about 1.8 and 6 m, anchored in the world;
 	// the coarse grain from `fine` carries the smaller scale.
@@ -192,24 +241,10 @@ void fr_surface_painted(sampler2D detail_map, vec2 world_xz, vec2 road_m, bool r
 	float h1 = fr_hash(cell + 53.0);
 	float h2 = fr_hash(cell + 93.0);
 	if (gravel) {
-		float loose = clamp(0.40 + 0.44 * (1.0 - rut) + 0.16 * smoothstep(half_width - 1.0, half_width, abs(l)), 0.0, 1.0);
-		float dust = 0.21 + 0.055 * macro + 0.055 * (fine.r - 0.35);
-		float base = dust + (d.r - 0.34) * (0.34 * loose + 0.07) - rut * (0.025 + 0.025 * macro);
-		float tint = fr_noise(s * 0.029 + 8.0) * 0.65 + macro * 0.35;
-		albedo = base * vec3(1.04 + 0.13 * tint, 1.00 + 0.015 * tint, 0.91 - 0.075 * tint);
-		float pit_l = (h2 > 0.5 ? 0.88 : -0.88) + wander;
-		vec2 q = vec2((local_s - (2.0 + h0 * 6.0)) / (0.30 + h1 * 0.62), (l - pit_l) / (0.24 + h0 * 0.19));
-		float pothole = along * (1.0 - smoothstep(0.28, 1.0, dot(q, q) + (fr_noise(s * 6.0 + l * 9.0) - 0.5) * 0.19)) * smoothstep(0.18, 0.30, h1);
-		height_m = -0.033 * abs(l) * along - (0.017 + 0.018 * macro) * rut - 0.070 * pothole + 0.009 * (d.a - 0.3) * loose;
-		height_m += 0.003 * sin(s * 9.8 + fr_noise(s * 0.3)) * smoothstep(0.55, 0.75, macro) * (1.0 - rut) * along;
-		albedo *= 1.0 - 0.18 * pothole;
-		float ridge = along * (1.0 - smoothstep(0.18, 0.45, abs(l - wander)));
-		albedo = mix(albedo, vec3(0.075, 0.105, 0.027), ridge * grass * smoothstep(0.36, 0.58, macro));
-		roughness = 0.95 - 0.15 * rut;
-		vec2 pool = vec2((local_s - (3.0 + h2 * 5.0)) / (0.35 + h0 * 0.9), (l + pit_l) / (0.19 + h1 * 0.16));
-		float pools = along * (1.0 - smoothstep(0.35, 1.0, dot(pool, pool) + (fr_noise(s * 5.0 + l * 8.0) - 0.5) * 0.14)) * 0.85;
-		water = w * max(pothole, pools);
-		micro_slope = (d.gb - 0.5) * 2.0 * (0.30 + loose * 0.60) + (fine.gb - 0.5) * 0.13;
+		fr_gravel(d, fine, world_xz, road_space, l, lane_width, mottle, aa, crossing,
+			albedo, roughness, height_m, micro_slope, water);
+		water *= w;
+		edge = 0.0;
 	} else {
 		// Utility trenches and resurfacing leave long machine-cut patches: bands across the
 		// whole road or one lane, and strips along it. One candidate of each per cell along the
@@ -301,17 +336,6 @@ void fr_surface_painted(sampler2D detail_map, vec2 world_xz, vec2 road_m, bool r
 	roughness = mix(roughness, gravel ? 0.40 : 0.31, w * 0.65);
 	roughness = mix(roughness, 0.085, water);
 	micro_slope *= 1.0 - 0.95 * water;
-}
-
-// Non-crossing callers retain the same surface contract; the zero mask removes paint work.
-void fr_surface(sampler2D detail_map, vec2 world_xz, vec2 road_m, bool road_space,
-		float lanes, float lane_width, float traffic, float age, float wetness, bool gravel, float grass,
-		float footprint_m, out vec3 albedo, out float roughness, out float height_m,
-		out vec2 micro_slope, out float water) {
-	float half_width = lanes * lane_width * 0.5;
-	fr_surface_painted(detail_map, world_xz, road_m, road_space, half_width, road_m.y + half_width,
-		lane_width, traffic, age,
-		wetness, gravel, grass, footprint_m, vec4(0.0), albedo, roughness, height_m, micro_slope, water);
 }
 
 // Tangent-space normal (x along road_m.x, y along road_m.y) from the relief height and micro

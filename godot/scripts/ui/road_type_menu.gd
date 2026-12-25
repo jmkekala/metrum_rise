@@ -54,7 +54,7 @@ var _builder: Button
 
 func _init() -> void:
 	add_theme_constant_override("separation", 10)
-	_grid.columns = 5
+	_grid.columns = 6
 	_grid.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_grid.add_theme_constant_override("h_separation", 6)
 	_grid.add_theme_constant_override("v_separation", 6)
@@ -92,9 +92,6 @@ func refresh() -> void:
 			custom_ids.append(id)
 			popup.add_radio_check_item(String(type.get("name", id)), custom_ids.size())
 			popup.set_item_tooltip(popup.item_count - 1, tooltip(type))
-			continue
-		# The gravel road gets its button with its looks (`ROAD-148` round G3).
-		if bool(type.get("gravel", false)):
 			continue
 		var button := HudIcons.road_tile(type, tooltip(type))
 		set_card(button, type)
@@ -153,9 +150,13 @@ func pick(id: String) -> void:
 		custom_menu.get_popup().id_pressed.emit(custom_ids.find(id) + 1)
 
 ## The row's tiles in order, for number keys: built-in types, "New custom road", custom roads.
+## The Roads palette's ten digits were all taken when the Gravel Road came (`ROAD-148`), so its
+## tile has none and every other tile keeps its digit.
 func number_tiles() -> Array[Button]:
 	var tiles: Array[Button] = []
-	tiles.assign(_buttons.values())
+	for id: String in _buttons:
+		if not bool(_types[id].get("gravel", false)):
+			tiles.append(_buttons[id])
 	tiles.append(_builder)
 	tiles.append(custom_menu)
 	return tiles

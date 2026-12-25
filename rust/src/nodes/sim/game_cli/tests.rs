@@ -503,6 +503,18 @@ fn a_street_operation_joins_the_scenes_roads_and_gives_land() {
     assert_eq!(built.stage[1]["lines"], 1, "{}", built.stage[1]);
     let one_point = r#"{"v": 1, "ops": [{"op": "street", "points": [[0, 0]]}]}"#;
     assert!(SceneSpec::parse(one_point).is_err());
+    // `ROAD-148`: a built-in road type by its id, one lane each way.
+    let typed = |id: &str| {
+        SceneSpec::parse(&format!(
+            r#"{{"v": 1, "streets": [{{"points": [[-120, 0], [120, 0]]}}], "packs": ["test"],
+            "ops": [{{"op": "street", "points": [[0, 0], [0, 150]], "type": "{id}"}}]}}"#
+        ))
+    };
+    let built = build(&typed("builtin:gravel").unwrap(), &dir, &entries).unwrap();
+    let graph = &built.core.region_graph;
+    let gravel = (0..graph.edge_count()).filter(|&edge| graph.edge(edge).gravel).count();
+    assert_eq!(gravel, 1, "the street of the named type alone");
+    assert!(typed("builtin:road_4l").is_err() && typed("gravel").is_err());
 }
 
 // `ECON-74` round CH-V1: a scene puts an explicit building beside its street, or says why not; only

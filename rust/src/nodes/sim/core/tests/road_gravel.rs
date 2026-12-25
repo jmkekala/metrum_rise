@@ -20,7 +20,7 @@ use crate::simulation::network::road_edit::RoadProfile;
 use crate::simulation::network::road_types::{BUILTIN_ROAD_TYPES, RoadAttributes, RoadType};
 use crate::simulation::network::roadbed::{EdgeEnd, ground_seat_m};
 use crate::simulation::network::types::TransitFlags;
-use godot::prelude::{Vector2, Vector4};
+use godot::prelude::Vector2;
 
 const MEDIAN: RoadMedian = RoadMedian {
     style: MedianStyle::Painted,
@@ -247,9 +247,10 @@ fn a_gravel_road_is_its_street_but_for_flag_cost_and_paint() {
         let paint = (mesh.marking_vertices.iter())
             .filter(|v| west_of_paved(v.x))
             .count();
-        // A vertex under a zebra holds its crossing's frame, any other zeros.
+        // A vertex under a zebra holds its crossing's frame, its age and one third; a gravel
+        // surface's metres have a zero there.
         let zebra = (mesh.road_vertices.iter().zip(&mesh.road_crossings))
-            .filter(|(v, frame)| west_of_paved(v.x) && **frame != Vector4::ZERO)
+            .filter(|(v, frame)| west_of_paved(v.x) && frame.z > 0.0)
             .count();
         let kinds: Vec<String> = (mesh.road_signs.iter())
             .filter(|sign| west_of_paved(sign.position.x))

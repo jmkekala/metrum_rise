@@ -3,7 +3,8 @@ render_mode cull_back, depth_draw_opaque;
 
 // Carriageway asphalt (`ROAD-56`). Road stretches carry road-space UVs and a packed road
 // description in COLOR (road_space_color in rust/src/simulation/network/render/road/mod.rs);
-// junction asphalt carries world UVs and a zero COLOR.
+// junction asphalt carries world UVs and a zero COLOR. Red's bit 6 marks a gravel road, carriageway
+// and walking room alike, and a junction where only gravel meets (`ROAD-148`).
 
 #include "res://scripts/shaders/ground_paving.gdshaderinc"
 #include "res://scripts/shaders/weather_clouds.gdshaderinc"
@@ -18,7 +19,8 @@ const float PARKING_LANE_WIDTH_M = 2.5;
 varying vec3 world_pos;
 // Sample cloud transmission once per fragment for both direct-light terms.
 varying float cloud_sun;
-// CUSTOM0 is zero on ordinary asphalt; crossings carry metres across/along, age+1, kerb distance.
+// CUSTOM0 is zero on ordinary asphalt; crossings carry metres across/along, age+1, kerb distance;
+// gravel, never painted, its surface's own metres (fr_gravel).
 varying vec4 crossing;
 
 void vertex() {
@@ -42,6 +44,7 @@ void fragment() {
 	float park_right = mod(floor(red / 16.0), 2.0);
 	float median_m = floor(green / 8.0) * 0.5;
 	float lanes = fwd + bkw;
+	bool gravel = mod(floor(red / 64.0), 2.0) > 0.5;
 	bool lane_space = road.a >= 127.5 && lanes > 0.5;
 	// Lanes, median and parking lanes fill the carriageway, centred on the road-space centreline.
 	float half_width = lane_space
@@ -63,7 +66,7 @@ void fragment() {
 	float water;
 	fr_surface_painted(detail_texture, world_pos.xz, road_m, lane_space, half_width,
 		lane_space ? lane_l : road_m.y + half_width, lane_width_m,
-		traffic, age, wetness, false, 0.0, length(fwidth(road_m)), crossing,
+		traffic, age, wetness, gravel, length(fwidth(road_m)), crossing,
 		albedo, roughness, height_m, micro_slope, water);
 	vec3 relief = fr_relief_normal(road_m, height_m, micro_slope, water);
 
