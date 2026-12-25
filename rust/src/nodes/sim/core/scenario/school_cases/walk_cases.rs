@@ -383,6 +383,13 @@ fn a_town_saved_while_its_pupils_walk_continues_identically() {
     assert_growth_continues_after_reload_into(GrowthScenario { core, departures: 0 }, town);
 }
 
+// The numbers of pupils, and those of staff, of adults with a job and of schooled adults without
+// (`ECON-79`), are their recounts.
+fn assert_counts_match_recount(core: &SimCore) {
+    assert_pupils_match_recount(core);
+    assert_worker_counts_match_assignments(&core.agents, &core.allocator, &core.households);
+}
+
 // At eleven, pupils in their schools: the end of a place takes its pupil home as the end of a job
 // takes a worker, whatever ended it, and the town goes on from a save as it runs.
 #[test]
@@ -435,7 +442,7 @@ fn whatever_ends_a_place_takes_its_pupil_home() {
     // The last building took the home's index.
     let resolve = |school: usize| if school == last { home } else { school };
     let (first, second) = (resolve(first), resolve(second));
-    assert_pupils_match_recount(&core);
+    assert_counts_match_recount(&core);
 
     // The school itself, with those in it and one on its way.
     let mut pupils: Vec<_> =
@@ -446,7 +453,7 @@ fn whatever_ends_a_place_takes_its_pupil_home() {
     let last = core.allocator.buildings.len();
     let first = if first == last { second } else { first };
     assert_eq!(core.allocator.buildings[first].asset_id, SMALL);
-    assert_pupils_match_recount(&core);
+    assert_counts_match_recount(&core);
     run_to_hour(&mut core, day, 23);
     for pupil in pupils {
         let i = core.agents.resolve_agent(pupil).unwrap();
@@ -465,7 +472,7 @@ fn whatever_ends_a_place_takes_its_pupil_home() {
     run_to_hour(&mut core, day + 1, 11);
     assert!(!at_school(&core, first).is_empty());
     assert!(core.bulldoze_building(first));
-    assert_pupils_match_recount(&core);
+    assert_counts_match_recount(&core);
     assert_growth_continues_after_reload_into(GrowthScenario { core, departures: 0 }, town);
 }
 
@@ -488,7 +495,7 @@ fn the_undo_of_a_demolished_school_returns_the_pupils_inside() {
         core.step_frame(FRAME_DT_S);
     }
     assert!(core.undo_action_internal());
-    assert_pupils_match_recount(&core);
+    assert_counts_match_recount(&core);
     for &pupil in &there {
         let i = core.agents.resolve_agent(pupil).unwrap();
         assert!(core.agents.school_building[i] == second && inside(&core, i, second));

@@ -321,26 +321,47 @@ fn reassign_worker(
     agents.assign_work_building(agent_idx, work_building, job_lock_days);
     agents.job_level[agent_idx] = level as u8;
     let is_employed = employed(agents);
-    if was_employed != is_employed
-        && let Some(household) = households.get_mut(agents.household_id[agent_idx])
-    {
-        household.employed_adults = if is_employed {
-            household.employed_adults.saturating_add(1)
+    if was_employed != is_employed {
+        count_employment(households, agents, agent_idx, is_employed);
+    }
+}
+
+// Moves resident `agent_idx`, who has just gained (`employed`) or lost a job, between its
+// household's employed and unemployed adults. O(1).
+fn count_employment(
+    households: &mut [Household],
+    agents: &AgentSystem,
+    agent_idx: usize,
+    employed: bool,
+) {
+    let Some(household) = households.get_mut(agents.household_id[agent_idx]) else {
+        return;
+    };
+    household.employed_adults = if employed {
+        household.employed_adults.saturating_add(1)
+    } else {
+        household.employed_adults.saturating_sub(1)
+    };
+    if let Some(schooled) = usize::from(agents.education[agent_idx]).checked_sub(1) {
+        let unemployed = &mut household.unemployed_schooled[schooled];
+        *unemployed = if employed {
+            unemployed.saturating_sub(1)
         } else {
-            household.employed_adults.saturating_sub(1)
+            unemployed.saturating_add(1)
         };
-        if let Some(schooled) = usize::from(agents.education[agent_idx]).checked_sub(1) {
-            let unemployed = &mut household.unemployed_schooled[schooled];
-            *unemployed = if is_employed {
-                unemployed.saturating_sub(1)
-            } else {
-                unemployed.saturating_add(1)
-            };
-        }
     }
 }
 
 impl HouseholdSystem {
+    /// Counts `agent_idx`, whose job goes with its workplace, out of its household's employed
+    /// adults (`ECON-79`): the removal takes the workplace's own counts along and clears the
+    /// assignment. Call it once, while the resident still holds the job. O(1).
+    pub(crate) fn count_job_lost(&mut self, agent_idx: usize, agents: &AgentSystem) {
+        if age_group_can_work(agents.age_group[agent_idx]) {
+            count_employment(&mut self.households, agents, agent_idx, false);
+        }
+    }
+
     #[cfg(test)]
     pub(super) fn assign_agent_workplaces(
         &mut self,

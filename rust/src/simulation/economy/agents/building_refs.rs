@@ -512,6 +512,9 @@ impl AgentSystem {
             {
                 households.unhouse_arrival_carrier(i, self, allocator, day);
             }
+            if self.agents.work_building[i] == building_id {
+                households.count_job_lost(i, self);
+            }
         }
         self.evict_referencing(building_id, referencing);
     }
@@ -749,6 +752,7 @@ impl AgentSystem {
 
             self.leave_removed_school(agent_idx, building_id);
             if self.agents.work_building[agent_idx] == building_id {
+                households.count_job_lost(agent_idx, self);
                 self.agents.work_building[agent_idx] = usize::MAX;
                 self.agents.job_level[agent_idx] = 0;
                 self.agents.job_lock_until_day[agent_idx] = 0;
