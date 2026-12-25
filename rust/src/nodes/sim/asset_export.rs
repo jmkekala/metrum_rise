@@ -7,11 +7,13 @@
 
 use crate::assets::asset::{
     AnchorType, GraveLines, LotEdge, Passage, PlacementMode, SiteSurfaceMaterial, YardHedgeKind,
+    cemetery_rule, is_hearse_bay,
     YardPlantKind,
 };
 use crate::assets::pack::toml_string;
 use crate::assets::{AssetManifest, PackManifest};
 use crate::debug_log;
+use crate::simulation::economy::graveyards::CEMETERY_SERVICE_CLASS;
 use crate::simulation::economy::definitions::{
     EconomyProfileRuntimeKind, load_runtime_economy_catalog,
 };
@@ -628,9 +630,9 @@ fn non_none_service_class(value: &Option<String>) -> Option<&str> {
 fn validate_service_class(service_class: &str) -> Result<(), String> {
     match service_class.trim() {
         "police" | "fire" | "healthcare" | "education" | "power" | "water" | "waste"
-        | "transit" | "parks" | "government" => Ok(()),
+        | "transit" | "parks" | "government" | "cemetery" => Ok(()),
         other => Err(format!(
-            "unsupported service_class '{}'; expected one of police, fire, healthcare, education, power, water, waste, transit, parks, government",
+            "unsupported service_class '{}'; expected one of police, fire, healthcare, education, power, water, waste, transit, parks, government, cemetery",
             other
         )),
     }
@@ -775,6 +777,26 @@ fn validate_field_profile_matches_resource(
     Ok(())
 }
 
+// The cemetery's rule (`ECON-74`, `cemetery_rule`) on an explicit building. O(catalog + anchors).
+fn validate_cemetery(
+    params: &ExportParams,
+    service_class: Option<&str>,
+    economy_profile: Option<&str>,
+) -> Result<(), String> {
+    let profile = match economy_profile {
+        Some(id) => (load_runtime_economy_catalog()?.profile_for_id(id))
+            .filter(|profile| profile.runtime_supported)
+            .map(|profile| (profile.kind, profile.worker_capacity)),
+        None => None,
+    };
+    let bay = (params.anchors.iter()).any(|a| {
+        a.anchor_type == anchor_type_key(AnchorType::LoadingBay)
+            && is_hearse_bay(AnchorType::LoadingBay, a.vehicle_class.as_deref())
+    });
+    cemetery_rule(service_class, profile, !params.grave_beds.is_empty(), bay)
+        .map_err(|fault| fault.message().to_owned())
+}
+
 fn validate_building_export_contract(params: &ExportParams) -> Result<(), String> {
     let placement_mode = parse_placement_mode(&params.placement_mode)?;
     let service_class = non_none_service_class(&params.service_class);
@@ -886,6 +908,7 @@ fn validate_building_export_contract(params: &ExportParams) -> Result<(), String
             {
                 return Err("explicit buildings must not export zone_type or density".to_owned());
             }
+            validate_cemetery(params, service_class, economy_profile)?;
             if params.private_business == Some(true) {
                 // The manifest's own validation refuses the key beside an extractor, a field, a
                 // service class or an upgrade family.
@@ -904,6 +927,7 @@ fn validate_building_export_contract(params: &ExportParams) -> Result<(), String
                 && extractor_resource.is_none()
                 && field_resource.is_none()
                 && !service_class.is_some_and(is_utility_service_class)
+                && service_class != Some(CEMETERY_SERVICE_CLASS)
             {
                 return Err(
                     "economy_profile requires an extractor, farm, placed industry or utility building contract"

@@ -32,7 +32,7 @@ pub use grave_row::{
     GRAVE_BEDS_MAX, GRAVE_WALK_M, GRAVES_A_ROW, GRAVES_MAX, GraveBed, GraveKind, GraveLines,
     GraveRow, PropGraveRow, grave_count, grave_props, plan_grave_rows, shown_rows,
 };
-pub(crate) use grave_row::bed_cell;
+pub(crate) use grave_row::{CemeteryFault, bed_cell, cemetery_rule, is_hearse_bay};
 pub use line::{GateHand, LineCutout, LineFamily, LineGate, LineRole, PropLine, family_issues, family_of};
 pub use doors::{DOOR_WALL_TOLERANCE_M, LoadingDoor, MAIN_ENTRANCE, wall_distance};
 pub use model::{

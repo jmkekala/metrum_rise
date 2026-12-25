@@ -40,6 +40,9 @@ func build(with_categories: bool) -> void:
 	palette.add_child(asset_panel)
 
 static func class_icon(class_id: String) -> String:
+	# The cemetery has no icon of its own: the parks' tree stands for its grounds.
+	if class_id == "cemetery":
+		return "parks"
 	return class_id if class_id in ["parking", "power", "water", "waste", "sewage",
 		"police", "fire", "healthcare", "education", "transit", "parks", "government", "field", "extractor", "industry"] else "asset"
 

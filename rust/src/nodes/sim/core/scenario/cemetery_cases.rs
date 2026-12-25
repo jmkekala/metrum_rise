@@ -57,6 +57,14 @@ type = "entrance"
 name = "main"
 position = [0, 0, 7.1]
 forward = [0, 0, 1]
+
+[[anchors]]
+type = "loading_bay"
+position = [10, 0, 6]
+forward = [-1, 0, 0]
+width_m = 3
+length_m = 8
+vehicle_class = "freight"
 "#
     )
     .parse()

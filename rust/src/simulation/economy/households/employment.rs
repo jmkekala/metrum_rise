@@ -2594,6 +2594,8 @@ mod tests {
                 "clinic_small",
                 "service_station",
                 "home_goods_store",
+                "churchyard_basic",
+                "cemetery_large",
             ],
             "an office sells to businesses, not to households"
         );

@@ -687,7 +687,7 @@ fn the_visits_flag_compiles_onto_the_services_and_the_home_classes_rates() {
 }
 
 // `ECON-74`: a cemetery hires and uses electricity, no more; one that buys, sells, serves a
-// utility or has no job fails the load. None is shipped.
+// utility or has no job fails the load. Two are shipped.
 #[test]
 fn a_cemetery_has_jobs_and_no_goods() {
     use super::EconomyProfileRuntimeKind::Cemetery;
@@ -699,7 +699,16 @@ fn a_cemetery_has_jobs_and_no_goods() {
     assert_eq!(churchyard.average_daily_wage(), 90.0);
     assert_eq!(churchyard.electricity_demand_kwh_per_day(1.0, 1.0, 0), 10.0);
     let shipped = super::load_runtime_economy_catalog().unwrap();
-    assert!(shipped.all_profiles().iter().all(|profile| profile.kind != Cemetery));
+    let cemeteries: Vec<_> = (shipped.all_profiles().iter())
+        .filter(|profile| profile.kind == Cemetery)
+        .map(|profile| {
+            assert!(profile.runtime_supported);
+            assert_eq!(profile.average_daily_wage(), 90.0);
+            let kwh = profile.electricity_demand_kwh_per_day(1.0, 1.0, 0);
+            (profile.id.as_str(), profile.worker_capacity, kwh)
+        })
+        .collect();
+    assert_eq!(cemeteries, [("churchyard_basic", 5, 10.0), ("cemetery_large", 18, 20.0)]);
     for bad in [
         source.replace("kind = \"cemetery\"\nworker_capacity = 5", "kind = \"cemetery\""),
         format!("{source}\n[[profiles.inputs]]\nresource = \"machinery\"\nunits_per_day = 1.0\n"),

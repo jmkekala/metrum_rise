@@ -1567,6 +1567,11 @@ variants = ["mixed_granite"]  # colour variants, the default first
 A prop is a line piece, a yard prop or a grave row, one of them. `metrum-asset check` on it reads
 the block, LOD0's bounds against `bounding_size_m`, and that the model stays inside its cell.
 
+A cemetery is the building class `cemetery` ("Cemetery" among the service subtypes, profile
+`churchyard_basic` by default). It goes with a profile of the kind `cemetery` and needs a grave bed
+and a freight loading bay for its hearses; the export, `metrum-asset check` and placement refuse
+anything else (`ECON-74`, [economy.md](economy.md#cemeteries-econ-74)).
+
 The building, a placed one (`placement_mode = "explicit"`), states up to 16 beds:
 
 ```toml

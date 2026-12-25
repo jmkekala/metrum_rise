@@ -152,6 +152,8 @@ pub(crate) enum ExplicitServicePlacementRejection {
     NotIndustryBuilding,
     /// The selected utility asset references an unsupported or missing runtime profile.
     UtilityProfileUnavailable,
+    /// The selected asset breaks the cemetery's rule (`ECON-74`).
+    Cemetery(crate::assets::asset::CemeteryFault),
     /// The selected extractor asset references an unsupported or mismatched runtime profile.
     ExtractorProfileUnavailable,
     /// The selected field asset references an unsupported or mismatched runtime profile.

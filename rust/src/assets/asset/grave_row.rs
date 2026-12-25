@@ -13,9 +13,12 @@
 //! [`GRAVE_WALK_M`], and so on. In a line the cells of the row model stand side by side, centred
 //! on the bed, or from both sides of a service way that crosses every line at the bed's middle.
 
-use super::{AssetManifest, BuildingData, FRONT_INSET_M, PlacementMode};
+use super::{AnchorType, AssetManifest, BuildingData, FRONT_INSET_M, PlacementMode};
 use super::yard_prop::{YARD_PROP_MAX_M, id_ok};
 use crate::assets::ManifestError;
+use crate::simulation::economy::definitions::EconomyProfileRuntimeKind;
+use crate::simulation::economy::graveyards::CEMETERY_SERVICE_CLASS;
+use crate::simulation::parking::validation::is_dock_class;
 use serde::{Deserialize, Serialize};
 
 /// The graves of one row model: what [`shown_rows`] counts by, so the only number a
@@ -379,6 +382,58 @@ impl AssetManifest {
     /// The prop's grave row block, if it is one.
     pub fn prop_grave_row(&self) -> Option<&PropGraveRow> {
         self.prop.as_ref()?.grave_row.as_ref()
+    }
+}
+
+/// Why a building cannot be exported or placed as a cemetery (`ECON-74`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum CemeteryFault {
+    /// The class `cemetery` without a profile of the kind `cemetery` that has workers.
+    ProfileKind,
+    /// A profile of the kind `cemetery` on another class.
+    ServiceClass,
+    /// No grave bed.
+    Bed,
+    /// No freight loading bay for the hearses.
+    FreightBay,
+}
+
+impl CemeteryFault {
+    /// The refusal in words, for the export, the asset check and placement.
+    pub(crate) fn message(self) -> &'static str {
+        match self {
+            Self::ProfileKind => "a cemetery needs an economy profile of the kind cemetery",
+            Self::ServiceClass => "a cemetery profile needs service_class cemetery",
+            Self::Bed => "a cemetery needs at least one grave bed",
+            Self::FreightBay => "a cemetery needs a freight loading bay for its hearses",
+        }
+    }
+}
+
+/// Whether an anchor of `anchor_type` and `vehicle_class` is a bay a hearse stands in. O(1).
+pub(crate) fn is_hearse_bay(anchor_type: AnchorType, vehicle_class: Option<&str>) -> bool {
+    anchor_type == AnchorType::LoadingBay && is_dock_class(vehicle_class)
+}
+
+/// The one rule of a cemetery (`ECON-74`), for the export, the asset check and placement: the
+/// class and a profile of the kind `cemetery` go together, and the building has a grave bed and a
+/// freight loading bay. `profile` is the bound profile's kind and workers. A building that is
+/// neither passes. O(1); the caller reads the anchors for the bay.
+pub(crate) fn cemetery_rule(
+    service_class: Option<&str>,
+    profile: Option<(EconomyProfileRuntimeKind, u32)>,
+    has_bed: bool,
+    has_freight_bay: bool,
+) -> Result<(), CemeteryFault> {
+    let class = service_class.is_some_and(|class| class.trim() == CEMETERY_SERVICE_CLASS);
+    let kind = profile.filter(|p| p.0 == EconomyProfileRuntimeKind::Cemetery);
+    match (class, kind) {
+        (false, None) => Ok(()),
+        (false, Some(_)) => Err(CemeteryFault::ServiceClass),
+        (true, None | Some((_, 0))) => Err(CemeteryFault::ProfileKind),
+        (true, Some(_)) if !has_bed => Err(CemeteryFault::Bed),
+        (true, Some(_)) if !has_freight_bay => Err(CemeteryFault::FreightBay),
+        (true, Some(_)) => Ok(()),
     }
 }
 

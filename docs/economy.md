@@ -1364,11 +1364,20 @@ days (rounds AE-A1 to AE-A3b); new families still come from the border.
 
 ### Cemeteries (`ECON-74`)
 
-A death takes a grave in the nearest cemetery with a free one. As built in round CH-C1; no cemetery
-is shipped yet, and no grave is drawn (`PARCEL-98` lays the rows out, none is shown).
+A death takes a grave in the nearest cemetery with a free one. As built in rounds CH-C1 and CH-X1;
+no grave is drawn yet (`PARCEL-98` lays the rows out, none is shown).
+
+Two profiles are shipped, both on the `daytime_work` schedule at wages of 80 to 100 a day:
+
+| Profile | Name | Workers | Electricity, idle + operating kWh a day |
+| --- | --- | ---: | ---: |
+| `churchyard_basic` | Church and Churchyard | 5 | 2 + 8 |
+| `cemetery_large` | Large Cemetery | 18 | 4 + 16 |
 
 - **A cemetery** is a city service the player places, with `service_class = "cemetery"` and a profile
-  of the kind `cemetery`: jobs at its wages and electricity, no inputs, outputs, sales or utility (any
+  of the kind `cemetery`, at least one grave bed and a freight loading bay for its hearses. One
+  function (`cemetery_rule`) refuses anything else at export, in `metrum-asset check` and at
+  placement (not at load, and a building already placed is left alone). Its profile gives jobs at its wages and electricity, no inputs, outputs, sales or utility (any
   of them, or no job, fails the catalog's load). The city pays it as it pays a utility: wages, water,
   sewage and electricity from the treasury, no property tax, no bankruptcy. Burials do not read its
   staff. Its jobs rank with those that serve households (`ECON-44`).

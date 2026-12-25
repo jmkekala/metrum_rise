@@ -351,7 +351,7 @@ fn leisure_town_catalog() -> Result<Arc<RuntimeEconomyCatalog>, String> {
 }
 
 /// The shipped `profiles.toml` plus `churchyard_test`, a churchyard's five jobs at 80 to 100 a day
-/// (`ECON-74`): no cemetery is shipped yet.
+/// (`ECON-74`), for the towns whose recorded days are its own and not the shipped profiles'.
 #[cfg(test)]
 pub(crate) fn churchyard_town_source() -> String {
     format!(

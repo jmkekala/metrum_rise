@@ -87,6 +87,7 @@ impl SimulationNode {
             ExplicitServicePlacementRejection::UtilityProfileUnavailable => {
                 "service building has no supported utility profile"
             }
+            ExplicitServicePlacementRejection::Cemetery(fault) => fault.message(),
             ExplicitServicePlacementRejection::ExtractorProfileUnavailable => {
                 "industry building has no supported extractor profile"
             }
@@ -149,6 +150,7 @@ impl SimulationNode {
             ExplicitServicePlacementRejection::NotIndustryBuilding => {
                 "selected asset is not an explicit industry building"
             }
+            ExplicitServicePlacementRejection::Cemetery(fault) => fault.message(),
             ExplicitServicePlacementRejection::ExtractorProfileUnavailable => {
                 "industry building has no supported extractor profile"
             }

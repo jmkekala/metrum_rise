@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! The grave rows of a placed cemetery (`PARCEL-98`) in the lot layer's store: planned as the
-//! asset editor plans them, published only as many as are shown.
+//! asset editor plans them, published only as many as are shown; and what may be placed as one.
 
 use super::*;
 use crate::assets::asset::grave_row::tests::row_toml;
@@ -253,4 +253,39 @@ fn the_yards_plants_keep_off_the_beds() {
     let manifest = manifest();
     let previewed = yard_preview::plan(&manifest_document("graves", &manifest), &manifest.mesh_parts, 1);
     assert!(previewed.len() >= 3 && previewed.iter().all(|p| !on_bed(p.x, p.z)));
+}
+
+// `ECON-74`: a cemetery is placed only with a cemetery's profile, a grave bed and a freight bay,
+// and only the cemetery class takes that profile. The preview gives the refusal placement does.
+#[test]
+fn a_cemetery_is_placed_only_whole() {
+    use crate::assets::asset::CemeteryFault::{Bed, FreightBay, ProfileKind, ServiceClass};
+    use crate::simulation::buildings::allocator::ExplicitServicePlacementRejection;
+    let whole = CHURCHYARD.replace(
+        "service_class = \"parking\"",
+        "service_class = \"cemetery\"\neconomy_profile = \"churchyard_basic\"",
+    ) + "\n[[anchors]]\ntype = \"loading_bay\"\nposition = [20, 0, 20]\nforward = [-1, 0, 0]\n\
+         width_m = 3\nlength_m = 8\nvehicle_class = \"freight\"\n";
+    let (bed, rest) = (whole.find("[[building.grave_beds]]"), whole.find("[[building.yard_planting]]"));
+    let no_bed = format!("{}{}", &whole[..bed.unwrap()], &whole[rest.unwrap()..]);
+    let cases = [
+        (whole.replace("churchyard_basic", "water_plant_basic"), Some(ProfileKind)),
+        (whole.replace("\"cemetery\"", "\"parks\""), Some(ServiceClass)),
+        (no_bed, Some(Bed)),
+        (whole.replace("\"loading_bay\"", "\"loading_door\"").replace("length_m = 8\n", ""), Some(FreightBay)),
+        (whole.clone(), None),
+    ];
+    for (source, fault) in cases {
+        let mut core = core();
+        let mut manifest: AssetManifest = source.parse().unwrap();
+        manifest.mesh_parts[0].imported_bounds = Some([[-4.0, 0.0, -2.0], [4.0, 5.0, 2.0]]);
+        core.allocator.registry.register("graves", manifest, String::new());
+        let id = "graves:building.civic.churchyard";
+        let refusal = fault.map(ExplicitServicePlacementRejection::Cemetery);
+        let preview = core.get_service_building_placement_preview_internal(id, 0.0, -35.0);
+        let said = preview.map_or_else(Some, |hover| hover.preview.rejection);
+        assert_eq!(said, refusal, "{fault:?}");
+        let placed = core.place_service_building_internal(id, 0.0, -35.0);
+        assert_eq!(placed.err(), refusal, "{fault:?}");
+    }
 }

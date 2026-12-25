@@ -792,13 +792,16 @@ forward = [0.0, 0.0, 1.0]
                 "{subtype} has no profile: {services:?}"
             );
         }
-        // Each catalogued subtype is served by a utility profile the editor would offer it.
+        // Each catalogued subtype is served by a profile the editor would offer it: a utility's,
+        // or a cemetery's (`ECON-74`).
+        assert!(services.contains(&"cemetery"), "{services:?}");
         for subtype in &services {
             let service = serde_json::json!({
                 "asset_class": "building", "placement_mode": "explicit", "service_class": subtype,
             });
             let served = catalog.all_profiles().iter().filter(|profile| {
-                profile_matches(&service, profile, &catalog) && profile.utility_service.is_some()
+                profile_matches(&service, profile, &catalog)
+                    && (profile.utility_service.is_some() || *subtype == "cemetery")
             });
             assert!(served.count() > 0, "{subtype}");
         }
