@@ -133,6 +133,8 @@ struct Store {
 
 struct StoreDay {
     cash: f32,
+    // Its stock and its goods paid for and on the way, at what they cost without the carrier.
+    goods: f64,
     revenue: f32,
     workers: u32,
     funded_jobs: u32,
@@ -141,10 +143,31 @@ struct StoreDay {
 }
 
 impl Store {
-    // Mean change of its cash a day from its open day `from` to the last.
-    fn cash_a_day(&self, from: usize) -> f32 {
+    // Mean change a day of its cash and goods from its open day `from` to the last: goods bought
+    // are no loss (`ECON-81`).
+    fn earned_a_day(&self, from: usize) -> f64 {
         let last = self.days.len() - 1;
-        (self.days[last].cash - self.days[from].cash) / (last - from) as f32
+        assert!(last > from, "open for {} days, none after day {from}", self.days.len());
+        let worth = |day: &StoreDay| f64::from(day.cash) + day.goods;
+        (worth(&self.days[last]) - worth(&self.days[from])) / (last - from) as f64
+    }
+}
+
+// What every business has bought, by parcel and generation and by resource: the price without the
+// carrier and the kilograms.
+#[derive(Default)]
+struct Purchases(BTreeMap<(u64, u32), BTreeMap<u16, [f64; 2]>>);
+
+impl EconomyObserver for Purchases {
+    fn freight_delivered(&mut self, shipment: &Shipment, allocator: &BuildingAllocator) {
+        if let ShipmentEndpoint::Building(buyer) = shipment.destination {
+            let building = &allocator.buildings[buyer];
+            let key = (building.parcel_id.raw(), building.build_generation);
+            let bought = self.0.entry(key).or_default();
+            let sum = bought.entry(shipment.resource_runtime_id).or_default();
+            sum[0] += f64::from(shipment.total_cost - shipment.freight_cost);
+            sum[1] += f64::from(shipment.amount);
+        }
     }
 }
 
@@ -207,8 +230,11 @@ fn watch(scenario: &mut GrowthScenario, days: u32, print: bool) -> Watched {
     let mut seen = Watched::default();
     let mut better_off = Vec::new();
     let mut errands = BTreeSet::new();
+    let mut purchases = Purchases::default();
+    let mut on_the_way = Vec::new();
     for _ in 0..days {
-        let record = scenario.run_days(1)[0];
+        while scenario.core.step_frame_observed(FRAME_DT_S, &mut purchases).daily_ticks == 0 {}
+        let record = scenario.record();
         let core = &scenario.core;
         let idle = idle_elsewhere(core, &mut errands);
         assert!(idle.is_empty(), "day {}: {idle:?}", record.day);
@@ -217,6 +243,8 @@ fn watch(scenario: &mut GrowthScenario, days: u32, print: bool) -> Watched {
             .job_funding
             .customers
             .visit_committed(|owner, _, _, units| *claimed.entry(owner).or_default() += units);
+        on_the_way.resize(core.allocator.buildings.len(), 0.0);
+        core.logistics.write_freight_working_capital(&mut on_the_way);
         let mut standing = BTreeMap::new();
         for (index, building) in core.allocator.buildings.iter().enumerate() {
             let Some(kind) = (profiles.iter())
@@ -230,8 +258,13 @@ fn watch(scenario: &mut GrowthScenario, days: u32, print: bool) -> Watched {
             standing.insert(key, building.is_deserted);
             if !building.is_under_construction() {
                 store.opened.get_or_insert(record.day);
+                let stock = purchases.0.get(&key).into_iter().flatten();
+                let stock = stock.map(|(&good, [price, kg])| {
+                    f64::from(building.inventory_units(good)) * price / kg
+                });
                 store.days.push(StoreDay {
                     cash: building.operating_budget,
+                    goods: on_the_way[index] + stock.sum::<f64>(),
                     revenue: building.revenue,
                     workers: building.worker_count,
                     funded_jobs: building.funded_job_capacity,
@@ -270,13 +303,14 @@ fn watch(scenario: &mut GrowthScenario, days: u32, print: bool) -> Watched {
                     continue;
                 };
                 eprintln!(
-                    "  {} open since {:?}: {} workers of {} funded jobs, {:.1} units claimed, cash {:.0}, sales {:.0}{}",
+                    "  {} open since {:?}: {} workers of {} funded jobs, {:.1} units claimed, cash {:.0}, goods {:.0}, sales {:.0}{}",
                     SERVICES[store.kind].0,
                     store.opened,
                     day.workers,
                     day.funded_jobs,
                     day.claimed,
                     day.cash,
+                    day.goods,
                     day.revenue,
                     if store.failed { ", failed" } else { "" }
                 );
@@ -321,17 +355,19 @@ fn better_homes_open_one_paying_store_of_each_of_their_services() {
         let name = SERVICES[store.kind].0;
         let day = store.days.last().expect(name);
         assert!(!store.failed && day.workers > 0, "{name}, {residents:?}");
-        assert!(store.cash_a_day(3) > 0.0, "{name} loses money, {residents:?}");
+        assert!(store.earned_a_day(3) > 0.0, "{name} loses money, {residents:?}");
     }
     assert_eq!((seen.left_level_2, seen.stay_failures), (0, 0));
 }
 
 // `ECON-70`: while the better homes fill in a day the restaurant in the pipeline holds only what one
 // contest round quotes. The rest is no customers for a second one, which the next census would
-// leave without any: today's proof wants half its volume beside the first.
+// leave without any: today's proof wants half its volume beside the first. Without that a second
+// restaurant opens here and has no customer; with goods to pay for (`ECON-81`) a town of one row
+// of homes opens only one either way, and its home goods store a day later than the others.
 #[test]
 fn a_store_in_the_pipeline_leaves_no_customers_for_a_second_one() {
-    let mut scenario = town(true, true, [1, 1, 2], 5);
+    let mut scenario = town(true, true, [2, 1, 2], 5);
     let seen = watch(&mut scenario, 2, false);
     let mut open: Vec<(usize, f64)> = (seen.stores.values())
         .filter_map(|store| Some((store.kind, store.days.last()?.claimed)))
@@ -474,10 +510,10 @@ fn better_homes_services_report() {
     let seen = watch(&mut scenario, knob("DAYS", 60), true);
     for store in seen.stores.values().filter(|store| store.days.len() > 11) {
         eprintln!(
-            "{} open since {:?}: cash a day after 10 days {:.1}",
+            "{} open since {:?}: cash and goods a day after 10 days {:.1}",
             SERVICES[store.kind].0,
             store.opened,
-            store.cash_a_day(10)
+            store.earned_a_day(10)
         );
     }
 }

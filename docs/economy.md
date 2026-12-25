@@ -840,7 +840,8 @@ started no store of the four in 60 days. The others, 60 days:
   of 6 and 5), a clinic (11), a service station (4) and a home goods store (4), all of them paying.
 
 Permanent tests: the level 1 town, the town of 333 over its first 8 days with one paying store of
-each service, and the town of 202 on the day its stores open (`ECON-70`).
+each service, and a town with 228 residents at level 2 on the day its stores open (`ECON-70`; in the
+town of 202 the restaurant's goods, `ECON-81`, leave no second one to refuse).
 `better_homes_services_report` (ignored) prints a scene day by day.
 
 A service store's active worker slots follow its own funded census activity: the share of output

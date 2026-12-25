@@ -5,7 +5,7 @@
 
 use super::balance_cases::assert_growth_continues_after_reload_into;
 use super::{GrowthScenario, commit_road, school};
-use crate::nodes::sim::core::frame::FRAME_DT_S;
+use crate::nodes::sim::core::frame::{EconomyObserver, FRAME_DT_S};
 use crate::nodes::sim::core::populated_city::envelope::MoneyCheck;
 use crate::nodes::sim::core::state::SimCore;
 use crate::simulation::buildings::allocator::ExplicitServicePlacementRejection;
@@ -784,8 +784,6 @@ struct Lives {
     // Students who turned 22 by the schooling they left with.
     graduated: u32,
     failed: u32,
-    // Phases whose school crossed half its staff on their day: either outcome is taken.
-    open: u32,
     // Ages of the students seen at the days' ends.
     student_ages: BTreeSet<i32>,
     most_students: usize,
@@ -818,9 +816,25 @@ fn residents(core: &SimCore) -> BTreeMap<u64, Resident> {
         .collect()
 }
 
+// The school of each pupil whose school day has been judged, and whether that school had half its
+// staff at that moment: the enrolled change through the day, and with them the staff it needs.
+#[derive(Default)]
+struct SchoolDays(BTreeMap<u64, (usize, bool)>);
+
+impl EconomyObserver for SchoolDays {
+    fn school_day_opened(&mut self, core: &SimCore, i: usize) {
+        let school = core.agents.school_building[i];
+        if school != usize::MAX {
+            let handle = core.agents.handles.handle(i).to_bits();
+            let day = (school, staffed_by_half(core, school));
+            assert_eq!(self.0.insert(handle, day), None, "one school day a day");
+        }
+    }
+}
+
 // Runs `days` days and follows every resident from day's end to day's end: its school day, its
-// eighteenth and its twenty-second birthday come out as the staff its school had through the day
-// says. On each day every student is a child to its household, nobody with a place works, drives
+// eighteenth and its twenty-second birthday come out as the staff its school had when its day was
+// judged says. On each day every student is a child to its household, nobody with a place works, drives
 // or shops, the counts are recounts, the residents changed by the day's born, arrived, died and
 // departed, and no money appeared.
 fn live(town: &mut GrowthScenario, days: u32) -> Lives {
@@ -829,30 +843,15 @@ fn live(town: &mut GrowthScenario, days: u32) -> Lives {
     let mut before = residents(&town.core);
     let mut brought: BTreeSet<u64> =
         before.iter().filter(|(_, is)| is.days >= 9).map(|(&handle, _)| handle).collect();
-    let schools: Vec<_> = (town.core.allocator.buildings.iter().enumerate())
-        .filter(|(_, building)| building.asset_id.starts_with("schools:"))
-        .map(|(index, building)| (index, building.asset_id.clone()))
-        .collect();
     for _ in 0..days {
         let day = town.day();
-        // For each school whether a day there counted at the hours' ends: never, always or both.
-        let mut staffed: BTreeMap<usize, BTreeSet<bool>> = BTreeMap::new();
+        let mut school_days = SchoolDays::default();
+        // Slot by slot over midnight: a whole frame would run the new day's first phases, and
+        // the residents of those would come out a day older than the day looked at.
         while town.day() == day {
-            for (school, asset) in &schools {
-                assert_eq!(&town.core.allocator.buildings[*school].asset_id, asset);
-                staffed.entry(*school).or_default().insert(staffed_by_half(&town.core, *school));
-            }
-            let hour = town.core.time.minute_of_day / 60;
-            if hour < 23 {
-                run_to_hour(&mut town.core, day, hour + 1);
-                continue;
-            }
-            // Slot by slot over midnight: a whole frame would run the new day's first phases, and
-            // the residents of those would come out a day older than the day looked at.
-            while town.day() == day {
-                let last_minute = town.core.time.minute_of_day == 24 * 60 - 1;
-                town.core.step_frame(if last_minute { FRAME_DT_S / 16.0 } else { FRAME_DT_S });
-            }
+            let last_minute = town.core.time.minute_of_day == 24 * 60 - 1;
+            let frame = if last_minute { FRAME_DT_S / 16.0 } else { FRAME_DT_S };
+            town.core.step_frame_observed(frame, &mut school_days);
         }
         let core = &town.core;
         let now = residents(core);
@@ -890,29 +889,35 @@ fn live(town: &mut GrowthScenario, days: u32) -> Lives {
                 continue;
             }
             // The one phase of `day` it has had since.
-            let counts = match staffed.get(&was.school) {
-                None => vec![0],
-                Some(seen) => seen.iter().map(|&staffed| u8::from(staffed)).collect(),
-            };
-            lives.open += u32::from(counts.len() > 1);
-            if was.school != usize::MAX {
-                *if counts == [0] { &mut lives.missed } else { &mut lives.counted } += 1;
-            }
-            let outcomes = counts.into_iter().map(|more| {
-                let days = was.days + more;
-                match (was.education, age) {
-                    (0, ..=17) => (AGE_CHILD, 0, days),
-                    (0, _) if days >= 9 && is.group == AGE_CHILD => (AGE_CHILD, 1, 0),
-                    (0, _) => (AGE_ADULT, u8::from(days >= 9), 0),
-                    (_, ..=21) => (AGE_CHILD, 1, days),
-                    _ => (AGE_ADULT, 1 + u8::from(days >= 3), 0),
+            let counts = match school_days.0.get(handle) {
+                Some(&(school, staffed)) => {
+                    assert_eq!(school, was.school, "day {day}, aged {age}");
+                    staffed
                 }
-            });
-            let found = (is.group, is.education, is.days);
-            assert!(
-                outcomes.clone().any(|outcome| outcome == found),
-                "day {day}, aged {age}: {was:?} became {is:?}, not {:?}",
-                outcomes.collect::<Vec<_>>()
+                // The end of the last elder at home made it an adult before its own day.
+                None => {
+                    assert!(
+                        was.school == usize::MAX || (age >= 18 && is.group == AGE_ADULT),
+                        "day {day}, aged {age}: {was:?} became {is:?} without a school day"
+                    );
+                    false
+                }
+            };
+            if was.school != usize::MAX {
+                *if counts { &mut lives.counted } else { &mut lives.missed } += 1;
+            }
+            let days = was.days + u8::from(counts);
+            let outcome = match (was.education, age) {
+                (0, ..=17) => (AGE_CHILD, 0, days),
+                (0, _) if days >= 9 && is.group == AGE_CHILD => (AGE_CHILD, 1, 0),
+                (0, _) => (AGE_ADULT, u8::from(days >= 9), 0),
+                (_, ..=21) => (AGE_CHILD, 1, days),
+                _ => (AGE_ADULT, 1 + u8::from(days >= 3), 0),
+            };
+            assert_eq!(
+                (is.group, is.education, is.days),
+                outcome,
+                "day {day}, aged {age}: {was:?} became {is:?}"
             );
             if was.education == 0 && age >= 18 {
                 if is.education == 1 {
@@ -982,7 +987,7 @@ fn a_school_without_half_its_staff_gives_nothing() {
     place(&mut town.core, PROFESSORS, AT[0]);
     let lives = live(&mut town, 60);
     eprintln!("UNSTAFFED_SCHOOL {lives:?} {:?}", town.record());
-    assert_eq!((lives.counted, lives.open), (0, 0));
+    assert_eq!(lives.counted, 0);
     assert!(lives.missed > 1_000 && lives.unschooled > 20);
     assert_eq!(lives.finished, lives.brought);
 }
