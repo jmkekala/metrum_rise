@@ -1,12 +1,13 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-## Checks economy money/quantity displays, what a cemetery shows and warns of, and the asset editor's economy profile selector.
+## Checks economy money/quantity displays, what a cemetery and a school show and warn of, the education page, and the asset editor's economy profile selector.
 ## Editor controllers stay detached so this test never changes user configuration.
 extends SceneTree
 
 const EconomyOverview = preload("res://scripts/ui/economy_overview.gd")
 const BuildingInspector = preload("res://scripts/ui/building_inspector.gd")
 const BurialNotice = preload("res://scripts/ui/burial_notice.gd")
+const SchoolingNotice = preload("res://scripts/ui/schooling_notice.gd")
 
 var _failures := 0
 
@@ -43,6 +44,41 @@ func _check_burial_notice() -> void:
 	]), "Both warnings show: %s" % notice.texts())
 	notice.refresh()
 	_expect(notice.texts().is_empty(), "A new day without them hides both: %s" % notice.texts())
+	notice.queue_free()
+	simulation.queue_free()
+	await process_frame
+
+# The two daily warnings about schooling and the education page, from the bridge's own keys.
+func _check_schooling() -> void:
+	var simulation := SimulationNode.new()
+	root.add_child(simulation)
+	var notice := SchoolingNotice.new()
+	notice.simulation_node = simulation
+	root.add_child(notice)
+	await process_frame
+	var none: Dictionary = simulation.get_schooling_warnings()
+	_expect(none == {"children": 0, "jobs": 0}, "An empty city warns of no schooling: %s" % none)
+	notice.show_warnings({"children": 22, "jobs": 1})
+	_expect(notice.texts() == PackedStringArray([
+		"22 children have no school place. Build a school.",
+		"1 job needs schooling that no jobless adult has.",
+	]), "Both schooling warnings show: %s" % notice.texts())
+	notice.refresh()
+	_expect(notice.texts().is_empty(), "A new day without them hides both: %s" % notice.texts())
+	var overview := EconomyOverview.new()
+	var page: Control = overview._build_education_tab()
+	var figures: Dictionary = simulation.get_education_overview()
+	var asked := {"school_places": 150, "pupils": 149, "school_age": 171, "university_places": 520,
+		"students": 59, "university_refused": 2, "adults": PackedInt64Array([1291, 68, 551]),
+		"open_jobs": PackedInt64Array([12, 5, 3]), "jobless": PackedInt64Array([31, 4, 1])}
+	_expect(figures.keys() == asked.keys(), "The page reads the bridge's keys: %s" % [figures.keys()])
+	overview._show_education(figures)
+	overview._show_education(asked)
+	var shown := _label_texts(page)
+	for text in ["150", "149", "171", "520", "59", "2", "1,910", "1,291", "68", "551", "20", "12", "5", "3", "36", "31", "4", "1", "No schooling", "Secondary", "University"]:
+		_expect(shown.has(text), "The education page shows %s: %s" % [text, shown])
+	page.free()
+	overview.free()
 	notice.queue_free()
 	simulation.queue_free()
 	await process_frame
@@ -95,11 +131,30 @@ func _run() -> void:
 	for text in ["Output", "Stock", "Today", "Yesterday"]:
 		_expect(not labels.has(text), "A cemetery has no %s: %s" % [text, labels])
 	_expect(inspector._summary({"graves": 390}) == "" and inspector._eyebrow({"graves": 390}) == "Cemetery", "A cemetery has no budget line")
+	# A school shows its pupils, staff by level, wages and power, and nothing of a business's.
+	var school := {
+		"zone_type": "utility", "business_summary": true, "business_status": "Too few staff",
+		"worker_count": 4, "worker_capacity": 15, "business_active_worker_capacity": 14,
+		"school_places": 150, "pupils": 132, "is_university": false, "school_understaffed": true,
+		"daily_wages": 612.0, "electricity_cost": 3.0,
+		"job_levels": PackedInt32Array([0, 6, 7]), "job_levels_filled": PackedInt32Array([0, 3, 1]),
+	}
+	inspector._populate({"window": window, "title_label": title, "stats_body": body}, school)
+	labels = _label_texts(body)
+	for text in ["Pupils", "132 of 150 places", "$612 a day", "University jobs", "1 of 7 filled", "School jobs", "3 of 6 filled", "4 / 14", "$3", "Too few staff: today does not count"]:
+		_expect(labels.has(text), "A school shows %s: %s" % [text, labels])
+	for text in ["Output", "Stock", "Today", "Yesterday", "Other jobs", "Job slots"]:
+		_expect(not labels.has(text), "A school has no %s: %s" % [text, labels])
+	_expect(inspector._summary(school) == "" and inspector._eyebrow(school) == "School", "A school has no budget line")
+	inspector._populate({"window": window, "title_label": title, "stats_body": body}, school.merged({"is_university": true, "school_understaffed": false}, true))
+	labels = _label_texts(body)
+	_expect(labels.has("Students") and not labels.has("Too few staff: today does not count"), "A staffed university shows its students: %s" % [labels])
 	body.free()
 	title.free()
 	window.free()
 	inspector.free()
 	await _check_burial_notice()
+	await _check_schooling()
 	var authoring := AssetAuthoringPolicy.new()
 	_expect(authoring.reload_catalog().is_empty(), "Authoring catalog loads")
 	var metadata := {"asset_class": "building", "placement_mode": "zoned_private", "zone_type": "industrial", "economy_profile": "machinery_factory_basic"}

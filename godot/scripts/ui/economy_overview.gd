@@ -55,6 +55,9 @@ var _tabs: TabContainer
 var _population_tab: Control
 var _population_groups: VBoxContainer
 var _population_changes: VBoxContainer
+var _education_tab: Control
+var _education_places: VBoxContainer
+var _education_levels: VBoxContainer
 
 var _policy_timeframe: OptionButton
 var _policy_rows: VBoxContainer
@@ -104,7 +107,7 @@ func refresh() -> void:
 	_refresh_budget_tab()
 	_refresh_services_tab()
 	_refresh_policy_tab()
-	_refresh_population_tab()
+	_refresh_resident_tabs()
 
 func _on_visibility_changed() -> void:
 	if visible:
@@ -154,7 +157,10 @@ func _build_ui() -> void:
 	_population_tab = _build_population_tab()
 	_population_tab.name = "Population"
 	tabs.add_child(_population_tab)
-	tabs.tab_changed.connect(func(_tab: int): _refresh_population_tab())
+	_education_tab = _build_education_tab()
+	_education_tab.name = "Education"
+	tabs.add_child(_education_tab)
+	tabs.tab_changed.connect(func(_tab: int): _refresh_resident_tabs())
 
 func _build_budget_tab() -> Control:
 	var root := VBoxContainer.new()
@@ -372,6 +378,19 @@ func _build_population_tab() -> Control:
 	root.add_child(_section_panel("Yesterday", _population_changes))
 	return root
 
+func _build_education_tab() -> Control:
+	var root := HBoxContainer.new()
+	root.add_theme_constant_override("separation", 10)
+
+	_education_places = VBoxContainer.new()
+	_education_places.add_theme_constant_override("separation", 6)
+	root.add_child(_section_panel("Places", _education_places))
+
+	_education_levels = VBoxContainer.new()
+	_education_levels.add_theme_constant_override("separation", 6)
+	root.add_child(_section_panel("Adults and jobs by schooling", _education_levels))
+	return root
+
 func _make_timeframe_selector() -> OptionButton:
 	var selector := OptionButton.new()
 	selector.add_item("Today", 1)
@@ -464,13 +483,16 @@ func _refresh_services_tab() -> void:
 	_refresh_service_rows()
 	_refresh_service_details()
 
-# The population call reads every resident, so it is made only while its page is the visible one.
-func _refresh_population_tab() -> void:
-	if not visible or _tabs.get_current_tab_control() != _population_tab:
+# The population and education calls read every resident, so each is made only while its page is
+# the visible one.
+func _refresh_resident_tabs() -> void:
+	if not visible or simulation_node == null:
 		return
-	if simulation_node == null or not simulation_node.has_method("get_population_overview"):
-		return
-	_show_population(simulation_node.get_population_overview())
+	var page := _tabs.get_current_tab_control()
+	if page == _population_tab and simulation_node.has_method("get_population_overview"):
+		_show_population(simulation_node.get_population_overview())
+	elif page == _education_tab and simulation_node.has_method("get_education_overview"):
+		_show_education(simulation_node.get_education_overview())
 
 # Three bars of the residents by age group with count and share, their mean age, and the six
 # counts of the last closed day, the deaths with where the dead were buried.
@@ -498,6 +520,29 @@ func _show_population(population: Dictionary) -> void:
 		["Came of age", "came_of_age"], ["Retired", "retired"],
 	]:
 		_add_metric(_population_changes, row[0], UIStyle.thousands(int(population.get(row[1], 0))))
+
+# School places against the children of school age and university places against the students and
+# yesterday's refused; then the adults, open jobs and adults without a job of each schooling.
+func _show_education(education: Dictionary) -> void:
+	var count := func(key: String) -> String: return UIStyle.thousands(int(education.get(key, 0)))
+	_clear(_education_places)
+	for row in [
+		["School places", "school_places"], ["Children of school age (7 to 17)", "school_age"],
+		["Pupils", "pupils"], ["University places", "university_places"], ["Students", "students"],
+		["Refused a university yesterday", "university_refused"],
+	]:
+		_add_metric(_education_places, row[0], count.call(row[1]))
+		if row[1] == "pupils" or row[1] == "students":
+			var places := int(education.get("school_places" if row[1] == "pupils" else "university_places", 0))
+			var share := float(education.get(row[1], 0)) / float(maxi(places, 1))
+			_education_places.add_child(Card.meter([[share, Card.AGE_COLORS[0]]], 8))
+
+	_clear(_education_levels)
+	for group in [["Adults of working age", "adults"], ["Open jobs", "open_jobs"], ["Adults without a job", "jobless"]]:
+		var counts: PackedInt64Array = education.get(group[1], PackedInt64Array([0, 0, 0]))
+		_add_metric(_education_levels, group[0], UIStyle.thousands(counts[0] + counts[1] + counts[2]), UIStyle.TEXT_PRIMARY)
+		for tier in counts.size():
+			_add_metric(_education_levels, Card.SCHOOLING[tier], UIStyle.thousands(counts[tier]), UIStyle.TEXT_DIM, UIStyle.TEXT_PRIMARY, 14.0)
 
 func _refresh_policy_tab() -> void:
 	if _policy_rows == null:

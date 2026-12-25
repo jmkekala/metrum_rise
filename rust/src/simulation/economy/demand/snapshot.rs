@@ -42,6 +42,7 @@ pub(in crate::simulation::economy::demand) enum FundedJobs<'a> {
     /// mid-hour never changes what the rolling sweep folds (`SIM-02-I`).
     Published,
 }
+use crate::simulation::economy::households::LabourBySchooling;
 use crate::simulation::economy::households::{
     ALL_INCOME_LEVELS, CommercialActivitySums, CommercialActivityTerms, HomeLevelTerms, Household,
     HouseholdEssentials, HouseholdSystem, active_worker_capacity_for_profile_with_floor_scale,
@@ -625,6 +626,14 @@ impl WorkforceView {
             unhoused,
             jobs,
         })
+    }
+
+    /// The open jobs by level and the housed adults without a job by schooling. O(1).
+    pub(super) fn by_schooling(&self) -> LabourBySchooling {
+        LabourBySchooling {
+            jobs: by_tier(self.jobs.open_job_slots, self.jobs.open_jobs_schooled),
+            jobless: by_tier(self.housed_unemployed, self.housed_unemployed_schooled),
+        }
     }
 
     /// The workforce `totals` folded.

@@ -19,7 +19,7 @@ use super::replenishment::{
     ModeBounds, QuickestScanCounts, QuickestSearch, ShoppingRoutes, ShoppingShortlist,
     prepare_walking_access, scan_quickest,
 };
-use crate::simulation::buildings::allocator::BuildingAllocator;
+use crate::simulation::buildings::allocator::{Building, BuildingAllocator};
 use crate::simulation::economy::agents::ages::{
     ADULT_AGE, HIGHER_DAYS, SCHOOL_AGE, SECONDARY_DAYS, STUDENT_END_AGE, age_on,
 };
@@ -107,18 +107,22 @@ fn holds_classes(
     allocator: &BuildingAllocator,
     school: usize,
 ) -> bool {
-    let Some(building) = allocator.buildings.get(school) else {
-        return false;
-    };
-    let (Some(school), Some(profile)) =
-        (school_of(catalog, building), economy_profile_for_building(catalog, building))
-    else {
-        return false;
-    };
+    (allocator.buildings.get(school))
+        .is_some_and(|building| school_has_staff(catalog, building) == Some(true))
+}
+
+/// Whether the school at `building` has at least half the workers its enrolment funds, without
+/// which a day there does not count; `None` when it is no operating school. O(1).
+pub(crate) fn school_has_staff(
+    catalog: &RuntimeEconomyCatalog,
+    building: &Building,
+) -> Option<bool> {
+    let school = school_of(catalog, building)?;
+    let profile = economy_profile_for_building(catalog, building)?;
     let funded = school
         .positions(building.enrolled)
         .min(physical_worker_capacity_for_profile(building, profile));
-    building.worker_count * 2 >= funded
+    Some(building.worker_count * 2 >= funded)
 }
 
 impl HouseholdSystem {

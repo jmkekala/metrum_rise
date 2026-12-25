@@ -1474,8 +1474,7 @@ Two profiles are shipped, both on the `daytime_work` schedule at wages of 80 to 
 
 A school the city builds takes children from their homes' neighbourhood, and its pupils decide its
 jobs. As built in rounds AE-S1a (places, enrolment, jobs and wages), AE-S1b (the school day, the
-schooling earned, the university) and AE-S2 (the walk to school). The school's panel is a later
-round.
+schooling earned, the university), AE-S2 (the walk to school) and AE-V1b (what the player sees).
 
 - **The walk to school.** Every pupil and student walks to its school and home every day, however
   far, whatever car the household has, and every one is shown. The scheduler that sends adults to
@@ -1560,6 +1559,32 @@ Both work the `daytime_work` schedule at basic wages of 80 to 100 a day, a schoo
 - **Cost.** O(1) a resident a day; a slot with a request sums the free places once, O(schools), and
   each request with a free place in the city is one ring scan. No city scan, no allocation in the
   loop. The loop is serial, as the residents' day is.
+- **What the player sees** (round AE-V1b, 2026-12-25). Rust gives the numbers.
+  - *A school's inspector* (`get_building_info_at`, O(1)), tab School: "Pupils: 132 of 150 places"
+    ("Students" at a university) and "Wages: $1,312 a day", those of its present workers at their
+    levels. The workers tile counts its funded jobs; its electricity is the Power tab, as a
+    utility's. "Too few staff: today does not count" stands above while the half-staff rule fails.
+    No stock, sales or profit.
+  - *A workplace with jobs of more than one level* (`filled_jobs_by_level`), tab People, highest
+    first: "University jobs: 1 of 2 filled", "School jobs: 3 of 4 filled", "Other jobs: 10 of 12
+    filled", of its funded jobs; a level without jobs has no row.
+  - *A person's inspector*: "Schooling: No schooling", "Secondary" or "University", and the name of
+    a pupil's or student's school, a link to it.
+  - *Education page* of the Economy Overview (`get_education_overview`): school places, children of
+    7 to 17 and pupils; university places, students and yesterday's requests that got no place (such
+    a person is an adult from that day, so nobody waits for one); adults of working age, open jobs
+    and adults without a job by schooling. The residents are counted in the population page's own
+    pass, for the visible page only; the places are summed over the hour's schools; jobs and jobless
+    are the latest planning pass's count (`DemandSystem::labour_by_schooling`).
+  - *Two warnings* on the HUD's yellow plates (`schooling_notice.gd`, with the burial notice on
+    `daily_notice.gd`), standing for the day after: "N children have no school place. Build a
+    school.", the children who asked yesterday and got none, only where a school operates or from
+    100 of them on; and "N jobs need schooling that no jobless adult has.", the open jobs above the
+    lowest level left when every adult without a job takes the highest it may hold (`fill_jobs`), at
+    the day's last planning pass. O(1) a request, O(schools) at the day's close
+    (`households/schooling.rs`).
+  - *Not saved*: a load counts the children without a place and the jobs as they stand, which hold
+    until the first whole day closes. The refused university requests start at none.
 - **Saved** (format 147): `school_building` and `school_asks` of each agent, and the schools and
   universities of the destination front as kind −1 of `household_destinations`. A city without a
   school builds nothing for them. Its children who came with nine days or more still have secondary

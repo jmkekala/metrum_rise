@@ -1,15 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! What the player reads about residents' ages (`ECON-69`, `docs/economy.md#ages-econ-69`): the
-//! city's age groups and mean age, and one household's ages. Reads only, for an open window.
+//! city's age groups and mean age, and one household's ages, with the counts of the education page
+//! (`ECON-78`) taken in the same pass. Reads only, for an open window.
 
 use rayon::prelude::*;
 
 use super::HouseholdSystem;
 use super::metrics::household_is_housed;
 use crate::simulation::buildings::allocator::BuildingAllocator;
-use crate::simulation::economy::agents::ages::age_on;
+use crate::simulation::economy::agents::ages::{ADULT_AGE, SCHOOL_AGE, age_on};
 use crate::simulation::economy::agents::{AGE_ADULT, AGE_CHILD, AGE_ELDER, AgentSystem};
+use crate::simulation::economy::definitions::{EducationTier, TierCounts};
 
 /// The housed residents of the city by age group, with the sum their mean age is read from.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -20,6 +22,10 @@ pub(crate) struct PopulationOverview {
     pub(crate) adults: u32,
     /// Residents from 65 on.
     pub(crate) elders: u32,
+    /// Children of the ages a school takes, 7 to 17 (`ECON-78`).
+    pub(crate) school_age: u32,
+    /// [`Self::adults`] by schooling, lowest first.
+    pub(crate) adults_by_schooling: TierCounts,
     // Sum of the ages of the `aged` residents, those with a birth day.
     age_sum: i64,
     aged: u32,
@@ -31,10 +37,17 @@ impl PopulationOverview {
         self.age_sum as f64 / f64::from(self.aged.max(1))
     }
 
-    fn with(mut self, age_group: u8, age: Option<i32>) -> Self {
+    fn with(mut self, age_group: u8, age: Option<i32>, education: u8) -> Self {
         match age_group {
-            AGE_CHILD => self.children += 1,
-            AGE_ADULT => self.adults += 1,
+            AGE_CHILD => {
+                self.children += 1;
+                let school_age = age.is_some_and(|age| (SCHOOL_AGE..ADULT_AGE).contains(&age));
+                self.school_age += u32::from(school_age);
+            }
+            AGE_ADULT => {
+                self.adults += 1;
+                self.adults_by_schooling[EducationTier::from_u8(education) as usize] += 1;
+            }
             AGE_ELDER => self.elders += 1,
             _ => {}
         }
@@ -50,6 +63,10 @@ impl PopulationOverview {
             children: self.children + other.children,
             adults: self.adults + other.adults,
             elders: self.elders + other.elders,
+            school_age: self.school_age + other.school_age,
+            adults_by_schooling: std::array::from_fn(|tier| {
+                self.adults_by_schooling[tier] + other.adults_by_schooling[tier]
+            }),
             age_sum: self.age_sum + other.age_sum,
             aged: self.aged + other.aged,
         }
@@ -66,18 +83,23 @@ impl HouseholdSystem {
         allocator: &BuildingAllocator,
         day: u32,
     ) -> PopulationOverview {
-        let (household_id, age_group, birth_day) =
-            (&agents.household_id, &agents.age_group, &agents.birth_day);
+        let (household_id, age_group, birth_day, education) =
+            (&agents.household_id, &agents.age_group, &agents.birth_day, &agents.education);
         crate::thread_pools::install(|| {
-            (household_id.par_iter(), age_group.par_iter(), birth_day.par_iter())
+            (
+                household_id.par_iter(),
+                age_group.par_iter(),
+                birth_day.par_iter(),
+                education.par_iter(),
+            )
                 .into_par_iter()
-                .filter(|&(&household, _, _)| {
+                .filter(|&(&household, _, _, _)| {
                     self.households
                         .get(household)
                         .is_some_and(|household| household_is_housed(household, allocator))
                 })
-                .fold(PopulationOverview::default, |sum, (_, &group, &birth_day)| {
-                    sum.with(group, age_on(birth_day, day))
+                .fold(PopulationOverview::default, |sum, (_, &group, &birth_day, &education)| {
+                    sum.with(group, age_on(birth_day, day), education)
                 })
                 .reduce(PopulationOverview::default, PopulationOverview::plus)
         })

@@ -25,6 +25,7 @@ mod relocation;
 mod removal;
 mod replenishment;
 mod requests;
+mod schooling;
 mod service_sales;
 mod service_visits;
 mod settlement;
@@ -46,7 +47,7 @@ pub(crate) use destinations::{
     DestinationRoll, SavedDestination, SavedDestinationRoll, SavedDestinationSweep,
 };
 pub(crate) use electricity::ElectricityProfiles;
-pub(crate) use enrolment::attend_school;
+pub(crate) use enrolment::{attend_school, school_has_staff};
 pub(crate) use employment::{WORKPLACE_QUOTE_PASSES, WagePayment};
 #[cfg(test)]
 pub(crate) use employment::job_search_work;
@@ -57,6 +58,7 @@ pub(crate) use job_targets::TARGET_SEARCHES_PER_SLOT;
 pub(crate) use job_board::{JobBoardRoll, SavedJobBoard, SavedJobBoardSweep};
 pub(crate) use metrics::HouseholdEssentials;
 pub(crate) use population::household_ages;
+pub(crate) use schooling::{LabourBySchooling, filled_jobs_by_level};
 pub(crate) use removal::HouseholdExitPolicy;
 pub use replenishment::{
     REPLENISHMENT_COOLDOWN, REPLENISHMENT_FAILED_TERMINAL, REPLENISHMENT_FULFILLED,

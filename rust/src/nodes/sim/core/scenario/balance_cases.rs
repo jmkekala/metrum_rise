@@ -357,6 +357,12 @@ pub(super) fn assert_growth_continues_after_reload_into(
         }
     }
     std::fs::remove_file(path).unwrap();
+    // The unsaved counts the player reads of a day are the same from the first whole one on.
+    let read = |town: &GrowthScenario| {
+        let schooling = &town.core.households.schooling;
+        (schooling.yesterday, schooling.warnings(), town.core.demand.labour_by_schooling)
+    };
+    assert_eq!(read(&source), read(&loaded));
 }
 
 // The queued spawns' compared keys, borrowed: the lockstep compares them every frame.

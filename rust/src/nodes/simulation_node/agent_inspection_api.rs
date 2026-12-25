@@ -45,8 +45,9 @@ impl SimulationNode {
     }
 
     /// The inspected agent's details: `render_id`, `mode`, `state`, `speed_mps`, `activity`,
-    /// `age` (whole years, `-1` for an agent without a birth day), `freight`, the buildings `home`, `work`, `destination` and `inside` (each `id`, `kind`,
-    /// `profile`, `position`, or empty), `lane`, `lane_edge`, `lane_distance_m`,
+    /// `age` (whole years, `-1` for an agent without a birth day), `education` (0 none, 1
+    /// secondary, 2 higher; `-1` likewise), `freight`, the buildings `home`, `work`, `school`,
+    /// `destination` and `inside` (each `id`, `name`, `kind`, `profile`, `position`, or empty), `lane`, `lane_edge`, `lane_distance_m`,
     /// `lane_length_m`, `path_index`, `path_length`, `position` and `last_failure` (its latest
     /// trip failure line from `events`, empty if none), plus `drawn_position` when the agent
     /// is a car drawn this frame. While the simulation core is busy, only

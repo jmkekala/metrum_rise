@@ -10,6 +10,8 @@ use crate::nodes::sim::core::frame::FRAME_DT_S;
 use crate::nodes::sim::core::populated_city::envelope::MoneyCheck;
 use crate::nodes::sim::core::state::SimCore;
 use crate::simulation::buildings::allocator::ExplicitServicePlacementRejection;
+use crate::simulation::core::phases::PHASES_PER_DAY;
+use crate::simulation::core::scheduler::day_of_slot;
 use crate::simulation::economy::agents::ages::{age_on, arrival_school_days};
 use crate::simulation::economy::agents::tick::estimate_building_origin_trip_seconds;
 use crate::simulation::economy::agents::{
@@ -20,7 +22,8 @@ use crate::simulation::economy::definitions::{
     stand_on_test_economy,
 };
 use crate::simulation::economy::households::{
-    assert_worker_counts_match_assignments, attend_school,
+    LabourBySchooling, assert_worker_counts_match_assignments, attend_school,
+    filled_jobs_by_level, household_is_housed,
 };
 use crate::simulation::economy::schools::SchoolFault;
 use std::collections::{BTreeMap, BTreeSet};
@@ -136,6 +139,65 @@ fn pupils_of(core: &SimCore, school: usize) -> Vec<usize> {
         .collect()
 }
 
+// The education page is a serial recount: places and pupils of the schools and universities, the
+// housed children of school age and adults by schooling, and, counted now, the open jobs by level
+// and the housed adults without a job. A workplace shows its workers and funded jobs by level.
+fn assert_education_page_matches_recount(core: &mut SimCore) {
+    core.demand.count_loaded_labour(&core.allocator, &core.households, &core.fiscal_policy);
+    let core = &*core;
+    let catalog = load_runtime_economy_catalog().unwrap();
+    let day = core.time.day_index;
+    let page =
+        core.households.education_overview(&core.agents, &core.allocator, &catalog, day);
+    let (mut places, mut open) = ([[0; 2]; 2], [0; 3]);
+    for (index, b) in core.allocator.buildings.iter().enumerate() {
+        let Some(profile) = catalog.profile_by_runtime_id(b.economy_profile_runtime_id) else {
+            continue;
+        };
+        if let Some(school) = profile.school {
+            let sum = &mut places[usize::from(school.gives == EducationTier::Higher)];
+            sum[0] += school.places;
+            sum[1] += pupils_of(core, index).len() as u32;
+        }
+        if profile.worker_capacity == 0 || b.is_deserted || b.is_under_construction() {
+            continue;
+        }
+        let funded = b.funded_job_capacity.min(profile.worker_capacity);
+        if let Some(levels) = filled_jobs_by_level(b, profile, funded) {
+            let holders = |level| {
+                (0..core.agents.len())
+                    .filter(|&i| core.agents.work_building[i] == index)
+                    .filter(|&i| usize::from(core.agents.job_level[i]) == level)
+                    .count() as u32
+            };
+            assert_eq!(levels.map(|l| l[0]), [holders(0), holders(1), holders(2)]);
+            assert_eq!(levels.iter().map(|l| l[1]).sum::<u32>(), funded);
+        }
+        let mut free = funded.saturating_sub(b.worker_count);
+        for (level, jobs) in b.free_jobs_by_level(profile, funded).into_iter().enumerate() {
+            open[level] += jobs.min(free);
+            free -= jobs.min(free);
+        }
+    }
+    let shown = [page.schools, page.universities].map(|kind| [kind.places, kind.enrolled]);
+    assert_eq!(shown, places, "day {day}");
+    assert_eq!(page.population.school_age as usize, of_school_age(core).len(), "day {day}");
+    let (mut adults, mut jobless) = ([0; 3], [0; 3]);
+    let a = &core.agents;
+    for i in (0..a.len())
+        .filter(|&i| a.age_group[i] == AGE_ADULT)
+        .filter(|&i| {
+            (core.households.households.get(a.household_id[i]))
+                .is_some_and(|household| household_is_housed(household, &core.allocator))
+        })
+    {
+        adults[usize::from(a.education[i])] += 1;
+        jobless[usize::from(a.education[i])] += u32::from(a.work_building[i] == usize::MAX);
+    }
+    assert_eq!(page.population.adults_by_schooling, adults, "day {day}");
+    assert_eq!(core.demand.labour_by_schooling, LabourBySchooling { jobs: open, jobless });
+}
+
 // Housed children of 7 to 17.
 fn of_school_age(core: &SimCore) -> Vec<usize> {
     let a = &core.agents;
@@ -170,6 +232,14 @@ fn a_small_school_fills_and_its_places_pass_on() {
             .map(|i| core.agents.agent_handle(i))
             .collect()
     };
+    let without_place = |core: &mut SimCore| -> BTreeSet<AgentHandle> {
+        (of_school_age(core).into_iter())
+            .filter(|&i| core.agents.school_building[i] == usize::MAX)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .map(|i| core.agents.agent_handle(i))
+            .collect()
+    };
     // The school's staff by job level, with who they are.
     let staff = |core: &mut SimCore| -> Vec<(u64, u8)> {
         let staff: Vec<_> = (0..core.agents.len())
@@ -186,6 +256,7 @@ fn a_small_school_fills_and_its_places_pass_on() {
     };
     let (mut before, mut waited) = (BTreeSet::new(), BTreeSet::new());
     let (mut full_days, mut passed_on, mut paid_days, mut waiting_days) = (0, 0, 0, 0);
+    let (mut exact_days, mut asked) = (0, BTreeMap::new());
     let mut log = Vec::new();
     for _ in 0..40 {
         // The day hour by hour: whether its crew and the jobs funded for it stayed as they were.
@@ -194,18 +265,27 @@ fn a_small_school_fills_and_its_places_pass_on() {
         let (mut unchanged, start) = (true, town.day());
         while town.day() == start {
             let (day, hour) = (town.day(), town.core.time.minute_of_day / 60);
+            let (asking, slot) = (without_place(&mut town.core), town.core.time.absolute_slot());
             run_to_hour(&mut town.core, day + u32::from(hour == 23), (hour + 1) % 24);
+            // Who asks in this hour, at its own phase: in vain for sure without a place before
+            // and after it, at most also who came or left within the hour.
+            let (still, placed) = (without_place(&mut town.core), pupils(&mut town.core));
+            for slot in slot + 1..=town.core.time.absolute_slot() {
+                let mut phase = Vec::new();
+                let daily = (slot % u64::from(PHASES_PER_DAY)) as u32;
+                town.core.agents.handles.phases().daily(daily, &mut phase);
+                let [least, most] = asked.entry(day_of_slot(slot)).or_insert([0; 2]);
+                for child in &phase {
+                    let (before, after) = (asking.contains(child), still.contains(child));
+                    *least += usize::from(before && after);
+                    *most += usize::from((before || after) && !placed.contains(child));
+                }
+            }
             unchanged &= staff(&mut town.core) == staffed
                 && town.core.allocator.buildings[0].funded_job_capacity == funded;
         }
         let now = pupils(&mut town.core);
-        let without: Vec<_> = (of_school_age(&town.core).into_iter())
-            .filter(|&i| town.core.agents.school_building[i] == usize::MAX)
-            .collect();
-        let waiting: BTreeSet<_> = without
-            .into_iter()
-            .map(|i| town.core.agents.agent_handle(i))
-            .collect();
+        let waiting = without_place(&mut town.core);
         let core = &town.core;
         let day = core.time.day_index;
         let (residual, _) = money.advance(core);
@@ -229,6 +309,12 @@ fn a_small_school_fills_and_its_places_pass_on() {
             );
             passed_on += now.difference(&before).count();
         }
+        // Yesterday's refusals are the children who asked in vain, hour by hour.
+        let refused = town.core.households.schooling.yesterday.children as usize;
+        let [least, most] = asked.remove(&start).unwrap();
+        assert!((least..=most).contains(&refused), "day {start}: {refused}, {least} to {most}");
+        exact_days += u32::from(least == most && least > 0);
+        assert_eq!(town.core.households.schooling.warnings()[0] as usize, refused);
         full_days += u32::from(now.len() == 30);
         waiting_days += u32::from(!waiting.is_empty());
         assert!(school.funded_job_capacity <= 3 && school.worker_count <= 3);
@@ -245,12 +331,24 @@ fn a_small_school_fills_and_its_places_pass_on() {
             paid_days += 1;
         }
         log.push((now.len(), waiting.len(), left, school.worker_count, wages));
+        assert_education_page_matches_recount(&mut town.core);
         (before, waited) = (now, waiting);
     }
     eprintln!(
-        "SMALL_SCHOOL full={full_days} passed_on={passed_on} paid={paid_days} waiting={waiting_days} {log:?}"
+        "SMALL_SCHOOL exact={exact_days} full={full_days} passed_on={passed_on} paid={paid_days} waiting={waiting_days} {log:?}"
     );
     assert!(full_days > 10 && passed_on > 10 && waiting_days > 10 && paid_days > 10);
+    assert!(exact_days > 10, "days whose refusals the recount fixes exactly");
+    // A load counts the children without a place now.
+    let core = &mut town.core;
+    core.households.open_loaded_schooling_day(
+        core.time.day_index,
+        &core.agents,
+        &core.allocator,
+        &catalog,
+        core.demand.labour_by_schooling,
+    );
+    assert_eq!(core.households.schooling.yesterday.children as usize, waited.len());
 }
 
 // The number of pupils decides the funded jobs, within the workers of the profile.

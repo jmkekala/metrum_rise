@@ -189,6 +189,7 @@ impl SimCore {
                             &catalog,
                         );
                     }
+                    self.households.note_school_request(agent_idx, &self.agents);
                 }
                 // After the last wage: a retirement ends the job.
                 if self.households.age_resident(

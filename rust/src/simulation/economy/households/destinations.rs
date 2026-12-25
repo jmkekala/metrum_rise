@@ -509,6 +509,11 @@ impl DestinationRoll {
         self.front.as_ref().is_some_and(|front| front.schools.has_any())
     }
 
+    /// The schools and universities the hour's front lists.
+    pub(super) fn listed_schools(&self) -> impl Iterator<Item = Handle<Building>> + '_ {
+        (self.front.iter()).flat_map(|front| front.schools.entries.iter().map(|entry| entry.building))
+    }
+
     /// Takes back a front lent by [`Self::take_front`].
     pub(super) fn restore_front(&mut self, front: DestinationFront) {
         self.front = Some(front);
