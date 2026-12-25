@@ -71,6 +71,7 @@ const EMPTY_JOB_CHOICE: JobChoice = JobChoice {
     building_idx: usize::MAX,
     carries: false,
     level: EducationTier::None,
+    empty: false,
     score: 0.0,
 };
 const EMPTY_HOME_JOB_OPTION: HomeJobOption = HomeJobOption {
@@ -145,6 +146,9 @@ struct JobChoice {
     level: EducationTier,
     // Whether it serves households (`ECON-44`); such jobs rank next.
     serves: bool,
+    // Whether the workplace has no worker and the adult no job (`ECON-69`); such jobs rank next,
+    // so that a lack of workers does not leave the workplace farthest from the homes with none.
+    empty: bool,
     score: f32,
 }
 
@@ -1302,6 +1306,7 @@ fn plan_agent_workplace(
                     carries: option_carries,
                     level,
                     serves: option.serves,
+                    empty: !employed && option.open_slots == option.effective_capacity,
                     score,
                 },
             );
@@ -1374,7 +1379,9 @@ fn insert_job_choice(
 ) {
     let len = (*choice_count).min(JOB_SEARCH_CANDIDATES);
     let mut insert_at = 0;
-    let rank = |choice: &JobChoice| (choice.carries, choice.level, choice.serves, choice.score);
+    let rank = |choice: &JobChoice| {
+        (choice.carries, choice.level, choice.serves, choice.empty, choice.score)
+    };
     while insert_at < len && rank(&choices[insert_at]) >= rank(&choice) {
         insert_at += 1;
     }
