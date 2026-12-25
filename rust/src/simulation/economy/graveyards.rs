@@ -5,13 +5,14 @@
 //! with no free grave it counts as buried outside the city. Burials move no money: the city pays
 //! a cemetery's workers and electricity, as a utility's.
 //!
-//! A cemetery with loading bays has as many hearses. Each burial there leaves a fetch: a hearse
-//! drives from a bay to the home and back in traffic, as a delivery van does, and nothing polls it.
+//! A cemetery with loading bays has as many hearses, each belonging to one bay. Each burial there
+//! leaves a fetch: a hearse drives from its bay to the home and back into it in traffic, as a
+//! delivery van does, and nothing polls it.
 //! A body not fetched by the end of the day after the death is buried outside the city and its
 //! grave is free again.
 //!
-//! The graves are drawn from the yards: each change marks its yard, and the snapshot shows the
-//! marked ones ([`Graveyards::take_changed`]).
+//! The graves and the hearses at home are drawn from the yards: each change marks its yard, and
+//! the snapshot shows the marked ones ([`Graveyards::take_changed`]).
 
 use crate::simulation::buildings::allocator::{Building, BuildingAllocator};
 use crate::simulation::core::handles::Handle;
@@ -38,6 +39,8 @@ pub(crate) struct Fetch {
     pub(crate) death_day: u32,
     /// The hearse out for it, or none while it waits.
     pub(crate) hearse: AgentHandle,
+    /// The loading bay that hearse belongs to, by the asset's anchor; 0 while the fetch waits.
+    pub(crate) bay: u32,
 }
 
 /// One cemetery's graves and fetches.
@@ -82,6 +85,16 @@ impl Yard {
         self.fetches.len()
     }
 
+    /// Whether the hearse of the loading bay `bay` is at home. O(hearses out).
+    pub(crate) fn hearse_at_home(&self, bay: u32) -> bool {
+        !self.out().any(|fetch| fetch.bay == bay)
+    }
+
+    // The fetches with a hearse out. O(1) each.
+    fn out(&self) -> impl Iterator<Item = &Fetch> {
+        self.fetches.iter().take_while(|fetch| !fetch.hearse.is_none())
+    }
+
     /// Graves taken now. O(1).
     pub(crate) fn used(&self) -> u32 {
         self.used
@@ -100,9 +113,10 @@ impl Yard {
         self.fetches.reserve((self.graves as usize).saturating_sub(self.open_fetches()));
     }
 
-    // Sends a hearse for the oldest waiting fetch while one is at home, from one of the bays the
-    // cemetery has published: it has as many. A body no hearse can reach is given up at once.
-    // Returns how many were. O(hearses out) plus one route plan a fetch sent or given up.
+    // Sends a hearse for the oldest waiting fetch while one is at home: that of the first bay, of
+    // those the cemetery has published, whose hearse is not out. A body no hearse can reach is
+    // given up at once. Returns how many were, and whether anything changed. O(bays × hearses out)
+    // and one route plan a fetch sent or given up.
     fn send_hearses(
         &mut self,
         agents: &mut AgentSystem,
@@ -110,20 +124,27 @@ impl Yard {
         allocator: &BuildingAllocator,
         network: &TransitNetwork,
         graph: &RegionGraph,
-    ) -> u32 {
-        let Some(mut out) = self.fetches.iter().position(|fetch| fetch.hearse.is_none()) else {
-            return 0;
-        };
+    ) -> (u32, bool) {
+        let first = self.out().count();
+        let (mut out, mut given_up) = (first, 0);
         let cemetery = allocator.building_handles.handle(self.building);
-        let hearses = parking.building_docks(cemetery.to_bits()).count();
-        let mut given_up = 0;
-        while out < hearses.min(self.fetches.len()) {
+        while out < self.fetches.len() {
+            // Held only by a hearse whose own bay went under it.
+            let at_home = parking.building_docks(cemetery.to_bits()).find_map(|dock| {
+                let bay = parking.dock_anchor(dock)?;
+                (self.hearse_at_home(bay) && !agents.holds_freight_dock(parking.dock_holder(dock), dock))
+                    .then_some((dock, bay))
+            });
+            let Some((dock, bay)) = at_home else {
+                break;
+            };
             let home = allocator.building_handles.resolve(self.fetches[out].home);
             let hearse = home.and_then(|home| {
-                agents.spawn_city_freight_carrier(
+                agents.spawn_city_carrier_in_dock(
                     hearse_trip(cemetery),
                     VEHICLE_HEARSE,
                     self.building,
+                    Some(dock),
                     home,
                     parking,
                     allocator,
@@ -132,7 +153,8 @@ impl Yard {
                 )
             });
             if let Some(hearse) = hearse {
-                self.fetches[out].hearse = agents.agent_handle(hearse);
+                let fetch = &mut self.fetches[out];
+                (fetch.hearse, fetch.bay) = (agents.agent_handle(hearse), bay);
                 out += 1;
             } else {
                 let fetch = self.fetches.remove(out);
@@ -140,7 +162,29 @@ impl Yard {
                 given_up += 1;
             }
         }
-        given_up
+        (given_up, given_up > 0 || out > first)
+    }
+
+    // Names each hearse on its way home the dock of its own bay, as published now; one whose bay
+    // is no more takes a free dock at the gate as any truck. O(hearses out × bays).
+    fn name_bays(&self, agents: &mut AgentSystem, parking: &ParkingSystem) {
+        let cemetery = self.handle.to_bits();
+        for fetch in self.out() {
+            let mut docks = parking.building_docks(cemetery);
+            let dock = docks.find(|&dock| parking.dock_anchor(dock) == Some(fetch.bay));
+            if let Some(i) = agents.resolve_agent(fetch.hearse)
+                && agents.parking_trip[i].target == cemetery
+            {
+                agents.name_dock_ahead(i, dock.unwrap_or(Handle::NONE));
+            }
+        }
+    }
+}
+
+// Notes `cemetery` as changed, once. O(marked).
+fn mark(changed: &mut Vec<Handle<Building>>, cemetery: Handle<Building>) {
+    if !changed.contains(&cemetery) {
+        changed.push(cemetery);
     }
 }
 
@@ -158,13 +202,6 @@ fn remove_hearse(hearse: AgentHandle, agents: &mut AgentSystem) {
     }
 }
 
-// Notes `cemetery` as changed, once. O(marked).
-fn mark(changed: &mut Vec<Handle<Building>>, cemetery: Handle<Building>) {
-    if !changed.contains(&cemetery) {
-        changed.push(cemetery);
-    }
-}
-
 /// Every cemetery's graves and the deaths that found none.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Graveyards {
@@ -177,7 +214,8 @@ pub(crate) struct Graveyards {
     /// the home, or because the home or the cemetery was removed first, today and yesterday.
     /// Saved.
     pub(crate) outside_not_fetched: [u32; 2],
-    // The cemeteries whose graves shown may have changed since the last snapshot; never saved.
+    // The cemeteries whose graves shown or hearses at home may have changed since the last
+    // snapshot; never saved.
     changed: Vec<Handle<Building>>,
 }
 
@@ -200,7 +238,7 @@ impl Graveyards {
         Self { yards, outside_full, outside_not_fetched, changed: Vec::new() }
     }
 
-    /// Notes the building `cemetery` as changed: its grave rows were made anew.
+    /// Notes the building `cemetery` as changed: its grave rows or its docks were made anew.
     /// O(marked).
     pub(crate) fn mark(&mut self, cemetery: Handle<Building>) {
         mark(&mut self.changed, cemetery);
@@ -215,6 +253,28 @@ impl Graveyards {
     pub(crate) fn yard(&self, building: usize) -> Option<&Yard> {
         let at = self.yards.binary_search_by_key(&building, |yard| yard.building).ok()?;
         Some(&self.yards[at])
+    }
+
+    /// The docks of `building` were published anew: if it is a cemetery, its hearses at home stand
+    /// in the new ones and those on their way back are named theirs. O(log yards + hearses out ×
+    /// bays).
+    pub(crate) fn docks_published(
+        &mut self,
+        building: usize,
+        agents: &mut AgentSystem,
+        parking: &ParkingSystem,
+    ) {
+        if let Some(yard) = self.yard(building) {
+            yard.name_bays(agents, parking);
+            let handle = yard.handle;
+            self.mark(handle);
+        }
+    }
+
+    /// The loading bay the hearse `hearse` of the cemetery `building` belongs to, by its anchor.
+    /// O(log yards + hearses of the yard).
+    pub(crate) fn bay_of(&self, building: usize, hearse: AgentHandle) -> Option<u32> {
+        self.yard(building)?.out().find(|fetch| fetch.hearse == hearse).map(|fetch| fetch.bay)
     }
 
     /// The yards in building index order.
@@ -335,14 +395,16 @@ impl Graveyards {
         yard.used += 1;
         let cemetery = allocator.building_handles.handle(yard.building);
         if !handle.is_none() && parking.building_docks(cemetery.to_bits()).next().is_some() {
-            yard.fetches.push(Fetch { home: handle, death_day: day, hearse: AgentHandle::NONE });
+            let hearse = AgentHandle::NONE;
+            yard.fetches.push(Fetch { home: handle, death_day: day, hearse, bay: 0 });
         }
         mark(&mut self.changed, yard.handle);
         Some(yard.building)
     }
 
-    /// Sends the hearses at home, each for its cemetery's oldest waiting fetch. O(yards + hearses
-    /// out) plus one route plan a fetch sent, or given up for want of a route.
+    /// Sends the hearses at home, each for its cemetery's oldest waiting fetch. O(yards + bays ×
+    /// hearses out of those with one waiting) plus one route plan a fetch sent, or given up for want
+    /// of a route.
     pub(crate) fn send_hearses(
         &mut self,
         agents: &mut AgentSystem,
@@ -352,16 +414,16 @@ impl Graveyards {
         graph: &RegionGraph,
     ) {
         for yard in &mut self.yards {
-            let given_up = yard.send_hearses(agents, parking, allocator, network, graph);
+            let (given_up, changed) = yard.send_hearses(agents, parking, allocator, network, graph);
             self.outside_not_fetched[0] += given_up;
-            if given_up > 0 {
+            if changed {
                 mark(&mut self.changed, yard.handle);
             }
         }
     }
 
-    /// One check of `hearse` where a leg of its trip ended: at the home it turns back to its
-    /// cemetery with the body, or gives the fetch up without a road back; standing at its
+    /// One check of `hearse` where a leg of its trip ended: at the home it turns back to its own
+    /// bay with the body, or gives the fetch up without a road back; standing at its
     /// cemetery it is done, and the next waiting fetch is sent. Nothing for one still on its way,
     /// waiting at the gate for a bay, or gone. O(log yards + hearses of the yard) plus a route
     /// plan.
@@ -385,8 +447,7 @@ impl Graveyards {
         let Some(yard) = yard.map(|at| &mut self.yards[at]) else {
             return;
         };
-        let mut out = yard.fetches.iter().take_while(|fetch| !fetch.hearse.is_none());
-        let Some(at) = out.position(|fetch| fetch.hearse == hearse) else {
+        let Some(at) = yard.out().position(|fetch| fetch.hearse == hearse) else {
             return;
         };
         let fetch = yard.fetches[at];
@@ -402,6 +463,7 @@ impl Graveyards {
                 network,
                 graph,
             ) {
+                yard.name_bays(agents, parking);
                 return;
             }
             free_grave(&mut yard.ring, &mut yard.used, fetch.death_day);
@@ -411,7 +473,8 @@ impl Graveyards {
         }
         yard.fetches.remove(at);
         remove_hearse(hearse, agents);
-        self.outside_not_fetched[0] += yard.send_hearses(agents, parking, allocator, network, graph);
+        let (given_up, _) = yard.send_hearses(agents, parking, allocator, network, graph);
+        self.outside_not_fetched[0] += given_up;
         mark(&mut self.changed, yard.handle);
     }
 

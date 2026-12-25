@@ -179,6 +179,13 @@ pub(crate) fn hearse_cemetery(trip: u64) -> Option<Handle<Building>> {
     (trip >> 62 == 1).then(|| Handle::from_bits(trip & !HEARSE_TRIP))
 }
 
+/// The identity the hearse of the loading bay `anchor` of the cemetery `cemetery` (handle bits)
+/// is drawn by (`ECON-74`), driving and standing in its bay alike; bit 62, a parking car's, is
+/// clear. O(1).
+pub(crate) fn hearse_identity(cemetery: u64, anchor: u32) -> u64 {
+    (cemetery ^ (u64::from(anchor) << 40)) & !(1 << 62)
+}
+
 /// Whether a vehicle type is a carrier: a shipment's truck or van, or a hearse. All use the same
 /// docks, gates, kerb stops and waiting places; only the lane length and the drawn model differ.
 #[inline(always)]

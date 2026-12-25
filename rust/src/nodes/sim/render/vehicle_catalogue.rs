@@ -20,7 +20,7 @@
 //! Built when packs load: O(vehicle assets × (wheels + lamps + paints)) plus O(assets log assets)
 //! for the order. A pick is O(models of the class + paints) with no allocation.
 
-use crate::assets::{AssetRegistry, BodyClass, LampGroup, VehicleData, VehicleLamp};
+use crate::assets::{AssetRegistry, BodyClass, LampGroup, VehicleData, VehicleFamily, VehicleLamp};
 use crate::nodes::sim::render::train_follow::{Follower, Train, bucket_key};
 use crate::nodes::sim::render::vehicle_ground::VehicleGroundSupport;
 use glam::Vec3;
@@ -28,6 +28,7 @@ use godot::prelude::Vector3;
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
+use crate::simulation::economy::agents::{VEHICLE_HEARSE, hearse_cemetery, hearse_identity};
 
 /// Looks a `u8` bucket key holds at four tiers each.
 pub(crate) const MAX_LOOKS: usize = 64;
@@ -151,6 +152,8 @@ pub(crate) struct VehicleCatalogue {
     trains: Arc<Vec<Train>>,
     // Per body class (index `BodyClass as usize`): spawn weights and model indices.
     classes: [ClassModels; BodyClass::COUNT],
+    // The hearses (`VehicleFamily::Hearse`), in no body class's list: only a hearse draws them.
+    hearses: ClassModels,
 }
 
 // A body class's models and their spawn weights.
@@ -251,7 +254,11 @@ impl VehicleCatalogue {
             } else {
                 data.paints.iter().map(|p| (p.colour, p.weight)).collect()
             };
-            let class = &mut catalogue.classes[data.body_class as usize];
+            let class = if data.vehicle_family == VehicleFamily::Hearse {
+                &mut catalogue.hearses
+            } else {
+                &mut catalogue.classes[data.body_class as usize]
+            };
             class.weights.push(data.spawn_weight);
             class.models.push(model);
             let mut paint = Weights::default();
@@ -333,9 +340,35 @@ impl VehicleCatalogue {
     /// reach into its neighbours in a van's place), a car from car, then van, then truck. A timber
     /// truck falls back to a truck's order and a peat truck to a timber truck's; the towed and the
     /// off-road classes are never drawn by a pick. `None` with no model at all.
+    #[cfg(test)]
     pub(crate) fn pick(&self, class: BodyClass, identity: u64) -> Option<DrawnVehicle> {
         let hash = mix(identity);
-        let model = self.pick_model(class, hash)?;
+        self.drawn(self.pick_model(class, hash)?, hash)
+    }
+
+    /// The look and paint of a simulated vehicle of `vehicle_type` ([`drawn_class`],
+    /// [`Self::pick`]): a hearse draws from the hearse models, and as a van without one; no other
+    /// vehicle draws a hearse. O(models of the class + paints).
+    pub(crate) fn pick_type(&self, vehicle_type: u8, identity: u64) -> Option<DrawnVehicle> {
+        let hash = mix(identity);
+        self.drawn(self.type_model(vehicle_type, hash)?, hash)
+    }
+
+    /// The model [`Self::pick_type`] gives a vehicle, alone (a parked car's ground support).
+    /// O(models of the class).
+    pub(crate) fn model_type(&self, vehicle_type: u8, identity: u64) -> Option<u8> {
+        self.type_model(vehicle_type, mix(identity))
+    }
+
+    fn type_model(&self, vehicle_type: u8, hash: u64) -> Option<u8> {
+        if vehicle_type == VEHICLE_HEARSE && !self.hearses.models.is_empty() {
+            return Some(self.hearses.models[self.hearses.weights.pick(hash)]);
+        }
+        self.pick_model(drawn_class(vehicle_type), hash)
+    }
+
+    // `model`'s variant, paint and blink by an identity's first mix.
+    fn drawn(&self, model: u8, hash: u64) -> Option<DrawnVehicle> {
         let entry = &self.models[usize::from(model)];
         let variant = entry.variants.rem(hash >> 24) as u8;
         // The paint from a second mix, so it does not follow the model's or variant's pick.
@@ -348,8 +381,8 @@ impl VehicleCatalogue {
         })
     }
 
-    /// The model [`Self::pick`] gives a vehicle, alone (a parked car's ground support). O(models
-    /// of the class).
+    /// The model [`Self::pick`] gives a vehicle, alone. O(models of the class).
+    #[cfg(test)]
     pub(crate) fn model(&self, class: BodyClass, identity: u64) -> Option<u8> {
         self.pick_model(class, mix(identity))
     }
@@ -461,13 +494,13 @@ pub(crate) fn turned([x, y, z]: [f32; 3]) -> [f32; 3] {
 fn drawn_class(vehicle_type: u8) -> BodyClass {
     use crate::simulation::economy::agents::{
         VEHICLE_FREIGHT_BULK_COMBINATION, VEHICLE_FREIGHT_COMBINATION, VEHICLE_FREIGHT_DELIVERY,
-        VEHICLE_FREIGHT_VAN, VEHICLE_HEARSE,
+        VEHICLE_FREIGHT_VAN,
     };
     match vehicle_type {
         VEHICLE_FREIGHT_BULK_COMBINATION => BodyClass::PeatTruck,
         VEHICLE_FREIGHT_COMBINATION => BodyClass::TimberTruck,
         VEHICLE_FREIGHT_DELIVERY => BodyClass::Truck,
-        // A hearse is drawn as a van until its own model ships (`ECON-74`).
+        // A hearse, without a model of its own ([`VehicleCatalogue::pick_type`]), as a van.
         VEHICLE_FREIGHT_VAN | VEHICLE_HEARSE => BodyClass::Van,
         _ => BodyClass::Car,
     }
@@ -543,7 +576,7 @@ impl crate::nodes::sim::core::SimCore {
     /// from `path`, how the snapshot posed it (`RENDER-66`, [`SimCore::car_signals`]), and a truck
     /// and trailer's empty bit ([`LOAD_HIDDEN`]). A car with
     /// a parking vehicle is named by it, as its parked pose is, so it keeps its look across the
-    /// handoff; any other by its render id. Bucket 0 with no model at all (the procedural
+    /// handoff; a hearse by its own bay likewise (`ECON-74`); any other by its render id. Bucket 0 with no model at all (the procedural
     /// fallback). O(1) plus the signals' lane samples (and a combination's shipment lookup).
     pub(crate) fn drawn_car(
         &self,
@@ -557,9 +590,11 @@ impl crate::nodes::sim::core::SimCore {
             .parking
             .vehicle_visual(trip.vehicle)
             .filter(|_| !trip.drop_off)
-            .map_or(self.agents.render_id[i], |(_, _, identity)| identity);
-        let class = drawn_class(self.agents.vehicle_type[i]);
-        let Some(drawn) = self.vehicle_catalogue.pick(class, identity) else {
+            .map(|(_, _, identity)| identity)
+            .or_else(|| self.hearse_of_bay(i))
+            .unwrap_or(self.agents.render_id[i]);
+        let vehicle_type = self.agents.vehicle_type[i];
+        let Some(drawn) = self.vehicle_catalogue.pick_type(vehicle_type, identity) else {
             let (lamps, _) = self.car_signals(i, None, 0, distance_sq, path);
             return (0, [0.0, 0.0, lamps as f32, 0.0]);
         };
@@ -568,6 +603,19 @@ impl crate::nodes::sim::core::SimCore {
         let (lamps, steer) = self.car_signals(i, axles, tier, distance_sq, path);
         let custom = drawn.custom(steer, lamps | self.load_hidden(i));
         (drawn.look * TIERS as u8 + tier, custom)
+    }
+
+    // The identity hearse `i` stands parked in its bay by, or none for any other vehicle: one
+    // compare. O(log cemeteries + hearses out of its own) for a hearse.
+    fn hearse_of_bay(&self, i: usize) -> Option<u64> {
+        if self.agents.vehicle_type[i] != VEHICLE_HEARSE {
+            return None;
+        }
+        let cemetery = hearse_cemetery(self.agents.freight_shipment_id[i])?;
+        let building = self.allocator.building_handles.resolve(cemetery)?;
+        let hearse = self.agents.handles.handle(i);
+        let bay = self.households.graveyards.bay_of(building, hearse)?;
+        Some(hearse_identity(cemetery.to_bits(), bay))
     }
 
     // `LOAD_HIDDEN` for a truck and trailer whose shipment is delivered, on its way back, else 0.
@@ -602,11 +650,11 @@ pub(crate) struct CatalogueLooks<'a>(pub(crate) &'a VehicleCatalogue);
 impl crate::simulation::parking::ParkedLooks for CatalogueLooks<'_> {
     fn look(&self, model: u8, _colour: u8, identity: u64) -> (u8, u8, [f32; 4]) {
         self.0
-            .pick(drawn_class(model), identity)
+            .pick_type(model, identity)
             .map_or((0, 0, [0.0; 4]), |drawn| (drawn.look, drawn.model, drawn.custom(0.0, 0)))
     }
 
     fn ground_model(&self, model: u8, _colour: u8, identity: u64) -> u8 {
-        self.0.model(drawn_class(model), identity).unwrap_or(0)
+        self.0.model_type(model, identity).unwrap_or(0)
     }
 }

@@ -1934,7 +1934,7 @@ pub(super) fn load_vacancy_order(
 fn save_graveyards(tx: &Transaction, graveyards: &Graveyards) -> SaveLoadResult<()> {
     let mut stmt =
         tx.prepare("INSERT INTO graveyards(building_id, ring_blob_u16_le) VALUES (?1, ?2)")?;
-    let mut fetch_stmt = tx.prepare("INSERT INTO graveyard_fetches(building_id, sequence, home_slot, home_generation, death_day, hearse_slot, hearse_generation) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)")?;
+    let mut fetch_stmt = tx.prepare("INSERT INTO graveyard_fetches(building_id, sequence, home_slot, home_generation, death_day, hearse_slot, hearse_generation, bay) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)")?;
     for yard in graveyards.yards() {
         stmt.execute(params![usize_to_i64(yard.building)?, pack_u16_slice(&yard.ring)])?;
         for (sequence, fetch) in yard.fetches().iter().enumerate() {
@@ -1947,6 +1947,7 @@ fn save_graveyards(tx: &Transaction, graveyards: &Graveyards) -> SaveLoadResult<
                 fetch.death_day,
                 hearse.0,
                 hearse.1,
+                fetch.bay,
             ])?;
         }
     }
@@ -1968,7 +1969,7 @@ pub(super) fn load_graveyards(
 ) -> SaveLoadResult<Graveyards> {
     let mut stmt =
         conn.prepare("SELECT building_id, ring_blob_u16_le FROM graveyards ORDER BY building_id")?;
-    let mut fetch_stmt = conn.prepare("SELECT home_slot, home_generation, death_day, hearse_slot, hearse_generation FROM graveyard_fetches WHERE building_id = ?1 ORDER BY sequence")?;
+    let mut fetch_stmt = conn.prepare("SELECT home_slot, home_generation, death_day, hearse_slot, hearse_generation, bay FROM graveyard_fetches WHERE building_id = ?1 ORDER BY sequence")?;
     let mut rows = stmt.query([])?;
     let mut yards = Vec::new();
     while let Some(row) = rows.next()? {
@@ -1992,6 +1993,7 @@ pub(super) fn load_graveyards(
                 home: handle_from_db(row.get(0)?, row.get(1)?)?,
                 death_day,
                 hearse: handle_from_db(row.get(3)?, row.get(4)?)?,
+                bay: row.get(5)?,
             });
         }
         yards.push(Yard::restore(building, ring, fetches));

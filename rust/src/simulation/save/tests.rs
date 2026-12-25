@@ -756,9 +756,10 @@ fn sqlite_round_trip_preserves_authoritative_state() {
     households.deaths.push_back(Handle::from_parts(1, 0));
     households.move_outs.extend([Handle::from_parts(1, 0), Handle::from_parts(0, 0)]);
     let ring = std::array::from_fn(|day| 300 + day as u16);
-    // One body with a hearse out, one waiting (`ECON-74`).
-    let fetch = |hearse| Fetch { home: Handle::from_parts(0, 0), death_day: 4, hearse };
-    let fetches = vec![fetch(Handle::from_parts(1, 0)), fetch(Handle::NONE)];
+    // One body with the hearse of bay 6 out, one waiting (`ECON-74`).
+    let home = Handle::from_parts(0, 0);
+    let fetch = |hearse, bay| Fetch { home, death_day: 4, hearse, bay };
+    let fetches = vec![fetch(Handle::from_parts(1, 0), 6), fetch(Handle::NONE, 0)];
     households.graveyards =
         Graveyards::restore(vec![Yard::restore(0, ring, fetches)], [7, 9], [3, 5]);
     let mut logistics = ShipmentSystem::new();

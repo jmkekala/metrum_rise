@@ -484,6 +484,7 @@ CREATE TABLE graveyard_fetches(
     death_day INTEGER NOT NULL,
     hearse_slot INTEGER NOT NULL,
     hearse_generation INTEGER NOT NULL,
+    bay INTEGER NOT NULL,
     PRIMARY KEY(building_id, sequence)
 );
 CREATE TABLE household_queue_state(

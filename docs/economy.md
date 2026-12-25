@@ -1393,24 +1393,30 @@ Two profiles are shipped, both on the `daytime_work` schedule at wages of 80 to 
   the city, for today and yesterday. No money moves. O(yards) a death, no allocation.
 - **Twenty-five days:** the calendar close frees the graves taken 25 days before, so a grave taken on
   day `d` is free from the start of day `d` + 25. O(yards) a day.
-- **Hearse** (CH-H1): a cemetery has as many hearses as it has published loading bays; one without a
-  bay buries without a hearse. A burial from a home leaves a **fetch** in its yard: the home's
-  handle, the day of the death, the hearse out for it or none. No shipment is made: nothing enters the
+- **Hearse** (CH-H1): a cemetery has as many hearses as it has published loading bays, each belonging
+  to one bay (CH-S1); one without a bay buries without a hearse. A burial from a home leaves a
+  **fetch** in its yard: the home's handle, the day of the death, the hearse out for it and its bay
+  (the asset's anchor), or none. No shipment is made: nothing enters the
   trade books, quotes or goods statistics, no money moves, and staff is not read.
 - **The trip** is a delivery van's ([vehicles](vehicles.md#lane-length-by-body-class-traffic-38)): from
-  a free bay in traffic to the home's kerb stop, a van's stand there (`KERB_STAND_FLOOR_MINUTES`),
-  back into a bay by the yard's way, and gone. Its arrivals are noted as a truck's (`PERF-40`) and
+  its own bay in traffic to the home's kerb stop, a van's stand there (`KERB_STAND_FLOOR_MINUTES`),
+  back into the same bay by the yard's way, and gone: the turn back names it the bay's dock
+  (`name_dock_ahead`), which the gate commit gives it, and docks published anew name it again. Only
+  hearses use these bays, so none is contested. A hearse whose bay an edit took away on its way
+  takes a free one. Its arrivals are noted as a truck's (`PERF-40`) and
   checked by `TripEvent::HearseCheck` (saved kind 12): at the home it turns back, in its bay the fetch
   is done. The agent's `freight_shipment_id` names its cemetery (`hearse_trip`), which no shipment
   id reaches.
-- **Sending:** the oldest waiting fetch goes when a hearse is at home: after a burial, at a hearse's
-  return and after the day close. Nothing polls. O(yards) after a death, O(log yards + hearses of the
-  yard) a check, each plus one route plan a hearse sent or turned back.
+- **Sending:** the oldest waiting fetch goes when a hearse is at home, with that of the first such
+  bay: after a burial, at a hearse's return and after the day close. Nothing polls. O(yards) after a
+  death, O(log yards + bays × hearses out) a check, each plus one route plan a hearse sent or turned
+  back.
 - **Drawn** (CH-S1): each change of a yard marks it, and the next snapshot shows the marked ones
   (`SimCore::show_changed_yards`, the one place that decides). A cemetery shows the first
   `ceil((used - open fetches) / 5)` [grave rows](asset_editor.md#grave-rows), so a row appears when
-  its first body is in the ground and goes when its graves are free. O(1) without a mark. Nothing of
-  it is saved; a load, an asset reload, a placement and an undo mark the yard.
+  its first body is in the ground and goes when its graves are free. Each bay whose hearse is not out
+  shows a [parked hearse](vehicles.md#hearses-at-home-econ-74). O(1) without a mark. Nothing of it is
+  saved; a load, an asset reload, a placement, an undo and docks published anew mark the yard.
 - **Measured** (`hearses_serve_an_ageing_town_for_a_hundred_days`, the starter town, two cemeteries of
   two bays, 100 days): 120 burials, 120 trips of 2.5 hours in the mean and 3.8 at most, none given up.
 - **Given up:** a fetch still open when the day after the death ends, at the day close; at once with no
@@ -1421,7 +1427,7 @@ Two profiles are shipped, both on the `daytime_work` schedule at wages of 80 to 
 - **Demolition** drops the row, and the graves with it; its undo returns an empty yard. The rows follow
   building removals as every household's building references do.
 - **Saved** (format 146): `graveyards` (building, ring), `graveyard_fetches` (the open fetches of each,
-  in order) and `graveyard_totals` (buried outside for want of a grave and not fetched, today and
+  in order, each hearse out with its bay) and `graveyard_totals` (buried outside for want of a grave and not fetched, today and
   yesterday). A hearse is a saved agent, its check a saved event. A city without a cemetery runs as
   before.
 

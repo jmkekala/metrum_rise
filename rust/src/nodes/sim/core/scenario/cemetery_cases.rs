@@ -701,3 +701,116 @@ fn the_graves_shown_follow_the_burials() {
     core.publish_pending_building_site_changes();
     assert_eq!((shown(&mut core, 0), formula(&core, 0)), (0, 0));
 }
+
+// The published hearses at home, by bay in anchor order: identity, bucket and pose, and the
+// versions of the parked chunks.
+type AtHome = Vec<(u64, u8, [f32; 12])>;
+fn at_home(core: &mut SimCore) -> (AtHome, u64) {
+    core.show_changed_yards();
+    core.build_parked_chunks();
+    let mut rows: Vec<_> =
+        core.parking.published_hearses().into_iter().map(|(bucket, id, pose)| (id, bucket, pose)).collect();
+    rows.sort_by_key(|row| row.0);
+    (rows, core.parking.publications(true).iter().map(|(_, chunk)| chunk.version).sum())
+}
+
+// Two bays, four deaths: each hearse at home stands in its bay, none in the bay of one that is
+// out, and each comes back into the bay it left, where the parked one replaces it in the same pose
+// with the same look, whichever comes first. With `reload`, the city is saved and loaded with both
+// on their way.
+fn hearses_keep_their_bays(reload: bool) {
+    use crate::nodes::sim::core::snapshot::off_lane_car_pose;
+    use crate::nodes::sim::render::vehicle_signals::CarPath;
+    let mut core = first_day();
+    let (rest, version) = at_home(&mut core);
+    assert_eq!(rest.len(), 2, "both at rest");
+    let cemetery = core.allocator.building_handles.handle(0);
+    let docks = |core: &SimCore| core.parking.building_docks(cemetery.to_bits()).collect::<Vec<_>>();
+    let bays: Vec<u32> = docks(&core).iter().map(|&dock| core.parking.dock_anchor(dock).unwrap()).collect();
+    let identity =
+        |bay: u32| crate::simulation::economy::agents::hearse_identity(cemetery.to_bits(), bay);
+    let resting = |bay: u32| *rest.iter().find(|row| row.0 == identity(bay)).unwrap();
+    // The farthest home first, so the second hearse is home before the first.
+    for (home, left) in [(3, 1), (1, 0), (2, 0), (2, 0)] {
+        let (before, was) = at_home(&mut core);
+        assert_eq!(die_at(&mut core, home), Some(0));
+        let (now, is) = at_home(&mut core);
+        assert_eq!(now.len(), left);
+        assert_eq!(is - was, u64::from(before.len() != left), "one rewrite a hearse, none for one waiting");
+    }
+    assert!(version > 0);
+    let out: Vec<_> = core.households.graveyards.yards()[0].fetches().iter().map(|f| f.bay).collect();
+    assert_eq!(out[..2], bays, "the first bay's hearse goes first");
+    let (mut stands, mut order) = (0, vec![]);
+    let mut reloaded = !reload;
+    for _ in 0..200_000 {
+        core.step_frame(FRAME_DT_S);
+        let yard = core.households.graveyards.yards()[0].clone();
+        if yard.open_fetches() == 0 {
+            break;
+        }
+        if !reloaded && yard.fetches()[..2].iter().all(|fetch| {
+            let i = core.agents.resolve_agent(fetch.hearse).unwrap();
+            core.agents.current_lane_id[i] != usize::MAX
+        }) {
+            let path = std::env::temp_dir().join(format!("metrum-hearse-bays-{}.sqlite", std::process::id()));
+            core.save_game_settled_at(path.to_str().unwrap(), None, 0).unwrap();
+            core.load_game_internal(path.to_str().unwrap()).unwrap();
+            std::fs::remove_file(&path).unwrap();
+            core.time.speed_multiplier = 1.0;
+            only_the_cemetery_buries(&mut core);
+            assert_eq!(core.households.graveyards.yards()[0].fetches(), yard.fetches());
+            reloaded = true;
+        }
+        let (parked, _) = at_home(&mut core);
+        let out: Vec<_> = yard.fetches().iter().filter(|f| !f.hearse.is_none()).copied().collect();
+        assert_eq!(parked.len(), bays.len() - out.len());
+        for fetch in &out {
+            assert!(parked.iter().all(|row| row.0 != identity(fetch.bay)), "its bay is empty");
+            let i = core.agents.resolve_agent(fetch.hearse).unwrap();
+            let trip = core.agents.parking_trip[i];
+            let phase = trip.phase;
+            // On its way to the home it is bound for no gate, and out of its bay for another's.
+            if !trip.freight_gate || trip.target != cemetery.to_bits() {
+                continue;
+            }
+            assert_eq!(core.parking.dock_anchor(trip.destination), Some(fetch.bay), "{phase:?}");
+            if phase != ParkingTripPhase::AtDock {
+                continue;
+            }
+            // The driven one stands as the parked one stood.
+            let (x, z) = (core.agents.pos_x[i], core.agents.pos_y[i]);
+            let (x, z, nose) = off_lane_car_pose(&core, i, x, z);
+            let nose = nose.unwrap();
+            let (_, bucket, pose) = resting(fetch.bay);
+            let away = (f64::from(pose[3] - x)).hypot(f64::from(pose[11] - z));
+            let (px, pz) = (f64::from(-pose[2]), f64::from(-pose[10]));
+            let (nx, nz) = (f64::from(nose.x), f64::from(nose.z));
+            let turned = (px * nz - pz * nx).atan2(px * nx + pz * nz).to_degrees().abs();
+            assert!(away < 0.001 && turned < 0.1, "bay {}: {away} m, {turned} degrees", fetch.bay);
+            let drawn = core.drawn_car(i, None, CarPath::OffLane { facing: Some(nose), curvature: 0.0 });
+            let tiers = crate::nodes::sim::render::vehicle_catalogue::TIERS as u8;
+            assert_eq!(drawn.0, bucket * tiers, "its look");
+            stands += 1;
+            if order.last() != Some(&fetch.bay) {
+                order.push(fetch.bay);
+            }
+        }
+    }
+    eprintln!("HEARSE_BAYS reload={reload} bays={bays:?} home in the order {order:?}, {stands} frames");
+    assert!(reloaded);
+    assert_eq!(order[0], bays[1], "the second hearse is home first, in its own bay");
+    assert!(order.contains(&bays[0]));
+    let (now, _) = at_home(&mut core);
+    assert_eq!(now, rest, "both at rest again");
+}
+
+#[test]
+fn a_hearse_stands_in_its_bay_and_comes_back_to_it() {
+    hearses_keep_their_bays(false);
+}
+
+#[test]
+fn hearses_loaded_on_their_way_come_back_to_their_bays() {
+    hearses_keep_their_bays(true);
+}

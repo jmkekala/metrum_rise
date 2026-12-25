@@ -355,3 +355,58 @@ fn a_chunk_someone_still_holds_is_never_written() {
     );
     assert_published_equals_a_scan(&s);
 }
+
+// Hearses at home in a cemetery's fourteen docks (`ECON-74`) stand in one chunk beside a parked
+// car: fourteen rows, one rebuild of the chunk a hearse that leaves or returns and none for a
+// repeat, the car's row untouched; ground changed under a dock poses its hearse again; a dock
+// published anew stands empty until told, and one that goes takes its hearse along.
+#[test]
+fn hearses_stand_in_their_docks_as_parked_cars_do() {
+    let mut s = ParkingSystem::default();
+    let car_bay = s.add_place(PlaceSource::Building { building: 1, anchor: 0 }, bay_at(100.0, 100.0, 1));
+    let car = s.assign_household(1, ZoneDensity::Low, [100.0, 100.0]);
+    assert!(s.occupy(car, car_bay));
+    let docks: Vec<(u32, Bay)> =
+        (0..14).map(|n| (n, bay_at(20.0 + 5.0 * n as f32, 40.0, u64::from(n)))).collect();
+    s.replace_docks(9, &docks, &[], &[]);
+    s.build_dirty_chunks();
+    let version = |s: &ParkingSystem| s.publications(true).iter().map(|(_, c)| c.version).sum::<u64>();
+    let cars = |s: &ParkingSystem| s.published_poses();
+    let (first, alone) = (version(&s), cars(&s));
+    assert_eq!((s.published_hearses().len(), alone.len()), (0, 1));
+    let handles: Vec<_> = s.building_docks(9).collect();
+    for &dock in &handles {
+        s.set_dock_parked(dock, true);
+    }
+    s.build_dirty_chunks();
+    let mut hearses = s.published_hearses();
+    hearses.sort_by_key(|row| row.1);
+    assert_eq!((hearses.len(), version(&s) - first), (14, 1));
+    assert_eq!(s.publications(true)[0].1.cars(), 15);
+    s.check_parked_lists().unwrap();
+    for (gone, left) in [(true, 13), (false, 14)] {
+        let was = version(&s);
+        for _ in 0..2 {
+            s.set_dock_parked(handles[4], !gone);
+            s.build_dirty_chunks();
+        }
+        assert_eq!((s.published_hearses().len(), version(&s) - was), (left, 1));
+        assert_eq!(cars(&s), alone);
+        s.check_parked_lists().unwrap();
+    }
+    s.invalidate_ground([20.0, 39.0, 21.0, 41.0]);
+    assert!(s.has_dirty_chunks());
+    s.build_dirty_chunks();
+    // Published again as they are, nothing changes; one moved, one gone.
+    s.replace_docks(9, &docks, &[], &[]);
+    assert!(!s.has_dirty_chunks());
+    let mut moved = docks[..13].to_vec();
+    moved[0].1 = bay_at(20.0, 60.0, 0);
+    s.replace_docks(9, &moved, &[], &[]);
+    s.build_dirty_chunks();
+    assert_eq!(s.published_hearses().len(), 12);
+    s.replace_docks(9, &[], &[], &[]);
+    s.build_dirty_chunks();
+    assert_eq!((s.published_hearses().len(), cars(&s)), (0, alone));
+    s.check_parked_lists().unwrap();
+}

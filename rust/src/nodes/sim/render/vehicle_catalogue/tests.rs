@@ -34,7 +34,7 @@ fn registry_of(keep: impl Fn(&str) -> bool) -> AssetRegistry {
 }
 
 // The bundled models by catalogue index (ids sorted): the seven cars with their spawn weights,
-// then the panel van, the two peat units, the truck and the three timber units.
+// then the hearse, the panel van, the two peat units, the truck and the three timber units.
 const CARS: [(&str, f64); 7] = [
     ("estate_compact", 1.0),
     ("hatchback_compact", 1.0),
@@ -44,20 +44,22 @@ const CARS: [(&str, f64); 7] = [
     ("suv_mid", 0.7),
     ("van_small_glazed", 0.3),
 ];
-const VAN: u8 = 7;
+const HEARSE: u8 = 7;
+const VAN: u8 = 8;
 const PEAT: [&str; 2] = ["peat_trailer", "peat_truck"];
 const PEAT_TRUCK: u8 = VAN + 2;
-const TRUCK: u8 = 10;
+const TRUCK: u8 = 11;
 // The truck's index, and its first look, where the pack has no train.
-const TRUCK_ALONE: u8 = 8;
+const TRUCK_ALONE: u8 = 9;
 const TIMBER: [&str; 3] = ["timber_dolly", "timber_trailer", "timber_truck"];
 const TIMBER_TRUCK: u8 = TRUCK + 3;
 
 #[test]
-fn the_bundled_pack_gives_seven_cars_the_van_the_truck_and_the_train_units_in_seventeen_looks() {
+fn the_bundled_pack_gives_seven_cars_the_hearse_the_van_the_truck_and_the_train_units_in_eighteen_looks() {
     let catalogue = bundled();
     let ids: Vec<_> = catalogue.models.iter().map(|m| m.id.clone()).collect();
     let mut expected: Vec<_> = CARS.map(|(name, _)| format!("vehicles:vehicle.civil.{name}")).into();
+    expected.push("vehicles:vehicle.utility.hearse".to_owned());
     expected.push("vehicles:vehicle.utility.panel_van_large".to_owned());
     expected.extend(PEAT.map(|name| format!("vehicles:vehicle.utility.{name}")));
     expected.push("vehicles:vehicle.utility.rigid_box_18t".to_owned());
@@ -110,7 +112,7 @@ fn cars_draw_every_car_model_by_its_weight_and_keep_it_parked() {
 #[test]
 fn picks_are_stable_and_spread_over_variants_and_paints() {
     let catalogue = bundled();
-    let mut truck_looks = [0; 14];
+    let mut truck_looks = [0; 15];
     let mut paints = [0; MAX_LOOKS];
     for identity in 0..4000u64 {
         let car = catalogue.pick(BodyClass::Car, identity).unwrap();
@@ -122,8 +124,8 @@ fn picks_are_stable_and_spread_over_variants_and_paints() {
         assert_eq!(truck.model, TRUCK);
         truck_looks[usize::from(truck.look)] += 1;
     }
-    assert_eq!(truck_looks[..12], [0; 12]);
-    assert!(truck_looks[12] > 1500 && truck_looks[13] > 1500, "{truck_looks:?}");
+    assert_eq!(truck_looks[..13], [0; 13]);
+    assert!(truck_looks[13] > 1500 && truck_looks[14] > 1500, "{truck_looks:?}");
     let palette = catalogue.models[0].palette.len();
     assert!(paints[..palette].iter().all(|&n| n > 0), "{paints:?}");
     // White, the heaviest paint, is the most common.
@@ -152,6 +154,32 @@ fn only_a_van_trip_draws_the_bundled_panel_van() {
     let freight = ProofClass::Freight.proof();
     assert!(length <= VAN_BODY_LENGTH_M);
     assert!(width <= freight.body_width && height <= freight.clear_height);
+}
+
+// A hearse (type 8) draws the bundled hearse, black or dark grey, moving and parked alike, and no
+// other vehicle does; without the model it is drawn as a delivery van is.
+#[test]
+fn only_a_hearse_draws_the_bundled_hearse() {
+    let with = bundled();
+    let without = VehicleCatalogue::from_registry(&registry_of(|id| !id.contains("hearse")));
+    let model = &with.models[usize::from(HEARSE)];
+    assert_eq!((model.data.body_class, model.palette.len()), (BodyClass::Van, 2));
+    assert!(model.size[0] <= VAN_BODY_LENGTH_M && model.palette.iter().flatten().all(|&c| c < 0.05));
+    let mut paints = [0; 2];
+    for identity in 0..2000u64 {
+        let hearse = with.pick_type(VEHICLE_HEARSE, identity).unwrap();
+        assert_eq!((hearse.model, with.model_type(VEHICLE_HEARSE, identity)), (HEARSE, Some(HEARSE)));
+        paints[usize::from(hearse.paint)] += 1;
+        assert_eq!(without.pick_type(VEHICLE_HEARSE, identity), without.pick_type(5, identity));
+        for vehicle_type in [0, 4, 5, 6, 7] {
+            let (old, new) =
+                (without.pick_type(vehicle_type, identity).unwrap(), with.pick_type(vehicle_type, identity).unwrap());
+            assert_ne!(new.model, HEARSE);
+            assert_eq!(without.models[usize::from(old.model)].id, with.models[usize::from(new.model)].id);
+            assert_eq!((old.paint, old.blink), (new.paint, new.blink));
+        }
+    }
+    assert!(paints[0] > 1300 && paints[1] > 350, "{paints:?}");
 }
 
 // Without a van model a van is drawn as a car, never as the longer truck; a van model takes every
@@ -296,7 +324,7 @@ fn tiers_switch_at_the_asset_starts_and_lamps_sit_in_the_turned_frame() {
     assert_eq!(tail, Vector3::from_array(turned(lens(LampGroup::TailBrake))));
     assert!(tail.x > 0.0 && tail.z > 1.5, "{tail:?}");
     let supports = catalogue.ground_supports();
-    assert_eq!(supports.len(), 14);
+    assert_eq!(supports.len(), 15);
     // The nine plan-box samples and nine contact-patch points a wheel.
     assert_eq!(supports[0].contacts().len(), 9 + 36);
     assert!(supports[usize::from(TRUCK)].contacts().iter().any(|c| (c.z - (1.95 + 0.13)).abs() < 1e-5));

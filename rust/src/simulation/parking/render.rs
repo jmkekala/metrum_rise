@@ -8,6 +8,7 @@
 
 use super::data::{GROUND_UNSOLVED, NOT_PARKED};
 use super::*;
+use crate::simulation::economy::agents::{VEHICLE_HEARSE, hearse_identity};
 use rayon::prelude::*;
 use std::cell::Cell;
 use std::cmp::Reverse;
@@ -243,7 +244,8 @@ impl ParkingSystem {
     }
 
     /// Puts a bay on its chunk's parked list or takes it off; a repeat changes nothing. Every
-    /// custody event comes here. O(1), and `add_place` has reserved the room, so no allocation.
+    /// custody event comes here. O(1), and `add_place` has reserved the room, so no allocation
+    /// for a car; a dock's (`set_dock_parked`) may grow the list.
     pub(super) fn set_parked(&mut self, p: usize, parked: bool) {
         let slot = self.places.parked_slot[p];
         if parked == (slot != NOT_PARKED) {
@@ -321,12 +323,13 @@ impl ParkingSystem {
                 .flat_map(|job| job.solved.par_iter_mut())
                 .for_each(|(p, model, solved)| {
                     let p = *p;
-                    *solved = pose(
-                        *model,
-                        self.places.source[p],
-                        self.places.position[p],
-                        self.places.heading[p],
-                    );
+                    let source = self.places.source[p];
+                    let (position, heading) = if matches!(source, PlaceSource::Dock { .. }) {
+                        self.dock_stand(p)
+                    } else {
+                        (self.places.position[p], self.places.heading[p])
+                    };
+                    *solved = pose(*model, source, position, heading);
                 });
             jobs.par_iter_mut().for_each(|job| self.build_chunk(job, looks));
         });
@@ -337,13 +340,8 @@ impl ParkingSystem {
     fn unsolved_places(&self, job: &mut ChunkJob, looks: &impl ParkedLooks) {
         for &handle in &self.chunks[&job.key].parked {
             let p = self.place_handles.resolve(handle).expect("parked bay");
-            let v = self
-                .vehicle_handles
-                .resolve(self.places.occupant[p])
-                .expect("parked car");
-            let identity = self.parked_identity(p);
-            let model =
-                looks.ground_model(self.vehicles.model[v], self.vehicles.colour[v], identity);
+            let (model, colour, identity) = self.parked_body(p);
+            let model = looks.ground_model(model, colour, identity);
             if self.places.ground_model[p] != model {
                 job.solved.push((p, model, ([0.0; 12], false)));
             }
@@ -351,14 +349,19 @@ impl ParkingSystem {
         job.solved.sort_unstable_by_key(|&(p, ..)| p);
     }
 
-    // A parked car's look, named by its handle as when it drives (`SimCore::drawn_car`).
-    fn parked_look(&self, p: usize, v: usize, looks: &impl ParkedLooks) -> (u8, u8, [f32; 4]) {
-        looks.look(self.vehicles.model[v], self.vehicles.colour[v], self.parked_identity(p))
-    }
-
-    // The identity the car on place `p` is drawn by: its handle, as when it drives.
-    fn parked_identity(&self, p: usize) -> u64 {
-        self.places.occupant[p].to_bits() | (1_u64 << 62)
+    // What stands on listed place `p`: its model and colour bytes and the identity it is drawn
+    // by, the same as when it drives (`SimCore::drawn_car`): a car's handle, or in a dock the
+    // hearse of that bay. O(1).
+    fn parked_body(&self, p: usize) -> (u8, u8, u64) {
+        if let PlaceSource::Dock { building, anchor } = self.places.source[p] {
+            return (VEHICLE_HEARSE, 0, hearse_identity(building, anchor));
+        }
+        let v = self
+            .vehicle_handles
+            .resolve(self.places.occupant[p])
+            .expect("parked car");
+        let identity = self.places.occupant[p].to_bits() | (1_u64 << 62);
+        (self.vehicles.model[v], self.vehicles.colour[v], identity)
     }
 
     fn build_chunk(&self, job: &mut ChunkJob, looks: &impl ParkedLooks) {
@@ -367,11 +370,8 @@ impl ParkingSystem {
         parked.clear();
         parked.extend(chunk.parked.iter().map(|&handle| {
             let p = self.place_handles.resolve(handle).expect("parked bay");
-            let v = self
-                .vehicle_handles
-                .resolve(self.places.occupant[p])
-                .expect("parked car");
-            let (bucket, model, custom) = self.parked_look(p, v, looks);
+            let (model, colour, identity) = self.parked_body(p);
+            let (bucket, model, custom) = looks.look(model, colour, identity);
             (bucket, handle, p, model, custom)
         }));
         // Bays are unique: the order is the bucket's, then the bay handle's.
@@ -391,7 +391,7 @@ impl ParkingSystem {
             if follows {
                 custom[2] += FOLLOWS_STROKE;
             }
-            payload.push(bucket, &grounded, custom, self.parked_identity(p));
+            payload.push(bucket, &grounded, custom, self.parked_body(p).2);
         }
         PARKED_ORDER.set(parked);
     }
@@ -491,13 +491,21 @@ impl ParkingSystem {
 
     /// Forgets the pose of every place within `rect` (world `[min_x, min_z, max_x, max_z]`),
     /// because the ground there changed, and dirties chunks with a car on such a place; the
-    /// bay paint of every chunk it touches is rebuilt.
+    /// bay paint of every chunk it touches is rebuilt. A hearse in its dock is as a car.
     /// O(chunks the rectangle touches + their places), at edit boundaries only.
     pub(crate) fn invalidate_ground(&mut self, rect: [f64; 4]) {
         let [min_x, min_z, max_x, max_z] = rect.map(|v| v as f32);
         let (first, last) = (chunk_at([min_x, min_z]), chunk_at([max_x, max_z]));
         for z in first.1..=last.1 {
             for x in first.0..=last.0 {
+                for at in 0..self.paint.docks.get(&(x, z)).map_or(0, Vec::len) {
+                    let dock = self.paint.docks[&(x, z)][at];
+                    let p = self.place_handles.resolve(dock).expect("listed dock");
+                    let [px, _, pz] = self.places.position[p];
+                    if (min_x..=max_x).contains(&px) && (min_z..=max_z).contains(&pz) {
+                        self.forget_dock_pose(p);
+                    }
+                }
                 let Some(chunk) = self.chunks.get(&(x, z)) else {
                     continue;
                 };
@@ -525,7 +533,7 @@ impl ParkingSystem {
     pub(crate) fn invalidate_all_ground(&mut self) {
         self.places.ground_model.fill(GROUND_UNSOLVED);
         for p in 0..self.places.len() {
-            if !self.places.occupant[p].is_none() {
+            if !self.places.occupant[p].is_none() || self.places.parked_slot[p] != NOT_PARKED {
                 let [x, _, z] = self.places.position[p];
                 self.mark_dirty(chunk_at([x, z]));
             }
@@ -583,7 +591,9 @@ impl ParkingSystem {
         let mut poses = Vec::new();
         for chunk in self.published.values() {
             for (_, poses_of_bucket, ids) in chunk.buckets() {
-                for (&id, &pose) in ids.iter().zip(poses_of_bucket.as_chunks::<12>().0) {
+                // A hearse in its dock is no car of the store.
+                let cars = ids.iter().zip(poses_of_bucket.as_chunks::<12>().0);
+                for (&id, &pose) in cars.filter(|car| *car.0 >> 62 == 1) {
                     let car = Handle::from_bits(id & !(1_u64 << 62));
                     let v = self.vehicle_handles.resolve(car).expect("published car");
                     let p = self
@@ -597,6 +607,20 @@ impl ParkingSystem {
             }
         }
         poses
+    }
+
+    /// Every published hearse in its dock (`ECON-74`): its bucket, the identity it is drawn by and
+    /// its pose.
+    #[cfg(test)]
+    pub(crate) fn published_hearses(&self) -> Vec<(u8, u64, [f32; 12])> {
+        (self.published.values())
+            .flat_map(|chunk| chunk.buckets())
+            .flat_map(|(bucket, poses, ids)| {
+                let rows = ids.iter().zip(poses.as_chunks::<12>().0);
+                rows.map(move |(&id, &pose)| (bucket, id, pose))
+            })
+            .filter(|(_, id, _)| id >> 62 == 0)
+            .collect()
     }
 
     /// Every place's source, position and heading, active or not (`TERRAIN-82`'s hillside
@@ -632,7 +656,20 @@ impl ParkingSystem {
     // at the slot it records, and nothing else is listed.
     #[cfg(test)]
     fn check_parked_list(&self, key: (i32, i32), chunk: &data::Chunk) -> Result<(), String> {
+        // The docks a hearse stands in, each at the slot it records.
+        let docks = self.paint.docks.get(&key).into_iter().flatten();
         let mut listed = 0;
+        for (&dock, slot) in docks.map(|dock| {
+            let p = self.place_handles.resolve(*dock).expect("listed dock");
+            (dock, self.places.parked_slot[p])
+        }) {
+            if slot != NOT_PARKED {
+                listed += 1;
+                if chunk.parked.get(slot as usize) != Some(&dock) {
+                    return Err(format!("{key:?}: dock {dock:?} is not at slot {slot}"));
+                }
+            }
+        }
         for &handle in &chunk.places {
             let p = self.place_handles.resolve(handle).ok_or("stale chunk bay")?;
             let car = self.vehicle_handles.resolve(self.places.occupant[p]);

@@ -147,7 +147,8 @@ impl ParkingTrip {
 
     /// A freight carrier's row once its pull-out has reached its departure gate's lane point
     /// (`PARK-20`): on to the freight gate of building `target`, or no yard trip at all, keeping
-    /// the side it joined its lane from (`PARK-41`). The dock it held is free from then on. O(1).
+    /// the side it joined its lane from (`PARK-41`) and the dock named to it there (a hearse's own
+    /// bay, `ECON-74`). The dock it held is free from then on. O(1).
     pub(crate) fn after_freight_pull_out(&self) -> Self {
         let next = Self {
             joined_from_left: self.joined_from_left,
@@ -158,6 +159,7 @@ impl ParkingTrip {
         } else {
             Self {
                 target: self.target,
+                destination: self.destination,
                 freight_gate: true,
                 ..next
             }
