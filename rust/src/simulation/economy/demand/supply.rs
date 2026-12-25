@@ -1100,7 +1100,9 @@ impl<'a> SiteSupply<'a> {
     /// The construction epoch's proof of the whole queue (`SIM-02-I`): constructing buildings,
     /// then queued projects in queue order, each claiming workers by its completion from
     /// placed homes and, as the planner counts them, `queued` homes. Both books consume
-    /// projects in queue order; a labour rejection restores its finances. Preparation is
+    /// projects in queue order; a labour rejection restores its finances. A store of a good sold
+    /// out in the standing stores claims no workers, as when it was selected (`ECON-75`): its own
+    /// queue entry does not end that state here. Preparation is
     /// O(B + (Q + H) log H + quoted ports/routes), once per planning slot.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn reserve_execution_projects<'q>(
@@ -1127,7 +1129,7 @@ impl<'a> SiteSupply<'a> {
             &census.freight_capital,
             &|index| census.saw_operating(index),
         );
-        workforce.reset(
+        let shelves = workforce.reset(
             self.allocator,
             catalog,
             self.tuning,
@@ -1143,7 +1145,9 @@ impl<'a> SiteSupply<'a> {
             let Some(profile) = catalog.profile_by_runtime_id(project.profile_runtime_id) else {
                 return Err(0);
             };
-            if workforce.claim_by_hour(deadline, profile.jobs_by_level(workers)) {
+            if shelves.sold_out(profile)
+                || workforce.claim_by_hour(deadline, profile.jobs_by_level(workers))
+            {
                 Ok(())
             } else {
                 Err(workforce.available_by_hour(deadline, profile))

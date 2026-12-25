@@ -829,8 +829,9 @@ fn a_gas_station_opens_between_the_kiosks_volume_and_a_grocerys() {
 }
 
 // `ECON-75`: beside groceries that all sell out, with the whole crew hired and funded and less than
-// a day's sales on the shelf, the next one need not fill half its volume. One that is short of
-// crew, has stock or is still to open keeps the bar.
+// a day's sales on the shelf, the next one need not fill half its volume and opens in a town
+// without a free worker. One that is short of crew, has stock or is still to open keeps the bar,
+// and the next grocery waits for its crew.
 #[test]
 fn only_a_sold_out_good_opens_a_store_that_is_not_half_full() {
     let catalog = load_runtime_economy_catalog().unwrap();
@@ -882,6 +883,9 @@ fn only_a_sold_out_good_opens_a_store_that_is_not_half_full() {
     let sold_out = || store(grocery, 0.9);
     assert_eq!(share(vec![], &[], "grocery_basic"), 0.0, "the first store has no bar");
     assert_eq!(share(vec![sold_out(), sold_out()], &[], "grocery_basic"), 0.0);
+    // Selected and permitted, none refused for workers.
+    let opens = (1, true, 0);
+    assert_eq!(alternatives::grocery_without_workers(vec![sold_out(), sold_out()]), opens);
     // One of the two still serves.
     let mut short_of_crew = sold_out();
     short_of_crew.worker_count -= 1;
@@ -895,7 +899,11 @@ fn only_a_sold_out_good_opens_a_store_that_is_not_half_full() {
         ("a day's sales on the shelf", store(grocery, 1.0)),
         ("under construction", constructing),
     ] {
-        assert_eq!(share(vec![sold_out(), other], &[], "grocery_basic"), bar, "{why}");
+        let stores = vec![sold_out(), other];
+        assert_eq!(share(stores.clone(), &[], "grocery_basic"), bar, "{why}");
+        let (selected, permitted, refused) = alternatives::grocery_without_workers(stores);
+        assert_eq!((selected, permitted), (0, false), "{why}");
+        assert!(refused > 0, "{why}: refused for workers");
     }
     let queued = [grocery.runtime_id];
     assert_eq!(share(vec![sold_out()], &queued, "grocery_basic"), bar, "queued");

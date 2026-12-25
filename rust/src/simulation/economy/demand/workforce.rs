@@ -257,7 +257,8 @@ impl WorkforceReservations {
     /// buildings (`SIM-02-K`), O(B / p + Q + hours). A workplace the census did not see
     /// complete (`census_operating`) claims its constructing workers, as one still under
     /// construction does (`SIM-02-I`). Planning passes scan the free places beside their site
-    /// preparation instead ([`Self::scan_free_places`], [`Self::reset_scanned`]).
+    /// preparation instead ([`Self::scan_free_places`], [`Self::reset_scanned`]). Returns the
+    /// goods sold out in the standing stores, which the same pass reads (`ECON-75`).
     #[allow(clippy::too_many_arguments)]
     pub(super) fn reset(
         &mut self,
@@ -269,8 +270,9 @@ impl WorkforceReservations {
         new_start_hour: u64,
         reservations: Option<&super::supply::ProjectReservations>,
         census_operating: impl Fn(usize) -> bool + Sync,
-    ) {
-        let free_places = Self::scan_free_places(allocator, catalog, tuning, snapshot);
+    ) -> StoreShelves {
+        let mut free_places = Self::scan_free_places(allocator, catalog, tuning, snapshot);
+        let shelves = free_places.take_shelves();
         self.reset_scanned(
             free_places,
             allocator,
@@ -282,6 +284,7 @@ impl WorkforceReservations {
             reservations,
             census_operating,
         );
+        shelves
     }
 
     /// The part of a reset's pass over the buildings that reads neither the project books nor
@@ -867,7 +870,7 @@ struct BuildingHours {
 pub(super) struct FreePlaceScan(BuildingHours, StoreShelves);
 
 impl FreePlaceScan {
-    /// Takes the goods sold out, for the slot's store proofs.
+    /// Takes the goods sold out in the standing stores, for the slot's store proofs and permits.
     pub(super) fn take_shelves(&mut self) -> StoreShelves {
         std::mem::take(&mut self.1)
     }

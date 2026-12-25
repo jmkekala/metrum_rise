@@ -210,6 +210,17 @@ enum SpawnRejection {
     Workforce,
 }
 
+// Which proof of a business spawn `business_spawn_rejection` makes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SpawnProof {
+    // Today's proof of a new business: the size choice and the fill share hold.
+    New,
+    // Today's proof of a planned business again: no fill share judges it.
+    Planned,
+    // A store's contest round (`ECON-36`), which made its own size choice on the lot's quote.
+    Contest,
+}
+
 #[allow(clippy::too_many_arguments)]
 fn nonresidential_spawn_rejection(
     allocator: &BuildingAllocator,
@@ -221,6 +232,7 @@ fn nonresidential_spawn_rejection(
     prices: OperationPrices,
     exports: f32,
     claimable: u32,
+    sold_out: bool,
     supply: &mut impl ProjectSupply,
 ) -> Option<SpawnRejection> {
     let Some(profile) = candidate_economy_profile(allocator, catalog, asset_id) else {
@@ -246,10 +258,14 @@ fn nonresidential_spawn_rejection(
             SpawnRejection::OperatingIncome
         });
     }
-    if !workforce.can_claim(
-        completion_hour,
-        profile.jobs_by_level(supply.supported_workers(absorption.candidate_workers(profile))),
-    ) {
+    // A store of a sold-out good does not wait for free workers (`ECON-75`): it serves
+    // households, so jobless adults and the workers of firms choose it first (`ECON-44`).
+    if !sold_out
+        && !workforce.can_claim(
+            completion_hour,
+            profile.jobs_by_level(supply.supported_workers(absorption.candidate_workers(profile))),
+        )
+    {
         supply.reject();
         return Some(SpawnRejection::Workforce);
     }
@@ -258,8 +274,7 @@ fn nonresidential_spawn_rejection(
 
 // A business spawn's proof on `asset` at `parcel`: the full crew, then, when short only of
 // workers, the crew the calendar can house, serving that crew's share, if it is at least the
-// profile's least opening crew (`DEM-02-C`, `ECON-44`). `opens` is false for a planned store
-// proven again, which no fill share judges. Such a proof claims every worker left, so
+// profile's least opening crew (`DEM-02-C`, `ECON-44`). Such a proof claims every worker left, so
 // no second one of the same completion hour passes. A passing proof leaves its claims staged in
 // `supply`. At most two probes.
 #[allow(clippy::too_many_arguments)]
@@ -273,14 +288,13 @@ fn business_spawn_rejection(
     completion_hour: u16,
     prices: OperationPrices,
     exports: f32,
-    store_sizes: Option<&StoreSizes>,
-    opens: bool,
+    store_sizes: &StoreSizes,
+    proof: SpawnProof,
     supply: &mut impl ProjectSupply,
 ) -> Option<SpawnRejection> {
     // The market leaves this store's customers to a store of another size (`ECON-32`): no
-    // probe, as for a store without customers. A contest proof (`store_sizes` `None`,
-    // `ECON-36`) has made its own size choice on the lot's quote.
-    if let Some(store_sizes) = store_sizes
+    // probe, as for a store without customers.
+    if proof != SpawnProof::Contest
         && let Some(profile) = candidate_economy_profile(allocator, catalog, asset)
         && store_sizes.defers(profile.runtime_id, absorption)
     {
@@ -295,14 +309,16 @@ fn business_spawn_rejection(
     // Beside another store of its good a new store must fill half its volume (`ECON-70`): one in
     // the pipeline holds a contest round's quote, and the next census can give it all the rest.
     // Not when all of them are sold out (`ECON-75`): they cannot serve what is left.
-    let fill_share = match (profile, store_sizes) {
-        (Some(profile), Some(sizes))
-            if opens && super::supply::is_contest_store(ZoneType::Commercial, profile, catalog) =>
+    let fill_share = match profile {
+        Some(profile)
+            if proof == SpawnProof::New
+                && super::supply::is_contest_store(ZoneType::Commercial, profile, catalog) =>
         {
-            sizes.opening_fill_share(profile, absorption)
+            store_sizes.opening_fill_share(profile, absorption)
         }
         _ => 0.0,
     };
+    let sold_out = profile.is_some_and(|profile| store_sizes.sold_out(profile));
     let available = profile.map_or(0, |profile| workforce.available(completion_hour, profile));
     let claimable = match profile {
         Some(profile)
@@ -338,6 +354,7 @@ fn business_spawn_rejection(
             },
             exports,
             claimable,
+            sold_out,
             supply,
         )
     };
@@ -350,9 +367,9 @@ fn business_spawn_rejection(
     full
 }
 
-// Commits a proved business spawn on `asset`: its workers by `completion_hour`, its customers
-// (a part crew's share of them) and its staged supply. Without the workers it commits nothing
-// and returns false.
+// Commits a proved business spawn on `asset`: its workers by `completion_hour` (none for a store
+// of a sold-out good, `ECON-75`), its customers (a part crew's share of them) and its staged
+// supply. Without the workers it commits nothing and returns false.
 #[allow(clippy::too_many_arguments)]
 fn commit_business_spawn(
     allocator: &BuildingAllocator,
@@ -367,6 +384,7 @@ fn commit_business_spawn(
 ) -> bool {
     if let Some(profile) = candidate_economy_profile(allocator, catalog, asset) {
         if !cheat
+            && !store_sizes.sold_out(profile)
             && !workforce.claim(
                 completion_hour,
                 profile
@@ -743,8 +761,8 @@ impl DemandSystem {
                             completion_hour,
                             prices,
                             economy_tuning.owa_export_price_multiplier,
-                            Some(&store_sizes),
-                            false,
+                            &store_sizes,
+                            SpawnProof::Planned,
                             supply,
                         )
                         .is_none())
@@ -910,8 +928,8 @@ impl DemandSystem {
                                 completion_hour,
                                 prices,
                                 economy_tuning.owa_export_price_multiplier,
-                                Some(&store_sizes),
-                                true,
+                                &store_sizes,
+                                SpawnProof::New,
                                 supply,
                             )
                         };
@@ -1699,8 +1717,8 @@ impl ContestProof<'_> {
             self.completion_hour,
             self.prices,
             self.exports,
-            None,
-            false,
+            store_sizes,
+            SpawnProof::Contest,
             supply,
         );
         supply.set_contest(None);

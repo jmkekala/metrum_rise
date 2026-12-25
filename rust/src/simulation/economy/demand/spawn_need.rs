@@ -496,9 +496,9 @@ impl StoreShelves {
         *largest = largest.max(units);
     }
 
-    // Whether every store of the good `profile` sells, of its size or larger, sells out, and
-    // there is one: the stores `StoreSizes::has_store_beside` counts. O(goods).
-    fn sold_out(&self, profile: &EconomyProfileRuntime) -> bool {
+    /// Whether every store of the good `profile` sells, of its size or larger, sells out, and
+    /// there is one: the stores [`StoreSizes::has_store_beside`] counts. O(goods).
+    pub(super) fn sold_out(&self, profile: &EconomyProfileRuntime) -> bool {
         store_volume(profile).is_some_and(|(resource, units)| {
             (self.goods.iter()).any(|&(good, volumes)| {
                 good == resource && volumes.sold_out >= units && volumes.serving < units
@@ -672,7 +672,7 @@ impl StoreSizes {
     }
 
     /// Whether the good `profile` sells is sold out ([`StoreShelves`]): a further store of it
-    /// need not fill [`STORE_FILL_SHARE`] of its volume (`ECON-75`). O(goods).
+    /// need not fill [`STORE_FILL_SHARE`] of its volume and claims no workers (`ECON-75`). O(goods).
     pub(super) fn sold_out(&self, profile: &EconomyProfileRuntime) -> bool {
         self.shelves.sold_out(profile)
     }
