@@ -875,6 +875,32 @@ pub(super) fn best_trip_candidate_for_mode(
     best
 }
 
+// Both ranks' ends of a parking leg at `entrance`, departing or arriving. A car end carries the
+// bay's `maneuver_s` and free-flow times only, so live traffic plays no part in either mode.
+// O(points of the entrance's lanes).
+fn parking_ends(
+    mode: u8,
+    entrance: &BuildingEntrance,
+    departing: bool,
+    maneuver_s: f32,
+    network: &TransitNetwork,
+    graph: &RegionGraph,
+) -> [Option<TripEnd>; 2] {
+    let mut ends =
+        NODE_RANKS.map(|rank| TripEnd::new(mode, rank, entrance, departing, network, graph));
+    if mode == MODE_CAR {
+        for end in ends.iter_mut().flatten() {
+            let lane = &network.lane_system.lanes[end.lane_id];
+            let distance = if departing { lane.length - end.lane_d } else { end.lane_d };
+            end.frontage_time_s = Some(distance.max(0.0) / graph.edge(lane.edge_id).speed_limit);
+            let point = BuildingAllocator::sample_pos_on_lane(lane, end.lane_d);
+            end.local_time_s = maneuver_s
+                + point.distance_to(entrance.curb_pos) / crate::config::AGENT_DRIVEWAY_SPEED_MS;
+        }
+    }
+    ends
+}
+
 // Parking endpoints price only free-flow lane costs and the retained swept maneuver.
 // Kept beside TripEnd so its private geometry and connector rules remain authoritative.
 #[allow(clippy::too_many_arguments)]
@@ -891,21 +917,16 @@ pub(super) fn parking_candidate(
 ) -> Option<PlannedTripCandidate> {
     let mut best = None;
     // Each end's two ranks serve two pairs: project them once.
-    let mut origins = NODE_RANKS.map(|rank| TripEnd::new(mode, rank, origin, true, network, graph));
-    let mut destinations =
-        NODE_RANKS.map(|rank| TripEnd::new(mode, rank, destination, false, network, graph));
-    if mode == MODE_CAR {
-        for (ends, departing, seconds) in [(&mut origins, true, maneuver_s[0]), (&mut destinations, false, maneuver_s[1])] {
-            for end in ends.iter_mut().flatten() {
-                let lane = &network.lane_system.lanes[end.lane_id];
-                let distance = if departing { lane.length - end.lane_d } else { end.lane_d };
-                end.frontage_time_s = Some(distance.max(0.0) / graph.edge(lane.edge_id).speed_limit);
-                let entrance = if departing { origin } else { destination };
-                let point = BuildingAllocator::sample_pos_on_lane(lane, end.lane_d);
-                end.local_time_s = seconds + point.distance_to(entrance.curb_pos) / crate::config::AGENT_DRIVEWAY_SPEED_MS;
-            }
+    let ends = |entrance: &BuildingEntrance, departing: bool, seconds: f32| {
+        let build = || parking_ends(mode, entrance, departing, seconds, network, graph);
+        if shared.is_some() {
+            TripQueryScratch::kept_parking_ends(mode, entrance, departing, seconds, build)
+        } else {
+            build()
         }
-    }
+    };
+    let origins = ends(origin, true, maneuver_s[0]);
+    let destinations = ends(destination, false, maneuver_s[1]);
     for (from, to) in NODE_RANK_PAIRS {
         let Some(mut a) = origins[usize::from(from)] else { continue; };
         let Some(b) = destinations[usize::from(to)] else { continue; };

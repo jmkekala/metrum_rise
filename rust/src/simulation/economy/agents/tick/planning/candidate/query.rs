@@ -4,6 +4,7 @@
 
 use super::super::super::lane_nav::vehicle_lane_reaches_edge;
 use super::*;
+use crate::simulation::buildings::allocator::BuildingEntranceKey;
 use crate::simulation::pathing::cch::{CchBucketSource, CchBuckets, CchPathScratch, RouteMetric};
 use std::hash::BuildHasher;
 
@@ -41,6 +42,24 @@ pub(crate) struct TripQueryScratch {
     dirty_quote_flags: Vec<bool>,
     batch_revision: [Option<(u64, usize)>; 2],
     batch_sources: [[BatchSource; 2]; 2],
+    // Ends of parking legs a workplace shard has projected (`PERF-49`), by their key's hash;
+    // empty in every other scratch.
+    kept_ends: Vec<Option<KeptEnds>>,
+    #[cfg(test)]
+    ends_projected: u64,
+}
+
+// Ends one workplace shard keeps, about 2 MB: room for the doors and bays of a few thousand
+// workplaces, whatever the city's size. A collision only replaces: a miss projects again.
+const KEPT_ENDS: usize = 8_192;
+
+// Mode, whether the leg departs here, the manoeuvre's bits and the exact door or bay access.
+type KeptEndsKey = (u8, bool, u32, BuildingEntranceKey);
+
+#[derive(Clone, Copy)]
+struct KeptEnds {
+    key: KeptEndsKey,
+    ends: [Option<TripEnd>; 2],
 }
 
 // Compact copies of the existing directed connector targets, scoped to this worker's
@@ -572,6 +591,7 @@ impl TripQueryScratch {
         self.discard_deferred_quotes();
         self.deferred_shared = true;
         self.prepare(network, graph);
+        self.kept_ends.resize(KEPT_ENDS, None);
         if self.dirty_quote_flags.len() != self.network_quotes.len() {
             self.dirty_quote_flags
                 .resize(self.network_quotes.len(), false);
@@ -595,6 +615,46 @@ impl TripQueryScratch {
             }
         }
         self.discard_deferred_quotes();
+    }
+
+    /// The two ends `build` projects for a parking leg at `entrance`, kept while the network's
+    /// revision holds in a workplace shard's scratch (`PERF-49`): a job search quotes hundreds of
+    /// workplaces from one home, and the next search mostly the same ones. The key holds every
+    /// bit `build` reads of its door or bay, so a kept end is the one it would return. O(1) and
+    /// no allocation, plus `build` for an end not kept.
+    pub(super) fn kept_parking_ends(
+        mode: u8,
+        entrance: &BuildingEntrance,
+        departing: bool,
+        maneuver_s: f32,
+        build: impl FnOnce() -> [Option<TripEnd>; 2],
+    ) -> [Option<TripEnd>; 2] {
+        QUERY.with_borrow_mut(|scratch| {
+            if !scratch.deferred_shared || scratch.kept_ends.is_empty() {
+                return build();
+            }
+            let key = (mode, departing, maneuver_s.to_bits(), BuildingEntranceKey::new(entrance));
+            let slot = foldhash::fast::FixedState::default().hash_one(key) as usize
+                & (scratch.kept_ends.len() - 1);
+            if let Some(kept) = &scratch.kept_ends[slot]
+                && kept.key == key
+            {
+                return kept.ends;
+            }
+            #[cfg(test)]
+            {
+                scratch.ends_projected += 1;
+            }
+            let ends = build();
+            scratch.kept_ends[slot] = Some(KeptEnds { key, ends });
+            ends
+        })
+    }
+
+    /// Parking-leg ends this shard projected because it had not kept them (`PERF-49`).
+    #[cfg(test)]
+    pub(crate) fn ends_projected_for_test(&self) -> u64 {
+        self.ends_projected
     }
 
     fn disable_deferred_quotes(&mut self) {
@@ -633,6 +693,7 @@ impl TripQueryScratch {
             self.network_quotes.resize(slots, None);
             self.network_quotes.fill(None);
             self.quote_revision = Some(quote_revision);
+            self.kept_ends.clear();
         }
         let revision = (
             network.cch_graph.build_generation,
