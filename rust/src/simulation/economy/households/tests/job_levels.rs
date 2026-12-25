@@ -119,7 +119,7 @@ fn a_workplace_hires_whoever_one_of_its_free_jobs_admits() {
     }
 }
 
-// `ECON-69`: an adult without a job takes a workplace that has no worker before a nearer one that
+// `ECON-76`: an adult without a job takes a workplace that has no worker before a nearer one that
 // has some, below the wage that carries it, the job's level and whom the workplace serves.
 #[test]
 fn a_jobless_adult_takes_an_empty_workplace_before_a_nearer_one_with_workers() {

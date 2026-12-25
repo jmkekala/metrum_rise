@@ -146,7 +146,7 @@ struct JobChoice {
     level: EducationTier,
     // Whether it serves households (`ECON-44`); such jobs rank next.
     serves: bool,
-    // Whether the workplace has no worker and the adult no job (`ECON-69`); such jobs rank next,
+    // Whether the workplace has no worker and the adult no job (`ECON-76`); such jobs rank next,
     // so that a lack of workers does not leave the workplace farthest from the homes with none.
     empty: bool,
     score: f32,
