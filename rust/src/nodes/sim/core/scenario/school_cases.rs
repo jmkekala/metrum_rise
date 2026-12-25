@@ -315,7 +315,8 @@ fn two_schools() -> (SimCore, [usize; 2]) {
     let mut town = town();
     town.run_days(12);
     let core = &mut town.core;
-    let schools = AT.map(|at| {
+    // The one near the homes gets the higher index: the quickest is not the first by index.
+    let schools = [AT[1], AT[0]].map(|at| {
         let index = place(core, SMALL, at);
         core.allocator.building_handles.handle(index)
     });
@@ -388,7 +389,11 @@ fn a_child_gets_the_quickest_school_with_a_free_place() {
     let homes: BTreeSet<_> = (children.iter())
         .map(|&child| quickest(&core, core.agents.home_building[child], &schools))
         .collect();
-    eprintln!("TWO_SCHOOLS first choices {homes:?}");
+    eprintln!("TWO_SCHOOLS first choices {homes:?} of {schools:?}");
+    assert!(
+        homes.contains(&Some(schools[0].max(schools[1]))),
+        "by time, not by index"
+    );
 }
 
 // A pupil whose home changed asks again: it keeps its place while the quicker school is full and
