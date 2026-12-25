@@ -4,7 +4,7 @@
 
 use super::super::super::{ACCESS_PLAN_VALID, ACCESS_ZERO_HOP_NODE_PATH, MODE_CAR};
 use super::candidate::{
-    PlannedTripCandidate, RouteStart, SharedNetworkQuotes, TripQueryScratch, parking_candidate,
+    PlannedTripCandidate, RouteStart, SharedNetworkQuotes, TripQueryScratch, parking_candidate, walk_is_over,
 };
 use super::types::BuiltTripPlan;
 use crate::simulation::buildings::allocator::BuildingEntrance;
@@ -507,7 +507,8 @@ pub(crate) fn estimate_parking_trip_seconds(
 
 /// Exact resident mode choice, bounded by physical travel time; O(k + Q), no claims or allocation.
 /// A trip whose walk and whose drive alone are both over `budget_s` is over it by either mode, so
-/// it is dropped after those two of its four legs (`PERF-49`).
+/// it is dropped after those two of its four legs, the walk only bounded where that settles it
+/// (`PERF-49`).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn estimate_parking_trip_seconds_within(
     origin: usize,
@@ -550,7 +551,7 @@ fn estimate_with(
     count: &AtomicU32,
     budget_s: f32,
     shared: Option<&SharedNetworkQuotes>,
-    car: impl FnOnce(f32) -> Option<ParkingQuote>,
+    car: impl Fn(f32) -> Option<ParkingQuote>,
 ) -> super::trip::TripEstimate {
     use super::trip::TripEstimate;
     let Some(from) = allocator.entrances.get(origin) else {
@@ -559,6 +560,24 @@ fn estimate_with(
     let Some(to) = allocator.entrances.get(destination) else {
         return TripEstimate::Seconds(None);
     };
+    let mut within = None;
+    if let Some(shared) = shared
+        && budget_s.is_finite()
+        && walk_is_over(from, to, budget_s, network, graph, count, shared)
+    {
+        debug_assert!(
+            quote_parking_leg(
+                super::super::super::MODE_WALK, from, to, [0.0; 2], network, graph, count,
+                Some(shared),
+            )
+            .is_some_and(|walk| walk.seconds() > budget_s),
+            "a bounded walk must be over the budget it was bounded by"
+        );
+        within = car(budget_s).filter(|car| car.seconds <= budget_s);
+        if within.is_none() {
+            return TripEstimate::OverBudget;
+        }
+    }
     let walk = quote_parking_leg(
         super::super::super::MODE_WALK,
         from,
@@ -573,7 +592,7 @@ fn estimate_with(
         Some(walk) if walk.seconds() > budget_s => budget_s,
         _ => f32::INFINITY,
     };
-    let seconds = match (walk, car(limit_s)) {
+    let seconds = match (walk, within.or_else(|| car(limit_s))) {
         (Some(walk), Some(car)) if walk.seconds() > car.mode_choice_seconds => car.seconds,
         (Some(walk), _) => walk.seconds(),
         (None, Some(car)) => car.seconds,

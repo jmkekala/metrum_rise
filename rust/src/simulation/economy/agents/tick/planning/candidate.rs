@@ -901,6 +901,87 @@ fn parking_ends(
     ends
 }
 
+// `parking_ends`, kept between the quotes of a workplace shard when `keep`.
+fn kept_parking_ends(
+    mode: u8,
+    entrance: &BuildingEntrance,
+    departing: bool,
+    maneuver_s: f32,
+    network: &TransitNetwork,
+    graph: &RegionGraph,
+    keep: bool,
+) -> [Option<TripEnd>; 2] {
+    let build = || parking_ends(mode, entrance, departing, maneuver_s, network, graph);
+    if keep {
+        TripQueryScratch::kept_parking_ends(mode, entrance, departing, maneuver_s, build)
+    } else {
+        build()
+    }
+}
+
+// Prices a parking leg between two prepared ends, on the network when they share no road or node.
+#[allow(clippy::too_many_arguments)]
+fn price_parking_pair(
+    mode: u8,
+    from: u8,
+    to: u8,
+    a: &TripEnd,
+    b: &TripEnd,
+    network: &TransitNetwork,
+    graph: &RegionGraph,
+    count: &AtomicU32,
+    shared: Option<&SharedNetworkQuotes>,
+) -> Option<PlannedTripCandidate> {
+    match price_trip_without_network(mode, from, to, a, b, network, graph, f32::INFINITY) {
+        TripLeg::Priced(candidate) => candidate,
+        TripLeg::Network { .. } => {
+            let combine = |scratch: &mut TripQueryScratch| {
+                scratch.combine(mode, from, to, a, b, network, graph, count, shared)
+            };
+            if shared.is_some() {
+                TripQueryScratch::with_shared_quotes(network, graph, combine)
+            } else {
+                TripQueryScratch::with(network, graph, combine)
+            }
+        }
+    }
+}
+
+/// Whether the walk between two doors is proven to exist and to take longer than `budget_s`
+/// (`PERF-49`): straight-line bounds put every pair of ends over it, so the first pair with a
+/// path settles it where the exact walk prices all four. `false` proves nothing, and is the
+/// answer outside a workplace shard. O(1) for the bounds, plus O(Q) for one pair.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn walk_is_over(
+    origin: &BuildingEntrance,
+    destination: &BuildingEntrance,
+    budget_s: f32,
+    network: &TransitNetwork,
+    graph: &RegionGraph,
+    count: &AtomicU32,
+    shared: &SharedNetworkQuotes,
+) -> bool {
+    // Far above the rounding of a path's summed edge times.
+    const ROUNDING: f32 = 0.999;
+    let walk = super::super::super::MODE_WALK;
+    let Some(crossing_ms) = TripQueryScratch::kept_walk_crossing_ms() else {
+        return false;
+    };
+    let origins = kept_parking_ends(walk, origin, true, 0.0, network, graph, true);
+    let destinations = kept_parking_ends(walk, destination, false, 0.0, network, graph, true);
+    let pairs = NODE_RANK_PAIRS.map(|(from, to)| {
+        Some((from, to, origins[usize::from(from)]?, destinations[usize::from(to)]?))
+    });
+    pairs.iter().flatten().all(|(from, to, a, b)| {
+        match price_trip_without_network(walk, *from, *to, a, b, network, graph, crossing_ms) {
+            TripLeg::Priced(priced) => priced.is_none_or(|priced| priced.total_cost_s > budget_s),
+            TripLeg::Network { lower_bound_s } => lower_bound_s * ROUNDING > budget_s,
+        }
+    }) && pairs.iter().flatten().any(|(from, to, a, b)| {
+        price_parking_pair(walk, *from, *to, a, b, network, graph, count, Some(shared)).is_some()
+    })
+}
+
 // Parking endpoints price only free-flow lane costs and the retained swept maneuver.
 // Kept beside TripEnd so its private geometry and connector rules remain authoritative.
 #[allow(clippy::too_many_arguments)]
@@ -917,16 +998,10 @@ pub(super) fn parking_candidate(
 ) -> Option<PlannedTripCandidate> {
     let mut best = None;
     // Each end's two ranks serve two pairs: project them once.
-    let ends = |entrance: &BuildingEntrance, departing: bool, seconds: f32| {
-        let build = || parking_ends(mode, entrance, departing, seconds, network, graph);
-        if shared.is_some() {
-            TripQueryScratch::kept_parking_ends(mode, entrance, departing, seconds, build)
-        } else {
-            build()
-        }
-    };
-    let origins = ends(origin, true, maneuver_s[0]);
-    let destinations = ends(destination, false, maneuver_s[1]);
+    let keep = shared.is_some();
+    let origins = kept_parking_ends(mode, origin, true, maneuver_s[0], network, graph, keep);
+    let destinations =
+        kept_parking_ends(mode, destination, false, maneuver_s[1], network, graph, keep);
     for (from, to) in NODE_RANK_PAIRS {
         let Some(mut a) = origins[usize::from(from)] else { continue; };
         let Some(b) = destinations[usize::from(to)] else { continue; };
@@ -942,19 +1017,7 @@ pub(super) fn parking_candidate(
             let lane = &network.lane_system.lanes[a.lane_id];
             finish_candidate(mode, from, to, &a, &b, a.local_time_s + b.local_time_s + (b.lane_d-a.lane_d).max(0.0) / graph.edge(lane.edge_id).speed_limit)
         } else {
-            match price_trip_without_network(mode, from, to, &a, &b, network, graph, f32::INFINITY) {
-                TripLeg::Priced(candidate) => candidate,
-                TripLeg::Network { .. } => {
-                    let combine = |scratch: &mut TripQueryScratch| {
-                        scratch.combine(mode, from, to, &a, &b, network, graph, count, shared)
-                    };
-                    if shared.is_some() {
-                        TripQueryScratch::with_shared_quotes(network, graph, combine)
-                    } else {
-                        TripQueryScratch::with(network, graph, combine)
-                    }
-                },
-            }
+            price_parking_pair(mode, from, to, &a, &b, network, graph, count, shared)
         };
         if let Some(candidate) = candidate && best.as_ref().is_none_or(|old| candidate_better(&candidate, old)) {
             best = Some(candidate);

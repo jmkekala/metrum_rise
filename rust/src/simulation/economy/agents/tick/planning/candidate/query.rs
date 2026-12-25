@@ -45,6 +45,9 @@ pub(crate) struct TripQueryScratch {
     // Ends of parking legs a workplace shard has projected (`PERF-49`), by their key's hash;
     // empty in every other scratch.
     kept_ends: Vec<Option<KeptEnds>>,
+    // Metres a second no walk between two nodes beats, straight across; `None` until a workplace
+    // shard needs it under this revision (`PERF-49`).
+    walk_crossing_ms: Option<f32>,
     #[cfg(test)]
     ends_projected: u64,
 }
@@ -280,6 +283,30 @@ struct NetworkQuoteKey {
 struct NetworkQuote {
     key: NetworkQuoteKey,
     seconds: Option<f32>,
+}
+
+// The fastest straight-line crossing of a walkable edge at its routed walking time: no walk takes
+// less than its ends' distance over this, by the triangle inequality. An edge's own ratio, for its
+// length may be cut short of its nodes at a junction. O(edges) a metric revision and shard, as the
+// quote storage's reset is.
+fn walk_crossing_ms(graph: &RegionGraph) -> f32 {
+    graph
+        .edges()
+        .iter()
+        .filter(|edge| !edge.deleted && edge.allowed_types & TransitFlags::FOOT != 0)
+        .map(|edge| {
+            let (from, to) = (graph.node(edge.start_node).pos, graph.node(edge.end_node).pos);
+            let distance_m = (from.x - to.x).hypot(from.z - to.z);
+            let seconds = CostCalculator::walk_cost_s(edge);
+            if distance_m <= 0.0 {
+                0.0
+            } else if seconds > 0.0 {
+                distance_m / seconds
+            } else {
+                f32::INFINITY
+            }
+        })
+        .fold(AGENT_WALK_SPEED_MS, f32::max)
 }
 
 type NetworkQuoteRevision = (u32, u64, usize, u64);
@@ -592,6 +619,7 @@ impl TripQueryScratch {
         self.deferred_shared = true;
         self.prepare(network, graph);
         self.kept_ends.resize(KEPT_ENDS, None);
+        self.walk_crossing_ms.get_or_insert_with(|| walk_crossing_ms(graph));
         if self.dirty_quote_flags.len() != self.network_quotes.len() {
             self.dirty_quote_flags
                 .resize(self.network_quotes.len(), false);
@@ -651,6 +679,11 @@ impl TripQueryScratch {
         })
     }
 
+    /// The speed bound of [`walk_crossing_ms`] in a workplace shard's scratch, `None` elsewhere.
+    pub(super) fn kept_walk_crossing_ms() -> Option<f32> {
+        QUERY.with_borrow(|scratch| scratch.walk_crossing_ms.filter(|_| scratch.deferred_shared))
+    }
+
     /// Parking-leg ends this shard projected because it had not kept them (`PERF-49`).
     #[cfg(test)]
     pub(crate) fn ends_projected_for_test(&self) -> u64 {
@@ -694,6 +727,7 @@ impl TripQueryScratch {
             self.network_quotes.fill(None);
             self.quote_revision = Some(quote_revision);
             self.kept_ends.clear();
+            self.walk_crossing_ms = None;
         }
         let revision = (
             network.cch_graph.build_generation,
