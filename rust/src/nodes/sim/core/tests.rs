@@ -19,6 +19,7 @@ pub(in crate::nodes::sim::core) mod parking;
 mod road_edit_order;
 mod road_families;
 mod road_grade_separation;
+mod road_gravel;
 mod road_mesh_seams;
 mod road_crosswalks;
 mod road_in_place;

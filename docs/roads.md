@@ -12690,8 +12690,9 @@ fork's base, kept as dated history.
 
 #### Gravel roads (ROAD-148)
 
-Status: round G1 (the rule and the save, format 148) is in work; the road still draws as a street.
-The surface at ground level is round G2, the look and the menu button round G3.
+Status: round G1 (the rule and the save, format 148) is built on its branch, not landed; the road
+still draws as a street. The surface at ground level is round G2, the look and the menu button
+round G3; until then the Roads menu skips the type and Road Properties offers it.
 
 - **One built-in type**, `builtin:gravel` "Gravel Road": one lane each way, sidewalks of 2.0 m on
   both sides (11 m, as the 2-Lane Road, so paving it later moves no lot line), 40 km/h, no street
@@ -12705,9 +12706,17 @@ The surface at ground level is round G2, the look and the menu button round G3.
   checked: it may carry the flag later (`ROAD-149`).
 - **Cost.** `GRAVEL_WEIGHT_FACTOR` 0.2 on the paved weight: 0.168 for the built-in type, 2.52 a
   metre to build and 0.0168 a metre and day at grade.
+- **In place.** Road Properties turns a street to gravel and back: gravel is free and refunds
+  nothing, paving to the 2-Lane Road charges the difference, 12.48 a metre; undo restores either.
+  With equal sidewalks no lot moves. A speed, parking or width edit keeps the surface, so a gravel
+  road at another speed stays gravel.
 - **No paint and no posted limit.** The marking emitter, the zebra paint with its crossing signs
-  and the speed sign skip a gravel road, and the Zebra tool refuses it (`zebra_gravel`). Walkers
-  cross where they do on a street.
+  and the speed sign skip a gravel road. The Zebra tool refuses a new crossing on it
+  (`zebra_gravel`) and removes an existing one. Walkers cross where they do on a street.
+- **Routes** compare time at the speed limit: gravel at 40 km/h beats a 50 km/h street only when
+  more than 20 % shorter.
+- **Tests:** `core/tests/road_gravel.rs` (gravel against the same section paved: graph, lanes,
+  walking lanes, parcels, buildings and routes equal; the in-place change; the refusals).
 
 #### The road builder (ROAD-101, round RB2)
 

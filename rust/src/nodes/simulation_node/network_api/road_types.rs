@@ -91,11 +91,11 @@ impl SimulationNode {
     /// (the file does not parse; it is left untouched and edits are refused until it is fixed)
     /// or `library_newer_version` (read-only). Each type is a dictionary of `id`, `name`,
     /// `builtin`, `usable`, `parts` (see the module docs), `speed_kmh` (0 for a walkway),
-    /// `zoning`, `street_lights`, `gravel` and the fields of [`Self::check_road_layout`] but `suggested_name` (so also
-    /// `build_per_m` and `upkeep_per_m_day`, 0 for an unusable type): an unusable
-    /// type (kept in the file, never drawn) carries its `invalid_reason`. `speeds` holds the
-    /// speeds every car road type takes, for the road builder's signs: `kmh` (slowest first),
-    /// `default_kmh` (the built-ins') and `no_zoning_from_kmh` (80: the builder
+    /// `zoning`, `street_lights`, `gravel` and the fields of [`Self::check_road_layout`] but
+    /// `suggested_name` (so also `build_per_m` and `upkeep_per_m_day`, 0 for an unusable type):
+    /// an unusable type (kept in the file, never drawn) carries its `invalid_reason`. `speeds`
+    /// holds the speeds every car road type takes, for the road builder's signs: `kmh` (slowest
+    /// first), `default_kmh` (the built-ins') and `no_zoning_from_kmh` (80: the builder
     /// suggests zoning off once a new type reaches it; the type's flag decides). `O(types x
     /// parts)`; the file is read once. Each type includes `pockets` (`left`, `right`, `body_m`);
     /// `pocket_lengths` gives the shared default/min/max/step metre grid.

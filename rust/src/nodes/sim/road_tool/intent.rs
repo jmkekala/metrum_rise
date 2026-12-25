@@ -73,10 +73,10 @@ impl RoadTypePick {
 }
 
 /// What a stroke of `ty` draws: its lanes, median, kerbside parking, speed, sidewalk sides,
-/// zoning, street lights, gravel and turn pockets. A walkway, which has neither a speed nor sidewalks of
-/// its own, takes the built-ins' speed and both sides and no pockets, as every stroke did before
-/// road types (its stroke builds the same footpath either way). An unusable type refuses with
-/// its own key. `O(1)`.
+/// zoning, street lights, gravel and turn pockets. A walkway, which has neither a speed nor
+/// sidewalks of its own, takes the built-ins' speed and both sides and no pockets, as every
+/// stroke did before road types (its stroke builds the same footpath either way). An unusable
+/// type refuses with its own key. `O(1)`.
 pub fn type_spec(ty: &RoadType) -> Result<RoadTypeSpec, &'static str> {
     let section = ty.verdict.as_ref().map_err(|refusal| refusal.reason)?;
     let (speed_kmh, sidewalks, pockets) = if section.fwd_lanes + section.bkw_lanes == 0 {

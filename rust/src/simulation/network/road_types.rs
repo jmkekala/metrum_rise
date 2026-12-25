@@ -557,10 +557,10 @@ impl RoadAttributes {
         gravel: false,
     };
 
-    /// The attributes of a lit, paved type at `speed_kmh` (a walkway's 0 keeps the default limit, which
-    /// walking ignores), with sidewalks on `sidewalks` and with or without zoning ([`Self::lit`]
-    /// sets the lights, [`Self::on_gravel`] the surface). `f32::from(50) * KMH_TO_MPS` is bitwise
-    /// [`config::DEFAULT_URBAN_ROAD_SPEED_MS`].
+    /// The attributes of a lit, paved type at `speed_kmh` (a walkway's 0 keeps the default limit,
+    /// which walking ignores), with sidewalks on `sidewalks` and with or without zoning
+    /// ([`Self::lit`] sets the lights, [`Self::on_gravel`] the surface). `f32::from(50) *
+    /// KMH_TO_MPS` is bitwise [`config::DEFAULT_URBAN_ROAD_SPEED_MS`].
     pub fn new(speed_kmh: u16, sidewalks: SidewalkSides, zoning: bool) -> Self {
         let speed_ms = if speed_kmh == 0 {
             config::DEFAULT_URBAN_ROAD_SPEED_MS

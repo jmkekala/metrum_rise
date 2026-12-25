@@ -425,7 +425,9 @@ pub fn reason_text(reason: &str, facts: &ReasonFacts) -> Option<String> {
         "layout_parking_needs_sidewalk" => "A parking lane needs a sidewalk on its side".into(),
         "parking_requires_vehicle_road" => "Only roads with lanes can have parking".into(),
         "parking_code_out_of_range" => "Unknown parking setting".into(),
-        "gravel_plain_only" => "A gravel road has sidewalks on both sides, no parking, median or turn pockets".into(),
+        "gravel_plain_only" => {
+            "A gravel road has sidewalks on both sides, no parking, median or turn pockets".into()
+        }
         "layout_unknown_part" => "Unknown road part".into(),
         "speed_out_of_range" => "Speed must be 20, 30, 40, 50, 60, 70, 80, 100 or 120 km/h".into(),
         "name_empty" => "Enter a name".into(),
