@@ -10,12 +10,32 @@ use super::super::super::scenario::school_cases::school;
 use super::super::super::state::SimCore;
 use super::super::contract::{cache_dir, residents, timing_mode};
 use super::super::snapshot;
+use crate::config::AGENT_WALK_SPEED_MS;
 use crate::debug::work::{WORK_NAMES, snapshot as work_snapshot};
 use crate::simulation::economy::agents::ages::age_on;
+use crate::simulation::economy::agents::walker_gait::walker_pace;
 use crate::simulation::economy::agents::{
     ACTIVITY_SCHOOL, AGE_CHILD, MODE_WALK, TRANSIT_IN_BUILDING,
 };
+use std::collections::BTreeMap;
 use std::sync::atomic::Ordering;
+
+// One pupil's way to school on the measured day, in minutes of the day.
+struct Way {
+    // The minute its seed gives it to be there, and whether it has had its place and home since
+    // midnight.
+    due: u32,
+    settled: bool,
+    // The minutes the schedule takes the walk to last.
+    estimate: u16,
+    pace: f32,
+    left: Option<u32>,
+    arrived: Option<u32>,
+    // The metres walked, and the seconds it stood on the way.
+    metres: f32,
+    stood_s: f32,
+    at: (f32, f32),
+}
 
 const SCHOOL_PLACES: usize = 150;
 // One university per this many schools: four years of students to eleven of pupils.
@@ -159,8 +179,20 @@ fn school_walk_counters() {
     let (mut walks, mut school_walks) = (0_u32, 0_u32);
     let (mut most, mut most_at) = ((0, 0), 0);
     let (mut frames, mut walker_frames) = (0_u64, 0_u64);
-    while core.time.day_index == day {
+    let mut ways: BTreeMap<u64, Way> = BTreeMap::new();
+    let frame_s = FRAME_DT_S as f32 * core.time.speed_multiplier;
+    let place = |core: &SimCore, i: usize| {
+        (core.agents.home_building[i], core.agents.school_building[i])
+    };
+    let since_midnight: BTreeMap<u64, _> = (0..core.agents.len())
+        .map(|i| (core.agents.handles.handle(i).to_bits(), place(core, i)))
+        .collect();
+    loop {
         core.step_frame(FRAME_DT_S);
+        // The frame that crosses into the next day is not this day's.
+        if core.time.day_index != day {
+            break;
+        }
         let a = &core.agents;
         out.resize(a.len(), false);
         let (mut walkers, mut pupils) = (0, 0);
@@ -177,6 +209,36 @@ fn school_walk_counters() {
                 school_walks += u32::from(pupil);
             }
             out[i] = walks_now;
+            if !pupil {
+                continue;
+            }
+            let inside = a.transit[i] == TRANSIT_IN_BUILDING;
+            let handle = a.handles.handle(i).to_bits();
+            let at = (a.pos_x[i], a.pos_y[i]);
+            let way = ways.entry(handle).or_insert_with(|| Way {
+                due: 480 + (a.schedule_seed[i] ^ "school_day".len() as u32) % 60,
+                settled: true,
+                estimate: 0,
+                pace: walker_pace(a.schedule_seed[i]),
+                left: None,
+                arrived: None,
+                metres: 0.0,
+                stood_s: 0.0,
+                at,
+            });
+            way.settled &= since_midnight.get(&handle) == Some(&place(core, i));
+            let now = u32::from(core.time.minute_of_day);
+            if way.left.is_none() && !inside && a.activity[i] == ACTIVITY_SCHOOL {
+                (way.left, way.estimate) = (Some(now), a.cached_commute_minutes[i]);
+            } else if way.left.is_some() && way.arrived.is_none() && !inside {
+                let moved = (at.0 - way.at.0).hypot(at.1 - way.at.1);
+                way.metres += moved;
+                way.stood_s += if moved < 1.0e-3 { frame_s } else { 0.0 };
+            }
+            way.at = at;
+            if way.arrived.is_none() && inside && a.current_building[i] == a.school_building[i] {
+                way.arrived = Some(now);
+            }
         }
         frames += 1;
         walker_frames += u64::from(walkers);
@@ -186,6 +248,36 @@ fn school_walk_counters() {
         if core.time.minute_of_day <= 8 * 60 + 30 {
             at_half_past_eight = (walkers, pupils);
         }
+    }
+    // Those who have had their place and home since midnight and left when the schedule says.
+    let mut arrivals: BTreeMap<u32, [u32; 2]> = BTreeMap::new();
+    let (mut slips, mut paths, mut stood) = (Vec::new(), Vec::new(), Vec::new());
+    for way in ways.values() {
+        if let (true, Some(left), Some(arrived)) = (way.settled, way.left, way.arrived) {
+            arrivals.entry(way.due / 10 * 10).or_default()[0] += 1;
+            arrivals.entry(arrived / 10 * 10).or_default()[1] += 1;
+            slips.push(arrived as f32 - way.due as f32);
+            if left + u32::from(way.estimate) <= way.due + 1 {
+                let walked_s = way.metres / (AGENT_WALK_SPEED_MS * way.pace);
+                paths.push(walked_s - f32::from(way.estimate));
+                stood.push(way.stood_s);
+            }
+        }
+    }
+    let in_window = |way: &&Way| way.settled && way.arrived.is_some_and(|at| (480..=540).contains(&at));
+    eprintln!(
+        "SCHOOL_ARRIVALS settled {} between eight and nine {} by ten minutes (due, arrived) {arrivals:?}",
+        slips.len(),
+        ways.values().filter(in_window).count(),
+    );
+    for (what, mut values) in [
+        ("minutes off the due one", slips),
+        ("walk beyond its estimate, s", paths),
+        ("stood on the way, s", stood),
+    ] {
+        values.sort_unstable_by(f32::total_cmp);
+        let at = |share: f32| values[(share * (values.len() - 1) as f32) as usize];
+        eprintln!("SCHOOL_ARRIVALS {what} {:?}", [0.0, 0.05, 0.5, 0.95, 1.0].map(at));
     }
     let counts: Vec<_> = (WORK_NAMES.iter().zip(work_snapshot().iter().zip(work)))
         .filter(|(_, (after, before))| *after != before)
