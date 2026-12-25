@@ -12,7 +12,9 @@ godot = { version = "0.4.5", features = ["experimental-threads"] }
 rayon = "1.10"
 rusqlite = { version = "0.32", features = ["bundled"] }
 serde = { version = "1.0", features = ["derive"] }
-serde_json = "1.0"
+# `float_roundtrip`: without it the parser may read a float one last digit off, and a save's
+# totals would not load as they were written (`SAVE-20`).
+serde_json = { version = "1.0", features = ["float_roundtrip"] }
 toml = "0.8"
 chrono = "0.4"
 foldhash = "0.2"
