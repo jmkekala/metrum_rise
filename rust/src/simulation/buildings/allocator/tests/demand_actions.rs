@@ -180,8 +180,7 @@ fn test_commercial_demand_spawn_startup_budget_includes_first_import_cost() {
         .sum::<f32>();
     assert!(first_import_base_cost > 0.0);
     let expected_startup_budget =
-        (profile.worker_capacity as f32 * profile.average_daily_wage() * 7.0
-            + first_import_base_cost)
+        (profile.daily_payroll(profile.worker_capacity) as f32 * 7.0 + first_import_base_cost)
             .max(500.0);
     assert!((building.operating_budget - expected_startup_budget).abs() <= 0.01);
 }

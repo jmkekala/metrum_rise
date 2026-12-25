@@ -65,13 +65,14 @@ fn daily_margin(workers: u32, external_kwh: f32) -> f32 {
                 * tuning.owa_import_price_multiplier
         })
         .sum();
-    revenue - inputs - freight - workers as f32 * plant.average_daily_wage() - water_sewage
+    revenue - inputs - freight - plant.daily_payroll(workers) as f32 - water_sewage
 }
 
 #[test]
 fn reference_towns_cover_staffed_power_without_startup_capital() {
     // 170 residents * 5 + 85 occupied homes * 1 + 65 workplace kWh = 1,000 kWh/day.
-    for (workers, expected_margin) in [(1, 13.0125), (2, 35.62), (3, 58.2125)] {
+    // Before the job shares and the 80-100 band of `ECON-35`: 13.0125, 35.62 and 58.2125.
+    for (workers, expected_margin) in [(1, 38.0125), (2, 58.62), (3, 79.2125)] {
         let margin = daily_margin(workers, workers as f32 * 1000.0);
         assert!(
             (margin - expected_margin).abs() < 0.01,
@@ -82,8 +83,10 @@ fn reference_towns_cover_staffed_power_without_startup_capital() {
         daily_margin(2, 1000.0) < 0.0,
         "spare capacity alone cannot fund a second worker"
     );
+    let catalog = load_runtime_economy_catalog().unwrap();
+    let wage = catalog.profile_for_id("power_plant_basic").unwrap().average_daily_wage();
     assert!(
-        daily_margin(1, 0.0) < -115.0,
+        daily_margin(1, 0.0) < -wage,
         "idle plants still pay upkeep and wages"
     );
 }
@@ -105,7 +108,7 @@ fn plant_pair_cost(crews: [u32; 2], full: [u32; 2]) -> (f32, f32) {
     {
         let plant = catalog.profile_for_id(id).unwrap();
         let staffing = crews[service] as f32 / full[service] as f32;
-        wages += crews[service] as f32 * plant.average_daily_wage();
+        wages += plant.daily_payroll(crews[service]) as f32;
         running += plant.electricity_demand_kwh_per_day(0.0, staffing, 0) * price;
         for port in &plant.inputs {
             let quantity = port.units_per_day * staffing;

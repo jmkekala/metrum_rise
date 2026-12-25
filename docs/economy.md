@@ -379,9 +379,9 @@ At full operation, before staffing, input, stock, deposit and customer limits:
 | `office_small` | 20 | — | 125 service (business services) | 40 |
 | `components_factory_basic` | 16 | 130 kg metals + 80 kg steel + 1 kg machinery | 180 kg components | 24 |
 
-Wages are authored ranges (80–100 for most industry and retail, 50–70 barber, 70–95 pharmacy,
-100–130 power plants, 90–110 water, 160–200 office, 70–95 restaurant, 160–200 clinic, 80–100 service station and home
-goods store). Each processor, store and service store but
+Wages are authored ranges for a job without schooling (80–100 everywhere but 50–70 barber and 70–95
+pharmacy and restaurant); a job that asks for schooling pays its [level's factor](#job-levels-econ-35)
+of that, and that section's table has each profile's shares. Each processor, store and service store but
 the office also buys [business services](#business-services-econ-41) (`ECON-41`), 0.25 a worker a
 day. The two water plants' workers are their full crews; they open
 positions [by load](#utility-service-layer). Household demand sinks: 1 kg supplies, 0.10 personal-service
@@ -1673,8 +1673,27 @@ locked again.
 
 A workplace may have jobs of three levels, and the job decides the pay. A person has a schooling
 tier, `EducationTier`: `None`, `Secondary` or `Higher` (0, 1, 2), and may hold any job at or below
-it. As built (rounds AE-T1a and AE-T1b, 2026-12-25); every shipped profile still has jobs without
-schooling only (a catalog test pins it), so no town changes yet.
+it. As built (rounds AE-T1a and AE-T1b, 2026-12-25); the shipped workplaces state their shares since
+round AE-M1 (2026-12-25).
+
+**The shipped shares**, pinned by `shipped_job_shares_and_wage_bands_match_the_table`:
+
+| Profile | Jobs asking higher / secondary / none, % | Wage band |
+| --- | --- | --- |
+| food processor, grocery, machinery factory, sawmill, furniture factory, home goods store | 0 / 20 / 80 | 80–100 |
+| restaurant | 0 / 20 / 80 | 70–95 |
+| steel mill, components factory, pulp mill | 10 / 40 / 50 | 80–100 (110–140 before) |
+| electronics plant, paper mill | 30 / 40 / 30 | 80–100 (160–200 before) |
+| power plant, peat power plant | 10 / 60 / 30 | 80–100 (100–130 before) |
+| water plant, wastewater plant | 10 / 60 / 30 | 80–100 (90–110 before) |
+| pharmacy | 40 / 40 / 20 | 70–95 |
+| clinic | 40 / 50 / 10 | 80–100 (160–200 before) |
+| office | 50 / 50 / 0 | 80–100 (160–200 before) |
+| school | 50 / 40 / 10 | 80–100 |
+| university | 60 / 30 / 10 | 80–100 |
+| farm, mine, peat field, barber, kiosk, gas station, service station, churchyard, cemetery | 0 / 0 / 100 | barber 50–70, others 80–100 |
+
+On the 80–100 band a job pays 90, 117 or 180 a day, at the pharmacy 82.5, 107.25 or 165.
 
 **The jobs.** A profile's optional key `job_shares = { higher = 30, secondary = 40 }` gives whole
 percents; their sum is at most 100, absent means none, and an unknown key fails the load. With `F`
@@ -1746,8 +1765,7 @@ each adult takes the highest job left at or below it.
   admits families with a higher-schooled adult and refuses the others.
 - *Housing need* walks the arrivals until they fill what is open. Its bound follows the levels:
   1,392 open jobs at 70 / 25 / 5 give at most 14,060 offers, where the jobs alone gave 5,568. The
-  walk runs in the residential planning slot. With shipped data nothing changes; its time with mixed
-  jobs is to be measured at the landing, before any profile states shares.
+  walk runs in the residential planning slot; its counts with the shipped shares are below.
 - *The workforce calendar* claims a [crew by level](demand.md#workforce-calendar): a private
   workplace waits until adults who may hold its jobs are there or have homes on the way.
 
@@ -1755,9 +1773,39 @@ The save holds the family's schooling with the queued admission and the carrier,
 planning setup's counts by level; the rest is recounted at a load. The rolling snapshot keeps totals
 only, since no plan reads its jobs.
 
-**Measured** on the starter town with a test catalog of mixed workplaces (`mixed_jobs_source`: a
-fifth of the grocery's and the plain factories' jobs, more in the utilities, the pharmacy and the
-steel and electronics plants), a hundred days
+**Measured with the shipped shares** (round AE-M1, 2026-12-25, against the same code without them;
+towns settled by the arrivals' 70 / 25 / 5 %, no school unless named):
+
+- *Too few schooled people without schools.* The bar "no workplace under 80 % staffed for want of
+  schooled workers from day 20" is missed. The arrivals' mix does not last: residents age, and
+  children who grow up without a school have no schooling. In the 10k city 87 / 11 / 2 % of the
+  adults have none / secondary / higher schooling, while the funded jobs ask 68 / 26 / 6 %.
+
+  | Staffed, % | Starter town, days 20–731 | 10k city, days 20–43 (without shares) |
+  | --- | --- | --- |
+  | office | – | 38 (69) |
+  | paper mill / electronics plant | – | 52 (71) / 53 (79) |
+  | components factory / steel mill | – / 76 | 62 (75) / 65 |
+  | food processor / machinery factory | 88 / 95 | 86 (73) / 88 (77) |
+  | pharmacy / grocery | 95 / 100 | 99 / 100 |
+
+  With two plants of each kind in the starter town the water plants are 82 %, the wastewater
+  plants 87 % and the power plants 92 % staffed, and single plants stand below 80 % for up to 25
+  days in a row. In the 10k city the plants are full.
+- *What would meet it.* Fractions fall to the level below, so a profile whose higher and secondary
+  shares sum to at most 20 % keeps 80 % of its crew without any schooled worker.
+- *With a school and a university* (a town of about 1,000, days 60–93) 99 to 100 % of the schooled
+  jobs in factories are filled, and what stands open asks for no schooling: 266 jobs a day, 2.6
+  secondary, 0.2 higher. Degree holders fill the secondary jobs: 85 % of them work below their
+  level at a mean pay of 118. With the school alone the higher jobs stay empty.
+- *10k at day 17:* mean pay 99.6 (122.9); by schooling 89.5 / 116.7 / 178.7. 39.4 % of the homes
+  pass the income test of level 2 (51.8) and 1.0 % that of level 3 (6.7). The treasury gains 72,900
+  a day (108,000). No business went bankrupt.
+- *The housing need's walk* looks at 1,946 offers an hour at 10k (460) and at 7,936 in its worst
+  slot (1,904); at 30k at 8,901 (2,159) and 12,905 (3,531). No walk ended at its bound.
+
+**Measured before the shares shipped**, on the starter town with a test catalog of mixed workplaces
+(`mixed_jobs_source`), a hundred days
 (`a_town_with_mixed_jobs_keeps_its_counts_for_a_hundred_days`): the counts equal a recount on every
 day, and a reload goes on identically for 30 days. At a day's end 16.5 secondary jobs stand open (33
 before this round), 0.4 higher ones and 1.5 without schooling. The rest is no longer admission's:
@@ -1869,8 +1917,9 @@ partly on a deposit is taken. A saved area with no reserve still loads.
 A business may buy a service from offices, as households buy theirs from service stores
 (round L5b, 2026-12-22; data with `ECON-35` round L6).
 
-**Shipped data.** `office_small` (service store, 20 workers, wages 160-200, `daytime_work`, no
-education requirement, no inputs, electricity 10 idle and 20 operating kWh a day) sells 125
+**Shipped data.** `office_small` (service store, 20 workers, half of its jobs higher and half
+secondary ones on wages of 80-100 ([job levels](#job-levels-econ-35)), `daytime_work`, no inputs,
+electricity 10 idle and 20 operating kWh a day) sells 125
 `business_services` a day at 40. No asset binds it yet, so no city builds one and every buyer
 pays the outside price, 50 (the price times the `OWA` import multiplier). Processors, stores and
 service stores buy 0.25 a worker a day at full authored staffing, 12.5 a worker a day at the
