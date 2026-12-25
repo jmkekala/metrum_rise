@@ -47,7 +47,7 @@ func show_warnings(warnings: Dictionary) -> void:
 	_notices[0].show_text("" if no_grave == 0 else
 		"No free graves: %d of yesterday's dead %s buried outside the city. Build a churchyard." % [no_grave, _were(no_grave)])
 	_notices[1].show_text("" if not_fetched == 0 else
-		"The hearses cannot keep up: %d of yesterday's dead %s not fetched in time and %s buried outside the city." % [
+		"The hearses cannot keep up: %d of the dead %s not fetched in time yesterday and %s buried outside the city." % [
 			not_fetched, _were(not_fetched), _were(not_fetched)])
 
 ## The lines shown now, the empty ones left out.

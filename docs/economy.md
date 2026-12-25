@@ -1460,7 +1460,7 @@ Two profiles are shipped, both on the `daytime_work` schedule at wages of 80 to 
     yesterday's dead who have a grave (O(yards)), outside the others.
   - *Two warnings* on the HUD's yellow plates (`burial_notice.gd`), standing for the day after:
     "No free graves: N of yesterday's dead were buried outside the city. Build a churchyard." and
-    "The hearses cannot keep up: N of yesterday's dead were not fetched in time and were buried
+    "The hearses cannot keep up: N of the dead were not fetched in time yesterday and were buried
     outside the city." (`Graveyards::warnings`, in the render snapshot, O(1)). A city without a
     cemetery gets neither, nor the first while no grave was taken before today. The second counts
     every body given up yesterday: a late one died the day before, and those whose home or cemetery
@@ -3519,6 +3519,46 @@ The economy contract passes: the hour's mean at 30k is 3.8 ms. The 1x mean is sl
 agents' tick and the snapshot alike (3 % each) and not in the slots; the 32x mean is level. It rests on one
 control run and on cities that differ, and no cause was searched. The frames over 8 ms that are left at 32x
 are midnight and 00:30 to 00:34 (`PERF-48`).
+
+### Landing of the ageing city (`ECON-69`, `ECON-73`, `ECON-75`, `ECON-76`)
+
+With the job levels of `ECON-35`, which no shipped workplace uses yet; save format 145. Level L on
+2026-12-25, control `int-10` as landed; each side on its own prepared cities, whose contents differ, as
+people have ages and families in one of them only.
+
+| 30k city | `int-10` | ageing city | |
+| --- | --- | --- | --- |
+| 1x worst unpreempted frame, each run | 5.79 ms (one run) | 7.97, 8.00 ms | limit 8 ms: met once, missed once by 0.003 ms, `PERF-49` |
+| 1x p99.9 | 3.30 ms | 4.65, 4.54 ms | 39 % slower |
+| 1x mean frame | 1.194 ms | 1.156, 1.152 ms | 3.3 % faster |
+| 32x worst unpreempted frame, each run | 12.43, 11.67 ms | 22.72, 22.29 ms | limit 8 ms: missed, `PERF-38`, `PERF-49` |
+| 32x p99.9 | 10.51, 10.98 ms | 17.94, 19.65 ms | missed |
+| 32x mean frame | 3.721 ms | 4.180 ms | 12.4 % slower |
+| K22 road commit | 9.00 ms | 8.83 ms | level |
+
+The economy contract passes: the hour's mean at 30k is 4.8 ms. The loss is slot work (43 % more at 32x);
+agents and snapshots are level. It sits in single slots at the same minutes of every run, not in the
+whole day (`PERF-49`).
+
+### Landing of the cemeteries (`ECON-74`, `PERF-49`)
+
+Save format 146. Every recorded `SIM-02` day is unchanged: a city without a cemetery runs as before.
+Level L on 2026-12-25, same boot, control the ageing city as landed.
+
+| 30k city | ageing city | with `ECON-74` and `PERF-49` | |
+| --- | --- | --- | --- |
+| 1x worst unpreempted frame, each run | 7.97 ms (one run) | 6.98, 7.50 ms | limit 8 ms: passes |
+| 1x p99.9 | 4.65 ms | 3.89, 3.95 ms | level within its noise |
+| 1x mean frame | 1.156 ms | 1.120, 1.120 ms | level |
+| 32x worst unpreempted frame, each run | 22.77, 22.32 ms | 15.38, 15.45 ms | limit 8 ms: missed, `PERF-38` |
+| 32x p99.9 | 18.75, 18.10 ms | 15.10, 14.89 ms | 19 % better |
+| 32x mean frame | 4.180 ms | 3.982 ms | 4.7 % better |
+| 32x frames over 8 ms a day | 93 | 43 | `int-10` had 15.5 |
+| K22 road commit | 8.83 ms | 9.14 ms | one row each |
+
+The economy contract passes: the hour's mean at 30k is 4.9 ms. What is left at 32x is the funding census
+of 00:30 to 00:33 and midnight (`PERF-48`). The test city has no cemetery, so the hearses and the
+burials are not in these numbers.
 
 #### Job-search keys per search batch (`PERF-32`)
 
