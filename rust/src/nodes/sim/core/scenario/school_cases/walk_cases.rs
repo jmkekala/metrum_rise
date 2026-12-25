@@ -5,7 +5,6 @@
 
 use super::*;
 use crate::simulation::economy::agents::tick::probe_tally;
-use crate::simulation::economy::agents::walker_gait::walker_pace;
 use crate::simulation::economy::agents::{
     ACTIVITY_HOME, ACTIVITY_SCHOOL, MODE_WALK, TRANSIT_IN_BUILDING,
 };
@@ -18,10 +17,10 @@ const LAST_ARRIVAL: u32 = 9 * 60;
 #[derive(Clone, Copy, Debug)]
 struct Walk {
     // The minute of the day its seed gives it to be there, whether it had its place and home at
-    // midnight already, and its pace: the estimate it leaves by is a mean walker's.
+    // midnight already, and the seconds it stood on the way there.
     due: u32,
     settled: bool,
-    pace: f32,
+    stood_s: f32,
     left: u32,
     arrived: Option<u32>,
     released: Option<u32>,
@@ -47,6 +46,7 @@ struct Watched {
     home: usize,
     school: usize,
     place: Place,
+    at: (f32, f32),
     walk: Option<Walk>,
 }
 
@@ -58,10 +58,65 @@ fn inside(core: &SimCore, i: usize, building: usize) -> bool {
     core.agents.transit[i] == TRANSIT_IN_BUILDING && core.agents.current_building[i] == building
 }
 
+// The walkers whose path ended with no trip to go on with, by what they were about and what of
+// them changed since they were last indoors.
+#[derive(Default)]
+struct PathEnds {
+    // Every resident's group, home, school and work as the last frame ended, and what changed.
+    residents: BTreeMap<u64, ([usize; 4], Vec<&'static str>)>,
+    handles: Vec<u64>,
+    causes: BTreeMap<(String, Vec<&'static str>), u32>,
+    tally: probe_tally::Tally,
+}
+
+impl PathEnds {
+    // Reads what the frame just stepped changed and which walkers' paths ended in it.
+    fn note(&mut self, core: &SimCore) {
+        let a = &core.agents;
+        let handles: Vec<_> = (0..a.len()).map(|i| a.handles.handle(i).to_bits()).collect();
+        for (i, &handle) in handles.iter().enumerate() {
+            let now = [
+                usize::from(a.age_group[i]),
+                a.home_building[i],
+                a.school_building[i],
+                a.work_building[i],
+            ];
+            let (was, changes) = self.residents.entry(handle).or_insert((now, Vec::new()));
+            for (n, what) in ["age group", "home", "school", "job"].into_iter().enumerate() {
+                if was[n] != now[n] && !changes.contains(&what) {
+                    changes.push(what);
+                }
+            }
+            *was = now;
+        }
+        let (tally, samples) = probe_tally::take();
+        for (key, count) in tally {
+            *self.tally.entry(key).or_default() += count;
+        }
+        for line in samples.iter().filter(|line| line.starts_with("END-OF-PATH")) {
+            let word = |after: &str| {
+                let mut words = line.split(' ').skip_while(|word| *word != after);
+                words.nth(1).unwrap().to_owned()
+            };
+            let i: usize = word("agent").parse().unwrap();
+            let handle = self.handles.get(i).copied().unwrap_or(u64::MAX);
+            let changes = self.residents.get(&handle).map(|(_, changes)| changes.clone());
+            let about = format!("activity {}", word("activity"));
+            *self.causes.entry((about, changes.unwrap_or_default())).or_default() += 1;
+        }
+        for (i, handle) in handles.iter().enumerate() {
+            if a.transit[i] == TRANSIT_IN_BUILDING {
+                self.residents.get_mut(handle).unwrap().1.clear();
+            }
+        }
+        self.handles = handles;
+    }
+}
+
 // Steps to midnight of `days` days and returns every walk to school and home of a pupil that kept
 // its place and its home meanwhile, and how many days such pupils had. No child is ever in a car
 // and nobody without business there is left in a school.
-fn follow(core: &mut SimCore, days: u32) -> (Vec<Walk>, u32) {
+fn follow(core: &mut SimCore, days: u32, ends: &mut PathEnds) -> (Vec<Walk>, u32) {
     let end = core.time.day_index + days;
     let (mut walks, mut pupil_days) = (Vec::new(), 0);
     let mut watched: BTreeMap<u64, Watched> = BTreeMap::new();
@@ -70,6 +125,7 @@ fn follow(core: &mut SimCore, days: u32) -> (Vec<Walk>, u32) {
     while core.time.day_index < end {
         let day = core.time.day_index;
         core.step_frame(FRAME_DT_S);
+        ends.note(core);
         let now = minutes(core);
         let a = &core.agents;
         let mut pupils = BTreeMap::new();
@@ -92,7 +148,8 @@ fn follow(core: &mut SimCore, days: u32) -> (Vec<Walk>, u32) {
             } else {
                 Place::Away
             };
-            let fresh = || Watched { home, school, place, walk: None };
+            let at = (a.pos_x[i], a.pos_y[i]);
+            let fresh = || Watched { home, school, place, at, walk: None };
             let was = watched.entry(handle).or_insert_with(fresh);
             if (was.home, was.school) != (home, school) {
                 *was = fresh();
@@ -103,7 +160,7 @@ fn follow(core: &mut SimCore, days: u32) -> (Vec<Walk>, u32) {
                     was.walk = Some(Walk {
                         due: OPEN + (seed ^ "school_day".len() as u32) % (LAST_ARRIVAL - OPEN),
                         settled: since_midnight.get(&handle) == Some(&(home, school)),
-                        pace: walker_pace(seed),
+                        stood_s: 0.0,
                         left: now,
                         arrived: None,
                         released: None,
@@ -113,6 +170,11 @@ fn follow(core: &mut SimCore, days: u32) -> (Vec<Walk>, u32) {
                 (Place::Away, Place::School) => {
                     if let Some(walk) = &mut was.walk {
                         walk.arrived = Some(now);
+                    }
+                }
+                (Place::Away, Place::Away) if was.at == at => {
+                    if let Some(walk) = was.walk.as_mut().filter(|walk| walk.arrived.is_none()) {
+                        walk.stood_s += FRAME_DT_S as f32 * core.time.speed_multiplier;
                     }
                 }
                 (Place::School, Place::Away) => {
@@ -125,10 +187,11 @@ fn follow(core: &mut SimCore, days: u32) -> (Vec<Walk>, u32) {
                 }
                 _ => {}
             }
-            was.place = place;
+            (was.place, was.at) = (place, at);
         }
         watched.retain(|handle, _| pupils.contains_key(handle));
-        // A resident in a school that is not its own any more is on its way out.
+        // A resident in a school that is not its own any more is on its way out, but for a teacher
+        // held there to shop, who keeps the trip when the job ends (`ECON-38`).
         let mut still = BTreeMap::new();
         for i in 0..a.len() {
             let here = a.current_building[i];
@@ -137,6 +200,7 @@ fn follow(core: &mut SimCore, days: u32) -> (Vec<Walk>, u32) {
                 || a.home_building[i] == usize::MAX
                 || !core.allocator.buildings.get(here).is_some_and(|b| b.asset_id.starts_with("schools:"))
                 || [a.school_building[i], a.work_building[i]].contains(&here)
+                || a.held_at_work(i)
             {
                 continue;
             }
@@ -164,7 +228,7 @@ fn town_with_a_school_and_a_university() -> SimCore {
 }
 
 // How the walks went, longest first, and the walkers' failed trips.
-fn report(name: &str, walks: &[Walk], pupil_days: u32) {
+fn report(name: &str, walks: &[Walk], pupil_days: u32, ends: &PathEnds) {
     let done: Vec<_> = walks.iter().filter(|walk| walk.arrived.is_some()).collect();
     let arrival = |walk: &Walk| walk.arrived.unwrap() % DAY;
     let count = |test: &dyn Fn(&Walk) -> bool| done.iter().filter(|walk| test(walk)).count();
@@ -184,29 +248,32 @@ fn report(name: &str, walks: &[Walk], pupil_days: u32) {
         &longest[..longest.len().min(12)],
     );
     // Of the pupils who had their place since midnight, by length: walks, those that ended before
-    // eight and after nine, the most minutes off the authored one, and the most left of that when
-    // the walker's own pace is taken for the mean one the estimate reads.
-    let mut off: BTreeMap<u32, (u32, u32, u32, u32, u32)> = BTreeMap::new();
+    // eight and after nine, and the most minutes off the authored one.
+    let mut off: BTreeMap<u32, (u32, u32, u32, u32)> = BTreeMap::new();
+    let mut outside = BTreeMap::new();
     for walk in done.iter().filter(|walk| walk.settled) {
-        let slip = f64::from(arrival(walk)) - f64::from(walk.due);
-        let by_pace = f64::from(walk.minutes()) * (1.0 - f64::from(walk.pace));
+        let slip = arrival(walk) as i32 - walk.due as i32;
         let row = off.entry(walk.minutes() / 60 * 60).or_default();
+        let (early, late) = (arrival(walk) < OPEN, arrival(walk) > LAST_ARRIVAL);
         row.0 += 1;
-        row.1 += u32::from(arrival(walk) < OPEN);
-        row.2 += u32::from(arrival(walk) > LAST_ARRIVAL);
-        row.3 = row.3.max(slip.abs().round() as u32);
-        row.4 = row.4.max((slip - by_pace).abs().round() as u32);
-        assert!((slip - by_pace).abs() <= 20.0, "{walk:?} {slip} off, {by_pace} by its pace");
+        row.1 += u32::from(early);
+        row.2 += u32::from(late);
+        row.3 = row.3.max(slip.unsigned_abs());
+        if early || late {
+            *outside.entry((slip, walk.stood_s.round() as u32)).or_insert(0) += 1;
+        }
+        assert!(slip.abs() <= 20, "{walk:?} {slip} off");
     }
-    eprintln!("SCHOOL_WALKS {name} settled, by minutes (walks, early, late, off, off less pace) {off:?}");
+    eprintln!("SCHOOL_WALKS {name} settled, by minutes (walks, early, late, most off) {off:?}");
+    eprintln!("SCHOOL_WALKS {name} settled and outside, by (minutes off, seconds it stood) {outside:?}");
     let unsettled: Vec<_> = done.iter().filter(|walk| !walk.settled).collect();
     eprintln!(
         "SCHOOL_WALKS {name} on the day of the place or home {} of them outside {}",
         unsettled.len(),
         unsettled.iter().filter(|walk| !(OPEN..=LAST_ARRIVAL).contains(&arrival(walk))).count(),
     );
-    let (tally, samples) = probe_tally::take();
-    eprintln!("SCHOOL_WALKS {name} failures {tally:?} {samples:?}");
+    eprintln!("SCHOOL_WALKS {name} failures {:?}", ends.tally);
+    eprintln!("SCHOOL_WALKS {name} walkers' path ends by cause {:?}", ends.causes);
 }
 
 // Thirty days of a town with a school and a university: every pupil and student walks there and
@@ -216,9 +283,10 @@ fn pupils_and_students_walk_to_school_and_home() {
     probe_tally::enable();
     let mut core = town_with_a_school_and_a_university();
     probe_tally::take();
-    let (walks, pupil_days) = follow(&mut core, 30);
+    let mut ends = PathEnds::default();
+    let (walks, pupil_days) = follow(&mut core, 30, &mut ends);
     assert_pupils_match_recount(&core);
-    report("walking", &walks, pupil_days);
+    report("walking", &walks, pupil_days, &ends);
     assert!(walks.iter().all(|walk| walk.home / DAY == walk.left / DAY), "home the same day");
     assert!(pupil_days > 1_000);
     assert!(walks.len() as u32 >= pupil_days);
@@ -226,8 +294,9 @@ fn pupils_and_students_walk_to_school_and_home() {
     let mut core = town_with_a_school_and_a_university();
     core.agents.pupils_stay_home = true;
     probe_tally::take();
-    let (walks, pupil_days) = follow(&mut core, 30);
-    report("at home", &walks, pupil_days);
+    let mut ends = PathEnds::default();
+    let (walks, pupil_days) = follow(&mut core, 30, &mut ends);
+    report("at home", &walks, pupil_days, &ends);
     assert!(walks.is_empty(), "the switch keeps them at home");
 }
 
