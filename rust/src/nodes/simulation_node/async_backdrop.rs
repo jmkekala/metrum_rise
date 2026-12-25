@@ -418,10 +418,14 @@ mod tests {
     fn a_setup_waits_for_the_held_core_and_a_frames_job_does_not() {
         let spawner = spawner(world());
         let (held, on_hold) = std::sync::mpsc::channel();
+        let (release, job_done) = std::sync::mpsc::channel();
         let holder = spawner.clone();
         let hold = std::thread::spawn(move || {
             let _core = holder.core.lock().unwrap();
             held.send(()).unwrap();
+            // Not before the job is through: `has_waiter` takes the turnstile for a moment, so the
+            // job's own look at it would pass for a waiter here.
+            job_done.recv().unwrap();
             // Held until the setup waits for it (at most 10 s, for a setup that does not).
             let start = Instant::now();
             while !holder.turnstile.has_waiter() && start.elapsed().as_secs() < 10 {
@@ -435,6 +439,7 @@ mod tests {
         assert!(!spawner.shared.is_built());
         assert_eq!(spawner.shared.state.lock().unwrap().stats.busy, 1);
 
+        release.send(()).unwrap();
         assert!(run_now(&spawner), "the setup's product exists");
         assert!(spawner.shared.is_built());
         hold.join().unwrap();
