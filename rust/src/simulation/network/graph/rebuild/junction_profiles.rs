@@ -5,9 +5,9 @@
 use super::super::data::{Edge, RegionGraph};
 use crate::simulation::network::grade::GradeScratch;
 use crate::simulation::network::roadbed::{
-    ArmKey, CURB_STEP_HEIGHT_M, EdgeEnd, FarEnd, RoadVec2, arm_max_station_m,
+    ArmKey, EdgeEnd, FarEnd, Level, RoadVec2, arm_max_station_m,
     directions_pass_through, edges_pass_through, far_end_kind, far_end_reserve_m,
-    incident_direction, terminal_plane,
+    incident_direction, ring_level, terminal_plane,
 };
 use crate::simulation::network::types::{EdgeClass, TransitType};
 use crate::simulation::terrain::TerrainSystem;
@@ -38,7 +38,7 @@ struct JunctionProfileIncident {
 
 // The incidents of one node, each in incident order: those whose plane it solves (its roads, or
 // its footpaths where only footpaths meet), and the footpaths attached to a road node's sidewalk
-// ring (D5), which are pinned to the plane at sidewalk height.
+// ring (D5), which are pinned to the plane at the ring's level.
 #[derive(Clone, Copy)]
 struct NodeProfileIncidents<'a> {
     plane: &'a [JunctionProfileIncident],
@@ -207,10 +207,10 @@ impl JunctionEndpointProfilePlane {
         self.grade_x.hypot(self.grade_z)
     }
 
-    // The same plane at sidewalk height: where attached footpaths are pinned (D5).
-    fn raised(self) -> Self {
+    // The same plane at the level of the sidewalk ring: where attached footpaths are pinned (D5).
+    fn at_level(self, level: Level) -> Self {
         Self {
-            origin: self.origin + Vector3::new(0.0, CURB_STEP_HEIGHT_M, 0.0),
+            origin: self.origin + Vector3::new(0.0, level.offset_m(), 0.0),
             ..self
         }
     }
@@ -386,14 +386,10 @@ impl RegionGraph {
                         .is_some_and(|authority| authority.contains(&key));
                 Self::set_pin(edges, pins, incident, (solve.plane, supports));
             }
-            // Attached footpaths join the sidewalk ring: the plane at sidewalk height.
+            // Attached footpaths join the sidewalk ring: the plane at its level.
             for incident in node.attached {
-                Self::set_pin(
-                    edges,
-                    pins,
-                    incident,
-                    (solve.plane.raised(), preserve_authority),
-                );
+                let plane = solve.plane.at_level(self.attached_ring_level(node, incident));
+                Self::set_pin(edges, pins, incident, (plane, preserve_authority));
             }
         }
 
@@ -421,7 +417,8 @@ impl RegionGraph {
                     // A road end has no authority corridor, so its footpaths take supports only
                     // where their grade leaves the plane, as every arm without one does.
                     for incident in node.attached {
-                        Self::set_pin(edges, pins, incident, (plane.raised(), false));
+                        let plane = plane.at_level(self.attached_ring_level(node, incident));
+                        Self::set_pin(edges, pins, incident, (plane, false));
                     }
                 }
             }
@@ -438,6 +435,20 @@ impl RegionGraph {
             self.edges[edge_idx].base_cost = cost;
             self.edges[edge_idx].physical_length = length;
         }
+    }
+
+    // The level of the sidewalk ring at `node` where its attached footpath `incident` joins it
+    // (`roadbed::ring_level`). `O(road arms)`.
+    fn attached_ring_level(
+        &self,
+        node: NodeProfileIncidents<'_>,
+        incident: &JunctionProfileIncident,
+    ) -> Level {
+        let roads = node
+            .plane
+            .iter()
+            .map(|road| (road.direction, self.edges[road.edge_idx].roadside_level()));
+        ring_level(roads, incident.direction)
     }
 
     // Sets the pin of `incident`'s edge end where the solve derives that edge (`edges`, sorted);

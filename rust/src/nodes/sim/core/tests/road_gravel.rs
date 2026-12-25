@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Gravel roads (`ROAD-148`, round G1) on a city: a gravel stroke builds the 40 km/h street it is
-//! but for its flag, cost and paint, routes compare its speed and nothing else, Road Properties
-//! turns a street to gravel and back beside a house, and what the plain-only rule and the Zebra
-//! tool refuse.
+//! but for its flag, cost, paint and level section (`road_gravel_level`), routes compare its speed
+//! and nothing else, Road Properties turns a street to gravel and back beside a house, and what
+//! the plain-only rule and the Zebra tool refuse.
 
 use super::road_crosswalks::{
     arm_towards, fully_emitted_chunks, live_arms, products, published_chunks,
@@ -18,7 +18,7 @@ use crate::simulation::network::graph::{MedianStyle, RoadMedian, RoadParking, Si
 use crate::simulation::network::pockets::PocketRequest;
 use crate::simulation::network::road_edit::RoadProfile;
 use crate::simulation::network::road_types::{BUILTIN_ROAD_TYPES, RoadAttributes, RoadType};
-use crate::simulation::network::roadbed::EdgeEnd;
+use crate::simulation::network::roadbed::{EdgeEnd, ground_seat_m};
 use crate::simulation::network::types::TransitFlags;
 use godot::prelude::{Vector2, Vector4};
 
@@ -32,7 +32,7 @@ const PARKED: RoadParking = RoadParking {
 };
 
 // What a stroke of the built-in type `id` sets.
-fn attributes_of(id: &str) -> RoadAttributes {
+pub(super) fn attributes_of(id: &str) -> RoadAttributes {
     let ty = (BUILTIN_ROAD_TYPES.iter())
         .find(|ty| ty.id == id)
         .expect("a built-in type");
@@ -41,7 +41,7 @@ fn attributes_of(id: &str) -> RoadAttributes {
         .attributes
 }
 
-fn gravel() -> RoadAttributes {
+pub(super) fn gravel() -> RoadAttributes {
     attributes_of("builtin:gravel")
 }
 
@@ -56,7 +56,7 @@ fn draw(
     let outcome = core.commit_road(
         RoadCommitRequest {
             points: (points.iter())
-                .map(|&(x, z)| Vector3::new(x, 0.0, z))
+                .map(|&(x, z)| Vector3::new(x, core.heightmap.sample_height_world(x, z), z))
                 .collect(),
             fwd_lanes: 1,
             bkw_lanes: 1,
@@ -73,7 +73,7 @@ fn draw(
     outcome.rejection_reason
 }
 
-fn plain(core: &mut SimCore, points: &[(f32, f32)], attributes: RoadAttributes) {
+pub(super) fn plain(core: &mut SimCore, points: &[(f32, f32)], attributes: RoadAttributes) {
     assert_eq!(
         draw(core, points, (None, RoadParking::NONE), attributes),
         ""
@@ -84,12 +84,21 @@ fn plain(core: &mut SimCore, points: &[(f32, f32)], attributes: RoadAttributes) 
 // Returns the core, the T and its side and west arms.
 fn t_of(attributes: RoadAttributes) -> (SimCore, u32, usize, usize) {
     let mut core = test_core();
-    core.treasury.balance = 1.0e7;
-    core.benchmark_mode = false;
-    plain(&mut core, &[(-200.0, 0.0), (200.0, 0.0)], attributes);
-    plain(&mut core, &[(0.0, 0.0), (0.0, 150.0)], attributes);
+    lay_t(&mut core, attributes);
     let paved = attributes_of("builtin:road_2l");
     plain(&mut core, &[(200.0, 0.0), (400.0, 0.0)], paved);
+    arms_of_t(core)
+}
+
+// The T alone.
+fn lay_t(core: &mut SimCore, attributes: RoadAttributes) {
+    core.treasury.balance = 1.0e7;
+    core.benchmark_mode = false;
+    plain(core, &[(-200.0, 0.0), (200.0, 0.0)], attributes);
+    plain(core, &[(0.0, 0.0), (0.0, 150.0)], attributes);
+}
+
+fn arms_of_t(mut core: SimCore) -> (SimCore, u32, usize, usize) {
     core.precompute_road_mesh_data();
     let node = (0..core.region_graph.node_count() as u32)
         .find(|&node| live_arms(&core, node).len() == 3)
@@ -143,20 +152,53 @@ fn edges_but_gravel(core: &SimCore) -> Vec<String> {
 }
 
 // The clips, profiles, lanes, walking lanes and crossings of `products`, without its first six
-// lines (crossings, signs, lights and the vertex layers).
+// lines (crossings, signs, lights and the vertex layers), for roads whose carriageway lies flat at
+// 0: the places on a street's pavement, a kerb step up, are given at the carriageway's height.
 fn lanes_of(products: &str) -> String {
-    products.lines().skip(6).collect::<Vec<_>>().join("\n")
+    let text = products.lines().skip(6).collect::<Vec<_>>().join("\n");
+    let text = to_the_millimetre(&text).replace("y: 0.120", "y: 0.000");
+    let mut lines: Vec<_> = text.lines().collect();
+    lines.sort_unstable();
+    lines.join("\n")
+}
+
+// `text` with every decimal number at three places: the two roads' heights come from the ground
+// less another seat, so they differ by rounding.
+fn to_the_millimetre(text: &str) -> String {
+    let number = |c: char| c.is_ascii_digit() || matches!(c, '.' | '-' | 'e');
+    let mut out = String::new();
+    let mut rest = text;
+    while !rest.is_empty() {
+        let other = rest.find(number).unwrap_or(rest.len());
+        let (skipped, tail) = rest.split_at(other);
+        let (token, tail) = tail.split_at(tail.find(|c| !number(c)).unwrap_or(tail.len()));
+        out += skipped;
+        match token.parse::<f64>() {
+            Ok(value) if token.contains(['.', 'e']) => {
+                out += &format!("{:.3}", (value * 1000.0).round() / 1000.0 + 0.0);
+            }
+            _ => out += token,
+        }
+        rest = tail;
+    }
+    out
 }
 
 /// The rule in one comparison: the same T drawn of gravel and of a 40 km/h unlit street with the
-/// same sidewalks, with the same house and parking lot beside it. Graph, lanes, walking lanes,
+/// same sidewalks, with the same house and parking lot beside it. The street's ground lies a kerb
+/// step higher, so both carriageways lie at the same height. Graph, lanes, walking lanes,
 /// crossings, parcels, zoning, buildings and routing are equal but for the flag, which the split
 /// of the through road keeps; only the gravel has no paint, no crossing or speed sign, and it
 /// costs a fifth.
 #[test]
 fn a_gravel_road_is_its_street_but_for_flag_cost_and_paint() {
     let of = |attributes: RoadAttributes| {
-        let (mut core, node, side, west) = t_of(attributes);
+        let ground_m = ground_seat_m(attributes.gravel);
+        let mut core = test_core();
+        core.create_blank_world_internal(1024.0, 1024.0, 8.0, ground_m)
+            .expect("a flat world");
+        lay_t(&mut core, attributes);
+        let (mut core, node, side, west) = arms_of_t(core);
         let spent = core.treasury.lifetime_build_cost;
         for edge in live_arms(&core, node) {
             assert_eq!(
@@ -190,6 +232,14 @@ fn a_gravel_road_is_its_street_but_for_flag_cost_and_paint() {
             &core.region_graph,
             TransitFlags::CAR,
         );
+        let same = (
+            to_the_millimetre(&edges_but_gravel(&core).join("\n")),
+            lanes_of(&products(&mut core)),
+            format!("{:?}", route.expect("a route")),
+            format!("{:?}", left_behind(&mut core)),
+        );
+        // Paint and signs, with a 50 km/h street on from its east end: the limit changes there.
+        let (mut core, ..) = t_of(attributes);
         let mesh = (core.transit_network)
             .try_generate_mesh_data(&core.region_graph, &core.heightmap)
             .expect("current roadbed");
@@ -207,12 +257,6 @@ fn a_gravel_road_is_its_street_but_for_flag_cost_and_paint() {
             .collect();
         let signs = ["Crossing", "Speed"]
             .map(|name| kinds.iter().filter(|kind| kind.contains(name)).count());
-        let same = (
-            edges_but_gravel(&core),
-            lanes_of(&products(&mut core)),
-            format!("{:?}", route.expect("a route")),
-            format!("{:?}", left_behind(&mut core)),
-        );
         (same, paint, zebra, signs, spent)
     };
     // The type's own 40 km/h, at which a 1 + 1 street has no lines either, and 60, where it has.
@@ -238,8 +282,7 @@ fn a_gravel_road_is_its_street_but_for_flag_cost_and_paint() {
             street.3
         );
         assert_eq!((gravel.1, gravel.2, gravel.3), (0, 0, [0, 0]));
-        // 550 m of the T at a fifth, 200 m of 2-Lane Road at 15 a metre in both
-        let ratio = (gravel.4 - 3000.0) / (street.4 - 3000.0);
+        let ratio = gravel.4 / street.4;
         assert!((ratio - 0.2).abs() < 1.0e-3, "{} of {}", gravel.4, street.4);
     }
 }

@@ -9,9 +9,8 @@ use std::time::Instant;
 
 use crate::simulation::network::graph::RegionGraph;
 use crate::simulation::network::roadbed::{
-    ArmKey, CURB_STEP_HEIGHT_M, EdgeEnd, LaneSurfaceQuery, RoadbedSystem,
+    ArmKey, EdgeEnd, LaneSurfaceQuery, Level, RoadbedSystem,
 };
-use crate::simulation::network::types::TransitType;
 
 mod bounds;
 /// Lane geometry generation and offset calculations.
@@ -144,6 +143,12 @@ pub struct Lane {
     /// entries, and this fits `Lane`'s padding where the two ids would grow every lane. Lanes are
     /// rebuilt on load, so it is never saved; a retired connector clears it.
     pub ring_entry: Option<NonZeroU32>,
+    /// The level of the walkway a roadside walking lane runs on (`ROAD-148`): raised on a kerbed
+    /// road, ground on a gravel one. The lane's points lie on the carriageway's level and its
+    /// walkers stand [`Level::offset_m`] above them. `Ground` on every other lane, whose points
+    /// lie on the surface itself. Set when the lane is built from its edge's profile, so drawing
+    /// a walker reads no graph; in `Lane`'s padding, never saved.
+    pub walk_level: Level,
 }
 
 /// The two lanes an entry onto a roundabout ring gives way to (`ROAD-62`), both at the entry's
@@ -173,6 +178,7 @@ impl Default for Lane {
             node_id: usize::MAX,
             solid_zone_m: 0.0,
             ring_entry: None,
+            walk_level: Level::Ground,
         }
     }
 }
@@ -522,15 +528,20 @@ fn sync_lane_height_to_visible_surface(
         return;
     }
 
-    let sidewalk_base_offset = if lane_is_road_sidewalk(lane, graph) {
-        CURB_STEP_HEIGHT_M
-    } else {
-        0.0
-    };
+    let sidewalk_base_offset = lane.walk_level.offset_m();
     let lane_type = lane.lane_type;
     let edge_id = lane.edge_id;
     let node_id = lane.node_id;
     let owner_query = roadbed.lane_query(edge_id, node_id, lane_type == LaneType::Vehicle);
+    // Beside a level road (`ROAD-148`) a walk of several steps stands on its crossings too: its
+    // points at their kerb ends are found by place. `O(degree)` for each junction walk.
+    let crosses_beside_level_road = crossing.is_none()
+        && lane_type == LaneType::Foot
+        && edge_id == usize::MAX
+        && u32::try_from(node_id).is_ok_and(|node| {
+            let mut arms = graph.node_adjacency(node).iter();
+            arms.any(|&arm| graph.edge(arm).lies_level())
+        });
 
     let mut changed = false;
     for (index, point) in lane.geometry.iter_mut().enumerate() {
@@ -540,7 +551,12 @@ fn sync_lane_height_to_visible_surface(
         // a point on the curb line on the curb's top or the carriageway by rounding.
         let surface_y = match crossing {
             Some(crossing) if index == 1 || index == 2 => {
-                published_kerb_height(graph, roadbed, node_id, crossing.edge_id, point)
+                published_kerb_height(graph, roadbed, node_id, Some(crossing.edge_id), point)
+            }
+            _ if crosses_beside_level_road => {
+                published_kerb_height(graph, roadbed, node_id, None, point).or_else(|| {
+                    lane_visible_surface_height(lane_type, roadbed, &owner_query, point)
+                })
             }
             _ => lane_visible_surface_height(lane_type, roadbed, &owner_query, point),
         };
@@ -560,9 +576,10 @@ fn sync_lane_height_to_visible_surface(
     }
 }
 
-// The height of the kerb of edge `edge_id`'s crossing at node `node_id` that stands at `point` in
-// XZ, bit for bit, in the published pieces (`RoadbedSystem::for_each_crossing`: a node piece's
-// layout kerbs on its plane, or a pass-through crossing's span-row carriageway-edge vertices).
+// The height of the kerb of edge `edge_id`'s crossing (of any, for `None`) at node `node_id` that
+// stands at `point` in XZ, bit for bit, in the published pieces
+// (`RoadbedSystem::for_each_crossing`: a node piece's layout kerbs on its plane, or a pass-through
+// crossing's span-row carriageway-edge vertices).
 // The lanes build their kerb ends with the same functions, so a crossing the pieces publish has
 // the lane's kerb ends; `None` (the end keeps its height) where the pieces hold no such kerb.
 // `O(degree)`, allocation-free.
@@ -570,7 +587,7 @@ fn published_kerb_height(
     graph: &RegionGraph,
     roadbed: &RoadbedSystem,
     node_id: usize,
-    edge_id: usize,
+    edge_id: Option<usize>,
     point: &Vector3,
 ) -> Option<f32> {
     let node = u32::try_from(node_id).ok()?;
@@ -579,25 +596,13 @@ fn published_kerb_height(
     };
     let mut height = None;
     roadbed.for_each_crossing(graph, node, |arm, kerbs| {
-        if arm.edge == edge_id
+        if edge_id.is_none_or(|edge| arm.edge == edge)
             && let Some(kerb) = kerbs.iter().find(|kerb| at(kerb))
         {
             height = Some(kerb.y);
         }
     });
     height
-}
-
-fn lane_is_road_sidewalk(lane: &Lane, graph: &RegionGraph) -> bool {
-    if lane.edge_id == usize::MAX
-        || lane.lane_type != LaneType::Foot
-        || lane.lane_idx.unsigned_abs() != 100
-    {
-        return false;
-    }
-    graph
-        .get_edge(lane.edge_id)
-        .is_some_and(|edge| edge.primary_type == TransitType::Road)
 }
 
 fn lane_visible_surface_height(

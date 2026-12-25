@@ -125,6 +125,16 @@ pub(crate) fn blank_world_of(size_m: f32, shape: impl Fn(&mut SimCore)) -> SimCo
 /// Commits one street stroke through `points` (plan), two lanes, following the ground; the
 /// commit's refusal otherwise.
 pub(crate) fn add_street(core: &mut SimCore, points: &[Vector2]) -> Result<(), String> {
+    use crate::simulation::network::road_types::RoadAttributes;
+    add_road(core, points, RoadAttributes::DEFAULT)
+}
+
+/// [`add_street`] of a road type's `attributes`.
+pub(crate) fn add_road(
+    core: &mut SimCore,
+    points: &[Vector2],
+    attributes: crate::simulation::network::road_types::RoadAttributes,
+) -> Result<(), String> {
     let points = points
         .iter()
         .map(|&p| Vector3::new(p.x, core.get_world_surface_height_internal(p), p.y))
@@ -138,7 +148,7 @@ pub(crate) fn add_street(core: &mut SimCore, points: &[Vector2]) -> Result<(), S
             profile: crate::simulation::network::road_edit::RoadProfile::FollowGround,
             median: None,
             parking: crate::simulation::network::graph::RoadParking::NONE,
-            attributes: crate::simulation::network::road_types::RoadAttributes::DEFAULT,
+            attributes,
             preview: None,
         },
         std::time::Instant::now(),

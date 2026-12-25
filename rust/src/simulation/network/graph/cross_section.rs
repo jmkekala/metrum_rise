@@ -8,7 +8,7 @@
 use super::{Edge, RegionGraph};
 use crate::config;
 use crate::simulation::network::road_types::RoadAttributes;
-use crate::simulation::network::roadbed::EdgeEnd;
+use crate::simulation::network::roadbed::{EdgeEnd, Level};
 use crate::simulation::network::types::{
     EdgeClass, NodeType, TransitFlags, TransitType, VehicleFrontageAccess,
 };
@@ -859,6 +859,23 @@ impl Edge {
             return Err("layout_parking_needs_sidewalk");
         }
         Ok(())
+    }
+
+    /// Whether the road's whole section lies at the carriageway's level, without a kerb step
+    /// (`ROAD-148`): a gravel road on the ground. A gravel road's bridge deck or tunnel floor
+    /// keeps the paved section. `O(1)`.
+    pub(crate) fn lies_level(&self) -> bool {
+        self.gravel && self.class == EdgeClass::Standard
+    }
+
+    /// The level of the bands beside this car road's carriageway: kerb, sidewalk and shoulder
+    /// ([`Self::lies_level`]). `O(1)`.
+    pub(crate) fn roadside_level(&self) -> Level {
+        if self.lies_level() {
+            Level::Ground
+        } else {
+            Level::Raised
+        }
     }
 
     /// Whether a road of `median`, `parking` and `sidewalks` may be `gravel` (`ROAD-148`): a

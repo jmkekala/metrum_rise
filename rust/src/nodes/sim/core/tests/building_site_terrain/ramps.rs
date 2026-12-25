@@ -13,6 +13,7 @@ use super::*;
 use crate::simulation::buildings::allocator::{RampView, SiteRamps};
 use crate::nodes::sim::core::road_commit::RoadCommitRequest;
 use crate::nodes::sim::core::street_scene;
+use crate::simulation::network::road_types::RoadAttributes;
 use crate::simulation::terrain::graded::RampRuling;
 use crate::simulation::terrain::graded::full_compare::{FullComparison, compare_every_query};
 
@@ -26,8 +27,17 @@ const GL0_M: f64 = 0.5;
 
 // A street through `points` (one stroke, followed ground) on a 512 m world shaped by `shape`.
 pub(super) fn street_on(shape: impl Fn(&mut SimCore), points: &[Vector2]) -> SimCore {
+    road_on(shape, points, RoadAttributes::DEFAULT)
+}
+
+// [`street_on`] of a road type's attributes.
+pub(super) fn road_on(
+    shape: impl Fn(&mut SimCore),
+    points: &[Vector2],
+    attributes: RoadAttributes,
+) -> SimCore {
     let mut core = street_scene::blank_world(shape);
-    if let Err(rejection) = street_scene::add_street(&mut core, points) {
+    if let Err(rejection) = street_scene::add_road(&mut core, points, attributes) {
         panic!("{rejection}");
     }
     core

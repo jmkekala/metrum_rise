@@ -66,7 +66,8 @@
 //!
 //! Bands beyond the carriageway edge match across a sector by their position outward. A band
 //! present on one side only has zero width on the other and tapers along the sector. Matched
-//! bands must agree in kind and level ([`LayoutError::BandMismatch`]).
+//! bands must agree in kind ([`LayoutError::BandMismatch`]). Where a gravel arm, whose bands lie
+//! level, meets a kerbed one (`ROAD-148`), the whole sector stands raised up to both mouths.
 //!
 //! # Complexity
 //!
@@ -501,7 +502,7 @@ pub enum LayoutError {
         /// The later arm of the pair in counter-clockwise order.
         arm: ArmKey,
     },
-    /// Matched bands across a sector differ in kind or level.
+    /// Matched bands across a sector differ in kind, or their core bands in level.
     BandMismatch {
         /// Arm whose left side bounds the sector.
         arm: ArmKey,
@@ -1198,14 +1199,28 @@ fn plan_sectors(
     Ok(())
 }
 
-// Bands beyond the carriageway edge match by position; the core bands must agree too.
+// Bands beyond the carriageway edge match by position and kind; the core bands must agree in
+// level too. Bands beyond it that differ in level take the sector's (`sector_level`).
 fn bands_match(a: ArmSide<'_>, b: ArmSide<'_>) -> bool {
-    let same = |x: &ArmBand, y: &ArmBand| x.kind == y.kind && x.level == y.level;
-    same(&a.bands[a.core_bands - 1], &b.bands[b.core_bands - 1])
+    let (a_core, b_core) = (&a.bands[a.core_bands - 1], &b.bands[b.core_bands - 1]);
+    a_core.kind == b_core.kind
+        && a_core.level == b_core.level
         && a.beyond_core()
             .iter()
             .zip(b.beyond_core())
-            .all(|(x, y)| same(x, y))
+            .all(|(x, y)| x.kind == y.kind)
+}
+
+// The one level of a sector's bands beyond the carriageway edge: raised where either arm's are,
+// so beside a gravel arm (`ROAD-148`) a kerbed arm's corner stays raised for its whole run. Equal
+// to every band's own level between two kerbed or two gravel arms. `O(bands)`.
+fn sector_level(a: ArmSide<'_>, b: ArmSide<'_>) -> Level {
+    let mut beyond = a.beyond_core().iter().chain(b.beyond_core());
+    if beyond.any(|band| band.level == Level::Raised) {
+        Level::Raised
+    } else {
+        Level::Ground
+    }
 }
 
 // Signed offsets of boundary `boundary` (from the carriageway edge outward) on `a`'s left and
@@ -1262,13 +1277,14 @@ fn push_boundaries(
 ) -> Result<(), LayoutError> {
     let (a_side, b_side) = (a.left, b.right);
     let (a_beyond, b_beyond) = (a_side.beyond_core(), b_side.beyond_core());
+    let level = sector_level(a_side, b_side);
     let band_beyond = |index: usize| {
         a_beyond
             .get(index)
             .or_else(|| b_beyond.get(index))
             .map(|band| BoundaryBand {
                 kind: band.kind,
-                level: band.level,
+                level,
             })
     };
     let core = a_side.bands[a_side.core_bands - 1];

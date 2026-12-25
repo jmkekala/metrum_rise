@@ -26,7 +26,8 @@ impl RegionGraph {
     /// 1:3, the control is built at the least grade it allows, steeper than the maximum. Refusing
     /// such a terrain edit is open (`ROAD-68-K15` handoff). A car road is laid
     /// [`ground_seat_m`] below the ground, its kerb line at the ground, and a node any car road
-    /// meets with it; a walkway and a node only walkways meet lie on the ground (`TERRAIN-77`).
+    /// meets with it; a walkway, a gravel road (`ROAD-148`) and a node only those meet lie on the
+    /// ground (`TERRAIN-77`).
     pub fn sync_to_terrain(&mut self, terrain: &TerrainSystem) {
         // 0. Pre-calculate which nodes are snappable (Standard only), and each node's seat
         // below the ground: the deepest of its live roads'.
@@ -252,9 +253,10 @@ impl RegionGraph {
     }
 }
 
-// How far below the ground the sync lays `edge` ([`ground_seat_m`]): none for a walkway.
+// How far below the ground the sync lays `edge` ([`ground_seat_m`]): none for a walkway or a
+// gravel road.
 fn edge_seat_m(edge: &Edge) -> f32 {
-    ground_seat_m(edge.fwd_lanes == 0 && edge.bkw_lanes == 0)
+    ground_seat_m((edge.fwd_lanes == 0 && edge.bkw_lanes == 0) || edge.lies_level())
 }
 
 // Builds a road control profile within the grade rule inside the source band of `terrain`,

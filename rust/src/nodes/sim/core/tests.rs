@@ -20,6 +20,7 @@ mod road_edit_order;
 mod road_families;
 mod road_grade_separation;
 mod road_gravel;
+mod road_gravel_level;
 mod road_mesh_seams;
 mod road_crosswalks;
 mod road_in_place;
@@ -62,7 +63,7 @@ use crate::simulation::economy::demand::{
 use crate::simulation::grid::noise::NoiseSystem;
 use crate::simulation::grid::pollution::PollutionSystem;
 use crate::simulation::network::lanes::{Lane, LaneType};
-use crate::simulation::network::roadbed::CURB_STEP_HEIGHT_M;
+use crate::simulation::network::roadbed::{CURB_STEP_HEIGHT_M, Level};
 use crate::simulation::network::types::{
     EdgeClass, NodeType, TransitFlags, TransitType, VehicleFrontageAccess,
 };
@@ -3062,6 +3063,7 @@ fn pedestrian_lane_surface_height_matches_lane_semantics() {
         edge_id: 7,
         lane_idx: 100,
         lane_type: LaneType::Foot,
+        walk_level: Level::Raised,
         ..Lane::default()
     };
     assert_eq!(

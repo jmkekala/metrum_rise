@@ -56,6 +56,8 @@ The product geometry is far simpler than the legacy compiler assumed:
   step below it, so its kerb line, the tops of kerb, sidewalk and shoulder, lies at the ground
   (`TERRAIN-77`, [record](terrain.md#gameplay-terrain-shaping)); a footpath lies on the ground and
   meets a sidewalk at the kerb line
+- a gravel road on the ground is the exception: every band and its seat at ground level
+  ([`ROAD-148`](#gravel-roads-road-148))
 - every `Bend` and `JunctionN` already has one solved plane (`JunctionEndpointProfilePlane`), and
   span cross-sections reach it at full blend weight at the mouth
 
@@ -12690,16 +12692,16 @@ fork's base, kept as dated history.
 
 #### Gravel roads (ROAD-148)
 
-Status: round G1 (the rule and the save, format 148) is built on its branch, not landed; the road
-still draws as a street. The surface at ground level is round G2, the look and the menu button
-round G3; until then the Roads menu skips the type and Road Properties offers it.
+Status: rounds G1 (the rule and the save, format 148) and G2 (the road lies level) are built on
+their branch, not landed. The road still wears a street's asphalt and paving: the look and the menu
+button are round G3; until then the Roads menu skips the type and Road Properties offers it.
 
 - **One built-in type**, `builtin:gravel` "Gravel Road": one lane each way, sidewalks of 2.0 m on
   both sides (11 m, as the 2-Lane Road, so paving it later moves no lot line), 40 km/h, no street
   lights, zoning on. There is no custom gravel type; the library file does not know the flag.
 - **The flag** is `Edge::gravel`, carried in `RoadAttributes` wherever the street lights are:
-  strokes, commits, splits, in-place changes and saves (`network_edges.gravel`). Routing, lanes,
-  parcels and the tick never read it.
+  strokes, commits, splits, in-place changes and saves (`network_edges.gravel`). Routing, parcels
+  and the tick never read it; a lane reads it once, when built, for its walkway's level.
 - **Plain only** (`gravel_plain_only`): a gravel road has sidewalks on both sides and no parking,
   median or turn pocket, checked at the stroke, the in-place change, the pocket edit and the load
   (`Edge::validate_gravel_section`). A roundabout ring keeps its own section rule and is not
@@ -12710,13 +12712,43 @@ round G3; until then the Roads menu skips the type and Road Properties offers it
   nothing, paving to the 2-Lane Road charges the difference, 12.48 a metre; undo restores either.
   With equal sidewalks no lot moves. A speed, parking or width edit keeps the surface, so a gravel
   road at another speed stays gravel.
+- **Level** (round G2, `Edge::lies_level`: gravel on the ground, never a bridge deck or tunnel
+  floor). `RoadProfile::for_edge` puts the kerb and walkway bands at `Level::Ground`, with a
+  street's kinds and widths, so the span mesh has no face along the road. The road takes a
+  walkway's seat, 0 instead of a car road's 0.12 m under the ground (`ground_seat_m`): the
+  carriageway lies on the ground, where a street's pavement top does, and yards, drives and doors
+  meet it at the same height.
+- **Junctions.** Where every arm is gravel the node piece is level throughout. A walkway corner
+  with a kerbed arm on either side stays raised for its whole run and ends in a 12 cm face across
+  the walking room at the gravel arm's mouth (`sector_level`, `ring_level` in `roadbed/`). There is
+  no ramp and no layout rule of its own. A gravel road that becomes a street, a deck or a tunnel at
+  a node of two roads gets a node piece with the same face, never a pass-through.
+- **Walkers' height.** `Lane::walk_level` holds the walkway's level, set when the lane is built, in
+  the record's padding (112 bytes, as before); drawing a walker reads only its lane. A gravel
+  lane that ends under a raised corner has a point 1 cm on each side of the corner's face
+  (`LaneEnd::Layout::face_m`), so the walker steps there and not down a ramp. A junction walk of
+  several steps beside a gravel arm stands on the carriageway where it crosses; at a junction of
+  streets only, such a walk still keeps the kerb's height over the crossing (`ROAD-150`). Measured
+  against the surface: at most 0.02 mm on spans, all-gravel and mixed junctions, flat and on a
+  slope along a road; 1.44 mm on spans on a slope diagonal to both roads (1.48 mm on the streets
+  beside them) and 4.9 mm on a bridge's vertical curves (5.7 mm on a street's), where a lane's
+  straight line passes the finer or twisted mesh.
+- **In place, the centreline keeps its height**, as in every cross-section edit: a street turned to
+  gravel lies 0.12 m under the ground and its yards follow down, and gravel paved into a street
+  has its carriageway on the ground and its pavement a kerb step above.
 - **No paint and no posted limit.** The marking emitter, the zebra paint with its crossing signs
   and the speed sign skip a gravel road. The Zebra tool refuses a new crossing on it
   (`zebra_gravel`) and removes an existing one. Walkers cross where they do on a street.
 - **Routes** compare time at the speed limit: gravel at 40 km/h beats a 50 km/h street only when
   more than 20 % shorter.
-- **Tests:** `core/tests/road_gravel.rs` (gravel against the same section paved: graph, lanes,
-  walking lanes, parcels, buildings and routes equal; the in-place change; the refusals).
+- **Tests:** `core/tests/road_gravel.rs` (gravel against the same section paved, on ground a kerb
+  step higher: graph, lanes, walking lanes, parcels, buildings and routes equal; the in-place
+  change; the refusals). `roadbed/node/tests/gravel.rs` (no face along a span or in an all-gravel
+  junction; the mixed corner's faces, watertight). `core/tests/road_gravel_level.rs` (walkers within
+  1 mm of the surface on spans and junctions, flat and sloped, and beside a deck; walkers through
+  the in-place change and undo). `building_site_terrain/hillside_kinds.rs` and `level_yards.rs`
+  (every building kind beside gravel as beside a street, flat and on slopes, and through the
+  in-place change). `populated_city/commit_locality.rs` (the change costs its neighbourhood).
 
 #### The road builder (ROAD-101, round RB2)
 
