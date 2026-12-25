@@ -552,7 +552,7 @@ func _picked_type() -> Dictionary:
 	return _type_picker.get_item_metadata(index) if index >= 0 else {}
 
 # The in-place arguments for `type`: lanes, median, kerbside parking, then speed, sidewalks, zoning
-# and street lights (`RoadTypeMenu.tool_attributes`: a walkway sends the built-ins').
+# street lights, widths and gravel (`RoadTypeMenu.tool_attributes`: a walkway sends the built-ins').
 func _type_arguments(type: Dictionary) -> Array:
 	return [int(type.get("fwd_lanes", 0)), int(type.get("bkw_lanes", 0)), int(type.get("median_style", 0)),
 		float(type.get("median_width", 0.0)), int(type.get("parking", 0))] + RoadTypeMenu.tool_attributes(type, _speeds)

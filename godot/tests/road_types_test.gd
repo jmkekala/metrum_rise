@@ -8,7 +8,8 @@
 ## first edge keeps its layout); Road Properties changes a 1 + 1 road to the divided type and
 ## Ctrl+Z restores it, and refuses walkway -> road with its text; opened low, unfolding its road types
 ## keeps it on screen; the drawing panel has no lane
-## or median rows; the row fits 1280 x 720 with thirteen custom types in its "Custom roads"
+## or median rows; Road Properties offers the Gravel Road, sets it, keeps it over a speed edit and
+## undoes it (`ROAD-148`); the row fits 1280 x 720 with thirteen custom types in its "Custom roads"
 ## drop-down. Attributes (`ROAD-101`): every built-in sends dev's (50 km/h, sidewalks, zoning,
 ## street lights); a type without sidewalks or street lights at 80 km/h draws an edge with
 ## neither and its speed, read back through `get_edge_cross_section`, and its tooltip and the
@@ -24,6 +25,8 @@ const BUILTINS := [
 	["builtin:one_way_1l", "One-Way 1L", false, 1, 0],
 	["builtin:one_way_2l", "One-Way 2L", false, 2, 0],
 ]
+# The sixth built-in (`ROAD-148`): listed by Rust and Road Properties, no menu button until round G3.
+const GRAVEL := "builtin:gravel"
 const AVENUE := [
 	{"kind": "sidewalk"}, {"kind": "car_lane", "forward": false}, {"kind": "car_lane", "forward": false},
 	{"kind": "median", "style": 2, "width_m": 3.0},
@@ -162,6 +165,12 @@ func _run() -> void:
 	for builtin in BUILTINS:
 		builtin_ids.append(builtin[0])
 	_expect(str(menu.listed_ids().slice(0, BUILTINS.size())) == str(builtin_ids), "the built-ins lead the row: %s" % [menu.listed_ids()])
+	var rust_builtins: Array[String] = []
+	for type: Dictionary in _simulation.get_road_types().get("types", []):
+		if bool(type.get("builtin", false)):
+			rust_builtins.append(String(type.get("id", "")))
+	_expect(str(rust_builtins) == str(builtin_ids + [GRAVEL]), "Rust lists six built-ins: %s" % [rust_builtins])
+	_expect(menu.button_for(GRAVEL) == null, "the Gravel Road has no button yet")
 	for builtin in BUILTINS:
 		var button: Button = menu.button_for(builtin[0])
 		_expect(button != null and button.text == builtin[1], "the %s button: %s" % [builtin[1], button.text if button else "missing"])
@@ -311,6 +320,34 @@ func _run() -> void:
 	_press_ctrl_z()
 	_expect(await _await_generation(generation), "Ctrl+Z publishes")
 	_expect(_layout(road) == [1, 1, 0, 0.0, 7.0], "Ctrl+Z restores the 2-Lane Road: %s" % [_layout(road)])
+	# The Gravel Road (`ROAD-148`): the picker offers it, Apply sets the surface, and a speed or
+	# width edit, which names no surface or the road's own, keeps it. Two undos pave it again.
+	_ui.show_road_properties_multi(selection)
+	for index in picker.item_count:
+		if String(Dictionary(picker.get_item_metadata(index)).get("id", "")) == GRAVEL:
+			picker.select(index)
+			picker.item_selected.emit(index)
+	_expect(String(window._picked_type().get("id", "")) == GRAVEL and not window._apply_button.disabled,
+		"the picker offers the Gravel Road: %s" % window._verdict_label.text)
+	generation = _simulation.get_network_render_generation()
+	window._apply_button.pressed.emit()
+	_expect(await _await_generation(generation), "the gravel publishes")
+	var gravel_section: Dictionary = _simulation.get_edge_cross_section(road)
+	_expect(bool(gravel_section.get("gravel", false)) and String(gravel_section.get("road_type", "")) == GRAVEL,
+		"the road is a Gravel Road: %s" % gravel_section)
+	generation = _simulation.get_network_render_generation()
+	_expect(int(_input.select_tool.set_selected_edge_speed(30).get("refused", -1)) == 0, "its speed changes")
+	_expect(await _await_generation(generation), "the speed publishes")
+	gravel_section = _simulation.get_edge_cross_section(road)
+	_expect(bool(gravel_section.get("gravel", false)) and int(gravel_section.get("speed_kmh", 0)) == 30, "at 30 km/h it is still gravel: %s" % gravel_section)
+	_ui.hide_road_properties()
+	for undo in 2:
+		generation = _simulation.get_network_render_generation()
+		_press_ctrl_z()
+		_expect(await _await_generation(generation), "undo %d of the gravel publishes" % undo)
+	gravel_section = _simulation.get_edge_cross_section(road)
+	_expect(not bool(gravel_section.get("gravel", true)) and String(gravel_section.get("road_type", "")) == "builtin:road_2l",
+		"the undos restore the 2-Lane Road: %s" % gravel_section)
 	# Walkway -> road is refused with its text.
 	var walkway_selection: Array[int] = [walkway_edge]
 	_input.select_tool.selected_edges = walkway_selection
