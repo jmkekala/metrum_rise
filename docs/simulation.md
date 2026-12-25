@@ -985,6 +985,28 @@ handle slot over the hour's slots and published at its last slot for the next ho
     workplaces. Memory O(ends × labels) at 24 bytes a label: 8.4 MB for the 2,581 ends (11.2 MB
     before), 4.5 MB for 1,400. Ends on no board since the hour are dropped once they outnumber
     the others in a set of 1,024 or more.
+  - **A far commute is dropped early** (`PERF-49`, `planning/parking.rs`): a search asks for the
+    commute to nearly every workplace of the board, 310 on average and up to about 1,000 in the
+    30,000 resident city with 1,020 to 1,045 open workplaces, and 82 % of them are longer than
+    the longest the search can still use. A driver's commute is the walk against four legs: the
+    walk itself, the drive, and the walks to and from the car. When the walk and the drive alone
+    are both over that budget, neither mode can be within it, so the walks to and from the car
+    are not quoted. The walk is first bounded by the straight line between its ends at the
+    fastest crossing of any walkable edge (`walk_crossing_ms`); where that settles it, one pair
+    of ends with a path proves that the walk exists, where its exact time takes all four. Only
+    the reason to give up is found sooner: a commute over the budget was never returned or
+    cached, so every answer and every cached commute is the same to the bit.
+  - **A search keeps the ends of the parking legs it quotes** (`TripQueryScratch::kept_parking_ends`):
+    where a door or bay meets its lanes is projected once for each worker and network revision,
+    not once a quote. 76,815 projections a day there, where each of 284,000 commutes made at
+    least four. The key is every bit the projection reads (`BuildingEntranceKey`, mode,
+    direction, manoeuvre), so a moved door projects again. A fixed 8,192 places a worker, about
+    2 MB, whatever the city's size; a collision projects again. Not saved.
+  - **What a search still costs:** O(workplaces within reach), with no allocation: the ring scan
+    stops only at the straight line at the fastest road's speed, which in a city this size is
+    nearly the whole board. In a city of 1,000,000 with the same share of open workplaces the
+    reach, not the city, bounds the board members a search visits, but that number grows with
+    the density of open jobs, and one search still runs in one slot on one worker.
 
 ### Request queues
 
