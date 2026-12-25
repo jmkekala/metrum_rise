@@ -597,6 +597,14 @@ the old, then `record_kuopio_reference_save` with `KUOPIO_RESAVE`; a second run 
 bytes; against the format-139 file only `save_meta` and the `households` table's schema differ;
 `placements.json` re-pinned.
 
+Save format 148 (`ROAD-148`, 2026-12-25) adds `network_edges.gravel`, 1 on a gravel road and 0 on
+every other ([`roads.md`](roads.md#gravel-roads-road-148)); a gravel road that is not plain is
+refused (`gravel_plain_only`). Saves of format 147 and older are refused. The Kuopio reference save
+(no gravel road) is re-saved at format 148 as at 140: its `save_meta` set to 148 and the column
+added, then `record_kuopio_reference_save` with `KUOPIO_RESAVE`; a second run writes the same
+bytes; against the format-147 file only `save_meta` and the `network_edges` table's schema differ;
+`placements.json` re-pinned. (Formats 141 to 147 are described with their systems.)
+
 ## Scheduler
 
 Every system registers a declaration. The dispatcher runs declarations in one fixed order per
