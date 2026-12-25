@@ -194,16 +194,19 @@ impl SimCore {
     }
 
     /// One slot of the `deaths` queue (`ECON-69`): up to `quota` residents at the end of their
-    /// lives, dead and buried on `day`; the caller serves it only in the hour's removal window.
-    /// O(1) with nothing queued, see [`HouseholdSystem::serve_deaths`].
+    /// lives, dead and buried on `day`, and the hearses that fetch them; the caller serves it only in the hour's
+    /// removal window. O(1) with nothing queued, see [`HouseholdSystem::serve_deaths`].
     pub(super) fn serve_death_queue(&mut self, quota: usize, day: u32) {
-        self.households.serve_deaths(
+        let died = self.households.serve_deaths(
             quota,
             day,
             &mut self.agents,
             &mut self.allocator,
             &self.parking,
         );
+        if died > 0 {
+            self.send_hearses();
+        }
     }
 
     /// One slot of the `building removals` queue (`SIM-02-J`): up to `quota` removals, oldest

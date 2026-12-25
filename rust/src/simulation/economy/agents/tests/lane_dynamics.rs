@@ -710,9 +710,10 @@ fn a_van_follows_and_fills_a_lane_with_a_six_metre_body() {
     };
     use crate::simulation::economy::agents::tick::{lane_attach_slot_clear, lane_half_length};
     use crate::simulation::economy::agents::{
-        MODE_CAR, MODE_WALK, VEHICLE_FREIGHT_DELIVERY, VEHICLE_FREIGHT_VAN,
+        MODE_CAR, MODE_WALK, VEHICLE_FREIGHT_DELIVERY, VEHICLE_FREIGHT_VAN, VEHICLE_HEARSE,
     };
     assert_eq!(lane_half_length(MODE_CAR, VEHICLE_FREIGHT_VAN), 3.0);
+    assert_eq!(lane_half_length(MODE_CAR, VEHICLE_HEARSE), 3.0);
     assert_eq!(lane_half_length(MODE_CAR, VEHICLE_FREIGHT_DELIVERY), 4.0);
     assert_eq!(lane_half_length(MODE_CAR, 3), 2.25);
     assert_eq!(lane_half_length(MODE_WALK, VEHICLE_FREIGHT_VAN), 0.25);

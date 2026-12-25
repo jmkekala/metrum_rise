@@ -19,7 +19,7 @@ use crate::simulation::economy::demand::{
     ConstructionPermit, DemandBuildingActionKey, DemandLevelChangeAction, DemandSpawnAction,
     DemandSystem, SpawnPermit,
 };
-use crate::simulation::economy::graveyards::{GRAVE_REST_DAYS, Graveyards, Yard};
+use crate::simulation::economy::graveyards::{Fetch, GRAVE_REST_DAYS, Graveyards, Yard};
 use crate::simulation::economy::households::{
     DestinationRoll, Household, HouseholdSystem, JobBoardRoll, PendingHouseholdArrivals,
     SavedDestination, SavedDestinationRoll, SavedDestinationSweep, SavedJobBoard,
@@ -1929,29 +1929,46 @@ pub(super) fn load_vacancy_order(
     Ok(saved)
 }
 
-// The cemeteries' yards by building and the deaths buried outside (`ECON-74`).
+// The cemeteries' yards by building, their open fetches in order and the deaths buried outside
+// (`ECON-74`).
 fn save_graveyards(tx: &Transaction, graveyards: &Graveyards) -> SaveLoadResult<()> {
     let mut stmt =
         tx.prepare("INSERT INTO graveyards(building_id, ring_blob_u16_le) VALUES (?1, ?2)")?;
+    let mut fetch_stmt = tx.prepare("INSERT INTO graveyard_fetches(building_id, sequence, home_slot, home_generation, death_day, hearse_slot, hearse_generation) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)")?;
     for yard in graveyards.yards() {
         stmt.execute(params![usize_to_i64(yard.building)?, pack_u16_slice(&yard.ring)])?;
+        for (sequence, fetch) in yard.fetches().iter().enumerate() {
+            let (home, hearse) = (handle_to_db(fetch.home), handle_to_db(fetch.hearse));
+            fetch_stmt.execute(params![
+                usize_to_i64(yard.building)?,
+                usize_to_i64(sequence)?,
+                home.0,
+                home.1,
+                fetch.death_day,
+                hearse.0,
+                hearse.1,
+            ])?;
+        }
     }
-    let [today, yesterday] = graveyards.outside_full;
+    let [full, full_before] = graveyards.outside_full;
+    let [not_fetched, not_fetched_before] = graveyards.outside_not_fetched;
     tx.execute(
-        "INSERT INTO graveyard_totals(singleton, outside_full_today, outside_full_yesterday) VALUES (1, ?1, ?2)",
-        [today, yesterday],
+        "INSERT INTO graveyard_totals(singleton, outside_full_today, outside_full_yesterday, not_fetched_today, not_fetched_yesterday) VALUES (1, ?1, ?2, ?3, ?4)",
+        [full, full_before, not_fetched, not_fetched_before],
     )?;
     Ok(())
 }
 
-/// Loads the cemeteries' yards and the outside counts (`ECON-74`); the graves each holds are read
-/// from the live asset registry (`Graveyards::refresh`).
+/// Loads the cemeteries' yards, their open fetches and the outside counts (`ECON-74`); the graves
+/// each holds are read from the live asset registry (`Graveyards::refresh`). A fetch without its
+/// grave in the ring is refused.
 pub(super) fn load_graveyards(
     conn: &Connection,
     building_count: usize,
 ) -> SaveLoadResult<Graveyards> {
     let mut stmt =
         conn.prepare("SELECT building_id, ring_blob_u16_le FROM graveyards ORDER BY building_id")?;
+    let mut fetch_stmt = conn.prepare("SELECT home_slot, home_generation, death_day, hearse_slot, hearse_generation FROM graveyard_fetches WHERE building_id = ?1 ORDER BY sequence")?;
     let mut rows = stmt.query([])?;
     let mut yards = Vec::new();
     while let Some(row) = rows.next()? {
@@ -1962,14 +1979,29 @@ pub(super) fn load_graveyards(
         if building >= building_count || used > GRAVES_MAX {
             return Err(SaveLoadError::custom("invalid graveyard"));
         }
-        yards.push(Yard::restore(building, ring));
+        let mut fetches = Vec::new();
+        let mut unclaimed = ring;
+        let mut fetch_rows = fetch_stmt.query([usize_to_i64(building)?])?;
+        while let Some(row) = fetch_rows.next()? {
+            let death_day: u32 = row.get(2)?;
+            let grave = &mut unclaimed[death_day as usize % GRAVE_REST_DAYS];
+            *grave = grave
+                .checked_sub(1)
+                .ok_or_else(|| SaveLoadError::custom("invalid graveyard fetch"))?;
+            fetches.push(Fetch {
+                home: handle_from_db(row.get(0)?, row.get(1)?)?,
+                death_day,
+                hearse: handle_from_db(row.get(3)?, row.get(4)?)?,
+            });
+        }
+        yards.push(Yard::restore(building, ring, fetches));
     }
-    let outside_full = conn.query_row(
-        "SELECT outside_full_today, outside_full_yesterday FROM graveyard_totals WHERE singleton = 1",
+    let (outside_full, not_fetched) = conn.query_row(
+        "SELECT outside_full_today, outside_full_yesterday, not_fetched_today, not_fetched_yesterday FROM graveyard_totals WHERE singleton = 1",
         [],
-        |row| Ok([row.get(0)?, row.get(1)?]),
+        |row| Ok(([row.get(0)?, row.get(1)?], [row.get(2)?, row.get(3)?])),
     )?;
-    Ok(Graveyards::restore(yards, outside_full))
+    Ok(Graveyards::restore(yards, outside_full, not_fetched))
 }
 
 pub(super) fn load_households(conn: &Connection) -> SaveLoadResult<HouseholdSystem> {

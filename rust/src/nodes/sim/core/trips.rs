@@ -29,7 +29,7 @@ use crate::simulation::core::scheduler::{
     SLOTS_PER_HOUR, SLOTS_PER_MINUTE, TRIP_CHECK_SLOTS, day_of_slot, paced_slot,
     spread_slot,
 };
-use crate::simulation::economy::agents::{AgentHandle, TRANSIT_IN_BUILDING};
+use crate::simulation::economy::agents::{AgentHandle, TRANSIT_IN_BUILDING, hearse_cemetery};
 use crate::simulation::economy::fiscal::FiscalRevenue;
 use crate::simulation::economy::households::Household;
 use crate::simulation::economy::logistics::Shipment;
@@ -58,6 +58,9 @@ pub(crate) enum TripEvent {
     ArrivalDeparture { carrier: AgentHandle },
     /// Checks whether an arrival carrier reached its home.
     ArrivalCheck { carrier: AgentHandle },
+    /// Checks where the hearse `carrier` stands: at the home it turns back, back at its cemetery
+    /// its fetch is done (`ECON-74`).
+    HearseCheck { carrier: AgentHandle },
 }
 
 impl TripEvent {
@@ -75,10 +78,11 @@ impl TripEvent {
             Self::VisitReturn { .. } => "trip: visit return",
             Self::ArrivalDeparture { .. } => "trip: arrival departure",
             Self::ArrivalCheck { .. } => "trip: arrival check",
+            Self::HearseCheck { .. } => "trip: hearse check",
         }
     }
 
-    // Saved kinds 2..=9 follow the construction events in `SimEvent::to_saved`.
+    // Saved kinds 2..=12 follow the construction events in `SimEvent::to_saved`.
     pub(super) fn to_saved(self) -> (u16, u64) {
         match self {
             Self::ParkingRetry { agent } => (10, agent.to_bits()),
@@ -91,6 +95,7 @@ impl TripEvent {
             Self::VisitReturn { visitor } => (7, visitor.to_bits()),
             Self::ArrivalDeparture { carrier } => (8, carrier.to_bits()),
             Self::ArrivalCheck { carrier } => (9, carrier.to_bits()),
+            Self::HearseCheck { carrier } => (12, carrier.to_bits()),
         }
     }
 
@@ -116,6 +121,9 @@ impl TripEvent {
                 carrier: Handle::from_bits(a),
             },
             9 => Self::ArrivalCheck {
+                carrier: Handle::from_bits(a),
+            },
+            12 => Self::HearseCheck {
                 carrier: Handle::from_bits(a),
             },
             _ => return None,
@@ -340,6 +348,20 @@ impl SimCore {
         }
     }
 
+    /// Sends the hearses of every cemetery with one at home and a fetch waiting (`ECON-74`), each
+    /// for its oldest: after a burial and after the day close, which may have taken a hearse off
+    /// the road. A hearse's own return sends its cemetery's next (`Graveyards::check_hearse`).
+    /// O(yards + hearses out) plus one route plan a hearse sent.
+    pub(super) fn send_hearses(&mut self) {
+        self.households.graveyards.send_hearses(
+            &mut self.agents,
+            &mut self.parking,
+            &self.allocator,
+            &self.transit_network,
+            &self.region_graph,
+        );
+    }
+
     /// Schedules `trip` at `slot`, or the wheel's next slot if that is later, moved out of a
     /// queue-free slot (`event_slot`, `SIM-02-K`). O(log S).
     pub(super) fn schedule_trip(&mut self, slot: u64, trip: TripEvent) {
@@ -359,12 +381,13 @@ impl SimCore {
 
     /// Schedules at the next slot the check of each trip whose agent the last tick noted where
     /// its leg ends (`PERF-40`), when that check would settle the leg: a carrier at its
-    /// shipment's endpoint (a truck at a kerb stop after its stand's floor), an arrival carrier
-    /// at its home or a drop-off driver done, a shopper where its leg ends, a visitor whose visit
-    /// ran its hour on the way. The tick drained its notes in agent order, so the events are the
-    /// same at any worker count. Runs after the tick, after the frame's slots and at the start of
-    /// a frame and of a settled save, for notes taken outside the tick (a removal's drop-off
-    /// stopped where it was, a row an undo restored), so none waits for a save to miss.
+    /// shipment's endpoint (a truck at a kerb stop after its stand's floor), a hearse, an
+    /// arrival carrier at its home or a drop-off driver done, a shopper where its leg ends, a
+    /// visitor whose visit ran its hour on the way. The tick drained its notes in agent order, so
+    /// the events are the same at any worker count. Runs after the tick, after the frame's slots
+    /// and at the start of a frame and of a settled save, for notes taken outside the tick (a
+    /// removal's drop-off stopped where it was, a row an undo restored), so none waits for a save
+    /// to miss.
     /// O(A log S) for A notes.
     pub(crate) fn schedule_trip_arrivals(&mut self) {
         let mut arrivals = std::mem::take(&mut self.agents.trip_arrivals);
@@ -381,6 +404,11 @@ impl SimCore {
     fn schedule_trip_arrival(&mut self, agent: AgentHandle, i: usize, slot: u64) {
         let a = &self.agents.agents;
         let shipment = a.freight_shipment_id[i];
+        if hearse_cemetery(shipment).is_some() {
+            let at = self.kerb_stand_floor(i, slot).unwrap_or(slot);
+            self.schedule_trip(at, TripEvent::HearseCheck { carrier: agent });
+            return;
+        }
         if shipment != u64::MAX {
             if self.logistics.carrier_arrived(shipment, &self.agents, &self.allocator) {
                 let at = self.kerb_stand_floor_slot(shipment, slot).unwrap_or(slot);
@@ -456,9 +484,14 @@ impl SimCore {
     // stand began at the truck's saved `journey_start_time`; the put-off check is a saved event.
     // `None` for any other carrier. O(log S).
     pub(in crate::nodes::sim::core) fn kerb_stand_floor_slot(&self, shipment: u64, slot: u64) -> Option<u64> {
-        use crate::simulation::parking::{KERB_STAND_FLOOR_MINUTES, ParkingTripPhase};
         let idx = self.logistics.shipment_index(shipment)?;
         let i = self.agents.resolve_agent(self.logistics.shipments[idx].carrier)?;
+        self.kerb_stand_floor(i, slot)
+    }
+
+    // [`Self::kerb_stand_floor_slot`] of carrier `i`, a truck or a hearse. O(1).
+    fn kerb_stand_floor(&self, i: usize, slot: u64) -> Option<u64> {
+        use crate::simulation::parking::{KERB_STAND_FLOOR_MINUTES, ParkingTripPhase};
         let trip = &self.agents.parking_trip[i];
         if trip.phase != ParkingTripPhase::AtKerb || trip.freight_gate {
             return None;
@@ -545,6 +578,22 @@ impl SimCore {
                         TripEvent::FreightCheck { shipment },
                     );
                 }
+            }
+            TripEvent::HearseCheck { carrier } => {
+                crate::debug::work::add(crate::debug::work::Work::TripChecks, 1);
+                let standing = self.agents.resolve_agent(carrier);
+                if let Some(later) = standing.and_then(|i| self.kerb_stand_floor(i, slot)) {
+                    self.schedule_trip(later, TripEvent::HearseCheck { carrier });
+                    return;
+                }
+                self.households.graveyards.check_hearse(
+                    carrier,
+                    &mut self.agents,
+                    &mut self.parking,
+                    &self.allocator,
+                    &self.transit_network,
+                    &self.region_graph,
+                );
             }
             TripEvent::ShopperDeparture { household } => {
                 if let Some(hid) = self.households.handles.resolve(household)

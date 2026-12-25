@@ -472,7 +472,19 @@ CREATE TABLE graveyards(
 CREATE TABLE graveyard_totals(
     singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
     outside_full_today INTEGER NOT NULL,
-    outside_full_yesterday INTEGER NOT NULL
+    outside_full_yesterday INTEGER NOT NULL,
+    not_fetched_today INTEGER NOT NULL,
+    not_fetched_yesterday INTEGER NOT NULL
+);
+CREATE TABLE graveyard_fetches(
+    building_id INTEGER NOT NULL,
+    sequence INTEGER NOT NULL,
+    home_slot INTEGER NOT NULL,
+    home_generation INTEGER NOT NULL,
+    death_day INTEGER NOT NULL,
+    hearse_slot INTEGER NOT NULL,
+    hearse_generation INTEGER NOT NULL,
+    PRIMARY KEY(building_id, sequence)
 );
 CREATE TABLE household_queue_state(
     singleton INTEGER PRIMARY KEY CHECK (singleton = 1),

@@ -5,7 +5,7 @@
 use super::super::super::{
     ACCESS_LANE_ATTACH_PENDING, ACCESS_PLAN_VALID, ACCESS_WALK_STRANDED, MODE_WALK,
     TRANSIT_ACCESS_EGRESS, TRANSIT_ACCESS_INGRESS, TRANSIT_INTERSECTION, TRANSIT_NETWORK,
-    VEHICLE_FREIGHT_DELIVERY, VEHICLE_FREIGHT_VAN, is_combination,
+    VEHICLE_FREIGHT_DELIVERY, VEHICLE_FREIGHT_VAN, VEHICLE_HEARSE, is_combination,
 };
 use super::super::access::CROSSING_GIVE_UP_S;
 use super::super::claims::LaneClaimContext;
@@ -80,8 +80,9 @@ impl LaneBody {
 
 /// The body an agent takes in a lane (`TRAFFIC-38`, `TRAFFIC-50`), from its transit mode and
 /// vehicle type, both saved columns: a walker [`WALKER_BODY_LENGTH_M`], a freight truck
-/// ([`VEHICLE_FREIGHT_DELIVERY`]) the `truck` class, a delivery van ([`VEHICLE_FREIGHT_VAN`]) the
-/// `van` class, a truck and trailer ([`is_combination`]) the `combination` class,
+/// ([`VEHICLE_FREIGHT_DELIVERY`]) the `truck` class, a delivery van ([`VEHICLE_FREIGHT_VAN`])
+/// or a hearse ([`VEHICLE_HEARSE`]) the `van` class, a truck and trailer ([`is_combination`]) the
+/// `combination` class,
 /// every other vehicle the `car` class. The one source of lane lengths: two bodies on one lane are
 /// clear of each other when their centres differ by at least the sum of their half lengths. O(1):
 /// two compares for a car, at most four.
@@ -93,14 +94,14 @@ pub(crate) fn lane_body(mode: u8, vehicle_type: u8) -> LaneBody {
         LaneBody::CAR
     } else if vehicle_type == VEHICLE_FREIGHT_DELIVERY {
         LaneBody::about_its_centre(TRUCK_BODY_LENGTH_M)
-    } else if vehicle_type == VEHICLE_FREIGHT_VAN {
-        LaneBody::about_its_centre(VAN_BODY_LENGTH_M)
-    } else {
-        debug_assert!(is_combination(vehicle_type));
+    } else if is_combination(vehicle_type) {
         LaneBody {
             back: COMBINATION_BODY_LENGTH_M * 0.5 - COMBINATION_LEAD_M,
             half: COMBINATION_BODY_LENGTH_M * 0.5,
         }
+    } else {
+        debug_assert!(matches!(vehicle_type, VEHICLE_FREIGHT_VAN | VEHICLE_HEARSE));
+        LaneBody::about_its_centre(VAN_BODY_LENGTH_M)
     }
 }
 

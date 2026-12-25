@@ -836,7 +836,8 @@ the rolling chunks. The first is `cell lots`, quota 1 ([request queues](#request
     the next slot ([economy: trip arrivals](economy.md#trip-arrivals-perf-40)).
     `FreightCheck` delivers at the destination and finishes back at the source; `ShopperCheck`
     picks up at the store, collecting VAT then, and delivers at home; `ArrivalCheck` turns the
-    carrier into a household. A service visit ends an hour after the visitor set out
+    carrier into a household; `HearseCheck` turns a hearse back at the home and ends its fetch at
+    the cemetery ([`ECON-74`](economy.md#cemeteries-econ-74)). A service visit ends an hour after the visitor set out
     (`VisitReturn`), as visits that all left on the hour ended at the next one.
   - Removed hourly scans: `materialize_arrived_household_carriers` (every agent),
     `process_visible_service_visit_returns` (every agent) and the arrival half of

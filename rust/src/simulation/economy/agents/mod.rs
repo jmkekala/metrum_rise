@@ -25,6 +25,8 @@ pub use data::{Agent, AgentSystem, AgentVec, LaneEntry};
 pub(crate) use household_members::NO_MEMBER;
 
 pub use crate::simulation::parking::ParkingTrip;
+use crate::simulation::buildings::allocator::Building;
+use crate::simulation::core::handles::Handle;
 
 use determinism::stable_index;
 
@@ -156,19 +158,39 @@ pub const VEHICLE_FREIGHT_COMBINATION: u8 = 6;
 /// says `carrier = "bulk_combination"` (`ECON-51`). Every rule asks [`is_combination`], so the
 /// two differ in the picture alone.
 pub const VEHICLE_FREIGHT_BULK_COMBINATION: u8 = 7;
+/// A cemetery's hearse (`ECON-74`): a delivery van in every rule and in its lane length, on a
+/// fetch of the graveyards ([`hearse_trip`]) instead of a shipment.
+pub const VEHICLE_HEARSE: u8 = 8;
 
-/// Whether a vehicle type is a shipment's carrier, truck or van. Both use the same docks, gates,
-/// kerb stops, waiting places and timeouts; only the lane length and the drawn model differ.
+// The bit of a carrier's `freight_shipment_id` that marks a hearse: shipment ids count up from
+// zero and never reach it, and with it set the id still fits a save's signed column.
+const HEARSE_TRIP: u64 = 1 << 62;
+
+/// The `freight_shipment_id` of a hearse of `cemetery` (`ECON-74`): every rule that asks only
+/// whether a vehicle is a carrier reads it as one, and no shipment has it.
+pub(crate) fn hearse_trip(cemetery: Handle<Building>) -> u64 {
+    debug_assert!(cemetery.to_bits() < HEARSE_TRIP, "a billion building slots");
+    HEARSE_TRIP | cemetery.to_bits()
+}
+
+/// The cemetery whose hearse has the `freight_shipment_id` `trip`, or none for a shipment's
+/// carrier and for any other agent. O(1).
+pub(crate) fn hearse_cemetery(trip: u64) -> Option<Handle<Building>> {
+    (trip >> 62 == 1).then(|| Handle::from_bits(trip & !HEARSE_TRIP))
+}
+
+/// Whether a vehicle type is a carrier: a shipment's truck or van, or a hearse. All use the same
+/// docks, gates, kerb stops and waiting places; only the lane length and the drawn model differ.
 #[inline(always)]
 pub(crate) fn is_freight_carrier(vehicle_type: u8) -> bool {
     vehicle_type >= VEHICLE_FREIGHT_DELIVERY
 }
 
 /// Whether a vehicle type is a 25 m truck and trailer (`TRAFFIC-50`), whatever it carries. One
-/// compare.
+/// range test.
 #[inline(always)]
 pub(crate) fn is_combination(vehicle_type: u8) -> bool {
-    vehicle_type >= VEHICLE_FREIGHT_COMBINATION
+    matches!(vehicle_type, VEHICLE_FREIGHT_COMBINATION | VEHICLE_FREIGHT_BULK_COMBINATION)
 }
 
 /// Returns whether an age group may hold a workplace.
