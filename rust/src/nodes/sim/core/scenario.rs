@@ -72,7 +72,7 @@ mod query_cases;
 #[cfg(test)]
 pub(super) mod save_cases;
 #[cfg(test)]
-mod school_cases;
+pub(super) mod school_cases;
 #[cfg(test)]
 mod service_town_cases;
 #[cfg(test)]

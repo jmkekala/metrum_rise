@@ -39,7 +39,7 @@ func _check_burial_notice() -> void:
 	notice.show_warnings({"no_grave": 12, "not_fetched": 1})
 	_expect(notice.texts() == PackedStringArray([
 		"No free graves: 12 of yesterday's dead were buried outside the city. Build a churchyard.",
-		"The hearses cannot keep up: 1 of yesterday's dead was not fetched in time and was buried outside the city.",
+		"The hearses cannot keep up: 1 of the dead was not fetched in time yesterday and was buried outside the city.",
 	]), "Both warnings show: %s" % notice.texts())
 	notice.refresh()
 	_expect(notice.texts().is_empty(), "A new day without them hides both: %s" % notice.texts())

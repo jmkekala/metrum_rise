@@ -671,7 +671,8 @@ fn sqlite_round_trip_preserves_authoritative_state() {
     households.day_totals.coal_consumed_kg = 4.5;
     households.day_totals.unemployment_benefits = 3.25;
     households.day_totals.utility_providers = [0, 1, 2];
-    households.last_day_totals.private_payroll = 7.5;
+    // A sum of wages the default float parser reads as ...0317 (`SAVE-20`).
+    households.last_day_totals.private_payroll = 1427.5427415260315;
     // The six counts of lives the population page shows for yesterday (`ECON-69`).
     let lives = &mut households.last_day_totals;
     (lives.born, lives.died, lives.arrived) = (1, 2, 3);
@@ -1206,6 +1207,10 @@ fn sqlite_round_trip_preserves_authoritative_state() {
         );
     }
     let lives = &loaded.households.last_day_totals;
+    assert_eq!(
+        lives.private_payroll.to_bits(),
+        1427.5427415260315_f64.to_bits()
+    );
     assert_eq!((lives.born, lives.died, lives.arrived), (1, 2, 3));
     assert_eq!((lives.departed, lives.came_of_age, lives.retired), (4, 5, 6));
     assert_eq!(loaded.households.coal_inventory_kg, 11.0);

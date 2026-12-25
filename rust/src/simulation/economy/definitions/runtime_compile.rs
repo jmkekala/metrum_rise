@@ -15,7 +15,7 @@ use super::schema::{
 use super::validation::validate_range;
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::{HOUSEHOLD_DEMAND_PROFILE_ID, HOUSEHOLD_SUPPLY_RESOURCE_ID};
+use super::{HOUSEHOLD_DEMAND_PROFILE_ID, HOUSEHOLD_SUPPLY_RESOURCE_ID, SCHOOL_DAY_WORK_PROFILE};
 
 pub(super) fn compile_runtime_catalog(
     authored_profiles: &[EconomyProfile],
@@ -116,6 +116,14 @@ pub(super) fn compile_runtime_catalog(
             return Err(format!(
                 "profile '{}' references missing work_schedule_profile '{}'",
                 profile.id, work_profile
+            ));
+        }
+        if profile.authored_kind() == AuthoredProfileKind::School
+            && !shifts_by_work_profile.contains_key(SCHOOL_DAY_WORK_PROFILE)
+        {
+            return Err(format!(
+                "profile '{}' is a school and there is no work profile '{SCHOOL_DAY_WORK_PROFILE}'",
+                profile.id
             ));
         }
         if let Some(freight_profile) = profile.freight_timing_profile.as_deref()

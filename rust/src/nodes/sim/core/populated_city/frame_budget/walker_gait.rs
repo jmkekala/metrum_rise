@@ -86,7 +86,9 @@ fn walker_gait_on_a_prepared_city() {
                 }
             };
             let cycles = (now.3 - phase).rem_euclid(1.0);
-            let child = walker_is_child(agents.age_group[i], agents.household_id[i]);
+            let (age_group, household) = (agents.age_group[i], agents.household_id[i]);
+            let day = core.time.day_index;
+            let child = walker_is_child(age_group, household, agents.birth_day[i], day);
             let per_metre = cycles * walker_size(agents.schedule_seed[i], child) / moved;
             let gait = &mut gaits[place];
             gait.samples += 1;

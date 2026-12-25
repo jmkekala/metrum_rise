@@ -115,7 +115,7 @@ it runs in steps over the second half, and it publishes at the next hour's first
 before this pass, copying funded jobs and activity onto the buildings. Every reader that hour
 sees that census; its copy is 31–60 minutes old when it publishes. Membership is a maintained
 list of each household's members (`SIM-02-I`): each household recounts its members, car access, stock days, employed adults and expected wages at its own
-hourly phase, a job change also updates the household's employed adults at once, and
+hourly phase, a job change or a workplace's removal (`ECON-79`) also updates the household's employed adults at once, and
 buildings' worker counts follow every job change.
 
 Hourly phases (`nodes/sim/core/entity_phases.rs`): a building sets its activity floor from the
@@ -172,6 +172,8 @@ Work and freight timing are authored as minute windows in
   buffer.
 - `three_shift_work` (industry, farms, mines, utilities): three arrival and departure windows,
   10-minute buffer.
+- `school_day` (pupils and students, [schools](#schools-econ-78)): arrive 08:05–08:55, leave
+  14:00–15:00, 5-minute buffer.
 - Freight profiles `always_open`, `daytime_receive` and `early_morning_preferred` are soft
   preferences: deliveries outside the window pay a cost multiplier (1.10 and 1.05) and an ETA
   penalty.
@@ -1458,7 +1460,7 @@ Two profiles are shipped, both on the `daytime_work` schedule at wages of 80 to 
     yesterday's dead who have a grave (O(yards)), outside the others.
   - *Two warnings* on the HUD's yellow plates (`burial_notice.gd`), standing for the day after:
     "No free graves: N of yesterday's dead were buried outside the city. Build a churchyard." and
-    "The hearses cannot keep up: N of yesterday's dead were not fetched in time and were buried
+    "The hearses cannot keep up: N of the dead were not fetched in time yesterday and were buried
     outside the city." (`Graveyards::warnings`, in the render snapshot, O(1)). A city without a
     cemetery gets neither, nor the first while no grave was taken before today. The second counts
     every body given up yesterday: a late one died the day before, and those whose home or cemetery
@@ -1471,8 +1473,34 @@ Two profiles are shipped, both on the `daytime_work` schedule at wages of 80 to 
 ### Schools (`ECON-78`)
 
 A school the city builds takes children from their homes' neighbourhood, and its pupils decide its
-jobs. As built in rounds AE-S1a (places, enrolment, jobs and wages) and AE-S1b (the school day, the
-schooling earned, the university). Walking to school and the school's panel are later rounds.
+jobs. As built in rounds AE-S1a (places, enrolment, jobs and wages), AE-S1b (the school day, the
+schooling earned, the university) and AE-S2 (the walk to school). The school's panel is a later
+round.
+
+- **The walk to school.** Every pupil and student walks to its school and home every day, however
+  far, whatever car the household has, and every one is shown. The scheduler that sends adults to
+  work sends them (`maybe_schedule_work_trip`): only the destination and the work profile differ,
+  `school_day`: arrive 08:05–08:55, leave 14:00–15:00, each at its own stable minute, 5-minute
+  buffer, so that they are there from 08:00 to 09:00. A pupil leaves by its own walking pace, up to 18 % off the mean one a worker's departure
+  is estimated at (`seconds_at_own_pace`, round AE-S2b). A student of 18 or more is drawn as an
+  adult, though it stays in the child group. A catalog with a school and without that profile fails to load.
+- **What ends the walk or the day.** Coming of age, a move, a household that leaves, a death and a
+  demolished school take the paths a released worker takes (`leave_day_place`): who is inside goes
+  home by the scheduler, who is on the road walks home from the end of its lane.
+- **Schooling does not read the walk**: a pupil that is late has its school day.
+- **Cost of the walk.** O(1) a child at its schedule check, no scan and no new saved column. A city
+  without a school reads one column more (`school_building`) for a child, in the branch that already
+  reads an adult's work; the 84 save tables of the 10,000 city after 14 days are those of round
+  AE-S1b.
+- **Measured** (2026-12-25) in a test town with a school and a university, 30 days: 1,859 walks of
+  178 minutes on average and 356 at most, all home the same day. All 1,721 walks from a place and home
+  held since midnight arrived within 08:00–09:00. In the 10,000 city with a place for every child
+  93.9 % of 1,985 did (about 80 % with a worker's departure, 87.6 % with the window 08:00–09:00 and a
+  1-minute buffer); the aim of 95 % is missed there by 1.1 points, and 36 pupils came after 09:10. The
+  walk estimate counts each street from node to node and not the way over the crossings, 4 to 5
+  minutes of a walk of two hours and more of a longer one, and one walk of twenty stands 7 minutes or
+  more on the way. Who gets a place or moves in the morning leaves at once and is late, as a new
+  worker is.
 
 | Profile | Name | Gives | Places | Workers | Jobs asking higher / secondary / none | Electricity, idle + operating kWh a day |
 | --- | --- | --- | ---: | ---: | --- | ---: |
@@ -3540,6 +3568,46 @@ The economy contract passes: the hour's mean at 30k is 3.8 ms. The 1x mean is sl
 agents' tick and the snapshot alike (3 % each) and not in the slots; the 32x mean is level. It rests on one
 control run and on cities that differ, and no cause was searched. The frames over 8 ms that are left at 32x
 are midnight and 00:30 to 00:34 (`PERF-48`).
+
+### Landing of the ageing city (`ECON-69`, `ECON-73`, `ECON-75`, `ECON-76`)
+
+With the job levels of `ECON-35`, which no shipped workplace uses yet; save format 145. Level L on
+2026-12-25, control `int-10` as landed; each side on its own prepared cities, whose contents differ, as
+people have ages and families in one of them only.
+
+| 30k city | `int-10` | ageing city | |
+| --- | --- | --- | --- |
+| 1x worst unpreempted frame, each run | 5.79 ms (one run) | 7.97, 8.00 ms | limit 8 ms: met once, missed once by 0.003 ms, `PERF-49` |
+| 1x p99.9 | 3.30 ms | 4.65, 4.54 ms | 39 % slower |
+| 1x mean frame | 1.194 ms | 1.156, 1.152 ms | 3.3 % faster |
+| 32x worst unpreempted frame, each run | 12.43, 11.67 ms | 22.72, 22.29 ms | limit 8 ms: missed, `PERF-38`, `PERF-49` |
+| 32x p99.9 | 10.51, 10.98 ms | 17.94, 19.65 ms | missed |
+| 32x mean frame | 3.721 ms | 4.180 ms | 12.4 % slower |
+| K22 road commit | 9.00 ms | 8.83 ms | level |
+
+The economy contract passes: the hour's mean at 30k is 4.8 ms. The loss is slot work (43 % more at 32x);
+agents and snapshots are level. It sits in single slots at the same minutes of every run, not in the
+whole day (`PERF-49`).
+
+### Landing of the cemeteries (`ECON-74`, `PERF-49`)
+
+Save format 146. Every recorded `SIM-02` day is unchanged: a city without a cemetery runs as before.
+Level L on 2026-12-25, same boot, control the ageing city as landed.
+
+| 30k city | ageing city | with `ECON-74` and `PERF-49` | |
+| --- | --- | --- | --- |
+| 1x worst unpreempted frame, each run | 7.97 ms (one run) | 6.98, 7.50 ms | limit 8 ms: passes |
+| 1x p99.9 | 4.65 ms | 3.89, 3.95 ms | level within its noise |
+| 1x mean frame | 1.156 ms | 1.120, 1.120 ms | level |
+| 32x worst unpreempted frame, each run | 22.77, 22.32 ms | 15.38, 15.45 ms | limit 8 ms: missed, `PERF-38` |
+| 32x p99.9 | 18.75, 18.10 ms | 15.10, 14.89 ms | 19 % better |
+| 32x mean frame | 4.180 ms | 3.982 ms | 4.7 % better |
+| 32x frames over 8 ms a day | 93 | 43 | `int-10` had 15.5 |
+| K22 road commit | 8.83 ms | 9.14 ms | one row each |
+
+The economy contract passes: the hour's mean at 30k is 4.9 ms. What is left at 32x is the funding census
+of 00:30 to 00:33 and midnight (`PERF-48`). The test city has no cemetery, so the hearses and the
+burials are not in these numbers.
 
 #### Job-search keys per search batch (`PERF-32`)
 

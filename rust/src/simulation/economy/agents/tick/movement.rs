@@ -181,7 +181,12 @@ impl AgentSystem {
                 let dz = *s_pos_y.get(i) - previous_z;
                 let distance_m = dx.hypot(dz);
                 // Each walker's stride scales with its drawn size (`walker_gait`).
-                let child = walker_is_child(*slices.age_group.get(i), *slices.household_id.get(i));
+                let child = walker_is_child(
+                    *slices.age_group.get(i),
+                    *slices.household_id.get(i),
+                    *slices.birth_day.get(i),
+                    time.day_index,
+                );
                 let stride = walker_size(*slices.schedule_seed.get(i), child);
                 let phase_delta = walk_phase_advance(distance_m, stride);
                 if phase_delta > 0.0 {

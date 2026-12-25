@@ -1500,6 +1500,10 @@ impl SimCore {
             self.agents.agents.push(moved);
             self.agents.agents.replace(carrier_idx, carrier);
         }
+        let mut rejoined: Vec<usize> =
+            undo.agents.iter().map(|(_, agent)| agent.household_id).collect();
+        rejoined.sort_unstable();
+        rejoined.dedup();
         for (agent_idx, mut agent) in undo.agents {
             // A pupil of the removed school who came of age since stays an adult (`ECON-78`).
             if agent.school_building == building_idx
@@ -1521,6 +1525,9 @@ impl SimCore {
         self.allocator.count_pupils(&self.agents);
 
         self.households.restore_building_undo(undo.households);
+        // Its staff have their jobs back, whose households the removal counted them out of
+        // (`ECON-79`).
+        self.households.recount_jobs(&rejoined, &self.agents);
         let restored_shipments = self.logistics.restore_building_undo(undo.logistics);
         for (shipment_id, handle) in restored_carriers {
             self.logistics.rebind_carrier(shipment_id, handle);
