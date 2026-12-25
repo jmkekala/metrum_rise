@@ -13,10 +13,10 @@ use crate::simulation::economy::agents::tick::{
     PlannedRoute, RouteEnd, planned_route, yard_walk_points,
 };
 use crate::simulation::economy::agents::{
-    ACTIVITY_HOME, ACTIVITY_SHOPPING, ACTIVITY_WORK, MODE_BIKE, MODE_BUS_PASSENGER, MODE_CAR,
-    MODE_TRAIN_PASSENGER, MODE_WALK, TRANSIT_ACCESS_EGRESS, TRANSIT_ACCESS_INGRESS,
-    TRANSIT_IMMIGRATING, TRANSIT_IN_BUILDING, TRANSIT_INTERSECTION, TRANSIT_NETWORK,
-    VEHICLE_HEARSE,
+    ACTIVITY_HOME, ACTIVITY_SCHOOL, ACTIVITY_SHOPPING, ACTIVITY_WORK, MODE_BIKE,
+    MODE_BUS_PASSENGER, MODE_CAR, MODE_TRAIN_PASSENGER, MODE_WALK, TRANSIT_ACCESS_EGRESS,
+    TRANSIT_ACCESS_INGRESS, TRANSIT_IMMIGRATING, TRANSIT_IN_BUILDING, TRANSIT_INTERSECTION,
+    TRANSIT_NETWORK, VEHICLE_HEARSE,
 };
 use crate::simulation::network::graph::RegionGraph;
 use crate::simulation::network::lanes::{Lane, LaneSystem};
@@ -382,6 +382,7 @@ pub(crate) fn activity_label(activity: u8) -> &'static str {
     match activity {
         ACTIVITY_HOME => "home",
         ACTIVITY_WORK => "work",
+        ACTIVITY_SCHOOL => "school",
         ACTIVITY_SHOPPING => "shopping or visit",
         _ => "unknown",
     }

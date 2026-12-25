@@ -39,3 +39,5 @@ pub(crate) use serde_helpers::deserialize_unsigned_from_number;
 pub(crate) const HOUSEHOLD_DEMAND_PROFILE_ID: &str = "basic_household_demand";
 /// Required physical resource used by household shopping and consumption.
 pub(crate) const HOUSEHOLD_SUPPLY_RESOURCE_ID: &str = "household_supplies";
+/// Work profile of pupils and students at any school (`ECON-78`); a catalog with a school has it.
+pub(crate) const SCHOOL_DAY_WORK_PROFILE: &str = "school_day";

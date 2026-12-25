@@ -25,6 +25,8 @@ use crate::simulation::economy::households::{
 use crate::simulation::economy::schools::SchoolFault;
 use std::collections::{BTreeMap, BTreeSet};
 
+mod walk_cases;
+
 const SMALL: &str = "schools:small";
 const TOWN: &str = "schools:town";
 const UNIVERSITY: &str = "schools:university";
@@ -33,7 +35,12 @@ const COLLEGE: &str = "schools:college";
 // On the trunk west of the homes, and on a street of its own north-east of them.
 const AT: [(f32, f32); 2] = [(-450.0, 8.0), (208.0, 550.0)];
 
-fn school(name: &str, class: &str, profile: Option<(&str, u32)>) -> AssetManifest {
+/// A school asset `name` of service class `class` with an economy profile and its workers.
+pub(in crate::nodes::sim::core) fn school(
+    name: &str,
+    class: &str,
+    profile: Option<(&str, u32)>,
+) -> AssetManifest {
     let profile = profile.map_or(String::new(), |(id, workers)| {
         format!("economy_profile = \"{id}\"\nworker_capacity = {workers}\n")
     });

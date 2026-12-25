@@ -6,9 +6,12 @@ use super::planning::estimate_building_origin_trip_seconds;
 use crate::simulation::buildings::allocator::BuildingAllocator;
 use crate::simulation::core::scheduler::{SLOTS_PER_MINUTE, slot_in_minute_for_key};
 use crate::simulation::core::time::{MINUTES_PER_DAY, TimeSystem};
-use crate::simulation::economy::agents::{ACTIVITY_HOME, ACTIVITY_SHOPPING, ACTIVITY_WORK};
+use crate::simulation::economy::agents::{
+    ACTIVITY_HOME, ACTIVITY_SCHOOL, ACTIVITY_SHOPPING, ACTIVITY_WORK,
+};
 use crate::simulation::economy::definitions::{
-    MinuteWindow, OperationalClockRuntimeTuning, RuntimeEconomyCatalog, WorkTimingProfile,
+    MinuteWindow, OperationalClockRuntimeTuning, RuntimeEconomyCatalog, SCHOOL_DAY_WORK_PROFILE,
+    WorkTimingProfile,
 };
 use crate::simulation::network::TransitNetwork;
 use crate::simulation::network::graph::RegionGraph;
@@ -73,12 +76,16 @@ impl ScheduleCacheMut<'_> {
 }
 
 /// Returns a scheduled work/home trip target when the current simulation minute reaches a window.
+/// A pupil's work is its school (`ECON-78`): `work_building` is the school then and
+/// `work_activity` [`ACTIVITY_SCHOOL`], which takes the school day's profile; else
+/// [`ACTIVITY_WORK`].
 #[allow(clippy::too_many_arguments)]
 pub(super) fn maybe_schedule_work_trip(
     current_building: usize,
     current_activity: u8,
     home_building: usize,
     work_building: usize,
+    work_activity: u8,
     has_car: bool,
     schedule_seed: u32,
     cache: &mut ScheduleCacheMut<'_>,
@@ -117,6 +124,7 @@ pub(super) fn maybe_schedule_work_trip(
         *cache.cached_commute_minutes = 0;
         let profile_index = cached_work_profile_index_for_building(
             work_building,
+            work_activity,
             cache.cached_schedule_work_building,
             cache.cached_work_profile_index,
             allocator,
@@ -134,6 +142,7 @@ pub(super) fn maybe_schedule_work_trip(
             current_building,
             home_building,
             work_building,
+            work_activity,
             *cache.next_departure_target_building,
             *cache.next_departure_activity,
         )
@@ -156,6 +165,7 @@ pub(super) fn maybe_schedule_work_trip(
 
     let work_profile_index = cached_work_profile_index_for_building(
         work_building,
+        work_activity,
         cache.cached_schedule_work_building,
         cache.cached_work_profile_index,
         allocator,
@@ -199,7 +209,7 @@ pub(super) fn maybe_schedule_work_trip(
                 commute_lead,
                 arrival_window.end_minute,
             );
-            (work_building, 1, day, minute)
+            (work_building, work_activity, day, minute)
         } else {
             let day = next_departure_day_for_minute(
                 time.day_index,
@@ -429,7 +439,9 @@ fn commuter_profile<'a>(
     {
         Some(cached)
     } else {
-        resolve_work_profile_index(work, allocator, operational_clock, economy_catalog)
+        resolve_work_profile_index(
+            work, ACTIVITY_WORK, allocator, operational_clock, economy_catalog,
+        )
     };
     index
         .and_then(|index| operational_clock.work_profiles.get(index))
@@ -440,19 +452,23 @@ fn cached_departure_matches_assignment(
     current_building: usize,
     home_building: usize,
     work_building: usize,
+    work_activity: u8,
     cached_target_building: usize,
     cached_activity: u8,
 ) -> bool {
     (current_building == home_building
         && cached_target_building == work_building
-        && cached_activity == 1)
+        && cached_activity == work_activity)
         || (current_building == work_building
             && cached_target_building == home_building
-            && cached_activity == 0)
+            && cached_activity == ACTIVITY_HOME)
 }
 
+// Whoever gains or loses a job or a place at a school loses the cached index with it, so the
+// building alone tells whose profile it is.
 fn cached_work_profile_index_for_building(
     work_building: usize,
+    work_activity: u8,
     cached_schedule_work_building: &mut usize,
     cached_work_profile_index: &mut u16,
     allocator: &BuildingAllocator,
@@ -469,8 +485,9 @@ fn cached_work_profile_index_for_building(
         }
     }
 
-    let index =
-        resolve_work_profile_index(work_building, allocator, operational_clock, economy_catalog);
+    let index = resolve_work_profile_index(
+        work_building, work_activity, allocator, operational_clock, economy_catalog,
+    );
     *cached_schedule_work_building = work_building;
     *cached_work_profile_index = index
         .and_then(|idx| u16::try_from(idx).ok())
@@ -481,11 +498,18 @@ fn cached_work_profile_index_for_building(
 
 fn resolve_work_profile_index(
     work_building: usize,
+    work_activity: u8,
     allocator: &BuildingAllocator,
     operational_clock: &OperationalClockRuntimeTuning,
     economy_catalog: &RuntimeEconomyCatalog,
 ) -> Option<usize> {
     let work_building_ref = allocator.buildings.get(work_building)?;
+    if work_activity == ACTIVITY_SCHOOL {
+        return operational_clock
+            .work_profiles
+            .iter()
+            .position(|profile| profile.id == SCHOOL_DAY_WORK_PROFILE);
+    }
     if let Some(profile_id) = economy_catalog
         .profile_by_runtime_id(work_building_ref.economy_profile_runtime_id)
         .and_then(|profile| profile.work_schedule_profile.as_deref())
@@ -609,6 +633,7 @@ mod tests {
                     ACTIVITY_WORK,
                     0,
                     work,
+                    ACTIVITY_WORK,
                     false,
                     0,
                     cache,
@@ -630,6 +655,7 @@ mod tests {
                     crate::simulation::economy::agents::ACTIVITY_SHOPPING,
                     0,
                     work,
+                    ACTIVITY_WORK,
                     false,
                     0,
                     cache,
@@ -675,6 +701,7 @@ mod tests {
                         ACTIVITY_SHOPPING,
                         0,
                         1,
+                        ACTIVITY_WORK,
                         false,
                         0,
                         cache,
@@ -739,6 +766,7 @@ mod tests {
                         0,
                         0,
                         1,
+                        ACTIVITY_WORK,
                         false,
                         0,
                         cache,
@@ -762,6 +790,7 @@ mod tests {
                         0,
                         0,
                         1,
+                        ACTIVITY_WORK,
                         false,
                         0,
                         cache,
@@ -819,6 +848,7 @@ mod tests {
             at as u8,
             0,
             1,
+            ACTIVITY_WORK,
             false,
             0,
             cache,
@@ -1042,6 +1072,7 @@ mod tests {
                     ACTIVITY_HOME,
                     0,
                     1,
+                    ACTIVITY_WORK,
                     false,
                     seed,
                     cache,

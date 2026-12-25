@@ -290,6 +290,9 @@ pub struct AgentSystem {
     /// Test switch: every car egress runs in the serial part, as before `PERF-33`.
     #[cfg(test)]
     pub(crate) serial_egress: bool,
+    /// Test switch: no pupil sets out for its school, as before `ECON-78` round AE-S2.
+    #[cfg(test)]
+    pub(crate) pupils_stay_home: bool,
     /// Scratch buffer: per-lane speed sum for the low-frequency frontage delay cache.
     pub lane_speed_sum: Vec<f32>,
     /// Scratch buffer: per-lane vehicle count for the low-frequency frontage delay cache.
@@ -402,6 +405,8 @@ impl AgentSystem {
             movement_deferred: Vec::new(),
             #[cfg(test)]
             serial_egress: false,
+            #[cfg(test)]
+            pupils_stay_home: false,
             lane_speed_sum: Vec::new(),
             lane_vehicle_cnt: Vec::new(),
             frontage_lanes: Vec::new(),

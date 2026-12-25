@@ -12,7 +12,7 @@ use super::super::trip_failures::{FailureCause, FailureOutcome, TripFailure};
 use super::{BUILDING_REPLAN_DELAY_S, transit_mode_label};
 use crate::simulation::buildings::allocator::BuildingAllocator;
 use crate::simulation::core::time::TimeSystem;
-use crate::simulation::economy::agents::age_group_can_work;
+use crate::simulation::economy::agents::{ACTIVITY_SCHOOL, ACTIVITY_WORK, age_group_can_work};
 use crate::simulation::economy::definitions::{
     OperationalClockRuntimeTuning, RuntimeEconomyCatalog,
 };
@@ -76,8 +76,17 @@ pub(super) unsafe fn handle_in_building(
         if *s_plan_b.get(i) == usize::MAX
             && curr_bldg != usize::MAX
             && curr_bldg < allocator.buildings.len()
-            // Away from home anyone may have nothing more to do there (`PARK-54`).
-            && (curr_bldg != *s_home.get(i) || age_group_can_work(*s_age_group.get(i)))
+            && let Some((work, work_activity)) = if age_group_can_work(*s_age_group.get(i)) {
+                Some((*s_work.get(i), ACTIVITY_WORK))
+            } else {
+                // A pupil's work is its school (`ECON-78`). Away from home anyone may have
+                // nothing more to do there (`PARK-54`).
+                let school = *slices.school.get(i);
+                #[cfg(test)]
+                let school = if slices.pupils_stay_home { usize::MAX } else { school };
+                (school != usize::MAX || curr_bldg != *s_home.get(i))
+                    .then_some((school, ACTIVITY_SCHOOL))
+            }
         {
             let mut schedule_cache = ScheduleCacheMut {
                 cached_commute_minutes: s_cached_commute_minutes.get_mut(i),
@@ -94,7 +103,8 @@ pub(super) unsafe fn handle_in_building(
                 curr_bldg,
                 *s_activity.get(i),
                 *s_home.get(i),
-                *s_work.get(i),
+                work,
+                work_activity,
                 *s_has_car.get(i),
                 *s_schedule_seed.get(i),
                 &mut schedule_cache,

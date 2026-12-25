@@ -1236,7 +1236,7 @@ impl AgentSystem {
             allocator.remove_worker(work, EducationTier::from_u8(self.agents.job_level[index]));
         }
 
-        self.set_school(index, usize::MAX, allocator);
+        self.give_up_place(index, allocator);
         self.remove_agent_record(index, reason)
     }
 
