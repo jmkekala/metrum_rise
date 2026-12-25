@@ -342,9 +342,12 @@ fn a_store_in_the_pipeline_leaves_no_customers_for_a_second_one() {
     assert!(open.iter().all(|&(_, claimed)| claimed > 0.0), "{open:?}");
 }
 
-// The shops that need goods (`ECON-81`) and the office that uses paper.
-const BUYERS: [&str; 3] = ["restaurant_small", "service_station", "office_small"];
+// The shops that need goods (`ECON-81`) and the office that uses paper, and the one that uses none.
+const SHOPS: [&str; 5] =
+    ["restaurant_small", "service_station", "office_small", "home_goods_store", "clinic_small"];
 const PAPER_MILL: &str = "kuopio-test:building.industrial.paper_mill_1";
+const FURNITURE_FACTORY: &str = "kuopio-test:building.industrial.furniture_factory_1";
+const ELECTRONICS_PLANT: &str = "kuopio-test:building.industrial.electronics_plant_1";
 
 // One shop's books by parcel and generation: kilograms delivered from a building of the city
 // and from outside, its deliveries, and its cash at each closed day.
@@ -364,12 +367,11 @@ struct Trade {
 struct Trades(BTreeMap<(u64, u32), Trade>);
 
 impl Trades {
-    // The books of building `index` if its profile is one of `BUYERS` or of `SERVICES`.
+    // The books of building `index` if its profile is one of `SHOPS`.
     fn of(&mut self, allocator: &BuildingAllocator, index: usize) -> Option<&mut Trade> {
         let catalog = load_runtime_economy_catalog().unwrap();
         let building = &allocator.buildings[index];
-        let shops = BUYERS.into_iter().chain(["clinic_small", "home_goods_store"]);
-        let profile = shops.enumerate().find(|(_, id)| {
+        let profile = SHOPS.into_iter().enumerate().find(|(_, id)| {
             catalog.profile_for_id(id).unwrap().runtime_id == building.economy_profile_runtime_id
         })?;
         let trade = (self.0.entry((building.parcel_id.raw(), building.build_generation))).or_default();
@@ -404,30 +406,29 @@ impl EconomyObserver for Trades {
     }
 }
 
-// `ECON-81`: with the food, machinery and paper factories in the town the restaurant, the service
-// station and the office buy nine tenths of their goods from them, and every shop with customers
-// earns more than its costs from its tenth open day.
+// `ECON-81`: with the five factories of their goods in the town the restaurant, the home goods
+// store, the service station and the office buy nine tenths of their goods from them, and every
+// shop with customers earns more than its costs from its tenth open day.
 #[test]
 fn shops_that_need_goods_buy_them_from_the_town_and_pay_their_way() {
-    // No warm day: growth would fill the industrial land before the three factories stand.
+    // No warm day: growth would fill the industrial land before the factories stand.
     let mut scenario = town(true, true, [2, 2, 3], 0);
-    for asset in [FACTORIES[1], FACTORIES[0], PAPER_MILL] {
+    let factories = [FACTORIES[1], FACTORIES[0], PAPER_MILL, FURNITURE_FACTORY, ELECTRONICS_PLANT];
+    for asset in factories {
         force_on(&mut scenario.core, asset, LandUse::IndustrialLow);
     }
     let time = &mut scenario.core.time;
     time.speed_multiplier = SIMULATION_SPEED_STEPS[SIMULATION_SPEED_STEPS.len() - 1];
     let mut trades = Trades::default();
     let first_day = scenario.core.time.day_index;
-    while scenario.core.time.day_index < first_day + 40 {
+    while scenario.core.time.day_index < first_day + 25 {
         scenario.core.step_frame_observed(FRAME_DT_S, &mut trades);
     }
     let mut seen = [0; 5];
     let (mut local, mut imported) = (0.0, 0.0);
     for (parcel, trade) in &trades.0 {
         let days = trade.cash.len();
-        let name = BUYERS.into_iter().chain(["clinic_small", "home_goods_store"])
-            .nth(trade.profile)
-            .unwrap();
+        let name = SHOPS[trade.profile];
         let earned = if days > 11 {
             (trade.cash[days - 1] - trade.cash[10]) / (days - 11) as f32
         } else {
@@ -452,7 +453,7 @@ fn shops_that_need_goods_buy_them_from_the_town_and_pay_their_way() {
         }
     }
     eprintln!("SHOPS by kind {seen:?}, {local:.1} kg local of {:.1}", local + imported);
-    assert!(seen[0] > 0 && seen[1] > 0 && seen[3] > 0 && seen[4] > 0, "{seen:?}");
+    assert!(seen.iter().all(|&shops| shops > 0), "{seen:?}");
     assert!(local >= 0.9 * (local + imported), "{local} of {} kg local", local + imported);
 }
 

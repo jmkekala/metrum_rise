@@ -298,7 +298,7 @@ day.
 | `metals` (9) | kg | 100 | Import-only, 6.4/kg reference price |
 | `iron_ore` (10) | kg | 100 | Import-only, 0.4/kg reference price (`ECON-35` chain 1) |
 | `components` (11) | kg | 100 | Made by `components_factory_basic`, which owns the 24/kg price; no import price (`ECON-35` chain 2, `ECON-47`) |
-| `electronics` (12) | kg | 100 | Made by `electronics_plant_basic`, which owns the 83/kg price; no import price, export only |
+| `electronics` (12) | kg | 10 | Made by `electronics_plant_basic`, which owns the 83/kg price; no import price, export only |
 | `logs` (13) | kg | 40,000 | Import-only, 0.10/kg reference price; full loads of a truck and trailer only (`carrier = "combination"`, `ECON-47`) |
 | `sawn_timber` (14) | kg | 100 | Made by `sawmill_basic`, which owns the 0.53/kg price |
 | `pulp` (15) | kg | 100 | Made by `pulp_mill_basic`, which owns the 0.83/kg price |
@@ -372,7 +372,7 @@ At full operation, before staffing, input, stock, deposit and customer limits:
 | `restaurant_small` | 6 | 50 kg packaged food | 90 service (dining) | 30 |
 | `clinic_small` | 12 | — | 60 service (health care) | 60 |
 | `service_station` | 4 | 8 kg machinery | 80 service (car services) | 20 |
-| `home_goods_store` | 8 | — | 120 service (home goods) | 30 |
+| `home_goods_store` | 8 | 100 kg furniture + 5 kg electronics | 120 service (home goods) | 30 |
 | `power_plant_basic` | 20 | up to 10,800 kg coal + 4 kg machinery | up to 24,000 kWh (1,000 kW) | 0.20/kWh |
 | `peat_power_plant_basic` | 20 | up to 24,000 kg peat + 4 kg machinery | up to 24,000 kWh (1,000 kW) | 0.20/kWh |
 | `water_plant_basic` | 9 | 0.5 kg machinery | provider presence | 2.0/m³ |
@@ -849,8 +849,9 @@ liquidation.
 
 #### Goods of a service store (`ECON-81`)
 
-A service store may state inputs in kilograms. The restaurant (packaged food), the service station
-(machinery, as spare parts) and the small office (paper) do; the rule's own tests stand on a test
+A service store may state inputs in kilograms. The restaurant (packaged food), the home goods store
+(furniture and electronics), the service station (machinery, as spare parts) and the small office
+(paper) do; the rule's own tests stand on a test
 catalog (`TestEconomy::GoodsBarber`). Each holds 4 days of its full crew's use, orders below 2 and
 is critical below half a day, and receives by day. The store buys, stocks and pays for them as a factory
 does, with the same code: orders below the reorder line, a local supplier first, else an import,

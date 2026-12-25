@@ -73,7 +73,7 @@ runtime_id = 11
 [[resources]]
 id = "electronics"
 quantity_unit = "kg"
-shipment_batch_kg = 100.0
+shipment_batch_kg = 10.0
 runtime_id = 12
 
 [[resources]]
@@ -612,7 +612,7 @@ id = "electronics_plant_basic"
 electricity = { idle_kwh_per_day = 20.0, operating_kwh_per_day = 100.0, per_resident_kwh_per_day = 0.0 }
 display_name = "Electronics Plant"
 kind = "processor"
-description = "Electronics plant assembling imported components with metals into electronics for export."
+description = "Electronics plant assembling imported components with metals into electronics for the city's shops and for export."
 worker_capacity = 20
 job_shares = { higher = 30, secondary = 40 }
 base_rate_units_per_day = 80.0
@@ -792,7 +792,7 @@ id = "furniture_factory_basic"
 electricity = { idle_kwh_per_day = 5.0, operating_kwh_per_day = 30.0, per_resident_kwh_per_day = 0.0 }
 display_name = "Furniture Factory"
 kind = "processor"
-description = "Furniture factory making furniture from sawn timber."
+description = "Furniture factory making furniture from sawn timber for the city's shops and for export."
 worker_capacity = 14
 job_shares = { higher = 0, secondary = 20 }
 base_rate_units_per_day = 500.0
@@ -1093,19 +1093,27 @@ electricity = { idle_kwh_per_day = 6.0, operating_kwh_per_day = 20.0, per_reside
 display_name = "Home Goods Store"
 kind = "service_store"
 description = "Home goods store selling to residents of better homes. Outputs aggregate service capacity rather than stored goods."
-# Business services are its only input for now; goods and fuel come in later rounds.
 worker_capacity = 8
 job_shares = { higher = 0, secondary = 20 }
 base_rate_units_per_day = 120.0
 wage_min_currency_per_day = 80.0
 wage_max_currency_per_day = 100.0
 unit_price_currency = 30.0
-stock_target_days = 0.0
-reorder_threshold_days = 0.0
-critical_threshold_days = 0.0
+stock_target_days = 4.0
+reorder_threshold_days = 2.0
+critical_threshold_days = 0.5
 consumption_rate_per_resident = 0.0
 starting_inventory_days = 0.0
 work_schedule_profile = "daytime_work"
+freight_timing_profile = "daytime_receive"
+
+[[profiles.inputs]]
+resource = "furniture"
+units_per_day = 100.0
+
+[[profiles.inputs]]
+resource = "electronics"
+units_per_day = 5.0
 
 [[profiles.outputs]]
 resource = "home_goods"

@@ -508,11 +508,13 @@ fn services_of_better_homes_rows_match_at_top_wage() {
         // Before the shares of `ECON-35` (round AE-M1): 2,023 for the restaurant's whole crew,
         // 1,020, 497 and 61 for the clinic, 2,670 for the home goods store's whole crew.
         // Before its goods (`ECON-81`): 1,994.5, 998 and 315 for the restaurant, 1,122, 548 and
-        // 261 for the service station.
+        // 261 for the service station, 2,640, 1,322 and 311 for the home goods store. The office
+        // had no row before its goods.
         ("restaurant_small", [1394.5, 698.0, 215.0]),
         ("clinic_small", [1640.0, 807.0, 161.0]),
         ("service_station", [962.0, 468.0, 221.0]),
-        ("home_goods_store", [2640.0, 1322.0, 311.0]),
+        ("home_goods_store", [1745.0, 874.5, 199.0]),
+        ("office_small", [1632.0, 802.5, 91.0]),
     ] {
         let profile = catalog.profile_for_id(id).unwrap();
         let full = DailyBalance::at_full_staffing(profile, &catalog, &tuning, 1.0);
