@@ -850,6 +850,69 @@ fn shared_economy_quotes_match_resident_mode_choice_and_respect_custody() {
     assert!(!ResidentMobility::for_agent(&parking, &agents, 1).eligible);
 }
 
+#[test]
+fn a_job_search_projects_each_parking_end_once_and_drops_a_far_trip_after_two_legs() {
+    use crate::simulation::economy::agents::tick::{
+        SharedNetworkQuotes, TripEstimate, TripQueryScratch, estimate_parking_trip_seconds_within,
+    };
+    // The car stands at work and the free bay is the home's, so all four legs run on lanes.
+    let (agents, mut parking, mut allocator, mut network, graph) = fixture_at(45.0, 75.0, 75.0);
+    open_places_of(0, &mut allocator);
+    parking.rebuild_candidates(&[0, 1], &allocator, &network, &graph, None);
+    let car = agents.parking_trip[0].vehicle;
+    let work = allocator.building_handles.handle(1).to_bits();
+    let away = parking.first_free_candidate(work).unwrap().place;
+    assert!(parking.reserve(car, away));
+    parking.release(car);
+    assert!(parking.occupy(car, away));
+    let count = &agents.pathfind_count;
+    let mut shared = SharedNetworkQuotes::default();
+    shared.sync(&network);
+    let quote = |network: &TransitNetwork,
+                 shared: &SharedNetworkQuotes,
+                 query: &mut TripQueryScratch,
+                 budget_s: f32| {
+        query.prepare_deferred_quotes(network, &graph, shared);
+        let before = query.ends_projected_for_test();
+        let estimate = TripQueryScratch::with_owned(query, || {
+            estimate_parking_trip_seconds_within(
+                0, 1, car, true, &parking, &allocator, network, &graph, count, budget_s,
+                Some(shared),
+            )
+        });
+        let seconds = match estimate {
+            TripEstimate::Seconds(seconds) => Some(seconds),
+            TripEstimate::OverBudget => None,
+        };
+        (seconds, query.ends_projected_for_test() - before)
+    };
+    // Without shared quotes nothing is kept: every leg projects its own ends.
+    let plain = match estimate_parking_trip_seconds_within(
+        0, 1, car, true, &parking, &allocator, &network, &graph, count, f32::INFINITY, None,
+    ) {
+        TripEstimate::Seconds(seconds) => seconds,
+        TripEstimate::OverBudget => panic!("no budget to be over"),
+    };
+    assert!(plain.is_some());
+
+    // Two legs, the walk and the drive, prove a trip over a budget both exceed: four ends.
+    let mut far = TripQueryScratch::default();
+    assert_eq!(quote(&network, &shared, &mut far, 0.5), (None, 4));
+    // The other two legs share the door's departing end and the door's arriving end.
+    let mut query = TripQueryScratch::default();
+    assert_eq!(quote(&network, &shared, &mut query, f32::INFINITY), (Some(plain), 6));
+    // The next search projects nothing, and every budget splits at the exact seconds.
+    let seconds = plain.unwrap();
+    for budget in 0..=seconds + 2 {
+        let expected = (budget >= seconds).then_some(plain);
+        assert_eq!(quote(&network, &shared, &mut query, f32::from(budget)), (expected, 0));
+    }
+    // A new network metric may move any end: all are projected again.
+    network.cch_graph.customize(&graph);
+    shared.sync(&network);
+    assert_eq!(quote(&network, &shared, &mut query, f32::INFINITY), (Some(plain), 6));
+}
+
 // The quotes `ECON-37` compares, as bits: the car quote to work and the trip times both ways.
 type HomeQuotes = (Option<([u64; 4], [u64; 9])>, Option<u16>, Option<u16>, bool);
 
