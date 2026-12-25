@@ -1560,7 +1560,7 @@ Both work the `daytime_work` schedule at basic wages of 80 to 100 a day, a schoo
   each request with a free place in the city is one ring scan. No city scan, no allocation in the
   loop. The loop is serial, as the residents' day is.
 - **What the player sees** (round AE-V1b, 2026-12-25). Rust gives the numbers.
-  - *A school's inspector* (`get_building_info_at`, O(1)), tab School: "Pupils: 132 of 150 places"
+  - *A school's inspector* (`get_building_info_at`, O(1)), tab People: "Pupils: 132 of 150 places"
     ("Students" at a university) and "Wages: $1,312 a day", those of its present workers at their
     levels. The workers tile counts its funded jobs; its electricity is the Power tab, as a
     utility's. "Too few staff: today does not count" stands above while the half-staff rule fails.

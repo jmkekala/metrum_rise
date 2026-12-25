@@ -145,8 +145,8 @@ def check_window_view(path, view):
     if "building" in window and not (isinstance(point, list) and len(point) == 2
                                      and all(isinstance(v, (int, float)) for v in point)):
         raise Failure(f"{where}: window's building is a ground point [x, z]")
-    if "economy" in window and window["economy"] not in ("Budget", "Services", "Policy", "Population"):
-        raise Failure(f"{where}: window's economy is Budget, Services, Policy or Population")
+    if "economy" in window and window["economy"] not in ("Budget", "Services", "Policy", "Population", "Education"):
+        raise Failure(f"{where}: window's economy is Budget, Services, Policy, Population or Education")
     if not {"building", "economy"} & set(window):
         raise Failure(f"{where}: window is one of building and economy")
 

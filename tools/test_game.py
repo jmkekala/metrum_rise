@@ -1277,7 +1277,8 @@ class StillsTests(StillsBase):
     def test_a_view_opens_a_window(self):
         # Round CH-V1: a named view's open window reaches the capture; a malformed one is refused.
         view = {"name": "d", "eye": [0, 80, 60], "target": [0, 0, 0]}
-        good = [dict(view, window={"building": [3, 4.5]}), dict(view, name="e", window={"economy": "Population"})]
+        good = [dict(view, window={"building": [3, 4.5]}), dict(view, name="e", window={"economy": "Population"}),
+                dict(view, name="f", window={"economy": "Education"})]
         views = game_stills().load_job(self.job(views=good))["scenes"][0]["views"]
         self.assertEqual([v["window"] for v in views], [v["window"] for v in good])
         for bad in (dict(view, window={"building": 3}), dict(view, window={"economy": "Weather"}),

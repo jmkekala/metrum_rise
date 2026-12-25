@@ -13,8 +13,8 @@
 ## business status pill and a one-line summary); alert banners (broken in red; deserted,
 ## rezoning and construction in yellow); a strip of KPI tiles with meters (a business's workers,
 ## production, stock fill and today's profit; a home's households, residents by age, supplies and
-## money); then tabs of dense label/value grids: School (its pupils and wages), Graves (a
-## cemetery's), People (a home's members' ages, a workplace's jobs by level), Money, Site, Power, Stock and Parking.
+## money); then tabs of dense label/value grids: Graves (a cemetery's),
+## People (a home's members' ages, a school's pupils, a workplace's jobs by level), Money, Site, Power, Stock and Parking.
 ## A tab with nothing to show is left out, the last tab picked stays picked for the next
 ## building, and Parking carries a warning icon when places are rejected. The card fits its
 ## height to the open tab; the tabs sit above the content, so only the bottom edge moves.
@@ -33,7 +33,7 @@ const ROW_FONT_SIZE := 13
 ## The card's width at UI scale 1; the height follows the content.
 const CARD_WIDTH := 400
 ## Tab order; empty tabs are dropped per building.
-const TABS: Array[String] = ["School", "Graves", "People", "Money", "Site", "Power", "Stock", "Parking"]
+const TABS: Array[String] = ["Graves", "People", "Money", "Site", "Power", "Stock", "Parking"]
 
 # The tab the player last picked, kept for the next building inspected this session.
 static var _last_tab := "People"
@@ -233,8 +233,8 @@ func _populate(entry: Dictionary, info: Dictionary) -> void:
 	var pages := {}
 	for title in TABS:
 		pages[title] = _new_page(title)
-	_fill_school(pages["School"], info)
 	_fill_graves(pages["Graves"], info)
+	_fill_school(pages["People"], info)
 	_fill_people(pages["People"], info)
 	_fill_money(pages["Money"], info)
 	if info.has("extractor_resource"):
@@ -509,6 +509,7 @@ func _fill_school(page: VBoxContainer, info: Dictionary) -> void:
 		UIStyle.thousands(int(info.get("pupils", 0))), UIStyle.thousands(int(info["school_places"]))])
 	_flush(page)
 	_row(page, "Wages", "%s a day" % _money(float(info.get("daily_wages", 0.0))))
+	_flush(page)
 
 # A cemetery's graves, the burials that change them tomorrow, and its hearses, a line each. One
 # without a usable bay has no hearse and buries without.
