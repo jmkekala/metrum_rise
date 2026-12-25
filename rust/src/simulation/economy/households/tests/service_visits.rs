@@ -500,9 +500,9 @@ fn a_visitor_goes_to_a_store_of_the_service_its_household_drew() {
     }
     assert_eq!(targets[0], [48, 0]);
     assert!(targets[1][0] > 0 && targets[1][1] > targets[1][0], "{targets:?}");
-    // A front list per kind: no grocery, a barber, a leisure shop.
+    // A front list per kind: no grocery, a barber, a leisure shop, no school.
     let (_, front) = households.destinations.saved().front.unwrap();
-    assert_eq!(front.iter().map(Vec::len).collect::<Vec<_>>(), [0, 1, 1]);
+    assert_eq!(front.iter().map(Vec::len).collect::<Vec<_>>(), [0, 1, 1, 0]);
 
     // Either visit ends with the visitor's way home.
     for store in [2, 3] {
