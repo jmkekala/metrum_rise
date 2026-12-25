@@ -28,7 +28,7 @@ use crate::simulation::economy::accessibility::{
     max_speed_for_modes,
 };
 use crate::simulation::economy::definitions::{
-    EconomyProfileRuntimeKind, EducationTier, ResourceRuntimeId, RuntimeEconomyCatalog,
+    EconomyProfileRuntimeKind, ResourceRuntimeId, RuntimeEconomyCatalog,
     SchoolProfile,
 };
 use crate::simulation::network::TransitNetwork;
@@ -216,7 +216,7 @@ pub(super) struct DestinationFront {
     pub(super) stores: DestinationIndex,
     // By position in the catalog's visited services.
     pub(super) services: Vec<DestinationIndex>,
-    // The last kind: the schools that give secondary schooling.
+    // The last kind: the schools and universities.
     pub(super) schools: DestinationIndex,
 }
 
@@ -283,8 +283,8 @@ pub(super) fn service_hosts_visits(
         && building_operation_factors(catalog, building, profile).throughput_factor > 0.0
 }
 
-/// The school at `building` that takes children now: an operating one that gives secondary
-/// schooling, whether it has a free place or not (`ECON-78`). O(1).
+/// The school or university at `building` when it operates, whether it has a free place or not
+/// (`ECON-78`). O(1).
 pub(super) fn school_of<'a>(
     catalog: &'a RuntimeEconomyCatalog,
     building: &Building,
@@ -296,8 +296,7 @@ pub(super) fn school_of<'a>(
     {
         return None;
     }
-    (economy_profile_for_building(catalog, building)?.school.as_ref())
-        .filter(|school| school.gives == EducationTier::Secondary)
+    economy_profile_for_building(catalog, building)?.school.as_ref()
 }
 
 /// Live state a fold reads.

@@ -383,8 +383,9 @@ fn churchyard_town_catalog() -> Result<Arc<RuntimeEconomyCatalog>, String> {
         .clone()
 }
 
-/// The shipped `profiles.toml` plus `school_test`, a school of 30 places and three workers
-/// (`ECON-78`), too small for the starter town.
+/// The shipped `profiles.toml` plus (`ECON-78`) `school_test`, a school of 30 places and three
+/// workers, too small for the starter town; `school_professors`, whose every job asks for higher
+/// education; and `university_test` of two places.
 #[cfg(test)]
 pub(crate) fn school_town_source() -> String {
     include_str!("../../../../../economy/profiles.toml").to_owned() + SCHOOL_TEST_PROFILE
@@ -401,6 +402,31 @@ places = 30
 gives = \"secondary\"
 worker_capacity = 3
 job_shares = { higher = 50, secondary = 40 }
+wage_min_currency_per_day = 80.0
+wage_max_currency_per_day = 100.0
+work_schedule_profile = \"daytime_work\"
+
+[[profiles]]
+id = \"school_professors\"
+electricity = { idle_kwh_per_day = 2.0, operating_kwh_per_day = 8.0, per_resident_kwh_per_day = 0.0 }
+display_name = \"School of Professors\"
+kind = \"school\"
+places = 150
+gives = \"secondary\"
+worker_capacity = 15
+job_shares = { higher = 100, secondary = 0 }
+wage_min_currency_per_day = 80.0
+wage_max_currency_per_day = 100.0
+work_schedule_profile = \"daytime_work\"
+
+[[profiles]]
+id = \"university_test\"
+electricity = { idle_kwh_per_day = 2.0, operating_kwh_per_day = 8.0, per_resident_kwh_per_day = 0.0 }
+display_name = \"Small University\"
+kind = \"school\"
+places = 2
+gives = \"higher\"
+worker_capacity = 1
 wage_min_currency_per_day = 80.0
 wage_max_currency_per_day = 100.0
 work_schedule_profile = \"daytime_work\"

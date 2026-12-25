@@ -5,10 +5,10 @@
 //! Every building, household and agent settles its own 24-hour window at its daily phase
 //! instead of all at midnight: a building's zoning check (an expired one queues its removal,
 //! `SIM-02-J`), bankruptcy, taxes, bills and distress; a household's transfers, taxes and bills, its housing review and exit check; a
-//! worker's wage, a resident's age, children and wish to move out (`ECON-69`), a child's request for a
-//! school (`ECON-78`) and its daily happiness. Each slot visits the entities of one daily phase in
-//! handle order, about N / 23,040 of them. The calendar close in `state.rs` only rolls the city's
-//! day totals.
+//! worker's wage, a child's school day and request for a school (`ECON-78`), a resident's age,
+//! children and wish to move out (`ECON-69`) and its daily happiness. Each slot visits the
+//! entities of one daily phase in handle order, about N / 23,040 of them. The calendar close in
+//! `state.rs` only rolls the city's day totals.
 
 use super::frame::EconomyObserver;
 use super::state::SimCore;
@@ -19,6 +19,7 @@ use crate::simulation::core::scheduler::day_of_slot;
 use crate::simulation::economy::definitions::{
     load_runtime_economy_catalog, load_runtime_economy_tuning,
 };
+use crate::simulation::economy::households::attend_school;
 
 // Daily phase of `slot`.
 fn day_phase(slot: u64) -> u32 {
@@ -123,9 +124,9 @@ impl SimCore {
         self.household_phase_scratch = phase;
     }
 
-    /// The day of the agents whose daily phase is `slot`'s: wages, age, births, requests
-    /// to move out, for a school and daily happiness. A child born here joins the store at its end with its handle, outside the
-    /// handles this slot visits.
+    /// The day of the agents whose daily phase is `slot`'s: wages, school days, requests for
+    /// a school, age, births, requests to move out and daily happiness. A child born here joins
+    /// the store at its end with its handle, outside the handles this slot visits.
     pub(super) fn run_agent_days(&mut self, slot: u64, observer: &mut impl EconomyObserver) {
         self.agents.handles.register_appended(self.agents.len());
         let mut phase = std::mem::take(&mut self.agent_phase_scratch);
@@ -143,6 +144,7 @@ impl SimCore {
                     panic!("could not load built-in economy runtime tuning: {err}")
                 })
                 .owa_distress_liquidation_multiplier;
+            let day = day_of_slot(slot);
             // Opened by the slot's first request for a school.
             let mut enrolment = None;
             for &handle in &phase {
@@ -162,28 +164,9 @@ impl SimCore {
                         .collect_income_tax(f64::from(payment.income_tax));
                     observer.wage_paid(self, payment);
                 }
-                // After the last wage: a retirement ends the job.
-                if self.households.age_resident(
-                    agent_idx,
-                    day_of_slot(slot),
-                    &mut self.agents,
-                    &mut self.allocator,
-                    &catalog,
-                ) {
-                    // A new adult may take the household car: the next custody publication
-                    // rewrites its members' `has_car`.
-                    let car = self.agents.parking_trip[agent_idx].vehicle;
-                    self.parking.custody_changes.push(car);
-                }
-                self.households.bear_child(
-                    agent_idx,
-                    day_of_slot(slot),
-                    &mut self.agents,
-                    &self.allocator,
-                    &catalog,
-                );
-                self.households.request_move_out(agent_idx, &self.agents);
-                let day = day_of_slot(slot);
+                // Before its age: who has finished school asks for a university on the day it
+                // turns 18 and is an adult without a place there.
+                attend_school(agent_idx, day, &mut self.agents, &mut self.allocator, &catalog);
                 if self.households.wants_school(agent_idx, day, &self.agents, &self.allocator) {
                     let round = enrolment.get_or_insert_with(|| {
                         self.households.open_enrolment(
@@ -207,6 +190,27 @@ impl SimCore {
                         );
                     }
                 }
+                // After the last wage: a retirement ends the job.
+                if self.households.age_resident(
+                    agent_idx,
+                    day,
+                    &mut self.agents,
+                    &mut self.allocator,
+                    &catalog,
+                ) {
+                    // A new adult may take the household car: the next custody publication
+                    // rewrites its members' `has_car`.
+                    let car = self.agents.parking_trip[agent_idx].vehicle;
+                    self.parking.custody_changes.push(car);
+                }
+                self.households.bear_child(
+                    agent_idx,
+                    day,
+                    &mut self.agents,
+                    &self.allocator,
+                    &catalog,
+                );
+                self.households.request_move_out(agent_idx, &self.agents);
                 self.agents
                     .daily_update_agent(agent_idx, &self.pollution, &self.config);
             }

@@ -1501,6 +1501,12 @@ impl SimCore {
             self.agents.agents.replace(carrier_idx, carrier);
         }
         for (agent_idx, mut agent) in undo.agents {
+            // A pupil of the removed school who came of age since stays an adult (`ECON-78`).
+            if agent.school_building == building_idx
+                && self.agents.age_group[agent_idx] != agent.age_group
+            {
+                continue;
+            }
             agent.parking_trip.prepare_route_buffer(&mut agent.current_path);
             self.agents.agents.replace(agent_idx, agent);
             // A restored row may stand where its leg ends with no step to note it (`PERF-40`).

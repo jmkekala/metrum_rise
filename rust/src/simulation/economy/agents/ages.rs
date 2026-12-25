@@ -14,6 +14,12 @@ pub const NO_BIRTH_DAY: i32 = i32::MIN;
 
 /// First age of a pupil, who asks for a school until it is an adult (`ECON-78`).
 pub(crate) const SCHOOL_AGE: i32 = 7;
+/// Age at which a university student is an adult.
+pub(crate) const STUDENT_END_AGE: i32 = 22;
+/// Staffed school days that give a child of 18 secondary schooling.
+pub(crate) const SECONDARY_DAYS: u8 = 9;
+/// Staffed days at a university that give a student higher education.
+pub(crate) const HIGHER_DAYS: u8 = 3;
 /// First age of an adult.
 pub(crate) const ADULT_AGE: i32 = 18;
 /// First age of an elder.
@@ -69,6 +75,12 @@ pub(crate) fn arrival_age(age_group: u8, schedule_seed: u32, youngest_adult: i32
     };
     let ages = (last - first + 1) as usize;
     first + stable_index(u64::from(schedule_seed) ^ AGE_SALT, ages) as i32
+}
+
+/// The school days a child who moves in at `age` brings from its earlier years, at most those of
+/// the years from [`SCHOOL_AGE`] to [`ADULT_AGE`] (`ECON-78`). O(1).
+pub(crate) fn arrival_school_days(age: i32) -> u8 {
+    (age - SCHOOL_AGE).clamp(0, ADULT_AGE - SCHOOL_AGE) as u8
 }
 
 /// The schooling adult `adult` of an applicant household arrives with, in `shares`, drawn from

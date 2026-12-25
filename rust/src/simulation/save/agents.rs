@@ -491,7 +491,7 @@ pub(super) fn validate_loaded_agents(
                 i
             )));
         }
-        // Only a child has a place at a school (`ECON-78`).
+        // Only a child or a student, who is in the child group, has a place at a school (`ECON-78`).
         if agents.school_building[i] != usize::MAX
             && (agents.school_building[i] >= allocator.buildings.len()
                 || agents.age_group[i] != AGE_CHILD)

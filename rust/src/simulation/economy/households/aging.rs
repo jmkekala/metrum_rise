@@ -8,18 +8,19 @@
 
 use super::HouseholdSystem;
 use super::employment::release_worker;
+use super::enrolment::{can_finish_school, finish_studies, is_student};
 use super::metrics::household_is_housed;
 use super::service_visits::active_household_replenishment_carrier;
 use crate::simulation::buildings::allocator::BuildingAllocator;
 use crate::simulation::economy::agents::ages::{
-    ADULT_AGE, ELDER_AGE, NO_BIRTH_DAY, birth_due, death_age,
+    ADULT_AGE, ELDER_AGE, NO_BIRTH_DAY, age_on, birth_due, death_age,
 };
 use crate::simulation::economy::agents::{
     ACTIVITY_HOME, ACTIVITY_SHOPPING, AGE_ADULT, AGE_CHILD, AGE_ELDER, AgentHandle, AgentSystem,
     NO_MEMBER, TRANSIT_IN_BUILDING,
 };
 use crate::simulation::economy::definitions::{
-    RuntimeEconomyCatalog, load_runtime_economy_catalog,
+    EducationTier, RuntimeEconomyCatalog, load_runtime_economy_catalog,
 };
 use crate::simulation::parking::ParkingSystem;
 
@@ -31,9 +32,9 @@ pub(crate) const BIRTH_MAX_MEMBERS: u16 = 6;
 const BIRTH_MAX_ADULTS: u16 = 2;
 
 impl HouseholdSystem {
-    /// Applies resident `agent_idx`'s age on `day` at its daily phase: a child of 18 becomes an
-    /// adult and leaves its school; an adult of 65 loses its job, then becomes an elder; a resident at its death age
-    /// queues its death, once, after its household's children of 18 came of age, whose own
+    /// Applies resident `agent_idx`'s age on `day` at its daily phase: a child of 18 who is no
+    /// student ([`is_student`]) becomes an adult with the schooling it has earned; an adult of 65
+    /// loses its job, then becomes an elder; a resident at its death age queues its death, once, after its household's children of 18 came of age, whose own
     /// phases may be later in the day. Returns whether a child came of age, whose access to the
     /// household car the caller republishes. O(1), O(members) on a change; no allocation but the
     /// queue's growth.
@@ -52,9 +53,9 @@ impl HouseholdSystem {
         }
         let age = day as i32 - birth_day;
         match agents.age_group[agent_idx] {
-            AGE_CHILD if age >= ADULT_AGE => {
+            AGE_CHILD if age >= ADULT_AGE && !is_student(agent_idx, age, agents) => {
                 agents.agents.age_group[agent_idx] = AGE_ADULT;
-                agents.set_school(agent_idx, usize::MAX, allocator);
+                finish_studies(agent_idx, agents, allocator);
                 self.day_totals.came_of_age += 1;
                 self.recount_household(household_id, agents, allocator, catalog);
                 true
@@ -136,9 +137,10 @@ impl HouseholdSystem {
         true
     }
 
-    // Makes adults of household `household_id`'s children who are 18 on `day`, who leave their
-    // schools; whether any was.
-    // O(members).
+    // Makes adults of household `household_id`'s children who are 18 on `day`, as one of its elders
+    // comes to its end; whether any was. While an adult or an elder with days to live stays with
+    // them, students go on studying and one who may finish school today waits for its own phase
+    // (`ECON-78`); without one they are adults now, with the schooling they have. O(members).
     fn bring_children_of_age(
         &mut self,
         household_id: usize,
@@ -147,6 +149,16 @@ impl HouseholdSystem {
         allocator: &mut BuildingAllocator,
         catalog: &RuntimeEconomyCatalog,
     ) -> bool {
+        let guarded = agents.household_members(household_id).any(|member| {
+            match agents.age_group[member] {
+                AGE_CHILD => false,
+                AGE_ELDER => {
+                    let death = death_age(agents.schedule_seed[member]);
+                    age_on(agents.birth_day[member], day).is_none_or(|age| age < death)
+                }
+                _ => true,
+            }
+        });
         let mut came_of_age = 0;
         let mut member = agents.first_household_member(household_id);
         while member != NO_MEMBER {
@@ -154,9 +166,12 @@ impl HouseholdSystem {
             if agents.age_group[member] == AGE_CHILD
                 && birth_day != NO_BIRTH_DAY
                 && day as i32 - birth_day >= ADULT_AGE
+                && !(guarded
+                    && (agents.education[member] != EducationTier::None as u8
+                        || can_finish_school(member, agents, 1)))
             {
                 agents.agents.age_group[member] = AGE_ADULT;
-                agents.set_school(member, usize::MAX, allocator);
+                finish_studies(member, agents, allocator);
                 came_of_age += 1;
             }
             member = agents.next_household_member(member);

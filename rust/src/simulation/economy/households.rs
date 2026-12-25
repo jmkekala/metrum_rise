@@ -46,6 +46,7 @@ pub(crate) use destinations::{
     DestinationRoll, SavedDestination, SavedDestinationRoll, SavedDestinationSweep,
 };
 pub(crate) use electricity::ElectricityProfiles;
+pub(crate) use enrolment::attend_school;
 pub(crate) use employment::{WORKPLACE_QUOTE_PASSES, WagePayment};
 #[cfg(test)]
 pub(crate) use employment::job_search_work;

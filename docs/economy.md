@@ -1252,21 +1252,23 @@ days (rounds AE-A1 to AE-A3b); new families still come from the border.
   household's youngest adult, so that adult was 18 or older at the birth and lives until the child
   is grown. The death age is 70 to 90, from the same seed (`death_age`), not saved.
 - **Saved** (format 145): the agent columns `birth_day`, `education`, `schooling` and `job_level`,
-  7 bytes a person (`education` and `job_level` are [job levels](#job-levels-econ-35), `schooling` is
-  still zero); `household_member_requests`, the queues of deaths and of
+  7 bytes a person (`education` and `job_level` are [job levels](#job-levels-econ-35), `schooling`
+  the [school days](#schools-econ-78)); `household_member_requests`, the queues of deaths and of
   grown children moving out as agent handles, in order; and the day totals' counts of lives.
 - **As built (round AE-A2): the daily phase.** After its wage, a resident with a birth day has its
   age compared once (`HouseholdSystem::age_resident`), O(1), O(members) on a change:
   - a child of 18 becomes an adult: its household is recounted and its car's custody republished, so
-    the new adult may drive; its next hourly phase looks for work;
+    the new adult may drive; its next hourly phase looks for work. Its schooling is what it earned
+    at school; a [university student](#schools-econ-78) stays in the child group until 22;
   - an adult of 65 has its last wage, loses its job, then becomes an elder, and its household is
     recounted. The job goes first because the workplace's and the household's counts follow workers
     of working age only. One inside its workplace goes home as any worker whose job ends there; one
     held to shop on its way home still shops (`ECON-38`). The pension starts at the household's next
     daily phase;
   - an elder at its death age joins the `deaths` queue, once. Its household's children of 18 come of
-    age first, whatever the order of the phases: an adult who arrived with a child 52 years younger
-    may die on the child's eighteenth birthday, and no household is ever left with children only.
+    age first, whatever the order of the phases (students go on while another adult stays): an
+    adult who arrived with a child 52 years younger may die on the child's eighteenth birthday, and
+    no household is ever left with children only.
 - **Death.** The queue is served with the departures, in the hour's removal window, two residents a
   slot (19,968 a day). One in a trip, held for one, shopping, or out with the household car goes back
   to the tail; one idle at home, or with no home and in no trip, dies: it leaves the city's records,
@@ -1469,8 +1471,8 @@ Two profiles are shipped, both on the `daytime_work` schedule at wages of 80 to 
 ### Schools (`ECON-78`)
 
 A school the city builds takes children from their homes' neighbourhood, and its pupils decide its
-jobs. As built in round AE-S1a: places, enrolment, jobs and wages. Going to school, the schooling
-earned there, university entry and the school's panel are later rounds.
+jobs. As built in rounds AE-S1a (places, enrolment, jobs and wages) and AE-S1b (the school day, the
+schooling earned, the university). Walking to school and the school's panel are later rounds.
 
 | Profile | Name | Gives | Places | Workers | Jobs asking higher / secondary / none | Electricity, idle + operating kWh a day |
 | --- | --- | --- | ---: | ---: | --- | ---: |
@@ -1487,18 +1489,38 @@ Both work the `daytime_work` schedule at basic wages of 80 to 100 a day, a schoo
   with inputs, outputs, sales or a utility, fails the catalog's load, and so do `places` or `gives`
   on another kind. The city pays it as it pays a utility: wages, water, sewage and electricity from
   the treasury, no property tax, no bankruptcy.
-- **A child's place** (`households/enrolment.rs`). At its own daily phase, after the birth roll, a
-  child of 7 to 17 without a school asks for one. It gets a place at the school giving `secondary`
-  with a free one that is the quickest on foot from its home, ties to the lower building index,
+- **A child's place** (`households/enrolment.rs`). At its own daily phase, before its age is
+  applied, a child of 7 to 17 without a school asks for one. It gets a place at the school giving
+  `secondary` with a free one that is the quickest on foot from its home, ties to the lower building index,
   without a distance limit. The schools are one more kind of the hour's destination front, scanned
   as the shops are (`scan_quickest`, exact stop bound). When every place is taken, the request ends
   in O(1) and the child asks again the next day. A new school is seen from the next hourly sweep
   on; a place freed within a slot is given from the next slot on.
-- **It keeps the place** until it is 18, leaves the city, dies or the school goes
+- **The school day** (`attend_school`). At its daily phase, before it may ask for a school, a pupil
+  gains one school day (`schooling`, a byte of its saved record) when its school operates with at
+  least half the workers its enrolment funds: `2 × workers ≥ min(ceil(enrolled / 10), its workers)`.
+  A day at an understaffed school does not count. The days stay with a child whose school goes. A
+  child that moves into the city brings `max(0, age − 7)` of them, at most 11, set where its age is
+  drawn; one born here starts at none.
+- **Leaving school.** On the day it turns 18, that day's school day counted, a child with 9 or more
+  has secondary schooling (`education`), any other none; the days and the place are cleared.
+- **The university.** Who finishes school asks on that day, once, for a place at a university (a
+  profile that gives `higher`), by the scan above. Without a place, or without a home, it is an
+  adult from that day and never asks again; nobody who arrives as an adult studies. With one it is a
+  student: it stays in the child group until 22, so its household feeds it and draws child support
+  for it as for a child, and it does not work, drive, shop, have children or move out. Its days
+  count by the same rule from 0. At 22 it becomes an adult with higher education if it has 3 or
+  more, else with secondary schooling. When its university goes it becomes an adult at its next daily
+  phase with what its days have earned by the same rule.
+- **A student whose last parent dies.** An elder's end makes adults of its household's children of
+  18 and more ([ages](#ages-econ-69)). While another adult, or an elder with days to live, stays,
+  students go on, and a child who may finish school that day waits for its own phase. Without one
+  they are adults at once with what they have, so no home is ever children only.
+- **It keeps the place** until it is 18 (a student 22), leaves the city, dies or the school goes
   (`AgentSystem::school_building`, kept through building removal as `work_building` is). When its
   home changes it asks anew (`school_asks`) and keeps its old place meanwhile: it moves to a
   quicker school with a free place, goes on asking while a quicker one is full, and stops when its
-  own is the quickest.
+  own is the quickest. A student does the same among universities.
 - **Its jobs follow its pupils**: `ceil(enrolled / 10)`, at most its workers, split by the job-level
   rule and read by the hourly census as a water plant's load is (`ServiceFunding::Positions`).
   Without pupils it has no jobs and costs its idle electricity. It serves households in the order
@@ -1506,12 +1528,13 @@ Both work the `daytime_work` schedule at basic wages of 80 to 100 a day, a schoo
   service store does.
 - **The enrolled number** (`Building::enrolled`) changes only where an agent's school does, and is
   counted from the agents after a load and after an undone demolition, since a pupil may have
-  found another school in between. O(1) a change.
+  found another school in between; one who came of age in between stays an adult. O(1) a change.
 - **Cost.** O(1) a resident a day; a slot with a request sums the free places once, O(schools), and
   each request with a free place in the city is one ring scan. No city scan, no allocation in the
   loop. The loop is serial, as the residents' day is.
-- **Saved** (format 147): `school_building` and `school_asks` of each agent, and the schools of the
-  destination front as kind −1 of `household_destinations`. A city without a school builds nothing
+- **Saved** (format 147): `school_building` and `school_asks` of each agent, and the schools and
+  universities of the destination front as kind −1 of `household_destinations`. A city without a
+  school builds nothing
   for them and runs as before: after 14 days of the 10,000 city and 40 days of the starter town
   every save table equals the build before it but for the two columns.
 

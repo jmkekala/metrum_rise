@@ -45,9 +45,11 @@ pub struct Agent {
     /// carrier and an agent spawned by hand.
     pub birth_day: i32,
     /// Highest education finished, an `EducationTier`: the highest job level it may hold. Drawn
-    /// for an adult when its household is created (`ECON-35`).
+    /// for an adult when its household is created (`ECON-35`), earned at school by a child
+    /// (`ECON-78`).
     pub education: u8,
-    /// Staffed days in the current school; zero and not read yet.
+    /// Staffed school days of a child, or days at a university of a student (`ECON-78`); zero
+    /// for an adult.
     pub schooling: u8,
     /// Level of the job held, an `EducationTier`, set at hiring; zero without a job.
     pub job_level: u8,
@@ -64,9 +66,11 @@ pub struct Agent {
     pub freight_shipment_id: u64,
     /// Index into `BuildingAllocator::buildings` for the agent's workplace. `usize::MAX` = unemployed.
     pub work_building: usize,
-    /// Index of the school a child has a place at (`ECON-78`); `usize::MAX` for none.
+    /// Index of the school or university a child or student has a place at (`ECON-78`);
+    /// `usize::MAX` for none.
     pub school_building: usize,
-    /// Whether a child with a place asks for a quicker one, its home having changed.
+    /// Whether a child with a place asks for a quicker one, its home having changed; without one,
+    /// whether it asks for a university, on the day it turns 18 only.
     pub school_asks: bool,
 
     /// World-space X position (metres).

@@ -14,7 +14,7 @@ use crate::simulation::economy::agents::{AGE_ADULT, AGE_CHILD, AGE_ELDER, AgentS
 /// The housed residents of the city by age group, with the sum their mean age is read from.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct PopulationOverview {
-    /// Residents under 18.
+    /// Residents under 18, and students (`ECON-78`).
     pub(crate) children: u32,
     /// Residents of working age.
     pub(crate) adults: u32,
