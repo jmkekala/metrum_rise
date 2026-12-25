@@ -455,7 +455,10 @@ for: the sum over the job levels of net open jobs over the share of arriving adu
 one (`ECON-35`; with jobs without schooling only, the net open jobs). A level no arrival may hold
 asks for none. Before any such home is
 vacant, this pass's legal first-level home sites, in attachment order, stand in for the homes the offers would
-reach (keyed by parcel ID). The walk skips admission's border-route check. Cost:
+reach (keyed by parcel ID). With no site either, a city whose residential land is full, the first-level
+homes the zoning profiles hold stand in, in their selection order, offer `k` keyed by `seed + k`
+(`UI-21`): the need stays while the player has yet to zone, and nothing is built for it, as there
+is no site. Without a home asset the need is 0. The walk skips admission's border-route check. Cost:
 O(offers walked × log V) per pass, with no allocation (`spawn_need.rs::incoming_household_need`,
 `HouseholdAdmissionBudget::households_to_staff`).
 
@@ -1054,12 +1057,49 @@ capacity, and are ineligible for level changes.
 `demand/diagnostics.rs` and `demand/display.rs`. Each hourly pass records, per use:
 - spawn candidates and free lots, lots missing an eligible asset, and unusable lots;
 - selected, queued and constructing projects;
-- homes needed;
+- homes needed, and the homes, shops or jobs the city lacks for the bars;
 - rejections for customers, operating income and workforce;
 - level-change and clearance candidates, credits and selections.
 
 Admission records vacancies, live funded jobs, income rejections and worker-housing deferrals.
 The growth HUD presents these recorded decisions in O(1); it never reruns economic checks.
+Each use has a bar from 0 to 1 (`display.rs`, `UI-21`): what the city lacks, less what is queued or
+being built, over a tenth of what it has, capped at 1. The bars stand when no land is free, and nothing
+is planned by them. The figure beside the projects is the lack, rounded up.
+
+| Bar | Lack | Tenth of | At least |
+| --- | --- | --- | --- |
+| Residential (`housing_needed`) | unhoused + incoming − (vacant + in building + about to be freed) first-level homes: the planner's need without its vacancy reserve | ready homes | 10 homes |
+| Commercial (`shops_needed`) | for each good households buy, the daily demand growth plans new stores by, which no standing, constructing or queued store serves, over the volume of the store that would open for it, summed | open shops, offices left out | 1 shop |
+| Industrial (`jobs_needed`) | adults without a job that no open funded job and no crew of a private workplace queued or being built can take | funded jobs | 10 jobs |
+
+- Shops: the store is the largest size the lack fills to `STORE_FILL_SHARE`, chosen as the planner
+  chooses a size (`StoreSizes::shops_lacking`, O(goods × sizes)). A lack that fills no store counts
+  nothing beside another store of the good. While none sells it, standing, in building or queued
+  (`ECON-70`), it counts as its share of the smallest store, so a small town's missing first pharmacy
+  shows. The demand is what residents can pay for a day, without the refill of their pantries, read
+  before the hour's own selections.
+- Jobs: each adult takes the highest job it may hold, as in the snapshot's matching, so an open higher
+  job serves no adult without schooling (`WorkforceReservations::jobs_lacking`, O(hours)). Adults of
+  unhoused families count for the homes bar only.
+- The open shops are counted in the slot's one pass over the buildings.
+
+**Landing record of the bars (`UI-21`, 2026-12-25/26).** Unprofiled release builds, the same boot,
+the frozen Kuopio city of 30,000 residents; the control is the schools' landing (`ECON-78`).
+
+| Row | Control | Bars |
+| --- | --- | --- |
+| 30k 1x, worst unpreempted frame (limit 8 ms) | 7.27 ms | 7.44 and 7.21 ms |
+| 30k 1x, mean | 0.959 ms | 0.953 ms |
+| 30k 32x, worst unpreempted frame (limit 8 ms) | 12.23 and 16.90 ms | 16.51 and 16.49 ms, missed (`PERF-48`) |
+| 30k 32x, mean | 3.821 ms | 3.811 ms |
+| K22 30k, click to acknowledgement | not timed | 8.85 ms |
+| Economy contract | not timed | passed |
+
+The runner calls the 32x worst frames 13 % worse against a tolerance of 12 %; the control's own two
+passes lie 4.7 ms apart and hold the slowest of the four. The recorded growth days are the same on
+all 56 days, and the full gate passed with only the stale tree impostor test left out (`VEG-43`).
+
 Debug filters `economy` and `spawn` log the per-pass details.
 
 ## Saved state
