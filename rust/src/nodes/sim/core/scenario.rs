@@ -96,6 +96,7 @@ use super::frame::FRAME_DT_S;
 use super::road_commit::RoadCommitRequest;
 use super::state::SimCore;
 use crate::assets::ZoneClass;
+use crate::assets::asset::AssetManifest;
 use crate::simulation::core::config::WorldConfig;
 use crate::simulation::core::time::SIMULATION_SPEED_STEPS;
 use crate::simulation::economy::agents::ages::{ADULT_AGE, ELDER_AGE};
@@ -342,6 +343,24 @@ impl GrowthScenario {
         scenario
     }
 
+    /// [`Self::producer_town`] with a school of the shipped profile `school_town` standing from
+    /// the founding (`ECON-35`), on the main street between the power plant and the homes, placed
+    /// and paid for like the other sites: the shipped workplaces ask for schooled workers, and a
+    /// city run without a school is the player's choice.
+    pub fn producer_town_with_school() -> Self {
+        let mut scenario = Self::producer_town();
+        let core = &mut scenario.core;
+        core.allocator.registry.register(
+            "schools",
+            school("town", "education", Some(("school_town", 15))),
+            String::new(),
+        );
+        core.refresh_after_asset_registry();
+        core.place_service_building_internal("schools:town", -450.0, 8.0)
+            .expect("school placement");
+        scenario
+    }
+
     /// Current operational day.
     pub fn day(&self) -> u32 {
         self.core.time.day_index
@@ -473,6 +492,50 @@ fn place_work_area_site(
             .expect("grain field");
     }
     owner
+}
+
+/// A school asset `name` of service class `class` with an economy profile and its workers: the
+/// frozen test pack has no school.
+pub(in crate::nodes::sim::core) fn school(
+    name: &str,
+    class: &str,
+    profile: Option<(&str, u32)>,
+) -> AssetManifest {
+    let profile = profile.map_or(String::new(), |(id, workers)| {
+        format!("economy_profile = \"{id}\"\nworker_capacity = {workers}\n")
+    });
+    let mut manifest: AssetManifest = format!(
+        r#"asset_id = "{name}"
+display_name = "School"
+
+[building]
+placement_mode = "explicit"
+service_class = "{class}"
+{profile}lot_width_cells = 3
+lot_depth_cells = 3
+frontage_forward = [0, 0, 1]
+household_capacity = 0
+window_brightness = 0
+
+[[mesh_parts]]
+name = "school"
+position = [0, 0, 5]
+scale = 1
+[[mesh_parts.lods]]
+file = "school.glb"
+distance_min_m = 0
+
+[[anchors]]
+type = "entrance"
+name = "main"
+position = [0, 0, 7.1]
+forward = [0, 0, 1]
+"#
+    )
+    .parse()
+    .unwrap();
+    manifest.mesh_parts[0].imported_bounds = Some([[-4.0, 0.0, -2.0], [4.0, 5.0, 2.0]]);
+    manifest
 }
 
 /// Replaces the registry with the starter town's stock (`TOOLS-57` TP2): the frozen test pack

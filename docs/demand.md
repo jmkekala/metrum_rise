@@ -103,7 +103,8 @@ Fresh results; release build.
   pharmacy all stay open with no bankruptcy or replacement capital and positive operating cash
   over the last 90 days. The last 90 days have no empty-household day, no unpaid transfer and a
   positive recurring balance. Residential land fills by day 4, so the year tests stability
-  rather than continued growth.
+  rather than continued growth. Since 2026-12-25 (`ECON-35`) the test runs two years of the town
+  with a school ([scenario](economy.md#econ-12-growth-scenario)).
 - **`DEM-02-B`: passes.** The `ECON-13` recipe, run as four alternating unprofiled runs of each
   build (`RAYON_NUM_THREADS=8`, `taskset -c 0,2,4,6,8,10,12,14`, `$BENCH_BINARY --bench /10k`),
   measures **34.32 ms per mean hour and 8.71 ms per mean day** on the final build (per-run hours

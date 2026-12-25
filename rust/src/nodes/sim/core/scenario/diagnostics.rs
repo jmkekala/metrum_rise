@@ -556,6 +556,17 @@ impl GrowthReport {
         total
     }
 
+    /// Units left in and taken from the deposits of one profile's sites at the last settlement;
+    /// both zero for a kind that extracts nothing.
+    pub fn deposit_units(&self, profile: &str) -> [f64; 2] {
+        self.details
+            .last()
+            .and_then(|day| {
+                (day.businesses.iter()).find(|(id, _)| self.profile_names[*id] == profile)
+            })
+            .map_or([0.0; 2], |(_, b)| [b.remaining_reserve, b.extracted_units])
+    }
+
     /// Counts empty household pantries at daily settlement over the trailing period.
     pub fn empty_household_days(&self, last_days: usize) -> u32 {
         self.details
