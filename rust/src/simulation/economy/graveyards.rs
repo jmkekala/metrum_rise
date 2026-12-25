@@ -436,6 +436,29 @@ impl Graveyards {
         Some(yard.building)
     }
 
+    /// Takes `graves` more graves of the yard of `building`, in equal numbers for each of the 24
+    /// days before `day`, today, as if their bodies were fetched long ago: a scene's cemetery in
+    /// use. False, and nothing taken, without a yard or that many free graves. O(log yards).
+    pub(crate) fn fill(&mut self, building: usize, graves: u32, day: u32) -> bool {
+        let Ok(at) = self.yards.binary_search_by_key(&building, |yard| yard.building) else {
+            return false;
+        };
+        let yard = &mut self.yards[at];
+        if yard.used + graves > yard.graves {
+            return false;
+        }
+        let days = GRAVE_REST_DAYS as u32 - 1;
+        for back in 1..=days {
+            // The first days take what the equal share leaves over.
+            let taken = graves / days + u32::from(back <= graves % days);
+            let slot = (day as usize + GRAVE_REST_DAYS - back as usize) % GRAVE_REST_DAYS;
+            yard.ring[slot] += taken as u16;
+        }
+        yard.used += graves;
+        mark(&mut self.changed, yard.handle);
+        true
+    }
+
     /// Sends the hearses at home, each for its cemetery's oldest waiting fetch. O(yards + bays ×
     /// hearses out of those with one waiting) plus one route plan a fetch sent, or given up for want
     /// of a route.
@@ -635,6 +658,21 @@ mod tests {
             told = graveyards.yards[0].free_tomorrow(day);
             assert_eq!(told, if day < 64 { 0 } else { buried(day - 24) }, "day {day}");
         }
+    }
+
+    // A scene's graves lie on the 24 days before today and leave day by day; too many are refused.
+    #[test]
+    fn a_filled_yard_empties_within_twenty_five_days() {
+        let (_, mut graveyards) = world(&[(0.0, 0.0), (0.0, 9.0)], &[(1, 100)]);
+        assert!(!graveyards.fill(0, 1, 40) && !graveyards.fill(1, 101, 40));
+        assert!(graveyards.fill(1, 60, 40));
+        let yard = &graveyards.yards[0];
+        assert_eq!((yard.used(), yard.buried_yesterday(40), yard.free_tomorrow(40)), (60, 3, 2));
+        assert_eq!(yard.ring[40 % GRAVE_REST_DAYS], 0, "nobody died today");
+        assert!(!graveyards.fill(1, 41, 40));
+        let mut agents = AgentSystem::new();
+        (41..=64).for_each(|day| graveyards.close_day(day, &mut agents));
+        assert_eq!(graveyards.yards[0].used(), 0);
     }
 
     // The warnings carry yesterday's numbers for one day; a city without a cemetery, or whose

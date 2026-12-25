@@ -122,9 +122,33 @@ def load_job(path):
         scene["views"] = [dict(v, file=str(at(v["file"]))) if "file" in v else v for v in scene["views"]]
         for view in scene["views"]:
             check_tool_view(path, view)
+            check_window_view(path, view)
     if not names:
         raise Failure(f"{path}: no scenes")
     return job
+
+
+def check_window_view(path, view):
+    """A view's open `window`: a building's inspector ({"building": [X, Z]}, the ground point clicked) or
+    a page of the Economy Overview ({"economy": NAME}); a named camera, without the zoning tool's keys."""
+    window = view.get("window")
+    if window is None:
+        return
+    where = f"{path}: view {view.get('name', view)}"
+    if "preset" in view or not view.get("name") or not ("eye" in view or "h" in view):
+        raise Failure(f"{where}: a view with a window is a named camera (eye and target, or h)")
+    if any(key in view for key in ("pointer", "ui", "tooltip")):
+        raise Failure(f"{where}: a window goes without pointer, ui and tooltip")
+    if not isinstance(window, dict) or len(window) != 1:
+        raise Failure(f"{where}: window is one of building and economy")
+    point = window.get("building")
+    if "building" in window and not (isinstance(point, list) and len(point) == 2
+                                     and all(isinstance(v, (int, float)) for v in point)):
+        raise Failure(f"{where}: window's building is a ground point [x, z]")
+    if "economy" in window and window["economy"] not in ("Budget", "Services", "Policy", "Population"):
+        raise Failure(f"{where}: window's economy is Budget, Services, Policy or Population")
+    if not {"building", "economy"} & set(window):
+        raise Failure(f"{where}: window is one of building and economy")
 
 
 def check_tool_view(path, view):

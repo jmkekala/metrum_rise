@@ -90,6 +90,8 @@ a `stage` row:
 | `{"op":"border","at":[X,Z]}` | `ECON-36` round B: the game's border connection of the road end at the point (`check_border_candidate_internal`, then `set_border_connection_internal`: within 3 m of the world's edge); the row's `node` is the border node, -1 when no road end is there |
 | `{"op":"street","points":[[X,Z],...]}` | `ECON-52`: a two-lane street through the points, committed as the road tool commits it (`street_scene::add_street`, joining the roads it meets); a refusal ends the scene with its reason. With `zone` it gives a `city` or a `save` free land |
 | `{"op":"work_area","lot":I,"polygon":[[X,Z],...]}` (or `"building"`) | `ECON-51` round PT-4b: a farm's field or a mine's extraction area through the player's polygon commit; a mine's deposit (coal or peat, by its asset) is painted under it first at full richness. The row: `asset`, `resource`, `area_m2`; a refusal ends the scene with its reason |
+| `{"op":"place","asset":ID,"at":[X,Z]}` | `ECON-74` round CH-V1: an explicit building (a service or an industry one, a fully qualified id of the scene's packs) put at the ground point by the nearest street through its tool and built at once (`street_scene::place_explicit`), in a `city`, a `save` or a street scene; the row: `verdict` `built` with its `building`, or `refused` with the `reason` |
+| `{"op":"bury","lot":I,"graves":N}` (or `"building"`) | `ECON-74` round CH-V1: `N` more graves of a cemetery in use, in equal numbers for each of the 24 days before, as if their bodies were fetched long ago (`Graveyards::fill`); nobody dies. The row: `used` of `graves`; more than are free ends the scene |
 | `"move_in"` | `ECON-36` round B: a family of two adults into every free household place of every home (`street_scene::move_in`, admitted as an immigrant family is, its members housed at the door at once); a street scene has no border, so the game's admission brings nobody. The row gives `families` and `households` |
 | `{"op":"run","hours":H}` (or `days`, `minutes`, `"until":"D:HH:MM"`; `speed`) | whole simulation frames at the core's speed (the fastest when paused); each day entered gives a day record (`query ... day`) |
 | `{"op":"walk","seconds":S}` | agent movement alone in the walker tests' 0.1 s ticks, the clock standing, until every door leg and yard walk under way has ended (default 600 s); a row per leg: `walked_m` along its way, `way_m`, `quoted_m`, ticks |
@@ -490,6 +492,10 @@ script is written by hand. A job file names the builds, the pack copy, the light
   Each image's `capture.json` row records what the tool said (`tool`: the status line, the
   hover's and the drag's words, the snaps, the previewed chunks). The job's views are checked
   before any build is read (`tools/test_game.py`, `test_a_view_drives_the_zoning_tool_and_shows_the_interface`).
+- **Windows** (`ECON-74` round CH-V1). A named view's `"window"` opens one of the game's windows over
+  the world and closes it after the shot: `{"building": [X, Z]}` the inspector of the building at that
+  ground point, as a click there opens it; `{"economy": "Budget"|"Services"|"Policy"|"Population"}` the
+  Economy Overview on that page. `capture.json` records its texts (`tool.window`).
 - **Safety.** Only through an isolated profile (`godot_isolated.create`) holding a copy of the
   job's packs (a player path is refused, exit 4), gamescope headless at `size`, the P-cores,
   eight workers, `.run.lock` then `.timing.lock` exclusive; the player's Godot profile is

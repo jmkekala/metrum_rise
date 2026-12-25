@@ -265,6 +265,7 @@ fn staging_ops_and_clock_times_are_checked() {
         {"op": "truck", "from": {"lot": 0}, "to": {"building": 1}}, {"op": "commuter", "from": {"lot": 1}, "to": {"lot": 0}},
         {"op": "truck", "from": {"lot": 0}, "to": {"lot": 1}, "class": "combination"},
         {"op": "truck", "from": {"lot": 0}, "to": {"lot": 1}, "class": "bulk_combination"},
+        {"op": "bury", "lot": 0, "graves": 260}, {"op": "place", "asset": "a:b", "at": [0, 8]},
         {"op": "drive", "seconds": 5, "trace": false}]}"#;
     assert!(SceneSpec::parse(ok).is_ok());
     for bad in [
@@ -281,6 +282,8 @@ fn staging_ops_and_clock_times_are_checked() {
         r#"{"v": 1, "ops": [{"op": "truck", "from": 0, "to": {"lot": 1}}]}"#,
         r#"{"v": 1, "ops": [{"op": "truck", "from": {"lot": 0}, "to": {"lot": 1}, "class": "bus"}]}"#,
         r#"{"v": 1, "ops": [{"op": "commuter", "from": {"lot": 0}}]}"#,
+        r#"{"v": 1, "ops": [{"op": "bury", "lot": 0}]}"#,
+        r#"{"v": 1, "ops": [{"op": "place", "asset": "a:b"}]}"#,
         r#"{"v": 1, "ops": [{"op": "drive", "trace": 1}]}"#,
         r#"{"v": 1, "city": {"residents": 0}}"#,
         r#"{"v": 1, "city": {"residents": 100}, "save": "x.sqlite"}"#,
@@ -500,6 +503,27 @@ fn a_street_operation_joins_the_scenes_roads_and_gives_land() {
     assert_eq!(built.stage[1]["lines"], 1, "{}", built.stage[1]);
     let one_point = r#"{"v": 1, "ops": [{"op": "street", "points": [[0, 0]]}]}"#;
     assert!(SceneSpec::parse(one_point).is_err());
+}
+
+// `ECON-74` round CH-V1: a scene puts an explicit building beside its street, or says why not; only
+// a cemetery has graves to take.
+#[test]
+fn a_scene_places_an_explicit_building_and_refuses_graves_without_a_cemetery() {
+    let dir = scratch("place_op");
+    let spec = |ops: &str| {
+        let text = format!(
+            r#"{{"v": 1, "streets": [{{"points": [[-120, 0], [120, 0]]}}], "packs": ["test"], "ops": [{ops}]}}"#
+        );
+        SceneSpec::parse(&text).unwrap()
+    };
+    let plant = r#"{"op": "place", "asset": "kuopio-test:building.power.power_plant_1", "at": [0, 10]}"#;
+    let placed = spec(&format!(r#"{plant}, {{"op": "place", "asset": "kuopio-test:none", "at": [0, 10]}}"#));
+    let (entries, _) = load_packs(&placed.packs, &dir).unwrap();
+    let built = build(&placed, &dir, &entries).unwrap();
+    assert_eq!((&built.stage[0]["verdict"], &built.stage[0]["building"]), (&json!("built"), &json!(0)));
+    assert_eq!(built.stage[1]["verdict"], "refused", "{}", built.stage[1]);
+    let graves = spec(&format!(r#"{plant}, {{"op": "bury", "building": 0, "graves": 1}}"#));
+    assert!(build(&graves, &dir, &entries).is_err(), "a power plant has no graves");
 }
 
 // `ECON-51` round PT-4b: a scene draws a farm's field and a mine's extraction area, whose deposit

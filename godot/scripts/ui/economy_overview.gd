@@ -488,12 +488,13 @@ func _show_population(population: Dictionary) -> void:
 	_add_metric(_population_groups, "Mean age", "%.1f" % float(population.get("mean_age", 0.0)))
 
 	_clear(_population_changes)
+	_add_metric(_population_changes, "Born", UIStyle.thousands(int(population.get("born", 0))))
 	_add_metric(_population_changes, "Deaths yesterday", "%s (in the city %s, outside %s)" % [
 		UIStyle.thousands(int(population.get("died", 0))),
 		UIStyle.thousands(int(population.get("buried_in_city", 0))),
 		UIStyle.thousands(int(population.get("buried_outside", 0)))])
 	for row in [
-		["Born", "born"], ["Arrived", "arrived"], ["Departed", "departed"],
+		["Arrived", "arrived"], ["Departed", "departed"],
 		["Came of age", "came_of_age"], ["Retired", "retired"],
 	]:
 		_add_metric(_population_changes, row[0], UIStyle.thousands(int(population.get(row[1], 0))))

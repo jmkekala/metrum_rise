@@ -24,9 +24,15 @@
 ## player's release does (a scene zoned in the game). `ui` shows the game's interface
 ## over the world for the view; `tooltip` (`control:N`, `value:N`) then puts the pointer
 ## on that tile and shows its tooltip card. Each image records what the tool said (`tool`).
+##
+## A view's `window` (round CH-V1) opens one of the game's windows over the world, closed after the
+## shot: `{"building": [X, Z]}` the inspector of the building at that ground point, as a click there
+## opens it, `{"economy": "Population"}` the Economy Overview on that page. The city's
+## warnings about its dead show with it.
 extends SceneTree
 
 const HudIcons = preload("res://scripts/ui/hud_icons.gd")
+const EconomyOverview = preload("res://scripts/ui/economy_overview.gd")
 
 var _job: Dictionary
 var _scene: Node3D
@@ -39,6 +45,8 @@ var _parcel_drawings: Array = []
 # The game's interface layer, and the zoning tool once a view has run it.
 var _ui: CanvasLayer
 var _tool: Node3D
+# The Economy Overview while a view shows it.
+var _economy: Window
 
 func _initialize() -> void:
 	call_deferred("_run")
@@ -153,6 +161,7 @@ func _load(save: String) -> bool:
 	for child in _scene.get_children():
 		if child is CanvasLayer:
 			child.visible = false
+	_show_notices(false)
 	_ui = _scene.get_node("MainUI")
 	_tool = null
 	_terrain = _scene.get_node("Terrain")
@@ -217,6 +226,8 @@ func _show_parcels(on: bool) -> void:
 # Sets the view's pointer state and interface; returns what the tool says (its status line, the
 # hover's and the drag's answers), empty for a view without either.
 func _pose(view: Dictionary) -> Dictionary:
+	if view.has("window"):
+		return await _open_window(view["window"])
 	var pointer: Dictionary = view.get("pointer", {})
 	var ui := bool(view.get("ui", false)) or view.has("tooltip")
 	if pointer.is_empty() and not ui:
@@ -274,9 +285,53 @@ func _pose(view: Dictionary) -> Dictionary:
 		"drag_status": str(drag.get("status", "")), "snaps": drag.get("snaps", 0),
 		"previewed": _scene.get_node("InputManager").parcel_outlines.preview_chunks().size()}
 
+# The input manager's own HUD lines (`burial_notice.gd`), shown only beside a window.
+func _show_notices(on: bool) -> void:
+	for child in _scene.get_node("InputManager").get_children():
+		if child is CanvasLayer:
+			child.visible = on
+
+# Opens the view's window; returns its texts, or fails the shot when nothing opens.
+func _open_window(asked: Dictionary) -> Dictionary:
+	var shown: Node = null
+	_show_notices(true)
+	if asked.has("building"):
+		var at: Array = asked["building"]
+		var ground := Vector2(float(at[0]), float(at[1]))
+		var world := Vector3(ground.x, _sim.get_height_at(ground), ground.y)
+		var inspector: Node = _scene.get_node("InputManager").building_inspector
+		if inspector.try_inspect(world, _camera.unproject_position(world), false):
+			shown = inspector._open_windows.values()[0]["window"]
+	else:
+		_economy = EconomyOverview.new()
+		_economy.simulation_node = _sim
+		_scene.add_child(_economy)
+		_economy.popup_centered()
+		var tabs: TabContainer = _economy._tabs
+		tabs.current_tab = tabs.get_tab_idx_from_control(tabs.get_node(str(asked["economy"])))
+		shown = _economy
+	if shown == null:
+		push_error("STILLS: no window for %s" % asked)
+		_failed = true
+		return {}
+	await process_frame
+	var texts: Array[String] = []
+	for label: Label in shown.find_children("*", "Label", true, false):
+		if label.is_visible_in_tree():
+			texts.append(label.text)
+	return {"window": texts}
+
 # Ends the view's pointer state: a drag cancelled by a right-click, the hover cleared, the
 # interface hidden and input off again.
 func _unpose(view: Dictionary) -> void:
+	if view.has("window"):
+		_scene.get_node("InputManager").building_inspector.close_window()
+		if _economy != null:
+			_economy.queue_free()
+			_economy = null
+		_show_notices(false)
+		await process_frame
+		return
 	if not (view.has("pointer") or view.has("ui") or view.has("tooltip")) or _tool == null:
 		return
 	if bool(_tool.preview.get("active", false)):
