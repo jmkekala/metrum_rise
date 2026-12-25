@@ -10,7 +10,7 @@
 //! occupancy) move by their own call ([`migrate_pocket_dependents`]), journaled for undo.
 //! `prepare` is `O(edge points + degree)`, `apply_to_graph` `O(points + the far node's rules)`.
 
-use super::graph::{Edge, RegionGraph, RoadPocket};
+use super::graph::{Edge, PocketLanes, RegionGraph, RoadPocket};
 use super::lanes::approach_offers_turns;
 use super::lanes::vehicle_junctions::node_whitelists_vehicle_turns;
 use super::roundabouts::ArmTrim;
@@ -281,7 +281,7 @@ impl PocketEndView {
             }
             None => (selected.clone(), end, selected.width),
         };
-        let role = |left, right| pocket_piece(&base, RoadPocket { end, left, right }).map(|_| ());
+        let role = |lanes| pocket_piece(&base, RoadPocket { end, lanes }).map(|_| ());
         let mut road = base.physical_geometry.clone();
         if end == EdgeEnd::End {
             road.reverse();
@@ -290,8 +290,8 @@ impl PocketEndView {
             junction: graph.get_valid_node(node_at(&base, end)),
             road,
             width_m,
-            left: role(true, false),
-            right: role(false, true),
+            left: role(PocketLanes::Left),
+            right: role(PocketLanes::Right),
         })
     }
 }
@@ -374,13 +374,12 @@ impl PocketPlan {
         if node_whitelists_vehicle_turns(graph, junction as usize) {
             return Err("pocket_junction_whitelisted");
         }
-        if !left && !right {
+        let Some(pocket) = RoadPocket::of(end, left, right) else {
             return match pair {
                 Some(_) => plan(None),
                 None => Err("pocket_unchanged"),
             };
-        }
-        let pocket = RoadPocket { end, left, right };
+        };
         let piece = pocket_piece(&base, pocket)?;
         if !body_m.is_finite()
             || !(POCKET_BODY_MIN_M..=POCKET_BODY_MAX_M).contains(&body_m)

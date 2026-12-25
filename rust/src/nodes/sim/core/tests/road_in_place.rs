@@ -1219,11 +1219,8 @@ fn a_ring_edge_refuses_every_in_place_edit() {
         Err("roundabout_fixed")
     );
     let mut with_pocket = core.region_graph.edge(edge).clone();
-    with_pocket.pocket = Some(crate::simulation::network::graph::RoadPocket {
-        end: EdgeEnd::End,
-        left: false,
-        right: true,
-    });
+    with_pocket.pocket =
+        crate::simulation::network::graph::RoadPocket::of(EdgeEnd::End, false, true);
     assert_eq!(with_pocket.validate_pocket(), Err("roundabout_fixed"));
 
     core.set_edge_class_internal(edge as i32, 1);

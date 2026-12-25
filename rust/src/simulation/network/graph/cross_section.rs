@@ -355,13 +355,44 @@ impl RoadParking {
 pub struct RoadPocket {
     /// The edge end whose node the pocket lanes turn at.
     pub end: EdgeEnd,
-    /// A pocket lane on the drivers' left.
-    pub left: bool,
-    /// A pocket lane on the drivers' right.
-    pub right: bool,
+    /// The lanes there, never none.
+    pub lanes: PocketLanes,
+}
+
+/// The lanes of a turn pocket, by the side of the through lanes its drivers see them on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PocketLanes {
+    /// One lane on the drivers' left.
+    Left,
+    /// One lane on the drivers' right.
+    Right,
+    /// One lane on each side.
+    Both,
 }
 
 impl RoadPocket {
+    /// The pocket at `end` with a lane on the drivers' `left`, `right` or both; `None` for
+    /// neither, which is no pocket.
+    pub fn of(end: EdgeEnd, left: bool, right: bool) -> Option<Self> {
+        let lanes = match (left, right) {
+            (true, false) => PocketLanes::Left,
+            (false, true) => PocketLanes::Right,
+            (true, true) => PocketLanes::Both,
+            (false, false) => return None,
+        };
+        Some(Self { end, lanes })
+    }
+
+    /// Whether it has a lane on the drivers' left.
+    pub fn left(self) -> bool {
+        self.lanes != PocketLanes::Right
+    }
+
+    /// Whether it has a lane on the drivers' right.
+    pub fn right(self) -> bool {
+        self.lanes != PocketLanes::Left
+    }
+
     /// The pocket a save names: `end` 0 none, 1 start, 2 end; `roles` bit 1 left, bit 2 right.
     /// `None` for no pocket; an error for an unknown code or a pocket with neither lane.
     pub fn from_codes(end: i64, roles: i64) -> Result<Option<Self>, &'static str> {
@@ -374,11 +405,7 @@ impl RoadPocket {
         if !(1..=3).contains(&roles) {
             return Err("invalid_pocket_dimensions");
         }
-        Ok(Some(Self {
-            end,
-            left: roles & 1 != 0,
-            right: roles & 2 != 0,
-        }))
+        Ok(Self::of(end, roles & 1 != 0, roles & 2 != 0))
     }
 
     /// [`Self::from_codes`]'s inverse: `(end, roles)`, `(0, 0)` for no pocket.
@@ -388,7 +415,7 @@ impl RoadPocket {
                 EdgeEnd::Start => 1,
                 EdgeEnd::End => 2,
             };
-            (end, i64::from(pocket.left) | i64::from(pocket.right) << 1)
+            (end, i64::from(pocket.left()) | i64::from(pocket.right()) << 1)
         })
     }
 
@@ -403,9 +430,9 @@ impl RoadPocket {
     // drivers' left is the inner side.
     pub(crate) fn inner_outer(self) -> (bool, bool) {
         if config::DRIVE_ON_LEFT {
-            (self.right, self.left)
+            (self.right(), self.left())
         } else {
-            (self.left, self.right)
+            (self.left(), self.right())
         }
     }
 }
@@ -559,7 +586,7 @@ impl Edge {
     pub fn pocket_lanes(&self, is_fwd: bool) -> u8 {
         self.pocket
             .filter(|pocket| pocket.serves(is_fwd))
-            .map_or(0, |pocket| u8::from(pocket.left) + u8::from(pocket.right))
+            .map_or(0, |pocket| u8::from(pocket.left()) + u8::from(pocket.right()))
     }
 
     /// Gives this edge the turn pocket `pocket`, or removes its pocket: the lanes of the
@@ -617,7 +644,8 @@ impl Edge {
     /// inside a raised median at least [`config::LANE_WIDTH`] + [`POCKET_MEDIAN_STUB_M`] wide on
     /// the base road, which it narrows by a lane (round R5b1, D3): `pocket_requires_wide_median`
     /// beside a painted or narrower median. A ring edge takes none (`roundabout_fixed`,
-    /// `ROAD-62`), nor does a gravel road (`gravel_plain_only`, `ROAD-148`). Edits and loads share it; the error is the stable refusal key. `O(1)`.
+    /// `ROAD-62`), nor does a gravel road (`gravel_plain_only`, `ROAD-148`). Edits and loads
+    /// share it; the error is the stable refusal key. `O(1)`.
     pub(crate) fn validate_pocket(&self) -> Result<(), &'static str> {
         let Some(pocket) = self.pocket else {
             return Ok(());
@@ -636,9 +664,6 @@ impl Edge {
         }
         if self.class != EdgeClass::Standard {
             return Err("pocket_requires_surface_road");
-        }
-        if !pocket.left && !pocket.right {
-            return Err("invalid_pocket_dimensions");
         }
         let is_fwd = pocket.end == EdgeEnd::End;
         let (lanes, opposite) = if is_fwd {
@@ -1125,7 +1150,7 @@ mod tests {
             fwd_lanes: 2,
             bkw_lanes: 1,
             median,
-            pocket: Some(RoadPocket { end, left, right }),
+            pocket: RoadPocket::of(end, left, right),
             ..Default::default()
         };
         let sides = |edge: Edge| (edge.pocket_moves_kerb(false), edge.pocket_moves_kerb(true));
@@ -1160,11 +1185,7 @@ mod tests {
             };
             let width = edge.width;
             let offset = edge.lane_group_offset();
-            edge.set_pocket(Some(RoadPocket {
-                end: EdgeEnd::End,
-                left: false,
-                right: true,
-            }));
+            edge.set_pocket(RoadPocket::of(EdgeEnd::End, false, true));
             assert_eq!(edge.width, width + config::LANE_WIDTH);
             assert_eq!(edge.lane_group_offset(), offset);
             assert_eq!(edge.parking, parking);

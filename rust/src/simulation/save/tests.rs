@@ -2526,11 +2526,7 @@ fn pockets_round_trip_through_the_edge_table() {
     let mut loaded = network::load_graph(&conn).unwrap();
     assert_eq!(
         loaded.edge(1).pocket,
-        Some(RoadPocket {
-            end: EdgeEnd::End,
-            left: false,
-            right: true
-        })
+        RoadPocket::of(EdgeEnd::End, false, true)
     );
     assert!(loaded.is_lane_transition(1));
     let (mut lanes, mut loaded_lanes) = (LaneSystem::new(), LaneSystem::new());
@@ -2568,11 +2564,7 @@ fn pockets_round_trip_through_the_edge_table() {
         .unwrap();
     assert_eq!(
         network::load_graph(&conn).unwrap().edge(1).pocket,
-        Some(RoadPocket {
-            end: EdgeEnd::End,
-            left: true,
-            right: false
-        })
+        RoadPocket::of(EdgeEnd::End, true, false)
     );
 
     // Round R5b1: a left pocket's edge stores its narrowed median (1.5 m, below grass's 2 m

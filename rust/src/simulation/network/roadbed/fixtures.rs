@@ -250,11 +250,7 @@ pub(crate) fn pocket_junction_at(
     }
     graph.set_edge_pocket(
         pocket,
-        Some(RoadPocket {
-            end: EdgeEnd::End,
-            left,
-            right,
-        }),
+        RoadPocket::of(EdgeEnd::End, left, right),
     );
     finalize(&mut graph);
     graph
@@ -312,11 +308,7 @@ pub(crate) fn four_way_pocket_junction(
     add(&mut graph, center, north, 1, None);
     graph.set_edge_pocket(
         pocket,
-        Some(RoadPocket {
-            end: EdgeEnd::End,
-            left,
-            right,
-        }),
+        RoadPocket::of(EdgeEnd::End, left, right),
     );
     finalize(&mut graph);
     graph

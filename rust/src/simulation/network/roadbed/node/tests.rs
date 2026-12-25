@@ -890,11 +890,7 @@ fn an_empty_joint_is_a_straight_joint_of_one_road() {
             graph.nodes[1].node_type = NodeType::LaneTransition
         }),
         ("pocket", &|graph| {
-            graph.edge_mut(1).pocket = Some(RoadPocket {
-                end: EdgeEnd::End,
-                left: true,
-                right: false,
-            })
+            graph.edge_mut(1).pocket = RoadPocket::of(EdgeEnd::End, true, false)
         }),
         ("ring", &|graph| {
             graph.edge_mut(1).roundabout = Some(RoundaboutRing {

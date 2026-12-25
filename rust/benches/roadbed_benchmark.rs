@@ -245,11 +245,7 @@ fn bench_roadbed_span(c: &mut Criterion) {
     let pocket = graph.add_edge(divided_5m(edge_through(transition, end, body)));
     graph.set_edge_pocket(
         pocket,
-        Some(RoadPocket {
-            end: EdgeEnd::End,
-            left: true,
-            right: false,
-        }),
+        RoadPocket::of(EdgeEnd::End, true, false),
     );
     let piece = roadbed
         .build_span_piece(&graph, pocket)
@@ -386,11 +382,7 @@ fn bench_roadbed_junction(c: &mut Criterion) {
         let pocket = graph.add_edge(edge(edge_through(transition, end, body)));
         graph.set_edge_pocket(
             pocket,
-            Some(RoadPocket {
-                end: EdgeEnd::End,
-                left,
-                right: !left,
-            }),
+            RoadPocket::of(EdgeEnd::End, left, !left),
         );
         graph.rebuild_intersection_clips();
         let piece = roadbed

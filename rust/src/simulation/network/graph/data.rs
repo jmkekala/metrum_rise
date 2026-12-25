@@ -136,9 +136,7 @@ pub struct Edge {
 }
 
 // Routing and lanes read edges in bulk: growth here costs them all.
-// Provisional (`ROAD-148`): `gravel` took the record from a full 120 bytes to 128. Packing
-// `RoadPocket` into two bytes brings it back; growth is not accepted until that is decided.
-const _: () = assert!(std::mem::size_of::<Edge>() == 128);
+const _: () = assert!(std::mem::size_of::<Edge>() == 120);
 
 impl Edge {
     /// Whether a door on `side` (1 left, -1 right) is reached on foot (`ROAD-109`): that side of

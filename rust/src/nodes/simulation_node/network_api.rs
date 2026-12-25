@@ -1212,8 +1212,8 @@ fn pocket_end_dictionary(
     };
     if let Some(state) = core.get_road_pocket_internal(edge_id, end) {
         result.set("has_pocket", true);
-        result.set("left", state.pocket.left);
-        result.set("right", state.pocket.right);
+        result.set("left", state.pocket.left());
+        result.set("right", state.pocket.right());
         result.set("length_m", state.body_m);
         result.set("pocket_edge", state.edge as i64);
     }
