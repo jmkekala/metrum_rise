@@ -333,9 +333,11 @@ func _summary(info: Dictionary) -> String:
 		return ""
 	return "Budget %s" % _money(float(info.get("operating_budget", 0.0)))
 
-# A utility's service icon, a farm's field, an extractor's pit, else the zone's.
+# A utility's service icon, a school's, a farm's field, an extractor's pit, else the zone's.
 func _icon_name(info: Dictionary) -> String:
 	var candidates: Array[String] = [str(info.get("utility_service", ""))]
+	if info.has("school_places"):
+		candidates.append("education")
 	if info.has("field_resource"):
 		candidates.append("field")
 	if info.has("extractor_resource"):
