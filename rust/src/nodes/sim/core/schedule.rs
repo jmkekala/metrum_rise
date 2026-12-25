@@ -18,7 +18,9 @@
 
 use std::time::Instant;
 
-use super::demand_requests::{BUILDING_REMOVAL_QUOTA, DEPARTURE_QUOTA, LEVEL_CHANGE_QUOTA};
+use super::demand_requests::{
+    BUILDING_REMOVAL_QUOTA, DEATH_QUOTA, DEPARTURE_QUOTA, LEVEL_CHANGE_QUOTA,
+};
 use super::frame::{EconomyObserver, FrameStepReport, record_crash_phase_for_core, run_sim_phase};
 use super::state::SimCore;
 use super::trips::TripEvent;
@@ -26,7 +28,7 @@ use crate::simulation::buildings::allocator::Building;
 use crate::simulation::core::handles::Handle;
 use crate::simulation::core::scheduler::{
     Cost, Declaration, Period, SLOTS_PER_DAY, SLOTS_PER_HOUR, SLOTS_PER_MINUTE, Schedule,
-    SystemKind, Tier, state,
+    SystemKind, Tier, day_of_slot, state,
 };
 use crate::simulation::core::timing_wheel::TimedEvent;
 use crate::simulation::economy::demand::PlanningSlot;
@@ -170,7 +172,7 @@ pub(crate) enum SimSystem {
     /// Plans the oldest queued freight requests, `FREIGHT_REQUEST_QUOTA` per slot (`SIM-02-J`).
     FreightRequests,
     /// Serves the oldest queued rehousings and housing reviews, `HOUSING_REQUEST_QUOTA` per
-    /// slot (`SIM-02-J`).
+    /// slot (`SIM-02-J`), then with the rest of it grown children moving out (`ECON-69`).
     HousingRequests,
     /// Plans the oldest queued restocks, `RESTOCK_REQUEST_QUOTA` per slot (`SIM-02-J`).
     RestockRequests,
@@ -186,6 +188,8 @@ pub(crate) enum SimSystem {
     BuildingRemovals,
     /// Removes the oldest households that claimed a departure, `DEPARTURE_QUOTA` per slot of
     /// the hour's removal window (`SIM-02-J`).
+    /// Then the residents at the end of their lives, `DEATH_QUOTA` looked at per slot
+    /// (`ECON-69`).
     Departures,
     /// Creates the hour's admitted households as the admission credit allows (`SIM-02-J`).
     Admissions,
@@ -943,6 +947,7 @@ impl SimCore {
                         self.serve_building_removal_queue(
                             BUILDING_REMOVAL_QUOTA as usize,
                             observer,
+                            day_of_slot(slot),
                         );
                     }
                     // One deferred site box's terrain a slot that serves a single queue share,
@@ -991,14 +996,15 @@ impl SimCore {
     }
 
     // One share of queue `system`'s work in `slot`: its quota of requests, or one slot of its
-    // credit (`QUEUE_FREE_SLOTS`). Departures serve only within the removal window.
+    // credit (`QUEUE_FREE_SLOTS`). Departures, and the deaths with them (`ECON-69`), serve only
+    // within the removal window.
     fn serve_queue_share(&mut self, system: SimSystem, slot: u64) {
         match system {
             SimSystem::FreightRequests => {
                 self.serve_freight_request_queue(slot, FREIGHT_REQUEST_QUOTA as usize);
             }
             SimSystem::HousingRequests => {
-                self.serve_housing_request_queue(HOUSING_REQUEST_QUOTA as usize);
+                self.serve_housing_request_queue(slot, HOUSING_REQUEST_QUOTA as usize);
             }
             SimSystem::RestockRequests => {
                 self.serve_restock_request_queue(slot, RESTOCK_REQUEST_QUOTA as usize);
@@ -1010,6 +1016,7 @@ impl SimCore {
             SimSystem::Departures => {
                 if removals_allowed(slot) {
                     self.serve_departure_queue(DEPARTURE_QUOTA as usize);
+                    self.serve_death_queue(DEATH_QUOTA as usize);
                 }
             }
             SimSystem::Admissions => self.serve_admission_queue(slot),

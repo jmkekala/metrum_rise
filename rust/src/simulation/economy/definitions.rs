@@ -20,10 +20,12 @@ mod tests;
 mod validation;
 
 pub(crate) use runtime::{
-    EconomyProfileRuntime, EconomyProfileRuntimeKind, EducationTier, FreightTimingProfile,
+    EDUCATION_TIERS, EconomyProfileRuntime, TierCounts, by_tier, fill_jobs, EconomyProfileRuntimeKind, EducationTier,
+    FreightTimingProfile,
     HOME_LEVELS, HouseholdRuntimeTuning, LogisticsRuntimeTuning, MinuteWindow,
     OperationalClockRuntimeTuning, QuantityUnit, ResourceRuntimeId, RuntimeEconomyCatalog,
-    RuntimeEconomyTuning, RuntimeResourcePort, RuntimeServiceNeed, WorkTimingProfile,
+    RuntimeEconomyTuning, RuntimeResourcePort, RuntimeServiceNeed, SchoolingShares,
+    WorkTimingProfile,
 };
 #[cfg(test)]
 pub(crate) use runtime_loader::{

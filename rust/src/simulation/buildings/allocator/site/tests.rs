@@ -114,7 +114,8 @@ fn site_radius_tracks_replacement_removal_and_cross_chunk_height_queries() {
             &mut agents,
             &mut households,
             &mut logistics,
-            &mut 0.0
+            &mut 0.0,
+            1,
         ));
         assert_radius(&allocator);
     }

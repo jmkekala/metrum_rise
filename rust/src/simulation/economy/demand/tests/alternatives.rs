@@ -40,7 +40,8 @@ fn snapshot_uses_funded_recipe_activity_instead_of_rounded_jobs_or_owner_assets(
     allocator.buildings.push(shop);
     allocator.rebuild_entrance_cache(&graph, &network.lane_system);
     let mut households = HouseholdSystem::new();
-    let mut family = housed_household(0, 30, 100_000.0, 10.0);
+    // No savings: they would keep it a whole customer without its wage (`ECON-73`).
+    let mut family = housed_household(0, 30, 0.0, 10.0);
     family.employed_adults = 30;
     family.gross_daily_wages = 10_000.0;
     households.households.push(family);
@@ -3007,9 +3008,9 @@ fn service_projects_share_live_customers_and_replacement_rollback() {
         |_| true,
     );
     calendar.reserve_existing();
-    assert!(calendar.claim(12, 1));
+    assert!(calendar.claim(12, [1, 0, 0]));
     assert!(
-        !calendar.claim(12, 1),
+        !calendar.claim(12, [1, 0, 0]),
         "construction reserved its one customer-supported worker"
     );
     let prices = supply.prices(&catalog, ZoneType::Commercial, 1, &policy, None);
@@ -3339,6 +3340,84 @@ fn two_parcels(graph: &RegionGraph, zone: ZoneType) -> (Arc<ZoningProfileRegistr
     };
     assert_eq!(free_land(&book, zone).len(), 2);
     (profiles, book)
+}
+
+// A town of 1,000 residents, every adult employed, with groceries `stores` standing and free shop
+// lots, planned for an hour on its live books: the groceries selected, whether a queued one gets
+// its permit, and the lots refused for workers.
+pub(super) fn grocery_without_workers(stores: Vec<Building>) -> (usize, bool, usize) {
+    use crate::simulation::economy::logistics::ShipmentSystem;
+    use crate::simulation::network::TransitNetwork;
+    load_runtime_economy_catalog().unwrap();
+    let mut demand = DemandSystem::new();
+    let policy = CityFiscalPolicy::from_runtime_tuning(&demand.runtime_tuning);
+    let mut graph = graph_with_connected_border();
+    let (profiles, book) = two_parcels(&graph, ZoneType::Commercial);
+    let mut network = TransitNetwork::new();
+    network.lane_system.rebuild(&mut graph);
+    network.rebuild_cch_and_check(&graph);
+    let mut allocator = BuildingAllocator::new();
+    let home = register_test_asset(&mut allocator, "employed_home", ZoneType::Residential);
+    let grocery = register_test_asset(&mut allocator, "next_grocery", ZoneType::Commercial);
+    let homes = building(ZoneType::Residential, 0.0, 1, 0, home);
+    for (index, mut site) in std::iter::once(homes).chain(stores).enumerate() {
+        if index > 0 {
+            site.asset_id = grocery.clone();
+            site.operating_budget = 100_000.0;
+        }
+        site.center_x = 5.0 + index as f32 * 15.0;
+        site.center_y = 20.0;
+        site.frontage_t = site.center_x / 50.0;
+        site.parcel_id = LandId::from_raw(10_000 + index as u64);
+        site.cell_x = 100 + 2 * index;
+        allocator.buildings.push(site);
+    }
+    // No free home: nobody arrives to work.
+    allocator.buildings[0].occupancy = allocator.household_capacity(0);
+    allocator.rebuild_zone_index();
+    allocator.rebuild_entrance_cache(&graph, &network.lane_system);
+    allocator.prepare_building_site_query_index(5.0);
+    let mut family = housed_household(0, 1_000, 1_000_000.0, 10.0);
+    family.employed_adults = 1_000;
+    family.gross_daily_wages = 100_000.0;
+    let mut households = HouseholdSystem::new();
+    households.households.push(family);
+    let mut logistics = ShipmentSystem::new();
+    demand.publish_census_if_stale_for_test(
+        &allocator, &mut households, &network, &graph, &mut logistics, &policy, 100_000.0, 420,
+    );
+    let terrain = TerrainSystem::new(4, 4);
+    let mut surface = RoadbedSystem::new(512.0);
+    surface.compile_dirty(&graph);
+    demand.run_planning_hour_for_test(
+        &allocator,
+        &mut households,
+        &graph,
+        WorldConfig::default().zone_cell_m,
+        &profiles,
+        100_000.0,
+        &policy,
+        &network,
+        &mut logistics,
+        BuildingSiteEnvironment {
+            road_surface: &surface,
+            terrain: &terrain,
+            parcels: Some(&book),
+        },
+        420,
+    );
+    let selected = demand.building_actions.commercial.spawns.len();
+    let refused = demand.last_building_action_diagnostics.commercial.spawn_rejected_workforce;
+    let action = DemandSpawnAction {
+        parcel_id: free_land(&book, ZoneType::Commercial)[0],
+        asset_id: grocery,
+    };
+    let permits = demand.permits_for_test(
+        &[(ZoneType::Commercial, &action)],
+        &allocator, &mut households, &profiles, Some(&book), &graph, &network, &mut logistics,
+        &policy, 100_000.0, 420,
+    );
+    (selected, permits[0].is_some(), refused)
 }
 
 // The land a plan reads: the profiles system, and the parcel book where the planner takes one.
@@ -4501,7 +4580,7 @@ fn an_available_lower_tier_cannot_hide_a_viable_upgrade() {
 fn benchmark_active_level_change_planning() {
     use crate::simulation::economy::demand::workforce::resident_store_labor;
     use crate::simulation::economy::households::{
-        applicant_places_and_members, local_utility_service_costs,
+        applicant_places, local_utility_service_costs,
     };
     use crate::simulation::economy::operation::{OperatingCosts, OperationPlan};
     use std::hint::black_box;
@@ -4621,9 +4700,9 @@ fn benchmark_active_level_change_planning() {
         let mut members = 0;
         for idx in (0..pairs * 2).step_by(2) {
             let flat = allocator.flat_size_m2(idx);
-            let (places, _) = applicant_places_and_members(flat, idx, 0..8);
-            members += applicant_places_and_members(flat, idx, 0..16).1;
-            for (kept, places) in kept.iter_mut().zip(places) {
+            let places = |slots| applicant_places(flat, idx, slots, Default::default());
+            members += places(0..16).members;
+            for (kept, places) in kept.iter_mut().zip(places(0..8).by_adults) {
                 *kept += places;
             }
         }

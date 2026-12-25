@@ -14,7 +14,7 @@ use crate::simulation::core::handles::{Handle, HandleTable};
 use crate::simulation::core::request_queue::RequestQueue;
 use crate::simulation::economy::agents::AgentHandle;
 use crate::simulation::economy::definitions::{
-    load_runtime_economy_catalog, load_runtime_economy_tuning,
+    TierCounts, by_tier, load_runtime_economy_catalog, load_runtime_economy_tuning,
 };
 
 /// Daily household accounting, including collected utility payments awaiting settlement.
@@ -133,6 +133,51 @@ pub(crate) struct CityDayTotals {
     pub(crate) utility_providers: [u32; 3],
     /// Local water and sewage revenue by service, shared among the next day's providers.
     pub(crate) utility_local_revenue: [f32; 3],
+    /// Children who became adults at 18 (`ECON-69`).
+    pub(crate) came_of_age: u32,
+    /// Adults who retired at 65.
+    pub(crate) retired: u32,
+    /// Residents who died of age.
+    pub(crate) died: u32,
+    /// Children born.
+    pub(crate) born: u32,
+    /// Members of the households formed by families from outside the city.
+    pub(crate) arrived: u32,
+    /// Members of the households that left the city, alive.
+    pub(crate) departed: u32,
+}
+
+/// Due births of one calendar day (`ECON-69`) that did not come, each counted at the first test
+/// it failed. A log's figures only: not saved, a loaded city counts from zero.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct BirthTotals {
+    /// Due in a household without a home.
+    pub(crate) unhoused: u32,
+    /// Due in a household of more than two adults.
+    pub(crate) third_adult: u32,
+    /// Due in a household of [`BIRTH_MAX_MEMBERS`](super::aging::BIRTH_MAX_MEMBERS) members.
+    pub(crate) full: u32,
+}
+
+/// Requests of grown children to move out in one calendar day (`ECON-69`) and what came of them,
+/// each refused one counted at the first test it failed. A log's figures only: not saved, a
+/// loaded city counts from zero.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct MoveOutTotals {
+    /// Youngest adults beyond two of their household, at their daily phase.
+    pub(crate) asked: u32,
+    /// Moved into a home of their own.
+    pub(crate) moved: u32,
+    /// Had no job.
+    pub(crate) no_job: u32,
+    /// Out with the household car, shopping or visiting, or in a household without a home.
+    pub(crate) busy: u32,
+    /// Found no vacant basic home.
+    pub(crate) no_home: u32,
+    /// Had too little to take along for the move-in test.
+    pub(crate) unaffordable: u32,
+    /// Were no longer the youngest adult beyond two when served.
+    pub(crate) lapsed: u32,
 }
 
 impl CityDayTotals {
@@ -162,6 +207,9 @@ pub struct Household {
     /// Assigned adults, kept by the job mutators and recounted at the household's hourly
     /// phase; distinct from funded vacancies.
     pub(crate) employed_adults: u16,
+    /// Its adults of secondary and of higher schooling without a job (`ECON-35`), kept with
+    /// [`Self::employed_adults`]; counted from the residents after a load, not saved.
+    pub(crate) unemployed_schooled: [u16; 2],
     /// Expected gross daily wages at the household's latest hourly phase; unpaid or inactive
     /// jobs contribute nothing.
     pub(crate) gross_daily_wages: f32,
@@ -207,6 +255,16 @@ pub struct Household {
     pub unemployment_days_elapsed: u32,
 }
 
+impl Household {
+    /// Its adults without a job, by schooling. O(1).
+    pub(crate) fn unemployed_by_tier(&self) -> TierCounts {
+        by_tier(
+            u32::from(self.adult_count.saturating_sub(self.employed_adults)),
+            self.unemployed_schooled.map(u32::from),
+        )
+    }
+}
+
 /// Incoming households counted during the existing arrival-carrier pass.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(crate) struct PendingHouseholdArrivals {
@@ -218,6 +276,9 @@ pub(crate) struct PendingHouseholdArrivals {
     pub(crate) elders: u32,
     /// Incoming child-support claimants.
     pub(crate) children: u32,
+    /// Those of [`Self::adults`] with secondary and with higher schooling (`ECON-35`); not
+    /// saved, see [`HouseholdSystem::recount_pending_schooling`].
+    pub(crate) schooled_adults: [u32; 2],
 }
 
 /// Collection of explicit household records for the live simulation.
@@ -277,6 +338,14 @@ pub struct HouseholdSystem {
     pub(crate) day_totals: CityDayTotals,
     /// Flows of the last closed calendar day, removed buildings included.
     pub(crate) last_day_totals: CityDayTotals,
+    /// Refused births of the calendar day so far (`ECON-69`).
+    pub(crate) births: BirthTotals,
+    /// Refused births of the last closed calendar day.
+    pub(crate) last_births: BirthTotals,
+    /// Requests to move out of the calendar day so far (`ECON-69`).
+    pub(crate) move_outs_day: MoveOutTotals,
+    /// Requests to move out of the last closed calendar day.
+    pub(crate) last_move_outs: MoveOutTotals,
     /// Fuel stocked at power plants at the latest hourly dispatch, for the budget report.
     pub(crate) coal_inventory_kg: f64,
     /// Households whose daily phase asked for a housing review (`SIM-02-G`), served by the
@@ -290,6 +359,12 @@ pub struct HouseholdSystem {
     /// Households that chose to leave at their daily phase, oldest first, removed by the
     /// `departures` queue in the hour's removal window (`SIM-02-J`). Saved in order.
     pub(crate) exits: std::collections::VecDeque<Handle<Household>>,
+    /// Residents who reached the end of their life at their daily phase, oldest first, served
+    /// with the departures ([`Self::serve_deaths`], `ECON-69`). Saved in order.
+    pub(crate) deaths: std::collections::VecDeque<AgentHandle>,
+    /// Grown children who asked at their daily phase to leave their parents' home, oldest first,
+    /// served after the housing requests ([`Self::serve_move_outs`], `ECON-69`). Saved in order.
+    pub(crate) move_outs: std::collections::VecDeque<AgentHandle>,
     /// Households the hour's actions slot admitted, in admission order, until the `admissions`
     /// queue creates them and their arrival carriers (`SIM-02-J`). Saved in order.
     pub(crate) admission_requests: std::collections::VecDeque<super::admission::QueuedAdmission>,
@@ -301,6 +376,8 @@ pub struct HouseholdSystem {
     // The `admissions` and `departures` queues' service this hour, logged at its last slot.
     pub(crate) admission_stats: crate::simulation::core::request_queue::QueueStats,
     pub(crate) departure_stats: crate::simulation::core::request_queue::QueueStats,
+    // The `deaths` queue's service this hour, logged with them.
+    pub(super) death_stats: crate::simulation::core::request_queue::QueueStats,
     /// Households whose hourly phase called for a restock, served by the `restock requests`
     /// queue (`SIM-02-J`). Saved in order.
     pub(crate) restock_requests: RequestQueue<Household>,
@@ -332,7 +409,7 @@ pub struct HouseholdSystem {
     pub(super) job_batch: Vec<usize>,
     // This hour's job search work: queue service, home keys, plans and milliseconds.
     pub(super) job_queue_stats: super::requests::QueueStats,
-    pub(super) job_hour: (u32, u32, f64),
+    pub(super) job_hour: ([u32; 3], u32, f64),
     // Outcomes of this hour's restock and visit requests, logged at its last slot.
     pub(super) replenishment_hour: super::replenishment::ReplenishmentDiagnostics,
     pub(super) restock_queue_stats: super::requests::QueueStats,
@@ -398,16 +475,23 @@ impl HouseholdSystem {
             daily_ledgers: Vec::new(),
             day_totals: CityDayTotals::default(),
             last_day_totals: CityDayTotals::default(),
+            births: BirthTotals::default(),
+            last_births: BirthTotals::default(),
+            move_outs_day: MoveOutTotals::default(),
+            last_move_outs: MoveOutTotals::default(),
             coal_inventory_kg: 0.0,
             housing_reviews: RequestQueue::default(),
             rehousing: RequestQueue::default(),
             housing_diagnostics: Default::default(),
             exits: std::collections::VecDeque::new(),
+            deaths: std::collections::VecDeque::new(),
+            move_outs: std::collections::VecDeque::new(),
             admission_requests: std::collections::VecDeque::new(),
             admission_credit: 0,
             admission_rate: 0,
             admission_stats: Default::default(),
             departure_stats: Default::default(),
+            death_stats: Default::default(),
             restock_requests: RequestQueue::default(),
             visit_requests: RequestQueue::default(),
             visit_credit: 0,
@@ -579,16 +663,23 @@ impl HouseholdSystem {
         self.daily_ledgers.clear();
         self.day_totals = CityDayTotals::default();
         self.last_day_totals = CityDayTotals::default();
+        self.births = BirthTotals::default();
+        self.last_births = BirthTotals::default();
+        self.move_outs_day = MoveOutTotals::default();
+        self.last_move_outs = MoveOutTotals::default();
         self.coal_inventory_kg = 0.0;
         self.housing_reviews.clear();
         self.rehousing.clear();
         self.housing_diagnostics = Default::default();
         self.exits.clear();
+        self.deaths.clear();
+        self.move_outs.clear();
         self.admission_requests.clear();
         self.admission_credit = 0;
         self.admission_rate = 0;
         self.admission_stats = Default::default();
         self.departure_stats = Default::default();
+        self.death_stats = Default::default();
         self.restock_requests.clear();
         self.visit_requests.clear();
         self.visit_credit = 0;
@@ -928,6 +1019,19 @@ impl HouseholdSystem {
             0.0
         };
         self.last_day_totals = closed;
+        self.last_births = std::mem::take(&mut self.births);
+        crate::debug_log!(
+            crate::debug::Channel::EconomyPhases,
+            "births_day born={} {:?}",
+            self.last_day_totals.born,
+            self.last_births
+        );
+        self.last_move_outs = std::mem::take(&mut self.move_outs_day);
+        crate::debug_log!(
+            crate::debug::Channel::EconomyPhases,
+            "move_outs_day {:?}",
+            self.last_move_outs
+        );
     }
 
     /// Ends household `household_id`'s 24-hour ledger window at its daily phase: the budget

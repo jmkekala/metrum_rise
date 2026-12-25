@@ -5,7 +5,7 @@
 //! Every building, household and agent settles its own 24-hour window at its daily phase
 //! instead of all at midnight: a building's zoning check (an expired one queues its removal,
 //! `SIM-02-J`), bankruptcy, taxes, bills and distress; a household's transfers, taxes and bills, its housing review and exit check; a
-//! worker's wage and its daily happiness. Each slot visits the entities of one daily phase in
+//! worker's wage, a resident's age, children and wish to move out (`ECON-69`) and its daily happiness. Each slot visits the entities of one daily phase in
 //! handle order, about N / 23,040 of them. The calendar close in `state.rs` only rolls the city's
 //! day totals.
 
@@ -14,6 +14,7 @@ use super::state::SimCore;
 use crate::debug::work::{Work, add as add_work};
 use crate::simulation::buildings::allocator::{BuildingRemovalKind, BuildingRemovalRequest};
 use crate::simulation::core::phases::PHASES_PER_DAY;
+use crate::simulation::core::scheduler::day_of_slot;
 use crate::simulation::economy::definitions::{
     load_runtime_economy_catalog, load_runtime_economy_tuning,
 };
@@ -121,7 +122,9 @@ impl SimCore {
         self.household_phase_scratch = phase;
     }
 
-    /// The day of the agents whose daily phase is `slot`'s: wages and daily happiness.
+    /// The day of the agents whose daily phase is `slot`'s: wages, age, births, requests
+    /// to move out and daily happiness. A child born here joins the store at its end with its handle, outside the
+    /// handles this slot visits.
     pub(super) fn run_agent_days(&mut self, slot: u64, observer: &mut impl EconomyObserver) {
         self.agents.handles.register_appended(self.agents.len());
         let mut phase = std::mem::take(&mut self.agent_phase_scratch);
@@ -130,6 +133,7 @@ impl SimCore {
             .phases()
             .daily(day_phase(slot), &mut phase);
         if !phase.is_empty() {
+            self.agents.register_appended_household_members();
             let catalog = load_runtime_economy_catalog().unwrap_or_else(|err| {
                 panic!("could not load built-in runtime economy catalog: {err}")
             });
@@ -155,6 +159,27 @@ impl SimCore {
                         .collect_income_tax(f64::from(payment.income_tax));
                     observer.wage_paid(self, payment);
                 }
+                // After the last wage: a retirement ends the job.
+                if self.households.age_resident(
+                    agent_idx,
+                    day_of_slot(slot),
+                    &mut self.agents,
+                    &mut self.allocator,
+                    &catalog,
+                ) {
+                    // A new adult may take the household car: the next custody publication
+                    // rewrites its members' `has_car`.
+                    let car = self.agents.parking_trip[agent_idx].vehicle;
+                    self.parking.custody_changes.push(car);
+                }
+                self.households.bear_child(
+                    agent_idx,
+                    day_of_slot(slot),
+                    &mut self.agents,
+                    &self.allocator,
+                    &catalog,
+                );
+                self.households.request_move_out(agent_idx, &self.agents);
                 self.agents
                     .daily_update_agent(agent_idx, &self.pollution, &self.config);
             }

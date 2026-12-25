@@ -113,7 +113,7 @@ impl SimCore {
     pub(crate) fn spawn_benchmark_agents(&mut self) {
         use crate::config::DEFAULT_URBAN_ROAD_SPEED_MS;
         use crate::simulation::economy::agents::data::Agent;
-        use crate::simulation::economy::agents::{AGE_ADULT, MODE_CAR, TRANSIT_NETWORK};
+        use crate::simulation::economy::agents::{AGE_ADULT, MODE_CAR, NO_BIRTH_DAY, TRANSIT_NETWORK};
         use crate::simulation::network::types::TransitFlags;
 
         let t_spawn = Instant::now();
@@ -174,9 +174,14 @@ impl SimCore {
                 home_building: usize::MAX,
                 household_id: usize::MAX,
                 age_group: AGE_ADULT,
+                birth_day: NO_BIRTH_DAY,
+                education: 0,
+                schooling: 0,
+                job_level: 0,
                 pending_household_size: 0,
                 pending_household_adults: 0,
                 pending_household_elders: 0,
+                pending_household_schooling: 0,
                 freight_shipment_id: u64::MAX,
                 work_building: usize::MAX,
                 pos_x: node_pos.x,

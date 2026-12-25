@@ -184,7 +184,7 @@ pub(super) fn input_purchase_budget(
         let daily_wages = catalog
             .profile_by_runtime_id(destination.economy_profile_runtime_id)
             .map_or(0.0, |profile| {
-                destination.worker_count as f32 * profile.average_daily_wage()
+                profile.wages_of(destination.workers_by_level()) as f32
             });
         (destination.operating_budget - daily_wages).max(0.0)
     }

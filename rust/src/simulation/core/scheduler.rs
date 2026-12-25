@@ -20,6 +20,11 @@ pub(crate) fn absolute_slot(day_index: u32, minute_of_day: u16, slot_in_minute: 
         + slot_in_minute
 }
 
+/// Day index (from 1) that absolute slot `slot` falls in, as [`absolute_slot`] counts them.
+pub(crate) fn day_of_slot(slot: u64) -> u32 {
+    (slot / SLOTS_PER_DAY + 1) as u32
+}
+
 /// Wait before a held trip that could not start tries again: one authored minute.
 pub(crate) const TRIP_CHECK_SLOTS: u64 = SLOTS_PER_MINUTE;
 

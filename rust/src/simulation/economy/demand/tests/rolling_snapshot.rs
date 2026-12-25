@@ -260,12 +260,12 @@ fn the_planned_workforce_follows_a_hire_after_the_sweep() {
     collect_connected_border_nodes(&graph, &mut borders);
     let workforce = |snapshot: &DailyDemandSnapshot| {
         format!(
-            "{} {} {} {} {} {} {} {} {:?}",
+            "{} {} {} {:?} {:?} {} {} {} {:?}",
             snapshot.existing_unemployed_member_count,
             snapshot.open_job_slots,
             snapshot.move_in_job_slots,
-            snapshot.move_in_job_equivalent_slots,
-            snapshot.average_move_in_job_wage_per_day,
+            snapshot.move_in_jobs_schooled,
+            snapshot.move_in_wages_per_day,
             snapshot.physical_worker_capacity,
             snapshot.funded_worker_capacity,
             snapshot.open_jobs_unfunded,
@@ -635,7 +635,7 @@ fn one_household_below_a_level_clears_its_buildings_income_bit() {
 // ECON-40: the income bits are part of the saved front, back and planning workforce.
 #[test]
 fn saved_snapshots_keep_the_income_bits() {
-    let (allocator, households) = city();
+    let (allocator, mut households) = city();
     let config = load_builtin_demand_config().unwrap();
     let catalog = load_runtime_economy_catalog().unwrap();
     let tuning = load_runtime_economy_tuning().unwrap();
@@ -679,6 +679,33 @@ fn saved_snapshots_keep_the_income_bits() {
         .unwrap()
         .write_saved(&mut resaved);
     assert_eq!(resaved, saved);
+
+    // The adults without a job by schooling are saved with a held setup (`ECON-35`).
+    let idle = households
+        .households
+        .iter_mut()
+        .find(|household| household.adult_count > household.employed_adults)
+        .unwrap();
+    idle.unemployed_schooled = [0, 1];
+    let mut held = WorkforceView::default();
+    held.count_live(&allocator, &households, &catalog, &tuning, &policy);
+    let (mut saved, mut resaved) = (Vec::new(), Vec::new());
+    held.write_saved(&mut saved);
+    let read = WorkforceView::read_saved(&mut SavedReader { rest: &saved }).unwrap();
+    read.write_saved(&mut resaved);
+    assert_eq!(resaved, saved);
+    idle_households(&mut households);
+    held.count_live(&allocator, &households, &catalog, &tuning, &policy);
+    let mut unschooled = Vec::new();
+    held.write_saved(&mut unschooled);
+    assert_ne!(unschooled, saved);
+}
+
+// Takes every household's schooling away.
+fn idle_households(households: &mut HouseholdSystem) {
+    for household in &mut households.households {
+        household.unemployed_schooled = [0; 2];
+    }
 }
 
 // ECON-52: the eleven households of the ECON-40 table, with reserves for any level, reach level

@@ -16,6 +16,7 @@ pub(super) const COMPOSITION: HouseholdAgeComposition = HouseholdAgeComposition 
     adult_count: 2,
     elder_count: 1,
     child_count: 3,
+    schooling: crate::simulation::economy::agents::AdultSchooling::NONE,
 };
 pub(super) const FRAME_S: f64 = 1.0 / 60.0;
 pub(super) const SPEED: f32 = 8.0;
@@ -110,6 +111,7 @@ fn the_family_steps_out_at_the_car_doors_and_walks_in_once() {
         "one household formed"
     );
     assert_eq!(c.households.households[h].member_count, SIZE);
+    crate::simulation::economy::households::admission::assert_member_ages(&c.agents, h, c.time.day_index);
     assert_eq!(
         c.households.pending_arrivals.households, 0,
         "no longer pending"

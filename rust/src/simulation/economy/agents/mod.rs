@@ -2,6 +2,7 @@
 
 //! Agent simulation: data layout, activity states, and lifecycle management.
 
+pub(crate) mod ages;
 mod building_refs;
 mod daily;
 pub mod data;
@@ -19,11 +20,13 @@ pub(crate) mod walker_crowd;
 pub(crate) mod walker_gait;
 
 pub(crate) use data::AgentHandle;
+pub use ages::NO_BIRTH_DAY;
 pub use data::{Agent, AgentSystem, AgentVec, LaneEntry};
 pub(crate) use household_members::NO_MEMBER;
 
 pub use crate::simulation::parking::ParkingTrip;
 
+use crate::simulation::economy::definitions::{EDUCATION_TIERS, EducationTier, TierCounts};
 use determinism::stable_index;
 
 /// Child resident: consumes household resources but does not work or shop.
@@ -39,14 +42,60 @@ const SECOND_ADULT_PERCENT: usize = 55;
 const ONE_ELDER_PERCENT: usize = 17;
 const TWO_ELDER_PERCENT: usize = 8;
 
+/// The schooling an arriving family's adults bring, in member order (`ECON-35`), two bits an
+/// adult: the one byte an admission and its carrier keep until the family forms.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) struct AdultSchooling(u8);
+
+impl AdultSchooling {
+    /// No adult has a schooling.
+    #[cfg(test)]
+    pub(crate) const NONE: Self = Self(0);
+
+    /// The schooling of at most [`MAX_ADULTS_PER_HOUSEHOLD`] adults.
+    pub(crate) fn new(tiers: impl Iterator<Item = EducationTier>) -> Self {
+        Self(tiers.enumerate().fold(0, |bits, (adult, tier)| bits | (tier as u8) << (2 * adult)))
+    }
+
+    /// The byte saved, and kept in a carrier's column.
+    pub(crate) fn bits(self) -> u8 {
+        self.0
+    }
+
+    /// [`Self::bits`] back; `None` for a byte no `adults` adults have.
+    pub(crate) fn from_bits(bits: u8, adults: u16) -> Option<Self> {
+        let held = (0..4).all(|adult| {
+            let tier = usize::from(bits >> (2 * adult) & 3);
+            tier < EDUCATION_TIERS && (tier == 0 || adult < adults)
+        });
+        held.then_some(Self(bits))
+    }
+
+    /// Adult `adult`'s; none past the adults it was made of.
+    pub(crate) fn tier(self, adult: u16) -> EducationTier {
+        EducationTier::from_u8(self.0.checked_shr(2 * u32::from(adult)).unwrap_or(0) & 3)
+    }
+}
+
+/// Members of a household by age group, and its adults' schooling as it arrives.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(crate) struct HouseholdAgeComposition {
     pub(crate) child_count: u16,
     pub(crate) adult_count: u16,
     pub(crate) elder_count: u16,
+    pub(crate) schooling: AdultSchooling,
 }
 
 impl HouseholdAgeComposition {
+    /// Its adults by schooling. O(adults).
+    pub(crate) fn adults_by_tier(self) -> TierCounts {
+        let mut adults = [0; EDUCATION_TIERS];
+        for adult in 0..self.adult_count {
+            adults[self.schooling.tier(adult) as usize] += 1;
+        }
+        adults
+    }
+
     /// Returns the stable adult/elder/child ordering within this approved household.
     pub(crate) fn member_age_group(self, member_index: u16) -> u8 {
         if member_index < self.adult_count {
@@ -191,6 +240,8 @@ pub(crate) fn household_member_age_group(
         .member_age_group(member_index)
 }
 
+/// The deterministic ages of the applicant household `household_id` at home `home_building`; its
+/// adults have no schooling here (`applicant_offer` draws it).
 pub(crate) fn household_age_composition(
     home_building: usize,
     household_id: usize,
@@ -205,15 +256,13 @@ pub(crate) fn household_age_composition(
     if size == 1 {
         return if stable_index(seed, 5) == 0 {
             HouseholdAgeComposition {
-                child_count: 0,
-                adult_count: 0,
                 elder_count: 1,
+                ..Default::default()
             }
         } else {
             HouseholdAgeComposition {
-                child_count: 0,
                 adult_count: 1,
-                elder_count: 0,
+                ..Default::default()
             }
         };
     }
@@ -242,6 +291,7 @@ pub(crate) fn household_age_composition(
         child_count: size.saturating_sub(adult_count).saturating_sub(elder_count),
         adult_count,
         elder_count,
+        ..Default::default()
     }
 }
 

@@ -168,14 +168,14 @@ fn private_cash(core: &SimCore) -> f64 {
 /// Running money-conservation check: the change of city money between two checks must equal
 /// the recorded boundary flows. The treasury enters as an exact `f64` difference, so the large
 /// fixture treasury does not hide small residuals.
-struct MoneyCheck {
+pub(in crate::nodes::sim::core) struct MoneyCheck {
     treasury: f64,
     private_cash: f64,
     flows: [f64; MONEY_FLOW_COUNT],
 }
 
 impl MoneyCheck {
-    fn new(core: &SimCore) -> Self {
+    pub(in crate::nodes::sim::core) fn new(core: &SimCore) -> Self {
         Self {
             treasury: core.treasury.balance,
             private_cash: private_cash(core),
@@ -184,7 +184,10 @@ impl MoneyCheck {
     }
 
     /// Residual since the previous check, and the recorded flows by kind.
-    fn advance(&mut self, core: &SimCore) -> (f64, [f64; MONEY_FLOW_COUNT]) {
+    pub(in crate::nodes::sim::core) fn advance(
+        &mut self,
+        core: &SimCore,
+    ) -> (f64, [f64; MONEY_FLOW_COUNT]) {
         let next = Self::new(core);
         let flows: [f64; MONEY_FLOW_COUNT] = std::array::from_fn(|i| next.flows[i] - self.flows[i]);
         let change = (next.treasury - self.treasury) + (next.private_cash - self.private_cash);

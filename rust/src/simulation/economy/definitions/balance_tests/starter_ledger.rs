@@ -228,6 +228,7 @@ fn household_ledger_reconciles_wages_vat_property_and_transfers() {
         adult_count: 1,
         child_count: 1,
         elder_count: 0,
+        ..Default::default()
     };
     let balance = ledger.household(composition, 1, false, 90.0, 1.75);
     // Net 79.20 + child support 30 - (2 * 39.00 + property 2), including the home electricity reserve.
@@ -269,6 +270,7 @@ fn sixty_residents_fund_service_jobs_and_workers_can_afford_essentials() {
                 adult_count: 1,
                 child_count: 0,
                 elder_count: 0,
+                ..Default::default()
             },
             1,
             false,
@@ -325,6 +327,7 @@ fn starter_town_balance_sheet() {
                 adult_count: adults,
                 child_count: children,
                 elder_count: elders,
+                ..Default::default()
             };
             let h = ledger.household(composition, employed, support, wage, imports);
             println!(

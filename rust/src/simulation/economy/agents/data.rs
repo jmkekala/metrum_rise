@@ -40,6 +40,17 @@ pub struct Agent {
     pub household_id: usize,
     /// Resident lifecycle class. One of the `AGE_*` constants in `agents::mod`.
     pub age_group: u8,
+    /// Day the resident was born (negative before day 1); its age is the day less this. Set when
+    /// its household is created; [`NO_BIRTH_DAY`](super::NO_BIRTH_DAY) for a vehicle, an arrival
+    /// carrier and an agent spawned by hand.
+    pub birth_day: i32,
+    /// Highest education finished, an `EducationTier`: the highest job level it may hold. Drawn
+    /// for an adult when its household is created (`ECON-35`).
+    pub education: u8,
+    /// Staffed days in the current school; zero and not read yet.
+    pub schooling: u8,
+    /// Level of the job held, an `EducationTier`, set at hiring; zero without a job.
+    pub job_level: u8,
     /// Pending resident count carried by a border-origin household arrival car; `0` for normal
     /// agents.
     pub pending_household_size: u16,
@@ -47,6 +58,8 @@ pub struct Agent {
     pub pending_household_adults: u16,
     /// Elders approved for this arrival carrier; remaining pending members are children.
     pub pending_household_elders: u16,
+    /// Schooling of this arrival carrier's approved adults (`AdultSchooling`'s byte).
+    pub pending_household_schooling: u8,
     /// Stable freight shipment id carried by this vehicle; `u64::MAX` means ordinary resident.
     pub freight_shipment_id: u64,
     /// Index into `BuildingAllocator::buildings` for the agent's workplace. `usize::MAX` = unemployed.

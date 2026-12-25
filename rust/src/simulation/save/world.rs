@@ -489,6 +489,16 @@ pub(super) fn save_world(
             generation
         ])?;
     }
+    // The members' own queues, in order: kinds 0 deaths, 1 members moving out.
+    let mut member_request_stmt = tx.prepare(
+        "INSERT INTO household_member_requests(kind, sequence, agent_slot, agent_generation) VALUES (?1, ?2, ?3, ?4)",
+    )?;
+    for (kind, queue) in [(0_i64, &households.deaths), (1, &households.move_outs)] {
+        for (sequence, &handle) in queue.iter().enumerate() {
+            let (slot, generation) = handle_to_db(handle);
+            member_request_stmt.execute(params![kind, sequence as i64, slot, generation])?;
+        }
+    }
     let mut household_stmt = tx.prepare("INSERT INTO households(household_id, home_building, budget, stock, member_count, child_count, adult_count, elder_count, consumption_rate, stock_days, replenishment_state, cooldown_hours, replenishment_failure_count, reserved_store_building_id, reserved_amount, reserved_total_cost, shopping_agent_slot, shopping_agent_generation, shopping_timeout_hours_remaining, supply_store, stay_failure_days, unhoused_days_elapsed, replenishment_offset_hours, unemployment_days_elapsed, power_consumption_cost, water_consumption_cost, sewage_consumption_cost, electricity_account, gross_daily_wages, employed_adults, paid_workers_in_window, shopping_has_car) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32)")?;
     for (hid, household) in households.households.iter().enumerate() {
         let ledger = households
@@ -779,6 +789,7 @@ pub(super) fn load_household_queue_state(
         adults: i64_to_u32(pending_adults)?,
         elders: i64_to_u32(pending_elders)?,
         children: i64_to_u32(pending_children)?,
+        ..Default::default()
     };
     let mut board_buffers = [Vec::new(), Vec::new()];
     let mut stmt = conn.prepare(
@@ -1552,6 +1563,8 @@ pub(super) fn load_buildings(
             cell_y: i64_to_u16(row.get(6)?)?,
             occupancy: i64_to_u32(row.get(8)?)?,
             worker_count: i64_to_u32(row.get(9)?)?,
+            // Counted once the agents are loaded.
+            schooled_workers: [0; 2],
             service_funding_override: row.get::<_, f32>(10)?.clamp(-1.0, 1.0),
             asset_id,
             revenue: row.get(11)?,
@@ -1967,6 +1980,7 @@ pub(super) fn load_households(conn: &Connection) -> SaveLoadResult<HouseholdSyst
             // Refreshed only at the household's hourly recount, so saved (`PARK-02`).
             shopping_has_car: row.get::<_, i64>(31)? != 0,
             employed_adults: i64_to_u16(row.get(29)?)?,
+            unemployed_schooled: [0; 2],
             consumption_rate: row.get(8)?,
             stock_days: row.get(9)?,
             replenishment_state: i64_to_u8(row.get(10)?)?,
@@ -2048,6 +2062,18 @@ pub(super) fn load_households(conn: &Connection) -> SaveLoadResult<HouseholdSyst
     households.rehousing = RequestQueue::restore(rehousing);
     households.restock_requests = RequestQueue::restore(restocks);
     households.visit_requests = RequestQueue::restore(visits);
+    let mut stmt = conn.prepare(
+        "SELECT kind, agent_slot, agent_generation FROM household_member_requests ORDER BY kind, sequence",
+    )?;
+    let mut rows = stmt.query([])?;
+    while let Some(row) = rows.next()? {
+        let queue = match row.get::<_, i64>(0)? {
+            0 => &mut households.deaths,
+            1 => &mut households.move_outs,
+            _ => return Err(SaveLoadError::custom("unknown household member request kind")),
+        };
+        queue.push_back(handle_from_db(row.get(1)?, row.get(2)?)?);
+    }
     load_household_queue_state(conn, &mut households)?;
     Ok(households)
 }

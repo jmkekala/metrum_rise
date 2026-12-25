@@ -33,6 +33,7 @@ fn reset_daily_accumulators_rolls_power_output_for_summaries() {
         cell_y: 0,
         occupancy: 0,
         worker_count: 0,
+        schooled_workers: [0; 2],
         service_funding_override: -1.0,
         asset_id: "base:power".to_owned(),
         level: 1,
@@ -128,6 +129,7 @@ fn test_tick_does_not_auto_spawn_private_buildings_from_zones() {
         &mut 0.0,
         &mut network,
         &mut graph,
+        1,
     );
 
     assert_eq!(
@@ -202,6 +204,7 @@ fn repair_road_attachments_reprojects_far_stored_edge() {
         cell_y: 0,
         occupancy: 0,
         worker_count: 0,
+        schooled_workers: [0; 2],
         service_funding_override: -1.0,
         asset_id: "test:repair".to_owned(),
         level: 1,
@@ -409,6 +412,7 @@ fn test_allocator_tick_does_not_place_founding_buildings() {
         &mut 0.0,
         &mut network,
         &mut graph,
+        1,
     );
 
     assert_eq!(

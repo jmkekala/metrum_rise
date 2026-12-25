@@ -679,7 +679,7 @@ fn a_household_moving_in_with_its_car_gets_it_at_publication() {
     // (`PARK-35`): the arrival check has nothing left to make.
     let i = c.agents.resolve_agent(handle).unwrap();
     assert_ne!(c.agents.household_id[i], usize::MAX);
-    assert!(!c.households.materialize_arrival_carrier(i, &mut c.agents, &c.allocator));
+    assert!(!c.households.materialize_arrival_carrier(i, &mut c.agents, &c.allocator, c.time.day_index));
     c.step_frame(1.0 / 60.0);
     let adults: Vec<_> = (0..c.agents.len())
         .filter(|&i| c.agents.parking_trip[i].vehicle == car)

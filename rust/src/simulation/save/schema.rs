@@ -7,7 +7,7 @@ use crate::simulation::network::types::{EdgeClass, NodeType, TransitType, Vehicl
 
 /// Current save format version. A save loads only at this format: every format change breaks
 /// older saves, with no load branch for them (`SAVE-14`).
-pub const SAVE_VERSION: i64 = 144;
+pub const SAVE_VERSION: i64 = 145;
 
 /// Sentinel for an absent reference column.
 pub const NONE_REF: i64 = -1;
@@ -458,6 +458,13 @@ CREATE TABLE household_requests(
     household_generation INTEGER NOT NULL,
     PRIMARY KEY(kind, sequence)
 );
+CREATE TABLE household_member_requests(
+    kind INTEGER NOT NULL,
+    sequence INTEGER NOT NULL,
+    agent_slot INTEGER NOT NULL,
+    agent_generation INTEGER NOT NULL,
+    PRIMARY KEY(kind, sequence)
+);
 CREATE TABLE household_queue_state(
     singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
     visit_credit INTEGER NOT NULL,
@@ -488,7 +495,8 @@ CREATE TABLE admission_requests(
     child_count INTEGER NOT NULL,
     adult_count INTEGER NOT NULL,
     elder_count INTEGER NOT NULL,
-    border_node INTEGER NOT NULL
+    border_node INTEGER NOT NULL,
+    adult_schooling INTEGER NOT NULL
 );
 CREATE TABLE building_removal_requests(
     sequence INTEGER PRIMARY KEY,
@@ -728,6 +736,7 @@ CREATE TABLE agents(
     pending_household_size INTEGER NOT NULL DEFAULT 0,
     pending_household_adults INTEGER NOT NULL DEFAULT 0,
     pending_household_elders INTEGER NOT NULL DEFAULT 0,
+    pending_household_schooling INTEGER NOT NULL DEFAULT 0,
     freight_shipment_id INTEGER NOT NULL,
     work_building INTEGER NOT NULL,
     current_building INTEGER NOT NULL,
@@ -776,7 +785,11 @@ CREATE TABLE agents(
     overtake_cooldown_s REAL NOT NULL,
     job_lock_until_day INTEGER NOT NULL,
     consecutive_unpaid_days INTEGER NOT NULL,
-    parking_trip TEXT NOT NULL
+    parking_trip TEXT NOT NULL,
+    birth_day INTEGER NOT NULL,
+    education INTEGER NOT NULL,
+    schooling INTEGER NOT NULL,
+    job_level INTEGER NOT NULL
 );
 CREATE TABLE agent_crossings(
     agent_id INTEGER PRIMARY KEY,

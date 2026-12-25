@@ -388,34 +388,94 @@ fn runtime_tuning_rejects_invalid_home_income_ratios() {
     }
 }
 
-// `ECON-35`: every shipped workplace requires no schooling. This stays until the education
-// track's workforce calendar counts adults by tier: before that a profile above `none` would be
-// built and never staffed, since every searcher is `none`.
+// `ECON-35`: every job of every shipped workplace asks for no schooling. This stays until the
+// workforce calendar and admission count adults by tier: before that a mixed workplace would be
+// built and its schooled jobs found by nobody.
 #[test]
 fn every_shipped_profile_requires_no_education() {
     let catalog = super::load_runtime_economy_catalog().unwrap();
     assert!(!catalog.all_profiles().is_empty());
     for profile in catalog.all_profiles() {
-        assert_eq!(
-            profile.education,
-            super::EducationTier::None,
-            "{}",
-            profile.id
-        );
+        assert_eq!(profile.job_shares, super::SchoolingShares::default(), "{}", profile.id);
+        for workers in [1, 7, profile.worker_capacity] {
+            assert_eq!(profile.jobs_by_level(workers), [workers, 0, 0]);
+            assert_eq!(
+                profile.daily_payroll(workers) as f32,
+                workers as f32 * profile.average_daily_wage()
+            );
+            assert_eq!(profile.mean_daily_wage(workers), profile.average_daily_wage());
+        }
+    }
+}
+
+// The jobs of a crew by level, highest first as the design's table has them: every fraction
+// falls to the lower level.
+#[test]
+fn a_crews_jobs_split_by_level_and_every_fraction_falls_to_the_lower_one() {
+    let split = |higher, secondary, jobs| {
+        let [none, school, degree] = super::SchoolingShares { higher, secondary }.split(jobs);
+        (degree, school, none)
+    };
+    for (name, shares, crew, full, one, two) in [
+        ("electronics plant", (30, 40), 20, (6, 8, 6), (0, 0, 1), (0, 1, 1)),
+        ("steel mill", (10, 40), 12, (1, 5, 6), (0, 0, 1), (0, 1, 1)),
+        ("power plant", (10, 60), 20, (2, 12, 6), (0, 0, 1), (0, 1, 1)),
+        ("water plant", (10, 60), 3, (0, 2, 1), (0, 0, 1), (0, 1, 1)),
+        ("pharmacy", (40, 40), 6, (2, 2, 2), (0, 0, 1), (0, 1, 1)),
+        ("school", (50, 40), 15, (7, 6, 2), (0, 0, 1), (1, 0, 1)),
+        ("university", (60, 30), 52, (31, 15, 6), (0, 0, 1), (1, 0, 1)),
+        ("office", (50, 50), 20, (10, 10, 0), (0, 1, 0), (1, 1, 0)),
+        ("office, an odd crew", (50, 50), 21, (10, 11, 0), (0, 1, 0), (1, 1, 0)),
+    ] {
+        let of = |jobs| split(shares.0, shares.1, jobs);
+        assert_eq!((of(crew), of(1), of(2)), (full, one, two), "{name}");
+    }
+    assert_eq!((split(30, 40, 3), split(30, 40, 4)), ((0, 2, 1), (1, 1, 2)));
+    // More jobs never take one of a level or above away, so a crew that fits keeps fitting.
+    for higher in 0..=100_u8 {
+        for secondary in 0..=100 - higher {
+            let mut before = [0; 3];
+            for jobs in 0..60 {
+                let now = super::SchoolingShares { higher, secondary }.split(jobs);
+                assert_eq!(now.iter().sum::<u32>(), jobs);
+                assert!(now[2] >= before[2] && now[2] + now[1] >= before[2] + before[1]);
+                assert!(now[0] >= before[0], "{higher}/{secondary} of {jobs}");
+                before = now;
+            }
+        }
     }
 }
 
 #[test]
-fn an_unknown_education_tier_fails_the_catalog_load() {
+fn a_job_levels_wage_is_its_factor_of_the_average_and_bad_shares_fail_the_load() {
     let authored = include_str!("../../../../../economy/profiles.toml");
     let grocery = "id = \"grocery_basic\"\n";
     assert_eq!(authored.matches(grocery).count(), 1);
-    let Err(error) = super::compile_test_catalog(
-        &authored.replace(grocery, &format!("{grocery}education = \"phd\"\n")),
-    ) else {
-        panic!("an unknown education tier must fail the load");
+    let with = |shares: &str| {
+        super::compile_test_catalog(
+            &authored.replace(grocery, &format!("{grocery}job_shares = {shares}\n")),
+        )
     };
-    assert!(error.contains("phd"), "{error}");
+    let mixed = with("{ higher = 40, secondary = 40 }").unwrap();
+    let store = mixed.profile_for_id("grocery_basic").unwrap();
+    let base = store.average_daily_wage();
+    assert_eq!(
+        super::EducationTier::ALL.map(|level| store.daily_wage(level)),
+        [base, base * 1.3, base * 2.0]
+    );
+    let payroll = 2.0 * f64::from(base) * (1.0 + 1.3 + 2.0);
+    assert!((store.daily_payroll(6) - payroll).abs() < 0.001);
+    for (shares, problem) in [
+        ("{ higher = 60, secondary = 41 }", "at most 100"),
+        ("{ phd = 10 }", "phd"),
+    ] {
+        let error = with(shares).expect_err("bad shares must fail the load");
+        assert!(error.contains(problem), "{error}");
+    }
+    let factor = "secondary_wage_factor = 1.3";
+    assert_eq!(authored.matches(factor).count(), 1);
+    let error = super::compile_test_catalog(&authored.replace(factor, "secondary_wage_factor = 2.1"));
+    assert!(error.err().unwrap().contains("wage factor"));
 }
 
 // `ECON-41`: a service input on a business compiles out of `inputs` into `service_inputs`,

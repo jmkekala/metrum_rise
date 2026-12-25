@@ -5,9 +5,11 @@
 use crate::simulation::zoning::ZoningProfileRegistry;
 use super::super::supply::ProjectSupply;
 use super::super::types::DemandUse;
+use super::super::workforce::added_crew;
 use super::*;
 use crate::simulation::core::handles::Handle;
 use crate::simulation::economy::demand::{DemandBuildingActionPlan, DemandLevelChangeAction};
+use crate::simulation::economy::definitions::TierCounts;
 use crate::simulation::economy::households::output_area_scale_for_building;
 use crate::simulation::terrain::TerrainSystem;
 use std::sync::Arc;
@@ -69,7 +71,7 @@ struct LevelChangeGuard<'a> {
 enum LevelChangePermit {
     Unchecked,
     Business {
-        workers: u32,
+        workers: TierCounts,
         previous: u16,
         area: f32,
         target: u16,
@@ -160,9 +162,12 @@ impl DemandLevelChangeGuard for LevelChangeGuard<'_> {
             supply.reject();
             return None;
         }
-        let workers = supply
-            .supported_workers(market.candidate_workers(target))
-            .saturating_sub(reserved);
+        let workers = added_crew(
+            previous,
+            reserved,
+            target,
+            supply.supported_workers(market.candidate_workers(target)),
+        );
         if !execution.workforce.can_claim_ready(workers) {
             supply.reject();
             return None;

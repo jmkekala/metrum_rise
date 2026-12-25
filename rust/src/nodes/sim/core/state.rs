@@ -1733,6 +1733,7 @@ impl SimCore {
             .roadbed
             .compile_dirty(&self.region_graph);
         self.refresh_demand_construction_queue(day_index, minute_of_day);
+        self.households.recount_pending_schooling(&self.agents);
         self.demand.prepare_planning_setup(
             slot,
             setup_at,
@@ -1785,6 +1786,7 @@ impl SimCore {
         self.demand
             .set_admission_candidate_hour(day_index, minute_of_day);
         self.refresh_demand_construction_queue(day_index, minute_of_day);
+        self.households.recount_pending_schooling(&self.agents);
         let prepare_ms = timing.map_or(0.0, |start| start.elapsed().as_secs_f64() * 1000.0);
         let planned = self.demand.run_planning_slot(
             slot,

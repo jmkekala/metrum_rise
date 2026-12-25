@@ -1060,7 +1060,8 @@ with format 138. The notes below are history.
   serves both oldest first, merged by (queue slot, household), a household's rehousing before
   its review of the same slot. Reviews read the live vacancy lists: the admission order keeps
   its rehousing homes per level and 512 m chunk (`by_level_chunk`), and a review's nearest
-  affordable home is a ring search over that level's chunks. Exits are served by the
+  affordable home is a ring search over that level's chunks. What the two leave of a slot's 64
+  serves grown children moving out ([ages](economy.md#ages-econ-69), `ECON-69`). Exits are served by the
   `departures` queue (part 3).
 - **Restock** (quota 64): after its hour a household queues its restock when the hourly pass's
   test (`restock_due`) holds for the hour of its phase and a member is free to shop, at home or
@@ -1179,6 +1180,8 @@ hour's actions slot (slot 56, in minute 3) decided on the census published at sl
   claims, so the queue adds no second one. A removal finds the household's members from its
   maintained member list instead of scanning every agent (O(members) plus the existing
   parallel O(agents) household remap).
+  The `deaths` queue is served right after it, two residents a slot, each once it is idle
+  ([ages](economy.md#ages-econ-69), `ECON-69`).
 - **`admissions`** (one per whole credit): the actions slot (slot 56) still decides the hour's
   admissions against the workforce calendar and claims each admitted family's home; the queue
   creates the households and their arrival carriers. The decided households wait in order (home

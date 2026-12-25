@@ -107,8 +107,8 @@ impl HouseholdSystem {
         self.remove_households(&mut ids, agents, allocator)
     }
 
-    /// Logs and resets the hour's departure and admission queue service, at the hour's last
-    /// slot (`SIM-02-J`).
+    /// Logs and resets the hour's departure, admission and death queue service, at the hour's
+    /// last slot (`SIM-02-J`), with the deaths then waiting (`ECON-69`).
     pub(crate) fn close_departure_and_admission_hour(&mut self) {
         for (name, stats) in [
             (
@@ -123,6 +123,15 @@ impl HouseholdSystem {
             if stats.taken > 0 {
                 debug_log!(crate::debug::Channel::EconomyPhases, "{} {}", name, stats);
             }
+        }
+        let deaths = std::mem::take(&mut self.death_stats);
+        if deaths.taken > 0 || !self.deaths.is_empty() {
+            debug_log!(
+                crate::debug::Channel::EconomyPhases,
+                "death_requests_hour {} waiting={}",
+                deaths,
+                self.deaths.len()
+            );
         }
     }
 
@@ -190,8 +199,8 @@ impl HouseholdSystem {
         self.remove_households(&mut ids, agents, allocator)
     }
 
-    /// Removes households `ids` with their members and releases their homes; returns how many
-    /// left. The ids are sorted descending first, so swap-removal cannot move one still to
+    /// Removes households `ids` with their members, the day's departures, and releases their
+    /// homes; returns how many households left. The ids are sorted descending first, so swap-removal cannot move one still to
     /// remove. O(members log members + removed households) plus the parallel O(agents)
     /// household remap.
     pub(crate) fn remove_households(
@@ -218,6 +227,8 @@ impl HouseholdSystem {
             agent_indices.extend(agents.household_members(household_id));
         }
         agent_indices.sort_unstable_by(|a, b| b.cmp(a));
+        // A household whose last member died has none left to depart.
+        self.day_totals.departed += agent_indices.len() as u32;
         for agent_idx in agent_indices.iter().copied() {
             agents.kill_agent(agent_idx, allocator);
         }

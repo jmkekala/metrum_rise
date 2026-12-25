@@ -18,7 +18,7 @@ use crate::simulation::core::time::TimeSystem;
 use crate::simulation::core::weather::WeatherScenario;
 use crate::simulation::economy::agents::AgentSystem;
 use crate::simulation::economy::agents::{
-    ACCESS_PLAN_VALID, AGE_ADULT, MODE_CAR, MODE_WALK, TRANSIT_NETWORK,
+    ACCESS_PLAN_VALID, AGE_ADULT, MODE_CAR, MODE_WALK, NO_BIRTH_DAY, TRANSIT_NETWORK,
 };
 use crate::simulation::economy::definitions::load_runtime_economy_catalog;
 use crate::simulation::economy::demand::{DemandSpawnAction, DemandSystem};
@@ -250,6 +250,7 @@ fn snapshot_test_building(
         cell_y: 0,
         occupancy: 2,
         worker_count: 0,
+        schooled_workers: [0; 2],
         service_funding_override: 0.65,
         asset_id: residential_asset,
         level: 1,
@@ -630,6 +631,7 @@ fn sqlite_round_trip_preserves_authoritative_state() {
         child_count: 0,
         adult_count: 2,
         employed_adults: 1,
+        unemployed_schooled: [0; 2],
         gross_daily_wages: 137.125,
         shopping_has_car: true,
         elder_count: 0,
@@ -667,6 +669,10 @@ fn sqlite_round_trip_preserves_authoritative_state() {
     households.day_totals.unemployment_benefits = 3.25;
     households.day_totals.utility_providers = [0, 1, 2];
     households.last_day_totals.private_payroll = 7.5;
+    // The six counts of lives the population page shows for yesterday (`ECON-69`).
+    let lives = &mut households.last_day_totals;
+    (lives.born, lives.died, lives.arrived) = (1, 2, 3);
+    (lives.departed, lives.came_of_age, lives.retired) = (4, 5, 6);
     households.last_day_totals.utility_local_revenue = [0.0, 1.5, 0.75];
     households.coal_inventory_kg = 11.0;
     // The hour in progress spans a save bit for bit (`SIM-02-I`).
@@ -751,6 +757,8 @@ fn sqlite_round_trip_preserves_authoritative_state() {
     households.job_board = JobBoardRoll::restore(job_board.clone()).unwrap();
     households.job_requests.push(37, Handle::from_parts(0, 0));
     households.exits.push_back(first_household);
+    households.deaths.push_back(Handle::from_parts(1, 0));
+    households.move_outs.extend([Handle::from_parts(1, 0), Handle::from_parts(0, 0)]);
     let mut logistics = ShipmentSystem::new();
     let catalog = load_runtime_economy_catalog().expect("runtime economy catalog");
     let household_supplies = catalog
@@ -829,9 +837,14 @@ fn sqlite_round_trip_preserves_authoritative_state() {
             home_building: 0,
             household_id: 0,
             age_group: AGE_ADULT,
+            birth_day: -29,
+            education: 1,
+            schooling: 2,
+            job_level: 3,
             pending_household_size: 0,
             pending_household_adults: 0,
             pending_household_elders: 0,
+            pending_household_schooling: 0,
             freight_shipment_id: u64::MAX,
             work_building: usize::MAX,
             current_building: usize::MAX,
@@ -881,9 +894,14 @@ fn sqlite_round_trip_preserves_authoritative_state() {
             home_building: 0,
             household_id: 0,
             age_group: AGE_ADULT,
+            birth_day: NO_BIRTH_DAY,
+            education: 0,
+            schooling: 0,
+            job_level: 0,
             pending_household_size: 0,
             pending_household_adults: 0,
             pending_household_elders: 0,
+            pending_household_schooling: 0,
             freight_shipment_id: u64::MAX,
             work_building: usize::MAX,
             current_building: usize::MAX,
@@ -1170,6 +1188,9 @@ fn sqlite_round_trip_preserves_authoritative_state() {
             serde_json::to_string(saved).unwrap()
         );
     }
+    let lives = &loaded.households.last_day_totals;
+    assert_eq!((lives.born, lives.died, lives.arrived), (1, 2, 3));
+    assert_eq!((lives.departed, lives.came_of_age, lives.retired), (4, 5, 6));
     assert_eq!(loaded.households.coal_inventory_kg, 11.0);
     let (saved_hour, loaded_hour) = (
         &households.electricity_hour,
@@ -1278,6 +1299,8 @@ fn sqlite_round_trip_preserves_authoritative_state() {
     assert_eq!(loaded.households.job_board.saved(), job_board);
     assert_eq!(loaded.households.job_requests, households.job_requests);
     assert_eq!(loaded.households.exits, [first_household]);
+    assert_eq!(loaded.households.deaths, households.deaths);
+    assert_eq!(loaded.households.move_outs, households.move_outs);
     assert_eq!(
         (
             loaded.allocator.city_input_day.total,
@@ -1627,6 +1650,10 @@ fn sqlite_round_trip_preserves_authoritative_state() {
     assert_eq!(loaded.agents.len(), 2);
     assert_eq!(loaded.agents.age_group[0], AGE_ADULT);
     assert_eq!(loaded.agents.age_group[1], AGE_ADULT);
+    assert_eq!(loaded.agents.birth_day[..], [-29, NO_BIRTH_DAY]);
+    assert_eq!(loaded.agents.education[..], [1, 0]);
+    assert_eq!(loaded.agents.schooling[..], [2, 0]);
+    assert_eq!(loaded.agents.job_level[..], [3, 0]);
     assert_eq!(loaded.agents.current_path[0], vec![0, 1]);
     assert_eq!(loaded.agents.transit[1], TRANSIT_NETWORK);
     assert_eq!(loaded.agents.current_lane_id[1], usize::MAX);
@@ -1849,6 +1876,7 @@ fn a_building_on_a_retired_zoning_lot_is_refused_by_name() {
         cell_y: 0,
         occupancy: 0,
         worker_count: 0,
+        schooled_workers: [0; 2],
         service_funding_override: -1.0,
         asset_id: residential_asset,
         level: 1,
@@ -2765,7 +2793,7 @@ fn footpath_widths_round_trip_in_the_current_format() {
     conn.execute_batch(SCHEMA).unwrap();
     let maps = build_snapshot_maps(&graph, &BuildingAllocator::new()).unwrap();
     let tx = conn.transaction().unwrap();
-    assert_eq!(SAVE_VERSION, 144);
+    assert_eq!(SAVE_VERSION, 145);
     tx.execute(
         "INSERT INTO save_meta VALUES (?1, 0, 'test')",
         [SAVE_VERSION],

@@ -182,6 +182,7 @@ fn the_input_copy_follows_building_and_household_removals() {
             &mut core.households,
             &mut core.logistics,
             &mut core.treasury.balance,
+            core.time.day_index,
         ));
     };
     let remove_household = |core: &mut SimCore, index: usize| {
@@ -1062,6 +1063,7 @@ fn the_claimer_follows_a_building_remap_and_is_cleared_on_removal() {
         &mut core.households,
         &mut core.logistics,
         &mut core.treasury.balance,
+        core.time.day_index,
     ));
     assert_eq!(core.households.households.len(), households);
     for household in &core.households.households {

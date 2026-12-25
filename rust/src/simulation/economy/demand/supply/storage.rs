@@ -130,7 +130,7 @@ impl SiteSupply<'_> {
             },
             |_, _| 0.0,
         );
-        self.customer_quote.revenue > gate.total() + f64::from(profile.average_daily_wage())
+        self.customer_quote.revenue > gate.total() + profile.daily_payroll(1)
     }
 
     fn retry_project(

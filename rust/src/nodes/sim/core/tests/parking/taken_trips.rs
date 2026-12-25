@@ -635,3 +635,48 @@ fn a_road_edit_under_a_pull_in_ends_it_in_its_bay() {
 
 mod cut_off;
 mod moved;
+mod moving_out;
+
+// `ECON-69`: a worker who turns 65 inside its workplace loses the job there and then, drives
+// home and gives the car back. Its death waits while it is out and comes once it stands idle at
+// home, and the household it was the last of leaves with the car.
+#[test]
+fn a_worker_who_retires_at_work_drives_home_and_dies_there() {
+    use crate::simulation::economy::agents::{AGE_ELDER, ages::death_age};
+    let mut t = Commute::new();
+    t.on_the_road();
+    let (home, work, agent) = (t.home, t.work, t.agent);
+    t.inside(work);
+    let day = 200;
+    let catalog =
+        crate::simulation::economy::definitions::load_runtime_economy_catalog().unwrap();
+    let age = |c: &mut SimCore, years: i32| {
+        c.agents.agents.birth_day[agent] = day as i32 - years;
+        let grown =
+            c.households.age_resident(agent, day, &mut c.agents, &mut c.allocator, &catalog);
+        assert!(!grown);
+    };
+    age(&mut t.c, 64);
+    assert_eq!(t.c.agents.work_building[agent], work);
+    age(&mut t.c, 65);
+    assert_eq!(t.c.agents.work_building[agent], usize::MAX);
+    assert_eq!(t.c.agents.age_group[agent], AGE_ELDER);
+    let household = &t.c.households.households[t.c.agents.household_id[agent]];
+    assert_eq!((household.elder_count, household.employed_adults), (1, 0));
+    let end = death_age(t.c.agents.schedule_seed[agent]);
+    age(&mut t.c, end);
+    t.c.serve_death_queue(2);
+    assert_eq!(t.c.households.deaths.len(), 1, "it is not home");
+    t.tick_until("set off home", |c, i| c.agents.transit[i] != TRANSIT_IN_BUILDING);
+    t.c.serve_death_queue(2);
+    assert_eq!(t.c.households.deaths.len(), 1, "it is on its way");
+    t.inside(home);
+    let car = t.car();
+    assert_eq!(t.c.parking.borrowed_by(car), None, "it gave the car back");
+    t.c.serve_death_queue(2);
+    assert!(t.c.households.deaths.is_empty());
+    assert_eq!((t.c.agents.len(), t.c.households.households.len()), (0, 0));
+    assert_eq!(t.c.allocator.buildings[home].occupancy, 0, "its home is free");
+    t.c.publish_parking_households();
+    assert_eq!(t.c.parking.vehicle_place(car), None, "its car is gone");
+}

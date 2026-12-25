@@ -1945,7 +1945,7 @@ fn profitable_local_staffing_survives_an_unprofitable_full_export_plan() {
     let mut households = HouseholdSystem::new();
     households
         .households
-        .push(make_household(2, 100, 30.0, 30.0));
+        .push(make_household(2, 100, 3.0, 30.0));
     let mut logistics = ShipmentSystem::new();
     let mut census = |households: &mut HouseholdSystem| {
         households.job_funding.refresh(
@@ -1971,7 +1971,7 @@ fn profitable_local_staffing_survives_an_unprofitable_full_export_plan() {
     assert_eq!(
         census(&mut households),
         0,
-        "with the benefit ended, customer savings and owner capital cannot promise recurring shop payroll"
+        "with the benefit ended, a few days' savings and owner capital cannot promise recurring shop payroll"
     );
     households.households[0].gross_daily_wages = 10_000.0;
     households.households[0].employed_adults = 100;
@@ -2752,7 +2752,11 @@ fn household_counts_and_wages_update_at_its_own_hourly_phase() {
         allocator.set_worker_count(1, allocator.buildings[1].worker_count + 1);
         agents.assign_work_building(member, 1, 0);
     }
-    super::super::membership::assert_worker_counts_match_assignments(&agents, &allocator);
+    super::super::membership::assert_worker_counts_match_assignments(
+        &agents,
+        &allocator,
+        &HouseholdSystem::new(),
+    );
     households
         .handles
         .register_appended(households.households.len());
@@ -2777,7 +2781,7 @@ fn household_counts_and_wages_update_at_its_own_hourly_phase() {
 }
 
 #[test]
-fn consumer_market_uses_each_familys_income_instead_of_wallet_balance() {
+fn consumer_market_uses_each_familys_own_income_and_savings() {
     let catalog = load_runtime_economy_catalog().unwrap();
     let tuning = load_runtime_economy_tuning().unwrap();
     let mut policy = crate::simulation::economy::fiscal::CityFiscalPolicy::default();
@@ -2797,27 +2801,26 @@ fn consumer_market_uses_each_familys_income_instead_of_wallet_balance() {
     ];
     families[0].gross_daily_wages = 100_000.0;
     families[0].employed_adults = 1;
-    families[1].budget = 1_000_000.0;
     let buyers = |families: &[Household],
                   policy: &crate::simulation::economy::fiscal::CityFiscalPolicy| {
         affordable_consumer_residents(families, &allocator, &catalog, &tuning, policy, 100_000.0)[0]
     };
-    // ECON-25: the second family's unemployment benefit funds part of its basket, its savings
-    // none of it.
+    // ECON-25: the second family's unemployment benefit funds part of its basket.
     let benefit = buyers(&families, &policy);
     assert!(
         benefit > 1.0 && benefit < 2.0,
         "one rich family cannot finance another's purchases; the benefit pays part: {benefit}"
     );
-    families[1].budget = 0.0;
-    assert_eq!(buyers(&families, &policy), benefit, "savings are finite");
-    families[1].budget = 1_000_000.0;
-    families[0].budget = 0.0;
+    families[0].budget = 1_000_000.0;
     assert_eq!(
         buyers(&families, &policy),
         benefit,
-        "paying a bill cannot erase recurring wages"
+        "one family's savings cannot finance another's purchases"
     );
+    families[0].budget = 0.0;
+    families[1].budget = 1_000_000.0;
+    assert_eq!(buyers(&families, &policy), 2.0, "its own savings pay the rest");
+    families[1].budget = 0.0;
     families[1].gross_daily_wages = 30.0;
     families[1].employed_adults = 1;
     let partial = buyers(&families, &policy);
@@ -2857,7 +2860,7 @@ fn consumer_market_reserves_transfers_once_and_counts_the_unemployment_benefit()
     assert_eq!(buyers(&[pensioner.clone(), pensioner.clone()], 100.0), 1.0);
     assert_eq!(buyers(&[pensioner.clone(), pensioner.clone()], 0.0), 0.0);
     // ECON-25: the unemployment benefit the treasury pays is income while it lasts.
-    let mut unemployed = make_household(0, 1, 100.0, 0.0);
+    let mut unemployed = make_household(0, 1, 3.0, 0.0);
     assert_eq!(buyers(std::slice::from_ref(&unemployed), 100.0), 1.0);
     assert_eq!(
         buyers(&[unemployed.clone(), pensioner.clone()], 100.0),
@@ -2868,7 +2871,7 @@ fn consumer_market_reserves_transfers_once_and_counts_the_unemployment_benefit()
     assert_eq!(
         buyers(std::slice::from_ref(&unemployed), 100.0),
         0.0,
-        "an ended benefit funds nothing, and savings stay out"
+        "an ended benefit funds nothing, and its cash does not last a week"
     );
     assert_eq!(
         buyers(&[unemployed, pensioner], 100.0),
@@ -2959,7 +2962,7 @@ fn a_jobless_adults_census_budget_is_the_benefit_paid_less_its_bills() {
         );
         out
     };
-    let jobless = make_household(0, 1, 1_000.0, 0.0);
+    let jobless = make_household(0, 1, 0.0, 0.0);
     let mut worker = make_household(0, 1, 0.0, 0.0);
     worker.employed_adults = 1;
     worker.gross_daily_wages = 1_000.0;
@@ -2977,6 +2980,109 @@ fn a_jobless_adults_census_budget_is_the_benefit_paid_less_its_bills() {
     let mut ended = jobless.clone();
     ended.unemployment_days_elapsed = policy.unemployment_max_days;
     assert_eq!(budgets(&[ended, jobless], 100.0), vec![0.0, paid]);
+}
+
+// ECON-73: a housed family whose income after bills is short of its members' basket is a whole
+// customer when its cash, as the walk reads it, pays the gap for seven days, the bills its income
+// leaves open included; a coin less and it counts by its income, as every family whose income
+// pays its basket does whatever its cash.
+#[test]
+fn savings_for_a_week_make_a_family_a_whole_customer() {
+    use crate::simulation::economy::customers::ConsumerBudgets;
+    let catalog = load_runtime_economy_catalog().unwrap();
+    let tuning = load_runtime_economy_tuning().unwrap();
+    assert_eq!(tuning.households.customer_savings_days, 7.0);
+    let policy = crate::simulation::economy::fiscal::CityFiscalPolicy::default();
+    let mut allocator = BuildingAllocator::new();
+    let home = register_test_asset(&mut allocator, "test", "saver_home", ZoneClass::Residential);
+    allocator
+        .buildings
+        .push(make_building(0.0, ZoneType::Residential, &home, 0.0));
+    let spending = |family: &Household| {
+        let mut out = f64::NAN;
+        crate::simulation::economy::households::metrics::visit_consumer_budgets_in(
+            std::slice::from_ref(family),
+            0..1,
+            &allocator,
+            &catalog,
+            &tuning,
+            &policy,
+            &mut 100_000.0,
+            |_, _, _, spending| out = spending,
+        );
+        out
+    };
+    let residents = |family: &Household| {
+        let family = std::slice::from_ref(family);
+        affordable_consumer_residents(family, &allocator, &catalog, &tuning, &policy, 1e5)[0]
+    };
+    let basket = crate::simulation::economy::households::metrics::consumer_basket_cost(
+        &catalog,
+        policy.household_vat_rate,
+    )[0];
+    let with_cash = |family: &Household, cash: f32| Household {
+        budget: cash,
+        ..family.clone()
+    };
+    let mut worker = make_household(0, 1, 0.0, 0.0);
+    worker.employed_adults = 1;
+    let paid = |gross: f32| Household {
+        gross_daily_wages: gross,
+        ..worker.clone()
+    };
+    // A wage above the bills shows them: they are what the net wage leaves out of the budget.
+    let net = |gross: f32| {
+        f64::from(gross - crate::simulation::economy::fiscal::tax_amount(gross, policy.income_tax_rate))
+    };
+    let bills = net(1_000.0) - spending(&paid(1_000.0));
+
+    // A wage that pays the basket: the cash changes no bit.
+    let rich = paid(1_000.0);
+    assert_eq!(residents(&rich), 1.0);
+    for cash in [1.0, 100.0, 1e6] {
+        assert_eq!(spending(&with_cash(&rich, cash)).to_bits(), spending(&rich).to_bits());
+    }
+
+    let mut pensioner = make_household(0, 1, 0.0, 0.0);
+    pensioner.adult_count = 0;
+    pensioner.elder_count = 1;
+    let mut ended = make_household(0, 1, 0.0, 0.0);
+    ended.unemployment_days_elapsed = policy.unemployment_max_days;
+    // Income below the bills: the clamped budget is zero, the gap is the basket and the rest of
+    // the bills.
+    let below_bills = paid(5.0);
+    assert!(net(5.0) < bills);
+    for (family, income) in [
+        (&pensioner, f64::from(policy.pension_per_elder_per_day)),
+        (&ended, 0.0),
+        (&below_bills, net(5.0)),
+    ] {
+        let gap = basket + bills - income;
+        let week = 7.0 * gap;
+        let poor = residents(family);
+        assert!((poor - ((income - bills).max(0.0) / basket)).abs() < 1e-6, "{poor}");
+        assert!(poor < 1.0);
+        assert_eq!(residents(&with_cash(family, week as f32 + 0.01)), 1.0);
+        assert_eq!(spending(&with_cash(family, week as f32 + 0.01)), basket);
+        assert_eq!(residents(&with_cash(family, week as f32 - 1.0)), poor, "a coin short");
+    }
+
+    // The census walks the same function: whole customers, no shopping left for a wage to fund,
+    // and every category bought in full at the till's price.
+    let saver = with_cash(&ended, 10_000.0);
+    let mut book = ConsumerBudgets::default();
+    for (family, whole) in [(&saver, 1.0), (&ended, 0.0)] {
+        book.reset(std::slice::from_ref(family), &allocator, &catalog, &tuning, &policy, 1e5);
+        assert_eq!(book.affordable_residents(), whole);
+        assert_eq!(book.unfunded_wageless_residents(), 1.0 - whole);
+        let resource = catalog
+            .resource_runtime_id_for_id("household_supplies")
+            .unwrap();
+        let price = catalog.unit_price_for_resource(resource).unwrap()
+            * (1.0 + policy.household_vat_rate);
+        // The till's f32 price holds the budget to f32 precision, as the stores' shares read it.
+        assert_eq!(book.available(0, resource, price) as f32, whole as f32);
+    }
 }
 
 #[test]
@@ -2997,11 +3103,11 @@ fn consumer_reservations_keep_family_money_quantities_and_exact_rollback_separat
         .push(make_building(0.0, ZoneType::Residential, &home, 0.0));
     let mut families = vec![
         make_household(0, 1, 0.0, 0.0),
-        make_household(0, 1, 100_000.0, 0.0),
+        make_household(0, 1, 3.0, 0.0),
     ];
     families[0].gross_daily_wages = 100.0;
     families[0].employed_adults = 1;
-    // ECON-25: the second family's unemployment benefit has ended; it holds only savings.
+    // ECON-25: the second family's unemployment benefit has ended; its cash is short of a week.
     families[1].unemployment_days_elapsed = policy.unemployment_max_days;
     let resource = catalog
         .resource_runtime_id_for_id("household_supplies")
@@ -3015,7 +3121,7 @@ fn consumer_reservations_keep_family_money_quantities_and_exact_rollback_separat
     assert_eq!(
         customers.available(1, resource, 1.0),
         0.0,
-        "savings and a neighbour's wages cannot promise recurring purchases"
+        "a few days' cash and a neighbour's wages cannot promise recurring purchases"
     );
     assert_eq!(
         customers.available(0, resource, 1.0),
@@ -4306,11 +4412,11 @@ fn a_store_whose_sales_land_on_a_whole_crew_funds_its_refill_worker() {
     );
 }
 
-// `ECON-35`: a synthetic catalog in which the water plant requires secondary schooling. A `none`
-// searcher is offered nothing there and keeps the other options in the same order; a
-// `secondary` searcher, or the shipped catalog, offers every workplace.
+// `ECON-35`: a synthetic catalog in which every job of the water plant asks for secondary
+// schooling. The list of jobs without schooling leaves it out and keeps the other options in the
+// same order; the list of secondary jobs holds it alone, and nothing asks for higher schooling.
 #[test]
-fn a_searcher_below_a_workplaces_education_tier_is_offered_nothing_there() {
+fn each_job_levels_list_holds_the_workplaces_with_a_free_job_of_it() {
     use crate::simulation::economy::definitions::{
         EducationTier, RuntimeEconomyCatalog, compile_test_catalog,
     };
@@ -4318,7 +4424,7 @@ fn a_searcher_below_a_workplaces_education_tier_is_offered_nothing_there() {
     let water = "id = \"water_plant_basic\"\n";
     assert_eq!(authored.matches(water).count(), 1);
     let secondary = compile_test_catalog(
-        &authored.replace(water, &format!("{water}education = \"secondary\"\n")),
+        &authored.replace(water, &format!("{water}job_shares = {{ secondary = 100 }}\n")),
     )
     .unwrap();
     let shipped = load_runtime_economy_catalog().unwrap();
@@ -4330,8 +4436,8 @@ fn a_searcher_below_a_workplaces_education_tier_is_offered_nothing_there() {
         secondary
             .profile_for_id("water_plant_basic")
             .unwrap()
-            .education,
-        EducationTier::Secondary
+            .jobs_by_level(3),
+        [0, 3, 0]
     );
     assert_eq!(
         secondary.profile_by_runtime_id(water_plant).unwrap().id,
@@ -4403,8 +4509,8 @@ fn a_searcher_below_a_workplaces_education_tier_is_offered_nothing_there() {
     assert_eq!(
         options(&secondary, EducationTier::None),
         [1, 3],
-        "a `none` searcher is offered nothing at the secondary workplace, the rest unchanged"
+        "no job without schooling at the secondary workplace, the rest unchanged"
     );
-    assert_eq!(options(&secondary, EducationTier::Secondary), every);
-    assert_eq!(options(&secondary, EducationTier::Higher), every);
+    assert_eq!(options(&secondary, EducationTier::Secondary), [2]);
+    assert!(options(&secondary, EducationTier::Higher).is_empty());
 }

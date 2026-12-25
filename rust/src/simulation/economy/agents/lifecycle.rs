@@ -6,7 +6,7 @@ use super::data::{Agent, AgentSystem};
 use super::determinism::{stable_index, stable_unit_f32};
 use super::{
     ACCESS_FREIGHT_BORDER_DESTINATION, ACTIVITY_WORK, AGE_ADULT, AGE_CHILD, MODE_CAR, MODE_WALK,
-    TRANSIT_ACCESS_EGRESS, TRANSIT_IMMIGRATING, TRANSIT_IN_BUILDING, TRANSIT_NETWORK,
+    NO_BIRTH_DAY, TRANSIT_ACCESS_EGRESS, TRANSIT_IMMIGRATING, TRANSIT_IN_BUILDING, TRANSIT_NETWORK,
     age_group_can_work, is_combination, is_freight_carrier,
 };
 use crate::config::DEFAULT_URBAN_ROAD_SPEED_MS;
@@ -17,6 +17,7 @@ use crate::simulation::economy::agents::tick::{
     BuiltTripPlan, plan_border_arrival, plan_car_trip_between_entrances,
     plan_entrance_to_border_trip,
 };
+use crate::simulation::economy::definitions::EducationTier;
 use crate::simulation::parking::{ParkingSystem, ParkingTrip, ParkingTripPhase, Place, route_budget};
 use crate::simulation::network::TransitNetwork;
 use crate::simulation::network::graph::RegionGraph;
@@ -96,6 +97,7 @@ impl AgentSystem {
         self.agents.pending_household_size[agent_idx] = household_size.max(1);
         self.agents.pending_household_adults[agent_idx] = composition.adult_count;
         self.agents.pending_household_elders[agent_idx] = composition.elder_count;
+        self.agents.pending_household_schooling[agent_idx] = composition.schooling.bits();
         // The carrier waits at the border for its paced departure (`SIM-02-E`).
         self.hold_departure(agent_idx);
         let handle = self.agent_handle(agent_idx);
@@ -467,6 +469,11 @@ impl AgentSystem {
             elder_count,
             child_count: self.agents.pending_household_size[agent_idx]
                 .saturating_sub(adult_count.saturating_add(elder_count)),
+            schooling: super::AdultSchooling::from_bits(
+                self.agents.pending_household_schooling[agent_idx],
+                adult_count,
+            )
+            .unwrap_or_default(),
         }
     }
 
@@ -1140,6 +1147,21 @@ impl AgentSystem {
         index: usize,
         allocator: &mut BuildingAllocator,
     ) -> Option<(usize, usize)> {
+        self.remove_resident(index, allocator, "left the city with its household")
+    }
+
+    /// [`Self::kill_agent`] for a resident at the end of its life (`ECON-69`): an open
+    /// inspection says so. O(1).
+    pub(crate) fn remove_dead_resident(&mut self, index: usize, allocator: &mut BuildingAllocator) {
+        self.remove_resident(index, allocator, "died");
+    }
+
+    fn remove_resident(
+        &mut self,
+        index: usize,
+        allocator: &mut BuildingAllocator,
+        reason: &'static str,
+    ) -> Option<(usize, usize)> {
         if index >= self.agents.len() {
             return None;
         }
@@ -1151,13 +1173,10 @@ impl AgentSystem {
             && work != usize::MAX
             && work < allocator.buildings.len()
         {
-            allocator.set_worker_count(
-                work,
-                allocator.buildings[work].worker_count.saturating_sub(1),
-            );
+            allocator.remove_worker(work, EducationTier::from_u8(self.agents.job_level[index]));
         }
 
-        self.remove_agent_record(index, "left the city with its household")
+        self.remove_agent_record(index, reason)
     }
 
     // `reason` explains the removal when it ends an inspection.
@@ -1192,9 +1211,14 @@ impl AgentSystem {
             home_building: home,
             household_id: usize::MAX,
             age_group: AGE_ADULT,
+            birth_day: NO_BIRTH_DAY,
+            education: 0,
+            schooling: 0,
+            job_level: 0,
             pending_household_size: 0,
             pending_household_adults: 0,
             pending_household_elders: 0,
+            pending_household_schooling: 0,
             freight_shipment_id: u64::MAX,
             work_building: usize::MAX,
             pos_x: init_x,

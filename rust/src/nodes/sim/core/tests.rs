@@ -1052,6 +1052,7 @@ fn add_test_complete_building(core: &mut SimCore, asset_id: String, zone_type: Z
         cell_y: 0,
         occupancy: 0,
         worker_count: 0,
+        schooled_workers: [0; 2],
         service_funding_override: -1.0,
         asset_id,
         level: 1,
@@ -2104,9 +2105,8 @@ fn queued_projects_start_only_at_their_permitted_doors_through_placement_and_rel
             // bring their adults (`DEM-02-C`): on the cells' lots 29 or 30, two factories'
             // workers; on this fixture's parcels 34, three. The permits staff as many factories
             // as those adults fill, as the planner's workforce bound counts a constructing home
-            // (`applicant_places_and_members`, adults by place, summed as `place_workers` sums
-            // them: `applicant_workers`), against the workers a factory needs (its profile's
-            // `worker_capacity`, `BuildingAllocator::worker_capacity_for_asset_with_catalog`).
+            // (`applicant_places`, whose adults `applicant_workers` sums), against the workers a
+            // factory needs (its profile's `worker_capacity`, `BuildingAllocator::worker_capacity_for_asset_with_catalog`).
             for (index, home) in homes.iter().take(4).enumerate() {
                 execute_test_construction(&mut core, home, ZoneType::Residential, index as u16 + 1);
             }
@@ -2456,7 +2456,7 @@ fn a_failed_home_voids_the_business_permits_its_applicants_backed() {
 // An earlier spawn that fails to place shifts no other home's seed.
 #[test]
 fn homes_credit_the_same_families_proposed_queued_and_placed() {
-    use crate::simulation::economy::households::applicant_places_and_members;
+    use crate::simulation::economy::households::applicant_places;
     let (mut core, homes, factories) = construction_execution_two_road_fixture();
     assert!(homes.len() >= 4);
     // Spawn ids run apart from parcel ids, as in a city with earlier spawns.
@@ -2532,14 +2532,15 @@ fn homes_credit_the_same_families_proposed_queued_and_placed() {
             core.allocator.buildings[placed].applicant_seed,
             home.parcel_id.raw()
         );
-        let (places, drawn_members) = applicant_places_and_members(
+        let places = applicant_places(
             core.allocator.flat_size_m2(placed),
             core.allocator.applicant_seed(placed),
             0..core.allocator.registry.household_capacity(&home.asset_id),
+            core.demand.arrival_shares(),
         );
         assert_eq!(
             (workers, members),
-            (places[1] + 2 * places[2], drawn_members),
+            (places.workers.iter().sum::<u32>(), places.members),
             "a placed home draws the families its proposal was counted with"
         );
     }
@@ -2593,6 +2594,28 @@ fn one_factory_at_a_time_opens_with_the_shift_the_town_can_house() {
     execute_test_construction(&mut core, &homes[2], ZoneType::Residential, 6);
     execute_test_construction(&mut core, &factories[1], ZoneType::Industrial, 7);
     assert_eq!(core.allocator.buildings.len(), 5);
+}
+
+// ECON-35: the same home and factory, whose jobs all need higher schooling: it is not built for
+// adults who may not hold them, and is once the home's applicants are schooled.
+#[test]
+fn a_factory_with_higher_jobs_waits_for_adults_who_may_hold_them() {
+    use crate::simulation::economy::definitions::SchoolingShares;
+    let higher = |percent| SchoolingShares { higher: percent, secondary: 0 };
+    for (jobs, arrivals, opens) in
+        [(0, 0, true), (100, 0, false), (100, 100, true), (0, 100, true)]
+    {
+        let (mut core, homes, factories) = construction_execution_two_road_fixture();
+        core.demand.set_schooling_for_test("food_processor_basic", higher(jobs), higher(arrivals));
+        execute_test_construction(&mut core, &homes[0], ZoneType::Residential, 1);
+        queue_test_spawn(&mut core, 3, ZoneType::Industrial, &factories[0]);
+        core.prove_construction_permits_for_test(1, 2);
+        assert_eq!(
+            core.pending_demand_spawns[0].permit.granted().is_some(),
+            opens,
+            "{jobs} % higher jobs, {arrivals} % higher arrivals"
+        );
+    }
 }
 
 #[test]
@@ -3010,6 +3033,7 @@ fn construction_execution_revalidates_after_a_supporting_home_is_bulldozed() {
         &mut core.households,
         &mut core.logistics,
         &mut core.treasury.balance,
+        core.time.day_index,
     ));
     // the frame adopts before each minute event (rule of access, `docs/parcels.md` 19.2)
     core.adopt_book_and_seal_take();

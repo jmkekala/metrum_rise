@@ -1220,6 +1220,7 @@ fn an_arrival_whose_home_goes_with_no_vacancy_waits_unhoused_then_is_housed_or_m
                 adult_count: 2,
                 elder_count: 0,
                 child_count: 1,
+                ..Default::default()
             },
             0,
             5.0,
@@ -1232,6 +1233,7 @@ fn an_arrival_whose_home_goes_with_no_vacancy_waits_unhoused_then_is_housed_or_m
             &mut households,
             &mut ShipmentSystem::new(),
             &mut 0.0,
+            1,
         ));
         assert!(allocator.buildings.is_empty(), "no home is left");
         assert_eq!(households.households.len(), 1);

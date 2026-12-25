@@ -395,6 +395,7 @@ fn build_access_shared() -> AccessSharedSetup {
             cell_y: 0,
             occupancy: 0,
             worker_count: 0,
+            schooled_workers: [0; 2],
             paid_workers_in_window: 0,
             funded_job_capacity: 0,
             unpaid_cash_wages_in_window: 0,
@@ -459,6 +460,10 @@ fn build_access_shared() -> AccessSharedSetup {
 fn make_access_egress_agent(shared: &AccessSharedSetup) -> Agent {
     Agent {
         age_group: AGE_ADULT,
+        birth_day: i32::MIN,
+        education: 0,
+        schooling: 0,
+        job_level: 0,
         freight_shipment_id: u64::MAX,
         freight_target_border_node: u32::MAX,
         network_replan_failures: 0,
@@ -467,6 +472,7 @@ fn make_access_egress_agent(shared: &AccessSharedSetup) -> Agent {
         pending_household_size: 0,
         pending_household_adults: 0,
         pending_household_elders: 0,
+        pending_household_schooling: 0,
         work_building: usize::MAX,
         pos_x: shared.door_pos.x,
         pos_y: shared.door_pos.y,
@@ -526,6 +532,10 @@ fn make_access_egress_agent(shared: &AccessSharedSetup) -> Agent {
 fn make_access_ingress_agent(shared: &AccessSharedSetup) -> Agent {
     Agent {
         age_group: AGE_ADULT,
+        birth_day: i32::MIN,
+        education: 0,
+        schooling: 0,
+        job_level: 0,
         freight_shipment_id: u64::MAX,
         freight_target_border_node: u32::MAX,
         network_replan_failures: 0,
@@ -534,6 +544,7 @@ fn make_access_ingress_agent(shared: &AccessSharedSetup) -> Agent {
         pending_household_size: 0,
         pending_household_adults: 0,
         pending_household_elders: 0,
+        pending_household_schooling: 0,
         work_building: usize::MAX,
         pos_x: shared.lane_point.x,
         pos_y: shared.lane_point.y,
@@ -611,6 +622,7 @@ fn build_access_state(shared: &AccessSharedSetup, count: usize, phase: u8) -> Ac
         &mut 0.0,
         &mut transit,
         &mut graph,
+        1,
     );
 
     let mut agents = AgentSystem::new();
@@ -634,6 +646,10 @@ fn build_access_state(shared: &AccessSharedSetup, count: usize, phase: u8) -> Ac
 fn make_idle_agent(shared: &SharedSetup) -> Agent {
     Agent {
         age_group: AGE_ADULT,
+        birth_day: i32::MIN,
+        education: 0,
+        schooling: 0,
+        job_level: 0,
         freight_shipment_id: u64::MAX,
         freight_target_border_node: u32::MAX,
         network_replan_failures: 0,
@@ -642,6 +658,7 @@ fn make_idle_agent(shared: &SharedSetup) -> Agent {
         pending_household_size: 0,
         pending_household_adults: 0,
         pending_household_elders: 0,
+        pending_household_schooling: 0,
         work_building: usize::MAX,
         pos_x: 0.0,
         pos_y: 0.0,
@@ -705,6 +722,10 @@ fn make_idle_agent(shared: &SharedSetup) -> Agent {
 fn make_on_road_agent(shared: &SharedSetup, route: Vec<u32>, progression: f32) -> Agent {
     Agent {
         age_group: AGE_ADULT,
+        birth_day: i32::MIN,
+        education: 0,
+        schooling: 0,
+        job_level: 0,
         freight_shipment_id: u64::MAX,
         freight_target_border_node: u32::MAX,
         network_replan_failures: 0,
@@ -713,6 +734,7 @@ fn make_on_road_agent(shared: &SharedSetup, route: Vec<u32>, progression: f32) -
         pending_household_size: 0,
         pending_household_adults: 0,
         pending_household_elders: 0,
+        pending_household_schooling: 0,
         work_building: usize::MAX,
         pos_x: 0.0,
         pos_y: 0.0,

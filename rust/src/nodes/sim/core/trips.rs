@@ -26,7 +26,8 @@ use super::state::SimCore;
 use crate::simulation::buildings::allocator::BuildingAllocator;
 use crate::simulation::core::handles::Handle;
 use crate::simulation::core::scheduler::{
-    SLOTS_PER_HOUR, SLOTS_PER_MINUTE, TRIP_CHECK_SLOTS, paced_slot, spread_slot,
+    SLOTS_PER_HOUR, SLOTS_PER_MINUTE, TRIP_CHECK_SLOTS, day_of_slot, paced_slot,
+    spread_slot,
 };
 use crate::simulation::economy::agents::{AgentHandle, TRANSIT_IN_BUILDING};
 use crate::simulation::economy::fiscal::FiscalRevenue;
@@ -264,6 +265,7 @@ impl SimCore {
                 agent_idx,
                 &mut self.agents,
                 &self.allocator,
+                self.time.day_index,
                 |member| {
                     parking
                         .car_exit_point(trip.destination, member, crate::config::LEFT_HAND_DRIVE, false)
@@ -311,6 +313,7 @@ impl SimCore {
             &mut self.agents,
             allocator,
             walk,
+            self.time.day_index,
             |member| {
                 let [x, z] = if trip.destination.is_none() {
                     let local = doors::exit_point(&doors::CAR_DOORS, member, drive_side, true)?;
@@ -667,6 +670,7 @@ impl SimCore {
                     agent_idx,
                     &mut self.agents,
                     &self.allocator,
+                    day_of_slot(slot),
                 );
             }
         }

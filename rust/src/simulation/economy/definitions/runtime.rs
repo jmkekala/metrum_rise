@@ -24,6 +24,8 @@ pub(crate) struct RuntimeEconomyTuning {
     pub construction: ConstructionRuntimeTuning,
     /// City revenue policy applied to wages, consumption, freight purchases, and new buildings.
     pub fiscal: FiscalRuntimeTuning,
+    /// Pay by job level and the arrivals' schooling.
+    pub education: EducationRuntimeTuning,
     /// Multiplier applied to the local resource price when the OWA supplies an import.
     /// Values above 1.0 make OWA imports more expensive than local sourcing, giving local
     /// producers a cost advantage once they are operational. Must be >= 1.0; values below
@@ -194,6 +196,9 @@ pub(crate) struct HouseholdRuntimeTuning {
     pub household_starting_budget_floor: f32,
     /// Combined daily water/sewage charge per resident; electricity is metered separately.
     pub water_sewage_cost_per_member_per_day: f32,
+    /// Days a household's cash must pay the part of its basket and bills its recurring income
+    /// leaves open for the stores' census to count the household as whole customers (`ECON-73`).
+    pub customer_savings_days: f32,
     /// Minimum reserve-days required to move into each residential level.
     pub residential_move_in_min_reserve_days_by_level: Vec<f32>,
     /// Minimum recurring net income required to move into each residential level, as a multiple
@@ -241,21 +246,102 @@ pub(crate) enum QuantityUnit {
     Service,
 }
 
-/// Schooling a workplace requires of its workers (`ECON-35`); ordered, so a searcher of a tier
-/// qualifies for every job at or below it.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+/// A person's schooling and the level of a job (`ECON-35`); ordered, so a person of a tier may
+/// hold every job at or below it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 #[repr(u8)]
 pub(crate) enum EducationTier {
-    /// No requirement; every shipped profile and, until the education track, every searcher.
+    /// No schooling, or a job that asks for none.
     #[default]
-    #[serde(rename = "none")]
     None = 0,
     /// Secondary schooling.
-    #[serde(rename = "secondary")]
     Secondary = 1,
     /// Higher education.
-    #[serde(rename = "higher")]
     Higher = 2,
+}
+
+/// Job levels and schooling tiers.
+pub(crate) const EDUCATION_TIERS: usize = 3;
+
+impl EducationTier {
+    /// Every tier, lowest first; a tier's place is its number.
+    pub(crate) const ALL: [Self; EDUCATION_TIERS] = [Self::None, Self::Secondary, Self::Higher];
+
+    /// The tier an agent column holds; a number above the highest is the highest.
+    pub(crate) fn from_u8(value: u8) -> Self {
+        Self::ALL[usize::from(value).min(EDUCATION_TIERS - 1)]
+    }
+}
+
+/// Jobs by level or people by schooling, lowest first.
+pub(crate) type TierCounts = [u32; EDUCATION_TIERS];
+
+/// `total` by tier, of which `schooled` are secondary and higher ones. O(1).
+pub(crate) fn by_tier(total: u32, schooled: [u32; 2]) -> TierCounts {
+    let [secondary, higher] = schooled;
+    [total.saturating_sub(secondary.saturating_add(higher)), secondary, higher]
+}
+
+/// Fills `jobs` with `people`, the highest schooling first, each person taking the highest open
+/// job it may hold: those left over at a level fall to the one below. Returns the jobs filled;
+/// `jobs` keeps the rest. As a person may hold every job at or below its schooling, no other
+/// order fills more. O(1).
+pub(crate) fn fill_jobs(jobs: &mut TierCounts, people: TierCounts) -> TierCounts {
+    let mut filled = [0; EDUCATION_TIERS];
+    let mut free = 0_u32;
+    for level in (0..EDUCATION_TIERS).rev() {
+        free = free.saturating_add(people[level]);
+        filled[level] = free.min(jobs[level]);
+        jobs[level] -= filled[level];
+        free -= filled[level];
+    }
+    filled
+}
+
+/// Whole percents of a number of jobs or people with higher and with secondary schooling; the
+/// rest has none.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub(crate) struct SchoolingShares {
+    /// Percent with higher schooling.
+    pub higher: u8,
+    /// Percent with secondary schooling.
+    pub secondary: u8,
+}
+
+impl SchoolingShares {
+    /// Whether both shares fit in the whole.
+    pub(crate) fn is_valid(self) -> bool {
+        u32::from(self.higher) + u32::from(self.secondary) <= 100
+    }
+
+    /// Percent who may hold a job of each level, lowest first: those of its schooling or above.
+    pub(crate) fn may_hold(self) -> TierCounts {
+        [100, u32::from(self.higher) + u32::from(self.secondary), u32::from(self.higher)]
+    }
+
+    /// `jobs` jobs by level, lowest first: every fraction falls to the lower level, so a crew of
+    /// one has the lowest level the shares name. The jobs of a level or above never fall when
+    /// `jobs` rises. O(1).
+    pub(crate) fn split(self, jobs: u32) -> [u32; EDUCATION_TIERS] {
+        let part = |percent: u32| (u64::from(jobs) * u64::from(percent) / 100) as u32;
+        let higher = part(u32::from(self.higher));
+        let schooled = part(u32::from(self.higher) + u32::from(self.secondary));
+        [jobs - schooled, schooled - higher, higher]
+    }
+}
+
+/// Schooling's part in pay and in who arrives (`ECON-35`).
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct EducationRuntimeTuning {
+    /// Pay of a secondary-level job, as a multiple of the profile's average wage; at least 1.
+    pub secondary_wage_factor: f32,
+    /// Pay of a higher-level job, as a multiple of the profile's average wage; at least the
+    /// secondary one's, so that a higher level always pays more in one workplace.
+    pub higher_wage_factor: f32,
+    /// Schooling of the adults who arrive from the border.
+    pub arrivals: SchoolingShares,
 }
 
 impl QuantityUnit {
@@ -376,8 +462,10 @@ pub(crate) struct EconomyProfileRuntime {
     pub wage_min_currency_per_day: f32,
     /// Fixed maximum daily wage offered by this profile.
     pub wage_max_currency_per_day: f32,
-    /// Schooling every job of this profile requires; a searcher below it is not offered them.
-    pub education: EducationTier,
+    /// How many of its jobs ask for higher and for secondary schooling ([`Self::jobs_by_level`]).
+    pub job_shares: SchoolingShares,
+    /// Pay of each job level, lowest first, as a multiple of [`Self::average_daily_wage`].
+    pub level_wage_factors: [f32; EDUCATION_TIERS],
     /// Authored worker slots, per staffing reference area for field/extraction profiles.
     pub worker_capacity: u32,
     /// Precompiled field/extraction worker density, independent of output per hectare.
@@ -535,9 +623,42 @@ impl EconomyProfileRuntime {
             * f64::from(self.area_build_cost_per_hectare)
     }
 
-    /// Returns the authored average daily wage for the profile.
+    /// The middle of the authored wage band: the daily wage of a job that asks for no schooling,
+    /// from which [`Self::daily_wage`] has the others.
     pub(crate) fn average_daily_wage(&self) -> f32 {
         ((self.wage_min_currency_per_day + self.wage_max_currency_per_day) * 0.5).max(0.0)
+    }
+
+    /// Daily wage of a job of `level`: the job decides it, not its holder's schooling. O(1).
+    pub(crate) fn daily_wage(&self, level: EducationTier) -> f32 {
+        self.average_daily_wage() * self.level_wage_factors[level as usize]
+    }
+
+    /// The levels of `funded` jobs, lowest first ([`SchoolingShares::split`]). O(1).
+    pub(crate) fn jobs_by_level(&self, funded: u32) -> [u32; EDUCATION_TIERS] {
+        self.job_shares.split(funded)
+    }
+
+    /// Daily wages of `workers_by_level`, lowest first. O(1).
+    pub(crate) fn wages_of(&self, workers_by_level: [u32; EDUCATION_TIERS]) -> f64 {
+        EducationTier::ALL
+            .into_iter()
+            .map(|level| {
+                f64::from(workers_by_level[level as usize]) * f64::from(self.daily_wage(level))
+            })
+            .sum()
+    }
+
+    /// Daily wages of a full crew of `workers` funded jobs; never falls when `workers` rises,
+    /// since the crew's jobs of each level or above do not. O(1).
+    pub(crate) fn daily_payroll(&self, workers: u32) -> f64 {
+        self.wages_of(self.jobs_by_level(workers))
+    }
+
+    /// Mean daily wage in a full crew of `workers` funded jobs, of one worker for none. O(1).
+    pub(crate) fn mean_daily_wage(&self, workers: u32) -> f32 {
+        let workers = workers.max(1);
+        (self.daily_payroll(workers) / f64::from(workers)) as f32
     }
 
     /// Returns one compiled input port by resource id.
@@ -632,7 +753,7 @@ impl EconomyProfileRuntime {
         catalog: &RuntimeEconomyCatalog,
         imports: f32,
     ) -> f32 {
-        (self.worker_capacity as f32 * self.average_daily_wage() * 7.0
+        (self.daily_payroll(self.worker_capacity) as f32 * 7.0
             + self.initial_input_import_cost(catalog, 1.0, imports))
         .max(500.0)
     }
@@ -685,6 +806,17 @@ pub(crate) struct RuntimeEconomyCatalog {
 }
 
 impl RuntimeEconomyCatalog {
+    /// This catalog with `profile`'s jobs of the levels in `shares`, all paid alike, so that only
+    /// who may hold them differs.
+    #[cfg(test)]
+    pub(crate) fn with_job_shares(mut self, profile: &str, shares: SchoolingShares) -> Self {
+        self.identity = Default::default();
+        let profile = self.profiles.iter_mut().find(|found| found.id == profile).unwrap();
+        profile.job_shares = shares;
+        profile.level_wage_factors = [1.0; EDUCATION_TIERS];
+        self
+    }
+
     /// Lifetime-safe identity for derived caches; immutable catalog clones share the token.
     pub(crate) fn cache_identity(&self) -> &std::sync::Arc<()> {
         &self.identity

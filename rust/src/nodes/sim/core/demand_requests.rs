@@ -19,7 +19,8 @@
 //!   their daily phase, each after checking again that it still should go, with every reference
 //!   repair of a removal.
 //! - `departures` removes the households whose daily phase claimed a departure, paced by the
-//!   daily exit credit, each after checking again that it may still leave.
+//!   daily exit credit, each after checking again that it may still leave. `deaths` (`ECON-69`)
+//!   is served beside it: the residents at the end of their lives, each once it is idle at home.
 //! - `admissions` creates the hour's admitted households and their arrival carriers, paced by a
 //!   credit over the hour; each carrier departs paced from its creation.
 
@@ -40,6 +41,8 @@ use crate::simulation::network::types::{NodeType, TransitFlags, TransitType};
 use crate::simulation::buildings::allocator::BuildingAllocator;
 #[cfg(doc)]
 use crate::simulation::economy::hiring::removals_allowed;
+#[cfg(doc)]
+use crate::simulation::economy::households::HouseholdSystem;
 
 /// Proved level changes the `level changes` queue applies in a slot it serves: one, in one slot
 /// a game minute ([`level_change_due`](super::schedule::level_change_due), `PERF-38`), so no frame holds two houses'
@@ -53,6 +56,10 @@ pub(super) const BUILDING_REMOVAL_QUOTA: u32 = 8;
 /// Household departures the `departures` queue serves per slot of the removal window
 /// (`SIM-02-J`): the daily exit credit lets at most 48 a day leave.
 pub(super) const DEPARTURE_QUOTA: u32 = 1;
+
+/// Deaths the `deaths` queue looks at per slot of the removal window (`ECON-69`): about 19,900
+/// a day, those of 1.6 million residents who live 80 days each.
+pub(super) const DEATH_QUOTA: u32 = 2;
 
 // Whether `node` still accepts arrivals: a border with a car road on it, as admission chose it.
 fn border_accepts_arrivals(graph: &RegionGraph, node: u32) -> bool {
@@ -104,6 +111,7 @@ impl SimCore {
         let count = self.allocator.decide_demand_household_admission(
             demand.households_to_admit_today,
             demand.admission_candidate_seed,
+            demand.arrival_shares(),
             &self.transit_network,
             &self.region_graph,
             |composition, members, home_level| {
@@ -186,6 +194,18 @@ impl SimCore {
         }
     }
 
+    /// One slot of the `deaths` queue (`ECON-69`): up to `quota` residents at the end of their
+    /// lives; the caller serves it only in the hour's removal window. O(1) with nothing queued,
+    /// see [`HouseholdSystem::serve_deaths`].
+    pub(super) fn serve_death_queue(&mut self, quota: usize) {
+        self.households.serve_deaths(
+            quota,
+            &mut self.agents,
+            &mut self.allocator,
+            &self.parking,
+        );
+    }
+
     /// One slot of the `building removals` queue (`SIM-02-J`): up to `quota` removals, oldest
     /// first, each checked again (a clearance that may no longer be cleared, or a building that
     /// recovered its compatibility, stays), then the derived caches are repaired once: as the
@@ -197,6 +217,7 @@ impl SimCore {
         &mut self,
         quota: usize,
         observer: &mut impl EconomyObserver,
+        day: u32,
     ) {
         if self.allocator.removal_requests.is_empty() {
             return;
@@ -224,6 +245,7 @@ impl SimCore {
                         &mut self.treasury.balance,
                         &self.region_graph,
                         &self.transit_network,
+                        day,
                     )
                 }
                 BuildingRemovalKind::Incompatible => {
@@ -241,6 +263,7 @@ impl SimCore {
                             &mut self.households,
                             &mut self.logistics,
                             &mut self.treasury.balance,
+                            day,
                         );
                     }
                     expired_any |= expired;
