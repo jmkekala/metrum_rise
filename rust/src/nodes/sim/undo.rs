@@ -1554,6 +1554,14 @@ impl SimCore {
             let reach = crate::simulation::terrain::graded::GRADED_CHANGE_REACH_M;
             self.invalidate_parked_ground(ground, reach);
             self.mark_lot_edge_ground_near(ground, reach);
+            // Nor would the query index (`TERRAIN-101`): where no road reaches (its street gone
+            // with it), a tile without the restored pad reads the bare base.
+            let change = self.allocator.site_change(building_idx);
+            self.terrain_query_index.update_sites(
+                &self.transit_network.roadbed,
+                &self.allocator,
+                change.as_slice(),
+            );
         }
         // The bulldoze took the yard's hedge with it; restoring the building lays it again,
         // skipping whatever of it still stands. Its removal first, as every path that lays a

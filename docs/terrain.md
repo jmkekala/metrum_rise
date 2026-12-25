@@ -4845,6 +4845,10 @@ km.
     ramps between the pad's and the road's heights. The lot's bounds selected a tile behind the
     house whose products do not change. A road record updates the terrain query index once for
     the road change and its ramps (`TerrainQueryIndex::update_roads`, the union of their tiles).
+    An edit that publishes building sites between its roadbed's compile and that record (a
+    removed street's buildings, a re-seat on followed roads) brings the index to the roadbed
+    first, once a compile (`TerrainQueryIndex::follow_roadbed`, `TERRAIN-101`): the yards
+    resolved there read the roads that stand.
 - **A pad meets its roads within 1:2** (`TERRAIN-82`, decided 2026-11-30, T12 option (b) taken
   for roads). Placement (`solve_building_site_support_height` with `meet_roads`, every placement
   mode and the "Roads follow" re-seat) intersects the driveway intervals and the tie-in rays'
