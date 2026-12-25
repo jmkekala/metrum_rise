@@ -3431,6 +3431,26 @@ The economy contract passes: the hour's mean at 30k is 4.8 ms. The loss is slot 
 agents and snapshots are level. It sits in single slots at the same minutes of every run, not in the
 whole day (`PERF-49`).
 
+### Landing of the cemeteries (`ECON-74`, `PERF-49`)
+
+Save format 146. Every recorded `SIM-02` day is unchanged: a city without a cemetery runs as before.
+Level L on 2026-12-25, same boot, control the ageing city as landed.
+
+| 30k city | ageing city | with `ECON-74` and `PERF-49` | |
+| --- | --- | --- | --- |
+| 1x worst unpreempted frame, each run | 7.97 ms (one run) | 6.98, 7.50 ms | limit 8 ms: passes |
+| 1x p99.9 | 4.65 ms | 3.89, 3.95 ms | level within its noise |
+| 1x mean frame | 1.156 ms | 1.120, 1.120 ms | level |
+| 32x worst unpreempted frame, each run | 22.77, 22.32 ms | 15.38, 15.45 ms | limit 8 ms: missed, `PERF-38` |
+| 32x p99.9 | 18.75, 18.10 ms | 15.10, 14.89 ms | 19 % better |
+| 32x mean frame | 4.180 ms | 3.982 ms | 4.7 % better |
+| 32x frames over 8 ms a day | 93 | 43 | `int-10` had 15.5 |
+| K22 road commit | 8.83 ms | 9.14 ms | one row each |
+
+The economy contract passes: the hour's mean at 30k is 4.9 ms. What is left at 32x is the funding census
+of 00:30 to 00:33 and midnight (`PERF-48`). The test city has no cemetery, so the hearses and the
+burials are not in these numbers.
+
 #### Job-search keys per search batch (`PERF-32`)
 
 `job_search_keys` counts the distinct home keys (home, and the car a searcher may use) that a
