@@ -46,7 +46,7 @@ pub(super) fn gravel() -> RoadAttributes {
 }
 
 // One 1 + 1 stroke through `points` (x, z) as the road tool commits it: `""`, or the refusal.
-fn draw(
+pub(super) fn draw(
     core: &mut SimCore,
     points: &[(f32, f32)],
     (median, parking): (Option<RoadMedian>, RoadParking),

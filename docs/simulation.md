@@ -605,6 +605,13 @@ added, then `record_kuopio_reference_save` with `KUOPIO_RESAVE`; a second run wr
 bytes; against the format-147 file only `save_meta` and the `network_edges` table's schema differ;
 `placements.json` re-pinned. (Formats 141 to 147 are described with their systems.)
 
+Save format 149 (`ROAD-149`, 2026-12-25) adds the sparse table `turning_circles(node_id, radius_m)`,
+one row per cul-de-sac ([`roads.md`](roads.md#turning-circles-road-149)); a row the player could not
+have placed is refused by its key. Saves of format 148 and older are refused. The Kuopio reference
+save (no turning circle) is re-saved at format 149 as at 148; a second run writes the same bytes;
+against the format-148 file only `save_meta` and the new, empty table differ; `placements.json`
+re-pinned.
+
 ## Scheduler
 
 Every system registers a declaration. The dispatcher runs declarations in one fixed order per

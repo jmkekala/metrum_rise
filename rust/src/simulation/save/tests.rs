@@ -2772,6 +2772,47 @@ fn roundabout_rings_round_trip_through_their_table() {
     }
 }
 
+// `ROAD-149`, save format 149: a turning circle round-trips exactly through the sparse
+// `turning_circles` table, its road end's piece included, and loads only where the player could
+// have placed it.
+#[test]
+fn turning_circles_round_trip_through_their_table() {
+    use crate::simulation::network::roadbed::fixtures::{ProductProbe, finalize, hub_graph};
+    let (mut graph, _) = hub_graph(&[0.0, 90.0, 180.0], (1, 1), true);
+    graph.set_turning_circle(1, Some(9.1));
+    graph.set_turning_circle(2, Some(15.0));
+    finalize(&mut graph);
+    let save = |graph: &RegionGraph| {
+        let maps = build_snapshot_maps(graph, &BuildingAllocator::new()).unwrap();
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(SCHEMA).unwrap();
+        let tx = conn.transaction().unwrap();
+        network::save_network(&tx, graph, &maps, 0).unwrap();
+        tx.commit().unwrap();
+        conn
+    };
+    let loaded = network::load_graph(&save(&graph)).unwrap();
+    let circles = |graph: &RegionGraph| -> Vec<Option<u32>> {
+        (0..graph.node_count() as u32)
+            .map(|node| graph.node(node).turning_circle.map(f32::to_bits))
+            .collect()
+    };
+    assert_eq!(circles(&loaded), [None, Some(9.1_f32.to_bits()), Some(15.0_f32.to_bits()), None]);
+    assert_eq!(ProductProbe::of_graph(&loaded), ProductProbe::of_graph(&graph));
+    for (sql, reason) in [
+        ("UPDATE turning_circles SET node_id = 0 WHERE node_id = 1", "turning_circle_needs_road_end"),
+        ("UPDATE turning_circles SET node_id = 99 WHERE node_id = 1", "names no node"),
+        ("UPDATE turning_circles SET radius_m = 8.0", "turning_circle_size"),
+        ("UPDATE network_edges SET bkw_lanes = 0", "turning_circle_one_way"),
+        ("UPDATE network_edges SET class = 1", "turning_circle_needs_ground"),
+    ] {
+        let conn = save(&graph);
+        conn.execute_batch(sql).unwrap();
+        let refusal = network::load_graph(&conn).err().expect("refused");
+        assert!(format!("{refusal:?}").contains(reason), "{sql}: {refusal:?}");
+    }
+}
+
 #[test]
 fn street_lights_round_trip_through_the_edge_table() {
     let (mut graph, edge) = snapshot_test_graph();
@@ -2842,7 +2883,7 @@ fn footpath_widths_round_trip_in_the_current_format() {
     conn.execute_batch(SCHEMA).unwrap();
     let maps = build_snapshot_maps(&graph, &BuildingAllocator::new()).unwrap();
     let tx = conn.transaction().unwrap();
-    assert_eq!(SAVE_VERSION, 148);
+    assert_eq!(SAVE_VERSION, 149);
     tx.execute(
         "INSERT INTO save_meta VALUES (?1, 0, 'test')",
         [SAVE_VERSION],

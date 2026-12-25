@@ -93,8 +93,8 @@ impl CityRoads {
     /// rules and crossing overrides, each number whole and each coordinate by its bits, so
     /// that [`Self::read`] gives the same records.
     ///
-    /// Panics on a graph that holds what the file has no place for: a merged or retired node,
-    /// or a turn rule without a target. The benchmark city has none. `O(graph)`.
+    /// Panics on a graph that holds what the file has no place for: a merged or retired node, a
+    /// turning circle, or a turn rule without a target. The benchmark city has none. `O(graph)`.
     pub fn write(&self, path: &Path) -> std::io::Result<()> {
         let graph = &self.graph;
         let mut out = String::new();
@@ -109,8 +109,9 @@ impl CityRoads {
         for id in 0..graph.node_count() as u32 {
             let node = graph.node(id);
             assert!(
-                graph.get_valid_node(id) == id && !node.retired,
-                "node {id} is merged or retired: the file of city roads has no place for it"
+                graph.get_valid_node(id) == id && !node.retired && node.turning_circle.is_none(),
+                "node {id} is merged, retired or a turning circle: the file of city roads has no \
+                 place for it"
             );
             let _ = write!(out, "n {}", number_of(&NODE_TYPES, node.node_type));
             bits(&mut out, node.pos);

@@ -44,6 +44,9 @@
 //!    miter point, taken from the `from_arm` curve. Joining at station zero would make the core
 //!    loop cross itself below `pi` whenever the widths are equal, and leave a rounding-sized arc
 //!    of sliver strips above it (`ROAD-68` open questions 5 and 9).
+//!    A road end with a turning circle (`ROAD-149`) runs its boundaries round that circle instead
+//!    ([`CircleRim`]): fillet, circle, fillet, concentric, from the stations where they leave the
+//!    arm; its mouth lies no nearer than the lead-in of the path round the circle.
 //! 5. A straight sector between unequal boundary offsets tapers (D4): each such boundary meets
 //!    the sector at the mean of its two offsets, so the join is that of equal widths, and runs
 //!    linearly in station to its arm's own offset at the taper station on both approaches
@@ -87,6 +90,7 @@ use super::span::{
     WIDTH_CHANGE_TAPER_MAX_M, WIDTH_CHANGE_TAPER_MIN_M, WIDTH_CHANGE_TAPER_WIDTH_FACTOR,
 };
 use super::{BandKind, Level, RoadVec2};
+use crate::simulation::network::turning_circles::{lead_in_m, path_radius_m};
 use std::f64::consts::{PI, TAU};
 use std::ops::Range;
 
@@ -110,7 +114,7 @@ const CURB_RETURN_CLEARANCE_M: f64 = 0.5;
 pub(crate) const CROSSWALK_DEPTH_M: f64 = 3.0;
 // s_min: every node piece reaches at least this far along each arm, so a mouth never sits on the
 // node's lateral line where round joins start.
-pub(super) const MIN_MOUTH_STATION_M: f64 = 1.0;
+pub(crate) const MIN_MOUTH_STATION_M: f64 = 1.0;
 // eps: sectors within one degree of a half turn are straight. That covers the direction noise of
 // a straight road split at a junction anywhere in a 20 km world (f32 knots, below about 1e-3 rad
 // over the first metre) and treats visually straight continuations as straight, so a width change
@@ -204,6 +208,9 @@ pub struct ArmInput<'a> {
     /// Whether the arm bounds no sector and instead joins the outer boundary of the sector it
     /// lies in: a footpath at a road node (D5).
     pub attached: bool,
+    /// The surface radius of the turning circle that closes the arm's end (`ROAD-149`). Only a
+    /// node's one arm, without attached ones, may have it.
+    pub turning_circle_m: Option<f64>,
 }
 
 /// Degree class of a node.
@@ -374,9 +381,115 @@ pub struct SectorLayout {
     pub angle_rad: f64,
     /// Fitted corner of a concave sector.
     pub corner: Option<Corner>,
+    /// The turning circle a road end's sector runs round instead of its cap (`ROAD-149`).
+    pub circle: Option<CircleRim>,
     /// Range into [`JunctionLayout::boundaries`], from the carriageway edge outward; every
     /// boundary of the sector has one sample count, both endpoints included.
     pub boundaries: Range<usize>,
+}
+
+/// The rim of a turning circle (`ROAD-149`): the carriageway edge leaves the arm's offset curve on
+/// a fillet of the path radius, follows the circle about the node and joins the other side's
+/// offset curve on a second fillet. Every band boundary beyond it is concentric with all three
+/// arcs, so the kerb and the walk keep the arm's own widths; where the two sides differ, a
+/// boundary's distance from the rim changes evenly round the circle, as round a cap.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CircleRim {
+    /// Radius of the surface about the node.
+    pub radius_m: f64,
+    /// Stations at which the left and right boundaries leave the arm.
+    pub stations_m: [f64; 2],
+    /// Centres of the left and right fillet.
+    pub fillets: [RoadVec2; 2],
+}
+
+impl CircleRim {
+    // The circle on `arm`, the node's one arm: a fillet of radius `p` touches a carriageway edge
+    // at offset `h` and the circle of radius `R` where the offset curve at `h + p` leaves the
+    // circle of radius `R + p`; the first such station is its foot. `None` where a side does not
+    // start inside the circle or its fillet does not fit within `max_station_m`. `O(knots)`.
+    fn fit(node: RoadVec2, arm: &ArmInput<'_>, radius_m: f64) -> Option<Self> {
+        let fillet_m = path_radius_m(radius_m);
+        let reach_m = radius_m + fillet_m;
+        let side = |core_m: f64, sign: f64| {
+            if core_m >= radius_m || fillet_m <= 0.0 {
+                return None;
+            }
+            let lateral_m = sign * (core_m + fillet_m);
+            let knots = &arm.knots[..=arm.segments_below(arm.max_station_m)];
+            let station_m = knots.windows(2).find_map(|pair| {
+                let from = pair[0].offset(lateral_m) - node;
+                let to = pair[1].offset(lateral_m) - node;
+                if to.length() < reach_m {
+                    return None;
+                }
+                // `|from + along * t| = reach_m`, leaving the circle: `from` lies inside it.
+                let along = to - from;
+                let (a, b) = (along.length_squared(), from.dot(along));
+                let c = from.length_squared() - reach_m * reach_m;
+                let t = ((b * b - a * c).sqrt() - b) / a;
+                Some(lerp_scalar(pair[0].station_m, pair[1].station_m, t))
+            })?;
+            (station_m <= arm.max_station_m)
+                .then(|| (station_m, arm.offset_point(station_m, lateral_m)))
+        };
+        let left = side(arm.left.core_offset(), 1.0)?;
+        let right = side(arm.right.core_offset(), -1.0)?;
+        Some(Self {
+            radius_m,
+            stations_m: [left.0, right.0],
+            fillets: [left.1, right.1],
+        })
+    }
+
+    // Samples the sector's boundaries: fillet, circle to its apex behind the node, circle on, and
+    // fillet, each with one segment count over the boundaries, so the strips between them stay
+    // quads. The apex lies on the arm's axis, exactly on an axis-aligned one, as a cap's does.
+    fn sample(
+        &self,
+        node: RoadVec2,
+        arm: &ArmInput<'_>,
+        boundaries: &mut [SectorBoundary],
+        samples: &mut Vec<RoadVec2>,
+    ) {
+        let edge = &boundaries[0];
+        let (left_m, right_m) = (edge.from_offset_m, edge.to_offset_m);
+        let [left, right] = self.fillets;
+        let curves = |boundary: &SectorBoundary| {
+            // The boundary's distance from the rim, on either side.
+            let beyond = [boundary.from_offset_m - left_m, right_m - boundary.to_offset_m];
+            let touch = |fillet: RoadVec2, beyond_m: f64| {
+                node + (fillet - node).normalize() * (self.radius_m + beyond_m)
+            };
+            let points = [
+                arm.offset_point(boundary.from_station_m, boundary.from_offset_m),
+                touch(left, beyond[0]),
+                node + arm.knots[0].lateral.perp()
+                    * (self.radius_m + 0.5 * (beyond[0] + beyond[1])),
+                touch(right, beyond[1]),
+                arm.offset_point(boundary.to_station_m, boundary.to_offset_m),
+            ];
+            let centres = [left, node, node, right];
+            [0, 1, 2, 3].map(|i| PolarCurve::new(points[i], points[i + 1], centres[i], false))
+        };
+        let mut segments = [1; 4];
+        for boundary in boundaries.iter() {
+            for (count, curve) in segments.iter_mut().zip(curves(boundary)) {
+                *count = curve.segment_count().max(*count);
+            }
+        }
+        for boundary in boundaries {
+            let start = samples.len();
+            for (curve, count) in curves(boundary).iter().zip(segments) {
+                // Each curve starts on the point the one before it ended on.
+                if samples.len() > start {
+                    samples.pop();
+                }
+                curve.emit(count, samples);
+            }
+            boundary.samples = start..samples.len();
+        }
+    }
 }
 
 impl SectorLayout {
@@ -740,6 +853,12 @@ impl ArmInput<'_> {
             .max(1);
         let end = self.knots.partition_point(|knot| knot.station_m < to_m);
         start..end.max(start)
+    }
+
+    // The nearest its mouth may lie to the node: `MIN_MOUTH_STATION_M`, and at a turning circle
+    // the lead-in of the path round it (`ROAD-149`).
+    fn min_mouth_m(&self) -> f64 {
+        self.turning_circle_m.map_or(MIN_MOUTH_STATION_M, lead_in_m)
     }
 
     fn crosswalk_depth(&self) -> f64 {
@@ -1152,6 +1271,7 @@ fn plan_sectors(
             SectorKind::Convex
         };
         let start = boundaries.len();
+        let mut circle = None;
         let corner = match kind {
             SectorKind::Concave => {
                 let (radius_m, crossing) = if a.left.bands[0].kind == BandKind::Footpath {
@@ -1183,7 +1303,14 @@ fn plan_sectors(
                 None
             }
             SectorKind::Convex => {
-                push_boundaries(boundaries, a, b, None, |_, _| Some((0.0, 0.0)))?;
+                // Round the node; at a turning circle the two sides leave the arm at its fillets.
+                if let Some(radius_m) = a.turning_circle_m.filter(|_| count == 1) {
+                    let rim = CircleRim::fit(node, a, radius_m)
+                        .ok_or(LayoutError::ArmTooShort { arm: a.key })?;
+                    circle = Some(rim);
+                }
+                let stations = circle.map_or((0.0, 0.0), |rim| rim.stations_m.into());
+                push_boundaries(boundaries, a, b, None, |_, _| Some(stations))?;
                 None
             }
         };
@@ -1193,6 +1320,7 @@ fn plan_sectors(
             to_arm,
             angle_rad,
             corner,
+            circle,
             boundaries: start..boundaries.len(),
         });
     }
@@ -1612,7 +1740,7 @@ fn assign_mouths(arms: &[ArmInput<'_>], layout: &mut JunctionLayout) -> Result<(
                         .map(|boundary| boundary.reach_m(Side::Right)),
                 )
         };
-        let reach_m = reaches().fold(MIN_MOUTH_STATION_M, f64::max);
+        let reach_m = reaches().fold(input.min_mouth_m(), f64::max);
         let mouth_m = attached_m.fold(reach_m + input.crosswalk_depth(), f64::max);
         let short_run =
             reaches().any(|run_m| run_m < mouth_m && mouth_m - run_m < MIN_MOUTH_STATION_M);
@@ -1753,6 +1881,10 @@ fn sample_sectors(
     for (sector_index, sector) in sectors.iter_mut().enumerate() {
         let a = &arms[sorted[sector.from_arm].input_index];
         let b = &arms[sorted[sector.to_arm].input_index];
+        if let Some(rim) = &sector.circle {
+            rim.sample(node, a, &mut boundaries[sector.boundaries.clone()], samples);
+            continue;
+        }
         let centre = sector.corner.map_or(node, |corner| corner.centre);
         let mitred = sector.is_mitred();
         let curve = |boundary: &SectorBoundary| {
@@ -1932,8 +2064,10 @@ fn core_loop(
     if core.len() > 1 && core[0].position == core[core.len() - 1].position {
         core.pop();
     }
-    let simple = loop_is_simple(core, pieces, |vertex| vertex.position)
-        && signed_area(core, |vertex| vertex.position) > 0.0;
+    // A turning circle's long loop is seen whole from the node, which shows it simple in `O(n)`.
+    let simple = (sectors[0].circle.is_some() && seen_whole(layout.node, core))
+        || loop_is_simple(core, pieces, |vertex| vertex.position)
+            && signed_area(core, |vertex| vertex.position) > 0.0;
     simple.then_some(()).ok_or(LayoutError::CoreNotSimple)
 }
 
@@ -1964,6 +2098,23 @@ impl Bounds {
             && self.min.y <= other.max.y
             && other.min.y <= self.max.y
     }
+}
+
+// Whether `node` sees every edge of `core` strictly from its left while the loop goes round it
+// once: the loop is then simple and counter-clockwise. Exact orientations.
+fn seen_whole(node: RoadVec2, core: &[CoreVertex]) -> bool {
+    let mut turns = 0;
+    let mut from = core[core.len() - 1].position;
+    for vertex in core {
+        let to = vertex.position;
+        if orient(node, from, to) <= 0.0 {
+            return false;
+        }
+        // Counter-clockwise edges cross the ray from the node along +x upwards, once a turn.
+        turns += usize::from(from.y < node.y && to.y >= node.y);
+        from = to;
+    }
+    turns == 1
 }
 
 // No two non-adjacent segments share a point and no consecutive pair folds back on itself.

@@ -465,12 +465,18 @@ mod tests {
     // `ROAD-148`: a gravel T is one surface on the road layer, seen by the shader as gravel by its
     // red channel, with the metres to the junction and to the outer edge in the paint's slot and
     // no paint mark. With one paved arm the junction is asphalt again and only the gravel spans
-    // carry the flag.
+    // carry the flag. A gravel road's turning circle (`ROAD-149`) is one surface with it too.
     #[test]
     fn gravel_draws_as_one_surface_and_a_mixed_junction_stays_asphalt() {
         use crate::simulation::network::roadbed::fixtures::{finalize, t_junction};
-        for (paved_arms, sloped) in [(0, false), (0, true), (1, false)] {
+        for (paved_arms, sloped, circle_m) in [
+            (0, false, None),
+            (0, true, None),
+            (0, true, Some(15.0)),
+            (1, false, None),
+        ] {
             let mut graph = t_junction(sloped);
+            graph.set_turning_circle(graph.edge(2).start_node, circle_m);
             for edge in paved_arms..graph.edge_count() {
                 graph.edge_mut(edge).gravel = true;
             }

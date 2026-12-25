@@ -7,7 +7,7 @@ use crate::simulation::network::types::{EdgeClass, NodeType, TransitType, Vehicl
 
 /// Current save format version. A save loads only at this format: every format change breaks
 /// older saves, with no load branch for them (`SAVE-14`).
-pub const SAVE_VERSION: i64 = 148;
+pub const SAVE_VERSION: i64 = 149;
 
 /// Sentinel for an absent reference column.
 pub const NONE_REF: i64 = -1;
@@ -272,6 +272,10 @@ CREATE TABLE roundabout_edges(
     edge_id INTEGER PRIMARY KEY,
     centre_x REAL NOT NULL,
     centre_z REAL NOT NULL,
+    radius_m REAL NOT NULL
+);
+CREATE TABLE turning_circles(
+    node_id INTEGER PRIMARY KEY,
     radius_m REAL NOT NULL
 );
 CREATE TABLE network_edges(

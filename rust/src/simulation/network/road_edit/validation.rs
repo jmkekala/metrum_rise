@@ -2244,6 +2244,7 @@ fn copy_validation_graph_node(
 
     let node = existing_graph.node(valid);
     let mapped = validation_graph.add_node(node.pos, node.node_type);
+    validation_graph.nodes[mapped as usize].turning_circle = node.turning_circle;
     node_map.insert(valid, mapped);
     mapped
 }

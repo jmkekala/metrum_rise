@@ -728,6 +728,7 @@ fn an_edit_rebuilds_only_its_closure() {
     }
 }
 
+mod circles;
 mod families;
 mod footpaths;
 mod gravel;

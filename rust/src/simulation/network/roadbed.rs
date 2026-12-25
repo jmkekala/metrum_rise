@@ -30,9 +30,9 @@ pub(crate) use arms::{
     directions_pass_through, edges_pass_through, empty_joint, far_end_kind, far_end_reserve_m,
     has_vehicle_turn_rules, is_tunnel_approach, joint_reserve_m, medians_line_up, node_role,
     nodes_beyond_joints, painted_median_continues, plain_road_joint, ring_level,
-    road_end_neighbours, road_ends_among,
+    road_end_neighbours, road_ends_among, sole_edge,
 };
-pub(crate) use layout::{CROSSWALK_DEPTH_M, SIDEWALK_CORNER_RADIUS_M};
+pub(crate) use layout::{CROSSWALK_DEPTH_M, MIN_MOUTH_STATION_M, SIDEWALK_CORNER_RADIUS_M};
 pub(crate) use span::NOSE_CLEARANCE_M;
 pub(crate) use geometry::CoverageTriangle;
 // The demolition highlight of a built parcel triangulates its polygon (`PARCEL-10`).
@@ -40,8 +40,8 @@ pub(crate) use geometry::triangulate_constrained_rings_xz;
 #[cfg(test)]
 pub(crate) use geometry::RoadSurfaceTriangleQueryIndex;
 pub use layout::{
-    ArmBand, ArmInput, ArmKey, ArmKnot, ArmLayout, ArmSide, BoundaryBand, BoundaryTaper, CoreVertex,
-    CoreVertexSource, Corner, CornerTangent, Crosswalk, EdgeEnd, JunctionLayout, LayoutError,
+    ArmBand, ArmInput, ArmKey, ArmKnot, ArmLayout, ArmSide, BoundaryBand, BoundaryTaper,
+    CircleRim, CoreVertex, CoreVertexSource, Corner, CornerTangent, Crosswalk, EdgeEnd, JunctionLayout, LayoutError,
     NodeKind, SectionLine, SectorBoundary, SectorKind, SectorLayout, Side,
 };
 // The types of `JunctionLayout::attachments`, for readers outside the roadbed (`PARCEL-06`).

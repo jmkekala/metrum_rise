@@ -1724,7 +1724,8 @@ rows fall a few millimetres apart before a knot.
 - `Bend` is a two-arm junction with one concave corner and one round join.
 - `Terminal` is a one-arm junction with a round cap ([D2](#product-decisions)). The cap's apex
   sample is its start turned a quarter exactly, not a polar sample, so an axis-aligned arm's
-  apex lies on its axis.
+  apex lies on its axis. With a [turning circle](#turning-circles-road-149) it runs round the
+  open disc instead.
 - Bridges and tunnels use the same pieces: their spans are decks and road pieces like any span,
   and where they meet a road at a junction or bend they are arms of its node piece. A bridge or
   tunnel end without a continuation has no node piece; its span ends on its mouth row, which the
@@ -12705,7 +12706,8 @@ the outer edge stays (below); the other then goes.
 - **Plain only** (`gravel_plain_only`): a gravel road has sidewalks on both sides and no parking,
   median or turn pocket, checked at the stroke, the in-place change, the pocket edit and the load
   (`Edge::validate_gravel_section`). A roundabout ring keeps its own section rule and is not
-  checked: it may carry the flag later (`ROAD-149`).
+  checked; the way to turn on a gravel road is a
+  [turning circle (`ROAD-149`)](#turning-circles-road-149).
 - **Cost.** `GRAVEL_WEIGHT_FACTOR` 0.2 on the paved weight: 0.168 for the built-in type, 2.52 a
   metre to build and 0.0168 a metre and day at grade.
 - **In place.** Road Properties turns a street to gravel and back: gravel is free and refunds
@@ -12771,6 +12773,56 @@ the outer edge stays (below); the other then goes.
   the in-place change and undo). `building_site_terrain/hillside_kinds.rs` and `level_yards.rs`
   (every building kind beside gravel as beside a street, flat and on slopes, and through the
   in-place change). `populated_city/commit_locality.rs` (the change costs its neighbourhood).
+
+#### Turning circles (ROAD-149)
+
+Status: round CD1 (the shape, the save, format 149) is built on its branch, not landed. No tool
+places a circle yet, vehicles still drive to its centre and turn there on a road end's small arc,
+and no edit clears one: rounds CD2 (the loop a vehicle drives) and CD3 (the Roundabout tool at a road's end, undo, bulldoze,
+drawing on).
+
+A cul-de-sac: an open paved disc at the end of any two-way road on the ground, placed by the player
+and never by the game. Without one a road ends in its plain cap.
+
+- **Data.** `Node::turning_circle: Option<f32>`, the radius of the surface between the kerbs. It
+  adds no node, edge or lane; routing and the tick never read it. The node is the disc's centre.
+- **Sizes** (`network/turning_circles.rs`): 18 to 36 m across. The path of a vehicle's middle runs
+  3 m inside the rim (`path_radius_m`), and every lane lies inside that path, so a wide road's floor
+  is its carriageway and 6 m (`diameter_range_m`): 20 m on 2+2 lanes, 25 m on 2+2 with a 5 m
+  median. On a road wider on one side the wider half counts twice.
+- **Shape** (`CircleRim` in `roadbed/layout.rs`). The road's one sector still goes round the node,
+  but leaves the arm where a fillet of the path radius touches both the carriageway's edge and the
+  disc: fillet, circle, fillet, mirrored. Kerb, walk and shoulder are concentric with all three, at
+  the arm's own widths and sides; a road with one walk narrows it round the disc as round a cap.
+  The mouth lies at the fillets' foot, and no nearer than `1.732 x` the path radius, the lead-in
+  CD2's lane needs: 11.6 m before the centre for 18 m on a two-lane street, 22.1 m for 30 m.
+  The median and the centre line end at the mouth. The edge's clip stays zero, as at a cap, so
+  lanes and parking still run on to the node; CD2 clips them at the mouth. The surface is one plane, the road's end
+  grade carried on, no crossfall.
+- **Walkers** go round the rim on the pavement: the cap's corner route, along the longer edge.
+- **Room.** The circle's own layout may use what `mouth_reserve_m` says it needs on a straight road
+  (1 m past the mouth), and the road's other end leaves it as much, where a plain cap gets 1 m. So
+  two circles fit one road, and an edit that would take the circle's room is refused as a junction
+  too close is (`ArmTooShort`). The road is straight over that length because the tool lengthens it
+  (CD3); one that bends there and needs more is refused, not bent round.
+- **Beside a second arm** a node draws no circle: it is a bend or junction. CD3 clears the
+  attribute in the edit that adds the arm.
+- **Gravel** needs no code of its own: the level section, its one surface and its walkers' height
+  hold on the disc, so a circle on a gravel road loads. How it looks is not judged yet (CD4).
+- **Save** (format 149): the sparse table `turning_circles(node_id, radius_m)`. A load refuses a
+  circle that `validate_turning_circle` refuses, by key: `turning_circle_needs_road_end` (not the
+  end of exactly one road, or a border connection), `_footpath`, `_needs_ground` (a bridge or
+  tunnel), `_one_way`, `_road_too_wide`, `_size`; and a road too short for its circle, as any node
+  whose piece does not build.
+- **Cost.** `O(points of the disc)` when the node is laid out or its piece built, at most 0.5 m
+  apart: the core loop is shown simple by one pass round the node (`seen_whole`), not by the pair
+  test. Nothing per tick, vehicle or walker, and no larger `Edge` or `Lane`.
+- **Tests:** `roadbed/node/tests/circles.rs` (two and four lanes, a median, one walk, no walk,
+  parking on one side, gravel; three sizes, three headings, level and on 5 %, from both ends of the
+  edge: watertight, on the road's plane, tangent, concentric, the walk round the rim, the room, the
+  refusals). `save/tests.rs` (the round trip, bit for bit, and the refused rows).
+  `core/tests/road_turning_circles.rs` (a city saved and loaded, walkers within 1 mm of the
+  surface, a stroke beside a circle).
 
 #### The road builder (ROAD-101, round RB2)
 

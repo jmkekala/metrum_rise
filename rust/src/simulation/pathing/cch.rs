@@ -391,6 +391,7 @@ mod tests {
                 lane_connections: HashMap::new(),
                 crosswalk_overrides: HashMap::new(),
                 retired: false,
+                turning_circle: None,
             },
             Node {
                 pos: Vector3::new(600.0, 0.0, 0.0),
@@ -398,6 +399,7 @@ mod tests {
                 lane_connections: HashMap::new(),
                 crosswalk_overrides: HashMap::new(),
                 retired: false,
+                turning_circle: None,
             },
             Node {
                 pos: Vector3::new(1200.0, 0.0, 0.0),
@@ -405,6 +407,7 @@ mod tests {
                 lane_connections: HashMap::new(),
                 crosswalk_overrides: HashMap::new(),
                 retired: false,
+                turning_circle: None,
             },
             Node {
                 pos: Vector3::new(600.0, 0.0, 600.0),
@@ -412,6 +415,7 @@ mod tests {
                 lane_connections: HashMap::new(),
                 crosswalk_overrides: HashMap::new(),
                 retired: false,
+                turning_circle: None,
             },
         ];
 
