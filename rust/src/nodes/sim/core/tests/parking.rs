@@ -15,6 +15,7 @@ mod drop_off;
 mod family;
 mod drive_lines;
 mod gate_turn;
+mod grave_rows;
 mod kerb;
 mod lot_edges;
 mod leaving_line;

@@ -291,6 +291,7 @@ pub(super) fn assert_growth_continues_after_reload_into(
         let (a, b) = (&source.core, &loaded.core);
         assert_eq!(a.households.deaths, b.households.deaths);
         assert_eq!(a.households.move_outs, b.households.move_outs);
+        assert_eq!(a.households.graveyards, b.households.graveyards);
         assert_eq!(a.agents.household_id, b.agents.household_id);
         assert_eq!(a.agents.home_building, b.agents.home_building);
         assert_eq!(a.agents.age_group, b.agents.age_group);

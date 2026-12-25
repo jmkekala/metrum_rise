@@ -13,7 +13,8 @@
 //! made twice from the same inputs is the same plan.
 //!
 //! A shop's lot props (`PARCEL-92`, `plot/lot_props.rs`) are planned at the same events and kept
-//! in the same store.
+//! in the same store. So are a placed cemetery's grave rows (`PARCEL-98`), at `YardEvent::Graves`
+//! ([`plan_graves`]): `O(R log R)` for its `R` rows, no height read.
 //!
 //! **Planting keeps clear.** The props' grown footprints are kept in the store's clearance index;
 //! the vegetation's site test refuses a plant there as it refuses one on a committed field
@@ -28,9 +29,9 @@
 //! keeping it allocates the plot's exact list of props once a plan.
 
 use super::*;
-use crate::nodes::sim::core::lot_fences::{YardPlot, chunk_of, grown_world};
-use crate::simulation::buildings::allocator::yard::YardKey;
-use crate::simulation::buildings::allocator::{LandId, LandKind};
+use crate::nodes::sim::core::lot_fences::{GravePlot, YardPlot, chunk_of, grown_world};
+use crate::simulation::buildings::allocator::yard::{YardKey, YardOwner};
+use crate::simulation::buildings::allocator::{LandId, LandKind, building_local_xz_basis};
 use crate::simulation::parcels::plot::lot_props::{LotPlan, LotWants, shop_yard};
 use crate::simulation::parcels::plot::yard_props::{PlotFrame, YardPlan, YardProp, house_yard};
 use crate::simulation::parcels::plot::AssetPlots;
@@ -83,6 +84,67 @@ pub(super) fn drop_props(core: &mut SimCore, key: YardKey) {
         return;
     }
     if let Some(was) = core.lot_fences.remove_yard(key) {
+        core.invalidate_vegetation_over(span(was));
+    }
+}
+
+/// Plans the grave rows of the placed building of `key` (`PARCEL-98`) and keeps them in the
+/// fences' store, replacing what it held; a building that stands no more or whose asset lays no
+/// row drops what it held. The patches under the beds that came or went are bumped.
+/// The next snapshot shows as many rows as a cemetery's burials ask (`SimCore::show_changed_yards`).
+/// `O(R log R)` for the `R` rows.
+pub(super) fn plan_graves(core: &mut SimCore, key: YardKey) {
+    let plot = grave_plot(core, key);
+    if let (Some(_), YardOwner::Placed(building)) = (&plot, YardOwner::of(key)) {
+        core.households.graveyards.mark(building);
+    }
+    if let Some(plot) = &plot {
+        core.invalidate_vegetation_over(span(plot.bounds));
+    }
+    if let Some(was) = core.lot_fences.set_graves(key, plot) {
+        core.invalidate_vegetation_over(span(was));
+    }
+}
+
+// The grave rows of the building of `key` on its pose, none shown; `None` when it has none.
+fn grave_plot(core: &SimCore, key: YardKey) -> Option<GravePlot> {
+    // only a building the player placed holds beds, by its handle
+    let YardOwner::Placed(_) = YardOwner::of(key) else {
+        return None;
+    };
+    let index = core.allocator.yard_building(key)?;
+    let building = core.allocator.buildings.get(index)?;
+    let asset = core.allocator.site_of(index)?.asset;
+    let plan = core.allocator.registry.grave_plan(asset)?;
+    let frontage = asset.manifest.building_frontage_forward();
+    let (basis_x, basis_z) = building_local_xz_basis(building.facing_dir, frontage);
+    let origin = Vector2::new(building.center_x, building.center_y);
+    let beds: Vec<[Vector2; 4]> = (asset.manifest.building.as_ref()?.grave_beds.iter())
+        .map(|bed| bed.corners().map(|[x, z]| origin + basis_x * x + basis_z * z))
+        .collect();
+    let bounds = (beds.iter().flatten())
+        .fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |b, p| {
+            [b[0].min(p.x), b[1].min(p.y), b[2].max(p.x), b[3].max(p.y)]
+        });
+    let mm = |v: f32| (f64::from(v) * 1000.0).round() as i64;
+    Some(GravePlot {
+        generation: key.1,
+        plan,
+        pose: [origin, basis_x, basis_z].map(|v| [v.x, v.y]),
+        shown: 0,
+        beds,
+        bounds,
+        chunk: chunk_of([mm((bounds[0] + bounds[2]) * 0.5), mm((bounds[1] + bounds[3]) * 0.5)]),
+    })
+}
+
+/// At a removal: the grave rows of the building of `key` go when it no longer stands.
+/// O(cells the beds touch).
+pub(super) fn drop_graves(core: &mut SimCore, key: YardKey) {
+    if core.lot_fences.holds_graves(key)
+        && !super::yard_border::yard_stands(core, key)
+        && let Some(was) = core.lot_fences.set_graves(key, None)
+    {
         core.invalidate_vegetation_over(span(was));
     }
 }

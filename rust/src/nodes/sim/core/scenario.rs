@@ -24,6 +24,8 @@ pub(super) mod border_cases;
 #[cfg(test)]
 mod better_home_cases;
 #[cfg(test)]
+mod cemetery_cases;
+#[cfg(test)]
 mod census_cases;
 #[cfg(test)]
 mod congestion_cases;

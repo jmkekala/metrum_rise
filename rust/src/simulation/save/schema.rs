@@ -7,7 +7,7 @@ use crate::simulation::network::types::{EdgeClass, NodeType, TransitType, Vehicl
 
 /// Current save format version. A save loads only at this format: every format change breaks
 /// older saves, with no load branch for them (`SAVE-14`).
-pub const SAVE_VERSION: i64 = 145;
+pub const SAVE_VERSION: i64 = 146;
 
 /// Sentinel for an absent reference column.
 pub const NONE_REF: i64 = -1;
@@ -464,6 +464,28 @@ CREATE TABLE household_member_requests(
     agent_slot INTEGER NOT NULL,
     agent_generation INTEGER NOT NULL,
     PRIMARY KEY(kind, sequence)
+);
+CREATE TABLE graveyards(
+    building_id INTEGER PRIMARY KEY,
+    ring_blob_u16_le BLOB NOT NULL
+);
+CREATE TABLE graveyard_totals(
+    singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+    outside_full_today INTEGER NOT NULL,
+    outside_full_yesterday INTEGER NOT NULL,
+    not_fetched_today INTEGER NOT NULL,
+    not_fetched_yesterday INTEGER NOT NULL
+);
+CREATE TABLE graveyard_fetches(
+    building_id INTEGER NOT NULL,
+    sequence INTEGER NOT NULL,
+    home_slot INTEGER NOT NULL,
+    home_generation INTEGER NOT NULL,
+    death_day INTEGER NOT NULL,
+    hearse_slot INTEGER NOT NULL,
+    hearse_generation INTEGER NOT NULL,
+    bay INTEGER NOT NULL,
+    PRIMARY KEY(building_id, sequence)
 );
 CREATE TABLE household_queue_state(
     singleton INTEGER PRIMARY KEY CHECK (singleton = 1),

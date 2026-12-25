@@ -109,8 +109,10 @@ func set_following(following: bool) -> void:
 
 ## Fills the agent rows from `get_agent_inspection`.
 func show_agent(details: Dictionary) -> void:
-	var freight := " (freight)" if details.get("freight", false) else ""
-	_title_label.text = "Agent %d%s" % [int(details.get("render_id", -1)), freight]
+	var carrier := String(details.get("carrier", ""))
+	if carrier != "":
+		carrier = " (%s)" % carrier
+	_title_label.text = "Agent %d%s" % [int(details.get("render_id", -1)), carrier]
 	var speed := float(details.get("speed_mps", 0.0))
 	_set_row("Mode", String(details.get("mode", "")))
 	_set_row("State", String(details.get("state", "")))

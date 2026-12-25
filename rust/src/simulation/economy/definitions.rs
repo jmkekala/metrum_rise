@@ -29,7 +29,7 @@ pub(crate) use runtime::{
 };
 #[cfg(test)]
 pub(crate) use runtime_loader::{
-    TestEconomy, business_service_town_source, compile_test_catalog, fixture_economy_catalog,
+    TestEconomy, business_service_town_source, churchyard_town_source, compile_test_catalog, fixture_economy_catalog,
     fixture_profiles_source, gated_service_town_source, stand_on_test_economy, test_economy,
 };
 pub(crate) use runtime_loader::{load_runtime_economy_catalog, load_runtime_economy_tuning};

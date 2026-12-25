@@ -341,6 +341,7 @@ Vehicle volume is not modeled.
 | `field_producer` | Player-drawn field; output and staffing scale with area (grain farm) |
 | `extractor` | Player-drawn extraction area over a finite deposit (coal mine, peat field) |
 | `utility_producer`, `utility_processor` | Power, water and sewage providers |
+| `cemetery` | Jobs and electricity of a cemetery or churchyard; no inputs, outputs or sales (`ECON-74`) |
 | `demand_sink` | Household consumption profiles; not bound to assets |
 | `unsupported` | Electricity fallback for occupied buildings without a recipe |
 
@@ -1371,12 +1372,98 @@ days (rounds AE-A1 to AE-A3b); new families still come from the border.
     the residents, those without a home among them, change over a day by
     born + arrived − died − departed; the hundred-day town test asserts it every day.
   - **Population page** of the Economy Overview (`get_population_overview`): the residents of housed
-    households by age group with count and share, their mean age, and the six counts of yesterday.
-    One parallel pass, O(residents), made once a second and only while the page is the visible one;
+    households by age group with count and share, their mean age, and the six counts of yesterday,
+    the deaths with [where the dead were buried](#cemeteries-econ-74). One parallel pass, O(residents), made once a second and only while the page is the visible one;
     a household waiting for a home is not in the bars.
   - **Inspectors:** a person's age in whole years ("none" for a vehicle or a family on its way in);
     on a home's People page a line a household with its members' ages, oldest first, for the first
     twelve households.
+
+### Cemeteries (`ECON-74`)
+
+A death takes a grave in the nearest cemetery with a free one, and one of the cemetery's hearses
+fetches the body from the home. As built in rounds CH-C1, CH-H1, CH-X1 and CH-S1.
+
+Two profiles are shipped, both on the `daytime_work` schedule at wages of 80 to 100 a day:
+
+| Profile | Name | Workers | Electricity, idle + operating kWh a day |
+| --- | --- | ---: | ---: |
+| `churchyard_basic` | Church and Churchyard | 5 | 2 + 8 |
+| `cemetery_large` | Large Cemetery | 18 | 4 + 16 |
+
+- **A cemetery** is a city service the player places, with `service_class = "cemetery"` and a profile
+  of the kind `cemetery`, at least one grave bed and a freight loading bay for its hearses. One
+  function (`cemetery_rule`) refuses anything else at export, in `metrum-asset check` and at
+  placement (not at load, and a building already placed is left alone). Its profile gives jobs at
+  its wages and electricity, no inputs, outputs, sales or utility (any
+  of them, or no job, fails the catalog's load). The city pays it as it pays a utility: wages, water,
+  sewage and electricity from the treasury, no property tax, no bankruptcy. Burials do not read its
+  staff. Its jobs rank with those that serve households (`ECON-44`) and have
+  [levels](#job-levels-econ-35) as any workplace's; the two shipped profiles state none, so theirs
+  ask for no schooling.
+- **Yard** (`Graveyards`, `simulation/economy/graveyards.rs`): one row a placed cemetery, in building
+  index order: a ring of 25 counts, the graves taken on each day modulo 25. A cemetery holds the
+  graves its asset's beds lay out (`AssetRegistry::graves`), read when it is placed, after a load and
+  when the asset registry changes. An asset that loses its beds keeps the graves taken and takes no
+  more.
+- **Burial** (`Graveyards::bury`), at the death, inside the `deaths` service: of the yards with a free
+  grave the one nearest the home in a straight line, ties to the lower building index; a resident
+  without a home takes the first yard with room. With no free grave the death counts as buried outside
+  the city, for today and yesterday. No money moves. O(yards) a death, no allocation.
+- **Twenty-five days:** the calendar close frees the graves taken 25 days before, so a grave taken on
+  day `d` is free from the start of day `d` + 25. O(yards) a day.
+- **Hearse** (CH-H1): a cemetery has as many hearses as it has published loading bays, each belonging
+  to one bay (CH-S1); one without a bay buries without a hearse. A burial from a home leaves a
+  **fetch** in its yard: the home's handle, the day of the death, the hearse out for it and its bay
+  (the asset's anchor), or none. No shipment is made: nothing enters the
+  trade books, quotes or goods statistics, no money moves, and staff is not read.
+- **The trip** is a delivery van's ([vehicles](vehicles.md#lane-length-by-body-class-traffic-38)): from
+  its own bay in traffic to the home's kerb stop, a van's stand there (`KERB_STAND_FLOOR_MINUTES`),
+  back into the same bay by the yard's way, and gone: the turn back names it the bay's dock
+  (`name_dock_ahead`), which the gate commit gives it, and docks published anew name it again. Only
+  hearses use these bays, so none is contested. A hearse whose bay an edit took away on its way
+  takes a free one. Its arrivals are noted as a truck's (`PERF-40`) and
+  checked by `TripEvent::HearseCheck` (saved kind 12): at the home it turns back, in its bay the fetch
+  is done. The agent's `freight_shipment_id` names its cemetery (`hearse_trip`), which no shipment
+  id reaches.
+- **Sending:** the oldest waiting fetch goes when a hearse is at home, with that of the first such
+  bay: after a burial, at a hearse's return and after the day close. Nothing polls. O(yards) after a
+  death, O(log yards + bays × hearses out) a check, each plus one route plan a hearse sent or turned
+  back.
+- **Drawn** (CH-S1): each change of a yard marks it, and the next snapshot shows the marked ones
+  (`SimCore::show_changed_yards`, the one place that decides). A cemetery shows the first
+  `ceil((used - open fetches) / 5)` [grave rows](asset_editor.md#grave-rows), so a row appears when
+  its first body is in the ground and goes when its graves are free. Each bay whose hearse is not out
+  shows a [parked hearse](vehicles.md#hearses-at-home-econ-74). O(1) without a mark. Nothing of it is
+  saved; a load, an asset reload, a placement, an undo and docks published anew mark the yard.
+- **Measured** (`hearses_serve_an_ageing_town_for_a_hundred_days`, the starter town, two cemeteries of
+  two bays, 100 days): 120 burials, 120 trips of 2.5 hours in the mean and 3.8 at most, none given up.
+- **Given up:** a fetch still open when the day after the death ends, at the day close; at once with no
+  route there or back; and when the home or the cemetery is removed. The hearse is taken off the
+  road, the grave is free again and the death counts as buried outside, not fetched
+  (`outside_not_fetched`, today and yesterday). O(yards + open fetches) a day and a removal. A
+  removal's undo brings no fetch and no hearse back.
+- **Demolition** drops the row, and the graves with it; its undo returns an empty yard. The rows follow
+  building removals as every household's building references do.
+- **Shown** (CH-V1), all from the ring, the fetches and yesterday's counts, nothing new saved:
+  - *Inspector*, tab Graves (`get_building_info_at`, O(log yards + bays)): "312 of 390 in use (80 %)";
+    "Buried yesterday: 14, free again tomorrow: 13" (yesterday's entry of the ring, and the one the
+    next close clears; a body given up at that close frees one grave more); "Hearses: 1 of 2 out, 2
+    bodies waiting". Staff is the workers tile and the electricity bill the Power tab, as a
+    utility's. Its wages are kept for the city only, not by building, so no wage line.
+  - *Population page*: "Deaths yesterday: 125 (in the city 118, outside 7)": in the city are
+    yesterday's dead who have a grave (O(yards)), outside the others.
+  - *Two warnings* on the HUD's yellow plates (`burial_notice.gd`), standing for the day after:
+    "No free graves: N of yesterday's dead were buried outside the city. Build a churchyard." and
+    "The hearses cannot keep up: N of the dead were not fetched in time yesterday and were buried
+    outside the city." (`Graveyards::warnings`, in the render snapshot, O(1)). A city without a
+    cemetery gets neither, nor the first while no grave was taken before today. The second counts
+    every body given up yesterday: a late one died the day before, and those whose home or cemetery
+    was removed or has no road are in it.
+- **Saved** (format 146): `graveyards` (building, ring), `graveyard_fetches` (the open fetches of each,
+  in order, each hearse out with its bay) and `graveyard_totals` (buried outside for want of a grave and not fetched, today and
+  yesterday). A hearse is a saved agent, its check a saved event. A city without a cemetery runs as
+  before.
 
 ### Agents supply labor
 
@@ -3343,6 +3430,26 @@ people have ages and families in one of them only.
 The economy contract passes: the hour's mean at 30k is 4.8 ms. The loss is slot work (43 % more at 32x);
 agents and snapshots are level. It sits in single slots at the same minutes of every run, not in the
 whole day (`PERF-49`).
+
+### Landing of the cemeteries (`ECON-74`, `PERF-49`)
+
+Save format 146. Every recorded `SIM-02` day is unchanged: a city without a cemetery runs as before.
+Level L on 2026-12-25, same boot, control the ageing city as landed.
+
+| 30k city | ageing city | with `ECON-74` and `PERF-49` | |
+| --- | --- | --- | --- |
+| 1x worst unpreempted frame, each run | 7.97 ms (one run) | 6.98, 7.50 ms | limit 8 ms: passes |
+| 1x p99.9 | 4.65 ms | 3.89, 3.95 ms | level within its noise |
+| 1x mean frame | 1.156 ms | 1.120, 1.120 ms | level |
+| 32x worst unpreempted frame, each run | 22.77, 22.32 ms | 15.38, 15.45 ms | limit 8 ms: missed, `PERF-38` |
+| 32x p99.9 | 18.75, 18.10 ms | 15.10, 14.89 ms | 19 % better |
+| 32x mean frame | 4.180 ms | 3.982 ms | 4.7 % better |
+| 32x frames over 8 ms a day | 93 | 43 | `int-10` had 15.5 |
+| K22 road commit | 8.83 ms | 9.14 ms | one row each |
+
+The economy contract passes: the hour's mean at 30k is 4.9 ms. What is left at 32x is the funding census
+of 00:30 to 00:33 and midnight (`PERF-48`). The test city has no cemetery, so the hearses and the
+burials are not in these numbers.
 
 #### Job-search keys per search batch (`PERF-32`)
 

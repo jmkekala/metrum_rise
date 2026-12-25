@@ -740,6 +740,7 @@ pub(crate) fn load_from_sqlite(
     parcels::refuse_retired_lot_land(&allocator)?;
     let vacancy_order = world::load_vacancy_order(&conn, allocator.buildings.len())?;
     let mut households = world::load_households(&conn)?;
+    households.graveyards = world::load_graveyards(&conn, allocator.buildings.len())?;
     let mut logistics = world::load_shipments(&conn)?;
     if scheduler.logistics_next_shipment_id < logistics.first_free_shipment_id() {
         return Err(SaveLoadError::custom(

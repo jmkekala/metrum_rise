@@ -12,6 +12,7 @@ use super::super::state::SimCore;
 use super::PopulatedCity;
 use crate::debug::money::{MONEY_FLOW_COUNT, MONEY_FLOW_NAMES, snapshot as money_snapshot};
 use crate::debug::work::{Work, snapshot as work_snapshot};
+use crate::simulation::economy::agents::hearse_cemetery;
 use crate::simulation::economy::households::REPLENISHMENT_SHOPPING_TO_STORE;
 use crate::simulation::economy::logistics::{ShipmentEndpoint, ShipmentStatus};
 use std::collections::BTreeMap;
@@ -250,7 +251,17 @@ fn reference_violations(core: &SimCore, jobs: bool) -> (BTreeMap<&'static str, u
             }
         }
         let shipment_id = agents.freight_shipment_id[i];
-        if shipment_id != u64::MAX {
+        if let Some(cemetery) = hearse_cemetery(shipment_id) {
+            // A hearse has a fetch of its cemetery instead (`ECON-74`).
+            let hearse = core.agents.handles.handle(i);
+            let cemetery = core.allocator.building_handles.resolve(cemetery);
+            let owned = (core.households.graveyards.yards().iter())
+                .filter(|yard| Some(yard.building) == cemetery)
+                .any(|yard| yard.fetches().iter().any(|fetch| fetch.hearse == hearse));
+            if !owned {
+                fail("hearse_fetch", format!("hearse {i} has no fetch"));
+            }
+        } else if shipment_id != u64::MAX {
             match shipments.binary_search_by_key(&shipment_id, |s| s.id) {
                 Ok(position)
                     if core.agents.resolve_agent(shipments[position].carrier) != Some(i) =>

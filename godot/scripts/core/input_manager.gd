@@ -177,6 +177,10 @@ func _ready():
 		undo_notice.name = "UndoNotice"
 		undo_notice.simulation_node = simulation_node
 		add_child(undo_notice)
+		var burial_notice := preload("res://scripts/ui/burial_notice.gd").new()
+		burial_notice.name = "BurialNotice"
+		burial_notice.simulation_node = simulation_node
+		add_child(burial_notice)
 
 	if has_node("../BuildingInspector"):
 		building_inspector = get_node("../BuildingInspector")

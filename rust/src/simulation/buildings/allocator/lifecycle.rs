@@ -541,6 +541,7 @@ impl BuildingAllocator {
 
         let referencing = agents.agents_referencing_buildings(i, i);
         agents.evict_building_unhousing_arrivals(i, &referencing, households, self, day);
+        households.graveyards.give_up_building(i, self.building_handles.handle(i), agents);
         households.invalidate_building(i, self);
         logistics.invalidate_building(i, self, agents, treasury_balance);
         let city_owned = self.is_city_service_building(&self.buildings[i]);
@@ -2117,7 +2118,7 @@ impl BuildingAllocator {
     // building, which the swap-remove moves into its index. `candidates`, when given, are the
     // agents `AgentSystem::agents_referencing_buildings` found naming either before anything
     // else changed agents' references; eviction and the agent remap then visit them alone,
-    // unless a cancelled shipment removed a carrier meanwhile (the remap then scans every
+    // unless a cancelled shipment or fetch removed a carrier meanwhile (the remap then scans every
     // agent). The households are then `households_among`, found as the agents were, or found
     // here by `HouseholdSystem::households_referencing_buildings`. Its land goes too.
     #[allow(clippy::too_many_arguments)]
@@ -2167,6 +2168,8 @@ impl BuildingAllocator {
         };
         agents.evict_building_unhousing_arrivals(building_idx, agent_candidates, households, self, day);
         let agent_count = agents.agents.len();
+        let handle = self.building_handles.handle(building_idx);
+        households.graveyards.give_up_building(building_idx, handle, agents);
         match household_candidates {
             Some(candidates) => {
                 households.invalidate_building_among(building_idx, candidates, self)

@@ -18,11 +18,13 @@
 //! `{"op":"place_parcel"}` puts one building on an exact free parcel (`PARCEL-08` round G3);
 //! `{"op":"drag"}`, `{"op":"hover"}`, `{"op":"undo"}` and `{"op":"redo"}` drive the zoning tool
 //! as a player does (`PARCEL-09` round F4); `{"op":"work_area"}` draws the field or extraction
-//! area of a farm or a mine (`ECON-51` round PT-4b).
+//! area of a farm or a mine (`ECON-51` round PT-4b); `{"op":"place"}` puts an explicit building at a
+//! point through its tool and `{"op":"bury"}` takes a cemetery's graves (`ECON-74`).
 
 mod drive;
 mod parcels;
 mod run;
+mod services;
 mod walk;
 mod walkers;
 mod work_area;
@@ -63,6 +65,8 @@ enum Op {
     PlaceParcel(parcels::Placing),
     Gesture(parcels::Gesture),
     WorkArea { target: Target, polygon: Vec<[f32; 2]> },
+    Bury { target: Target, graves: u32 },
+    Place { asset: String, at: [f32; 2] },
 }
 
 /// A scene's state the operations work on: the core, its lot rows, its clock and the reports.
@@ -208,6 +212,20 @@ fn parse(op: &Value) -> Outcome<Op> {
                 .ok_or("work_area expects \"polygon\": [[X, Z], ...], three corners or more")?;
             Ok(Op::WorkArea { target: target(op)?, polygon })
         }
+        "bury" => {
+            known(op, &["lot", "building", "graves"])?;
+            let graves = (op.get("graves").and_then(Value::as_u64))
+                .and_then(|graves| u32::try_from(graves).ok())
+                .ok_or("op bury: `graves` is how many graves are taken")?;
+            Ok(Op::Bury { target: target(op)?, graves })
+        }
+        "place" => {
+            known(op, &["asset", "at"])?;
+            let asset = op.get("asset").and_then(Value::as_str).ok_or("op place names its `asset`")?;
+            let at = (op.get("at").and_then(|at| serde_json::from_value(at.clone()).ok()))
+                .ok_or("op place expects its ground point, \"at\": [X, Z]")?;
+            Ok(Op::Place { asset: asset.to_owned(), at })
+        }
         "zone" => Ok(Op::Zone(parcels::parse_zone(op)?)),
         "place_parcel" => Ok(Op::PlaceParcel(parcels::parse_place(op)?)),
         "drag" | "hover" | "undo" | "redo" => Ok(Op::Gesture(parcels::parse_gesture(op)?)),
@@ -217,7 +235,7 @@ fn parse(op: &Value) -> Outcome<Op> {
         }
         other => Err(format!(
             "unknown op '{other}' (run, walk, door_walkers, yard_walkers, truck, commuter, drive, street, zone, \
-             place_parcel, work_area, drag, hover, undo, redo, free_lots, grow_full, grow_scan, \
+             place_parcel, work_area, place, bury, drag, hover, undo, redo, free_lots, grow_full, grow_scan, \
              fill_parking, bulldoze:I)"
         )
         .into()),
@@ -383,6 +401,14 @@ impl Stage<'_> {
                     let row = parcels::gesture(self.core, &gesture);
                     self.report.push(row);
                 }
+                Op::Bury { target, graves } => {
+                    let row = match self.building(target)? {
+                        Some(idx) => services::bury(self.core, idx, graves)?,
+                        None => Self::skipped("bury", target),
+                    };
+                    self.report.push(row);
+                }
+                Op::Place { asset, at } => self.report.push(services::place(self.core, &asset, at)),
                 Op::WorkArea { target, polygon } => {
                     let row = match self.building(target)? {
                         Some(idx) => work_area::draw(self.core, idx, &polygon)?,

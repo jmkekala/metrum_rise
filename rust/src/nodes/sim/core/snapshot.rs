@@ -838,6 +838,8 @@ pub struct RenderSnapshot {
     pub(crate) stranded_junctions: Vec<(u32, u32, Vector3)>,
     // Walkers waiting on the road for their household's next home (`TRAFFIC-19`), same report.
     pub(crate) waiting_for_home: u32,
+    // Yesterday's dead the city warns of (`Graveyards::warnings`, `ECON-74`), copied likewise.
+    pub(crate) burial_warnings: [u32; 2],
     /// Heightmap width in cells (for CSV logging on the main thread).
     pub heightmap_width: usize,
     /// Heightmap height in cells (for CSV logging on the main thread).
@@ -914,6 +916,7 @@ impl Default for RenderSnapshot {
             gridlock_junctions: Vec::new(),
             stranded_junctions: Vec::new(),
             waiting_for_home: 0,
+            burial_warnings: [0; 2],
             heightmap_width: 0,
             terrain_world_size: godot::prelude::Vector2::ZERO,
             terrain_patch_cols: 0,
@@ -1027,6 +1030,7 @@ impl SimCore {
         self.build_agent_instances(&mut snapshot);
         snapshot.agent_instances_us =
             u32::try_from(agents_started.elapsed().as_micros()).unwrap_or(u32::MAX);
+        self.show_changed_yards();
         self.publish_parked_chunks(&mut snapshot.parked);
         self.build_lot_paint();
         snapshot.lot_paint = self.parking.paint_publication();
@@ -1126,6 +1130,7 @@ impl SimCore {
                 .map(|&(node, walkers)| (node, walkers, self.region_graph.node(node).pos)),
         );
         snapshot.waiting_for_home = self.agents.stranded_report().waiting_for_home;
+        snapshot.burial_warnings = self.households.graveyards.warnings(self.time.day_index);
         snapshot.heightmap_width = self.heightmap.width;
         snapshot.heightmap_height = self.heightmap.height;
         snapshot.terrain_world_size =

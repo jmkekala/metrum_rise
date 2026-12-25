@@ -359,7 +359,7 @@ fn no_parent_moves_away_from_its_child() {
         family.serve();
         moved += std::mem::take(&mut family.households.move_outs_day).moved;
         let Family { allocator, agents, households, parking, .. } = &mut family;
-        households.serve_deaths(usize::MAX, agents, allocator, parking);
+        households.serve_deaths(usize::MAX, day, agents, allocator, parking);
         for child in (0..agents.len()).filter(|&i| agents.age_group[i] == AGE_CHILD) {
             let household = agents.household_id[child];
             let handle = agents.handles.handle(child).to_bits();

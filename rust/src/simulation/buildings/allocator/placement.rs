@@ -29,6 +29,7 @@ pub(crate) use feasibility::{BuildingSiteEnvironment, SiteFeasibilityCache};
 // What a plot offers a wanted rectangle, for the game tool's lot query (round NP1).
 pub(crate) use lot_verdicts::FitNumbers;
 
+use crate::assets::asset::{cemetery_rule, is_hearse_bay};
 use crate::assets::AnchorType;
 use crate::simulation::buildings::allocator::site_source::{LotRect, Site};
 use crate::debug_log;
@@ -701,6 +702,15 @@ impl BuildingAllocator {
                 return Err(ExplicitServicePlacementRejection::UtilityProfileUnavailable);
             }
         }
+        // The cemetery's rule (`ECON-74`): two lookups and O(anchors), no allocation.
+        let profile = (building.economy_profile.as_deref())
+            .and_then(|id| catalog.profile_for_id(id))
+            .filter(|profile| profile.runtime_supported)
+            .map(|profile| (profile.kind, profile.worker_capacity));
+        let bay = (entry.manifest.anchors.iter())
+            .any(|a| is_hearse_bay(a.anchor_type, a.vehicle_class.as_deref()));
+        cemetery_rule(Some(service_class), profile, !building.grave_beds.is_empty(), bay)
+            .map_err(ExplicitServicePlacementRejection::Cemetery)?;
 
         Ok(AssetPlacementParams {
             zone_type: ZoneType::None,

@@ -493,6 +493,34 @@ impl AgentSystem {
         graph: &RegionGraph,
     ) -> Option<usize> {
         let dock = self.free_source_dock(source_building, vehicle_type, parking, allocator);
+        self.spawn_city_carrier_in_dock(
+            shipment_id,
+            vehicle_type,
+            source_building,
+            dock,
+            destination_building,
+            parking,
+            allocator,
+            transit_network,
+            graph,
+        )
+    }
+
+    /// [`Self::spawn_city_freight_carrier`] from the dock `dock` of the source, which nobody holds,
+    /// or from its door: a hearse leaves the bay it belongs to (`ECON-74`).
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn spawn_city_carrier_in_dock(
+        &mut self,
+        shipment_id: u64,
+        vehicle_type: u8,
+        source_building: usize,
+        dock: Option<Handle<Place>>,
+        destination_building: usize,
+        parking: &mut ParkingSystem,
+        allocator: &BuildingAllocator,
+        transit_network: &TransitNetwork,
+        graph: &RegionGraph,
+    ) -> Option<usize> {
         let ((plan, gate), dock) = self.plan_freight_out_of_dock(
             dock,
             source_building,
@@ -777,7 +805,7 @@ impl AgentSystem {
         let Some((plan, gate)) = planned else {
             return false;
         };
-        let dock = self.agents.parking_trip[i].source;
+        let ParkingTrip { source: dock, destination, .. } = self.agents.parking_trip[i];
         let a = &self.agents;
         let (x, z, started) = (a.pos_x[i], a.pos_y[i], a.journey_start_time[i]);
         self.apply_building_origin_freight_plan(i, source, plan, allocator, graph);
@@ -785,7 +813,7 @@ impl AgentSystem {
         a.pos_x[i] = x;
         a.pos_y[i] = z;
         a.journey_start_time[i] = started;
-        a.parking_trip[i] = ParkingTrip::freight_pull_out(dock, gate);
+        a.parking_trip[i] = ParkingTrip { destination, ..ParkingTrip::freight_pull_out(dock, gate) };
         true
     }
 
@@ -1120,11 +1148,43 @@ impl AgentSystem {
         (a.pos_x[i], a.pos_y[i], a.journey_start_time[i]) = (x, z, started);
     }
 
+    /// Names the dock a carrier bound for a freight gate goes into (a hearse's own bay,
+    /// `ECON-74`): the gate commit gives it that dock while nobody holds it. Nothing for one that
+    /// is at the gate already or whose plan ends at the door. O(1).
+    pub(crate) fn name_dock_ahead(&mut self, i: usize, dock: Handle<Place>) {
+        let trip = &mut self.agents.parking_trip[i];
+        if trip.freight_gate && matches!(trip.phase, ParkingTripPhase::None | ParkingTripPhase::PullOut) {
+            trip.destination = dock;
+        }
+    }
+
     /// Checks that an agent slot still belongs to the expected physical shipment.
     pub(crate) fn freight_carrier_matches(&self, index: usize, shipment_id: u64) -> bool {
         index < self.agents.len()
             && is_freight_carrier(self.agents.vehicle_type[index])
             && self.agents.freight_shipment_id[index] == shipment_id
+    }
+
+    /// Whether carrier `i` stands where a leg to building `building` ends: in one of its docks
+    /// (`PARK-20`) or at its kerb stop (`PARK-36`). One waiting at the kerb for a dock has
+    /// arrived only when `needs_no_dock`. Inside the building is a carrier of a save from before
+    /// `PARK-36`. This is the whole of the yard's and the kerb's reading of arrivals. O(1).
+    pub(crate) fn freight_carrier_stands_at(
+        &self,
+        i: usize,
+        building: usize,
+        needs_no_dock: bool,
+        allocator: &BuildingAllocator,
+    ) -> bool {
+        let trip = &self.agents.parking_trip[i];
+        let here = building < allocator.buildings.len()
+            && trip.target == allocator.building_handles.handle(building).to_bits();
+        (self.agents.transit[i] == TRANSIT_IN_BUILDING
+            && self.agents.current_building[i] == building)
+            || (here && trip.phase == ParkingTripPhase::AtDock && trip.freight_gate)
+            || (here
+                && trip.phase == ParkingTripPhase::AtKerb
+                && (!trip.freight_gate || needs_no_dock))
     }
 
     /// Removes only the expected freight carrier and returns any swap-remap pair.

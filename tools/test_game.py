@@ -1274,6 +1274,19 @@ class StillsTests(StillsBase):
             with self.assertRaises(game.Failure, msg=bad):
                 game_stills().load_job(self.job(views=[bad]))
 
+    def test_a_view_opens_a_window(self):
+        # Round CH-V1: a named view's open window reaches the capture; a malformed one is refused.
+        view = {"name": "d", "eye": [0, 80, 60], "target": [0, 0, 0]}
+        good = [dict(view, window={"building": [3, 4.5]}), dict(view, name="e", window={"economy": "Population"})]
+        views = game_stills().load_job(self.job(views=good))["scenes"][0]["views"]
+        self.assertEqual([v["window"] for v in views], [v["window"] for v in good])
+        for bad in (dict(view, window={"building": 3}), dict(view, window={"economy": "Weather"}),
+                    dict(view, window={}), dict(view, window={"building": [0, 0], "economy": "Budget"}),
+                    dict(view, window={"economy": "Budget"}, ui=True),
+                    {"name": "d", "preset": "street", "window": {"economy": "Budget"}}):
+            with self.assertRaises(game.Failure, msg=bad):
+                game_stills().load_job(self.job(views=[bad]))
+
     def test_the_launch_takes_run_then_timing_exclusive_on_the_p_cores_in_gamescope(self):
         command = [str(p) for p in game_stills().launch_command(self.machine, (1600, 1000), "/p", "res://s.gd", 60)]
         self.assertEqual(lock_positions(command), [".run.lock", ".timing.lock"])

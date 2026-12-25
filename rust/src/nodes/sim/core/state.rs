@@ -1682,7 +1682,8 @@ impl SimCore {
     /// The calendar close at the start of a day, before any daily phase of the new day
     /// (`SIM-02-G`): every entity has settled once since the last close, and the city's day
     /// totals become the day's budget report. Road upkeep reads the rolling upkeep sum. O(1)
-    /// apart from debug reports.
+    /// apart from the cemeteries' yards, which free their oldest graves and give up their
+    /// late fetches (`ECON-74`), and debug reports.
     pub(super) fn close_calendar_day(
         &mut self,
         day_index: u32,
@@ -1692,6 +1693,8 @@ impl SimCore {
         // Job locks count calendar days (`SIM-02-D`).
         self.agents.settlement_days += 1;
         self.households.close_calendar_day();
+        self.households.graveyards.close_day(day_index, &mut self.agents);
+        self.send_hearses();
         self.allocator.close_city_input_day();
         let equivalent_m = self.road_upkeep.equivalent_m(&self.region_graph);
         self.treasury.settle_daily_upkeep(

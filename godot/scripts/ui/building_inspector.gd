@@ -13,7 +13,7 @@
 ## business status pill and a one-line summary); alert banners (broken in red; deserted,
 ## rezoning and construction in yellow); a strip of KPI tiles with meters (a business's workers,
 ## production, stock fill and today's profit; a home's households, residents by age, supplies and
-## money); then tabs of dense label/value grids: People (a home's members' ages), Money, Site, Power, Stock and Parking.
+## money); then tabs of dense label/value grids: Graves (a cemetery's), People (a home's members' ages), Money, Site, Power, Stock and Parking.
 ## A tab with nothing to show is left out, the last tab picked stays picked for the next
 ## building, and Parking carries a warning icon when places are rejected. The card fits its
 ## height to the open tab; the tabs sit above the content, so only the bottom edge moves.
@@ -32,7 +32,7 @@ const ROW_FONT_SIZE := 13
 ## The card's width at UI scale 1; the height follows the content.
 const CARD_WIDTH := 400
 ## Tab order; empty tabs are dropped per building.
-const TABS: Array[String] = ["People", "Money", "Site", "Power", "Stock", "Parking"]
+const TABS: Array[String] = ["Graves", "People", "Money", "Site", "Power", "Stock", "Parking"]
 
 # The tab the player last picked, kept for the next building inspected this session.
 static var _last_tab := "People"
@@ -232,6 +232,7 @@ func _populate(entry: Dictionary, info: Dictionary) -> void:
 	var pages := {}
 	for title in TABS:
 		pages[title] = _new_page(title)
+	_fill_graves(pages["Graves"], info)
 	_fill_people(pages["People"], info)
 	_fill_money(pages["Money"], info)
 	if info.has("extractor_resource"):
@@ -282,13 +283,15 @@ func _on_tab_changed(index: int, entry: Dictionary, tabs: TabContainer) -> void:
 
 # ── Header ──────────────────────────────────────────────────────────────────
 
-# "Industrial", or a utility's service ("Power utility").
+# "Industrial", "Cemetery", or a utility's service ("Power utility").
 func _eyebrow(info: Dictionary) -> String:
 	var service := str(info.get("utility_service", ""))
 	if not service.is_empty():
 		return "%s utility" % service.capitalize()
 	if info.has("field_resource"):
 		return "Farm"
+	if info.has("graves"):
+		return "Cemetery"
 	return _zone_label(str(info.get("zone_type", "")))
 
 # Level pips, the status pill and a one-line summary.
@@ -316,8 +319,9 @@ func _status_color(status: String) -> Color:
 	return UIStyle.SIGN_YELLOW
 
 func _summary(info: Dictionary) -> String:
-	# A home's households are a KPI tile; a business's budget is said only here.
-	if str(info.get("zone_type", "")) == "residential":
+	# A home's households are a KPI tile; a business's budget is said only here, and a cemetery
+	# has none: the city pays it.
+	if str(info.get("zone_type", "")) == "residential" or info.has("graves"):
 		return ""
 	return "Budget %s" % _money(float(info.get("operating_budget", 0.0)))
 
@@ -353,7 +357,8 @@ func _add_business_kpis(strip: HBoxContainer, info: Dictionary, accent: Color) -
 	var staffing := float(workers) / float(capacity) if capacity > 0 else 0.0
 	strip.add_child(Card.kpi("Workers", str(workers) if is_power or capacity <= 0 else "%d / %d" % [workers, capacity],
 		staffing if capacity > 0 else -1.0, accent))
-	if not info.get("business_summary", false):
+	# A cemetery makes and sells nothing.
+	if info.has("graves") or not info.get("business_summary", false):
 		return
 	var production := float(info.get("business_production_ratio", 0.0))
 	strip.add_child(Card.kpi("Output", "%.0f%%" % (production * 100.0), production, accent))
@@ -485,6 +490,23 @@ func _add_alerts(stats_body: VBoxContainer, info: Dictionary) -> void:
 			false
 		)
 
+# A cemetery's graves, the burials that change them tomorrow, and its hearses, a line each. One
+# without a usable bay has no hearse and buries without.
+func _fill_graves(page: VBoxContainer, info: Dictionary) -> void:
+	if not info.has("graves"):
+		return
+	var graves := int(info["graves"])
+	var used := int(info.get("graves_used", 0))
+	_row(page, "Graves", "%s of %s in use (%d %%)" % [
+		UIStyle.thousands(used), UIStyle.thousands(graves), roundi(100.0 * used / maxi(graves, 1))])
+	_row(page, "Buried yesterday", "%d, free again tomorrow: %d" % [
+		int(info.get("buried_yesterday", 0)), int(info.get("graves_free_tomorrow", 0))])
+	var hearses := int(info.get("hearses", 0))
+	if hearses > 0:
+		var waiting := int(info.get("bodies_waiting", 0))
+		_row(page, "Hearses", "%d of %d out, %d %s waiting" % [
+			int(info.get("hearses_out", 0)), hearses, waiting, "body" if waiting == 1 else "bodies"])
+
 # Residents, staffing in detail and the utility's state and funding.
 func _fill_people(page: VBoxContainer, info: Dictionary) -> void:
 	var zone: String = info.get("zone_type", "")
@@ -532,7 +554,7 @@ func _fill_household_ages(page: VBoxContainer, info: Dictionary) -> void:
 func _fill_money(page: VBoxContainer, info: Dictionary) -> void:
 	var zone: String = info.get("zone_type", "")
 	if zone != "residential":
-		if info.get("business_summary", false):
+		if info.get("business_summary", false) and not info.has("graves"):
 			var yesterday := float(info.get("business_profit_yesterday", 0.0))
 			_row(page, "Yesterday", _signed_money(yesterday), Card.GOOD if yesterday >= 0.0 else Card.BAD)
 			if info.has("utility_service"):

@@ -2,6 +2,7 @@
 
 //! Serialization for terrain, water, buildings, and zoning systems.
 
+use crate::assets::asset::grave_row::GRAVES_MAX;
 use crate::nodes::sim::core::PendingDemandSpawnAction;
 use crate::simulation::agriculture::{AgricultureSystem, FieldSite, validate_field_polygon_world};
 use crate::simulation::buildings::allocator::{
@@ -18,6 +19,7 @@ use crate::simulation::economy::demand::{
     ConstructionPermit, DemandBuildingActionKey, DemandLevelChangeAction, DemandSpawnAction,
     DemandSystem, SpawnPermit,
 };
+use crate::simulation::economy::graveyards::{Fetch, GRAVE_REST_DAYS, Graveyards, Yard};
 use crate::simulation::economy::households::{
     DestinationRoll, Household, HouseholdSystem, JobBoardRoll, PendingHouseholdArrivals,
     SavedDestination, SavedDestinationRoll, SavedDestinationSweep, SavedJobBoard,
@@ -499,6 +501,7 @@ pub(super) fn save_world(
             member_request_stmt.execute(params![kind, sequence as i64, slot, generation])?;
         }
     }
+    save_graveyards(tx, &households.graveyards)?;
     let mut household_stmt = tx.prepare("INSERT INTO households(household_id, home_building, budget, stock, member_count, child_count, adult_count, elder_count, consumption_rate, stock_days, replenishment_state, cooldown_hours, replenishment_failure_count, reserved_store_building_id, reserved_amount, reserved_total_cost, shopping_agent_slot, shopping_agent_generation, shopping_timeout_hours_remaining, supply_store, stay_failure_days, unhoused_days_elapsed, replenishment_offset_hours, unemployment_days_elapsed, power_consumption_cost, water_consumption_cost, sewage_consumption_cost, electricity_account, gross_daily_wages, employed_adults, paid_workers_in_window, shopping_has_car) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32)")?;
     for (hid, household) in households.households.iter().enumerate() {
         let ledger = households
@@ -1927,6 +1930,83 @@ pub(super) fn load_vacancy_order(
         list.push(building_idx);
     }
     Ok(saved)
+}
+
+// The cemeteries' yards by building, their open fetches in order and the deaths buried outside
+// (`ECON-74`).
+fn save_graveyards(tx: &Transaction, graveyards: &Graveyards) -> SaveLoadResult<()> {
+    let mut stmt =
+        tx.prepare("INSERT INTO graveyards(building_id, ring_blob_u16_le) VALUES (?1, ?2)")?;
+    let mut fetch_stmt = tx.prepare("INSERT INTO graveyard_fetches(building_id, sequence, home_slot, home_generation, death_day, hearse_slot, hearse_generation, bay) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)")?;
+    for yard in graveyards.yards() {
+        stmt.execute(params![usize_to_i64(yard.building)?, pack_u16_slice(&yard.ring)])?;
+        for (sequence, fetch) in yard.fetches().iter().enumerate() {
+            let (home, hearse) = (handle_to_db(fetch.home), handle_to_db(fetch.hearse));
+            fetch_stmt.execute(params![
+                usize_to_i64(yard.building)?,
+                usize_to_i64(sequence)?,
+                home.0,
+                home.1,
+                fetch.death_day,
+                hearse.0,
+                hearse.1,
+                fetch.bay,
+            ])?;
+        }
+    }
+    let [full, full_before] = graveyards.outside_full;
+    let [not_fetched, not_fetched_before] = graveyards.outside_not_fetched;
+    tx.execute(
+        "INSERT INTO graveyard_totals(singleton, outside_full_today, outside_full_yesterday, not_fetched_today, not_fetched_yesterday) VALUES (1, ?1, ?2, ?3, ?4)",
+        [full, full_before, not_fetched, not_fetched_before],
+    )?;
+    Ok(())
+}
+
+/// Loads the cemeteries' yards, their open fetches and the outside counts (`ECON-74`); the graves
+/// each holds are read from the live asset registry (`Graveyards::refresh`). A fetch without its
+/// grave in the ring is refused.
+pub(super) fn load_graveyards(
+    conn: &Connection,
+    building_count: usize,
+) -> SaveLoadResult<Graveyards> {
+    let mut stmt =
+        conn.prepare("SELECT building_id, ring_blob_u16_le FROM graveyards ORDER BY building_id")?;
+    let mut fetch_stmt = conn.prepare("SELECT home_slot, home_generation, death_day, hearse_slot, hearse_generation, bay FROM graveyard_fetches WHERE building_id = ?1 ORDER BY sequence")?;
+    let mut rows = stmt.query([])?;
+    let mut yards = Vec::new();
+    while let Some(row) = rows.next()? {
+        let building = i64_to_usize(row.get(0)?)?;
+        let ring = unpack_u16_blob(&row.get::<_, Vec<u8>>(1)?, GRAVE_REST_DAYS)?;
+        let ring = <[u16; GRAVE_REST_DAYS]>::try_from(ring).expect("unpacked to that length");
+        let used: u32 = ring.iter().map(|&taken| u32::from(taken)).sum();
+        if building >= building_count || used > GRAVES_MAX {
+            return Err(SaveLoadError::custom("invalid graveyard"));
+        }
+        let mut fetches = Vec::new();
+        let mut unclaimed = ring;
+        let mut fetch_rows = fetch_stmt.query([usize_to_i64(building)?])?;
+        while let Some(row) = fetch_rows.next()? {
+            let death_day: u32 = row.get(2)?;
+            let grave = &mut unclaimed[death_day as usize % GRAVE_REST_DAYS];
+            *grave = grave
+                .checked_sub(1)
+                .ok_or_else(|| SaveLoadError::custom("invalid graveyard fetch"))?;
+            fetches.push(Fetch {
+                home: handle_from_db(row.get(0)?, row.get(1)?)?,
+                death_day,
+                hearse: handle_from_db(row.get(3)?, row.get(4)?)?,
+                bay: row.get(5)?,
+            });
+        }
+        yards.push(Yard::restore(building, ring, fetches));
+    }
+    let (outside_full, not_fetched) = conn.query_row(
+        "SELECT outside_full_today, outside_full_yesterday, not_fetched_today, not_fetched_yesterday FROM graveyard_totals WHERE singleton = 1",
+        [],
+        |row| Ok(([row.get(0)?, row.get(1)?], [row.get(2)?, row.get(3)?])),
+    )?;
+    Ok(Graveyards::restore(yards, outside_full, not_fetched))
 }
 
 pub(super) fn load_households(conn: &Connection) -> SaveLoadResult<HouseholdSystem> {

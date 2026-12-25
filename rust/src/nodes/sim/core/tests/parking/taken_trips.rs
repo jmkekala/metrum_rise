@@ -665,15 +665,15 @@ fn a_worker_who_retires_at_work_drives_home_and_dies_there() {
     assert_eq!((household.elder_count, household.employed_adults), (1, 0));
     let end = death_age(t.c.agents.schedule_seed[agent]);
     age(&mut t.c, end);
-    t.c.serve_death_queue(2);
+    t.c.serve_death_queue(2, t.c.time.day_index);
     assert_eq!(t.c.households.deaths.len(), 1, "it is not home");
     t.tick_until("set off home", |c, i| c.agents.transit[i] != TRANSIT_IN_BUILDING);
-    t.c.serve_death_queue(2);
+    t.c.serve_death_queue(2, t.c.time.day_index);
     assert_eq!(t.c.households.deaths.len(), 1, "it is on its way");
     t.inside(home);
     let car = t.car();
     assert_eq!(t.c.parking.borrowed_by(car), None, "it gave the car back");
-    t.c.serve_death_queue(2);
+    t.c.serve_death_queue(2, t.c.time.day_index);
     assert!(t.c.households.deaths.is_empty());
     assert_eq!((t.c.agents.len(), t.c.households.households.len()), (0, 0));
     assert_eq!(t.c.allocator.buildings[home].occupancy, 0, "its home is free");

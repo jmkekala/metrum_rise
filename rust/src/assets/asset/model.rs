@@ -419,6 +419,10 @@ pub struct PropData {
     /// shelter, a playhouse, a swing, a trampoline. Absent for every other prop.
     #[serde(default)]
     pub yard: Option<super::yard_prop::PropYard>,
+    /// A row of graves (`[prop.grave_row]`, `PARCEL-98`) that fills a cemetery's beds
+    /// ([`super::GraveBed`]). Absent for every other prop.
+    #[serde(default)]
+    pub grave_row: Option<super::grave_row::PropGraveRow>,
 }
 
 // ── Top-level AssetManifest ───────────────────────────────────────────────────

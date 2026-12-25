@@ -5,6 +5,7 @@
 use super::super::super::super::{
     ACCESS_FREIGHT_BORDER_DESTINATION, ACCESS_LANE_ATTACH_PENDING, ACCESS_PLAN_VALID,
     ACCESS_WALK_STRANDED, MODE_CAR, MODE_WALK, TRANSIT_IMMIGRATING, TRANSIT_NETWORK,
+    hearse_cemetery,
 };
 use super::super::super::access::planned_detach_is_legal;
 use super::super::super::lane_nav::{
@@ -113,10 +114,13 @@ unsafe fn bootstrap_immigration_trip(
             .then(|| allocator.freight_gate_entrance(trip.target, graph, &transit_network.lane_system))
             .flatten();
         // Back to the gate it goes with a plain yard trip: one bound for the kerb stop, or
-        // granted a dock there, asks the gate commit again (`PARK-36`).
+        // granted a dock there, asks the gate commit again (`PARK-36`). A hearse keeps its own
+        // bay's name (`ECON-74`).
         if gate.is_some() {
+            let hearse = hearse_cemetery(*slices.freight_shipment_id.get(i)).is_some();
             *slices.parking_trip.get_mut(i) = crate::simulation::parking::ParkingTrip {
                 target: trip.target,
+                destination: if hearse { trip.destination } else { Default::default() },
                 freight_gate: true,
                 ..Default::default()
             };

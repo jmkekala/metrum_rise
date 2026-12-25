@@ -6,12 +6,14 @@
 //! publication belongs exclusively to `assets::authoring::files`; this module only reads packs.
 
 use crate::assets::asset::{
-    AnchorType, LotEdge, Passage, PlacementMode, SiteSurfaceMaterial, YardHedgeKind,
+    AnchorType, GraveLines, LotEdge, Passage, PlacementMode, SiteSurfaceMaterial, YardHedgeKind,
+    cemetery_rule, is_hearse_bay,
     YardPlantKind,
 };
 use crate::assets::pack::toml_string;
 use crate::assets::{AssetManifest, PackManifest};
 use crate::debug_log;
+use crate::simulation::economy::graveyards::CEMETERY_SERVICE_CLASS;
 use crate::simulation::economy::definitions::{
     EconomyProfileRuntimeKind, load_runtime_economy_catalog,
 };
@@ -209,6 +211,9 @@ pub struct ExportParams {
     /// The set of lot props the building takes beside its recipe's own (`PARCEL-92`).
     #[serde(default)]
     pub yard_set: Option<String>,
+    /// Beds of the lot filled with rows of graves (`PARCEL-98`), as the manifest states them.
+    #[serde(default)]
+    pub grave_beds: Vec<crate::assets::asset::GraveBed>,
     /// Development level (1 = lowest density / newest; higher = denser / upgraded).
     #[serde(default = "default_level", deserialize_with = "whole_number")]
     pub level: u8,
@@ -433,6 +438,21 @@ fn build_asset_toml(p: &ExportParams) -> Result<String, String> {
                 }
                 out.push_str(&format!("vertices = {}\n", toml_polygon(&area.vertices)));
             }
+            for bed in &p.grave_beds {
+                let rows: Vec<_> = bed.rows.iter().map(|id| toml_string(id)).collect();
+                let lines = match bed.lines {
+                    GraveLines::X => "x",
+                    GraveLines::Z => "z",
+                };
+                let ([x0, z0], [x1, z1]) = (bed.min, bed.max);
+                out.push_str(&format!(
+                    "\n[[building.grave_beds]]\nmin = [{x0}, {z0}]\nmax = [{x1}, {z1}]\nlines = \"{lines}\"\nrows = [{}]\n",
+                    rows.join(", ")
+                ));
+                if bed.service_way_m != 0.0 {
+                    out.push_str(&format!("service_way_m = {}\n", bed.service_way_m));
+                }
+            }
         }
         other => {
             // Future: prop, vehicle. Return an error-shaped string that the caller detects.
@@ -610,9 +630,9 @@ fn non_none_service_class(value: &Option<String>) -> Option<&str> {
 fn validate_service_class(service_class: &str) -> Result<(), String> {
     match service_class.trim() {
         "police" | "fire" | "healthcare" | "education" | "power" | "water" | "waste"
-        | "transit" | "parks" | "government" => Ok(()),
+        | "transit" | "parks" | "government" | "cemetery" => Ok(()),
         other => Err(format!(
-            "unsupported service_class '{}'; expected one of police, fire, healthcare, education, power, water, waste, transit, parks, government",
+            "unsupported service_class '{}'; expected one of police, fire, healthcare, education, power, water, waste, transit, parks, government, cemetery",
             other
         )),
     }
@@ -757,6 +777,26 @@ fn validate_field_profile_matches_resource(
     Ok(())
 }
 
+// The cemetery's rule (`ECON-74`, `cemetery_rule`) on an explicit building. O(catalog + anchors).
+fn validate_cemetery(
+    params: &ExportParams,
+    service_class: Option<&str>,
+    economy_profile: Option<&str>,
+) -> Result<(), String> {
+    let profile = match economy_profile {
+        Some(id) => (load_runtime_economy_catalog()?.profile_for_id(id))
+            .filter(|profile| profile.runtime_supported)
+            .map(|profile| (profile.kind, profile.worker_capacity)),
+        None => None,
+    };
+    let bay = (params.anchors.iter()).any(|a| {
+        a.anchor_type == anchor_type_key(AnchorType::LoadingBay)
+            && is_hearse_bay(AnchorType::LoadingBay, a.vehicle_class.as_deref())
+    });
+    cemetery_rule(service_class, profile, !params.grave_beds.is_empty(), bay)
+        .map_err(|fault| fault.message().to_owned())
+}
+
 fn validate_building_export_contract(params: &ExportParams) -> Result<(), String> {
     let placement_mode = parse_placement_mode(&params.placement_mode)?;
     let service_class = non_none_service_class(&params.service_class);
@@ -868,6 +908,7 @@ fn validate_building_export_contract(params: &ExportParams) -> Result<(), String
             {
                 return Err("explicit buildings must not export zone_type or density".to_owned());
             }
+            validate_cemetery(params, service_class, economy_profile)?;
             if params.private_business == Some(true) {
                 // The manifest's own validation refuses the key beside an extractor, a field, a
                 // service class or an upgrade family.
@@ -886,6 +927,7 @@ fn validate_building_export_contract(params: &ExportParams) -> Result<(), String
                 && extractor_resource.is_none()
                 && field_resource.is_none()
                 && !service_class.is_some_and(is_utility_service_class)
+                && service_class != Some(CEMETERY_SERVICE_CLASS)
             {
                 return Err(
                     "economy_profile requires an extractor, farm, placed industry or utility building contract"
@@ -1102,6 +1144,10 @@ pub(crate) fn manifest_document(pack_id: &str, m: &AssetManifest) -> serde_json:
         // only a building that names a set carries the key, so other documents stay as they were
         if let Some(set) = &b.yard_set {
             obj["yard_set"] = serde_json::json!(set);
+        }
+        // only a cemetery carries the key (`PARCEL-98`)
+        if !b.grave_beds.is_empty() {
+            obj["grave_beds"] = serde_json::json!(b.grave_beds);
         }
         // Only a placed business carries the key, so other documents stay as they were.
         if b.private_business {
@@ -1830,6 +1876,46 @@ mod tests {
         let manifest = AssetManifest::from_str(&toml(&data)).unwrap();
         assert!(manifest.mesh_parts[0].yard);
         assert_eq!(manifest.building.unwrap().yard_set.as_deref(), Some("grocery"));
+    }
+
+    /// `PARCEL-98`: a cemetery's beds go through the document and the export and come back bit for
+    /// bit; a bed off the lot, on its front strip, over another or on a zoned building is refused.
+    #[test]
+    fn grave_beds_export_validate_and_read_back() {
+        let mut data: serde_json::Value =
+            serde_json::from_str(&minimal_building_json("building.civic.churchyard")).unwrap();
+        data["placement_mode"] = serde_json::json!("explicit");
+        for key in ["zone_type", "density", "household_capacity"] {
+            data.as_object_mut().unwrap().remove(key);
+        }
+        let toml = |data: &serde_json::Value| {
+            build_asset_toml(&serde_json::from_value(data.clone()).unwrap()).unwrap()
+        };
+        assert!(!toml(&data).contains("grave_beds"));
+        let bed = |min: [f32; 2], max: [f32; 2]| {
+            serde_json::json!({"min": min, "max": max, "lines": "z", "rows": ["prop.grave.a"], "service_way_m": 0.3})
+        };
+        data["grave_beds"] = serde_json::json!([bed([-9.7, -9.9], [-1.1, 3.3]), bed([-1.1, -9.9], [9.0, 0.0])]);
+        let manifest = AssetManifest::from_str(&toml(&data)).unwrap();
+        let beds = manifest.building.as_ref().unwrap().grave_beds.clone();
+        assert_eq!((beds.len(), beds[0].min, beds[0].max[1], beds[1].service_way_m), (2, [-9.7, -9.9], 3.3, 0.3));
+        let again = manifest_document("pack", &manifest)["grave_beds"].clone();
+        assert_eq!(serde_json::from_value::<Vec<crate::assets::asset::GraveBed>>(again).unwrap(), beds);
+        for (beds, says) in [
+            (vec![bed([-10.1, -9.0], [0.0, 0.0])], "inside the lot"),
+            (vec![bed([-9.0, -9.0], [0.0, 9.5])], "front line"),
+            (vec![bed([-9.0, -9.0], [0.0, 0.0]), bed([-0.1, -9.0], [9.0, 0.0])], "overlaps"),
+            (vec![bed([0.0, 0.0], [0.0, 5.0])], "min below"),
+        ] {
+            data["grave_beds"] = serde_json::json!(beds);
+            let error = AssetManifest::from_str(&toml(&data)).unwrap_err().to_string();
+            assert!(error.contains(says), "{error}");
+        }
+        let mut zoned: serde_json::Value =
+            serde_json::from_str(&minimal_building_json("building.residential.graves")).unwrap();
+        zoned["grave_beds"] = serde_json::json!([bed([-9.0, -9.0], [0.0, 0.0])]);
+        let error = AssetManifest::from_str(&toml(&zoned)).unwrap_err().to_string();
+        assert!(error.contains("the player places"), "{error}");
     }
 
     #[test]

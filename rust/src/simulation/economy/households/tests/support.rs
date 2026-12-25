@@ -222,6 +222,7 @@ fn test_building_data(zone: Option<ZoneClass>) -> BuildingData {
         yard_planting: Vec::new(),
         private_business: false,
         yard_set: None,
+        grave_beds: Vec::new(),
         corner_side: None,
     }
 }

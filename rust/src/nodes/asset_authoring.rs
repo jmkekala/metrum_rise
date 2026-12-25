@@ -352,6 +352,42 @@ impl AssetAuthoringPolicy {
         PackedFloat32Array::from(yard_preview::records(&plants).as_slice())
     }
 
+    /// The grave rows the beds of `document` hold, every one, as the game lays them on level
+    /// ground (`PARCEL-98`): a dictionary a row prop with `model` (the path of its nearest tier's
+    /// model) and `rows` (16 floats a row, the lot layer's: a row-major 3 x 4 transform, then four
+    /// custom floats). `assets` is the folder of the pack the row props are read from. Empty
+    /// without beds or without rows. O(rows log rows + the row props' manifests), on a document
+    /// change.
+    #[func]
+    pub fn grave_rows(document: GString, assets: GString) -> Array<VarDictionary> {
+        use crate::nodes::sim::core::lot_fences::{FENCE_STRIDE, GRAVE_PIECE_BASE, grave_rows};
+        let data = serde_json::from_str::<Value>(&document.to_string()).unwrap_or(Value::Null);
+        let assets = assets.to_string();
+        let Some(graves) = authoring::graves::document_graves(&data, std::path::Path::new(&assets))
+        else {
+            return Array::new();
+        };
+        let mut rows = Vec::with_capacity(graves.plan.rows.len() * FENCE_STRIDE);
+        let level = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]];
+        grave_rows(&graves.plan, level, usize::MAX, |_| 0.0, &mut rows);
+        let mut groups = Array::new();
+        for (index, model) in graves.models.iter().enumerate() {
+            let code = GRAVE_PIECE_BASE + index as f32;
+            let of_prop: Vec<f32> = (rows.as_chunks::<FENCE_STRIDE>().0.iter())
+                .filter(|row| row[12] == code)
+                .flatten()
+                .copied()
+                .collect();
+            if let (Some(model), false) = (model, of_prop.is_empty()) {
+                groups.push(&vdict! {
+                    "model": GString::from(model.to_string_lossy().as_ref()),
+                    "rows": PackedFloat32Array::from(of_prop.as_slice()),
+                });
+            }
+        }
+        groups
+    }
+
     /// Preview a conversion with an exact change list. Applying it requires UI confirmation.
     #[func]
     pub fn conversion_json(&self, document: GString, target: GString, subtype: GString) -> GString {

@@ -100,6 +100,7 @@ classes keep their rules.
 | Mid SUV | car | 4.50 × 1.80 × 1.68 | 2.69 | 0.36 | 5 % | fleet |
 | Small van | car | 4.45 × 1.80 × 1.83 | 2.75 | 0.32 | 5 % | fleet |
 | Large panel van | van | 5.95 × 2.05 × 2.60 | 3.66 | 0.35 | 100 % | fleet |
+| Hearse | van | 5.80 × 1.90 × 1.88 | 3.80 | 0.34 | hearses only | `ECON-74` |
 | Rigid box truck, two axles | truck | 7.90 × 2.55 × 3.70 | 4.50 | 0.52 | 100 % | pilot |
 
 The pilot pair proves the contract. The seven fleet models are ordered together, and only after
@@ -600,14 +601,19 @@ position convention and the hot-path cost are in [car following](traffic.md#car-
   half lengths plus `IDM_S_MIN`, plus the headway where a test adds it.
 - Class from saved columns, no new state and no save change: a walker 0.5 m, a freight truck
   (`vehicle_type` 4) the `truck` class 8.0 m, a delivery van (`vehicle_type` 5) the `van` class
-  6.0 m, a truck and trailer (`vehicle_type` 6) 25.0 m
-  ([below](#truck-and-trailer-in-its-lane-traffic-50)), every other vehicle the `car` class 4.5 m.
+  6.0 m, as a cemetery's hearse (`vehicle_type` 8), a truck and trailer (`vehicle_type` 6 and 7)
+  25.0 m ([below](#truck-and-trailer-in-its-lane-traffic-50)), every other vehicle the `car` class
+  4.5 m.
   The measurements below are from before the van,
   when every freight carrier was a truck. Bus 12.0 m waits for a simulated vehicle.
 - Which carrier a shipment gets is one comparison of its mass
   ([freight payload](economy.md#resource-units-and-freight-payload)). A van is a truck in everything but its lane
   length and its picture: the same docks and lot proofs, freight gates, kerb stop, waiting places
   9 m apart, freight quote and timeout (`is_freight_carrier`).
+- A hearse (`ECON-74`, [cemeteries](economy.md#cemeteries-econ-74)) is a van in every one of these but
+  the quote and the timeout: it carries no shipment, and its fetch ends at a day close. It draws the
+  [hearse model](#which-look-a-vehicle-gets), and stands parked in its bay while it is
+  [at home](#hearses-at-home-econ-74).
 - The lot proof table reads the same two lengths; the proofs are unchanged.
 - Walkers queue single file 0.6 m apart (0.5 m, a standing person's body depth, plus the
   standstill gap), where they kept the cars' 2.7 m. Since `TRAFFIC-40` only behind a walker
@@ -880,7 +886,8 @@ distance_max_m = 30.0
 
 [vehicle]
 vehicle_class = "civil"        # civil, police, fire, ambulance, utility, bus
-vehicle_family = "estate"      # sedan, hatchback, estate, suv, van, truck, bus; descriptive only
+vehicle_family = "estate"      # sedan, hatchback, estate, suv, van, truck, bus: descriptive only;
+                               # hearse: a van-class model only a cemetery's hearse draws
 body_class = "car"             # a class of "Body classes": the box it must fit
 length_m = 4.48
 width_m = 1.79
@@ -1006,6 +1013,7 @@ disabled. Every file is imported as `keep`, so an exported game reads them raw (
 | `vehicles:vehicle.civil.suv_compact` | compact SUV, seats 5, weight 0.8 | `plain` |
 | `vehicles:vehicle.civil.suv_mid` | mid-size SUV, seats 5, weight 0.7 | `plain` |
 | `vehicles:vehicle.civil.van_small_glazed` | small glazed van, seats 5, weight 0.3, car class | `plain` |
+| `vehicles:vehicle.utility.hearse` | the hearse, seats 2, black (3 of 4) or dark grey | `plain` |
 | `vehicles:vehicle.utility.panel_van_large` | the large panel van, seats 3 | `plain` |
 | `vehicles:vehicle.utility.peat_trailer` | the peat trailer's closed box, towed on the timber trailer's dolly | `plain`, `helma_vihrea` (green) |
 | `vehicles:vehicle.utility.peat_truck` | the peat truck with a closed box, seats 2, tows the dolly and the peat trailer | `plain`, `helma_vihrea` (green) |
@@ -1030,7 +1038,7 @@ A draft never replaces an asset: remove `assets/<asset_id>/` and `model_sources/
 first. The pack was imported from models commit `0f4757e` (version 3 sidecars from clean trees,
 with doors; the files are byte-identical to the earlier `428a413` import), the panel van from
 `5dd0f5f`, the seven cars (the estate again, for its new maps) from `088e682`
-the three timber units from `4d17862` and the two peat units from `c544ce4`;
+the three timber units from `4d17862`, the two peat units from `c544ce4` and the hearse from `cd1a019`;
 without `--write` the command is a dry run, which drafts into a temporary copy of the packs. Roles
 with `towed` are drafted last, so a leader finds its followers.
 
@@ -1063,16 +1071,17 @@ and the size.
 
 ### Which look a vehicle gets
 
-`VehicleCatalogue::pick(class, identity)`: a freight truck (vehicle type 4) draws from the truck
+`VehicleCatalogue::pick_type(vehicle type, identity)`: a freight truck (vehicle type 4) draws from the truck
 class (then van, then car, whichever has models), a delivery van (type 5) from the van class (then
 car, then truck: the truck's 7.9 m body would reach into its neighbours in a van's 6 m place), any
 other vehicle from the car class; the class `timber_truck` has the order timber truck, truck, van,
 car, and a truck and trailer (type 6) asks for it; `peat_truck` has the same after its own and a bulk
 truck and trailer (type 7) asks for it, so without the peat models it is the timber train; the towed and
-off-road classes are never drawn by a pick; a splitmix64 hash of the identity picks the model by spawn
+off-road classes are never drawn by a pick; a hearse (type 8) draws from the models of the family
+`hearse`, which no other vehicle draws, and as a delivery van without one; a splitmix64 hash of the identity picks the model by spawn
 weight, the variant uniformly, the paint by palette weight (from a second mix) and a blink phase.
 The identity is the parking vehicle handle when the car has one (moving and parked alike, so a car
-keeps its look across the handoff), else the agent's render id. O(models of the class + paints), no
+keeps its look across the handoff), a hearse's its cemetery and bay, else the agent's render id. O(models of the class + paints), no
 allocation. With the bundled pack every car is one of the seven car models by weight, every delivery van the
 panel van, every freight truck the truck, about half of them `haulier`, and every truck and trailer the timber
 truck with its dolly and trailer, or for peat the peat truck, half of them green, with the dolly and a
@@ -1627,6 +1636,21 @@ p99.9). The control's contract row is cache-only at L and was timed with the rer
 | Economy contract, work-count limits | baseline `buyer_sites_built`, `staffing_trials`, `supplier_searches`, `supplier_routes`, `job_search_keys` (the known five) | fiscal stress `job_search_keys` 7,707 -> 41,262 (limit 3.28×) | | the fixture's: the control's 30k count is the same (41,295) but its 10k city searched 15,353 keys, so its ratio stays inside; the v12 cities no longer fail businesses, which clears the baseline five. The branch's counts equal `TRAFFIC-38`'s own L session's except `cch_point_searches` (worker schedule) |
 
 No verdict row reads worse.
+
+## Hearses at home (`ECON-74`)
+
+**As built (round CH-S1, 2026-12-25, on a branch, not landed).** Every vehicle is a real vehicle with a
+parked copy: each loading bay of a cemetery whose hearse is not out draws a hearse with the parked cars.
+
+- The bay's dock row goes on its chunk's parked list (`ParkingSystem::set_dock_parked`) without a
+  vehicle or an agent, so the parked chunk, its look, tiers, cells, shadow and draw distance are a
+  parked car's. One slot test in the list, no scan. Derived, never saved.
+- It stands where the driven one stands in the dock (`dock_stand`: the route's end, along its last leg,
+  turned about in a dock it backs into), on the ground as any parked car, and both are drawn by the
+  bay's identity (`hearse_identity`), so nothing changes at the handoff.
+- `SimCore::show_changed_yards` puts it there and takes it away, for the cemeteries whose hearses or docks
+  changed ([cemeteries](economy.md#cemeteries-econ-74)). A hearse that leaves or returns rebuilds its
+  chunk once; fourteen bays are fourteen rows a tier. A city without a cemetery has none of it.
 
 ## Parked cars at their own tier (`RENDER-69`)
 

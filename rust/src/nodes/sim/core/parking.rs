@@ -232,6 +232,10 @@ impl SimCore {
             &self.transit_network,
             &self.region_graph,
         );
+        if let Some(building) = self.allocator.building_handles.resolve(Handle::from_bits(handle)) {
+            // A cemetery's hearses have their bays among them (`ECON-74`).
+            (self.households.graveyards).docks_published(building, &mut self.agents, &self.parking);
+        }
         self.derive_dock_classes(handle);
         let before = self.allocator.freight_gates.get(&handle).map(|g| g.arrive.curb_pos);
         self.rebuild_freight_gate(handle);
@@ -698,6 +702,34 @@ impl SimCore {
         self.parking.take_renderer_answers();
         self.build_parked_chunks();
         *parked = self.parking.publication();
+    }
+
+    /// Shows the graves (`PARCEL-98`) and the hearses at home (`ECON-74`) of each cemetery marked
+    /// since the last snapshot: its first [`shown_rows`](crate::assets::asset::shown_rows) grave
+    /// rows, and a parked hearse in each of its docks whose hearse is not out. The one place that
+    /// decides either; a count or a dock that stays as it was marks no row. O(1) with none marked,
+    /// else O(log yards) and O(bays × hearses out) a cemetery marked.
+    pub(crate) fn show_changed_yards(&mut self) {
+        while let Some(cemetery) = self.households.graveyards.take_changed() {
+            let building = self.allocator.building_handles.resolve(cemetery);
+            let Some(yard) = building.and_then(|index| self.households.graveyards.yard(index)) else {
+                continue;
+            };
+            if let Some(key) = self.allocator.yard_key(yard.building) {
+                let shown = crate::assets::asset::shown_rows(
+                    yard.used(),
+                    yard.open_fetches() as u32,
+                    self.lot_fences.graves.get(&key.0).map_or(0, |plot| plot.plan.rows.len()),
+                );
+                self.lot_fences.set_graves_shown(key, shown);
+            }
+            let docks: Vec<_> = self.parking.building_docks(cemetery.to_bits()).collect();
+            for dock in docks {
+                let bay = self.parking.dock_anchor(dock);
+                let at_home = bay.is_some_and(|bay| yard.hearse_at_home(bay));
+                self.parking.set_dock_parked(dock, at_home);
+            }
+        }
     }
 
     /// Rebuilds the bay paint (`PARK-30`) of the next marked buildings (a snapshot's share, see

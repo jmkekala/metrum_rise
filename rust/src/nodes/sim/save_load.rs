@@ -227,6 +227,8 @@ impl SimCore {
         (self.allocator).tell_book(&mut self.parcels, self.config.zone_cell_m);
         self.parcels.cut_loaded();
         self.households = loaded.households;
+        // The graves each yard holds are the asset's, not saved (`ECON-74`).
+        self.households.graveyards.refresh(&self.allocator);
         self.logistics = loaded.logistics;
         self.logistics.hour_ticks = loaded.scheduler.logistics_hour_ticks;
         // The freight route cache is as valid as the saved game's (`SAVE-08`), before the job

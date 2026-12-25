@@ -79,6 +79,9 @@ impl ParkingSystem {
                     kept = true;
                     self.mark_paint(source);
                     self.places.active[p] = true;
+                    if self.places.path[p] != bay.path || self.dock_backs_in(handle) != tail_in {
+                        self.forget_dock_pose(p);
+                    }
                     self.places.path[p] = bay.path;
                     self.places.width[p] = bay.width;
                     self.places.length[p] = bay.length;
@@ -185,6 +188,7 @@ impl ParkingSystem {
             return;
         };
         self.mark_paint(self.places.source[p]);
+        self.set_dock_parked(handle, false);
         if !self.places.freight_holder[p].is_none() {
             self.places.active[p] = false;
             return;
@@ -206,6 +210,44 @@ impl ParkingSystem {
         }
         self.place_handles.swap_remove(p, self.places.len());
         self.places.swap_remove(p);
+    }
+
+    /// Draws a hearse standing at home in `dock` with the parked cars (`ECON-74`), or takes it
+    /// away. Derived, never saved: no vehicle of the store and no agent stands there. Its chunk is
+    /// built again only when that changed. O(1) amortised.
+    pub(crate) fn set_dock_parked(&mut self, dock: Handle<Place>, parked: bool) {
+        let Some(p) = self.place_handles.resolve(dock) else {
+            return;
+        };
+        if parked == (self.places.parked_slot[p] != data::NOT_PARKED) {
+            return;
+        }
+        let [x, _, z] = self.places.position[p];
+        let key = chunk_at([x, z]);
+        self.chunks.entry(key).or_default();
+        self.set_parked(p, parked);
+        self.mark_dirty(key);
+    }
+
+    // Forgets the drawn pose of dock row `p`, whose stand changed or whose ground did; its chunk
+    // is built again when a hearse stands there. O(1).
+    pub(super) fn forget_dock_pose(&mut self, p: usize) {
+        self.places.ground_model[p] = data::GROUND_UNSOLVED;
+        if self.places.parked_slot[p] != data::NOT_PARKED {
+            let [x, _, z] = self.places.position[p];
+            self.mark_dirty(chunk_at([x, z]));
+        }
+    }
+
+    /// Where a truck stands in dock row `p`, and its heading as a bay's (its tail's direction):
+    /// its route's end, along the route's last leg, turned about in a dock it backs into. O(1).
+    pub(super) fn dock_stand(&self, p: usize) -> ([f32; 3], f32) {
+        let [_, _, [ax, az], [x, z]] = self.places.path[p];
+        let (mut nose_x, mut nose_z) = (x - ax, z - az);
+        if self.dock_backs_in(self.place_handles.handle(p)) {
+            (nose_x, nose_z) = (-nose_x, -nose_z);
+        }
+        ([x, self.places.position[p][1], z], (-nose_x).atan2(-nose_z))
     }
 
     /// The building's active docks, in anchor order. O(its docks).

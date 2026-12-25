@@ -33,7 +33,7 @@ fn left_at_work(core: &SimCore) -> Vec<u64> {
 }
 
 // Children, adults and elders of the city's households, with a home or without.
-fn residents_by_group(core: &SimCore) -> [u32; 3] {
+pub(super) fn residents_by_group(core: &SimCore) -> [u32; 3] {
     let a = &core.agents;
     [AGE_CHILD, AGE_ADULT, AGE_ELDER].map(|group| {
         (0..a.len())
@@ -44,7 +44,7 @@ fn residents_by_group(core: &SimCore) -> [u32; 3] {
 
 // The population page's groups and mean age are a serial recount's over the members of the
 // housed households, and with the unhoused ones make every resident. Returns the unhoused.
-fn assert_population_page_matches_recount(core: &SimCore) -> u32 {
+pub(super) fn assert_population_page_matches_recount(core: &SimCore) -> u32 {
     let day = core.time.day_index;
     let page = core.households.population_overview(&core.agents, &core.allocator, day);
     let (mut groups, mut ages, mut unhoused) = ([0_u32; 3], 0_i64, 0);

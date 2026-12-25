@@ -93,6 +93,11 @@ pub(super) fn move_site(asset: &mut Asset, dx: f64, dz: f64) -> Op {
     for (surface, vertices) in list(params, "site_surfaces").iter_mut().zip(&moved.surfaces) {
         surface["vertices"] = json!(vertices);
     }
+    if !moved.beds.is_empty() {
+        for (bed, [min, max]) in list(params, "grave_beds").iter_mut().zip(&moved.beds) {
+            (bed["min"], bed["max"]) = (json!(min), json!(max));
+        }
+    }
     Ok(format!("moved the whole site by {dx} m, {dz} m"))
 }
 

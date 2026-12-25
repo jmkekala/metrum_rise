@@ -6,13 +6,13 @@
 
 use crate::debug_log;
 use crate::simulation::buildings::allocator::BuildingAllocator;
-use crate::simulation::economy::agents::{AgentHandle, AgentSystem, TRANSIT_IN_BUILDING};
+use crate::simulation::economy::agents::{AgentHandle, AgentSystem};
 use crate::simulation::economy::definitions::{
     RuntimeEconomyCatalog, load_runtime_economy_catalog, load_runtime_economy_tuning,
 };
 use crate::simulation::network::TransitNetwork;
 use crate::simulation::network::graph::RegionGraph;
-use crate::simulation::parking::{ParkingSystem, ParkingTripPhase};
+use crate::simulation::parking::ParkingSystem;
 
 use super::data::{Shipment, ShipmentEndpoint, ShipmentStatus, ShipmentSystem};
 use super::requests::event_cooldown_until;
@@ -929,11 +929,9 @@ fn fail_shipment_before_dispatch(
     shipment.status = ShipmentStatus::Failed;
 }
 
-// A carrier has arrived at a building when it stands in one of its docks (`PARK-20`) or at its
-// kerb stop (`PARK-36`): at a building without a dock, or, back at its source, waiting there
-// for a dock it no longer needs. One waiting for a dock to deliver in has not arrived. Inside
-// the building is a carrier of a save from before `PARK-36`. This is the whole of the yard's and
-// the kerb's reading of arrivals. O(1).
+// A carrier has arrived at a building when it stands in one of its docks or at its kerb stop
+// (`AgentSystem::freight_carrier_stands_at`): back at its source also while it waits there for a
+// dock, which it no longer needs. O(1).
 fn shipment_carrier_progress_to_endpoint(
     shipment: &Shipment,
     agents: &AgentSystem,
@@ -948,17 +946,12 @@ fn shipment_carrier_progress_to_endpoint(
     };
 
     let arrived = match endpoint {
-        ShipmentEndpoint::Building(destination_idx) => {
-            let trip = &agents.parking_trip[carrier_idx];
-            let here = destination_idx < allocator.buildings.len()
-                && trip.target == allocator.building_handles.handle(destination_idx).to_bits();
-            (agents.transit[carrier_idx] == TRANSIT_IN_BUILDING
-                && agents.current_building[carrier_idx] == destination_idx)
-                || (here && trip.phase == ParkingTripPhase::AtDock && trip.freight_gate)
-                || (here
-                    && trip.phase == ParkingTripPhase::AtKerb
-                    && (!trip.freight_gate || shipment.status == ShipmentStatus::Returning))
-        }
+        ShipmentEndpoint::Building(destination_idx) => agents.freight_carrier_stands_at(
+            carrier_idx,
+            destination_idx,
+            shipment.status == ShipmentStatus::Returning,
+            allocator,
+        ),
         ShipmentEndpoint::OwaBorder(border_node) => {
             agents.current_node[carrier_idx] == border_node
                 && agents.current_lane_id[carrier_idx] == usize::MAX

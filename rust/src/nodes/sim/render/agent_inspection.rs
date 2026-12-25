@@ -16,6 +16,7 @@ use crate::simulation::economy::agents::{
     ACTIVITY_HOME, ACTIVITY_SHOPPING, ACTIVITY_WORK, MODE_BIKE, MODE_BUS_PASSENGER, MODE_CAR,
     MODE_TRAIN_PASSENGER, MODE_WALK, TRANSIT_ACCESS_EGRESS, TRANSIT_ACCESS_INGRESS,
     TRANSIT_IMMIGRATING, TRANSIT_IN_BUILDING, TRANSIT_INTERSECTION, TRANSIT_NETWORK,
+    VEHICLE_HEARSE,
 };
 use crate::simulation::network::graph::RegionGraph;
 use crate::simulation::network::lanes::{Lane, LaneSystem};
@@ -98,6 +99,15 @@ pub(crate) fn pick_agent(
     best.map(|(_, _, idx)| idx)
 }
 
+// What the carrier of shipment or hearse trip `trip` is called, empty for any other agent.
+fn carrier_label(vehicle_type: u8, trip: u64) -> &'static str {
+    match vehicle_type {
+        _ if trip == u64::MAX => "",
+        VEHICLE_HEARSE => "hearse",
+        _ => "freight",
+    }
+}
+
 /// The inspector panel's fields for agent `idx`. O(1) apart from the building names.
 pub(crate) fn inspection_details(core: &SimCore, idx: usize) -> VarDictionary {
     let agents = &core.agents;
@@ -112,7 +122,7 @@ pub(crate) fn inspection_details(core: &SimCore, idx: usize) -> VarDictionary {
         "speed_mps": agents.speed[idx],
         "activity": activity_label(agents.activity[idx]),
         "age": age_on(agents.birth_day[idx], core.time.day_index).map_or(-1, i64::from),
-        "freight": agents.freight_shipment_id[idx] != u64::MAX,
+        "carrier": carrier_label(agents.vehicle_type[idx], agents.freight_shipment_id[idx]),
         "home": building_details(core, agents.home_building[idx]),
         "work": building_details(core, agents.work_building[idx]),
         "destination": building_details(core, agents.target_building[idx]),

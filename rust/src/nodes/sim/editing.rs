@@ -305,6 +305,7 @@ impl SimCore {
                         crate::simulation::buildings::allocator::LandKind::Built(_)
                     )
             });
+        self.give_up_fetches(&on_parcels);
         let on_parcels: Vec<_> = (on_parcels.iter())
             .map(|&index| self.allocator.building_handles.handle(index))
             .collect();
@@ -516,6 +517,7 @@ impl SimCore {
                 .filter_map(|&handle| self.allocator.building_handles.resolve(handle))
                 .collect();
             indices.sort_unstable_by(|a, b| b.cmp(a));
+            self.give_up_fetches(&indices);
             let journals = crate::thread_pools::install(|| {
                 // One removal span, as the stroke's take (`PARCEL-67`).
                 self.allocator.begin_removal_span();
@@ -1113,6 +1115,7 @@ impl SimCore {
     }
 
     fn remove_building_in_pool(&mut self, building_idx: usize, record_undo: bool) -> bool {
+        self.give_up_fetches(&[building_idx]);
         let dirty_bounds = self.allocator.site_dirty_bounds(building_idx);
         // Read while the building still owns its field or extraction area: removing it gives the
         // ground back, and the plants the area was hiding have to return with it.
@@ -1136,6 +1139,16 @@ impl SimCore {
         self.transit_network.flow_fields.mark_all_dirty();
         self.terrain_dirty = true;
         true
+    }
+
+    // Gives up the open fetches of the removed `buildings`, as their cemetery and as the home
+    // (`ECON-74`), before the first of their undo journals: a journal restores the carriers it
+    // names, and a hearse does not come back with an undo. O(buildings x (yards + open fetches)).
+    fn give_up_fetches(&mut self, buildings: &[usize]) {
+        for &index in buildings {
+            let handle = self.allocator.building_handles.handle(index);
+            (self.households.graveyards).give_up_building(index, handle, &mut self.agents);
+        }
     }
 
     // Removes building `building_idx` as the bulldoze does and returns its journal, sealed as
@@ -2149,6 +2162,7 @@ impl SimCore {
             world_z,
         )?;
         self.register_service_input_capacity(building_idx);
+        self.households.graveyards.place(building_idx, &self.allocator);
         self.finish_explicit_placement(building_idx, cache_was_current);
         Ok(building_idx)
     }

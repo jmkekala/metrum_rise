@@ -492,6 +492,7 @@ fn compile_runtime_profile(
         AuthoredProfileKind::Extractor => EconomyProfileRuntimeKind::Extractor,
         AuthoredProfileKind::UtilityProducer => EconomyProfileRuntimeKind::UtilityProducer,
         AuthoredProfileKind::UtilityProcessor => EconomyProfileRuntimeKind::UtilityProcessor,
+        AuthoredProfileKind::Cemetery => EconomyProfileRuntimeKind::Cemetery,
         AuthoredProfileKind::Unsupported => EconomyProfileRuntimeKind::Unsupported,
     };
 
@@ -562,6 +563,18 @@ fn compile_runtime_profile(
         ));
     }
 
+    if kind == EconomyProfileRuntimeKind::Cemetery
+        && (profile.worker_capacity == 0
+            || !compiled_inputs.is_empty()
+            || !compiled_outputs.is_empty()
+            || profile.utility_service.is_some())
+    {
+        return Err(format!(
+            "profile '{}' cemetery requires worker capacity and has no inputs, outputs or utility",
+            profile.id
+        ));
+    }
+
     let runtime_supported = match kind {
         EconomyProfileRuntimeKind::Producer
         | EconomyProfileRuntimeKind::FieldProducer
@@ -571,7 +584,8 @@ fn compile_runtime_profile(
         }
         EconomyProfileRuntimeKind::ServiceStore => !compiled_outputs.is_empty(),
         EconomyProfileRuntimeKind::UtilityProducer
-        | EconomyProfileRuntimeKind::UtilityProcessor => true,
+        | EconomyProfileRuntimeKind::UtilityProcessor
+        | EconomyProfileRuntimeKind::Cemetery => true,
         EconomyProfileRuntimeKind::DemandSink | EconomyProfileRuntimeKind::Unsupported => false,
     };
 

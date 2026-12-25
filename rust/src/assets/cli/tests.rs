@@ -691,6 +691,81 @@ fn check_of_a_yard_prop_blocks_an_invalid_block() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// `PARCEL-98`: `check` counts a cemetery's rows and graves and refuses a bed over the building, a
+/// row prop the pack lacks, a bed no row fits and more graves than sixteen bits; `move-site`
+/// takes the beds along; `check` of the row prop itself reads its block and its model.
+#[test]
+fn check_counts_and_refuses_grave_beds() {
+    use crate::assets::asset::grave_row::tests::row_toml;
+    let fixture = Fixture::new("graves");
+    let file = fixture.dir().join("asset.toml");
+    let assets = fixture.dir().parent().unwrap().to_path_buf();
+    for n in 1..=3 {
+        let dir = assets.join(format!("prop.grave.hautarivi_{n}"));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("asset.toml"), row_toml(n)).unwrap();
+        std::fs::write(dir.join("row_lod0.glb"), boxes_glb(&[[-2.915, 0.0, -0.37, 2.915, 1.26, 0.37]])).unwrap();
+    }
+    let placed = MANIFEST
+        .replace("placement_mode = \"zoned_private\"\nzone_type = \"residential\"\ndensity = \"low\"", "placement_mode = \"explicit\"")
+        .replace("household_capacity = 4\n", "")
+        .replace("lot_width_cells = 4\nlot_depth_cells = 3", "lot_width_cells = 30\nlot_depth_cells = 30")
+        .replace("position = [10, 0, 15]", "position = [10, 0, 150]");
+    let write = |beds: &[([f32; 4], &str)]| {
+        let mut toml = placed.clone();
+        for ([x0, z0, x1, z1], rows) in beds {
+            toml.push_str(&format!(
+                "\n[[building.grave_beds]]\nmin = [{x0}, {z0}]\nmax = [{x1}, {z1}]\nlines = \"x\"\nrows = [{rows}]\nservice_way_m = 3\n"
+            ));
+        }
+        std::fs::write(&file, toml).unwrap();
+    };
+    let check = || -> Value {
+        serde_json::from_str(&fixture.run(&["check", "--json"]).unwrap().0).unwrap()
+    };
+    let all = "\"prop.grave.hautarivi_1\", \"prop.grave.hautarivi_2\", \"prop.grave.hautarivi_3\"";
+    let said = |report: &Value, words: &str| {
+        (report["issues"].as_array().unwrap().iter())
+            .any(|i| i["field"] == "grave_beds" && i["message"].as_str().unwrap().contains(words))
+    };
+    write(&[]);
+    assert!(check()["graves"].is_null());
+    write(&[([-19.5, -60.0, 19.5, -18.5], all)]);
+    let report = check();
+    assert_eq!(report["graves"], json!({"rows": 78, "graves": 390}), "{report}");
+    assert!(!said(&report, ""), "{report}");
+    assert!(fixture.run(&["check"]).unwrap().0.contains("graves: 390 in 78 row(s)"));
+    fixture.run(&["move-site", "-1", "0"]).unwrap();
+    assert!(fixture.manifest().contains("min = [-20.5, -60"), "{}", fixture.manifest());
+    // the block stands at x -15 to 5, z -10 to 0
+    write(&[([-19.5, -41.5, 19.5, -9.5], all)]);
+    assert!(said(&check(), "bed 1 lies over the building"));
+    write(&[([-19.5, -60.0, 19.5, -18.5], "\"prop.grave.missing\"")]);
+    assert!(said(&check(), "'prop.grave.missing' is not a prop with [prop.grave_row]"));
+    write(&[([-19.5, -60.0, 19.5, -58.0], all)]);
+    assert!(said(&check(), "bed 1 is too small for one row"));
+    // the largest lots hold fewer than sixteen bits' graves of this row: a small cell exceeds it
+    let small = row_toml(1).replace("[6.0, 2.5]", "[0.5, 0.5]").replace("[0.0, -0.78]", "[0.0, 0.0]").replace("[5.83, 1.26, 0.74]", "[0.5, 1.26, 0.5]");
+    std::fs::write(assets.join("prop.grave.hautarivi_1/asset.toml"), small).unwrap();
+    write(&[([-149.0, -149.0, 149.0, -20.0], "\"prop.grave.hautarivi_1\"")]);
+    let report = check();
+    assert!(said(&report, "more than the 65535 a building can"), "{report}");
+    // the row prop's own check: ready, its model past the cell, an invalid block
+    let row = |n: usize, toml: Option<String>| {
+        let dir = assets.join(format!("prop.grave.hautarivi_{n}"));
+        if let Some(toml) = toml {
+            std::fs::write(dir.join("asset.toml"), toml).unwrap();
+        }
+        execute(&["check".to_owned(), dir.to_string_lossy().into_owned()]).unwrap()
+    };
+    let (text, status) = row(2, None);
+    assert_eq!((status, text.contains("Ready to export")), (0, true), "{text}");
+    let (text, _) = row(2, Some(row_toml(2).replace("-0.78", "-1.0")));
+    assert!(text.contains("past its cell_m"), "{text}");
+    let (text, status) = row(3, Some(row_toml(3).replace("graves = 5", "graves = 4")));
+    assert!(status == 1 && text.contains("graves must be 5"), "{text}");
+}
+
 // `ECON-66`: the editor's type change, with the profile the type needs bound in the same edit.
 #[test]
 fn a_building_becomes_placed_industry_and_back() {

@@ -1548,6 +1548,65 @@ each accepted plant and hedge row constrains the next. Work is local: O(V² + L 
 for lot vertices V, hedge length L, candidate count C and accepted plants P in an area, plus
 bounded neighbor queries; no city-wide scans or new spatial index.
 
+### Grave Rows
+
+A cemetery or a churchyard (`PARCEL-98`) states beds, and the game fills them with rows of graves.
+Two blocks, both written by hand in `asset.toml`; the editor keeps the beds, moves them with **Move
+whole site** and **Extend lot**, and previews every row.
+
+The row model is a prop of the building's own pack, its folder named by its asset id:
+
+```toml
+[prop.grave_row]
+graves = 5                    # always 5: the rows shown are counted by fives
+cell_m = [6.0, 2.5]           # width along the row (the pitch), depth
+pivot_m = [0.0, -0.78]        # the model's pivot from the cell's centre, +Z the graves' front
+variants = ["mixed_granite"]  # colour variants, the default first
+```
+
+A prop is a line piece, a yard prop or a grave row, one of them. `metrum-asset check` on it reads
+the block, LOD0's bounds against `bounding_size_m`, and that the model stays inside its cell.
+
+A cemetery is the building class `cemetery` ("Cemetery" among the service subtypes, profile
+`churchyard_basic` by default). It goes with a profile of the kind `cemetery` and needs a grave bed
+and a freight loading bay for its hearses; the export, `metrum-asset check` and placement refuse
+anything else (`ECON-74`, [economy.md](economy.md#cemeteries-econ-74)).
+
+The building, a placed one (`placement_mode = "explicit"`), states up to 32 beds:
+
+```toml
+[[building.grave_beds]]
+min = [-19.5, -24.9]          # the rectangle, asset-local x, z
+max = [19.5, 16.6]
+lines = "x"                   # the axis the lines run along
+rows = ["prop.grave.hautarivi_1", "prop.grave.hautarivi_2"]  # alternated, all of one cell, at most 8
+service_way_m = 3             # optional: a way across every line at the bed's middle
+```
+
+**The layout** (`assets/asset/grave_row.rs`, `plan_grave_rows`, pure and in whole millimetres).
+Lines fill the bed from its end nearest the main entrance, in pairs back to back with a walk of
+1.5 m between pairs; the first line faces that end. Cells are centred on the bed, or stand on both
+sides of the service way. Rows are ordered as they will be shown: the nearest line to the entrance
+first, in a line the nearest place first. 39.0 by 41.5 m holds 13 lines of 6 cells, 78 rows and 390
+graves; 87.0 by 96.0 m 420 rows and 2,100 graves. A building's graves are the sum over its rows
+(`AssetRegistry::graves`), never typed. `O(R log R)` for `R` rows, when the building is placed,
+loaded or its asset reloaded.
+
+**Checks.** The manifest refuses a bed outside the lot or within 0.75 m of its front line, one that
+overlaps another, and beds on a zoned building. The editor's export and `metrum-asset check` refuse a
+bed over the building's walls (its `footprint`, else the parts' boxes: a churchyard wall round the
+beds needs a footprint, or a part a side). `metrum-asset check` also refuses a row prop the pack
+lacks or of another cell, a bed too small for one row, and more than 65,535 graves, and reports the
+rows and graves.
+
+**In the game** the rows join the lot fences' store and layer (`nodes/sim/core/lot_fences.rs`,
+piece codes from 512), with tiers by the model's size as a yard prop's, sheared along the row to the
+ground at the cell's ends. Only the first `shown` rows are published: `ceil((used - open_fetches) / 5)`
+(`shown_rows`), set from the cemetery's [burials](economy.md#cemeteries-econ-74) when they change, so a
+new cemetery shows none. A change rewrites that building's rows alone. Plants keep off the beds whatever is shown. Nothing is saved. A churchyard
+takes 12 of the layer's 16,384 slots, the cemetery of 420 rows 12 in one cell of a chunk and 48
+across a corner of four.
+
 ### Back Yards
 
 A back yard is a deeper lot, not a hedge offset: the land stays the building's own, so zoning

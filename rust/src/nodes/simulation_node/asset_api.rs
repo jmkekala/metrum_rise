@@ -479,6 +479,18 @@ impl SimulationNode {
                 GString::from(replenishment_state),
             );
         }
+        // A cemetery's graves and hearses (`ECON-74`): O(log cemeteries + its bays).
+        if let Some(yard) = core.households.graveyards.yard(best_idx) {
+            let day = core.time.day_index;
+            dict.set("graves", yard.graves());
+            dict.set("graves_used", yard.used());
+            dict.set("buried_yesterday", yard.buried_yesterday(day));
+            dict.set("graves_free_tomorrow", yard.free_tomorrow(day));
+            let out = yard.hearses_out();
+            dict.set("hearses", core.parking.building_docks(handle).count() as i64);
+            dict.set("hearses_out", out as i64);
+            dict.set("bodies_waiting", (yard.open_fetches() - out) as i64);
+        }
         dict.set("worker_count", b.worker_count as i32);
         dict.set("worker_capacity", worker_capacity as i32);
         dict.set("operating_budget", b.operating_budget as f64);
