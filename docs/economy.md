@@ -339,7 +339,7 @@ Vehicle volume is not modeled.
 | --- | --- |
 | `processor` | Converts inputs to stored goods (food processor, machinery factory) |
 | `store` | Retail goods sold to household shoppers (grocery, kiosk) |
-| `service_store` | Aggregate service capacity with no inventory or freight (barber, pharmacy) |
+| `service_store` | Aggregate service capacity (barber, pharmacy); it may need goods, no shipped one does ([goods](#goods-of-a-service-store-econ-81)) |
 | `field_producer` | Player-drawn field; output and staffing scale with area (grain farm) |
 | `extractor` | Player-drawn extraction area over a finite deposit (coal mine, peat field) |
 | `utility_producer`, `utility_processor` | Power, water and sewage providers |
@@ -844,8 +844,31 @@ each service, and the town of 202 on the day its stores open (`ECON-70`).
 `better_homes_services_report` (ignored) prints a scene day by day.
 
 A service store's active worker slots follow its own funded census activity: the share of output
-its reachable, affordable households reserved. There is no inventory, freight, VAT or
-liquidation for services.
+its reachable, affordable households reserved. A service itself has no inventory, freight, VAT or
+liquidation.
+
+#### Goods of a service store (`ECON-81`)
+
+A service store may state inputs in kilograms. **No shipped profile does yet**; the rule stands on
+a test catalog (`TestEconomy::GoodsBarber`). The store buys, stocks and pays for them as a factory
+does, with the same code: orders below the reorder line, a local supplier first, else an import,
+delivery at its dock or its kerb stop, inputs priced in its opening proof and in the census.
+- **It opens without goods.** Its owner's equity holds the first buffer at the import price; it
+  sells nothing until the first load is there. A positive `starting_inventory_days` on a service
+  store fails the load.
+- **Less goods, less sale; none of one good, no sale.** The capacity it records for the next hour
+  is its staffed share times the scarcest good's share of an hour's need.
+- **Goods are used for what it sold.** Its draw of the pool uses them for its share of full sale in
+  the hour, not for what its crew, rounded up to whole workers, could have sold. Hourly production
+  leaves a service store's stock alone.
+- **It never sells beyond its stock.** The pool can hold money priced on a larger capacity than
+  the store has left: its own of an hour before, or that of a store that ran out. A store with
+  goods draws at most its recorded capacity and what its stock covers; the rest stays in the pool
+  for the next hour, neither lost nor paid twice. Every share is of the money fixed at the hour's
+  start, so the order of the stores does not matter. A store without goods draws as before.
+- **Stock lines** follow the full crew, not the sales: a store with one worker holds the same stock
+  as a full one and orders less often.
+- **Cost.** O(inputs + outputs) per store-hour, no allocation, nothing more saved.
 
 **Visible visits (`households/service_visits.rs`).** Services whose resource states `visits = true`
 also schedule capped representative visits for visible city life; these never change accounting.
@@ -1917,7 +1940,8 @@ throughput = base_rate × staffing_factor × input_factor × output_headroom_fac
 - **Opening stock (`ECON-43`):** a grocery and a kiosk are placed with a full shelf
   (`starting_inventory_days` = `stock_target_days`: 3 days, 600 kg; 4 days, 100 kg), once per
   placed building; a level change keeps the shelf it finds. Without it a new city's households find
-  stores sold out for weeks. Every other profile opens empty.
+  stores sold out for weeks. Every other profile opens empty; a service store must
+  ([goods](#goods-of-a-service-store-econ-81)).
 
 Hourly production is O(buildings) with Rayon; area production follows the indexed site list.
 Input stock targets hold at least two minimum batches; reorder thresholds keep at least one.

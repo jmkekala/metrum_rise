@@ -253,18 +253,17 @@ fn a_gated_service_moves_no_test_of_what_a_family_can_afford() {
 
 // `ECON-81`: a street with one family of `members` in a level 2 home and `shops` fully staffed
 // leisure shops (120 a day at 12, five an hour), each using a kilogram of packaged food a unit
-// sold and holding `stock` of it; `stock_days` is more of the shop's profile.
+// sold, with four days of it as its target, and holding `stock`.
 fn goods_street(
     members: u16,
     shops: usize,
     stock: f32,
-    stock_days: &str,
 ) -> (RuntimeEconomyCatalog, HouseholdSystem, BuildingAllocator) {
     let outputs = "[[profiles.outputs]]\nresource = \"leisure\"\n";
     let source = gated_service_town_source();
     assert_eq!(source.matches(outputs).count(), 1);
     let goods = format!(
-        "{stock_days}\n[[profiles.inputs]]\nresource = \"packaged_food\"\nunits_per_day = 120.0\n\n{outputs}"
+        "stock_target_days = 4.0\n\n[[profiles.inputs]]\nresource = \"packaged_food\"\nunits_per_day = 120.0\n\n{outputs}"
     );
     let catalog = compile_test_catalog(&source.replace(outputs, &goods)).unwrap();
     let mut allocator = BuildingAllocator::new();
@@ -314,7 +313,7 @@ fn goods_hour(
 // uses goods for what it sold: the crew's capacity would have used 5 kg an hour.
 #[test]
 fn a_service_store_uses_goods_for_what_it_sold() {
-    let (catalog, mut households, mut allocator) = goods_street(40, 1, 200.0, "");
+    let (catalog, mut households, mut allocator) = goods_street(40, 1, 200.0);
     let mut last = (0.0, 200.0);
     for _ in 0..26 {
         last = goods_hour(&catalog, &mut households, &mut allocator)[0];
@@ -328,8 +327,71 @@ fn a_service_store_uses_goods_for_what_it_sold() {
 #[test]
 fn a_service_store_without_goods_has_no_capacity() {
     for (stock, capacity) in [(200.0, 1.0), (5.0, 1.0), (2.5, 0.5), (0.0, 0.0)] {
-        let (catalog, mut households, mut allocator) = goods_street(40, 1, stock, "");
+        let (catalog, mut households, mut allocator) = goods_street(40, 1, stock);
         goods_hour(&catalog, &mut households, &mut allocator);
         assert_eq!(allocator.buildings[1].service_sales_capacity, capacity, "{stock} kg");
     }
+}
+
+// `ECON-81`: a street of 1,000 residents buys all the shops can sell. A lone shop with 7.5 kg
+// sells 7.5 units: the pool still holds an hour priced on its full capacity when half an hour of
+// goods is left, and that rest waits for the next delivery. No money is lost or paid twice.
+#[test]
+fn a_shop_short_of_goods_sells_what_its_stock_covers() {
+    let (catalog, mut households, mut allocator) = goods_street(1_000, 1, 7.5);
+    let initial = city_cash(&households, &allocator);
+    let mut hours = Vec::new();
+    for hour in 1..=9 {
+        if hour == 8 {
+            let food = catalog.resource_runtime_id_for_id("packaged_food").unwrap();
+            allocator.buildings[1].add_inventory_units(food, 100.0);
+        }
+        hours.push(goods_hour(&catalog, &mut households, &mut allocator)[0]);
+        assert!((city_cash(&households, &allocator) - initial).abs() < 0.02, "hour {hour}");
+        assert!(households.service_sales.is_valid());
+    }
+    assert_eq!(hours[2..7], [(5.0, 2.5), (7.5, 0.0), (7.5, 0.0), (7.5, 0.0), (7.5, 0.0)]);
+    // The delivery is counted at hour 8 and the waiting money, five units', drawn at hour 9.
+    assert_eq!(hours[7..], [(7.5, 100.0), (12.5, 95.0)]);
+}
+
+// `ECON-81`: of two shops one runs out. The other sells five units an hour, its own capacity, and
+// not the share of the first as well; the order of the two does not change what each draws.
+#[test]
+fn a_shop_draws_no_more_than_its_capacity_when_another_runs_out() {
+    let sold = |short: usize| {
+        let (catalog, mut households, mut allocator) = goods_street(1_000, 2, 100.0);
+        let food = catalog.resource_runtime_id_for_id("packaged_food").unwrap();
+        allocator.buildings[1 + short].set_inventory_units(food, 7.5);
+        let initial = city_cash(&households, &allocator);
+        let mut before = 0.0;
+        let hours: Vec<_> = (0..9)
+            .map(|_| {
+                let shops = goods_hour(&catalog, &mut households, &mut allocator);
+                assert!((city_cash(&households, &allocator) - initial).abs() < 0.05);
+                let (other, own) = (shops[1 - short], shops[short]);
+                assert!((other.0 + other.1 - 100.0).abs() < 1e-3, "{other:?}");
+                assert!((own.0 + own.1 - 7.5).abs() < 1e-3 && own.1 >= 0.0, "{own:?}");
+                let hour = other.0 - before;
+                before = other.0;
+                assert!(hour <= 5.0 + 1e-4, "{hour} units in an hour of five");
+                (other.0.to_bits(), own.0.to_bits())
+            })
+            .collect();
+        assert!((f32::from_bits(hours[8].1) - 7.5).abs() < 1e-3, "it sells all it holds");
+        hours
+    };
+    assert_eq!(sold(0), sold(1));
+}
+
+// `ECON-81`: a service store's stock is its goods, never its service units; one without goods
+// has none to show.
+#[test]
+fn a_service_stores_fill_counts_its_goods_alone() {
+    let (catalog, _, allocator) = goods_street(40, 1, 240.0);
+    let shop = &allocator.buildings[1];
+    let profile = catalog.profile_for_id("leisure_shop").unwrap();
+    assert_eq!(building_inventory_fill_ratio(&catalog, shop, profile), Some(0.5));
+    let barber = catalog.profile_for_id("personal_service_small").unwrap();
+    assert_eq!(building_inventory_fill_ratio(&catalog, shop, barber), None);
 }
