@@ -9,7 +9,7 @@
 //! ([`source_key`], `O(1)`). The streaming node compares it once a frame ([`check`]) with the key
 //! the job last sampled; only when it moved does a job run, on the background pool, one at a time.
 //! Nothing here adds a lock of the core to a frame. The job takes the core under `try_lock` (a busy core ends it; the next frame
-//! asks again) for `O(storage chunks)` pointer copies of the terrain's source grid and one `Arc`
+//! asks again; only a world's setup waits, [`run_now`]) for `O(storage chunks)` pointer copies of the terrain's source grid and one `Arc`
 //! of the water's depth grid, and samples off the core:
 //!
 //! - **build** (the first job of a world, or a new layout): every block in parallel on the
@@ -88,31 +88,35 @@ pub(crate) fn check(spawner: &BackdropSpawner) {
     if !due {
         return;
     }
-    state.running = true;
+    let job = state.start_job();
     drop(state);
     let next = spawner.clone();
-    spawner.async_jobs.spawn(move || run(&next));
+    spawner.async_jobs.spawn(move || run(&next, job, take));
 }
 
 /// Runs the job now on the calling thread (a world's setup, `TERRAIN-41` D2: the load shows the
 /// backdrop from its first frame instead of after a job queued behind the load's payload jobs):
 /// the build samples the blocks on the background pool's workers and returns when it is
-/// installed. Nothing when a job is running or the core is busy. Returns whether this world's
-/// product exists afterwards. `O(blocks x 129^2)` reads, about 1 ms on the shipped map.
+/// installed. Returns whether this world's product exists afterwards: always, on a map with a
+/// layout (`TERRAIN-99`). `O(blocks x 129^2)` reads, about 1 ms on the shipped map.
+///
+/// For a world's setup only, a loading moment: it waits for the core as every blocking bridge call
+/// does (the simulation thread's paused frame holds it for a moment 60 times a second). A job
+/// still queued or running then is replaced when this world has no product (it is an older
+/// world's, or a first build waiting behind the load's payload jobs), and left to refresh the
+/// product when it has one. The caller must hold neither the core nor the backdrop's state. A
+/// frame uses [`check`], which never waits.
 pub(crate) fn run_now(spawner: &BackdropSpawner) -> bool {
-    {
-        let Ok(mut state) = spawner.shared.state.try_lock() else {
-            return false;
-        };
-        if state.running {
-            return false;
+    let built = spawner.shared.is_built();
+    let job = {
+        let mut state = spawner.shared.state.lock().unwrap();
+        if built && state.running {
+            return true;
         }
-        state.running = true;
-    }
-    run(spawner);
-    let world = spawner.shared.world();
-    let state = spawner.shared.state.lock().unwrap();
-    state.product.as_ref().is_some_and(|product| product.world == world)
+        state.start_job()
+    };
+    run(spawner, job, take_waiting);
+    spawner.shared.is_built()
 }
 
 // The sources a job read, with their key.
@@ -123,11 +127,15 @@ struct Taken {
     water: Arc<SparseChunkGrid<f32>>,
 }
 
-// One sampling job: a build or a refresh, then the job's end.
-fn run(spawner: &BackdropSpawner) {
+// Sampling job `job`: the sources by `take`, a build or a refresh, then the job's end. A job that
+// another one replaced meanwhile leaves the state alone: it is the other's.
+fn run(spawner: &BackdropSpawner, job: u64, take: fn(&BackdropSpawner) -> Option<Taken>) {
     let world = spawner.shared.world();
     let taken = take(spawner);
     let mut state = spawner.shared.state.lock().unwrap();
+    if state.job != job {
+        return;
+    }
     let Some(taken) = taken else {
         state.running = false;
         state.stats.busy += 1;
@@ -154,8 +162,11 @@ fn run(spawner: &BackdropSpawner) {
     match previous {
         None => {
             let blocks = build_blocks(&taken.terrain, &taken.water, &taken.layout);
-            let installed = spawner.shared.install_build(world, taken.layout, blocks);
             let mut state = spawner.shared.state.lock().unwrap();
+            if state.job != job {
+                return;
+            }
+            let installed = (spawner.shared).install_build(&mut state, world, taken.layout, blocks);
             state.running = false;
             if installed {
                 state.stats.builds += 1;
@@ -166,6 +177,9 @@ fn run(spawner: &BackdropSpawner) {
         Some((old_terrain, old_water)) => {
             let (samples, chunks) = refresh_samples(&taken, &old_terrain, &old_water);
             let mut state = spawner.shared.state.lock().unwrap();
+            if state.job != job {
+                return;
+            }
             state.running = false;
             let Some(product) = state
                 .product
@@ -192,7 +206,16 @@ fn take(spawner: &BackdropSpawner) -> Option<Taken> {
         return None;
     }
     let core = SimulationNode::try_lock_shared_core(&spawner.core)?;
-    let key = source_key(&core);
+    read_sources(&core)
+}
+
+// [`take`] at a world's setup: waits for the core, ahead of the simulation thread's next frame.
+fn take_waiting(spawner: &BackdropSpawner) -> Option<Taken> {
+    read_sources(&SimulationNode::wait_for_shared_core(&spawner.turnstile, &spawner.core))
+}
+
+fn read_sources(core: &SimCore) -> Option<Taken> {
+    let key = source_key(core);
     let layout = key.layout?;
     Some(Taken {
         key,
@@ -378,5 +401,66 @@ mod tests {
         assert_ne!(product.blocks[0].water, before[0].water);
         assert_eq!(product.blocks[0].height, before[0].height);
         assert_eq!(product.blocks[1..], before[1..], "no other block changed");
+    }
+
+    fn spawner(core: SimCore) -> BackdropSpawner {
+        BackdropSpawner {
+            core: Arc::new(Mutex::new(core)),
+            turnstile: Arc::default(),
+            shared: Arc::default(),
+            async_jobs: Arc::default(),
+        }
+    }
+
+    // `TERRAIN-99`: a world's setup that meets the simulation thread's frame waits for it and has
+    // its product; a frame's job that meets it gives up without waiting.
+    #[test]
+    fn a_setup_waits_for_the_held_core_and_a_frames_job_does_not() {
+        let spawner = spawner(world());
+        let (held, on_hold) = std::sync::mpsc::channel();
+        let holder = spawner.clone();
+        let hold = std::thread::spawn(move || {
+            let _core = holder.core.lock().unwrap();
+            held.send(()).unwrap();
+            // Held until the setup waits for it (at most 10 s, for a setup that does not).
+            let start = Instant::now();
+            while !holder.turnstile.has_waiter() && start.elapsed().as_secs() < 10 {
+                std::thread::yield_now();
+            }
+        });
+        on_hold.recv().unwrap();
+
+        let job = spawner.shared.state.lock().unwrap().start_job();
+        run(&spawner, job, super::take);
+        assert!(!spawner.shared.is_built());
+        assert_eq!(spawner.shared.state.lock().unwrap().stats.busy, 1);
+
+        assert!(run_now(&spawner), "the setup's product exists");
+        assert!(spawner.shared.is_built());
+        hold.join().unwrap();
+    }
+
+    // `TERRAIN-99`: a job of the world before, still queued at a setup, neither keeps the new
+    // world's product from being built nor touches it when its turn comes.
+    #[test]
+    fn a_setup_replaces_a_queued_job_and_the_late_job_changes_nothing() {
+        let spawner = spawner(world());
+        let queued = spawner.shared.state.lock().unwrap().start_job();
+        spawner.shared.reset_world();
+        assert!(run_now(&spawner), "the setup's product exists");
+        run(&spawner, queued, super::take);
+        {
+            let state = spawner.shared.state.lock().unwrap();
+            assert!(!state.running);
+            assert_eq!((state.stats.builds, state.stats.refreshes), (1, 0));
+        }
+
+        // A job that refreshes this world's product is left to do so.
+        let refresh = spawner.shared.state.lock().unwrap().start_job();
+        assert!(run_now(&spawner));
+        run(&spawner, refresh, super::take);
+        let state = spawner.shared.state.lock().unwrap();
+        assert!(!state.running);
+        assert_eq!((state.stats.builds, state.stats.refreshes), (1, 1));
     }
 }

@@ -22580,7 +22580,13 @@ whatever the map's size.
 (`StreamNode.set_backdrop_drawing`), then `StreamNode.build_backdrop()` runs D1's sampling job on the
 calling thread and makes the textures at once, so the load's first frame shows the backdrop (without
 it the first job queued behind the load's payload jobs and the first frames showed sky: on the
-low-spec stand-in below the first 1.5 s of frames). The overlay, coal pit and field overlay
+low-spec stand-in below the first 1.5 s of frames). At the setup, and only there, the job waits for the
+core, ahead of the simulation thread's next frame, and replaces a job still queued or running when the
+world has no product yet; the replaced job writes nothing (a serial a job, `run_now` in
+`async_backdrop.rs`). Until `TERRAIN-99` (2026-12-25) it only tried the core: the simulation thread's
+paused frame, 60 a second, held it at 9 of 1,060 setups of a blank 20 km world (2.8 ms left at the
+longest), and the build then queued behind the payload jobs, 37 to 69 frames without ground. A
+frame's own check still never waits. The overlay, coal pit and field overlay
 parameters follow the patch materials' updates. The block's textures are bound to its material once
 and replaced under their handles by D1's refreshes, so an edit under a drawn cell shows without a
 rebind.
