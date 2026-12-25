@@ -2278,8 +2278,14 @@ It then runs frame by frame at 32×. `rust/tests/growth_scenario.rs`:
 - `read_only_observer_preserves_growth`: observers do not change outcomes.
 - `starter_town_funds_industry_services_households_and_city_for_two_years`: the two-year
   healthy-growth acceptance, with firms reconciled individually.
-- `producer_town_grows_and_funds_its_firms_households_and_city_for_a_year`: `DEM-02-A`, using
-  `GrowthScenario::producer_town` (the same streets plus a placed farm, coal mine and power plant).
+- `producer_town_grows_and_funds_its_firms_households_and_city_for_two_years`: `DEM-02-A`, using
+  `GrowthScenario::producer_town_with_school` (the same streets plus a placed farm, coal mine and
+  power plant, and a school of 150 places from the founding, since the shipped workplaces ask for
+  schooled workers, `ECON-35`). The full town's population moves in waves of births and deaths of a
+  few percent, and a year is shorter than such a wave can average out. Over two years a real decline
+  still fails the 2 % bar. Measured 2026-12-25, second half against first, residents and employed:
+  -4.9 % and -6.0 % over one year, -0.2 % and -1.0 % over two; the means of three years are 392, 394
+  and 393 residents and 235, 235 and 233 employed.
 
 Both two-year and producer-town tests also assert the `DEM-02-C` vacancy bound.
 
