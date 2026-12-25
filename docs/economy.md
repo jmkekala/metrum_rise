@@ -115,7 +115,7 @@ it runs in steps over the second half, and it publishes at the next hour's first
 before this pass, copying funded jobs and activity onto the buildings. Every reader that hour
 sees that census; its copy is 31–60 minutes old when it publishes. Membership is a maintained
 list of each household's members (`SIM-02-I`): each household recounts its members, car access, stock days, employed adults and expected wages at its own
-hourly phase, a job change also updates the household's employed adults at once, and
+hourly phase, a job change or a workplace's removal (`ECON-79`) also updates the household's employed adults at once, and
 buildings' worker counts follow every job change.
 
 Hourly phases (`nodes/sim/core/entity_phases.rs`): a building sets its activity floor from the
@@ -172,6 +172,8 @@ Work and freight timing are authored as minute windows in
   buffer.
 - `three_shift_work` (industry, farms, mines, utilities): three arrival and departure windows,
   10-minute buffer.
+- `school_day` (pupils and students, [schools](#schools-econ-78)): arrive 08:00–09:00, leave
+  14:00–15:00, 1-minute buffer.
 - Freight profiles `always_open`, `daytime_receive` and `early_morning_preferred` are soft
   preferences: deliveries outside the window pay a cost multiplier (1.10 and 1.05) and an ETA
   penalty.
@@ -1479,7 +1481,9 @@ round.
   far, whatever car the household has, and every one is shown. The scheduler that sends adults to
   work sends them (`maybe_schedule_work_trip`): only the destination and the work profile differ,
   `school_day`: arrive 08:00–09:00, leave 14:00–15:00, each at its own stable minute, 1-minute
-  buffer. A catalog with a school and without that profile fails to load.
+  buffer. A pupil leaves by its own walking pace, up to 18 % off the mean one a worker's departure
+  is estimated at (`seconds_at_own_pace`, round AE-S2b). A student of 18 or more is drawn as an
+  adult, though it stays in the child group. A catalog with a school and without that profile fails to load.
 - **What ends the walk or the day.** Coming of age, a move, a household that leaves, a death and a
   demolished school take the paths a released worker takes (`leave_day_place`): who is inside goes
   home by the scheduler, who is on the road walks home from the end of its lane.
@@ -1488,12 +1492,15 @@ round.
   without a school reads one column more (`school_building`) for a child, in the branch that already
   reads an adult's work; the 84 save tables of the 10,000 city after 14 days are those of round
   AE-S1b.
-- **Measured** in a test town with a school and a university, 30 days: 1,882 walks of 178 minutes on
-  average and 356 at most, all home the same day. 77 % arrived within 08:00–09:00. A worker's
-  departure is estimated at the mean walking pace, and each walker has its own, up to 18 % off: of
-  1,730 walks from a place and home held since midnight 126 were early and 249 late, by at most 52
-  minutes off their own minute, 11 with the pace taken out. Who gets a place or moves in the morning
-  leaves at once and is late, as a new worker is.
+- **Measured** (round AE-S2b) in a test town with a school and a university, 30 days: 1,881 walks of
+  177 minutes on average and 348 at most, all home the same day. Of 1,740 walks from a place and home
+  held since midnight 94.7 % arrived within 08:00–09:00, none early, 93 late, at most 12 minutes off
+  their own minute (78 % and 52 minutes at the mean pace). In the 10,000 city with a place for every
+  child 87.6 % of 1,986 did (about 80 % at the mean pace). The aim is 95 %, not met: the walk
+  estimate counts each street from node to node and not the way over the crossings, 4 to 5 minutes
+  of a walk of two hours and more of a longer one. Standing on the way is rare, 4 minutes or more in
+  one walk of twenty. Who gets a place or moves in the morning leaves at once and is late, as a new
+  worker is.
 
 | Profile | Name | Gives | Places | Workers | Jobs asking higher / secondary / none | Electricity, idle + operating kWh a day |
 | --- | --- | --- | ---: | ---: | --- | ---: |
