@@ -342,6 +342,7 @@ Vehicle volume is not modeled.
 | `extractor` | Player-drawn extraction area over a finite deposit (coal mine, peat field) |
 | `utility_producer`, `utility_processor` | Power, water and sewage providers |
 | `cemetery` | Jobs and electricity of a cemetery or churchyard; no inputs, outputs or sales (`ECON-74`) |
+| `school` | Places, jobs and electricity of a school; no inputs, outputs or sales (`ECON-78`) |
 | `demand_sink` | Household consumption profiles; not bound to assets |
 | `unsupported` | Electricity fallback for occupied buildings without a recipe |
 
@@ -1464,6 +1465,55 @@ Two profiles are shipped, both on the `daytime_work` schedule at wages of 80 to 
   in order, each hearse out with its bay) and `graveyard_totals` (buried outside for want of a grave and not fetched, today and
   yesterday). A hearse is a saved agent, its check a saved event. A city without a cemetery runs as
   before.
+
+### Schools (`ECON-78`)
+
+A school the city builds takes children from their homes' neighbourhood, and its pupils decide its
+jobs. As built in round AE-S1a: places, enrolment, jobs and wages. Going to school, the schooling
+earned there, university entry and the school's panel are later rounds.
+
+| Profile | Name | Gives | Places | Workers | Jobs asking higher / secondary / none | Electricity, idle + operating kWh a day |
+| --- | --- | --- | ---: | ---: | --- | ---: |
+| `school_town` | School | `secondary` | 150 | 15 | 50 / 40 / 10 % | 5 + 30 |
+| `university` | University | `higher` | 520 | 52 | 60 / 30 / 10 % | 20 + 100 |
+
+Both work the `daytime_work` schedule at basic wages of 80 to 100 a day, a schooled job at its
+[level's wage](#job-levels-econ-35).
+
+- **A school** is a city service the player places, with `service_class = "education"` and a profile
+  of the kind `school`. One function (`school_rule`) refuses either without the other at export, in
+  `metrum-asset check` and at placement. Its profile states `places`, what it `gives` (`secondary`
+  or `higher`), jobs, wages, `job_shares` and electricity; one without places, a gift or jobs, or
+  with inputs, outputs, sales or a utility, fails the catalog's load, and so do `places` or `gives`
+  on another kind. The city pays it as it pays a utility: wages, water, sewage and electricity from
+  the treasury, no property tax, no bankruptcy.
+- **A child's place** (`households/enrolment.rs`). At its own daily phase, after the birth roll, a
+  child of 7 to 17 without a school asks for one. It gets a place at the school giving `secondary`
+  with a free one that is the quickest on foot from its home, ties to the lower building index,
+  without a distance limit. The schools are one more kind of the hour's destination front, scanned
+  as the shops are (`scan_quickest`, exact stop bound). When every place is taken, the request ends
+  in O(1) and the child asks again the next day. A new school is seen from the next hourly sweep
+  on; a place freed within a slot is given from the next slot on.
+- **It keeps the place** until it is 18, leaves the city, dies or the school goes
+  (`AgentSystem::school_building`, kept through building removal as `work_building` is). When its
+  home changes it asks anew (`school_asks`) and keeps its old place meanwhile: it moves to a
+  quicker school with a free place, goes on asking while a quicker one is full, and stops when its
+  own is the quickest.
+- **Its jobs follow its pupils**: `ceil(enrolled / 10)`, at most its workers, split by the job-level
+  rule and read by the hourly census as a water plant's load is (`ServiceFunding::Positions`).
+  Without pupils it has no jobs and costs its idle electricity. It serves households in the order
+  in which adults choose jobs. A school with more staff than funded jobs lets workers go as a
+  service store does.
+- **The enrolled number** (`Building::enrolled`) changes only where an agent's school does, and is
+  counted from the agents after a load and after an undone demolition, since a pupil may have
+  found another school in between. O(1) a change.
+- **Cost.** O(1) a resident a day; a slot with a request sums the free places once, O(schools), and
+  each request with a free place in the city is one ring scan. No city scan, no allocation in the
+  loop. The loop is serial, as the residents' day is.
+- **Saved** (format 147): `school_building` and `school_asks` of each agent, and the schools of the
+  destination front as kind −1 of `household_destinations`. A city without a school builds nothing
+  for them and runs as before: after 14 days of the 10,000 city and 40 days of the starter town
+  every save table equals the build before it but for the two columns.
 
 ### Agents supply labor
 
