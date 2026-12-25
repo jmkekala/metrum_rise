@@ -1084,6 +1084,22 @@ is planned by them. The figure beside the projects is the lack, rounded up.
   unhoused families count for the homes bar only.
 - The open shops are counted in the slot's one pass over the buildings.
 
+**Landing record of the bars (`UI-21`, 2026-12-25/26).** Unprofiled release builds, the same boot,
+the frozen Kuopio city of 30,000 residents; the control is the schools' landing (`ECON-78`).
+
+| Row | Control | Bars |
+| --- | --- | --- |
+| 30k 1x, worst unpreempted frame (limit 8 ms) | 7.27 ms | 7.44 and 7.21 ms |
+| 30k 1x, mean | 0.959 ms | 0.953 ms |
+| 30k 32x, worst unpreempted frame (limit 8 ms) | 12.23 and 16.90 ms | 16.51 and 16.49 ms, missed (`PERF-48`) |
+| 30k 32x, mean | 3.821 ms | 3.811 ms |
+| K22 30k, click to acknowledgement | not timed | 8.85 ms |
+| Economy contract | not timed | passed |
+
+The runner calls the 32x worst frames 13 % worse against a tolerance of 12 %; the control's own two
+passes lie 4.7 ms apart and hold the slowest of the four. The recorded growth days are the same on
+all 56 days, and the full gate passed with only the stale tree impostor test left out (`VEG-43`).
+
 Debug filters `economy` and `spawn` log the per-pass details.
 
 ## Saved state
