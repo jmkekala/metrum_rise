@@ -1534,9 +1534,17 @@ Both work the `daytime_work` schedule at basic wages of 80 to 100 a day, a schoo
   loop. The loop is serial, as the residents' day is.
 - **Saved** (format 147): `school_building` and `school_asks` of each agent, and the schools and
   universities of the destination front as kind −1 of `household_destinations`. A city without a
-  school builds nothing
-  for them and runs as before: after 14 days of the 10,000 city and 40 days of the starter town
-  every save table equals the build before it but for the two columns.
+  school builds nothing for them. Its children who came with nine days or more still have secondary
+  schooling at 18: 156 residents after 14 days of the 10,000 city, where `schooling` and `education`
+  of the residents' table are the only cells that differ from round AE-S1a's; the other 83 tables
+  are the same.
+- **Measured** (round AE-S1b), a town of 1,600 residents in 834 homes after 90 days, with one school
+  and one university of the shipped profiles, against the same town without them. Adults by schooling
+  none / secondary / higher: 291 / 68 / 551 against 911 / 47 / 13. The school is full (149 or 150
+  pupils), the university has 59 students. Over the last 30 days the city pays 2,923 a day in
+  wages for the two, child support is 9,683 a day against 8,686, and the treasury gains 2,999 a day
+  against 8,393. Homes without food: 3.5 against 5.3. A university with free places takes nearly
+  everyone who finishes school, so the town ends with few adults of secondary schooling.
 
 ### Agents supply labor
 
