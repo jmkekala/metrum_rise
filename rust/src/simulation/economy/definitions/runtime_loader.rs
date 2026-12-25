@@ -356,21 +356,21 @@ fn leisure_town_catalog() -> Result<Arc<RuntimeEconomyCatalog>, String> {
 /// (`ECON-74`), for the towns whose recorded days are its own and not the shipped profiles'.
 #[cfg(test)]
 pub(crate) fn churchyard_town_source() -> String {
-    format!(
-        "{}
+    include_str!("../../../../../economy/profiles.toml").to_owned() + CHURCHYARD_TEST_PROFILE
+}
+
+#[cfg(test)]
+const CHURCHYARD_TEST_PROFILE: &str = "
 [[profiles]]
 id = \"churchyard_test\"
-electricity = {{ idle_kwh_per_day = 2.0, operating_kwh_per_day = 8.0, per_resident_kwh_per_day = 0.0 }}
+electricity = { idle_kwh_per_day = 2.0, operating_kwh_per_day = 8.0, per_resident_kwh_per_day = 0.0 }
 display_name = \"Churchyard\"
 kind = \"cemetery\"
 worker_capacity = 5
 wage_min_currency_per_day = 80.0
 wage_max_currency_per_day = 100.0
 work_schedule_profile = \"daytime_work\"
-",
-        include_str!("../../../../../economy/profiles.toml")
-    )
-}
+";
 
 /// The compiled `churchyard_town_source`.
 #[cfg(test)]
@@ -384,10 +384,11 @@ fn churchyard_town_catalog() -> Result<Arc<RuntimeEconomyCatalog>, String> {
 /// The shipped profiles with jobs that ask for schooling (`ECON-35`), as (higher, secondary)
 /// percent: a fifth of the grocery's and the plain factories' jobs, more in a utility, a steel
 /// mill, a pharmacy and an electronics plant, all of an office's. Three funded jobs of a
-/// restaurant are one of each level.
+/// restaurant are one of each level. With `churchyard_test`, whose five jobs are two of none, two
+/// of secondary and one of higher schooling (`ECON-74`).
 #[cfg(test)]
 pub(crate) fn mixed_jobs_source() -> String {
-    let mut source = include_str!("../../../../../economy/profiles.toml").to_owned();
+    let mut source = churchyard_town_source();
     for (profile, higher, secondary) in [
         ("grocery_basic", 0, 20),
         ("food_processor_basic", 0, 20),
@@ -401,6 +402,7 @@ pub(crate) fn mixed_jobs_source() -> String {
         ("office_small", 50, 50),
         ("restaurant_small", 34, 33),
         ("personal_service_small", 0, 50),
+        ("churchyard_test", 20, 40),
     ] {
         let id = format!("id = \"{profile}\"\n");
         assert_eq!(source.matches(&id).count(), 1, "{profile}");

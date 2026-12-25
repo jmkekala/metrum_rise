@@ -1398,7 +1398,9 @@ Two profiles are shipped, both on the `daytime_work` schedule at wages of 80 to 
   its wages and electricity, no inputs, outputs, sales or utility (any
   of them, or no job, fails the catalog's load). The city pays it as it pays a utility: wages, water,
   sewage and electricity from the treasury, no property tax, no bankruptcy. Burials do not read its
-  staff. Its jobs rank with those that serve households (`ECON-44`).
+  staff. Its jobs rank with those that serve households (`ECON-44`) and have
+  [levels](#job-levels-econ-35) as any workplace's; the two shipped profiles state none, so theirs
+  ask for no schooling.
 - **Yard** (`Graveyards`, `simulation/economy/graveyards.rs`): one row a placed cemetery, in building
   index order: a ring of 25 counts, the graves taken on each day modulo 25. A cemetery holds the
   graves its asset's beds lay out (`AssetRegistry::graves`), read when it is placed, after a load and
