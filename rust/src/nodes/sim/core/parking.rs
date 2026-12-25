@@ -700,6 +700,27 @@ impl SimCore {
         *parked = self.parking.publication();
     }
 
+    /// Shows the graves of each cemetery marked since the last snapshot (`PARCEL-98`): its first
+    /// [`shown_rows`](crate::assets::asset::shown_rows) grave rows. The one place that decides; a
+    /// count that stays as it was marks no row. O(1) with none marked, else O(log yards) a cemetery
+    /// marked.
+    pub(crate) fn show_changed_yards(&mut self) {
+        while let Some(cemetery) = self.households.graveyards.take_changed() {
+            let building = self.allocator.building_handles.resolve(cemetery);
+            let Some(yard) = building.and_then(|index| self.households.graveyards.yard(index)) else {
+                continue;
+            };
+            if let Some(key) = self.allocator.yard_key(yard.building) {
+                let shown = crate::assets::asset::shown_rows(
+                    yard.used(),
+                    yard.open_fetches() as u32,
+                    self.lot_fences.graves.get(&key.0).map_or(0, |plot| plot.plan.rows.len()),
+                );
+                self.lot_fences.set_graves_shown(key, shown);
+            }
+        }
+    }
+
     /// Rebuilds the bay paint (`PARK-30`) of the next marked buildings (a snapshot's share, see
     /// [`ParkingSystem::take_paint_dirty`]; every one after a load or a ground reset), on the
     /// visible surface, in parallel over the buildings, then republishes their chunks. Reads the

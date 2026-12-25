@@ -343,8 +343,6 @@ impl LotFences {
     /// Shows the first `shown` grave rows of the building of `key`
     /// ([`shown_rows`](crate::assets::asset::shown_rows)), clipped to its plan; whether that
     /// changed anything: the building's rows are marked only then. O(1).
-    // The burials call it from `CH-H1` on; until then every cemetery shows none.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) fn set_graves_shown(&mut self, key: YardKey, shown: usize) -> bool {
         let Some(plot) = (self.graves.get_mut(&key.0)).filter(|g| g.generation == key.1) else {
             return false;

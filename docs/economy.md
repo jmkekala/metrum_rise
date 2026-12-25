@@ -1365,8 +1365,7 @@ days (rounds AE-A1 to AE-A3b); new families still come from the border.
 ### Cemeteries (`ECON-74`)
 
 A death takes a grave in the nearest cemetery with a free one, and one of the cemetery's hearses
-fetches the body from the home. As built in rounds CH-C1, CH-H1 and CH-X1; no grave is drawn yet
-(`PARCEL-98` lays the rows out, none is shown).
+fetches the body from the home. As built in rounds CH-C1, CH-H1, CH-X1 and CH-S1.
 
 Two profiles are shipped, both on the `daytime_work` schedule at wages of 80 to 100 a day:
 
@@ -1407,6 +1406,11 @@ Two profiles are shipped, both on the `daytime_work` schedule at wages of 80 to 
 - **Sending:** the oldest waiting fetch goes when a hearse is at home: after a burial, at a hearse's
   return and after the day close. Nothing polls. O(yards) after a death, O(log yards + hearses of the
   yard) a check, each plus one route plan a hearse sent or turned back.
+- **Drawn** (CH-S1): each change of a yard marks it, and the next snapshot shows the marked ones
+  (`SimCore::show_changed_yards`, the one place that decides). A cemetery shows the first
+  `ceil((used - open fetches) / 5)` [grave rows](asset_editor.md#grave-rows), so a row appears when
+  its first body is in the ground and goes when its graves are free. O(1) without a mark. Nothing of
+  it is saved; a load, an asset reload, a placement and an undo mark the yard.
 - **Measured** (`hearses_serve_an_ageing_town_for_a_hundred_days`, the starter town, two cemeteries of
   two bays, 100 days): 120 burials, 120 trips of 2.5 hours in the mean and 3.8 at most, none given up.
 - **Given up:** a fetch still open when the day after the death ends, at the day close; at once with no

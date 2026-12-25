@@ -1602,8 +1602,8 @@ rows and graves.
 **In the game** the rows join the lot fences' store and layer (`nodes/sim/core/lot_fences.rs`,
 piece codes from 512), with tiers by the model's size as a yard prop's, sheared along the row to the
 ground at the cell's ends. Only the first `shown` rows are published: `ceil((used - open_fetches) / 5)`
-(`shown_rows`), which nothing calls yet, so a placed cemetery shows none. A change rewrites that
-building's rows alone. Plants keep off the beds whatever is shown. Nothing is saved. A churchyard
+(`shown_rows`), set from the cemetery's [burials](economy.md#cemeteries-econ-74) when they change, so a
+new cemetery shows none. A change rewrites that building's rows alone. Plants keep off the beds whatever is shown. Nothing is saved. A churchyard
 takes 12 of the layer's 16,384 slots, the cemetery of 420 rows 12 in one cell of a chunk and 48
 across a corner of four.
 

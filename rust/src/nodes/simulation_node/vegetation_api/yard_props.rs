@@ -91,9 +91,13 @@ pub(super) fn drop_props(core: &mut SimCore, key: YardKey) {
 /// Plans the grave rows of the placed building of `key` (`PARCEL-98`) and keeps them in the
 /// fences' store, replacing what it held; a building that stands no more or whose asset lays no
 /// row drops what it held. The patches under the beds that came or went are bumped.
+/// The next snapshot shows as many rows as a cemetery's burials ask (`SimCore::show_changed_yards`).
 /// `O(R log R)` for the `R` rows.
 pub(super) fn plan_graves(core: &mut SimCore, key: YardKey) {
     let plot = grave_plot(core, key);
+    if let (Some(_), YardOwner::Placed(building)) = (&plot, YardOwner::of(key)) {
+        core.households.graveyards.mark(building);
+    }
     if let Some(plot) = &plot {
         core.invalidate_vegetation_over(span(plot.bounds));
     }

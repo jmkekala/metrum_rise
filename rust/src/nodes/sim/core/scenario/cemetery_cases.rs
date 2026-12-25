@@ -609,3 +609,95 @@ fn a_town_saved_with_a_hearse_under_way_continues_identically() {
     eprintln!("HEARSE_SAVE day={} hearses={:?}", town.day(), hearses(&town.core));
     assert_growth_continues_after_reload_into(town, self::town);
 }
+
+// The grave rows shown of the cemetery at building `index`, once the marked yards are.
+fn shown(core: &mut SimCore, index: usize) -> usize {
+    core.show_changed_yards();
+    let key = core.allocator.yard_key(index).unwrap();
+    core.lot_fences.graves[&key.0].shown
+}
+
+// The formula of `PARCEL-98` on the yard's own books.
+fn formula(core: &SimCore, index: usize) -> usize {
+    let yard = core.households.graveyards.yard(index).unwrap();
+    (yard.used() as usize - yard.open_fetches()).div_ceil(5)
+}
+
+// Steps until the cemetery has no open fetch.
+fn fetch_all(core: &mut SimCore) {
+    for _ in 0..60_000 {
+        if core.households.graveyards.yards()[0].open_fetches() == 0 {
+            return;
+        }
+        core.step_frame(FRAME_DT_S);
+    }
+    panic!("the hearses come home");
+}
+
+// `PARCEL-98`: a cemetery shows a row of five graves for each five bodies in them, after a burial,
+// a return, a fetch given up, the close of the 25th day, a removal and its undo, and a load. A
+// change marks its rows once, and a day without one marks nothing.
+#[test]
+fn the_graves_shown_follow_the_burials() {
+    let mut core = first_day();
+    assert_eq!(shown(&mut core, 0), 0);
+    let day = core.time.day_index;
+    // Seven bodies: none is in its grave until a hearse brings it.
+    let mut rows = vec![];
+    for n in 0..7 {
+        assert_eq!(die_at(&mut core, 1 + n % 3), Some(0));
+        assert_eq!((shown(&mut core, 0), formula(&core, 0)), (0, 0));
+    }
+    for _ in 0..200_000 {
+        core.step_frame(FRAME_DT_S);
+        let now = shown(&mut core, 0);
+        assert_eq!(now, formula(&core, 0));
+        if rows.last() != Some(&now) {
+            rows.push(now);
+        }
+        if core.households.graveyards.yards()[0].open_fetches() == 0 {
+            break;
+        }
+    }
+    assert_eq!((rows, formula(&core, 0)), (vec![0, 1, 2], 2), "row by row");
+    core.show_changed_yards();
+    core.build_lot_fences();
+    assert_eq!(core.households.graveyards.take_changed(), None);
+    core.step_frame(FRAME_DT_S);
+    core.show_changed_yards();
+    assert!(!core.lot_fences.has_dirty(), "nothing changed");
+
+    // A sixth and seventh grave lie in the second row; a body given up never shows.
+    assert_eq!(die_at(&mut core, 2), Some(0));
+    assert_eq!(shown(&mut core, 0), 2);
+    core.households.graveyards.close_day(day + 2, &mut core.agents);
+    assert_eq!((shown(&mut core, 0), formula(&core, 0)), (2, 2));
+
+    // Saved and loaded, the rows stand again; the ring counts from the saved day on.
+    let path = std::env::temp_dir().join(format!("metrum-graves-shown-{}.sqlite", std::process::id()));
+    core.save_game_settled_at(path.to_str().unwrap(), None, 0).unwrap();
+    core.load_game_internal(path.to_str().unwrap()).unwrap();
+    std::fs::remove_file(&path).unwrap();
+    core.time.speed_multiplier = 1.0;
+    only_the_cemetery_buries(&mut core);
+    core.publish_pending_building_site_changes();
+    assert_eq!((shown(&mut core, 0), formula(&core, 0)), (2, 2));
+
+    // The seven leave together as the 25th day after theirs starts.
+    core.households.graveyards.close_day(day + 24, &mut core.agents);
+    assert_eq!(shown(&mut core, 0), 2);
+    core.households.graveyards.close_day(day + 25, &mut core.agents);
+    assert_eq!((shown(&mut core, 0), formula(&core, 0)), (0, 0));
+
+    // Demolished with a row shown, and put back empty.
+    assert_eq!(die_at(&mut core, 1), Some(0));
+    fetch_all(&mut core);
+    assert_eq!(shown(&mut core, 0), 1);
+    assert!(core.bulldoze_building(0));
+    core.publish_pending_building_site_changes();
+    core.show_changed_yards();
+    assert!(core.undo_action_internal());
+    only_the_cemetery_buries(&mut core);
+    core.publish_pending_building_site_changes();
+    assert_eq!((shown(&mut core, 0), formula(&core, 0)), (0, 0));
+}

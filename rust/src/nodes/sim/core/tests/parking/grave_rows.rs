@@ -337,3 +337,60 @@ fn a_cemetery_is_placed_only_whole() {
         assert_eq!(placed.err(), refusal, "{fault:?}");
     }
 }
+
+/// 420 rows appear one by one as a cemetery fills, five graves a row, and go again as their days
+/// end: each change publishes that many rows.
+#[test]
+fn every_row_of_a_large_cemetery_appears_and_goes() {
+    let source = CHURCHYARD
+        .replace("service_class = \"parking\"", "service_class = \"cemetery\"\neconomy_profile = \"churchyard_basic\"")
+        .replace("lot_width_cells = 6", "lot_width_cells = 10")
+        .replace("lot_depth_cells = 5", "lot_depth_cells = 11")
+        .replace("min = [-19.5, -24.9]", "min = [-43.5, -54]")
+        .replace("max = [19.5, 16.6]", "max = [43.5, 42]")
+        .replace("service_way_m = 3\n", "")
+        .replace("position = [0, 0, 20]", "position = [0, 0, 50]")
+        .replace("position = [0, 0, 22.1]", "position = [0, 0, 52.1]")
+        + "\n[[anchors]]\ntype = \"loading_bay\"\nposition = [40, 0, 48]\nforward = [-1, 0, 0]\n\
+           width_m = 3\nlength_m = 8\nvehicle_class = \"freight\"\n";
+    let mut manifest: AssetManifest = source.parse().unwrap();
+    manifest.mesh_parts[0].imported_bounds = Some([[-4.0, 0.0, -2.0], [4.0, 5.0, 2.0]]);
+    let mut core = core();
+    let registry = &mut core.allocator.registry;
+    for n in 1..=3 {
+        registry.register("graves", row_toml(n).parse().unwrap(), String::new());
+    }
+    registry.register("graves", manifest, String::new());
+    let index = core
+        .place_service_building_internal("graves:building.civic.churchyard", 0.0, -65.0)
+        .unwrap();
+    publish(&mut core);
+    core.show_changed_yards();
+    core.build_lot_fences();
+    assert_eq!(core.allocator.registry.graves("graves:building.civic.churchyard"), 2100);
+    let mut agents = crate::simulation::economy::agents::AgentSystem::new();
+    let mut last = 0;
+    let mut show = |core: &mut SimCore, expected: usize| {
+        core.show_changed_yards();
+        core.build_lot_fences();
+        if expected != last {
+            assert_eq!(rows(core).0.len(), expected * FENCE_STRIDE);
+        }
+        assert!(expected.abs_diff(last) <= 1, "row by row");
+        last = expected;
+    };
+    // Five a grave row: 84 graves a day for 25 days, a body a time, without a home to fetch from.
+    for grave in 0..2100_u32 {
+        let buried = core.households.graveyards.bury(usize::MAX, grave / 84, &core.allocator, &core.parking);
+        assert_eq!(buried, Some(index));
+        show(&mut core, (grave as usize + 1).div_ceil(5));
+    }
+    assert_eq!(core.households.graveyards.bury(usize::MAX, 24, &core.allocator, &core.parking), None);
+    for day in 25..50 {
+        core.households.graveyards.close_day(day, &mut agents);
+        core.show_changed_yards();
+        core.build_lot_fences();
+        let left = (2100 - 84 * (day as usize - 24)).div_ceil(5);
+        assert_eq!(rows(&core).0.len(), left * FENCE_STRIDE, "day {day}");
+    }
+}

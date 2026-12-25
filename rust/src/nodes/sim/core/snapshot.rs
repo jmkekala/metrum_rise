@@ -1027,6 +1027,7 @@ impl SimCore {
         self.build_agent_instances(&mut snapshot);
         snapshot.agent_instances_us =
             u32::try_from(agents_started.elapsed().as_micros()).unwrap_or(u32::MAX);
+        self.show_changed_yards();
         self.publish_parked_chunks(&mut snapshot.parked);
         self.build_lot_paint();
         snapshot.lot_paint = self.parking.paint_publication();
