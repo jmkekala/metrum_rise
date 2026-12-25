@@ -12,7 +12,8 @@
 //! republishes the chunks whose rows changed. With them it reads the ground under the yard prop
 //! parts of an authored lot (`MeshPart::yard`, `PARCEL-92`), for the building layer to stand them
 //! on. Render data only: nothing reads it in the
-//! simulation and nothing is saved.
+//! simulation and nothing is saved. A lot's gravel mouths (`ROAD-148`, `edging::mouths`) are
+//! rows of the same store, planned with its edges at the same marks.
 
 use std::collections::HashMap;
 
@@ -21,6 +22,7 @@ use rayon::prelude::*;
 
 use crate::assets::{AnchorType, SiteSurfaceEdge};
 use crate::nodes::sim::core::state::SimCore;
+use crate::simulation::buildings::allocator::edging::mouths::{self, GravelSeam, MouthPiece};
 use crate::simulation::buildings::allocator::edging::{self, EdgeSite};
 use crate::simulation::buildings::allocator::{
     Building, building_local_xz_pos, site_footprint_contains,
@@ -28,6 +30,7 @@ use crate::simulation::buildings::allocator::{
 use crate::simulation::buildings::lot_rows::{BuiltRows, LotRows, RowsPublication};
 use crate::simulation::core::handles::Handle;
 use crate::simulation::network::graph::RegionGraph;
+use crate::simulation::network::roadbed::PieceId;
 
 // The surface sides of the marked buildings one snapshot plans at most (one building at least);
 // the others wait, in id order, for the next snapshots, still drawn as they were.
@@ -350,20 +353,58 @@ impl SimCore {
         })
     }
 
+    /// The gravel laid over the grass fringe of the gravel roads that the paving of the building
+    /// with handle bits `id` reaches (`ROAD-148`); nothing for a removed building, one without
+    /// paving or one beside paved roads only. O(road pieces within reach), plus the planning
+    /// ([`mouths::plan_mouths`]) over the gravel ones' outer segments within reach.
+    pub(crate) fn lot_mouths(&self, id: u64) -> Vec<MouthPiece> {
+        let allocator = &self.allocator;
+        let Some(index) = allocator.building_handles.resolve(Handle::from_bits(id)) else {
+            return Vec::new();
+        };
+        let site = &allocator.building_sites[index];
+        if site.surfaces.is_empty() {
+            return Vec::new();
+        }
+        let (min_x, min_z, max_x, max_z) = site.bounds();
+        let reach = grown([min_x, min_z, max_x, max_z], mouths::FADE_M).map(f64::from);
+        let roadbed = &self.transit_network.roadbed;
+        let mut pieces = Vec::new();
+        roadbed.grounded_pieces_in_bounds(reach, &mut pieces);
+        let graph = &self.region_graph;
+        let mut seams = Vec::new();
+        for piece in pieces {
+            let gravel = match piece {
+                PieceId::Span(edge) => graph.edge(edge).lies_level(),
+                PieceId::Node(node) => graph.level_side_m(node).is_some(),
+            };
+            if gravel {
+                roadbed.for_each_piece_seam(piece, reach, |points, [from_m, to_m]| {
+                    seams.push(GravelSeam {
+                        points: points.map(|p| [p.x as f32, p.y as f32, p.z as f32]),
+                        along: matches!(piece, PieceId::Span(_)).then_some(from_m < to_m),
+                    });
+                });
+            }
+        }
+        mouths::plan_mouths(&site.surfaces, &seams)
+    }
+
     // One building's rows on the visible ground, and the bounds of its pieces off its pad. A
     // stretch deep on the pad stands at the pad's own height, read from no surface; the others
     // read the visible surface through one graded gather over their own points, none when every
     // stretch is deep on the pad.
     fn plan_building_edges(&self, id: u64) -> (BuiltRows, Option<[f32; 4]>) {
         let stretches = self.lot_edge_stretches(id);
-        if stretches.is_empty() {
+        let mouths = self.lot_mouths(id);
+        if stretches.is_empty() && mouths.is_empty() {
             return ((id, None, Vec::new()), None);
         }
         let allocator = &self.allocator;
         let index = allocator
             .building_handles
             .resolve(Handle::from_bits(id))
-            .expect("a building with stretches is live");
+            .expect("a building with stretches or mouths is live");
         let site = &allocator.building_sites[index];
         let (pad, support) = (&site.footprint_world, site.support_height_m);
         let deep: Vec<bool> = stretches
@@ -377,7 +418,7 @@ impl SimCore {
             site_footprint_contains(pad, p) || allocator.any_site_hold_at(p)
         };
         let off = stretches.iter().zip(&deep).filter(|(_, deep)| !**deep);
-        let mut rows = Vec::with_capacity(stretches.len() * edging::STRIDE);
+        let mut rows = Vec::with_capacity((stretches.len() + mouths.len()) * edging::STRIDE);
         let off_pad = match edging::edge_gather_square(off.map(|(s, _)| s)) {
             None => edging::edge_rows(&stretches, |_, _, _| support, on_pad, &mut rows),
             Some(([x, z], reach)) => self.with_graded_surface(|surface, scratch| {
@@ -392,6 +433,7 @@ impl SimCore {
                 edging::edge_rows(&stretches, height, on_pad, &mut rows)
             }),
         };
+        mouths::mouth_rows(&mouths, &mut rows);
         let chunk = building_chunk(&self.allocator.buildings[index]);
         ((id, Some(chunk), rows), off_pad)
     }

@@ -911,6 +911,30 @@ impl Edge {
 }
 
 impl RegionGraph {
+    /// The narrowest walking room of the roads at `node`, metres, when all of them lie level
+    /// ([`Edge::lies_level`]), so the junction is gravel throughout (`ROAD-148`); `None` at any
+    /// other node, one of walkways alone included. `O(degree)`.
+    pub(crate) fn level_side_m(&self, node: u32) -> Option<f32> {
+        let mut side_m: Option<f32> = None;
+        for &edge in self.node_adjacency(node) {
+            let Some(edge) = self.get_edge(edge).filter(|edge| !edge.deleted) else {
+                continue;
+            };
+            if edge.primary_type != TransitType::Road {
+                continue;
+            }
+            if !edge.lies_level() {
+                return None;
+            }
+            let narrower = [false, true]
+                .map(|positive| edge.sidewalk_widths.on_lateral(positive))
+                .into_iter()
+                .fold(side_m.unwrap_or(f32::MAX), f32::min);
+            side_m = Some(narrower);
+        }
+        side_m
+    }
+
     /// Whether `node` is a lane transition (`ROAD-95`): typed [`NodeType::LaneTransition`] and
     /// joining exactly two live edges. Every rule that treats the node specially reads this, so
     /// the type is inert once a third arm or a removal changes the degree. `O(degree)`.

@@ -13,6 +13,7 @@ use super::*;
 use crate::nodes::sim::core::road_commit::RoadCommitRequest;
 use crate::nodes::sim::core::street_scene::{place_explicit, register_entries, town_entries};
 use crate::nodes::sim::road_tool::intent::type_spec;
+use crate::simulation::buildings::allocator::edging;
 use crate::simulation::buildings::allocator::parcel_slot_tests::left_behind;
 use crate::simulation::network::graph::{MedianStyle, RoadMedian, RoadParking, SidewalkSides};
 use crate::simulation::network::pockets::PocketRequest;
@@ -20,6 +21,7 @@ use crate::simulation::network::road_edit::RoadProfile;
 use crate::simulation::network::road_types::{BUILTIN_ROAD_TYPES, RoadAttributes, RoadType};
 use crate::simulation::network::roadbed::{EdgeEnd, ground_seat_m};
 use crate::simulation::network::types::TransitFlags;
+use crate::simulation::terrain::graded::GroundClass;
 use godot::prelude::Vector2;
 
 const MEDIAN: RoadMedian = RoadMedian {
@@ -391,6 +393,92 @@ fn a_street_turns_to_gravel_and_back_beside_its_house() {
         "applied again"
     );
     assert_eq!(land(&mut core), homes);
+}
+
+// How full the gravel mouths of building `index` lie over the fringe of the road's edge at `p`:
+// 0 where the road's own thinning is seen, 1 where the gravel is full to the edge.
+fn mouth_at(core: &SimCore, index: usize, p: Vector2) -> f32 {
+    let id = core.allocator.building_handles.handle(index).to_bits();
+    (core.lot_mouths(id).iter())
+        .filter_map(|piece| {
+            let [a, b] = piece.line.map(|p| Vector2::new(p[0], p[2]));
+            let t = (p - a).dot(b - a) / (b - a).length_squared();
+            let on = (0.0..=1.0).contains(&t) && p.distance_to(a + (b - a) * t) < 0.01;
+            let ends = piece.fades.map(|fades| if fades { 0.0 } else { 1.0 });
+            on.then(|| ends[0] + (ends[1] - ends[0]) * t)
+        })
+        .fold(0.0, f32::max)
+}
+
+// Every published row of a gravel mouth, as bits.
+fn mouth_rows(core: &mut SimCore) -> Vec<Vec<u32>> {
+    core.finalize_network_render_products();
+    core.publish_pending_building_site_changes();
+    core.prepare_site_queries();
+    while core.lot_edges.has_dirty() {
+        core.build_lot_edges();
+    }
+    (core.lot_edges.publication().chunks.values())
+        .flat_map(|chunk| chunk.rows())
+        .collect::<Vec<f32>>()
+        .chunks(edging::STRIDE)
+        .filter(|row| row[15] == edging::KIND_GRAVEL)
+        .map(|row| row.iter().map(|value| value.to_bits()).collect())
+        .collect()
+}
+
+/// The grass fringe of a gravel road stays off a house's paving: where the drawn ground just
+/// outside the road's edge is paved the gravel is full, a metre beside it the fringe is the
+/// road's own. The mouths come with the house, are the same after a load, go when the road is
+/// paved and come back with the gravel, and go with the house; a street's house has none.
+#[test]
+fn the_fringe_stays_off_the_paving_a_house_draws() {
+    let (mut core, _, side, _) = t_of(gravel());
+    assert!(mouth_rows(&mut core).is_empty());
+    let (house, _) = house_fronting(&mut core, side, (12.0, 60.0));
+    let rows = mouth_rows(&mut core);
+    assert!(!rows.is_empty(), "a mouth on the gravel");
+
+    // Along the side road's edge towards the house, 5 cm outside it.
+    let edge_x = core.region_graph.edge(side).width * 0.5 + 2.0;
+    let paved: Vec<(f32, bool)> = core.with_graded_surface(|surface, scratch| {
+        (0..400)
+            .map(|step| 40.0 + step as f32 * 0.1)
+            .map(|z| {
+                let class = surface.mask_at(f64::from(edge_x + 0.05), f64::from(z), scratch);
+                (z, matches!(class, GroundClass::Paved(_)))
+            })
+            .collect()
+    });
+    let (mut full, mut own) = (0, 0);
+    for &(z, is_paved) in &paved {
+        let at = mouth_at(&core, house, Vector2::new(edge_x, z));
+        let near = |reach: f32| paved.iter().any(|&(other, p)| p && (other - z).abs() < reach);
+        if is_paved {
+            assert!(at > 0.99, "a fringe before the paving at {z}: {at}");
+            full += 1;
+        } else if !near(1.0) {
+            assert_eq!(at, 0.0, "no fringe at {z}");
+            own += 1;
+        }
+    }
+    assert!(full >= 5 && own >= 100, "{full} paved, {own} not");
+
+    let path = temp_save_path("gravel-mouths");
+    core.save_game_settled_at(path.to_str().unwrap(), None, 0)
+        .unwrap();
+    core.load_game_internal(path.to_str().unwrap()).unwrap();
+    std::fs::remove_file(path).unwrap();
+    assert_eq!(mouth_rows(&mut core), rows, "a load plans the same mouths");
+
+    let street = attributes_of("builtin:road_2l");
+    assert_eq!(edit(&mut core, side, (1, 1, None), street), "");
+    assert!(mouth_rows(&mut core).is_empty(), "a street has no fringe");
+    assert_eq!(edit(&mut core, side, (1, 1, None), gravel()), "");
+    assert_eq!(mouth_rows(&mut core).len(), rows.len());
+
+    assert!(core.bulldoze_building(house));
+    assert!(mouth_rows(&mut core).is_empty(), "the fringe is back");
 }
 
 /// `gravel_plain_only` at the stroke, the in-place change and the pocket edit; the ring keeps its
