@@ -619,6 +619,7 @@ fn one_road((a, a_end): (&Edge, EdgeEnd), (b, b_end): (&Edge, EdgeEnd)) -> bool 
         && a.speed_limit == b.speed_limit
         && a.no_building_spawn == b.no_building_spawn
         && a.no_street_lights == b.no_street_lights
+        && a.gravel == b.gravel
         && a.vehicle_frontage_access == b.vehicle_frontage_access
         && a.median == b.median
         && parking == b.parking

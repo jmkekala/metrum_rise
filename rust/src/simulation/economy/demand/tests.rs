@@ -471,6 +471,7 @@ fn graph_with_connected_border() -> RegionGraph {
         deleted: false,
         no_building_spawn: false,
         no_street_lights: false,
+        gravel: false,
         vehicle_frontage_access: VehicleFrontageAccess::BothSides,
         median: None,
         pocket: None,

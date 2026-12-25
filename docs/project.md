@@ -10,6 +10,9 @@ The road tool keeps both routes when a stroke crosses a road twice and keeps the
 stroke crosses itself. The shared topology adds degree-two nodes to keep both routes addressable
 by their node pairs. [Road crossings (`ROAD-147`)](roads.md#crossing-a-road-twice-or-crossing-the-stroke-itself-road-147).
 
+Gravel roads are in work: the rule, cost and save flag of round G1; they still draw as streets and have no menu
+button. [Gravel roads (`ROAD-148`)](roads.md#gravel-roads-road-148).
+
 Veeti's icon UI (`UI-12`: HUD, menus, save browser, card inspectors, select-tool pick and highlights), with road
 types' turn pockets (`ROAD-128`), posted speed limits with signs (`ROAD-129`) and build-menu icons (`TOOLS-30`),
 landed on `dev` from the merge branch `icon-ui-merge`, ported to `dev`'s road tool: gated, and timed at level L in

@@ -1689,6 +1689,7 @@ pub(crate) fn split_edge_graph(
     let class = old_edge.class;
     let no_building_spawn = old_edge.no_building_spawn;
     let no_street_lights = old_edge.no_street_lights;
+    let gravel = old_edge.gravel;
     let sidewalks = old_edge.sidewalks;
     let sidewalk_widths = old_edge.sidewalk_widths;
     let roundabout = old_edge.roundabout;
@@ -1750,6 +1751,7 @@ pub(crate) fn split_edge_graph(
         deleted: false,
         no_building_spawn,
         no_street_lights,
+        gravel,
         vehicle_frontage_access,
         median,
         parking,

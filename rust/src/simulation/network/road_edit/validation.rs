@@ -23,7 +23,9 @@ use crate::simulation::network::topology::{JointDissolve, StubRemoval};
 use crate::config;
 use crate::simulation::buildings::allocator::BuildingAllocator;
 use crate::simulation::core::config::WorldConfig;
-use crate::simulation::network::graph::{Edge, RegionGraph, RoadMedian, RoadParking};
+use crate::simulation::network::graph::{
+    Edge, RegionGraph, RoadMedian, RoadParking, SidewalkSides,
+};
 use crate::simulation::network::road_types::RoadAttributes;
 use crate::simulation::network::roadbed::{
     ArmKey, EdgeEnd, LayoutError, NodeError, NodeRole, arm_edge_needed_m, check_node, node_role,
@@ -446,11 +448,12 @@ fn profile_validation(
     }
     // The stroke's median takes the in-place edit's rule (`ROAD-80`, `ROAD-92`): a car road
     // with both directions. Kerbside parking needs a car road and its side's sidewalk
-    // (`PARK-05`).
-    let allowed_types = if fwd_lanes > 0 || bkw_lanes > 0 {
-        TransitFlags::CAR
+    // (`PARK-05`). A gravel road is plain, and a walkway, without sidewalks, is none (`ROAD-148`).
+    let attributes = prepared_input.attributes;
+    let (allowed_types, sidewalks) = if fwd_lanes > 0 || bkw_lanes > 0 {
+        (TransitFlags::CAR, attributes.sidewalks)
     } else {
-        TransitFlags::FOOT
+        (TransitFlags::FOOT, SidewalkSides::NONE)
     };
     if let Err(reason) =
         Edge::validate_median(allowed_types, fwd_lanes, bkw_lanes, prepared_input.median)
@@ -460,7 +463,15 @@ fn profile_validation(
                     fwd_lanes,
                     bkw_lanes,
                     prepared_input.parking,
-                    prepared_input.attributes.sidewalks,
+                    sidewalks,
+                )
+            })
+            .and_then(|()| {
+                Edge::validate_gravel_section(
+                    attributes.gravel,
+                    prepared_input.median,
+                    prepared_input.parking,
+                    sidewalks,
                 )
             })
     {

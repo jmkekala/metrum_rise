@@ -104,7 +104,8 @@ pub(in crate::simulation::network::render::road) fn emit_compiled_lane_markings(
     for &edge_idx in &coverage.edge_indices {
         mesh.set_owner(NetworkMeshOwner::Edge(edge_idx));
         let edge = graph.edge(edge_idx);
-        if edge.deleted || edge.primary_type != TransitType::Road {
+        // Gravel holds no paint: no line, arrow or give-way row (`ROAD-148`).
+        if edge.deleted || edge.primary_type != TransitType::Road || edge.gravel {
             continue;
         }
         let total_lanes = edge.fwd_lanes as usize + edge.bkw_lanes as usize;

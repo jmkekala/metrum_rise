@@ -196,6 +196,10 @@ impl CityRoads {
                 }
                 None => out.push_str(" 0"),
             }
+            // gravel, after a 1, or nothing: the files written before `ROAD-148` hold none
+            if e.gravel {
+                out.push_str(" 1");
+            }
             out.push('\n');
         }
         std::fs::write(path, out)
@@ -281,6 +285,7 @@ impl CityRoads {
                 deleted: false,
                 no_building_spawn: whole::<u8>(t) != 0,
                 no_street_lights: whole::<u8>(t) != 0,
+                gravel: false,
                 vehicle_frontage_access: FRONTAGE[whole::<usize>(t)],
                 median: None,
                 parking: RoadParking::NONE,
@@ -314,6 +319,7 @@ impl CityRoads {
                     radius_m: real(t),
                 });
             }
+            edge.gravel = t.next().is_some();
             let id = graph.add_edge(edge);
             if deleted {
                 graph.delete_edge_locally(id);
@@ -360,8 +366,8 @@ impl CityRoads {
                     && (e.class, e.fwd_lanes, e.bkw_lanes, e.deleted)
                         == (f.class, f.fwd_lanes, f.bkw_lanes, f.deleted)
                     && reals(e) == reals(f)
-                    && (e.no_building_spawn, e.no_street_lights)
-                        == (f.no_building_spawn, f.no_street_lights)
+                    && (e.no_building_spawn, e.no_street_lights, e.gravel)
+                        == (f.no_building_spawn, f.no_street_lights, f.gravel)
                     && e.vehicle_frontage_access == f.vehicle_frontage_access
                     && (e.median, e.parking, e.pocket) == (f.median, f.parking, f.pocket)
                     && (e.sidewalks, e.sidewalk_widths) == (f.sidewalks, f.sidewalk_widths)

@@ -73,7 +73,7 @@ impl RoadTypePick {
 }
 
 /// What a stroke of `ty` draws: its lanes, median, kerbside parking, speed, sidewalk sides,
-/// zoning, street lights and turn pockets. A walkway, which has neither a speed nor sidewalks of
+/// zoning, street lights, gravel and turn pockets. A walkway, which has neither a speed nor sidewalks of
 /// its own, takes the built-ins' speed and both sides and no pockets, as every stroke did before
 /// road types (its stroke builds the same footpath either way). An unusable type refuses with
 /// its own key. `O(1)`.
@@ -90,6 +90,7 @@ pub fn type_spec(ty: &RoadType) -> Result<RoadTypeSpec, &'static str> {
         ty.zoning,
         ty.street_lights,
     )?
+    .on_gravel(ty.gravel)
     .with_sidewalk_widths(section.sidewalk_widths);
     attributes.footpath_width_m = section.footpath_width_m;
     Ok(RoadTypeSpec {
@@ -140,6 +141,7 @@ mod tests {
             speed_kmh: 80,
             zoning: false,
             street_lights: false,
+            gravel: false,
             verdict: Ok(section),
             pockets: RoadTypePockets::default(),
         });
@@ -151,6 +153,7 @@ mod tests {
             speed_kmh: 50,
             zoning: true,
             street_lights: true,
+            gravel: false,
             verdict: Err(RoadTypeRefusal::new("too_many_lanes", "")),
             pockets: RoadTypePockets::default(),
         });
@@ -199,6 +202,19 @@ mod tests {
         assert_eq!(spec.attributes, RoadAttributes::DEFAULT);
         assert_eq!(pick.current.as_deref(), Some(WALKWAY_ROAD_TYPE));
         assert_eq!(pick.last, "custom:1");
+        // The Gravel Road (`ROAD-148`): the 2-Lane Road's section at 40 km/h, unlit, on gravel.
+        pick_on(&mut session, &mut pick, &types, "builtin:gravel").expect("gravel road");
+        let two_lane = expected_two_lane_spec();
+        assert_eq!(
+            session.spec(),
+            RoadTypeSpec {
+                attributes: RoadAttributes::from_tool(40, 3, true, false)
+                    .expect("valid")
+                    .on_gravel(true)
+                    .with_sidewalk_widths(two_lane.attributes.sidewalk_widths),
+                ..two_lane
+            }
+        );
         // The 2-Lane Road has the built-in's authored sidewalk widths.
         pick_on(&mut session, &mut pick, &types, DEFAULT_ROAD_TYPE).expect("built-in");
         assert_eq!(session.spec(), expected_two_lane_spec());
@@ -238,13 +254,14 @@ mod tests {
         assert_eq!(pick.reload(&types), None, "nothing picked yet");
         pick.pick(&types, "custom:1").expect("usable type");
         // The avenue is edited to one lane each way: the reload draws the new layout.
-        if let Ok(section) = types[5].verdict.as_mut() {
+        let avenue = types.iter().position(|ty| ty.id == "custom:1").expect("listed");
+        if let Ok(section) = types[avenue].verdict.as_mut() {
             section.fwd_lanes = 1;
         }
         let spec = pick.reload(&types).expect("picked").expect("still usable");
         assert_eq!((spec.fwd_lanes, spec.bkw_lanes), (1, 1));
         // The avenue is deleted: the current and last types fall back to the 2-Lane Road.
-        types.remove(5);
+        types.remove(avenue);
         let spec = pick.reload(&types).expect("picked").expect("default");
         assert_eq!(spec, expected_two_lane_spec());
         assert_eq!(pick.current.as_deref(), Some(DEFAULT_ROAD_TYPE));

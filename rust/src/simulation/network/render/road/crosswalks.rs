@@ -92,7 +92,8 @@ impl Crossing {
 /// ([`RoadbedSystem::for_each_crossing`]) oriented as the pedestrian lanes own them
 /// ([`CrosswalkMarking::of_arm`]). The one crossing record zebra paint and crossing signs read,
 /// bitwise the kerb segment the node's pedestrian connectors walk, for a preview and a commit
-/// alike. `O(degree)`.
+/// alike. A gravel arm's crossing is walked but neither painted nor signed (`ROAD-148`).
+/// `O(degree)`.
 pub(super) fn for_each_marking(
     graph: &RegionGraph,
     roadbed: &RoadbedSystem,
@@ -100,7 +101,9 @@ pub(super) fn for_each_marking(
     mut visit: impl FnMut(CrosswalkMarking),
 ) {
     roadbed.for_each_crossing(graph, node, |arm, kerbs| {
-        visit(CrosswalkMarking::of_arm(arm, kerbs));
+        if !graph.edge(arm.edge).gravel {
+            visit(CrosswalkMarking::of_arm(arm, kerbs));
+        }
     });
 }
 

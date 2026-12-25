@@ -93,6 +93,9 @@ func refresh() -> void:
 			popup.add_radio_check_item(String(type.get("name", id)), custom_ids.size())
 			popup.set_item_tooltip(popup.item_count - 1, tooltip(type))
 			continue
+		# The gravel road gets its button with its looks (`ROAD-148` round G3).
+		if bool(type.get("gravel", false)):
+			continue
 		var button := HudIcons.road_tile(type, tooltip(type))
 		set_card(button, type)
 		button.button_group = _group

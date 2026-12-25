@@ -13,7 +13,8 @@
 //! `{"kind": "footpath"}` (a walkway's single part). A car road has a sidewalk part at either
 //! end, at both or at none (`ROAD-107`); a listed type or checked layout gives the sides as
 //! `sidewalks` (0 none, 1 left, 2 right, 3 both). A type also has `speed_kmh` (one of
-//! `SPEEDS_KMH`, the Finnish posted limits; 0 for a walkway), `zoning` and `street_lights`.
+//! `SPEEDS_KMH`, the Finnish posted limits; 0 for a walkway), `zoning` and `street_lights`, and
+//! `gravel`, which only the built-in Gravel Road sets (`ROAD-148`): no library call takes it.
 
 use super::super::*;
 use crate::simulation::network::graph::{MedianStyle, RoadMedian};
@@ -44,15 +45,16 @@ impl SimulationNode {
     }
 
     /// The id of the first usable road type, built-ins first, whose layout builds `section` at
-    /// `speed_kmh` with `street_lights`, or the empty string for a road no type has (Road
-    /// Properties' "Custom layout"). Zoning is not matched ([`type_of`]).
+    /// `speed_kmh` with `street_lights`, paved or `gravel`, or the empty string for a road no type
+    /// has (Road Properties' "Custom layout"). Zoning is not matched ([`type_of`]).
     pub(crate) fn road_type_of(
         &self,
         section: RoadCrossSection,
         speed_kmh: u16,
         street_lights: bool,
+        gravel: bool,
     ) -> GString {
-        self.matching_road_type(section, speed_kmh, street_lights, |ty| ty.id.as_str())
+        self.matching_road_type(section, speed_kmh, (street_lights, gravel), |ty| ty.id.as_str())
     }
 
     /// The name of that road type ([`Self::road_type_of`]), or the empty string (the Junction
@@ -62,8 +64,9 @@ impl SimulationNode {
         section: RoadCrossSection,
         speed_kmh: u16,
         street_lights: bool,
+        gravel: bool,
     ) -> GString {
-        self.matching_road_type(section, speed_kmh, street_lights, |ty| ty.name.as_str())
+        self.matching_road_type(section, speed_kmh, (street_lights, gravel), |ty| ty.name.as_str())
     }
 
     // `field` of the road type `type_of` matches, or the empty string.
@@ -71,11 +74,11 @@ impl SimulationNode {
         &self,
         section: RoadCrossSection,
         speed_kmh: u16,
-        street_lights: bool,
+        (street_lights, gravel): (bool, bool),
         field: fn(&RoadType) -> &str,
     ) -> GString {
         self.with_road_types(|library| {
-            type_of(library.types(), section, speed_kmh, street_lights)
+            type_of(library.types(), section, speed_kmh, street_lights, gravel)
                 .map_or_else(GString::new, |ty| field(ty).into())
         })
     }
@@ -88,7 +91,7 @@ impl SimulationNode {
     /// (the file does not parse; it is left untouched and edits are refused until it is fixed)
     /// or `library_newer_version` (read-only). Each type is a dictionary of `id`, `name`,
     /// `builtin`, `usable`, `parts` (see the module docs), `speed_kmh` (0 for a walkway),
-    /// `zoning`, `street_lights` and the fields of [`Self::check_road_layout`] but `suggested_name` (so also
+    /// `zoning`, `street_lights`, `gravel` and the fields of [`Self::check_road_layout`] but `suggested_name` (so also
     /// `build_per_m` and `upkeep_per_m_day`, 0 for an unusable type): an unusable
     /// type (kept in the file, never drawn) carries its `invalid_reason`. `speeds` holds the
     /// speeds every car road type takes, for the road builder's signs: `kmh` (slowest first),
@@ -174,7 +177,7 @@ impl SimulationNode {
                 result.set("speed_kmh", speed_kmh);
                 result.set("zoning", zoning);
                 result.set("street_lights", street_lights);
-                set_cost(&mut result, None);
+                set_cost(&mut result, None, false);
                 result.set("suggested_name", "");
                 return result;
             }
@@ -188,7 +191,7 @@ impl SimulationNode {
         result.set("speed_kmh", checked_speed);
         result.set("zoning", zoning);
         result.set("street_lights", street_lights);
-        set_cost(&mut result, checked.as_ref().ok().copied());
+        set_cost(&mut result, checked.as_ref().ok().copied(), false);
         result.set("is_valid", verdict.is_ok());
         let pockets = pockets_from_variant(&pockets);
         // A layout that cannot take its pockets is still a layout: the strip keeps drawing it.
@@ -323,6 +326,7 @@ fn type_to_variant(ty: &RoadType) -> VarDictionary {
     result.set("speed_kmh", i64::from(ty.speed_kmh));
     result.set("zoning", ty.zoning);
     result.set("street_lights", ty.street_lights);
+    result.set("gravel", ty.gravel);
     result.set(
         "pockets",
         vdict! { "left": ty.pockets.left, "right": ty.pockets.right, "body_m": ty.pockets.body_m },
@@ -330,6 +334,7 @@ fn type_to_variant(ty: &RoadType) -> VarDictionary {
     set_cost(
         &mut result,
         ty.usable().map(|section| (section, ty.speed_kmh)),
+        ty.gravel,
     );
     let mut parts = VarArray::new();
     for part in &ty.parts {
@@ -341,9 +346,9 @@ fn type_to_variant(ty: &RoadType) -> VarDictionary {
 
 // A usable type's cost on the ground (`ROAD-101`): `build_per_m` and `upkeep_per_m_day` (a bridge
 // costs three times, a tunnel five), 0 for an unusable one.
-fn set_cost(result: &mut VarDictionary, usable: Option<(RoadCrossSection, u16)>) {
+fn set_cost(result: &mut VarDictionary, usable: Option<(RoadCrossSection, u16)>, gravel: bool) {
     let weight = usable.map_or(0.0, |(section, speed_kmh)| {
-        road_cost::road_weight(section, speed_kmh, EdgeClass::Standard)
+        road_cost::road_weight(section, speed_kmh, EdgeClass::Standard, gravel)
     });
     result.set("build_per_m", road_cost::build_per_m(weight));
     result.set("upkeep_per_m_day", road_cost::upkeep_per_m_day(weight));

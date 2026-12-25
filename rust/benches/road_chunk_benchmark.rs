@@ -428,6 +428,7 @@ fn add_edge(
         deleted: false,
         no_building_spawn: false,
         no_street_lights: false,
+        gravel: false,
         vehicle_frontage_access: VehicleFrontageAccess::BothSides,
         median: None,
         parking: Default::default(),

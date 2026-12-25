@@ -7,7 +7,7 @@ use crate::simulation::network::types::{EdgeClass, NodeType, TransitType, Vehicl
 
 /// Current save format version. A save loads only at this format: every format change breaks
 /// older saves, with no load branch for them (`SAVE-14`).
-pub const SAVE_VERSION: i64 = 147;
+pub const SAVE_VERSION: i64 = 148;
 
 /// Sentinel for an absent reference column.
 pub const NONE_REF: i64 = -1;
@@ -294,6 +294,7 @@ CREATE TABLE network_edges(
     median_style INTEGER NOT NULL DEFAULT 0,
     median_width REAL NOT NULL DEFAULT 0,
     no_street_lights INTEGER NOT NULL DEFAULT 0,
+    gravel INTEGER NOT NULL DEFAULT 0,
     pocket_end INTEGER NOT NULL DEFAULT 0,
     pocket_roles INTEGER NOT NULL DEFAULT 0,
     sidewalks INTEGER NOT NULL DEFAULT 0,

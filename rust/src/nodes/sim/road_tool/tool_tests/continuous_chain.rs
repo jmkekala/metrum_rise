@@ -295,10 +295,12 @@ fn chained_cancel_and_mode_change_leave_nothing() {
     }
 }
 
-// FNV-1a over the frames' Debug strings (every float printed exactly).
+// FNV-1a over the frames' Debug strings (every float printed exactly). The attributes' paved
+// surface (`ROAD-148`) is cut out, so digests recorded before the field still hold; a gravel
+// frame would not.
 fn frames_digest(frames: &[String]) -> u64 {
     let mut hash = 0xcbf2_9ce4_8422_2325_u64;
-    for byte in frames.iter().flat_map(|frame| frame.bytes()) {
+    for byte in frames.iter().flat_map(|frame| frame.replace(", gravel: false", "").into_bytes()) {
         hash = (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3);
     }
     hash

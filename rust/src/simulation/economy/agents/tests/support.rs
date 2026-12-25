@@ -103,6 +103,7 @@ pub(super) fn create_test_edge(n0: u32, n1: u32) -> Edge {
         deleted: false,
         no_building_spawn: false,
         no_street_lights: false,
+        gravel: false,
         vehicle_frontage_access:
             crate::simulation::network::types::VehicleFrontageAccess::BothSides,
         median: None,
@@ -336,6 +337,7 @@ pub(super) fn build_two_edge_road(fwd: u8, bkw: u8) -> (TransitNetwork, RegionGr
         deleted: false,
         no_building_spawn: false,
         no_street_lights: false,
+        gravel: false,
         vehicle_frontage_access:
             crate::simulation::network::types::VehicleFrontageAccess::BothSides,
         median: None,
@@ -387,6 +389,7 @@ pub(super) fn build_4way_junction(
         deleted: false,
         no_building_spawn: false,
         no_street_lights: false,
+        gravel: false,
         vehicle_frontage_access:
             crate::simulation::network::types::VehicleFrontageAccess::BothSides,
         median: None,
@@ -473,6 +476,7 @@ pub(super) fn build_short_block_street(link_m: f32, arms: [(f32, f32); 3]) -> Sh
             deleted: false,
             no_building_spawn: false,
             no_street_lights: false,
+            gravel: false,
             vehicle_frontage_access:
                 crate::simulation::network::types::VehicleFrontageAccess::BothSides,
             median: None,

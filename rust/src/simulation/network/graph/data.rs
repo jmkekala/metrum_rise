@@ -111,6 +111,10 @@ pub struct Edge {
     /// When `true` the road has no street lights (`ROAD-59`): set by a road type with street
     /// lights off (`ROAD-101`). Visual only: no simulation system reads it.
     pub no_street_lights: bool,
+    /// When `true` the road is gravel (`ROAD-148`): a plain road ([`Edge::validate_gravel`])
+    /// without paint or a posted limit, at a fifth of a paved road's cost weight. Edits, meshes
+    /// and costs read it; routing, lanes, parcels and the tick never do.
+    pub gravel: bool,
     /// Controls whether buildings along this edge may directly use only same-side lanes or both carriageways for car access.
     pub vehicle_frontage_access: VehicleFrontageAccess,
     /// The median between the two lane groups, if any (`ROAD-80`).
@@ -132,7 +136,9 @@ pub struct Edge {
 }
 
 // Routing and lanes read edges in bulk: growth here costs them all.
-const _: () = assert!(std::mem::size_of::<Edge>() == 120);
+// Provisional (`ROAD-148`): `gravel` took the record from a full 120 bytes to 128. Packing
+// `RoadPocket` into two bytes brings it back; growth is not accepted until that is decided.
+const _: () = assert!(std::mem::size_of::<Edge>() == 128);
 
 impl Edge {
     /// Whether a door on `side` (1 left, -1 right) is reached on foot (`ROAD-109`): that side of

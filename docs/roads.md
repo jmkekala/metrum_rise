@@ -12688,6 +12688,27 @@ fork's base, kept as dated history.
   committed through `commit_road` with each width, painted and filled through the demand
   executor with the test pack), kept with the round's artifacts.
 
+#### Gravel roads (ROAD-148)
+
+Status: round G1 (the rule and the save, format 148) is in work; the road still draws as a street.
+The surface at ground level is round G2, the look and the menu button round G3.
+
+- **One built-in type**, `builtin:gravel` "Gravel Road": one lane each way, sidewalks of 2.0 m on
+  both sides (11 m, as the 2-Lane Road, so paving it later moves no lot line), 40 km/h, no street
+  lights, zoning on. There is no custom gravel type; the library file does not know the flag.
+- **The flag** is `Edge::gravel`, carried in `RoadAttributes` wherever the street lights are:
+  strokes, commits, splits, in-place changes and saves (`network_edges.gravel`). Routing, lanes,
+  parcels and the tick never read it.
+- **Plain only** (`gravel_plain_only`): a gravel road has sidewalks on both sides and no parking,
+  median or turn pocket, checked at the stroke, the in-place change, the pocket edit and the load
+  (`Edge::validate_gravel_section`). A roundabout ring keeps its own section rule and is not
+  checked: it may carry the flag later (`ROAD-149`).
+- **Cost.** `GRAVEL_WEIGHT_FACTOR` 0.2 on the paved weight: 0.168 for the built-in type, 2.52 a
+  metre to build and 0.0168 a metre and day at grade.
+- **No paint and no posted limit.** The marking emitter, the zebra paint with its crossing signs
+  and the speed sign skip a gravel road, and the Zebra tool refuses it (`zebra_gravel`). Walkers
+  cross where they do on a street.
+
 #### The road builder (ROAD-101, round RB2)
 
 **Built-in turn pockets (`ROAD-128`, Veeti Reis's `feat/road-type-pockets`, merged with the icon UI

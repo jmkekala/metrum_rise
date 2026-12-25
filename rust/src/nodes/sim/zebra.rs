@@ -253,26 +253,29 @@ impl<L: RoadLandSource> RoadEditSite<'_, L> {
             let centre = (kerbs[0] + kerbs[1]) * 0.5;
             let slope =
                 project(centreline(graph.edge(arm.edge)), centre).map_or(0.0, |hit| hit.axis.y);
-            let action = match removable_pair(graph, node, arm.edge) {
-                Some([first, second]) => Action::Join {
-                    node,
-                    first,
-                    second,
-                },
-                None => Action::Override {
-                    node,
-                    edge: arm.edge,
-                    enabled: false,
-                },
+            // A gravel road's crossing has no paint to take off (`ROAD-148`).
+            let action = if graph.edge(arm.edge).gravel {
+                Err(refusal("zebra_gravel"))
+            } else {
+                Ok(match removable_pair(graph, node, arm.edge) {
+                    Some([first, second]) => Action::Join {
+                        node,
+                        first,
+                        second,
+                    },
+                    None => Action::Override {
+                        node,
+                        edge: arm.edge,
+                        enabled: false,
+                    },
+                })
             };
-            return Some((
-                Ok(action),
-                ZebraPreview {
-                    pose: Some((kerbs, slope)),
-                    removing: true,
-                    rejection: None,
-                },
-            ));
+            let preview = ZebraPreview {
+                pose: Some((kerbs, slope)),
+                removing: action.is_ok(),
+                rejection: action.as_ref().err().cloned(),
+            };
+            return Some((action, preview));
         }
 
         let half_width = record.width * 0.5;
@@ -302,6 +305,9 @@ impl<L: RoadLandSource> RoadEditSite<'_, L> {
             if record.primary_type != TransitType::Road || record.fwd_lanes + record.bkw_lanes == 0
             {
                 return Err(refusal("zebra_walkway"));
+            }
+            if record.gravel {
+                return Err(refusal("zebra_gravel"));
             }
             if record.sidewalk_sides() != SidewalkSides::BOTH {
                 return Err(refusal("zebra_sidewalks"));

@@ -171,6 +171,7 @@ fn loaded_runtime_preserves_saved_road_grade() {
         deleted: false,
         no_building_spawn: false,
         no_street_lights: false,
+        gravel: false,
         vehicle_frontage_access: VehicleFrontageAccess::BothSides,
         median: None,
         pocket: None,
@@ -213,6 +214,7 @@ fn snapshot_test_graph() -> (RegionGraph, usize) {
         deleted: false,
         no_building_spawn: false,
         no_street_lights: false,
+        gravel: false,
         vehicle_frontage_access: VehicleFrontageAccess::BothSides,
         median: None,
         pocket: None,
@@ -1856,6 +1858,7 @@ fn a_building_on_a_retired_zoning_lot_is_refused_by_name() {
         deleted: false,
         no_building_spawn: false,
         no_street_lights: false,
+        gravel: false,
         vehicle_frontage_access: VehicleFrontageAccess::BothSides,
         median: None,
         pocket: None,
@@ -2799,6 +2802,35 @@ fn street_lights_round_trip_through_the_edge_table() {
     }
 }
 
+// `ROAD-148`: the gravel flag round trips, and a gravel road with a parking lane is refused.
+#[test]
+fn gravel_round_trips_and_a_gravel_road_with_parking_is_refused() {
+    use crate::simulation::network::graph::SidewalkSides;
+
+    let (mut graph, edge) = snapshot_test_graph();
+    for gravel in [false, true] {
+        graph.edge_mut(edge).set_sidewalks(SidewalkSides::BOTH);
+        graph.edge_mut(edge).gravel = gravel;
+        let maps = build_snapshot_maps(&graph, &BuildingAllocator::new()).unwrap();
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(SCHEMA).unwrap();
+        let tx = conn.transaction().unwrap();
+        network::save_network(&tx, &graph, &maps, 0).unwrap();
+        tx.commit().unwrap();
+        assert_eq!(network::load_graph(&conn).unwrap().edge(edge).gravel, gravel);
+
+        conn.execute("UPDATE network_edges SET parking = 3, width = width + 5.0", [])
+            .unwrap();
+        let loaded = network::load_graph(&conn);
+        if gravel {
+            let refusal = loaded.err().expect("gravel with parking is refused");
+            assert!(format!("{refusal:?}").contains("gravel_plain_only"), "{refusal:?}");
+        } else {
+            assert!(loaded.is_ok(), "the same paved road loads");
+        }
+    }
+}
+
 #[test]
 fn footpath_widths_round_trip_in_the_current_format() {
     use crate::simulation::network::roadbed::{RoadProfile, fixtures};
@@ -2818,7 +2850,7 @@ fn footpath_widths_round_trip_in_the_current_format() {
     conn.execute_batch(SCHEMA).unwrap();
     let maps = build_snapshot_maps(&graph, &BuildingAllocator::new()).unwrap();
     let tx = conn.transaction().unwrap();
-    assert_eq!(SAVE_VERSION, 147);
+    assert_eq!(SAVE_VERSION, 148);
     tx.execute(
         "INSERT INTO save_meta VALUES (?1, 0, 'test')",
         [SAVE_VERSION],

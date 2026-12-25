@@ -510,6 +510,7 @@ fn custom_type(entry: &Value, listed: &[RoadType]) -> RoadType {
         speed_kmh: 0,
         zoning: true,
         street_lights: true,
+        gravel: false,
         verdict: Err(refusal),
         pockets: RoadTypePockets::default(),
     };
@@ -564,6 +565,7 @@ fn custom_type(entry: &Value, listed: &[RoadType]) -> RoadType {
         speed_kmh,
         zoning: stored.zoning,
         street_lights: stored.street_lights,
+        gravel: false,
         pockets: stored.pockets,
         verdict,
     }

@@ -441,6 +441,7 @@ fn test_lane_bucket_parallel_sort_matches_sequential_order() {
             deleted: false,
             no_building_spawn: false,
             no_street_lights: false,
+            gravel: false,
             vehicle_frontage_access:
                 crate::simulation::network::types::VehicleFrontageAccess::BothSides,
             median: None,

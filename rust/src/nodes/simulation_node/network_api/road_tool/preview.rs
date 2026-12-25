@@ -79,8 +79,9 @@ impl SimulationNode {
     /// 2 right, 3 both, a shoulder on a side without; a walkway is walked either way), `zoning`
     /// (lots and buildings along the road), `street_lights` (visual only), and the left and
     /// right sidewalk widths in metres including the kerb. Omitted widths use the 1.5 m legacy
-    /// default. Returns the empty string on success or a refusal key, keeping the previous
-    /// attributes on refusal.
+    /// default. The strokes are paved: gravel comes with its type
+    /// ([`Self::road_tool_set_road_type`], `ROAD-148`). Returns the empty string on success or a
+    /// refusal key, keeping the previous attributes on refusal.
     #[func]
     pub fn set_road_tool_attributes(
         &mut self,
@@ -1237,6 +1238,7 @@ impl SimulationNode {
                 flag("zoning", true),
                 flag("street_lights", true),
             )?
+            .on_gravel(flag("gravel", false))
             .with_sidewalk_widths(sidewalk_widths)
         };
         let stroke = (

@@ -506,7 +506,7 @@ pub fn layout_widths(parts: &[RoadPart]) -> (Vec<f32>, f32, f32) {
 /// The speed limits a road type may set, in km/h, slowest first: the Finnish posted limits, each
 /// with its C32 sign in the world (Finland posts no 90 or 110).
 pub const SPEEDS_KMH: [u16; 9] = [20, 30, 40, 50, 60, 70, 80, 100, 120];
-/// The speed of every built-in car road, in km/h (`config::DEFAULT_URBAN_ROAD_SPEED_MS`).
+/// The speed of every paved built-in car road, in km/h (`config::DEFAULT_URBAN_ROAD_SPEED_MS`).
 pub const DEFAULT_SPEED_KMH: u16 = 50;
 
 /// A road type's speed for `section` in km/h, or `speed_out_of_range` for one not in
@@ -523,9 +523,9 @@ pub fn check_speed_kmh(section: RoadCrossSection, speed_kmh: i64) -> Result<u16,
 
 /// What a road type sets on a stroke's edge beyond its lanes and median (`ROAD-101`): the speed
 /// limit, its sidewalk sides (`ROAD-107`; the edge's `FOOT` flag on a car road), whether buildings
-/// zone along it (the edge's `no_building_spawn` cleared) and whether it has street lights (the
-/// edge's `no_street_lights` cleared). The road tool carries one beside its median through every
-/// hover check, preview, commit and refusal report.
+/// zone along it (the edge's `no_building_spawn` cleared), whether it has street lights (the
+/// edge's `no_street_lights` cleared) and whether it is gravel (`ROAD-148`). The road tool carries
+/// one beside its median through every hover check, preview, commit and refusal report.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RoadAttributes {
     /// The edge's speed limit in m/s.
@@ -540,6 +540,8 @@ pub struct RoadAttributes {
     pub zoning: bool,
     /// Whether the road has street lights (visual only).
     pub street_lights: bool,
+    /// Whether the road is gravel instead of paved (`ROAD-148`, [`Edge::gravel`]).
+    pub gravel: bool,
 }
 
 impl RoadAttributes {
@@ -552,11 +554,12 @@ impl RoadAttributes {
         footpath_width_m: FOOTPATH_DEFAULT_WIDTH_M,
         zoning: true,
         street_lights: true,
+        gravel: false,
     };
 
-    /// The attributes of a lit type at `speed_kmh` (a walkway's 0 keeps the default limit, which
+    /// The attributes of a lit, paved type at `speed_kmh` (a walkway's 0 keeps the default limit, which
     /// walking ignores), with sidewalks on `sidewalks` and with or without zoning ([`Self::lit`]
-    /// sets the lights). `f32::from(50) * KMH_TO_MPS` is bitwise
+    /// sets the lights, [`Self::on_gravel`] the surface). `f32::from(50) * KMH_TO_MPS` is bitwise
     /// [`config::DEFAULT_URBAN_ROAD_SPEED_MS`].
     pub fn new(speed_kmh: u16, sidewalks: SidewalkSides, zoning: bool) -> Self {
         let speed_ms = if speed_kmh == 0 {
@@ -571,6 +574,7 @@ impl RoadAttributes {
             footpath_width_m: FOOTPATH_DEFAULT_WIDTH_M,
             zoning,
             street_lights: true,
+            gravel: false,
         }
     }
 
@@ -603,6 +607,11 @@ impl RoadAttributes {
             street_lights,
             ..self
         }
+    }
+
+    /// These attributes on gravel or paved (`ROAD-148`). `O(1)`.
+    pub fn on_gravel(self, gravel: bool) -> Self {
+        Self { gravel, ..self }
     }
 
     /// The road tool's attributes from Godot's values (`sidewalks` is the
@@ -642,7 +651,7 @@ impl RoadAttributes {
     }
 
     /// The attributes `edge` carries: its speed limit, its sidewalk sides (none on a walkway),
-    /// `no_building_spawn` cleared (zoning) and `no_street_lights` cleared. `O(1)`.
+    /// `no_building_spawn` cleared (zoning), `no_street_lights` cleared and `gravel`. `O(1)`.
     pub fn of_edge(edge: &Edge) -> Self {
         Self {
             speed_ms: edge.speed_limit,
@@ -655,6 +664,7 @@ impl RoadAttributes {
             },
             zoning: !edge.no_building_spawn,
             street_lights: !edge.no_street_lights,
+            gravel: edge.gravel,
         }
     }
 
@@ -666,6 +676,7 @@ impl RoadAttributes {
             && self.footpath_width_m.to_bits() == other.footpath_width_m.to_bits()
             && self.zoning == other.zoning
             && self.street_lights == other.street_lights
+            && self.gravel == other.gravel
     }
 
     /// The speed limit in whole km/h (an edge's `speed_limit` read back). `O(1)`.
@@ -681,24 +692,36 @@ pub struct BuiltinRoadType {
     pub id: &'static str,
     /// The menu's label.
     pub name: &'static str,
-    /// What it builds (every built-in car road has sidewalks on both sides, zones and runs at
-    /// [`DEFAULT_SPEED_KMH`]).
+    /// What it builds (every built-in car road has sidewalks on both sides and zones).
     pub cross_section: RoadCrossSection,
+    /// Its roads' speed limit: [`DEFAULT_SPEED_KMH`], but for the gravel road.
+    pub speed_kmh: u16,
+    /// Whether its roads are gravel and, as gravel roads are, unlit (`ROAD-148`). The one type
+    /// that sets it: the player's types cannot.
+    pub gravel: bool,
 }
 
 /// The built-in road types, in the Roads menu's order: Walkway, 2-Lane Road (1 + 1), 4-Lane
-/// Road (2 + 2), One-Way 1L (1 + 0), One-Way 2L (2 + 0). None has a median; the player's types
+/// Road (2 + 2), One-Way 1L (1 + 0), One-Way 2L (2 + 0), Gravel Road (1 + 1, as wide as the 2-Lane
+/// Road, so paving it moves no lot line; `ROAD-148`). None has a median; the player's types
 /// add those.
-pub const BUILTIN_ROAD_TYPES: [BuiltinRoadType; 5] = [
+pub const BUILTIN_ROAD_TYPES: [BuiltinRoadType; 6] = [
     BuiltinRoadType {
         id: "builtin:walkway",
         name: "Walkway",
         cross_section: RoadCrossSection::WALKWAY,
+        speed_kmh: DEFAULT_SPEED_KMH,
+        gravel: false,
     },
     builtin("builtin:road_2l", "2-Lane Road", 1, 1, 1),
     builtin("builtin:road_4l", "4-Lane Road", 2, 2, 3),
     builtin("builtin:one_way_1l", "One-Way 1L", 1, 0, 1),
     builtin("builtin:one_way_2l", "One-Way 2L", 2, 0, 2),
+    BuiltinRoadType {
+        speed_kmh: 40,
+        gravel: true,
+        ..builtin("builtin:gravel", "Gravel Road", 1, 1, 1)
+    },
 ];
 
 const fn builtin(
@@ -715,6 +738,8 @@ const fn builtin(
             sidewalk_widths: SidewalkWidths::symmetric_steps(sidewalk_steps),
             ..RoadCrossSection::undivided(fwd, bkw)
         },
+        speed_kmh: DEFAULT_SPEED_KMH,
+        gravel: false,
     }
 }
 
@@ -813,6 +838,8 @@ pub struct RoadType {
     pub zoning: bool,
     /// Whether its roads have street lights.
     pub street_lights: bool,
+    /// Whether its roads are gravel (`ROAD-148`): the built-in Gravel Road only.
+    pub gravel: bool,
     /// What it builds, or why it is unusable (kept in the library file, listed, never drawn).
     pub verdict: Result<RoadCrossSection, RoadTypeRefusal>,
     /// Optional turn lanes applied when a stroke creates junction approaches.
@@ -826,10 +853,11 @@ impl RoadType {
             name: builtin.name.to_string(),
             builtin: true,
             parts: builtin.cross_section.parts(),
-            speed_kmh: check_speed_kmh(builtin.cross_section, DEFAULT_SPEED_KMH.into())
-                .expect("the default speed is in range"),
+            speed_kmh: check_speed_kmh(builtin.cross_section, builtin.speed_kmh.into())
+                .expect("a built-in's speed is in range"),
             zoning: true,
-            street_lights: true,
+            street_lights: !builtin.gravel,
+            gravel: builtin.gravel,
             verdict: Ok(builtin.cross_section),
             pockets: RoadTypePockets::default(),
         }
@@ -842,19 +870,21 @@ impl RoadType {
 }
 
 /// The first usable type in `types`' order whose cross-section (sidewalks included) is
-/// `section`, whose speed is `speed_kmh` (a walkway's is not compared) and whose street lights
-/// are `street_lights`: what Road Properties shows as a road's type (duplicate layouts resolve to
-/// the first). Zoning is not compared, so a road's "No buildings" override keeps its type.
-/// `O(types)`.
+/// `section`, whose speed is `speed_kmh` (a walkway's is not compared), whose street lights are
+/// `street_lights` and whose surface is `gravel`: what Road Properties shows as a road's type
+/// (duplicate layouts resolve to the first). Zoning is not compared, so a road's "No buildings"
+/// override keeps its type. `O(types)`.
 pub fn type_of(
     types: &[RoadType],
     section: RoadCrossSection,
     speed_kmh: u16,
     street_lights: bool,
+    gravel: bool,
 ) -> Option<&RoadType> {
     types.iter().find(|ty| {
         ty.usable() == Some(section)
             && (section.is_walkway() || ty.speed_kmh == speed_kmh)
             && ty.street_lights == street_lights
+            && ty.gravel == gravel
     })
 }

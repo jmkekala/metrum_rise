@@ -193,6 +193,7 @@ fn edge_through(start_node: u32, end_node: u32, points: Vec<Vector3>) -> Edge {
         deleted: false,
         no_building_spawn: false,
         no_street_lights: false,
+        gravel: false,
         vehicle_frontage_access: VehicleFrontageAccess::BothSides,
         median: None,
         parking: Default::default(),

@@ -617,7 +617,7 @@ impl Edge {
     /// inside a raised median at least [`config::LANE_WIDTH`] + [`POCKET_MEDIAN_STUB_M`] wide on
     /// the base road, which it narrows by a lane (round R5b1, D3): `pocket_requires_wide_median`
     /// beside a painted or narrower median. A ring edge takes none (`roundabout_fixed`,
-    /// `ROAD-62`). Edits and loads share it; the error is the stable refusal key. `O(1)`.
+    /// `ROAD-62`), nor does a gravel road (`gravel_plain_only`, `ROAD-148`). Edits and loads share it; the error is the stable refusal key. `O(1)`.
     pub(crate) fn validate_pocket(&self) -> Result<(), &'static str> {
         let Some(pocket) = self.pocket else {
             return Ok(());
@@ -630,6 +630,9 @@ impl Edge {
         }
         if self.roundabout.is_some() {
             return Err("roundabout_fixed");
+        }
+        if self.gravel {
+            return Err("gravel_plain_only");
         }
         if self.class != EdgeClass::Standard {
             return Err("pocket_requires_surface_road");
@@ -832,6 +835,37 @@ impl Edge {
         }
         Ok(())
     }
+
+    /// Whether a road of `median`, `parking` and `sidewalks` may be `gravel` (`ROAD-148`): a
+    /// gravel road is plain, with a sidewalk on both sides and neither a median nor a parking
+    /// lane, else `gravel_plain_only` (a turn pocket is refused by [`Self::validate_pocket`]).
+    /// Strokes and in-place edits ask this of a road, loads through [`Self::validate_gravel`].
+    /// `O(1)`.
+    pub(crate) fn validate_gravel_section(
+        gravel: bool,
+        median: Option<RoadMedian>,
+        parking: RoadParking,
+        sidewalks: SidewalkSides,
+    ) -> Result<(), &'static str> {
+        if gravel
+            && (median.is_some()
+                || parking != RoadParking::NONE
+                || sidewalks != SidewalkSides::BOTH)
+        {
+            return Err("gravel_plain_only");
+        }
+        Ok(())
+    }
+
+    /// [`Self::validate_gravel_section`] of this edge. A roundabout's ring edge is left to its own
+    /// section rule (`roundabouts::validate_ring_edge`), which has one sidewalk: a ring may
+    /// carry the flag later, with the cul-de-sac tool (`ROAD-149`). `O(1)`.
+    pub(crate) fn validate_gravel(&self) -> Result<(), &'static str> {
+        if self.roundabout.is_some() {
+            return Ok(());
+        }
+        Self::validate_gravel_section(self.gravel, self.median, self.parking, self.sidewalks)
+    }
 }
 
 impl RegionGraph {
@@ -874,8 +908,10 @@ impl RegionGraph {
     /// and its road type's `attributes` (`ROAD-101`): the sidewalk sides and `FOOT` from
     /// `sidewalks` (`ROAD-107`), the speed limit (the routing `base_cost` recomputed from it when
     /// it changes),
-    /// `no_building_spawn` from `zoning` and `no_street_lights` from `street_lights`. Keeps its centreline, id, class and everything else
-    /// (`ROAD-80`). The cross-section must pass [`Edge::validate_cross_section`]. The spatial
+    /// `no_building_spawn` from `zoning`, `no_street_lights` from `street_lights` and `gravel`
+    /// (`ROAD-148`). Keeps its centreline, id, class and everything else
+    /// (`ROAD-80`). The cross-section must pass [`Edge::validate_cross_section`] and
+    /// [`Edge::validate_gravel_section`]. The spatial
     /// index reads the centreline only, so it is kept. Callers re-lay out
     /// both end nodes and rebuild their lanes, as `SimCore`'s in-place edit does. `O(1)`, or
     /// `O(points)` for a speed change.
@@ -893,6 +929,10 @@ impl RegionGraph {
             edge.validate_cross_section(fwd, bkw, median, parking, attributes.sidewalks),
             Ok(())
         );
+        debug_assert_eq!(
+            Edge::validate_gravel_section(attributes.gravel, median, parking, attributes.sidewalks),
+            Ok(())
+        );
         edge.fwd_lanes = fwd;
         edge.bkw_lanes = bkw;
         edge.median = median;
@@ -904,6 +944,7 @@ impl RegionGraph {
         }
         edge.no_building_spawn = !attributes.zoning;
         edge.no_street_lights = !attributes.street_lights;
+        edge.gravel = attributes.gravel;
         if edge.speed_limit.to_bits() != attributes.speed_ms.to_bits() {
             edge.speed_limit = attributes.speed_ms;
             edge.base_cost = CostCalculator::calculate_costs(edge).0;
