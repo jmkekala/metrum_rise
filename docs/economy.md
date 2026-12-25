@@ -1471,8 +1471,29 @@ Two profiles are shipped, both on the `daytime_work` schedule at wages of 80 to 
 ### Schools (`ECON-78`)
 
 A school the city builds takes children from their homes' neighbourhood, and its pupils decide its
-jobs. As built in rounds AE-S1a (places, enrolment, jobs and wages) and AE-S1b (the school day, the
-schooling earned, the university). Walking to school and the school's panel are later rounds.
+jobs. As built in rounds AE-S1a (places, enrolment, jobs and wages), AE-S1b (the school day, the
+schooling earned, the university) and AE-S2 (the walk to school). The school's panel is a later
+round.
+
+- **The walk to school.** Every pupil and student walks to its school and home every day, however
+  far, whatever car the household has, and every one is shown. The scheduler that sends adults to
+  work sends them (`maybe_schedule_work_trip`): only the destination and the work profile differ,
+  `school_day`: arrive 08:00–09:00, leave 14:00–15:00, each at its own stable minute, 1-minute
+  buffer. A catalog with a school and without that profile fails to load.
+- **What ends the walk or the day.** Coming of age, a move, a household that leaves, a death and a
+  demolished school take the paths a released worker takes (`leave_day_place`): who is inside goes
+  home by the scheduler, who is on the road walks home from the end of its lane.
+- **Schooling does not read the walk**: a pupil that is late has its school day.
+- **Cost of the walk.** O(1) a child at its schedule check, no scan and no new saved column. A city
+  without a school reads one column more (`school_building`) for a child, in the branch that already
+  reads an adult's work; the 84 save tables of the 10,000 city after 14 days are those of round
+  AE-S1b.
+- **Measured** in a test town with a school and a university, 30 days: 1,882 walks of 178 minutes on
+  average and 356 at most, all home the same day. 77 % arrived within 08:00–09:00. A worker's
+  departure is estimated at the mean walking pace, and each walker has its own, up to 18 % off: of
+  1,730 walks from a place and home held since midnight 126 were early and 249 late, by at most 52
+  minutes off their own minute, 11 with the pace taken out. Who gets a place or moves in the morning
+  leaves at once and is late, as a new worker is.
 
 | Profile | Name | Gives | Places | Workers | Jobs asking higher / secondary / none | Electricity, idle + operating kWh a day |
 | --- | --- | --- | ---: | ---: | --- | ---: |
