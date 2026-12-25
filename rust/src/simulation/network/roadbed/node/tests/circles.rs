@@ -14,6 +14,7 @@ use crate::simulation::network::roadbed::{
 use crate::simulation::network::turning_circles::{
     DIAMETER_RANGE_M, diameter_range_m, mouth_reserve_m, validate_turning_circle,
 };
+use crate::simulation::network::types::{EdgeClass, TransitType};
 
 const GRADE: f32 = 0.05;
 const STEM_M: f32 = 120.0;
@@ -288,30 +289,22 @@ fn a_circle_stands_only_at_the_end_of_a_two_way_road_on_the_ground() {
     // Four lanes: 14 m and 6 m.
     let four = |graph: &mut RegionGraph| graph.edge_mut(0).width = 14.0;
     assert_eq!((refused(&four, 9.9), refused(&four, 10.0)), (size, Ok(())));
-    let cases: [(&dyn Fn(&mut RegionGraph), &str); 6] = [
-        (&|graph| graph.edge_mut(0).width = 31.0, "turning_circle_road_too_wide"),
-        (&|graph| graph.edge_mut(0).bkw_lanes = 0, "turning_circle_one_way"),
-        (
-            &|graph| graph.edge_mut(0).class = crate::simulation::network::types::EdgeClass::Bridge,
-            "turning_circle_needs_ground",
-        ),
-        (
-            &|graph| {
-                let edge = graph.edge_mut(0);
-                edge.primary_type = crate::simulation::network::types::TransitType::Foot;
-            },
-            "turning_circle_footpath",
-        ),
-        (&|graph| graph.nodes[0].node_type = NodeType::Border, "turning_circle_needs_road_end"),
-        (
-            &|graph| {
-                let far = graph.add_node(point(37.5, 90.0, false), NodeType::Junction);
-                connect(graph, 0, far, 7.0, false);
-            },
-            "turning_circle_needs_road_end",
-        ),
-    ];
-    for (edit, reason) in cases {
-        assert_eq!(refused(edit, 15.0), Err(reason));
-    }
+    let wide = |edit: fn(&mut RegionGraph)| refused(&edit, 15.0);
+    assert_eq!(wide(|graph| graph.edge_mut(0).width = 31.0), Err("turning_circle_road_too_wide"));
+    assert_eq!(wide(|graph| graph.edge_mut(0).bkw_lanes = 0), Err("turning_circle_one_way"));
+    assert_eq!(
+        wide(|graph| graph.edge_mut(0).class = EdgeClass::Bridge),
+        Err("turning_circle_needs_ground")
+    );
+    assert_eq!(
+        wide(|graph| graph.edge_mut(0).primary_type = TransitType::Foot),
+        Err("turning_circle_footpath")
+    );
+    let no_end = Err("turning_circle_needs_road_end");
+    assert_eq!(wide(|graph| graph.nodes[0].node_type = NodeType::Border), no_end);
+    let joined = |graph: &mut RegionGraph| {
+        let far = graph.add_node(point(37.5, 90.0, false), NodeType::Junction);
+        connect(graph, 0, far, 7.0, false);
+    };
+    assert_eq!(wide(joined), no_end);
 }
