@@ -611,8 +611,7 @@ impl SimCore {
             // model faces +Z in Godot. basis_z = fwd aligns +Z with travel dir.
             let basis = forward.map(model_basis).unwrap_or_else(default_model_basis);
             let seed = self.agents.schedule_seed[i];
-            let child = walker_is_child(self.agents.age_group[i], self.agents.household_id[i]);
-            let basis = basis.map(|axis| axis * walker_size(seed, child));
+            let basis = basis.map(|axis| axis * walker_size(seed, self.drawn_as_child(i)));
             Ok(PosedAgent {
                 key: self.agents.pedestrian_type[i],
                 car: false,
@@ -656,6 +655,12 @@ impl SimCore {
                 look: 0.0,
             })
         }
+    }
+
+    // Whether walker `i` is drawn at a child's scale today. O(1).
+    fn drawn_as_child(&self, i: usize) -> bool {
+        let a = &self.agents;
+        walker_is_child(a.age_group[i], a.household_id[i], a.birth_day[i], self.time.day_index)
     }
 
     // Grounds each car bucket's off-lane instances as `ground_off_lane_cars` does, taking the
@@ -1079,8 +1084,7 @@ impl SimCore {
                     .map(|(_, tangent)| tangent)
                     .or_else(|| access_phase_direction(self, i, world_x, world_z));
                 let basis = forward.map(model_basis).unwrap_or_else(default_model_basis);
-                let child = walker_is_child(self.agents.age_group[i], self.agents.household_id[i]);
-                let basis = basis.map(|axis| axis * walker_size(seed, child));
+                let basis = basis.map(|axis| axis * walker_size(seed, self.drawn_as_child(i)));
                 let buffer = snapshot.pedestrian_transforms.entry(p_type).or_default();
                 push_transform(buffer, basis, Vector3::new(world_x, world_y, world_z));
                 buffer.push(walk_cycle);
