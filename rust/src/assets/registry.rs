@@ -105,6 +105,9 @@ pub struct AssetRegistry {
     /// (`[prop.log_stack]`, `ECON-82`), sorted: the lot layer names one by its place here
     /// ([`Self::bed_plan`]).
     grave_rows: std::collections::BTreeSet<String>,
+    /// The lamps of the buildings' yard prop parts (`MeshPart::lamp`, `PARCEL-101`), each once,
+    /// sorted: the lot layer names one by its place here ([`Self::yard_lamps`]).
+    yard_lamps: Vec<crate::assets::asset::YardLamp>,
     // Whether an asset with a pull-over was registered ([`Self::has_pull_over`]).
     has_pull_over: bool,
 }
@@ -271,6 +274,12 @@ impl AssetRegistry {
             self.line_props.remove(&qid);
         }
         self.has_pull_over |= (manifest.building.as_ref()).is_some_and(|b| b.pull_over.is_some());
+        // Every registration comes before its world's lots are drawn, or marks them all again.
+        for lamp in manifest.mesh_parts.iter().filter_map(|part| part.yard_lamp()) {
+            if let Err(at) = self.yard_lamps.binary_search_by_key(&lamp.key(), |l| l.key()) {
+                self.yard_lamps.insert(at, lamp);
+            }
+        }
         if manifest.bed_prop().is_some() {
             self.grave_rows.insert(qid.clone());
         } else {
@@ -559,6 +568,7 @@ impl AssetRegistry {
         self.lot_props.clear();
         self.lot_uses.clear();
         self.grave_rows.clear();
+        self.yard_lamps.clear();
         self.has_pull_over = false;
     }
 
@@ -643,6 +653,12 @@ impl AssetRegistry {
                 out.push(yard.kind());
             }
         }
+    }
+
+    /// The lamps of the registered buildings' yard prop parts (`PARCEL-101`), each once, sorted by
+    /// [`YardLamp::key`](crate::assets::asset::YardLamp). O(1).
+    pub(crate) fn yard_lamps(&self) -> &[crate::assets::asset::YardLamp] {
+        &self.yard_lamps
     }
 
     /// The registered grave rows (`PARCEL-98`) and log stacks (`ECON-82`), by qualified id,

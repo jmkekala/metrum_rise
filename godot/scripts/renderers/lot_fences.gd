@@ -11,7 +11,9 @@
 ## pieces of the same catalogue (codes from 16, each with its own far cut, `end`), drawn alike, and so
 ## are the grave rows of cemeteries (`PARCEL-98`, codes from 512). A
 ## prop with a `lamp` (`PARCEL-94`) draws its emission mask as a street lamp's lens, and the street
-## lights take its heads from the same changed chunks (`street_lights.gd`): no call a frame.
+## lights take its heads from the same changed chunks (`street_lights.gd`): no call a frame. The
+## lamps of the buildings' own yard prop parts (`PARCEL-101`, codes from 1024) come the same way, as
+## pieces without a model: `building_lods.gd` draws those.
 ## `parked_cars.gd` makes it only while a fence family or a yard prop is registered: without
 ## either there is no node and no call.
 extends Node3D

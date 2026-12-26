@@ -691,6 +691,37 @@ fn check_of_a_yard_prop_blocks_an_invalid_block() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// `PARCEL-101`: `check` counts the lamps of an asset's lot and the heads they light, and refuses a
+/// lamp on a part that is no yard prop and a head outside the model.
+#[test]
+fn check_counts_and_refuses_lamps_of_the_lot() {
+    let fixture = Fixture::new("lamps");
+    let file = fixture.dir().join("asset.toml");
+    std::fs::write(fixture.dir().join("lamp.glb"), boxes_glb(&[[-0.2, 0.0, -0.2, 0.2, 3.4, 0.2]])).unwrap();
+    let write = |keys: &str| {
+        let part = format!("[[mesh_parts]]\nname = \"lamp\"\nposition = [-12, 0, 8]\n{keys}\n[[mesh_parts.lods]]\nfile = \"lamp.glb\"\ndistance_min_m = 0\n\n[[anchors]]");
+        std::fs::write(&file, MANIFEST.replacen("[[anchors]]", &part, 1)).unwrap();
+    };
+    let check = |keys: &str| {
+        write(keys);
+        let report: Value = serde_json::from_str(&fixture.run(&["check", "--json"]).unwrap().0).unwrap();
+        let said: Vec<String> = (report["issues"].as_array().unwrap().iter())
+            .filter_map(|i| i["message"].as_str().filter(|m| m.contains("lamp")).map(str::to_owned))
+            .collect();
+        (report["lamps"].clone(), said)
+    };
+    assert_eq!(check("yard = true\n"), (Value::Null, Vec::new()));
+    let lit = "lamp = { height_m = 3.3, offset_m = 0, count = 1 }\n";
+    assert_eq!(check(&format!("yard = true\n{lit}")), (json!({"parts": 1, "heads": 1}), Vec::new()));
+    let text = fixture.run(&["check"]).unwrap().0;
+    assert!(text.contains("lamps: 1 on the lot, 1 head(s) light the ground"), "{text}");
+    write(lit);
+    let refused = fixture.run(&["check", "--json"]).unwrap_err();
+    assert!(refused.contains("lamp needs yard = true"), "{refused}");
+    let (_, said) = check("yard = true\nlamp = { height_m = 4.0, offset_m = 0, count = 1 }\n");
+    assert_eq!(said.len(), 1, "a head over the model: {said:?}");
+}
+
 /// `PARCEL-98`: `check` counts a cemetery's rows and graves and refuses a bed over the building, a
 /// row prop the pack lacks, a bed no row fits and more graves than sixteen bits; `move-site`
 /// takes the beds along; `check` of the row prop itself reads its block and its model.

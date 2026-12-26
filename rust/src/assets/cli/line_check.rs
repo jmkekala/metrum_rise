@@ -87,9 +87,7 @@ pub(super) fn yard_report(dir: &Path) -> Result<Value, String> {
                 }) {
                     issues.push("the footprint reaches past the model's plan".into());
                 }
-                if (yard.iter().flat_map(|yard| &yard.lamp).flat_map(|lamp| lamp.heads()))
-                    .any(|head| (0..3).any(|i| head[i] < min[i] - t || head[i] > max[i] + t))
-                {
+                if (yard.iter().filter_map(|yard| yard.lamp)).any(|lamp| !lamp.within(min, max, t)) {
                     issues.push("a lamp head stands outside the model's bounds".into());
                 }
             }

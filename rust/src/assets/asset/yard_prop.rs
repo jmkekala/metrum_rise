@@ -15,12 +15,13 @@
 //!
 //! **Lamps** (`PARCEL-94`): a yard prop with `[prop.yard.lamp]` lights the ground at night: its
 //! heads ([`YardLamp`]) join the street lamps' book (`nodes/sim/render/street_lights/lots.rs`),
-//! and its model's emission mask is the lens. Render data only.
+//! and its model's emission mask is the lens. A building's own yard prop part states the same lamp
+//! (`MeshPart::lamp`, `PARCEL-101`). Render data only.
 
 use super::AssetManifest;
 use super::line::LineCutout;
 use crate::assets::ManifestError;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 /// The largest a yard prop may be along any axis, metres (`PARCEL-92`: a light mast is 12.15 m).
 /// The renderer's far cut does not follow it (`fences.rs` `LOT_LAYER_DRAW_DISTANCE_M`).
@@ -66,7 +67,7 @@ pub struct PropYard {
 
 /// A yard prop's lamp (`[prop.yard.lamp]`, `PARCEL-94`): where its heads shine down from. A mast's
 /// lights side by side are one head: each head takes a place in every lamp cell it reaches.
-#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct YardLamp {
     /// The lens' height over the pivot, metres, at most [`YARD_LAMP_MAX_M`].
@@ -98,8 +99,21 @@ impl YardLamp {
         })
     }
 
+    /// Whether every head stands in the model's bounds `lo`..`hi`, to `tolerance` metres. O(heads).
+    pub(crate) fn within(self, lo: [f32; 3], hi: [f32; 3], tolerance: f32) -> bool {
+        self.heads().all(|head| {
+            (0..3).all(|i| head[i] >= lo[i] - tolerance && head[i] <= hi[i] + tolerance)
+        })
+    }
+
+    // The lamp as a sort key: by height, then offset, then heads (all positive, so their bits'
+    // order is theirs).
+    pub(crate) fn key(self) -> [u32; 3] {
+        [self.height_m.to_bits(), self.offset_m.to_bits(), u32::from(self.count)]
+    }
+
     // What is wrong with the lamp of a prop of bounds `bounds`, if anything. O(1).
-    fn wrong(&self, bounds: [f32; 3]) -> Option<&'static str> {
+    pub(super) fn wrong(&self, bounds: [f32; 3]) -> Option<&'static str> {
         let top = YARD_LAMP_MAX_M.min(bounds[1]);
         if !(self.height_m > 0.0 && self.height_m <= top) {
             Some("lamp height_m must be above 0, at most 12 m and within the prop's height")

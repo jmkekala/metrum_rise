@@ -176,7 +176,8 @@ impl SimulationNode {
     /// prop's far cut), `variants`
     /// (the default first) and `cutout` (the chain link's coverage, texels a diamond and alpha
     /// cutoff; empty for none) and `lamp` (a lamp's head height, offset and count, `PARCEL-94`;
-    /// empty for none). No pieces while no family is registered: nothing is drawn. Read at
+    /// empty for none); from 1024 the lamps of the buildings' yard prop parts (`PARCEL-101`), without
+    /// a model. No pieces while no family is registered: nothing is drawn. Read at
     /// a pack load, never a frame. O(pieces).
     #[func]
     pub fn get_lot_fence_catalogue(&self) -> VarDictionary {
