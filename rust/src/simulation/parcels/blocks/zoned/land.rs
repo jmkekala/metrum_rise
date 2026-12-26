@@ -1142,7 +1142,7 @@ fn corner(
         let next = following.map(|n| sides.ends(n).1);
         let from = out.len();
         street_shapes(a, b, next, false, false, depth, out);
-        cut_return_to_streets((before, after, at_rim), a, from, depth, out);
+        cut_return_to_streets(before, after, at_rim, a, from, depth, out);
         owners.resize(out.len(), r);
     }
     // `x`'s apron produced through the corner, up to the next street's first edge's line

@@ -1281,14 +1281,23 @@ Measured on a 1+1 street, with the lots of houses a later round could stand on t
 | 30 m | 263.8°, 76.0 m | 4 | 19.0 m | 21.4 m | 1,128 m² |
 | 36 m | 271.5°, 92.4 m | 5 | 18.5 m | 20.0 m | 977 m² |
 
+**The street zoned and the rim not** (measured in round CL1b, houses in a closed block; nothing
+changed). Below 30 m the last lot takes the fillet's pocket as beside a zoned rim (1,095 to
+1,411 m²). At 30, 32 and 34 m it does not: the lot ends where the fillet begins (1,398, 1,339 and
+1,281 m², against 2,115, 2,072 and 2,029 m² beside a zoned rim) and the pocket is in no lot. At
+36 m it takes it again (1,997 m² both ways). The wide mouth's fillets turn by 42 degrees at 30 m
+and 46 at 36 m, and the land of a zoned stretch (`ring_shapes` in `blocks/reach.rs`) is produced
+through a corner only past 45 degrees; the rule for a rim's fillets, whatever they turn, stands in
+the strips alone.
+
 **The rim's vertices in zoned open land** (round CL1b). The curb produced through a street corner
 (20.32, rule 4: `corner` in `zoned/land.rs`) is cut at the next street's first edge, and the cut's
 corners are rounded, so its edge passes a fraction of a millimetre off that edge's two vertices.
 Round a circle the overlay of rule 5 then rounded the crossing with the rim's short edges to the
 next lattice point: the land's vertex lay 1 mm off the curb's, and at the rim's end the side's key
-was its place's instead of its node's. Beside a rim the strip now takes the curb's own vertices on
-its two lines (`through`, `O(1)`: four points against at most eight edges); every other corner lays
-the shape it laid. An end keeps its node only where the vertices are equal, as before.
+was its place's instead of its node's. Beside a rim that strip, and the one a return beside a
+single zoned street is cut to, now take the curb's own vertices on their lines (`through`, `O(1)`:
+at most four points against eight edges); every other corner lays the shape it laid. An end keeps its node only where the vertices are equal, as before.
 
 Tests: `blocks/tests/circles.rs` (every diameter from 18 to 36 m by a metre, paved and gravel, with
 the street, the rim or both zoned, in 12 directions; at every degree in an ignored test);

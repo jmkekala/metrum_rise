@@ -575,7 +575,7 @@ fn a_drag_goes_over_a_turning_circles_rim() {
                     let (x, z) = (p[0] as f64 / 1000.0 - cx, p[1] as f64 / 1000.0 - cz);
                     (x, z, x.hypot(z))
                 };
-                let rim_m = line.iter().map(|p| place(p)).find(|p| p.2 < reach && p.1 > 0.0);
+                let rim_m = line.iter().map(place).find(|p| p.2 < reach && p.1 > 0.0);
                 let rim_m = rim_m.unwrap_or_else(|| panic!("{name}: no rim about {cx}, {cz}: {line:?}")).2;
                 let on_rim = |p: &Point| (place(p).2 - rim_m).abs() < 0.01;
                 let on_curb = |p: &Point, side: f64| (place(p).0 - side * 5.0).abs() < 0.8 && !on_rim(p);

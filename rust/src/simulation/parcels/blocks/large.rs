@@ -474,7 +474,9 @@ impl<'a> Near<'a> {
         };
         let origin = self.stretches[s as usize].points[e];
         cut_return_to_streets(
-            (beside(false), beside(true), false),
+            beside(false),
+            beside(true),
+            false,
             origin,
             from,
             APRON_DEPTH_MM,
@@ -486,16 +488,19 @@ impl<'a> Near<'a> {
 /// Cuts the shapes `out[from..]` of a curb return to its two streets' aprons (section 3.5,
 /// step 2). `before` and `after` are the street edges (as chain edges, from `a` to `b`) that
 /// the curb reaches before the return and after it, past any other curb return, or `None` where
-/// it reaches a land edge first; the third value says that zoned land's return lies at a turning
-/// circle's rim (`ROAD-149`), where the strip runs through the curb's own vertices
-/// ([`through`]). Between two street sides nothing is cut: the return's aprons lie in the strips of the two street edges beside it produced through the corner. Beside a
+/// it reaches a land edge first; `at_rim` says that zoned land's return lies at a turning circle's
+/// rim (`ROAD-149`), where the strip runs through the curb's own vertices
+/// ([`through`]). Between two street sides nothing is cut: the return's aprons lie in the strips
+/// of the two street edges beside it produced through the corner. Beside a
 /// land edge they are cut to the strip of the one street edge beside them, produced through
 /// the corner by the apron's depth, so that they stand out past neither that street's end nor
 /// its line; with no street beside them they are dropped. One overlay, on coordinates counted
 /// from `origin`, the return edge's start, so every caller cuts alike. `depth` is the shapes'
 /// own ([`street_shapes`]). `O(shapes)`, besides the overlay.
 pub(super) fn cut_return_to_streets(
-    (before, after, at_rim): (Option<(Point, Point)>, Option<(Point, Point)>, bool),
+    before: Option<(Point, Point)>,
+    after: Option<(Point, Point)>,
+    at_rim: bool,
     origin: Point,
     from: usize,
     depth: i64,

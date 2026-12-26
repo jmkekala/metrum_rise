@@ -701,9 +701,9 @@ fn a_circle_remakes_the_lots_of_its_own_streets_block_only() {
             .collect()
     };
     // the circle at the end of the side street in the block, then at one of a street alone
-    let ends: [((f32, f32), &[[i64; 2]]); 2] =
-        [((0.0, 80.0), &[[-20_000, 60_000]]), ((60.0, -360.0), &[[0, -375_000], [0, -345_000]])];
-    for (end, on_land) in ends {
+    let in_the_block = vec![[-20_000, 60_000]];
+    let alone = vec![[0, -375_000], [0, -345_000]];
+    for (end, on_land) in [((0.0, 80.0), in_the_block), ((60.0, -360.0), alone)] {
         let node = node_at(&core, end);
         let own = |core: &SimCore| -> Vec<u64> {
             let at = |&at: &[i64; 2]| core.parcels.block_at(at).expect("the street's block").0;
