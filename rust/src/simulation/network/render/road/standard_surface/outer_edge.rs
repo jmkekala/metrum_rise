@@ -236,7 +236,8 @@ mod tests {
                 let (u, v) = (mix(&|i| uvs[i].x), mix(&|i| uvs[i].y));
                 let stretch = colour.g > 0.5 && half_m > 0.0;
                 let inset_m = match stretch {
-                    true if colour.b > 0.5 => f64::from(FAR_M),
+                    // Bit 6 of a walkway's blue: no bank beside it.
+                    true if (colour.b * 255.0).round() >= 64.0 => f64::from(FAR_M),
                     true => half_m - v.abs(),
                     false => u.min(v),
                 };
