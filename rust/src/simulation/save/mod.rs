@@ -474,8 +474,9 @@ fn write_snapshot(
         params![view.service_policy.electricity_funding.clamp(0.0, 1.0)],
     )?;
     tx.execute(
-        "INSERT INTO city_fiscal_policy(unemployment_benefit_per_adult_per_day, unemployment_max_days, pension_per_elder_per_day, child_support_per_child_per_day, income_tax_rate, household_vat_rate, business_profit_tax_rate, residential_property_tax_per_home_per_day, commercial_property_tax_per_building_per_day, industrial_property_tax_per_building_per_day, property_tax_level_multiplier) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+        "INSERT INTO city_fiscal_policy(unemployment_benefit_per_adult_per_day, unemployment_max_days, pension_per_elder_per_day, child_support_per_child_per_day, income_tax_rate, household_vat_rate, business_profit_tax_rate, residential_property_tax_per_home_per_day, commercial_property_tax_per_building_per_day, industrial_property_tax_per_building_per_day, property_tax_level_multiplier, food_aid_days) VALUES (?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?1)",
         params![
+            i64::from(view.fiscal_policy.food_aid_days),
             view.fiscal_policy.unemployment_benefit_per_adult_per_day,
             i64::from(view.fiscal_policy.unemployment_max_days),
             view.fiscal_policy.pension_per_elder_per_day,
@@ -1002,6 +1003,12 @@ fn load_fiscal_policy(conn: &Connection) -> SaveLoadResult<CityFiscalPolicy> {
         },
     )?;
     let mut policy = CityFiscalPolicy::default();
+    let food_aid_days: i64 =
+        conn.query_row("SELECT food_aid_days FROM city_fiscal_policy LIMIT 1", [], |r| r.get(0))?;
+    policy.set_value(
+        crate::simulation::economy::fiscal::POLICY_FOOD_AID_DAYS,
+        food_aid_days as f32,
+    );
     policy.set_value(
         crate::simulation::economy::fiscal::POLICY_UNEMPLOYMENT_BENEFIT,
         row.0,

@@ -659,6 +659,7 @@ fn sqlite_round_trip_preserves_authoritative_state() {
         unhoused_days_elapsed: 0,
         replenishment_offset_hours: 0,
         unemployment_days_elapsed: 0,
+        food_aid: Default::default(),
     });
     households.restore_utility_payments(0, [3.25, 2.5, 1.75]);
     let meter = crate::simulation::economy::electricity::ElectricityUsage {
@@ -2888,7 +2889,7 @@ fn footpath_widths_round_trip_in_the_current_format() {
     conn.execute_batch(SCHEMA).unwrap();
     let maps = build_snapshot_maps(&graph, &BuildingAllocator::new()).unwrap();
     let tx = conn.transaction().unwrap();
-    assert_eq!(SAVE_VERSION, 150);
+    assert_eq!(SAVE_VERSION, 151);
     tx.execute(
         "INSERT INTO save_meta VALUES (?1, 0, 'test')",
         [SAVE_VERSION],

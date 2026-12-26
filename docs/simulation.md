@@ -612,6 +612,10 @@ save (no turning circle) is re-saved at format 149 as at 148; a second run write
 against the format-148 file only `save_meta` and the new, empty table differ; `placements.json`
 re-pinned.
 
+Save format 151 (`ECON-62`, 2026-12-26) adds `food_aid_days` to `city_fiscal_policy`, `aid_church`
+and `last_aid_day` (-1 = never) to `households`, and the table `food_aid_lines` (church, position,
+household), empty until the line in front of the church is built.
+
 Save format 150 (`ECON-82`, 2026-12-26) adds `productive_m2` and `opened_day` to
 `agriculture_field_sites`: the part of a drawn area that yields, all of it for a field, and the day
 it was first drawn ([`economy.md`](economy.md#forestry-econ-82)). A productive area larger than the

@@ -3,8 +3,8 @@
 //! Compilation from authored economy profiles into compact runtime catalog data.
 
 use super::runtime::{
-    EDUCATION_TIERS, EconomyProfileRuntime, EconomyProfileRuntimeKind, EducationTier, HOME_LEVELS,
-    QuantityUnit, ResourceMeasure,
+    EDUCATION_TIERS, EconomyProfileRuntime, EconomyProfileRuntimeKind, EducationTier,
+    FoodAidProfile, HOME_LEVELS, QuantityUnit, ResourceMeasure,
     ResourceRuntimeId, RuntimeEconomyCatalog, RuntimeEconomyTuning, RuntimeResourcePort,
     RuntimeServiceNeed, SchoolProfile, VisitedService,
 };
@@ -146,6 +146,7 @@ pub(super) fn compile_runtime_catalog(
         if let Some(work_profile) = profile.work_schedule_profile.as_deref() {
             compiled.shifts = shifts_by_work_profile[work_profile].max(1);
         }
+        compiled.food_aid = compile_food_aid(profile, compiled.kind, runtime_tuning)?;
         for port in compiled.inputs.iter_mut().chain(&mut compiled.outputs) {
             let measure = &catalog.resource_measures[port.resource_runtime_id as usize - 1];
             port.shipment_batch_kg = measure.shipment_batch_kg;
@@ -696,11 +697,47 @@ fn compile_runtime_profile(
         power_fuel: None,
         full_crew_residents: profile.full_crew_residents,
         school,
+        // Needs the work schedules: set by catalog compilation.
+        food_aid: None,
         inputs: compiled_inputs,
         outputs: compiled_outputs,
         service_inputs: Vec::new(),
         runtime_supported,
     })
+}
+
+// The food aid `profile` hands out (`ECON-62`), open while every shift of its schedule is there:
+// from the last arrival to the first departure. Only a cemetery's building may state it, as the
+// city finds the service among those.
+fn compile_food_aid(
+    profile: &EconomyProfile,
+    kind: EconomyProfileRuntimeKind,
+    runtime_tuning: &RuntimeEconomyTuning,
+) -> Result<Option<FoodAidProfile>, String> {
+    let Some(serves_per_worker_hour) = profile.food_aid_serves_per_worker_hour else {
+        return Ok(None);
+    };
+    let schedule = profile.work_schedule_profile.as_deref().and_then(|id| {
+        let clock = &runtime_tuning.operational_clock;
+        clock.work_profiles.iter().find(|schedule| schedule.id == id)
+    });
+    let hours = schedule.and_then(|schedule| {
+        let open = schedule.arrival_windows.iter().map(|window| window.end_minute).max()?;
+        let close = schedule.departure_windows.iter().map(|window| window.start_minute).min()?;
+        (open < close).then_some((open, close))
+    });
+    match hours {
+        Some((open_minute, close_minute))
+            if serves_per_worker_hour > 0 && kind == EconomyProfileRuntimeKind::Cemetery =>
+        {
+            Ok(Some(FoodAidProfile { serves_per_worker_hour, open_minute, close_minute }))
+        }
+        _ => Err(format!(
+            "profile '{}' food_aid_serves_per_worker_hour must be positive and needs the kind \
+             'cemetery' and a work schedule whose shifts share hours",
+            profile.id
+        )),
+    }
 }
 
 // A business service (`ECON-41`) is bought by a staffed zoned private business (processor, store

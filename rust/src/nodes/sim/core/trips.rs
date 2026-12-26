@@ -618,15 +618,37 @@ impl SimCore {
                     return;
                 };
                 // A leg still under way is checked again at its arrival (`PERF-40`).
-                let (_, household_vat) = self.households.check_shopping_trip(
-                    hid,
-                    &mut self.agents,
-                    &mut self.allocator,
-                    &self.transit_network,
-                    &self.region_graph,
-                    self.fiscal_policy.household_vat_rate,
-                    Some(&self.parking),
-                );
+                let household_vat = if self.households.food_aid_under_way(hid) {
+                    let check = self.households.check_food_aid_trip(
+                        slot,
+                        hid,
+                        &mut self.agents,
+                        &mut self.allocator,
+                        &self.transit_network,
+                        &self.region_graph,
+                        self.fiscal_policy.household_vat_rate,
+                        &mut self.treasury.balance,
+                        Some(&self.parking),
+                    );
+                    // Before the doors: again as they open. The household's hourly phase finds
+                    // the shopper there too, so at most one more check for each hour it waits.
+                    if let Some(opens) = check.opens {
+                        self.schedule_trip(opens, TripEvent::ShopperCheck { household });
+                    }
+                    check.household_vat
+                } else {
+                    self.households
+                        .check_shopping_trip(
+                            hid,
+                            &mut self.agents,
+                            &mut self.allocator,
+                            &self.transit_network,
+                            &self.region_graph,
+                            self.fiscal_policy.household_vat_rate,
+                            Some(&self.parking),
+                        )
+                        .1
+                };
                 if household_vat != 0.0 {
                     self.collect_fiscal_revenue(FiscalRevenue {
                         household_vat,

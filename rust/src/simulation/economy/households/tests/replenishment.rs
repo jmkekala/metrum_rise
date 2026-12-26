@@ -78,6 +78,7 @@ fn household_replenishment_uses_one_visible_shopper_trip() {
         unhoused_days_elapsed: 0,
         replenishment_offset_hours: 0,
         unemployment_days_elapsed: 0,
+        food_aid: Default::default(),
     };
     let (mut households, mut allocator, mut agents, network, graph) =
         setup_replenishment_world(household, "replenish_res", "replenish_com", 50.0, 20.0);
@@ -158,6 +159,7 @@ fn household_replenishment_reservation_uses_live_policy_vat() {
         unhoused_days_elapsed: 0,
         replenishment_offset_hours: 0,
         unemployment_days_elapsed: 0,
+        food_aid: Default::default(),
     };
     let (mut households, mut allocator, mut agents, network, graph) =
         setup_replenishment_world(household, "live_vat_res", "live_vat_store", 50.0, 20.0);
@@ -216,6 +218,7 @@ fn child_at_home_does_not_carry_household_shopping_trip() {
         unhoused_days_elapsed: 0,
         replenishment_offset_hours: 0,
         unemployment_days_elapsed: 0,
+        food_aid: Default::default(),
     };
     let (mut households, mut allocator, mut agents, network, graph) =
         setup_replenishment_world(household, "child_shop_res", "child_shop_com", 50.0, 20.0);
@@ -277,6 +280,7 @@ fn elder_can_carry_household_shopping_trip() {
         unhoused_days_elapsed: 0,
         replenishment_offset_hours: 0,
         unemployment_days_elapsed: 0,
+        food_aid: Default::default(),
     };
     let (mut households, mut allocator, mut agents, network, graph) =
         setup_replenishment_world(household, "elder_shop_res", "elder_shop_com", 50.0, 20.0);
@@ -324,6 +328,7 @@ fn zero_stock_household_bypasses_replenishment_stagger_when_store_has_supply() {
         unhoused_days_elapsed: 0,
         replenishment_offset_hours: 5,
         unemployment_days_elapsed: 0,
+        food_aid: Default::default(),
     };
     let (mut households, mut allocator, mut agents, network, graph) = setup_replenishment_world(
         household,
@@ -371,6 +376,7 @@ fn household_can_restock_from_far_store() {
         unhoused_days_elapsed: 0,
         replenishment_offset_hours: 5,
         unemployment_days_elapsed: 0,
+        food_aid: Default::default(),
     };
     let (mut households, mut allocator, mut agents, network, graph) =
         setup_replenishment_world(household, "far_store_res", "far_store_com", 50.0, 6_000.0);
@@ -970,6 +976,7 @@ fn unreachable_store_does_not_reserve_household_supplies() {
         unhoused_days_elapsed: 0,
         replenishment_offset_hours: 0,
         unemployment_days_elapsed: 0,
+        food_aid: Default::default(),
     };
     let (mut households, mut allocator, mut agents, mut network, _graph) =
         setup_replenishment_world(
@@ -1046,6 +1053,7 @@ fn deserted_store_cannot_sell_household_supplies() {
         unhoused_days_elapsed: 0,
         replenishment_offset_hours: 0,
         unemployment_days_elapsed: 0,
+        food_aid: Default::default(),
     };
     let (mut households, mut allocator, mut agents, network, graph) =
         setup_replenishment_world(household, "deserted_res", "deserted_store", 50.0, 20.0);
@@ -1106,6 +1114,7 @@ fn repeated_replenishment_failures_become_terminal_shortage() {
         unhoused_days_elapsed: 0,
         replenishment_offset_hours: 0,
         unemployment_days_elapsed: 0,
+        food_aid: Default::default(),
     };
     let (mut households, mut allocator, mut agents, network, graph) =
         setup_replenishment_world(household, "terminal_res", "terminal_store", 0.0, 20.0);
@@ -1149,6 +1158,7 @@ fn household_waits_without_reservation_when_no_member_is_home() {
         unhoused_days_elapsed: 0,
         replenishment_offset_hours: 0,
         unemployment_days_elapsed: 0,
+        food_aid: Default::default(),
     };
     let (mut households, mut allocator, mut agents, network, graph) =
         setup_replenishment_world(household, "waiting_res", "waiting_store", 50.0, 20.0);
@@ -1209,6 +1219,7 @@ fn canceled_shopping_to_store_restores_reserved_store_inventory() {
         unhoused_days_elapsed: 0,
         replenishment_offset_hours: 0,
         unemployment_days_elapsed: 0,
+        food_aid: Default::default(),
     };
     let (mut households, mut allocator, mut agents, network, graph) =
         setup_replenishment_world(household.clone(), "cancel_res", "cancel_store", 0.0, 20.0);
@@ -1312,6 +1323,7 @@ fn shopping_timeout_restores_pre_pickup_reservation() {
         unhoused_days_elapsed: 0,
         replenishment_offset_hours: 0,
         unemployment_days_elapsed: 0,
+        food_aid: Default::default(),
     };
     let (mut households, mut allocator, mut agents, network, graph) =
         setup_replenishment_world(household.clone(), "timeout_res", "timeout_store", 0.0, 20.0);
@@ -1367,6 +1379,7 @@ fn invalidating_home_restores_pre_pickup_store_reservation() {
         unhoused_days_elapsed: 0,
         replenishment_offset_hours: 0,
         unemployment_days_elapsed: 0,
+        food_aid: Default::default(),
     };
     let (mut households, mut allocator, mut agents, _network, _graph) = setup_replenishment_world(
         household.clone(),
@@ -1431,6 +1444,7 @@ fn terminal_replenishment_shortage_retries_on_normal_cadence() {
         unhoused_days_elapsed: 0,
         replenishment_offset_hours: 0,
         unemployment_days_elapsed: 0,
+        food_aid: Default::default(),
     };
     let (mut households, mut allocator, mut agents, network, graph) = setup_replenishment_world(
         household,
@@ -1478,6 +1492,7 @@ fn store_losing_household_supply_profile_before_pickup_restores_reservation() {
         unhoused_days_elapsed: 0,
         replenishment_offset_hours: 0,
         unemployment_days_elapsed: 0,
+        food_aid: Default::default(),
     };
     let (mut households, mut allocator, mut agents, network, graph) = setup_replenishment_world(
         household.clone(),
@@ -1538,6 +1553,7 @@ fn restock_with_budget(budget: f32) -> Household {
         unhoused_days_elapsed: 0,
         replenishment_offset_hours: 0,
         unemployment_days_elapsed: 0,
+        food_aid: Default::default(),
     };
     let (mut households, mut allocator, mut agents, network, graph) =
         setup_replenishment_world(household, "budget_res", "budget_store", 50.0, 20.0);
@@ -1601,6 +1617,7 @@ fn low_stock_household_can_buy_affordable_partial_restock() {
         unhoused_days_elapsed: 0,
         replenishment_offset_hours: 0,
         unemployment_days_elapsed: 0,
+        food_aid: Default::default(),
     };
     let (mut households, mut allocator, mut agents, network, graph) = setup_replenishment_world(
         household,

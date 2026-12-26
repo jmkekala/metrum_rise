@@ -7,7 +7,7 @@ use crate::simulation::network::types::{EdgeClass, NodeType, TransitType, Vehicl
 
 /// Current save format version. A save loads only at this format: every format change breaks
 /// older saves, with no load branch for them (`SAVE-14`).
-pub const SAVE_VERSION: i64 = 150;
+pub const SAVE_VERSION: i64 = 151;
 
 /// Sentinel for an absent reference column.
 pub const NONE_REF: i64 = -1;
@@ -604,7 +604,15 @@ CREATE TABLE households(
     gross_daily_wages REAL NOT NULL,
     employed_adults INTEGER NOT NULL,
     paid_workers_in_window INTEGER NOT NULL,
-    shopping_has_car INTEGER NOT NULL
+    shopping_has_car INTEGER NOT NULL,
+    aid_church INTEGER NOT NULL,
+    last_aid_day INTEGER NOT NULL
+);
+CREATE TABLE food_aid_lines(
+    church INTEGER NOT NULL,
+    position INTEGER NOT NULL,
+    household INTEGER NOT NULL,
+    PRIMARY KEY(church, position)
 );
 CREATE TABLE city_treasury(
     balance REAL NOT NULL,
@@ -631,6 +639,7 @@ CREATE TABLE city_service_policy(
     electricity_funding REAL NOT NULL
 );
 CREATE TABLE city_fiscal_policy(
+    food_aid_days INTEGER NOT NULL,
     unemployment_benefit_per_adult_per_day REAL NOT NULL,
     unemployment_max_days INTEGER NOT NULL,
     pension_per_elder_per_day REAL NOT NULL,

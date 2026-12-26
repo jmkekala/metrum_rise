@@ -6,8 +6,8 @@ use rayon::prelude::*;
 
 use super::metrics::household_supply_resource_runtime_id;
 use super::replenishment::{
-    REPLENISHMENT_SHOPPING_RETURNING, REPLENISHMENT_SHOPPING_TO_STORE, clear_replenishment_request,
-    register_replenishment_failure,
+    REPLENISHMENT_SHOPPING_RETURNING, REPLENISHMENT_SHOPPING_TO_STORE,
+    REPLENISHMENT_WAITING_FOR_SHOPPER, clear_replenishment_request, register_replenishment_failure,
 };
 use crate::simulation::buildings::allocator::BuildingAllocator;
 use crate::simulation::core::handles::{Handle, HandleTable};
@@ -145,6 +145,15 @@ pub(crate) struct CityDayTotals {
     pub(crate) arrived: u32,
     /// Members of the households that left the city, alive.
     pub(crate) departed: u32,
+    /// Food aid baskets paid from the treasury, VAT included (`ECON-62`).
+    pub(crate) food_aid: f64,
+    /// Households served at a church, one for each basket.
+    pub(crate) food_aid_households: u32,
+    /// Members of those households.
+    pub(crate) food_aid_people: u32,
+    /// Asks of families in need that were not served, by cause
+    /// ([`FOOD_AID_CAUSES`](super::food_aid::FOOD_AID_CAUSES)): one for each time a family asked.
+    pub(crate) food_aid_unserved: [u32; super::food_aid::FOOD_AID_CAUSES],
 }
 
 /// Due births of one calendar day (`ECON-69`) that did not come, each counted at the first test
@@ -183,7 +192,7 @@ pub(crate) struct MoveOutTotals {
 impl CityDayTotals {
     /// Treasury transfers paid to households during the day.
     pub(crate) fn transfers(&self) -> f64 {
-        self.unemployment_benefits + self.pensions + self.child_support
+        self.unemployment_benefits + self.pensions + self.child_support + self.food_aid
     }
 }
 
@@ -253,6 +262,8 @@ pub struct Household {
     /// this reaches `unemployment_max_days`, the household becomes emigration-eligible and
     /// benefit payments stop.
     pub unemployment_days_elapsed: u32,
+    /// Its food aid (`ECON-62`): the church its shopper goes to and the day last served.
+    pub(crate) food_aid: super::food_aid::HouseholdFoodAid,
 }
 
 impl Household {
@@ -539,9 +550,7 @@ impl HouseholdSystem {
         let mut records = Vec::new();
         let mut mutated_building_ids = Vec::new();
         for (household_id, household) in self.households.iter().enumerate() {
-            let removed_home = household.home_building_id == removed_building;
-            let removed_store = household.reserved_store_building_id == removed_building;
-            if !removed_home && !removed_store && household.supply_store != removed_building {
+            if !household.building_refs().contains(&removed_building) {
                 continue;
             }
             records.push((
@@ -727,21 +736,18 @@ impl HouseholdSystem {
                 .par_iter()
                 .enumerate()
                 .filter(|(_, household)| {
-                    [
-                        household.home_building_id,
-                        household.reserved_store_building_id,
-                        household.supply_store,
-                    ]
-                    .iter()
-                    .any(|&building| building == first || building == second)
+                    household
+                        .building_refs()
+                        .iter()
+                        .any(|&building| building == first || building == second)
                 })
                 .map(|(household_id, _)| household_id)
                 .collect()
         })
     }
 
-    /// Households whose home, reserved store or supply store is one of `buildings` (ascending,
-    /// unique), ascending, in one scan on the pool: the candidates of a batch of removals (`ZONE-09`'s
+    /// Households whose home, reserved store, supply store or church is one of `buildings`
+    /// (ascending, unique), ascending, in one scan on the pool: the candidates of a batch of removals (`ZONE-09`'s
     /// road demolition), which name every household the batch's invalidations and remaps change
     /// when `buildings` holds the removed buildings and every building their swap-removes move,
     /// as [`crate::simulation::economy::agents::AgentSystem::agents_referencing_any_building`]
@@ -753,13 +759,10 @@ impl HouseholdSystem {
                 .par_iter()
                 .enumerate()
                 .filter(|(_, household)| {
-                    [
-                        household.home_building_id,
-                        household.reserved_store_building_id,
-                        household.supply_store,
-                    ]
-                    .iter()
-                    .any(|building| buildings.binary_search(building).is_ok())
+                    household
+                        .building_refs()
+                        .iter()
+                        .any(|building| buildings.binary_search(building).is_ok())
                 })
                 .map(|(household_id, _)| household_id)
                 .collect()
@@ -779,15 +782,10 @@ impl HouseholdSystem {
         self.census_inputs.remap_buildings(&mapping);
         self.ensure_daily_ledger_len();
         for &household_id in candidates {
-            let household = &mut self.households[household_id];
-            if household.home_building_id == old {
-                household.home_building_id = new;
-            }
-            if household.reserved_store_building_id == old {
-                household.reserved_store_building_id = new;
-            }
-            if household.supply_store == old {
-                household.supply_store = new;
+            for building in self.households[household_id].building_refs_mut() {
+                if *building == old {
+                    *building = new;
+                }
             }
         }
         // Test builds: no household outside the candidates named `old`.
@@ -818,26 +816,18 @@ impl HouseholdSystem {
             if mapping.len() == 1 {
                 let (&old, &new) = mapping.iter().next().unwrap();
                 households.par_iter_mut().for_each(|household| {
-                    if household.home_building_id == old {
-                        household.home_building_id = new;
-                    }
-                    if household.reserved_store_building_id == old {
-                        household.reserved_store_building_id = new;
-                    }
-                    if household.supply_store == old {
-                        household.supply_store = new;
+                    for building in household.building_refs_mut() {
+                        if *building == old {
+                            *building = new;
+                        }
                     }
                 });
             } else {
                 households.par_iter_mut().for_each(|household| {
-                    if let Some(&new_id) = mapping.get(&household.home_building_id) {
-                        household.home_building_id = new_id;
-                    }
-                    if let Some(&new_id) = mapping.get(&household.reserved_store_building_id) {
-                        household.reserved_store_building_id = new_id;
-                    }
-                    if let Some(&new_id) = mapping.get(&household.supply_store) {
-                        household.supply_store = new_id;
+                    for building in household.building_refs_mut() {
+                        if let Some(&new_id) = mapping.get(building) {
+                            *building = new_id;
+                        }
                     }
                 });
             }
@@ -895,11 +885,8 @@ impl HouseholdSystem {
         // Only households whose home, reserved store or supply store is the removed building
         // change; they are found on the pool and updated in household order. O(H/p)
         // (`SIM-02-K`).
-        let names_removed = |household: &Household| {
-            household.home_building_id == removed_building
-                || household.reserved_store_building_id == removed_building
-                || household.supply_store == removed_building
-        };
+        let names_removed =
+            |household: &Household| household.building_refs().contains(&removed_building);
         let referencing: Vec<usize> = match candidates {
             Some(candidates) => candidates
                 .iter()
@@ -931,8 +918,23 @@ impl HouseholdSystem {
             let active_returning =
                 household.replenishment_state == REPLENISHMENT_SHOPPING_RETURNING;
 
-            if removed_store && active_returning && !removed_home {
+            // The way to a church (`ECON-62`): with its grocery the basket is gone, and the
+            // household's next hour calls the shopper back; without the church the basket goes
+            // back to its shelf, no failure is counted, and the removal has sent the shopper home.
+            let aided = active_to_store && household.food_aid.church != usize::MAX;
+            if removed_store && !removed_home && (active_returning || aided) {
                 household.reserved_store_building_id = usize::MAX;
+                if aided {
+                    household.reserved_amount = 0.0;
+                }
+                continue;
+            }
+            if household.food_aid.church == removed_building && !removed_home {
+                if let Some(store) = allocator.buildings.get_mut(household.reserved_store_building_id) {
+                    store.add_inventory_units(household_supply_resource, household.reserved_amount);
+                }
+                clear_replenishment_request(household);
+                household.replenishment_state = REPLENISHMENT_WAITING_FOR_SHOPPER;
                 continue;
             }
 

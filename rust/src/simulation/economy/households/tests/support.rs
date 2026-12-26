@@ -439,5 +439,6 @@ pub(super) fn make_household(
         unhoused_days_elapsed: 0,
         replenishment_offset_hours: 0,
         unemployment_days_elapsed: 0,
+        food_aid: Default::default(),
     }
 }

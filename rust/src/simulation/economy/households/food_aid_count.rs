@@ -7,14 +7,15 @@
 
 use serde::Serialize;
 
-use super::data::{Household, HouseholdSystem};
-use super::metrics::{household_supply_unit_price, stock_days};
+#[cfg(test)]
+use super::data::Household;
+use super::data::HouseholdSystem;
+use super::food_aid::{NEED_PANTRY_DAYS, in_need};
+use super::metrics::household_supply_unit_price;
 use crate::simulation::economy::definitions::RuntimeEconomyCatalog;
 use crate::simulation::economy::fiscal::CityFiscalPolicy;
 
-/// Pantry days under which a family without money needs aid.
-const NEED_PANTRY_DAYS: f32 = 1.5;
-/// The stricter pantry mark counted beside it.
+/// The stricter pantry mark counted beside the service's own.
 const LOW_PANTRY_DAYS: f32 = 1.0;
 
 /// Households and the people in them.
@@ -60,7 +61,7 @@ pub(crate) struct FoodAidState {
     pub(crate) need_homeless: Tally,
     /// Of `need`: children only.
     pub(crate) need_child_only: Tally,
-    /// Of `need`: a paid basket is with a shopper (not in the pantry yet, cash already taken).
+    /// Of `need`: a basket is with a shopper or reserved for one (not in the pantry yet).
     pub(crate) need_basket_coming: Tally,
 }
 
@@ -69,6 +70,8 @@ pub(crate) struct FoodAidState {
 pub(crate) struct FoodAidFlows {
     /// Households evicted by their housing review.
     pub(crate) evicted: Tally,
+    /// Of `evicted`: served food aid within the last seven days, or its shopper on the way.
+    pub(crate) evicted_served: Tally,
     /// Households that left the city.
     pub(crate) left: Tally,
     /// Of `left`: without a home.
@@ -83,17 +86,6 @@ pub(crate) struct FoodAidWatch {
     /// One unit of household supplies with VAT.
     unit_cost: f32,
     flows: FoodAidFlows,
-}
-
-// Whether the family has under `days` of food and less cash than one day of food costs.
-fn in_need(household: &Household, unit_cost: f32, days: f32) -> bool {
-    stock_days(
-        household.stock,
-        household.member_count,
-        household.consumption_rate,
-    ) < days
-        && household.budget
-            < f32::from(household.member_count) * household.consumption_rate * unit_cost
 }
 
 impl HouseholdSystem {
@@ -125,10 +117,11 @@ impl HouseholdSystem {
     // Household `household_id` was just evicted. O(1).
     pub(super) fn watch_eviction(&mut self, household_id: usize) {
         if let Some(watch) = &mut self.food_aid_watch {
-            watch
-                .flows
-                .evicted
-                .add(self.households[household_id].member_count);
+            let household = &self.households[household_id];
+            watch.flows.evicted.add(household.member_count);
+            if household.food_aid.last_day.is_some() {
+                watch.flows.evicted_served.add(household.member_count);
+            }
         }
     }
 
@@ -249,6 +242,7 @@ mod tests {
             unhoused_days_elapsed: 0,
             replenishment_offset_hours: 0,
             unemployment_days_elapsed: 0,
+            food_aid: Default::default(),
         }
     }
 
@@ -262,9 +256,10 @@ mod tests {
         let policy = CityFiscalPolicy::default();
         let unit_cost = household_supply_unit_price(&catalog) * (1.0 + policy.household_vat_rate);
 
-        // Jobless couple past the benefit: needs aid, no income.
+        // Jobless couple past the benefit, served before: needs aid, no income.
         let mut ended = family(2, 0, 0);
         ended.unemployment_days_elapsed = policy.unemployment_max_days;
+        ended.food_aid.last_day = Some(3);
         // Jobless adult still on benefit, 1.2 days of food: needs aid, not under one day.
         let mut on_benefit = family(1, 0, 0);
         on_benefit.stock = 1.2;
@@ -308,9 +303,11 @@ mod tests {
         assert_eq!(system.take_food_aid_flows(), None);
         system.watch_food_aid(&catalog, policy.household_vat_rate);
         system.watch_eviction(0);
+        system.watch_eviction(1);
         system.watch_departures(&[4, 6], 1);
         let flows = system.take_food_aid_flows().expect("watched");
-        assert_eq!(flows.evicted, one(1, 2));
+        assert_eq!(flows.evicted, one(2, 3));
+        assert_eq!(flows.evicted_served, one(1, 2));
         assert_eq!(flows.left, one(2, 2));
         assert_eq!(flows.left_homeless, one(1, 1));
         assert_eq!(flows.left_in_need, one(1, 1));

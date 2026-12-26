@@ -18,6 +18,7 @@ use super::state::SimCore;
 use super::trips::TripEvent;
 use crate::simulation::core::scheduler::spread_slot;
 use crate::simulation::economy::households::TARGET_SEARCHES_PER_SLOT;
+use crate::simulation::economy::households::food_aid::RestockTerms;
 
 impl SimCore {
     /// One slot of the `housing requests` queue: up to `quota` rehousings and housing reviews,
@@ -53,7 +54,11 @@ impl SimCore {
             &mut self.allocator,
             &self.transit_network,
             &self.region_graph,
-            self.fiscal_policy.household_vat_rate,
+            RestockTerms {
+                household_vat_rate: self.fiscal_policy.household_vat_rate,
+                food_aid_days: self.fiscal_policy.food_aid_days,
+                funded: self.treasury.balance > 0.0,
+            },
             Some(&self.parking),
         );
         let mut shoppers = std::mem::take(&mut self.households.held_shoppers);
