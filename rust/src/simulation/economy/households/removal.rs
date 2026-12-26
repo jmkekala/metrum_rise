@@ -104,6 +104,7 @@ impl HouseholdSystem {
         if ids.is_empty() {
             return 0;
         }
+        self.watch_departures(&ids, allocator.buildings.len());
         self.remove_households(&mut ids, agents, allocator)
     }
 

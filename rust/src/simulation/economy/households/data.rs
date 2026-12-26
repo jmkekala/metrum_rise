@@ -358,6 +358,8 @@ pub struct HouseholdSystem {
     pub(crate) rehousing: RequestQueue<Household>,
     // Outcomes of the housing requests served this hour, logged at its last slot.
     pub(super) housing_diagnostics: super::relocation::HousingResolutionDiagnostics,
+    // `ECON-62` counts, only while a tool asks for them; not saved.
+    pub(super) food_aid_watch: Option<super::food_aid_count::FoodAidWatch>,
     /// Households that chose to leave at their daily phase, oldest first, removed by the
     /// `departures` queue in the hour's removal window (`SIM-02-J`). Saved in order.
     pub(crate) exits: std::collections::VecDeque<Handle<Household>>,
@@ -488,6 +490,7 @@ impl HouseholdSystem {
             housing_reviews: RequestQueue::default(),
             rehousing: RequestQueue::default(),
             housing_diagnostics: Default::default(),
+            food_aid_watch: None,
             exits: std::collections::VecDeque::new(),
             deaths: std::collections::VecDeque::new(),
             graveyards: Default::default(),
@@ -678,6 +681,7 @@ impl HouseholdSystem {
         self.housing_reviews.clear();
         self.rehousing.clear();
         self.housing_diagnostics = Default::default();
+        self.food_aid_watch = None;
         self.exits.clear();
         self.deaths.clear();
         self.graveyards = Default::default();

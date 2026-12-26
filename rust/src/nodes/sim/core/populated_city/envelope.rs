@@ -510,6 +510,11 @@ fn sim02_envelope() {
         "arrivals" => apply_arrival_wave(&mut city),
         _ => {}
     }
+    // `ECON-62`: the food aid counts beside each day, asked for by `METRUM_SIM02_AID`.
+    let food_aid = std::env::var_os("METRUM_SIM02_AID").is_some();
+    if food_aid {
+        super::day_record::watch_food_aid(&mut city.core);
+    }
     let mut bursts = BurstTracker::new(&city.core);
     let mut money = MoneyCheck::new(&city.core);
     let mut day_work = work_snapshot();
@@ -591,6 +596,13 @@ fn sim02_envelope() {
                 "fingerprint":super::day_record::day_fingerprint(&semantic_fingerprint(&city)),
             })
         );
+        if food_aid {
+            let mut counts = super::day_record::food_aid_counts(&city.core);
+            counts["day"] = record.day.into();
+            counts["residents_tier"] = residents.into();
+            eprintln!("SIM02_AID {counts}");
+            city.core.households.take_food_aid_flows();
+        }
         // `TRAFFIC-24` attribution, outside the day record so a control's records compare
         // byte for byte.
         eprintln!(

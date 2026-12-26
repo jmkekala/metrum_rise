@@ -8,6 +8,9 @@
 
 use super::super::scenario::GrowthDayRecord;
 use super::super::state::SimCore;
+use crate::simulation::economy::definitions::{
+    RuntimeEconomyCatalog, load_runtime_economy_catalog,
+};
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 /// Layout-independent state hash of `core` with its city `record`: plain values only, in dense
@@ -131,6 +134,31 @@ pub(crate) fn sampled_day_departures(core: &SimCore) -> u32 {
     } else {
         0
     }
+}
+
+/// Starts the `ECON-62` flow counts (evictions and departures) unless they already run.
+pub(crate) fn watch_food_aid(core: &mut SimCore) {
+    if !core.households.food_aid_watched() {
+        core.households
+            .watch_food_aid(&catalog(), core.fiscal_policy.household_vat_rate);
+    }
+}
+
+/// The `ECON-62` food aid counts now, with the flows since the watch started or was last taken
+/// (`null` without a watch). Not part of the day fingerprint. O(households).
+pub(crate) fn food_aid_counts(core: &SimCore) -> serde_json::Value {
+    let mut counts = serde_json::json!(core.households.food_aid_state(
+        core.allocator.buildings.len(),
+        &catalog(),
+        &core.fiscal_policy,
+    ));
+    counts["flows"] = serde_json::json!(core.households.food_aid_flows());
+    counts
+}
+
+fn catalog() -> std::sync::Arc<RuntimeEconomyCatalog> {
+    load_runtime_economy_catalog()
+        .unwrap_or_else(|err| panic!("could not load built-in runtime economy catalog: {err}"))
 }
 
 /// Raises commercial and industrial property tax to the fiscal-stress fixture's level.

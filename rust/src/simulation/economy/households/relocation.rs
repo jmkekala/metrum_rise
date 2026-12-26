@@ -538,6 +538,7 @@ impl HouseholdSystem {
         if household_id >= self.households.len() {
             return;
         }
+        self.watch_eviction(household_id);
         if old_home < allocator.buildings.len() {
             allocator.release_vacancy(old_home);
         }

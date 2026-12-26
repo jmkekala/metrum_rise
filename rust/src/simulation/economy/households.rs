@@ -14,6 +14,7 @@ mod destinations;
 mod electricity;
 mod employment;
 mod enrolment;
+mod food_aid_count;
 mod home_level;
 mod job_board;
 mod job_targets;
