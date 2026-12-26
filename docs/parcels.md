@@ -1479,6 +1479,22 @@ exactly as before.
   keeps the root's key, part `j` after it takes `root_key(key, j)`. `O(m^2)` for the needles,
   one overlay of the ring and `O(q m)` for the labels of its `q` vertices, for a root that
   would fail only.
+  *`PARCEL-102` (2026-12-26): the land a cut is given lies in its block.* Land a placed building
+  takes behind a zoned strip can end on the block's own outline (open land's block goes round
+  it), 40 m beyond the reach. A point on the outline said nothing about the reach, so the land was
+  not joined; the put-back alone then held it whole, with straight edges from the ring to its far
+  corners that passed the outline's corners by up to 36 m, and lots were cut out there. A point on
+  the outline 5 mm (the take-out seam) or more from the reach now joins its land
+  (`reach::beyond_reach`), at the same `O(v (n + m))`. *The guard* (`cut::off_its_land`): where a
+  lot shares more than a sliver (mean width over 5 mm) with land outside the block or with a built
+  parcel or taken land of the block, the land it was cut from gives no parcels
+  (`DefectCause::LotOffItsLand`, logged on the spawn channel): `O(v n)` a lot and a box test for
+  each built parcel, the order of reading the lot's land use; one overlay only where the exact
+  test fails. *The load's repair* (`book/trim.rs`, `ParcelBook::restore_saved`): a saved built
+  parcel that overlaps earlier ones gives them the shared land where it then keeps its frontage
+  edges whole and its building's saved rectangle, and is one simple polygon; else the load
+  refuses the city as before. It is a check of the content, with no format step, logged on the
+  save channel and the same at every load.
   Blocks without built parcels do not move. The hole
   cut of a closed block with a road in it (round B3) is given no built parcels: the block maker
   cuts before any is known.

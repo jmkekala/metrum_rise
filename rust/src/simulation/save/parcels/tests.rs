@@ -118,7 +118,7 @@ fn built_parcels_releases_counter_and_slots_round_trip() {
     let mut again =
         ParcelBook::from_roads(world, &core.region_graph, &core.transit_network.roadbed);
     let releases = BTreeMap::from([(key, 1), (u64::MAX, 7)]);
-    let left_out = again.restore_saved(saved.lines, saved.built, 2, releases.clone());
+    let left_out = again.restore_saved(saved.lines, saved.built, 2, releases.clone(), &|_| None);
     assert!(left_out.is_empty());
     let saved = round_trip(&again, &owners, &world).unwrap();
     assert_eq!(saved.releases, releases);
@@ -370,6 +370,7 @@ fn parcel_save_record_on_the_benchmark_city() {
                 saved.built,
                 saved.next_built_id,
                 saved.releases,
+                &|_| None,
             );
             parts[2].push(ms(t));
             assert!(left_out.is_empty());

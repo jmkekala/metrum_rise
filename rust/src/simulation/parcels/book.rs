@@ -55,6 +55,7 @@ mod built;
 pub mod free;
 mod lines;
 pub mod open;
+mod trim;
 #[cfg(test)]
 pub(crate) mod open_tests;
 #[cfg(test)]
@@ -85,6 +86,7 @@ use super::land_use::LandUse;
 use super::lot::GroupEnds;
 use super::paint::{ChunkKey, PaintRaster, TexelChange};
 use super::types::{Parcel, Point};
+use crate::assets::asset::PlotNeed;
 use free::FreeParcels;
 use crate::simulation::core::pure_job::{JobCompletion, PureJob};
 use crate::simulation::network::graph::RegionGraph;
@@ -1093,8 +1095,11 @@ impl ParcelBook {
     /// ([`Self::from_roads`]; section 19.3, "a load"): the lines `lines` (made on this book's
     /// world, with their counter), the next built id `next_id`, the release counts `releases` (each above zero) and
     /// the built parcels `built`, by ascending id, each below `next_id`. A built parcel that
-    /// shares area with no block of the store, or with a built parcel put back before it, is left
-    /// out and returned with its reason; its blocks' release counts are not moved. The free
+    /// shares area with built parcels put back before it gives that land up (`PARCEL-102`,
+    /// `trim::trimmed`; `need_of` gives the need its building was placed with, asked only then)
+    /// and is logged on the save channel. One that cannot, or that shares area with no block of
+    /// the store, is left out and returned with its reason; its blocks' release counts are not
+    /// moved. The free
     /// parcels are not cut here: [`Self::cut_loaded`] cuts them once the buildings' taken land
     /// is told, so each painted block is cut once.
     ///
@@ -1108,6 +1113,7 @@ impl ParcelBook {
         built: Vec<SavedBuilt>,
         next_id: u64,
         releases: std::collections::BTreeMap<u64, u32>,
+        need_of: &dyn Fn(u64) -> Option<PlotNeed>,
     ) -> Vec<(u64, BuiltLeftOut)> {
         debug_assert!(lines.world() == &self.world);
         let world = self.world;
@@ -1119,7 +1125,7 @@ impl ParcelBook {
         contents.open_pending = true;
         let mut left_out = Vec::new();
         let (mut keys, mut near, mut marked) = (Vec::new(), Vec::new(), Vec::new());
-        for SavedBuilt { id, record, site } in built {
+        for SavedBuilt { id, mut record, site } in built {
             debug_assert!(id < next_id);
             // a built parcel on land the roads give no block: none of the store's closed blocks
             // under it, and on open land none of its vertices strictly on the land side of the
@@ -1137,13 +1143,26 @@ impl ParcelBook {
             contents
                 .built
                 .in_box(&world, polygon_box(&record.polygon), &mut near);
-            let overlapping = near.iter().copied().find(|&other| {
-                (contents.built.get(other))
-                    .is_some_and(|o| super::geom::polygons_overlap(&o.polygon, &record.polygon))
-            });
-            if let Some(other) = overlapping {
-                left_out.push((id, BuiltLeftOut::Overlaps(other)));
-                continue;
+            let overlapping: Vec<(u64, &[Point])> = (near.iter())
+                .filter_map(|&other| Some((other, &contents.built.get(other)?.polygon[..])))
+                .filter(|(_, o)| super::geom::polygons_overlap(o, &record.polygon))
+                .collect();
+            if let Some(&(first, _)) = overlapping.first() {
+                let others: Vec<&[Point]> = overlapping.iter().map(|&(_, o)| o).collect();
+                let kept = (site.as_ref().zip(need_of(id)))
+                    .and_then(|(site, need)| trim::trimmed(&record.polygon, site, &need, &others));
+                let Some(kept) = kept else {
+                    left_out.push((id, BuiltLeftOut::Overlaps(first)));
+                    continue;
+                };
+                crate::debug_log!(
+                    "save",
+                    "parcel_load trimmed_built={id} off_built={:?} area_mm2={} to {}",
+                    overlapping.iter().map(|o| o.0).collect::<Vec<_>>(),
+                    super::geom::twice_area(&record.polygon) / 2,
+                    super::geom::twice_area(&kept) / 2
+                );
+                record.polygon = kept;
             }
             let b = polygon_box(&record.polygon);
             contents.built.restore(&world, id, record);
