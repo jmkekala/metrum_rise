@@ -112,6 +112,7 @@ impl FailurePlaces {
             | FailureCause::NoPosition
             | FailureCause::NoPlan
             | FailureCause::NoWalkFromBay
+            | FailureCause::NoFreeBay { .. }
             | FailureCause::NoRouteFromDock => ([u32::MAX; 2], [NO_LANE; 2], [NO_LANE; 2]),
         };
         Self {
