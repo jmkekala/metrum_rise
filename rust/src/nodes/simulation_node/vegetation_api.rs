@@ -36,7 +36,7 @@ pub(crate) use yard_props::{inside_quad, lot_plan_of, plants_on_props, yard_plan
 #[cfg(test)]
 pub(crate) use yard_border::hedge_module_clear;
 #[cfg(test)]
-pub(crate) use yard_border::with_bare_hedged;
+pub(crate) use yard_border::{border_rows, with_bare_hedged};
 pub(crate) use yard_border::{border_of_plot, follow_frontage};
 mod yard_planting;
 #[cfg(test)]

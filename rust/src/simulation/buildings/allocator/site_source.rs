@@ -166,13 +166,18 @@ pub(crate) struct WorldFront {
 }
 
 impl WorldFront {
-    /// The lot's front verges (`geometry::lot_front_gaps`) on `graph`, measured on this front.
+    /// The lot's front verges (`geometry::lot_front_gaps`) on `graph`, measured on this front, or
+    /// to the walk round `rim` for a lot on a turning circle's (`ROAD-149`).
     /// O(road points near the line).
     pub(crate) fn gaps(
         &self,
         graph: &crate::simulation::network::graph::RegionGraph,
         facing_dir: godot::prelude::Vector2,
+        rim: Option<super::RimEnd>,
     ) -> [f32; 3] {
+        if let Some(rim) = rim {
+            return rim.verge_m(self.front, facing_dir, self.half_width);
+        }
         super::geometry::lot_front_gaps(
             graph,
             self.centre,
@@ -373,11 +378,29 @@ impl<'a> SiteSource<'a> {
         graph: &crate::simulation::network::graph::RegionGraph,
         zone_cell_m: f32,
     ) -> [f32; 3] {
+        let attached = (building.edge_idx, building.frontage_t);
+        self.front_gaps_attached(building, attached, graph, zone_cell_m)
+    }
+
+    /// [`Self::front_gaps_of`] with `building` attached at `(edge, frontage_t)`, which tells the
+    /// turning circle it stands round, if any (`ROAD-149`): for a caller that has derived a new
+    /// attachment and not written it.
+    pub(crate) fn front_gaps_attached(
+        self,
+        building: &Building,
+        (edge_idx, frontage_t): (usize, f32),
+        graph: &crate::simulation::network::graph::RegionGraph,
+        zone_cell_m: f32,
+    ) -> [f32; 3] {
         let center = godot::prelude::Vector2::new(building.center_x, building.center_y);
         match self.site_of(building) {
             Some(site) => site
                 .world_front(zone_cell_m, center, building.facing_dir)
-                .gaps(graph, building.facing_dir),
+                .gaps(
+                    graph,
+                    building.facing_dir,
+                    super::RimEnd::at(graph, edge_idx, frontage_t),
+                ),
             None => {
                 let [half_width, half_depth] = self.lot_of(building, zone_cell_m).half_size();
                 super::geometry::lot_front_gaps(

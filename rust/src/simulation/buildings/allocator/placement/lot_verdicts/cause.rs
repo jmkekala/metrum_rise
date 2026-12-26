@@ -449,13 +449,7 @@ impl BuildingAllocator {
                     let alone = (entry.keys.iter().enumerate()).any(|(i, &free_key)| {
                         free[i] == Some(land_use)
                             && book.free_parcel_to_build(free_key).is_some_and(|single| {
-                                (placed.rule()).fits(
-                                    &single.polygon,
-                                    &single.front,
-                                    need.width,
-                                    need.depth,
-                                    &mut scratch,
-                                )
+                                placed.fits(entry.cut.parcels[i].kind, &single, &mut scratch)
                             })
                     });
                     let offered = (out[first..].iter_mut())

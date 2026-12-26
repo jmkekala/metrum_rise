@@ -119,6 +119,7 @@ fn test_inputs(for_strips: bool) -> Vec<(String, BlockInput)> {
                             start_key: 0,
                             end_key: 0,
                             dead_end: false,
+                            rim: None,
                         });
                         labels.len() - 1
                     }

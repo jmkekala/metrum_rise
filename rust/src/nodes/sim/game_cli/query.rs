@@ -17,7 +17,7 @@
 //! `parcels` (the parcel book: every frontage line, every free parcel of the zoned blocks with its
 //! cut and every built parcel, `PARCEL-08` round G3, `PARCEL-09` round F2); `paving` (what covers
 //! the land of each building on a generated plot and how smooth its ground is, `PARCEL-42`
-//! round YD1).
+//! round YD1); `lamps` (the lots' lamp heads and the fullest lamp cell, `PARCEL-101`).
 
 mod agents;
 mod day;
@@ -43,10 +43,10 @@ use serde_json::{Value, json};
 use std::path::Path;
 
 /// The questions this build answers.
-pub(super) const QUERIES: [&str; 20] = [
+pub(super) const QUERIES: [&str; 21] = [
     "summary", "buildings", "lots", "ways", "yards", "tiles", "tiles_gl1", "tiles_gl2", "agents",
     "trips", "day", "plants", "edges", "ground", "parcels", "land", "paving", "stores", "shoppers",
-    "standing",
+    "standing", "lamps",
 ];
 
 // The side file beside a save (`NAME.side.json`), when there is one.
@@ -136,6 +136,7 @@ pub(super) fn run(
         "stores" => Ok(stores::stores(core)),
         "shoppers" => Ok(stores::shoppers(core)),
         "standing" => Ok(standing(core)),
+        "lamps" => lamps(core),
         other => Err(Failure::missing_query(other)),
     }
 }
@@ -158,6 +159,26 @@ fn standing(core: &mut SimCore) -> (Vec<Value>, Value) {
         .collect();
     let summary = json!({"standing": rows.len(), "day": core.time.day_index});
     (rows, summary)
+}
+
+// One row a head of the lots' lamps: where it stands and its height over the lamp's pivot. The
+// summary holds the fullest cell.
+fn lamps(core: &mut SimCore) -> Outcome<(Vec<Value>, Value)> {
+    use crate::nodes::sim::render::street_lights;
+    use crate::nodes::sim::render::stream::layers::parked::fences::fence_catalogue;
+    let census = street_lights::census::census(core)?;
+    let ranges: Vec<f32> = (fence_catalogue(&core.allocator.registry).iter())
+        .filter_map(|piece| Some(piece.lamp?.height_m))
+        .collect();
+    let rows: Vec<Value> = (census.lots.iter())
+        .map(|(head, kind)| {
+            json!({"head": head.map(f32::from_bits), "height_m": ranges[usize::from(*kind) - street_lights::KINDS]})
+        })
+        .collect();
+    let summary = json!({"lot_heads": rows.len(), "street_lamps": census.streets,
+        "fullest_cell": census.fullest.0, "fullest_at": census.fullest.1,
+        "cell_limit": street_lights::CAPACITY, "refused": census.refused});
+    Ok((rows, summary))
 }
 
 fn summary(core: &SimCore) -> Value {

@@ -1254,6 +1254,60 @@ Block keys of two closed blocks are equal only when both have exactly the same c
 blocks between three roads that join the same two junctions). The split needs no uniqueness;
 whoever needs it (growth's parcel ids, `PARCEL-08`) adds a world position.
 
+**A turning circle's rim** (`ROAD-149`, round CL1). A circle's sector is read as three parts where
+a plain cap would be a street side (both sides of the road are streets, no border node, no footpath
+in the sector); otherwise it is land, as before.
+
+- The samples on the two fillets are curb returns; those between them are street edges of one side,
+  the **rim**. It begins and ends on the rays from the node through the fillets' centres
+  (`CircleRim::touches`, the same bits as the samples; a circle without both samples is a defect of
+  the chain). `O(1)` more a sector, one comparison more a sample.
+- The side carries the disc's centre (`StreetSide::rim`), takes the cap's two roles as its keys
+  and is no dead end. The block's other keys are those of the plain road end.
+- Strips: a zoned rim is cut into wedge lots ([section 7.3](#73-order-of-work), "A turning
+  circle's rim"). Box split: a rim is unzoned curb.
+- Frontage (`frontage_flags`): a rim's edges count only for a polygon with no frontage on any
+  other street, so a street's lot that runs along the rim is judged by its street. The split and
+  the checker judge a rim's own lot by the rim alone. `O(1)` an edge or side.
+- On open land a side runs over a fillet into the rim and out again, and breaks at both; a drag
+  passes the fillets in the same way (`paint/run.rs`, `O(returns)`).
+
+Measured on a 1+1 street before the lots were built, with the lots of houses the rim has room for
+(at least 18 m wide at the building line, cut 28 m from the rim); gravel at 30 m gives the same
+figures. The lots as built, with their counts, stand in section 7.3.
+
+| Circle | Rim | Lots | Front | Width | Area cut at 28 m |
+|---:|---:|---:|---:|---:|---:|
+| 18 m | 281.4°, 51.6 m | 3 | 17.2 m | 22.4 m | 1,494 m² |
+| 24 m | 286.9°, 67.6 m | 4 | 16.9 m | 19.5 m | 1,131 m² |
+| 29 m | 289.5°, 80.9 m | 4 | 20.2 m | 23.4 m | 1,255 m² |
+| 30 m | 263.8°, 76.0 m | 4 | 19.0 m | 21.4 m | 1,128 m² |
+| 36 m | 271.5°, 92.4 m | 5 | 18.5 m | 20.0 m | 977 m² |
+
+**The street zoned and the rim not** (round CL3b-4, 2026-12-26). Below 30 m the street's last lot
+takes the fillet's pocket: for houses 1,095 to 1,411 m² in a closed block and 1,693 to 1,822 m² on
+open land. From 30 m on, the wide mouth, it ends where the fillet begins and the pocket is in no lot:
+1,398 m² at 30 m to 1,225 m² at 36 m in the block, 932 and 1,039 m² on open land. The wide fillets turn
+by 42 degrees at 30 m and 46 at 36 m, and a run's corner is open past 45 degrees; so a corner beside
+an unzoned wide rim is closed at any turn, in the strips (7.3, step 2) and in the box split's land
+(`ring_shapes` in `blocks/reach.rs`). Before, the last lot at 36 m was 1,997 m². The copy marks such
+curb (`UnzonedCurb::WideRim`, `frontage/cut.rs`): a rim is wide when its fillet is flatter than the rim
+itself, read exactly from the disc's centre and the curb, `O(returns)` a rim and never saved.
+
+**The rim's vertices in zoned open land** (round CL1b). The curb produced through a street corner
+(20.32, rule 4: `corner` in `zoned/land.rs`) is cut at the next street's first edge, and the cut's
+corners are rounded, so its edge passes a fraction of a millimetre off that edge's two vertices.
+Round a circle the overlay of rule 5 then rounded the crossing with the rim's short edges to the
+next lattice point: the land's vertex lay 1 mm off the curb's, and at the rim's end the side's key
+was its place's instead of its node's. Beside a rim that strip, and the one a return beside a
+single zoned street is cut to, now take the curb's own vertices on their lines (`through`, `O(1)`:
+at most four points against eight edges); every other corner lays the shape it laid. An end keeps its node only where the vertices are equal, as before.
+
+Tests: `blocks/tests/circles.rs` (every diameter from 18 to 36 m by a metre, paved and gravel, with
+the street, the rim or both zoned, in 12 directions; at every degree in an ignored test);
+`a_circle_remakes_the_lots_of_its_own_streets_block_only` (a circle placed, resized, bulldozed and
+undone beside zoned lots); `a_drag_goes_over_a_turning_circles_rim`.
+
 **Worked examples.** Node ids in brackets.
 
 1. *A block of four streets* with corners at nodes [10] (0, 0), [11] (120, 0), [14] (120, 80)
@@ -3946,7 +4000,8 @@ Integers only.
      that is when the two streets meet at under 135 degrees. At an open corner no standing wall
      is put between a moving edge and one of these returns where the outline turns left: the
      street edge's end slides round the returns and then along the unzoned curb by the rule
-     above (it slides there under 135 degrees). At a closed corner the rule above puts the wall
+     above (it slides there under 135 degrees). A corner beside a turning circle's unzoned wide rim
+     is closed at any turn (3.9, `ROAD-149`). At a closed corner the rule above puts the wall
      at the street edge's own end, square to it. So the corner parcel takes the land along the
      side street up to its curb and its outline follows the back of the sidewalk round the
      return. Nothing else changes, and a block with no unzoned curb (every block the old zoning
@@ -4066,6 +4121,85 @@ Integers only.
 15. **Output.** Passing parcels in side and frontage order. A parcel that overlaps an earlier
     parcel of the output (exact test) is dropped; this happens only where rounding moved a point
     across a wall.
+
+**A turning circle's rim** (`ROAD-149`, round CL2; `strips/rim.rs`). A street side that carries a
+disc's centre goes through the same steps with these rules. A block without a rim is cut as before,
+bit for bit.
+
+- *Count* (step 6). A free stretch of the rim is cut into `N` equal pieces, no hashed width. `N` is
+  the greatest number up to 16 for which `W` stands across a piece's middle between radial lines at
+  the height of its curb's highest point; one piece at the least. In integers:
+  `4 R² c² >= W² (4 R² - c²)` for the rim's radius `R` and the first piece's chord `c`. `O(16 e)`
+  for the side's `e` edges.
+- *Side lines* (step 8) run away from the disc's centre: a boundary with a direction of its own, as
+  a corner mark's. No hash moves them and no bend rule applies (`tidy` leaves a rim alone).
+- *Fillets* (steps 4 and 5). Nobody owns the corner, as at an inward corner: no cut line is made
+  and the wall between the two strips parts the land. The returns go to the outranking side.
+- *The street's last piece* (step 6). The rim's strip takes the land behind the last 4 to 7 m of the
+  street's curb, so a last piece under about 24.5 m has no room for the rectangle. The length
+  with less than `D` of land behind it is read off the wall between the strips. A last piece narrower
+  than `W` and that length takes what it lacks from its neighbour, or all of the neighbour when
+  under `W` would be left. `O(w)` for the wall's `w` half-edges, once an end of a stretch.
+- *Test* (step 10). The least curb is the drive's width, as at a dead end: the lot widens behind it.
+  The rectangle stands square to the chord of the lot's curb, across its middle, at the height of
+  the curb's highest point (`rect_fit_rim`): the chord is the frame however far the rim turns, and
+  the rectangle may be wider than the front.
+- *Rear* (step 15). A rim lot is cut `D + 6 m` behind its curb's highest point, square to its chord,
+  through the box split's exact cut. A lot still over the re-cut limit (one wide fan on a rim zoned
+  in part) is also cut half the greatest width to each side of its middle. Each cut is kept only if
+  the lot still passes every test. The land behind stays unbuilt. Step 14 skips a rim's lots.
+- The lots have a kind of their own (`ParcelKind::Rim`), which only the strips cut gives
+  (`frontage/cut.rs`): so the lots, and what stands on them, are residential.
+
+**A house on a rim lot.** Growth, the queue and a placement by hand offer each lot whole, to one
+building. It is never part of a joined plot (`strip_sites`), so no row house stands on a rim. The
+rectangle stands across the middle of the rim's curb and faces the disc's centre
+(`place_site_on_rim`), and the lot fronts on the rim alone, whatever other street it reaches.
+
+- *Attachment*. The building is attached to the circle's one road at exactly its end (`frontage_t`
+  0 or 1). That end and the node's circle are the whole predicate (`RimEnd::at`,
+  `allocator/rim.rs`), so nothing is stored. What a building has beside a road, the point on the
+  road's side, is here the rim's point straight ahead of its drive (`RimEnd::connection`), 5 cm
+  inside the walk's outer edge. A repair after a road edit finds the same end again.
+- *Drive*. The kerb cut lies there, in line with the drive, and must lie on the rim between the
+  mouth's fillets (`RimEnd::cut_is_clear`, else `DrivewayAtJunction`). The straight front touches the
+  round walk only at its ends, so the drive's paving runs on over the verge to the walk
+  (`RimEnd::verge_m`), and the lot's border is cut along that paving. The paving thus always meets the
+  walk: the street end guard of section 6 is not asked here, the Driveway's 4 m from its road is.
+- *Cost*. An ordinary building pays one comparison, or one flag of its entrance, in each reader; a rim
+  building's own values are `O(1)`. A pose asks once whether its plot lies on a rim: `O(sides)` of its
+  block, and `O(n + m)` only in a block with one (`Plot::on_rim`).
+
+Which houses of the frozen pack stand on each lot, on paved streets and, at 30 m, the same on gravel
+(`house_1`, and its `_left` and `_right` with the drive at the side):
+
+| Circle | The lots beside the mouth | The lots between |
+|---:|---|---|
+| 18 m | all three | all three |
+| 24 m | `house_1` and one of the two (the other's cut lies in the fillet) | `house_1` |
+| 30 m | `house_1` and one of the two (the other's drive is over 4 m off) | all three |
+| 36 m | `house_1` and one of the two (the other's drive is over 4 m off) | `house_1` |
+
+Houses on a 1+1 street, 1+1 gravel the same, street and rim zoned whole, on open land; the street
+runs along an axis:
+
+| Circle | Rim lots | Front | Area | Last street lots |
+|---:|---:|---:|---:|---:|
+| 18 m | 3 | 17.2 m | 1,168 to 1,461 m² | 766, 826 m² |
+| 24 m | 4 | 16.9 m | 941 to 1,131 m² | 782, 853 m² |
+| 29 m | 4 | 20.2 m | 1,136 to 1,255 m² | 744, 842 m² |
+| 30 m | 4 | 19.0 m | 1,102 to 1,128 m² | 1,221, 1,318 m² |
+| 36 m | 5 | 18.5 m | 977 to 1,308 m² | 895, 1,000 m² |
+
+In a closed block the counts are the same; the largest rim lot there is 1,461 m² and the largest last
+street lot 1,369 m². Apartments get 2, 2, 3, 3 and 3 lots of 1,966 to 2,359 m². One apartment lot
+round half a rim can pass its re-cut limit of 2,400 m² (at most 2,609 m²).
+
+Tests: `blocks/tests/wedges.rs` (every diameter from 18 to 36 m by a metre, paved and gravel, in 12
+directions: the count, the rectangle at each front, the greatest size, no free curb and no land of a
+fillet in no lot; a rim zoned in part, with two land uses and with a stretch kept empty; apartments;
+built rim lots) and `core/tests/road_turning_circles/houses.rs` (growth and a placement by hand on
+every lot; the drives, borders and places; slopes; cars, walkers and trucks; a road edit, a load, a day).
 
 ### 7.4 The skeleton, as computed
 
@@ -4821,6 +4955,7 @@ All of this is in `rust/src/simulation/parcels/` and `rust/tests/data/parcels/`.
 | --- | --- | --- | --- | --- |
 | Strips | `R` | the start vertex of its street side (for a parcel made in a region round built parcels, [section 9.1](#91-strips): of the region's side) | where its frontage starts and ends, as lengths along that side | pieces of frontage it was joined from |
 | Strips, at a dead end | `Y` | as above | as above | as above |
+| Strips, on a turning circle's rim | `W` | as above | as above | as above |
 | Box split, and a piece of a re-cut strips parcel | `Q` | the polygon's first vertex (its smallest) | 0, and its street frontage as the split counted it: the summed rounded lengths of its edges tagged as parts of street edges, blocked stretches left out (for a piece of a re-cut: of its edges on the re-cut parcel's frontage edges) | 1 |
 | Built | `P` | `[-9223372036854775808, -9223372036854775808]` | 0, 0 | 0 |
 
@@ -10868,7 +11003,8 @@ commercial medium and high; now that recolouring cuts the land again ([20.34](#2
       through the corner by its depth, is cut at that edge's line, a crossing rounded to the
       road's side so the land reaches the curb once the block cuts it (`reach.rs`,
       `produced_to_line`);
-      otherwise the land ends square at the street edge's end. The claim of 2.3 is unchanged.
+      otherwise, and always beside a turning circle's wide rim (3.9), the land ends square at the
+      street edge's end. The claim of 2.3 is unchanged.
       Rule 5 (`matching.rs`, `match_block` step 5): a zoned piece that ends within 1 mm of its
       side's end ends there, so a corner zoned on both sides by one cut is never a run's corner.
    3. *Less the earlier cuts.* The strips take no land out: to a later strips cut (the apartments
@@ -21168,12 +21304,16 @@ stand. A building's `yard_set` names a set of its own beside its recipe's.
 12 m and the prop's own), its distance from the pivot's axis (0 by default) and how many heads turn
 evenly about the axis, the first toward +Z (1 by default, at most 4). Lights side by side on a mast
 are one head. `metrum-asset yard-draft ... --lamp HEIGHT:OFFSET:HEADS` writes it, and `check` blocks
-a head outside the model's bounds.
+a head outside the model's bounds. A building's own lamp part states the same key (below).
 
 **A yard prop among the model parts** (`PARCEL-92`): `yard = true` on a `[[mesh_parts]]` marks a
 part that is a yard prop of an authored lot or an apartment's. The level pad and the recipe's
 building box leave it out, and it is drawn at the ground's height under its pivot; it keeps its
-place in the lot's other tests (it still blocks a walk or a car place). Absent: as before.
+place in the lot's other tests (it still blocks a walk or a car place). Absent: as before. Such a
+part may be a **lamp** (`PARCEL-101`,
+[21.41](#2141-as-built-a-buildings-own-lamps-light-the-ground-parcel-101)): the same
+`lamp = { height_m, offset_m, count }`, in the model's own metres (the part's `scale` scales it), by
+the same checks; without `yard = true` it is refused.
 
 Not in the contract until a consumer exists: a **garage door** (a sidecar `vehicle` door on a house;
 the house recipe would put its place in front of it; no shipped model has one) and **sides that
@@ -26522,7 +26662,7 @@ by distance, so the whole city counts against its 8,192 slots:
 | Shops' and six factory props, fences, house props | 35,400 | 14,100 |
 
 **Open.** The slots above (counted in the layer and mended since: `PARCEL-96`, 21.40). Factories take no lot prop yet, so no mast stands in one. A
-lamp that is a model part of an authored lot is no yard prop and stays dark.
+lamp that is a model part of an authored lot stayed dark here: `PARCEL-101`, 21.41.
 
 ---
 
@@ -26549,6 +26689,60 @@ to 118, 116, 62 and 33, triangles 2, 0, 6 and 17 % more.
 **Open.** 21.39's estimate gives the fences one colour and one gate, so it reads low. It says 14,064
 with six factory props too; its 2,550 slots for those on top of the 14,670 counted are about 17,200, over
 the limit: to be settled before factories take props.
+
+---
+
+### 21.41 As built: a building's own lamps light the ground (`PARCEL-101`)
+
+**Status (landed 2026-12-26): a lamp among the model parts of a building's
+lot (an apartment's yard, a fuel station's) lights the ground at night with the street lamps.**
+Drawing only: nothing of the simulation reads it, nothing is saved. The key is in 21.5.
+
+**One hand-over.** A lit part lays a row in the lot layer's store beside the lot props' (`lot_fences.rs`
+`set_lamps`): the pose the building layer draws the part in, on the ground under its pivot. Its
+code (from 1024) names its lamp, one of the registry's distinct ones at the parts' scales
+(`AssetRegistry::yard_lamps`), listed in the lot catalogue as a piece without a model, so the layer
+draws nothing for it and the street lights' book takes its heads as any lot lamp's (21.39): the same
+colour, hours, cell grid, far map and pool.
+
+**When.** The row is laid where the ground under the building's yard parts is read, with the lot's
+paving edges (21.37): a building placed, changed, removed or restored, the ground under it edited, a
+load, a reload of the packs; and when it is finished or deserted, which change no site
+(`yard_lamp_changes`). Nothing is asked a frame.
+
+**The lens.** The building layer draws a lamp part's emission mask as a lens, not a window
+(`WINDOW_LAMP_LENS`), on with the street lamps whatever the building's window pattern. A model
+shared by a lamp part and another keeps a look for each. A building being built or deserted lights
+nothing, and its lens is dark. While a new level rises over its 2.5 s the heads already stand at
+their final height.
+
+**Bounds.** A building event: O(its yard parts) beside the height read each already took, and its
+chunk's rows; a pack load O(parts log lamps). No call and no allocation a frame, no batch of the lot
+layer.
+
+**Checked** (fresh, 2026-12-26).
+- The starter town with a post behind every house, a taller two-headed one at level 2: 68 heads, each
+  within 0.05 m along every axis of the lens the building layer draws; the same heads after a
+  reload, a save and a load, a removal and its undo; a level change gives the tall lamp's two for the
+  low one's; ground raised under a lamp lifts its head; a deserted house and one being built are
+  dark; none is left when the houses are gone. The hours of the city and the save's bytes equal with
+  the key and without.
+- No part with the key: no kind, no row, no catalogue piece; the recorded goldens of the street
+  lamps' grid, map and pool unedited.
+- `metrum-game query SAVE lamps` on streets of the four apartment buildings on both sides, street
+  lamps on: 33 streets by order of the buildings and shift of the sides, 8 of two streets back to
+  back, 10 crossings: the fullest cell 8 to 16 of 16, no head left out in any. The full cell is
+  where a low pair of two neighbouring yards meets the opposite side's and the street's own lamps.
+  Two fuel stations: 7 heads, 8 of 16.
+- The library suite whole: 4,632 passed, 0 failed. `SIM-02`: the 56 day records equal to the ones of the
+  branch it was cut from.
+
+**Night frame** (2026-12-27, release builds, C B B C, a street of apartments, the camera at 150 m). With
+the yard lamps lit against the same street without them, the frame is level: p50 1.4 to 1.8 ms in both, no
+frame over 3 ms. The GPU pays 0.01 to 0.03 ms more in every phase (1.19 against 1.17 ms standing still).
+
+**Open.** The asset editor's preview
+still lights the lens by its window clock. A driveway mast of a factory waits for `PARCEL-94`.
 
 ---
 

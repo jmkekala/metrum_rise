@@ -12928,11 +12928,20 @@ and never by the game. Without one a road ends in its plain cap.
   goes in the edit that ended it and comes back with that edit's undo: a second road or walkway at the
   node, the road one way, a bridge or tunnel, a border connection, widened past the size, or gone.
   `PlannedNode` carries the attribute through a stroke's local plan.
+  The buildings attached on its rim go in the same edit and come back with its undo, homes, cars and
+  money as they were (`EndedCircle`, `RoadLandTake::with_rims`): `O(1)` for an edit that ends no circle,
+  else the disc's box in the built parcels' cell index. The Roundabout tool, the road tool and the
+  bulldozer count and mark them before the click. A house on the street's last lot is not on the rim
+  and stays by the ordinary rules. The undo of a placed circle removes what was built on its rim since.
 - **Strokes at a disc.** An end on the disc or on the stem inside the mouth joins the node (the circle
   goes). A stroke that covers part of a disc it does not join is refused (`roads_overlap`); it is
   not stretched to meet the node. A walkway has no lead-in: it joins only when drawn to the middle.
-- **Rim.** The disc's side is land, not street, for the block maker (`sector_kinds`): no lot fronts
-  it, and each side of the road ends at the mouth. The load reads which side of the curb a built lot
+- **Rim.** Where both sides of the road are streets, the disc's side is a street side of its own for
+  the block maker, between two curb returns on the fillets ([`parcels.md`](parcels.md#39-street-sides-dead-ends-and-keys),
+  "A turning circle's rim"); a new rim is unzoned, and zoned for houses it is cut into 3 to 5 wedge
+  lots, on each of which one house stands ([7.3](parcels.md#73-order-of-work), "A house on a rim lot");
+  its cars, walkers and trucks cross the open disc
+  ([a door on a rim](entrance_and_exit.md#a-door-on-a-turning-circles-rim-road-149)). Else it is land. The load reads which side of the curb a built lot
   lies on at the curb's corners too (`BlockStore::open_land_at`): before, a lot whose rear corners lay
   nearest such corners, behind a plain road end as well, made its save refuse to load.
 - **Gravel** needs no code of its own: the level section, its one surface and its walkers' height
@@ -12964,7 +12973,7 @@ and never by the game. Without one a road ends in its plain cap.
   `core/tests/road_turning_circles.rs` (a city saved and loaded, walkers within 1 mm of the
   surface, a stroke beside a circle) and its `placing.rs` (hover, preview and commit agree on every
   case; houses and lots kept at both ends of a road; each refusal; every edit of **Life** saved, loaded
-  and undone; no lot on the rim). `godot/tests/road_roundabouts_test.gd` (the tool: words, outline,
+  and undone; no lot on an unzoned rim) and `houses.rs` (houses round a rim). `godot/tests/road_roundabouts_test.gd` (the tool: words, outline,
   sizes, click, undo, refusal, bulldozer).
 - **Landing record** (2026-12-26). Level L, unprofiled release builds, the same boot, the frozen Kuopio
   city of 30,000 residents, which has no turning circle; the control is the landing of gravel roads
@@ -12975,6 +12984,18 @@ and never by the game. Without one a road ends in its plain cap.
   acknowledgement 9.40 ms (8.72), one sample, inside the 8.2 to 9.5 ms of the landings before it;
   economy contract passed. All 56 recorded `SIM-02` days are the same. The full gate passed with only
   the stale tree impostor test left out (`VEG-43`). Not timed: a city with turning circles.
+- **Landing record of the homes** (2026-12-27). Level F, unprofiled release builds, the same boot, the
+  frozen Kuopio city of 30,000 residents, which has no turning circle; the control is the landing of the
+  grass edges and gravel yards (`RENDER-106`, `RENDER-107`). Every measure is level: 1x worst unpreempted
+  frame 6.83 ms (control 7.07, limit 8), mean 0.962 ms (0.979); 32x worst 11.82 and 11.80 ms (11.68 and
+  12.32; over the limit in both, `PERF-48`), mean 3.905 ms (3.915); K22 click to acknowledgement 8.59 ms
+  (8.74). The control's 1x day is the one timed earlier the same evening. All 56 recorded `SIM-02` days
+  are the same, and so are the 36,608 rows of the lot product. The full gate passed with only the stale
+  tree impostor test left out (`VEG-43`), on its second run: the first met the random terrain brush fault
+  (`TERRAIN-81`). Two lot bars are missed and stand for review: with an unzoned rim, houses on open land
+  beside circles of 18 to 29 m get lots up to 1,822 m² (bar 1,600, no larger than before), and with the
+  rim zoned at 32 m two lots measure 1,484 and 1,489 m² (bar 1,450). Not run: the economy contract, by
+  the agreement on shorter sessions. Not timed: a city with turning circles.
 
 #### The road builder (ROAD-101, round RB2)
 

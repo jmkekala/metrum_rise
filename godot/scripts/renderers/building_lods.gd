@@ -33,10 +33,10 @@ var _source_parts: Dictionary = {}
 # Authored surface materials of each loaded mesh, by mesh. The mesh itself draws converted
 # copies (see _converted), and scheme bindings still match and vary the originals.
 var _source_materials: Dictionary = {}
-# The window brightness each converted mesh carries, and per [shared mesh, brightness] the
-# converted copy made when another asset reuses that mesh at a different brightness.
-var _mesh_brightness: Dictionary = {}
-var _brightness_variants: Dictionary = {}
+# The look each converted mesh carries, [window brightness, lamp lens], and per [shared mesh, look]
+# the converted copy made when another part reuses that mesh with a different look.
+var _mesh_look: Dictionary = {}
+var _look_variants: Dictionary = {}
 var _scheme_variants: Dictionary = {}
 # Batch keys pack tier/deserted/scheme into one int; the stride is the widest authored
 # scheme table in this catalog, so a key stays unique across every part.
@@ -121,8 +121,8 @@ func reload_resources() -> void:
 	var revision: int = simulation_node.asset_files_revision()
 	if resources == null or revision != _imported_revision:
 		_source_materials.clear()
-		_mesh_brightness.clear()
-		_brightness_variants.clear()
+		_mesh_look.clear()
+		_look_variants.clear()
 		resources = BuildingMeshes.new()
 		_imported_revision = revision
 	generation = int(description.generation)
@@ -135,7 +135,8 @@ func reload_resources() -> void:
 		for path: String in part.paths:
 			var mesh: Mesh = _placeholder if path.is_empty() else resources.load_mesh(path)
 			if mesh != null:
-				mesh = _converted(mesh, float(part.get("window_brightness", WindowMaterials.DEFAULT_BRIGHTNESS)))
+				mesh = _converted(mesh, float(part.get("window_brightness", WindowMaterials.DEFAULT_BRIGHTNESS)),
+					bool(part.get("lamp", false)))
 			chain.append(mesh)
 			loaded.append(1 if mesh != null else 0)
 			if mesh == null:
@@ -159,34 +160,40 @@ func reload_resources() -> void:
 # Every building surface draws through the window shader, whose light() lets the clouds dim
 # the sun; Godot's own materials offer no hook for that. The meshes are this renderer's own
 # bakes, not shared imports, so their surfaces are converted in place, once per mesh, and no
-# geometry is duplicated. The shader carries the asset's window brightness, and BuildingMeshes
-# shares a mesh between assets that use the same model: another asset reusing it at a different
-# brightness gets its own converted copy, the only case that duplicates geometry.
-func _converted(mesh: Mesh, window_brightness: float) -> Mesh:
+# geometry is duplicated. The shader carries the asset's window brightness and whether the part is
+# a lamp (`PARCEL-101`: its emission a street lamp's lens), and BuildingMeshes shares a mesh between
+# assets that use the same model: another part reusing it with a different look gets its own
+# converted copy, the only case that duplicates geometry.
+func _converted(mesh: Mesh, window_brightness: float, lamp := false) -> Mesh:
+	var look := [window_brightness, lamp]
 	if not _source_materials.has(mesh):
 		var originals: Array[BaseMaterial3D] = []
 		for surface in mesh.get_surface_count():
 			var source := mesh.surface_get_material(surface) as BaseMaterial3D
 			originals.append(source)
 			if source != null:
-				mesh.surface_set_material(surface, WindowMaterials.create(source, false, window_brightness))
+				mesh.surface_set_material(surface, _material(source, window_brightness, lamp))
 		_source_materials[mesh] = originals
-		_mesh_brightness[mesh] = window_brightness
+		_mesh_look[mesh] = look
 		return mesh
-	if is_equal_approx(_mesh_brightness[mesh], window_brightness):
+	if _mesh_look[mesh][1] == lamp and is_equal_approx(_mesh_look[mesh][0], window_brightness):
 		return mesh
-	var key := [mesh, window_brightness]
-	if not _brightness_variants.has(key):
+	var key := [mesh, window_brightness, lamp]
+	if not _look_variants.has(key):
 		var variant := mesh.duplicate() as Mesh
 		var originals: Array = _source_materials[mesh]
 		for surface in variant.get_surface_count():
 			if originals[surface] != null:
-				variant.surface_set_material(surface,
-					WindowMaterials.create(originals[surface], false, window_brightness))
+				variant.surface_set_material(surface, _material(originals[surface], window_brightness, lamp))
 		_source_materials[variant] = originals
-		_mesh_brightness[variant] = window_brightness
-		_brightness_variants[key] = variant
-	return _brightness_variants[key]
+		_mesh_look[variant] = look
+		_look_variants[key] = variant
+	return _look_variants[key]
+
+# The window shader's material for one source material of a part, a lamp's or not.
+static func _material(source: BaseMaterial3D, window_brightness: float, lamp: bool) -> ShaderMaterial:
+	return WindowMaterials.create(source, false, window_brightness, Vector2.ZERO, false, Vector2.ZERO,
+		Vector2.ZERO, lamp)
 
 func get_source_mesh(asset_id: String, part_index: int) -> Mesh:
 	return _source_parts.get("%s|part:%d" % [asset_id, part_index])
@@ -290,9 +297,8 @@ func _scheme_group(part: int, lod: int, scheme: int) -> Dictionary:
 			var source: BaseMaterial3D = originals[surface] if surface < originals.size() else null
 			var replacement: Material = null
 			if source != null and bindings.has(source.resource_name):
-				replacement = WindowMaterials.create(
-					SchemeMaterials.variant(source, bindings[source.resource_name]), false,
-					float(catalog[part]["window_brightness"]))
+				replacement = _material(SchemeMaterials.variant(source, bindings[source.resource_name]),
+					float(catalog[part]["window_brightness"]), bool(catalog[part].get("lamp", false)))
 			if replacement != null:
 				replaced += 1
 			replacements.append(replacement)

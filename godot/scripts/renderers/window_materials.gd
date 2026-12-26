@@ -24,7 +24,8 @@ static func channel(index: int) -> Vector4:
 # `tier_band_m`, when set, is a fence piece's tier band `[begin, end)` of camera distance and
 # `screen_door` its chain link's cutout facts (coverage, texels a diamond) for an alpha-scissor
 # surface (lot_fences.gd, `PARCEL-13` round P13w). `lamp_lens`: the emission mask is a lot lamp's
-# lens, lit as the street lamps' (`PARCEL-94`), not windows. Every other material is built as before.
+# lens, lit as the street lamps' (`PARCEL-94`), not windows; a building's own lamp part (no tier
+# band, `PARCEL-101`) is dark while its building is built. Every other material is built as before.
 static func create(source: BaseMaterial3D, preview: bool = false, brightness: float = DEFAULT_BRIGHTNESS,
 		draw_fade_m := Vector2.ZERO, follows_ground := false, tier_band_m := Vector2.ZERO,
 		screen_door := Vector2.ZERO, lamp_lens := false) -> ShaderMaterial:

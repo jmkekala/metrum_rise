@@ -3,6 +3,8 @@
 //! Derived entrance/access cache built from building placement, asset anchors, and live lanes.
 
 use crate::assets::AnchorType;
+use crate::assets::asset::validation::ZONE_CELL_M;
+use crate::simulation::buildings::allocator::rim::RimEnd;
 use crate::simulation::buildings::allocator::site_source::{Site, SiteSource};
 use crate::config::AGENT_DRIVEWAY_SPEED_MS;
 use crate::simulation::buildings::allocator::walk_ways::{
@@ -165,6 +167,36 @@ const ENTRANCE_FOOT_FWD_VALID: u8 = 0x04;
 const ENTRANCE_FOOT_BKW_VALID: u8 = 0x08;
 const ENTRANCE_CAR_FWD_VALID: u8 = 0x10;
 const ENTRANCE_CAR_BKW_VALID: u8 = 0x20;
+// The entrance lies on a turning circle's rim (`ROAD-149`): its station is exactly the road's
+// start or end. Kept by `derive_flags`, unlike the others.
+const ENTRANCE_ON_RIM: u8 = 0x40;
+
+impl BuildingEntrance {
+    /// Whether the entrance lies on a turning circle's rim (`ROAD-149`), reached across the
+    /// disc's centre from the road's end, by both its lanes. O(1).
+    #[inline]
+    pub(crate) fn on_rim(&self) -> bool {
+        self.flags & ENTRANCE_ON_RIM != 0
+    }
+
+    /// Whether a car that comes from, or leaves to, the road's start (`toward_start`) or its end
+    /// would drive round the turning circle this entrance lies on: from the circle's own node.
+    /// The entrance is left and reached by the road's other end alone. O(1).
+    #[inline]
+    pub(crate) fn loops_from(&self, toward_start: bool) -> bool {
+        self.on_rim() && toward_start == (self.entrance_s_m <= 0.0)
+    }
+
+    /// Moves the entrance to the circle end `rim` of its road: its station that end exactly, both
+    /// lanes kept and neither crossed. O(lanes on the edge), allocation-free.
+    pub(crate) fn move_to_rim(&mut self, rim: &RimEnd, graph: &RegionGraph, lanes: &LaneSystem) {
+        let length_m = graph.get_edge(self.edge_idx).map_or(0.0, |edge| edge.physical_length);
+        self.entrance_s_m = if rim.at_start { 0.0 } else { length_m };
+        self.vehicle_frontage_access = VehicleFrontageAccess::SameSideOnly;
+        self.flags |= ENTRANCE_ON_RIM;
+        BuildingAllocator::refresh_entrance_lanes(self, graph, lanes);
+    }
+}
 
 /// Exact proposed-door inputs; network generations cover frontage geometry and lane IDs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -296,10 +328,14 @@ impl FreightEntranceAccess {
                 lane_d,
                 local_time_s: local_access_time_s(distance),
             };
-            if lane_origin_node(lane_id, network, graph) == Some(arrival_node) {
+            if lane_origin_node(lane_id, network, graph) == Some(arrival_node)
+                && !entrance.loops_from(rank == 0)
+            {
                 access.arrival[rank] = Some(end);
             }
-            if lane_terminal_node(lane_id, network, graph) == Some(departure_node) {
+            if lane_terminal_node(lane_id, network, graph) == Some(departure_node)
+                && !entrance.loops_from(rank == 1)
+            {
                 access.departure[1 - rank] = Some(FreightAccessEnd {
                     node: departure_node,
                     ..end
@@ -794,7 +830,10 @@ impl BuildingAllocator {
         };
         let entrance = match previous {
             Some((old, entrance)) if old == key => entrance.clone(),
-            _ => Self::derive_walked_entrance(door, way, key.edge, key.side, graph, lanes),
+            _ => {
+                let rim = Self::rim_of_lot(site, center, facing, edge, graph);
+                Self::derive_walked_entrance(door, way, key.edge, key.side, rim, graph, lanes)
+            }
         };
         (key, entrance)
     }
@@ -819,7 +858,24 @@ impl BuildingAllocator {
                     .map(|local| place_way(local, center, facing, frontage, &mut way))
             })
             .unwrap_or(0);
-        Self::derive_walked_entrance(door, &way[..count], edge_idx, side, graph, lanes)
+        let rim = site.and_then(|site| Self::rim_of_lot(site, center, facing, edge_idx, graph));
+        Self::derive_walked_entrance(door, &way[..count], edge_idx, side, rim, graph, lanes)
+    }
+
+    // The turning circle a site at `center` facing `facing` stands round (`ROAD-149`): the one
+    // its lot's front centre faces, as its street attachment finds it. O(1) on a road without a
+    // circle.
+    fn rim_of_lot(
+        site: &Site<'_>,
+        center: Vector2,
+        facing: Vector2,
+        edge_idx: usize,
+        graph: &RegionGraph,
+    ) -> Option<RimEnd> {
+        let edge = graph.get_edge(edge_idx)?;
+        RimEnd::ends(graph, edge).next()?;
+        let front = site.world_front(ZONE_CELL_M, center, facing).front;
+        RimEnd::fronting(graph, edge_idx, front)
     }
 
     // A door's entrance with the asset's paved way placed in the world (`PARK-40`, D1 option
@@ -827,18 +883,24 @@ impl BuildingAllocator {
     // its last point, and `walk_m` is the way's length and the step from there to `curb_pos`.
     // Without a way (fewer than two points) it is the door's entrance as before, bit for bit;
     // without a foot lane the station still moves but no walker walks it (`walk_m` 0).
-    // O(way points + door derivation), no allocation.
+    // At a turning circle's end `rim` the station is that end (`ROAD-149`), and the walker's kerb
+    // point where the walk leaves the mouth. O(way points + door derivation), no allocation.
     fn derive_walked_entrance(
         door: Option<Vector2>,
         way: &[Vector2],
         edge_idx: usize,
         side: i8,
+        rim: Option<RimEnd>,
         graph: &RegionGraph,
         lanes: &LaneSystem,
     ) -> BuildingEntrance {
         let street_end = (way.len() >= 2).then(|| way[way.len() - 1]);
         let mut entrance =
             Self::derive_door_entrance(door, street_end, edge_idx, side, graph, lanes);
+        if let Some(rim) = rim.filter(|_| door.is_some()) {
+            entrance.move_to_rim(&rim, graph, lanes);
+            derive_curb_pos(&mut entrance, rim.centre, lanes);
+        }
         if let Some(end) = street_end
             && entrance.flags & ENTRANCE_FOOT_VALID != 0
         {
@@ -870,6 +932,11 @@ impl BuildingAllocator {
                 Self::vehicle_access_at(graph, edge_idx, side, entrance.entrance_s_m, lanes);
             derive_car_lanes(&mut entrance,edge,side,&frontage_lanes(lanes,edge_idx,edge,side));
             derive_flags(&mut entrance);
+            // a kerb point within a turning circle's walk is its rim's (`ROAD-149`)
+            let rim = RimEnd::ends(graph, edge).find(|end| end.gap_m(curb) <= 0.0);
+            if let Some(rim) = rim {
+                entrance.move_to_rim(&rim, graph, lanes);
+            }
         }
         entrance
     }
@@ -1268,6 +1335,8 @@ fn derive_car_lanes(
     let [mut car_fwd, mut car_bkw] = found.car;
 
     match entrance.vehicle_frontage_access {
+        // on a turning circle's rim one lane ends and the other starts, neither beyond the other
+        VehicleFrontageAccess::SameSideOnly if entrance.on_rim() => {}
         VehicleFrontageAccess::SameSideOnly => {
             if side == -1 {
                 car_bkw = INVALID_LANE_ID;
@@ -1283,7 +1352,7 @@ fn derive_car_lanes(
 }
 
 fn derive_flags(entrance: &mut BuildingEntrance) {
-    entrance.flags = 0;
+    entrance.flags &= ENTRANCE_ON_RIM;
 
     if entrance.foot_lane_fwd != INVALID_LANE_ID {
         entrance.flags |= ENTRANCE_FOOT_FWD_VALID;
@@ -1333,6 +1402,9 @@ fn freight_candidate_lane_id(
     toward_start: bool,
     origin: bool,
 ) -> usize {
+    if entrance.loops_from(toward_start) {
+        return INVALID_LANE_ID;
+    }
     match (toward_start, origin) {
         (true, true) => entrance.car_lane_bkw,
         (false, true) => entrance.car_lane_fwd,
@@ -1451,6 +1523,12 @@ fn local_access_distance_car(
     let same_side_lane = same_side_car_lane(entrance);
     let opposite_side_lane = opposite_side_car_lane(entrance);
 
+    if entrance.on_rim() {
+        // across the disc's centre, as the vehicle drives it (`local_access_path`)
+        let centre = entrance_edge_pos(entrance, graph)?;
+        let legs = [entrance.door_pos - centre, centre - chosen_lane_point];
+        return Some(legs.map(|leg| leg.length()).iter().sum());
+    }
     if entrance.vehicle_frontage_access == VehicleFrontageAccess::SameSideOnly
         || lane_id == same_side_lane
     {

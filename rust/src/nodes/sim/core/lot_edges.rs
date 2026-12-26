@@ -11,7 +11,7 @@
 //! plans up to `EDGE_SIDES_PER_SNAPSHOT` surface sides of marked buildings in parallel and
 //! republishes the chunks whose rows changed. With them it reads the ground under the yard prop
 //! parts of an authored lot (`MeshPart::yard`, `PARCEL-92`), for the building layer to stand them
-//! on. Render data only: nothing reads it in the
+//! on, and lays the lamps of the lit ones (`PARCEL-101`). Render data only: nothing reads it in the
 //! simulation and nothing is saved. A lot's gravel mouths (`ROAD-148`, `edging::mouths`) are
 //! rows of the same store, planned with its edges at the same marks.
 
@@ -21,7 +21,10 @@ use godot::prelude::Vector2;
 use rayon::prelude::*;
 
 use crate::assets::{AnchorType, SiteSurfaceEdge, SiteSurfaceMaterial};
+use crate::nodes::sim::core::lot_fences::YARD_LAMP_BASE;
 use crate::nodes::sim::core::state::SimCore;
+use crate::nodes::sim::render::building_lod::spatial::yard_part_rise;
+use crate::nodes::sim::render::buildings::building_part_pose;
 use crate::simulation::buildings::allocator::edging::mouths::{
     self, MouthKind, MouthPiece, OuterSeam,
 };
@@ -186,6 +189,10 @@ impl SimCore {
     /// Waits while the site index is being rebuilt. O(the taken buildings' planning and pieces +
     /// their chunks' buildings); nothing when none is marked.
     pub(crate) fn build_lot_edges(&mut self) {
+        // a finished building's lamps come on, a deserted one's go out
+        while let Some(building) = self.allocator.yard_lamp_changes.pop() {
+            self.lot_edges.rows.mark(building.to_bits());
+        }
         if !self.lot_edges.has_dirty()
             || self.allocator.building_sites.len() != self.allocator.buildings.len()
         {
@@ -238,6 +245,7 @@ impl SimCore {
             });
         let Some(pivots) = pivots else {
             self.allocator.yard_part_ground.remove(&id);
+            self.lot_fences.set_lamps(id, (0, 0), Vec::new());
             return None;
         };
         let ground: Box<[f32]> = self.with_graded_surface(|surface, scratch| {
@@ -250,10 +258,49 @@ impl SimCore {
             allocator.yard_part_ground.insert(id, ground);
             allocator.building_visual_revision = allocator.building_visual_revision.wrapping_add(1);
         }
+        let (chunk, rows) = self.yard_lamp_rows(id);
+        self.lot_fences.set_lamps(id, chunk, rows);
         let first = [pivots[0].x, pivots[0].y, pivots[0].x, pivots[0].y];
         Some(pivots.iter().fold(first, |b, p| {
             [b[0].min(p.x), b[1].min(p.y), b[2].max(p.x), b[3].max(p.y)]
         }))
+    }
+
+    // The lamp rows of the building with handle bits `id` and their chunk: each lit yard prop part
+    // at the pose the building layer draws it in (`lot_fences.rs`, `PARCEL-101`). None while the
+    // building is built or once it is deserted: its lenses are dark. O(parts²), a lot's few.
+    fn yard_lamp_rows(&self, id: u64) -> ((i32, i32), Vec<f32>) {
+        let allocator = &self.allocator;
+        let mut rows = Vec::new();
+        let Some(index) = allocator.building_handles.resolve(Handle::from_bits(id)) else {
+            return ((0, 0), rows);
+        };
+        let building = &allocator.buildings[index];
+        let chunk = building_chunk(building);
+        let entry = allocator.registry.get(&building.asset_id).filter(|_| {
+            !(building.broken || building.is_deserted || building.is_under_construction())
+        });
+        let Some(entry) = entry else {
+            return (chunk, rows);
+        };
+        for (at, part) in entry.manifest.mesh_parts.iter().enumerate() {
+            let Some(lamp) = part.yard_lamp() else {
+                continue;
+            };
+            let lamps = allocator.registry.yard_lamps();
+            let Ok(code) = lamps.binary_search_by_key(&lamp.key(), |l| l.key()) else {
+                continue;
+            };
+            let y = building.support_height_m + yard_part_rise(allocator, index, entry, at);
+            let centre = Vector2::new(building.center_x, building.center_y);
+            let pose = building_part_pose(centre, y, building.facing_dir, Some(entry), part);
+            let ([x, _, z, t], s) = (pose.to_cols_array_2d(), part.scale.max(0.001));
+            rows.extend_from_slice(&[
+                x[0] / s, 0.0, z[0] / s, t[0], 0.0, 1.0, 0.0, t[1], x[2] / s, 0.0, z[2] / s, t[2],
+                YARD_LAMP_BASE + code as f32, 0.0, 0.0, 0.0,
+            ]);
+        }
+        (chunk, rows)
     }
 
     /// The planned rows of `buildings` and the bounds of their pieces off the pad, in parallel

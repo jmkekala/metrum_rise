@@ -3,7 +3,7 @@
 //! Removed supply retains only the exact geometry still needed by its live borrower.
 
 use super::*;
-use crate::simulation::buildings::allocator::BuildingAllocator;
+use crate::simulation::buildings::allocator::{BuildingAllocator, RimEnd};
 use crate::simulation::network::{TransitNetwork, graph::RegionGraph};
 use godot::prelude::{Vector2, Vector3};
 
@@ -156,7 +156,14 @@ impl ParkingSystem {
             );
             let side = self.places.access[p].side;
             let pos = self.places.position[p];
-            let curb = self.places.path[p][0];
+            let path = self.places.path[p];
+            let curb = (chosen.and_then(|(_, edge)| graph.get_edge(edge)))
+                .and_then(|edge| {
+                    RimEnd::ends(graph, edge).find(|end| path[0] == [end.centre.x, end.centre.y])
+                })
+                .map_or(Vector2::new(path[0][0], path[0][1]), |rim| {
+                    super::candidates::kerb_point(&path, &rim)
+                });
             self.places.access[p] = chosen.map_or_else(
                 || crate::simulation::buildings::allocator::BuildingEntrance {
                     side,
@@ -165,7 +172,7 @@ impl ParkingSystem {
                 |(_, edge)| {
                     BuildingAllocator::parking_access_at(
                         Vector2::new(pos[0], pos[2]),
-                        Vector2::new(curb[0], curb[1]),
+                        curb,
                         edge,
                         side,
                         graph,

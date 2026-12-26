@@ -16,6 +16,7 @@ use crate::nodes::sim::road_tool::outcome::validation_facts;
 use crate::nodes::sim::road_tool::wording::reason_text;
 use crate::simulation::network::road_types::cost::{build_per_m, stroke_weight, upkeep_per_m_day};
 use crate::simulation::network::roadbed::PieceMesh;
+use crate::simulation::network::turning_circles::EndedCircle;
 use godot::prelude::Vector3;
 
 /// A stroke of a batch as the road tool would build it, or why it would not.
@@ -98,13 +99,17 @@ impl SimCore {
     }
 }
 
-// The refusal of a stroke whose new pieces cover a zoned lot, built or free.
+// The refusal of a stroke whose new pieces cover a zoned lot, built or free, or which ends the
+// circles `ended` with a building round one.
 pub(super) fn zoned_land_refusal(
     core: &SimCore,
     installed: &[&PieceMesh],
     before: &[&PieceMesh],
+    ended: &[EndedCircle],
 ) -> Option<RoadRejection> {
-    let (reason, detail) = if !RoadLandTake::in_core_judged(core, installed, before).is_empty() {
+    let take = RoadLandTake::in_core_judged(core, installed, before)
+        .with_rims(&CoreLand::of(core), &core.region_graph, ended);
+    let (reason, detail) = if !take.is_empty() {
         ("offered_road_takes_building", "the road would demolish a building")
     } else if CoreLand::of(core).free_parcel_covered(installed, before) {
         ("offered_road_takes_zoned_land", "the road would cover zoned land")

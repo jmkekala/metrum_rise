@@ -1394,7 +1394,8 @@ variant), and the stream node draws them through a fourth parked-style layer
   the starts of its further tiers. `lamp = { height_m, offset_m, count }` makes it a lamp
   (`PARCEL-94`): its heads light the ground with the street lamps, its emission mask is the lens.
   `yard = true` on a building's `[[mesh_parts]]` marks a part
-  that is a yard prop: off the level pad, drawn on the ground under it
+  that is a yard prop: off the level pad, drawn on the ground under it, and with the same `lamp` key
+  a lamp of the lot (`PARCEL-101`; `check` counts them)
   ([parcels](parcels.md#215-the-buildings-manifest-contract)). Drafted from a model's facts by `metrum-asset yard-draft <pack> <model folder>
   [--front] [--lamp HEIGHT:OFFSET:HEADS] [--use SET:SLOT]...`, checked by `metrum-asset check` (an invalid block refused with its message, the
   footprint inside the plan, a lamp's heads inside the model, `LOD0` within `bounding_size_m`). The catalogue lists the props
