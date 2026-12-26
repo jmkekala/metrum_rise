@@ -6062,6 +6062,14 @@ km.
   6 m out and 15 m in. It lies under the crowns' shade and the drawn fields. Blades stand where the grass is
   drawn back. Cost a pixel: outside the areas' rectangle a bounds test, in it one read, in a patch three more.
   The Compatibility renderer has no unit left and shows plain grass.
+- **What the Compatibility renderer's ground lacks** (`TERRAIN-16`). The graded variants hold 30 samplers
+  there, 28 of them in the fragment stage, and one more does not link (32 texture units); Forward+ holds 40.
+  Missing: the peat's strips and ground set, cut forest ground, gravel yards (drawn as asphalt), the baked
+  detail of the far forest floor (its flat colour stays), the single stones of a parking lot's asphalt
+  (cracks, patches and oil stay) and the street sweeper's clean trail on paving (dirt and sand stay).
+  Without a loss: the wind's gusts and the world noise are evaluated in the ground shader (4 hashes and up to
+  13 noise calls a fragment) instead of read from their bakes, and the biome view reads the patch's own biome
+  texture. The defines are at the top of `terrain_surface.gdshaderinc`.
 - **Retaining walls.** The exact cut promotes structural sources (tunnel portals, bridge abutments)
   to wall faces. The graded terrain builds them as structure walls along the `SeamKind::Wall`
   seams of [`TERRAIN-07-C`](#terrain-07-c--sites-pads-paving-and-structure-ends)

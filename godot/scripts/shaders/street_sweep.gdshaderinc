@@ -7,7 +7,11 @@
 #ifndef STREET_SWEEP_INCLUDED
 #define STREET_SWEEP_INCLUDED
 
+// A shader that defines STREET_SWEEP_NO_MAP has no sampler for the map: nothing is swept there, the
+// dirt and the sand lie as elsewhere.
+#ifndef STREET_SWEEP_NO_MAP
 global uniform sampler2DArray street_sweep_map : filter_nearest, repeat_disable;
+#endif
 // xz: the middle of the square; y: the clock now, s; w: how far the map reaches, m, 0 without one.
 global uniform vec4 street_sweep;
 // How dirty the city's streets are, 0 to 1.
@@ -27,8 +31,12 @@ const float SWEEP_DRY_S = 75.0;
 const float SWEEP_FADE_S = 1400.0;
 
 vec2 sweep_texel(ivec2 cell) {
+#ifdef STREET_SWEEP_NO_MAP
+	return vec2(0.0);
+#else
 	ivec2 slot = (cell >> ivec2(7)) & ivec2(7);
 	return texelFetch(street_sweep_map, ivec3(cell & ivec2(127), slot.y * 8 + slot.x), 0).rg;
+#endif
 }
 
 bool sweep_reaches(vec2 world_xz) {

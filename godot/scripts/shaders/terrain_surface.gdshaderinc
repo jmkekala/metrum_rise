@@ -9,6 +9,15 @@
 // is the limit: a driver of 32 texture units links no more, the engine taking the rest (16 units
 // never link, `TERRAIN-16`). `graded_cells_shader_test` fails on one more. Forward+ has no such
 // limit; a sampler for it alone is compiled out of Compatibility, as in terrain_peat.gdshaderinc.
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+// What the shared includes do without there, a sampler each: the forest floor's far detail (its
+// far colour stays), a lot's single stones and the street sweeper's trail on paving. The gust
+// lattice and the world noise lose nothing: they are evaluated instead of read from their bakes.
+#define UNDERSTORY_GROUND_FLAT
+#define LOT_ASPHALT_NO_GRAIN
+#define STREET_SWEEP_NO_MAP
+#define WEATHER_GUST_LIVE
+#endif
 uniform sampler2D heightmap; // Heights in metres.
 uniform bool terrain_brush_live_height = false;
 // Debug view 3 shades terrain height in grey over a ramp of this many metres.
@@ -32,7 +41,9 @@ uniform sampler2D terrain_grain_albedo : source_color, filter_linear_mipmap_anis
 uniform sampler2D site_asphalt_albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D site_asphalt_normal_tex : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D site_asphalt_roughness_tex : hint_roughness_r, filter_linear_mipmap_anisotropic, repeat_enable;
+#ifndef LOT_ASPHALT_NO_GRAIN
 uniform sampler2D site_lot_grain_tex : filter_linear_mipmap_anisotropic, repeat_enable;
+#endif
 uniform sampler2D site_concrete_albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D site_concrete_normal_tex : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D site_concrete_roughness_tex : hint_roughness_r, filter_linear_mipmap_anisotropic, repeat_enable;
@@ -63,8 +74,10 @@ uniform vec4 field_overlay_world_bounds = vec4(0.0, 0.0, 0.0, 0.0);
 global uniform int terrain_visual_debug_mode;
 // Debug view 15 (`biome`, VEG-53): the world's biome map, one class id byte per terrain sample
 // (R8, id / 255), and its world rectangle (min_x, min_z, size_x, size_z). terrain.gd uploads it
-// only while the view is on.
+// only while the view is on. Compatibility reads the patch's own biome texture instead.
+#if CURRENT_RENDERER != RENDERER_COMPATIBILITY
 global uniform sampler2D terrain_biome_debug_map;
+#endif
 global uniform vec4 terrain_biome_debug_bounds;
 uniform vec2 terrain_debug_patch_key = vec2(0.0);
 uniform float terrain_debug_lod_step = 1.0;
@@ -209,7 +222,9 @@ varying float backdrop_water;
 varying float var_cloud_sun;
 
 // Position-only noise comes from the per-world bake (see terrain_world_noise.gd).
+#if CURRENT_RENDERER != RENDERER_COMPATIBILITY
 #define GRASS_BAKED_WORLD_NOISE
+#endif
 #include "res://scripts/shaders/ground_grass.gdshaderinc"
 #include "res://scripts/shaders/weather_clouds.gdshaderinc"
 #ifdef TERRAIN_BACKDROP
@@ -479,6 +494,15 @@ const vec3 BIOME_DEBUG_COLORS[15] = vec3[15](
 // The biome class colour of the sample nearest a world point, shaded by the surface normal so
 // relief stays readable under the flat classes.
 vec3 terrain_biome_debug_color(vec2 world_xz, vec3 normal) {
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+	ivec2 size = textureSize(biome_texture, 0);
+	if (size.x < 2 || biome_world_bounds.z <= 0.0) {
+		return vec3(1.0, 0.0, 1.0);
+	}
+	vec2 uv = (world_xz - biome_world_bounds.xy) / biome_world_bounds.zw;
+	ivec2 texel = clamp(ivec2(floor(uv * vec2(size))), ivec2(0), size - 1);
+	int id = int(round(texelFetch(biome_texture, texel, 0).a * 255.0));
+#else
 	ivec2 size = textureSize(terrain_biome_debug_map, 0);
 	if (size.x < 2 || terrain_biome_debug_bounds.z <= 0.0) {
 		return vec3(1.0, 0.0, 1.0);
@@ -486,6 +510,7 @@ vec3 terrain_biome_debug_color(vec2 world_xz, vec3 normal) {
 	vec2 uv = (world_xz - terrain_biome_debug_bounds.xy) / terrain_biome_debug_bounds.zw;
 	ivec2 texel = clamp(ivec2(floor(uv * vec2(size))), ivec2(0), size - 1);
 	int id = int(round(texelFetch(terrain_biome_debug_map, texel, 0).r * 255.0));
+#endif
 	vec3 color = id >= 0 && id < 15 ? BIOME_DEBUG_COLORS[id] : vec3(1.0, 0.0, 1.0);
 	float shade = clamp(dot(normalize(normal), normalize(vec3(-0.5, 0.8, -0.3))), 0.0, 1.0);
 	return color * mix(0.55, 1.05, shade);
@@ -1587,7 +1612,11 @@ void fragment() {
 		);
 	}
 	if ((paved_surface > 0.5 && lot) || material_edge) {
+#ifdef LOT_ASPHALT_NO_GRAIN
+		PavingSample worn = sample_lot_asphalt(var_world_pos.xz);
+#else
 		PavingSample worn = sample_lot_asphalt(site_lot_grain_tex, var_world_pos.xz);
+#endif
 		if (lot) {
 			paving = worn;
 		}
