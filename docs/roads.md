@@ -20276,7 +20276,7 @@ The flow at grates uses `weather_rain.w` so runoff can continue without falling 
 crossing data. It interpolates road metres at a tyre and inverts UVs at grate centres for
 sound, within 25 m. Lookup visits one chunk at a tyre or up to four for sound, linear in
 their local asphalt triangles plus candidate cells, without temporary buffers. The seed
-arithmetic stays in float32. `puddles.gd` evaluates the same bank as `gutter_water` in
+arithmetic stays in float32. `puddles.gd` evaluates the same mean bank, without the shoreline noise, as `gutter_water` in
 constant time after lookup.
 
 The carriageway draws as Finnish asphalt whose look follows one value per road stretch, its

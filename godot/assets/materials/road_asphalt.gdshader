@@ -36,8 +36,9 @@ void vertex() {
 
 #include "res://scripts/shaders/street_lamp_light.gdshaderinc"
 
-// drain.xy is relative to the bars. Keep the shoreline in sync with puddles.gd.
-void gutter_water(vec4 drain, float inset, float pixel, inout vec3 base,
+// drain.xy is relative to the bars. Keep the bank in sync with puddles.gd, which leaves out the
+// noise of the shoreline. Returns how much of the ground is under water.
+float gutter_water(vec4 drain, vec2 world, float inset, float pixel, inout vec3 base,
 		inout float rough, inout float film, inout vec3 relief) {
 	vec2 q = drain.xy;
 	float along = abs(q.x);
@@ -48,7 +49,7 @@ void gutter_water(vec4 drain, float inset, float pixel, inout vec3 base,
 		float span = (1.1 + 1.3 * drain.w) * (0.6 + 0.4 * fill);
 		float u = q.x / span;
 		float bank = (1.28 - 1.85 * drain.z) * (0.4 + 0.6 * fill)
-			* (1.0 - u*u + 0.065 * sin(q.x * 6.3 + drain.w * 20.0) + 0.032 * sin(q.x * 15.7));
+			* (1.0 - u*u) + 0.42 * (fr_noise2(world * 1.7) - 0.5) + 0.13 * (fr_noise2(world * 6.1) - 0.5);
 		pool = fill * smoothstep(0.0, 0.12, bank - inset);
 	}
 	float run = weather_rain.w * (1.0 - smoothstep(1.0, 2.95, along))
@@ -66,8 +67,11 @@ void gutter_water(vec4 drain, float inset, float pixel, inout vec3 base,
 	float turn = 19.0 * radius + 4.0 * clock;
 	vec2 curl = vec2(-q.y, q.x) * (1.0 - smoothstep(0.24, 0.61, radius))
 		* dot(q, vec2(cos(turn), sin(turn))) / max(0.12, radius);
-	relief.xy -= (vec2(sign(q.x), 0.12) * wave + 4.0 * curl) * run * 0.045
-		* (1.0 - smoothstep(0.035, 0.14, pixel));
+	// Broken crests, seen only close by: from further off the water lies flat.
+	float crests = smoothstep(0.35, 0.75, fr_noise2(world * 5.0 + vec2(0.0, 0.6 * clock)));
+	relief.xy -= (vec2(sign(q.x), 0.12) * wave * 0.3 * crests + 4.0 * curl) * run * 0.045
+		* (1.0 - smoothstep(0.008, 0.03, pixel));
+	return cover * (1.0 - bars);
 }
 
 void fragment() {
@@ -130,11 +134,12 @@ void fragment() {
 		// Washed asphalt is dark and neutral.
 		albedo = mix(albedo, dot(albedo, vec3(0.3, 0.6, 0.1)) * vec3(1.03, 1.0, 0.95), 0.85 * swept.y);
 	}
+	float pooled = 0.0;
 	vec3 relief = fr_relief_normal(road_m, height_m, micro_slope, water);
 	if (weather_rain.z + weather_rain.x > 0.0 && drain.z <= 0.65 && half_width >= 2.5
 			&& bare < 0.5 && crossing.z < 0.5 && abs(drain.x) < 3.0 && abs(drain.y) < 1.4
 			&& abs(road_m.y) <= half_width) {
-		gutter_water(drain, half_width - abs(road_m.y), length(footprint),
+		pooled = gutter_water(drain, world_pos.xz, half_width - abs(road_m.y), length(footprint),
 			albedo, roughness, water, relief);
 	}
 	if (weather_rain.x > 0.0) {
@@ -165,7 +170,8 @@ void fragment() {
 	ALBEDO = albedo;
 	ROUGHNESS = roughness;
 	METALLIC = 0.0;
-	SPECULAR = PAVING_SPECULAR;
+	// Still water mirrors the sky more than wet stone does.
+	SPECULAR = mix(PAVING_SPECULAR, 0.6, pooled);
 	EMISSION += ALBEDO * (1.0 - METALLIC) * street_lamp_surface(VERTEX, NORMAL, TANGENT, BINORMAL,
 		NORMAL_MAP, NORMAL_MAP_DEPTH, INV_VIEW_MATRIX, CAMERA_POSITION_WORLD);
 }
