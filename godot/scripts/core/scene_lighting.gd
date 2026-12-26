@@ -158,6 +158,8 @@ static var current_sun_elevation_deg := 90.0
 static var current_hour := 12.0
 ## The clock the shaders' wind and lamps run on, seconds.
 static var current_wind_clock_s := 0.0
+static var gutter_fill := 0.0
+static var gutter_rain := 0.0
 ## Whether lit windows spill light around them (SSIL). Drive mode clears it: from a car the spill
 ## does not show, and it takes about 3 ms of each frame from sunset to sunrise.
 static var window_spill := true
@@ -188,6 +190,7 @@ var _rain_fall: RainFall
 var rain := 0.0
 # How wet it has left the ground, and the wind clock that was reckoned at.
 var _wet := -1.0
+var _pool := 0.0
 var _rain_clock_s := 0.0
 var _mist_map_generation := -1
 # The shadow window the cloud effect baked last frame, as the receivers' global reads it.
@@ -650,12 +653,17 @@ func _apply_rain(falling: float, clock_s: float, wind: Vector2, light: Color) ->
 	var soaked := smoothstep(0.0, SOAKING_RAIN, rain)
 	if _wet < 0.0 or passed_s < 0.0 or passed_s > 5.0:
 		_wet = soaked
+		_pool = soaked
 		passed_s = 0.0
 	elif soaked > _wet:
 		_wet = minf(_wet + passed_s / SOAK_S, soaked)
 	else:
 		_wet = maxf(_wet - passed_s / DRY_S, soaked)
-	RenderingServer.global_shader_parameter_set("weather_rain", Vector4(rain, _wet, 0.0, 0.0))
+	if passed_s > 0.0 and passed_s <= 5.0:
+		_pool = move_toward(_pool, soaked, passed_s / (150.0 if soaked > _pool else 480.0))
+	gutter_fill = _pool
+	gutter_rain = rain
+	RenderingServer.global_shader_parameter_set("weather_rain", Vector4(rain, _wet, _pool, 0.0))
 	var camera := get_viewport().get_camera_3d() if is_inside_tree() else null
 	if camera == null or _cloud_effect == null:
 		return

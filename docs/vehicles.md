@@ -2131,6 +2131,13 @@ is really transparent up to 110 m and a painted window beyond.
 
 ### Close-up of the driven vehicle
 
+Only the player's grounded wheels throw water. `drive_mode.gd` passes the existing axle
+contacts or the scooter's two tyre positions to `puddle_splash.gd`. Each wet tyre launches
+four strips outward per frame, on both sides at reduced strength on the scooter. One
+384-instance multimesh carries their velocities and launch times. The shader follows
+gravity and uses the cloud-shadowed light. The first contact sounds once across both
+axles. The batch stops after the last strips land. See [gutter water](roads.md#finnish-road-surface-and-markings-road-56).
+
 A vehicle asset may name a second model in `[vehicle.closeup]`, drawn only for the vehicle the
 player drives, because the camera is always a few metres behind it. Traffic and parked vehicles
 never use it, so it may cost far more than the nearest tier. It has two surfaces: the body with

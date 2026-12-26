@@ -16,6 +16,8 @@ const DriveObstacles := preload("res://scripts/tools/drive_obstacles.gd")
 const HelicopterBody := preload("res://scripts/tools/helicopter_body.gd")
 
 const PREFIX := "world.drive."
+const DRAIN := "weather.rain.storm_drain"
+const Puddles := preload("res://scripts/tools/puddles.gd")
 const BEDS: Array[String] = ["screech", "scrub", "dirt", "grass", "forest", "roll", "wind", "scrape",
 	"turbo", "hub", "regen", "small_roll", "heli_rotor", "siren", "siren_fast",
 	"sweeper_brush", "sweeper_fan", "air_horn", "car_horn", "truck_horn"]
@@ -125,6 +127,11 @@ var _shot_echoes := false
 var _shot_db := 0.0
 # How far each door was open when last told.
 var _doors: Dictionary[String, float] = {}
+var _drain: AudioStreamPlayer
+var _drain_at := Vector3.INF
+var _drain_wait := 0.0
+var _drain_gain := 0.0
+var _drain_db := 0.0
 var _ground_elapsed := 0.0
 var _paved := true
 var _ground := "dirt"
@@ -139,6 +146,7 @@ func _ready() -> void:
 	_walls.resize(RAYS)
 	_home.resize(RAYS)
 	_make_bus()
+	_drain = _player("Ambience")
 	for i in ECHO_SHOTS:
 		_echo_shots.append(_player(ECHO_BUS))
 	_sound.event_played.connect(_on_event_played)
@@ -147,6 +155,9 @@ func _ready() -> void:
 
 
 func _exit_tree() -> void:
+	if _drain != null:
+		_drain.stop()
+		_drain.stream = null
 	for loop in _all:
 		for player: AudioStreamPlayer in [loop.player, loop.echo]:
 			player.stop()
@@ -432,6 +443,51 @@ func _bed(name: String, level: float, pitch: float, minimum := PITCH_BOUNDS.x) -
 		loop.player.pitch_scale = clampf(pitch, minimum, PITCH_BOUNDS.y)
 
 
+func splash(strength: float, scooter: bool) -> void:
+	_shot("puddle_scooter" if scooter else "puddle_car", linear_to_db(sqrt(strength)))
+
+
+# The listener can walk away from the car after its mixer has shut down.
+func gutter(delta: float, water: Puddles, at: Vector3, rain: float, inside: bool) -> void:
+	if _drain == null or (rain <= 0.0 and _drain_gain == 0.0):
+		return
+	var target := 0.0
+	if rain > 0.0 and not _sound.simulation_paused():
+		_drain_wait -= delta
+		if _drain_wait <= 0.0:
+			_drain_wait = 0.12
+			_drain_at = water.nearest_drain(Vector2(at.x, at.z))
+		if _drain_at.is_finite():
+			target = sqrt(rain) * (1.0 - smoothstep(1.0, 12.0, at.distance_to(_drain_at)))
+			if inside:
+				target *= 0.09
+	else:
+		_drain_wait = 0.0
+	_drain_gain = lerpf(_drain_gain, target, 1.0 - exp(-10.0 * delta))
+	if _drain_gain < 0.001:
+		_drain_gain = 0.0
+		if _drain.playing:
+			_drain.stop()
+		return
+	if _drain.stream == null:
+		_drain.stream = _sound.loop_stream(DRAIN)
+		if _drain.stream == null:
+			return
+		var settings: Dictionary = _sound.bank.events[DRAIN].settings
+		_drain.bus = settings.bus
+		_drain_db = settings.volume_db
+	_drain.volume_db = _drain_db + linear_to_db(_drain_gain)
+	if not _drain.playing:
+		_drain.play()
+
+
+func stop_gutter() -> void:
+	_drain_gain = 0.0
+	_drain_wait = 0.0
+	if _drain != null:
+		_drain.stop()
+
+
 func _shot(name: String, gain_db := 0.0, bus := BUS) -> void:
 	if _running and _sound.bank.events.has(PREFIX + name):
 		_shot_echoes = bus == BUS
@@ -584,6 +640,9 @@ func _make_bus() -> void:
 
 
 func _on_bank_reloaded(changed: PackedStringArray) -> void:
+	if DRAIN in changed:
+		stop_gutter()
+		_drain.stream = null
 	for id in changed:
 		if id.begins_with(PREFIX):
 			_load()

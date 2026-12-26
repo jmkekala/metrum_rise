@@ -20262,6 +20262,22 @@ this material change; unchanged release extension SHA-256:
 
 ## Finnish road surface and markings (`ROAD-56`)
 
+Gutter water uses the asphalt UVs in metres, including the stretch's age offset and the
+shift of the kerbs. Of each 37 m cell's two grate seeds, the first admits a grate up to
+0.65 and a pool up to 0.31 (about one pool per 119 m before exclusions). The second
+chooses the side and length. Only kerbed town asphalt outside zebra strips takes deep
+water. The grate stays visible under the moving film. The wind clock drives the current
+and the existing drop rings. Ground wetness takes 30 s to build and 240 s to dry, while
+`weather_rain.z` takes 150 s to fill and 480 s to empty at full range. Both hold on pause
+and reset to the current weather on a clock jump.
+
+`SimulationNode.get_gutter` reads the published chunk triangles and their UVs, colour and
+crossing data. It interpolates road metres at a tyre and inverts UVs at grate centres for
+sound, within 25 m. Lookup visits one chunk at a tyre or up to four for sound, linear in
+their local asphalt triangles plus candidate cells, without temporary buffers. The seed
+arithmetic stays in float32. `puddles.gd` evaluates the same bank as `gutter_water` in
+constant time after lookup.
+
 The carriageway draws as Finnish asphalt whose look follows one value per road stretch, its
 condition (`godot/assets/materials/road_asphalt.gdshader`, `fr_asphalt` in
 `godot/scripts/shaders/road_surface_finnish.gdshaderinc`). The stone is packed, 4-16 mm, in a

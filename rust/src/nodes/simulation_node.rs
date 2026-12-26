@@ -151,6 +151,7 @@ use std::time::Instant;
 
 mod agent_frame_api;
 mod agent_inspection_api;
+mod gutter_api;
 mod road_paint_api;
 mod bins_api;
 mod near_buildings_api;

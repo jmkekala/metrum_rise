@@ -6,6 +6,9 @@ The old monolithic ledger and numbered backlog are archived in [`archive/project
 
 ## Snapshot
 
+Rain collects around some [street drains](roads.md#finnish-road-surface-and-markings-road-56).
+The player's tyres throw spray, and [running drains](sound.md#rain) are audible nearby.
+
 [Private construction](terrain.md#private-construction-rendering) now cuts the actual model
 at its working height and builds scaffolding from its sections in every private zone.
 
