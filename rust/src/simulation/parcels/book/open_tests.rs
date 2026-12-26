@@ -254,8 +254,9 @@ fn the_open_book_is_the_same_in_any_line_order_and_after_a_save_and_load() {
         let releases = book.built().release_counts().collect();
         let mut again =
             ParcelBook::from_roads(*book.world(), &core.region_graph, &core.transit_network.roadbed);
+        let next_id = book.built().next_id();
         let left_out =
-            again.restore_saved(book.lines().clone(), built, book.built().next_id(), releases);
+            again.restore_saved(book.lines().clone(), built, next_id, releases, &|_| None);
         assert!(left_out.is_empty());
         again.cut_loaded();
         (again.open_blocks().zoned(), again.contents().free.blocks().clone())
