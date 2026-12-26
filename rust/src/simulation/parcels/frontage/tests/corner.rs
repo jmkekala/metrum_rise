@@ -60,6 +60,7 @@ fn corner_block(theta: i64) -> (RoadBlock, [Point; 5]) {
                 start_key: 11 + 7 * s + theta as u64,
                 end_key: 1013 + 5 * s + theta as u64,
                 dead_end: false,
+                rim: None,
             })
             .collect(),
         built: Vec::new(),
@@ -433,6 +434,7 @@ fn the_town_s_industry_corner_reaches_the_side_street() {
                 start_key: 0x51DE + s,
                 end_key: 0xE4D + s,
                 dead_end: false,
+                rim: None,
             })
             .collect(),
         built: Vec::new(),
@@ -489,6 +491,7 @@ fn report_block(
                 start_key,
                 end_key,
                 dead_end: false,
+                rim: None,
             })
             .collect(),
         built: Vec::new(),

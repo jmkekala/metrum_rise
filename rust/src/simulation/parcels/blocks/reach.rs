@@ -977,7 +977,7 @@ fn make_roots(
                     side => {
                         if number[side] == NO_SIDE {
                             number[side] = sides.len() as u32;
-                            sides.push(input.sides[side]);
+                            sides.push(input.sides[side].moved(block.origin));
                         }
                         number[side]
                     }
@@ -1445,7 +1445,7 @@ fn mended(draft: &mut Draft, input: &BlockInput, origin: Point) -> bool {
         }) else {
             continue;
         };
-        let side = input.sides[input.edge_side[e] as usize];
+        let side = input.sides[input.edge_side[e] as usize].moved(origin);
         let number = match draft.sides.iter().position(|s| *s == side) {
             Some(k) => k,
             None => {
@@ -1473,6 +1473,7 @@ fn mended(draft: &mut Draft, input: &BlockInput, origin: Point) -> bool {
                 start_key: point_key(start),
                 end_key: point_key(end),
                 dead_end: draft.sides[side as usize].dead_end,
+                rim: draft.sides[side as usize].rim,
             });
             let number = (draft.sides.len() - 1) as u32;
             for k in 0..count {

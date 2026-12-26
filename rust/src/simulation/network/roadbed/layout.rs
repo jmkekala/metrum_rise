@@ -442,6 +442,31 @@ impl CircleRim {
         })
     }
 
+    // The distance of `boundary` from the rim on the left and the right side, `core` the sector's
+    // carriageway edge.
+    fn beyond(core: &SectorBoundary, boundary: &SectorBoundary) -> [f64; 2] {
+        [
+            boundary.from_offset_m - core.from_offset_m,
+            core.to_offset_m - boundary.to_offset_m,
+        ]
+    }
+
+    /// Where `boundary` of the circle's sector leaves the left fillet for the circle, and the
+    /// circle for the right fillet: on the rays from `node` through the fillets' centres. Both
+    /// are samples of the boundary, bit for bit. `core` is the sector's carriageway edge, its
+    /// first boundary. `O(1)`.
+    pub fn touches(
+        &self,
+        node: RoadVec2,
+        core: &SectorBoundary,
+        boundary: &SectorBoundary,
+    ) -> [RoadVec2; 2] {
+        let beyond = Self::beyond(core, boundary);
+        [0, 1].map(|side| {
+            node + (self.fillets[side] - node).normalize() * (self.radius_m + beyond[side])
+        })
+    }
+
     // Samples the sector's boundaries: fillet, circle to its apex behind the node, circle on, and
     // fillet, each with one segment count over the boundaries, so the strips between them stay
     // quads. The apex lies on the arm's axis, exactly on an axis-aligned one, as a cap's does.
@@ -452,21 +477,17 @@ impl CircleRim {
         boundaries: &mut [SectorBoundary],
         samples: &mut Vec<RoadVec2>,
     ) {
-        let edge = &boundaries[0];
-        let (left_m, right_m) = (edge.from_offset_m, edge.to_offset_m);
+        let core = boundaries[0].clone();
         let [left, right] = self.fillets;
         let curves = |boundary: &SectorBoundary| {
-            // The boundary's distance from the rim, on either side.
-            let beyond = [boundary.from_offset_m - left_m, right_m - boundary.to_offset_m];
-            let touch = |fillet: RoadVec2, beyond_m: f64| {
-                node + (fillet - node).normalize() * (self.radius_m + beyond_m)
-            };
+            let beyond = Self::beyond(&core, boundary);
+            let touches = self.touches(node, &core, boundary);
             let points = [
                 arm.offset_point(boundary.from_station_m, boundary.from_offset_m),
-                touch(left, beyond[0]),
+                touches[0],
                 node + arm.knots[0].lateral.perp()
                     * (self.radius_m + 0.5 * (beyond[0] + beyond[1])),
-                touch(right, beyond[1]),
+                touches[1],
                 arm.offset_point(boundary.to_station_m, boundary.to_offset_m),
             ];
             let centres = [left, node, node, right];

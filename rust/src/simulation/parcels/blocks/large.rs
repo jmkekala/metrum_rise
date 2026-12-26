@@ -1681,6 +1681,11 @@ impl Part {
 
         let mut rings: Vec<LandRing> = Vec::with_capacity(self.rings.len());
         let mut ends: Vec<[SideEnd; 2]> = Vec::new();
+        // per side, the centre of the turning circle whose rim it is
+        let mut rims: Vec<Option<Point>> = Vec::new();
+        let rim_of = |(s, edge): (u32, u32)| {
+            read.stretches[s as usize].edges[edge as usize].sections[0].centre()
+        };
         for ring in &self.rings {
             let n = ring.points.len();
             let kinds: Vec<EdgeKind> = (0..n).map(|e| ring.kind(e, read)).collect();
@@ -1706,6 +1711,7 @@ impl Part {
                     edge_side.fill(ends.len() as u32);
                     let node = read.stretches[s as usize].smallest_node;
                     ends.push([SideEnd::Node(node_key(node, Role::Closed, 0)); 2]);
+                    rims.push(None);
                 }
                 rings.push(LandRing {
                     points: ring.points.clone(),
@@ -1720,7 +1726,8 @@ impl Part {
                 while end < start + n && same(end - 1, end) {
                     end += 1;
                 }
-                if on(first).is_some() {
+                if let Some(edge) = on(first) {
+                    rims.push(rim_of(edge));
                     for e in first..end {
                         edge_side[e % n] = ends.len() as u32;
                     }
@@ -1759,10 +1766,12 @@ impl Part {
         };
         let sides: Vec<StreetSide> = ends
             .iter()
-            .map(|&[start, end]| StreetSide {
+            .zip(rims)
+            .map(|(&[start, end], rim)| StreetSide {
                 start_key: key(start),
                 end_key: key(end),
                 dead_end: false,
+                rim,
             })
             .collect();
         let mut end_keys: Vec<u64> = sides
@@ -1802,7 +1811,13 @@ impl Part {
         } else {
             (s.points[edge], s.run_starts_at(edge))
         };
-        let role = if starts { Role::Start } else { Role::End };
+        // a turning circle's rim has the cap's roles, as the road's two sides end at its node too
+        let role = match (starts, s.edges[edge].sections[0].rim.is_some()) {
+            (true, false) => Role::Start,
+            (false, false) => Role::End,
+            (true, true) => Role::CapStart,
+            (false, true) => Role::CapEnd,
+        };
         if p == vertex && run_ends {
             let (node, pass) = s.end_of_run(edge, !starts);
             return Ok(SideEnd::Node(node_key(node, role, visit(passes, pass))));

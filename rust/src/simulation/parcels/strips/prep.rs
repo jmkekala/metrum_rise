@@ -37,6 +37,8 @@ pub(super) struct Side {
     pub closed: bool,
     /// The side goes round the end of a dead-end road.
     pub dead: bool,
+    /// The side is a turning circle's rim.
+    pub rim: bool,
 }
 
 /// The curb interval of one built parcel on one side: where it starts and ends as lengths
@@ -243,6 +245,7 @@ impl<'a> Prep<'a> {
                     end_key: s.end_key,
                     closed: s.closed,
                     dead: s.dead_end,
+                    rim: s.rim.is_some(),
                 }
             })
             .collect();
@@ -626,6 +629,7 @@ mod tests {
                 start_key: 0xA11CE,
                 end_key: 0xB0B,
                 dead_end: false,
+                rim: None,
             }],
             outline,
             built: Vec::new(),

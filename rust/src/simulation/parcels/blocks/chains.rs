@@ -49,6 +49,11 @@ pub(super) struct Section {
     /// A sector's samples on the outside of an outer street corner (section 3.9, round P80):
     /// the block marks the first and the last of its outline's vertices among them.
     pub(super) corner: bool,
+    /// Round a turning circle whose rim is a street side (section 3.9, `ROAD-149`): the disc's
+    /// centre on the world lattice. A street edge is the rim, a curb return one of the two
+    /// fillets beside it. In 32 bits (a world is far under 2,000 km), as every curb edge holds
+    /// two sections by value.
+    pub(super) rim: Option<[i32; 2]>,
     /// The piece the chain belongs to.
     pub(super) owner: PieceId,
     /// The node at the section's start and at its end, in the chain's direction.
@@ -305,6 +310,7 @@ fn span_chains(
             },
             cap: false,
             corner: false,
+            rim: None,
             owner,
             nodes: [ends[from], ends[to]],
             passes: [pass(from, false), pass(to, true)],
@@ -326,6 +332,7 @@ fn span_chains(
             kind: EdgeKind::Land,
             cap: false,
             corner: false,
+            rim: None,
             owner,
             nodes: [node; 2],
             passes: [Pass { node, rank: 0 }; 2],
@@ -344,6 +351,15 @@ const FROM_RUN: u32 = 0;
 const SECTOR: u32 = 1;
 const TO_RUN: u32 = 2;
 const FOOTPATH: u32 = 3;
+// The rim of a turning circle that is a street side, between the sector's samples on its fillets.
+const RIM: u32 = 4;
+
+impl Section {
+    /// The disc's centre of the turning circle the section runs round, on the world lattice.
+    pub(super) fn centre(&self) -> Option<Point> {
+        self.rim.map(|c| c.map(i64::from))
+    }
+}
 
 // The kinds of one sector's parts: its from-arm's left run, its samples, its to-arm's right
 // run; whether the samples are a cap (section 3.8, "Kind of each part of a chain"); and whether
@@ -375,13 +391,17 @@ fn sector_kinds(
     };
     let (samples, cap) = match layout.kind {
         // A cap is a dead-end side when both sides of its road are streets and the node is no
-        // border connection. A footpath attached in the cap parts it; such a cap is land, and so
-        // is a turning circle's rim (`ROAD-149`): no lot fronts it, and each side of the road
-        // ends at the mouth.
+        // border connection. A footpath attached in the cap parts it; such a cap is land. On the
+        // same conditions a turning circle's rim is a street side of its own (`ROAD-149`): the
+        // samples on its two fillets are curb returns, as a block's corner at a junction has,
+        // and `node_chains` gives those between them the rim's section.
         NodeKind::Terminal => {
             let border = graph.node(node).node_type == NodeType::Border;
-            let plain = !border && attached == 0 && s.circle.is_none();
-            (run(from && to && plain), true)
+            let fronts = from && to && !border && attached == 0;
+            match s.circle {
+                Some(_) if fronts => (EdgeKind::CurbReturn, false),
+                _ => (run(fronts && s.circle.is_none()), true),
+            }
         }
         // two road arms: the side runs on through the bend when both are streets, unless the
         // road turns tightly towards this sector, which is then a street corner (round B)
@@ -502,7 +522,8 @@ fn node_chains(
     // at the length they can reach
     let (outer, runs) = (mesh.outer_chains().len(), mesh.wall_runs().len());
     out.chains = Vec::with_capacity(outer + runs);
-    out.sections = Vec::with_capacity(4 * outer + runs);
+    let circles = layout.sectors.iter().filter(|s| s.circle.is_some()).count();
+    out.sections = Vec::with_capacity(4 * outer + runs + circles);
     let arms = layout.arms.len();
     // passes are ranked from the arm with the smallest edge id
     let first_arm = (0..arms)
@@ -530,6 +551,16 @@ fn node_chains(
         );
         samples.sort_unstable();
         let is_sample = |p: &[u64; 2]| samples.binary_search(p).is_ok();
+        // A turning circle whose rim is a street side: its centre, and the samples at which the
+        // curb leaves the one fillet for the rim and the rim for the other fillet, both on the
+        // rays from the node through the fillets' centres.
+        let round = s.circle.filter(|_| kinds[1] == EdgeKind::CurbReturn).map(|circle| {
+            let core = &layout.boundaries[s.boundaries.start];
+            let touch = circle.touches(layout.node, core, outer).map(|p| bits(p.x, p.y));
+            let centre = [layout.node.x, layout.node.y].map(|m| lattice(m) as i32);
+            (centre, touch)
+        });
+        let rim = round.map(|(centre, _)| centre);
         // sector `i` ends at arm `i + 1`: the sector before the first arm ranks 0
         let sector_rank = ((sector + 1 + arms - first_arm) % arms.max(1)) as u32;
         // whether the walk along the sector's outer path has passed its samples
@@ -547,14 +578,15 @@ fn node_chains(
                 node,
                 rank: (sector_rank << 8) | part as u32,
             };
-            for (offset, kind) in [kinds[0], kinds[1], kinds[2], EdgeKind::Land]
-                .into_iter()
-                .enumerate()
+            let parts = [kinds[0], kinds[1], kinds[2], EdgeKind::Land];
+            for (offset, kind) in (0u32..)
+                .zip(parts.into_iter().chain(rim.map(|_| EdgeKind::Street)))
             {
                 out.sections.push(Section {
                     kind,
-                    cap: cap && offset as u32 == SECTOR,
-                    corner: corner && offset as u32 == SECTOR,
+                    cap: cap && offset == SECTOR,
+                    corner: corner && offset == SECTOR,
+                    rim: rim.filter(|_| offset == SECTOR || offset == RIM),
                     owner,
                     nodes: [node; 2],
                     passes: [pass; 2],
@@ -586,14 +618,22 @@ fn node_chains(
                 }
             }
             let mut sections = Vec::with_capacity(last);
+            // how many of the rim's two ends the walk has passed: one, and it is on the rim
+            let mut passed = 0;
             for edge in 0..last {
                 let offset = if edge < head || edge >= tail {
                     FOOTPATH
                 } else {
                     let (a, b) = (is_sample(&raw[edge]), is_sample(&raw[edge + 1]));
                     after |= a;
+                    if let Some((_, touch)) = round
+                        && passed < 2
+                        && raw[edge] == touch[passed]
+                    {
+                        passed += 1;
+                    }
                     if a && b {
-                        SECTOR
+                        if passed == 1 { RIM } else { SECTOR }
                     } else if after {
                         TO_RUN
                     } else {
@@ -602,6 +642,8 @@ fn node_chains(
                 };
                 sections.push(base + offset);
             }
+            // a circle whose rim does not begin and end on its own samples is not explained
+            bad |= round.is_some() && passed != 2;
             out.chains.push(chain_of(owner, raw, points, sections));
         }
     }
@@ -648,6 +690,7 @@ fn push_land_chain(
         kind: EdgeKind::Land,
         cap: false,
         corner: false,
+        rim: None,
         owner,
         nodes: [node; 2],
         passes: [NO_PASS; 2],

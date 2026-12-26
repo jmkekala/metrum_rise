@@ -722,7 +722,11 @@ pub(super) fn cut_rows(v: &Prep, unzoned: &[bool], st: &mut StripsStats) -> Vec<
     }
     let (pts, kind, side_of) = (v.pts, v.kinds, &v.side_of);
     let dirs: Vec<Point> = (0..n).map(|j| sub(pts[(j + 1) % n], pts[j])).collect();
-    let street = |j: usize| kind[j] == EdgeKind::Street;
+    // a turning circle's rim (`ROAD-149`) gets no pieces: its edges stand still as unzoned curb
+    // does, and its two fillets are open run's corners whatever they turn, so the street's last
+    // parcel on either side takes the fillet's pocket
+    let rim = |j: usize| side_of[j] != NONE && v.sides[side_of[j]].rim;
+    let street = |j: usize| kind[j] == EdgeKind::Street && !rim(j);
     let curb_return = |j: usize| kind[j] == EdgeKind::CurbReturn;
 
     // Steps 2 and 3: the skeleton, grown once more if a shallow stretch gave up.
@@ -772,9 +776,11 @@ pub(super) fn cut_rows(v: &Prep, unzoned: &[bool], st: &mut StripsStats) -> Vec<
             // unzoned curb by the rule as it stands. Closed: that rule puts the wall at the
             // street edge's own end, square to it.
             let beyond = if live[pe] { ne } else { pe };
-            let own = if live[pe] != live[ne] && unzoned_curb(unzoned, kind, beyond) {
+            let own = if live[pe] != live[ne]
+                && (unzoned_curb(unzoned, kind, beyond) || rim(beyond))
+            {
                 let (c, d) = (cross(dirs[pe], dirs[ne]), dot(dirs[pe], dirs[ne]));
-                if c > 0 && (d <= 0 || c > d) {
+                if c > 0 && (d <= 0 || c > d || rim(beyond)) {
                     slides.resize(n, false);
                     for i in 0..len {
                         slides[(j + i) % n] = true;
@@ -1087,7 +1093,7 @@ pub(super) fn cut_rows(v: &Prep, unzoned: &[bool], st: &mut StripsStats) -> Vec<
     for si in 0..ns {
         let sd = &v.sides[si];
         let (cs, ce) = (lo[si], hi[si]);
-        if cs >= ce {
+        if cs >= ce || sd.rim {
             continue;
         }
         let mut holes: Vec<Stretch> = Vec::new();

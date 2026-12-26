@@ -1254,6 +1254,37 @@ Block keys of two closed blocks are equal only when both have exactly the same c
 blocks between three roads that join the same two junctions). The split needs no uniqueness;
 whoever needs it (growth's parcel ids, `PARCEL-08`) adds a world position.
 
+**A turning circle's rim** (`ROAD-149`, round CL1). A circle's sector is read as three parts where
+a plain cap would be a street side (both sides of the road are streets, no border node, no footpath
+in the sector); otherwise it is land, as before.
+
+- The samples on the two fillets are curb returns; those between them are street edges of one side,
+  the **rim**. It begins and ends on the rays from the node through the fillets' centres
+  (`CircleRim::touches`, the same bits as the samples; a circle without both samples is a defect of
+  the chain). `O(1)` more a sector, one comparison more a sample.
+- The side carries the disc's centre (`StreetSide::rim`), takes the cap's two roles as its keys
+  and is no dead end. The block's other keys are those of the plain road end.
+- Strips: a rim gets no pieces, and its fillets are open corners whatever they turn, so the
+  street's last lot on either side takes the fillet's pocket. Box split: a rim is unzoned curb.
+  A rim is no frontage (`frontage_flags`). Each is `O(1)` an edge or side.
+- On open land a side runs over a fillet into the rim and out again, and breaks at both; a drag
+  passes the fillets in the same way (`paint/run.rs`, `O(returns)`).
+
+Measured on a 1+1 street, with the lots of houses a later round could stand on the rim (at least
+18 m wide at the building line, cut 28 m from the rim); gravel at 30 m gives the same figures.
+
+| Circle | Rim | Lots | Front | Width | Area cut at 28 m |
+|---:|---:|---:|---:|---:|---:|
+| 18 m | 281.4°, 51.6 m | 3 | 17.2 m | 22.4 m | 1,494 m² |
+| 24 m | 286.9°, 67.6 m | 4 | 16.9 m | 19.5 m | 1,131 m² |
+| 29 m | 289.5°, 80.9 m | 4 | 20.2 m | 23.4 m | 1,255 m² |
+| 30 m | 263.8°, 76.0 m | 4 | 19.0 m | 21.4 m | 1,128 m² |
+| 36 m | 271.5°, 92.4 m | 5 | 18.5 m | 20.0 m | 977 m² |
+
+Tests: `blocks/tests/circles.rs`. **Open:** on open land at 24 m the zoned land's vertex at the rim's
+start lies 1 mm off the curb's, so that end is named by its place instead of its node (pinned
+there); to be solved before a lot stands on the rim.
+
 **Worked examples.** Node ids in brackets.
 
 1. *A block of four streets* with corners at nodes [10] (0, 0), [11] (120, 0), [14] (120, 80)

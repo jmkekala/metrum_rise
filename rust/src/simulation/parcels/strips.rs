@@ -238,6 +238,7 @@ fn recut_large(
                     start_key: 0,
                     end_key: 0,
                     dead_end: false,
+                    rim: None,
                 };
                 runs as usize
             ],
@@ -315,6 +316,7 @@ fn region_block(block: &Block, ring: &Ring, holes: &[Ring]) -> Option<Block> {
                 start_key: 0,
                 end_key: 0,
                 dead_end: block.sides()[src as usize].dead_end,
+                rim: block.sides()[src as usize].rim,
             });
         }
         edge_side[i] = sides.len() as u32 - 1;
@@ -418,7 +420,7 @@ fn one_piece_parcel<'a>(
             .sum()
     };
     let side = (sub.sides().iter())
-        .filter(|sd| !sd.closed && !sd.dead_end)
+        .filter(|sd| !sd.closed && !sd.dead_end && sd.rim.is_none())
         .max_by(|a, b| (length(a), b.start_key).cmp(&(length(b), a.start_key)))?;
     let len = length(side);
     if len < profile.rect_width {

@@ -27,7 +27,7 @@ use crate::simulation::network::turning_circles::{
 use crate::simulation::parcels::frontage::LineValue;
 use crate::simulation::parcels::geom::twice_area;
 use crate::simulation::parcels::land_use::LandUse;
-use crate::simulation::parcels::types::EdgeKind;
+use crate::simulation::parcels::types::{Block, EdgeKind};
 use crate::simulation::water::WaterSystem;
 
 // The state a refused edit and an undone one leave as it was: the graph, the pieces with their
@@ -582,8 +582,9 @@ fn an_edit_that_ends_a_circle_clears_it_and_undo_brings_it_back() {
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
-// A side street with a circle inside a closed block: the block's edge round the disc is land, not
-// street, so the zoned block has no lot fronting it, and none grown past the plain end's largest.
+// A side street with a circle inside a closed block: the block's edge round the disc is a street
+// side of its own between two curb returns, on which no lot stands yet, and none is grown past
+// the plain end's largest.
 #[test]
 fn no_lot_fronts_a_circles_rim() {
     let mut core = test_core();
@@ -632,7 +633,21 @@ fn no_lot_fronts_a_circles_rim() {
         let outer_m = outer_radius_m(core.region_graph.edge(side), 0.5 * diameter_m);
         let rim = kinds(&core, core.region_graph.node(node).pos, outer_m + 0.05);
         assert!(rim.len() > 20, "{} edges round the disc", rim.len());
-        assert!(rim.iter().all(|&kind| kind == EdgeKind::Land), "{rim:?}");
+        // the rim's street edges between the two fillets' returns, no land among them
+        assert!(rim.iter().filter(|&&kind| kind == EdgeKind::Street).count() > 20, "{rim:?}");
+        assert!(rim.iter().all(|&kind| kind != EdgeKind::Land), "{rim:?}");
+        let (_, block) = core.parcels.block_at([30_000, 40_000]).expect("the closed block");
+        let normal = Block::new(&block.input).expect("a normal form");
+        let on_rim: Vec<_> = (0..normal.outline().len())
+            .filter(|&edge| normal.on_rim(edge))
+            .map(|edge| normal.edge(edge).0)
+            .collect();
+        assert!(on_rim.len() > 20, "{} edges of the rim's side", on_rim.len());
+        for (_, held) in core.parcels.painted_blocks() {
+            for parcel in held.free_parcels() {
+                assert!(!on_rim.contains(&parcel.anchor), "a lot stands on the rim");
+            }
+        }
         assert_references_consistent_on_parcels(&mut core, "the rim");
         sound(&mut core, "the rim");
         assert!(core.undo_action_internal());

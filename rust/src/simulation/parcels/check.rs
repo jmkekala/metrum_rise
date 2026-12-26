@@ -57,23 +57,28 @@ impl Violations {
 /// `flags` is cleared and refilled, so a caller can keep one buffer. `O(n s)` for `n` polygon
 /// vertices and `s` street edges; a street edge whose box is more than 2 mm from the polygon's
 /// box is passed over after `O(1)`.
+///
+/// A turning circle's rim ([`Block::on_rim`]) is no frontage while no parcel stands on it
+/// (`ROAD-149`, round CL1): a street's last parcel that runs along it is judged by its street.
 pub fn frontage_flags(block: &Block, polygon: &[Point], flags: &mut Vec<bool>) {
-    edge_flags(block, polygon, |kind| kind == EdgeKind::Street, flags);
+    let street = |e: usize| block.edge_kinds()[e] == EdgeKind::Street && !block.on_rim(e);
+    edge_flags(block, polygon, street, flags);
 }
 
 /// [`frontage_flags`] against the block's street edges and its curb returns: the edges of a
 /// polygon that lie on the road's edge, where a generated plot's border row stands 750 mm in
 /// (`docs/parcels.md` section 21.3, step 8, round P13d). The same bounds.
 pub fn road_edge_flags(block: &Block, polygon: &[Point], flags: &mut Vec<bool>) {
-    edge_flags(block, polygon, |kind| kind != EdgeKind::Land, flags);
+    let road = |e: usize| block.edge_kinds()[e] != EdgeKind::Land;
+    edge_flags(block, polygon, road, flags);
 }
 
-// The edges of `polygon` on an outline edge of a kind `of_kind` takes, by the test of
+// The edges of `polygon` on an outline edge that `takes` takes, by the test of
 // `frontage_flags`.
 fn edge_flags(
     block: &Block,
     polygon: &[Point],
-    of_kind: impl Fn(EdgeKind) -> bool,
+    takes: impl Fn(usize) -> bool,
     flags: &mut Vec<bool>,
 ) {
     let m = polygon.len();
@@ -87,10 +92,9 @@ fn edge_flags(
         }
     }
     let outline = block.outline();
-    let kinds = block.edge_kinds();
     let n = outline.len();
     for e in 0..n {
-        if !of_kind(kinds[e]) {
+        if !takes(e) {
             continue;
         }
         let (u, w) = (outline[e], outline[(e + 1) % n]);

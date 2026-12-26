@@ -12907,8 +12907,9 @@ and never by the game. Without one a road ends in its plain cap.
 - **Strokes at a disc.** An end on the disc or on the stem inside the mouth joins the node (the circle
   goes). A stroke that covers part of a disc it does not join is refused (`roads_overlap`); it is
   not stretched to meet the node. A walkway has no lead-in: it joins only when drawn to the middle.
-- **Rim.** The disc's side is land, not street, for the block maker (`sector_kinds`): no lot fronts
-  it, and each side of the road ends at the mouth. The load reads which side of the curb a built lot
+- **Rim.** Where both sides of the road are streets, the disc's side is a street side of its own for
+  the block maker, between two curb returns on the fillets ([`parcels.md`](parcels.md#39-street-sides-dead-ends-and-keys),
+  "A turning circle's rim"); no lot stands on it yet. Else it is land. The load reads which side of the curb a built lot
   lies on at the curb's corners too (`BlockStore::open_land_at`): before, a lot whose rear corners lay
   nearest such corners, behind a plain road end as well, made its save refuse to load.
 - **Gravel** needs no code of its own: the level section, its one surface and its walkers' height
