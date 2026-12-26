@@ -294,7 +294,7 @@ impl VehicleCatalogue {
         catalogue
     }
 
-    // Each leader's `towed` asset ids, of its own pack, as model indices. O(models + towed log models).
+    // Each leader's `towed` asset ids, of its own pack, as model indices. O(models x towed), once a load.
     fn resolve_towed(&mut self) {
         for index in 0..self.models.len() {
             let model = &self.models[index];
@@ -303,7 +303,7 @@ impl VehicleCatalogue {
             };
             let find = |asset: &String| {
                 let id = format!("{pack}:{asset}");
-                self.models.binary_search_by(|m| m.id.cmp(&id)).ok().map(|found| found as u8)
+                self.models.iter().position(|m| m.id == id).map(|found| found as u8)
             };
             let towed: Option<Vec<u8>> = model.data.towed.iter().map(find).collect();
             self.models[index].towed = towed.unwrap_or_default();
