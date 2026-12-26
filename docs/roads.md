@@ -12901,7 +12901,10 @@ and never by the game. Without one a road ends in its plain cap.
   lies on at the curb's corners too (`BlockStore::open_land_at`): before, a lot whose rear corners lay
   nearest such corners, behind a plain road end as well, made its save refuse to load.
 - **Gravel** needs no code of its own: the level section, its one surface and its walkers' height
-  hold on the disc, so a circle on a gravel road loads. How it looks is not judged yet (CD4).
+  hold on the disc, so a circle on a gravel road loads. Checked in round CD4: no face, no
+  wheel tracks on the disc, the gravel thins by the distance from the rim's outer edge as beside a road,
+  and a truck's wheels stand on it all the way round (0 mm off on flat ground). A truck and trailer
+  staged to a farm on the far side of the last stretch goes round and stops at the farm's kerb.
 - **Save** (format 149): the sparse table `turning_circles(node_id, radius_m)`. A load refuses a
   circle that `validate_turning_circle` refuses, by key: `turning_circle_needs_road_end` (not the
   end of exactly one road, or a border connection), `_footpath`, `_needs_ground` (a bridge or

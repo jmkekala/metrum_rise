@@ -32,6 +32,10 @@
 ##
 ## A view's `roundabout` (`ROAD-149`), `[X, Z]`, holds the Roundabout tool over that ground point:
 ## its outline, node markers and label, nothing placed.
+##
+## A view's `play` (`ROAD-149`), seconds, runs the simulation on at the game's normal speed before
+## the shot and stops it again, after the views before it: a drawn trailer's angle comes from
+## the way it was drawn along, which no save holds.
 extends SceneTree
 
 const HudIcons = preload("res://scripts/ui/hud_icons.gd")
@@ -92,6 +96,8 @@ func _shoot(shot: Dictionary) -> void:
 		_scene.get_node("SceneLighting").pin_hour_of_day(float(hour))
 		for view: Dictionary in shot.get("views", []):
 			_aim(view)
+			if view.has("play"):
+				await _play(float(view["play"]))
 			var variants: Array = [true]
 			if walls == "both" and _wall_material() != null:
 				variants = [true, false]
@@ -172,6 +178,15 @@ func _load(save: String) -> bool:
 	for frame in int(_job.get("load_frames", 120)):
 		await process_frame
 	return true
+
+# The simulation at normal speed for `seconds` of frame time.
+func _play(seconds: float) -> void:
+	_sim.set_simulation_speed(1.0)
+	var played := 0.0
+	while played < seconds:
+		await process_frame
+		played += root.get_process_delta_time()
+	_sim.set_simulation_speed(0.0)
 
 func _aim(view: Dictionary) -> void:
 	if str(view["name"]) == "saved" and not view.has("eye"):
