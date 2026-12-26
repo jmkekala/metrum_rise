@@ -46,7 +46,7 @@ mod tests {
     use crate::config::{CAR_JUNCTION_SPEED_MS, IDM_B};
     use crate::simulation::economy::agents::data::MovementClaimMode;
     use crate::simulation::network::TransitNetwork;
-    use crate::simulation::network::lanes::{Lane, LaneType};
+    use crate::simulation::network::lanes::{Lane, LaneSystem, LaneType};
     use godot::prelude::Vector3;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -93,9 +93,10 @@ mod tests {
             ..Default::default()
         };
 
-        assert_eq!(connector_turn_speed(&straight), CAR_JUNCTION_SPEED_MS);
-        assert!(connector_turn_speed(&tight_turn) < CAR_JUNCTION_SPEED_MS);
-        assert!(junction_entry_speed(50.0, &tight_turn) < CAR_JUNCTION_SPEED_MS);
+        let lanes = LaneSystem::default();
+        assert_eq!(connector_turn_speed(&straight, &lanes), CAR_JUNCTION_SPEED_MS);
+        assert!(connector_turn_speed(&tight_turn, &lanes) < CAR_JUNCTION_SPEED_MS);
+        assert!(junction_entry_speed(50.0, &tight_turn, &lanes) < CAR_JUNCTION_SPEED_MS);
     }
 
     #[test]

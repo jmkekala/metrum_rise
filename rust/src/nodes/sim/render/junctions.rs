@@ -129,7 +129,7 @@ pub(crate) fn build_junction_lines(
         let whitelisted = node_whitelists_vehicle_turns(graph, node_id as usize);
         for &lane_id in &connectors {
             let lane = &lanes.lanes[lane_id];
-            let color = connector_color(&mut out, agents, view, lane_id, lane, whitelisted);
+            let color = connector_color(&mut out, lanes, agents, view, lane_id, whitelisted);
             append_lane(&mut out, lane, color);
             out.connectors += 1;
         }
@@ -204,7 +204,7 @@ pub(crate) fn describe_connectors(
             lane_label(from),
             lane_label(to),
             lane.length,
-            connector_turn_speed(lane)
+            connector_turn_speed(lane, lanes)
         ));
     }
     lines
@@ -276,16 +276,17 @@ fn is_direct_pass_through(graph: &RegionGraph, lanes: &LaneSystem, node_id: u32)
 
 fn connector_color(
     out: &mut JunctionLines,
+    lanes: &LaneSystem,
     agents: &AgentSystem,
     view: JunctionView,
     lane_id: usize,
-    lane: &Lane,
     whitelisted: bool,
 ) -> Color {
+    let lane = &lanes.lanes[lane_id];
     match view {
         JunctionView::Arcs | JunctionView::Lanes if whitelisted => WHITELIST_COLOR,
         JunctionView::Arcs | JunctionView::Lanes => OPEN_COLOR,
-        JunctionView::Speed => speed_color(connector_turn_speed(lane)),
+        JunctionView::Speed => speed_color(connector_turn_speed(lane, lanes)),
         JunctionView::Occupancy => {
             let bucket = agents
                 .lane_buckets

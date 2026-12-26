@@ -26,7 +26,7 @@ use godot::prelude::Vector3;
 /// the vehicle envelope ([`roadbed::VEHICLE_CLEARANCE_M`]) clear under the bridge's slab, and the
 /// slab's depth ([`BRIDGE_DECK_DEPTH_M`]), deck to deck (4.85 m). The mirror of
 /// `ROAD_OVER_TUNNEL_M`: under a tunnel's ceiling the lining keeps the same envelope clear.
-pub(super) const ROAD_UNDER_BRIDGE_M: f32 =
+pub(crate) const ROAD_UNDER_BRIDGE_M: f32 =
     (roadbed::VEHICLE_CLEARANCE_M + BRIDGE_DECK_DEPTH_M) as f32;
 /// A road and a bridge, or two bridges, whose decks stand less than [`ROAD_UNDER_BRIDGE_M`] apart
 /// where one passes over the other ([`deck_to_deck_m`]).

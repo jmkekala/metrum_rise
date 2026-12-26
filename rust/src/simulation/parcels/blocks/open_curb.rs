@@ -168,16 +168,22 @@ impl BlockStore {
     }
 
     /// Whether point `q` (world millimetres) lies on open land by the curb within `reach` of it:
-    /// `Some(true)` when the curb edge nearest it (exact squared distances, every edge of the
-    /// cells the box of `q` grown by `reach` touches) is nearest at a point inside the edge and
-    /// `q` lies strictly on its land side (the curb runs with the road on its left); `Some(false)`
-    /// when that point is inside the edge and `q` is on the road's side or on the edge; `None`
-    /// when no edge lies within `reach` or the nearest point is an edge's end (the side is not
-    /// read there). What a load asks of a saved built parcel on open land (section 20.32, round
+    /// `Some(true)` when `q` lies strictly on the land side of the curb's point nearest it (exact
+    /// squared distances, every edge of the cells the box of `q` grown by `reach` touches; the
+    /// curb runs with the road on its left), `Some(false)` when it is on the road's side or on
+    /// the curb. Where that point is a corner between two edges, `q` is on the outside of the
+    /// turn: the land's when the curb turns left there, round a road's end or a turning circle's
+    /// rim (`ROAD-149`). `None` when no edge lies within `reach` or the nearest corner has one
+    /// edge. What a load asks of a saved built parcel on open land (section 20.32, round
     /// U4). `O(c + E)` for the `c` cells and their `E` curb edges; no allocation.
     pub fn open_land_at(&self, q: Point, reach: i64) -> Option<bool> {
         let area = [q[0] - reach, q[1] - reach, q[0] + reach, q[1] + reach];
-        let mut best: Option<((i128, i128), Option<bool>)> = None;
+        // The nearest place's side inside an edge, or at a corner the edges into and out of it.
+        enum Near {
+            Side(bool),
+            Corner(Point, [Option<Point>; 2]),
+        }
+        let mut best: Option<((i128, i128), Near)> = None;
         for cell in cells_of(self.frame(), area, 0) {
             let Some(curb) = self.held_curb(cell) else {
                 continue;
@@ -187,26 +193,49 @@ impl BlockStore {
                     let (a, b) = (st.points[e], st.end(e));
                     let d = sub(b, a);
                     let (l2, t) = (len2(d), dot(sub(q, a), d));
-                    let (dist, side) = if t <= 0 || t >= l2 {
-                        (dist2(a, b, q), None)
+                    let (dist, near) = if t <= 0 {
+                        (dist2(a, b, q), Near::Corner(a, [None, Some(d)]))
+                    } else if t >= l2 {
+                        (dist2(a, b, q), Near::Corner(b, [Some(d), None]))
                     } else {
                         let c = cross(d, sub(q, a));
-                        ((c * c, l2), Some(c < 0))
+                        ((c * c, l2), Near::Side(c < 0))
                     };
-                    if best.is_none_or(|(b, _)| {
-                        cmp_products(dist.0, b.1, b.0, dist.1) == Ordering::Less
-                    }) {
-                        best = Some((dist, side));
+                    match &mut best {
+                        Some((least, held)) => {
+                            match cmp_products(dist.0, least.1, least.0, dist.1) {
+                                Ordering::Less => best = Some((dist, near)),
+                                // the corner's other edge
+                                Ordering::Equal => {
+                                    if let (Near::Corner(at, runs), Near::Corner(p, [into, out])) =
+                                        (held, near)
+                                        && *at == p
+                                    {
+                                        *runs = [runs[0].or(into), runs[1].or(out)];
+                                    }
+                                }
+                                Ordering::Greater => {}
+                            }
+                        }
+                        None => best = Some((dist, near)),
                     }
                 }
             }
         }
-        let (dist, side) = best?;
+        let (dist, near) = best?;
         let r = i128::from(reach) * i128::from(reach);
         if cmp_products(dist.0, 1, r, dist.1) == Ordering::Greater {
             return None;
         }
-        side
+        match near {
+            Near::Side(land) => Some(land),
+            Near::Corner(p, [Some(into), Some(out)]) if dist.0 > 0 => {
+                let turn = cross(into, out);
+                // a straight run's knot has the side of its edges
+                Some(turn > 0 || (turn == 0 && cross(into, sub(q, p)) < 0))
+            }
+            Near::Corner(..) => None,
+        }
     }
 
     /// Puts into `out` (cleared first) every street edge of open land's curb whose box meets

@@ -78,6 +78,7 @@ impl Fixture {
                 max_station_m: REACH_M,
                 crossable: true,
                 attached: false,
+                turning_circle_m: None,
             })
             .collect()
     }

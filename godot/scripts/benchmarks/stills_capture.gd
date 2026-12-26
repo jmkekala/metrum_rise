@@ -29,6 +29,13 @@
 ## shot: `{"building": [X, Z]}` the inspector of the building at that ground point, as a click there
 ## opens it, `{"economy": "Population"}` the Economy Overview on that page. The city's
 ## warnings about its dead show with it.
+##
+## A view's `roundabout` (`ROAD-149`), `[X, Z]`, holds the Roundabout tool over that ground point:
+## its outline, node markers and label, nothing placed.
+##
+## A view's `play` (`ROAD-149`), seconds, runs the simulation on at the game's normal speed before
+## the shot and stops it again, after the views before it: a drawn trailer's angle comes from
+## the way it was drawn along, which no save holds.
 extends SceneTree
 
 const HudIcons = preload("res://scripts/ui/hud_icons.gd")
@@ -89,6 +96,8 @@ func _shoot(shot: Dictionary) -> void:
 		_scene.get_node("SceneLighting").pin_hour_of_day(float(hour))
 		for view: Dictionary in shot.get("views", []):
 			_aim(view)
+			if view.has("play"):
+				await _play(float(view["play"]))
 			var variants: Array = [true]
 			if walls == "both" and _wall_material() != null:
 				variants = [true, false]
@@ -170,6 +179,15 @@ func _load(save: String) -> bool:
 		await process_frame
 	return true
 
+# The simulation at normal speed for `seconds` of frame time.
+func _play(seconds: float) -> void:
+	_sim.set_simulation_speed(1.0)
+	var played := 0.0
+	while played < seconds:
+		await process_frame
+		played += root.get_process_delta_time()
+	_sim.set_simulation_speed(0.0)
+
 func _aim(view: Dictionary) -> void:
 	if str(view["name"]) == "saved" and not view.has("eye"):
 		# The save's own view: the game camera as the load restored it.
@@ -228,6 +246,14 @@ func _show_parcels(on: bool) -> void:
 func _pose(view: Dictionary) -> Dictionary:
 	if view.has("window"):
 		return await _open_window(view["window"])
+	if view.has("roundabout"):
+		var at := Vector2(float(view["roundabout"][0]), float(view["roundabout"][1]))
+		var tool: Node3D = _scene.get_node("InputManager").roundabout_tool
+		tool.set_tool_active(true)
+		tool.set_scripted_pointer(true, Vector3(at.x, _sim.get_world_surface_height(at), at.y))
+		for frame in 3:
+			await process_frame
+		return {"label": tool._label.text, "valid": tool.is_valid}
 	var pointer: Dictionary = view.get("pointer", {})
 	var ui := bool(view.get("ui", false)) or view.has("tooltip")
 	if pointer.is_empty() and not ui:
@@ -330,6 +356,12 @@ func _unpose(view: Dictionary) -> void:
 			_economy.queue_free()
 			_economy = null
 		_show_notices(false)
+		await process_frame
+		return
+	if view.has("roundabout"):
+		var tool: Node3D = _scene.get_node("InputManager").roundabout_tool
+		tool.set_scripted_pointer(false)
+		tool.set_tool_active(false)
 		await process_frame
 		return
 	if not (view.has("pointer") or view.has("ui") or view.has("tooltip")) or _tool == null:

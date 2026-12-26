@@ -174,6 +174,7 @@ fn fixture(
             lane_connections: HashMap::new(),
             crosswalk_overrides: HashMap::new(),
             retired: false,
+            turning_circle: None,
         })
         .collect();
     let edges = links

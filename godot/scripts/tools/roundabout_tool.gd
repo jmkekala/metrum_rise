@@ -12,6 +12,9 @@
 ## show as markers, the ones a click could replace; Rust fills their MultiMesh in one call
 ## (`ROAD-112` R2-8). The hover's queries read the road tool's context, never waiting for the
 ## simulation (`CODE-25`); the click asks again.
+## At a road's end the same click builds a turning circle (`ROAD-149`): Rust names the site
+## (`turning_circle`), the outline is the disc's rim and the outer edge of the walk round it, the
+## words name no lanes, and its diameter is kept apart from the rings'.
 ## Rust methods called: get_roundabout_site(), preview_roundabout(), place_roundabout(),
 ## roundabout_node_markers(),
 ## get_road_tool_surface_generation(), try_get_parcel_draw_epochs(),
@@ -20,7 +23,8 @@ extends "res://scripts/tools/network_tool.gd"
 
 ## The tool was switched on or off, for the Roads menu.
 signal active_changed(enabled: bool)
-## The diameter or the range under the pointer changed, for the Diameter row.
+## The diameter or the range under the pointer changed, for the Diameter row; `lanes` is 0 for a
+## turning circle, which has none to show.
 signal size_changed(diameter_m: float, min_m: float, max_m: float, lanes: int)
 
 const RoadReasonText := preload("res://scripts/ui/road_reason_text.gd")
@@ -37,7 +41,8 @@ const OUTLINE_LIFT_M := 0.6
 # Half the length of an arm's cut mark.
 const CUT_MARK_HALF_M := 4.0
 
-# The diameter chosen per ring lanes; a site's range holds it without changing it.
+# The diameter chosen per ring lanes, and for turning circles under 0 once the player sets one
+# (until then a site's own `default_diameter_m`); a site's range holds it without changing it.
 var _diameters := {1: 36.0, 2: 50.0}
 var _site: Dictionary = {}
 var _preview: Dictionary = {}
@@ -72,16 +77,20 @@ func set_tool_active(enabled: bool) -> void:
 		_clear()
 	active_changed.emit(enabled)
 
-## The diameter the next ring takes at the site under the pointer.
+## The diameter the next ring or turning circle takes at the site under the pointer.
 func current_diameter() -> float:
-	var lanes := int(_site.get("lanes", 1))
-	var diameter := float(_diameters.get(lanes, _site.get("default_diameter_m", 36.0)))
+	var diameter := float(_diameters.get(_ring_lanes(), _site.get("default_diameter_m", 36.0)))
 	return clampf(diameter, float(_site.get("min_diameter_m", 0.0)), float(_site.get("max_diameter_m", diameter)))
 
-## Sets the ring's diameter at the current lanes (the Diameter row, the keys).
+## Sets the diameter for the kind of site under the pointer: a ring of its lanes, or a turning
+## circle (the Diameter row, the keys).
 func set_diameter(diameter_m: float) -> void:
-	_diameters[int(_site.get("lanes", 1))] = diameter_m
+	_diameters[_ring_lanes()] = diameter_m
 	_key = []
+
+# The lanes of the ring the site takes, 0 at a road's end, which takes a turning circle.
+func _ring_lanes() -> int:
+	return 0 if bool(_site.get("turning_circle", false)) else int(_site.get("lanes", 1))
 
 func _process(delta: float) -> void:
 	super._process(delta)
@@ -141,14 +150,18 @@ func _update_preview() -> void:
 	is_valid = bool(_preview.get("is_valid", false))
 	_show_outline()
 	_label.text = _text(diameter)
-	size_changed.emit(diameter, float(_site.min_diameter_m), float(_site.max_diameter_m), int(_site.lanes))
+	size_changed.emit(diameter, float(_site.min_diameter_m), float(_site.max_diameter_m), _ring_lanes())
 
 func _text(diameter: float) -> String:
-	var lanes := int(_site.get("lanes", 1))
-	var text := "Roundabout %.0f m, %d %s" % [diameter, lanes, "lane" if lanes == 1 else "lanes"]
+	var lanes := _ring_lanes()
+	var circle := lanes == 0
+	var text := "Turning circle %.0f m" % diameter
+	if not circle:
+		text = "Roundabout %.0f m, %d %s" % [diameter, lanes, "lane" if lanes == 1 else "lanes"]
 	if not is_valid:
-		return text + "\n" + RoadReasonText.text(_preview, "The roundabout cannot be placed here")
-	var action := "replace the junction" if int(_site.get("node", -1)) >= 0 else "place"
+		var fallback := "The %s cannot be placed here" % ("turning circle" if circle else "roundabout")
+		return text + "\n" + RoadReasonText.text(_preview, fallback)
+	var action := "place" if circle or int(_site.get("node", -1)) < 0 else "replace the junction"
 	text += " · %.0f" % float(_preview.get("cost", 0.0))
 	var demolish := int(_preview.get("demolish_count", 0))
 	if demolish > 0:
@@ -215,13 +228,15 @@ func _show_demolition() -> void:
 	_demolish_mesh.mesh = mesh
 	_demolish_mesh.visible = mesh != null
 
-# The ring line and each arm's cut as one ribbon mesh in the blueprint material.
+# The ring line (a turning circle's rim and `walk`, the outer edge of the walk round it) and each
+# arm's cut as one ribbon mesh in the blueprint material.
 func _show_outline() -> void:
 	_show_demolition()
 	var vertices := PackedVector3Array()
-	var ring: PackedVector3Array = _preview.get("ring", PackedVector3Array())
-	for i in range(ring.size() - 1):
-		_ribbon(vertices, ring[i], ring[i + 1], OUTLINE_WIDTH_M * 0.5)
+	for part: String in ["ring", "walk"]:
+		var line: PackedVector3Array = _preview.get(part, PackedVector3Array())
+		for i in range(line.size() - 1):
+			_ribbon(vertices, line[i], line[i + 1], OUTLINE_WIDTH_M * 0.5)
 	var centre: Vector3 = _site.get("center", Vector3.ZERO)
 	for arm: Dictionary in _preview.get("arms", []):
 		var cut: Vector3 = arm.cut

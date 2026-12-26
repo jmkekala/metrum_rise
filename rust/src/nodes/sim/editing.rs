@@ -27,6 +27,7 @@ use crate::simulation::buildings::allocator::{
 use crate::simulation::economy::definitions::{
     load_runtime_economy_catalog, load_runtime_economy_tuning,
 };
+use crate::simulation::network::turning_circles::clear_unheld_circle;
 use crate::simulation::network::road_types::cost as road_cost;
 use crate::simulation::network::road_edit::{
     FinalizedRoadGeometry, plan_road_edit,
@@ -551,6 +552,8 @@ impl SimCore {
 enum BulldozeTargetKind {
     Building,
     Road,
+    // A turning circle (`ROAD-149`), by its node: the disc goes and its road stays.
+    TurningCircle,
     Vegetation,
 }
 
@@ -558,7 +561,8 @@ impl BulldozeTargetKind {
     fn as_str(self) -> &'static str {
         match self {
             Self::Building => "building",
-            Self::Road => "road",
+            // The hover draws a circle as it draws a road's strip, and names it by its label.
+            Self::Road | Self::TurningCircle => "road",
             Self::Vegetation => "vegetation",
         }
     }
@@ -912,7 +916,10 @@ impl SimCore {
             {
                 return None;
             }
-            let road_deleted = current.kind == BulldozeTargetKind::Road;
+            let road_deleted = matches!(
+                current.kind,
+                BulldozeTargetKind::Road | BulldozeTargetKind::TurningCircle
+            );
             self.delete_bulldoze_target(&current)
                 .then_some(road_deleted)
         })
@@ -922,6 +929,7 @@ impl SimCore {
         match target.kind {
             BulldozeTargetKind::Building => self.bulldoze_building(target.id),
             BulldozeTargetKind::Road => self.bulldoze_road_edge(target.id),
+            BulldozeTargetKind::TurningCircle => self.bulldoze_turning_circle(target.id as u32),
             BulldozeTargetKind::Vegetation => target
                 .vegetation
                 .is_some_and(|plant| vegetation_api::remove_target(self, plant)),
@@ -936,6 +944,7 @@ impl SimCore {
     fn resolve_bulldoze_target(&self, world_x: f32, world_z: f32) -> Option<BulldozeTarget> {
         let pos = Vector2::new(world_x, world_z);
         self.resolve_bulldoze_building_target(pos)
+            .or_else(|| self.resolve_bulldoze_circle_target(pos))
             .or_else(|| self.resolve_bulldoze_road_target(pos))
             .or_else(|| self.resolve_bulldoze_vegetation_target(pos))
     }
@@ -1022,6 +1031,29 @@ impl SimCore {
             points,
             width_m: 0.0,
             label: String::new(),
+        })
+    }
+
+    // The turning circle whose surface holds `pos` (`ROAD-149`), as a closed strip of the disc's
+    // radius about its middle radius: the whole disc. `O(nodes within a circle's reach)`.
+    fn resolve_bulldoze_circle_target(&self, pos: Vector2) -> Option<BulldozeTarget> {
+        use crate::simulation::network::{roundabouts::polygon_about, turning_circles::circle_at};
+        let graph = &self.region_graph;
+        let node = circle_at(graph, Vector3::new(pos.x, 0.0, pos.y))?;
+        let radius_m = graph.node(node).turning_circle?;
+        let lifted = |point: Vector3| {
+            let y = self.transit_network.roadbed.height_at(point.x, point.z).unwrap_or(point.y);
+            Vector3::new(point.x, y + BULLDOZE_HIGHLIGHT_Y_OFFSET_M, point.z)
+        };
+        let centre = graph.node(node).pos;
+        Some(BulldozeTarget {
+            kind: BulldozeTargetKind::TurningCircle,
+            vegetation: None,
+            id: node as usize,
+            center: lifted(centre),
+            points: polygon_about(centre, 0.5 * radius_m).into_iter().map(lifted).collect(),
+            width_m: radius_m,
+            label: "Turning circle".to_owned(),
         })
     }
 
@@ -1264,6 +1296,15 @@ impl SimCore {
         // A commit's deferred lots first: this edit reads or writes them (`ROAD-68-G` part 7).
         self.adopt_book_and_seal_take();
         self.bulldoze_road_edge(edge_idx)
+    }
+
+    /// Test driver: bulldozes what the bulldoze tool names at `(x, z)`, by its hover label.
+    #[cfg(test)]
+    pub(crate) fn bulldoze_at_for_test(&mut self, (x, z): (f32, f32)) -> Option<String> {
+        self.prepare_bulldoze_target_indices();
+        let target = self.resolve_bulldoze_target(x, z)?;
+        let label = target.label.clone();
+        self.bulldoze_prepared_target_internal(target).map(|_| label)
     }
 
     fn bulldoze_road_edge(&mut self, edge_idx: usize) -> bool {
@@ -1711,7 +1752,7 @@ impl SimCore {
         let mut affected_nodes = HashSet::from([edge.start_node, edge.end_node]);
         // A structure made or unmade makes or unmakes the joints at its ends, whose neighbours'
         // arms reserve only what a joint needs (`ROAD-145`): their far nodes lay out again.
-        let beyond: HashSet<u32> = if edge.class
+        let mut beyond: HashSet<u32> = if edge.class
             != crate::simulation::network::types::EdgeClass::Standard
             || class != crate::simulation::network::types::EdgeClass::Standard
         {
@@ -1721,6 +1762,14 @@ impl SimCore {
         } else {
             HashSet::new()
         };
+        // A structure ends the turning circle at either end (`ROAD-149`): the road's lanes there
+        // no longer stop at its mouth.
+        let ends = [edge.start_node, edge.end_node].map(|node| self.region_graph.get_valid_node(node));
+        if class != crate::simulation::network::types::EdgeClass::Standard
+            && ends.iter().any(|&node| self.region_graph.node(node).turning_circle.is_some())
+        {
+            beyond.extend(ends);
+        }
         affected_nodes.extend(beyond.iter().copied());
         // A class whose pieces would not compile at either end, or would cover plotted land, is
         // refused (`ROAD-68` open question 11 (c), `ZONE-10`); the zoned land it newly covers is
@@ -3397,6 +3446,9 @@ impl SimCore {
             .capture_undo_for_local_topology(edges.clone(), HashSet::from([node]));
         self.push_network_undo_delta(checkpoint);
         self.region_graph.set_node_type(node, NodeType::Border);
+        // A border connection holds no turning circle (`ROAD-149`): the disc goes, and both ends of
+        // its road lay out again once the road has grown.
+        let uncircled = clear_unheld_circle(&mut self.region_graph, node);
         debug_log!(
             "economy",
             "border connection created at node_id={} pos=({:.1}, {:.1}, {:.1})",
@@ -3413,6 +3465,15 @@ impl SimCore {
         self.schedule_cch_rebuild_of_live_graph();
         let record = self.region_graph.edge(edge);
         let nodes = HashSet::from([record.start_node, record.end_node]);
+        let mut edges = edges;
+        if uncircled {
+            let graph = &mut self.region_graph;
+            let valid = nodes.iter().map(|&node| graph.get_valid_node(node)).collect();
+            graph.rebuild_intersection_clips_for_nodes(&valid);
+            let ground = Some(&self.heightmap);
+            graph.finalize_junction_endpoint_profiles(&valid, ground, &mut edges);
+        }
+        let edges = edges;
         self.transit_network
             .mark_surface_dirty_from_sets(&edges, &nodes);
         // A new render generation for the lengthened road's chunks; the caller publishes them
@@ -3463,9 +3524,10 @@ impl SimCore {
 }
 
 impl<L> RoadEditSite<'_, L> {
-    // Sets `edge`'s class, and where that makes or unmakes structure joints (`ROAD-145`),
-    // re-lays the nodes `beyond` them out on the graph: their clips and the profile solve that
-    // pins their arms up to them, since an arm to a joint reserves only what the joint needs.
+    // Sets `edge`'s class, and where that makes or unmakes structure joints (`ROAD-145`) or takes
+    // a turning circle off one of its ends (`ROAD-149`), re-lays the nodes `beyond` out on the
+    // graph: their clips and the profile solve that pins their arms up to them, since an arm to a
+    // joint reserves only what the joint needs.
     // Returns the edges whose profiles changed. Without `beyond` the class alone changes, as
     // before.
     fn apply_edge_class(

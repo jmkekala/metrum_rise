@@ -41,7 +41,7 @@ fn crossroads(gradient: Vector2) -> SimCore {
 // own piece under it (under the end of a road's lane, the node's piece), every 5 cm, millimetres.
 // Without the steps over a kerb: between the end of a crossing on the carriageway and the pavement
 // beside it, where the walker's line is a ramp, and the 2 cm across a raised corner's face.
-fn walker_off_surface_mm(core: &SimCore, id: usize) -> f32 {
+pub(super) fn walker_off_surface_mm(core: &SimCore, id: usize) -> f32 {
     let lane = &core.transit_network.lane_system.lanes[id];
     let roadbed = &core.transit_network.roadbed;
     let query = roadbed.lane_query(lane.edge_id, lane.node_id, false);

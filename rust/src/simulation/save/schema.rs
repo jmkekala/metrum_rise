@@ -274,6 +274,10 @@ CREATE TABLE roundabout_edges(
     centre_z REAL NOT NULL,
     radius_m REAL NOT NULL
 );
+CREATE TABLE turning_circles(
+    node_id INTEGER PRIMARY KEY,
+    radius_m REAL NOT NULL
+);
 CREATE TABLE network_edges(
     edge_id INTEGER PRIMARY KEY,
     start_node INTEGER NOT NULL,

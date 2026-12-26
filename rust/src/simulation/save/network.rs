@@ -8,6 +8,7 @@ use crate::simulation::network::graph::{
     SidewalkSides, SidewalkWidths,
 };
 use crate::simulation::network::roundabouts::validate_ring_edge;
+use crate::simulation::network::turning_circles::validate_turning_circle;
 use crate::simulation::network::validate::{
     RoadGeometryLimits, RoadGeometryTier, RoadGeometryViolation, grade_violation,
 };
@@ -121,6 +122,17 @@ pub(super) fn save_network(
                 ring.centre.y,
                 ring.radius_m
             ])?;
+        }
+    }
+
+    // Turning circles at road ends (`ROAD-149`), a sparse table.
+    {
+        let mut stmt =
+            tx.prepare("INSERT INTO turning_circles(node_id, radius_m) VALUES (?1, ?2)")?;
+        for id in (0..graph.node_count() as u32).filter(|&id| maps.node(id).is_some()) {
+            if let Some(radius_m) = graph.node(id).turning_circle {
+                stmt.execute(params![i64::from(id), radius_m])?;
+            }
         }
     }
 
@@ -427,6 +439,24 @@ pub(super) fn load_graph(conn: &Connection) -> SaveLoadResult<RegionGraph> {
         edge.validate_gravel().map_err(|reason| {
             SaveLoadError::custom(format!("edge {eid} is an invalid gravel road ({reason})"))
         })?;
+    }
+    // A turning circle loads only where the player could have placed it (`ROAD-149`); a road too
+    // short for it fails with its node's piece.
+    {
+        let mut stmt =
+            conn.prepare("SELECT node_id, radius_m FROM turning_circles ORDER BY node_id")?;
+        let mut rows = stmt.query([])?;
+        while let Some(row) = rows.next()? {
+            let node = i64_to_u32(row.get(0)?)?;
+            let radius_m = row.get(1)?;
+            if row_nodes.get(node as usize) != Some(&true) {
+                return Err(SaveLoadError::custom("turning circle row names no node"));
+            }
+            validate_turning_circle(&graph, node, radius_m).map_err(|reason| {
+                SaveLoadError::custom(format!("node {node} is an invalid turning circle ({reason})"))
+            })?;
+            graph.set_turning_circle(node, Some(radius_m));
+        }
     }
 
     {

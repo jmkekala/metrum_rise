@@ -501,7 +501,7 @@ func _on_help_menu_pressed(id: int) -> void:
 				[
 					"R  Road tool",
 					"X  Walkway tool",
-					"O  Roundabout tool ([ and ] size)",
+					"O  Roundabout tool ([ and ] size); at the end of a road it makes a turning circle",
 					"Z  Zoning tool",
 					"V  Select tool",
 					"Y  Terrain shaping",

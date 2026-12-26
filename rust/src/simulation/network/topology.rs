@@ -334,6 +334,7 @@ impl RegionGraph {
             lane_connections: std::collections::HashMap::new(),
             crosswalk_overrides: std::collections::HashMap::new(),
             retired: false,
+            turning_circle: None,
         });
         self.adjacency.push(Vec::new());
         self.add_node_to_spatial_index(id);

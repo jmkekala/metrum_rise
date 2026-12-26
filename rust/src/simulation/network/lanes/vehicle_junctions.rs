@@ -6,11 +6,17 @@
 //! ([`MouthFrame`]), and the connector leaves and joins along the arms' directions there, never
 //! along a lane polyline's end piece, a ring lane's excepted (`ring_lane_outward`). Its curve is
 //! [`VehicleTurn`].
+//! At a turning circle (`ROAD-149`) it is the loop round the disc, on the disc's plane
+//! ([`CirclePath`]).
 //! Each connector is checked against the node's kerb corners once per lane rebuild; a
 //! violation is logged on the `traffic` debug channel, and nothing repairs the curve.
 
+use super::super::graph::rebuild::JunctionEndpointProfilePlane;
 use super::super::graph::{Edge, RegionGraph};
-use super::super::roadbed::{ArmKey, Corner, EdgeEnd, Level, MouthFrame, RoadVec2};
+use super::super::roadbed::{
+    ArmKey, Corner, EdgeEnd, Level, MouthFrame, RoadVec2, RoadVec3, sole_edge,
+};
+use super::super::turning_circles::path_radius_m;
 use super::geometry::build_cum_dist;
 use super::lane_use::DefaultLaneUse;
 use super::rebuild::vehicle_lane_offset;
@@ -42,8 +48,8 @@ pub(crate) struct VehicleLaneEnd {
 
 /// The mouth frame of the end `end` of `edge_idx`: its arm's section at the edge's clip there,
 /// the station every system that maps edge stations to lanes reads (`graph/rebuild/clips.rs` sets
-/// it to the layout's mouth station, zero at a terminal or a node without a layout). `None` for a
-/// degenerate edge. `O(edge points)`.
+/// it to the layout's mouth station, zero at a plain road end or a node without a layout). `None`
+/// for a degenerate edge. `O(edge points)`.
 pub(crate) fn vehicle_mouth_frame(
     graph: &RegionGraph,
     edge_idx: usize,
@@ -81,6 +87,64 @@ pub(crate) fn vehicle_lane_end(
     }
 }
 
+/// The way round a turning circle (`ROAD-149`): the circle a vehicle's middle follows about the
+/// node, and the plane of the disc it drives on.
+pub(crate) struct CirclePath {
+    centre: RoadVec2,
+    radius_m: f64,
+    plane: JunctionEndpointProfilePlane,
+}
+
+impl CirclePath {
+    /// The path at `node`; `None` at any node that draws no circle: without one, with a second
+    /// arm, or whose layout failed, which leaves its arm's clip at zero. `O(degree + edge points)`.
+    pub(crate) fn at(graph: &RegionGraph, node: u32) -> Option<Self> {
+        let radius_m = graph.node(node).turning_circle?;
+        let edge = sole_edge(graph, node, None)?;
+        let end = if graph.get_valid_node(graph.edge(edge).start_node) == node {
+            EdgeEnd::Start
+        } else {
+            EdgeEnd::End
+        };
+        let mouth = vehicle_mouth_frame(graph, edge, end).filter(|frame| frame.station_m > 0.0)?;
+        let centre = MouthFrame::at(graph, node, ArmKey { edge, end }, 0.0)?.point(0.0);
+        let world = |p: RoadVec3| Vector3::new(p.x as f32, p.y as f32, p.z as f32);
+        Some(Self {
+            centre: RoadVec2::new(centre.x, centre.z),
+            radius_m: path_radius_m(f64::from(radius_m)),
+            // The piece's own (`layout_terminal_plane`): through the node and the mouth.
+            plane: JunctionEndpointProfilePlane::terminal(world(centre), world(mouth.point(0.0)))?,
+        })
+    }
+
+    // Puts the points of a loop between its ends on the disc.
+    fn lay_on_disc(&self, loop_points: &mut [Vector3]) {
+        let last = loop_points.len() - 1;
+        for point in &mut loop_points[1..last] {
+            point.y = self.plane.height_at_xz(point.x, point.z);
+        }
+    }
+}
+
+/// The curve from lane end `from` to lane end `to` at one node: the loop round its turning circle
+/// if it has one (`circle`), else a junction turn clear of `kerb_corners`. `None` as
+/// [`VehicleTurn::new`].
+pub(crate) fn connector_turn(
+    circle: Option<&CirclePath>,
+    from: &VehicleLaneEnd,
+    to: &VehicleLaneEnd,
+    kerb_corners: &[Corner],
+) -> Option<VehicleTurn> {
+    let flat = |p: Vector3| RoadVec2::new(f64::from(p.x), f64::from(p.z));
+    let (start, incoming, end) = (flat(from.point), -from.outward, flat(to.point));
+    match circle {
+        Some(circle) => {
+            VehicleTurn::round_circle(start, incoming, end, circle.centre, circle.radius_m)
+        }
+        None => VehicleTurn::new(start, incoming, end, to.outward, kerb_corners),
+    }
+}
+
 // The direction of `lane` away from the node at its end there: from the tip to the first lane
 // point at least `RING_LANE_DIRECTION_PIECE_M` off. A ring lane (`ROAD-62`) is a polygon of 1 m
 // sides turning about 4 degrees at each, which a frame's direction, interpolated between two
@@ -105,7 +169,8 @@ fn ring_lane_outward(lane: &Lane, leaves: bool) -> Option<RoadVec2> {
 /// Builds vehicle intersection connection lanes at a single node: one connector per allowed
 /// pair of an inbound and an outbound lane, under the node's whitelist or else the default lane
 /// use (`ROAD-94`). Writes every inbound lane's solid approach zone (`Lane::solid_zone_m`). `kerb_corners` are its layout's fitted kerb corners
-/// (`NodeWalkways::collect_with_kerbs`), empty without a layout.
+/// (`NodeWalkways::collect_with_kerbs`), empty without a layout. Returns the radius of the path
+/// round the node's turning circle, if the connectors are loops round one.
 pub(crate) fn build_vehicle_connections_at_node(
     lanes: &mut Vec<Lane>,
     lane_map: &HashMap<(usize, bool, i8), usize>,
@@ -114,7 +179,7 @@ pub(crate) fn build_vehicle_connections_at_node(
     node_lanes: &mut std::collections::HashMap<usize, Vec<usize>>,
     ring_entries: &mut Vec<RingEntry>,
     kerb_corners: &[Corner],
-) {
+) -> Option<f32> {
     // (edge, lane index, lane id, its end at the node).
     let mut inbound: Vec<(usize, i8, usize, VehicleLaneEnd)> = Vec::new();
     let mut outbound: Vec<(usize, i8, usize, VehicleLaneEnd)> = Vec::new();
@@ -167,6 +232,7 @@ pub(crate) fn build_vehicle_connections_at_node(
     let node_allows_direct_pass_through = vehicle_deg == 2 && !node_has_any_vehicle_conn;
     // Dead ends allow the U-turn at an open node; the router reads the same edge-level rule.
     let allows_u_turn = graph.open_node_allows_u_turn(node_id as u32);
+    let circle = CirclePath::at(graph, node_id as u32);
 
     for &(in_edge_id, in_lane_idx, in_lane_id, in_end) in &inbound {
         // Global whitelist mode: if the node has ANY user vehicle connection (lane_idx ≠ ±100),
@@ -221,9 +287,7 @@ pub(crate) fn build_vehicle_connections_at_node(
                 continue;
             }
 
-            let flat = |p: Vector3| RoadVec2::new(f64::from(p.x), f64::from(p.z));
-            let Some(turn) = VehicleTurn::new(flat(p0), incoming, flat(p3), outgoing, kerb_corners)
-            else {
+            let Some(turn) = connector_turn(circle.as_ref(), &in_end, &out_end, kerb_corners) else {
                 // Parallel ends with the exit behind the entry: no forward path exists.
                 crate::traffic_log!(
                     "[TRAFFIC-12] node {node_id}: no connector from lane {in_lane_id} to lane {out_lid}"
@@ -238,7 +302,10 @@ pub(crate) fn build_vehicle_connections_at_node(
                     -margin_m
                 );
             }
-            let conn_geom = turn.polyline(p0, p3);
+            let mut conn_geom = turn.polyline(p0, p3);
+            if let Some(circle) = &circle {
+                circle.lay_on_disc(&mut conn_geom);
+            }
             let conn_cum = build_cum_dist(&conn_geom);
             let conn_len = *conn_cum.last().unwrap_or(&0.0);
             let conn_id = lanes.len();
@@ -265,6 +332,7 @@ pub(crate) fn build_vehicle_connections_at_node(
     }
 
     mark_ring_entries(lanes, ring_entries, graph, &inbound);
+    circle.map(|circle| circle.radius_m as f32)
 }
 
 // Writes `Lane::ring_entry` on the connectors from an arm onto a ring lane at this node: each

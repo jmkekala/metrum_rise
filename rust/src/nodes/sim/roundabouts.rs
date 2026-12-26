@@ -20,8 +20,9 @@ use crate::simulation::network::graph::{RegionGraph, RegionGraphUndoDelta};
 use crate::simulation::network::pockets::{PocketDependentsUndo, migrate_arm_trims};
 use crate::simulation::network::road_types::cost::BUILD_COST_PER_M;
 use crate::simulation::network::roadbed::{
-    LayoutError, NodeError, check_node, visual_roadbed_half_width_m,
+    LayoutError, NodeError, check_node, sole_edge, visual_roadbed_half_width_m,
 };
+use crate::simulation::network::turning_circles::{self, circle_at};
 use crate::simulation::network::roundabouts::{
     ArmTrim, RoundaboutApplied, RoundaboutLayout, RoundaboutRequest, RoundaboutSite,
     default_diameter_m, ring_walk,
@@ -41,7 +42,7 @@ pub(crate) const NODE_MARKER_REACH_M: f32 = 160.0;
 /// lanes there and the diameters it takes.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct RoundaboutSiteView {
-    /// The site at the point: the node within reach, else empty ground.
+    /// The site at the point: a turning circle or the node within reach, else empty ground.
     pub(crate) site: RoundaboutSite,
     /// The ring's lanes at this site.
     pub(crate) lanes: u8,
@@ -86,8 +87,9 @@ impl<B> TriedRoundabout<B> {
 
 /// What the roundabout tool reads at `point` on `graph` for a road type of `type_lanes` lanes
 /// per direction: a junction within reach decides the ring's lanes by its arms, empty ground by
-/// the type, capped at two. The live core's graph or the road tool's replica. `O(log N +
-/// degree)`.
+/// the type, capped at two; a node one road meets, or a turning circle under the point, takes a
+/// turning circle (`ROAD-149`), whose refusals name why it does not. The live core's graph or the
+/// road tool's replica. `O(log N + degree)`.
 pub(crate) fn roundabout_site_at(
     graph: &RegionGraph,
     point: Vector3,
@@ -100,7 +102,8 @@ pub(crate) fn roundabout_site_at(
     );
     // A node a bulldozed road left without arms is no site, and no obstacle.
     let node = node.filter(|&node| graph.live_node_connection_count(node) > 0);
-    let site = match node {
+    let site = match circle_at(graph, point).or(node) {
+        Some(node) if sole_edge(graph, node, None).is_some() => RoundaboutSite::End(node),
         Some(node) => RoundaboutSite::Junction(node),
         None => RoundaboutSite::Ground {
             centre: point,
@@ -109,12 +112,17 @@ pub(crate) fn roundabout_site_at(
     };
     let lanes = site.lanes(graph);
     let (min_diameter_m, max_diameter_m) = site.diameter_range_m(graph);
+    let start_m = match site {
+        RoundaboutSite::End(node) => sole_edge(graph, node, None)
+            .map_or(min_diameter_m, |edge| turning_circles::default_diameter_m(graph.edge(edge))),
+        _ => default_diameter_m(lanes).clamp(min_diameter_m, max_diameter_m),
+    };
     RoundaboutSiteView {
         site,
         lanes,
         min_diameter_m,
         max_diameter_m,
-        default_diameter_m: default_diameter_m(lanes).clamp(min_diameter_m, max_diameter_m),
+        default_diameter_m: start_m,
     }
 }
 
@@ -149,8 +157,12 @@ impl SimCore {
     /// applied; a refused edit ([`Self::preview_roundabout_internal`]) changes nothing and
     /// leaves its reason in `last_road_rejection`. The caller publishes the rebuilt pieces
     /// ([`Self::finalize_network_render_products`]), as after a pocket edit. The ring's build
-    /// cost is charged outside `benchmark_mode`.
+    /// cost is charged outside `benchmark_mode`. At a road's end it is a turning circle's
+    /// ([`Self::place_turning_circle_internal`]).
     pub(crate) fn place_roundabout_internal(&mut self, request: RoundaboutRequest) -> bool {
+        if let RoundaboutSite::End(node) = request.site {
+            return self.place_turning_circle_internal(node, request.diameter_m);
+        }
         // A commit's deferred lots first: this edit reads or writes them (`ROAD-68-G` part 7).
         self.adopt_book_and_seal_take();
         // The take reads the explicit sites through the site index, as a stroke's commit does.

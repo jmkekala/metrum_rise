@@ -38,6 +38,7 @@ use super::span::{
 };
 use super::{BandKind, RoadVec2};
 use crate::simulation::network::graph::{Edge, RegionGraph, RoadParking, SidewalkSides};
+use crate::simulation::network::turning_circles::mouth_reserve_m;
 use crate::simulation::network::types::{EdgeClass, NodeType, TransitFlags, TransitType};
 use godot::prelude::Vector3;
 use std::ops::Range;
@@ -68,6 +69,8 @@ struct ArmRecord {
     structure: bool,
     // A bridge: its span hangs the abutment face below that mouth (`TERRAIN-07-C` round 4).
     bridge: bool,
+    // The surface radius of the turning circle this road's end carries (`ROAD-149`).
+    turning_circle_m: Option<f64>,
 }
 
 /// The arms of one node, owning the knot and band buffers their [`ArmInput`]s borrow.
@@ -198,6 +201,15 @@ impl NodeArms {
             });
             self.push_arm(graph, key, crossable, attached);
         }
+        // A turning circle closes a road's end: beside a second arm the node has none.
+        if let [arm] = &mut self.arms[..]
+            && let Some(radius_m) = graph.node(node).turning_circle
+        {
+            let radius_m = f64::from(radius_m);
+            let reserve_m = mouth_reserve_m(graph.edge(arm.key.edge), radius_m);
+            arm.turning_circle_m = Some(radius_m);
+            arm.max_station_m = arm.max_station_m.min(reserve_m);
+        }
         true
     }
 
@@ -253,6 +265,7 @@ impl NodeArms {
             attached,
             structure: edge.class != EdgeClass::Standard,
             bridge: edge.class == EdgeClass::Bridge,
+            turning_circle_m: None,
         });
     }
 
@@ -323,6 +336,7 @@ impl NodeArms {
             max_station_m: arm.max_station_m,
             crossable: arm.crossable,
             attached: arm.attached.is_some(),
+            turning_circle_m: arm.turning_circle_m,
         }
     }
 
@@ -1135,8 +1149,9 @@ pub(crate) fn joint_reserve_m(edge: &Edge) -> f64 {
 }
 
 /// What arm `key`'s far end reserves of its standard edge (`ROAD-118` round JS1, `ROAD-145`):
-/// a road end its cap's `MIN_MOUTH_STATION_M`, a structure joint [`joint_reserve_m`]; `None`
-/// where the far end takes half the edge. The one input of a layout beyond its own arms
+/// a road end its cap's `MIN_MOUTH_STATION_M` or its turning circle's [`mouth_reserve_m`]
+/// (`ROAD-149`), a structure joint [`joint_reserve_m`]; `None` where the far end takes half the
+/// edge. The one input of a layout beyond its own arms
 /// ([`arm_max_station_m`]). `O(far degree)`, allocation free.
 pub(crate) fn far_end_reserve_m(graph: &RegionGraph, key: ArmKey) -> Option<f64> {
     let edge = graph.edge(key.edge);
@@ -1144,15 +1159,19 @@ pub(crate) fn far_end_reserve_m(graph: &RegionGraph, key: ArmKey) -> Option<f64>
         EdgeEnd::Start => edge.end_node,
         EdgeEnd::End => edge.start_node,
     };
-    far_end_kind(graph, graph.get_valid_node(far), key.edge, None).map(|kind| match kind {
-        FarEnd::RoadEnd => MIN_MOUTH_STATION_M,
+    let far = graph.get_valid_node(far);
+    far_end_kind(graph, far, key.edge, None).map(|kind| match kind {
+        FarEnd::RoadEnd => match graph.node(far).turning_circle {
+            Some(radius_m) => mouth_reserve_m(edge, f64::from(radius_m)),
+            None => MIN_MOUTH_STATION_M,
+        },
         FarEnd::StructureJoint => joint_reserve_m(edge),
     })
 }
 
-// The one live surface edge end at valid node `node`, `ignore` aside, or `None` where none or
-// more than one meet it. `O(degree)`.
-fn sole_edge(graph: &RegionGraph, node: u32, ignore: Option<usize>) -> Option<usize> {
+/// The one live surface edge end at valid node `node`, `ignore` aside, or `None` where none or
+/// more than one meet it. `O(degree)`.
+pub(crate) fn sole_edge(graph: &RegionGraph, node: u32, ignore: Option<usize>) -> Option<usize> {
     if node as usize >= graph.node_adjacency_count() {
         return None;
     }

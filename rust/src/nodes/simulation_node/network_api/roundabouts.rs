@@ -7,8 +7,11 @@
 
 use super::*;
 use crate::nodes::sim::roundabouts::{RoundaboutSiteView, node_markers_near, roundabout_site_at};
+use crate::nodes::sim::core::RoadPreviewContext;
+use crate::nodes::sim::turning_circles::TriedTurningCircle;
 use crate::simulation::network::graph::RegionGraph;
 use crate::simulation::network::roundabouts::{RoundaboutRequest, RoundaboutSite, circle_outline};
+use crate::simulation::network::turning_circles::refused_lines;
 use godot::classes::MultiMesh;
 
 // A road type's lanes per direction, what a ring on empty ground is sized by.
@@ -30,11 +33,47 @@ pub(crate) struct NodeMarkers {
     buffer: PackedFloat32Array,
 }
 
-// The site's centre and whether it replaces a junction, -1 on empty ground.
+// The site's centre and the node it stands on, -1 on empty ground.
 fn site_centre(graph: &RegionGraph, site: RoundaboutSite) -> (Vector3, i64) {
     match site {
         RoundaboutSite::Ground { centre, .. } => (centre, -1),
-        RoundaboutSite::Junction(node) => (graph.node(node).pos, i64::from(node)),
+        RoundaboutSite::Junction(node) | RoundaboutSite::End(node) => {
+            (graph.node(node).pos, i64::from(node))
+        }
+    }
+}
+
+// `preview_roundabout`'s answer at road end `node`.
+fn turning_circle_dict(
+    context: &mut RoadPreviewContext,
+    node: u32,
+    diameter_m: f32,
+) -> VarDictionary {
+    let tried = context.road_edit_site().try_turning_circle(node, diameter_m);
+    match tried.map(TriedTurningCircle::verdict) {
+        Ok(verdict) => {
+            let (parcels, lines) = road_tool::view_parcel_highlight(context, &verdict.take);
+            vdict! {
+                "is_valid": true,
+                "ring": PackedVector3Array::from_iter(verdict.rim),
+                "walk": PackedVector3Array::from_iter(verdict.walk),
+                "arms": VarArray::new(),
+                "cost": verdict.cost,
+                "demolish_count": verdict.take.buildings.len() as i64,
+                "demolish_parcels": parcels,
+                "demolish_parcel_lines": lines,
+            }
+        }
+        Err(rejection) => {
+            let [rim, walk] = refused_lines(&context.replica, node, diameter_m);
+            vdict! {
+                "is_valid": false,
+                "invalid_reason": rejection.reason,
+                "detail": rejection.detail,
+                "ring": PackedVector3Array::from_iter(rim),
+                "walk": PackedVector3Array::from_iter(walk),
+            }
+        }
     }
 }
 
@@ -42,9 +81,10 @@ fn site_centre(graph: &RegionGraph, site: RoundaboutSite) -> (Vector3, i64) {
 impl SimulationNode {
     /// What the roundabout tool reads at `point` for a road type of `lanes` per direction:
     /// `lanes` (the ring's, shown read-only), `min_diameter_m`, `max_diameter_m`,
-    /// `default_diameter_m`, `node` (the junction it would replace, -1 on empty ground) and
-    /// `center`. Read on the road tool's context (its replica of the published graph): no core
-    /// lock (`CODE-25`).
+    /// `default_diameter_m`, `node` (the junction it would replace, -1 on empty ground),
+    /// `center` and `turning_circle`: whether the node is a road's end, which takes a turning
+    /// circle and no ring (`ROAD-149`). Read on the road tool's context (its replica of the
+    /// published graph): no core lock (`CODE-25`).
     #[func]
     pub fn get_roundabout_site(&self, point: Vector3, lanes: i32) -> VarDictionary {
         let context = self
@@ -62,6 +102,7 @@ impl SimulationNode {
             "default_diameter_m": view.default_diameter_m,
             "node": node,
             "center": center,
+            "turning_circle": matches!(view.site, RoundaboutSite::End(_)),
         }
     }
 
@@ -73,7 +114,9 @@ impl SimulationNode {
     /// commit's ([`RoadEditSite`](crate::nodes::sim::core::RoadEditSite)), run on the road
     /// tool's context, the published graph and land, and put back: a hover, no core lock
     /// (`CODE-25`); the click asks the core again. A refused ring's outline is its circle.
-    /// `O(arm points + ring points + closure pieces)`.
+    /// `O(arm points + ring points + closure pieces)`. At a road's end the same for a turning
+    /// circle (`ROAD-149`): `ring` is its rim, `walk` the outer edge of the walk round it, `arms`
+    /// empty.
     #[func]
     pub fn preview_roundabout(&self, point: Vector3, diameter_m: f32, lanes: i32) -> VarDictionary {
         let land = self.road_tool.land();
@@ -84,6 +127,9 @@ impl SimulationNode {
             .expect("road tool context lock poisoned");
         context.land = land;
         let view = roundabout_site_at(&context.replica, point, type_lanes(lanes));
+        if let RoundaboutSite::End(node) = view.site {
+            return turning_circle_dict(&mut context, node, diameter_m);
+        }
         let request = RoundaboutRequest {
             site: view.site,
             diameter_m,
