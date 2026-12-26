@@ -19,7 +19,7 @@ const ServiceTool := preload("res://scripts/tools/service_building_tool.gd")
 const IndustryTool := preload("res://scripts/tools/industry_building_tool.gd")
 const FieldTool := preload("res://scripts/tools/field_edit_tool.gd")
 const TestPacks := preload("res://tests/test_packs.gd")
-const MainUI := preload("res://scripts/ui/main_ui.gd")
+const BuildingsPage := preload("res://scripts/ui/build_menu/buildings_page.gd")
 const UserDataBootstrap := preload("res://scripts/core/user_data_bootstrap.gd")
 const TIMEOUT_MS := 20000
 const FARM := "kuopio-test:building.agricultural.grain_farm_1"
@@ -314,21 +314,30 @@ func _write_mill_pack() -> void:
 	file.store_string("pack_id = \"%s\"\nschema_version = 1\ndisplay_name = \"Mill test\"\nversion = \"0.1.0\"\nauthor = \"\"\nlicense = \"\"\ndescription = \"\"\n" % MILL_PACK)
 	file.close()
 
-# The Industry menu's asset ids and area kinds, and the tiles the game's UI makes of them.
+# What the build menu's pages read of the input manager.
+class MenuInput extends Node:
+	var simulation_node: Node
+
+# The industry assets' ids and area kinds, and the items the Buildings page lists for them: each in
+# "All" and in the list of its kind.
 func _industry_menu() -> Dictionary:
-	var ui := MainUI.new()
-	ui.simulation_node = simulation
-	ui.industry_asset_menu = HBoxContainer.new()
-	ui._rebuild_industry_assets()
-	ui._rebuild_industry_asset_menu()
+	var page := BuildingsPage.new()
+	page.input_manager = MenuInput.new()
+	page.input_manager.simulation_node = simulation
 	var kinds := {}
-	for asset: Dictionary in ui._industry_assets:
+	for asset: Dictionary in simulation.get_industry_building_assets():
 		kinds[asset["asset_id"]] = asset["area_kind"]
 		_expect(asset.has("resource_id") == (asset["area_kind"] != "none"), "only a drawn area has a resource: %s" % asset)
-	_expect(ui._industry_asset_buttons.keys().size() == kinds.size() and ui.industry_asset_menu.get_child_count() == kinds.size(),
-		"a tile an asset: %s" % kinds)
-	ui.industry_asset_menu.free()
-	ui.free()
+	var listed := {}
+	for list: Dictionary in page.lists():
+		for found: Dictionary in BuildingsPage.items_of(list):
+			if found["asset"].has("area_kind"):
+				listed.get_or_add(found["asset"]["asset_id"], []).append(list["id"])
+	_expect(listed.size() == kinds.size(), "a tile an asset: %s, %s" % [listed, kinds])
+	for id: String in kinds:
+		_expect(listed.get(id, []) == ["all", kinds[id]], "%s is listed once under All and its kind: %s" % [id, listed.get(id)])
+	page.input_manager.free()
+	page.free()
 	return kinds
 
 # Hovers `tool` at `pointer` until the hover answers.
