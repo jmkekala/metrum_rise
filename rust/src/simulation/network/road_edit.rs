@@ -25,7 +25,8 @@ pub(crate) use input::{
     PREVIEW_CLEARANCE_M, PreparedRoadInput, RoadProfile, prepare_road_input_for_tool,
 };
 pub(crate) use support::{DraftGround, RebuiltPieces, plan_road_edit};
-pub(crate) use tunnel::tunnel_run_reaches_cover;
+pub(crate) use tunnel::{ROAD_OVER_TUNNEL_M, tunnel_run_reaches_cover};
+pub(crate) use bridge::ROAD_UNDER_BRIDGE_M;
 pub(crate) use validation::{
     JunctionPlace, MIN_CONTACT_ANGLE_DEG, PREVIEW_MIN_ENDPOINT_SEGMENT_M, RoadPreviewValidation,
     StrokeMouth, built_stroke, stroke_end_mouth, validate_road_candidate_fast, validate_road_edit,
@@ -98,6 +99,9 @@ struct PlannedNode {
     // Crossing overrides on the excerpt's arms, local edge ids ascending, after its splits and
     // merges carried them (`ROAD-74`).
     crosswalk_overrides: Vec<(usize, bool)>,
+    // The node's turning circle once the edit is laid out (`ROAD-149`): an edit that joins its
+    // node clears it.
+    turning_circle: Option<f32>,
     // A dissolved joint (`ROAD-118` round JS2) or a removed stub's road end (round JS3): merged
     // into its junction and gone from the node index, where a stroke's end would otherwise find
     // it.
@@ -165,6 +169,7 @@ impl RoadTopologyPlan {
                 kind: node.node_type,
                 canonical: local.get_valid_node(id as u32),
                 changed: true,
+                turning_circle: node.turning_circle,
                 crosswalk_overrides: {
                     let mut overrides: Vec<_> = node
                         .crosswalk_overrides
@@ -526,6 +531,9 @@ impl RoadTopologyPlan {
                 .source
                 .unwrap_or_else(|| graph.add_node(node.position, node.kind));
             node_ids.push(id);
+            if graph.node(id).turning_circle != node.turning_circle {
+                graph.set_turning_circle(id, node.turning_circle);
+            }
             if node.source.is_some() && node.changed {
                 let old_pos = graph.node(id).pos;
                 cch_chunks.push(RegionGraph::get_chunk_coords(old_pos));

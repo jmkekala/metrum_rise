@@ -55,8 +55,9 @@ pub(crate) struct SidewalkEnd {
 }
 
 /// Where the vehicle lanes of one arm end at a node (`TRAFFIC-12`): the arm's cross-section at
-/// the edge's clip there, which is the mouth station of a bend or junction layout (where the node
-/// piece ends and the span begins) and zero at a terminal or a node without a layout. Lanes end on
+/// the edge's clip there, which is the mouth station of a bend, junction or turning circle layout
+/// (where the node piece ends and the span begins) and zero at a plain road end or a node without a
+/// layout. Lanes end on
 /// its line and connectors leave and join it along its direction, so neither reads a lane
 /// polyline's end.
 #[derive(Clone, Copy, Debug, PartialEq)]

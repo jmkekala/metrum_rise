@@ -29,6 +29,7 @@ pub(crate) mod road_edit;
 pub(crate) mod road_types;
 pub(crate) mod roundabouts;
 pub mod topology;
+pub(crate) mod turning_circles;
 use crate::config;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 

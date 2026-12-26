@@ -16,6 +16,7 @@ use super::graph::{Edge, RegionGraph, RoadParking, RoundaboutRing, SidewalkSides
 use super::lanes::pedestrian_junctions::segment_distance_xz;
 use super::lanes::vehicle_junctions::node_whitelists_vehicle_turns;
 use super::roadbed::{MAX_ROADBED_HALF_WIDTH_M, visual_roadbed_half_width_m};
+use super::turning_circles as circles;
 use super::types::{EdgeClass, NodeType, TransitFlags, TransitType};
 use crate::config;
 use crate::simulation::agriculture::PolygonFootprint;
@@ -98,6 +99,14 @@ impl RoundaboutRing {
         )
     }
 
+    // The circle as one closed polyline of `OUTLINE_SIDES` sides at height `y`.
+    fn outline(&self, y: f32) -> Vec<Vector3> {
+        let step = TAU / OUTLINE_SIDES as f32;
+        (0..=OUTLINE_SIDES)
+            .map(|side| self.at(side as f32 * step, self.radius_m, y))
+            .collect()
+    }
+
     // The unit tangent at `angle` in the sense of travel.
     fn tangent(angle: f32) -> Vector3 {
         let (sin, cos) = angle.sin_cos();
@@ -143,10 +152,16 @@ pub(crate) fn circle_outline(centre: Vector3, diameter_m: f32, lanes: u8) -> Vec
         centre: Vector2::new(centre.x, centre.z),
         radius_m,
     };
-    let step = TAU / OUTLINE_SIDES as f32;
-    (0..=OUTLINE_SIDES)
-        .map(|side| ring.at(side as f32 * step, radius_m, centre.y))
-        .collect()
+    ring.outline(centre.y)
+}
+
+/// A circle of `radius_m` about `centre` as one closed polyline at its height. `O(1)`: 64 sides.
+pub(crate) fn polygon_about(centre: Vector3, radius_m: f32) -> Vec<Vector3> {
+    let circle = RoundaboutRing {
+        centre: Vector2::new(centre.x, centre.z),
+        radius_m,
+    };
+    circle.outline(centre.y)
 }
 
 // The centreline radius of a ring between its outside kerbs (D21).
@@ -167,6 +182,9 @@ pub(crate) enum RoundaboutSite {
     /// A ring in place of this junction node, at its position and height. Its lanes follow its
     /// arms: two when an arm enters with two or more, else one.
     Junction(u32),
+    /// No ring but a turning circle at this node, which one road meets (`ROAD-149`,
+    /// [`super::turning_circles::TurningCirclePlan`]).
+    End(u32),
 }
 
 impl RoundaboutSite {
@@ -175,16 +193,21 @@ impl RoundaboutSite {
         match self {
             Self::Ground { lanes, .. } => lanes,
             Self::Junction(node) => junction_lanes(graph, node),
+            Self::End(_) => 1,
         }
     }
 
     /// The diameters a ring takes here, `(min, max)`: [`diameter_range_m`] at its lanes, a
-    /// replacement capped at [`CONVERSION_MAX_DIAMETER_M`]. `O(degree)` at a junction.
+    /// replacement capped at [`CONVERSION_MAX_DIAMETER_M`]; a turning circle's at a road's end.
+    /// `O(degree)` at a node.
     pub(crate) fn diameter_range_m(self, graph: &RegionGraph) -> (f32, f32) {
         let (min_m, max_m) = diameter_range_m(self.lanes(graph));
         match self {
             Self::Ground { .. } => (min_m, max_m),
             Self::Junction(_) => (min_m, max_m.min(CONVERSION_MAX_DIAMETER_M)),
+            Self::End(node) => super::roadbed::sole_edge(graph, node, None)
+                .map_or(circles::DIAMETER_RANGE_M, |edge| circles::diameter_range_m(graph.edge(edge)))
+                .into(),
         }
     }
 }
@@ -210,14 +233,15 @@ pub(crate) struct RoundaboutLayout {
     circle: RoundaboutRing,
 }
 
-/// How a conversion shortened one arm, for its dependents (`ROAD-62`).
+/// How a conversion shortened one arm, for its dependents (`ROAD-62`), or a turning circle
+/// lengthened its road (`ROAD-149`).
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct ArmTrim {
     /// The arm, keeping its id.
     pub(crate) edge: usize,
-    /// Whether the arm lost its start, so that its stations shift.
+    /// Whether the arm lost its start, or grew there, so that its stations shift.
     pub(crate) at_start: bool,
-    /// The arm's length before the cut.
+    /// The arm's length before the edit.
     pub(crate) old_length_m: f32,
     /// The arm's length after it.
     pub(crate) new_length_m: f32,
@@ -265,6 +289,7 @@ impl RoundaboutLayout {
                 let centre = graph.node(node).pos;
                 (centre, junction_lanes(graph, node), Some(node))
             }
+            RoundaboutSite::End(_) => return Err("roundabout_requires_three_to_six_arms"),
         };
         let (min_m, max_m) = diameter_range_m(lanes);
         if !(min_m..=max_m).contains(&diameter_m) {

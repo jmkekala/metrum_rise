@@ -1384,6 +1384,36 @@ impl BuildingAllocator {
         }
     }
 
+    /// The buildings fronting `edge` after a turning circle lengthened it (`ROAD-149`) from
+    /// `old_length_m` to `length_m`, `head_m` of that at its start: each keeps its place on the
+    /// ground, its frontage's station and its leading cell moved by the head. `undo` receives
+    /// each row's previous edge, cell and frontage. The rows are found as the split's are:
+    /// `O(candidates log candidates)`, `O(B)` while the chunk index is stale.
+    pub(crate) fn migrate_growth_frontages(
+        &mut self,
+        graph: &RegionGraph,
+        edge: usize,
+        (head_m, old_length_m, length_m): (f32, f32, f32),
+        cell_m: f32,
+        undo: &mut Vec<FrontageRow>,
+    ) {
+        let edges = std::collections::HashSet::from([edge]);
+        let mut fronting = self.buildings_fronting("growth", graph, &edges, &edges, cell_m);
+        fronting.retain(|&idx| self.buildings[idx].edge_idx == edge);
+        for &building_idx in &fronting {
+            let b = &mut self.buildings[building_idx];
+            undo.push((building_idx, b.edge_idx, b.cell_x, b.frontage_t));
+            // A lot's building keeps no cell index (`cell_x` 0).
+            if b.cell_x > 0 {
+                b.cell_x += (head_m / cell_m).floor() as usize;
+            }
+            b.frontage_t = (b.frontage_t * old_length_m + head_m) / length_m.max(0.001);
+        }
+        if !fronting.is_empty() {
+            self.record_building_changes(fronting);
+        }
+    }
+
     /// Puts back the rows [`Self::migrate_split_frontages`] moved, from its `undo` entries,
     /// and records them. O(rows).
     pub(crate) fn restore_split_frontages(&mut self, rows: &[FrontageRow]) {

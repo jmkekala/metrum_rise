@@ -235,7 +235,7 @@ func _build_ui():
 	road_type_menu.setup(simulation_node)
 	road_sub_menu.add_child(road_type_menu)
 
-	roundabout_btn = HudIcons.icon_button("roundabout", "Roundabout", "A ring on empty ground, or in place of a junction.", HudIcons.TILE_SIZE)
+	roundabout_btn = HudIcons.icon_button("roundabout", "Roundabout", "A ring on empty ground, or in place of a junction. At the end of a road it makes a turning circle.", HudIcons.TILE_SIZE)
 	HudIcons.set_shortcut(roundabout_btn, "O")
 	roundabout_btn.toggle_mode = true
 	road_sub_menu.add_child(roundabout_btn)
@@ -566,7 +566,10 @@ func _on_roundabout_size(diameter_m: float, min_m: float, max_m: float, lanes: i
 	roundabout_slider.max_value = max_m
 	roundabout_slider.value = diameter_m
 	roundabout_slider.set_block_signals(false)
-	roundabout_size_label.text = "%.0f m, %d %s" % [diameter_m, lanes, "lane" if lanes == 1 else "lanes"]
+	# A turning circle at a road's end has no lanes to show (`ROAD-149`).
+	roundabout_size_label.text = "%.0f m" % diameter_m
+	if lanes > 0:
+		roundabout_size_label.text += ", %d %s" % [lanes, "lane" if lanes == 1 else "lanes"]
 
 # A road type picked in the Roads menu: the Walkway tool for a walkway, else the Road tool
 # (whose activation picks the last type), then the picked type.

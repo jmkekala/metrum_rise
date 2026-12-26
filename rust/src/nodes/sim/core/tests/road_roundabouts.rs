@@ -95,7 +95,7 @@ fn ring_edges(core: &SimCore) -> Vec<usize> {
 }
 
 // Every live road's record the edit may change, in ids, for bitwise comparison.
-fn graph_state(core: &SimCore) -> String {
+pub(super) fn graph_state(core: &SimCore) -> String {
     let graph = &core.region_graph;
     let mut out = String::new();
     for (id, node) in graph.nodes().iter().enumerate() {
@@ -106,8 +106,8 @@ fn graph_state(core: &SimCore) -> String {
         let mut arms = graph.node_adjacency(id).to_vec();
         arms.sort_unstable();
         out += &format!(
-            "{id} {:?} {:?} {overrides:?} {arms:?}\n",
-            node.pos, node.node_type
+            "{id} {:?} {:?} {:?} {overrides:?} {arms:?}\n",
+            node.pos, node.node_type, node.turning_circle
         );
     }
     for (id, edge) in graph.edges().iter().enumerate() {

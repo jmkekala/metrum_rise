@@ -44,6 +44,7 @@ enum Measured {
     PocketEdit,
     PocketStroke,
     Conversion,
+    TurningCircle,
     RingJoin,
     Zebra,
 }
@@ -233,6 +234,16 @@ fn populated_roundabout_conversion_scaling() {
     measure_populated_road_plan_scaling(false, false, Measured::Conversion);
 }
 
+// `ROAD-149` round CD3a: a 30 m turning circle at the T's side road's end.
+#[test]
+#[ignore = "unprofiled turning circle locality; run alone with --release --ignored --nocapture"]
+fn populated_turning_circle_scaling() {
+    // The fixture's detached sites fail the attachment repair's whole-city check.
+    crate::debug::work::set_city_checks(false);
+    measure_populated_road_plan_scaling(false, false, Measured::TurningCircle);
+    crate::debug::work::set_city_checks(true);
+}
+
 // `ROAD-62` round R7d: a 1 + 1 stroke joined to a bare 36 m ring near none of its nodes.
 #[test]
 #[ignore = "unprofiled ring join locality; run alone with --release --ignored --nocapture"]
@@ -319,6 +330,7 @@ fn measure_populated_road_plan_scaling(
             | Measured::FootpathWidthEdit
             | Measured::PocketEdit
             | Measured::Conversion
+            | Measured::TurningCircle
             | Measured::RingJoin
             | Measured::Zebra
     );
@@ -529,6 +541,8 @@ fn measure_populated_road_plan_scaling(
                 measure_pocket_edit(&mut core, remote_buildings, background_roads)
             } else if measured == Measured::Conversion {
                 measure_conversion(&mut core, remote_buildings, background_roads)
+            } else if measured == Measured::TurningCircle {
+                measure_turning_circle(&mut core, remote_buildings, background_roads)
             } else if measured == Measured::RingJoin {
                 measure_ring_join(&mut core, remote_buildings, background_roads)
             } else if measured == Measured::Zebra {
@@ -604,6 +618,7 @@ fn measure_populated_road_plan_scaling(
             | Measured::FootpathWidthEdit
             | Measured::PocketEdit
             | Measured::Conversion
+            | Measured::TurningCircle
             | Measured::RingJoin
             | Measured::Zebra => {
                 unreachable!("measured by measure_lane_edit or its siblings")
@@ -1162,6 +1177,86 @@ fn measure_conversion(core: &mut SimCore, remote_buildings: usize, remote_roads:
             "commit_p50_ms": p50(&mut commits), "undo_p50_ms": p50(&mut undos),
             "publish_p50_ms": p50(&mut publishes), "commit_samples": commits.len(),
             "identical_local_products": true,
+        })
+    );
+    products
+}
+
+// `ROAD-149` round CD3a: the verdict on a 30 m circle at the side road's end over 100 samples, then
+// 20 commits, each followed by its undo. Returns the local products after a commit: the road's and
+// the circle's pieces, lanes and clips and the price, which must not depend on the remote city.
+fn measure_turning_circle(core: &mut SimCore, remote_buildings: usize, remote_roads: usize) -> String {
+    core.transit_network
+        .lane_system
+        .rebuild(&mut core.region_graph);
+    let node = core
+        .region_graph
+        .find_node_within(Vector3::new(0.0, 0.0, -80.0), 1.0)
+        .expect("the side road's end");
+    let road = core.region_graph.node_adjacency(node)[0];
+    let local = |core: &SimCore| {
+        let roadbed = &core.transit_network.roadbed;
+        let lanes = &core.transit_network.lane_system;
+        let edge = core.region_graph.edge(road);
+        let mut out = format!(
+            "{:?} {:?} {} {}\n",
+            edge.physical_geometry,
+            core.region_graph.node(node).turning_circle,
+            edge.start_clip,
+            edge.end_clip
+        );
+        let circle = roadbed.node_piece(node).map(|piece| piece.mesh().positions());
+        let span = roadbed.span_piece(road).map(|piece| piece.mesh().positions());
+        out += &format!("{circle:?}\n{span:?}\n");
+        let crossings = lanes.node_lanes.get(&(node as usize)).into_iter().flatten();
+        for &id in lanes.edge_lanes[&road].iter().chain(crossings) {
+            out += &format!("{:?}\n", lanes.lanes[id].geometry);
+        }
+        out
+    };
+    let p50 = |samples: &mut Vec<f64>| {
+        samples.sort_by(f64::total_cmp);
+        samples[samples.len() / 2]
+    };
+    let mut cost = 0.0;
+    let mut verdicts = Vec::new();
+    for iteration in 0..103 {
+        let start = Instant::now();
+        let verdict = core.preview_turning_circle_internal(node, 30.0).expect("room for a circle");
+        if iteration >= 3 {
+            verdicts.push(start.elapsed().as_secs_f64() * 1000.0);
+        }
+        cost = verdict.cost;
+    }
+    let (mut commits, mut undos) = (Vec::new(), Vec::new());
+    let publish = |core: &mut SimCore| {
+        core.precompute_road_mesh_data();
+        assert!(core.acknowledge_network_render_generation(core.cached_road_mesh_generation));
+    };
+    publish(core);
+    let before = local(core);
+    let mut products = String::new();
+    for _ in 0..20 {
+        let start = Instant::now();
+        assert!(core.place_turning_circle_internal(node, 30.0));
+        commits.push(start.elapsed().as_secs_f64() * 1000.0);
+        publish(core);
+        products = format!("{cost}\n{}", local(core));
+        let start = Instant::now();
+        assert!(core.undo_action_internal());
+        undos.push(start.elapsed().as_secs_f64() * 1000.0);
+        publish(core);
+        assert_eq!(local(core), before, "undo restores the road's end");
+    }
+    println!(
+        "TURNING_CIRCLE_SCALING {}",
+        serde_json::json!({
+            "remote_buildings": remote_buildings, "remote_roads": remote_roads,
+            "agents": core.agents.len(), "parcels": built_parcels(core),
+            "rayon_threads": rayon::current_num_threads(),
+            "verdict_p50_ms": p50(&mut verdicts), "verdict_samples": verdicts.len(),
+            "commit_p50_ms": p50(&mut commits), "undo_p50_ms": p50(&mut undos),
+            "commit_samples": commits.len(), "identical_local_products": true,
         })
     );
     products

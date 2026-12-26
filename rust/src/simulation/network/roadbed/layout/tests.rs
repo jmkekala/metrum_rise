@@ -19,6 +19,7 @@ struct OwnedArm {
     right: Vec<ArmBand>,
     max_station_m: f64,
     crossable: bool,
+    turning_circle_m: Option<f64>,
 }
 
 impl OwnedArm {
@@ -37,6 +38,7 @@ impl OwnedArm {
             max_station_m: self.max_station_m,
             crossable: self.crossable,
             attached: false,
+            turning_circle_m: self.turning_circle_m,
         }
     }
 }
@@ -128,6 +130,7 @@ fn road_arm(edge: usize, node: RoadVec2, angle_deg: f64, half_m: f64) -> OwnedAr
         right: sidewalk_bands(half_m),
         max_station_m: LONG_ARM_M,
         crossable: true,
+        turning_circle_m: None,
     }
 }
 
@@ -531,6 +534,7 @@ fn a_crossing_core_loop_is_rejected() {
         right: sidewalk_bands(TWO_LANE_HALF_M),
         max_station_m: 4.0,
         crossable: true,
+        turning_circle_m: None,
     };
     assert_eq!(build(node, &[arm]), Err(LayoutError::CoreNotSimple));
 }
@@ -641,6 +645,53 @@ fn a_terminal_has_a_round_cap() {
             outer_band.outer_m * (PI / (samples.len() - 1) as f64),
         );
     }
+}
+
+// `ROAD-149`: a turning circle's loop, on a straight arm and on arms that bend gently either way
+// before it, is simple by the pair test too; its rim's middle lies on an axis-aligned arm's axis;
+// and a loop the node does not see whole, or that runs the other way, is not taken for simple.
+#[test]
+fn a_turning_circles_loop_is_seen_whole_from_the_node() {
+    let node = RoadVec2::new(42.0, -17.0);
+    let circle = |knots: Vec<ArmKnot>, radius_m: f64| OwnedArm {
+        knots,
+        crossable: false,
+        turning_circle_m: Some(radius_m),
+        ..road_arm(3, node, 0.0, TWO_LANE_HALF_M)
+    };
+    for radius_m in [9.0, 15.0, 18.0] {
+        let arms = [
+            circle(straight_knots(node, 0.0, LONG_ARM_M), radius_m),
+            circle(arc_knots(node, 0.4, 150.0, LONG_ARM_M + 1.0), radius_m),
+            circle(arc_knots(node, 0.4, -150.0, LONG_ARM_M + 1.0), radius_m),
+        ];
+        for (index, arm) in arms.iter().enumerate() {
+            let layout = build_checked(node, std::slice::from_ref(arm));
+            assert_eq!(layout.kind, NodeKind::Terminal);
+            let core = &layout.core;
+            assert!(seen_whole(node, core), "arm {index}, radius {radius_m}");
+            assert!(loop_is_simple(core, &[0], |vertex| vertex.position));
+            let backwards: Vec<_> = core.iter().rev().copied().collect();
+            assert!(!seen_whole(node, &backwards));
+            let twice: Vec<_> = core.iter().chain(core).copied().collect();
+            assert!(!seen_whole(node, &twice));
+            assert!(!seen_whole(node + RoadVec2::new(2.0 * radius_m, 30.0), core));
+            if index == 0 {
+                for boundary in &layout.boundaries {
+                    let on_axis = boundary_samples(&layout, boundary)
+                        .iter()
+                        .filter(|sample| sample.y.to_bits() == node.y.to_bits() && sample.x < node.x);
+                    assert_eq!(on_axis.count(), 1);
+                }
+            }
+        }
+    }
+    // A road as wide as its circle has no fillet to leave on.
+    let wide = OwnedArm {
+        left: sidewalk_bands(9.0),
+        ..circle(straight_knots(node, 0.0, LONG_ARM_M), 9.0)
+    };
+    assert_eq!(build(node, &[wide]), Err(LayoutError::ArmTooShort { arm: key(3) }));
 }
 
 #[test]

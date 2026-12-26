@@ -586,8 +586,8 @@ pub(in crate::nodes::sim::core) fn assert_same_network(live: &SimCore, loaded: &
         if canonical == node && !retired {
             let (x, y) = (a.node(node), b.node(node));
             assert_eq!(
-                (x.pos, x.node_type, &x.crosswalk_overrides),
-                (y.pos, y.node_type, &y.crosswalk_overrides),
+                (x.pos, x.node_type, &x.crosswalk_overrides, x.turning_circle),
+                (y.pos, y.node_type, &y.crosswalk_overrides, y.turning_circle),
                 "{what}: node {node}"
             );
             assert_eq!(

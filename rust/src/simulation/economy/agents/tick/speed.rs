@@ -317,7 +317,7 @@ fn lane_speed_limit(
             .lane_system
             .lanes
             .get(lid)
-            .map(connector_turn_speed)
+            .map(|lane| connector_turn_speed(lane, &transit_network.lane_system))
             .unwrap_or(CAR_JUNCTION_SPEED_MS)
     } else if eid != usize::MAX && eid < graph.edge_count() {
         graph.edge(eid).speed_limit
@@ -428,7 +428,7 @@ fn braking_cap(
                     lane_entry_slot_clear(connector_id, body, tails, buckets)
                 };
                 if open {
-                    connector_turn_speed(connector)
+                    connector_turn_speed(connector, &transit_network.lane_system)
                 } else {
                     0.0
                 }

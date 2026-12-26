@@ -724,7 +724,10 @@ unsafe fn apply_connector_entry_speed(
                 .lane_system
                 .lanes
                 .get(conn_lane_id)
-                .map(|conn_lane| junction_entry_speed(*slices.speed.get(i), conn_lane))
+                .map(|conn_lane| {
+                    let speed = *slices.speed.get(i);
+                    junction_entry_speed(speed, conn_lane, &transit_network.lane_system)
+                })
                 .unwrap_or_else(|| junction_car_speed(*slices.speed.get(i)));
             let time_left = if speed > 1.0e-5 {
                 *remaining_dist / speed

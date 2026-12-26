@@ -127,7 +127,7 @@ impl LaneSystem {
         node_id: usize,
     ) {
         let layout = walkways.get(&(node_id as u32));
-        build_vehicle_connections_at_node(
+        let circle_path_m = build_vehicle_connections_at_node(
             &mut self.lanes,
             lane_map,
             graph,
@@ -138,6 +138,10 @@ impl LaneSystem {
                 .and_then(|layout| layout.kerb_corners.as_deref())
                 .unwrap_or_default(),
         );
+        // The node's old lanes are cleared or tombstoned, its circle's path with them.
+        if let Some(path_m) = circle_path_m {
+            self.circle_paths_m.insert(node_id, path_m);
+        }
         build_pedestrian_connections_at_node(
             &mut self.lanes,
             lane_map,
@@ -695,6 +699,7 @@ impl LaneSystem {
     // as a load recreates it, `SAVE-11`), until a local rebuild gives the id to a rebuilt lane
     // with the same identity (`PERF-28`). False if it had none.
     fn tombstone_node_lanes(&mut self, node_id: usize) -> bool {
+        self.circle_paths_m.remove(&node_id);
         let Some(old_ids) = self.node_lanes.remove(&node_id) else {
             return false;
         };

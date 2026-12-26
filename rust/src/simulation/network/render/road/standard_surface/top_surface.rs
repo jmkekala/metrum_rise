@@ -441,12 +441,18 @@ mod tests {
     // `ROAD-148`: a gravel T is one surface on the road layer, seen by the shader as gravel by its
     // red channel, with the metres to the junction and to the outer edge in the paint's slot and
     // no paint mark. With one paved arm the junction is asphalt again and only the gravel spans
-    // carry the flag.
+    // carry the flag. A gravel road's turning circle (`ROAD-149`) is one surface with it too.
     #[test]
     fn gravel_draws_as_one_surface_and_a_mixed_junction_stays_asphalt() {
         use crate::simulation::network::roadbed::fixtures::{finalize, t_junction};
-        for (paved_arms, sloped) in [(0, false), (0, true), (1, false)] {
+        for (paved_arms, sloped, circle_m) in [
+            (0, false, None),
+            (0, true, None),
+            (0, true, Some(15.0)),
+            (1, false, None),
+        ] {
             let mut graph = t_junction(sloped);
+            graph.set_turning_circle(graph.edge(2).start_node, circle_m);
             for edge in paved_arms..graph.edge_count() {
                 graph.edge_mut(edge).gravel = true;
             }
@@ -460,6 +466,11 @@ mod tests {
             assert_eq!(mesh.sidewalk_vertices.is_empty(), all_gravel);
             assert_eq!(mesh.curb_vertices.is_empty(), all_gravel);
             assert_eq!(mesh.raised_step_vertices.is_empty(), all_gravel);
+            // The circle's middle, and the road's way out of it: behind the middle the gravel thins
+            // by the distance from the rim's outer edge, as beside a road.
+            let end = graph.edge(2);
+            let (centre, along) = (graph.node(end.start_node).pos, graph.node(end.end_node).pos);
+            let (mut rim, mut disc) = (0, 0);
             let (mut junction, mut outer, mut inner, mut mouth) = (0, 0, 0, 0);
             for (index, ((color, uv), slot)) in (mesh.road_colors.iter().zip(&mesh.road_uvs))
                 .zip(&mesh.road_crossings)
@@ -476,6 +487,17 @@ mod tests {
                     // The T at the origin; the arms' far ends are node pieces of one arm.
                     let p = mesh.road_vertices[index];
                     junction += usize::from(p.x.hypot(p.z) < 30.0);
+                    let from = Vector3::new(p.x - centre.x, 0.0, p.z - centre.z);
+                    if let Some(radius_m) = circle_m
+                        && from.length() < radius_m + 2.0
+                        && from.dot(along - centre) < 0.0
+                    {
+                        let inset_m = radius_m + 1.5 - from.length();
+                        assert!((slot.w - inset_m.min(1.5)).abs() < 1.0e-3, "{from} {slot:?}");
+                        assert_eq!((slot.x, slot.y), (0.0, 0.0), "no wheel tracks");
+                        rim += usize::from(slot.w == 0.0);
+                        disc += 1;
+                    }
                     continue;
                 }
                 // 1.5 m of walking room beside 3.5 m of lane.
@@ -487,6 +509,7 @@ mod tests {
                 mouth += usize::from(slot.x.min(slot.y) == 0.0);
             }
             assert_eq!(junction > 0, all_gravel);
+            assert_eq!(rim > 20 && disc > rim, circle_m.is_some(), "{rim} {disc}");
             assert!(outer > 0 && inner > 0 && mouth > 0, "{outer} {inner} {mouth}");
         }
     }

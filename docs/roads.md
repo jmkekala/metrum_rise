@@ -1724,7 +1724,8 @@ rows fall a few millimetres apart before a knot.
 - `Bend` is a two-arm junction with one concave corner and one round join.
 - `Terminal` is a one-arm junction with a round cap ([D2](#product-decisions)). The cap's apex
   sample is its start turned a quarter exactly, not a polar sample, so an axis-aligned arm's
-  apex lies on its axis.
+  apex lies on its axis. With a [turning circle](#turning-circles-road-149) it runs round the
+  open disc instead.
 - Bridges and tunnels use the same pieces: their spans are decks and road pieces like any span,
   and where they meet a road at a junction or bend they are arms of its node piece. A bridge or
   tunnel end without a continuation has no node piece; its span ends on its mouth row, which the
@@ -5614,7 +5615,8 @@ Spec corrections in `ROAD-68-C`:
 - **Mouth sections** are evaluated by node pieces on the arms' offset curves rather than by the
   span's section function, so `offset_point(mouth, l)` and the stored row are the same values.
 - **Clips** are horizontal metres along the roadbed centreline, the layout's station measure;
-  terminals keep a zero clip, so lanes still run onto the terminal cap.
+  terminals keep a zero clip, so lanes still run onto the terminal cap (a turning circle's do not,
+  `ROAD-149`).
 - **Terminal planes** run through the road end and the mouth centreline point and are read from
   the solved profile; the finalizer does not re-solve terminals.
 - **Mouth knots**: the finalizer inserts a knot at each pinned mouth (control polyline of an
@@ -12693,8 +12695,8 @@ fork's base, kept as dated history.
 #### Gravel roads (ROAD-148)
 
 Status: rounds G1 (the rule and the save, format 148), G2 (the road lies level), G3 (the look
-and the Roads menu's button) and G4 (the outer edge as chosen, and the lots' mouths) are built on
-their branch, not landed.
+and the Roads menu's button) and G4 (the outer edge as chosen, and the lots' mouths) landed on
+2026-12-26.
 
 - **One built-in type**, `builtin:gravel` "Gravel Road": one lane each way, sidewalks of 2.0 m on
   both sides (11 m, as the 2-Lane Road, so paving it later moves no lot line), 40 km/h, no street
@@ -12705,7 +12707,8 @@ their branch, not landed.
 - **Plain only** (`gravel_plain_only`): a gravel road has sidewalks on both sides and no parking,
   median or turn pocket, checked at the stroke, the in-place change, the pocket edit and the load
   (`Edge::validate_gravel_section`). A roundabout ring keeps its own section rule and is not
-  checked: it may carry the flag later (`ROAD-149`).
+  checked; the way to turn on a gravel road is a
+  [turning circle (`ROAD-149`)](#turning-circles-road-149).
 - **Cost.** `GRAVEL_WEIGHT_FACTOR` 0.2 on the paved weight: 0.168 for the built-in type, 2.52 a
   metre to build and 0.0168 a metre and day at grade.
 - **In place.** Road Properties turns a street to gravel and back: gravel is free and refunds
@@ -12791,6 +12794,150 @@ their branch, not landed.
   `PERF-48`), mean 3.910 ms (3.905); K22 click to acknowledgement 8.72 ms (8.43); economy contract
   passed. All 56 recorded `SIM-02` days are the same. The full gate passed with only the stale tree
   impostor test left out (`VEG-43`). Not timed: a city whose streets are gravel.
+
+#### Turning circles (ROAD-149)
+
+Status: landed 2026-12-26: the shape, the save (format 149), the loop a vehicle drives and its speed,
+placing, undo and bulldoze, and the circle's life under other edits. Open:
+the trailer of a truck and trailer still leaves the surface (**Bodies** below).
+
+A cul-de-sac: an open paved disc at the end of any two-way road on the ground, placed by the player
+and never by the game. Without one a road ends in its plain cap.
+
+- **Data.** `Node::turning_circle: Option<f32>`, the radius of the surface between the kerbs. It
+  adds no node, edge or lane, and routing never reads it. The node is the disc's centre.
+- **Sizes** (`network/turning_circles.rs`): 18 to 36 m across. The path of a vehicle's middle runs
+  3 m inside the rim (`path_radius_m`), and every lane lies inside that path, so a wide road's floor
+  is its carriageway and 6 m (`diameter_range_m`): 20 m on 2+2 lanes, 25 m on 2+2 with a 5 m
+  median. On a road wider on one side the wider half counts twice.
+- **Shape** (`CircleRim` in `roadbed/layout.rs`). The road's one sector still goes round the node,
+  but leaves the arm where a fillet of the path radius touches both the carriageway's edge and the
+  disc: fillet, circle, fillet, mirrored. Kerb, walk and shoulder are concentric with all three, at
+  the arm's own widths and sides; a road with one walk narrows it round the disc as round a cap.
+  The mouth lies at the fillets' foot, and no nearer than `1.732 x` the path radius, the lead-in
+  the loop's lane needs: 11.6 m before the centre for 18 m on a two-lane street, 22.1 m for 30 m.
+  The median and the centre line end at the mouth. The surface is one plane, the road's end grade
+  carried on, no crossfall.
+- **Clip.** The one arm of a drawn circle gets its clip at the layout's mouth, as a junction's arm
+  does (`JunctionLayout::lanes_end_at_mouths`); a plain road end's clip stays zero. Lanes end there,
+  a kerb cut may not reach into it, and a stroke whose end touches it meets the node (`touch_node`).
+- **Loop** (`VehicleTurn::round_circle`, `CirclePath`). From every arriving to every leaving lane, for
+  every vehicle: straight on from the lane's end, two arcs of exactly the path's radius out to the
+  path beside the node, half the path's circle about the node, and the same mirrored back in, on the
+  side the road is driven on and at the disc's height. The shift starts as late as it can, where the
+  fillet has given the kerb room. No arc is tighter than the path while the lane lies on its own side
+  of the axis or on it. A lane across the axis has no room for the straight: its two arcs take the
+  whole lead-in and are a little tighter. Smallest radius, with the path's, on the road's floor, 30 m
+  and 36 m: 3+1 lanes 6.39 (7), 11.29 (12), 14.26 (15); 4+1 lanes 7.75 (8.75), 10.84, 13.75; 2+1
+  lanes with one parking lane beside the two 6.03 (6.5), 11.46, 14.49. A node with a second arm, or a
+  road too short for its circle, has no loop.
+- **Bodies.** Least distance to the kerb line on the way round, the drawn train's follow included,
+  negative beyond it (`kerb_margins_of_every_body_round_the_circle`), metres:
+
+  | Road, circle | Car | Van | 8 m truck | Truck of a train | Its trailer |
+  |---|---:|---:|---:|---:|---:|
+  | 1+1, 18 m | 0.85 | 0.70 | 0.47 | 0.17 | -1.35 |
+  | 1+1, 30 m | 0.85 | 0.70 | 0.47 | 0.47 | -0.80 |
+  | 1+1, 36 m | 0.85 | 0.70 | 0.47 | 0.47 | -0.54 |
+  | 2+2, 20 m | 0.85 | 0.70 | 0.47 | 0.33 | -0.69 |
+  | 2+2, 30 m | 0.85 | 0.70 | 0.47 | 0.47 | -0.65 |
+  | 2+2, 36 m | 0.85 | 0.70 | 0.47 | 0.47 | -0.47 |
+  | 2+2, 5 m median, 25 m | 0.85 | 0.70 | 0.47 | 0.47 | -0.40 |
+  | 2+2, 5 m median, 30 m | 0.85 | 0.70 | 0.47 | 0.47 | -0.48 |
+  | 2+2, 5 m median, 36 m | 0.85 | 0.70 | 0.47 | 0.47 | -0.40 |
+
+  Car, van and 8 m truck keep the margin they have in their lane on the road. The trailer cuts the
+  fillet on the way in, where the truck steers out towards the rim; only a wider fillet would clear it.
+- **Cost and speed.** No route reads the loop: a route's cost is its edges' own. A vehicle's speed on
+  it follows every connector's rule (`connector_turn_speed`, [junction
+  speeds](traffic.md#junction-speeds)) for a curve no wider than the path, as the loop's length counts
+  its way in and out: 3.6 m/s on 18 m, 5.1 on 30 m, 5.7 on 36 m. The path's radius is kept by node
+  beside the lanes (`LaneSystem::circle_path_m`), and only a connector that turns back looks it up.
+- **Walkers** go round the rim on the pavement: the cap's corner route, along the longer edge.
+- **Room.** The circle's own layout may use what `mouth_reserve_m` says it needs on a straight road
+  (1 m past the mouth), and the road's other end leaves it as much, where a plain cap gets 1 m. So
+  two circles fit one road, and an edit that would take the circle's room is refused as a junction
+  too close is (`ArmTooShort`). The road is straight over that length because the tool lengthens it;
+  one that bends there and needs more is refused, not bent round.
+- **Placing** (`nodes/sim/turning_circles.rs`, `TurningCirclePlan`). The Roundabout tool's site at a
+  node one road meets, or anywhere on a standing disc, is `RoundaboutSite::End(node)`; its diameter
+  starts at 18 m, on gravel at 30 m. The road grows on its end's line and grade by the circle's own
+  mouth, so its old end is where the mouth lies and the drawn road is as long as it was. The edge
+  keeps its id. Where the road starts at the node, its stations shift by the growth and its buildings'
+  frontages with them (`ArmTrim`, `migrate_growth_frontages`): lots, doors, driveways and parking stay
+  where they were. The edit runs on the graph, its closure (both ends of the road) is compiled into a
+  scratch roadbed and the graph is put back; hover, preview and commit are that one check. It takes the
+  zoned land under its new pieces as a stroke does, and plotted land refuses it.
+- **Tool** (`roundabout_tool.gd`, the Roundabout button or O). Pointed at a road's end it speaks of a
+  turning circle: "Turning circle 18 m · price", the buildings it demolishes as a ring's, "Click to
+  place" and the size keys; neither the label nor the Diameter row names lanes. The outline is the
+  preview's `ring` and `walk`, blue, or red with the reason. The circles' diameter is one value apart
+  from the rings' two: until the player sets it every site starts at its own `default_diameter_m`,
+  and the slider and the keys hold it to the site's range. The refusals' words are `RoadWording`'s,
+  and a test reads the keys from the files that refuse, so none lacks its own.
+- **Refusals**, each changing nothing: the keys of the save's rule (**Save** below), and
+  `turning_circle_exists`, `pocket_edit_first` (the road is a turn pocket's body),
+  `turning_circle_too_steep` (over 6 %, as the disc carries the road's grade on),
+  `turning_circle_off_map`, `water_requires_bridge`, `turning_circle_no_room` (the growth or the disc
+  with its walk would cover another road, walkway or circle, or the road is too short; a bridge above
+  and a tunnel below need the clearance a road does), and a stroke's keys over plotted land
+  (`plotted_building_overlap`, `field_overlap`, `extraction_area_overlap`).
+- **Price.** The road's weight a metre, times its growth and the disc's surface as metres of the same
+  roadbed (`built_m`).
+- **Undo and bulldoze.** One record: graph, dependents, taken land and money. The bulldozer names the
+  disc before its road ("Turning circle") and clears it in one record; the road keeps its new length
+  and ends in a plain cap. Bulldozing the road takes the circle along.
+- **Life.** A circle stands only while its node may hold it. The one place every edit lays its nodes
+  out (`rebuild_intersection_clips_for_nodes`) clears one that may not (`clear_unheld_circle`), so it
+  goes in the edit that ended it and comes back with that edit's undo: a second road or walkway at the
+  node, the road one way, a bridge or tunnel, a border connection, widened past the size, or gone.
+  `PlannedNode` carries the attribute through a stroke's local plan.
+- **Strokes at a disc.** An end on the disc or on the stem inside the mouth joins the node (the circle
+  goes). A stroke that covers part of a disc it does not join is refused (`roads_overlap`); it is
+  not stretched to meet the node. A walkway has no lead-in: it joins only when drawn to the middle.
+- **Rim.** The disc's side is land, not street, for the block maker (`sector_kinds`): no lot fronts
+  it, and each side of the road ends at the mouth. The load reads which side of the curb a built lot
+  lies on at the curb's corners too (`BlockStore::open_land_at`): before, a lot whose rear corners lay
+  nearest such corners, behind a plain road end as well, made its save refuse to load.
+- **Gravel** needs no code of its own: the level section, its one surface and its walkers' height
+  hold on the disc, so a circle on a gravel road loads. Checked in round CD4: no face, no
+  wheel tracks on the disc, the gravel thins by the distance from the rim's outer edge as beside a road,
+  and a truck's wheels stand on it all the way round (0 mm off on flat ground). A truck and trailer
+  staged to a farm on the far side of the last stretch goes round and stops at the farm's kerb.
+- **Save** (format 149): the sparse table `turning_circles(node_id, radius_m)`. A load refuses a
+  circle that `validate_turning_circle` refuses, by key: `turning_circle_needs_road_end` (not the
+  end of exactly one road, or a border connection), `_footpath`, `_needs_ground` (a bridge or
+  tunnel), `_one_way`, `_road_too_wide`, `_size`; and a road too short for its circle, as any node
+  whose piece does not build.
+- **Cost.** `O(points of the disc)` when the node is laid out or its piece built, at most 0.5 m
+  apart: the core loop is shown simple by one pass round the node (`seen_whole`), not by the pair
+  test. A loop is `O(1)` a lane pair at a lane rebuild, 52 points on 18 m and 93 on 30 m. Nothing per
+  tick or walker, and no larger `Edge` or `Lane`; reading a connector's speed takes one comparison
+  more, and one `O(1)` lookup where it turns back.
+  The edit: `O(disc points + closure pieces + nearby roads)` for the check, and with the commit the
+  road's own buildings and local lanes; no part grows with the city but the undo record's membership
+  passes, as every road edit's (`populated_turning_circle_scaling`).
+- **Tests:** `lanes/turning_circle_tests.rs` (the clip, every loop's side, heading, radius and height on
+  seven roads and three sizes, its speed, the lanes across the axis, and with them car, van and truck
+  between the kerbs), `agents/tests/u_turns.rs` (a car past its door
+  drives round and back, on 1+1, 2+2 and gravel), `roadbed/node/tests/circles.rs` (two and four lanes, a median, one walk, no walk,
+  parking on one side, gravel; three sizes, three headings, level and on 5 %, from both ends of the
+  edge: watertight, on the road's plane, tangent, concentric, the walk round the rim, the room, the
+  refusals). `save/tests.rs` (the round trip, bit for bit, and the refused rows).
+  `core/tests/road_turning_circles.rs` (a city saved and loaded, walkers within 1 mm of the
+  surface, a stroke beside a circle) and its `placing.rs` (hover, preview and commit agree on every
+  case; houses and lots kept at both ends of a road; each refusal; every edit of **Life** saved, loaded
+  and undone; no lot on the rim). `godot/tests/road_roundabouts_test.gd` (the tool: words, outline,
+  sizes, click, undo, refusal, bulldozer).
+- **Landing record** (2026-12-26). Level L, unprofiled release builds, the same boot, the frozen Kuopio
+  city of 30,000 residents, which has no turning circle; the control is the landing of gravel roads
+  (`ROAD-148`). The branch also carries the funding census planned from a warm pass (`PERF-48`), which
+  is the one measure that moved: 32x worst unpreempted frame 12.28 and 11.59 ms (control 18.98 and
+  18.91; limit 8, still missed), p99.9 10.61 and 11.09 ms (12.39 and 12.54), mean 3.885 ms (3.902).
+  1x worst unpreempted frame 6.62 and 7.37 ms (6.85; limit 8, met), mean 0.972 ms (0.970). K22 click to
+  acknowledgement 9.40 ms (8.72), one sample, inside the 8.2 to 9.5 ms of the landings before it;
+  economy contract passed. All 56 recorded `SIM-02` days are the same. The full gate passed with only
+  the stale tree impostor test left out (`VEG-43`). Not timed: a city with turning circles.
 
 #### The road builder (ROAD-101, round RB2)
 

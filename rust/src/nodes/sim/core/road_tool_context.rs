@@ -484,6 +484,7 @@ fn assert_replica_matches(replica: &RegionGraph, published: &RegionGraph) {
             a.pos == b.pos
                 && a.node_type == b.node_type
                 && a.crosswalk_overrides == b.crosswalk_overrides
+                && a.turning_circle == b.turning_circle
                 && replica.get_valid_node(node) == published.get_valid_node(node)
                 && replica.node_adjacency(node) == published.node_adjacency(node),
             "replica node {node} differs from the published graph"

@@ -97,7 +97,7 @@ fn street_registered(
 // [`street_with_houses`] on parcels (`PARCEL-12` round p12-P1-7): the south side zoned from
 // x -60 to 60 by one Street stroke and filled by growth (`grow_on_parcels`), each house on a
 // built parcel, a family of two in each.
-fn street_with_parcel_houses() -> (SimCore, Vec<usize>) {
+pub(super) fn street_with_parcel_houses() -> (SimCore, Vec<usize>) {
     let (mut core, street) = street_on(|_| {});
     let houses = houses_grown(&mut core, street, grow_on_parcels);
     (core, houses)
@@ -107,7 +107,7 @@ fn street_with_parcel_houses() -> (SimCore, Vec<usize>) {
 // place of the cells and the old parcel store (round G1b's whole-building comparison: the
 // buildings, agents, households, sites, entrances and the book's built parcels, taken land and
 // free parcels), the built parcels' records, the graph's edges and the undo history.
-fn parcel_land_state(core: &mut SimCore) -> Vec<String> {
+pub(super) fn parcel_land_state(core: &mut SimCore) -> Vec<String> {
     use crate::simulation::buildings::allocator::parcel_slot_tests::left_behind;
     let whole = format!("{:?}", left_behind(core));
     let built: Vec<_> = (core.parcels.built().iter())
@@ -164,7 +164,7 @@ fn move_in(core: &mut SimCore, home: usize) {
 // [`assert_references_consistent`] on parcels (`PARCEL-12` round p12-P1-7): every building on a
 // built parcel has its record in the book, the book equals cuts from nothing on the live roads,
 // and every household and agent names a standing house or none.
-fn assert_references_consistent_on_parcels(core: &mut SimCore, what: &str) {
+pub(super) fn assert_references_consistent_on_parcels(core: &mut SimCore, what: &str) {
     use crate::simulation::buildings::allocator::LandKind;
     core.adopt_book_and_seal_take();
     for (index, building) in core.allocator.buildings.iter().enumerate() {
@@ -337,4 +337,4 @@ fn a_bridge_deck_over_a_field_is_no_field_overlap() {
 mod batch;
 mod edits;
 mod placements;
-mod preview;
+pub(super) mod preview;

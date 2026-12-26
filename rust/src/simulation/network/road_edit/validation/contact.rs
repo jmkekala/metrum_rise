@@ -8,6 +8,9 @@
 //!
 //! - touching a junction's or a bend's piece (the road's stretch between its node and the arm's
 //!   mouth), or a road end's cap, the end joins that node;
+//! - touching a turning circle's disc, wider than any cap, the end joins the circle's node, which
+//!   then is a bend or junction and holds no circle (`ROAD-149`); a stroke whose footprint covers a
+//!   disc it does not join is refused as `roads_overlap` ([`circle_overlap`]);
 //! - touching a road's side, or standing on it (within the topology's 2 m end join, the user's
 //!   decision D4), the stroke's own line runs on to the road's centreline and the topology's end
 //!   join makes a T there: no sideways move, no pull to a grid or node. An end on a road whose
@@ -30,8 +33,13 @@ use super::{PREVIEW_ROADS_OVERLAP_REASON, RoadPreviewValidation};
 use crate::config;
 use crate::simulation::network::graph::{Edge, RegionGraph};
 use crate::simulation::network::road_edit::input::{PreparedRoadInput, is_surface_edge};
-use crate::simulation::network::roadbed::{MAX_ROADBED_HALF_WIDTH_M, visual_roadbed_half_width_m};
+use crate::simulation::network::roadbed::{
+    MAX_ROADBED_HALF_WIDTH_M, sole_edge, visual_roadbed_half_width_m,
+};
 use crate::simulation::network::topology::INTERSECTION_NODE_CAPTURE_EPSILON;
+use crate::simulation::network::turning_circles::{
+    DIAMETER_RANGE_M, outer_radius_m, visit_circles_near,
+};
 use crate::simulation::network::types::{EdgeClass, TransitFlags};
 use godot::prelude::Vector3;
 
@@ -186,6 +194,17 @@ pub(super) fn end_contacts(
         } else {
             points[points.len() - 1]
         };
+        if let Some(circle) = touched_circle(graph, points, end, tip, half_width_m) {
+            let EndContact::Node(node) = circle.contact else {
+                unreachable!("a circle is joined at its node");
+            };
+            let taken = existing[1 - end] == Some(node)
+                || contacts[1 - end].is_some_and(|other| other.contact == circle.contact);
+            if !taken {
+                contacts[end] = Some(circle);
+            }
+            continue;
+        }
         let Some(touch) = nearest_touch(graph, points, end, tip, half_width_m) else {
             continue;
         };
@@ -228,6 +247,87 @@ pub(super) fn end_contacts(
         Some(overlap) => Err(overlap),
         None => Ok(contacts),
     }
+}
+
+// The turning circle whose disc the cap of radius `half_width_m` at `tip` touches (`ROAD-149`), the
+// nearest by its node, then the lowest: a road end's cap of the disc's own size, so the end joins
+// the node. Not where the stroke's last stretch crosses the circle's road there: the crossing joins
+// them, as past any road. `O(cells within the reach + degree + points)`.
+fn touched_circle(
+    graph: &RegionGraph,
+    points: &[Vector3],
+    end: usize,
+    tip: Vector3,
+    half_width_m: f32,
+) -> Option<Touched> {
+    let mut best: Option<(f32, u32, f32, usize)> = None;
+    visit_discs_near(graph, tip, half_width_m, |node, road, reach_m, distance_m| {
+        if distance_m < reach_m
+            && best.is_none_or(|(best_m, best, ..)| (distance_m, node) < (best_m, best))
+        {
+            best = Some((distance_m, node, reach_m, road));
+        }
+    });
+    let (_, node, reach_m, road) = best?;
+    let geometry = &graph.edge(road).geometry;
+    (!crosses_near_end(points, end, geometry, reach_m)).then_some(Touched {
+        contact: EndContact::Node(node),
+        reach_m,
+        road,
+        back_m: 0.0,
+    })
+}
+
+// The turning circles near `point` for a stroke of roadbed half width `half_width_m`: node, road,
+// the reach within which their footprints overlap, and the distance to the node.
+fn visit_discs_near(
+    graph: &RegionGraph,
+    point: Vector3,
+    half_width_m: f32,
+    mut visit: impl FnMut(u32, usize, f32, f32),
+) {
+    let pad_m = 0.5 * DIAMETER_RANGE_M[1] + MAX_ROADBED_HALF_WIDTH_M + half_width_m;
+    visit_circles_near(graph, point, pad_m, |node, radius_m, distance_m| {
+        if let Some(road) = sole_edge(graph, node, None) {
+            let reach_m = outer_radius_m(graph.edge(road), radius_m) + half_width_m - MIN_OVERLAP_M;
+            visit(node, road, reach_m, distance_m);
+        }
+    });
+}
+
+/// The first turning circle, in the stroke's order and then by node, whose disc the footprint of
+/// the stroke `points` covers (`ROAD-149`), of those the finished edit still `keeps`: a stroke
+/// that joined the node, or that the circle's road grew to meet, took the circle away. `O(points x
+/// (cells within the reach + degree))`, one radius read per node near the stroke; no allocation.
+pub(super) fn circle_overlap(
+    points: &[Vector3],
+    half_width_m: f32,
+    graph: &RegionGraph,
+    keeps: impl Fn(u32) -> bool,
+) -> Option<Overlap> {
+    points.windows(2).enumerate().find_map(|(segment, pair)| {
+        let middle = pair[0].lerp(pair[1], 0.5);
+        let half_run_m = 0.5 * (pair[1].x - pair[0].x).hypot(pair[1].z - pair[0].z);
+        let mut found: Option<(u32, usize)> = None;
+        visit_discs_near(graph, middle, half_width_m + half_run_m, |node, road, reach_m, _| {
+            let distance_m = segment_distance(graph.node(node).pos, (pair[0], pair[1]));
+            if distance_m < reach_m - half_run_m
+                && found.is_none_or(|(best, _)| node < best)
+                && keeps(node)
+            {
+                found = Some((node, road));
+            }
+        });
+        let (node, road) = found?;
+        let edge = graph.edge(road);
+        let at_start = graph.get_valid_node(edge.start_node) == node;
+        Some(Overlap {
+            place: OverlapPlace::Side([segment, segment + 1]),
+            edge: road,
+            station_m: if at_start { 0.0 } else { edge.physical_length },
+            angle_deg: 0.0,
+        })
+    })
 }
 
 // The first place, in the stroke's order, where the stroke's side runs on top of a ground car

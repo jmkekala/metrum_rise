@@ -605,6 +605,13 @@ added, then `record_kuopio_reference_save` with `KUOPIO_RESAVE`; a second run wr
 bytes; against the format-147 file only `save_meta` and the `network_edges` table's schema differ;
 `placements.json` re-pinned. (Formats 141 to 147 are described with their systems.)
 
+Save format 149 (`ROAD-149`, 2026-12-25) adds the sparse table `turning_circles(node_id, radius_m)`,
+one row per cul-de-sac ([`roads.md`](roads.md#turning-circles-road-149)); a row the player could not
+have placed is refused by its key. Saves of format 148 and older are refused. The Kuopio reference
+save (no turning circle) is re-saved at format 149 as at 148; a second run writes the same bytes;
+against the format-148 file only `save_meta` and the new, empty table differ; `placements.json`
+re-pinned.
+
 ## Scheduler
 
 Every system registers a declaration. The dispatcher runs declarations in one fixed order per
@@ -1477,7 +1484,13 @@ about 90 MB of lanes at 100k after every road edit.
 - **Loading:** saves keep both copies, the deferred rows, the publish slot and whether the
   census is current. The census is a pure function of the copy and the network, so a load
   recomputes a current census whole, whatever step it had reached; a stale one restarts at the
-  next window slot, or runs at slot 0. Loading also gives census storage that holds no census a
+  next window slot, or runs at slot 0. Such a recomputed census runs on an empty route cache, so its
+  work is no plan for the next one: the load runs the same census once more on a copy of the finished
+  book and the filled cache, O(census), and keeps only that pass's work per step and closure passes
+  as the next census's plan (`PERF-48`). That pass replays what did not change, so it counts less
+  than an hourly census (34 against 57 to 71 million work units at 30,000 residents, where the
+  recomputed one counts 401), and the census after a load ends later in its window: at slot 917,
+  against 773 the hour after. Loading also gives census storage that holds no census a
   prepared copy of the live books (`SIM-02-K` part 5), and a finished census's book is prepared
   for planning in four parts, at slots 936 (pass rows and the supplier rows' factory), 944 (the
   supplier layout), 953 (the rest) and 957 (the business finance masks) of the hour before it

@@ -166,6 +166,7 @@ mod tests {
                 lane_connections: connections.into_iter().collect(),
                 crosswalk_overrides: HashMap::new(),
                 retired: false,
+                turning_circle: None,
             });
         }
         let mut graph = RegionGraph::new();

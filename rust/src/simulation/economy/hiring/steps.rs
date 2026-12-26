@@ -85,7 +85,7 @@ pub(crate) const STEP_COUNT: usize = Step::Done as usize + 1;
 
 /// Work units a census used in each step, over all its closure passes (`SIM-02-K`); the next
 /// census's slices plan for them. [`Default`] is none.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct StepWork([u64; STEP_COUNT]);
 
 impl Default for StepWork {
