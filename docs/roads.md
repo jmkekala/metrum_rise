@@ -12777,10 +12777,11 @@ the outer edge stays (below); the other then goes.
 
 #### Turning circles (ROAD-149)
 
-Status: rounds CD1 (the shape, the save, format 149), CD2 (the loop a vehicle drives) and CD2b (the
-loop's late shift and its speed) are built on their branch, not landed. Open: the trailer of a truck
-and trailer still leaves the surface (**Bodies** below). No tool places a circle yet and no edit clears one: round CD3 (the Roundabout tool at a
-road's end, undo, bulldoze, drawing on).
+Status: rounds CD1 (the shape, the save, format 149), CD2 (the loop a vehicle drives), CD2b (the
+loop's late shift and its speed) and CD3a (placing, undo, bulldoze and the circle's life under other
+edits, in Rust) are built on their branch, not landed. Open: the trailer of a truck and trailer still
+leaves the surface (**Bodies** below), and the player's side of the tool (round CD3b: the outline, the
+label, the Diameter row, the refusals' words).
 
 A cul-de-sac: an open paved disc at the end of any two-way road on the ground, placed by the player
 and never by the game. Without one a road ends in its plain cap.
@@ -12838,10 +12839,41 @@ and never by the game. Without one a road ends in its plain cap.
 - **Room.** The circle's own layout may use what `mouth_reserve_m` says it needs on a straight road
   (1 m past the mouth), and the road's other end leaves it as much, where a plain cap gets 1 m. So
   two circles fit one road, and an edit that would take the circle's room is refused as a junction
-  too close is (`ArmTooShort`). The road is straight over that length because the tool lengthens it
-  (CD3); one that bends there and needs more is refused, not bent round.
-- **Beside a second arm** a node draws no circle: it is a bend or junction. CD3 clears the
-  attribute in the edit that adds the arm.
+  too close is (`ArmTooShort`). The road is straight over that length because the tool lengthens it;
+  one that bends there and needs more is refused, not bent round.
+- **Placing** (`nodes/sim/turning_circles.rs`, `TurningCirclePlan`). The Roundabout tool's site at a
+  node one road meets, or anywhere on a standing disc, is `RoundaboutSite::End(node)`; its diameter
+  starts at 18 m, on gravel at 30 m. The road grows on its end's line and grade by the circle's own
+  mouth, so its old end is where the mouth lies and the drawn road is as long as it was. The edge
+  keeps its id. Where the road starts at the node, its stations shift by the growth and its buildings'
+  frontages with them (`ArmTrim`, `migrate_growth_frontages`): lots, doors, driveways and parking stay
+  where they were. The edit runs on the graph, its closure (both ends of the road) is compiled into a
+  scratch roadbed and the graph is put back; hover, preview and commit are that one check. It takes the
+  zoned land under its new pieces as a stroke does, and plotted land refuses it.
+- **Refusals**, each changing nothing: the keys of the save's rule (**Save** below), and
+  `turning_circle_exists`, `pocket_edit_first` (the road is a turn pocket's body),
+  `turning_circle_too_steep` (over 6 %, as the disc carries the road's grade on),
+  `turning_circle_off_map`, `water_requires_bridge`, `turning_circle_no_room` (the growth or the disc
+  with its walk would cover another road, walkway or circle, or the road is too short; a bridge above
+  and a tunnel below need the clearance a road does), and a stroke's keys over plotted land
+  (`plotted_building_overlap`, `field_overlap`, `extraction_area_overlap`).
+- **Price.** The road's weight a metre, times its growth and the disc's surface as metres of the same
+  roadbed (`built_m`).
+- **Undo and bulldoze.** One record: graph, dependents, taken land and money. The bulldozer names the
+  disc before its road ("Turning circle") and clears it in one record; the road keeps its new length
+  and ends in a plain cap. Bulldozing the road takes the circle along.
+- **Life.** A circle stands only while its node may hold it. The one place every edit lays its nodes
+  out (`rebuild_intersection_clips_for_nodes`) clears one that may not (`clear_unheld_circle`), so it
+  goes in the edit that ended it and comes back with that edit's undo: a second road or walkway at the
+  node, the road one way, a bridge or tunnel, a border connection, widened past the size, or gone.
+  `PlannedNode` carries the attribute through a stroke's local plan.
+- **Strokes at a disc.** An end on the disc or on the stem inside the mouth joins the node (the circle
+  goes). A stroke that covers part of a disc it does not join is refused (`roads_overlap`); it is
+  not stretched to meet the node. A walkway has no lead-in: it joins only when drawn to the middle.
+- **Rim.** The disc's side is land, not street, for the block maker (`sector_kinds`): no lot fronts
+  it, and each side of the road ends at the mouth. The load reads which side of the curb a built lot
+  lies on at the curb's corners too (`BlockStore::open_land_at`): before, a lot whose rear corners lay
+  nearest such corners, behind a plain road end as well, made its save refuse to load.
 - **Gravel** needs no code of its own: the level section, its one surface and its walkers' height
   hold on the disc, so a circle on a gravel road loads. How it looks is not judged yet (CD4).
 - **Save** (format 149): the sparse table `turning_circles(node_id, radius_m)`. A load refuses a
@@ -12854,6 +12886,9 @@ and never by the game. Without one a road ends in its plain cap.
   test. A loop is `O(1)` a lane pair at a lane rebuild, 52 points on 18 m and 93 on 30 m. Nothing per
   tick or walker, and no larger `Edge` or `Lane`; reading a connector's speed takes one comparison
   more, and one `O(1)` lookup where it turns back.
+  The edit: `O(disc points + closure pieces + nearby roads)` for the check, and with the commit the
+  road's own buildings and local lanes; no part grows with the city but the undo record's membership
+  passes, as every road edit's (`populated_turning_circle_scaling`).
 - **Tests:** `lanes/turning_circle_tests.rs` (the clip, every loop's side, heading, radius and height on
   seven roads and three sizes, its speed, the lanes across the axis, and with them car, van and truck
   between the kerbs), `agents/tests/u_turns.rs` (a car past its door
@@ -12862,7 +12897,9 @@ and never by the game. Without one a road ends in its plain cap.
   edge: watertight, on the road's plane, tangent, concentric, the walk round the rim, the room, the
   refusals). `save/tests.rs` (the round trip, bit for bit, and the refused rows).
   `core/tests/road_turning_circles.rs` (a city saved and loaded, walkers within 1 mm of the
-  surface, a stroke beside a circle).
+  surface, a stroke beside a circle) and its `placing.rs` (hover, preview and commit agree on every
+  case; houses and lots kept at both ends of a road; each refusal; every edit of **Life** saved, loaded
+  and undone; no lot on the rim).
 
 #### The road builder (ROAD-101, round RB2)
 

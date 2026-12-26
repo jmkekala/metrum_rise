@@ -11,6 +11,7 @@
 
 use super::super::data::{Edge, RegionGraph};
 use crate::simulation::network::roadbed::{EdgeEnd, NodeArms};
+use crate::simulation::network::turning_circles::clear_unheld_circle;
 use crate::simulation::network::types::TransitType;
 use godot::prelude::Vector3;
 use rayon::prelude::*;
@@ -44,10 +45,15 @@ impl RegionGraph {
     ///
     /// Equivalent to [`Self::rebuild_intersection_clips`] for those ends, scoped to the nodes
     /// touched by a single road placement: `O(affected degree * arm points)` plus the R-tree
-    /// updates of the incident edges.
+    /// updates of the incident edges. Every edit lays its nodes out here, so a turning circle
+    /// that one of them may no longer hold goes first (`ROAD-149`,
+    /// [`clear_unheld_circle`]); `affected_nodes` then holds the node at its road's other end too.
     pub fn rebuild_intersection_clips_for_nodes(&mut self, affected_nodes: &HashSet<u32>) {
         if affected_nodes.is_empty() {
             return;
+        }
+        for &node in affected_nodes {
+            clear_unheld_circle(self, self.get_valid_node(node));
         }
 
         let mut reindex_ids = Vec::new();

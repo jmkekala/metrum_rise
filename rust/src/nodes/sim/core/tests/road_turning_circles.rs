@@ -13,6 +13,8 @@ use crate::simulation::network::lanes::LaneType;
 use crate::simulation::network::roadbed::NodeKind;
 use godot::prelude::Vector2;
 
+mod placing;
+
 // Where the circles stand and their radii: a street's 18 m, a side street's 30 m and a gravel
 // road's 30 m.
 const CIRCLES: [((f32, f32), f32); 3] = [((150.0, 0.0), 9.0), ((0.0, 120.0), 15.0), ((150.0, 120.0), 15.0)];

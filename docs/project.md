@@ -15,8 +15,8 @@ G2), the gravel look and the Roads menu's button (round G3) are built on their b
 outer edge wait for a choice from stills. [Gravel roads (`ROAD-148`)](roads.md#gravel-roads-road-148).
 
 Cul-de-sacs: an open turning circle at a road's end has its shape and its save (round CD1, save format 149) and the
-loop vehicles drive round it (rounds CD2, CD2b), built on its branch, not landed; a long trailer still cuts the kerb on
-the way in, and the tool that places it follows.
+loop vehicles drive round it (rounds CD2, CD2b), and can be placed, undone and bulldozed in Rust (CD3a), built on its branch, not landed; a
+long trailer still cuts the kerb on the way in, and the tool's own face (CD3b) follows.
 [Turning circles (`ROAD-149`)](roads.md#turning-circles-road-149).
 
 Veeti's icon UI (`UI-12`: HUD, menus, save browser, card inspectors, select-tool pick and highlights), with road

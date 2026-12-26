@@ -52,7 +52,7 @@ mod spacing;
 pub(crate) use contact::{EndContact, MIN_CONTACT_ANGLE_DEG, SideOverlap};
 pub(crate) use corner::Growth;
 pub(crate) use lead_in::LeadIn;
-use contact::{Touched, end_contacts};
+use contact::{Touched, circle_overlap, end_contacts};
 use lead_in::NodeArms;
 use spacing::{StubYield, end_join, failing_arms, remove_stubs, stub_yields};
 
@@ -951,6 +951,19 @@ fn validate_against_graph(
     if !validation.is_valid {
         return (validation, None);
     }
+    // A disc the stroke covers without joining its node stays in the way (`ROAD-149`).
+    if prepared_input.class == EdgeClass::Standard && !prepared_input.tunnel {
+        let keeps = |live: u32| {
+            source_node_ids.get(&live).is_none_or(|&local| {
+                validation_graph.get_valid_node(local) == local
+                    && validation_graph.node(local).turning_circle.is_some()
+            })
+        };
+        let points = &prepared_input.points;
+        if let Some(overlap) = circle_overlap(points, half_width_m, existing_graph, keeps) {
+            return (overlap.refuse(validation), None);
+        }
+    }
     record_edit_grade(
         &mut validation,
         &validation_graph,
@@ -1144,7 +1157,10 @@ impl Joins {
                 continue;
             }
             let far = existing[1 - end].or(joins.nodes[1 - end]);
-            let corner = node.and_then(|node| {
+            // A turning circle's own middle is where the roads meet, not a corner beyond it
+            // (`ROAD-149`).
+            let end_node = node.filter(|&node| graph.node(node).turning_circle.is_none());
+            let corner = end_node.and_then(|node| {
                 corner::corner(
                     graph,
                     frontages,
