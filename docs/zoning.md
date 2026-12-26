@@ -70,7 +70,9 @@ sizes, growth) is [`parcels.md`](parcels.md) section 5.
   has a sidewalk.
 - **Placed buildings.** Service buildings, mines, farms and every other explicit site take the
   nearest frontage and are refused there on a side without a sidewalk
-  (`ExplicitServicePlacementRejection::NoSidewalk`), in preview and commit alike. A road with
+  (`ExplicitServicePlacementRejection::NoSidewalk`), in preview and commit alike. So is one whose
+  walls would stand on a road or whose driveway would open into a junction
+  (`validate_site_at_roads`), with the reason beside the price. A road with
   the flag set is skipped in that search.
 - **Removing a sidewalk.** A road-type change or an in-place edit that would take a sidewalk
   from a side with a building's door is refused (`sidewalk_under_door`, "A building's door is on

@@ -130,7 +130,7 @@ impl SimulationNode {
                 "the drive across the setback would be too steep"
             }
             ExplicitServicePlacementRejection::DrivewayAtJunction => {
-                crate::simulation::parking::KERB_CUT_IN_JUNCTION
+                "the driveway would open into a junction"
             }
             ExplicitServicePlacementRejection::SiteOverlap => {
                 "building lot overlaps a placed building's lot"
@@ -204,7 +204,7 @@ impl SimulationNode {
                 "the drive across the setback would be too steep"
             }
             ExplicitServicePlacementRejection::DrivewayAtJunction => {
-                crate::simulation::parking::KERB_CUT_IN_JUNCTION
+                "the driveway would open into a junction"
             }
             ExplicitServicePlacementRejection::SiteOverlap => {
                 "building lot overlaps a placed building's lot"
