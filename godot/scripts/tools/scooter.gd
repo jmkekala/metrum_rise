@@ -462,10 +462,16 @@ func _push_out() -> void:
 			return
 		if not contact.shape.sign_at.is_empty():
 			var fast := absf(speed) > SIGN_CRASH_MPS
-			obstacles.knock_over(contact.shape, _way() * speed if absf(speed) > 0.5 else -contact.normal)
+			var way := _way() * signf(speed)
 			if fast:
-				_crash(_way() * signf(speed), true)
+				# It falls to its own side and they go past it on the other, the scooter too.
+				var right := Vector2(-way.y, way.x)
+				var side := -1.0 if right.dot(contact.normal) > 0.0 else 1.0
+				obstacles.knock_over(contact.shape, right * side + way * 0.35)
+				_crash((way - right * side * 0.35).normalized(), true)
+				_down_side = side * signf(speed)
 				return
+			obstacles.knock_over(contact.shape, way if absf(speed) > 0.5 else -contact.normal)
 			fell_sign.emit()
 			continue
 		var into := -_way().dot(contact.normal) * signf(speed)

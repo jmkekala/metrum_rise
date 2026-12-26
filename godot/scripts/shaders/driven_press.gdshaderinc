@@ -35,10 +35,15 @@ vec3 driven_pressed(vec3 point, float ground_y) {
 	float turn = floor(track.y) * TAU / 64.0;
 	point.xz += vec2(cos(turn), sin(turn)) * min(tall, 1.0) * 0.45 * lies;
 	point.y = ground_y + tall * (1.0 - 0.9 * lies);
-	// Beside the car plants bend a hand's width before its side.
+	// Beside the car plants lean away from it, and bend down a hand's width before its side.
 	vec2 along = driven_place.zw;
-	vec2 past = abs(vec2(dot(from, vec2(-along.y, along.x)), dot(from, along))) - driven_reach.xy;
+	vec2 across = vec2(-along.y, along.x);
+	float side = dot(from, across);
+	vec2 past = abs(vec2(side, dot(from, along))) - driven_reach.xy;
 	float under = 1.0 - smoothstep(0.0, 0.3, max(past.x, past.y));
+	float beside = (1.0 - smoothstep(0.1, 0.8, max(past.x, past.y))) * (1.0 - under);
+	point.xz += across * sign(side) * min(tall, 1.0) * 0.45 * beside;
+	point.y -= 0.2 * tall * beside;
 	point.y = mix(point.y, min(point.y, ground_y + UNDER_CAR_M * min(tall, 1.0)), under);
 	return point;
 }

@@ -208,7 +208,7 @@ const CHEAT_MONEY_GRANT_AMOUNT: f64 = 1_000_000.0;
 pub struct SimulationNode {
     /// All simulation state — ticked by the background thread.
     pub(crate) core: Arc<Mutex<SimCore>>,
-    player_vehicle: Arc<Mutex<Option<crate::simulation::economy::agents::RoadBody>>>,
+    player_vehicle: Arc<Mutex<Vec<crate::simulation::economy::agents::RoadBody>>>,
     /// Puts a call that waits for the core ahead of the sim thread's next frame (`CODE-25`).
     pub(crate) core_turnstile: Arc<CoreTurnstile>,
     /// Latest pre-computed rendering data from the sim thread.

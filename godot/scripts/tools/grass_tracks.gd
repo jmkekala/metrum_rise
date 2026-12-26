@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-## Plants pressed down by the driven car (driven_press.gdshaderinc, docs/vehicles.md "Drive mode"):
+## Plants pressed down by the driven car or scooter (driven_press.gdshaderinc, docs/vehicles.md "Drive mode"):
 ## a small map around it of where its wheels rolled and when. O(squares under the rear axle) a
 ## frame and one upload while it rolls over ground. Nothing saves it.
 extends RefCounted

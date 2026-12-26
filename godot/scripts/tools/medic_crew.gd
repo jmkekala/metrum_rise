@@ -220,6 +220,16 @@ func position_now() -> Vector3:
 	return _at
 
 
+## Where the medics are that can be seen.
+func people() -> PackedVector3Array:
+	var found := PackedVector3Array()
+	if visible:
+		for medic in _medics:
+			if medic.visible:
+				found.append(medic.global_position)
+	return found
+
+
 func _begin_search(from: Vector3, known: FootWay = null) -> void:
 	_way = FootWay.new(_simulation, _obstacles, from, _doors, _keep_off, _detour)
 	_way.know(known)

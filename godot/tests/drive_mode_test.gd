@@ -47,6 +47,8 @@ class Ground extends Node:
 	func set_player_vehicle(at: Vector3, yaw: float, long: float, wide: float, mps: float, siren: bool) -> void:
 		met = [at, yaw, long, wide, mps, siren]
 	func clear_player_vehicle() -> void: met = []
+	var scene := PackedFloat32Array()
+	func set_player_scene(rows: PackedFloat32Array) -> void: scene = rows
 	func set_player_collects_garbage(_collects: bool) -> bool: return true
 	func get_driver_held_up() -> Variant: return held
 	func get_vehicle_catalogue() -> Dictionary: return {"revision": 1, "looks": []}

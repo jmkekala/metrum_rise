@@ -1084,9 +1084,9 @@ measurements stay under [The placeholder cars, measured](#the-placeholder-cars-m
 
 The scripts that build our own models are in `tools/models/`, a folder each: the close-ups of the estate, the box
 truck, the garbage truck, the hearse with its coffin, the ambulance and the sweeper, both of the latter with their
-normal tiers (`ambulance/ambulanssi_ela`, `sweeper/katuharja`), and beside them the bins, bin shed, litter, people,
+normal tiers (`ambulance/ambulanssi_ela`, `sweeper/katuharja`), and beside them the bins, bin shed, litter,
 solar roof, kiosk and buildings. The helicopter, helipad, stretcher, scooter, cargo and building site machines are
-`tools/*_model.py` and `tools/*_models*.py`.
+`tools/*_model.py` and `tools/*_models*.py`, the people `tools/people/`.
 
 - **Building one**: `cd tools/models/estate && blender -b --factory-startup -P estate.py` writes a `.blend` beside
   the script; `blender -b estate_closeup.blend -P export.py` then writes the GLB of named parts, which
@@ -1912,8 +1912,9 @@ Esc or the gamepad's Start puts it away and gives the camera and the interface b
   water. The groove multiplies the ground by the light its walls would take from the sun, so dry and
   wet sand keep their colour. Grooves stay two minutes; the newest 8192 pieces are kept.
 - **Pressed plants** (`grass_tracks.gd`, `driven_press.gdshaderinc`). Grass, herbs, flowers, saplings
-  and the forest floor under the car stand no higher than its floor, so none poke through it, and lie
-  flat where its wheels rolled. They rise again after 25 to 45 seconds. A map of 0.25 m squares, 64 m
+  and the forest floor under the car stand no higher than its floor, so none poke through it, lean
+  away on both sides of it, and lie flat where its wheels rolled. The e-scooter parts them the same way,
+  half a metre wide. They rise again after 25 to 45 seconds. A map of 0.25 m squares, 64 m
   across, repeats over the world and holds when and which way a wheel last rolled; squares are cleared
   as they come into it. A plant over 30 m from the car costs one distance test.
 - **Lit kerbs** (`taxi_bay.gdshader`). The light at a stop finds its surface in the depth buffer, so it
@@ -1978,7 +1979,7 @@ The rider is the person on foot, so the view, the menu and the jobs treat them a
   and one over 21 cm is a wall. Down a kerb is only a jolt. A hop clears a kerb.
 - **Falling** (`scooter_fall.gd`). A kerb of 7 cm or more throws the rider off above 4.4 m/s met squarely and
   above 2.6 m/s met askew; so does anything solid met head on above 3.6 m/s, and a sign above 1.8 m/s, which
-  falls over too. They fly over the bars the nearest way with room, slide, get up, walk back and
+  falls to its own side while they and the scooter go past it on the other. They fly over the bars the nearest way with room, slide, get up, walk back and
   step on: 3 to 4 s, unharmed. `TUMBLE` in `walker_figure.gd` holds the poses.
 - **Clothes** fly in the wind of the ride: UV.y of the figures says how loose a vertex hangs (`export.py`),
   and `person_near.gdshader` moves it by the pace (`WalkerFigure.blow`).

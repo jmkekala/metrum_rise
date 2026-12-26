@@ -49,7 +49,10 @@ class Open:
 			return {}
 		return {"shape": sign_post, "normal": (at - sign_post.centre).normalized(), "depth": radius - at.distance_to(sign_post.centre)}
 
-	func knock_over(_shape: Shape, _push: Vector2) -> void:
+	var pushed := Vector2.ZERO
+
+	func knock_over(_shape: Shape, push: Vector2) -> void:
+		pushed = push.normalized()
 		sign_post = null
 		knocked += 1
 
@@ -161,6 +164,7 @@ func _run() -> void:
 		for i in 480:
 			scooter.advance(1.0 / 30.0, gas, 0.0)
 		_expect(open.knocked == 1 and falls.size() == int(gas > 0.5) and (falls.is_empty() or falls[0]), "a sign at %.1f: %s" % [gas, falls])
+		_expect(gas < 0.5 or absf(open.pushed.x) > 0.8, "it falls out of the rider's way (%s)" % open.pushed)
 		_expect(not scooter.is_down() and scooter.at.z < -15.0, "and they ride on")
 
 	# The fall keeps the rider on the ground, never leaps, and ends with them on the deck.

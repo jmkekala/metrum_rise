@@ -31,7 +31,10 @@ Implementation lives mainly in:
 `AgentSystem::set_road_bodies` replaces either the player or service fleet. Give each
 vehicle a distinct id (`u32::MAX` belongs to the player), a centre, unit XZ heading,
 half dimensions in metres and speed in m/s. Drive mode publishes yaw to
-`set_player_vehicle` or calls `clear_player_vehicle`. The simulation thread reads the
+`set_player_vehicle` or calls `clear_player_vehicle`, and gives what else stands on the
+road to `set_player_scene`: a landed helicopter or parked car beside the one in use, the medics
+and passengers on foot, and the way between the medics' vehicle and the patient. Nobody passes
+a helicopter while it is flown or its medics work. The simulation thread reads the
 latest value from a separate mailbox before its next frame. Inputs and temporary
 passing reservations are absent on load.
 
@@ -92,7 +95,8 @@ nothing, and are not saved: a loaded city sends them out again.
   truck's horn), and after 3 s steers round it at up to 4.5 m/s through the lane beside, when that is free
   for the whole pass (`service_fleet/passing.rs`). Cars keep out of the stretch it needs (`hold_lanes`).
   With less room it first backs off, unless somebody stands behind; then it steers out sharply after
-  9 s. If the player drives on, it falls back and turns in behind. It gives up a stop at bins it is held
+  9 s, and may use the lane up to a metre before the junction. Behind a vehicle within 15 m of the end of
+  its street, which may be giving way, drivers honk 4 s later (`patience_at`). The city's cars do the same. If the player drives on, it falls back and turns in behind. It gives up a stop at bins it is held
   up before. A pass costs O(bodies + log cars), and nothing is read while no player's vehicle is within 45 m.
 - **Garbage.** The traffic leaves 2.5 m more behind a truck in a lane, where the helper tips the
   bins. A truck stops with its rear beside bins on its right that have been full for 8 hours

@@ -508,7 +508,7 @@ func end() -> void:
 func _stop_work() -> void:
 	if state == State.OFF:
 		return
-	for person: Person in _waving + _leaving + [rider, _customer, _helper] + ([seat.who] if seat.who != rider else []):
+	for person: Person in _waving + _leaving + [rider, _customer, _helper] + ([seat.who as Person] if seat.who != rider else []):
 		if person != null:
 			_forget(person)
 	_waving.clear()
@@ -997,11 +997,29 @@ func _move_seat(delta: float) -> void:
 	_leaving.append(person)
 
 
+## Who is on foot about the player's work: passengers, whoever waits with someone ill, the medics.
+func people_about() -> PackedVector3Array:
+	var found := PackedVector3Array()
+	for person: Person in _leaving + [rider, _customer, _helper]:
+		var seated: bool = person != null and person == seat.who and seat.is_inside()
+		if person != null and not seated and person.figure != null and person.figure.visible:
+			found.append(person.at)
+	if _crew != null:
+		found.append_array(_crew.people())
+	return found
+
+
+## Where the medics are bound, or fetch someone from; infinite while none is out.
+func medics_at_work() -> Vector3:
+	return rider.at if _crew != null and _crew.visible and rider != null else Vector3.INF
+
+
 ## The car that is driven from now on has its back doors' hinges at `hinges`, zero for none.
 func change_car(hinges: Vector4) -> void:
 	seat.hinges = hinges
 	seat.open = Vector2.ZERO
-	var person: Person = seat.who
+	# A garbage truck's helper sits there too, and is not a passenger.
+	var person := seat.who as Person
 	seat.clear()
 	if person != null and person != rider:
 		_forget(person)

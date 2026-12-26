@@ -6,7 +6,7 @@
 
 use super::*;
 use crate::config::LANE_WIDTH;
-use crate::simulation::economy::agents::tick::OnLane;
+use crate::simulation::economy::agents::tick::{OnLane, patience_at};
 
 /// Left behind the player's vehicle, enough to steer out from.
 pub(super) const PLAYER_ROOM_M: f32 = 4.5;
@@ -170,7 +170,9 @@ impl SimCore {
         let steer = (gap * 2.2).clamp(SHARPEST_M, STEER_M);
         let finish = p.d + p.half + CLEAR_M + 2.0 * half + steer;
         let gate = v.gate.is_some_and(|(at, leave)| at == id && leave < finish);
-        if finish > lane.length - lane.solid_zone_m || gate {
+        // One that has waited long may use the street up to the junction.
+        let end = if v.waited_s < TIGHT_AFTER_S { lane.length - lane.solid_zone_m } else { lane.length - 1.0 };
+        if finish > end || gate {
             return None;
         }
         let others = [v.id, u32::MAX];
@@ -216,9 +218,9 @@ impl SimCore {
                 return None;
             }
             let p = self.agents.player_on_lane(lane, network)?;
-            (network.lane_system.lanes[lane].length - p.d - p.half > FREE_M
-                && self.agents.road_gap_ahead(lane, p.d, p.half, u32::MAX, network) > FREE_M)
-                .then_some((v.at, v.waited_s, true))
+            let waited = patience_at(&network.lane_system.lanes[lane], p.d + p.half, v.waited_s);
+            (waited > 0.0 && self.agents.road_gap_ahead(lane, p.d, p.half, u32::MAX, network) > FREE_M)
+                .then_some((v.at, waited, true))
         })
     }
 }

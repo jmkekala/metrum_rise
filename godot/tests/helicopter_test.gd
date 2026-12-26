@@ -38,6 +38,8 @@ class Ground extends Node:
 	func set_player_vehicle(at: Vector3, yaw: float, long: float, wide: float, mps: float, siren: bool) -> void:
 		met = [at, yaw, long, wide, mps, siren]
 	func clear_player_vehicle() -> void: met = []
+	var scene := PackedFloat32Array()
+	func set_player_scene(rows: PackedFloat32Array) -> void: scene = rows
 	func set_player_collects_garbage(_collects: bool) -> bool: return true
 	func get_driver_held_up() -> Variant: return held
 	func get_drive_ground(_at: Vector3) -> String: return kind
@@ -369,6 +371,8 @@ func _play(ground: Node) -> void:
 		mode._air.advance(STEP, _order(0.0, 0.0, 0.0, -1.0))
 	_press(mode, JOY_BUTTON_B)
 	expect(mode.by == DriveMode.By.FOOT and mode._heli_waits and mode._air.visible, "landed, the pilot gets out")
+	mode._meet_traffic(STEP)
+	expect(ground.met.size() == 6 and ground.met[0].distance_to(mode._air.body.at) < 2.0 and ground.met[2] > 5.0, "and the traffic keeps off it (%s)" % [ground.met])
 	for i in 900:
 		mode._wind_down(STEP)
 		mode._tend_door(STEP)

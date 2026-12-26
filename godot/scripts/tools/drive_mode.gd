@@ -33,7 +33,7 @@
 ## Rust methods called: get_vehicle_catalogue(), intersect_world_surface(), hover_world_surface(),
 ## get_world_surface_height(), get_camera_water_surface_at(), get_hovered_edge(),
 ## get_edge_geometry_3d(), get_edge_width(), get_terrain_world_size(), set_player_vehicle(),
-## clear_player_vehicle(), get_driver_held_up(), set_player_collects_garbage()
+## clear_player_vehicle(), set_player_scene(), get_driver_held_up(), set_player_collects_garbage()
 extends Node3D
 
 const VehicleResources := preload("res://scripts/renderers/vehicle_resources.gd")
@@ -175,6 +175,17 @@ const BOUNCE := 0.25
 const HEDGE_BOUNCE := 0.08
 const SCRAPE_DRAG := 0.8
 const SCRAPE_TURN_RATE := 5.0
+# Half the helicopter's width and length on the ground, how far its middle is behind the cabin's, and
+# half the width kept clear of traffic while it is flown.
+const HELI_HALF_M := Vector2(1.5, 6.2)
+const HELI_TAIL_M := 1.6
+const HELI_CLEAR_M := 3.5
+# Half the room a person takes on the road, and how far the medics' way is kept free at most.
+const PERSON_M := 0.6
+const MEDICS_WAY_M := 45.0
+# Half the width and length the scooter and its rider part the grass over, and the track they leave.
+const SCOOTER_IN_GRASS_M := Vector2(0.25, 0.6)
+const SCOOTER_TRACK_M := 0.3
 # What a knocked-over sign costs.
 const SIGN_SPEED_LOSS := 0.06
 # A hedge run into sways: how far for each m/s, at most, how fast (rad/s) and how it dies, 1/s.
@@ -370,6 +381,9 @@ var _ground_before := Vector3.ZERO
 var _marks: TyreMarks
 var _grooves: TyreMarks
 var _grass := GrassTracks.new()
+# What stands in the traffic's way beside the vehicle driven, as set_player_scene takes it.
+var _scene := PackedFloat32Array()
+var _told_scene := PackedFloat32Array()
 var _obstacles := DriveObstacles.new()
 # What the car rolls on, and the speed it allows.
 var _ground_kind := "road"
@@ -495,6 +509,7 @@ func stop() -> void:
 			node.visible = true
 	_hidden.clear()
 	simulation_node.clear_player_vehicle()
+	simulation_node.set_player_scene(PackedFloat32Array())
 	_waiting.calm()
 	_rest_sweeper()
 	_wash.stop()
@@ -1253,6 +1268,8 @@ func _ride(delta: float, pedal: float, turn: float, look := Vector2.ZERO, leanin
 	body.heading = _scooter.heading
 	body.velocity = Vector2.ZERO
 	_scooter.seat(body.figure())
+	_grass.roll(delta, Vector2(_scooter.at.x, _scooter.at.z), Vector2(-sin(_scooter.heading), -cos(_scooter.heading)),
+		SCOOTER_IN_GRASS_M, 0.0, SCOOTER_TRACK_M, not _scooter.is_down() and not _scooter.is_airborne())
 	_foot.carry(delta, angle_difference(before, _scooter.heading),
 		lerpf(SCOOTER_BACK.x, SCOOTER_BACK.y, minf(absf(_scooter.speed) / Scooter.TOP_MPS, 1.5)), look)
 
@@ -1489,6 +1506,7 @@ func _go_on(delta: float) -> void:
 
 # Where the car is, for the traffic to keep clear of it, driven or left standing.
 func _meet_traffic(delta: float) -> void:
+	var heli := by == By.AIR or _heli_waits
 	var driven := by == By.CAR
 	_leave_bins(driven and _has_lifter)
 	if _rides:
@@ -1505,9 +1523,38 @@ func _meet_traffic(delta: float) -> void:
 		var middle := car_position + Vector3(sin(heading), 0.0, cos(heading)) * room
 		simulation_node.set_player_vehicle(middle, heading, _size.x * 0.5 + room, _size.y * 0.5, speed,
 			driven and _has_beacon and _siren_on and _taxi.on_the_way())
+	elif heli:
+		var place := _helicopter_place()
+		simulation_node.set_player_vehicle(Vector3(place[0], place[1], place[2]), place[3], place[4], place[5], 0.0, false)
 	else:
 		simulation_node.clear_player_vehicle()
+	_scene.clear()
+	if _rides and _car_waits:
+		_scene.append_array([car_position.x, car_position.y, car_position.z, heading, _size.x * 0.5, _size.y * 0.5])
+	if heli and (_rides or driven or _car_waits):
+		_scene.append_array(_helicopter_place())
+	for at in _taxi.people_about():
+		_scene.append_array([at.x, at.y, at.z, 0.0, PERSON_M, PERSON_M])
+	var from := _air.body.at if by == By.AIR else car_position
+	var to: Vector3 = _taxi.medics_at_work()
+	if to.is_finite() and to.distance_to(from) < MEDICS_WAY_M:
+		# The whole way between the machine and the patient is theirs.
+		var way := from.lerp(to, 0.5)
+		_scene.append_array([way.x, way.y, way.z, atan2(from.x - to.x, from.z - to.z),
+			from.distance_to(to) * 0.5 + PERSON_M, PERSON_M * 2.0])
+	if _scene != _told_scene:
+		_told_scene = _scene.duplicate()
+		simulation_node.set_player_scene(_scene)
 	_waiting.advance(delta, driven and (_has_lifter or _has_brushes or _has_beacon or (_is_hearse and _taxi.holds_still())))
+
+
+# The helicopter as the traffic meets it: the reach of its rotor while somebody flies it, so that
+# nobody squeezes past, and its body once it is left standing.
+func _helicopter_place() -> PackedFloat32Array:
+	var body := _air.body
+	var middle: Vector3 = body.at + Vector3(sin(body.heading), 0.0, cos(body.heading)) * HELI_TAIL_M
+	return PackedFloat32Array([middle.x, middle.y, middle.z, body.heading, HELI_HALF_M.y,
+		HELI_CLEAR_M if by == By.AIR else HELI_HALF_M.x])
 
 
 # Tells the city's garbage trucks whether the bins are the player's.
