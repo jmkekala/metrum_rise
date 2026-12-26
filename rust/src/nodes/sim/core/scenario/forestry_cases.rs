@@ -11,9 +11,12 @@ use super::*;
 use crate::assets::asset::pile_bed::tests::register_landing;
 use crate::assets::asset::{AnchorType, shown_stacks};
 use crate::nodes::sim::core::frame::EconomyObserver;
-use crate::nodes::simulation_node::vegetation_api::publish_yards;
+use crate::nodes::simulation_node::vegetation_api::{CANOPY_SALT, publish_yards, scatter_layer};
+use crate::simulation::agriculture::PolygonFootprint;
+use crate::simulation::agriculture::felling::FellingCalendar;
 use crate::simulation::buildings::allocator::BuildingAllocator;
 use crate::simulation::economy::logistics::{Shipment, ShipmentEndpoint};
+use crate::simulation::vegetation::edits::pack_patch_key;
 use crate::simulation::vegetation::{VegetationConfig, VegetationGenerator};
 
 const FARM: &str = "kuopio-test:building.agricultural.grain_farm_1";
@@ -148,10 +151,41 @@ fn a_forestry_town_keeps_its_books_and_saves_the_same_bytes() {
             .collect::<Vec<_>>()
     };
     assert_eq!(sites(&loaded.core), sites(&town.core));
+    // The cut patches are derived: ten days after the area was opened the loaded town has the
+    // saved one's, and its trees (round F3a).
+    let forest = cut_forest(&town.core);
+    assert!(forest.0 > 10, "{} bare compartments", forest.0);
+    assert_eq!(cut_forest(&loaded.core), forest);
+    // Each day's close advanced the patches it changed.
+    let (landing, today) = (&town.core.agriculture.sites()[0], town.core.time.day_index);
+    let area = PolygonFootprint::new(&landing.polygon_world);
+    let mut changes = std::collections::BTreeMap::<i64, u64>::new();
+    for day in landing.opened_day + 1..=today {
+        let calendar = FellingCalendar::new((WORLD_M, WORLD_M), town.core.vegetation.config.seed, day);
+        for [x, z] in calendar.patches_changed_today(&area, landing.opened_day) {
+            *changes.entry(pack_patch_key(x, z)).or_default() += 1;
+        }
+    }
+    assert!(changes.len() > 3);
+    for (key, times) in changes {
+        assert!(town.core.vegetation_edits.patch_generation(key) >= times, "patch {key:x}");
+    }
     super::save_cases::run_alike(&mut town.core, &mut loaded.core, 600, "forestry");
     for path in [first, second] {
         std::fs::remove_file(path).unwrap();
     }
+}
+
+// The bare compartments of the landing's side of the town, and every tree there as bits.
+fn cut_forest(core: &SimCore) -> (usize, Vec<u32>) {
+    let corner = Vector2::new(-WORLD_M * 0.5, 0.0);
+    let bare = (0..24 * 24)
+        .map(|i| corner + (Vector2::new((i % 24) as f32, (i / 24) as f32) + Vector2::splat(0.5)) * 64.0)
+        .filter(|&at| core.felled_days_ago(at).is_some())
+        .count();
+    let cell = core.vegetation.canopy_cell_m;
+    let trees = scatter_layer(core, corner, 1536.0, cell, CANOPY_SALT, true);
+    (bare, trees.into_iter().map(f32::to_bits).collect())
 }
 
 // What a snapshot draws of the piles: every published row of the lot layer, as bits.

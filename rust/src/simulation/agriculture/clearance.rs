@@ -341,19 +341,29 @@ impl FieldClearanceIndex {
     /// Tests one world position against committed fields, with no work on a field-free map.
     /// One chunk lookup, then O(V) per field indexed in that chunk.
     pub(crate) fn covers_point(&self, point: Vector2) -> bool {
+        (self.near_point(point).iter()).any(|&id| self.area_holds(id, point))
+    }
+
+    /// The owners of the fields indexed in the chunk that holds `point`, ascending: the only ones
+    /// that can hold it. One chunk lookup, none on a field-free map.
+    pub(crate) fn near_point(&self, point: Vector2) -> &[usize] {
         if self.footprints.is_empty() {
-            return false;
+            return &[];
         }
+        #[cfg(test)]
+        super::felling::counts::LOOKUPS.with(|count| count.set(count.get() + 1));
         let cell = (point / self.cell()).floor();
-        self.chunks
-            .get(&(cell.x as i32, cell.y as i32))
-            .is_some_and(|bucket| {
-                bucket.iter().any(|id| {
-                    self.footprints
-                        .get(id)
-                        .is_some_and(|field| field.contains_point(point))
-                })
-            })
+        (self.chunks.get(&(cell.x as i32, cell.y as i32))).map_or(&[], Vec::as_slice)
+    }
+
+    /// Whether building `building_idx`'s field holds `point`. O(V) in its vertices.
+    pub(crate) fn area_holds(&self, building_idx: usize, point: Vector2) -> bool {
+        (self.footprint_of(building_idx)).is_some_and(|field| field.contains_point(point))
+    }
+
+    /// The prepared polygon building `building_idx` holds here. `O(1)`.
+    pub(crate) fn footprint_of(&self, building_idx: usize) -> Option<&PolygonFootprint<'static>> {
+        self.footprints.get(&building_idx)
     }
 
     /// Queries only field references in touched chunks; `ignore` permits replacing one's own field.

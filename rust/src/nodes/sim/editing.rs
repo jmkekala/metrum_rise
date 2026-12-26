@@ -12,8 +12,8 @@ use crate::config;
 use crate::debug_log;
 use crate::nodes::sim::core::{
     CoreLand, RoadEditPlan, RoadEditSite, RoadLandTake, RoadRejection,
-    SERVICE_BUILD_COST_PER_LOT_CELL, SimCore, TriedGraphEdit, compile_closure, edge_grade,
-    steepened_profile,
+    SERVICE_BUILD_COST_PER_LOT_CELL, SimCore, TriedGraphEdit, WorkAreaPlants, compile_closure,
+    edge_grade, steepened_profile,
 };
 use crate::nodes::sim::benchmark::road_edit::RoadEditMetrics;
 use crate::nodes::sim::road_tool::validate_road_candidate_against_water;
@@ -388,7 +388,7 @@ impl SimCore {
         let mut households_among = Vec::new();
         let mut scanned = None;
         let mut site_bounds = Vec::with_capacity(buildings.len());
-        let mut area_bounds = Vec::new();
+        let mut area_plants = Vec::new();
         for (position, &building_idx) in buildings.iter().enumerate() {
             let stores = (self.agents.agents.len(), self.households.households.len());
             if scanned != Some(stores) {
@@ -417,7 +417,7 @@ impl SimCore {
                 scanned = Some(stores);
             }
             site_bounds.extend(self.allocator.site_dirty_bounds(building_idx));
-            area_bounds.extend(self.work_area_bounds(building_idx));
+            area_plants.extend(self.work_area_plants(building_idx));
             let removed = self.allocator.remove_building_for_road(
                 building_idx,
                 &mut self.agents,
@@ -432,8 +432,8 @@ impl SimCore {
         }
         let sites_start = Instant::now();
         self.publish_pending_building_site_changes();
-        for bounds in area_bounds {
-            self.invalidate_vegetation_over(bounds);
+        for plants in area_plants {
+            self.restale_work_area(Some(plants), None);
         }
         for bounds in site_bounds {
             self.mark_building_site_terrain_dirty_bounds(bounds);
@@ -1132,14 +1132,14 @@ impl SimCore {
         let dirty_bounds = self.allocator.site_dirty_bounds(building_idx);
         // Read while the building still owns its field or extraction area: removing it gives the
         // ground back, and the plants the area was hiding have to return with it.
-        let area_bounds = self.work_area_bounds(building_idx);
+        let area_plants = self.work_area_plants(building_idx);
         self.allocator
             .accumulate_pending_site_dirty_bounds(dirty_bounds);
         if record_undo && !self.push_building_removal_undo(building_idx) {
             return false;
         }
         let _ = self.allocator.take_pending_site_dirty_bounds();
-        let Some(refund) = self.remove_captured_building(building_idx, dirty_bounds, area_bounds)
+        let Some(refund) = self.remove_captured_building(building_idx, dirty_bounds, area_plants)
         else {
             if record_undo {
                 self.undo_stack.pop_back();
@@ -1185,13 +1185,13 @@ impl SimCore {
         building_idx: usize,
     ) -> Option<crate::nodes::sim::core::BuildingRemovalUndo> {
         let dirty_bounds = self.allocator.site_dirty_bounds(building_idx);
-        let area_bounds = self.work_area_bounds(building_idx);
+        let area_plants = self.work_area_plants(building_idx);
         self.allocator
             .accumulate_pending_site_dirty_bounds(dirty_bounds);
         let mut journal = self.capture_building_removal_undo(building_idx)?;
         let _ = self.allocator.take_pending_site_dirty_bounds();
         let refund =
-            self.remove_captured_building_in_place(building_idx, dirty_bounds, area_bounds)?;
+            self.remove_captured_building_in_place(building_idx, dirty_bounds, area_plants)?;
         // Its built parcel is released now, on the blocks of the roads before the edit's store
         // follows it: the undo takes those blocks' counts back, whatever blocks the edit leaves
         // there.
@@ -1212,10 +1212,10 @@ impl SimCore {
         &mut self,
         building_idx: usize,
         dirty_bounds: Option<(f32, f32, f32, f32)>,
-        area_bounds: Option<(Vector2, Vector2)>,
+        area_plants: Option<WorkAreaPlants>,
     ) -> Option<f64> {
         let refund =
-            self.remove_captured_building_in_place(building_idx, dirty_bounds, area_bounds)?;
+            self.remove_captured_building_in_place(building_idx, dirty_bounds, area_plants)?;
         // A removal changes no road and no other building's rectangle (`PARCEL-65`, C3): the
         // cache only when it was not current (a removal keeps a current one).
         self.repair_entrances_after_edit(&HashSet::new(), &[]);
@@ -1228,7 +1228,7 @@ impl SimCore {
         &mut self,
         building_idx: usize,
         dirty_bounds: Option<(f32, f32, f32, f32)>,
-        area_bounds: Option<(Vector2, Vector2)>,
+        area_plants: Option<WorkAreaPlants>,
     ) -> Option<f64> {
         self.agents.evacuate_building_for_removal(
             building_idx,
@@ -1251,9 +1251,7 @@ impl SimCore {
             return None;
         }
         self.publish_pending_building_site_changes();
-        if let Some(bounds) = area_bounds {
-            self.invalidate_vegetation_over(bounds);
-        }
+        self.restale_work_area(area_plants, None);
         if let Some(bounds) = dirty_bounds {
             self.mark_building_site_terrain_dirty_bounds(bounds);
         }
@@ -2448,8 +2446,7 @@ impl SimCore {
             .site_for_building(building_idx)
             .map_or(0.0, |site| site.area_m2);
         // The ground the old polygon gives back and the ground the new one takes, as a field's.
-        let previous = self.work_area_bounds(building_idx);
-        let committed = polygon_world_bounds(&polygon_world);
+        let previous = self.work_area_plants(building_idx);
         let building_idx = self.take_land_for_work_area(taken.unwrap_or_default(), building_idx);
         self.debug_assert_work_area_land_taken(
             &polygon_world,
@@ -2468,9 +2465,8 @@ impl SimCore {
             )
             .expect("an area validated before its land was taken commits");
         self.charge_industry_area_expansion(building_idx, previous_area, summary.area_m2);
-        for bounds in [previous, committed].into_iter().flatten() {
-            self.invalidate_vegetation_over(bounds);
-        }
+        let committed = self.work_area_plants(building_idx);
+        self.restale_work_area(previous, committed);
         Ok(summary)
     }
 
@@ -2751,8 +2747,7 @@ impl SimCore {
             .map_or(0.0, |site| site.area_m2);
         // Captured before the commit: a resize has to give back the ground the old polygon
         // covered as well as take the ground the new one covers.
-        let previous = self.work_area_bounds(building_idx);
-        let committed = polygon_world_bounds(&polygon_world);
+        let previous = self.work_area_plants(building_idx);
         let building_idx = self.take_land_for_work_area(taken.unwrap_or_default(), building_idx);
         self.debug_assert_work_area_land_taken(&polygon_world, building_idx, kind);
         // `field_ground`'s fields, borrowed beside the allocator.
@@ -2777,24 +2772,9 @@ impl SimCore {
             )
             .expect("a field validated before its land was taken commits");
         self.charge_industry_area_expansion(building_idx, previous_area, summary.area_m2);
-        // A forest area hides no plant.
-        for bounds in [previous, committed].into_iter().flatten() {
-            if kind != WorkAreaKind::Forest {
-                self.invalidate_vegetation_over(bounds);
-            }
-        }
+        let committed = self.work_area_plants(building_idx);
+        self.restale_work_area(previous, committed);
         Ok(summary)
-    }
-
-    /// The world bounds of the field or extraction area building `building_idx` owns, for
-    /// [`Self::invalidate_vegetation_over`]. `O(log S + V)` for `S` sites and `V` vertices.
-    pub(crate) fn work_area_bounds(&self, building_idx: usize) -> Option<(Vector2, Vector2)> {
-        let field = self.agriculture.site_for_building(building_idx);
-        let polygon = field.map(|site| &site.polygon_world).or_else(|| {
-            let area = self.resource_extraction.site_for_building(building_idx);
-            area.map(|site| &site.polygon_world)
-        })?;
-        polygon_world_bounds(polygon)
     }
 
     /// Restales every vegetation patch a world-space box touches, so plants a field or an

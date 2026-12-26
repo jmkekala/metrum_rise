@@ -1066,8 +1066,12 @@ fn evaluate_cell(
     cell_m: f32,
     salt: u32,
 ) -> Option<Plant> {
-    generated_candidate(core, cell, cell_m, salt)
-        .filter(|plant| placement_clear(core, plant.x, plant.z, cell.layer))
+    // A forest area's bare compartments refuse the generator's plants of both layers, beside the
+    // test by which worked land does (`ECON-82` round F3a); a plant of the brush stands.
+    generated_candidate(core, cell, cell_m, salt).filter(|plant| {
+        !core.felled(Vector2::new(plant.x, plant.z))
+            && placement_clear(core, plant.x, plant.z, cell.layer)
+    })
 }
 
 // Keep intrinsic generation separate so occupancy rejects distant stems before querying
@@ -1262,6 +1266,8 @@ fn check_site(
     })
 }
 
+#[cfg(test)]
+mod felling_tests;
 #[cfg(test)]
 mod paint_record;
 #[cfg(test)]

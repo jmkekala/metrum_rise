@@ -2038,9 +2038,9 @@ partly on a deposit is taken. A saved area with no reserve still loads.
 A **log landing** is a field producer whose area is standing forest: `stand = "forest"` in its
 profile (`forestry_basic`). Only a field producer may carry the word, and no field may grow a
 resource that another profile takes from a stand, so an area's resource tells which of the two it
-is and nothing more is saved. Built so far: the area and its yield (round F1), and what a landing's
-asset states, with its pile (F2a). No asset binds the profile yet; the lot itself, the cut patches, the
-machines and laid roads are later rounds.
+is and nothing more is saved. Built so far: the area and its yield (round F1), what a landing's
+asset states, with its pile (F2a), and the cut patches' trees (F3a). No asset binds the profile yet; the
+lot itself, the cut patches' ground, the machines and laid roads are later rounds.
 
 **The area** is drawn and edited as a field is ([above](#field-placement-and-editing-econ-07)) and
 takes the zoned land under it as a field does. Beyond the field's checks:
@@ -2087,6 +2087,47 @@ when its stock crosses a half load; the next snapshot takes the notes and rewrit
 rows alone. O(1) a stock change, one asset lookup at a half load crossed, O(1) a snapshot with none
 noted and for each noted; no building is walked. A load, a placement and an asset reload plan the bed
 and note the landing.
+
+**The cut patches** (round F3a, 2026-12-26; `agriculture/felling.rs`). A forest area is cut in 64 m
+compartments, each once in 80 days and then bare for 15. Which ones are bare is a pure function of
+the seed, the day, the polygon and the opening day, so nothing is saved:
+- The compartments count from the world's corner, as the 512 m render patches do: a patch holds 64
+  whole ones. Only those with their centre in the area are cut.
+- A patch is cut, and grows back, on every fifth day only, its own by `(px + 2 pz) mod 5`; patches side by
+  side never share a day. Each block of 4 x 4 compartments draws the rotation's 16 five-day periods
+  once each, in an order hashed from the seed, so three compartments of a whole block are always bare.
+- A cut counts only if it fell on or after the opening day: a new area starts whole, but for the few
+  compartments due on that day itself, and has its full patchwork after 15 days. An edit keeps the day.
+- The patches follow the calendar and not the landing: the yield is flat, and a landing without
+  workers still shows the cuts.
+
+A bare compartment refuses the generator's plants of both layers, rocks included
+(`VegetationWorld::felled`, in `evaluate_cell` beside the test for worked land); a plant of the brush
+stands. The brush plants nothing where a cut tree will grow back, as beside any standing one. The ground
+is grass for now: round F3b draws it from `FellingCalendar::felled_days_ago`, the days since the cut at a
+world point.
+
+At the day's close (`SimCore::close_forest_day`) each patch with a cut or a regrowth takes one new vegetation
+revision, and an area drawn, edited, removed or restored advances the patches whose bare compartments
+it changed; no other patch moves. A worked area still restales all it covers.
+
+| Square area, over the 80 days once it is 80 days old, 24 places and seeds | 25 ha | 100 ha | 400 ha |
+| --- | ---: | ---: | ---: |
+| Bare on a day | 10.9 to 26.8 % | 14.7 to 22.5 % | 17.6 to 19.9 % |
+| Patches rebuilt a day, mean | 0.50 | 1.36 | 4.22 |
+| Of the area's patches, mean and worst day | 16.7 %, 100 % | 18.2 %, 33 % | 18.9 %, 25 % |
+| Land covers stale a day, mean | 1.7 | 6.4 | 21.0 |
+
+A long 400 ha (4 x 1 km) rebuilds as many and was 16.9 to 20.0 % bare.
+
+The first design gave every compartment its own hashed day. A patch then changed on four days in five
+and the bare share of 400 ha ran from 14 to 23 %; that rule was dropped before it was built. The limits, held on the square 400 ha:
+17 to 21 % bare on every day, and no more than a quarter of the patches rebuilt a day in the mean.
+
+Cost: a candidate asks nothing where the patch's snapshot holds no forest area, one chunk lookup beside
+one, then a hash, and the polygon only inside a compartment's bare days; no lock and no allocation. The
+day's close is O(areas + compartments / 5) with one key list. A stale land cover also follows from the
+eight patches around it; its bake runs on the background pool, only its texture upload on the main thread.
 
 ### Business services (`ECON-41`)
 

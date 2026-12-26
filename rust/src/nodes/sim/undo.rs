@@ -1470,9 +1470,8 @@ impl SimCore {
         // Only the removed building's field or extraction area changes land coverage. The
         // swap-moved one keeps its polygon, so restoring its owner index must not invalidate
         // distant cells or plants.
-        if let Some(bounds) = self.work_area_bounds(building_idx) {
-            self.invalidate_vegetation_over(bounds);
-        }
+        let restored = self.work_area_plants(building_idx);
+        self.restale_work_area(None, restored);
 
         // Each carrier returns to its old dense slot with a new handle; the agent it displaces
         // keeps its handle at the end of the store.
