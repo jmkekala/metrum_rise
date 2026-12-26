@@ -6,6 +6,7 @@ mod bridge;
 mod coverage;
 mod geometry;
 mod markings;
+mod outer_edge;
 mod top_surface;
 
 pub(super) use bridge::emit_bridge_structures;

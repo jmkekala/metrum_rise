@@ -20420,8 +20420,29 @@ A paved walkway (surface kind 0) draws with the roadside sidewalk's paving
 meet without a change of colour. The unpaved kinds draw as Finnish light-traffic paths
 (`godot/scripts/shaders/path_surface_finnish.gdshaderinc`) in road space.
 
-- Footpath span quads carry road-space UVs and COLOR = (half-width in decimetres, 255
-  footpath marker, surface kind 0 for paved, 128 + 127 × age).
+- **The grass edge** (`RENDER-106`, first half). Grass creeps raggedly over the outermost
+  `FR_PATH_THIN_M`, 0.25 m, of a walkway on both sides and `FR_SIDEWALK_THIN_M`, 0.10 m, of a
+  street's sidewalk on the side away from the carriageway, by the code that thins a gravel road
+  (`fr_edge_grass`, `fr_edge_turf` in `road_surface_finnish.gdshaderinc`; both widths stand there). The
+  outline, the walking room, heights and the terrain's cut are as before. No texture read is added;
+  a fragment farther in than the last fleck costs one comparison.
+  - **The metres to the edge** (`standard_surface/outer_edge.rs`): the sidewalk layer's paving is
+    laid by world position and never read its UVs, so they now carry the distances to the two
+    stretches of the outer edge nearest the triangle, and the shader takes the smaller; no vertex
+    byte and no triangle is added. A walkway's stretch has them in its road coordinates. `O(1)` a
+    triangle and one list of a node piece's vertices, at the edit that builds the piece.
+  - **Clean lines.** The edge is read from the piece's outer chains, which stop at a mouth and
+    where a walkway's ribbon joins, so kerbs, medians, crossings and joints have none; bridge decks,
+    tunnels and a tunnel's walled approach have none at all.
+  - **Lots** keep their mouths by the gravel road's strips
+    ([`ROAD-148`](#gravel-roads-road-148), `MouthKind` in `edging/mouths.rs`): a strip of the paving
+    itself, 0.25 m deep on a sidewalk and 0.5 m on a walkway, wherever the lot's paving or a wall lies
+    just outside the edge, with thinning ends. Same store, batch, marks and bound; no road mesh is
+    built again. Every lot that reaches a street with its drive or walk has some now. The
+    placement preview does not show them.
+- Footpath span quads carry road-space UVs and COLOR = (half-width in steps of 5 cm, 255
+  footpath marker, surface kind 0 for paved with the high bit where no bank lies beside it,
+  128 + 127 × age).
 - Footpath bands in node pieces carry the same marker with zero half-width and age.
   This selects world space through bends, end caps and the ribbons that reach sidewalks.
   Roadside sidewalk bands use the shared paving material.

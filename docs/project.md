@@ -13,6 +13,7 @@ by their node pairs. [Road crossings (`ROAD-147`)](roads.md#crossing-a-road-twic
 Gravel roads: the rule, cost and save flag (save format 148), the level section without kerbs,
 the gravel look and the Roads menu's button, and an outer edge that thins into the grass but runs
 full up to a lot's paving. Landed 2026-12-26. [Gravel roads (`ROAD-148`)](roads.md#gravel-roads-road-148).
+The same grass creeps far less over the edges of walkways and sidewalks (`RENDER-106`, built, not timed).
 
 Cul-de-sacs: an open turning circle at a road's end (save format 149) that
 vehicles drive round, placed, undone and bulldozed with the Roundabout tool. Landed 2026-12-26; a

@@ -68,19 +68,23 @@ fn lot_edge_cost_on_a_prepared_city() {
         .values()
         .filter(|c| !c.is_empty())
         .count();
-    let mut pieces = [0usize; 2];
+    // Kerb, flush and road mouth (`RENDER-104`, `RENDER-106`).
+    let mut pieces = [0usize; 3];
     let mut biggest = 0;
     let mut tapers = 0;
     for chunk in publication.chunks.values() {
         let rows = chunk.rows();
         biggest = biggest.max(rows.len() / STRIDE);
         for row in rows.chunks(STRIDE) {
-            pieces[usize::from(row[15] == edging::KIND_FLUSH)] += 1;
-            tapers +=
-                usize::from(row[14] as u32 & (edging::FLAG_START_LOW | edging::FLAG_END_LOW) != 0);
+            let kind = row[15].min(edging::KIND_GRAVEL) as usize;
+            pieces[kind] += 1;
+            tapers += usize::from(
+                kind < 2
+                    && row[14] as u32 & (edging::FLAG_START_LOW | edging::FLAG_END_LOW) != 0,
+            );
         }
     }
-    let triangles = pieces[0] * 8 + pieces[1] * 6;
+    let triangles = pieces[0] * 8 + (pieces[1] + pieces[2]) * 6;
     // Round K2: the stretches deep on their pad stand at its height without a surface read, and
     // a building with none off its pad gathers nothing; every building's rows equal those read
     // from the surface everywhere (K1's way), bit for bit.
@@ -96,7 +100,9 @@ fn lot_edge_cost_on_a_prepared_city() {
         deep += on_pad;
         no_gather += usize::from(!list.is_empty() && on_pad == list.len());
         let stored = &core.plan_lot_edges(vec![id])[0].0.2;
-        differing += usize::from(read_everywhere(core, id, list) != *stored);
+        let mut read = read_everywhere(core, id, list);
+        edging::mouths::mouth_rows(&core.lot_mouths(id), &mut read);
+        differing += usize::from(read != *stored);
     }
     // The building with the most surface sides, planned again alone, as an edit of it does.
     let dearest = ids
@@ -118,13 +124,14 @@ fn lot_edge_cost_on_a_prepared_city() {
     println!(
         "LOT_EDGES residents={residents} buildings={} edged={edged} sides={sides} \
          stretches_kerb={kerbs} stretches_flush={flush} metres={metres:.0} \
-         pieces_kerb={} pieces_flush={} tapers={tapers} triangles={triangles} chunks={chunks} \
+         pieces_kerb={} pieces_flush={} pieces_mouth={} tapers={tapers} triangles={triangles} chunks={chunks} \
          biggest_chunk_pieces={biggest} serial_plan_ms={plan_ms:.1} load_ms={load_ms:.2} \
          dearest_ms={one_ms:.3} deep_stretches={deep} no_gather_buildings={no_gather} \
          differing_from_read_everywhere={differing}",
         ids.len(),
         pieces[0],
         pieces[1],
+        pieces[2],
     );
 }
 
