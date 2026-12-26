@@ -414,7 +414,7 @@ pub fn reason_text(reason: &str, facts: &ReasonFacts) -> Option<String> {
         "turning_circle_road_too_wide" => "This road is too wide for a turning circle".into(),
         "turning_circle_size" => "This diameter does not suit this road".into(),
         "turning_circle_too_steep" => "Too steep to turn here".into(),
-        "turning_circle_no_room" => "No room: another road is in the way".into(),
+        "turning_circle_no_room" => "No room for a turning circle here".into(),
         "turning_circle_off_map" => "Too close to the edge of the map".into(),
         "median_requires_both_directions" => "A median needs lanes in both directions".into(),
         "median_requires_vehicle_road" => "Only roads with lanes can have a median".into(),
