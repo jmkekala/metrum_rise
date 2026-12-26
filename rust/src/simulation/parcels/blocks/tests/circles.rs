@@ -64,9 +64,15 @@ pub(super) fn in_a_block(case: Option<(f32, bool)>) -> Layout {
 
 /// A street alone on open land with the circle at its end.
 fn on_open_land(case: Option<(f32, bool)>) -> Layout {
+    on_open_land_at(case, 90.0)
+}
+
+// `on_open_land` with the street heading `degrees` from the x axis towards the z axis.
+fn on_open_land_at(case: Option<(f32, bool)>, degrees: f32) -> Layout {
+    let (sin, cos) = degrees.to_radians().sin_cos();
     let mut l = Layout::new();
     l.node(FOOT, 220.0, 100.0);
-    l.node(END, 220.0, 260.0);
+    l.node(END, 220.0 + 160.0 * cos, 100.0 + 160.0 * sin);
     let stem = l.road(FOOT, END);
     with_circle(&mut l, stem, case);
     l
@@ -251,6 +257,24 @@ fn checked(name: &str, block: &RoadBlock, cut: &FrontageCut) -> Vec<Vec<Point>> 
     free
 }
 
+// The points of the two fillets beside side `rim` of `block`: the runs of returns next to it.
+fn fillets(block: &Block, rim: usize) -> [Vec<Point>; 2] {
+    let n = block.outline().len();
+    let side = block.sides()[rim];
+    let returns = |from: usize, step: usize| -> Vec<Point> {
+        (0..n)
+            .map(|k| (from + k * step) % n)
+            .take_while(|&e| block.edge_kinds()[e] == EdgeKind::CurbReturn)
+            .flat_map(|e| [block.edge(e).0, block.edge(e).1])
+            .collect()
+    };
+    let first = side.first_edge as usize;
+    [
+        returns(first + n - 1, n - 1),
+        returns(first + side.edge_count as usize, 1),
+    ]
+}
+
 #[test]
 fn the_streets_last_lots_take_the_fillets_pockets_and_none_fronts_the_rim() {
     for case in CASES {
@@ -263,22 +287,8 @@ fn the_streets_last_lots_take_the_fillets_pockets_and_none_fronts_the_rim() {
         // the kernel given the block itself, without a zoning
         let straight = split_block(&normal, &Profile::HOUSES);
         assert_eq!(check_parcels(&normal, &Profile::HOUSES, &straight).total(), 0, "{name}");
-        // the two fillets: the runs of returns beside the rim side
         let (index, _, _) = rim_side(block);
-        let n = normal.outline().len();
-        let side = normal.sides()[index];
-        let returns = |from: usize, step: usize| -> Vec<Point> {
-            (0..n)
-                .map(|k| (from + k * step) % n)
-                .take_while(|&e| normal.edge_kinds()[e] == EdgeKind::CurbReturn)
-                .flat_map(|e| [normal.edge(e).0, normal.edge(e).1])
-                .collect()
-        };
-        let first = side.first_edge as usize;
-        let fillets = [
-            returns(first + n - 1, n - 1),
-            returns(first + side.edge_count as usize, 1),
-        ];
+        let fillets = fillets(&normal, index);
         for (k, fillet) in fillets.iter().enumerate() {
             assert!(fillet.len() >= 4, "{name}: a fillet of {} points", fillet.len());
             for (what, lots) in [
@@ -293,6 +303,53 @@ fn the_streets_last_lots_take_the_fillets_pockets_and_none_fronts_the_rim() {
                 assert_eq!(holders.len(), 1, "{name} {what}: fillet {k} lies on one lot");
                 let area = twice_area(&lots[holders[0]]) as f64 / 2.0e6;
                 eprintln!("CL1_POCKET {name} {what} {k}: a last lot of {area:.0} m2");
+            }
+        }
+    }
+}
+
+// The street zoned and the rim not, in a closed block: what the pocket of the mouth's fillet comes
+// to, for the record (`docs/parcels.md` 3.9). The cut passes the checker at every size.
+#[test]
+fn the_pocket_beside_an_unzoned_rim_is_recorded() {
+    let areas = |lots: &[Vec<Point>]| -> Vec<f64> {
+        lots.iter().map(|lot| twice_area(lot) as f64 / 2.0e6).collect()
+    };
+    let plain = in_a_block(None).blocks();
+    let block = closed_blocks(&plain)[0];
+    let largest = |lots: &[Vec<Point>]| areas(lots).into_iter().fold(0.0, f64::max);
+    let cut = zoned_whole(block, HOUSES);
+    let free = |cut: &FrontageCut| -> Vec<Vec<Point>> {
+        (cut.parcels[..cut.free as usize].iter()).map(|p| p.polygon.clone()).collect()
+    };
+    let lots = free(&cut);
+    eprintln!("CL1B_POCKET plain end: {} lots, the largest {:.0} m2", lots.len(), largest(&lots));
+    for diameter_m in [18.0, 24.0, 29.0, 30.0, 32.0, 34.0, 36.0] {
+        let blocks = in_a_block(Some((diameter_m, false))).blocks();
+        let block = closed_blocks(&blocks)[0];
+        let normal = Block::new(&block.input).unwrap();
+        let (index, _, _) = rim_side(block);
+        for rim_zoned in [true, false] {
+            let mut zoning = BlockZoning::whole(&side_lengths(&normal), HOUSES);
+            if !rim_zoned {
+                zoning.sides[index].clear();
+            }
+            let cut = cut_block(block, &zoning).expect("zoned");
+            let lots = checked(&format!("{diameter_m} m"), block, &cut);
+            for (k, fillet) in fillets(&normal, index).iter().enumerate() {
+                let held = |lot: &[Point]| {
+                    fillet.iter().filter(|&&p| point_in_polygon(lot, p) != Place::Outside).count()
+                };
+                let last = lots.iter().max_by_key(|lot| held(lot)).expect("a lot");
+                eprintln!(
+                    "CL1B_POCKET {diameter_m} m, rim zoned {rim_zoned}, fillet {k}: a last lot of \
+                     {:.0} m2 on {} of its {} points; {} lots, the largest {:.0} m2",
+                    twice_area(last) as f64 / 2.0e6,
+                    held(last),
+                    fillet.len(),
+                    lots.len(),
+                    largest(&lots)
+                );
             }
         }
     }
@@ -343,7 +400,6 @@ fn a_side_of_open_land_runs_round_the_rim_and_breaks_at_its_fillets() {
             .map(|r| (side.edges[r.start][0], side.edges[r.end - 1][1]))
             .collect()
     };
-    let mut off_the_node = Vec::new();
     for case in CASES {
         let name = format!("{case:?}");
         let mut l = on_open_land(Some(case));
@@ -396,21 +452,9 @@ fn a_side_of_open_land_runs_round_the_rim_and_breaks_at_its_fillets() {
         let (index, zoned, centre) = rim_side(block);
         let node = l.graph.node(END).pos;
         assert_eq!(centre, [lattice(f64::from(node.x)), lattice(f64::from(node.z))], "{name}");
-        // the whole rim; a zoned stretch's end is rounded to the lattice again (1 mm at 24 m)
-        let zoned_rim = side_points(block, index);
-        assert_eq!(zoned_rim.len(), rim.len(), "{name}: the whole rim");
-        for (a, b) in zoned_rim.iter().zip(&rim) {
-            let off = (a[0] - b[0]).abs().max((a[1] - b[1]).abs());
-            assert!(off <= 1, "{name}: {a:?} for {b:?}");
-        }
-        for (end, held, role) in [
-            ("start", zoned.start_key, Role::CapStart),
-            ("end", zoned.end_key, Role::CapEnd),
-        ] {
-            if held != key(END, role, 0) {
-                off_the_node.push(format!("{name} {end}"));
-            }
-        }
+        assert_eq!(side_points(block, index), rim, "{name}: the curb's own vertices");
+        assert_eq!(zoned.start_key, key(END, Role::CapStart, 0), "{name}");
+        assert_eq!(zoned.end_key, key(END, Role::CapEnd, 0), "{name}");
         let mut keys: Vec<u64> = (block.input.sides.iter())
             .flat_map(|s| [s.start_key, s.end_key])
             .collect();
@@ -441,8 +485,122 @@ fn a_side_of_open_land_runs_round_the_rim_and_breaks_at_its_fillets() {
             assert!(cut.free > 0, "{name}: the stem alone");
         }
     }
-    // An open defect (`ROAD-149`, round CL1): at 24 m the zoned land's vertex at the rim's start
-    // lies 1 mm off the curb's, so `side_end` names the end by its place, not by its node. To be
-    // solved before a lot stands on the rim; this list is then empty.
-    assert_eq!(off_the_node, ["(24.0, false) start"]);
+}
+
+// Which parts of the curb of a street with a circle at its end are zoned: the street's own two
+// sides (`stem`), the rim (`rim`).
+struct Parts {
+    stem: bool,
+    rim: bool,
+}
+
+// Every way in which the zoned land of a street with a circle on open land leaves the curb: a
+// side's end that no node names, a rim that is not the curb's vertex for vertex. Empty when the
+// land keeps to it.
+fn off_the_curb(l: &mut Layout, zoned: &Parts) -> Vec<String> {
+    let node = l.graph.node(END).pos;
+    let foot = l.graph.node(FOOT).pos;
+    finalize(&mut l.graph);
+    let mut roadbed = compiled(&l.graph);
+    let mut store = BlockStore::new(world());
+    let rebuilt = roadbed.take_rebuilt_owners();
+    store.note_rebuilt(&l.graph, &rebuilt);
+    store.update(&l.graph, &roadbed);
+    let middle = [0.5 * (node.x + foot.x), 0.5 * (node.z + foot.z)].map(|m| lattice(f64::from(m)));
+    let (street, _) = (store.open_street_near(middle, 9_000, &mut Vec::new())).expect("a curb");
+    let side = store.open_side(street).expect("its side").canonical();
+    let mut wrong = Vec::new();
+    let mut curb: Vec<Point> = Vec::new();
+    let mut lines = FrontageLines::new(world());
+    let pieces = side.pieces();
+    let longest = pieces.iter().map(|r| r.len()).max();
+    for r in pieces {
+        let is_rim = Some(r.len()) == longest;
+        let mut points: Vec<Point> = side.edges[r.clone()].iter().map(|e| e[0]).collect();
+        points.push(side.edges[r.end - 1][1]);
+        if is_rim {
+            curb = points.clone();
+        }
+        if if is_rim { zoned.rim } else { zoned.stem } {
+            lines.draw(LineValue::Land(HOUSES), points, None).expect("a valid line");
+        }
+    }
+    let made = store.zoned_blocks(&lines, &[]);
+    if !made.defects.is_empty() {
+        wrong.push(format!("{:?}", made.defects));
+    }
+    // the ends of the zoned sides, each by its node; a side not zoned beside them ends where their
+    // land does
+    let mut want = Vec::new();
+    if zoned.stem {
+        for id in [FOOT, END] {
+            want.extend([key(id, Role::Start, 0), key(id, Role::End, 0)]);
+        }
+    }
+    if zoned.rim {
+        want.extend([key(END, Role::CapStart, 0), key(END, Role::CapEnd, 0)]);
+    }
+    let sides = made.blocks.iter().flat_map(|b| b.input.sides.iter().map(move |s| (b, s)));
+    let sides = sides.filter(|(_, s)| if s.rim.is_some() { zoned.rim } else { zoned.stem });
+    for (block, s) in sides.clone() {
+        for (what, held) in [("start", s.start_key), ("end", s.end_key)] {
+            if !want.contains(&held) {
+                wrong.push(format!("{what} of a side (rim: {}) of {:?}", s.rim.is_some(), block.origin));
+            }
+        }
+    }
+    let count = 2 * usize::from(zoned.stem) + usize::from(zoned.rim);
+    if sides.count() != count {
+        wrong.push(format!("not {count} sides"));
+    }
+    if zoned.rim && wrong.is_empty() {
+        let block = made.blocks.iter().find(|b| b.input.sides.iter().any(|s| s.rim.is_some()));
+        let block = block.expect("the rim's block");
+        let points = side_points(block, rim_side(block).0);
+        // the curb is cut where it crosses a world cell's line; a zoned block runs through it
+        curb.retain(|p| points.contains(p) || p.iter().all(|v| v.rem_euclid(WORLD_CELL_MM) != 0));
+        if points != curb {
+            wrong.push("the rim is not the curb's".into());
+        }
+    }
+    wrong
+}
+
+// `off_the_curb` for every diameter from 18 to 36 m by a metre, paved and gravel, with the street, the
+// rim or both zoned, in `headings` directions, a third of them on a whole step from the x axis.
+fn sweep(headings: u32) {
+    use rayon::prelude::*;
+    let cases: Vec<(u32, u32, bool)> = (0..headings)
+        .flat_map(|h| (18..=36).flat_map(move |d| [(h, d, false), (h, d, true)]))
+        .collect();
+    let mut wrong: Vec<String> = (cases.par_iter())
+        .flat_map_iter(|&(h, d, gravel)| {
+            let degrees = (h * 360) as f32 / headings as f32 + if h % 3 == 0 { 0.0 } else { 1.7 };
+            let zonings = [(true, true), (true, false), (false, true)];
+            zonings.into_iter().flat_map(move |(stem, rim)| {
+                let mut l = on_open_land_at(Some((d as f32, gravel)), degrees);
+                let wrong = off_the_curb(&mut l, &Parts { stem, rim });
+                let case = format!("{d} m, {degrees} degrees, gravel {gravel}, stem {stem}, rim {rim}");
+                wrong.into_iter().map(move |w| format!("{case}: {w}"))
+            })
+        })
+        .collect();
+    wrong.sort();
+    let some = &wrong[..wrong.len().min(20)];
+    assert!(wrong.is_empty(), "{} in {} cases: {some:#?}", wrong.len(), 3 * cases.len());
+}
+
+/// `ROAD-149`, round CL1b: the zoned land of a street with a turning circle keeps the curb's own
+/// vertices at the rim, whatever is zoned: every zoned side's end is its node's and the rim is the
+/// curb's vertex for vertex. 1,368 cases.
+#[test]
+fn zoned_land_keeps_the_curbs_vertices_at_a_rim_of_any_size_and_direction() {
+    sweep(12);
+}
+
+/// The same at every degree: 41,040 cases.
+#[test]
+#[ignore = "half a minute in debug; for a change of the zoned land's shapes"]
+fn zoned_land_keeps_the_curbs_vertices_at_every_degree() {
+    sweep(360);
 }

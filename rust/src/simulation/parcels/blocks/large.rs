@@ -321,6 +321,11 @@ impl<'a> Near<'a> {
         self.stretches[s as usize].edges[e].kind
     }
 
+    /// Whether edge `e` of stretch `s` is of a turning circle's rim (`ROAD-149`). `O(1)`.
+    pub(super) fn on_rim(&self, (s, e): (u32, usize)) -> bool {
+        self.stretches[s as usize].edges[e].sections[0].rim.is_some()
+    }
+
     // The curb edge after (`forward`) or before edge `e` of stretch `s`: in the stretch, or in
     // the stretch it runs on into (or that runs on into it) across a cell's line.
     pub(super) fn step(&self, (s, e): (u32, usize), forward: bool) -> Option<(u32, usize)> {
@@ -469,8 +474,7 @@ impl<'a> Near<'a> {
         };
         let origin = self.stretches[s as usize].points[e];
         cut_return_to_streets(
-            beside(false),
-            beside(true),
+            (beside(false), beside(true), false),
             origin,
             from,
             APRON_DEPTH_MM,
@@ -482,22 +486,23 @@ impl<'a> Near<'a> {
 /// Cuts the shapes `out[from..]` of a curb return to its two streets' aprons (section 3.5,
 /// step 2). `before` and `after` are the street edges (as chain edges, from `a` to `b`) that
 /// the curb reaches before the return and after it, past any other curb return, or `None` where
-/// it reaches a land edge first. Between two street sides nothing is cut: the return's aprons
-/// lie in the strips of the two street edges beside it produced through the corner. Beside a
+/// it reaches a land edge first; the third value says that zoned land's return lies at a turning
+/// circle's rim (`ROAD-149`), where the strip runs through the curb's own vertices
+/// ([`through`]). Between two street sides nothing is cut: the return's aprons lie in the strips of the two street edges beside it produced through the corner. Beside a
 /// land edge they are cut to the strip of the one street edge beside them, produced through
 /// the corner by the apron's depth, so that they stand out past neither that street's end nor
 /// its line; with no street beside them they are dropped. One overlay, on coordinates counted
 /// from `origin`, the return edge's start, so every caller cuts alike. `depth` is the shapes'
 /// own ([`street_shapes`]). `O(shapes)`, besides the overlay.
 pub(super) fn cut_return_to_streets(
-    before: Option<(Point, Point)>,
-    after: Option<(Point, Point)>,
+    (before, after, at_rim): (Option<(Point, Point)>, Option<(Point, Point)>, bool),
     origin: Point,
     from: usize,
     depth: i64,
     out: &mut Vec<Vec<Point>>,
 ) {
-    let strip = match (before, after) {
+    let curb = before.or(after);
+    let mut strip = match (before, after) {
         (Some(_), Some(_)) => return,
         (None, None) => {
             out.truncate(from);
@@ -506,12 +511,38 @@ pub(super) fn cut_return_to_streets(
         (Some((a, b)), None) => produced_strip(a, b, true, depth),
         (None, Some((a, b))) => produced_strip(a, b, false, depth),
     };
+    if let Some((a, b)) = curb.filter(|_| at_rim) {
+        strip = through(strip, &[a, b]);
+    }
     let cut = intersection(origin, &out[from..], &[strip]).unwrap_or_default();
     out.truncate(from);
     for shape in cut {
         out.push(shape.outer);
         out.extend(shape.holes);
     }
+}
+
+/// The convex polygon `hull` with those of `points` as vertices that lie on an edge of it within
+/// the lattice rounding (`lies_on`'s rule) and strictly between its ends. `O(h p)` for its `h`
+/// vertices and the `p` points.
+pub(super) fn through(hull: Vec<Point>, points: &[Point]) -> Vec<Point> {
+    let n = hull.len();
+    let mut out = Vec::with_capacity(n + points.len());
+    for (i, &a) in hull.iter().enumerate() {
+        out.push(a);
+        let d = sub(hull[(i + 1) % n], a);
+        let l2 = len2(d);
+        let mut on: Vec<(i128, Point)> = (points.iter())
+            .filter_map(|&p| {
+                let (side, along) = (cross(d, sub(p, a)), dot(d, sub(p, a)));
+                (side * side <= 2 * l2 && 0 < along && along < l2).then_some((along, p))
+            })
+            .collect();
+        on.sort_unstable();
+        on.dedup();
+        out.extend(on.into_iter().map(|(_, p)| p));
+    }
+    out
 }
 
 /// The apron of the street edge from `a` to `b` (a chain edge) produced through a street

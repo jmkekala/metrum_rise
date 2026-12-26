@@ -16,7 +16,8 @@ full up to a lot's paving. Landed 2026-12-26. [Gravel roads (`ROAD-148`)](roads.
 
 Cul-de-sacs: an open turning circle at a road's end (save format 149) that
 vehicles drive round, placed, undone and bulldozed with the Roundabout tool. Landed 2026-12-26; a
-truck and trailer turns between the kerbs from 30 m on, and no lot fronts the rim yet.
+truck and trailer turns between the kerbs from 30 m on. The rim is a street side for the block
+maker and takes a zoning drag with the street's sides; no lot stands on it yet.
 [Turning circles (`ROAD-149`)](roads.md#turning-circles-road-149).
 
 Veeti's icon UI (`UI-12`: HUD, menus, save browser, card inspectors, select-tool pick and highlights), with road

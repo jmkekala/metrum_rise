@@ -21,7 +21,7 @@ use super::super::curb::{Curb, Stretch, cells_of};
 use super::super::large::{
     Cell, Lookup, Near, Piece, SEAM_MM, apron_reach, cell_rectangle, corner_triangle,
     cut_return_to_streets, has_apron, neighbourhood, road_clip, seam_hull_by, street_shapes,
-    winding_about,
+    through, winding_about,
 };
 use super::super::loops::{Loop, LoopClass, bounds_of};
 use super::super::overlay::{OVERLAY_EXTENT_MM, Shape, difference, difference_of, intersection};
@@ -1108,6 +1108,7 @@ fn corner(
         return;
     }
     let (xa, xb) = sides.ends(x);
+    let at_rim = near.on_rim(x) || street.is_some_and(|y| near.on_rim(y));
     // the street past the returns, if zoned at the end that meets them
     let other = street
         .filter(|&y| zoned_at(y, forward))
@@ -1141,7 +1142,7 @@ fn corner(
         let next = following.map(|n| sides.ends(n).1);
         let from = out.len();
         street_shapes(a, b, next, false, false, depth, out);
-        cut_return_to_streets(before, after, a, from, depth, out);
+        cut_return_to_streets((before, after, at_rim), a, from, depth, out);
         owners.resize(out.len(), r);
     }
     // `x`'s apron produced through the corner, up to the next street's first edge's line
@@ -1185,8 +1186,16 @@ fn corner(
     let mut meet = Vec::new();
     convex_meet(&[&produced, &half], &mut meet);
     if meet.len() >= 3 {
-        let hull = seam_hull_by(&meet, 0);
+        let mut hull = seam_hull_by(&meet, 0);
         if twice_area(&hull) > 0 {
+            // Beside a turning circle's rim (`ROAD-149`) the strip runs through the curb's own
+            // vertices on its two lines. Its corners are rounded, so its edges pass a fraction of
+            // a millimetre off those vertices, and where a short edge of the rim ends beside one,
+            // rule 5's overlay put the crossing of the two on the next lattice point: the land's
+            // vertex then lay 1 mm off the curb's, and the side's end was no node's.
+            if at_rim {
+                hull = through(hull, &[xa, xb, ya, yb]);
+            }
             out.push(hull);
             owners.push(x);
         }

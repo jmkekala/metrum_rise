@@ -755,7 +755,7 @@ fn ring_shapes(
         if before.is_some() != after.is_some() {
             counters.overlays += 1;
         }
-        cut_return_to_streets(before, after, a, from, lay.depth, out);
+        cut_return_to_streets((before, after, false), a, from, lay.depth, out);
     }
 }
 

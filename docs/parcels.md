@@ -1281,9 +1281,19 @@ Measured on a 1+1 street, with the lots of houses a later round could stand on t
 | 30 m | 263.8°, 76.0 m | 4 | 19.0 m | 21.4 m | 1,128 m² |
 | 36 m | 271.5°, 92.4 m | 5 | 18.5 m | 20.0 m | 977 m² |
 
-Tests: `blocks/tests/circles.rs`. **Open:** on open land at 24 m the zoned land's vertex at the rim's
-start lies 1 mm off the curb's, so that end is named by its place instead of its node (pinned
-there); to be solved before a lot stands on the rim.
+**The rim's vertices in zoned open land** (round CL1b). The curb produced through a street corner
+(20.32, rule 4: `corner` in `zoned/land.rs`) is cut at the next street's first edge, and the cut's
+corners are rounded, so its edge passes a fraction of a millimetre off that edge's two vertices.
+Round a circle the overlay of rule 5 then rounded the crossing with the rim's short edges to the
+next lattice point: the land's vertex lay 1 mm off the curb's, and at the rim's end the side's key
+was its place's instead of its node's. Beside a rim the strip now takes the curb's own vertices on
+its two lines (`through`, `O(1)`: four points against at most eight edges); every other corner lays
+the shape it laid. An end keeps its node only where the vertices are equal, as before.
+
+Tests: `blocks/tests/circles.rs` (every diameter from 18 to 36 m by a metre, paved and gravel, with
+the street, the rim or both zoned, in 12 directions; at every degree in an ignored test);
+`a_circle_remakes_the_lots_of_its_own_streets_block_only` (a circle placed, resized, bulldozed and
+undone beside zoned lots); `a_drag_goes_over_a_turning_circles_rim`.
 
 **Worked examples.** Node ids in brackets.
 
