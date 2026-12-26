@@ -292,21 +292,22 @@ vec3 terrain_grass_debug_color(vec3 base_color, vec3 world_pos, float grass_mask
 		return vec3(1.0, 1.0, micro_visibility) * grass_mask;
 	}
 	if (terrain_grass_visual_debug_mode == 6) {
+		vec3 meadow = grass_meadow_variation(world_pos.xz, meadow_mid(world_pos.xz));
 		vec3 debug_color = base_color;
 		float master_strength = grass_mask * clamp(terrain_grass_albedo_strength, 0.0, 1.0);
 		debug_color = mix(
 			debug_color,
-			grass_material_layer(debug_color, macro_grass, world_pos.xz, 0.90, 0.50),
+			grass_material_layer(debug_color, macro_grass, meadow, 0.90, 0.50),
 			master_strength * clamp(terrain_grass_macro_strength, 0.0, 1.0)
 		);
 		debug_color = mix(
 			debug_color,
-			grass_material_layer(debug_color, mid_grass, world_pos.xz, 1.10, 0.58),
+			grass_material_layer(debug_color, mid_grass, meadow, 1.10, 0.58),
 			master_strength * clamp(terrain_grass_mid_strength, 0.0, 1.0)
 		);
 		debug_color = mix(
 			debug_color,
-			grass_material_layer(debug_color, micro_grass, world_pos.xz, 1.35, 0.42),
+			grass_material_layer(debug_color, micro_grass, meadow, 1.35, 0.42),
 			master_strength * clamp(terrain_grass_micro_strength, 0.0, 1.0) * micro_visibility
 		);
 		float detail_debug_mask = grass_mask * micro_visibility;
@@ -324,19 +325,20 @@ vec3 terrain_grass_debug_color(vec3 base_color, vec3 world_pos, float grass_mask
 	}
 	if (terrain_grass_visual_debug_mode == 9 || terrain_grass_visual_debug_mode == 10) {
 		float master_strength = grass_mask * clamp(terrain_grass_albedo_strength, 0.0, 1.0);
+		vec3 meadow = grass_meadow_variation(world_pos.xz, meadow_mid(world_pos.xz));
 		vec3 macro_color = mix(
 			base_color,
-			grass_material_layer(base_color, macro_grass, world_pos.xz, 0.90, 0.50),
+			grass_material_layer(base_color, macro_grass, meadow, 0.90, 0.50),
 			master_strength * clamp(terrain_grass_macro_strength, 0.0, 1.0)
 		);
 		vec3 mid_color = mix(
 			macro_color,
-			grass_material_layer(macro_color, mid_grass, world_pos.xz, 1.10, 0.58),
+			grass_material_layer(macro_color, mid_grass, meadow, 1.10, 0.58),
 			master_strength * clamp(terrain_grass_mid_strength, 0.0, 1.0)
 		);
 		vec3 micro_color = mix(
 			mid_color,
-			grass_material_layer(mid_color, micro_grass, world_pos.xz, 1.35, 0.42),
+			grass_material_layer(mid_color, micro_grass, meadow, 1.35, 0.42),
 			master_strength
 				* clamp(terrain_grass_micro_strength, 0.0, 1.0)
 				* micro_visibility

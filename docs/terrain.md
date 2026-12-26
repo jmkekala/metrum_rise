@@ -2880,6 +2880,32 @@ Tried and dropped: the ground in two passes, one without `discard` away from roa
 shader that holds a `discard` costs more even where it is never taken). From above it saved about 1 ms
 more; near the ground its 0.55 million extra triangles cost 0.5 to 0.8 ms more than the ground savings gave.
 
+### Cheaper ground patterns (2026-12-27, `RENDER-124`)
+
+`noise2d` hashed four lattice corners in every call, and the meadow's patches call it many times a pixel: in
+a view over houses that noise cost 1.3 ms a frame, the grass photos 0.4. It now gathers the corners from
+`lattice_hash.png`, `hash12` of the lattice points -256 to 255 in 8 bits (texel `i` holds point `i`, points
+past 255 wrap to -256), and `apply_grass_detail` works its meadow colour and ripe stands out once instead of
+per layer. The blend between corners is as before. The pattern repeats every 512 lattice cells. The beach's
+edge keeps the hash (`noise2d_hashed`), since `beach_litter.rs` computes the same edge, and so does the
+Compatibility renderer.
+
+M2 Pro, player settings (3456x2168 at half scale), clock stopped, median frame, one run each:
+
+| View | Before | After |
+|---|---|---|
+| Over a town, 108 m | 28.1 ms | 26.8 ms |
+| Over houses, 35 m | 30.4 ms | 29.9 ms |
+| Street | 25.7 ms | 24.1 ms |
+| Street at sunset | 25.1 ms | 24.8 ms |
+| From above, 300 m | 28.2 ms | 27.7 ms |
+
+What is left in the view over houses: the ground 9 ms, the upscaler 5 ms (fixed), sun shadows about 5 ms. All
+hedges together are 0.9 ms and trees less, so thinning their triangles gains little. Tried and dropped:
+skipping `cell_mask` on triangles away from any seam, and the contour lines' maths behind a branch; neither
+changed the frame time. Open: `directional_shadow_blend_splits` off on High saves 0.3 to 0.9 ms, but
+low sun then casts shadows on roofs and walls that the blended splits lose, a visible change.
+
 ### A lake keeps its mirror (2026-12-24, `RENDER-116`)
 
 A lake seen across a street changed between dark (its shore mirrored) and light as one drove. The rays that choose

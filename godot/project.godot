@@ -363,6 +363,10 @@ scene_ambient_desaturation={
 "type": "float",
 "value": 0.0
 }
+lattice_hash={
+"type": "sampler2D",
+"value": "res://assets/textures/general/noise/lattice_hash.png"
+}
 grass_world_noise={
 "type": "sampler2D",
 "value": ""
