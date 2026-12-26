@@ -12694,9 +12694,9 @@ fork's base, kept as dated history.
 
 #### Gravel roads (ROAD-148)
 
-Status: rounds G1 (the rule and the save, format 148), G2 (the road lies level) and G3 (the look
-and the Roads menu's button) are built on their branch, not landed. Open: which of the two looks of
-the outer edge stays (below); the other then goes.
+Status: rounds G1 (the rule and the save, format 148), G2 (the road lies level), G3 (the look
+and the Roads menu's button) and G4 (the outer edge as chosen, and the lots' mouths) are built on
+their branch, not landed.
 
 - **One built-in type**, `builtin:gravel` "Gravel Road": one lane each way, sidewalks of 2.0 m on
   both sides (11 m, as the 2-Lane Road, so paving it later moves no lot line), 40 km/h, no street
@@ -12738,11 +12738,22 @@ the outer edge stays (below); the other then goes.
   centreline and faded out over the last 9 m before a junction. At a junction with a paved arm
   the node piece stays asphalt and pavement, and the gravel begins at its own arm's mouth. A
   bridge deck and a tunnel floor draw paved. `O(1)` a triangle at mesh time, `O(degree)` a node.
-- **The outer edge** has two looks until one is chosen, by the shader's `FR_GRAVEL_THINS`: A
-  (false) is plain gravel to the edge; B (true, the default) is full gravel to 1.3 m outside the
-  lanes and thins raggedly into grass over the last `FR_GRAVEL_THIN_M`, 0.7 m. The terrain ends at
-  the road's edge, so B's grass is the road shader's own colour, near the bank's and without its
-  blades.
+- **The outer edge** is full gravel to 1.3 m outside the lanes and thins raggedly into grass over
+  the last `FR_GRAVEL_THIN_M`, 0.7 m. The terrain ends at the road's edge, so this grass is the road
+  shader's own colour, near the bank's and without its blades.
+- **Mouths** (round G4, `allocator/site/edging/mouths.rs`). Where a lot's paving lies just outside
+  the road's edge the gravel is full up to it, and thins out to the fringe within 0.6 m past each
+  side. A strip of the road's own gravel, 0.85 m deep, lies over the fringe there, as rows of the
+  lot's paving edges ([`RENDER-83`](asset_editor.md#paving-edges-render-83)): the same store,
+  batch and marks, painted by the road's shader code. Why this way: the edges are planned
+  from the surfaces the terrain paints as paving and already follow a placement, a removal, a road
+  edit and a load, so nothing new keeps up with them and the road's mesh is never built again.
+  The terrain's paving drawn over the road would need a depth of its own on every graded cell, and
+  a raised inset in the road's mesh a rebuild at every placement. `O(R (N + R))` at a site's
+  change, for the `R` outer segments and `N` paving sides at the lot; nothing by the tick or frame
+  on the CPU. Beside a paved road a site has no such row. Like the edges the strips draw to
+  300 m; the placement preview does not show them. A chunk whose lots had no edge row at all
+  takes the layer's one batch when a mouth is its first.
 - **Walkers' height.** `Lane::walk_level` holds the walkway's level, set when the lane is built, in
   the record's padding (112 bytes, as before); drawing a walker reads only its lane. A gravel
   lane that ends under a raised corner has a point 1 cm on each side of the corner's face
@@ -12765,15 +12776,24 @@ the outer edge stays (below); the other then goes.
   its two lane arrows, with the name, speed and cost every type's card shows. The Roads palette's
   ten digits were all taken, so it has no number key and the other tiles keep theirs.
 - **Tests:** `top_surface.rs` (a gravel T is the road layer alone, flagged, with its metres; one
-  paved arm makes the junction asphalt); `godot/tests/road_types_test.gd` (the tile, its card, the
-  road it draws, the row at 1280 x 720). `core/tests/road_gravel.rs` (gravel against the same section paved, on ground a kerb
-  step higher: graph, lanes, walking lanes, parcels, buildings and routes equal; the in-place
+  paved arm makes the junction asphalt); `edging/mouths.rs` (a drive's full gravel and thinning
+  ends, over the edge's segments and on a bend) and `core/tests/road_gravel.rs` (the mouths against
+  the ground drawn as paving, through a load, paving, gravel again and the house's removal);
+  `godot/tests/road_types_test.gd` (the tile, its card, the road it draws, the row at 1280 x 720).
+  `core/tests/road_gravel.rs` (gravel against the same section paved, on ground a kerb step higher: graph, lanes, walking lanes, parcels, buildings and routes equal; the in-place
   change; the refusals). `roadbed/node/tests/gravel.rs` (no face along a span or in an all-gravel
   junction; the mixed corner's faces, watertight). `core/tests/road_gravel_level.rs` (walkers within
   1 mm of the surface on spans and junctions, flat and sloped, and beside a deck; walkers through
   the in-place change and undo). `building_site_terrain/hillside_kinds.rs` and `level_yards.rs`
   (every building kind beside gravel as beside a street, flat and on slopes, and through the
   in-place change). `populated_city/commit_locality.rs` (the change costs its neighbourhood).
+- **Landing record** (2026-12-26). Level L, unprofiled release builds, the same boot, the frozen Kuopio
+  city of 30,000 residents, which has no gravel road; the control is the landing of the shops' goods
+  (`ECON-81`). Every measure is level: 1x worst unpreempted frame 6.85 and 7.10 ms (control 7.25, limit
+  8), mean 0.974 ms (0.982); 32x worst 19.00 ms twice (19.06 and 18.86; over the limit in both,
+  `PERF-48`), mean 3.910 ms (3.905); K22 click to acknowledgement 8.72 ms (8.43); economy contract
+  passed. All 56 recorded `SIM-02` days are the same. The full gate passed with only the stale tree
+  impostor test left out (`VEG-43`). Not timed: a city whose streets are gravel.
 
 #### Turning circles (ROAD-149)
 

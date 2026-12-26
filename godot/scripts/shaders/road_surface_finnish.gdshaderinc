@@ -154,11 +154,13 @@ void fr_zebra_paint(vec4 crossing, vec2 world_xz, float lane_width, float aa, ve
 	micro_slope *= 1.0 - 0.35 * film;
 }
 
-// The outer edge of a gravel road, for the choice between the two looks (`ROAD-148`): false is
-// plain gravel from edge to edge, true thins it into the bank's grass.
-const bool FR_GRAVEL_THINS = true;
-// The outermost metres that thin: a 2.0 m walking room keeps full gravel 1.3 m outside the lanes.
+// The outermost metres of a gravel road (`ROAD-148`), where it thins into the bank's grass: a
+// 2.0 m walking room keeps full gravel 1.3 m outside the lanes.
 const float FR_GRAVEL_THIN_M = 0.7;
+// Metres in from the outer edge past which no grass is left at any pixel size; added to a point's
+// own metres it gives full gravel (a lot's mouth, lot_edge.gdshader). MOUTH_DEPTH_M in
+// allocator/site/edging/mouths.rs is the same length.
+const float FR_GRAVEL_FILL_M = 0.85;
 
 // A gravel road (`ROAD-148`), one surface from edge to edge: loose crushed rock packed in faint
 // wheel tracks along the lanes, no line and no change towards the walking room. Everything but the
@@ -187,20 +189,18 @@ void fr_gravel(vec4 d, vec4 fine, vec2 world_xz, bool road_space, float l, float
 	height_m = 0.012 * (mottle - 0.5) - 0.014 * rut + 0.002 * (fine.a - 0.3) * loose;
 	micro_slope = (d.gb - 0.5) * (0.3 + 0.5 * loose) + (fine.gb - 0.5) * 0.15;
 	water = rut * smoothstep(0.5, 0.8, mottle);
-	if (FR_GRAVEL_THINS) {
-		// Clumps of about half a metre, tufts of a hand's width and the pebbles between them decide
-		// where the grass has come in, so the gravel ends in flecks and not along a line.
-		float tufts = mix(0.5, fr_noise2(wrapped * 7.0 + 11.0), 1.0 - smoothstep(0.03, 0.09, aa));
-		float ragged = fr_noise2(world_xz * 1.7 + 5.0) * 0.35 + tufts * 0.35 + pebble * 0.30;
-		float cover = surface.w / FR_GRAVEL_THIN_M;
-		float grass = 1.0 - smoothstep(-0.07, 0.07 + aa, cover - ragged);
-		// The bank's mean colour under the noon sun, mottled as its turf is.
-		vec3 turf = vec3(0.110, 0.166, 0.021) * (1.0 + (tufts - 0.5) * 0.6 + (pebble - 0.5) * 0.5 + (d.r - 0.34) * 0.8);
-		albedo = mix(albedo, turf, grass);
-		roughness = mix(roughness, 1.0, grass);
-		micro_slope *= 1.0 - 0.6 * grass;
-		water *= 1.0 - grass;
-	}
+	// Clumps of about half a metre, tufts of a hand's width and the pebbles between them decide
+	// where the grass has come in, so the gravel ends in flecks and not along a line.
+	float tufts = mix(0.5, fr_noise2(wrapped * 7.0 + 11.0), 1.0 - smoothstep(0.03, 0.09, aa));
+	float ragged = fr_noise2(world_xz * 1.7 + 5.0) * 0.35 + tufts * 0.35 + pebble * 0.30;
+	float cover = surface.w / FR_GRAVEL_THIN_M;
+	float grass = 1.0 - smoothstep(-0.07, 0.07 + aa, cover - ragged);
+	// The bank's mean colour under the noon sun, mottled as its turf is.
+	vec3 turf = vec3(0.110, 0.166, 0.021) * (1.0 + (tufts - 0.5) * 0.6 + (pebble - 0.5) * 0.5 + (d.r - 0.34) * 0.8);
+	albedo = mix(albedo, turf, grass);
+	roughness = mix(roughness, 1.0, grass);
+	micro_slope *= 1.0 - 0.6 * grass;
+	water *= 1.0 - grass;
 }
 
 // age and wetness in 0..1; half_width is half the carriageway, centred on road_m.y = 0,

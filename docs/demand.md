@@ -103,7 +103,8 @@ Fresh results; release build.
   pharmacy all stay open with no bankruptcy or replacement capital and positive operating cash
   over the last 90 days. The last 90 days have no empty-household day, no unpaid transfer and a
   positive recurring balance. Residential land fills by day 4, so the year tests stability
-  rather than continued growth.
+  rather than continued growth. Since 2026-12-25 (`ECON-35`) the test runs two years of the town
+  with a school ([scenario](economy.md#econ-12-growth-scenario)).
 - **`DEM-02-B`: passes.** The `ECON-13` recipe, run as four alternating unprofiled runs of each
   build (`RAYON_NUM_THREADS=8`, `taskset -c 0,2,4,6,8,10,12,14`, `$BENCH_BINARY --bench /10k`),
   measures **34.32 ms per mean hour and 8.71 ms per mean day** on the final build (per-run hours
@@ -454,7 +455,10 @@ for: the sum over the job levels of net open jobs over the share of arriving adu
 one (`ECON-35`; with jobs without schooling only, the net open jobs). A level no arrival may hold
 asks for none. Before any such home is
 vacant, this pass's legal first-level home sites, in attachment order, stand in for the homes the offers would
-reach (keyed by parcel ID). The walk skips admission's border-route check. Cost:
+reach (keyed by parcel ID). With no site either, a city whose residential land is full, the first-level
+homes the zoning profiles hold stand in, in their selection order, offer `k` keyed by `seed + k`
+(`UI-21`): the need stays while the player has yet to zone, and nothing is built for it, as there
+is no site. Without a home asset the need is 0. The walk skips admission's border-route check. Cost:
 O(offers walked × log V) per pass, with no allocation (`spawn_need.rs::incoming_household_need`,
 `HouseholdAdmissionBudget::households_to_staff`).
 
@@ -507,31 +511,32 @@ before any claim is committed:
    separately from owner equity.
 3. **Inputs.** The proposal's inputs are reserved from residual local supply in recipe order,
    with local-first sourcing.
-4. **Workforce.** The calendar must supply the supported workers by construction completion.
-   A store (`Store` or `ServiceStore`) that passes every other check but cannot get its full
-   crew is assessed again with the crew the calendar can supply. It claims only that crew's
+4. **Workforce.** The calendar must find adults for 80 % of the supported workers by
+   construction completion ([the opening rule](#workforce-calendar)).
+   A store (`Store` or `ServiceStore`) that passes every other check but cannot get that much of
+   its crew is assessed again with the crew the calendar can supply. It claims only that crew's
    share of its output from the customer book, so the remaining customers stay available to
    another store. Queued revalidation applies the same rule, so no extra queue state is saved
    (`DEM-02-C`). The retry costs one more probe of the same site.
 
    **A factory opens with one shift's crew (`ECON-44`).** The same retry holds for a factory, with
    a least crew: one shift's, `ceil(crew / shifts)` (`least_opening_crew`; machinery and steel 6,
-   food processing 8). With fewer workers than that it does not open; with more it opens with those
-   the calendar can house, makes their share of its output and receives its ordinary opening
-   equity. Such a factory claims every worker left at its completion, and while it is queued or
-   under construction every later pass reserves its whole crew before any new project: another
-   opens only once standing, constructing or planned homes hold the first one's whole crew. In a
-   growing town that can be the next hour, so its first factories open one an hour on part crews
-   and all fill as the homes do. The hour's check of the queue lets one factory through with a
-   part crew.
+   food processing 8). With fewer workers than that it does not open; with more, but under 80 % of
+   its whole crew, it opens with the largest crew the calendar can house whole, makes their share of
+   its output and receives its ordinary opening equity. Such a factory claims every worker left at
+   its completion, and while it is queued or under construction every later pass reserves its whole
+   crew before any new project: another opens only once standing, constructing or planned homes hold
+   the first one's whole crew. In a growing town that can be the next hour, so its first factories
+   open one an hour on part crews and all fill as the homes do. The hour's check of the queue lets
+   one factory through with a part crew.
 
    **Workers before inputs, for a factory (`PERF-45`).** When the calendar holds fewer workers than
-   that least crew, a factory whose customers ask for more than are left is refused as short of
-   workers as soon as its crew is known, before a supplier is searched; with nobody left at all it
-   is refused at once. It would be refused in any case, so the plan is the same; only the
-   diagnostics change, which count such a lot as short of workers where its customers or its income
-   failed before. A store is always priced: the reason of its refusal
-   chooses the lots of the contest rounds.
+   that least crew, a factory whose customers ask for a crew the calendar cannot find 80 % of is
+   refused as short of workers as soon as its crew is known, before a supplier is searched; with
+   nobody left at all it is refused at once. It would be refused in any case, so the plan is the
+   same; only the diagnostics change, which count such a lot as short of workers where its customers
+   or its income failed before. A store is always priced: the reason of its refusal chooses the lots
+   of the contest rounds.
 
 If the preferred asset fails, other legal assets on the same lot are tried, for example a smaller
 factory or another service category. Cheat mode bypasses these economic checks but keeps site and
@@ -797,8 +802,21 @@ Claims are made in this order:
 3. New proposals claim last. A store of a sold-out good claims nobody, as a proposal and in the
    queue ([contest rounds](#contest-rounds-econ-36), `ECON-75`); once built it is an incumbent.
 
-A claim is a crew, its jobs by [level](economy.md#job-levels-econ-35) (`ECON-35`), and is granted
-whole or not at all: higher jobs from higher-schooled adults; secondary jobs from secondary ones,
+A claim is a crew, its jobs by [level](economy.md#job-levels-econ-35) (`ECON-35`). **A new private
+workplace opens when adults who may hold them are found for at least 80 % of its jobs**, rounded up
+and counted over the whole crew (`OPENING_CREW_PERCENT`, round AE-M2, 2026-12-25; the whole crew
+before): 4 of 5, 12 of 15, 20 of 24; a crew under five needs everybody. The claim takes the adults
+it finds, up to the whole crew, and never one twice. The jobs it finds nobody for are open jobs. The
+project is planned, financed and built for its whole crew, and from the next pass on it reserves all
+of its jobs before any new proposal: from the adults there by its completion, then from later homes,
+optional ones among them, which are built for it. So no second workplace is planned on the same
+people. Once it stands they are open jobs like any other: the housing need and admission count them,
+and families come for them. Nothing about it is saved. One rule holds for every shop, factory and
+office. Three claims stay whole: a part crew (it is by its definition the largest that can be
+filled), the jobs an upgrade or another level change adds to a running workplace, and the crews of the
+test cities' setup. Public buildings are the player's and claim nothing before they are placed.
+
+Within a claim, higher jobs draw on higher-schooled adults; secondary jobs from secondary ones,
 then spare higher ones; jobs without schooling from anyone. The homes' adults stand in a sum tree
 over the hours, by schooling; the latest hour before the deadline is drawn on first and in it the
 lowest schooling first. At most eight takes a claim, each O(log hours) per hour drawn on. A part
@@ -1039,12 +1057,49 @@ capacity, and are ineligible for level changes.
 `demand/diagnostics.rs` and `demand/display.rs`. Each hourly pass records, per use:
 - spawn candidates and free lots, lots missing an eligible asset, and unusable lots;
 - selected, queued and constructing projects;
-- homes needed;
+- homes needed, and the homes, shops or jobs the city lacks for the bars;
 - rejections for customers, operating income and workforce;
 - level-change and clearance candidates, credits and selections.
 
 Admission records vacancies, live funded jobs, income rejections and worker-housing deferrals.
 The growth HUD presents these recorded decisions in O(1); it never reruns economic checks.
+Each use has a bar from 0 to 1 (`display.rs`, `UI-21`): what the city lacks, less what is queued or
+being built, over a tenth of what it has, capped at 1. The bars stand when no land is free, and nothing
+is planned by them. The figure beside the projects is the lack, rounded up.
+
+| Bar | Lack | Tenth of | At least |
+| --- | --- | --- | --- |
+| Residential (`housing_needed`) | unhoused + incoming − (vacant + in building + about to be freed) first-level homes: the planner's need without its vacancy reserve | ready homes | 10 homes |
+| Commercial (`shops_needed`) | for each good households buy, the daily demand growth plans new stores by, which no standing, constructing or queued store serves, over the volume of the store that would open for it, summed | open shops, offices left out | 1 shop |
+| Industrial (`jobs_needed`) | adults without a job that no open funded job and no crew of a private workplace queued or being built can take | funded jobs | 10 jobs |
+
+- Shops: the store is the largest size the lack fills to `STORE_FILL_SHARE`, chosen as the planner
+  chooses a size (`StoreSizes::shops_lacking`, O(goods × sizes)). A lack that fills no store counts
+  nothing beside another store of the good. While none sells it, standing, in building or queued
+  (`ECON-70`), it counts as its share of the smallest store, so a small town's missing first pharmacy
+  shows. The demand is what residents can pay for a day, without the refill of their pantries, read
+  before the hour's own selections.
+- Jobs: each adult takes the highest job it may hold, as in the snapshot's matching, so an open higher
+  job serves no adult without schooling (`WorkforceReservations::jobs_lacking`, O(hours)). Adults of
+  unhoused families count for the homes bar only.
+- The open shops are counted in the slot's one pass over the buildings.
+
+**Landing record of the bars (`UI-21`, 2026-12-25/26).** Unprofiled release builds, the same boot,
+the frozen Kuopio city of 30,000 residents; the control is the schools' landing (`ECON-78`).
+
+| Row | Control | Bars |
+| --- | --- | --- |
+| 30k 1x, worst unpreempted frame (limit 8 ms) | 7.27 ms | 7.44 and 7.21 ms |
+| 30k 1x, mean | 0.959 ms | 0.953 ms |
+| 30k 32x, worst unpreempted frame (limit 8 ms) | 12.23 and 16.90 ms | 16.51 and 16.49 ms, missed (`PERF-48`) |
+| 30k 32x, mean | 3.821 ms | 3.811 ms |
+| K22 30k, click to acknowledgement | not timed | 8.85 ms |
+| Economy contract | not timed | passed |
+
+The runner calls the 32x worst frames 13 % worse against a tolerance of 12 %; the control's own two
+passes lie 4.7 ms apart and hold the slowest of the four. The recorded growth days are the same on
+all 56 days, and the full gate passed with only the stale tree impostor test left out (`VEG-43`).
+
 Debug filters `economy` and `spawn` log the per-pass details.
 
 ## Saved state

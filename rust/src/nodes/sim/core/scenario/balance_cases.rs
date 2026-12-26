@@ -406,10 +406,14 @@ fn assert_same_queued_spawns(source: &GrowthScenario, loaded: &GrowthScenario) {
 fn many_new_industrial_lots_respect_scarce_labor_and_earn_their_owner_capital() {
     use crate::simulation::buildings::allocator::BuildingSiteEnvironment;
     use crate::simulation::economy::agents::age_group_can_work;
-    use crate::simulation::economy::definitions::load_runtime_economy_catalog;
+    use crate::simulation::economy::definitions::{
+        TestEconomy, load_runtime_economy_catalog, stand_on_test_economy,
+    };
     use crate::simulation::parcels::frontage::LineValue;
     use crate::simulation::parcels::land_use::LandUse;
 
+    // Scarce are the people, not their schooling: no job asks for any (`ECON-35`).
+    stand_on_test_economy(TestEconomy::PlainJobs);
     let mut scenario = GrowthScenario::starter_town_with_west_strokes(WORLD_SIZE_M, &mine_homes());
     // The starter town stops changing after its 10th day but for cash; 30 days leave margin.
     scenario.run_days(30);

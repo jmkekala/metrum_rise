@@ -110,7 +110,7 @@ impl<'a> Ledger<'a> {
                 * unit_price(self.catalog, output.resource_runtime_id)
                 * market.output_price,
             inputs,
-            wages: f64::from(workers) * f64::from(profile.average_daily_wage()),
+            wages: profile.daily_payroll(workers),
             overhead: profile
                 .utility_demand_units_per_day(0.0)
                 .into_iter()

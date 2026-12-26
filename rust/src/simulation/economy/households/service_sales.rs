@@ -11,14 +11,15 @@
 //! splits the collections by resource as they were priced, adds them to what no store drew, and
 //! turns the hour's residents and capacity into the next hour's prices and draw shares.
 //!
-//! O(1) per household and O(outputs) per store at their phases; O(profiles² + resources) at the
+//! O(1) per household and O(ports) per store at their phases; O(profiles² + resources) at the
 //! hour's end over the small catalog. No allocation once the resource vectors are sized.
 
 use super::HouseholdSystem;
 use super::home_level::home_level_index;
 use super::metrics::{
-    OPERATIONAL_HOURS_PER_DAY, building_operation_factors, economy_profile_for_building,
-    household_is_housed, service_store_demand_rates_by_resource,
+    OPERATIONAL_HOURS_PER_DAY, building_operation_factors, consume_hourly_production_inputs,
+    economy_profile_for_building, hourly_input_availability_factor, household_is_housed,
+    service_store_demand_rates_by_resource,
 };
 use crate::simulation::buildings::allocator::{Building, BuildingAllocator};
 use crate::simulation::economy::definitions::{
@@ -132,7 +133,11 @@ impl ServiceSales {
 
     // Draws `building`'s share of each resource's pool by the capacity it recorded in the last
     // finished hour, setting its activity from the draw as the citywide sale did. A draw never
-    // exceeds what is left; the pool loses exactly what the store's budget gained.
+    // exceeds what is left; the pool loses exactly what the store's budget gained. The goods the
+    // store sells its service with leave its stock for the share of full sale it sold, not for
+    // what its crew could have sold (`ECON-81`). Such a store draws no more than its recorded
+    // capacity and its stock cover, though the pool may hold an earlier hour's larger sale or the
+    // sale of a store that ran out; the rest stays undrawn for the next hour. O(outputs + inputs).
     fn draw(&mut self, catalog: &RuntimeEconomyCatalog, building: &mut Building) {
         let factor = building.service_sales_capacity;
         if factor <= 0.0 {
@@ -143,12 +148,15 @@ impl ServiceSales {
         else {
             return;
         };
-        let full_hour_revenue = catalog
-            .profile_by_runtime_id(building.economy_profile_runtime_id)
-            .map(|profile| {
-                profile.base_rate_units_per_day / OPERATIONAL_HOURS_PER_DAY
-                    * profile.unit_price_currency
-            });
+        let profile = catalog.profile_by_runtime_id(building.economy_profile_runtime_id);
+        let full_hour_revenue = profile.map(|profile| {
+            profile.base_rate_units_per_day / OPERATIONAL_HOURS_PER_DAY
+                * profile.unit_price_currency
+        });
+        let limit = profile
+            .filter(|profile| !profile.inputs.is_empty())
+            .map(|profile| factor.min(hourly_input_availability_factor(profile, building, 1.0, 1.0)));
+        let mut sold_share = 0.0;
         for output in &recorded.outputs {
             let capacity = output_capacity(output.units_per_day, factor);
             let slot = output.resource_runtime_id as usize - 1;
@@ -158,7 +166,10 @@ impl ServiceSales {
             }
             let share = (self.drawable_by_resource[slot] * f64::from(capacity) / f64::from(total))
                 .min(self.undrawn_by_resource[slot]);
-            let revenue = share as f32;
+            let mut revenue = share as f32;
+            if let (Some(limit), Some(full_hour_revenue)) = (limit, full_hour_revenue) {
+                revenue = revenue.min((limit - sold_share).max(0.0) * full_hour_revenue);
+            }
             if revenue <= 0.0 {
                 continue;
             }
@@ -169,8 +180,12 @@ impl ServiceSales {
             self.undrawn_by_resource[slot] -=
                 f64::from(building.operating_budget) - f64::from(before);
             if let Some(full_hour_revenue) = full_hour_revenue.filter(|full| *full > 0.0) {
+                sold_share += revenue / full_hour_revenue;
                 building.hourly_economy_activity = (revenue / full_hour_revenue).clamp(0.0, 1.0);
             }
+        }
+        if let Some(profile) = profile {
+            consume_hourly_production_inputs(building, profile, sold_share);
         }
     }
 
@@ -345,7 +360,7 @@ impl HouseholdSystem {
     /// Building `building`'s service sales at its hourly phase, after production (`SIM-02-I`):
     /// a service store draws its share of the pool with the capacity it recorded in the last
     /// finished hour, which sets its activity for this hour's electricity, then records this
-    /// hour's capacity. O(outputs).
+    /// hour's capacity. O(ports).
     pub(crate) fn settle_store_service_sales(
         &mut self,
         catalog: &RuntimeEconomyCatalog,

@@ -7,12 +7,15 @@ use super::actions::{DemandSpawnAction, DemandSpawnCandidate};
 use super::admission::HouseholdAdmissionBudget;
 use super::snapshot::{DailyDemandSnapshot, HomeLevelCounts};
 use super::types::{EPSILON, RESIDENTIAL_SPAWN_VACANT_SLOT_RESERVE_RATIO};
-use crate::simulation::buildings::allocator::{Building, BuildingAllocator, LandId};
+use crate::assets::asset::ZoneClass;
+use crate::simulation::buildings::allocator::{
+    Building, BuildingAllocator, LandId, SpawnProfileAssetCandidates,
+};
 use crate::simulation::economy::definitions::{
     EconomyProfileRuntime, EconomyProfileRuntimeKind, ResourceRuntimeId, RuntimeEconomyCatalog,
 };
 use crate::simulation::economy::fiscal::CityFiscalPolicy;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::simulation::economy::operation::{
     InputRequirement, InputSupplyCosts, OperatingCosts, OperationPlan, OperationPrices,
@@ -29,10 +32,16 @@ pub(super) fn residential_missing_household_slots(
     freed: u32,
 ) -> u32 {
     let reserve_slots = residential_vacancy_reserve(snapshot.total_household_count);
+    homes_lacking(snapshot, incoming_households.saturating_add(reserve_slots), freed)
+}
+
+/// The first-level homes the city lacks for its unhoused families and `wanted` more, as
+/// [`residential_missing_household_slots`] counts them, which adds the vacancy reserve; the
+/// residential bar leaves it out (`UI-21`).
+pub(super) fn homes_lacking(snapshot: &DailyDemandSnapshot, wanted: u32, freed: u32) -> u32 {
     snapshot
         .unhoused_household_count
-        .saturating_add(incoming_households)
-        .saturating_add(reserve_slots)
+        .saturating_add(wanted)
         .saturating_sub(
             snapshot
                 .arrival_household_slots()
@@ -47,8 +56,12 @@ pub(super) fn residential_missing_household_slots(
 /// against the jobs. This walks admission's own applicant stream instead. Offers sample the
 /// residential vacancies admission will fill (`BuildingAllocator::arrival_vacancy`); with none,
 /// this pass's legal first-level home candidates in attachment order stand in for the homes the
-/// offers would reach. An empty connected town still offers its first home.
-/// O(offers walked x log V), no allocation: at most 4 offers per open job without schooling, more
+/// offers would reach. With neither, a city without room for a home, the first-level homes of
+/// `assets`, this pass's prepared ones, stand in, so the need stays while no land is zoned
+/// (`UI-21`); nothing is built for it, as there is no candidate. An empty connected town still
+/// offers its first home.
+/// O(offers walked x log V), and only without a vacancy and a candidate one list of the A home
+/// assets: at most 4 offers per open job without schooling, more
 /// for a level few arrivals may hold ([`HouseholdAdmissionBudget::households_to_staff`]).
 pub(super) fn incoming_household_need(
     snapshot: &DailyDemandSnapshot,
@@ -57,6 +70,7 @@ pub(super) fn incoming_household_need(
     policy: &CityFiscalPolicy,
     seed: usize,
     candidates: &[DemandSpawnCandidate],
+    assets: &BTreeMap<u16, SpawnProfileAssetCandidates>,
 ) -> u32 {
     if snapshot.connected_border_count == 0 {
         return 0;
@@ -71,6 +85,14 @@ pub(super) fn incoming_household_need(
                 allocator.buildings[home].level,
             );
             Some((position, offer))
+        })
+    } else if candidates.is_empty() && !allocator.dirty_index {
+        // Offer `k` is a home of its own, keyed by `seed + k`. A stale index does not tell
+        // whether homes are vacant, so it asks for none here.
+        let flats = first_level_flats(allocator, assets);
+        budget.households_to_staff(policy, seed, |cursor| {
+            let flat_size_m2 = flats[cursor.checked_rem(flats.len())?];
+            Some((cursor, (cursor, flat_size_m2, 1)))
         })
     } else {
         budget.households_to_staff(policy, seed, |cursor| {
@@ -90,6 +112,23 @@ pub(super) fn incoming_household_need(
         })
     };
     households.max(u32::from(snapshot.total_household_count == 0))
+}
+
+// The flat sizes of the prepared first-level home assets, by profile in selection order. O(A).
+fn first_level_flats(
+    allocator: &BuildingAllocator,
+    assets: &BTreeMap<u16, SpawnProfileAssetCandidates>,
+) -> Vec<f32> {
+    let registry = &allocator.registry;
+    (assets.values().flat_map(|profile| profile.assets()))
+        .filter(|asset_id| {
+            registry.household_capacity(asset_id) > 0
+                && (registry.get(asset_id))
+                    .and_then(|entry| entry.manifest.building.as_ref())
+                    .is_some_and(|building| building.zone_type == Some(ZoneClass::Residential))
+        })
+        .map(|asset_id| registry.flat_size_m2(asset_id))
+        .collect()
 }
 
 /// Vacant household places retained by both housing construction and downsizing.
@@ -507,6 +546,16 @@ impl StoreShelves {
     }
 }
 
+// Whether the capacity `market` counts, standing, under construction, queued and planned, holds
+// more of `resource` than the `smaller` stores' daily volume (`ECON-70`).
+fn has_store_of(
+    resource: ResourceRuntimeId,
+    smaller: f32,
+    market: &OutputAbsorptionContext,
+) -> bool {
+    market.placed_capacity(resource) - smaller > EPSILON
+}
+
 // The one good a store sells from its shelf and its full daily output of it: a store converts
 // one input into it. `None` for any other profile.
 fn store_volume(profile: &EconomyProfileRuntime) -> Option<(ResourceRuntimeId, f32)> {
@@ -540,15 +589,27 @@ pub(crate) struct StoreSizes {
     sizes: Vec<StoreSize>,
     // The goods sold out, the stores in the pipeline counted (`ECON-75`).
     shelves: StoreShelves,
+    // The buildable service stores' goods and full daily volumes, which have no size rule.
+    services: Vec<(ResourceRuntimeId, f32)>,
 }
 
 impl StoreSizes {
-    /// Adds `profile`'s size when it is a store selling goods. O(sizes).
+    /// Adds `profile`'s size when it is a store selling goods, or its volume when it sells a
+    /// service. O(sizes).
     pub(crate) fn add(&mut self, profile: &EconomyProfileRuntime) {
         if self.sizes.iter().any(|size| size.profile == profile.runtime_id) {
             return;
         }
         let Some((resource, units)) = store_volume(profile) else {
+            if profile.kind == EconomyProfileRuntimeKind::ServiceStore {
+                for port in &profile.outputs {
+                    let service =
+                        (port.resource_runtime_id, profile.net_output_units_per_day(port));
+                    if !self.services.contains(&service) {
+                        self.services.push(service);
+                    }
+                }
+            }
             return;
         };
         self.sizes.push(StoreSize {
@@ -699,6 +760,45 @@ impl StoreSizes {
             || (same_good().nth(1).is_some() && !fills(this))
     }
 
+    /// The shops the city lacks for the growth bar (`UI-21`): the sum over the household `goods`
+    /// of the demand `market` leaves unmet, which new stores are planned by, over the daily volume
+    /// of the store that would open for it: the largest size it fills, the smaller stores'
+    /// capacity not counted against it, as [`Self::defers`] chooses. A lack below
+    /// [`STORE_FILL_SHARE`] of every buildable store's volume counts only while no store sells the
+    /// good (`ECON-70`), as its share of the smallest one's; a good no asset sells counts
+    /// nothing. Reads the stores [`Self::count_stores`] counted. O(goods × sizes).
+    pub(super) fn shops_lacking(
+        &self,
+        goods: impl Iterator<Item = ResourceRuntimeId>,
+        market: &OutputAbsorptionContext,
+    ) -> f32 {
+        let volume = |resource: ResourceRuntimeId, lack: f32| {
+            let sizes = || self.sizes.iter().filter(move |size| size.resource == resource);
+            let services = || {
+                (self.services.iter())
+                    .filter(move |&&(good, units)| good == resource && units > EPSILON)
+                    .map(|&(_, units)| units)
+            };
+            let filled = sizes()
+                .find(|size| lack + self.smaller_units(size) >= STORE_FILL_SHARE * size.units)
+                .map(|size| size.units)
+                .or_else(|| {
+                    services()
+                        .filter(|units| lack >= STORE_FILL_SHARE * units)
+                        .max_by(f32::total_cmp)
+                });
+            if filled.is_some() || has_store_of(resource, 0.0, market) {
+                return filled;
+            }
+            sizes().map(|size| size.units).chain(services()).min_by(f32::total_cmp)
+        };
+        goods
+            .map(|resource| (resource, market.unmet_units(resource)))
+            .filter(|&(_, lack)| lack > EPSILON)
+            .filter_map(|(resource, lack)| Some(lack / volume(resource, lack)?))
+            .fold(0.0, |sum, shops| sum + shops)
+    }
+
     /// Whether the city already has a store of a good `profile` sells, of its size or larger:
     /// standing and not deserted, under construction, queued or planned this pass, as the capacity
     /// in `market` counts them (`ECON-70`). Smaller stores do not count, as in [`Self::defers`]:
@@ -711,7 +811,7 @@ impl StoreSizes {
     ) -> bool {
         let smaller = self.size(profile.runtime_id).map_or(0.0, |size| self.smaller_units(size));
         (profile.outputs.iter())
-            .any(|port| market.placed_capacity(port.resource_runtime_id) - smaller > EPSILON)
+            .any(|port| has_store_of(port.resource_runtime_id, smaller, market))
     }
 
     // The daily volume of the city's stores of `store`'s good smaller than it. O(sizes).
@@ -827,7 +927,7 @@ pub(super) fn replacement_market_covers_operation(
         prices,
         exports,
         building.worker_count,
-        u32::MAX,
+        &|_| true,
         supply,
     ) else {
         return false;
@@ -868,15 +968,15 @@ pub(super) fn replacement_market_covers_operation(
 
 /// Evaluates one candidate against source-specific finite quotes without committing its claims.
 /// The caller commits only after customer, workforce, and placement checks also succeed.
-/// A candidate whose customers need more than `claimable` workers is refused before its inputs
-/// are priced, with its crew left in `supply`; `u32::MAX` prices every candidate.
+/// A candidate whose customers need a crew that is not `claimable` is refused before its inputs
+/// are priced, with its crew left in `supply`.
 pub(super) fn project_covers_operation(
     profile: &EconomyProfileRuntime,
     catalog: &RuntimeEconomyCatalog,
     market: OutputMarket<'_>,
     prices: OperationPrices,
     exports: f32,
-    claimable: u32,
+    claimable: &dyn Fn(u32) -> bool,
     supply: &mut impl super::supply::ProjectSupply,
 ) -> bool {
     let capital = supply.startup_capital(profile, catalog, prices);
@@ -904,7 +1004,7 @@ fn project_operation_costs(
     prices: OperationPrices,
     exports: f32,
     minimum_workers: u32,
-    claimable: u32,
+    claimable: &dyn Fn(u32) -> bool,
     supply: &mut impl super::supply::ProjectSupply,
 ) -> Option<OperatingCosts> {
     // A replacement retains incumbents only within the target's physical job slots.
@@ -929,7 +1029,7 @@ fn project_operation_costs(
         };
         supply.set_supported_plan(plan);
         // The inputs are the proof's costly part: suppliers searched along the roads.
-        if workers == 0 || workers > claimable {
+        if workers == 0 || !claimable(workers) {
             return None;
         }
         let mut costs = OperatingCosts::for_plan_with_input_quotes(

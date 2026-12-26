@@ -27,8 +27,9 @@ mod starter_ledger;
 /// Closed-chain jobs per 1,000 residents for the shipped profiles. Update it deliberately when
 /// a tuning change moves the figure; `ECON-14` is expected to. It was 144.65: `ECON-44`'s food
 /// factory makes 25 kg a worker instead of 20 (50 jobs become 40), and the offices that sell the
-/// chain's businesses their services (`ECON-41`) add 5.19.
-const CLOSED_CHAIN_JOBS_PER_1000_RESIDENTS: f64 = 139.83;
+/// chain's businesses their services (`ECON-41`) add 5.19. The paper those offices buy
+/// (`ECON-81`) adds 0.03.
+const CLOSED_CHAIN_JOBS_PER_1000_RESIDENTS: f64 = 139.86;
 
 /// Privately run profiles whose payroll must be covered by sales.
 fn is_business(kind: EconomyProfileRuntimeKind) -> bool {
@@ -140,6 +141,16 @@ fn purchase_price(
     }
 }
 
+/// Daily wages of a crew of `workers` at the top of the band, each job at its level's factor
+/// (`ECON-35`).
+fn top_payroll(profile: &EconomyProfileRuntime, workers: u32) -> f64 {
+    let average = f64::from(profile.average_daily_wage());
+    if average <= 0.0 {
+        return 0.0;
+    }
+    profile.daily_payroll(workers) * f64::from(profile.wage_max_currency_per_day) / average
+}
+
 /// Daily money flows of one profile at its reference scale and full staffing.
 struct DailyBalance {
     revenue: f64,
@@ -172,9 +183,14 @@ impl DailyBalance {
             .sum();
         Self {
             revenue: revenue * scale,
-            wages: workers_per_unit_scale(profile)
-                * scale
-                * f64::from(profile.wage_max_currency_per_day),
+            // A hectare's workers may be a fraction; their jobs ask for no schooling.
+            wages: if profile_kind_uses_explicit_work_area(profile.kind) {
+                workers_per_unit_scale(profile)
+                    * scale
+                    * f64::from(profile.wage_max_currency_per_day)
+            } else {
+                top_payroll(profile, profile.worker_capacity)
+            },
             input_cost: input_cost * scale,
             service_cost: profile
                 .service_inputs
@@ -489,23 +505,30 @@ fn services_of_better_homes_rows_match_at_top_wage() {
     );
     let tax = f64::from(tuning.fiscal.commercial_property_tax_per_building_per_day);
     for (id, paper) in [
-        ("restaurant_small", [2023.0, 998.0, 315.0]),
-        ("clinic_small", [1020.0, 497.0, 61.0]),
-        ("service_station", [1122.0, 548.0, 261.0]),
-        ("home_goods_store", [2670.0, 1322.0, 311.0]),
+        // Before the shares of `ECON-35` (round AE-M1): 2,023 for the restaurant's whole crew,
+        // 1,020, 497 and 61 for the clinic, 2,670 for the home goods store's whole crew.
+        // Before its goods (`ECON-81`): 1,994.5, 998 and 315 for the restaurant, 1,122, 548 and
+        // 261 for the service station, 2,640, 1,322 and 311 for the home goods store. The office
+        // had no row before its goods.
+        ("restaurant_small", [1394.5, 698.0, 215.0]),
+        ("clinic_small", [1640.0, 807.0, 161.0]),
+        ("service_station", [962.0, 468.0, 221.0]),
+        ("home_goods_store", [1745.0, 874.5, 199.0]),
+        ("office_small", [1632.0, 802.5, 91.0]),
     ] {
         let profile = catalog.profile_for_id(id).unwrap();
         let full = DailyBalance::at_full_staffing(profile, &catalog, &tuning, 1.0);
         let crew = f64::from(profile.worker_capacity);
         for (workers, paper) in [crew, crew / 2.0, 1.0].into_iter().zip(paper) {
-            // Sales, wages and the service need all follow the funded crew.
+            // Sales and the service need follow the funded crew, wages its jobs by level.
             let share = workers / crew;
             let kwh = f64::from(profile.electricity_demand_kwh_per_day(0.0, share as f32, 0));
-            let margin = full.profit() * share - kwh * power - tax;
+            let wages = top_payroll(profile, workers as u32);
+            let margin = (full.profit() + full.wages) * share - wages - kwh * power - tax;
             println!(
                 "{id}, {workers} workers: sales {:.1} - wages {:.1} - services {:.1} - power {:.1} - property tax {tax:.1} = {margin:.1}/day",
                 full.revenue * share,
-                full.wages * share,
+                wages,
                 full.service_cost * share,
                 kwh * power,
             );

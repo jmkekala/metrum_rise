@@ -298,7 +298,7 @@ day.
 | `metals` (9) | kg | 100 | Import-only, 6.4/kg reference price |
 | `iron_ore` (10) | kg | 100 | Import-only, 0.4/kg reference price (`ECON-35` chain 1) |
 | `components` (11) | kg | 100 | Made by `components_factory_basic`, which owns the 24/kg price; no import price (`ECON-35` chain 2, `ECON-47`) |
-| `electronics` (12) | kg | 100 | Made by `electronics_plant_basic`, which owns the 83/kg price; no import price, export only |
+| `electronics` (12) | kg | 10 | Made by `electronics_plant_basic`, which owns the 83/kg price; no import price, export only |
 | `logs` (13) | kg | 40,000 | Import-only, 0.10/kg reference price; full loads of a truck and trailer only (`carrier = "combination"`, `ECON-47`) |
 | `sawn_timber` (14) | kg | 100 | Made by `sawmill_basic`, which owns the 0.53/kg price |
 | `pulp` (15) | kg | 100 | Made by `pulp_mill_basic`, which owns the 0.83/kg price |
@@ -339,7 +339,7 @@ Vehicle volume is not modeled.
 | --- | --- |
 | `processor` | Converts inputs to stored goods (food processor, machinery factory) |
 | `store` | Retail goods sold to household shoppers (grocery, kiosk) |
-| `service_store` | Aggregate service capacity with no inventory or freight (barber, pharmacy) |
+| `service_store` | Aggregate service capacity (barber, pharmacy); it may need goods, no shipped one does ([goods](#goods-of-a-service-store-econ-81)) |
 | `field_producer` | Player-drawn field; output and staffing scale with area (grain farm) |
 | `extractor` | Player-drawn extraction area over a finite deposit (coal mine, peat field) |
 | `utility_producer`, `utility_processor` | Power, water and sewage providers |
@@ -369,21 +369,21 @@ At full operation, before staffing, input, stock, deposit and customer limits:
 | `furniture_factory_basic` | 14 | 600 kg sawn timber + 1 kg machinery | 500 kg furniture | 4.8 |
 | `personal_service_small` | 4 | — | 80 service | 20 |
 | `health_essentials_small` | 6 | — | 120 service | 14 |
-| `restaurant_small` | 6 | — | 90 service (dining) | 30 |
+| `restaurant_small` | 6 | 50 kg packaged food | 90 service (dining) | 30 |
 | `clinic_small` | 12 | — | 60 service (health care) | 60 |
-| `service_station` | 4 | — | 80 service (car services) | 20 |
-| `home_goods_store` | 8 | — | 120 service (home goods) | 30 |
+| `service_station` | 4 | 8 kg machinery | 80 service (car services) | 20 |
+| `home_goods_store` | 8 | 100 kg furniture + 5 kg electronics | 120 service (home goods) | 30 |
 | `power_plant_basic` | 20 | up to 10,800 kg coal + 4 kg machinery | up to 24,000 kWh (1,000 kW) | 0.20/kWh |
 | `peat_power_plant_basic` | 20 | up to 24,000 kg peat + 4 kg machinery | up to 24,000 kWh (1,000 kW) | 0.20/kWh |
 | `water_plant_basic` | 9 | 0.5 kg machinery | provider presence | 2.0/m³ |
 | `wastewater_treatment_basic` | 12 | 0.5 kg machinery | provider presence | 1.5/m³ |
 | `fuel_station_small` | 3 | 45 kg packaged food | 45 kg household supplies | 27 |
-| `office_small` | 20 | — | 125 service (business services) | 40 |
+| `office_small` | 20 | 20 kg paper | 125 service (business services) | 40 |
 | `components_factory_basic` | 16 | 130 kg metals + 80 kg steel + 1 kg machinery | 180 kg components | 24 |
 
-Wages are authored ranges (80–100 for most industry and retail, 50–70 barber, 70–95 pharmacy,
-100–130 power plants, 90–110 water, 160–200 office, 70–95 restaurant, 160–200 clinic, 80–100 service station and home
-goods store). Each processor, store and service store but
+Wages are authored ranges for a job without schooling (80–100 everywhere but 50–70 barber and 70–95
+pharmacy and restaurant); a job that asks for schooling pays its [level's factor](#job-levels-econ-35)
+of that, and that section's table has each profile's shares. Each processor, store and service store but
 the office also buys [business services](#business-services-econ-41) (`ECON-41`), 0.25 a worker a
 day. The two water plants' workers are their full crews; they open
 positions [by load](#utility-service-layer). Household demand sinks: 1 kg supplies, 0.10 personal-service
@@ -839,13 +839,61 @@ started no store of the four in 60 days. The others, 60 days:
   their tenth open day; the town that had 1,075 has 1,051 level 2 residents, two restaurants (crews
   of 6 and 5), a clinic (11), a service station (4) and a home goods store (4), all of them paying.
 
-Permanent tests: the level 1 town, the town of 333 over its first 8 days with one paying store of
-each service, and the town of 202 on the day its stores open (`ECON-70`).
+Permanent tests: the level 1 town, the town of 333 over its first 12 days with one paying store of
+each service, and a town with 228 residents at level 2 on the day its stores open (`ECON-70`; in the
+town of 202 the restaurant's goods, `ECON-81`, leave no second one to refuse).
 `better_homes_services_report` (ignored) prints a scene day by day.
 
 A service store's active worker slots follow its own funded census activity: the share of output
-its reachable, affordable households reserved. There is no inventory, freight, VAT or
-liquidation for services.
+its reachable, affordable households reserved. A service itself has no inventory, freight, VAT or
+liquidation.
+
+#### Goods of a service store (`ECON-81`)
+
+A service store may state inputs in kilograms. The restaurant (packaged food), the home goods store
+(furniture and electronics), the service station (machinery, as spare parts) and the small office
+(paper) do; the rule's own tests stand on a test
+catalog (`TestEconomy::GoodsBarber`). Each holds 4 days of its full crew's use, orders below 2 and
+is critical below half a day, and receives by day. The store buys, stocks and pays for them as a factory
+does, with the same code: orders below the reorder line, a local supplier first, else an import,
+delivery at its dock or its kerb stop, inputs priced in its opening proof and in the census.
+- **It opens without goods.** Its owner's equity holds the first buffer at the import price; it
+  sells nothing until the first load is there. A positive `starting_inventory_days` on a service
+  store fails the load.
+- **Less goods, less sale; none of one good, no sale.** The capacity it records for the next hour
+  is its staffed share times the scarcest good's share of an hour's need.
+- **Goods are used for what it sold.** Its draw of the pool uses them for its share of full sale in
+  the hour, not for what its crew, rounded up to whole workers, could have sold. Hourly production
+  leaves a service store's stock alone.
+- **It never sells beyond its stock.** The pool can hold money priced on a larger capacity than
+  the store has left: its own of an hour before, or that of a store that ran out. A store with
+  goods draws at most its recorded capacity and what its stock covers; the rest stays in the pool
+  for the next hour, neither lost nor paid twice. Every share is of the money fixed at the hour's
+  start, so the order of the stores does not matter. A store without goods draws as before.
+- **Stock lines** follow the full crew, not the sales: a store with one worker holds the same stock
+  as a full one and orders less often.
+- **Cost.** O(inputs + outputs) per store-hour, no allocation, nothing more saved.
+
+**Landing record of the shops' goods (`ECON-81`, 2026-12-26).** Unprofiled release builds, the same
+boot, level L on the frozen Kuopio city of 30,000 residents; the control is the landing of the growth
+bars (`UI-21`). Each build made its own city.
+
+| Row | Control | Shops' goods |
+| --- | --- | --- |
+| 1x, worst unpreempted frame (limit 8 ms) | 7.15 ms | 7.25 and 7.09 ms |
+| 1x, mean | 0.952 ms | 0.973 ms |
+| 32x, worst unpreempted frame (limit 8 ms) | 16.98 and 17.01 ms | 18.67 and 18.65 ms, missed (`PERF-48`) |
+| 32x, mean | 3.811 ms | 3.892 ms |
+| 32x, mean slot work | 1.394 ms | 1.464 ms |
+| K22, click to acknowledgement | not timed | 8.43 ms |
+| Economy contract | not timed | passed |
+
+The worst 32x frame is the funding census at 00:31 in every run, 14.7 ms of slot work before and 16.7
+after. The recorded `SIM-02` days all move and were recorded anew: over the 14 days of each city the
+deliveries rise by 0.4, 0.1, 0.9 and 0.9 %; the two ordinary cities have no bankruptcy, as before, and
+the two under heavy taxes 695 and 2,401 against 701 and 2,437. In the test town with the five factories
+the shops buy all of their goods there, 2,200 kg in 25 days, and none closes. The full gate passed with
+only the stale tree impostor test left out (`VEG-43`).
 
 **Visible visits (`households/service_visits.rs`).** Services whose resource states `visits = true`
 also schedule capped representative visits for visible city life; these never change accounting.
@@ -1726,8 +1774,27 @@ locked again.
 
 A workplace may have jobs of three levels, and the job decides the pay. A person has a schooling
 tier, `EducationTier`: `None`, `Secondary` or `Higher` (0, 1, 2), and may hold any job at or below
-it. As built (rounds AE-T1a and AE-T1b, 2026-12-25); every shipped profile still has jobs without
-schooling only (a catalog test pins it), so no town changes yet.
+it. As built (rounds AE-T1a and AE-T1b, 2026-12-25); the shipped workplaces state their shares since
+round AE-M1 (2026-12-25), the utilities' lowered in round AE-M2.
+
+**The shipped shares**, pinned by `shipped_job_shares_and_wage_bands_match_the_table`:
+
+| Profile | Jobs asking higher / secondary / none, % | Wage band |
+| --- | --- | --- |
+| food processor, grocery, machinery factory, sawmill, furniture factory, home goods store | 0 / 20 / 80 | 80–100 |
+| restaurant | 0 / 20 / 80 | 70–95 |
+| steel mill, components factory, pulp mill | 10 / 40 / 50 | 80–100 (110–140 before) |
+| electronics plant, paper mill | 30 / 40 / 30 | 80–100 (160–200 before) |
+| power plant, peat power plant | 0 / 20 / 80 (10 / 60 / 30 in AE-M1) | 80–100 (100–130 before) |
+| water plant, wastewater plant | 0 / 20 / 80 (10 / 60 / 30 in AE-M1) | 80–100 (90–110 before) |
+| pharmacy | 40 / 40 / 20 | 70–95 |
+| clinic | 40 / 50 / 10 | 80–100 (160–200 before) |
+| office | 50 / 50 / 0 | 80–100 (160–200 before) |
+| school | 50 / 40 / 10 | 80–100 |
+| university | 60 / 30 / 10 | 80–100 |
+| farm, mine, peat field, barber, kiosk, gas station, service station, churchyard, cemetery | 0 / 0 / 100 | barber 50–70, others 80–100 |
+
+On the 80–100 band a job pays 90, 117 or 180 a day, at the pharmacy 82.5, 107.25 or 165.
 
 **The jobs.** A profile's optional key `job_shares = { higher = 30, secondary = 40 }` gives whole
 percents; their sum is at most 100, absent means none, and an unknown key fails the load. With `F`
@@ -1799,18 +1866,65 @@ each adult takes the highest job left at or below it.
   admits families with a higher-schooled adult and refuses the others.
 - *Housing need* walks the arrivals until they fill what is open. Its bound follows the levels:
   1,392 open jobs at 70 / 25 / 5 give at most 14,060 offers, where the jobs alone gave 5,568. The
-  walk runs in the residential planning slot. With shipped data nothing changes; its time with mixed
-  jobs is to be measured at the landing, before any profile states shares.
+  walk runs in the residential planning slot; its counts with the shipped shares are below.
 - *The workforce calendar* claims a [crew by level](demand.md#workforce-calendar): a private
-  workplace waits until adults who may hold its jobs are there or have homes on the way.
+  workplace waits until adults who may hold 80 % of its jobs are there or have homes on the way.
 
 The save holds the family's schooling with the queued admission and the carrier, and the held
 planning setup's counts by level; the rest is recounted at a load. The rolling snapshot keeps totals
 only, since no plan reads its jobs.
 
-**Measured** on the starter town with a test catalog of mixed workplaces (`mixed_jobs_source`: a
-fifth of the grocery's and the plain factories' jobs, more in the utilities, the pharmacy and the
-steel and electronics plants), a hundred days
+**Measured with the shipped shares** (round AE-M2, 2026-12-25; in brackets the same code without
+shares; towns settled by the arrivals' 70 / 25 / 5 %, two plants of each utility, no school unless
+named):
+
+- *Fewer adults than jobs, with or without shares.* The bar "utilities, shops, clinic, food,
+  furniture, machinery and home goods at least 80 % staffed from day 20, no building below it for
+  over three days in a row" is missed, and it is missed without shares too: at day 40 the 10k city
+  has 7,083 adults (7,113) for 9,568 funded jobs (9,562).
+
+  | Staffed, % / longest row of days below 80 % | Starter town, days 20–731 | 10k city, days 20–43 |
+  | --- | --- | --- |
+  | power plant | 98 / 0 (99 / 0) | 100 / 0 (100 / 0) |
+  | water, wastewater plant | 99 / 2 (99 / 2) | 100 / 0 (100 / 0) |
+  | food processor | 65 / 205 (58 / 614) | 85 / 24 (73 / 24) |
+  | machinery factory | 86 / 28 (94 / 37) | 87 / 24 (77 / 24) |
+  | furniture factory | – | 86 / 24 (77 / 24) |
+  | pharmacy | 84 / 69 (99 / 1) | 99 / 1 (100 / 1) |
+  | grocery, barber | 100 / 2 (100 / 2) | 100 / 1 (100 / 1) |
+  | clinic, home goods, restaurant, service station | – | 99–101 / 1 (99–101 / 1) |
+  | office | – | 36 / 24 (71 / 24) |
+  | paper mill / electronics plant, staffed | – | 51 (70) / 52 (76) |
+  | components factory / steel mill, staffed | – / 54 (79) | 59 (75) / 64 (82) |
+
+  Without utility plants the starter town keeps every judged kind at 87 % or more on average, with
+  rows of up to 16 days (141).
+- *What want of schooling adds.* Fractions fall to the level below, so a 0 / 20 / 80 crew keeps 80 %
+  without any schooled worker, with nobody to spare: one more job open and it is below. Of the
+  days a building stood below 80 %, its open secondary and higher jobs alone would have lifted it
+  above on 380 of 383 at the starter town's pharmacy, 384 of 861 at its food processors, 764 of 876
+  at its machinery factories, and in the 10k city on 170 of 462 (food), 101 of 296 (furniture) and
+  143 of 262 (machinery). The arrivals' mix does not last without a school: residents age, and their
+  children have no schooling.
+- *Openings under the 80 % rule* are few: with the utility plants one in the starter town (13 of 16;
+  the whole crew after 522 days) and none in the 10k city, without them three in the starter town
+  (the whole crew within three days), and among the first buildings three in the school town and
+  eleven at 30k, whose crews were not followed.
+- *With a school and a university* (a town of about 1,600, days 60–93) the schooled jobs are filled:
+  office 99 (70), electronics 96 (67), paper 86 (64), the school 100. What stands open asks for no
+  schooling, 374 jobs a day against 2.8 secondary and 0.3 higher ones, and falls on the factories:
+  food 41 (46), furniture 48 (73), machinery 64 (64), steel 64 (53), components 77 (78).
+- *Homes, business and the city's money.* Household-days with an empty stock: starter town 412
+  (419), 10k 102 (131), school town 709 (817). Bankruptcies only in the school town, 27 (27). The
+  treasury gains 85,600 a day at 10k (111,700) and 2,200 in the school town (900), and loses 340 in
+  the starter town (320).
+- *Pay* (round AE-M1, 10k at day 17): 99.6 on average (122.9); by schooling 89.5 / 116.7 / 178.7.
+  39.4 % of the homes pass the income test of level 2 (51.8) and 1.0 % that of level 3 (6.7).
+- *The housing need's walk* looks at 12,905 offers in its worst slot at 30k (3,531) and at 8,901 an
+  hour (2,159), as in round AE-M1. No walk ended at its bound.
+
+**Measured before the shares shipped**, on the starter town with a test catalog of mixed workplaces
+(`mixed_jobs_source`), a hundred days
 (`a_town_with_mixed_jobs_keeps_its_counts_for_a_hundred_days`): the counts equal a recount on every
 day, and a reload goes on identically for 30 days. At a day's end 16.5 secondary jobs stand open (33
 before this round), 0.4 higher ones and 1.5 without schooling. The rest is no longer admission's:
@@ -1851,7 +1965,8 @@ throughput = base_rate × staffing_factor × input_factor × output_headroom_fac
 - **Opening stock (`ECON-43`):** a grocery and a kiosk are placed with a full shelf
   (`starting_inventory_days` = `stock_target_days`: 3 days, 600 kg; 4 days, 100 kg), once per
   placed building; a level change keeps the shelf it finds. Without it a new city's households find
-  stores sold out for weeks. Every other profile opens empty.
+  stores sold out for weeks. Every other profile opens empty; a service store must
+  ([goods](#goods-of-a-service-store-econ-81)).
 
 Hourly production is O(buildings) with Rayon; area production follows the indexed site list.
 Input stock targets hold at least two minimum batches; reorder thresholds keep at least one.
@@ -1922,8 +2037,9 @@ partly on a deposit is taken. A saved area with no reserve still loads.
 A business may buy a service from offices, as households buy theirs from service stores
 (round L5b, 2026-12-22; data with `ECON-35` round L6).
 
-**Shipped data.** `office_small` (service store, 20 workers, wages 160-200, `daytime_work`, no
-education requirement, no inputs, electricity 10 idle and 20 operating kWh a day) sells 125
+**Shipped data.** `office_small` (service store, 20 workers, half of its jobs higher and half
+secondary ones on wages of 80-100 ([job levels](#job-levels-econ-35)), `daytime_work`, 20 kg of
+[paper](#goods-of-a-service-store-econ-81) a day, electricity 10 idle and 20 operating kWh a day) sells 125
 `business_services` a day at 40. No asset binds it yet, so no city builds one and every buyer
 pays the outside price, 50 (the price times the `OWA` import multiplier). Processors, stores and
 service stores buy 0.25 a worker a day at full authored staffing, 12.5 a worker a day at the
@@ -2211,8 +2327,17 @@ It then runs frame by frame at 32×. `rust/tests/growth_scenario.rs`:
 - `read_only_observer_preserves_growth`: observers do not change outcomes.
 - `starter_town_funds_industry_services_households_and_city_for_two_years`: the two-year
   healthy-growth acceptance, with firms reconciled individually.
-- `producer_town_grows_and_funds_its_firms_households_and_city_for_a_year`: `DEM-02-A`, using
-  `GrowthScenario::producer_town` (the same streets plus a placed farm, coal mine and power plant).
+- `producer_town_grows_and_funds_its_firms_households_and_city_for_two_years`: `DEM-02-A`, using
+  `GrowthScenario::producer_town_with_school` (the same streets plus a placed farm, coal mine and
+  power plant, and a school of 150 places from the founding, since the shipped workplaces ask for
+  schooled workers, `ECON-35`). The full town's population moves in waves of births and deaths of a
+  few percent, and a year is shorter than such a wave can average out. Over two years a real decline
+  still fails the 2 % bar. Measured 2026-12-25, second half against first, residents and employed:
+  -4.9 % and -6.0 % over one year, -0.2 % and -1.0 % over two; the means of three years are 392, 394
+  and 393 residents and 235, 235 and 233 employed. The checks on the last 90 days (every kind of
+  firm earns cash, no empty household, no unpaid transfer, a positive city balance) hold at the end
+  of each year. The mine's 1 ha deposit is worked out on day 518, so its cash is not checked in the
+  second year.
 
 Both two-year and producer-town tests also assert the `DEM-02-C` vacancy bound.
 
@@ -3584,6 +3709,33 @@ Level L on 2026-12-25, same boot, control the ageing city as landed.
 The economy contract passes: the hour's mean at 30k is 4.9 ms. What is left at 32x is the funding census
 of 00:30 to 00:33 and midnight (`PERF-48`). The test city has no cemetery, so the hearses and the
 burials are not in these numbers.
+
+### Landing of the schools (`ECON-78`, `ECON-35`, `PARCEL-99`)
+
+Save format 147. The recorded `SIM-02` days all move with the schooled jobs and were recorded anew. Level L
+on 2026-12-25, same boot, control the city with cemeteries as landed; each build made its own 30k city, so
+the two cities differ in who works where.
+
+| 30k city | with cemeteries | with schools and schooled jobs | |
+| --- | --- | --- | --- |
+| 1x worst unpreempted frame, each run | 6.98 ms (one run) | 7.13, 7.30 ms | limit 8 ms: passes |
+| 1x p99.9 | 3.89 ms | 3.35, 3.40 ms | 13 % better |
+| 1x mean frame | 1.120 ms | 0.954, 0.965 ms | 14 % better |
+| 32x worst unpreempted frame, each run | 15.17, 15.46 ms | 16.69, 16.64 ms | limit 8 ms: missed, `PERF-38` |
+| 32x p99.9 | 14.99, 14.50 ms | 12.75, 12.67 ms | 14 % better |
+| 32x mean frame | 4.000 ms | 3.797 ms | 5 % better |
+| 32x frames over 8 ms a day | 39.5 | 27 | |
+| K22 road commit | 9.14 ms | 8.56 ms | one row each |
+
+The worst 32x frame is the funding census at 00:31 (`PERF-48`), 14.6 ms of slot work against 13.3; the
+housing need counted by schooling is not among the worst slots at either speed. The economy contract passes
+(the hour's mean at 30k is 5.0 ms).
+The timed city has no school. With a school place for every child added to it (39 schools and 5 universities,
+5,703 pupils and 6 students among 37,691 residents) and all of them walking, one run each: at 32x a mean frame
+of 3.81 ms against 3.65 with the pupils kept at home, worst unpreempted 11.7 and 11.6 ms; at 1x a mean of
+1.07 ms, p99.9 3.30 ms, and one frame a day over 8 ms, 8.9 ms at 11:16, when nobody walks to or from school: 7.4 ms
+of it is that minute's slot work (`PERF-38`). `load_s` is level.
+The preparation of this session found `PARCEL-99`: the 30k fiscal city lost two food factories at its load.
 
 #### Job-search keys per search batch (`PERF-32`)
 

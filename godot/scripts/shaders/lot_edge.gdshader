@@ -8,7 +8,13 @@
 //   z: flags, 1 the start at the ground, 2 the end at the ground (a taper: the stone above the
 //      ground scales down to nothing at that end), 4 on a pad (it keeps its height under a held
 //      terrain stroke; every other piece follows the stroke's live ground, `TERRAIN-74`);
-//   w: the kind, 0 kerb, 1 flush row.
+//   w: the kind, 0 kerb, 1 flush row, 2 a gravel mouth.
+// A gravel mouth (`ROAD-148`, `edging/mouths.rs`) is a strip of a gravel road's own surface over
+// the grass its outer edge thins into, beside a lot's paving: x along the road's edge, z into the
+// road, stretched so the profile's top face covers the fringe. It takes that face and the outer
+// one, as a rim closing the lift under it; the others fold away. Its flags 1 and 2 thin the gravel
+// out to the road's own fringe at that end, 8 is a piece laid against the road's direction and 16
+// one on a junction, whose surface has the world's axes.
 // The stone is the road kerb's (`kerb_stone.gdshaderinc`). Every row's basis is right-handed
 // (`edging::push_instance`): the mesh winds its faces for it. Both faces draw, so the inside shows
 // through a flush row's open end. The normals follow the taper and the piece's tilt: each face's
@@ -21,12 +27,22 @@ render_mode cull_disabled, depth_draw_opaque;
 const float KERB_WIDTH_M = 0.15;
 const float FLUSH_WIDTH_M = 0.14;
 
+// The top face's depth in the unit mesh, metres.
+const float TOP_DEPTH_M = 0.13;
+// A gravel strip's height over the road, metres: at a thinned end, and how much more where it is
+// full, so of two strips that overlap the fuller is seen. Its rim reaches under the ground.
+const float GRAVEL_LIFT_M = 0.005;
+const float GRAVEL_RISE_M = 0.010;
+const float GRAVEL_RIM_M = -0.02;
+
+#define KERB_STONE_GRAVEL
 #include "res://scripts/shaders/kerb_stone.gdshaderinc"
 #include "res://scripts/shaders/terrain_stroke_change.gdshaderinc"
 
 void vertex() {
 	vec4 custom = INSTANCE_CUSTOM;
-	bool flush = custom.w > 0.5;
+	bool gravel = custom.w > 1.5;
+	bool flush = custom.w > 0.5 && !gravel;
 	int flags = int(custom.z + 0.5);
 	vec3 p = VERTEX;
 	vec3 n = NORMAL;
@@ -34,12 +50,21 @@ void vertex() {
 		p.yz = vec2(UV2.y, UV2.x);
 		n = vec3(0.0, UV.x, UV.y);
 	}
+	float full = 1.0;
+	if (gravel) {
+		full = (flags & 1) != 0 && p.x < 0.0 || (flags & 2) != 0 && p.x > 0.0 ? 0.0 : 1.0;
+		bool top = NORMAL.y > 0.9;
+		bool rim = NORMAL.z < -0.9;
+		p.y = rim && p.y < 0.0 ? GRAVEL_RIM_M : GRAVEL_LIFT_M + GRAVEL_RISE_M * full;
+		p = top || rim ? p : vec3(0.0);
+		n = vec3(0.0, 1.0, 0.0);
+	}
 	// A taper: the stone above the ground falls to nothing at a free end. A face above the
 	// ground, n.y y + n.z z = d, becomes n.y y' / s(x) + n.z z = d, whose normal is
 	// (-n.y y s'(x), n.y, n.z s(x)) at the face's unscaled height y; a face reaching under the
 	// ground is vertical (n.y = 0) and keeps its plane. The mitre below shears along x by depth
 	// only, which turns no face.
-	if (p.y > 0.0) {
+	if (p.y > 0.0 && !gravel) {
 		float scale = 1.0;
 		float slope = 0.0;
 		if ((flags & 1) != 0) {
@@ -56,7 +81,7 @@ void vertex() {
 	// A mitre: the stone across its width runs past the end in proportion to its depth in, the
 	// outer line ending at the corner and the inner edge at the inner edges' crossing.
 	float length_m = max(length(MODEL_MATRIX[0].xz), 1.0e-4);
-	float depth = clamp(p.z / (flush ? FLUSH_WIDTH_M : KERB_WIDTH_M), 0.0, 1.0);
+	float depth = clamp(p.z / (gravel ? TOP_DEPTH_M : (flush ? FLUSH_WIDTH_M : KERB_WIDTH_M)), 0.0, 1.0);
 	p.x += p.x < 0.0 ? -custom.x * depth / length_m : custom.y * depth / length_m;
 	if ((flags & 4) == 0 && terrain_stroke_change_grid.w > 0.0) {
 		float lift = terrain_stroke_change_at((MODEL_MATRIX * vec4(p, 1.0)).xz);
@@ -71,4 +96,10 @@ void vertex() {
 	VERTEX = p;
 	NORMAL = basis_inverse * world_normal;
 	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	mouth = vec4(0.0);
+	if (gravel) {
+		float in_m = p.z * length(MODEL_MATRIX[2].xyz);
+		vec2 road_m = vec2(p.x * length_m, in_m) * ((flags & 8) != 0 ? -1.0 : 1.0);
+		mouth = vec4((flags & 16) != 0 ? world_pos.xz : road_m, in_m + FR_GRAVEL_FILL_M * full, 1.0);
+	}
 }

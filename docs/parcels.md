@@ -20105,11 +20105,10 @@ the lower start; the standing start is in that range). The building takes that l
 (`ParcelBook::move_built_site`; the same six integers, no save step); with no such start the
 target is refused and the building stands as it is; (5) at removal the choice goes with the building (an
 undo gives it back with it). A plot that no longer stands at a load or a reload (its asset's
-recipe refuses it or keeps no such choice, its recipe is not its built parcel's land use's, its
-resized rectangle leaves the built parcel by the exact test, or (round P13u) its saved frame is
-the chord of a run of the built parcel's polygon that turns, `saved_frame_stands`) takes the
-missing-asset path, and the day's cleanup clears it (a broken building on a built parcel is
-cleared as one whose asset is gone). A road edit makes none: the plot stands as
+recipe refuses it or keeps no such choice, its recipe is not its built parcel's land use's, or its
+resized rectangle leaves the built parcel by more than the 9 mm within which a kept leaf holds its
+lot, `REST_REACH_MM`, `PARCEL-99`) takes the missing-asset path, and the day's cleanup clears it (a
+broken building on a built parcel is cleared as one whose asset is gone). A road edit makes none: the plot stands as
 placed, and only the attachment follows the road (R1). Each path then runs what a placement runs
 today: `rebuild_building_site_client` with its terrain change, `entrances_dirty`, the walk ways,
 the parking site hooks, the lot rows' marks. The feasibility cache's key gains the choice (21.3
@@ -21642,7 +21641,8 @@ under `rust/src/`.
 load: `attach_buildings` gives each built parcel's building its saved side before its pose is made
 from the saved rectangle and the side's layout need; a plot that no longer stands
 (`generated_plot_stands`: the recipe refuses the asset, or the resized `R` leaves the built parcel
-by `rect_stands_in`, the exact `inside_land` test in the frame's integer coordinates) loads broken
+by `rect_stands_in`, the exact `inside_land` test in the frame's integer coordinates, of `R` drawn
+in by 9 mm since `PARCEL-99`) loads broken
 and takes the missing-asset path. (3) An asset reload: registration makes the plots again;
 `replace_asset_registry` then runs `repose_generated_plots` (only where a building stands on a
 parcel, after adopting the book): each house takes its layout's pose and front verges, or is
@@ -24798,8 +24798,10 @@ the rule 827 mm (curved block, houses), 739 (inside, houses), 1,209 (outside, ho
 0 (factories); the shops are refused on 2 of 24 plots inside the bend (5,056 mm: `R` on a long edge
 at a run vertex's height behind the return) and 1 of 18 outside (1,296 mm).
 
-**Standing buildings.** A building saved on a chord of a run that turns does not stand at a load
-or an asset reload (`saved_frame_stands`, `O(n)` on the built parcel's polygon: the saved anchor a
+**Standing buildings** (as built then; the test of the saved frame is gone since `PARCEL-99`: no
+save from before this round loads any more, `SAVE-14`, and it broke the buildings whose built parcel
+is the leaf kept round their lot, section 10). A building saved on a chord of a run that turns does
+not stand at a load or an asset reload (`saved_frame_stands`, `O(n)` on the built parcel's polygon: the saved anchor a
 vertex, the direction an edge from it, or a chord over edges none of which turns; an edge frame
 cannot be told from a return chord without the roads, so it stands) and takes the missing-asset
 path, broken; the day's cleanup now clears a broken building on a built parcel as one whose asset
@@ -24853,8 +24855,7 @@ broken building on a built parcel cleared by the day's cleanup.
 
 **Bounds.** The fit: `O(f)` a run for the turn test, at most the searches of before (`O(n log n)`
 each), no allocation once the scratch has grown; growth's scan counts unchanged in kind (each
-parcel one fit an asset's need). The guard `O(v n)` at placement only; `saved_frame_stands` `O(n)`
-at a load.
+parcel one fit an asset's need). The guard `O(v n)` at placement only.
 
 ### 21.31 As built: round P13v
 

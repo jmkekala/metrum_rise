@@ -297,6 +297,57 @@ fn the_same_hour_on_1_and_8_workers() {
     assert!(hour(8) == one, "the same hour on eight workers");
 }
 
+// A food factory placed on the lot of a joined plot of `town_of(200.0, 450.0)` that keeps land
+// beside the lot, and the plot its land gave: one lot, counted as kept, no trial refused.
+fn factory_with_kept_land(core: &mut SimCore) -> (usize, PlotToBuild) {
+    let (key, plot) = (core.parcels.painted_blocks())
+        .flat_map(|(_, e)| e.keys[..e.free_parcels().len()].to_vec())
+        .find_map(|key| {
+            let plot = plot_of(core, key, FOOD)?;
+            (plot.rest.is_some() && plot.parcels.len() > 1).then_some((key, plot))
+        })
+        .expect("a joined plot's lot of a food factory");
+    let land = core.parcels.land_counters();
+    let action = DemandSpawnAction {
+        parcel_id: LandId::free(key),
+        asset_id: FOOD.to_owned(),
+    };
+    let index = execute(core, &action).expect("a food factory on the lot");
+    let now = core.parcels.land_counters();
+    assert_eq!(
+        (now.lots - land.lots, now.lots_refused - land.lots_refused),
+        (1, 0)
+    );
+    assert_eq!((now.kept_lots - land.kept_lots, now.kept_refused - land.kept_refused), (1, 0));
+    (index, plot)
+}
+
+/// `PARCEL-99`: a building whose built parcel is the leaf kept round its lot, wider than the
+/// lot, stands after a load and after an asset reload: not broken, on its plot choice, where it
+/// stood. (The load asked for the lot's street corners among the parcel's, and broke it.)
+#[test]
+fn a_building_with_kept_land_stands_after_a_load_and_a_reload() {
+    let mut core = town_of(200.0, 450.0);
+    let (index, _) = factory_with_kept_land(&mut core);
+    let handle = core.allocator.building_handles.handle(index);
+    let state = |core: &SimCore| {
+        let index = core.allocator.building_handles.resolve(handle).expect("standing");
+        let b = &core.allocator.buildings[index];
+        (b.broken, b.plot_choice, b.center_x, b.center_y, b.facing_dir)
+    };
+    let live = state(&core);
+    assert!(!live.0 && live.1.is_some());
+    core.refresh_after_asset_registry();
+    assert_eq!(state(&core), live, "after an asset reload");
+    let path = std::env::temp_dir().join(format!("metrum_kept_land_{}.sqlite", std::process::id()));
+    let path = path.to_str().unwrap().to_owned();
+    core.save_game_settled_at(&path, None, 0).expect("saved");
+    core.load_game_internal(&path).expect("loaded");
+    let _ = std::fs::remove_file(&path);
+    core.adopt_book_and_seal_take();
+    assert_eq!(state(&core), live, "after a load");
+}
+
 /// `PARCEL-77` L3 in the game's flow: on the town's north side zoned industrial low from x =
 /// 200 to 450 m, a food factory's lot of a joined plot crosses a cut of the plot, so the block
 /// cut with it leaves land in no parcel; that land stays with the building (one lot, counted as
@@ -307,25 +358,7 @@ fn the_same_hour_on_1_and_8_workers() {
 fn a_joined_plots_kept_land_is_the_buildings_land() {
     let mut core = town_of(200.0, 450.0);
     let before = free(&core);
-    let (key, plot) = (core.parcels.painted_blocks())
-        .flat_map(|(_, e)| e.keys[..e.free_parcels().len()].to_vec())
-        .find_map(|key| {
-            let plot = plot_of(&core, key, FOOD)?;
-            (plot.rest.is_some() && plot.parcels.len() > 1).then_some((key, plot))
-        })
-        .expect("a joined plot's lot of a food factory");
-    let land = core.parcels.land_counters();
-    let action = DemandSpawnAction {
-        parcel_id: LandId::free(key),
-        asset_id: FOOD.to_owned(),
-    };
-    let index = execute(&mut core, &action).expect("a food factory on the lot");
-    let now = core.parcels.land_counters();
-    assert_eq!(
-        (now.lots - land.lots, now.lots_refused - land.lots_refused),
-        (1, 0)
-    );
-    assert_eq!((now.kept_lots - land.kept_lots, now.kept_refused - land.kept_refused), (1, 0));
+    let (index, plot) = factory_with_kept_land(&mut core);
     let id = built_id(&core, index);
     let polygon = core.parcels.built().get(id).unwrap().polygon.clone();
     let lot = world(&plot, &plot.polygon);

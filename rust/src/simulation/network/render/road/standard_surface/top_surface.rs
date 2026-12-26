@@ -31,7 +31,6 @@ use crate::simulation::network::graph::{Edge, MedianStyle, RegionGraph, RoadMedi
 use crate::simulation::network::roadbed::{
     BandKind, CURB_BAND_WIDTH_M, PieceMesh, RoadbedSystem, StripKind,
 };
-use crate::simulation::network::types::TransitType;
 use godot::prelude::{Color, Vector2, Vector4};
 
 // Bands other than carriageway and curb draw on the sidewalk layer.
@@ -133,7 +132,7 @@ pub(in crate::simulation::network::render::road) fn emit_piece_surfaces(
         };
         mesh.set_owner(NetworkMeshOwner::Node(node));
         let piece = piece.mesh();
-        if let Some(side_m) = gravel_side_m(graph, node) {
+        if let Some(side_m) = graph.level_side_m(node) {
             emit_gravel_node(mesh, piece, side_m);
             // A walkway's ribbon keeps its own surface.
             emit_band(
@@ -190,29 +189,6 @@ pub(in crate::simulation::network::render::road) fn emit_piece_surfaces(
         emit_skirts(mesh, piece);
         emit_lining(mesh, piece);
     }
-}
-
-// The narrowest walking room of the roads at `node` when all of them are gravel on the ground;
-// `None` at any other node, one of walkways alone included. `O(degree)`.
-fn gravel_side_m(graph: &RegionGraph, node: u32) -> Option<f32> {
-    let mut side_m: Option<f32> = None;
-    for &edge in graph.node_adjacency(node) {
-        let Some(edge) = graph.get_edge(edge).filter(|edge| !edge.deleted) else {
-            continue;
-        };
-        if edge.primary_type != TransitType::Road {
-            continue;
-        }
-        if !edge.lies_level() {
-            return None;
-        }
-        let narrower = [false, true]
-            .map(|positive| edge.sidewalk_widths.on_lateral(positive))
-            .into_iter()
-            .fold(side_m.unwrap_or(f32::MAX), f32::min);
-        side_m = Some(narrower);
-    }
-    side_m
 }
 
 // `CUSTOM0` of a gravel vertex: metres along the road to the junctions at its start and at its

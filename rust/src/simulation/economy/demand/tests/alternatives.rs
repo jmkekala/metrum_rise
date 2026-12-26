@@ -2471,7 +2471,7 @@ fn business_projects_share_financed_customers_through_replay_and_rollback() {
                     market.market(),
                     prices,
                     0.0,
-                    u32::MAX,
+                    &|_| true,
                     &mut supply
                 ),
                 funded
@@ -2520,7 +2520,7 @@ fn business_projects_share_financed_customers_through_replay_and_rollback() {
                 market.market(),
                 planner_prices,
                 0.0,
-                u32::MAX,
+                &|_| true,
                 &mut supply
             ));
             supply.accept();
@@ -2626,7 +2626,7 @@ fn business_projects_share_financed_customers_through_replay_and_rollback() {
                     market.market(),
                     prices,
                     0.0,
-                    u32::MAX,
+                    &|_| true,
                     &mut supply
                 ),
                 "the next project cannot reuse the shop's purchases"
@@ -3139,7 +3139,7 @@ fn a_crew_nobody_can_fill_is_refused_before_its_inputs_are_priced() {
         imports: 1.0,
         carrier_quote: 0.0,
     };
-    for (claimable, covered, quotes) in [
+    for (left, covered, quotes) in [
         (0, false, 0),
         (crew - 1, false, 0),
         (crew, true, profile.inputs.len()),
@@ -3148,10 +3148,10 @@ fn a_crew_nobody_can_fill_is_refused_before_its_inputs_are_priced() {
         let mut supply = Quote::default();
         assert_eq!(
             project_covers_operation(
-                profile, &catalog, market.market(), prices, 0.0, claimable, &mut supply
+                profile, &catalog, market.market(), prices, 0.0, &|crew| crew <= left, &mut supply
             ),
             covered,
-            "{claimable} workers left"
+            "{left} workers left"
         );
         assert_eq!((supply.workers, supply.quotes), (crew, quotes));
     }
@@ -5435,7 +5435,7 @@ fn a_shipped_office_proposal_returns_the_live_books() {
         market.market(),
         planner_prices,
         0.0,
-        u32::MAX,
+        &|_| true,
         &mut supply
     ));
     supply.accept();
@@ -5443,4 +5443,91 @@ fn a_shipped_office_proposal_returns_the_live_books() {
     reservations.end_live_pass(&mut inputs, &allocator, &graph);
     return_live_books(inputs, &mut reservations, &mut funding);
     assert_eq!(live_fingerprint(&funding), before);
+}
+
+// `ECON-81`: a new service store's opening proof pays for the goods of the sale it plans: at the
+// catalog price from a factory that has them to spare, else at the import price.
+#[test]
+fn a_service_stores_opening_proof_prices_its_goods_local_first() {
+    use super::super::supply::{ProjectReservations, ProjectSupply, SiteSupply};
+    use crate::simulation::economy::definitions::{compile_test_catalog, goods_barber_source};
+    use crate::simulation::economy::hiring::JobFunding;
+    use crate::simulation::economy::logistics::{
+        RecurringSupply, ShipmentSystem, collect_connected_border_nodes,
+    };
+    use crate::simulation::economy::operation::{OperatingCosts, OperationPlan};
+    use crate::simulation::network::TransitNetwork;
+    let catalog = compile_test_catalog(&goods_barber_source()).unwrap();
+    let tuning = load_runtime_economy_tuning().unwrap();
+    let policy = CityFiscalPolicy::from_runtime_tuning(&tuning);
+    let mut graph = graph_with_connected_border();
+    let mut network = TransitNetwork::new();
+    network.lane_system.rebuild(&mut graph);
+    network.rebuild_cch_and_check(&graph);
+    let (profiles, parcels) = two_parcels(&graph, ZoneType::Commercial);
+    let mut allocator = BuildingAllocator::new();
+    let site = register_family_asset_with_economy_profile(
+        &mut allocator,
+        "goods_barber_site",
+        ZoneType::Commercial,
+        None,
+        1,
+        Some("personal_service_small"),
+    );
+    let asset = register_test_asset(&mut allocator, "food_factory", ZoneType::Industrial);
+    let factory_profile = catalog.profile_for_id("food_processor_basic").unwrap();
+    let mut factory = building(ZoneType::Industrial, 0.0, 0, factory_profile.worker_capacity, asset);
+    factory.economy_profile_runtime_id = factory_profile.runtime_id;
+    allocator.buildings.push(factory);
+    allocator.rebuild_entrance_cache(&graph, &network.lane_system);
+    let mut borders = Vec::new();
+    collect_connected_border_nodes(&graph, &mut borders);
+    let barber = catalog.profile_for_id("personal_service_small").unwrap();
+    // Half its full sale: 20 kg a day at 12, or at 15 from outside, at noon.
+    let costs = [1.0, 0.0].map(|factory_activity| {
+        let mut funding = JobFunding::default();
+        let mut logistics = ShipmentSystem::new();
+        funding.refresh(
+            &allocator, &[], &mut logistics, &network, &graph, &catalog, &tuning, &policy, &[],
+            0.0, 720,
+        );
+        let mut book = RecurringSupply::default();
+        book.reset(&allocator, &graph, &network, &catalog, &[factory_activity]);
+        let mut reservations = ProjectReservations::default();
+        reservations.reset(&funding, &allocator, &catalog, &tuning, &policy, 720);
+        logistics.prepare_site_carrier_quotes(&allocator, &network, &graph, &borders);
+        let mut supply = SiteSupply::new(
+            &mut book,
+            &mut reservations,
+            &allocator,
+            &profiles,
+            Some(&parcels),
+            &network,
+            &graph,
+            &mut logistics,
+            &tuning,
+            &borders,
+            &catalog,
+            720,
+            policy.household_vat_rate,
+        );
+        let carrier = supply.begin(free_land(&parcels, ZoneType::Commercial)[0], &site);
+        let prices = supply.prices(&catalog, ZoneType::Commercial, 1, &policy, carrier);
+        let plan = OperationPlan {
+            workers: 2,
+            activity: 0.5,
+            area: 1.0,
+        };
+        let costs = OperatingCosts::for_plan_with_input_quotes(
+            barber,
+            plan,
+            prices,
+            |_, _| 0.0,
+            |input| supply.quote(input, &catalog, prices),
+        );
+        supply.reject();
+        assert!(costs.freight > 0.0 && costs.freight.is_finite());
+        costs.inputs
+    });
+    assert!((costs[0] - 240.0).abs() < 0.01 && (costs[1] - 300.0).abs() < 0.01, "{costs:?}");
 }
