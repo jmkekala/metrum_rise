@@ -198,16 +198,14 @@ impl RoundaboutSite {
     }
 
     /// The diameters a ring takes here, `(min, max)`: [`diameter_range_m`] at its lanes, a
-    /// replacement capped at [`CONVERSION_MAX_DIAMETER_M`]; a turning circle's at a road's end.
-    /// `O(degree)` at a node.
+    /// replacement capped at [`CONVERSION_MAX_DIAMETER_M`]; a turning circle's at a road's end
+    /// ([`circles::site_diameter_range_m`]). `O(degree)` at a junction.
     pub(crate) fn diameter_range_m(self, graph: &RegionGraph) -> (f32, f32) {
         let (min_m, max_m) = diameter_range_m(self.lanes(graph));
         match self {
             Self::Ground { .. } => (min_m, max_m),
             Self::Junction(_) => (min_m, max_m.min(CONVERSION_MAX_DIAMETER_M)),
-            Self::End(node) => super::roadbed::sole_edge(graph, node, None)
-                .map_or(circles::DIAMETER_RANGE_M, |edge| circles::diameter_range_m(graph.edge(edge)))
-                .into(),
+            Self::End(node) => circles::site_diameter_range_m(graph, node).into(),
         }
     }
 }

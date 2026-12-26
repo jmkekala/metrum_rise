@@ -155,10 +155,10 @@ fn an_edit_beside_a_circle_keeps_it_or_is_refused() {
     let side = |core: &mut SimCore, z: f32| {
         draw(core, &[(0.0, z), (-60.0, z)], (None, RoadParking::NONE), paved)
     };
-    // 40 m from the circle's middle its road would keep 20 m of it, and it needs 22 m.
+    // 40 m from the circle's middle its road would keep 20 m of it, and it needs 30.05 m.
     let refusal = side(&mut core, 80.0);
     assert!(!refusal.is_empty(), "the circle's room was taken");
-    assert_eq!(side(&mut core, 70.0), "");
+    assert_eq!(side(&mut core, 55.0), "");
     core.precompute_road_mesh_data();
     assert!(core.transit_network.roadbed.failed_nodes().is_empty());
     assert_eq!(core.region_graph.node(circle).turning_circle, Some(15.0));

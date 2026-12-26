@@ -659,11 +659,13 @@ fn a_turning_circles_loop_is_seen_whole_from_the_node() {
         turning_circle_m: Some(radius_m),
         ..road_arm(3, node, 0.0, TWO_LANE_HALF_M)
     };
-    for radius_m in [9.0, 15.0, 18.0] {
+    // The wide mouth of 30 m across and more is some 35 m long: past `m^2 / 2h` of about 175 m the
+    // node still sees the inner edge of the bend to its foot, `h` the carriageway's half width.
+    for (radius_m, bend_m) in [(9.0, 150.0), (15.0, 250.0), (18.0, 250.0)] {
         let arms = [
             circle(straight_knots(node, 0.0, LONG_ARM_M), radius_m),
-            circle(arc_knots(node, 0.4, 150.0, LONG_ARM_M + 1.0), radius_m),
-            circle(arc_knots(node, 0.4, -150.0, LONG_ARM_M + 1.0), radius_m),
+            circle(arc_knots(node, 0.4, bend_m, LONG_ARM_M + 1.0), radius_m),
+            circle(arc_knots(node, 0.4, -bend_m, LONG_ARM_M + 1.0), radius_m),
         ];
         for (index, arm) in arms.iter().enumerate() {
             let layout = build_checked(node, std::slice::from_ref(arm));

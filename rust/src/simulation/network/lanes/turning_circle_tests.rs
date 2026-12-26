@@ -8,7 +8,9 @@
 use super::super::graph::{RegionGraph, RoadParking, SidewalkSides};
 use super::super::roadbed::fixtures::{STREET, Stem, cul_de_sac, finalize, grass, road_edge};
 use super::super::roadbed::{EdgeEnd, NodeArms, RoadProfile, RoadVec2, RoadbedSystem};
-use super::super::turning_circles::{DIAMETER_RANGE_M, diameter_range_m, path_radius_m};
+use super::super::turning_circles::{
+    DIAMETER_RANGE_M, diameter_range_m, fillet_radius_m, path_radius_m,
+};
 use super::super::types::NodeType;
 use super::trajectory_tests::measure_connectors;
 use super::vehicle_junctions::{
@@ -54,7 +56,8 @@ fn across() -> Vec<Stem> {
 
 // A lane across the road's axis shifts farther than the lead-in is long for: no straight before
 // it, and its two arcs take the whole lead-in, tighter than the path. By road and diameter, the
-// smallest radius and the path's (`ROAD-149`, open); every other road here has the room.
+// smallest radius and the path's (`ROAD-149`, open); every other road here has the room, and so has
+// each from 30 m on, whose wide mouth lies farther out than the lead-in.
 #[test]
 fn only_a_lane_across_the_axis_shifts_tighter_than_the_path() {
     let mut tight = Vec::new();
@@ -71,17 +74,9 @@ fn only_a_lane_across_the_axis_shifts_tighter_than_the_path() {
     }
     let known = [
         "1+3 20 m: 6.39 of 7",
-        "1+3 30 m: 11.29 of 12",
-        "1+3 36 m: 14.26 of 15",
         "3+1 20 m: 6.39 of 7",
-        "3+1 30 m: 11.29 of 12",
-        "3+1 36 m: 14.26 of 15",
         "1+4 23.5 m: 7.75 of 8.75",
-        "1+4 30 m: 10.84 of 12",
-        "1+4 36 m: 13.75 of 15",
         "2+1 parking right 19 m: 6.03 of 6.5",
-        "2+1 parking right 30 m: 11.46 of 12",
-        "2+1 parking right 36 m: 14.49 of 15",
     ];
     assert_eq!(tight, known);
 }
@@ -336,7 +331,7 @@ fn sweep(graph: &RegionGraph, turn: &VehicleTurn, body: Body) -> [(f64, RoadVec2
             if station_m < touch_m || offset_m.abs() > road(fillet).1.abs() {
                 f64::NEG_INFINITY
             } else {
-                p.distance(fillet) - path_radius_m(rim.radius_m)
+                p.distance(fillet) - fillet_radius_m(rim.radius_m)
             }
         };
         on_disc_m.max(on_stem_m)
@@ -394,6 +389,25 @@ fn cars_vans_and_trucks_stay_between_the_kerbs() {
                     assert!(margin_m >= 0.0, "{name}: {margin_m:.3} m at {at}");
                 }
             }
+        }
+    }
+}
+
+// The wide mouth of 30 m and more (round CW): the trailer of a truck and trailer too, on the drawn
+// path through the built rim, from every lane to every lane.
+#[test]
+fn a_truck_and_trailer_stays_between_the_kerbs_from_30_m_on() {
+    for stem in &stems()[..3] {
+        for diameter_m in [30.0, 33.0, 36.0] {
+            let graph = cul_de_sac(*stem, Some(diameter_m), (0.0, 0.0, STEM_M), true);
+            let mut least = (f64::INFINITY, f64::INFINITY);
+            for (pair, turn) in loops(&graph) {
+                let [(own_m, _), (trailer_m, at)] = sweep(&graph, &turn, TRAIN);
+                let name = format!("{} {diameter_m} m {pair:?}", stem.name);
+                assert!(own_m >= 0.0 && trailer_m >= 0.0, "{name}: {own_m} {trailer_m} m at {at}");
+                least = (least.0.min(own_m), least.1.min(trailer_m));
+            }
+            eprintln!("ROAD-149: {} {diameter_m} m: {:.3} {:.3} m", stem.name, least.0, least.1);
         }
     }
 }

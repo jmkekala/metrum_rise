@@ -90,7 +90,7 @@ use super::span::{
     WIDTH_CHANGE_TAPER_MAX_M, WIDTH_CHANGE_TAPER_MIN_M, WIDTH_CHANGE_TAPER_WIDTH_FACTOR,
 };
 use super::{BandKind, Level, RoadVec2};
-use crate::simulation::network::turning_circles::{lead_in_m, path_radius_m};
+use crate::simulation::network::turning_circles::{fillet_radius_m, lead_in_m};
 use std::f64::consts::{PI, TAU};
 use std::ops::Range;
 
@@ -389,7 +389,7 @@ pub struct SectorLayout {
 }
 
 /// The rim of a turning circle (`ROAD-149`): the carriageway edge leaves the arm's offset curve on
-/// a fillet of the path radius, follows the circle about the node and joins the other side's
+/// a fillet ([`fillet_radius_m`]), follows the circle about the node and joins the other side's
 /// offset curve on a second fillet. Every band boundary beyond it is concentric with all three
 /// arcs, so the kerb and the walk keep the arm's own widths; where the two sides differ, a
 /// boundary's distance from the rim changes evenly round the circle, as round a cap.
@@ -404,12 +404,12 @@ pub struct CircleRim {
 }
 
 impl CircleRim {
-    // The circle on `arm`, the node's one arm: a fillet of radius `p` touches a carriageway edge
-    // at offset `h` and the circle of radius `R` where the offset curve at `h + p` leaves the
-    // circle of radius `R + p`; the first such station is its foot. `None` where a side does not
+    // The circle on `arm`, the node's one arm: a fillet of radius `f` touches a carriageway edge
+    // at offset `h` and the circle of radius `R` where the offset curve at `h + f` leaves the
+    // circle of radius `R + f`; the first such station is its foot. `None` where a side does not
     // start inside the circle or its fillet does not fit within `max_station_m`. `O(knots)`.
     fn fit(node: RoadVec2, arm: &ArmInput<'_>, radius_m: f64) -> Option<Self> {
-        let fillet_m = path_radius_m(radius_m);
+        let fillet_m = fillet_radius_m(radius_m);
         let reach_m = radius_m + fillet_m;
         let side = |core_m: f64, sign: f64| {
             if core_m >= radius_m || fillet_m <= 0.0 {
