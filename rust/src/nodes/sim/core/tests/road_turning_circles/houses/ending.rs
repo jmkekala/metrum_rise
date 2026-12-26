@@ -1,0 +1,375 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! The end of a turning circle with houses round it (`ROAD-149`, round CL3b): every edit after
+//! which the circle no longer stands takes exactly the houses on its rim, counted by its preview;
+//! its undo gives them back with their lots, families, cars and the money; the undo of the circle's
+//! placing takes those built since; and people who are out, on the way home or at home meanwhile
+//! are left in a sound city.
+
+use super::*;
+use crate::nodes::sim::core::RoadPreviewRequest;
+use crate::nodes::sim::core::road_commit::RoadCommitRequest;
+use crate::nodes::sim::core::street_scene::move_in;
+use crate::nodes::sim::core::tests::road_crosswalks::products;
+use crate::nodes::sim::core::tests::road_over_zoning::parcel_land_state;
+use crate::nodes::sim::core::tests::road_over_zoning::preview::tool_context;
+use crate::nodes::sim::core::tests::road_roundabouts::graph_state;
+use crate::simulation::core::scheduler::SLOTS_PER_MINUTE;
+use crate::simulation::network::road_types::RoadAttributes;
+use crate::simulation::network::roundabouts::RoundaboutRequest;
+
+const CASES: [(&str, f32); 3] = [(STREET_2L, 18.0), (STREET_2L, 30.0), (GRAVEL, 30.0)];
+
+// The buildings, by handle.
+fn handles_of(core: &SimCore, buildings: &[usize]) -> Vec<u64> {
+    let handles = &core.allocator.building_handles;
+    let mut bits: Vec<u64> = buildings.iter().map(|&b| handles.handle(b).to_bits()).collect();
+    bits.sort_unstable();
+    bits
+}
+
+fn standing(core: &SimCore) -> Vec<u64> {
+    handles_of(core, &(0..core.allocator.buildings.len()).collect::<Vec<_>>())
+}
+
+// The buildings with their places, lots and bays, the land, every person's and family's home, and
+// the money.
+fn homes(core: &mut SimCore) -> Vec<String> {
+    let mut lines = parcel_land_state(core);
+    for (b, building) in core.allocator.buildings.iter().enumerate() {
+        let handle = core.allocator.building_handles.handle(b).to_bits();
+        lines.push(format!(
+            "{handle:x} {} {} {} {:x} {:?} {} {:?} {:?}",
+            building.asset_id,
+            building.edge_idx,
+            building.side,
+            building.frontage_t.to_bits(),
+            (building.center_x.to_bits(), building.center_y.to_bits()),
+            building.occupancy,
+            building.parcel_id,
+            core.parking.source_points(handle),
+        ));
+    }
+    lines.extend((0..core.agents.len()).map(|i| format!("person {i} {}", core.agents.home_building[i])));
+    let families = core.households.households.iter();
+    lines.extend(families.map(|family| format!("family {}", family.home_building_id)));
+    lines.push(format!("money {:x}", core.treasury.balance.to_bits()));
+    lines
+}
+
+// [`homes`], the roads with their pieces and lanes, and where everybody and each car is.
+fn whole(core: &mut SimCore) -> Vec<String> {
+    let mut lines = vec![graph_state(core), products(core)];
+    lines.extend(homes(core));
+    lines.extend((0..core.agents.len()).map(|i| {
+        let agents = &core.agents;
+        format!("{i} in {} {} {:?}", agents.current_building[i], agents.transit[i], agents.parking_trip[i])
+    }));
+    lines
+}
+
+fn assert_same(now: &[String], was: &[String], what: &str) {
+    assert_eq!(now.len(), was.len(), "{what}");
+    for (k, (now, was)) in now.iter().zip(was).enumerate() {
+        let cut = |text: &str| text.chars().take(600).collect::<String>();
+        assert!(now == was, "{what}: line {k}\n{}\n{}", cut(now), cut(was));
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum End {
+    Bulldozed,
+    DrawnOn,
+}
+
+// Ends the circle at `node`; the buildings its preview counts, by handle.
+fn end_circle(core: &mut SimCore, node: u32, end: End) -> Vec<u64> {
+    let centre = core.region_graph.node(node).pos;
+    let mut shown = match end {
+        End::Bulldozed => {
+            let take = core.circle_take(node);
+            assert_eq!(take.built.len(), take.buildings.len());
+            let shown = handles_of(core, &take.buildings);
+            assert_eq!(core.bulldoze_at_for_test((centre.x + 3.0, centre.z)).as_deref(), Some("Turning circle"));
+            shown
+        }
+        End::DrawnOn => {
+            let points = vec![centre, centre + Vector3::new(0.0, 0.0, 40.0)];
+            let mut context = tool_context(core);
+            let preview = context.preview_road(RoadPreviewRequest {
+                surface_generation: context.view.surface_generation,
+                points: points.clone(),
+                fwd_lanes: 1,
+                bkw_lanes: 1,
+                snap_to_existing_roads: true,
+                profile: crate::simulation::network::road_edit::RoadProfile::FollowGround,
+                median: None,
+                parking: RoadParking::NONE,
+                attributes: RoadAttributes::DEFAULT,
+            });
+            let outcome = core.commit_road(
+                RoadCommitRequest {
+                    points,
+                    fwd_lanes: 1,
+                    bkw_lanes: 1,
+                    snap_to_existing_roads: true,
+                    profile: crate::simulation::network::road_edit::RoadProfile::FollowGround,
+                    median: None,
+                    parking: RoadParking::NONE,
+                    attributes: RoadAttributes::DEFAULT,
+                    preview: None,
+                },
+                std::time::Instant::now(),
+                Default::default(),
+            );
+            assert!(outcome.committed, "{}", outcome.rejection_reason);
+            preview.pieces.as_ref().expect("a complete preview").take.buildings.clone()
+        }
+    };
+    assert_eq!(core.region_graph.node(node).turning_circle, None);
+    shown.sort_unstable();
+    shown
+}
+
+// The circle's houses are gone, and nothing else; no bay of theirs is left and nobody is in them.
+fn assert_only_the_rim_went(core: &mut SimCore, before: &[u64], rim: &[u64], what: &str) {
+    let left: Vec<u64> = before.iter().copied().filter(|bits| !rim.contains(bits)).collect();
+    assert_eq!(standing(core), left, "{what}");
+    for &gone in rim {
+        assert!(core.parking.source_points(gone).is_empty(), "{what}: a place that is gone");
+    }
+    let count = core.allocator.buildings.len();
+    for i in 0..core.agents.len() {
+        let at = core.agents.current_building[i];
+        assert!(core.agents.transit[i] != TRANSIT_IN_BUILDING || at < count, "{what}: {i} in {at}");
+    }
+    assert_references_consistent_on_parcels(core, what);
+}
+
+fn play_ten_minutes(core: &mut SimCore, what: &str) {
+    core.time.speed_multiplier = 1.0;
+    let end = core.time.absolute_slot() + 10 * SLOTS_PER_MINUTE;
+    while core.time.absolute_slot() < end {
+        core.step_frame(FRAME_DT_S);
+    }
+    settle(core);
+    assert_references_consistent_on_parcels(core, what);
+}
+
+#[test]
+fn a_circle_ended_takes_its_houses_and_undo_gives_them_back() {
+    for (road, diameter_m) in CASES {
+        for end in [End::Bulldozed, End::DrawnOn] {
+            let what = format!("{road} {diameter_m} m {end:?}");
+            let (mut core, node) = grown_circle(road, diameter_m, Vector2::ZERO);
+            move_in(&mut core);
+            settle(&mut core);
+            let rim = handles_of(&core, &round_the_rim(&core));
+            let (all, before) = (standing(&core), whole(&mut core));
+            assert!(rim.len() >= 3 && rim.len() < all.len(), "{what}");
+
+            // the same after a save and its load
+            let path = temp_save_path("rim_houses_ending");
+            let mut loaded = save_and_load(&mut core, &path);
+            let _ = std::fs::remove_file(&path);
+            settle(&mut loaded);
+            let mut outcomes = Vec::new();
+            for core in [&mut loaded, &mut core] {
+                let rim = handles_of(core, &round_the_rim(core));
+                let all = standing(core);
+                let undo_records = core.undo_stack.len();
+                assert_eq!(end_circle(core, node, end), rim, "{what}: the preview's houses");
+                assert_eq!(core.undo_stack.len(), undo_records + 1, "{what}");
+                assert_only_the_rim_went(core, &all, &rim, &what);
+                publish(core);
+                let left = core.allocator.buildings.iter();
+                let mut left: Vec<_> = left
+                    .map(|b| (b.center_x.to_bits(), b.center_y.to_bits(), b.occupancy, b.asset_id.clone()))
+                    .collect();
+                left.sort_unstable();
+                outcomes.push((left, core.treasury.balance.to_bits()));
+            }
+            assert_eq!(outcomes[0], outcomes[1], "{what}: after a load");
+
+            assert!(core.undo_action_internal(), "{what}: {:?}", core.undo_stack.len());
+            assert_same(&whole(&mut core), &before, &format!("{what}, undone"));
+            assert_eq!(handles_of(&core, &round_the_rim(&core)), rim, "{what}");
+            settle(&mut core);
+            assert_houses_stand(&core, node, &format!("{what}, undone"));
+            assert_references_consistent_on_parcels(&mut core, &format!("{what}, undone"));
+        }
+    }
+}
+
+// One resident at home, one driving off, one driving home and a neighbour walking to a rim house
+// when the circle goes; ten minutes after it, and after its undo.
+#[test]
+fn people_out_and_at_home_when_a_circle_ends() {
+    for diameter_m in [18.0, 30.0] {
+        for end in [End::Bulldozed, End::DrawnOn] {
+            for undone in [false, true] {
+                let what = format!("{diameter_m} m {end:?}, undone {undone}");
+                let (mut core, node) = grown_circle(STREET_2L, diameter_m, Vector2::ZERO);
+                let target = parking_lot(&mut core);
+                let houses = round_the_rim(&core);
+                let [_, out, back] = [0, 1, 2]
+                    .map(|k| core.debug_add_parking_commuter(houses[k], target).expect("a home"));
+                move_in(&mut core);
+                let walker = neighbours(&core, node)[0];
+                assert!(core.agents.request_parking_fixture_trip(back, target));
+                core.agents.release_departure(back);
+                follow(&mut core, back, 20_000, |core| arrived(core, back, target));
+                for (agent, to) in [(out, target), (back, houses[2]), (walker, houses[0])] {
+                    assert!(core.agents.request_parking_fixture_trip(agent, to), "{what}");
+                    core.agents.release_departure(agent);
+                }
+                for _ in 0..150 {
+                    tick(&mut core);
+                }
+                for agent in [out, back, walker] {
+                    assert_ne!(core.agents.transit[agent], TRANSIT_IN_BUILDING, "{what}: {agent}");
+                }
+                let rim = handles_of(&core, &houses);
+                let (all, before) = (standing(&core), homes(&mut core));
+                assert_eq!(end_circle(&mut core, node, end), rim, "{what}");
+                assert_only_the_rim_went(&mut core, &all, &rim, &what);
+                if undone {
+                    publish(&mut core);
+                    assert!(core.undo_action_internal(), "{what}");
+                    assert_same(&homes(&mut core), &before, &what);
+                }
+                publish(&mut core);
+                play_ten_minutes(&mut core, &what);
+            }
+        }
+    }
+}
+
+type Edit = fn(&mut SimCore, u32, usize) -> bool;
+
+// The other edits after which the circle may not stand, and the undo of its placing.
+#[test]
+fn every_end_of_a_circle_takes_its_houses() {
+    let edits: [(&str, Edit); 3] = [
+        ("one way", |core, _, side| {
+            let attributes = RoadAttributes::of_edge(core.region_graph.edge(side));
+            core.set_edge_cross_section_internal(side as i32, 1, 0, None, RoadParking::NONE, attributes)
+        }),
+        ("a border connection", |core, node, _| {
+            core.set_border_connection_internal(node as i32);
+            true
+        }),
+        ("the road bulldozed", |core, _, side| core.bulldoze_road_edge_for_test(side)),
+    ];
+    for (what, edit) in edits {
+        let (mut core, node) = grown_circle(STREET_2L, 18.0, Vector2::ZERO);
+        move_in(&mut core);
+        settle(&mut core);
+        let rim = handles_of(&core, &round_the_rim(&core));
+        let before = homes(&mut core);
+        let side = sole_edge_of(&core, node);
+        assert!(edit(&mut core, node, side), "{what}");
+        assert_eq!(core.region_graph.node(node).turning_circle, None, "{what}");
+        let left = standing(&core);
+        assert!(rim.iter().all(|bits| !left.contains(bits)), "{what}");
+        publish(&mut core);
+        assert_references_consistent_on_parcels(&mut core, what);
+        assert!(core.undo_action_internal(), "{what}");
+        assert_same(&homes(&mut core), &before, what);
+    }
+
+    // The zoning, then the placing: the houses built since go with the disc.
+    let (mut core, node) = grown_circle(STREET_2L, 18.0, Vector2::ZERO);
+    move_in(&mut core);
+    settle(&mut core);
+    let rim = handles_of(&core, &round_the_rim(&core));
+    let all = standing(&core);
+    assert!(core.undo_action_internal());
+    assert_eq!(standing(&core), all);
+    assert!(core.undo_action_internal());
+    assert_eq!(core.region_graph.node(node).turning_circle, None);
+    assert_only_the_rim_went(&mut core, &all, &rim, "the placing undone");
+    play_ten_minutes(&mut core, "the placing undone");
+}
+
+// The Roundabout tool along the stem and at its far end: the preview counts what the click takes,
+// whether the circle stays or goes.
+#[test]
+fn a_ring_beside_a_circle_takes_what_its_preview_counts() {
+    let (mut core, node) = grown_circle(STREET_2L, 18.0, Vector2::ZERO);
+    let (mut accepted, mut ended) = (0, 0);
+    for z in [0.0, 30.0, 50.0, 60.0, 70.0, 76.0] {
+        let view = core.roundabout_site_at(Vector3::new(0.0, 0.0, z), 1);
+        let request = RoundaboutRequest { site: view.site, diameter_m: view.min_diameter_m };
+        let Ok(verdict) = core.preview_roundabout_internal(request) else {
+            continue;
+        };
+        let shown = handles_of(&core, &verdict.take.buildings);
+        let all = standing(&core);
+        assert!(core.place_roundabout_internal(request), "{z}");
+        let left = standing(&core);
+        let gone: Vec<u64> = all.iter().copied().filter(|bits| !left.contains(bits)).collect();
+        assert_eq!(gone, shown, "{z}");
+        accepted += 1;
+        ended += u32::from(core.region_graph.node(node).turning_circle.is_none());
+        publish(&mut core);
+        assert!(core.undo_action_internal());
+        settle(&mut core);
+        assert_eq!(standing(&core), all, "{z}");
+    }
+    println!("{accepted} rings accepted, {ended} of them end the circle");
+    assert!(accepted > 0);
+}
+
+// What the rim's corner figures compare with: how far a car's body corner runs over the walk
+// beside the kerb cut at ordinary houses of a straight street, by the measure of
+// `assert_over_the_disc`.
+#[test]
+fn a_car_corner_over_the_walk_at_an_ordinary_house() {
+    let (mut core, _) = grown_circle(STREET_2L, 18.0, Vector2::ZERO);
+    let target = parking_lot(&mut core);
+    let on_the_axis = |core: &SimCore, b: usize| {
+        let points = &core.region_graph.edge(core.allocator.buildings[b].edge_idx).physical_geometry;
+        points.iter().all(|p| p.z.abs() < 0.01)
+    };
+    let houses: Vec<usize> = (0..core.allocator.buildings.len())
+        .filter(|&b| b != target && on_the_axis(&core, b))
+        .collect();
+    assert!(houses.len() >= 3, "{houses:?}");
+    let mut worst_m = 0.0f32;
+    for &b in houses.iter().take(6) {
+        let agent = core.debug_add_parking_commuter(b, target).expect("a home");
+        let half_road_m = 0.5 * core.region_graph.edge(core.allocator.buildings[b].edge_idx).width;
+        let paving = setback_paving(&core, b);
+        let yard = core.allocator.building_sites[b].lot_footprint_world.clone();
+        let facing = core.allocator.buildings[b].facing_dir;
+        let clear = |p: Vector2, slack_m: f32| {
+            let off = |p: Vector2| paving.iter().map(|q| polygon_distance(p, q)).fold(f32::MAX, f32::min);
+            p.y.abs() <= half_road_m
+                || polygon_distance(p, &yard) <= slack_m
+                || off(p) <= slack_m
+                || (0..=25).any(|k| off(p - facing * (0.1 * k as f32)) <= slack_m)
+        };
+        let mut worst = [0.0f32; 2];
+        for (leg, to) in [target, b].into_iter().enumerate() {
+            assert!(core.agents.request_parking_fixture_trip(agent, to));
+            core.agents.release_departure(agent);
+            let trip = follow(&mut core, agent, 20_000, |core| arrived(core, agent, to));
+            for &(point, nose, on_lane) in &trip.drawn {
+                let centre = Vector2::new(core.allocator.buildings[b].center_x, 0.0);
+                if on_lane || point.distance_to(centre) > 40.0 {
+                    continue;
+                }
+                for (along, side) in [(1.0, 1.0), (1.0, -1.0), (-1.0, 1.0), (-1.0, -1.0)] {
+                    let corner = point + nose * (along * 2.0) + nose.orthogonal() * (side * 0.85);
+                    let over = (0..40).map(|k| 0.05 * k as f32).find(|&slack| clear(corner, slack));
+                    worst[leg] = worst[leg].max(over.unwrap_or(2.0));
+                }
+            }
+        }
+        println!("ordinary house {b}: a corner {} m off the road and the drive out, {} m home", worst[0], worst[1]);
+        worst_m = worst_m.max(worst[0]).max(worst[1]);
+    }
+    println!("at most {worst_m} m");
+    assert!(worst_m < 2.0);
+}

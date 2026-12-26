@@ -50,6 +50,7 @@ use crate::simulation::network::graph::RegionGraphUndoDelta;
 use crate::simulation::network::render::road::{PreviewChunk, PreviewOverlayParts};
 use crate::simulation::network::road_edit::{PreparedRoadInput, RoadPreviewValidation};
 use crate::simulation::network::roadbed::{PieceId, RoadbedDelta, RoadbedSystem, SurfaceChunkKey};
+use crate::simulation::network::turning_circles::EndedCircle;
 
 /// Most strokes a batch may hold (plan 6.2, decision U6): the hover check of this many strokes
 /// fits the 2.0 ms tier-1 bar on the 30k view (measured in round G1, `docs/roads.md`).
@@ -402,7 +403,8 @@ impl RoadPreviewContext {
         let (changed_chunks, restore) = batch.roadbed.install(&delta);
         let before: Vec<_> = restore.replaced_pieces().collect();
         let installed: Vec<_> = batch.roadbed.installed_pieces(&restore).collect();
-        let take = ViewLand { land: &self.land }.take(&installed, &before);
+        let ended = EndedCircle::of_edit(&backward, &self.replica);
+        let take = ViewLand { land: &self.land }.take(&installed, &before, &self.replica, &ended);
         let refusal = match (take.plotted, batch.roadbed.failed_nodes().first()) {
             (Some(plotted), _) => Some(plotted.reason().to_owned()),
             (None, Some(_)) => Some("render_geometry_invalid".to_owned()),

@@ -35,6 +35,7 @@ use crate::simulation::network::roadbed::{
     PieceMesh, RoadbedDelta, RoadbedRestore, RoadbedSystem, SurfaceChunkKey,
     preview_candidate_roadbed_half_width_m,
 };
+use crate::simulation::network::turning_circles::EndedCircle;
 use crate::simulation::terrain::TerrainSystem;
 use crate::simulation::terrain::graded::{GradedSurface, QueryScratch, TerrainQueryIndex};
 use crate::simulation::water::WaterSystem;
@@ -762,6 +763,7 @@ impl RoadPreviewContext {
             view: &self.view,
             replica: &self.replica,
             land: &self.land,
+            checkpoint: &checkpoint,
             delta: &delta,
             changed_chunks: &changed_chunks,
             restore: &restore,
@@ -796,6 +798,8 @@ struct PoseStages<'a> {
     view: &'a RoadToolQuerySnapshot,
     replica: &'a RegionGraph,
     land: &'a Arc<super::road_tool_land::RoadToolLand>,
+    // The replica's records before the stroke.
+    checkpoint: &'a crate::simulation::network::graph::RegionGraphUndoDelta,
     delta: &'a RoadbedDelta,
     changed_chunks: &'a [SurfaceChunkKey],
     restore: &'a RoadbedRestore,
@@ -821,7 +825,8 @@ impl PoseStages<'_> {
         // The commit's land take on the same installed and replaced pieces.
         let before: Vec<_> = self.restore.replaced_pieces().collect();
         let installed: Vec<_> = roadbed.installed_pieces(self.restore).collect();
-        let take = ViewLand { land: self.land }.take(&installed, &before);
+        let ended = EndedCircle::of_edit(self.checkpoint, self.replica);
+        let take = ViewLand { land: self.land }.take(&installed, &before, self.replica, &ended);
         times.roadbed_ms = take_start.elapsed().as_secs_f64() * 1000.0;
         let terrain_changes = roadbed.take_terrain_changes();
         let graded_start = Instant::now();

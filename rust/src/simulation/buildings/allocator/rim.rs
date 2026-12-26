@@ -58,6 +58,16 @@ impl RimEnd {
         Self::ends(graph, edge).find(|end| end.at_start == (t <= 0.0))
     }
 
+    /// Whether a building attached at `t` of edge `edge_idx` is attached at exactly the end that
+    /// lies at `node`: [`Self::at`] for the circle there when an edit has just ended it. O(1).
+    pub(crate) fn was_at(graph: &RegionGraph, edge_idx: usize, t: f32, node: u32) -> bool {
+        (t <= 0.0 || t >= 1.0)
+            && graph.get_edge(edge_idx).is_some_and(|edge| {
+                let end = if t <= 0.0 { edge.start_node } else { edge.end_node };
+                graph.get_valid_node(end) == graph.get_valid_node(node)
+            })
+    }
+
     /// The circle of edge `edge_idx` that the front centre `front` of a lot faces: one whose rim
     /// lies no farther from it than the road's own side. O(1) for a road without a circle, else
     /// O(the road's points).
