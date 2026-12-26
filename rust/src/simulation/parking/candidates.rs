@@ -3,7 +3,7 @@
 //! Published per-door walking catchments, over the existing directed pedestrian lanes.
 
 use super::*;
-use crate::simulation::buildings::allocator::{BuildingAllocator, BuildingEntrance};
+use crate::simulation::buildings::allocator::{BuildingAllocator, BuildingEntrance, RimEnd};
 use crate::simulation::economy::accessibility::ModeComponentIndex;
 use crate::simulation::network::{TransitNetwork, graph::RegionGraph};
 use godot::prelude::Vector2;
@@ -688,11 +688,18 @@ impl ParkingSystem {
         let edge = graph.get_edge(entrance.edge_idx).filter(|e| !e.deleted)?;
         let path = self.places.path[p];
         let curb = Vector2::new(path[0][0], path[0][1]);
+        let pos = self.places.position[p];
+        entrance.door_pos = Vector2::new(pos[0], pos[2]);
+        // On a turning circle's rim (`ROAD-149`): the road's end, both lanes.
+        if let Some(rim) = RimEnd::at(graph, entrance.edge_idx, host_building.frontage_t) {
+            network.lane_system.edge_lanes.get(&entrance.edge_idx)?;
+            entrance.curb_pos = kerb_point(&path, &rim);
+            entrance.move_to_rim(&rim, graph, &network.lane_system);
+            return Some(entrance);
+        }
         entrance.entrance_s_m =
             BuildingAllocator::project_point_to_polyline_s(&edge.physical_geometry, curb);
         entrance.curb_pos = curb;
-        let pos = self.places.position[p];
-        entrance.door_pos = Vector2::new(pos[0], pos[2]);
         // Entered and left across the road where a vehicle may cross there (`PARK-32`).
         entrance.vehicle_frontage_access = BuildingAllocator::vehicle_access_at(
             graph,
@@ -720,6 +727,13 @@ impl ParkingSystem {
                 metres / crate::config::AGENT_DRIVEWAY_SPEED_MS
             })
     }
+}
+
+// A place's point at the kerb on a turning circle's rim: its way's second where the way starts at
+// the disc's centre (a car's, `lot_proof`), else its first. O(1).
+pub(super) fn kerb_point(path: &[[f32; 2]; 4], rim: &RimEnd) -> Vector2 {
+    let [x, z] = path[usize::from(path[0] == [rim.centre.x, rim.centre.y])];
+    Vector2::new(x, z)
 }
 
 // Whether building `b`'s door holds a list ([`holds_parking`]). O(1).

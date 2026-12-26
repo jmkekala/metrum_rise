@@ -92,6 +92,16 @@ fn fillet_feet_m(edge: &Edge, radius_m: f64) -> [f64; 2] {
     })
 }
 
+/// The angle at the node between `edge` and the ray on which the rim of a circle of `radius_m`
+/// leaves its mouth's fillet, the later side's, radians: a kerb cut on the rim lies beyond it on
+/// both sides. As on a straight road. `O(1)`.
+pub(crate) fn rim_touch_angle(edge: &Edge, radius_m: f32) -> f32 {
+    let radius_m = f64::from(radius_m);
+    let reach_m = radius_m + fillet_radius_m(radius_m);
+    let [left_m, right_m] = fillet_feet_m(edge, radius_m);
+    (left_m.min(right_m) / reach_m).min(1.0).acos() as f32
+}
+
 // The mouth the layout gives a circle of `radius_m` on a straight road: [`straight_mouth_m`], or
 // where a foot would lie less than [`MIN_MOUTH_STATION_M`] short of it, that far beyond the
 // farther foot. `O(1)`.

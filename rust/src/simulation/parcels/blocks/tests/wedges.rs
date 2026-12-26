@@ -269,9 +269,10 @@ fn apartments_round_a_rim_pass_the_checker() {
     }
 }
 
-/// A built lot on the rim is kept and its neighbours stand; growth's lists hold no rim lot.
+/// A built lot on the rim is kept and its neighbours stand; growth is offered every rim lot for a
+/// building of its own that fits it, and none for a joined plot of the strips.
 #[test]
-fn built_rim_lots_stay_and_no_rim_lot_is_offered_to_a_building() {
+fn built_rim_lots_stay_and_each_is_offered_to_one_building() {
     for (diameter_m, gravel) in CASES {
         let blocks = in_a_block(Some((diameter_m, gravel))).blocks();
         let block = closed_blocks(&blocks)[0];
@@ -280,7 +281,9 @@ fn built_rim_lots_stay_and_no_rim_lot_is_offered_to_a_building() {
         let rim: Vec<usize> = (0..free.len()).filter(|&i| free[i].kind == ParcelKind::Rim).collect();
         let mut fitting = Vec::new();
         parcels_that_fit(&normal, &free, 1_000, 1_000, &mut fitting);
-        assert!(!fitting.is_empty() && fitting.iter().all(|&i| !rim.contains(&(i as usize))));
+        assert!(rim.iter().all(|&i| fitting.contains(&(i as u32))));
+        parcels_that_fit(&normal, &free, 60_000, 1_000, &mut fitting);
+        assert!(rim.iter().all(|&i| !fitting.contains(&(i as u32))), "wider than any lot");
         let sites = strip_sites(&normal, &Profile::HOUSES, &free, 1_000, 1_000);
         assert!(sites.single.iter().all(|&i| !rim.contains(&(i as usize))));
         for group in &sites.groups {

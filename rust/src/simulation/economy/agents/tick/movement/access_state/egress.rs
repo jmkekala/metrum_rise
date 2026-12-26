@@ -431,7 +431,8 @@ pub(in crate::simulation::economy::agents::tick::movement) unsafe fn handle_acce
                 let mut trip = trip;
                 if freight {
                     trip.joined_from_left = access_left_of_lane(entrance, attach_lane_id, transit_network);
-                    trip.joined_from_pull_over = pull_over.is_some();
+                    // one off a turning circle's rim is drawn as driven too (`ROAD-149`)
+                    trip.joined_from_pull_over = pull_over.is_some() || entrance.on_rim();
                     let row = slices.parking_trip.get_mut(i);
                     row.joined_from_left = trip.joined_from_left;
                     row.joined_from_pull_over = trip.joined_from_pull_over;

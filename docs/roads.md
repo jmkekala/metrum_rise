@@ -12910,7 +12910,9 @@ and never by the game. Without one a road ends in its plain cap.
 - **Rim.** Where both sides of the road are streets, the disc's side is a street side of its own for
   the block maker, between two curb returns on the fillets ([`parcels.md`](parcels.md#39-street-sides-dead-ends-and-keys),
   "A turning circle's rim"); a new rim is unzoned, and zoned for houses it is cut into 3 to 5 wedge
-  lots, on which nothing is built yet. Else it is land. The load reads which side of the curb a built lot
+  lots, on each of which one house stands ([7.3](parcels.md#73-order-of-work), "A house on a rim lot");
+  its cars, walkers and trucks cross the open disc
+  ([a door on a rim](entrance_and_exit.md#a-door-on-a-turning-circles-rim-road-149)). Else it is land. The load reads which side of the curb a built lot
   lies on at the curb's corners too (`BlockStore::open_land_at`): before, a lot whose rear corners lay
   nearest such corners, behind a plain road end as well, made its save refuse to load.
 - **Gravel** needs no code of its own: the level section, its one surface and its walkers' height
@@ -12942,7 +12944,7 @@ and never by the game. Without one a road ends in its plain cap.
   `core/tests/road_turning_circles.rs` (a city saved and loaded, walkers within 1 mm of the
   surface, a stroke beside a circle) and its `placing.rs` (hover, preview and commit agree on every
   case; houses and lots kept at both ends of a road; each refusal; every edit of **Life** saved, loaded
-  and undone; no lot on the rim). `godot/tests/road_roundabouts_test.gd` (the tool: words, outline,
+  and undone; no lot on an unzoned rim) and `houses.rs` (houses round a rim). `godot/tests/road_roundabouts_test.gd` (the tool: words, outline,
   sizes, click, undo, refusal, bulldozer).
 - **Landing record** (2026-12-26). Level L, unprofiled release builds, the same boot, the frozen Kuopio
   city of 30,000 residents, which has no turning circle; the control is the landing of gravel roads

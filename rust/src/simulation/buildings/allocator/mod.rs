@@ -17,6 +17,7 @@ mod parcel_land;
 mod placement;
 mod production_changes;
 mod reseat;
+mod rim;
 mod site;
 pub(crate) mod site_source;
 pub(crate) mod walk_ways;
@@ -37,6 +38,7 @@ pub(crate) use entrance::{
 pub(crate) use index::SavedVacancyOrder;
 pub use parcel_land::{LandId, LandKind};
 pub(crate) use parcel_land::placed_need;
+pub(crate) use rim::RimEnd;
 #[allow(unused_imports)]
 pub(crate) use placement::{
     ParcelSlot, ParcelSlotRejection, free_land_available, free_land_plot, generated_plot_stands,

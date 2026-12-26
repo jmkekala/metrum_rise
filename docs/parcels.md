@@ -4128,9 +4128,37 @@ bit for bit.
   through the box split's exact cut. A lot still over the re-cut limit (one wide fan on a rim zoned
   in part) is also cut half the greatest width to each side of its middle. Each cut is kept only if
   the lot still passes every test. The land behind stays unbuilt. Step 14 skips a rim's lots.
-- The lots have a kind of their own (`ParcelKind::Rim`). Growth, the queue and the lots joined from
-  several offer none of them (`ParcelBook::free_parcel`, `strip_sites`, `parcels_that_fit`), as no
-  house stands on a curved front yet.
+- The lots have a kind of their own (`ParcelKind::Rim`), which only the strips cut gives
+  (`frontage/cut.rs`): so the lots, and what stands on them, are residential.
+
+**A house on a rim lot.** Growth, the queue and a placement by hand offer each lot whole, to one
+building. It is never part of a joined plot (`strip_sites`), so no row house stands on a rim. The
+rectangle stands across the middle of the rim's curb and faces the disc's centre
+(`place_site_on_rim`), and the lot fronts on the rim alone, whatever other street it reaches.
+
+- *Attachment*. The building is attached to the circle's one road at exactly its end (`frontage_t`
+  0 or 1). That end and the node's circle are the whole predicate (`RimEnd::at`,
+  `allocator/rim.rs`), so nothing is stored. What a building has beside a road, the point on the
+  road's side, is here the rim's point straight ahead of its drive (`RimEnd::connection`), 5 cm
+  inside the walk's outer edge. A repair after a road edit finds the same end again.
+- *Drive*. The kerb cut lies there, in line with the drive, and must lie on the rim between the
+  mouth's fillets (`RimEnd::cut_is_clear`, else `DrivewayAtJunction`). The straight front touches the
+  round walk only at its ends, so the drive's paving runs on over the verge to the walk
+  (`RimEnd::verge_m`), and the lot's border is cut along that paving. The paving thus always meets the
+  walk: the street end guard of section 6 is not asked here, the Driveway's 4 m from its road is.
+- *Cost*. An ordinary building pays one comparison, or one flag of its entrance, in each reader; a rim
+  building's own values are `O(1)`. A pose asks once whether its plot lies on a rim: `O(sides)` of its
+  block, and `O(n + m)` only in a block with one (`Plot::on_rim`).
+
+Which houses of the frozen pack stand on each lot, on paved streets and, at 30 m, the same on gravel
+(`house_1`, and its `_left` and `_right` with the drive at the side):
+
+| Circle | The lots beside the mouth | The lots between |
+|---:|---|---|
+| 18 m | all three | all three |
+| 24 m | `house_1` and one of the two (the other's cut lies in the fillet) | `house_1` |
+| 30 m | `house_1` and one of the two (the other's drive is over 4 m off) | all three |
+| 36 m | `house_1` and one of the two (the other's drive is over 4 m off) | `house_1` |
 
 Houses on a 1+1 street, 1+1 gravel the same, street and rim zoned whole, on open land; the street
 runs along an axis:
@@ -4150,7 +4178,8 @@ round half a rim can pass its re-cut limit of 2,400 m² (at most 2,609 m²).
 Tests: `blocks/tests/wedges.rs` (every diameter from 18 to 36 m by a metre, paved and gravel, in 12
 directions: the count, the rectangle at each front, the greatest size, no free curb and no land of a
 fillet in no lot; a rim zoned in part, with two land uses and with a stretch kept empty; apartments;
-built rim lots) and `growth_leaves_the_lots_on_a_rim_empty`.
+built rim lots) and `core/tests/road_turning_circles/houses.rs` (growth and a placement by hand on
+every lot; the drives, borders and places; slopes; cars, walkers and trucks; a road edit, a load, a day).
 
 ### 7.4 The skeleton, as computed
 

@@ -423,11 +423,20 @@ fn gate_radius(core: &SimCore, agent_idx: usize) -> f32 {
 // a car into or out of any lot place but a kerbside one (`PARK-05`, drawn as walked), a freight
 // carrier into a yard, and a freight carrier out of anywhere, whose trip keeps no record of the
 // dock it left once it is on its lane (`after_freight_pull_out`), so its door egress turns too;
-// but not out of a pull-over, whose swing is drawn as driven (`ECON-82`, `at_pull_over`). O(1).
+// but not out of a pull-over, whose swing is drawn as driven (`ECON-82`, `at_pull_over`), nor on a
+// turning circle's rim (`ROAD-149`), reached straight across the disc. O(1).
 fn turns_at_gate(core: &SimCore, agent_idx: usize, egress: bool, on_lane: bool) -> bool {
     use crate::simulation::parking::ParkingTripPhase::{Drive, None, PullIn, PullOut};
     let trip = &core.agents.parking_trip[agent_idx];
     if is_freight_carrier(core.agents.vehicle_type[agent_idx]) {
+        let building = if egress {
+            core.agents.current_building[agent_idx]
+        } else {
+            core.agents.target_building[agent_idx]
+        };
+        if core.allocator.entrances.get(building).is_some_and(|door| door.on_rim()) {
+            return false;
+        }
         return match (egress, on_lane) {
             (false, true) => trip.phase == None && trip.freight_gate,
             (false, false) => trip.phase == PullIn && trip.freight_gate,
@@ -441,7 +450,9 @@ fn turns_at_gate(core: &SimCore, agent_idx: usize, egress: bool, on_lane: bool) 
         (true, true) => (Drive, trip.source),
         (true, false) => (PullOut, trip.source),
     };
-    trip.phase == phase && core.parking.maneuver_turn_radius(place, false).is_some()
+    trip.phase == phase
+        && core.parking.maneuver_turn_radius(place, false).is_some()
+        && !core.parking.place_on_rim(place)
 }
 
 // Where car `agent_idx`'s gate turn meets its lane: its planned attach point (`egress`) or detach

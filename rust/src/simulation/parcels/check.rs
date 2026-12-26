@@ -70,6 +70,17 @@ pub fn frontage_flags(block: &Block, polygon: &[Point], flags: &mut Vec<bool>) {
     }
 }
 
+/// The frontage a building is placed with on the split's own free parcel `polygon` of kind `kind`:
+/// a turning circle's rim alone for a lot on it (`ROAD-149`), whatever other street it reaches;
+/// else [`frontage_flags`]. `flags` is refilled. The cost of one pass.
+pub fn lot_flags(block: &Block, kind: ParcelKind, polygon: &[Point], flags: &mut Vec<bool>) {
+    if kind == ParcelKind::Rim {
+        edge_flags(block, polygon, |e| block.on_rim(e), flags);
+    } else {
+        frontage_flags(block, polygon, flags);
+    }
+}
+
 /// Whether the building rectangle `w` by `d` fits the split's own free parcel `polygon` of kind
 /// `kind`: anywhere in it at a dead end ([`rect_any`]); on a turning circle's rim against the rim
 /// alone, whatever other street the parcel reaches ([`rect_fit_rim`]); else at its street frontage
@@ -86,7 +97,7 @@ pub(super) fn rectangle_fits(
     match kind {
         ParcelKind::DeadEnd => rect_any(polygon, w, d, scratch).is_some(),
         ParcelKind::Rim => {
-            edge_flags(block, polygon, |e| block.on_rim(e), flags);
+            lot_flags(block, kind, polygon, flags);
             rect_fit_rim(polygon, flags, w, d, scratch).is_some()
         }
         ParcelKind::Strip | ParcelKind::Box | ParcelKind::Built => {

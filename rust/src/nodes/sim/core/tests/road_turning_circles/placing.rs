@@ -4,7 +4,7 @@
 //! case tried; a circle's road grows by its mouth with its houses, lots and doors in place, at
 //! either end; one undo record gives everything back; the bulldozer takes the disc and leaves the
 //! road; every edit after which the node may not hold the circle clears it, undo brings it back,
-//! and each result saves and loads; and a new rim is unzoned, its lots stay empty when zoned.
+//! and each result saves and loads; and a new rim is unzoned.
 
 use super::*;
 use crate::nodes::sim::core::road_commit::RoadCommitRequest;
@@ -55,7 +55,7 @@ fn same_state(core: &mut SimCore, before: &(String, String, Vec<String>, u64), w
 // Places a circle: `""`, or the refusal's reason. The live preview, the road tool's hover and the
 // commit give one verdict; the previews and a refusal change nothing; an accepted one costs what
 // the verdict says on one undo record.
-fn place(core: &mut SimCore, node: u32, diameter_m: f32) -> String {
+pub(super) fn place(core: &mut SimCore, node: u32, diameter_m: f32) -> String {
     let before = state(core);
     let live = core.preview_turning_circle_internal(node, diameter_m);
     let mut context = tool_context(core);
@@ -96,7 +96,7 @@ fn place(core: &mut SimCore, node: u32, diameter_m: f32) -> String {
 
 // Publishes the last edit as the game does after each: the parcel book's job first, whose late
 // end nothing in the pool may wait for.
-fn publish(core: &mut SimCore) {
+pub(super) fn publish(core: &mut SimCore) {
     core.adopt_book_and_seal_take();
     core.finalize_network_render_products();
 }
@@ -585,7 +585,15 @@ fn an_edit_that_ends_a_circle_clears_it_and_undo_brings_it_back() {
 
 // A closed block with a side street into it, and the side street's end.
 fn block_with_a_side_street() -> (SimCore, u32) {
+    block_with_a_side_street_of("builtin:road_2l", Vector2::ZERO)
+}
+
+// The block on a plane of `gradient`, its side street of the type `side`.
+pub(super) fn block_with_a_side_street_of(side: &str, gradient: Vector2) -> (SimCore, u32) {
     let mut core = test_core();
+    if gradient != Vector2::ZERO {
+        plane(&mut core, gradient);
+    }
     core.benchmark_mode = false;
     core.treasury.balance = 1.0e9;
     let paved = attributes_of("builtin:road_2l");
@@ -594,42 +602,12 @@ fn block_with_a_side_street() -> (SimCore, u32) {
         [(120.0, 0.0), (120.0, 200.0)],
         [(120.0, 200.0), (-120.0, 200.0)],
         [(-120.0, 200.0), (-120.0, 0.0)],
-        [(0.0, 0.0), (0.0, 80.0)],
     ] {
         plain(&mut core, &points, paved);
     }
+    plain(&mut core, &[(0.0, 0.0), (0.0, 80.0)], attributes_of(side));
     let node = node_at(&core, (0.0, 80.0));
     (core, node)
-}
-
-// The rim zoned as well as the street: wedge lots stand on it, and growth fills the block's other
-// lots and leaves each of them free (no house for them yet).
-#[test]
-fn growth_leaves_the_lots_on_a_rim_empty() {
-    use crate::nodes::sim::core::street_scene::grow_full;
-    use crate::nodes::sim::core::tests::road_pockets::buildings::register_houses;
-    use crate::simulation::parcels::types::ParcelKind;
-    for (diameter_m, lots) in [(18.0, 3), (30.0, 4)] {
-        let (mut core, node) = block_with_a_side_street();
-        register_houses(&mut core);
-        assert_eq!(place(&mut core, node, diameter_m), "");
-        publish(&mut core);
-        let zoned = core.zone_block_at([30_000, 40_000], LineValue::Land(LandUse::ResidentialLow));
-        assert!(matches!(zoned, Some(Ok(lines)) if lines > 0), "{zoned:?}");
-        publish(&mut core);
-        let on_rim = |core: &SimCore| -> Vec<_> {
-            let parcels = core.parcels.painted_blocks().flat_map(|(_, held)| held.free_parcels());
-            let rim = parcels.filter(|parcel| parcel.kind == ParcelKind::Rim);
-            rim.map(|parcel| parcel.polygon.clone()).collect()
-        };
-        let before = on_rim(&core);
-        assert_eq!(before.len(), lots, "{diameter_m} m");
-        let (placed, _) = grow_full(&mut core);
-        assert!(placed >= 10, "{placed} buildings");
-        publish(&mut core);
-        assert_eq!(on_rim(&core), before, "{diameter_m} m: a building took a rim's lot");
-        assert_references_consistent_on_parcels(&mut core, "the grown block");
-    }
 }
 
 // A side street with a circle placed on zoned land: the block's edge round the disc is a street

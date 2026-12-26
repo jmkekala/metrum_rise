@@ -562,7 +562,8 @@ pub enum ParcelKind {
     /// rectangle anywhere in it.
     DeadEnd,
     /// A strips parcel on a turning circle's rim (`ROAD-149`): a wedge between radial side lines,
-    /// judged by the building rectangle at its rim. No building stands on one yet.
+    /// judged by the building rectangle at its rim. A house or an apartment block stands on one
+    /// alone; it joins no neighbour.
     Rim,
     /// A box-split parcel; also a piece of a large strips parcel that the box split cut again.
     Box,
