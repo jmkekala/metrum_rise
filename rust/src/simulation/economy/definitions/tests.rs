@@ -857,3 +857,22 @@ fn a_school_has_places_and_jobs_and_no_goods() {
         assert!(error.contains(says), "{error}");
     }
 }
+
+// `ECON-81`: a service store may need goods, but opens without them, as a factory does; a service
+// itself cannot be stored. A positive opening stock fails the load.
+#[test]
+fn a_service_store_may_need_goods_but_opens_without_stock() {
+    let source = super::goods_barber_source();
+    let catalog = super::compile_test_catalog(&source).unwrap();
+    let barber = catalog.profile_for_id("personal_service_small").unwrap();
+    assert!(barber.runtime_supported);
+    assert_eq!(barber.inputs.len(), 1);
+    assert_eq!(barber.input_inventory_targets(&barber.inputs[0], 1.0), (160.0, 80.0, 20.0));
+    let (before, own) = source.split_once("id = \"personal_service_small\"\n").unwrap();
+    let own = own.replacen("starting_inventory_days = 0.0", "starting_inventory_days = 4.0", 1);
+    let bad = format!("{before}id = \"personal_service_small\"\n{own}");
+    let Err(error) = super::compile_test_catalog(&bad) else {
+        panic!("a service store with opening stock must fail the load");
+    };
+    assert!(error.contains("'personal_service_small' is a service store and opens without stock"), "{error}");
+}

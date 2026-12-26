@@ -617,6 +617,14 @@ fn compile_runtime_profile(
         }
     };
 
+    if kind == EconomyProfileRuntimeKind::ServiceStore && profile.starting_inventory_days > 0.0 {
+        return Err(format!(
+            "profile '{}' is a service store and opens without stock (a service cannot be stored, \
+             its goods are bought): starting_inventory_days must be 0",
+            profile.id
+        ));
+    }
+
     let runtime_supported = match kind {
         EconomyProfileRuntimeKind::Producer
         | EconomyProfileRuntimeKind::FieldProducer

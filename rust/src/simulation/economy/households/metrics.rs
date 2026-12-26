@@ -1122,6 +1122,7 @@ pub(crate) fn consume_hourly_production_inputs(
 }
 
 /// Returns a fill ratio across distinct resource buffers, counting shared input/output stock once.
+/// A service store's output is capacity, never stock: only its goods count.
 pub(crate) fn building_inventory_fill_ratio(
     catalog: &RuntimeEconomyCatalog,
     building: &Building,
@@ -1150,9 +1151,10 @@ pub(crate) fn building_inventory_fill_ratio(
     }
 
     for output_port in &profile.outputs {
-        if profile
-            .input_port(output_port.resource_runtime_id)
-            .is_some()
+        if profile.kind == EconomyProfileRuntimeKind::ServiceStore
+            || profile
+                .input_port(output_port.resource_runtime_id)
+                .is_some()
         {
             continue;
         }
@@ -1174,7 +1176,9 @@ pub(crate) fn building_inventory_fill_ratio(
     }
 }
 
-fn hourly_input_availability_factor(
+// Share of one hour at `base_throughput_factor` that the scarcest input's stock covers, at most
+// 1; 1 for a recipe without inputs. O(input ports).
+pub(super) fn hourly_input_availability_factor(
     profile: &EconomyProfileRuntime,
     building: &Building,
     base_throughput_factor: f32,

@@ -601,7 +601,7 @@ fn settle_building_profit_tax(
 /// One operational hour of production at `building`, run at its hourly phase (`SIM-02-F`):
 /// inputs consumed and outputs stocked up to the output buffer. Power plants generate in their
 /// electricity phase, explicit work areas through their sites and service stores sell through
-/// the service-sales pool (`SIM-02-I`). O(ports).
+/// the service-sales pool, which also uses their goods (`SIM-02-I`, `ECON-81`). O(ports).
 pub(crate) fn produce_building_hour(catalog: &RuntimeEconomyCatalog, building: &mut Building) {
     let zone = building.zone_type;
     if building.broken
@@ -617,20 +617,19 @@ pub(crate) fn produce_building_hour(catalog: &RuntimeEconomyCatalog, building: &
     if crate::simulation::work_area::profile_kind_uses_explicit_work_area(profile.kind) {
         return;
     }
+    if profile.kind == EconomyProfileRuntimeKind::ServiceStore {
+        return;
+    }
     if profile.utility_service.as_deref() == Some(UTILITY_SERVICE_POWER) {
         // Electricity dispatch consumes fuel only for generation demanded this hour.
         return;
     }
     let factors = building_operation_factors(catalog, building, profile);
     let throughput_factor = factors.throughput_factor;
-    if profile.kind != EconomyProfileRuntimeKind::ServiceStore {
-        building.hourly_economy_activity = throughput_factor;
-    }
+    building.hourly_economy_activity = throughput_factor;
 
     consume_hourly_production_inputs(building, profile, throughput_factor);
-    if (matches!(zone, ZoneType::Commercial | ZoneType::Industrial) || profile.runs_placed(zone))
-        && profile.kind != EconomyProfileRuntimeKind::ServiceStore
-    {
+    if matches!(zone, ZoneType::Commercial | ZoneType::Industrial) || profile.runs_placed(zone) {
         for output_port in &profile.outputs {
             let hourly_output_units =
                 output_port.units_per_day / OPERATIONAL_HOURS_PER_DAY * throughput_factor;
