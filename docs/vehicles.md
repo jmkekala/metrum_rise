@@ -75,7 +75,8 @@ results.
 
 **The last ten, as built (`TOOLS-72`, the forest machines `ECON-82`):** they are read, drafted and checked; the bundled pack holds
 the three timber units and the two peat units. A timber or peat truck draws a truck and trailer's agent with its towed units behind it
-([below](#as-built-the-drawn-train-render-101)); nothing draws or simulates the others. One table, `CLASS_RULES` in
+([below](#as-built-the-drawn-train-render-101)). It holds the two forest machines too, drawn standing in a
+forest area's newest cut ([forest machines](#forest-machines-econ-82)); nothing draws or simulates the others. One table, `CLASS_RULES` in
 `rust/src/assets/asset/vehicle.rs`, drives the sidecar reader and the pack check; the first four
 classes keep their rules.
 
@@ -1034,6 +1035,8 @@ disabled. Every file is imported as `keep`, so an exported game reads them raw (
 | `vehicles:vehicle.civil.suv_compact` | compact SUV, seats 5, weight 0.8 | `plain` |
 | `vehicles:vehicle.civil.suv_mid` | mid-size SUV, seats 5, weight 0.7 | `plain` |
 | `vehicles:vehicle.civil.van_small_glazed` | small glazed van, seats 5, weight 0.3, car class | `plain` |
+| `vehicles:vehicle.utility.forwarder` | the forwarder with its load of logs, seats 1, moss green (2 of 3) or ochre | `plain` |
+| `vehicles:vehicle.utility.harvester` | the harvester, seats 1, the same two paints | `plain` |
 | `vehicles:vehicle.utility.hearse` | the hearse, seats 2, black (3 of 4) or dark grey | `plain` |
 | `vehicles:vehicle.utility.panel_van_large` | the large panel van, seats 3 | `plain` |
 | `vehicles:vehicle.utility.peat_trailer` | the peat trailer's closed box, towed on the timber trailer's dolly | `plain`, `helma_vihrea` (green) |
@@ -1059,7 +1062,7 @@ A draft never replaces an asset: remove `assets/<asset_id>/` and `model_sources/
 first. The pack was imported from models commit `0f4757e` (version 3 sidecars from clean trees,
 with doors; the files are byte-identical to the earlier `428a413` import), the panel van from
 `5dd0f5f`, the seven cars (the estate again, for its new maps) from `088e682`
-the three timber units from `4d17862`, the two peat units from `c544ce4` and the hearse from `cd1a019`;
+the three timber units from `4d17862`, the two peat units from `c544ce4`, the hearse from `cd1a019` and the two forest machines from `79eea6b`;
 without `--write` the command is a dry run, which drafts into a temporary copy of the packs. Roles
 with `towed` are drafted last, so a leader finds its followers.
 
@@ -1673,6 +1676,22 @@ parked copy: each loading bay of a cemetery whose hearse is not out draws a hear
 - `SimCore::show_changed_yards` puts it there and takes it away, for the cemeteries whose hearses or docks
   changed ([cemeteries](economy.md#cemeteries-econ-74)). A hearse that leaves or returns rebuilds its
   chunk once; fourteen bays are fourteen rows a tier. A city without a cemetery has none of it.
+
+## Forest machines (`ECON-82`)
+
+**As built (round F4b, 2026-12-26, on a branch, not landed).** Each forest area shows a harvester and
+a forwarder standing still in its [newest cut](economy.md#forestry-econ-82). Decoration: no agent, no
+trip, no yield, nothing in a save.
+
+- They belong to no bay or dock, so they are **standing vehicles** (`parking/standing.rs`): a second
+  list in the parking chunk beside its parked cars, a row each of type, identity, load shown, place,
+  heading and cached pose, and no place row, which a save would hold. The rebuild, ground solve and
+  invalidation are the parked cars', so look, tiers, cells, shadow and draw distance are too. The
+  module holds no rule of the forest; a world without one pays an emptiness test a rebuilt chunk.
+- `SimCore::show_forest_machines` places them at a snapshot when the day, the world, an area, a road, the
+  water or the vehicle models changed, else after one compare. Only a chunk one appears in, leaves or
+  changes in is built again. Each draws its own body class, or nothing where no pack has it.
+- The forwarder shows its load in the odd half of the compartments, by hash (`LOAD_HIDDEN`).
 
 ## Parked cars at their own tier (`RENDER-69`)
 

@@ -2039,8 +2039,8 @@ A **log landing** is a field producer whose area is standing forest: `stand = "f
 profile (`forestry_basic`). Only a field producer may carry the word, and no field may grow a
 resource that another profile takes from a stand, so an area's resource tells which of the two it
 is and nothing more is saved. Built so far: the area and its yield (round F1), what a landing's
-asset states, with its pile (F2a), and the cut patches' trees (F3a). No asset binds the profile yet; the
-lot itself, the cut patches' ground, the machines and laid roads are later rounds.
+asset states, with its pile (F2a), the cut patches' trees (F3a) and the machines in them (F4b). No asset
+binds the profile yet; the lot itself, the cut patches' ground and laid roads are later rounds.
 
 **The area** is drawn and edited as a field is ([above](#field-placement-and-editing-econ-07)) and
 takes the zoned land under it as a field does. Beyond the field's checks:
@@ -2128,6 +2128,15 @@ Cost: a candidate asks nothing where the patch's snapshot holds no forest area, 
 one, then a hash, and the polygon only inside a compartment's bare days; no lock and no allocation. The
 day's close is O(areas + compartments / 5) with one key list. A stale land cover also follows from the
 eight patches around it; its bake runs on the background pool, only its texture upload on the main thread.
+
+**The machines** (round F4b, 2026-12-26). A harvester and, 15 m behind it, a forwarder stand in the
+area's newest bare compartment: the fewest days since its cut, then the lowest row and column. They
+are where the day's cuts say, so they move at the day's close and a load finds them again; a road laid over
+them moves them at once. Each stands on dry ground that was forest, inside the area, which holds no lot, and
+off every road. A compartment is tried at six pairs of places, along x and z through its centre and 16 m to
+either side; with none free the next newest is, eight at most, 48 pairs an area. None stand while the area is
+whole. Nothing drives or works them, and the yield does not ask for them
+([how they are drawn](vehicles.md#forest-machines-econ-82)).
 
 ### Business services (`ECON-41`)
 

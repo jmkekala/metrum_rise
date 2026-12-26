@@ -9,7 +9,10 @@ use crate::assets::asset::pile_bed::tests::register_landing;
 use crate::assets::asset::{BuildingExtractorData, BuildingFieldData, shown_stacks};
 use crate::nodes::sim::core::lot_fences::{FENCE_STRIDE, GRAVE_PIECE_BASE};
 use crate::nodes::simulation_node::vegetation_api::{CANOPY_SALT, publish_yards, scatter_layer};
+use crate::simulation::agriculture::PolygonFootprint;
 use crate::simulation::agriculture::felling::{Compartment, FellingCalendar};
+use crate::simulation::economy::agents::{VEHICLE_FORWARDER, VEHICLE_HARVESTER};
+use crate::simulation::parking::StandingVehicle;
 use crate::simulation::buildings::allocator::ExplicitServicePlacementRejection;
 use crate::simulation::vegetation::{VegetationConfig, VegetationGenerator};
 use crate::simulation::vegetation::edits::pack_patch_key;
@@ -378,6 +381,129 @@ fn a_forest_areas_cuts_restale_their_own_patches_alone() {
         let was = state.0.get(&key).copied().unwrap_or(0);
         assert_eq!(generation, was + 2 * u64::from(bare.contains(&key)), "patch {key:x}");
     }
+}
+
+// The machines that stand, after a snapshot placed them.
+fn machines(core: &mut SimCore) -> Vec<StandingVehicle> {
+    core.show_forest_machines();
+    core.parking.standing_vehicles()
+}
+
+// Both machines stand facing one way 15 m apart in one bare compartment, the area's newest with
+// room, on dry ground inside the area and off every road; the forwarder is loaded in odd ones.
+fn assert_in_the_newest_cut(core: &SimCore, landing: usize, stand: &[StandingVehicle]) {
+    let [harvester, forwarder] = stand else { panic!("two machines: {stand:?}") };
+    let at = |v: &StandingVehicle| Vector2::new(v.position[0], v.position[1]);
+    assert_eq!([harvester.vehicle_type, forwarder.vehicle_type], [VEHICLE_HARVESTER, VEHICLE_FORWARDER]);
+    assert_eq!(harvester.heading, forwarder.heading);
+    let tail = Vector2::new(harvester.heading.sin(), harvester.heading.cos());
+    assert!((at(harvester) - at(forwarder) + tail * 15.0).length() < 0.01, "{stand:?}");
+    let calendar = core.felling_calendar();
+    let cut = calendar.compartment_at(at(harvester));
+    assert_eq!(calendar.compartment_at(at(forwarder)), cut);
+    assert_eq!((harvester.empty, forwarder.empty), (false, !calendar.is_odd(cut)));
+    let area = core.allocator.forest_clearance.footprint_of(landing).unwrap();
+    for vehicle in stand {
+        assert!(core.felled_days_ago(at(vehicle)).is_some(), "bare ground: {vehicle:?}");
+        let (along, across) = (tail * 4.99, Vector2::new(-tail.y, tail.x) * 1.45);
+        let corners = [along + across, along - across, -along - across, -along + across]
+            .map(|corner| at(vehicle) + corner);
+        for corner in corners {
+            assert!(area.contains_point(corner));
+            assert!(!core.watermap.visible_water_at(corner.x, corner.y));
+            assert!(!core.allocator.any_site_hold_at(corner));
+        }
+        let ground = PolygonFootprint::new(&corners);
+        assert!(!ground.overlaps_exposed_roads(&core.transit_network.roadbed), "{vehicle:?}");
+        let lots = core.allocator.building_sites.iter().map(|site| &site.lot_footprint_world);
+        assert!(lots.into_iter().all(|lot| !ground.overlaps(&PolygonFootprint::new(lot))));
+    }
+}
+
+// The bar of the machines (`ECON-82` round F4b): none while a new area stands whole; then over 100
+// days, with a road through the area and a lake in it, always in a bare compartment, off roads,
+// water and lots, each moved at most once a day; a road laid over them moves them at once; they go
+// with their area and come back with it, and a second run gives the same places.
+#[test]
+fn the_forest_machines_stand_in_the_newest_cut() {
+    let run = || {
+        let (mut core, _, landing, back) = landing_fixture();
+        for asset in crate::assets::authoring::model_draft::vehicle::tests::forest_assets() {
+            core.allocator.registry.register("vehicles", asset, String::new());
+        }
+        core.rebuild_vehicle_catalogue();
+        lay_road(&mut core, (-400.0, 300.0), (400.0, 300.0), EdgeClass::Standard);
+        let (west, north) = core.watermap.world_to_grid_cell_clamped(-200.0, 380.0);
+        let (east, south) = core.watermap.world_to_grid_cell_clamped(-60.0, 460.0);
+        let columns = core.watermap.width;
+        let lake: Vec<_> = (north..=south)
+            .flat_map(|z| (west..=east).map(move |x| (z * columns + x, 2.0)))
+            .collect();
+        core.watermap.write_baseline_depth_samples(&lake);
+        assert!(machines(&mut core).is_empty(), "no area");
+        core.commit_field_polygon_internal(landing, rectangle(-480.0, back, 960.0, 500.0)).unwrap();
+        let area = |core: &SimCore| {
+            let opened = core.forest_opened_day(landing).unwrap();
+            let area = core.allocator.forest_clearance.footprint_of(landing).unwrap();
+            core.felling_calendar().newest_felled(area, opened)
+        };
+        let mut days = Vec::new();
+        let (mut whole, mut moves, mut later) = (0, 0, 0);
+        for _ in 0..100 {
+            let stand = machines(&mut core);
+            if area(&core).is_empty() {
+                assert!(stand.is_empty(), "a whole area shows none");
+                whole += 1;
+            } else if !stand.is_empty() {
+                assert_in_the_newest_cut(&core, landing, &stand);
+                let [x, z] = stand[0].position;
+                let cut = core.felling_calendar().compartment_at(Vector2::new(x, z));
+                later += u32::from(cut != area(&core)[0]);
+            } else {
+                assert!(days.len() < 15, "day {}: cuts and no machines", days.len());
+            }
+            // A second snapshot of the day changes nothing.
+            core.build_parked_chunks();
+            assert_eq!(machines(&mut core), stand);
+            assert!(!core.parking.has_dirty_chunks());
+            moves += u32::from(days.last().is_some_and(|last| *last != stand));
+            days.push(stand);
+            core.time.day_index += 1;
+            core.close_forest_day(core.time.day_index);
+        }
+        (core, landing, days, [whole, moves, later])
+    };
+    let (mut core, landing, days, numbers) = run();
+    eprintln!("MACHINES [days without a cut, days moved, days past the newest cut] {numbers:?}");
+    assert!(numbers[1] > 15);
+    assert_eq!(run().2, days, "a second run");
+
+    // A road through where they stand moves them without a day's close.
+    let stand = machines(&mut core);
+    let [x, z] = stand[0].position;
+    let over = [z - 40.0, z + 40.0].map(|z| Vector2::new(x, z));
+    crate::nodes::sim::core::street_scene::add_street(&mut core, &over).unwrap();
+    let moved = machines(&mut core);
+    assert_ne!(moved, stand);
+    assert_in_the_newest_cut(&core, landing, &moved);
+
+    // Another shape of the area, none, and the area again.
+    let depth = core.agriculture.site_for_building(landing).unwrap().polygon_world[0].y;
+    core.commit_field_polygon_internal(landing, rectangle(-480.0, depth, 960.0, 330.0)).unwrap();
+    let edited = machines(&mut core);
+    assert_in_the_newest_cut(&core, landing, &edited);
+    assert!(core.bulldoze_building(landing));
+    assert!(machines(&mut core).is_empty() && !core.parking.has_standing());
+    assert!(core.undo_action_internal());
+    let places = |stand: &[StandingVehicle]| {
+        stand.iter().map(|v| (v.vehicle_type, v.empty, v.position, v.heading)).collect::<Vec<_>>()
+    };
+    assert_eq!(places(&machines(&mut core)), places(&edited));
+
+    // Without the models nothing stands there.
+    core.vehicle_catalogue = Default::default();
+    core.vehicle_catalogue.revision = 99;
+    assert!(machines(&mut core).is_empty());
 }
 
 // The stacks the lot layer draws, full and low, after the marked piles and rows are built.

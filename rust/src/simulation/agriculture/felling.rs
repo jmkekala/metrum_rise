@@ -29,6 +29,10 @@ const FELLING_PERIOD_DAYS: u32 = 5;
 const PATCH_COMPARTMENTS: i32 = (WorldConfig::TERRAIN_CHUNK_M / COMPARTMENT_M) as i32;
 const BLOCK_COMPARTMENTS: i32 = 4;
 const BLOCK_TURNS: u32 = (BLOCK_COMPARTMENTS * BLOCK_COMPARTMENTS) as u32;
+// How far apart the two vehicles of a standing pair are, and how far beside a compartment's middle
+// line the other pairs stand, metres.
+const STAND_APART_M: f32 = 15.0;
+const STAND_ASIDE_M: f32 = 16.0;
 // Keeps the order of the cuts apart from the seed's other uses.
 const FELLING_SALT: u32 = 0x4c6f_6773;
 
@@ -123,6 +127,40 @@ impl FellingCalendar {
                     && self.day >= opened + ago
                     && area.contains_point(self.centre(compartment))
             })
+    }
+
+    /// The bare compartments of [`Self::felled_in`], the newest cut first; of one day's, the lower
+    /// row, then column. O(its walk + B log B) for B bare ones; one list.
+    pub(crate) fn newest_felled(
+        &self,
+        area: &PolygonFootprint<'_>,
+        opened: u32,
+    ) -> Vec<Compartment> {
+        let mut bare: Vec<_> = self.felled_in(area, opened).collect();
+        bare.sort_by_cached_key(|&[x, z]| (self.days_since_turn([x, z]), z, x));
+        bare
+    }
+
+    /// Where two vehicles may stand in a compartment, in the order to try them, each pair with the
+    /// direction it faces: one 15 m behind the other about the compartment's centre along x, then
+    /// along z, then the same two lines moved 16 m to either side. Six pairs.
+    pub(crate) fn standing_pairs(
+        &self,
+        compartment: Compartment,
+    ) -> impl Iterator<Item = ([Vector2; 2], Vector2)> {
+        let centre = self.centre(compartment);
+        [0.0, STAND_ASIDE_M, -STAND_ASIDE_M].into_iter().flat_map(move |aside| {
+            [Vector2::new(1.0, 0.0), Vector2::new(0.0, 1.0)].map(|ahead| {
+                let middle = centre + Vector2::new(ahead.y, ahead.x) * aside;
+                let half = ahead * (STAND_APART_M * 0.5);
+                ([middle + half, middle - half], ahead)
+            })
+        })
+    }
+
+    /// Whether a compartment is one of the odd half, by its hash. O(1).
+    pub(crate) fn is_odd(&self, [x, z]: Compartment) -> bool {
+        hash(x, z, self.seed ^ FELLING_SALT) & 1 == 1
     }
 
     /// The render patches in which a compartment of an area opened on day `opened` was cut or

@@ -250,6 +250,9 @@ pub struct SimCore {
     /// The fences of industrial plots and their rows by chunk (`PARCEL-13` round P13v): render
     /// data, never saved.
     pub(crate) lot_fences: crate::nodes::sim::core::lot_fences::LotFences,
+    /// What the standing forest machines were last placed from (`ECON-82`,
+    /// [`Self::show_forest_machines`]), or none when an area changed: render data, never saved.
+    pub(crate) forest_machines_key: Option<[u64; 5]>,
     /// Explicit household runtime records and first-pass daily economy logic.
     pub households: HouseholdSystem,
     /// Active building-level freight reservations and delayed deliveries.
@@ -484,6 +487,7 @@ impl SimCore {
             parking: Default::default(),
             lot_edges: Default::default(),
             lot_fences: Default::default(),
+            forest_machines_key: None,
             households: HouseholdSystem::new(),
             logistics: ShipmentSystem::new(),
             config,

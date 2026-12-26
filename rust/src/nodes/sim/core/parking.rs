@@ -709,9 +709,11 @@ impl SimCore {
     /// rows, and a parked hearse in each of its docks whose hearse is not out. The one place that
     /// decides either; a count or a dock that stays as it was marks no row. O(1) with none marked,
     /// else O(log yards) and O(bays × hearses out) a cemetery marked. The log landings' piles go
-    /// with them ([`Self::show_changed_piles`]).
+    /// with them ([`Self::show_changed_piles`]), and the machines in their forest areas
+    /// ([`Self::show_forest_machines`]).
     pub(crate) fn show_changed_yards(&mut self) {
         self.show_changed_piles();
+        self.show_forest_machines();
         while let Some(cemetery) = self.households.graveyards.take_changed() {
             let building = self.allocator.building_handles.resolve(cemetery);
             let Some(yard) = building.and_then(|index| self.households.graveyards.yard(index)) else {
@@ -851,24 +853,29 @@ impl SimCore {
     // the stroke may reshape. A kerb bay's car stands on its street and a car on a pad (under a
     // passage) on the pad, which no stroke moves. With its pose, once a solve: O(sites at the
     // bay).
-    pub(super) fn parked_follows_stroke(&self, source: PlaceSource, pos: [f32; 3]) -> bool {
-        !matches!(source, PlaceSource::Kerb { .. })
+    pub(super) fn parked_follows_stroke(
+        &self,
+        source: impl Into<Option<PlaceSource>>,
+        pos: [f32; 3],
+    ) -> bool {
+        !matches!(source.into(), Some(PlaceSource::Kerb { .. }))
             && !self
                 .allocator
                 .any_site_hold_at(godot::prelude::Vector2::new(pos[0], pos[2]))
     }
 
     // A parked car's row-major instance pose, on its own street or lot. A bay on a bridge or in
-    // a tunnel keeps to its own level; every other bay stands on the ground. O(contacts).
+    // a tunnel keeps to its own level; every other bay, and a car on no place, stands on the
+    // ground. O(contacts).
     pub(super) fn parked_ground_pose(
         &self,
         model: u8,
-        source: PlaceSource,
+        source: impl Into<Option<PlaceSource>>,
         pos: [f32; 3],
         heading: f32,
     ) -> [f32; 12] {
         let (s, c) = heading.sin_cos();
-        let on_structure = matches!(source, PlaceSource::Kerb { edge, .. }
+        let on_structure = matches!(source.into(), Some(PlaceSource::Kerb { edge, .. })
             if self.region_graph.get_edge(edge as usize)
                 .is_some_and(|edge| edge.class != EdgeClass::Standard));
         let (y, basis) = self.vehicle_parked_pose(

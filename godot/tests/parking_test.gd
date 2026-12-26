@@ -12,6 +12,7 @@ extends SceneTree
 
 const VehicleResources := preload("res://scripts/renderers/vehicle_resources.gd")
 const ParkedRenderer := preload("res://scripts/renderers/parked_cars.gd")
+const FOREST_MACHINES := ["vehicles:vehicle.utility.forwarder", "vehicles:vehicle.utility.harvester"]
 var _failures := 0
 
 func _initialize() -> void:
@@ -29,8 +30,10 @@ func _vehicle_meshes(sim: SimulationNode) -> void:
 	unlit.lamps_enabled = false
 	lit.refresh(sim)
 	unlit.refresh(sim)
-	_expect(lit.looks.size() == 18, "the bundled pack gives eighteen looks: %d" % lit.looks.size())
+	_expect(lit.looks.size() == 20, "the bundled pack gives twenty looks: %d" % lit.looks.size())
 	for look in lit.looks.size():
+		# A forest machine (`ECON-82`) has joints and a work lamp, surface 16; no other look has.
+		var machine: bool = lit.looks[look]["id"] in FOREST_MACHINES
 		for tier in VehicleResources.TIERS:
 			var key := look * VehicleResources.TIERS + tier
 			var moving := lit.mesh_for_bucket(key)
@@ -54,13 +57,16 @@ func _vehicle_meshes(sim: SimulationNode) -> void:
 				exact = exact and float(packed) == ids[i]
 				parts[packed & 255] = true
 				var surface := (packed >> 8) & 255
-				exact = exact and (surface <= 15 or (surface >= 32 and surface <= 47)) and (packed >> 16) in [0, 255]
+				exact = exact and (surface <= (16 if machine else 15) or (surface >= 32 and surface <= 47)) and (packed >> 16) in [0, 255]
 				if surface == 7:
 					nose += vertices[i].z
 			_expect(exact, "look %d tier %d: ids arrive as exact bytes in CUSTOM0" % [look, tier])
-			# One part a wheel on the near tiers; 9 is a timber unit's load, on every tier.
+			# One part a wheel on the near tiers; 9 is a timber unit's or a forwarder's load, on every
+			# tier; 15 to 19 are a forest machine's rear frame and crane, on the near tiers.
 			parts.erase(9)
 			var expected_parts := range(lit.looks[look]["wheels"].size() + 1) if tier < 2 else [0]
+			if machine and tier < 2:
+				expected_parts.append_array(range(15, 20))
 			_expect(parts.keys().all(func(part): return part in expected_parts) and parts.size() == expected_parts.size(),
 				"look %d tier %d: wheel parts %s" % [look, tier, parts.keys()])
 			# A towed unit has no low beams.

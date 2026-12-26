@@ -210,6 +210,10 @@ pub const VEHICLE_FREIGHT_BULK_COMBINATION: u8 = 7;
 /// A cemetery's hearse (`ECON-74`): a delivery van in every rule and in its lane length, on a
 /// fetch of the graveyards ([`hearse_trip`]) instead of a shipment.
 pub const VEHICLE_HEARSE: u8 = 8;
+/// A forest harvester standing in a cut (`ECON-82`): only drawn, never an agent's type.
+pub const VEHICLE_HARVESTER: u8 = 9;
+/// A forwarder standing in a cut (`ECON-82`): only drawn, never an agent's type.
+pub const VEHICLE_FORWARDER: u8 = 10;
 
 // The bit of a carrier's `freight_shipment_id` that marks a hearse: shipment ids count up from
 // zero and never reach it, and with it set the id still fits a save's signed column.
