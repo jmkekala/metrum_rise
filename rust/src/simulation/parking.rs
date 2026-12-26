@@ -17,6 +17,7 @@ pub(crate) mod lots;
 mod query;
 mod render;
 mod retired;
+mod standing;
 pub(crate) mod stats;
 mod trips;
 pub(crate) mod turns;
@@ -35,6 +36,7 @@ pub(crate) use validation::{KERB_CUT_IN_JUNCTION, kerb_cut_clear_of_junctions};
 use data::{Chunk, chunk_at};
 pub(crate) use paint::PaintPublication;
 pub(crate) use render::{ParkedLooks, ParkedPublication};
+pub(crate) use standing::StandingVehicle;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -62,6 +64,8 @@ pub(crate) struct ParkingSystem {
     place_handles: HandleTable<Place>,
     vehicle_handles: HandleTable<Vehicle>,
     chunks: HashMap<(i32, i32), Chunk>,
+    // The chunk of each vehicle standing on no place, by its identity: derived, never saved.
+    standing: std::collections::BTreeMap<u64, (i32, i32)>,
     sources: HashMap<PlaceSource, Vec<Handle<Place>>>,
     // At most one dirty entry per prepared chunk. Capacity grows only with supply edits/load.
     dirty: Vec<(i32, i32)>,

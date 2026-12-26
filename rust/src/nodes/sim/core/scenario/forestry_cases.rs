@@ -161,6 +161,17 @@ fn a_forestry_town_keeps_its_books_and_saves_the_same_bytes() {
     };
     assert!(ground(&town.core).1.contains(&255));
     assert_eq!(ground(&loaded.core), ground(&town.core));
+    // So are the machines in the newest cut (round F4b).
+    let machines = [&mut town.core, &mut loaded.core].map(|core| {
+        for asset in crate::assets::authoring::model_draft::vehicle::tests::forest_assets() {
+            core.allocator.registry.register("vehicles", asset, String::new());
+        }
+        core.rebuild_vehicle_catalogue();
+        core.show_changed_yards();
+        core.parking.standing_vehicles()
+    });
+    assert_eq!(machines[0].len(), 2);
+    assert_eq!(machines[0], machines[1]);
     // Each day's close advanced the patches it changed.
     let (landing, today) = (&town.core.agriculture.sites()[0], town.core.time.day_index);
     let area = PolygonFootprint::new(&landing.polygon_world);

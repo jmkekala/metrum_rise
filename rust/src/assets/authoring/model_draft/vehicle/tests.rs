@@ -459,6 +459,74 @@ fn a_wheel_loader_reads_at_version_5_with_its_joints() {
     assert!(error.unwrap_err().contains("work lamps"));
 }
 
+// The two forest machines' sidecars as models commit 79eea6b has them; their listed files are not
+// in the fixture, so no hash is checked.
+const HARVESTER: &str = include_str!("fixtures/hakkuukone.model.json");
+const FORWARDER: &str = include_str!("fixtures/ajokone.model.json");
+
+fn machine_toml(sidecar: &str, edit: impl FnOnce(&mut Value)) -> Result<String, String> {
+    let mut sidecar: Value = serde_json::from_str(sidecar).unwrap();
+    edit(&mut sidecar);
+    let class = sidecar["body"]["class"].as_str().unwrap().to_owned();
+    drafted(sidecar, json!({"pack_id": PACK, "asset_id": format!("vehicle.utility.{class}"),
+        "vehicle_class": "utility", "vehicle_family": "truck", "seats": 1}))
+}
+
+/// The harvester's and the forwarder's drafted assets.
+pub(crate) fn forest_assets() -> [AssetManifest; 2] {
+    [HARVESTER, FORWARDER].map(|sidecar| AssetManifest::from_str(&machine_toml(sidecar, |_| {}).unwrap()).unwrap())
+}
+
+#[test]
+fn the_forest_machines_read_and_draft() {
+    let [harvester, forwarder] = forest_assets().map(|asset| asset.vehicle.unwrap());
+    assert_eq!([harvester.body_class, forwarder.body_class], [BodyClass::Harvester, BodyClass::Forwarder]);
+    assert_eq!([harvester.length_m, forwarder.length_m], [7.48, 9.98]);
+    let axles = |v: &crate::assets::VehicleData| v.wheels.iter().step_by(2).map(|w| w.centre[2]).collect::<Vec<_>>();
+    assert_eq!(axles(&harvester), [2.49, 1.05, -1.51, -2.95]);
+    assert_eq!(axles(&forwarder), [3.97, 2.53, -1.63, -3.07]);
+    for machine in [&harvester, &forwarder] {
+        assert_eq!((machine.wheels.len(), machine.doors.len(), machine.seats), (8, 1, 1));
+        assert!(machine.wheels.iter().all(|wheel| !wheel.steer));
+        assert!(machine.tow.is_none() && machine.eye.is_none() && machine.towed.is_empty());
+    }
+}
+
+#[test]
+fn the_forest_machines_refuse_other_joints_and_loads() {
+    type Edit = fn(&mut Value);
+    let refusals: [(&str, &str, Edit, &str); 14] = [
+        ("a harvester as a loader", HARVESTER, |s| s["body"]["class"] = json!("wheel_loader"), "parts [10, 11, 12]"),
+        ("a harvester as a car", HARVESTER, |s| s["body"]["class"] = json!("car"), "only theirs"),
+        ("a harvester at version 3", HARVESTER, |s| {
+            s["version"] = json!(3);
+            s.as_object_mut().unwrap().remove("joints");
+        }, "only theirs"),
+        ("a loader's part", HARVESTER, |s| s["joints"][0]["part"] = json!(10), "parts [15, 16, 17, 18, 19]"),
+        ("no tool", FORWARDER, |s| {
+            s["joints"].as_array_mut().unwrap().pop();
+        }, "parts [15, 16, 17, 18, 19]"),
+        ("a parent that is no part", HARVESTER, |s| s["joints"][2]["parent"] = json!(14), "earlier part"),
+        ("its own parent", FORWARDER, |s| s["joints"][1]["parent"] = json!(16), "earlier part"),
+        ("a load on a harvester", HARVESTER, |s| s["joints"][0]["carries"] = json!([5, 6, 7, 8, 9]), "carry just"),
+        ("logs left behind", FORWARDER, |s| s["joints"][0]["carries"] = json!([5, 6, 7, 8]), "carry just"),
+        ("a wheel on the crane", FORWARDER, |s| s["joints"][1]["carries"] = json!([1]), "carry just []"),
+        ("harvester cargo", HARVESTER, |s| {
+            s["cargo"] = json!({"min": [-1, 1, -1], "max": [1, 2, 1], "door": null});
+        }, "cargo must be null"),
+        ("a forwarder without cargo", FORWARDER, |s| s["cargo"] = Value::Null, "cargo must be stated"),
+        ("a forwarder with a load door", FORWARDER, |s| s["cargo"]["door"] = json!("rear"), "cargo.door"),
+        ("past the box", HARVESTER, |s| s["body"]["length_m"] = json!(7.49), "does not fit"),
+    ];
+    for (what, sidecar, edit, words) in refusals {
+        let error = machine_toml(sidecar, edit).expect_err(what);
+        assert!(error.contains(words), "{what}: {error}");
+    }
+    // The loader takes no forest part, and still any wheel on any of its joints.
+    assert!(loader(|s| s["joints"][0]["part"] = json!(15)).unwrap_err().contains("parts [10, 11, 12]"));
+    assert!(loader(|s| s["joints"][2]["carries"] = json!([4, 3])).is_ok());
+}
+
 #[test]
 fn a_pack_load_checks_a_train_across_its_assets() {
     let fixture = VehicleFixture::new();

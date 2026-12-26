@@ -34,7 +34,8 @@ fn registry_of(keep: impl Fn(&str) -> bool) -> AssetRegistry {
 }
 
 // The bundled models by catalogue index (ids sorted): the seven cars with their spawn weights,
-// then the hearse, the panel van, the two peat units, the truck and the three timber units.
+// then the two forest machines, the hearse, the panel van, the two peat units, the truck and the
+// three timber units.
 const CARS: [(&str, f64); 7] = [
     ("estate_compact", 1.0),
     ("hatchback_compact", 1.0),
@@ -44,21 +45,23 @@ const CARS: [(&str, f64); 7] = [
     ("suv_mid", 0.7),
     ("van_small_glazed", 0.3),
 ];
-const HEARSE: u8 = 7;
-const VAN: u8 = 8;
+const MACHINES: [&str; 2] = ["forwarder", "harvester"];
+const HEARSE: u8 = 9;
+const VAN: u8 = 10;
 const PEAT: [&str; 2] = ["peat_trailer", "peat_truck"];
 const PEAT_TRUCK: u8 = VAN + 2;
-const TRUCK: u8 = 11;
+const TRUCK: u8 = 13;
 // The truck's index, and its first look, where the pack has no train.
-const TRUCK_ALONE: u8 = 9;
+const TRUCK_ALONE: u8 = 11;
 const TIMBER: [&str; 3] = ["timber_dolly", "timber_trailer", "timber_truck"];
 const TIMBER_TRUCK: u8 = TRUCK + 3;
 
 #[test]
-fn the_bundled_pack_gives_seven_cars_the_hearse_the_van_the_truck_and_the_train_units_in_eighteen_looks() {
+fn the_bundled_pack_gives_seven_cars_the_machines_the_hearse_the_van_the_truck_and_the_train_units_in_twenty_looks() {
     let catalogue = bundled();
     let ids: Vec<_> = catalogue.models.iter().map(|m| m.id.clone()).collect();
     let mut expected: Vec<_> = CARS.map(|(name, _)| format!("vehicles:vehicle.civil.{name}")).into();
+    expected.extend(MACHINES.map(|name| format!("vehicles:vehicle.utility.{name}")));
     expected.push("vehicles:vehicle.utility.hearse".to_owned());
     expected.push("vehicles:vehicle.utility.panel_van_large".to_owned());
     expected.extend(PEAT.map(|name| format!("vehicles:vehicle.utility.{name}")));
@@ -112,7 +115,7 @@ fn cars_draw_every_car_model_by_its_weight_and_keep_it_parked() {
 #[test]
 fn picks_are_stable_and_spread_over_variants_and_paints() {
     let catalogue = bundled();
-    let mut truck_looks = [0; 15];
+    let mut truck_looks = [0; 17];
     let mut paints = [0; MAX_LOOKS];
     for identity in 0..4000u64 {
         let car = catalogue.pick(BodyClass::Car, identity).unwrap();
@@ -124,8 +127,8 @@ fn picks_are_stable_and_spread_over_variants_and_paints() {
         assert_eq!(truck.model, TRUCK);
         truck_looks[usize::from(truck.look)] += 1;
     }
-    assert_eq!(truck_looks[..13], [0; 13]);
-    assert!(truck_looks[13] > 1500 && truck_looks[14] > 1500, "{truck_looks:?}");
+    assert_eq!(truck_looks[..15], [0; 15]);
+    assert!(truck_looks[15] > 1500 && truck_looks[16] > 1500, "{truck_looks:?}");
     let palette = catalogue.models[0].palette.len();
     assert!(paints[..palette].iter().all(|&n| n > 0), "{paints:?}");
     // White, the heaviest paint, is the most common.
@@ -294,6 +297,29 @@ fn the_timber_units_change_no_pick_of_a_car_van_or_truck() {
     assert!(with.trains_drawn(&ids(key, &[1])).is_some());
 }
 
+// The harvester and the forwarder in the bundled pack: every simulated vehicle draws what it drew
+// without them, and each machine draws its own model or, without it, nothing.
+#[test]
+fn the_forest_machines_change_no_pick() {
+    let with = bundled();
+    let machines = ["vehicle.utility.harvester", "vehicle.utility.forwarder"];
+    let without = VehicleCatalogue::from_registry(&registry_of(|id| !machines.contains(&id)));
+    assert_eq!(with.models.len(), without.models.len() + 2);
+    for identity in 0..1000u64 {
+        for vehicle_type in 0..=VEHICLE_HEARSE {
+            let (old, new) =
+                (without.pick_type(vehicle_type, identity).unwrap(), with.pick_type(vehicle_type, identity).unwrap());
+            assert_eq!(without.models[usize::from(old.model)].id, with.models[usize::from(new.model)].id);
+            assert_eq!((old.paint, old.blink), (new.paint, new.blink));
+        }
+        for (vehicle_type, asset) in [VEHICLE_HARVESTER, VEHICLE_FORWARDER].into_iter().zip(machines) {
+            assert_eq!(without.pick_type(vehicle_type, identity), None);
+            let drawn = with.pick_type(vehicle_type, identity).unwrap();
+            assert_eq!(with.models[usize::from(drawn.model)].id, format!("vehicles:{asset}"));
+        }
+    }
+}
+
 #[test]
 fn the_custom_data_packs_lamps_paint_and_blink_exactly_in_half_floats() {
     let drawn = DrawnVehicle { look: 0, model: 0, paint: 63, blink: 15 };
@@ -324,8 +350,13 @@ fn tiers_switch_at_the_asset_starts_and_lamps_sit_in_the_turned_frame() {
     assert_eq!(tail, Vector3::from_array(turned(lens(LampGroup::TailBrake))));
     assert!(tail.x > 0.0 && tail.z > 1.5, "{tail:?}");
     let supports = catalogue.ground_supports();
-    assert_eq!(supports.len(), 15);
+    assert_eq!(supports.len(), 17);
     // The nine plan-box samples and nine contact-patch points a wheel.
+    // A refused set would fall back to the default car's footprint: the forest machines' eight
+    // wheels give the most.
+    for (support, model) in supports.iter().zip(&catalogue.models) {
+        assert_eq!(support.contacts().len(), 9 + 9 * model.data.wheels.len());
+    }
     assert_eq!(supports[0].contacts().len(), 9 + 36);
     assert!(supports[usize::from(TRUCK)].contacts().iter().any(|c| (c.z - (1.95 + 0.13)).abs() < 1e-5));
 }

@@ -95,6 +95,8 @@ pub(super) struct Chunk {
     // Derived, never saved: the bays a parked car stands on, in no order. Its capacity follows
     // `places`, so a custody event never allocates.
     pub parked: Vec<Handle<Place>>,
+    // Derived, never saved: the vehicles standing here on no place, by identity (`standing.rs`).
+    pub standing: Vec<standing::Standing>,
     // The publication this chunk's last one replaced, whose buffers the next rebuild reuses.
     pub spare: Option<Arc<render::ParkedChunk>>,
     pub dirty: bool,

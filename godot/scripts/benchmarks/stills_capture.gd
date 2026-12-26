@@ -36,10 +36,18 @@
 ## A view's `play` (`ROAD-149`), seconds, runs the simulation on at the game's normal speed before
 ## the shot and stops it again, after the views before it: a drawn trailer's angle comes from
 ## the way it was drawn along, which no save holds.
+##
+## A view's `vehicles` (`ECON-82` round F4a) stands models of the loaded packs parked on the ground for
+## the shot, whether or not the game draws them: `{"asset": "PACK:ID", "at": [X, Z], "turn": DEGREES
+## (0 the nose at -Z, 90 at -X), "empty": hides the load, "paint": palette index}`. They are drawn as
+## parked cars are, each tier in its own distance band.
 extends SceneTree
 
 const HudIcons = preload("res://scripts/ui/hud_icons.gd")
 const EconomyOverview = preload("res://scripts/ui/economy_overview.gd")
+const VehicleResources = preload("res://scripts/renderers/vehicle_resources.gd")
+# The lamp byte's bit that hides a model's load (`vehicle_body.gdshader`).
+const LOAD_HIDDEN := 128.0
 
 var _job: Dictionary
 var _scene: Node3D
@@ -54,6 +62,8 @@ var _ui: CanvasLayer
 var _tool: Node3D
 # The Economy Overview while a view shows it.
 var _economy: Window
+# The view's stood vehicles.
+var _stood: Array[Node3D] = []
 
 func _initialize() -> void:
 	call_deferred("_run")
@@ -107,6 +117,7 @@ func _shoot(shot: Dictionary) -> void:
 				var material := _wall_material()
 				if material != null and walls != "textured":
 					material.set_shader_parameter(&"textured", textured)
+				_stand_vehicles(view.get("vehicles", []))
 				var said := await _pose(view)
 				var settled := await _settle()
 				await RenderingServer.frame_post_draw
@@ -123,6 +134,9 @@ func _shoot(shot: Dictionary) -> void:
 					"camera": _vector(get_root().get_camera_3d().global_position), "tool": said})
 				print("STILL %s settled %s saved %s" % [path, settled, saved])
 				await _unpose(view)
+				for node in _stood:
+					node.queue_free()
+				_stood.clear()
 	var record := {"v": 1, "save": shot["save"], "images": records,
 		"seconds": float(Time.get_ticks_msec() - started) / 1000.0}
 	var file := FileAccess.open(out.path_join("capture.json"), FileAccess.WRITE)
@@ -207,6 +221,36 @@ func _aim(view: Dictionary) -> void:
 	var target: Array = view["target"]
 	_camera.position = Vector3(eye[0], eye[1], eye[2])
 	_camera.look_at(Vector3(target[0], target[1], target[2]), Vector3.UP)
+
+func _stand_vehicles(vehicles: Array) -> void:
+	if vehicles.is_empty():
+		return
+	var resources := VehicleResources.new()
+	resources.lamps_enabled = false
+	resources.tier_bands = true
+	resources.refresh(_sim)
+	for asked: Dictionary in vehicles:
+		var look := resources.looks.find_custom(func(entry): return entry["id"] == asked["asset"])
+		if look < 0:
+			push_error("STILLS: no vehicle %s in the loaded packs" % asked["asset"])
+			_failed = true
+			continue
+		var at := Vector2(asked["at"][0], asked["at"][1])
+		var pose := Transform3D(Basis(Vector3.UP, deg_to_rad(float(asked.get("turn", 0.0)))),
+			Vector3(at.x, _sim.get_world_surface_height(at), at.y))
+		var custom := Color(0.0, 0.0, LOAD_HIDDEN if asked.get("empty", false) else 0.0, float(asked.get("paint", 0)))
+		for tier in VehicleResources.TIERS:
+			var cars := MultiMesh.new()
+			cars.transform_format = MultiMesh.TRANSFORM_3D
+			cars.use_custom_data = true
+			cars.mesh = resources.mesh_for_bucket(look * VehicleResources.TIERS + tier)
+			cars.instance_count = 1
+			cars.set_instance_transform(0, pose)
+			cars.set_instance_custom_data(0, custom)
+			var node := MultiMeshInstance3D.new()
+			node.multimesh = cars
+			_scene.add_child(node)
+			_stood.append(node)
 
 # Until the terrain is clean and settled, and the parcel drawings shown have landed, three frames
 # running (at most 60 s), then 60 frames more.

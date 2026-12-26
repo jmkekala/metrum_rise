@@ -73,6 +73,12 @@ impl<'a> PolygonFootprint<'a> {
         self.overlaps_points(points, min, max)
     }
 
+    /// Whether every point of `other` lies in this polygon. O((V + W) log (V + W)); allocates.
+    pub(crate) fn covers(&self, other: &PolygonFootprint<'_>) -> bool {
+        let (whole, part) = (self.points.as_ref(), other.points.as_ref());
+        part.overlay(&whole, OverlayRule::Difference, FillRule::EvenOdd).is_empty()
+    }
+
     fn bounds_overlap(&self, min: Vector2, max: Vector2) -> bool {
         self.min.x < max.x && self.max.x > min.x && self.min.y < max.y && self.max.y > min.y
     }

@@ -1308,6 +1308,20 @@ class StillsTests(StillsBase):
             with self.assertRaises(game.Failure, msg=bad):
                 game_stills().load_job(self.job(views=[bad]))
 
+    def test_a_view_stands_vehicles(self):
+        # `ECON-82` round F4a: models no trip draws, stood for a shot; a malformed one is refused.
+        view = {"name": "d", "eye": [0, 80, 60], "target": [0, 0, 0]}
+        stood = {"asset": "vehicles:vehicle.utility.forwarder", "at": [3, 4.5]}
+        good = [dict(view, vehicles=[stood, dict(stood, turn=90, empty=True, paint=2)])]
+        views = game_stills().load_job(self.job(views=good))["scenes"][0]["views"]
+        self.assertEqual(views[0]["vehicles"], good[0]["vehicles"])
+        for bad in (dict(view, vehicles=[]), dict(view, vehicles=[dict(stood, at=3)]),
+                    dict(view, vehicles=[dict(stood, asset="forwarder")]),
+                    dict(view, vehicles=[dict(stood, load=False)]), dict(view, vehicles=[dict(stood, paint=64)]),
+                    {"name": "d", "preset": "street", "vehicles": [stood]}):
+            with self.assertRaises(game.Failure, msg=bad):
+                game_stills().load_job(self.job(views=[bad]))
+
     def test_the_launch_takes_run_then_timing_exclusive_on_the_p_cores_in_gamescope(self):
         command = [str(p) for p in game_stills().launch_command(self.machine, (1600, 1000), "/p", "res://s.gd", 60)]
         self.assertEqual(lock_positions(command), [".run.lock", ".timing.lock"])
