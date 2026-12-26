@@ -53,6 +53,8 @@ class BusySimulation extends Node:
 	var busy_reads := 0
 	func pick_debug_agent(pos: Vector3, radius_m: float) -> int:
 		return real.pick_debug_agent(pos, radius_m)
+	func pick_service_vehicle(pos: Vector3, radius_m: float) -> Dictionary:
+		return real.pick_service_vehicle(pos, radius_m)
 	func get_agent_inspection(render_id: int) -> Dictionary:
 		if busy_reads > 0:
 			busy_reads -= 1
@@ -280,9 +282,9 @@ func _run() -> void:
 	inspector.simulation_node = busy
 	await _click(simulation, camera, input, camera.unproject_position(car), func() -> bool: return inspector.is_active())
 	_expect(inspector.is_active(), "the car must be inspected again")
+	_expect(busy.busy_reads > 0 and _start_lines(first_seq, render_id) == 1, "a busy core has no details to log yet")
 	var left_at := moved_from + Vector2i(70, 40)
 	_expect(await _eventually(func() -> bool: return panel.visible) and panel.position == left_at, "the card must stay where the player put it: %s" % panel.position)
-	_expect(busy.busy_reads > 0 and _start_lines(first_seq, render_id) == 1, "a busy core has no details to log yet")
 	_expect(await _eventually(func() -> bool: return _start_lines(first_seq, render_id) == 2), "a start on a busy core must log the agent once the core answers")
 	await _frames(5)
 	_expect(_start_lines(first_seq, render_id) == 2, "each start must log the agent once: %d lines" % _start_lines(first_seq, render_id))
@@ -342,7 +344,7 @@ func _check_card(panel: Window, details: Dictionary) -> void:
 	_expect(panel.subtitle_text() == "At home" and panel.link("Going to") == null and panel.size.y < tall, "someone at home goes nowhere: %s" % panel.subtitle_text())
 	panel.show_agent(trip.merged({"state": "in a building", "inside": shop}, true), {})
 	_expect(panel.subtitle_text() == "At Grocery Store", "someone in a shop is there: %s" % panel.subtitle_text())
-	panel.show_agent(trip.merged({"freight": true}, true), {"remaining_m": 1830.0})
+	panel.show_agent(trip.merged({"carrier": "truck"}, true), {"remaining_m": 1830.0})
 	_expect(panel.title_text() == "Lorry" and panel.subtitle_text() == "Delivery" and panel.distance_text() == "1.8 km", "a lorry delivers")
 	_expect(panel.link("Home") == null and panel.link("Work") == null, "a lorry has no home")
 	panel.show_agent(details, {})
@@ -493,7 +495,7 @@ func _add_road(simulation: Node, points: Array) -> void:
 
 # How many inspection starts of `render_id` are on `events` since `after_seq`.
 func _start_lines(after_seq: int, render_id: int) -> int:
-	return _event_lines(after_seq).filter(func(line: String) -> bool: return line.begins_with("agent inspection: agent %d, car" % render_id)).size()
+	return _event_lines(after_seq).filter(func(line: String) -> bool: return line.begins_with("agent inspection: agent %d " % render_id) and line.contains(", car")).size()
 
 func _event_lines(after_seq: int) -> Array:
 	var read: Dictionary = MetrumDebug.read_since(after_seq, 4096)

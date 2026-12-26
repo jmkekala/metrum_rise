@@ -135,6 +135,15 @@ func _press_ctrl_z() -> void:
 	event.pressed = true
 	_input._unhandled_input(event)
 
+# Opens the road's list of types and presses the tile of type `id`; false without one.
+func _choose_type(window, id: String) -> bool:
+	window._open_types()
+	for i in window._types.size():
+		if window._types[i].id == id:
+			window._type_grid.get_child(i).pressed.emit()
+			return true
+	return false
+
 func _run() -> void:
 	# The test writes user://road_types.json: never in a real profile.
 	if not OS.get_user_data_dir().to_lower().contains("godot-tests"):
@@ -174,7 +183,7 @@ func _run() -> void:
 	_expect(not avenue.is_empty(), "the custom type is created: %s" % created)
 	_expect(not _listed("all").has(avenue), "the menu lists the library as it was read")
 	_ui.refresh_road_types()
-	_expect(_listed("all") == builtin_ids + [avenue] and _listed("own") == [avenue], "the custom type follows, and is among the player's own: %s" % [_listed("all")])
+	_expect(_listed("all") == builtin_ids + [GRAVEL, avenue] and _listed("own") == [avenue], "the custom type follows, and is among the player's own: %s" % [_listed("all")])
 
 	# Each built-in picks its tool, marks its button and draws dev's edge.
 	var z := -200.0
@@ -197,14 +206,10 @@ func _run() -> void:
 			walkway_edge = drawn
 		z += 50.0
 
-	# The Gravel Road's button picks the Road tool and draws a gravel road of the 2-Lane Road's layout.
-	# (The library refresh above rebuilt the row's buttons.)
-	gravel_button = menu.button_for(GRAVEL)
-	gravel_button.pressed.emit()
-	_expect(_input.current_tool == _input.Tool.ROAD and gravel_button.button_pressed and _tool.intent().road_type_id == GRAVEL,
-		"the Gravel Road's button picks it")
-	for other in builtin_ids:
-		_expect(not menu.button_for(other).button_pressed, "the Gravel Road unmarks %s" % other)
+	# The Gravel Road's tile picks the Road tool and draws a gravel road of the 2-Lane Road's layout.
+	menu.pick_in("roads", "type:" + GRAVEL)
+	_expect(_input.current_tool == _input.Tool.ROAD and menu.roads.current() == "type:" + GRAVEL and _tool.intent().road_type_id == GRAVEL,
+		"the Gravel Road's tile picks it")
 	var gravel_drawn := await _draw(z)
 	var drawn_section: Dictionary = _simulation.get_edge_cross_section(gravel_drawn)
 	_expect(_layout(gravel_drawn) == [1, 1, 0, 0.0, 7.0] and bool(drawn_section.get("gravel", false)) and int(drawn_section.get("speed_kmh", 0)) == 40
@@ -264,26 +269,19 @@ func _run() -> void:
 	var unfold_screen := root.size
 	root.size = Vector2i(1280, 720)
 	var screen_height := 720
-	window._show_change(false)
+	window._cancel_type()
 	await process_frame
 	await process_frame
 	window._window.position.y = screen_height - window._window.size.y - 20
-	window._show_change(true)
+	window._open_types()
 	await process_frame
 	await process_frame
 	_expect(window._window.position.y + window._window.size.y <= screen_height,
 		"the unfolded window stays on screen: bottom %d of %d" % [window._window.position.y + window._window.size.y, screen_height])
 	root.size = unfold_screen
-	var picker: OptionButton = window._type_picker
-	_expect(picker.get_item_text(picker.selected) == "2-Lane Road (50 km/h, 15 / m)", "the window shows the road's type: %s" % picker.get_item_text(picker.selected))
-	var avenue_index := -1
-	for index in picker.item_count:
-		if String(Dictionary(picker.get_item_metadata(index)).get("id", "")) == avenue:
-			avenue_index = index
-	_expect(avenue_index >= 0, "the picker lists the custom type")
-	picker.select(avenue_index)
-	picker.item_selected.emit(avenue_index)
-	_expect(not window._apply_button.disabled, "the divided type can be applied: %s" % window._verdict_label.text)
+	_expect(window._name_label.text == "2-Lane Road" and window._choice.get("id", "") == "builtin:road_2l", "the window shows the road's type: %s" % window._name_label.text)
+	_expect(_choose_type(window, avenue), "the list has the custom type")
+	_expect(not window._apply_button.disabled, "the divided type can be applied: %s" % window._verdict)
 	var generation: int = _simulation.get_network_render_generation()
 	window._apply_button.pressed.emit()
 	_expect(_layout(road) == [1, 1, 1, 1.5, 8.5], "Apply gives the road the divided type: %s" % [_layout(road)])
@@ -297,15 +295,11 @@ func _run() -> void:
 	_press_ctrl_z()
 	_expect(await _await_generation(generation), "Ctrl+Z publishes")
 	_expect(_layout(road) == [1, 1, 0, 0.0, 7.0], "Ctrl+Z restores the 2-Lane Road: %s" % [_layout(road)])
-	# The Gravel Road (`ROAD-148`): the picker offers it, Apply sets the surface, and a speed or
+	# The Gravel Road (`ROAD-148`): the list offers it, Apply sets the surface, and a speed or
 	# width edit, which names no surface or the road's own, keeps it. Two undos pave it again.
 	_ui.show_road_properties_multi(selection)
-	for index in picker.item_count:
-		if String(Dictionary(picker.get_item_metadata(index)).get("id", "")) == GRAVEL:
-			picker.select(index)
-			picker.item_selected.emit(index)
-	_expect(String(window._picked_type().get("id", "")) == GRAVEL and not window._apply_button.disabled,
-		"the picker offers the Gravel Road: %s" % window._verdict_label.text)
+	_expect(_choose_type(window, GRAVEL) and window._choice.get("id", "") == GRAVEL and not window._apply_button.disabled,
+		"the list offers the Gravel Road: %s" % window._verdict)
 	generation = _simulation.get_network_render_generation()
 	window._apply_button.pressed.emit()
 	_expect(await _await_generation(generation), "the gravel publishes")
@@ -329,12 +323,9 @@ func _run() -> void:
 	var walkway_selection: Array[int] = [walkway_edge]
 	_input.select_tool.selected_edges = walkway_selection
 	_ui.show_road_properties_multi(walkway_selection)
-	_expect(picker.get_item_text(picker.selected) == "Walkway (3.75 / m)" and not picker.disabled, "a walkway shows its type, the picker enabled: %s" % picker.get_item_text(picker.selected))
-	for index in picker.item_count:
-		if String(Dictionary(picker.get_item_metadata(index)).get("id", "")) == "builtin:road_2l":
-			picker.select(index)
-			picker.item_selected.emit(index)
-	_expect(window._apply_button.disabled and window._verdict_label.text == "A walkway cannot become a road: draw a road in its place", "walkway -> road is refused: %s" % window._verdict_label.text)
+	_expect(window._name_label.text == "Walkway", "a walkway shows its type: %s" % window._name_label.text)
+	_expect(_choose_type(window, "builtin:road_2l"), "the list has the 2-Lane Road")
+	_expect(window._apply_button.disabled and _labels(window._window, []).has("A walkway cannot become a road: draw a road in its place"), "walkway -> road is refused: %s" % window._verdict)
 	_ui.hide_road_properties()
 
 	# The panel fits a 1280 x 720 screen with twelve custom types, one with a 40-character name.

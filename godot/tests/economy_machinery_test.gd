@@ -105,7 +105,7 @@ func _run() -> void:
 	var title := Label.new()
 	var body := VBoxContainer.new()
 	inspector._populate({"window": window, "title_label": title, "stats_body": body}, {
-		"zone_type": "residential", "household_count": 1, "household_stock_total": 12.0,
+		"zone_type": "residential", "household_stock_total": 12.0,
 		"electricity_consumption_kwh": 1500.0, "electricity_local_kwh": 1000.0,
 		"electricity_imported_kwh": 500.0, "electricity_cost": 325.0,
 		"household_count": 3, "household_ages": [PackedInt32Array([44, 41, 9]), PackedInt32Array([70])],
