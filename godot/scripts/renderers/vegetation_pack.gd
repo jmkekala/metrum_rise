@@ -4,10 +4,10 @@
 ##
 ## Resolves one pack folder, once: METRUM_VEGETATION_PACK when the environment names one,
 ## otherwise the installed pack (user://mods/) of the quality chosen in Options, otherwise any
-## installed one, high quality first. Rust reads and checks the manifests
-## (AssetAuthoringFiles.vegetation_packs); this script loads the pack's files at run time, as the
-## building packs' are: GLB through GLTFDocument, DDS through load() on the absolute path, PNG
-## through Image. Each file loads once; the callers cache what they build from it.
+## installed one, high quality first, otherwise the pack shipped beside the game. Rust reads and
+## checks the manifests (AssetAuthoringFiles.vegetation_packs); this script loads the pack's files
+## at run time, as the building packs' are: GLB through GLTFDocument, DDS through load() on the
+## absolute path, PNG through Image. Each file loads once; the callers cache what they build from it.
 extends RefCounted
 
 const GameSettings := preload("res://scripts/core/game_settings.gd")
@@ -79,26 +79,40 @@ static func _resolve() -> void:
 	if _resolved:
 		return
 	_resolved = true
-	var named := OS.get_environment(ENV_PACK)
+	_take(find(OS.get_environment(ENV_PACK), MODS_DIR,
+		shipped_dir(OS.get_executable_path(), OS.get_name() == "macOS"),
+		GameSettings.get_vegetation_quality()))
+
+## The folder of the packs shipped with the game whose executable is `executable`: `packs/` beside
+## it, or in the app bundle's Resources on macOS, where the bundle's signature covers it and a
+## quarantined app still sees it (macOS runs one from a copy without its neighbours).
+static func shipped_dir(executable: String, macos: bool) -> String:
+	var folder := executable.get_base_dir()
+	return folder.get_base_dir().path_join("Resources/packs") if macos else folder.path_join("packs")
+
+## The pack to draw, as an entry of AssetAuthoringFiles.vegetation_packs: the folder `named` when
+## it is not empty, otherwise the first readable pack of `mods` and then of `shipped`, quality
+## `wanted` before the others. With none readable, the first refused entry; empty without a pack.
+static func find(named: String, mods: String, shipped: String, wanted: String) -> Dictionary:
 	if not named.is_empty():
-		_take(AssetAuthoringFiles.vegetation_pack_at(named))
-		return
-	var packs: Array[Dictionary] = AssetAuthoringFiles.vegetation_packs(MODS_DIR)
-	var readable := packs.filter(func(entry: Dictionary) -> bool: return not entry.has("error"))
-	if readable.is_empty():
-		_refusal = "No vegetation pack: trees and the forest floor are not drawn" \
-			if packs.is_empty() else "Vegetation pack %s cannot be read: %s" \
-			% [packs[0].path.get_file(), packs[0].error]
-		return
+		return AssetAuthoringFiles.vegetation_pack_at(named)
 	var order: Array = GameSettings.VEGETATION_QUALITY_CHOICES.duplicate()
-	order.push_front(GameSettings.get_vegetation_quality())
-	for wanted in order:
-		for entry: Dictionary in readable:
-			if entry.quality == wanted:
-				_take(entry)
-				return
+	order.push_front(wanted)
+	var refused := {}
+	for folder: String in [mods, shipped]:
+		var packs: Array[Dictionary] = AssetAuthoringFiles.vegetation_packs(folder)
+		for quality_choice: String in order:
+			for entry: Dictionary in packs:
+				if not entry.has("error") and entry.quality == quality_choice:
+					return entry
+		if refused.is_empty() and not packs.is_empty():
+			refused = packs[0]
+	return refused
 
 static func _take(entry: Dictionary) -> void:
+	if entry.is_empty():
+		_refusal = "No vegetation pack: trees and the forest floor are not drawn"
+		return
 	if entry.has("error"):
 		_refusal = "Vegetation pack %s cannot be read: %s" % [entry.path, entry.error]
 		return

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Release smoke test for an unpacked export (docs/release.md). For each bundled world, on a fresh
 # profile, it starts a new game through tools/ci/smoke_driver.gd and then requires:
-#   - the driver's "SMOKE result=ok" (a real SimulationNode in the gameplay scene),
+#   - the driver's "SMOKE result=ok" (a real SimulationNode in the gameplay scene, and the
+#     vegetation pack shipped beside the executable drawn, VEG-54),
 #   - no ERROR/WARNING lines except Godot's release-template popup messages (UI-11),
 #   - first-run packs and worlds byte-identical to the export's bootstrap manifest,
 #   - no Git LFS pointer files among them,
@@ -30,6 +31,8 @@ worlds=${SMOKE_WORLDS:-"test kuopio_18432m_8m"}
 frames=${SMOKE_FRAMES:-900}
 # A driver that never quits (it failed to load) leaves the game idling in the menu until this.
 limit=${SMOKE_TIMEOUT:-300}
+# The shipped pack is under test, not one the caller's environment names.
+unset METRUM_VEGETATION_PACK
 work=$(mktemp -d)
 trap 'rm -f "$game/override.cfg"; rm -rf "$work"' EXIT
 
