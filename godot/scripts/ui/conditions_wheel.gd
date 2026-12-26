@@ -80,7 +80,7 @@ const SLICE_GAP := 0.004
 const ARC_STEPS := 24
 
 var _scene_root: Node
-# True while a menu that owns the keyboard is open, such as the pause menu.
+# True while something else owns the keyboard, such as the pause menu or drive mode.
 var _blocked: Callable
 var _category := -1
 var _hover := -1

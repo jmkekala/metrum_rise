@@ -6,6 +6,8 @@
 extends SceneTree
 
 const DriveMode := preload("res://scripts/tools/drive_mode.gd")
+const TopMenu := preload("res://scripts/ui/top_menu.gd")
+const JobPhone := preload("res://scripts/ui/job_phone.gd")
 const STEP := 1.0 / 60.0
 
 var failures := 0
@@ -259,6 +261,51 @@ func _press(mode: Node3D, button: JoyButton) -> void:
 	event.button_index = button
 	event.pressed = true
 	mode._driving_input(event)
+
+
+# Sends a key press through the whole scene, as the player's keyboard does.
+func _key(code: Key) -> void:
+	for down: bool in [true, false]:
+		var event := InputEventKey.new()
+		event.keycode = code
+		event.pressed = down
+		root.push_input(event)
+
+
+# C is the conditions wheel's on the map and the car menu's at the wheel; the hidden top menu must
+# not take the driver's keys.
+func _test_keyboard(mode: Node3D) -> void:
+	mode.stop()
+	var top := TopMenu.new()
+	top.name = "TopMenu"
+	top.scene_kind = TopMenu.SCENE_GAMEPLAY
+	root.add_child(top)
+	var wheel: Control = top._conditions_wheel
+	_key(KEY_C)
+	expect(wheel.is_open(), "C opens the conditions wheel on the map")
+	mode.start(Vector3.ZERO, 0.0)
+	mode.set_process(false)
+	expect(not wheel.is_open(), "driving off closes the conditions wheel")
+	_key(KEY_C)
+	expect(mode._menu.visible and not wheel.is_open(), "C opens the car menu while driving")
+	_key(KEY_C)
+	expect(not mode._menu.visible and not wheel.is_open(), "C closes the car menu")
+	# The made-up city has no jobs, so no phone of its own.
+	mode._taxi._phone = JobPhone.new()
+	mode._hud.add_child(mode._taxi._phone)
+	_key(KEY_TAB)
+	expect(mode._taxi.phone_open(), "Tab opens the phone")
+	_key(KEY_TAB)
+	expect(not mode._taxi.phone_open(), "Tab closes the phone")
+	mode._taxi._phone.free()
+	mode._taxi._phone = null
+	_key(KEY_F)
+	expect(mode._getting_out, "F gets out")
+	mode._getting_out = false
+	mode.stop()
+	_key(KEY_C)
+	expect(wheel.is_open(), "C opens the conditions wheel again after driving")
+	top.free()
 
 
 # Holds or releases a button in the engine's own input state.
@@ -642,6 +689,9 @@ func _run() -> void:
 	_test_bins(mode, ground)
 	expect(not DriveMode.SceneLighting.window_spill, "driving draws no window spill")
 	_test_traffic(mode, ground)
+	_test_keyboard(mode)
+	mode.start(Vector3.ZERO, 0.0)
+	mode.set_process(false)
 	mode.stop()
 	expect(ground.met.is_empty(), "a car put away is out of the traffic's way")
 	expect(not mode.is_driving() and not mode._car.visible, "stop puts the car away")

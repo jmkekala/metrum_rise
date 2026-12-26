@@ -267,7 +267,8 @@ that both the clock and the schedule are in charge. The wheel holds no state of 
 those marks: choices go to the scene root's `menu_set_time_of_day`, `menu_set_weather` and
 `menu_set_weather_automatic`, and opening it reads `menu_weather_automatic`. While open it takes
 every key and mouse event before the city, except the polled WASD camera; it does not open
-while the pause menu is open or a text field has focus. `weather_menu_test` drives it.
+while the pause menu is open, a text field has focus or the top menu is hidden, as in drive mode,
+where C is the car menu; starting a drive closes an open wheel. `weather_menu_test` drives it.
 
 ### Options
 
