@@ -53,6 +53,7 @@ pub(crate) fn road_edge(start_node: u32, end_node: u32, points: Vec<Vector3>, wi
         deleted: false,
         no_building_spawn: false,
         no_street_lights: false,
+        gravel: false,
         vehicle_frontage_access: VehicleFrontageAccess::BothSides,
         median: None,
         pocket: None,
@@ -249,11 +250,7 @@ pub(crate) fn pocket_junction_at(
     }
     graph.set_edge_pocket(
         pocket,
-        Some(RoadPocket {
-            end: EdgeEnd::End,
-            left,
-            right,
-        }),
+        RoadPocket::of(EdgeEnd::End, left, right),
     );
     finalize(&mut graph);
     graph
@@ -311,11 +308,7 @@ pub(crate) fn four_way_pocket_junction(
     add(&mut graph, center, north, 1, None);
     graph.set_edge_pocket(
         pocket,
-        Some(RoadPocket {
-            end: EdgeEnd::End,
-            left,
-            right,
-        }),
+        RoadPocket::of(EdgeEnd::End, left, right),
     );
     finalize(&mut graph);
     graph

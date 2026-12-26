@@ -1163,7 +1163,8 @@ vertices = [...]
   mitre run at the start and at the end (metres, signed, on a stretch's first and last piece), the
   flags (1 the start at the ground, 2 the end at the ground: a taper; 4 the piece's middle on the
   building's pad, which a held terrain stroke does not move, `TERRAIN-74`) and the kind (0 kerb,
-  1 flush).
+  1 flush; 2 a strip of a gravel road's surface at the lot's mouth, with flags of its own,
+  [`ROAD-148`](roads.md#gravel-roads-road-148)).
 - Store: the bay markings' per-building store (`lot_rows::LotRows`, shared with the paint): each
   building's rows, published by 512 m chunk under a revision; a snapshot plans up to 96 surface
   sides of marked buildings in parallel and republishes only chunks whose rows changed bit for

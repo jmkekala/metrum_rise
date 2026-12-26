@@ -13,7 +13,8 @@
 //! `grow_full` fills the zoned free land with buildings through growth's own execution
 //! (`PARCEL-42`: the land's capacity under today's rules, no demand asked) and `grow_scan`
 //! through growth's own scan, hour after hour (`PARCEL-86`: the mix the land gives);
-//! `{"op":"street"}` commits a street as the road tool does (`ECON-52`: free land beside a city);
+//! `{"op":"street"}` commits a street as the road tool does (`ECON-52`: free land beside a city),
+//! plain or of a built-in `type` (`ROAD-148`: gravel);
 //! `{"op":"zone"}` zones the parcel system's land by frontage lines (`PARCEL-09` round F2) and
 //! `{"op":"place_parcel"}` puts one building on an exact free parcel (`PARCEL-08` round G3);
 //! `{"op":"drag"}`, `{"op":"hover"}`, `{"op":"undo"}` and `{"op":"redo"}` drive the zoning tool
@@ -31,6 +32,8 @@ mod work_area;
 
 use super::Outcome;
 use crate::nodes::sim::core::SimCore;
+use crate::nodes::sim::road_tool::intent::type_spec;
+use crate::simulation::network::road_types::{BUILTIN_ROAD_TYPES, RoadAttributes, RoadType};
 use serde_json::{Value, json};
 
 pub(super) use parcels::land_use_name;
@@ -53,7 +56,7 @@ enum Op {
     FillParking,
     MoveIn,
     Border([f32; 2]),
-    Street(Vec<[f32; 2]>),
+    Street(Vec<[f32; 2]>, RoadAttributes),
     Run(run::RunTo),
     Walk { seconds: f32 },
     DoorWalkers { target: Target, at: Vec<f32>, leaving: walkers::Leaving },
@@ -127,6 +130,20 @@ fn known(op: &Value, keys: &[&str]) -> Outcome<()> {
     Ok(())
 }
 
+// A street op's `type`: a built-in road type of one lane each way by its id; without one the plain
+// street of a scene (1.5 m sidewalks, 50 km/h).
+fn street_attributes(ty: Option<&Value>) -> Outcome<RoadAttributes> {
+    let Some(ty) = ty else {
+        return Ok(RoadAttributes::DEFAULT);
+    };
+    (BUILTIN_ROAD_TYPES.iter())
+        .find(|builtin| ty.as_str() == Some(builtin.id))
+        .and_then(|builtin| type_spec(&RoadType::from_builtin(builtin)).ok())
+        .filter(|spec| (spec.fwd_lanes, spec.bkw_lanes) == (1, 1))
+        .map(|spec| spec.attributes)
+        .ok_or_else(|| "op street: `type` is builtin:road_2l or builtin:gravel".into())
+}
+
 fn parse(op: &Value) -> Outcome<Op> {
     if let Some(name) = op.as_str() {
         return match name.split_once(':') {
@@ -195,13 +212,14 @@ fn parse(op: &Value) -> Outcome<Op> {
             Ok(Op::Border(point))
         }
         "street" => {
-            known(op, &["points"])?;
+            known(op, &["points", "type"])?;
+            let attributes = street_attributes(op.get("type"))?;
             let points: Vec<[f32; 2]> = op
                 .get("points")
                 .and_then(|points| serde_json::from_value(points.clone()).ok())
                 .filter(|points: &Vec<[f32; 2]>| points.len() >= 2)
                 .ok_or("street expects \"points\": [[X, Z], [X, Z], ...], two or more")?;
-            Ok(Op::Street(points))
+            Ok(Op::Street(points, attributes))
         }
         "work_area" => {
             known(op, &["lot", "building", "polygon"])?;
@@ -341,11 +359,11 @@ impl Stage<'_> {
                     }
                     self.report.push(json!({"op": "border", "node": node}));
                 }
-                Op::Street(points) => {
+                Op::Street(points, attributes) => {
                     let line: Vec<_> = (points.iter())
                         .map(|p| godot::prelude::Vector2::new(p[0], p[1]))
                         .collect();
-                    crate::nodes::sim::core::street_scene::add_street(self.core, &line)
+                    crate::nodes::sim::core::street_scene::add_road(self.core, &line, attributes)
                         .map_err(|why| format!("street {points:?}: {why}"))?;
                     self.report.push(json!({"op": "street", "points": points}));
                 }

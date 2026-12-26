@@ -679,11 +679,8 @@ fn the_plan_refuses_with_its_keys_and_reads_the_graph_only() {
     );
     assert_eq!(
         edited(|edge| {
-            edge.pocket = Some(crate::simulation::network::graph::RoadPocket {
-                end: EdgeEnd::End,
-                left: false,
-                right: true,
-            });
+            edge.pocket =
+                crate::simulation::network::graph::RoadPocket::of(EdgeEnd::End, false, true);
         }),
         Some("roundabout_arm_has_pocket")
     );

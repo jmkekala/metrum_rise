@@ -1515,6 +1515,26 @@ fn built_take(points: &[glam::DVec2]) -> serde_json::Value {
         "points": format!("{:016x}", crate::debug::work::debug_hash(points))})
 }
 
+// The last row street's east block, which holds no parking lot.
+fn last_row_east_block(core: &SimCore) -> usize {
+    let z = rows()[rows().len() - 1];
+    let node_at = |x: f32| {
+        let y = core.heightmap.sample_height_world(x, z);
+        (core.region_graph)
+            .find_node_within(Vector3::new(x, y, z), 1.0)
+            .unwrap_or_else(|| panic!("a junction at ({x}, {z})"))
+    };
+    let (west, east) = (node_at(0.0), node_at(400.0));
+    let graph = &core.region_graph;
+    (graph.node_adjacency(east).iter().copied())
+        .find(|&edge| {
+            let record = graph.edge(edge);
+            let ends = [record.start_node, record.end_node].map(|n| graph.get_valid_node(n));
+            !record.deleted && ends.contains(&west) && ends.contains(&east)
+        })
+        .expect("the row street's east block")
+}
+
 // `PARCEL-65` round P65-B1, by counters in the test build (no clock): the same in-place edit
 // (the last row street's east block, which holds no parking lot, widened from 1+1 to 2+2 through
 // Road Properties, with its publication) at 0 and 2,000 background houses runs no whole attachment pass, rebuilds the
@@ -1533,22 +1553,7 @@ fn an_in_place_edit_derives_as_many_attachments_and_entrances_at_each_tier() {
         // the road tool's view taken, as the game's first frame takes it
         core.finalize_network_render_products();
         core.adopt_book_and_seal_take();
-        let z = rows()[rows().len() - 1];
-        let node_at = |core: &SimCore, x: f32| {
-            let y = core.heightmap.sample_height_world(x, z);
-            (core.region_graph)
-                .find_node_within(Vector3::new(x, y, z), 1.0)
-                .unwrap_or_else(|| panic!("a junction at ({x}, {z})"))
-        };
-        let (west, east) = (node_at(&core, 0.0), node_at(&core, 400.0));
-        let graph = &core.region_graph;
-        let row = (graph.node_adjacency(east).iter().copied())
-            .find(|&edge| {
-                let record = graph.edge(edge);
-                let ends = [record.start_node, record.end_node].map(|n| graph.get_valid_node(n));
-                !record.deleted && ends.contains(&west) && ends.contains(&east)
-            })
-            .expect("the row street's east block");
+        let row = last_row_east_block(&core);
         let before = core.allocator.work_for_test;
         let attributes = RoadAttributes::of_edge(core.region_graph.edge(row));
         assert!(
@@ -1589,6 +1594,90 @@ fn an_in_place_edit_derives_as_many_attachments_and_entrances_at_each_tier() {
                 &counts, reference,
                 "a remote background of {background} changed the edit's repair"
             ),
+        }
+    }
+}
+
+// `ROAD-148`: the same block of houses turned to gravel and back at 0 and 1,000 background houses,
+// by counters (no clock): the roadbed rebuilds as many pieces, no whole attachment pass runs, the
+// entrances derived by a list and the buildings found near the edge are as many, and the block's
+// products (its pieces' meshes, its lanes with their walkways' level, the sites along it) are
+// equal bit for bit.
+#[test]
+fn a_block_turned_to_gravel_costs_its_neighbourhood_at_each_tier() {
+    use crate::simulation::network::graph::RoadParking;
+    use crate::simulation::network::lanes::LaneSystem;
+    use crate::simulation::network::road_types::RoadAttributes;
+    use std::collections::HashSet;
+    let tiers = [0, 1_000];
+    let world = [-1.0e6, -1.0e6, 1.0e6, 1.0e6];
+    let mut reference: Vec<(serde_json::Value, Vec<String>)> = Vec::new();
+    for background in tiers {
+        let mut core = super::zoned_city_in_world(NEIGHBOURHOOD_SIDE_M, WORLD_M);
+        add_background(&mut core, background, &tiers);
+        core.finalize_network_render_products();
+        core.adopt_book_and_seal_take();
+        let row = last_row_east_block(&core);
+        let street = RoadAttributes::of_edge(core.region_graph.edge(row));
+        for (step, gravel) in [true, false].into_iter().enumerate() {
+            let newest = |core: &SimCore| {
+                let roadbed = &core.transit_network.roadbed;
+                roadbed.pieces_in_bounds(world).map(|(_, generation)| generation).max()
+            };
+            let (before, last) = (core.allocator.work_for_test, newest(&core));
+            let changed = core.set_edge_cross_section_internal(
+                row as i32,
+                1,
+                1,
+                None,
+                RoadParking::NONE,
+                street.on_gravel(gravel),
+            );
+            assert!(changed, "{:?}", core.last_road_rejection);
+            core.finalize_network_render_products();
+            core.adopt_book_and_seal_take();
+            assert_eq!(core.region_graph.edge(row).gravel, gravel);
+            let after = core.allocator.work_for_test;
+            let graph = &core.region_graph;
+            let closure = LaneSystem::incremental_rebuild_edge_closure(graph, &HashSet::from([row]));
+            let near = (core.allocator).parcel_attachment_candidates(&core.parcels, graph, &closure);
+            let roadbed = &core.transit_network.roadbed;
+            let rebuilt: Vec<_> = (roadbed.pieces_in_bounds(world))
+                .filter(|&(_, generation)| Some(generation) > last)
+                .map(|(id, _)| id)
+                .collect();
+            let counts = serde_json::json!({
+                "pieces": rebuilt.len(), "whole_entrance_rebuilds": after[0] - before[0],
+                "entrances_listed": after[1] - before[1],
+                "whole_attachment_passes": after[3] - before[3], "sites_near": near.len()});
+            let mut products: Vec<String> = rebuilt
+                .iter()
+                .filter_map(|&id| roadbed.piece_mesh(id))
+                .map(|mesh| format!("{:?} {:?}", mesh.positions(), mesh.triangles()))
+                .collect();
+            let lanes = &core.transit_network.lane_system;
+            products.extend(lanes.edge_lanes[&row].iter().map(|&id| {
+                let lane = &lanes.lanes[id];
+                format!("{:?} {:?} {:?}", lane.lane_type, lane.walk_level, lane.geometry)
+            }));
+            products.extend(near.iter().map(|&index| {
+                let site = &core.allocator.building_sites[index];
+                format!("{:?} {} {:?}", site.lot_footprint_world, site.support_height_m, site.ramps)
+            }));
+            products.sort();
+            eprintln!(
+                "ROAD_148 tier {background} gravel {gravel}: {counts}, {} products, {} buildings",
+                products.len(),
+                core.allocator.buildings.len()
+            );
+            assert_eq!(after[3], before[3], "no whole attachment pass at {background}");
+            match reference.get(step) {
+                None => reference.push((counts, products)),
+                Some((least, local)) => {
+                    assert_eq!(&counts, least, "the work grew with the background {background}");
+                    assert!(&products == local, "a remote background changed the block's products");
+                }
+            }
         }
     }
 }

@@ -3,7 +3,8 @@
 // The kerb stone (`RENDER-83`): the granite of the road kerb's faces (`road_sidewalk_face.gdshader`)
 // and of the lots' generated kerbs and stone rows (`lot_edge.gdshader`), one fragment so the two
 // never drift. The including shader's vertex() sets `world_pos` and `world_normal`. Cloud shadow,
-// rain and street lamps come with it.
+// rain and street lamps come with it. With KERB_STONE_GRAVEL defined, a piece whose `mouth.w` is 1
+// is a gravel road's surface instead (`ROAD-148`).
 uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D normal_tex : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D roughness_tex : hint_roughness_r, filter_linear_mipmap_anisotropic, repeat_enable;
@@ -38,7 +39,44 @@ vec2 vertical_face_uv(vec3 pos, vec3 normal) {
 
 #include "res://scripts/shaders/street_lamp_light.gdshaderinc"
 
+#ifdef KERB_STONE_GRAVEL
+#include "res://scripts/shaders/road_surface_finnish.gdshaderinc"
+
+// Metres in the road's axes (on a junction the world's), metres in from the gravel's outer edge
+// as fr_gravel thins it, and 1 on gravel, 0 on stone; w is one value over a triangle.
+varying vec4 mouth;
+#endif
+
 void fragment() {
+#ifdef KERB_STONE_GRAVEL
+	// Every lane of a quad takes the same branch (mouth.w), so both may take derivatives.
+	if (mouth.w > 0.5) {
+		// What road_asphalt.gdshader draws beside it: the same call at the same world point. No
+		// wheel track reaches the walking room, so the lanes' place is left out.
+		vec3 gravel;
+		float gravel_roughness;
+		float height_m;
+		vec2 micro_slope;
+		float water;
+		fr_surface_painted(detail_texture, world_pos.xz, mouth.xy, false, 3.5, 0.0, 3.5, 0.0, 0.5,
+			0.0, true, length(fwidth(mouth.xy)), vec4(0.0, 0.0, 0.0, mouth.z),
+			gravel, gravel_roughness, height_m, micro_slope, water);
+		vec3 relief = fr_relief_normal(mouth.xy, height_m, micro_slope, water);
+		// The tangent frame along mouth.xy, as road_asphalt.gdshader takes it along the road.
+		vec3 across_x = cross(dFdy(VERTEX), NORMAL);
+		vec3 across_y = cross(NORMAL, dFdx(VERTEX));
+		vec2 step_x = dFdx(mouth.xy);
+		vec2 step_y = dFdy(mouth.xy);
+		vec3 t = across_x * step_x.x + across_y * step_y.x;
+		vec3 b = across_x * step_x.y + across_y * step_y.y;
+		float frame_scale = inversesqrt(max(max(dot(t, t), dot(b, b)), 1e-20));
+		TANGENT = t * frame_scale;
+		BINORMAL = b * frame_scale;
+		ALBEDO = gravel;
+		NORMAL_MAP = relief * 0.5 + 0.5;
+		ROUGHNESS = gravel_roughness;
+	} else {
+#endif
 	vec3 face_normal = normalize(world_normal);
 	float horizontal_mask = smoothstep(0.45, 0.80, abs(face_normal.y));
 	vec2 top_uv = world_pos.xz * uv_scale;
@@ -58,6 +96,9 @@ void fragment() {
 	ALBEDO = albedo;
 	NORMAL_MAP = normal;
 	ROUGHNESS = roughness;
+#ifdef KERB_STONE_GRAVEL
+	}
+#endif
 	METALLIC = 0.0;
 	standard_light_cloud_sun = standard_light_cloud(VERTEX, INV_VIEW_MATRIX);
 	EMISSION += ALBEDO * (1.0 - METALLIC) * street_lamp_surface(VERTEX, NORMAL, TANGENT, BINORMAL,

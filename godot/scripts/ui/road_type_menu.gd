@@ -54,7 +54,7 @@ var _builder: Button
 
 func _init() -> void:
 	add_theme_constant_override("separation", 10)
-	_grid.columns = 5
+	_grid.columns = 6
 	_grid.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_grid.add_theme_constant_override("h_separation", 6)
 	_grid.add_theme_constant_override("v_separation", 6)
@@ -150,9 +150,13 @@ func pick(id: String) -> void:
 		custom_menu.get_popup().id_pressed.emit(custom_ids.find(id) + 1)
 
 ## The row's tiles in order, for number keys: built-in types, "New custom road", custom roads.
+## The Roads palette's ten digits were all taken when the Gravel Road came (`ROAD-148`), so its
+## tile has none and every other tile keeps its digit.
 func number_tiles() -> Array[Button]:
 	var tiles: Array[Button] = []
-	tiles.assign(_buttons.values())
+	for id: String in _buttons:
+		if not bool(_types[id].get("gravel", false)):
+			tiles.append(_buttons[id])
 	tiles.append(_builder)
 	tiles.append(custom_menu)
 	return tiles
@@ -188,14 +192,15 @@ func _on_custom_item(item_id: int) -> void:
 	type_picked.emit(id, _is_walkway(_types[id]))
 
 ## Cross-section attributes for Road Properties. A walkway carries its own width and no sidewalk.
+## The last is Rust's surface code: 1 gravel (`ROAD-148`), 0 paved.
 static func tool_attributes(type: Dictionary, speeds: Dictionary) -> Array:
 	var zoning := bool(type.get("zoning", true))
 	var lights := bool(type.get("street_lights", true))
 	if _is_walkway(type):
 		return [int(speeds.get("default_kmh", 50)), 0, zoning, lights, PackedFloat32Array(),
-			PackedFloat32Array([type["footpath_width_m"]])]
+			PackedFloat32Array([type["footpath_width_m"]]), 0]
 	return [int(type.get("speed_kmh", 0)), int(type.get("sidewalks", SIDEWALKS_BOTH)), zoning, lights,
-		sidewalk_width_pair(type)]
+		sidewalk_width_pair(type), PackedFloat32Array(), int(bool(type.get("gravel", false)))]
 
 ## Widths including the kerb, in the Rust bridge's left/right order.
 static func sidewalk_width_pair(section: Dictionary) -> PackedFloat32Array:

@@ -36,10 +36,14 @@ fn street(angle_deg: f32) -> (SimCore, Vec<usize>, Vector2) {
         .flat_map(|side| [(side, 0.5 - LOT_T), (side, 0.5 + LOT_T)])
         .map(|(side, t)| place_yard_at(&mut core, 0, side, t, &asset).expect("a house"))
         .collect();
-    publish_yards(&mut core);
+    settle(&mut core);
+    (core, houses, dir)
+}
+
+fn settle(core: &mut SimCore) {
+    publish_yards(core);
     core.rebuild_building_entrances_internal();
     core.prepare_site_queries();
-    (core, houses, dir)
 }
 
 // How far the street's roadbed reaches from its centreline, at its middle: the first 1 cm step
@@ -60,15 +64,26 @@ fn road_edge_m(core: &SimCore, dir: Vector2) -> f32 {
 
 // The street, its pads and its lots meet level on flat ground, as `TERRAIN-77`'s bar reads: the
 // street's profile is the ground less the kerb step; its carriageway reads there and its sidewalk
-// top at the ground, along the street; each pad stands at the ground; every surface sample of
+// top at the ground, along the street (`seat_m`: the kerb step, or 0 on a gravel road, whose
+// carriageway lies at the ground too, `ROAD-148`); each pad stands at the ground; every surface sample of
 // each lot (a 0.125 m grid) lies within 1 cm of the ground from 0.5 m behind the road edge, and
 // nearer the edge it is never above the edge. Returns the deepest sag in that band.
 fn assert_level(core: &mut SimCore, houses: &[usize], dir: Vector2, stage: &str) -> f32 {
+    assert_seated(core, houses, dir, CURB_STEP_HEIGHT_M, stage)
+}
+
+fn assert_seated(
+    core: &mut SimCore,
+    houses: &[usize],
+    dir: Vector2,
+    seat_m: f32,
+    stage: &str,
+) -> f32 {
     core.prepare_site_queries();
     let edge = core.region_graph.edge(0);
     for p in edge.geometry.iter().chain(&edge.physical_geometry) {
         assert!(
-            (p.y + CURB_STEP_HEIGHT_M).abs() < 1e-4,
+            (p.y + seat_m).abs() < 1e-4,
             "{stage}: the street's profile at {p:?}"
         );
     }
@@ -79,7 +94,7 @@ fn assert_level(core: &mut SimCore, houses: &[usize], dir: Vector2, stage: &str)
         let along = dir * step as f32;
         let carriageway = surface(core, along);
         assert!(
-            (carriageway + CURB_STEP_HEIGHT_M).abs() < LEVEL_M,
+            (carriageway + seat_m).abs() < LEVEL_M,
             "{stage}: carriageway at {along:?} reads {carriageway}"
         );
         for n in [normal, -normal] {
@@ -150,6 +165,34 @@ fn a_new_flat_street_off_the_lattice_meets_its_yards_level() {
     let (mut core, houses, dir) = street(5.2);
     let sag = assert_level(&mut core, &houses, dir, "off the lattice");
     assert!(sag <= 0.005, "sag {sag} at the road edge");
+}
+
+// `ROAD-148`: a new gravel road on flat ground lies on it, carriageway and walking room alike, and
+// meets its four houses' pads, drives and lawns by the street's bars, on the lattice and off it.
+#[test]
+fn a_new_flat_gravel_road_meets_its_yards_level() {
+    use crate::simulation::network::road_types::{BUILTIN_ROAD_TYPES, RoadType};
+    let gravel = (BUILTIN_ROAD_TYPES.iter())
+        .find(|ty| ty.gravel)
+        .map(|ty| crate::nodes::sim::road_tool::intent::type_spec(&RoadType::from_builtin(ty)))
+        .expect("the gravel road")
+        .expect("usable")
+        .attributes;
+    for (angle_deg, most_m) in [(0.0, LEVEL_M), (5.2, 0.005)] {
+        let dir = Vector2::from_angle(f32::to_radians(angle_deg));
+        let ends = [-dir * road_edit_order::ARM_M, dir * road_edit_order::ARM_M];
+        let mut core = super::ramps::road_on(|_| {}, &ends, gravel);
+        assert!(core.region_graph.edge(0).gravel);
+        let asset = register_lawn_yard(&mut core);
+        let houses: Vec<usize> = [1.0, -1.0]
+            .into_iter()
+            .flat_map(|side| [(side, 0.5 - LOT_T), (side, 0.5 + LOT_T)])
+            .map(|(side, t)| place_yard_at(&mut core, 0, side, t, &asset).expect("a house"))
+            .collect();
+        settle(&mut core);
+        let sag = assert_seated(&mut core, &houses, dir, 0.0, "gravel");
+        assert!(sag <= most_m, "sag {sag} at the road edge, {angle_deg} degrees");
+    }
 }
 
 // Bar 3: a held Flatten with "Roads follow" pressed on a house's front walk on that street takes

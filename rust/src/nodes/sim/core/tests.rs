@@ -19,6 +19,8 @@ pub(in crate::nodes::sim::core) mod parking;
 mod road_edit_order;
 mod road_families;
 mod road_grade_separation;
+mod road_gravel;
+mod road_gravel_level;
 mod road_mesh_seams;
 mod road_crosswalks;
 mod road_in_place;
@@ -61,7 +63,7 @@ use crate::simulation::economy::demand::{
 use crate::simulation::grid::noise::NoiseSystem;
 use crate::simulation::grid::pollution::PollutionSystem;
 use crate::simulation::network::lanes::{Lane, LaneType};
-use crate::simulation::network::roadbed::CURB_STEP_HEIGHT_M;
+use crate::simulation::network::roadbed::{CURB_STEP_HEIGHT_M, Level};
 use crate::simulation::network::types::{
     EdgeClass, NodeType, TransitFlags, TransitType, VehicleFrontageAccess,
 };
@@ -1011,6 +1013,7 @@ fn add_test_border_road(core: &mut SimCore) {
         deleted: false,
         no_building_spawn: false,
         no_street_lights: false,
+        gravel: false,
         vehicle_frontage_access: VehicleFrontageAccess::BothSides,
         median: None,
         parking: crate::simulation::network::graph::RoadParking::NONE,
@@ -1353,6 +1356,7 @@ fn test_road_edge(start_node: u32, end_node: u32, geometry: Vec<Vector3>) -> Edg
         deleted: false,
         no_building_spawn: false,
         no_street_lights: false,
+        gravel: false,
         vehicle_frontage_access: VehicleFrontageAccess::BothSides,
         median: None,
         parking: crate::simulation::network::graph::RoadParking::NONE,
@@ -3059,6 +3063,7 @@ fn pedestrian_lane_surface_height_matches_lane_semantics() {
         edge_id: 7,
         lane_idx: 100,
         lane_type: LaneType::Foot,
+        walk_level: Level::Raised,
         ..Lane::default()
     };
     assert_eq!(

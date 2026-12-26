@@ -22,8 +22,11 @@ pub const CURB_STEP_HEIGHT_M: f32 = 0.12;
 /// kerb line (the tops of kerb, sidewalk and shoulder) lies at the ground and the street, the
 /// pads, drives and lawns beside it meet level on flat ground; a walkway's (no car lane) is
 /// zero, as its footpath lies on the ground and meets a sidewalk at the kerb line already.
-pub(crate) fn ground_seat_m(walkway: bool) -> f32 {
-    if walkway { 0.0 } else { CURB_STEP_HEIGHT_M }
+///
+/// `level`: the road has no kerb step, a walkway or a gravel road ([`Edge::lies_level`],
+/// `ROAD-148`).
+pub(crate) fn ground_seat_m(level: bool) -> f32 {
+    if level { 0.0 } else { CURB_STEP_HEIGHT_M }
 }
 
 /// The widest roadbed half width a road can have (`ROAD-118` round JS4a): four lanes, a parking
@@ -129,7 +132,8 @@ impl std::fmt::Debug for RoadProfile {
 impl RoadProfile {
     /// The profile of an edge at its full carriageway width: on a car road a curb and sidewalk on
     /// each side with a sidewalk ([`Edge::sidewalks`], `ROAD-107`) and the shoulder on each side
-    /// without one.
+    /// without one. On a gravel road ([`Edge::lies_level`], `ROAD-148`) the same bands stand at
+    /// the carriageway's level.
     pub fn for_edge(edge: &Edge) -> Self {
         let mut profile = Self {
             bands: [ProfileBand {
@@ -193,17 +197,24 @@ impl RoadProfile {
             left_curb_m - left_sidewalk_width,
             right_curb_m + right_sidewalk_width,
         );
+        let side_level = edge.roadside_level();
         if left_sidewalk_width > 0.0 {
-            push(BandKind::Sidewalk, left_sidewalk_m, left_curb_m, Level::Raised);
+            push(BandKind::Sidewalk, left_sidewalk_m, left_curb_m, side_level);
         }
-        push(BandKind::CurbOrShoulder, left_curb_m, left_m, Level::Raised);
+        push(BandKind::CurbOrShoulder, left_curb_m, left_m, side_level);
         push(BandKind::Carriageway, left_m, 0.0, Level::Ground);
         push(BandKind::Carriageway, 0.0, right_m, Level::Ground);
-        push(BandKind::CurbOrShoulder, right_m, right_curb_m, Level::Raised);
+        push(BandKind::CurbOrShoulder, right_m, right_curb_m, side_level);
         if right_sidewalk_width > 0.0 {
-            push(BandKind::Sidewalk, right_curb_m, right_sidewalk_m, Level::Raised);
+            push(BandKind::Sidewalk, right_curb_m, right_sidewalk_m, side_level);
         }
         profile
+    }
+
+    /// Whether every band stands on the base surface: a gravel road's section (`ROAD-148`) or a
+    /// walkway's. `O(B)`.
+    pub(super) fn is_level(&self) -> bool {
+        self.bands().iter().all(|band| band.level == Level::Ground)
     }
 
     /// The body profile of a divided span (`ROAD-80`) whose raised median is `median_m` wide

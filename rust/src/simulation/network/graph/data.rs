@@ -111,6 +111,11 @@ pub struct Edge {
     /// When `true` the road has no street lights (`ROAD-59`): set by a road type with street
     /// lights off (`ROAD-101`). Visual only: no simulation system reads it.
     pub no_street_lights: bool,
+    /// When `true` the road is gravel (`ROAD-148`): a plain road ([`Edge::validate_gravel`])
+    /// without paint or a posted limit, at a fifth of a paved road's cost weight, its walking
+    /// room at the carriageway's level ([`Edge::lies_level`]). Edits, meshes, costs and the
+    /// build of the walking lanes read it; routing, parcels and the tick never do.
+    pub gravel: bool,
     /// Controls whether buildings along this edge may directly use only same-side lanes or both carriageways for car access.
     pub vehicle_frontage_access: VehicleFrontageAccess,
     /// The median between the two lane groups, if any (`ROAD-80`).

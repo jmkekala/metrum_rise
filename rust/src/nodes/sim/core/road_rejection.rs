@@ -163,6 +163,7 @@ impl RoadRejection {
             footpath_width_m: attempt.attributes.footpath_width_m,
             zoning: attempt.attributes.zoning,
             street_lights: attempt.attributes.street_lights,
+            gravel: attempt.attributes.gravel,
             pocket_left: attempt.pockets.left,
             pocket_right: attempt.pockets.right,
             pocket_body_m: attempt.pockets.body_m,
@@ -201,6 +202,7 @@ struct AttemptRecord<'a> {
     footpath_width_m: f32,
     zoning: bool,
     street_lights: bool,
+    gravel: bool,
     // The road type's turn pockets (`ROAD-128`), as `RoadTypePockets`: which roles the stroke's
     // new approaches ask for and the body length.
     pocket_left: bool,
@@ -558,7 +560,7 @@ mod tests {
             profile: RoadProfile::Tunnel,
             median: None,
             parking: crate::simulation::network::graph::RoadParking::NONE,
-            attributes: RoadAttributes::from_tool(100, 1, false, false).unwrap(),
+            attributes: RoadAttributes::from_tool(100, 1, false, false).unwrap().on_gravel(true),
             pockets: RoadTypePockets::default(),
         };
         let (why, replay) = rejection.lines(7, RejectedBy::Commit, attempt, 42);
@@ -585,6 +587,7 @@ mod tests {
         assert_eq!(record["sidewalks"], 1, "the side code, left only");
         assert_eq!(record["zoning"], false);
         assert_eq!(record["street_lights"], false);
+        assert_eq!(record["gravel"], true);
         // Every coordinate parses back to the submitted f32.
         let parsed: Vec<Vec<f64>> = serde_json::from_value(record["points"].clone()).unwrap();
         for (point, row) in points.iter().zip(&parsed) {

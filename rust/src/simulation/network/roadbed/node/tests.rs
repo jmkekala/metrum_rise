@@ -419,6 +419,12 @@ fn check_strips(name: &str, piece: &NodePiece) {
             ((low[0], low[1]), false)
         };
         let bands = top_edges.get(&key(pair.0, pair.1));
+        // The face that closes a raised corner at a gravel arm's level mouth (`ROAD-148`) stands
+        // on the mouth row: the gravel it meets is the span's.
+        let row_edge = [pair.0, pair.1].map(|vertex| bits(position(vertex)));
+        if !wants_raised && on_level_mouth(piece, row_edge) {
+            continue;
+        }
         assert!(
             bands.is_some_and(|bands| bands
                 .iter()
@@ -441,7 +447,17 @@ fn check_strips(name: &str, piece: &NodePiece) {
     }
 }
 
-// Every edge of `piece` borders two triangles except its outer-chain and mouth edges, every open
+// Whether both `points` lie on one level road mouth's row (`ROAD-148`).
+fn on_level_mouth(piece: &NodePiece, points: [PointBits; 2]) -> bool {
+    piece.mouths().iter().any(|(_, mouth)| {
+        let row: BTreeSet<_> = mouth.vertices.iter().map(|&p| bits(p)).collect();
+        mouth.profile.is_level() && points.iter().all(|point| row.contains(point))
+    })
+}
+
+// Every edge of `piece` borders two triangles except its outer-chain and mouth edges and the outer
+// end of a raised corner's face at a gravel arm's mouth (`ROAD-148`: upright from the row's corner,
+// where the corner's chain and its skirt end), every open
 // mouth edge is an open mouth edge of the span there bitwise, and curb faces look at the lower
 // band.
 fn check_watertight(name: &str, roadbed: &RoadbedSystem, piece: &NodePiece) {
@@ -460,7 +476,10 @@ fn check_watertight(name: &str, roadbed: &RoadbedSystem, piece: &NodePiece) {
         match count {
             2 => assert!(!chains.contains(&(a, b)), "{name}: shared chain edge"),
             1 => assert!(
-                at_mouth || chains.contains(&(a, b)),
+                at_mouth
+                    || chains.contains(&(a, b))
+                    || ((a[0], a[2]) == (b[0], b[2])
+                        && (on_level_mouth(piece, [a; 2]) || on_level_mouth(piece, [b; 2]))),
                 "{name} node {}: open edge {a:?} {b:?}",
                 piece.node()
             ),
@@ -711,6 +730,7 @@ fn an_edit_rebuilds_only_its_closure() {
 
 mod families;
 mod footpaths;
+mod gravel;
 mod probe;
 mod rings;
 
@@ -890,11 +910,7 @@ fn an_empty_joint_is_a_straight_joint_of_one_road() {
             graph.nodes[1].node_type = NodeType::LaneTransition
         }),
         ("pocket", &|graph| {
-            graph.edge_mut(1).pocket = Some(RoadPocket {
-                end: EdgeEnd::End,
-                left: true,
-                right: false,
-            })
+            graph.edge_mut(1).pocket = RoadPocket::of(EdgeEnd::End, true, false)
         }),
         ("ring", &|graph| {
             graph.edge_mut(1).roundabout = Some(RoundaboutRing {

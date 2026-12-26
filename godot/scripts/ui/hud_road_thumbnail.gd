@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-## Top-down road tile art, using the builder's glyphs and Rust's per-part widths, with corner
+## Top-down road tile art, using the builder's glyphs and Rust's per-part widths (a gravel road is
+## one surface under its lanes' arrows, `ROAD-148`), with corner
 ## badges for what the lanes alone do not show at tile size: a parking sign top-left for kerbside
 ## parking (`PARK-05`) and a turn arrow per side top-right for turn pockets (`ROAD-128`). Geometry
 ## is prepared once per type refresh; painting is O(parts), independent of world population.
@@ -15,6 +16,7 @@ var _total := 0.0
 # The type's turn pockets: left, right.
 var _pockets := [false, false]
 var _parking := false
+var _gravel := false
 
 ## Uses a get_road_types entry, including the widths shared with check_road_layout.
 func setup(type: Dictionary) -> void:
@@ -35,6 +37,7 @@ func setup(type: Dictionary) -> void:
 	var pockets: Dictionary = type.get("pockets", {})
 	_pockets = [bool(pockets.get("left", false)), bool(pockets.get("right", false))]
 	_parking = int(type.get("parking", 0)) & 3 != 0
+	_gravel = bool(type.get("gravel", false))
 
 ## Draws each surface and directional glyph inside the supplied square.
 func paint(canvas: CanvasItem, rect: Rect2) -> void:
@@ -43,15 +46,21 @@ func paint(canvas: CanvasItem, rect: Rect2) -> void:
 	# Cap pixels/metre so the footpath does not look as wide as a four-lane road.
 	var px_per_m := minf(rect.size.x / _total, 7.0)
 	var x := rect.get_center().x - _total * px_per_m * 0.5
+	if _gravel:
+		Glyph.draw_gravel_road(canvas, Rect2(x, rect.position.y, _total * px_per_m, rect.size.y))
 	for index in _parts.size():
 		var band := Rect2(x, rect.position.y, _widths[index] * px_per_m, rect.size.y)
-		Glyph.draw_surface(canvas, band, _parts[index])
 		var kind := String(_parts[index].get("kind", ""))
+		if not _gravel:
+			Glyph.draw_surface(canvas, band, _parts[index])
 		if kind in ["car_lane", "sidewalk", "footpath", "parking"]:
 			var side := minf(band.size.x - 2.0, 20.0)
 			if side > 2.0:
 				var box := Rect2(band.get_center() - Vector2.ONE * side * 0.5, Vector2.ONE * side)
-				Glyph.draw_glyph(canvas, box, _parts[index])
+				if not _gravel:
+					Glyph.draw_glyph(canvas, box, _parts[index])
+				elif kind == "car_lane":
+					Glyph.draw_arrow(canvas, box.grow(-side * 0.18), bool(_parts[index].get("forward", true)))
 		x = band.end.x
 	var side := roundf(rect.size.x * 0.26)
 	if _parking:

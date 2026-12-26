@@ -10,7 +10,7 @@
 //! violation is logged on the `traffic` debug channel, and nothing repairs the curve.
 
 use super::super::graph::{Edge, RegionGraph};
-use super::super::roadbed::{ArmKey, Corner, EdgeEnd, MouthFrame, RoadVec2};
+use super::super::roadbed::{ArmKey, Corner, EdgeEnd, Level, MouthFrame, RoadVec2};
 use super::geometry::build_cum_dist;
 use super::lane_use::DefaultLaneUse;
 use super::rebuild::vehicle_lane_offset;
@@ -257,6 +257,7 @@ pub(crate) fn build_vehicle_connections_at_node(
                 node_id,
                 solid_zone_m: 0.0,
                 ring_entry: None,
+                walk_level: Level::Ground,
             });
             node_lanes.entry(node_id).or_default().push(conn_id);
             lanes[in_lane_id].next_lanes.push(conn_id);

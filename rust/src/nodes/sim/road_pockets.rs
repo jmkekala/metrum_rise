@@ -61,9 +61,9 @@ pub(crate) struct JunctionPocketArm {
     pub(crate) bearing_deg: f32,
     /// The pocket query's view of this end ([`PocketEndView::of`]).
     pub(crate) view: PocketEndView,
-    /// The road's cross-section without its pocket, its speed (km/h) and street lights: what
-    /// the window names the road by.
-    pub(crate) base: (RoadCrossSection, u16, bool),
+    /// The road's cross-section without its pocket, its speed (km/h), street lights and whether
+    /// it is gravel: what the window names the road by.
+    pub(crate) base: (RoadCrossSection, u16, bool, bool),
 }
 
 /// A locally tried edit, restored after checking and ready for application.
@@ -379,9 +379,9 @@ pub(crate) fn bearing_out(road: &[Vector3]) -> f32 {
     east.atan2(north).to_degrees().rem_euclid(360.0)
 }
 
-// The cross-section, speed (km/h) and street lights `edge` names its road by: a pocket edge's
-// without its pocket lanes and with the median they narrowed. `O(1)`.
-fn base_section(edge: &Edge) -> (RoadCrossSection, u16, bool) {
+// The cross-section, speed (km/h), street lights and gravel `edge` names its road by: a pocket
+// edge's without its pocket lanes and with the median they narrowed. `O(1)`.
+fn base_section(edge: &Edge) -> (RoadCrossSection, u16, bool, bool) {
     let section = RoadCrossSection {
         fwd_lanes: edge.fwd_lanes - edge.pocket_lanes(true),
         bkw_lanes: edge.bkw_lanes - edge.pocket_lanes(false),
@@ -392,6 +392,7 @@ fn base_section(edge: &Edge) -> (RoadCrossSection, u16, bool) {
         section,
         RoadAttributes::speed_kmh_of(edge.speed_limit),
         !edge.no_street_lights,
+        edge.gravel,
     )
 }
 

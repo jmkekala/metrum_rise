@@ -21,7 +21,9 @@
 //! - one strip per band beyond the carriageway edge, per sector (pairs of boundary samples) and
 //!   per arm side (the two boundaries' offset curves from the sector to the mouth, zipped by
 //!   station)
-//! - curb faces along every boundary between bands of different levels, except across mouths
+//! - curb faces along every boundary between bands of different levels, except across mouths,
+//!   and across the walking room at a gravel arm's mouth where the corner beside it is raised
+//!   (`ROAD-148`): the pavement ends there and the gravel begins
 //! - one outer chain per sector, from one arm's mouth corner back along its outermost boundary,
 //!   across the sector and out to the next arm's mouth corner, so the road lies on its left
 //! - at a lane transition that carries a raised median through (`ROAD-95`), the core cut along
@@ -617,18 +619,23 @@ impl MeshBuilder<'_> {
     }
 
     // The mouth section's own vertex at a layout offset and level on arm `arm` (input order). An
-    // attached arm's single band stands at sidewalk height whatever its profile level. Layout
+    // attached arm's single band stands at its ring's level whatever its profile level. Layout
     // offsets at a mouth are the profile's own band edges (`ArmBand::outer_m`, exact), so a
-    // missing slot is a construction defect, never re-derived.
+    // missing slot is a construction defect, never re-derived. A raised corner's run ends on a
+    // gravel arm's level mouth (`ROAD-148`) a kerb step above the section's vertex.
     fn mouth_vertex(&mut self, arm: usize, offset_m: f64, level: Level) -> Result<u32, NodeError> {
         let mouth = &self.mouths[arm].1;
         let key = self.arms.key(arm);
         let lateral = (lateral_sign(key.end) * offset_m) as f32;
         let attached = self.arms.is_attached(arm);
+        let above_level = level == Level::Raised && !attached && mouth.profile.is_level();
         let slot = row_slots(&mouth.profile)
-            .position(|slot| slot.0 == lateral && (attached || slot.1 == level))
+            .position(|slot| slot.0 == lateral && (attached || above_level || slot.1 == level))
             .ok_or(NodeError::MouthVertex { arm: key })?;
-        let point = mouth.vertices[slot];
+        let mut point = mouth.vertices[slot];
+        if above_level {
+            point.y = f64::from(point.y as f32 + level.offset_m());
+        }
         Ok(self.vertex_at(point))
     }
 
@@ -794,6 +801,24 @@ pub(super) fn build_node_piece(
                 let start = lines.len();
                 layout.side_run(input, (arm, side), (boundary, j), lines);
                 runs.push(start..lines.len());
+            }
+            // Pavement ends, gravel begins: a raised corner's walking room closes at a level
+            // mouth with a face looking out along the gravel arm (`ROAD-148`). Walking away from
+            // the node, out lies right of a left side's bands taken outward.
+            let outer = boundaries[boundaries.len() - 1].inner.level;
+            if outer == Level::Raised && plan.mouths[layout.arms[arm].input_index].1.profile.is_level()
+            {
+                let mut previous = None;
+                for run in &runs {
+                    let mouth = lines[run.end - 1];
+                    let pair = (
+                        builder.line_vertex(mouth, Level::Ground)?,
+                        builder.line_vertex(mouth, Level::Raised)?,
+                    );
+                    if let Some(previous) = previous.replace(pair) {
+                        builder.curb(previous, pair, side == Side::Right);
+                    }
+                }
             }
             for (j, boundary) in boundaries.iter().enumerate() {
                 let run = &lines[runs[j].clone()];

@@ -1374,7 +1374,9 @@ pub(super) fn place_road_signs(
                     ring_entries.push((edge_id, sections, s, direction));
                 }
             }
+            // A gravel road's limit is not posted (`ROAD-148`).
             if priority == 1
+                && !edge.gravel
                 && lengths[&edge_id] >= 40.0
                 && let Some(kind) = speed_kind(edge.speed_limit)
             {

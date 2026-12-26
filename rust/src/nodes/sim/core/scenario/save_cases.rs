@@ -606,7 +606,7 @@ pub(in crate::nodes::sim::core) fn assert_same_network(live: &SimCore, loaded: &
         }
         let record = |e: &crate::simulation::network::graph::Edge| {
             format!(
-                "{} {} {:?} {} {:?} {} {} {} {} {} {} {} {} {:?} {:?} {} {} {:?} {:?} {:?} {:?} {:?} {:?}",
+                "{} {} {:?} {} {:?} {} {} {} {} {} {} {} {} {:?} {:?} {} {} {} {:?} {:?} {:?} {:?} {:?} {:?}",
                 e.start_node,
                 e.end_node,
                 e.primary_type,
@@ -624,6 +624,7 @@ pub(in crate::nodes::sim::core) fn assert_same_network(live: &SimCore, loaded: &
                 e.physical_geometry,
                 e.no_building_spawn,
                 e.no_street_lights,
+                e.gravel,
                 e.vehicle_frontage_access,
                 e.median,
                 e.parking,

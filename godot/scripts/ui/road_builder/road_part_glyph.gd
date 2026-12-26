@@ -21,6 +21,7 @@ const SIDEWALK := Color(0.58, 0.56, 0.52)
 const GRASS_FILL := Color(0.29, 0.47, 0.22)
 const PAVING_FILL := Color(0.63, 0.59, 0.52)
 const SHOULDER_FILL := Color(0.42, 0.40, 0.36)
+const GRAVEL_FILL := Color(0.55, 0.51, 0.45)
 const MARKING := Color(0.92, 0.92, 0.88)
 const KERB := Color(0.78, 0.77, 0.74)
 const INK := Color(0.95, 0.95, 0.95)
@@ -96,7 +97,7 @@ static func draw_glyph(canvas: CanvasItem, rect: Rect2, part: Dictionary) -> voi
 			_pedestrian(canvas, box)
 		"car_lane":
 			canvas.draw_rect(box, ASPHALT)
-			_arrow(canvas, box.grow(-side * 0.18), bool(part.get("forward", true)))
+			draw_arrow(canvas, box.grow(-side * 0.18), bool(part.get("forward", true)))
 		"median", "shoulder":
 			draw_surface(canvas, box, part)
 		"parking":
@@ -131,9 +132,18 @@ static func _grass(canvas: CanvasItem, rect: Rect2) -> void:
 		y += step
 		row += 1
 
+## Fills `rect`, a whole gravel road's width (`ROAD-148`), as one surface: no kerb, no line.
+static func draw_gravel_road(canvas: CanvasItem, rect: Rect2) -> void:
+	canvas.draw_rect(rect, GRAVEL_FILL)
+	_stones(canvas, rect, GRAVEL_FILL.darkened(0.22))
+
 # Gravel dots between two edge lines, one each side of the band.
 static func _gravel(canvas: CanvasItem, rect: Rect2) -> void:
-	var stone := SHOULDER_FILL.lightened(0.25)
+	_stones(canvas, rect, SHOULDER_FILL.lightened(0.25))
+	canvas.draw_line(rect.position, Vector2(rect.position.x, rect.end.y), MARKING, 1.5)
+	canvas.draw_line(Vector2(rect.end.x, rect.position.y), rect.end, MARKING, 1.5)
+
+static func _stones(canvas: CanvasItem, rect: Rect2, stone: Color) -> void:
 	var step := 5.0
 	var y := rect.position.y + 3.0
 	var row := 0
@@ -144,8 +154,6 @@ static func _gravel(canvas: CanvasItem, rect: Rect2) -> void:
 			x += step
 		y += step
 		row += 1
-	canvas.draw_line(rect.position, Vector2(rect.position.x, rect.end.y), MARKING, 1.5)
-	canvas.draw_line(Vector2(rect.end.x, rect.position.y), rect.end, MARKING, 1.5)
 
 static func _paving(canvas: CanvasItem, rect: Rect2) -> void:
 	var joint := PAVING_FILL.darkened(0.25)
@@ -161,8 +169,8 @@ static func _paving(canvas: CanvasItem, rect: Rect2) -> void:
 		y += step
 		row += 1
 
-# An arrow along the lane: up when it runs the way the road is drawn, down when against.
-static func _arrow(canvas: CanvasItem, box: Rect2, forward: bool) -> void:
+## An arrow along the lane: up when it runs the way the road is drawn, down when against.
+static func draw_arrow(canvas: CanvasItem, box: Rect2, forward: bool) -> void:
 	var tip := Vector2(box.get_center().x, box.position.y if forward else box.end.y)
 	var tail := Vector2(box.get_center().x, box.end.y if forward else box.position.y)
 	var head := box.size.y * 0.42 * (1.0 if forward else -1.0)

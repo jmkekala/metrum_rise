@@ -29,6 +29,7 @@ fn steep_edge_costs_length_over_speed() {
         deleted: false,
         no_building_spawn: false,
         no_street_lights: false,
+        gravel: false,
         vehicle_frontage_access:
             crate::simulation::network::types::VehicleFrontageAccess::BothSides,
         median: None,
@@ -88,6 +89,7 @@ fn test_pathing_takes_short_steep_road() {
         deleted: false,
         no_building_spawn: false,
         no_street_lights: false,
+        gravel: false,
         vehicle_frontage_access:
             crate::simulation::network::types::VehicleFrontageAccess::BothSides,
         median: None,
@@ -123,6 +125,7 @@ fn test_pathing_takes_short_steep_road() {
         deleted: false,
         no_building_spawn: false,
         no_street_lights: false,
+        gravel: false,
         vehicle_frontage_access:
             crate::simulation::network::types::VehicleFrontageAccess::BothSides,
         median: None,
@@ -163,6 +166,7 @@ fn test_pathing_takes_short_steep_road() {
         deleted: false,
         no_building_spawn: false,
         no_street_lights: false,
+        gravel: false,
         vehicle_frontage_access:
             crate::simulation::network::types::VehicleFrontageAccess::BothSides,
         median: None,
@@ -214,6 +218,7 @@ fn test_bidirectional_walkway_pathing() {
         deleted: false,
         no_building_spawn: false,
         no_street_lights: false,
+        gravel: false,
         vehicle_frontage_access:
             crate::simulation::network::types::VehicleFrontageAccess::BothSides,
         median: None,
@@ -271,6 +276,7 @@ fn test_car_uturn_allowed() {
         deleted: false,
         no_building_spawn: false,
         no_street_lights: false,
+        gravel: false,
         vehicle_frontage_access:
             crate::simulation::network::types::VehicleFrontageAccess::BothSides,
         median: None,
@@ -333,6 +339,7 @@ fn test_border_spur_routes_to_connected_residential_branch() {
             deleted: false,
             no_building_spawn: false,
             no_street_lights: false,
+            gravel: false,
             vehicle_frontage_access:
                 crate::simulation::network::types::VehicleFrontageAccess::BothSides,
             median: None,
@@ -404,6 +411,7 @@ fn test_car_avoids_walkway_shortcut() {
         deleted: false,
         no_building_spawn: false,
         no_street_lights: false,
+        gravel: false,
         vehicle_frontage_access:
             crate::simulation::network::types::VehicleFrontageAccess::BothSides,
         median: None,
@@ -432,6 +440,7 @@ fn test_car_avoids_walkway_shortcut() {
         deleted: false,
         no_building_spawn: false,
         no_street_lights: false,
+        gravel: false,
         vehicle_frontage_access:
             crate::simulation::network::types::VehicleFrontageAccess::BothSides,
         median: None,
@@ -462,6 +471,7 @@ fn test_car_avoids_walkway_shortcut() {
         deleted: false,
         no_building_spawn: false,
         no_street_lights: false,
+        gravel: false,
         vehicle_frontage_access:
             crate::simulation::network::types::VehicleFrontageAccess::BothSides,
         median: None,
@@ -544,6 +554,7 @@ fn build_loop_with_restriction() -> (RegionGraph, u32, u32, u32, u32, u32, usize
             deleted: false,
             no_building_spawn: false,
             no_street_lights: false,
+            gravel: false,
             vehicle_frontage_access:
                 crate::simulation::network::types::VehicleFrontageAccess::BothSides,
             median: None,
@@ -672,6 +683,7 @@ fn walkers_are_priced_at_walking_pace_and_take_the_shorter_footpath() {
             deleted: false,
             no_building_spawn: false,
             no_street_lights: false,
+            gravel: false,
             vehicle_frontage_access:
                 crate::simulation::network::types::VehicleFrontageAccess::BothSides,
             median: None,

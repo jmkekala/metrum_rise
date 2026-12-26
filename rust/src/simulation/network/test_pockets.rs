@@ -50,11 +50,7 @@ fn road(fwd: u8, bkw: u8, pocket: Option<RoadPocket>) -> Edge {
 }
 
 fn right_at(end: EdgeEnd) -> Option<RoadPocket> {
-    Some(RoadPocket {
-        end,
-        left: false,
-        right: true,
-    })
+    RoadPocket::of(end, false, true)
 }
 
 fn layout_of(graph: &RegionGraph, node: u32) -> JunctionLayout {
@@ -192,11 +188,7 @@ type OffsetCase = (u8, u8, Option<RoadPocket>, &'static [(i8, f32)]);
 // kerb pocket (D15) is the mirror.
 #[test]
 fn pocket_lanes_leave_the_through_lanes_in_place() {
-    let left_at_end = Some(RoadPocket {
-        end: EdgeEnd::End,
-        left: true,
-        right: false,
-    });
+    let left_at_end = RoadPocket::of(EdgeEnd::End, true, false);
     let cases: [OffsetCase; 4] = [
         (
             1,
@@ -247,18 +239,9 @@ fn pocket_validation_refuses_what_no_pocket_edit_builds() {
     let mut edge = road(1, 1, right_at(EdgeEnd::End));
     assert_eq!(edge.validate_pocket(), Ok(()));
     // An inner (left) kerb pocket on an undivided two-way road (round R5c1).
-    edge.set_pocket(Some(RoadPocket {
-        end: EdgeEnd::End,
-        left: true,
-        right: false,
-    }));
+    edge.set_pocket(RoadPocket::of(EdgeEnd::End, true, false));
     assert_eq!(edge.validate_pocket(), Ok(()));
-    edge.pocket = Some(RoadPocket {
-        end: EdgeEnd::End,
-        left: false,
-        right: false,
-    });
-    assert_eq!(edge.validate_pocket(), Err("invalid_pocket_dimensions"));
+    assert_eq!(RoadPocket::of(EdgeEnd::End, false, false), None);
     // Every lane of the direction a pocket lane: no through lane.
     let mut edge = road(1, 1, right_at(EdgeEnd::End));
     edge.fwd_lanes = 1;
@@ -581,11 +564,7 @@ fn divided_road(fwd: u8, bkw: u8, median_m: f32, pocket: Option<RoadPocket>) -> 
 }
 
 fn left_at(end: EdgeEnd) -> Option<RoadPocket> {
-    Some(RoadPocket {
-        end,
-        left: true,
-        right: false,
-    })
+    RoadPocket::of(end, true, false)
 }
 
 // D3: a left pocket on a divided road takes a lane of the raised median and keeps the footprint,
@@ -834,7 +813,7 @@ fn a_left_pocket_on_an_undivided_road_widens_its_oncoming_side() {
     ];
     let line = [Vector3::ZERO, Vector3::new(100.0, 0.0, 0.0)];
     for (lanes, left, right, shift, expected, offsets) in cases {
-        let at = |end| Some(RoadPocket { end, left, right });
+        let at = |end| RoadPocket::of(end, left, right);
         let base = road(lanes, lanes, None);
         let edge = road(lanes, lanes, at(EdgeEnd::End));
         let name = format!("{lanes}+{lanes} left {left} right {right}");
@@ -957,7 +936,7 @@ fn a_left_pocket_on_an_undivided_road_forks_and_shifts_the_oncoming_lanes() {
     for (mut graph, entering, leaving, masks) in cases {
         assert!(graph.is_lane_transition(TRANSITION));
         let layout = layout_of(&graph, TRANSITION);
-        let right = graph.edge(POCKET_EDGE).pocket.unwrap().right;
+        let right = graph.edge(POCKET_EDGE).pocket.unwrap().right();
         let tapered = layout
             .sectors
             .iter()
@@ -1036,13 +1015,7 @@ fn a_left_pocket_on_an_undivided_road_forks_and_shifts_the_oncoming_lanes() {
 // `Edge::carriageway_segment` moves a segment by the kerb shift along the lanes' normal.
 #[test]
 fn the_frontage_half_width_is_each_sides_carriageway_edge() {
-    let both = |end| {
-        Some(RoadPocket {
-            end,
-            left: true,
-            right: true,
-        })
-    };
+    let both = |end| RoadPocket::of(end, true, true);
     let mut cases = vec![
         ("2+2 plain", road(2, 2, None)),
         ("1+0 plain", road(1, 0, None)),

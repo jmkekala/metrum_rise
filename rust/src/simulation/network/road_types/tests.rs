@@ -258,6 +258,7 @@ fn the_builtins_build_todays_roads_menu() {
         ("4-Lane Road", 2, 2, 3.0),
         ("One-Way 1L", 1, 0, 2.0),
         ("One-Way 2L", 2, 0, 2.5),
+        ("Gravel Road", 1, 1, 2.0),
     ];
     assert_eq!(BUILTIN_ROAD_TYPES.len(), expected.len());
     for (builtin, (name, fwd_lanes, bkw_lanes, sidewalk_m)) in
@@ -280,9 +281,16 @@ fn the_builtins_build_todays_roads_menu() {
             }
         );
         assert_eq!(ty.usable(), Some(section));
-        // Every built-in draws today's edge: 50 km/h (none for the walkway), sidewalks, zoning.
-        assert_eq!(ty.speed_kmh, if fwd_lanes > 0 { 50 } else { 0 });
+        // Every paved built-in draws today's edge: 50 km/h (none for the walkway), sidewalks,
+        // zoning. The gravel road is slower and unlit (`ROAD-148`).
+        assert_eq!(ty.gravel, name == "Gravel Road");
+        assert_eq!(ty.street_lights, !ty.gravel);
         assert!(ty.zoning);
+        if ty.gravel {
+            assert_eq!(ty.speed_kmh, 40);
+            continue;
+        }
+        assert_eq!(ty.speed_kmh, if fwd_lanes > 0 { 50 } else { 0 });
         if fwd_lanes > 0 {
             let attributes = RoadAttributes::new(ty.speed_kmh, section.sidewalks, ty.zoning);
             assert_eq!(attributes, RoadAttributes::DEFAULT);
@@ -297,17 +305,22 @@ fn the_builtins_build_todays_roads_menu() {
         .iter()
         .map(RoadType::from_builtin)
         .collect();
-    let id_of = |section, speed| type_of(&types, section, speed, true).map(|ty| ty.id.as_str());
+    let id_of =
+        |section, speed| type_of(&types, section, speed, true, false).map(|ty| ty.id.as_str());
     assert_eq!(id_of(RoadCrossSection::WALKWAY, 50), Some("builtin:walkway"));
     let two_lane = BUILTIN_ROAD_TYPES[1].cross_section;
     assert_eq!(id_of(two_lane, 50), Some("builtin:road_2l"));
     assert_eq!(id_of(check_layout(&[S, B, F, S]).unwrap(), 50), None);
     // Sidewalks, speed and street lights are part of the match.
     assert_eq!(id_of(two_lane, 60), None);
-    assert!(type_of(&types, two_lane, 50, false).is_none());
+    assert!(type_of(&types, two_lane, 50, false, false).is_none());
+    // So is the surface: the gravel road's section, speed and lights on asphalt match nothing.
+    let gravel = type_of(&types, two_lane, 40, false, true).map(|ty| ty.id.as_str());
+    assert_eq!(gravel, Some("builtin:gravel"));
+    assert!(type_of(&types, two_lane, 40, false, false).is_none());
     assert_eq!(id_of(check_layout(&[B, F]).unwrap(), 50), None);
     let divided = check_layout(&[S, B, grass(3.0), F, S]).unwrap();
-    assert!(type_of(&types, divided, 50, true).is_none());
+    assert!(type_of(&types, divided, 50, true, false).is_none());
 }
 
 #[test]

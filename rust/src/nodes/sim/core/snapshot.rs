@@ -27,9 +27,9 @@ use crate::simulation::economy::households::HouseholdBuildingUndo;
 use crate::simulation::economy::logistics::ShipmentBuildingUndo;
 use crate::simulation::extraction::ExtractorSite;
 use crate::simulation::network::graph::RegionGraphUndoDelta;
-use crate::simulation::network::lanes::{Lane, LaneType};
+use crate::simulation::network::lanes::Lane;
 use crate::simulation::network::render::NetworkMeshData;
-use crate::simulation::network::roadbed::{CURB_STEP_HEIGHT_M, SurfaceChunkKey};
+use crate::simulation::network::roadbed::SurfaceChunkKey;
 use crate::simulation::vegetation::edits::{CellEdit, VegetationCell};
 use godot::prelude::{Vector2, Vector3};
 
@@ -536,15 +536,10 @@ fn push_transform(buffer: &mut Vec<f32>, basis: [Vector3; 3], origin: Vector3) {
     buffer.extend_from_slice(&transform_floats(basis, origin));
 }
 
+// Where a walker on `lane` stands at the lane height `lane_y`: on the lane's walkway
+// (`Lane::walk_level`). `O(1)`, no graph read.
 pub(super) fn pedestrian_lane_surface_height(lane: &Lane, lane_y: f32) -> f32 {
-    if lane.lane_type == LaneType::Foot
-        && lane.edge_id != usize::MAX
-        && lane.lane_idx.unsigned_abs() == 100
-    {
-        lane_y + CURB_STEP_HEIGHT_M
-    } else {
-        lane_y
-    }
+    lane_y + lane.walk_level.offset_m()
 }
 
 /// Full water runtime snapshot for undo history.

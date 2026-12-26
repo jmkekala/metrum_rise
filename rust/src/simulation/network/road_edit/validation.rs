@@ -23,7 +23,9 @@ use crate::simulation::network::topology::{JointDissolve, StubRemoval};
 use crate::config;
 use crate::simulation::buildings::allocator::BuildingAllocator;
 use crate::simulation::core::config::WorldConfig;
-use crate::simulation::network::graph::{Edge, RegionGraph, RoadMedian, RoadParking};
+use crate::simulation::network::graph::{
+    Edge, RegionGraph, RoadMedian, RoadParking, SidewalkSides,
+};
 use crate::simulation::network::road_types::RoadAttributes;
 use crate::simulation::network::roadbed::{
     ArmKey, EdgeEnd, LayoutError, NodeError, NodeRole, arm_edge_needed_m, check_node, node_role,
@@ -446,11 +448,12 @@ fn profile_validation(
     }
     // The stroke's median takes the in-place edit's rule (`ROAD-80`, `ROAD-92`): a car road
     // with both directions. Kerbside parking needs a car road and its side's sidewalk
-    // (`PARK-05`).
-    let allowed_types = if fwd_lanes > 0 || bkw_lanes > 0 {
-        TransitFlags::CAR
+    // (`PARK-05`). A gravel road is plain, and a walkway, without sidewalks, is none (`ROAD-148`).
+    let attributes = prepared_input.attributes;
+    let (allowed_types, sidewalks) = if fwd_lanes > 0 || bkw_lanes > 0 {
+        (TransitFlags::CAR, attributes.sidewalks)
     } else {
-        TransitFlags::FOOT
+        (TransitFlags::FOOT, SidewalkSides::NONE)
     };
     if let Err(reason) =
         Edge::validate_median(allowed_types, fwd_lanes, bkw_lanes, prepared_input.median)
@@ -460,7 +463,15 @@ fn profile_validation(
                     fwd_lanes,
                     bkw_lanes,
                     prepared_input.parking,
-                    prepared_input.attributes.sidewalks,
+                    sidewalks,
+                )
+            })
+            .and_then(|()| {
+                Edge::validate_gravel_section(
+                    attributes.gravel,
+                    prepared_input.median,
+                    prepared_input.parking,
+                    sidewalks,
                 )
             })
     {
@@ -509,7 +520,8 @@ fn profile_validation(
             .map(|point| point.y - terrain_height_m(terrain, point.x, point.z))
             .fold(f32::INFINITY, f32::min);
         // The ramp may reach down to the ground a road on it takes: a car road's carriageway
-        // lies a kerb step below it (`TERRAIN-77`), where the ramp's grounded end joins one.
+        // lies a kerb step below it (`TERRAIN-77`), where the ramp's grounded end joins one. A
+        // gravel road's deck is paved and may join a paved road's end (`ROAD-148`).
         validation.required_clearance_m =
             -roadbed::ground_seat_m(fwd_lanes == 0 && bkw_lanes == 0);
         if validation.clearance_m
@@ -1138,9 +1150,13 @@ impl Joins {
                     frontages,
                     (&drawn.points, end, far),
                     (node, road, reach_m),
-                    // Only car roads touch: the corner stands where such a road on the ground
-                    // lays its carriageway, a kerb step below it (`TERRAIN-77`).
-                    |x, z| terrain_height_m(terrain, x, z) - roadbed::ground_seat_m(false),
+                    // Only car roads touch: the corner stands where such roads on the ground
+                    // lay their carriageway, a kerb step below it (`TERRAIN-77`) unless both
+                    // are gravel (`ROAD-148`).
+                    |x, z| {
+                        let level = drawn.attributes.gravel && graph.edge(road).lies_level();
+                        terrain_height_m(terrain, x, z) - roadbed::ground_seat_m(level)
+                    },
                 )
             });
             match (corner, node) {

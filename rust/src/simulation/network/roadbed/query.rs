@@ -901,6 +901,27 @@ impl RoadbedSystem {
         }
     }
 
+    /// The outer-chain segments of piece `id` whose XZ bounds touch `bounds_xz`, the road on
+    /// their left, each with its ends' metres along the edge (a span's; no meaning on a node
+    /// piece). `O(V)` for the piece's chain vertices.
+    pub(crate) fn for_each_piece_seam(
+        &self,
+        id: PieceId,
+        bounds_xz: [f64; 4],
+        mut visit: impl FnMut([RoadVec3; 2], [f32; 2]),
+    ) {
+        let mesh = self.pieces[&id].mesh();
+        for chain in mesh.outer_chains() {
+            for pair in chain.vertices().windows(2) {
+                let [a, b] = [pair[0], pair[1]].map(|v| mesh.positions()[v as usize]);
+                let segment = [a.x.min(b.x), a.z.min(b.z), a.x.max(b.x), a.z.max(b.z)];
+                if bounds_intersect(segment, bounds_xz) {
+                    visit([a, b], [pair[0], pair[1]].map(|v| mesh.road_space()[v as usize][0]));
+                }
+            }
+        }
+    }
+
     /// The local-query form of [`Self::for_each_grounded_seam_in_bounds_where`], reusing the
     /// indexed meshes directly so it performs no owner-map lookup or allocation once warm.
     pub(crate) fn for_each_grounded_seam_in_bounds_where_indexed(

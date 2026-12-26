@@ -303,6 +303,10 @@ impl<L: RoadLandSource> RoadEditSite<'_, L> {
             {
                 return Err(refusal("zebra_walkway"));
             }
+            // No new zebra on gravel (`ROAD-148`); an existing crossing is removed above.
+            if record.gravel {
+                return Err(refusal("zebra_gravel"));
+            }
             if record.sidewalk_sides() != SidewalkSides::BOTH {
                 return Err(refusal("zebra_sidewalks"));
             }

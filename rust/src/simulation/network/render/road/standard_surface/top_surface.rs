@@ -13,17 +13,25 @@
 //! abutment faces, emitted with the span's own surfaces so that every layer's owner runs follow
 //! piece order (`ROAD-97`: emitted after every piece, they broke the order a spliced publication
 //! merges in); a bridge's fascias go with its concrete (`bridge.rs`).
+//!
+//! A gravel road on the ground (`ROAD-148`, `Edge::lies_level`) and a junction where only such
+//! roads meet are one surface: carriageway, curb and sidewalk all go to the road layer in the
+//! road's coordinates, with [`gravel_surface`]'s metres in the vertex slot zebra paint uses
+//! elsewhere. At a junction with a paved arm the node piece stays asphalt and paving.
 
 use super::super::{
-    MeshLayer, NetworkMeshData, NetworkMeshOwner, curb_color, footpath_color, push_triangle,
+    MeshLayer, NetworkMeshData, NetworkMeshOwner, curb_color, footpath_color,
+    gravel_junction_color, push_gravel_triangle, push_triangle,
     push_triangle_preserving_winding_with_exact_normal, render_point, road_color,
     road_space_color, sidewalk_color,
 };
 use super::coverage::CompiledSurfaceCoverage;
 use super::geometry::{emit_abutment_faces, emit_chain_strips, emit_lining, triangle_is_too_small};
-use crate::simulation::network::graph::{MedianStyle, RegionGraph, RoadMedian};
-use crate::simulation::network::roadbed::{BandKind, PieceMesh, RoadbedSystem, StripKind};
-use godot::prelude::{Color, Vector2};
+use crate::simulation::network::graph::{Edge, MedianStyle, RegionGraph, RoadMedian};
+use crate::simulation::network::roadbed::{
+    BandKind, CURB_BAND_WIDTH_M, PieceMesh, RoadbedSystem, StripKind,
+};
+use godot::prelude::{Color, Vector2, Vector4};
 
 // Bands other than carriageway and curb draw on the sidewalk layer.
 const NON_ROAD_KINDS: [BandKind; 6] = [
@@ -34,6 +42,17 @@ const NON_ROAD_KINDS: [BandKind; 6] = [
     BandKind::CycleTrack,
     BandKind::TramReservation,
 ];
+
+// The bands of a gravel road, drawn as one surface.
+const GRAVEL_KINDS: [BandKind; 3] = [
+    BandKind::Carriageway,
+    BandKind::CurbOrShoulder,
+    BandKind::Sidewalk,
+];
+
+// Added to the metres to a span's end where no junction piece starts there, so nothing the shader
+// fades towards a junction fades where one gravel edge continues in the next.
+const NO_JUNCTION_M: f32 = 1000.0;
 
 fn is_grass(median: RoadMedian) -> bool {
     median.style == MedianStyle::KerbedGrass
@@ -62,6 +81,12 @@ pub(in crate::simulation::network::render::road) fn emit_piece_surfaces(
         mesh.set_owner(NetworkMeshOwner::Edge(edge_idx));
         let edge = graph.edge(edge_idx);
         let piece = span.mesh();
+        if edge.lies_level() {
+            emit_gravel_span(mesh, graph, roadbed, edge, piece);
+            emit_skirts(mesh, piece);
+            emit_abutment_faces(mesh, piece, curb_color());
+            continue;
+        }
         emit_band(
             mesh,
             piece,
@@ -107,6 +132,20 @@ pub(in crate::simulation::network::render::road) fn emit_piece_surfaces(
         };
         mesh.set_owner(NetworkMeshOwner::Node(node));
         let piece = piece.mesh();
+        if let Some(side_m) = graph.level_side_m(node) {
+            emit_gravel_node(mesh, piece, side_m);
+            // A walkway's ribbon keeps its own surface.
+            emit_band(
+                mesh,
+                piece,
+                BandKind::Footpath,
+                MeshLayer::Sidewalk,
+                Uvs::World,
+                footpath_color(None),
+            );
+            emit_skirts(mesh, piece);
+            continue;
+        }
         emit_band(
             mesh,
             piece,
@@ -149,6 +188,85 @@ pub(in crate::simulation::network::render::road) fn emit_piece_surfaces(
         );
         emit_skirts(mesh, piece);
         emit_lining(mesh, piece);
+    }
+}
+
+// `CUSTOM0` of a gravel vertex: metres along the road to the junctions at its start and at its
+// end, zero (no zebra paint), and metres in from the surface's outer edge, counted over the walking
+// room alone, so it is linear over every band. The shader fades the wheel tracks by the first two
+// and thins the gravel by the last.
+fn gravel_surface(to_start_m: f32, to_end_m: f32, inset_m: f32) -> Vector4 {
+    Vector4::new(to_start_m, to_end_m, 0.0, inset_m)
+}
+
+fn emit_gravel_span(
+    mesh: &mut NetworkMeshData,
+    graph: &RegionGraph,
+    roadbed: &RoadbedSystem,
+    edge: &Edge,
+    piece: &PieceMesh,
+) {
+    let road_space = piece.road_space();
+    // The first and last row's stations; a span's rows run from its start to its end.
+    let (Some(&[start_m, _]), Some(&[end_m, _])) = (road_space.first(), road_space.last()) else {
+        return;
+    };
+    let clear_m = |node: u32| {
+        let junction = roadbed.node_piece(graph.get_valid_node(node)).is_some();
+        if junction { 0.0 } else { NO_JUNCTION_M }
+    };
+    let (before_m, after_m) = (clear_m(edge.start_node), clear_m(edge.end_node));
+    let half_m = edge.width * 0.5;
+    let color = road_space_color(edge);
+    for kind in GRAVEL_KINDS {
+        emit_gravel_band(mesh, piece, kind, color, |vertex| {
+            let [s_m, lateral_m] = road_space[vertex];
+            let side_m = edge.sidewalk_widths.on_lateral(lateral_m > 0.0);
+            let outside_m = (lateral_m.abs() - half_m).max(0.0);
+            (
+                Vector2::new(s_m, lateral_m),
+                gravel_surface(s_m - start_m + before_m, end_m - s_m + after_m, side_m - outside_m),
+            )
+        });
+    }
+}
+
+// A junction where only gravel meets: world coordinates, as junction asphalt has, and the metres in
+// from the outer edge by band. Allocates one float a vertex, at the edit that builds the piece.
+fn emit_gravel_node(mesh: &mut NetworkMeshData, piece: &PieceMesh, side_m: f32) {
+    let mut inset_m = vec![side_m - CURB_BAND_WIDTH_M; piece.positions().len()];
+    for chain in piece.outer_chains() {
+        for &vertex in chain.vertices() {
+            inset_m[vertex as usize] = 0.0;
+        }
+    }
+    for triangle in piece.band_triangles(BandKind::Carriageway) {
+        for &vertex in triangle {
+            inset_m[vertex as usize] = side_m;
+        }
+    }
+    for kind in GRAVEL_KINDS {
+        emit_gravel_band(mesh, piece, kind, gravel_junction_color(), |vertex| {
+            let point = piece.positions()[vertex];
+            (
+                Vector2::new(point.x as f32, point.z as f32),
+                gravel_surface(0.0, 0.0, inset_m[vertex]),
+            )
+        });
+    }
+}
+
+fn emit_gravel_band(
+    mesh: &mut NetworkMeshData,
+    piece: &PieceMesh,
+    kind: BandKind,
+    color: Color,
+    vertex: impl Fn(usize) -> (Vector2, Vector4),
+) {
+    for triangle in piece.band_triangles(kind) {
+        let positions = triangle.map(|vertex| piece.positions()[vertex as usize]);
+        let [a, b, c] = triangle.map(|index| vertex(index as usize));
+        push_gravel_triangle(mesh, positions, [a.0, b.0, c.0], color, [a.1, b.1, c.1]);
     }
 }
 
@@ -318,6 +436,59 @@ mod tests {
             "{clipped} clipped triangles in {} chunks",
             chunks.len()
         );
+    }
+
+    // `ROAD-148`: a gravel T is one surface on the road layer, seen by the shader as gravel by its
+    // red channel, with the metres to the junction and to the outer edge in the paint's slot and
+    // no paint mark. With one paved arm the junction is asphalt again and only the gravel spans
+    // carry the flag.
+    #[test]
+    fn gravel_draws_as_one_surface_and_a_mixed_junction_stays_asphalt() {
+        use crate::simulation::network::roadbed::fixtures::{finalize, t_junction};
+        for (paved_arms, sloped) in [(0, false), (0, true), (1, false)] {
+            let mut graph = t_junction(sloped);
+            for edge in paved_arms..graph.edge_count() {
+                graph.edge_mut(edge).gravel = true;
+            }
+            finalize(&mut graph);
+            let mut roadbed = RoadbedSystem::new(64.0);
+            roadbed.compile_dirty(&graph);
+            assert!(roadbed.failed_nodes().is_empty());
+            let terrain = TerrainSystem::with_chunking(256, 256, 1.0, 8, 0.0);
+            let mesh = RoadRenderer.generate_mesh_data_with_surface(&graph, &terrain, &roadbed);
+            let all_gravel = paved_arms == 0;
+            assert_eq!(mesh.sidewalk_vertices.is_empty(), all_gravel);
+            assert_eq!(mesh.curb_vertices.is_empty(), all_gravel);
+            assert_eq!(mesh.raised_step_vertices.is_empty(), all_gravel);
+            let (mut junction, mut outer, mut inner, mut mouth) = (0, 0, 0, 0);
+            for (index, ((color, uv), slot)) in (mesh.road_colors.iter().zip(&mesh.road_uvs))
+                .zip(&mesh.road_crossings)
+                .enumerate()
+            {
+                let gravel = (color.r * 255.0).round() as u8 & super::super::super::GRAVEL_BIT != 0;
+                if !gravel {
+                    assert!(!all_gravel);
+                    continue;
+                }
+                assert_eq!(slot.z, 0.0, "no paint mark");
+                assert!((0.0..=1.5).contains(&slot.w), "{slot:?}");
+                if color.a == 0.0 {
+                    // The T at the origin; the arms' far ends are node pieces of one arm.
+                    let p = mesh.road_vertices[index];
+                    junction += usize::from(p.x.hypot(p.z) < 30.0);
+                    continue;
+                }
+                // 1.5 m of walking room beside 3.5 m of lane.
+                let expected = 1.5 - (uv.y.abs() - 3.5).max(0.0);
+                assert!((slot.w - expected).abs() < 1.0e-3, "{uv} {slot:?}");
+                assert!(slot.x >= 0.0 && slot.y >= 0.0);
+                outer += usize::from(slot.w < 1.0e-3);
+                inner += usize::from(slot.w == 1.5);
+                mouth += usize::from(slot.x.min(slot.y) == 0.0);
+            }
+            assert_eq!(junction > 0, all_gravel);
+            assert!(outer > 0 && inner > 0 && mouth > 0, "{outer} {inner} {mouth}");
+        }
     }
 
     #[test]

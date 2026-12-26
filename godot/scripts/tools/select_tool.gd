@@ -501,7 +501,8 @@ func set_selected_edge_class(class_int: int) -> void:
 ## Rust's verdict on giving every selected road `fwd` + `bkw` lanes, the median `median_style`
 ## of `median_width` metres (`ROAD-80`), kerbside `parking` (`PARK-05`: bit 0 left, bit 1 right)
 ## and a road type's `speed_kmh`, `sidewalks` (Rust's side code in each road's own forward
-## direction, `ROAD-107`), `zoning` and `street_lights` (`ROAD-101`) in place: the first refusal
+## direction, `ROAD-107`), `zoning`, `street_lights` (`ROAD-101`) and `gravel` (`ROAD-148`: 1 gravel,
+## 0 paved, -1 as each road is) in place: the first refusal
 ## (`invalid_reason`, `detail`), else `is_valid` with the selection's totals of Rust's
 ## `buildings_removed` and `cost_delta`, and `demolition_permanent` when any road's is, and the
 ## built parcels the widenings take (`demolish_parcels`,
@@ -509,12 +510,12 @@ func set_selected_edge_class(class_int: int) -> void:
 ## stands, as Apply commits them one by one.
 func preview_selected_edge_cross_section(fwd: int, bkw: int, median_style: int, median_width: float, parking: int,
 		speed_kmh: int, sidewalks: int, zoning: bool, street_lights: bool,
-		sidewalk_widths := PackedFloat32Array(), footpath_width := PackedFloat32Array()) -> Dictionary:
+		sidewalk_widths := PackedFloat32Array(), footpath_width := PackedFloat32Array(), gravel := -1) -> Dictionary:
 	var total := {"is_valid": true, "buildings_removed": 0, "cost_delta": 0.0, "demolition_permanent": false,
 		"demolish_parcels": PackedVector3Array(), "demolish_parcel_lines": PackedVector3Array()}
 	for idx in selected_edges:
 		var verdict: Dictionary = simulation_node.preview_edge_cross_section(idx, fwd, bkw, median_style, median_width,
-			parking, speed_kmh, sidewalks, zoning, street_lights, sidewalk_widths, footpath_width)
+			parking, speed_kmh, sidewalks, zoning, street_lights, sidewalk_widths, footpath_width, gravel)
 		if not bool(verdict.get("is_valid", false)):
 			show_demolition({})
 			return verdict
@@ -542,11 +543,11 @@ func show_demolition(verdict: Dictionary) -> void:
 ## publish their chunks at once; zoning off refreshes the no-build overlay, as the checkbox does.
 func set_selected_edge_cross_section(fwd: int, bkw: int, median_style: int, median_width: float, parking: int,
 		speed_kmh: int, sidewalks: int, zoning: bool, street_lights: bool,
-		sidewalk_widths := PackedFloat32Array(), footpath_width := PackedFloat32Array()) -> int:
+		sidewalk_widths := PackedFloat32Array(), footpath_width := PackedFloat32Array(), gravel := -1) -> int:
 	var refused := 0
 	for idx in selected_edges:
 		if not simulation_node.set_edge_cross_section(idx, fwd, bkw, median_style, median_width, parking, speed_kmh,
-				sidewalks, zoning, street_lights, sidewalk_widths, footpath_width):
+				sidewalks, zoning, street_lights, sidewalk_widths, footpath_width, gravel):
 			refused += 1
 	show_demolition({})
 	_rebuild_highlight()

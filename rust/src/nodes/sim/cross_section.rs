@@ -2,7 +2,7 @@
 
 //! In-place cross-section edits of an existing road (`ROAD-80`): its lane counts, median and
 //! kerbside parking (`PARK-05`), and its road type's attributes (`ROAD-101`: sidewalks, speed,
-//! zoning), changed on the
+//! zoning, gravel), changed on the
 //! crosswalk toggle's transaction shape (`ROAD-74`). The check is the commit's: the edit is
 //! applied to the graph, its two nodes are laid out again, their closure is compiled into a
 //! scratch roadbed (plotted land, the zoned land it takes, steepened profiles) and the graph is
@@ -208,6 +208,14 @@ impl SimCore {
         }
         current
             .validate_cross_section(fwd, bkw, median, parking, attributes.sidewalks)
+            .and_then(|()| {
+                Edge::validate_gravel_section(
+                    attributes.gravel,
+                    median,
+                    parking,
+                    attributes.sidewalks,
+                )
+            })
             .map_err(|reason| {
                 RoadRejection::new(
                     reason,
@@ -359,6 +367,7 @@ impl SimCore {
             section,
             RoadAttributes::speed_kmh_of(attributes.speed_ms),
             current.class,
+            attributes.gravel,
         );
         let cost_delta = ((weight - current.cost_weight())
             * BUILD_COST_PER_M

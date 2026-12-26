@@ -179,11 +179,11 @@ impl<'a> DraftGround<'a> {
 /// previous one read, so the passes end; a stroke that reads no carriageway takes one pass, a
 /// join or crossing usually two. The commit, the preview and the editor's checks all plan here.
 /// The prepared stroke carries `median` (`ROAD-80`), `parking` (`PARK-05`) and the road type's
-/// `attributes` (`ROAD-101`), which preparation does not read. `frontages` answers the stub
-/// guard (`ROAD-118` round JS3); a plan that joins the stroke's ends to the roads they touch or
-/// to nodes (rounds JS4a, JS5a) returns the stroke it builds, the drawn one with its lead-ins
-/// ([`built_stroke`]), as the prepared one, so its cost, water and land checks read the road it
-/// builds.
+/// `attributes` (`ROAD-101`), of which preparation reads the surface (`ROAD-148`). `frontages`
+/// answers the stub guard (`ROAD-118` round JS3); a plan that joins the stroke's ends to the
+/// roads they touch or to nodes (rounds JS4a, JS5a) returns the stroke it builds, the drawn one
+/// with its lead-ins ([`built_stroke`]), as the prepared one, so its cost, water and land checks
+/// read the road it builds.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn plan_road_edit(
     raw_points: &[Vector3],
@@ -209,7 +209,10 @@ pub(crate) fn plan_road_edit(
             graph,
             roadbed,
             snap_to_existing_roads,
-            (profile, fwd_lanes == 0 && bkw_lanes == 0),
+            (
+                profile,
+                (fwd_lanes == 0 && bkw_lanes == 0) || attributes.gravel,
+            ),
             &excluded,
         );
         prepared.median = median;

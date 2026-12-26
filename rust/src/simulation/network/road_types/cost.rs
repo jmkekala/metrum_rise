@@ -14,6 +14,7 @@
 //!   parking   = 0.2 per side with a parking lane (`PARK-05`, D3): 0.4 both, 0.2 one, 0 none
 //!   structure = standard 1, bridge 3, tunnel 5
 //!   walkway   = structure x 0.25
+//!   gravel    = 0.2 x the paved road's weight (`ROAD-148`)
 //! ```
 //!
 //! Stroke previews and commits, in-place type changes, the road builder's display and the
@@ -29,6 +30,8 @@ use crate::simulation::network::types::EdgeClass;
 pub const BUILD_COST_PER_M: f64 = 15.0;
 /// Upkeep per metre and day of a weight-1.0 road.
 pub const UPKEEP_PER_M_DAY: f64 = 0.1;
+/// What a gravel road (`ROAD-148`) weighs of the same road paved.
+pub const GRAVEL_WEIGHT_FACTOR: f64 = 0.2;
 
 // Each car lane's weight at 50 km/h.
 const LANE_WEIGHT: f64 = 0.4;
@@ -70,9 +73,14 @@ fn median_weight(median: RoadMedian) -> f64 {
     }
 }
 
-/// The per-metre weight of a road of `section` at `speed_kmh` (ignored for a walkway) and of
-/// `class`, by the rule in the module docs.
-pub fn road_weight(section: RoadCrossSection, speed_kmh: u16, class: EdgeClass) -> f64 {
+/// The per-metre weight of a road of `section` at `speed_kmh` (ignored for a walkway), of `class`
+/// and paved or `gravel` (no walkway is gravel), by the rule in the module docs.
+pub fn road_weight(
+    section: RoadCrossSection,
+    speed_kmh: u16,
+    class: EdgeClass,
+    gravel: bool,
+) -> f64 {
     let structure = structure_factor(class);
     if section.is_walkway() {
         return structure * WALKWAY_WEIGHT;
@@ -86,7 +94,8 @@ pub fn road_weight(section: RoadCrossSection, speed_kmh: u16, class: EdgeClass) 
     let sidewalks = SIDEWALK_WEIGHT * f64::from(section.sidewalks.count());
     // Zero without a parking lane, so such a road's weight stays bit for bit what it was.
     let parking = PARKING_WEIGHT * f64::from(section.parking.count());
-    structure * (lanes + median + sidewalks + parking)
+    let paved = structure * (lanes + median + sidewalks + parking);
+    if gravel { paved * GRAVEL_WEIGHT_FACTOR } else { paved }
 }
 
 /// The weight of a stroke of `fwd` + `bkw` lanes, `median`, `parking` and `attributes`, as its
@@ -115,6 +124,7 @@ pub fn stroke_weight(
         section,
         RoadAttributes::speed_kmh_of(attributes.speed_ms),
         class,
+        attributes.gravel,
     )
 }
 
@@ -130,12 +140,13 @@ pub fn upkeep_per_m_day(weight: f64) -> f64 {
 
 impl Edge {
     /// This road's per-metre cost weight ([`road_weight`]) from its own lanes, median, parking
-    /// lanes, sidewalk sides, speed limit (whole km/h) and class. `O(1)`.
+    /// lanes, sidewalk sides, speed limit (whole km/h), class and surface. `O(1)`.
     pub fn cost_weight(&self) -> f64 {
         road_weight(
             RoadCrossSection::of_edge(self),
             RoadAttributes::speed_kmh_of(self.speed_limit),
             self.class,
+            self.gravel,
         )
     }
 }
@@ -144,6 +155,38 @@ impl Edge {
 mod tests {
     use super::*;
     use crate::simulation::network::road_types::BUILTIN_ROAD_TYPES;
+
+    // A paved road's weight: every table below but the gravel road's.
+    fn road_weight(section: RoadCrossSection, speed_kmh: u16, class: EdgeClass) -> f64 {
+        super::road_weight(section, speed_kmh, class, false)
+    }
+
+    // `ROAD-148`: 0.2 x (2 x 0.4 x 0.8 + 2 x 0.1) = 0.168, whatever the sidewalks' width, so 2.52 a
+    // metre to build and 0.0168 a metre and day; a structure multiplies it as any road. The type,
+    // a stroke of it and its edge agree.
+    #[test]
+    fn a_gravel_road_costs_a_fifth_of_the_same_road_paved() {
+        let gravel = &BUILTIN_ROAD_TYPES[5];
+        let attributes = RoadAttributes::new(gravel.speed_kmh, SidewalkSides::BOTH, true)
+            .lit(false)
+            .on_gravel(true);
+        let stroke =
+            |class| stroke_weight((1, 1), None, RoadParking::NONE, attributes, class);
+        let weight = stroke(EdgeClass::Standard);
+        assert!((weight - 0.168).abs() < 1e-12, "{weight}");
+        assert!((build_per_m(weight) - 2.52).abs() < 1e-9);
+        assert!((upkeep_per_m_day(weight) - 0.0168).abs() < 1e-12);
+        let section = gravel.cross_section;
+        let paved = road_weight(section, 40, EdgeClass::Standard);
+        assert_eq!(weight.to_bits(), (paved * 0.2).to_bits());
+        assert_eq!(
+            super::road_weight(section, 40, EdgeClass::Standard, true).to_bits(),
+            weight.to_bits()
+        );
+        for (class, factor) in [(EdgeClass::Bridge, 3.0), (EdgeClass::Tunnel, 5.0)] {
+            assert!((stroke(class) - factor * weight).abs() < 1e-12);
+        }
+    }
 
     fn section(
         fwd: u8,
