@@ -35,8 +35,12 @@ uniform sampler2D site_concrete_albedo_tex : source_color, filter_linear_mipmap_
 uniform sampler2D site_concrete_normal_tex : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D site_concrete_roughness_tex : hint_roughness_r, filter_linear_mipmap_anisotropic, repeat_enable;
 #ifdef TERRAIN_GRADED
+#if CURRENT_RENDERER != RENDERER_COMPATIBILITY
 // The road shader's aggregate (road_asphalt.gdshader's detail_texture), for yards on a gravel road.
+// Compatibility has no sampler left for it: there such a yard is drawn as asphalt.
+#define SITE_GRAVEL
 uniform sampler2D site_gravel_detail_tex : filter_linear_mipmap_anisotropic, repeat_enable;
+#endif
 #endif
 uniform float site_asphalt_uv_scale = 0.12;
 uniform float site_asphalt_macro_uv_scale = 0.018;
@@ -840,8 +844,13 @@ void fragment() {
 	vec4 graded_debug = vec4(var_cell_delta, cell_mask_here.sdf, float(var_cell.y), float(var_cell.x));
 	// The material class paints the site paving, with the yards' texture and lighting. The base
 	// variant (PlaneMesh patches and base cells) has no material class and draws no paving.
+#ifdef SITE_GRAVEL
 	bool asphalt = cell_mask_here.class_id == 1;
 	bool gravel = cell_mask_here.class_id == 3;
+#else
+	bool asphalt = cell_mask_here.class_id == 1 || cell_mask_here.class_id == 3;
+	const bool gravel = false;
+#endif
 	float paving_class = float(cell_mask_here.class_id > 0 && terrain_visual_debug_mode == 0
 		&& terrain_grass_visual_debug_mode == 0);
 	// A quad on a material edge (grass, asphalt, concrete, gravel) runs the grass block and both
@@ -1282,6 +1291,7 @@ void fragment() {
 			paving = concrete;
 		}
 	}
+#ifdef SITE_GRAVEL
 	bool gravel_read = paved_surface > 1.5;
 	if (material_edge) {
 		// Defined here: every lane of the quad runs this block.
@@ -1306,6 +1316,7 @@ void fragment() {
 			paving = PavingSample(gravel_albedo, relief * 0.5 + 0.5, gravel_roughness);
 		}
 	}
+#endif
 	if (paved_surface > 0.5) {
 		// Graded frontage is paving: use the same texture, normal basis and lighting as yards.
 		// On a material edge the grass block ran too: every output it wrote is set again here.

@@ -12774,7 +12774,8 @@ and the Roads menu's button) and G4 (the outer edge as chosen, and the lots' mou
     without a seam. One more texture is bound, the road's aggregate. A gravel fragment reads two
     samples of it in place of the paving's five; a pixel quad on the edge of a surface tests once
     whether it touches gravel; other fragments gain three comparisons. The edge towards the grass is a
-    clean line (`RENDER-106`'s second half). The placement preview still shows asphalt.
+    clean line (`RENDER-106`'s second half). The placement preview still shows asphalt, and so does
+    the Compatibility renderer, which has no texture sampler left for the aggregate.
   - **Tests:** `hillside_kinds.rs` (every building kind: classes in the baked ground, stones, lines
     and places on a street, turned to gravel, loaded, paved again, undone and placed on gravel).
 - **Walkers' height.** `Lane::walk_level` holds the walkway's level, set when the lane is built, in
