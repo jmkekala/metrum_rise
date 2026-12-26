@@ -312,7 +312,7 @@ fn a_lot_deeper_than_the_apron_loads_on_open_land() {
             site: None,
         }];
         ParcelBook::from_roads(*book.world(), &core.region_graph, &core.transit_network.roadbed)
-            .restore_saved(book.lines().clone(), built, 1, Default::default())
+            .restore_saved(book.lines().clone(), built, 1, Default::default(), &|_| None)
     };
     assert_eq!(left_out(curb), []);
     assert_eq!(left_out(curb + APRON_DEPTH_MM + 60_000), [(0, BuiltLeftOut::NoBlock)]);
