@@ -12784,6 +12784,13 @@ their branch, not landed.
   the in-place change and undo). `building_site_terrain/hillside_kinds.rs` and `level_yards.rs`
   (every building kind beside gravel as beside a street, flat and on slopes, and through the
   in-place change). `populated_city/commit_locality.rs` (the change costs its neighbourhood).
+- **Landing record** (2026-12-26). Level L, unprofiled release builds, the same boot, the frozen Kuopio
+  city of 30,000 residents, which has no gravel road; the control is the landing of the shops' goods
+  (`ECON-81`). Every measure is level: 1x worst unpreempted frame 6.85 and 7.10 ms (control 7.25, limit
+  8), mean 0.974 ms (0.982); 32x worst 19.00 ms twice (19.06 and 18.86; over the limit in both,
+  `PERF-48`), mean 3.910 ms (3.905); K22 click to acknowledgement 8.72 ms (8.43); economy contract
+  passed. All 56 recorded `SIM-02` days are the same. The full gate passed with only the stale tree
+  impostor test left out (`VEG-43`). Not timed: a city whose streets are gravel.
 
 #### The road builder (ROAD-101, round RB2)
 
