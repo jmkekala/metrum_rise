@@ -512,8 +512,9 @@ func extend_lot_at_back(cells: int) -> void:
 			vertex[0] = float(vertex[0]) + shift.x
 			vertex[1] = float(vertex[1]) + shift.y
 	var beds: Array = p.get("grave_beds", []).duplicate()
-	if p.get("pile_bed") is Dictionary:
-		beds.append(p["pile_bed"])
+	for key in ["pile_bed", "pull_over"]:
+		if p.get(key) is Dictionary:
+			beds.append(p[key])
 	for bed: Dictionary in beds:
 		for corner: Array in [bed["min"], bed["max"]]:
 			corner[0] = float(corner[0]) + shift.x

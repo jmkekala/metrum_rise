@@ -1650,6 +1650,23 @@ stacks. Nothing checks that a car's or a person's way keeps off the bed. `metrum
 the bed, `move-site` takes it along, `check` of a stack prop reads its block, its bounds and its cell, and
 the editor previews the full bed.
 
+**The pull-over** (`assets/asset/pull_over.rs`). A building with a pile bed may state the strip along
+its front on which a truck called to it is to stand, off the driving lane:
+
+```toml
+[building.pull_over]
+min = [-34.5, 13.6]           # the rectangle, asset-local x, z
+max = [24.0, 17.1]
+```
+
+It is ground, not a surface: what it is paved with is a site surface of its own. The manifest refuses
+one without a pile bed, outside the lot, not wholly in front of the bed, shorter along the front than a
+truck and trailer (25 m) or narrower than 3.2 m (a 2.6 m body and 0.3 m a side). The export and `check`
+also refuse one over the building's walls, a parking or loading bay or the mouth of a Driveway, and one
+a walked way crosses, for every way the walk plan could lay. `metrum-asset pull-over` sets it, `move-site`
+and the footprint's back-yard buttons take it along, and the export writes it back. **Not built yet:** trucks do not
+use it; they still stop at the kerb.
+
 **In the game** the stacks are rows of the same store and layer as the graves', the low model in the
 last cell while it is low. What stands is [the stock's](economy.md#forestry-econ-82); nothing is saved.
 
