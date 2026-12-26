@@ -1486,11 +1486,12 @@ exactly as before.
   corners that passed the outline's corners by up to 36 m, and lots were cut out there. A point on
   the outline 5 mm (the take-out seam) or more from the reach now joins its land
   (`reach::beyond_reach`), at the same `O(v (n + m))`. *The guard* (`cut::off_its_land`): where a
-  lot shares more than a sliver (mean width over 5 mm) with land outside the block or with a built
-  parcel or taken land of the block, the land it was cut from gives no parcels
-  (`DefectCause::LotOffItsLand`, logged on the spawn channel): `O(v n)` a lot and a box test for
-  each built parcel, the order of reading the lot's land use; one overlay only where the exact
-  test fails. *The load's repair* (`book/trim.rs`, `ParcelBook::restore_saved`): a saved built
+  lot shares any area with a built parcel or taken land of the block (the load's own test), or more
+  than a sliver (mean width over 5 mm) with land outside the block, the land it was cut from gives
+  no parcels (`DefectCause::LotOffItsLand`, logged on the spawn channel): `O(v n)` a lot and a box
+  test for each built parcel, the order of reading the lot's land use; one overlay only for a lot
+  not exactly inside its block. Beside built land a lot may stand outside by the lattice's
+  rounding, at most 0.652 mm in mean width over 720 street directions. *The load's repair* (`book/trim.rs`, `ParcelBook::restore_saved`): a saved built
   parcel that overlaps earlier ones gives them the shared land where it then keeps its frontage
   edges whole and its building's saved rectangle, and is one simple polygon; else the load
   refuses the city as before. It is a check of the content, with no format step, logged on the
