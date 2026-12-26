@@ -43,4 +43,8 @@ func _run() -> void:
 		simulation.get_class() if simulation else "<none>",
 		vegetation if not vegetation.is_empty() else "<none>",
 	])
+	# A loop still playing at quit is sometimes reported as leaked: the audio server lets a
+	# stopped playback go only a mix later, so the sounds go first and get that time.
+	get_node("/root/Sound").queue_free()
+	await get_tree().create_timer(0.5).timeout
 	get_tree().quit(0 if ok else 1)

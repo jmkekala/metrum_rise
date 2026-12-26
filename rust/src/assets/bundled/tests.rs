@@ -1069,3 +1069,82 @@ fn write_bundled_manifest() {
     files::write_atomic(&bootstrap.join("manifest.sha256"), manifest.as_bytes()).unwrap();
     files::write_atomic(&bootstrap.join(PACK_VERSIONS), versions.as_bytes()).unwrap();
 }
+
+// Every file below `directory`.
+fn files_below(directory: &Path, found: &mut Vec<PathBuf>) {
+    for entry in fs::read_dir(directory).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            files_below(&path, found);
+        } else {
+            found.push(path);
+        }
+    }
+}
+
+fn imports_as_keep(file: &Path) -> bool {
+    let sidecar = format!("{}.import", file.display());
+    fs::read_to_string(sidecar).is_ok_and(|text| text.contains("importer=\"keep\""))
+}
+
+// An exported game has no raw source of a file Godot imports (`TOOLS-15`), and the game reads
+// bundled packs and keep-imported glTF models raw.
+#[test]
+fn files_read_raw_reach_an_exported_game() {
+    let godot = Path::new(env!("CARGO_MANIFEST_DIR")).join("../godot");
+    let mut missing = Vec::new();
+
+    let mut bundled = Vec::new();
+    files_below(&godot.join("bootstrap/mods"), &mut bundled);
+    for file in bundled {
+        let extension = file.extension().and_then(|e| e.to_str()).unwrap_or("");
+        let imported = [
+            "glb", "gltf", "fbx", "png", "jpg", "jpeg", "webp", "svg", "exr", "wav", "ogg",
+        ]
+        .contains(&extension);
+        if imported && !imports_as_keep(&file) {
+            missing.push(format!("{}: not imported as keep", file.display()));
+        }
+    }
+
+    let presets = fs::read_to_string(godot.join("export_presets.cfg")).unwrap();
+    let filters: Vec<&str> = presets
+        .lines()
+        .filter(|line| line.starts_with("include_filter="))
+        .collect();
+    // Sound settings are read with `ConfigFile`, which no export filter takes by itself.
+    if !filters
+        .iter()
+        .all(|line| line.contains("assets/sounds/*/event.cfg"))
+    {
+        missing.push("assets/sounds/*/event.cfg is not in every preset's include filter".into());
+    }
+    let mut models = Vec::new();
+    files_below(&godot.join("assets/models"), &mut models);
+    for gltf in models {
+        if gltf.extension().is_none_or(|e| e != "gltf") || !imports_as_keep(&gltf) {
+            continue;
+        }
+        let document: serde_json::Value = serde_json::from_slice(&fs::read(&gltf).unwrap())
+            .unwrap_or_else(|e| panic!("{}: {e}", gltf.display()));
+        let directory = gltf.parent().unwrap();
+        for part in ["buffers", "images"] {
+            for uri in document[part].as_array().into_iter().flatten() {
+                let Some(uri) = uri["uri"].as_str().filter(|u| !u.starts_with("data:")) else {
+                    continue;
+                };
+                let reaches = if uri.ends_with(".bin") {
+                    let folder = directory.strip_prefix(&godot).unwrap().display();
+                    let pattern = format!("{folder}/*.bin");
+                    filters.iter().all(|line| line.contains(&pattern))
+                } else {
+                    imports_as_keep(&directory.join(uri))
+                };
+                if !reaches {
+                    missing.push(format!("{}: {uri} is not exported", gltf.display()));
+                }
+            }
+        }
+    }
+    assert!(missing.is_empty(), "{}", missing.join("\n"));
+}
