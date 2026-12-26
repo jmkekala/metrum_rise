@@ -362,6 +362,23 @@ impl HouseholdSystem {
         }
     }
 
+    /// Test driver: ends the job of every member of household `hid`. O(members).
+    #[cfg(test)]
+    pub(crate) fn dismiss_household_for_test(
+        &mut self,
+        hid: usize,
+        agents: &mut AgentSystem,
+        allocator: &mut BuildingAllocator,
+    ) {
+        let members: Vec<usize> = agents.household_members(hid).collect();
+        for member in members {
+            let work = agents.work_building[member];
+            if work != usize::MAX {
+                release_worker(&mut self.households, agents, allocator, member, work);
+            }
+        }
+    }
+
     #[cfg(test)]
     pub(super) fn assign_agent_workplaces(
         &mut self,

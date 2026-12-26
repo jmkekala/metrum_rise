@@ -452,6 +452,7 @@ func _refresh_budget_tab() -> void:
 	_add_metric(_budget_categories, "Unemployment", _expense_money(_sum(entries, "unemployment_benefits")), UIStyle.TEXT_DIM, EXPENSE_COLOR, 20.0)
 	_add_metric(_budget_categories, "Pensions", _expense_money(_sum(entries, "pensions")), UIStyle.TEXT_DIM, EXPENSE_COLOR, 20.0)
 	_add_metric(_budget_categories, "Child Support", _expense_money(_sum(entries, "child_support")), UIStyle.TEXT_DIM, EXPENSE_COLOR, 20.0)
+	_add_metric(_budget_categories, "Food Aid", _expense_money(_sum(entries, "food_aid")), UIStyle.TEXT_DIM, EXPENSE_COLOR, 20.0)
 	_add_metric(_budget_categories, "City Wages", _expense_money(_sum(entries, "city_wages")), UIStyle.TEXT_DIM, EXPENSE_COLOR, 10.0)
 	_add_metric(_budget_categories, "Service Input Purchases", _expense_money(_sum(entries, "fuel_input_purchases")), UIStyle.TEXT_DIM, EXPENSE_COLOR, 10.0)
 	_add_metric(_budget_categories, "Imports/OWA", _expense_money(_sum(entries, "imports_owa")), UIStyle.TEXT_DIM, EXPENSE_COLOR, 10.0)
@@ -1029,6 +1030,9 @@ func _policy_value_text(value: float, unit: String) -> String:
 			return _money(value)
 		"days":
 			return "%dd" % int(round(value))
+		"days_or_closed":
+			var days := int(round(value))
+			return "Closed" if days == 0 else "%d day%s" % [days, "" if days == 1 else "s"]
 		"multiplier":
 			return "x%.2f" % value
 		_:

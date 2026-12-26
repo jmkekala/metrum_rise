@@ -18,13 +18,13 @@ use crate::simulation::economy::households::assert_worker_counts_match_assignmen
 use crate::simulation::parking::ParkingTripPhase;
 use std::collections::HashMap;
 
-const CHURCHYARD: &str = "graves:churchyard";
+pub(super) const CHURCHYARD: &str = "graves:churchyard";
 // Where the town's two churchyards stand: on the trunk west of the homes, and on a street of
 // their own north-east of them.
 const YARDS_AT: [(f32, f32); 2] = [(-450.0, 8.0), (208.0, 550.0)];
 
 // A churchyard of one line of three grave rows on a 30 x 30 m lot, or without its bed.
-fn churchyard(bed: bool) -> AssetManifest {
+pub(super) fn churchyard(bed: bool) -> AssetManifest {
     // A cemetery is placed only with a freight bay (`ECON-74`); [`cemetery`] states its own two.
     let toml = churchyard_toml(bed)
         + "\n[[anchors]]\ntype = \"loading_bay\"\nposition = [10, 0, 6]\nforward = [-1, 0, 0]\n\
@@ -155,7 +155,7 @@ fn town_with(asset: &str) -> GrowthScenario {
     with_yards(town(), asset)
 }
 
-fn with_yards(mut town: GrowthScenario, asset: &str) -> GrowthScenario {
+pub(super) fn with_yards(mut town: GrowthScenario, asset: &str) -> GrowthScenario {
     commit_road(&mut town.core, (200.0, 400.0), (200.0, 700.0));
     for (x, z) in YARDS_AT {
         town.core.place_service_building_internal(asset, x, z).unwrap();
@@ -881,119 +881,4 @@ fn a_hearse_stands_in_its_bay_and_comes_back_to_it() {
 #[test]
 fn hearses_loaded_on_their_way_come_back_to_their_bays() {
     hearses_keep_their_bays(true);
-}
-
-// The starter town whose registry holds a churchyard that hands out food aid (`ECON-62`).
-fn aid_land() -> GrowthScenario {
-    let mut town = GrowthScenario::starter_town();
-    let mut yard = churchyard(true);
-    yard.building.as_mut().unwrap().economy_profile = Some("churchyard_basic".to_owned());
-    let registry = &mut town.core.allocator.registry;
-    registry.register("graves", row_toml(1).parse().unwrap(), String::new());
-    registry.register("graves", yard, String::new());
-    town.core.refresh_after_asset_registry();
-    town
-}
-
-// `aid_land` with two churches after ten days, as a day begins, no family with food or money.
-fn poor_town() -> GrowthScenario {
-    let mut town = with_yards(aid_land(), CHURCHYARD);
-    town.run_days(10);
-    let churches = &town.core.allocator.buildings[..2];
-    assert!(churches.iter().any(|church| church.worker_count > 0), "no church has a worker");
-    for household in &mut town.core.households.households {
-        household.budget = 0.0;
-        household.stock = 0.0;
-    }
-    town
-}
-
-// The families whose shopper is bound for a church.
-fn bound_for_church(core: &SimCore) -> Vec<usize> {
-    let households = &core.households.households;
-    (0..households.len())
-        .filter(|&hid| households[hid].food_aid.church != usize::MAX)
-        .collect()
-}
-
-fn until_a_family_goes_to_church(town: &mut GrowthScenario) {
-    let day = town.day();
-    while bound_for_church(&town.core).is_empty() {
-        town.core.step_frame(FRAME_DT_S);
-        assert_eq!(town.day(), day, "nobody went to a church");
-    }
-}
-
-// Runs to midnight and returns the families and people served and what the city paid: every
-// basket at one price a unit, never more than the treasury held (and the VAT it got back).
-fn aid_until_midnight(town: &mut GrowthScenario) -> (u32, u32, f64) {
-    let core = &mut town.core;
-    let day = core.time.day_index;
-    let totals = &core.households.day_totals;
-    let mut seen = (totals.food_aid_households, totals.food_aid_people, totals.food_aid);
-    let mut prices: Vec<f64> = Vec::new();
-    loop {
-        let bound = bound_for_church(core);
-        let held = core.treasury.balance.max(0.0);
-        core.step_frame(FRAME_DT_S);
-        if core.time.day_index != day {
-            break;
-        }
-        let totals = &core.households.day_totals;
-        let now = (totals.food_aid_households, totals.food_aid_people, totals.food_aid);
-        if now.0 == seen.0 {
-            continue;
-        }
-        let paid = now.2 - seen.2;
-        assert!(paid > 0.0 && paid <= 1.5 * held + 0.01, "{paid} paid of {held}");
-        let baskets: Vec<f64> = (bound.iter())
-            .filter_map(|&hid| core.households.households.get(hid))
-            .filter(|family| family.food_aid.church == usize::MAX)
-            .filter(|family| family.food_aid.last_day.is_some() && family.reserved_amount > 0.0)
-            .map(|family| f64::from(family.reserved_amount))
-            .collect();
-        if baskets.len() as u32 == now.0 - seen.0 {
-            prices.push(paid / baskets.iter().sum::<f64>());
-        }
-        seen = now;
-    }
-    eprintln!("FOOD_AID day={day} served={seen:?} prices={prices:?}");
-    assert!(prices.iter().all(|price| (price / prices[0] - 1.0).abs() < 1e-3), "{prices:?}");
-    seen
-}
-
-#[test]
-fn families_without_food_or_money_are_served_at_a_church() {
-    let mut town = poor_town();
-    let mut money = MoneyCheck::new(&town.core);
-    let (families, people, paid) = aid_until_midnight(&mut town);
-    assert!(families > 0 && people >= families && paid > 0.0);
-    let last = &town.core.households.last_day_totals;
-    assert_eq!((last.food_aid_households, last.food_aid), (families, paid));
-    let (residual, _) = money.advance(&town.core);
-    assert!(residual.abs() < 0.5, "{residual} appeared");
-}
-
-#[test]
-fn a_treasury_that_runs_dry_pays_what_it_holds_and_cuts_the_basket() {
-    let mut town = poor_town();
-    until_a_family_goes_to_church(&mut town);
-    town.core.treasury.balance = 5.0;
-    let (families, _, paid) = aid_until_midnight(&mut town);
-    assert!(families > 0 && paid > 0.0, "{families} families, {paid} paid");
-}
-
-#[test]
-fn closed_food_aid_serves_nobody() {
-    let mut town = poor_town();
-    town.core.fiscal_policy.food_aid_days = 0;
-    assert_eq!(aid_until_midnight(&mut town), (0, 0, 0.0));
-    assert_eq!(town.core.households.last_day_totals.food_aid_unserved, [0; 6]);
-}
-
-#[test]
-fn a_town_saved_with_a_shopper_bound_for_a_church_continues_identically() {
-    let mut town = poor_town();
-    until_a_family_goes_to_church(&mut town);
-    assert_growth_continues_after_reload_into(town, aid_land);
 }

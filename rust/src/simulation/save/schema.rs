@@ -672,6 +672,7 @@ CREATE TABLE city_budget_history(
     unemployment_benefits REAL NOT NULL,
     pensions REAL NOT NULL,
     child_support REAL NOT NULL,
+    food_aid REAL NOT NULL,
     city_wages REAL NOT NULL,
     fuel_input_purchases REAL NOT NULL,
     imports_owa REAL NOT NULL,

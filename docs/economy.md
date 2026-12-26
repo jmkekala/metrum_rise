@@ -1528,12 +1528,19 @@ arrival; the line in front of the church and its time in it are a later part.
   families in need: under 1.5 days of food and less cash than one day of the family's food costs
   with VAT. Homeless families and families of children alone shop as ever.
 - **The slider.** `food_aid_days` (0 to 7, default 3) is among the policies of the economy
-  overview; 0 closes the service.
+  overview; 0 closes the service. What it costs is the budget line "Food Aid", part of the benefits.
 - **Which church.** A building whose profile states `food_aid_serves_per_worker_hour`, that stands
   and has a worker (the rate itself is not read yet). The family takes the nearest one, in a
   straight line and with ties to the lower building index, that its shopper reaches before the
   doors close. The doors are open from the end of the profile's arrival window to the start of its
   departure window (09:00 to 16:00).
+- **Who goes.** The first adult or elder free at home who is off work both when the family asks and
+  when the church serves them: nobody misses a shift for a basket.
+- **Who waits.** A family short of money waits, and does not shop, only while one of its members can
+  be served at one of the family's hourly asks of the next 24 hours, leaving up to an hour after
+  the ask, with the household car where it stands now. Any other family shops as ever with the cash
+  it has, on the way home from work too: one whose adults all work in the church's hours, and one
+  too far from a church.
 - **The basket** is the slider's days of food for every member, reserved at the family's own
   grocery as the shopper is sent; a partial shelf gives a partial basket. None is sent while the
   treasury is empty.
@@ -1544,18 +1551,17 @@ arrival; the line in front of the church and its time in it are a later part.
   can. If it holds less it pays what it has, the basket is cut to that and the rest goes back to
   the shelf; it never goes below 0. The store books a sale and the VAT returns to the city.
 - **No failure.** A trip that ends without its basket (the doors closed, no worker left, the church
-  or the grocery removed, nothing to pay) puts the basket back on its shelf, and the family asks
-  again an hour later. It counts as no failed shopping trip. A family short of money that still
-  has 1.5 days of food waits instead of failing at a store. A family no church can serve in a day
-  shops as ever.
+  or the grocery removed, the way home cut, nothing to pay) puts the basket back on its shelf, and
+  the family asks again an hour later. It counts as no failed shopping trip. A road cut after the
+  hand-out loses the basket as it loses any purchase: at the end of the time a way home may take.
 - **Counts.** The day totals hold what was paid, the families and people served, and the asks of
   families in need that were not served, by cause (an ask an hour, not a family).
 
 Cost: nothing runs on a tick. A restock plan opens the service once a batch, O(cemeteries), and a
-family in need tests the churches nearest first, O(churches), each with at most two trip estimates
-and round-trip proofs. A departure adds one trip estimate, a check of a shopper is O(1) and a
-hand-out adds one route-cost query. Without a staffed church, or with the slider at 0, no family
-asks.
+family short of money tests the churches nearest first, O(churches x members), with one trip estimate
+and round-trip proof a church and, for a family that cannot go now, 24 asks a member. A departure
+adds one trip estimate, a check of a shopper is O(1) and a hand-out adds one route-cost query.
+Without a staffed church, or with the slider at 0, no family asks.
 
 ### Schools (`ECON-78`)
 

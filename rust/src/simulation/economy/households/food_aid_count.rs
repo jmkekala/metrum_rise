@@ -70,7 +70,7 @@ pub(crate) struct FoodAidState {
 pub(crate) struct FoodAidFlows {
     /// Households evicted by their housing review.
     pub(crate) evicted: Tally,
-    /// Of `evicted`: served food aid within the last seven days, or its shopper on the way.
+    /// Of `evicted`: served food aid at least once, however long ago.
     pub(crate) evicted_served: Tally,
     /// Households that left the city.
     pub(crate) left: Tally,

@@ -83,12 +83,27 @@ func _check_schooling() -> void:
 	simulation.queue_free()
 	await process_frame
 
+# The food aid slider among the policies: its words and the budget line its impact names.
+func _check_food_aid(overview: EconomyOverview) -> void:
+	var simulation := SimulationNode.new()
+	var texts: Array[String] = []
+	for days in [3.0, 1.0, 0.0]:
+		_expect(simulation.set_economy_policy_value("food_aid_days", days), "The slider sets %s" % days)
+		for control: Dictionary in simulation.get_economy_overview()["fiscal_policy_controls"]:
+			if control["id"] == "food_aid_days":
+				texts.append(overview._policy_value_text(control["value"], control["unit"]))
+				_expect([control["group"], control["impact_field"], control["impact_label"], control["max"]]
+					== ["Transfers", "food_aid", "Food Aid", 7.0], "The food aid control: %s" % control)
+	_expect(texts == ["3 days", "1 day", "Closed"] as Array[String], "The slider's words: %s" % [texts])
+	simulation.free()
+
 func _run() -> void:
 	var overview := EconomyOverview.new()
 	_expect(overview._expense_money(100.0) == "-$100", "Input purchases display as expenses")
 	_expect(overview._expense_money(-100.0) == "+$100", "Input refunds display as returned money")
 	_expect(overview._electricity_energy(500.0) == "500.0 kWh", "Electricity displays kWh")
 	_expect(overview._electricity_energy(1500.0) == "1.5 MWh", "Large electricity totals display MWh")
+	_check_food_aid(overview)
 	var population: Control = overview._build_population_tab()
 	overview._show_population({"children": 25, "adults": 50, "elders": 25, "mean_age": 41.2,
 		"born": 1, "died": 1250, "buried_in_city": 1180, "buried_outside": 70, "arrived": 3, "departed": 4, "came_of_age": 5, "retired": 6})

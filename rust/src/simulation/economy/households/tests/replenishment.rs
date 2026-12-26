@@ -946,6 +946,45 @@ fn the_worker_who_shops_is_the_first_member_whose_shift_ends_within_the_hour() {
     assert_eq!(pick(&world, first_end - 10), None);
 }
 
+// `ECON-62`: a member at work in the church's hours is served at no hourly ask of the day; one
+// without work is at some, whatever minute the asks fall on, and so is one on any of the three
+// shifts with asks half past the hour: the early shift comes home at most two hours before the
+// doors close.
+#[test]
+fn only_a_member_off_work_in_the_churchs_hours_is_served_food_aid() {
+    use super::super::worker_shopping::WorkerShift;
+    let mut world = car_away_world(2_500.0);
+    let member = world.driver;
+    world.agents.cached_schedule_work_building[member] = 1;
+    world.agents.cached_commute_minutes[member] = 20;
+    let tuning = load_runtime_economy_tuning().unwrap();
+    let catalog = load_runtime_economy_catalog().unwrap();
+    let aid = catalog.profile_for_id("churchyard_basic").unwrap().food_aid.unwrap();
+    assert_eq!((aid.open_minute, aid.close_minute), (540, 960));
+    let shift = WorkerShift { clock: &tuning.operational_clock, catalog: &catalog, minute: 0 };
+    let served = |world: &CarAwayWorld, ask: u16, trip: u32| {
+        (0..24_u16).any(|hour| {
+            let asks = ask + hour * 60;
+            shift.reaches_food_aid(&world.agents, &world.allocator, member, asks, 60, trip, &aid)
+        })
+    };
+    for seed in 0..300 {
+        world.agents.schedule_seed[member] = seed;
+        for ask in [0, 30, 59] {
+            for (work, profile, comes) in [(1, 0, false), (1, 1, true), (usize::MAX, 0, true)] {
+                if profile == 1 && ask != 30 {
+                    continue;
+                }
+                world.agents.work_building[member] = work;
+                world.agents.cached_work_profile_index[member] = profile;
+                assert_eq!(served(&world, ask, 15), comes, "seed {seed} ask {ask} profile {profile}");
+            }
+        }
+    }
+    // Without work the longest way is the one from an ask at 06:00, left an hour later.
+    assert!(served(&world, 0, 539) && !served(&world, 0, 540));
+}
+
 #[test]
 fn unreachable_store_does_not_reserve_household_supplies() {
     let household = Household {

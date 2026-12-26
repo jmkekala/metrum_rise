@@ -9,12 +9,15 @@ use super::{Household, HouseholdSystem};
 use crate::simulation::buildings::allocator::BuildingAllocator;
 use crate::simulation::core::handles::Handle;
 use crate::simulation::core::scheduler::SLOTS_PER_MINUTE;
-use crate::simulation::economy::agents::tick::{agent_shift_end_minutes, agent_shift_end_slot};
+use super::food_aid::FIRST_DEPARTURE_MINUTE;
+use crate::simulation::economy::agents::tick::{
+    agent_out_for_work, agent_shift_end_minutes, agent_shift_end_slot,
+};
 use crate::simulation::economy::agents::{
     ACTIVITY_WORK, AgentSystem, TRANSIT_IN_BUILDING, age_group_can_shop,
 };
 use crate::simulation::economy::definitions::{
-    OperationalClockRuntimeTuning, RuntimeEconomyCatalog, load_runtime_economy_catalog,
+    FoodAidProfile, OperationalClockRuntimeTuning, RuntimeEconomyCatalog, load_runtime_economy_catalog,
     load_runtime_economy_tuning,
 };
 use crate::simulation::parking::ParkingSystem;
@@ -95,6 +98,30 @@ impl WorkerShift<'_> {
                 )
                 .is_some_and(|left| left <= WORKER_TRIP_MINUTES)
         })
+    }
+
+    /// Whether member `agent`, asking for food aid at minute `asks` of the day and leaving within
+    /// `pace` minutes, is served at a church `trip` minutes away with the hours of `aid`
+    /// (`ECON-62`): there before it closes, and at the ask and the hand-out neither at work nor on
+    /// the way. O(1), pure.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn reaches_food_aid(
+        &self,
+        agents: &AgentSystem,
+        allocator: &BuildingAllocator,
+        agent: usize,
+        asks: u16,
+        pace: u32,
+        trip: u32,
+        aid: &FoodAidProfile,
+    ) -> bool {
+        let arrives = u32::from(asks) + pace + trip;
+        let served = arrives.max(u32::from(aid.open_minute));
+        asks >= FIRST_DEPARTURE_MINUTE
+            && arrives < u32::from(aid.close_minute)
+            && ![asks, served as u16].into_iter().any(|minute| {
+                agent_out_for_work(agents, agent, allocator, self.clock, self.catalog, minute)
+            })
     }
 }
 

@@ -1851,8 +1851,27 @@ impl HouseholdSystem {
         let Some(agent_idx) = shopping_carrier(&self.households[hid], hid, agents) else {
             return 0.0;
         };
+        let clock = load_runtime_economy_tuning()
+            .unwrap_or_else(|err| panic!("could not load built-in economy runtime tuning: {err}"))
+            .operational_clock
+            .clone();
+        // A road cut since the shopper left: food it cannot carry home stays on its shelf.
+        let Some(home_leg) = proven_leg_budget_hours(
+            self.households[hid].food_aid.church,
+            self.households[hid].home_building_id,
+            agents.has_car[agent_idx],
+            allocator,
+            transit_network,
+            graph,
+            &agents.pathfind_count,
+            clock.seconds_per_day,
+            clock.household_shopping_leg_timeout_hours,
+            parking.map(|parking| ResidentMobility::for_agent(parking, agents, agent_idx)),
+        ) else {
+            self.return_reservation_and_wait(hid, agents, allocator);
+            return 0.0;
+        };
         let household = &mut self.households[hid];
-        let church = household.food_aid.church;
         let amount = household.reserved_amount;
         let store = &mut allocator.buildings[household.reserved_store_building_id];
         let price = economy_profile_for_building(catalog, store)
@@ -1878,22 +1897,7 @@ impl HouseholdSystem {
             church: usize::MAX,
             last_day: Some(day_of_slot(slot)),
         };
-        let clock = load_runtime_economy_tuning()
-            .unwrap_or_else(|err| panic!("could not load built-in economy runtime tuning: {err}"))
-            .operational_clock
-            .clone();
-        household.shopping_timeout_hours_remaining = shopping_leg_budget_hours(
-            church,
-            household.home_building_id,
-            agents.has_car[agent_idx],
-            allocator,
-            transit_network,
-            graph,
-            &agents.pathfind_count,
-            clock.seconds_per_day,
-            clock.household_shopping_leg_timeout_hours,
-            parking.map(|parking| ResidentMobility::for_agent(parking, agents, agent_idx)),
-        );
+        household.shopping_timeout_hours_remaining = home_leg;
         schedule_shopper_home(household, agents, ACTIVITY_SHOPPING);
         let totals = &mut self.day_totals;
         totals.food_aid += f64::from(paid);
@@ -2021,11 +2025,13 @@ struct RestockPlanner<'a> {
 impl RestockPlanner<'_> {
     // The food aid of household `hid` with the member `shopper` free at home, or `usize::MAX`
     // (`ECON-62`). `None` for a family that shops as ever: it has the money, only children, or
-    // no church it could reach even by leaving at 06:00. A family in need goes to the nearest
-    // church it reaches from now before the doors close, for a basket of its own grocery; until
-    // then, and one short of money whose pantry still holds enough, it waits, which is no
-    // failure. O(churches), each with at most two trip estimates and round-trip proofs, and one
-    // store search.
+    // nobody who can fetch a basket by this time tomorrow. A family in need sends its first
+    // member free at home who is served today to the nearest church, for a basket of its own
+    // grocery. Until then, and one short of money whose pantry still holds enough, it waits, which
+    // is no failure: at one of its hourly asks of the next day a member can go, however late in
+    // the hour after the ask it leaves. Every trip is timed as `shopper`'s, with the car where it
+    // stands now. O(churches x members), with one trip estimate and round-trip proof a church and
+    // one store search.
     fn plan_food_aid(
         &self,
         hid: usize,
@@ -2040,22 +2046,15 @@ impl RestockPlanner<'_> {
         }
         let needs = service.needs(household);
         let home = household.home_building_id;
-        let nobody = shopper == usize::MAX;
-        let (mobility, has_car) = if nobody {
+        let (mobility, has_car) = if shopper == usize::MAX {
             (None, household.shopping_has_car)
         } else {
             self.mobility(shopper)
         };
-        // A car out with another member may be home in the morning.
-        let with_car = mobility.filter(ResidentMobility::car_away).and_then(|mobility| {
-            ResidentMobility::assumed_at_home(
-                mobility.parking, self.agents, shopper, home, self.allocator,
-            )
-        });
         let access = self.customers.household_walking_access(
             hid, home, self.allocator, self.transit_network,
         );
-        let minutes = |mobility, has_car, church| {
+        let minutes = |church| {
             let routes = ShoppingRoutes {
                 mobility,
                 origin_idx: home,
@@ -2075,35 +2074,52 @@ impl RestockPlanner<'_> {
                 .then(|| trip_minutes(seconds, self.shift.clock.seconds_per_day))
         };
         let now = self.shift.minute;
-        let (mut last, mut goes_to, mut in_reach) = (None, None, false);
+        let members = || {
+            self.agents
+                .household_members(hid)
+                .filter(|&member| age_group_can_shop(self.agents.age_group[member]))
+        };
+        let (mut last, mut goes, mut waits) = (None, None, false);
+        // Whether a church is in reach of a day's first departure, and of one now.
+        let (mut in_reach, mut in_reach_now) = (false, false);
         while let Some((church, aid)) = service.next_church(home, last) {
             last = Some(church);
-            let in_time = |leaves: u16, trip: Option<u32>| {
-                trip.is_some_and(|trip| u32::from(leaves) + trip < u32::from(aid.close_minute))
+            let Some(trip) = minutes(church.1) else {
+                continue;
             };
-            let trip = minutes(mobility, has_car, church.1);
-            if now >= FIRST_DEPARTURE_MINUTE && in_time(now, trip) {
-                goes_to = Some(church.1);
+            let served = |member, asks, pace| {
+                self.shift.reaches_food_aid(
+                    self.agents, self.allocator, member, asks, pace, trip, &aid,
+                )
+            };
+            goes = members()
+                .find(|&member| {
+                    eligible_shopper_for_household(self.agents, member, hid, household)
+                        && served(member, now, 0)
+                })
+                .map(|member| (member, church.1));
+            if goes.is_some() {
                 break;
             }
-            in_reach = in_reach
-                || in_time(FIRST_DEPARTURE_MINUTE, trip)
-                || with_car.is_some_and(|car| {
-                    in_time(FIRST_DEPARTURE_MINUTE, minutes(Some(car), true, church.1))
+            waits = waits
+                || (1..=24_u16).any(|hour| {
+                    let asks = (now + hour * 60) % MINUTES_PER_DAY;
+                    members().any(|member| served(member, asks, 60))
                 });
+            let in_time = |leaves| u32::from(leaves) + trip < u32::from(aid.close_minute);
+            in_reach |= in_time(FIRST_DEPARTURE_MINUTE);
+            in_reach_now |= now >= FIRST_DEPARTURE_MINUTE && in_time(now);
         }
-        if goes_to.is_none() && !in_reach {
-            diagnostics.food_aid_unserved[UNSERVED_TOO_FAR] += u32::from(needs);
-            return None;
-        }
-        let waits = Some(ReplenishmentCandidatePlan::waiting(hid, true));
-        let Some(church) = goes_to.filter(|_| needs) else {
-            return waits;
+        let Some((shopper, church)) = goes.filter(|_| needs) else {
+            if needs && !in_reach {
+                diagnostics.food_aid_unserved[UNSERVED_TOO_FAR] += 1;
+            } else if needs && in_reach_now {
+                diagnostics.food_aid_unserved[UNSERVED_NOBODY_FREE] += 1;
+            }
+            return (waits || goes.is_some())
+                .then(|| ReplenishmentCandidatePlan::waiting(hid, true));
         };
-        if nobody {
-            diagnostics.food_aid_unserved[UNSERVED_NOBODY_FREE] += 1;
-            return waits;
-        }
+        let (mobility, has_car) = self.mobility(shopper);
         self.search(hid, household, home, has_car, mobility, false, candidates, diagnostics);
         diagnostics.attempts += 1;
         diagnostics.candidate_count += candidates.len() as u32;
@@ -2839,14 +2855,35 @@ fn shopping_leg_budget_hours(
     delay_allowance_hours: u16,
     mobility: Option<ResidentMobility<'_>>,
 ) -> u16 {
+    proven_leg_budget_hours(
+        origin, destination, has_car, allocator, transit_network, graph, pathfind_count,
+        seconds_per_day, delay_allowance_hours, mobility,
+    )
+    .unwrap_or(delay_allowance_hours)
+}
+
+// `shopping_leg_budget_hours`, `None` without a way from `origin` to `destination`.
+#[allow(clippy::too_many_arguments)]
+fn proven_leg_budget_hours(
+    origin: usize,
+    destination: usize,
+    has_car: bool,
+    allocator: &BuildingAllocator,
+    transit_network: &TransitNetwork,
+    graph: &RegionGraph,
+    pathfind_count: &std::sync::atomic::AtomicU32,
+    seconds_per_day: f64,
+    delay_allowance_hours: u16,
+    mobility: Option<ResidentMobility<'_>>,
+) -> Option<u16> {
     let travel_seconds = if let Some(mobility) = mobility {
         mobility.seconds(origin, destination, allocator, transit_network, graph, pathfind_count)
     } else {
         estimate_building_origin_trip_seconds(origin, destination, has_car, allocator,
             transit_network, graph, pathfind_count, None)
-    }.unwrap_or(0);
+    }?;
     let travel_hours = (f64::from(travel_seconds) * 24.0 / seconds_per_day).ceil() as u16;
-    delay_allowance_hours.saturating_add(travel_hours)
+    Some(delay_allowance_hours.saturating_add(travel_hours))
 }
 
 /// Checks both the outward shopping trip and the return home through the live trip planner.

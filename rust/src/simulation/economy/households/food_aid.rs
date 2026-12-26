@@ -31,7 +31,7 @@ pub(crate) const UNSERVED_TOO_FAR: usize = 1;
 pub(crate) const UNSERVED_NO_FOOD: usize = 3;
 /// The treasury was empty at the hand-out.
 pub(crate) const UNSERVED_NO_MONEY: usize = 4;
-/// No adult or elder is at home without another errand.
+/// A church is in reach now, but no adult or elder is free at home until it has served them.
 pub(crate) const UNSERVED_NOBODY_FREE: usize = 5;
 
 /// What a household keeps of its food aid. Saved.
@@ -52,7 +52,7 @@ impl Default for HouseholdFoodAid {
 impl Household {
     /// Where its shopper is bound on the way out: the church of its food aid, else the store of
     /// its purchase.
-    pub(super) fn shopping_goal(&self) -> usize {
+    pub(crate) fn shopping_goal(&self) -> usize {
         if self.food_aid.church == usize::MAX {
             self.reserved_store_building_id
         } else {

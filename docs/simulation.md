@@ -612,8 +612,9 @@ save (no turning circle) is re-saved at format 149 as at 148; a second run write
 against the format-148 file only `save_meta` and the new, empty table differ; `placements.json`
 re-pinned.
 
-Save format 151 (`ECON-62`, 2026-12-26) adds `food_aid_days` to `city_fiscal_policy`, `aid_church`
-and `last_aid_day` (-1 = never) to `households`, and the table `food_aid_lines` (church, position,
+Save format 151 (`ECON-62`, 2026-12-26) adds `food_aid_days` to `city_fiscal_policy`, `food_aid` to
+`city_budget_history`, `aid_church` and `last_aid_day` (-1 = never) to `households`, the amount
+paid, the families and people served and the unserved by cause to the saved day totals, and the table `food_aid_lines` (church, position,
 household), empty until the line in front of the church is built.
 
 Save format 150 (`ECON-82`, 2026-12-26) adds `productive_m2` and `opened_day` to

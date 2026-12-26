@@ -1013,6 +1013,7 @@ fn sqlite_round_trip_preserves_authoritative_state() {
         unemployment_benefits: 4.0,
         pensions: 5.0,
         child_support: 1.0,
+        food_aid: 2.5,
         city_wages: 20.0,
         fuel_input_purchases: 15.0,
         imports_owa: 5.0,
@@ -1790,6 +1791,7 @@ fn sqlite_round_trip_preserves_authoritative_state() {
     assert_eq!(loaded_budget.unemployment_benefits, 4.0);
     assert_eq!(loaded_budget.pensions, 5.0);
     assert_eq!(loaded_budget.child_support, 1.0);
+    assert_eq!(loaded_budget.food_aid, 2.5);
     assert_eq!(loaded_budget.power_coverage, 0.95);
     assert_eq!(loaded_budget.electricity_net, 10.0);
     assert_eq!(loaded_budget.electricity_consumption_cost, 12.5);
