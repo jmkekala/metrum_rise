@@ -1785,7 +1785,7 @@ the SIM-02 fixed slot `gridlock check`, slot 4 of every game minute
   positions into the snapshot's recycled buffers, O(reported junctions), so the bridge never
   waits for the core). The game's `GridlockDisplay` (`godot/scripts/renderers/gridlock_display.gd`)
   reads it twice a second and, only when the junctions change, rings each reported junction and
-  shows the HUD notice "Gridlock: traffic is locked at N junctions with no way out"
+  shows for 8 s, when a jam begins, the HUD notice "Gridlock: traffic is locked at N junctions with no way out"
   (`godot/scripts/ui/gridlock_notice.gd`); GDScript decides nothing.
 - **Cost.** Per check O(lanes / p) for the head scan (Rayon, 4,096 lanes a task; O(node degree)
   per head at its lane's end; the waiting heads' stamps are updated in the same pass), one

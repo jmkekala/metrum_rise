@@ -2,7 +2,8 @@
 
 ## Gridlock notice and junction highlight (`TRAFFIC-14`). Reads Rust's last gridlock report
 ## (`get_gridlock_report`) twice a second and, only when its junctions differ from the ones
-## shown, rebuilds a ring round every reported junction; the HUD notice follows its text. Every
+## shown, rebuilds a ring round every reported junction; the HUD notice shows for a few seconds when
+## the first junction is reported, and the rings stand for as long as the report does. Every
 ## decision (which cycles are saturation, which junctions they hold) is made in Rust; this node
 ## only shows the list. `StrandedDisplay` reuses it for another report through `read_report`,
 ## `notice_message`, `ring_color` and `notice_row`.
@@ -11,6 +12,8 @@ extends Node3D
 const GridlockNotice = preload("res://scripts/ui/gridlock_notice.gd")
 # The check runs once a game minute; half a second keeps up with it at normal speed.
 const POLL_S := 0.5
+## Seconds the notice stands, counted while the player can see it.
+const HOLD_S := 8.0
 const RING_RADIUS_M := 14.0
 const RING_SEGMENTS := 32
 # Above the road surface so the ring is not hidden in it.
@@ -31,6 +34,7 @@ var _shown_message := ""
 var _notice: Control
 var _mesh := ArrayMesh.new()
 var _elapsed_s := POLL_S
+var _left_s := 0.0
 
 func _ready() -> void:
 	if simulation_node == null:
@@ -54,14 +58,18 @@ func _ready() -> void:
 	layer.add_child(_notice)
 
 func _process(delta: float) -> void:
+	if visible and _left_s > 0.0:
+		_left_s -= delta
+		if _left_s <= 0.0:
+			_notice.show_text("")
 	_elapsed_s += delta
 	if _elapsed_s < POLL_S or simulation_node == null:
 		return
 	_elapsed_s = 0.0
 	refresh()
 
-## Reads the report now and updates the highlight if its junctions changed, and the notice if its
-## text did.
+## Reads the report now and updates the highlight if its junctions changed, and the notice when a
+## report begins or ends.
 func refresh() -> void:
 	# From the render snapshot: never waits for the simulation core.
 	var report: Dictionary = read_report()
@@ -72,9 +80,12 @@ func refresh() -> void:
 		_shown_positions = positions
 		_rebuild_rings(positions)
 	var message := notice_message(report)
-	if message != _shown_message:
-		_shown_message = message
+	if message.is_empty() != _shown_message.is_empty():
+		_left_s = HOLD_S
 		_notice.show_text(message)
+	elif _left_s > 0.0 and message != _shown_message:
+		_notice.show_text(message)
+	_shown_message = message
 
 ## The report the display shows: `junctions` (node ids) and `positions` at least.
 func read_report() -> Dictionary:
