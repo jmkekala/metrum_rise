@@ -614,8 +614,12 @@ re-pinned.
 
 Save format 151 (`ECON-62`, 2026-12-26) adds `food_aid_days` to `city_fiscal_policy`, `food_aid` to
 `city_budget_history`, `aid_church` and `last_aid_day` (-1 = never) to `households`, the amount
-paid, the families and people served and the unserved by cause to the saved day totals, and the table `food_aid_lines` (church, position,
-household), empty until the line in front of the church is built.
+paid, the families and people served and the unserved by cause to the saved day totals, and the
+table `food_aid_lines` (church, position, household), empty until the line in front of the church is
+built. Saves of format 150 and older are refused. The Kuopio reference save (no household) is
+re-saved at format 151 as at 150: its `save_meta` set to 151 and the empty tables, the policy (3
+days) and the day totals given the fields, then `record_kuopio_reference_save` with
+`KUOPIO_RESAVE`; a second run writes the same bytes; `placements.json` re-pinned.
 
 Save format 150 (`ECON-82`, 2026-12-26) adds `productive_m2` and `opened_day` to
 `agriculture_field_sites`: the part of a drawn area that yields, all of it for a field, and the day
