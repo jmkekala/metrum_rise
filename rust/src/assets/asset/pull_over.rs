@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! A log landing's pull-over (`[building.pull_over]`, `ECON-82`): the strip along the lot's front
-//! kept for a truck called to the building to stand on beside its pile, off the driving lane. Only
-//! stated and checked so far: the trucks still stop at the kerb (`docs/roadmap.md`, `ECON-82`).
+//! kept for a truck called to the building to stand on beside its pile, off the driving lane
+//! (`PARK-36`; the trucks' ways there are `agents/tick/access/pull_over.rs`).
 //!
 //! It is ground, not a surface: what the strip is paved with is its own site surface's.
 
@@ -33,6 +33,16 @@ impl PullOver {
     /// The four corners, asset-local `[x, z]`, in order round it.
     pub fn corners(&self) -> [[f32; 2]; 4] {
         rect_corners(self.min, self.max)
+    }
+
+    /// The ends of its centre line along a front that faces `front` (a cardinal axis). O(1).
+    pub(crate) fn centre_line(&self, front: [f32; 2]) -> [[f32; 2]; 2] {
+        let mid: [f32; 2] = std::array::from_fn(|i| (self.min[i] + self.max[i]) * 0.5);
+        if front[0] == 0.0 {
+            [[self.min[0], mid[1]], [self.max[0], mid[1]]]
+        } else {
+            [[mid[0], self.min[1]], [mid[0], self.max[1]]]
+        }
     }
 
     /// Whether the leg from `a` to `b` runs through the strip, more than along its edge. O(1).
@@ -135,6 +145,7 @@ mod tests {
         let turned = pile([-6.3, -35.0], [-0.8, 23.5]);
         let strip = PullOver { min: [-10.0, -35.0], max: [-6.5, 23.5] };
         assert_eq!(strip.fault([10.0, 35.0], [-1.0, 0.0], &turned), None);
+        assert_eq!(strip.centre_line([-1.0, 0.0]), [[-8.25, -35.0], [-8.25, 23.5]]);
     }
 
     /// A way through the strip is found, one beside it or along its edge is not.

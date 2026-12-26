@@ -2079,7 +2079,9 @@ up, the last one the low model while it holds under 20,000 kg, no more than the 
 most, 360 t). The stock is read to the whole kilogram, so a sum's rounding begins no stack. At 100 ha the
 landing's buffer is four stacks. A building whose profile harvests forest needs a pile bed and no
 other may have one (`landing_rule`: the export, the asset check, placement); it is no home, has no
-dock, and its trucks load at the kerb.
+dock, and its trucks load on its asset's
+[pull-over](entrance_and_exit.md#the-pull-over-of-a-landing-econ-82) beside the pile, off the driving
+lane (round F2d, 2026-12-26), or at the kerb of a lot without one.
 
 What stands is derived and never saved. What a site makes, a truck loads and a failed trip brings
 back goes through `BuildingAllocator::change_stock` (`allocator/log_piles.rs`), which notes a landing only

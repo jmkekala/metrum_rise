@@ -485,6 +485,7 @@ impl AgentSystem {
                     freight_gate: false,
                     drop_off: false,
                     joined_from_left: false,
+                    joined_from_pull_over: false,
                 };
                 self.set_off_on_parking_leg(i, plan, origin);
                 return;

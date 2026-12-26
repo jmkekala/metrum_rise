@@ -1639,7 +1639,7 @@ low = "prop.logs.low"
 line runs along the lot's front, whichever way that faces, with the log ends towards the road, its
 cells centred on the bed; the cell nearest the first Driveway (the main entrance without one) fills
 first. 58.5 m holds the nine stacks a pile may have. The lot has no dock and no freight Driveway: the
-truck and trailer stops at the kerb. A building with a pile bed keeps no household.
+truck and trailer stops at the kerb, or on the lot's pull-over (below). A building with a pile bed keeps no household.
 
 **Checks.** The manifest refuses a bed as it refuses a grave bed's rectangle, and one on a lot whose
 front is not along an axis. The export, `metrum-asset check` and placement refuse a pile bed on another
@@ -1664,8 +1664,8 @@ one without a pile bed, outside the lot, not wholly in front of the bed, shorter
 truck and trailer (25 m) or narrower than 3.2 m (a 2.6 m body and 0.3 m a side). The export and `check`
 also refuse one over the building's walls, a parking or loading bay or the mouth of a Driveway, and one
 a walked way crosses, for every way the walk plan could lay. `metrum-asset pull-over` sets it, `move-site`
-and the footprint's back-yard buttons take it along, and the export writes it back. **Not built yet:** trucks do not
-use it; they still stop at the kerb.
+and the footprint's back-yard buttons take it along, and the export writes it back. How trucks use it is
+[the pull-over's](entrance_and_exit.md#the-pull-over-of-a-landing-econ-82).
 
 **In the game** the stacks are rows of the same store and layer as the graves', the low model in the
 last cell while it is low. What stands is [the stock's](economy.md#forestry-econ-82); nothing is saved.

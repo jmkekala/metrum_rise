@@ -273,6 +273,9 @@ pub(crate) fn off_lane_car_drawn(
         });
         return at(world_x, world_z, nose, 0.0);
     }
+    if let Some(drawn) = egress.and_then(|egress| at_pull_over(core, agent_idx, egress, current)) {
+        return drawn;
+    }
     if let Some(drawn) = gate_stand(core, agent_idx, world_x, world_z) {
         return drawn;
     }
@@ -302,6 +305,48 @@ pub(crate) fn off_lane_car_drawn(
 }
 
 type DrawnPose = (Vector2, Vector2, f32);
+
+// A freight carrier on the pull-over of its building (`ECON-82`) or on its swing there or back:
+// drawn where it is, facing along the swing. One leaving the kerb behind the strip is drawn on its
+// straight way, with no gate turn off its lane or on it (`joined_from_pull_over`). `None` for any
+// other car: one flag test in a city without a pull-over, else O(lane points) for a truck off its
+// lane at a building with one.
+fn at_pull_over(core: &SimCore, agent_idx: usize, egress: bool, at: Vector2) -> Option<OffLaneDrawn> {
+    use crate::simulation::parking::ParkingTripPhase::{AtKerb, None as OnTrip};
+    let agents = &core.agents;
+    if !core.allocator.registry.has_pull_over() || !is_freight_carrier(agents.vehicle_type[agent_idx]) {
+        return None;
+    }
+    let trip = &agents.parking_trip[agent_idx];
+    if trip.freight_gate || !matches!(trip.phase, OnTrip | AtKerb) {
+        return None;
+    }
+    let (building, lane, d) = if egress {
+        (
+            agents.current_building[agent_idx],
+            agents.planned_attach_lane_id[agent_idx],
+            agents.planned_attach_lane_d[agent_idx],
+        )
+    } else {
+        (
+            agents.target_building[agent_idx],
+            agents.planned_detach_lane_id[agent_idx],
+            agents.planned_detach_lane_d[agent_idx],
+        )
+    };
+    let network = &core.transit_network;
+    let stand = crate::simulation::economy::agents::tick::pull_over_stand(building, &core.allocator, network)
+        .filter(|stand| stand.lane == lane as usize)?;
+    let (facing, curvature) = match stand.way(lane as usize, d, egress, network) {
+        Some(way) => {
+            let (nose, curvature) = way.pose(at);
+            (Some(Vector3::new(nose.x, 0.0, nose.y)), curvature)
+        }
+        None if egress => (access_phase_direction(core, agent_idx, at.x, at.y), 0.0),
+        None => return None,
+    };
+    Some(OffLaneDrawn { x: at.x, z: at.y, facing, curvature })
+}
 
 // A car standing off its lane at its lane point: held for a clear attach slot, or a truck at
 // its yard's gate before the parking phase gives it a dock. On the gate turn, at the arc's middle
@@ -366,8 +411,8 @@ fn gate_radius(core: &SimCore, agent_idx: usize) -> f32 {
 // after the attach) or off it. Both readings agree for the same car on either side of the switch:
 // a car into or out of any lot place but a kerbside one (`PARK-05`, drawn as walked), a freight
 // carrier into a yard, and a freight carrier out of anywhere, whose trip keeps no record of the
-// dock it left once it is on its lane (`after_freight_pull_out`), so its door egress turns too.
-// O(1).
+// dock it left once it is on its lane (`after_freight_pull_out`), so its door egress turns too;
+// but not out of a pull-over, whose swing is drawn as driven (`ECON-82`, `at_pull_over`). O(1).
 fn turns_at_gate(core: &SimCore, agent_idx: usize, egress: bool, on_lane: bool) -> bool {
     use crate::simulation::parking::ParkingTripPhase::{Drive, None, PullIn, PullOut};
     let trip = &core.agents.parking_trip[agent_idx];
@@ -375,7 +420,7 @@ fn turns_at_gate(core: &SimCore, agent_idx: usize, egress: bool, on_lane: bool) 
         return match (egress, on_lane) {
             (false, true) => trip.phase == None && trip.freight_gate,
             (false, false) => trip.phase == PullIn && trip.freight_gate,
-            (true, true) => trip.phase == None,
+            (true, true) => trip.phase == None && !trip.joined_from_pull_over,
             (true, false) => trip.phase == None || (trip.phase == PullOut && trip.freight_gate),
         };
     }

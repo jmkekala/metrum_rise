@@ -105,6 +105,8 @@ pub struct AssetRegistry {
     /// (`[prop.log_stack]`, `ECON-82`), sorted: the lot layer names one by its place here
     /// ([`Self::bed_plan`]).
     grave_rows: std::collections::BTreeSet<String>,
+    // Whether an asset with a pull-over was registered ([`Self::has_pull_over`]).
+    has_pull_over: bool,
 }
 
 /// A placed building's grave rows or log stacks as planned on its lot
@@ -268,6 +270,7 @@ impl AssetRegistry {
         } else {
             self.line_props.remove(&qid);
         }
+        self.has_pull_over |= (manifest.building.as_ref()).is_some_and(|b| b.pull_over.is_some());
         if manifest.bed_prop().is_some() {
             self.grave_rows.insert(qid.clone());
         } else {
@@ -556,6 +559,13 @@ impl AssetRegistry {
         self.lot_props.clear();
         self.lot_uses.clear();
         self.grave_rows.clear();
+        self.has_pull_over = false;
+    }
+
+    /// Whether any building may have a pull-over (`[building.pull_over]`, `ECON-82`): the one test
+    /// a city without one pays. O(1).
+    pub(crate) fn has_pull_over(&self) -> bool {
+        self.has_pull_over
     }
 
     /// The fence family a generated industrial plot's border is laid from (`docs/parcels.md`

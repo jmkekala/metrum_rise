@@ -7,7 +7,7 @@ use super::super::super::access::{
     AccessPath, FREIGHT_KERB_INSET_M, ManeuverPath, kerb_stop_beside, kerb_stop_entrance,
     local_access_path, local_access_point,
     local_access_should_log_step, local_access_side_label, local_access_target_segment,
-    planned_detach_is_legal,
+    planned_detach_is_legal, pull_over_stand,
 };
 use super::super::super::planning::plan_network_replan;
 use super::super::super::slices::{MovementSlices, enter_lane, hold_for_lane_attach};
@@ -156,9 +156,16 @@ pub(in crate::simulation::economy::agents::tick::movement) unsafe fn handle_acce
         // stop, at its place in the line there, beside where it leaves the lane.
         let at_kerb = freight && !trip.freight_gate && trip.phase == ParkingTripPhase::None;
         let door = &allocator.entrances[b_id];
-        let kerb_entrance = if at_kerb {
+        // A building with a pull-over (`ECON-82`): its swing for a truck that left the lane there,
+        // the kerb beside its lane point for any other.
+        let pull_over = at_kerb
+            .then(|| pull_over_stand(b_id, allocator, transit_network))
+            .flatten();
+        let swing = pull_over
+            .and_then(|stand| stand.way(detach_lane_id, detach_lane_d, false, transit_network));
+        let kerb_entrance = if at_kerb && pull_over.is_none() {
             kerb_stop_entrance(door, graph, FREIGHT_KERB_INSET_M)
-        } else if trip.freight_gate && trip.phase == ParkingTripPhase::ToKerb {
+        } else if at_kerb || (trip.freight_gate && trip.phase == ParkingTripPhase::ToKerb) {
             transit_network.lane_system.lanes.get(detach_lane_id).and_then(|lane| {
                 let point = BuildingAllocator::sample_pos_on_lane(lane, detach_lane_d);
                 kerb_stop_beside(door, graph, point)
@@ -193,6 +200,8 @@ pub(in crate::simulation::economy::agents::tick::movement) unsafe fn handle_acce
         let exact_path = if trip.phase == crate::simulation::parking::ParkingTripPhase::PullIn && !kerb_stop {
             maneuver = slices.parking.and_then(|p| p.maneuver_path(trip.destination, detach_lane_id, detach_lane_d, transit_network, true, trip.freight_gate));
             maneuver.as_ref().map(ManeuverPath::as_slice)
+        } else if let Some(swing) = &swing {
+            Some(swing.as_slice())
         } else if legal_detach {
             access = local_access_path(
                 *s_tmode.get(i),
