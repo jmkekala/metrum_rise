@@ -80,6 +80,7 @@ impl Yard {
     }
 
     /// The open fetches, oldest death first; those with a hearse out come first.
+    #[cfg(test)]
     pub(crate) fn fetches(&self) -> &[Fetch] {
         &self.fetches
     }
