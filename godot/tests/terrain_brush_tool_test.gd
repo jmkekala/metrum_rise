@@ -275,19 +275,20 @@ func _run() -> void:
 	manager._unhandled_input(_mouse(MOUSE_BUTTON_RIGHT, true, cursor))
 	_expect(tool.mode == tool.Mode.SMOOTH and tool.stroke_button == MOUSE_BUTTON_NONE,
 		"Right-click should do nothing in Smooth")
-	manager._unhandled_input(_key(KEY_ESCAPE))
-	_expect(tool.active and tool.mode == tool.Mode.RAISE, "Escape should back Smooth out to Raise")
-	tool.select_mode(tool.Mode.RAMP)
-	tool._anchor_count = 1
-	manager._unhandled_input(_key(KEY_ESCAPE))
-	_expect(tool.mode == tool.Mode.RAMP and tool._anchor_count == 0,
-		"Escape should clear placed ramp anchors before leaving Ramp")
-	manager._unhandled_input(_key(KEY_ESCAPE))
-	_expect(tool.active and tool.mode == tool.Mode.RAISE, "A second Escape should leave Ramp for Raise")
-	manager._unhandled_input(_key(KEY_ESCAPE))
-	_expect(not tool.active, "Escape in Raise should close the brush")
-	manager._unhandled_input(_key(KEY_Y))
-	_expect(tool.active, "Y should reopen the brush")
+	# Escape puts the pick down in every mode and leaves the Terrain panel open (`UI-21`); Y takes it
+	# up again as it was.
+	var menu: Node = manager.main_ui.build_menu
+	for left in [tool.Mode.SMOOTH, tool.Mode.RAMP, tool.Mode.RAISE]:
+		tool.select_mode(left)
+		if left == tool.Mode.RAMP:
+			tool._anchor_count = 1
+		manager._unhandled_input(_key(KEY_ESCAPE))
+		_expect(not tool.active and manager.current_tool == manager.Tool.NONE,
+			"One Escape should put the brush down in mode %d" % left)
+		_expect(tool._anchor_count == 0, "Escape should clear placed ramp anchors")
+		_expect(menu.open == "terrain", "Escape should leave the Terrain panel open: '%s'" % menu.open)
+		manager._unhandled_input(_key(KEY_Y))
+		_expect(tool.active and tool.mode == left, "Y should take the brush up again in mode %d" % left)
 	tool.set_process(false)
 	wheel.shift_pressed = false
 	wheel.ctrl_pressed = true
