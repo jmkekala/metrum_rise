@@ -500,6 +500,9 @@ script is written by hand. A job file names the builds, the pack copy, the light
 - **The Roundabout tool** (`ROAD-149`). A named view's `"roundabout": [X, Z]` holds the tool over that
   ground point: its outline, node markers and label, nothing placed. `capture.json` records the label
   and whether it would build (`tool.label`, `tool.valid`).
+- **Playing on** (`ROAD-149`). A named view's `"play": SECONDS` (at most 600) runs the save on at normal
+  speed before the shot, after the views before it, and stops it again: a drawn trailer follows the
+  way it was drawn along, which no save holds, so a loaded one stands straight behind its truck.
 - **Safety.** Only through an isolated profile (`godot_isolated.create`) holding a copy of the
   job's packs (a player path is refused, exit 4), gamescope headless at `size`, the P-cores,
   eight workers, `.run.lock` then `.timing.lock` exclusive; the player's Godot profile is

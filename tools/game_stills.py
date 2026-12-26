@@ -124,6 +124,7 @@ def load_job(path):
             check_tool_view(path, view)
             check_window_view(path, view)
             check_roundabout_view(path, view)
+            check_play_view(path, view)
     if not names:
         raise Failure(f"{path}: no scenes")
     return job
@@ -142,6 +143,20 @@ def check_roundabout_view(path, view):
     point = view["roundabout"]
     if not (isinstance(point, list) and len(point) == 2 and all(isinstance(v, (int, float)) for v in point)):
         raise Failure(f"{where}: roundabout is a ground point [x, z]")
+
+
+def check_play_view(path, view):
+    """A view taken after the save has been played on for `play` seconds at the game's normal speed,
+    after the views before it: what the picture shows of a moving vehicle that no save holds (a
+    drawn trailer's angle)."""
+    if "play" not in view:
+        return
+    where = f"{path}: view {view.get('name', view)}"
+    if "preset" in view or not view.get("name"):
+        raise Failure(f"{where}: a view with play is a named camera")
+    seconds = view["play"]
+    if isinstance(seconds, bool) or not isinstance(seconds, (int, float)) or not 0 < seconds <= 600:
+        raise Failure(f"{where}: play is seconds, more than 0 and at most 600")
 
 
 def check_window_view(path, view):

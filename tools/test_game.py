@@ -1284,6 +1284,16 @@ class StillsTests(StillsBase):
             with self.assertRaises(game.Failure, msg=bad):
                 game_stills().load_job(self.job(views=[bad]))
 
+    def test_a_view_plays_the_save_on(self):
+        # ROAD-149: a named view's `play` seconds reach the capture; a malformed one is refused.
+        view = {"name": "d", "eye": [0, 80, 60], "target": [0, 0, 0], "play": 2.5}
+        views = game_stills().load_job(self.job(views=[view]))["scenes"][0]["views"]
+        self.assertEqual(views[0]["play"], 2.5)
+        for bad in (dict(view, play=0), dict(view, play="2"), dict(view, play=True), dict(view, play=601),
+                    {"name": "d", "preset": "street", "play": 1}):
+            with self.assertRaises(game.Failure, msg=bad):
+                game_stills().load_job(self.job(views=[bad]))
+
     def test_a_view_opens_a_window(self):
         # Round CH-V1: a named view's open window reaches the capture; a malformed one is refused.
         view = {"name": "d", "eye": [0, 80, 60], "target": [0, 0, 0]}

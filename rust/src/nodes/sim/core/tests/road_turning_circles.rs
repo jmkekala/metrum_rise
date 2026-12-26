@@ -8,6 +8,7 @@ use super::road_gravel::{attributes_of, draw, gravel, plain};
 use super::road_gravel_level::walker_off_surface_mm;
 use super::*;
 use crate::nodes::sim::core::street_scene::plane;
+use crate::nodes::sim::render::lane_pose::sample_lane_pose;
 use crate::simulation::network::graph::RoadParking;
 use crate::simulation::network::lanes::LaneType;
 use crate::simulation::network::roadbed::NodeKind;
@@ -101,6 +102,45 @@ fn a_city_loads_its_turning_circles_and_walkers_stand_all_round_them() {
             assert_eq!(of(LaneType::Vehicle).count(), 1, "{at:?}");
         }
     }
+}
+
+/// A truck drawn on its way round the gravel circle (`RENDER-101`'s, wheels to 4.6 m from its lane
+/// point) has every wheel on the disc's gravel, within 1 mm on flat ground. No gate, dock or
+/// lane change is in the way, so the pose is the lane's, as `pose_agent` draws it.
+#[test]
+fn a_trucks_wheels_stand_on_the_gravel_all_round() {
+    let (_, core) = city(Vector2::ZERO);
+    let (at, _) = CIRCLES[2];
+    let node = node_at(&core, at);
+    let lanes = &core.transit_network.lane_system;
+    let round = (lanes.node_lanes[&(node as usize)].iter().copied())
+        .find(|&id| lanes.lanes[id].lane_type == LaneType::Vehicle)
+        .expect("a way round");
+    let stem = lanes.lanes[round].next_lanes[0];
+    assert!(core.region_graph.edge(lanes.lanes[stem].edge_id).gravel);
+    let (mut worst, mut wheels) = (0.0_f32, 0);
+    let on_edge = lanes.edge_lanes[&lanes.lanes[stem].edge_id].iter().copied();
+    for id in on_edge.filter(|&id| lanes.lanes[id].lane_type == LaneType::Vehicle).chain([round]) {
+        let lane = &lanes.lanes[id];
+        for step in 0..=(lane.length / 0.25) as usize {
+            let (pos, nose) = sample_lane_pose(lane, step as f32 * 0.25).expect("a pose");
+            for along_m in [3.4, -1.6, -3.0] {
+                for side_m in [-1.1, 1.1] {
+                    let wheel = pos + nose * along_m + Vector3::new(-nose.z, 0.0, nose.x) * side_m;
+                    // Past the stem's far end there is no road.
+                    let ground = core.transit_network.roadbed.height_at(wheel.x, wheel.z);
+                    if let Some(ground) = ground {
+                        worst = worst.max((wheel.y - ground).abs() * 1000.0);
+                        wheels += 1;
+                    } else {
+                        assert!(wheel.x < 65.0, "a wheel off the gravel at {wheel}");
+                    }
+                }
+            }
+        }
+    }
+    eprintln!("ROAD-149: {wheels} wheels at most {worst} mm off the gravel");
+    assert!(wheels > 1000 && worst <= 1.0, "{worst} mm off the gravel");
 }
 
 #[test]
