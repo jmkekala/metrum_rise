@@ -1,0 +1,14 @@
+# Built beside the scripts.
+*.blend
+*.blend1
+*.glb
+*.png
+*.jpg
+*.webp
+*.json
+*.log
+*.npz
+__pycache__/
+/buildings/scripts
+!/garbage_truck/join/colours.json
+/scripts

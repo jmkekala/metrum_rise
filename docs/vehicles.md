@@ -1080,6 +1080,30 @@ The third-party placeholder cars (`godot/assets/models/vehicles/`, four cars and
 van), their hand-written GLB reader and their lamp table left the game with this pack; their
 measurements stay under [The placeholder cars, measured](#the-placeholder-cars-measured).
 
+### Model sources
+
+The scripts that build our own models are in `tools/models/`, a folder each: the close-ups of the estate, the box
+truck, the garbage truck, the hearse with its coffin, the ambulance and the sweeper, both of the latter with their
+normal tiers (`ambulance/ambulanssi_ela`, `sweeper/katuharja`), and beside them the bins, bin shed, litter, people,
+solar roof, kiosk and buildings. The helicopter, helipad, stretcher, scooter, cargo and building site machines are
+`tools/*_model.py` and `tools/*_models*.py`.
+
+- **Building one**: `cd tools/models/estate && blender -b --factory-startup -P estate.py` writes a `.blend` beside
+  the script; `blender -b estate_closeup.blend -P export.py` then writes the GLB of named parts, which
+  `tools/driven_closeup.py` turns into the game's close-up. The other vehicles go the same way.
+- **Order**: a building with an atlas script needs that run first (Python with numpy and Pillow), the sweeper needs
+  `grime.py`, and the garbage truck's test scenes need `bins`.
+- **The hospital, depot, car wash and waste station** use the Metrum Rise models repository's `scripts/`: move the
+  folder there, or link that folder as `tools/models/buildings/scripts`.
+- **The church, farm, industrial halls and power plant** (`buildings/service`, `agriculture`, `industrial`, `power`) are
+  laid out as in the models repository and work there as they are.
+- **The apartment blocks** (`buildings/lamelli_8`, `pistetalo_12`) stand on their own: `python3 atlas.py` in `lamelli_8`
+  (numpy, scipy, Pillow), then `blender -b --factory-startup -P build.py` in either writes `export/`.
+- **Driver's doors** (vertex id 25) of the estate, box truck, garbage truck, ambulance and sweeper were split off the
+  finished close-ups afterwards, by `driver_doors/`. The shipped GLBs have them; a fresh build does not. The scripts
+  there and in `garbage_truck/join/` (the garbage truck's normal tiers) are kept as a record of how it was done and
+  name working folders that are not in the repository.
+
 ## As built: renderer (`RENDER-65`)
 
 **As built (2026-11-22).** Stage 1a: models, paint, tiers and the night lamps; the data layout
