@@ -86,7 +86,7 @@ func _check_schooling() -> void:
 # The food aid slider among the policies: its words and the budget line its impact names.
 func _check_food_aid(overview: EconomyOverview) -> void:
 	var simulation := SimulationNode.new()
-	var texts: Array[String] = []
+	var texts: Array = []
 	for days in [3.0, 1.0, 0.0]:
 		_expect(simulation.set_economy_policy_value("food_aid_days", days), "The slider sets %s" % days)
 		for control: Dictionary in simulation.get_economy_overview()["fiscal_policy_controls"]:
@@ -94,7 +94,7 @@ func _check_food_aid(overview: EconomyOverview) -> void:
 				texts.append(overview._policy_value_text(control["value"], control["unit"]))
 				_expect([control["group"], control["impact_field"], control["impact_label"], control["max"]]
 					== ["Transfers", "food_aid", "Food Aid", 7.0], "The food aid control: %s" % control)
-	_expect(texts == ["3 days", "1 day", "Closed"] as Array[String], "The slider's words: %s" % [texts])
+	_expect(texts == ["3 days", "1 day", "Closed"], "The slider's words: %s" % [texts])
 	simulation.free()
 
 func _run() -> void:
