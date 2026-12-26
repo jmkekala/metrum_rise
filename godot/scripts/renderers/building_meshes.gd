@@ -80,10 +80,11 @@ func _bake_node(node: Node, root: Node, parent_transform: Transform3D, result: A
 				var type: Mesh.PrimitiveType = instance.mesh.surface_get_primitive_type(surface)
 				var material := instance.get_active_material(surface)
 				# Painted shading is opt-in, by Godot's own "vcol" word in the material's name: many
-				# models carry a colour layer nobody meant to show.
-				if material is BaseMaterial3D and material.resource_name.ends_with("_vcol") \
-						and arrays[Mesh.ARRAY_COLOR] is PackedColorArray:
-					material.vertex_color_use_as_albedo = true
+				# models carry a colour layer nobody meant to show. Set both ways: Godot 4.8's glTF
+				# import shows every colour layer.
+				if material is BaseMaterial3D:
+					material.vertex_color_use_as_albedo = material.resource_name.ends_with("_vcol") \
+						and arrays[Mesh.ARRAY_COLOR] is PackedColorArray
 				var windows: bool = type == Mesh.PRIMITIVE_TRIANGLES and material is BaseMaterial3D \
 					and material.emission_texture != null and WindowRooms.bake(arrays)
 				result.add_surface_from_arrays(type, arrays, [], {}, WindowRooms.FORMAT if windows else 0)
