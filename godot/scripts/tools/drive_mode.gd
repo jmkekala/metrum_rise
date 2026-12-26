@@ -481,6 +481,8 @@ func begin(what := By.CAR) -> void:
 ## Another city is loaded, with streets of its own.
 func forget_city() -> void:
 	_obstacles.discard_cuts()
+	_read_again()
+	_loading = true
 	if _wash != null:
 		_wash.forget_city()
 	if _sweeper != null:
@@ -2279,29 +2281,47 @@ func _make_sweeper() -> void:
 const PREPARE_US := 2500
 var _steps: Array[Callable] = []
 var _near_pending := false
+var _loading := false
 var _loops: Array[String] = []
 var _cars: Array[int] = []
 var _menu_revision := -1
 
 
-# The handover schedules work for the following frames. No idle polling.
+# Behind the loading screen, a step a frame while the terrain loads; true once nothing is left. Some
+# steps take over a second with the packs' textures. A city loaded again finds them done.
+func prepare_loading() -> bool:
+	if _loading:
+		_loading = not _prepare()
+	return not _loading
+
+
+# The handover schedules what is left for the following frames. No idle polling.
 func prepare() -> void:
+	_read_again()
+	_schedule()
+
+
+func _read_again() -> void:
 	if not _steps.has(_catalogue):
 		_steps.push_front(_catalogue)
 	if not _steps.has(_fill_menu):
 		_steps.append(_fill_menu)
 	_near_pending = true
-	_schedule()
 
 
 func _schedule() -> void:
-	if not get_tree().process_frame.is_connected(_prepare_frame):
+	# A cancelled load has taken the city away.
+	if is_inside_tree() and not get_tree().process_frame.is_connected(_prepare_frame):
 		get_tree().process_frame.connect(_prepare_frame, CONNECT_ONE_SHOT)
 
 
 func _prepare_frame() -> void:
-	if not input_manager.is_world_ready():
-		return
+	if is_inside_tree() and input_manager.is_world_ready() and not _prepare():
+		_schedule()
+
+
+# True when all is ready.
+func _prepare() -> bool:
 	var until := Time.get_ticks_usec() + PREPARE_US
 	if _near_pending and state != State.DRIVING and _camera() != null:
 		_near_pending = false
@@ -2311,12 +2331,10 @@ func _prepare_frame() -> void:
 		if _steps.front() == _build_sounds:
 			PerfDebug.step(&"drive.loops")
 			if not DriveSounds.prepare_loops(get_node_or_null("/root/Sound"), until, _loops):
-				_schedule()
-				return
+				return false
 		_steps.pop_front().call()
 		if Time.get_ticks_usec() >= until:
-			_schedule()
-			return
+			return false
 	while not _cars.is_empty():
 		var index := _cars[-1]
 		_resources.request_car(index)
@@ -2329,8 +2347,7 @@ func _prepare_frame() -> void:
 	if state != State.DRIVING and _obstacles.has_pending_cuts():
 		PerfDebug.step(&"drive.outlines")
 		more = not _obstacles.prepare_cuts(simulation_node, until)
-	if more or not _cars.is_empty():
-		_schedule()
+	return not more and _cars.is_empty()
 
 
 # Early entry drains exactly the same builders. Only a car placement waits for its mesh.

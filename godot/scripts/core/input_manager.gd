@@ -310,6 +310,8 @@ func is_world_ready() -> bool:
 # per frame, before the renderers' frames (this node's process priority), so the frame it hands
 # over in follows one with the near ring ready. O(patches within the radius).
 func _await_world_ready() -> void:
+	# Drive mode's own setup, while the player looks at the loading screen anyway.
+	var drive_ready := _loading_screen == null or drive_mode == null or drive_mode.prepare_loading()
 	# A player's load also waits for its terrain preload (`TERRAIN-59`): O(keep rectangle) a frame.
 	var preloading: Dictionary = terrain_node.advance_preload() if terrain_node != null else {}
 	if not preloading.is_empty():
@@ -321,6 +323,8 @@ func _await_world_ready() -> void:
 	# The road chunks of the near ring too: a load's chunks stream in nearest first (RENDER-32-P).
 	var roads := get_node_or_null("../NetworkRenderer/RoadChunkHydration")
 	if roads != null and roads.holes_near(WORLD_READY_RADIUS_M) > 0:
+		return
+	if not drive_ready:
 		return
 	if not preloading.is_empty():
 		MetrumDebug.log("terrain", "load preload done: %d patches built, %.2f s from the load call"

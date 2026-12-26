@@ -1855,7 +1855,8 @@ Tools > Drive lets the player drive one vehicle through the city in third person
 (`godot/scripts/tools/drive_mode.gd`). A click on a road places the car in the lane on that side;
 Esc or the gamepad's Start puts it away and gives the camera and the interface back.
 
-- **Preparation.** After city handover, drive setup yields between steps on a 2.5 ms budget.
+- **Preparation.** Drive setup runs a step a frame behind a player's loading screen, which waits
+  for it; after any other load it yields between steps on a 2.5 ms budget.
   Workers read the selected model, then other offered models when the car menu opens, including
   door geometry and texture mipmaps. Each close-up mesh lasts for one catalogue revision.
   Early selections wait for their own model. Placement still reads live obstacles and passengers
