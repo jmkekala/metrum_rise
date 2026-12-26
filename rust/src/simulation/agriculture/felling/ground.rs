@@ -83,7 +83,7 @@ impl FelledGround {
                 (i - range.start()) as usize * COMPARTMENT_TEXELS + RING
             };
             let (column, row) = (first(*x, columns), first(*z, rows));
-            for (line, new) in texels.chunks_exact(COMPARTMENT_TEXELS).enumerate() {
+            for (line, new) in texels.as_chunks::<COMPARTMENT_TEXELS>().0.iter().enumerate() {
                 let start = (row + line) * self.size[0] + column;
                 let old = &mut self.texels[start..start + COMPARTMENT_TEXELS];
                 moved |= old != new;

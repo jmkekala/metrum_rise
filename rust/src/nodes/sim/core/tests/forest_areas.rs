@@ -437,6 +437,13 @@ fn the_bare_ground_is_the_calendars_and_rests_while_nothing_is_cut() {
     // Narrower than deep: other bounds, and the strip roads turn.
     core.commit_field_polygon_internal(landing, area(290.0, 690.0)).unwrap();
     assert!(painted_ground(&core, true) > 0);
+    // The longest side turns while the bounds stay in the same compartments.
+    core.commit_field_polygon_internal(landing, area(330.0, 655.0)).unwrap();
+    let bounds = core.felled_ground.world_bounds();
+    assert!(painted_ground(&core, false) > 0);
+    core.commit_field_polygon_internal(landing, area(330.0, 665.0)).unwrap();
+    assert_eq!(core.felled_ground.world_bounds(), bounds);
+    assert!(painted_ground(&core, true) > 0);
     let held = core.felled_ground.clone();
     core.rebuild_felled_ground();
     assert_eq!(core.felled_ground.bytes(), held.bytes());

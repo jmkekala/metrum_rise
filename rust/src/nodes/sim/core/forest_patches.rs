@@ -67,10 +67,11 @@ impl SimCore {
             return;
         }
         let calendar = self.felling_calendar_on(day);
-        let changed = (self.forest_areas())
+        let changed: Vec<_> = (self.forest_areas())
             .flat_map(|(area, opened)| calendar.changed_in(area, opened))
             .collect();
-        self.restale_compartments(&calendar, changed);
+        self.restale_compartments(&changed);
+        self.write_felled_ground(&calendar, changed);
     }
 
     // Every forest area with the day it was opened.
@@ -82,9 +83,9 @@ impl SimCore {
         })
     }
 
-    // The plants and the ground of compartments that were cut, grew back or changed hands. Two of
-    // them may share a patch: each patch advances once.
-    fn restale_compartments(&mut self, calendar: &FellingCalendar, changed: Vec<Compartment>) {
+    // The plants of compartments that were cut or grew back. Two of them may share a patch: each
+    // patch advances once.
+    fn restale_compartments(&mut self, changed: &[Compartment]) {
         let patch = |&at: &Compartment| FellingCalendar::patch_of(at);
         let mut keys: Vec<i64> =
             (changed.iter().map(patch)).map(|[x, z]| pack_patch_key(x, z)).collect();
@@ -93,7 +94,6 @@ impl SimCore {
         for key in keys {
             self.vegetation_edits.bump_patch(key);
         }
-        self.write_felled_ground(calendar, changed);
     }
 
     /// Makes the bare compartments' ground anew, after a load or for another world.
@@ -201,10 +201,13 @@ impl SimCore {
         }
         // Each side names a compartment once, so one named twice did not change.
         felled.sort_unstable();
-        let changed = (felled.chunk_by(|a, b| a == b))
+        let changed: Vec<_> = (felled.chunk_by(|a, b| a == b))
             .filter(|named| named.len() == 1)
             .map(|named| named[0])
             .collect();
-        self.restale_compartments(&self.felling_calendar(), changed);
+        self.restale_compartments(&changed);
+        // The ground of those bare on both sides too: the edit may have turned the strip roads.
+        felled.dedup();
+        self.write_felled_ground(&self.felling_calendar(), felled);
     }
 }
