@@ -424,6 +424,8 @@ fn carry_ramps(old: &mut BuildingSiteClient, new: &mut BuildingSiteClient) -> bo
         && old.support_height_m == new.support_height_m
         && setbacks(old).eq(setbacks(new));
     if same {
+        // The same site on the same street (`site/gravel.rs`).
+        super::gravel::lay_surfaces(&mut new.surfaces, old.on_gravel());
         new.ramps = std::mem::take(&mut old.ramps);
         // The yard reads the same pad, height and facing (`site/paving.rs`); its land is the
         // building's own, which no re-derivation moves.

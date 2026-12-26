@@ -285,7 +285,7 @@ fn lot_paint_cost_on_a_prepared_city() {
     // The merged lines before they are laid on the ground.
     let segments: usize = (0..core.allocator.buildings.len())
         .map(|b| core.allocator.building_handles.handle(b).to_bits())
-        .map(|handle| core.parking.paint_lines(handle).0.len())
+        .map(|handle| core.parking.paint_lines(handle, |_| true).0.len())
         .sum();
     // The load marked every lot: what a loaded game builds at its first snapshot.
     let started = std::time::Instant::now();

@@ -12754,6 +12754,29 @@ and the Roads menu's button) and G4 (the outer edge as chosen, and the lots' mou
   on the CPU. Beside a paved road a site has no such row. Like the edges the strips draw to
   300 m; the placement preview does not show them. A chunk whose lots had no edge row at all
   takes the layer's one batch when a mouth is its first.
+- **Yards** (`RENDER-107`, `allocator/site/gravel.rs`). A building placed on a gravel road
+  (`Edge::lies_level`) has every asphalt surface of its placed site as gravel: drive, yard,
+  parking, loading area, a log landing's pull-over, and a generated plot's walks, whose paving is
+  asphalt too. Authored concrete stays concrete. Heights, pads, routes, places and prices read none
+  of it.
+  - **Derived, never saved**: `SiteSurfaceMaterial::Gravel` stands only in the allocator's placed
+    surfaces; no manifest can name it. The site publication lays each changed site for its street, a
+    road's publication the sites within the ramps' reach of its changed pieces, a load every site. So
+    turning the street either way, its undo and a load give the yards of the street as it stands.
+    A turned site is a ground change without a height, as a resolved yard is: its own tiles, edges
+    and bay lines are made again. `O(surfaces of the sites beside the changed pieces)`; nothing by
+    the tick or frame.
+  - **No kerb, no line.** A gravel surface plans no stone edge, whatever its asset asks for, and a
+    place or dock whose centre lies on gravel has no painted line. The mouths are as above.
+  - **Drawing.** The ground's class word 3 ([texels](terrain.md)); the graded terrain shader makes
+    the call the road shader makes at an all-gravel junction (`fr_surface_painted`, in world space,
+    full gravel, no wheel track) with the road materials' sheen, so road, mouth and yard meet
+    without a seam. One more texture is bound, the road's aggregate. A gravel fragment reads two
+    samples of it in place of the paving's five; a pixel quad on the edge of a surface tests once
+    whether it touches gravel; other fragments gain three comparisons. The edge towards the grass is a
+    clean line (`RENDER-106`'s second half). The placement preview still shows asphalt.
+  - **Tests:** `hillside_kinds.rs` (every building kind: classes in the baked ground, stones, lines
+    and places on a street, turned to gravel, loaded, paved again, undone and placed on gravel).
 - **Walkers' height.** `Lane::walk_level` holds the walkway's level, set when the lane is built, in
   the record's padding (112 bytes, as before); drawing a walker reads only its lane. A gravel
   lane that ends under a raised corner has a point 1 cm on each side of the corner's face

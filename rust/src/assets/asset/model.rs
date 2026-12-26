@@ -274,6 +274,10 @@ pub enum SiteSurfaceMaterial {
     Asphalt,
     /// Light hard surface, commonly used for authored walkways and service pads.
     Concrete,
+    /// Crushed rock: a placed site's asphalt where its street is gravel (`RENDER-107`,
+    /// `allocator/site/gravel.rs`). Derived there and never authored: no manifest names it.
+    #[serde(skip)]
+    Gravel,
 }
 
 /// The edge a site surface gets where it meets bare ground (`RENDER-83`): the generated stone
@@ -321,6 +325,18 @@ pub struct SiteSurface {
     pub setback: bool,
 }
 
+impl SiteSurfaceMaterial {
+    /// The edge a surface of the material gets unless one is authored (`RENDER-83`, decision
+    /// D1): a kerb round asphalt, a flush row round concrete, none round gravel.
+    pub(crate) fn default_edge(self) -> SiteSurfaceEdge {
+        match self {
+            Self::Asphalt => SiteSurfaceEdge::Kerb,
+            Self::Concrete => SiteSurfaceEdge::Flush,
+            Self::Gravel => SiteSurfaceEdge::None,
+        }
+    }
+}
+
 impl SiteSurfaceEdge {
     /// The manifest's name of the kind: `kerb`, `flush` or `none`.
     pub fn name(self) -> &'static str {
@@ -338,13 +354,10 @@ impl SiteSurfaceEdge {
 const GENERATED_PAVING: SiteSurfaceMaterial = SiteSurfaceMaterial::Asphalt;
 
 impl SiteSurface {
-    /// The surface's edge: the authored one, else a kerb for asphalt and a flush row for
-    /// concrete (`RENDER-83`, decision D1).
+    /// The surface's edge: the authored one, else its material's
+    /// ([`SiteSurfaceMaterial::default_edge`]).
     pub fn edge_kind(&self) -> SiteSurfaceEdge {
-        self.edge.unwrap_or(match self.material {
-            SiteSurfaceMaterial::Asphalt => SiteSurfaceEdge::Kerb,
-            SiteSurfaceMaterial::Concrete => SiteSurfaceEdge::Flush,
-        })
+        self.edge.unwrap_or(self.material.default_edge())
     }
 
     /// A surface made by code rather than read from a manifest: a generated plot's paving
@@ -358,16 +371,12 @@ impl SiteSurface {
         vertices: Vec<[f32; 2]>,
         setback: bool,
     ) -> SiteSurface {
-        let edge = match class {
-            SiteSurfaceMaterial::Asphalt => SiteSurfaceEdge::Kerb,
-            SiteSurfaceMaterial::Concrete => SiteSurfaceEdge::Flush,
-        };
         SiteSurface {
             material: GENERATED_PAVING,
             name: name.to_owned(),
             _retired_y_m: IgnoredAny,
             vertices,
-            edge: Some(edge),
+            edge: Some(class.default_edge()),
             setback,
         }
     }

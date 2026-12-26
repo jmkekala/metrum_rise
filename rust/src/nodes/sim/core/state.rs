@@ -2039,6 +2039,8 @@ impl SimCore {
         // after a whole-catalog reload every yard, whose lines' borders may have changed with
         // the fence family (round YD3).
         self.allocator.yards_all_pending |= every_site;
+        // Each changed site is laid for its street, gravel or paved (`RENDER-107`).
+        self.allocator.lay_pending_sites(&self.region_graph);
         self.allocator.note_ramp_pending_yards();
         self.allocator
             .resolve_pending_site_ramps(&self.transit_network.roadbed);

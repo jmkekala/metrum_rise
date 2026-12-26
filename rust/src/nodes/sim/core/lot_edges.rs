@@ -20,7 +20,7 @@ use std::collections::HashMap;
 use godot::prelude::Vector2;
 use rayon::prelude::*;
 
-use crate::assets::{AnchorType, SiteSurfaceEdge};
+use crate::assets::{AnchorType, SiteSurfaceEdge, SiteSurfaceMaterial};
 use crate::nodes::sim::core::state::SimCore;
 use crate::simulation::buildings::allocator::edging::mouths::{
     self, MouthKind, MouthPiece, OuterSeam,
@@ -286,14 +286,11 @@ impl SimCore {
             .surfaces
             .iter()
             .enumerate()
-            .map(|(i, surface)| {
-                parts.as_ref().and_then(|p| p.surfaces.get(i)).map_or(
-                    match surface.material {
-                        crate::assets::SiteSurfaceMaterial::Asphalt => SiteSurfaceEdge::Kerb,
-                        crate::assets::SiteSurfaceMaterial::Concrete => SiteSurfaceEdge::Flush,
-                    },
-                    |authored| authored.edge_kind(),
-                )
+            .map(|(i, surface)| match surface.material {
+                // whatever edge it has on a paved street (`RENDER-107`)
+                SiteSurfaceMaterial::Gravel => SiteSurfaceEdge::None,
+                material => (parts.as_ref().and_then(|p| p.surfaces.get(i)))
+                    .map_or(material.default_edge(), |authored| authored.edge_kind()),
             })
             .collect();
         let (min_x, min_z, max_x, max_z) = site.bounds();

@@ -4057,8 +4057,8 @@ A seam's key is the bits of `a` then `b`, never a piece, edge or building id: a 
 pieces far from the edit whose vertices stay bit-identical (`ROAD-68-E` round 4). Every kind
 ties in at the slope ratio `k = 0.5` (1:2).
 
-**Material edges.** The sides of each site surface polygon (`SiteSurfaceMaterial`: asphalt or
-concrete), oriented with the surface on the left and keyed like seams (the bits of `a` then `b`,
+**Material edges.** The sides of each site surface polygon (`SiteSurfaceMaterial`: asphalt,
+concrete or gravel), oriented with the surface on the left and keyed like seams (the bits of `a` then `b`,
 unique). The material class at a point is the first surface, in canonical site order and then
 authored order, that contains it (closed: a point on a side is inside), which is the rule the
 deleted `SitePavingPartition` applied. Correction (`TERRAIN-07-C`): canonical site order is the
@@ -4083,7 +4083,8 @@ lattice sample:
 - B: the nearest road seam's index in the tile's seam row when `|sdf| < B`, else `-1`; the row
   lists the named mouth rows after the named road seams, in key order and the wall seams' order.
 - A: `16 × (e + 1) + class`, integer-valued: `class` the material class (0 none, 1 asphalt,
-  2 concrete), `e` the nearest material edge's index in the tile's edge row within `B`, else `-1`.
+  2 concrete, 3 gravel, a placed site's asphalt on a gravel road, `RENDER-107`; three bits), `e`
+  the nearest material edge's index in the tile's edge row within `B`, else `-1`.
   The nearest edge takes the seams' total order (distance, then the larger distance to its line,
   then the smaller key).
 

@@ -34,6 +34,10 @@ uniform sampler2D site_asphalt_roughness_tex : hint_roughness_r, filter_linear_m
 uniform sampler2D site_concrete_albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D site_concrete_normal_tex : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D site_concrete_roughness_tex : hint_roughness_r, filter_linear_mipmap_anisotropic, repeat_enable;
+#ifdef TERRAIN_GRADED
+// The road shader's aggregate (road_asphalt.gdshader's detail_texture), for yards on a gravel road.
+uniform sampler2D site_gravel_detail_tex : filter_linear_mipmap_anisotropic, repeat_enable;
+#endif
 uniform float site_asphalt_uv_scale = 0.12;
 uniform float site_asphalt_macro_uv_scale = 0.018;
 uniform float site_asphalt_macro_influence = 0.25;
@@ -550,6 +554,9 @@ vec3 cliff_masks(vec2 uv) {
 }
 
 #include "res://scripts/shaders/ground_paving.gdshaderinc"
+#ifdef TERRAIN_GRADED
+#include "res://scripts/shaders/road_surface_finnish.gdshaderinc"
+#endif
 
 void vertex() {
 #ifdef TERRAIN_BACKDROP
@@ -697,6 +704,7 @@ void vertex() {
 #endif
 }
 
+// 1 on asphalt and concrete, 2 on gravel (`RENDER-107`), 0 elsewhere.
 varying float paved_surface;
 
 #include "res://scripts/shaders/street_lamp_light.gdshaderinc"
@@ -833,11 +841,13 @@ void fragment() {
 	// The material class paints the site paving, with the yards' texture and lighting. The base
 	// variant (PlaneMesh patches and base cells) has no material class and draws no paving.
 	bool asphalt = cell_mask_here.class_id == 1;
+	bool gravel = cell_mask_here.class_id == 3;
 	float paving_class = float(cell_mask_here.class_id > 0 && terrain_visual_debug_mode == 0
 		&& terrain_grass_visual_debug_mode == 0);
-	// A quad on a material edge (grass, asphalt, concrete) runs the grass block and both paving
-	// reads in all four lanes (quad_mixed, above); each lane then keeps its own material.
-	bool material_edge = quad_mixed(paving_class * (asphalt ? 1.0 : 2.0)) > 0.0;
+	// A quad on a material edge (grass, asphalt, concrete, gravel) runs the grass block and both
+	// paving reads, and gravel's where it touches gravel, in all four lanes (quad_mixed, above);
+	// each lane then keeps its own material.
+	bool material_edge = quad_mixed(paving_class * float(cell_mask_here.class_id)) > 0.0;
 #else
 	// Base cells name their lattice code (PlaneMesh patches -1) and no slot.
 	vec4 graded_debug = vec4(0.0, 1e30, float(var_cell.y), -1.0);
@@ -873,7 +883,7 @@ void fragment() {
 	} else {
 	var_cloud_sun = weather_cloud_sun(var_world_pos);
 #ifdef TERRAIN_GRADED
-	paved_surface = paving_class;
+	paved_surface = paving_class * (gravel ? 2.0 : 1.0);
 	if (paved_surface < 0.5 || material_edge)
 #else
 	paved_surface = 0.0;
@@ -1261,7 +1271,7 @@ void fragment() {
 			site_asphalt_albedo_floor, site_asphalt_floor_influence
 		);
 	}
-	if ((paved_surface > 0.5 && !asphalt) || material_edge) {
+	if ((paved_surface > 0.5 && !asphalt && !gravel) || material_edge) {
 		PavingSample concrete = sample_paving(
 			site_concrete_albedo_tex, site_concrete_normal_tex, site_concrete_roughness_tex,
 			var_world_pos.xz, site_concrete_uv_scale, site_concrete_macro_uv_scale,
@@ -1272,10 +1282,35 @@ void fragment() {
 			paving = concrete;
 		}
 	}
+	bool gravel_read = paved_surface > 1.5;
+	if (material_edge) {
+		// Defined here: every lane of the quad runs this block.
+		float gravel_mixed = quad_mixed(paved_surface * float(gravel));
+		gravel_read = gravel_read || gravel_mixed > 0.0;
+	}
+	if (gravel_read) {
+		// A yard on a gravel road (`RENDER-107`): the road's own gravel, the same call at the same
+		// world point as road_asphalt.gdshader makes at an all-gravel junction, so no seam shows
+		// between them: no wheel track, no wetness, and past the grass its outer edge thins into.
+		vec3 gravel_albedo;
+		float gravel_roughness;
+		float height_m;
+		vec2 micro_slope;
+		float water;
+		fr_surface_painted(site_gravel_detail_tex, var_world_pos.xz, var_world_pos.xz, false, 3.5,
+			0.0, 3.5, 0.0, 0.5, 0.0, true, length(fwidth(var_world_pos.xz)),
+			vec4(0.0, 0.0, 0.0, FR_GRAVEL_FILL_M),
+			gravel_albedo, gravel_roughness, height_m, micro_slope, water);
+		vec3 relief = fr_relief_normal(var_world_pos.xz, height_m, micro_slope, water);
+		if (gravel) {
+			paving = PavingSample(gravel_albedo, relief * 0.5 + 0.5, gravel_roughness);
+		}
+	}
 	if (paved_surface > 0.5) {
 		// Graded frontage is paving: use the same texture, normal basis and lighting as yards.
 		// On a material edge the grass block ran too: every output it wrote is set again here.
-		float paving_wet = weather_wetness((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).y);
+		// Gravel stays as dry as the road's.
+		float paving_wet = gravel ? 0.0 : weather_wetness((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).y);
 		weather_wet_surface(paving_wet, 0.9, paving.albedo, paving.roughness);
 		IRRADIANCE = vec4(0.0);
 		RADIANCE = vec4(0.0);
@@ -1351,6 +1386,13 @@ void light() {
 	// drew the clustered-lighting grid as blocks on the grass.
 	if (paved_surface > 0.5 || !LIGHT_IS_DIRECTIONAL) {
 		DIFFUSE_LIGHT += paving_diffuse(NORMAL, LIGHT, LIGHT_COLOR, ATTENUATION) * cloud;
+#ifdef TERRAIN_GRADED
+		if (paved_surface > 1.5) {
+			// The road materials' sheen, on the gravel beside them.
+			SPECULAR_LIGHT += fr_sun_specular(NORMAL, LIGHT, VIEW, ROUGHNESS, LIGHT_COLOR,
+				ATTENUATION * cloud) * SPECULAR_AMOUNT;
+		}
+#endif
 	} else if (terrain_visual_debug_mode == 0 || terrain_visual_debug_mode == 10) {
 		float sun_strength = ground_shadow_sun_strength;
 		if (terrain_visual_debug_mode == 10) {

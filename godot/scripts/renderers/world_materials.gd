@@ -348,6 +348,8 @@ static func apply_terrain_paving_parameters(material: ShaderMaterial) -> void:
 		var paving := site_surface_material(kind)
 		for parameter: String in ["albedo_tex", "normal_tex", "roughness_tex", "uv_scale", "macro_uv_scale", "macro_influence", "brightness", "albedo_floor", "floor_influence"]:
 			material.set_shader_parameter("site_" + kind + "_" + parameter, paving.get_shader_parameter(parameter))
+	# Yards on a gravel road draw the road's gravel (`RENDER-107`).
+	material.set_shader_parameter("site_gravel_detail_tex", load_texture(ROAD_AGGREGATE_DETAIL))
 
 static func _apply_pbr_textures(
 	material: ShaderMaterial,
