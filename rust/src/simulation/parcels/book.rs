@@ -84,7 +84,7 @@ use super::joined::PlotRequest;
 use super::land_use::LandUse;
 use super::lot::GroupEnds;
 use super::paint::{ChunkKey, PaintRaster, TexelChange};
-use super::types::{Parcel, Point};
+use super::types::{Parcel, ParcelKind, Point};
 use free::FreeParcels;
 use crate::simulation::core::pure_job::{JobCompletion, PureJob};
 use crate::simulation::network::graph::RegionGraph;
@@ -1413,9 +1413,11 @@ impl ParcelBook {
 
     /// The free parcel with key `key` (section 19.5), when exactly one free parcel of the
     /// painted blocks holds it: its block, its place and its land use. A key held twice is not
-    /// offered. Adopt first. `O(log P)` for the `P` free parcels held.
+    /// offered, nor is a lot on a turning circle's rim (`ROAD-149`): no building stands on one
+    /// until its door and driveway are built, and growth's scan, the queue and a placement all
+    /// find their land here. Adopt first. `O(log P)` for the `P` free parcels held.
     pub fn free_parcel(&self, key: u64) -> Option<FreeParcelRef<'_>> {
-        self.contents().free.parcel(key)
+        (self.contents().free.parcel(key)).filter(|found| found.parcel.kind != ParcelKind::Rim)
     }
 
     /// The plot a building asking `request` takes in the painted block `key`, every parcel of

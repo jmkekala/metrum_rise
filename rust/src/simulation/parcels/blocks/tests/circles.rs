@@ -11,14 +11,15 @@ use super::super::super::frontage::{
 use super::super::super::geom::{Place, point_in_polygon};
 use super::super::super::land_use::LandUse;
 use super::super::super::split_block;
-use super::super::super::types::{Profile, StreetSide};
+use super::super::super::types::{Parcel, ParcelKind, Profile, StreetSide};
 use super::super::store::BlockStore;
+use super::super::zoned::ZonedBlocks;
 use super::super::{OpenSide, lattice};
 use super::*;
 use std::f64::consts::{PI, TAU};
 
 /// A circle's diameter in metres, and whether its road is gravel.
-const CASES: [(f32, bool); 6] = [
+pub(super) const CASES: [(f32, bool); 6] = [
     (18.0, false),
     (24.0, false),
     (29.0, false),
@@ -68,7 +69,7 @@ fn on_open_land(case: Option<(f32, bool)>) -> Layout {
 }
 
 // `on_open_land` with the street heading `degrees` from the x axis towards the z axis.
-fn on_open_land_at(case: Option<(f32, bool)>, degrees: f32) -> Layout {
+pub(super) fn on_open_land_at(case: Option<(f32, bool)>, degrees: f32) -> Layout {
     let (sin, cos) = degrees.to_radians().sin_cos();
     let mut l = Layout::new();
     l.node(FOOT, 220.0, 100.0);
@@ -93,7 +94,7 @@ fn rim_of(l: &Layout) -> ([f64; 2], [[f64; 2]; 2], f64) {
 }
 
 // The one side of `block` that is a rim, with its index and its centre in the world.
-fn rim_side(block: &RoadBlock) -> (usize, StreetSide, Point) {
+pub(super) fn rim_side(block: &RoadBlock) -> (usize, StreetSide, Point) {
     let mut rims = (block.input.sides.iter().enumerate()).filter(|(_, s)| s.rim.is_some());
     let (index, side) = rims.next().expect("a rim side");
     assert!(rims.next().is_none(), "one rim");
@@ -102,7 +103,7 @@ fn rim_side(block: &RoadBlock) -> (usize, StreetSide, Point) {
 }
 
 // The world vertices of side `side` of `block`, in the outline's direction.
-fn side_points(block: &RoadBlock, side: usize) -> Vec<Point> {
+pub(super) fn side_points(block: &RoadBlock, side: usize) -> Vec<Point> {
     let normal = Block::new(&block.input).unwrap();
     let s = normal.sides()[side];
     let outline = world_outline(block);
@@ -229,15 +230,15 @@ fn a_rim_beside_a_side_that_is_no_street_is_land() {
     assert!(round.len() > 20 && round.iter().all(|&k| k == EdgeKind::Land), "{round:?}");
 }
 
-fn zoned_whole(block: &RoadBlock, land_use: LandUse) -> FrontageCut {
+pub(super) fn zoned_whole(block: &RoadBlock, land_use: LandUse) -> FrontageCut {
     let normal = Block::new(&block.input).unwrap();
     let zoning = BlockZoning::whole(&side_lengths(&normal), land_use);
     cut_block(block, &zoning).expect("zoned")
 }
 
-// Each part of a cut through the split's checker, and every free parcel off the rim: no edge of
-// it is frontage of the rim side. Returns the free parcels' polygons.
-fn checked(name: &str, block: &RoadBlock, cut: &FrontageCut) -> Vec<Vec<Point>> {
+// Each part of a cut through the split's checker; the free parcels of kind `Rim` are those of the
+// rim side. Returns the free parcels.
+pub(super) fn checked(name: &str, block: &RoadBlock, cut: &FrontageCut) -> Vec<Parcel> {
     for (i, part) in cut.parts.iter().enumerate() {
         let end = cut.parts.get(i + 1).map_or(cut.free, |p| p.first) as usize;
         let mine = &cut.parcels[part.first as usize..end];
@@ -248,17 +249,17 @@ fn checked(name: &str, block: &RoadBlock, cut: &FrontageCut) -> Vec<Vec<Point>> 
     let o = block.origin;
     let rim = side_points(block, index);
     let start = [rim[0][0] - o[0], rim[0][1] - o[1]];
-    let free: Vec<Vec<Point>> = (cut.parcels[..cut.free as usize].iter())
-        .map(|p| {
-            assert_ne!(p.anchor, start, "{name}: a lot on the rim");
-            p.polygon.clone()
-        })
-        .collect();
-    free
+    let free = &cut.parcels[..cut.free as usize];
+    for p in free {
+        // a whole rim's lots are anchored at its start, a part's at their run's
+        let on_rim = p.anchor == start;
+        assert!(!on_rim || p.kind == ParcelKind::Rim, "{name}: a rim lot of kind {:?}", p.kind);
+    }
+    free.to_vec()
 }
 
 // The points of the two fillets beside side `rim` of `block`: the runs of returns next to it.
-fn fillets(block: &Block, rim: usize) -> [Vec<Point>; 2] {
+pub(super) fn fillets(block: &Block, rim: usize) -> [Vec<Point>; 2] {
     let n = block.outline().len();
     let side = block.sides()[rim];
     let returns = |from: usize, step: usize| -> Vec<Point> {
@@ -275,8 +276,9 @@ fn fillets(block: &Block, rim: usize) -> [Vec<Point>; 2] {
     ]
 }
 
+// Each fillet lies on one lot, the street's last or the rim's first or last, as their sides rank.
 #[test]
-fn the_streets_last_lots_take_the_fillets_pockets_and_none_fronts_the_rim() {
+fn each_fillet_of_a_zoned_circle_lies_on_one_lot() {
     for case in CASES {
         let name = format!("{case:?}");
         let blocks = in_a_block(Some(case)).blocks();
@@ -291,18 +293,13 @@ fn the_streets_last_lots_take_the_fillets_pockets_and_none_fronts_the_rim() {
         let fillets = fillets(&normal, index);
         for (k, fillet) in fillets.iter().enumerate() {
             assert!(fillet.len() >= 4, "{name}: a fillet of {} points", fillet.len());
-            for (what, lots) in [
-                ("zoned", lots.clone()),
-                ("alone", straight.iter().map(|p| p.polygon.clone()).collect()),
-            ] {
-                let holders: Vec<usize> = (0..lots.len())
-                    .filter(|&i| {
-                        (fillet.iter()).all(|&p| point_in_polygon(&lots[i], p) != Place::Outside)
-                    })
-                    .collect();
+            for (what, lots) in [("zoned", &lots), ("alone", &straight)] {
+                let holds = |lot: &&Parcel| {
+                    let on = |&p: &Point| point_in_polygon(&lot.polygon, p) != Place::Outside;
+                    fillet.iter().all(on)
+                };
+                let holders: Vec<&Parcel> = lots.iter().filter(holds).collect();
                 assert_eq!(holders.len(), 1, "{name} {what}: fillet {k} lies on one lot");
-                let area = twice_area(&lots[holders[0]]) as f64 / 2.0e6;
-                eprintln!("CL1_POCKET {name} {what} {k}: a last lot of {area:.0} m2");
             }
         }
     }
@@ -335,7 +332,8 @@ fn the_pocket_beside_an_unzoned_rim_is_recorded() {
                 zoning.sides[index].clear();
             }
             let cut = cut_block(block, &zoning).expect("zoned");
-            let lots = checked(&format!("{diameter_m} m"), block, &cut);
+            checked(&format!("{diameter_m} m"), block, &cut);
+            let lots = free(&cut);
             for (k, fillet) in fillets(&normal, index).iter().enumerate() {
                 let held = |lot: &[Point]| {
                     fillet.iter().filter(|&&p| point_in_polygon(lot, p) != Place::Outside).count()
@@ -489,15 +487,18 @@ fn a_side_of_open_land_runs_round_the_rim_and_breaks_at_its_fillets() {
 
 // Which parts of the curb of a street with a circle at its end are zoned: the street's own two
 // sides (`stem`), the rim (`rim`).
-struct Parts {
-    stem: bool,
-    rim: bool,
+pub(super) struct Parts {
+    pub(super) stem: bool,
+    pub(super) rim: bool,
 }
 
-// Every way in which the zoned land of a street with a circle on open land leaves the curb: a
-// side's end that no node names, a rim that is not the curb's vertex for vertex. Empty when the
-// land keeps to it.
-fn off_the_curb(l: &mut Layout, zoned: &Parts) -> Vec<String> {
+// The blocks of a street with a circle on open land with `zoned` of its curb zoned for `land_use`,
+// and the rim's curb.
+pub(super) fn zoned_in_parts(
+    l: &mut Layout,
+    zoned: &Parts,
+    land_use: LandUse,
+) -> (ZonedBlocks, Vec<Point>) {
     let node = l.graph.node(END).pos;
     let foot = l.graph.node(FOOT).pos;
     finalize(&mut l.graph);
@@ -509,7 +510,6 @@ fn off_the_curb(l: &mut Layout, zoned: &Parts) -> Vec<String> {
     let middle = [0.5 * (node.x + foot.x), 0.5 * (node.z + foot.z)].map(|m| lattice(f64::from(m)));
     let (street, _) = (store.open_street_near(middle, 9_000, &mut Vec::new())).expect("a curb");
     let side = store.open_side(street).expect("its side").canonical();
-    let mut wrong = Vec::new();
     let mut curb: Vec<Point> = Vec::new();
     let mut lines = FrontageLines::new(world());
     let pieces = side.pieces();
@@ -522,10 +522,18 @@ fn off_the_curb(l: &mut Layout, zoned: &Parts) -> Vec<String> {
             curb = points.clone();
         }
         if if is_rim { zoned.rim } else { zoned.stem } {
-            lines.draw(LineValue::Land(HOUSES), points, None).expect("a valid line");
+            lines.draw(LineValue::Land(land_use), points, None).expect("a valid line");
         }
     }
-    let made = store.zoned_blocks(&lines, &[]);
+    (store.zoned_blocks(&lines, &[]), curb)
+}
+
+// Every way in which the zoned land of a street with a circle on open land leaves the curb: a
+// side's end that no node names, a rim that is not the curb's vertex for vertex. Empty when the
+// land keeps to it.
+fn off_the_curb(l: &mut Layout, zoned: &Parts) -> Vec<String> {
+    let (made, mut curb) = zoned_in_parts(l, zoned, HOUSES);
+    let mut wrong = Vec::new();
     if !made.defects.is_empty() {
         wrong.push(format!("{:?}", made.defects));
     }

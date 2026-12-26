@@ -24,6 +24,7 @@ pub(in crate::simulation::parcels) mod reach;
 mod split;
 mod store;
 mod thin;
+mod wedges;
 mod zoned;
 mod zoned_window;
 

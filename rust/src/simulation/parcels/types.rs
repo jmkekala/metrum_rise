@@ -561,6 +561,9 @@ pub enum ParcelKind {
     /// A strips parcel at the end of a dead-end road: drive-width frontage, the building
     /// rectangle anywhere in it.
     DeadEnd,
+    /// A strips parcel on a turning circle's rim (`ROAD-149`): a wedge between radial side lines,
+    /// judged by the building rectangle at its rim. No building stands on one yet.
+    Rim,
     /// A box-split parcel; also a piece of a large strips parcel that the box split cut again.
     Box,
     /// A built parcel, passed through unchanged.
@@ -573,6 +576,7 @@ impl ParcelKind {
         match self {
             ParcelKind::Strip => 'R',
             ParcelKind::DeadEnd => 'Y',
+            ParcelKind::Rim => 'W',
             ParcelKind::Box => 'Q',
             ParcelKind::Built => 'P',
         }

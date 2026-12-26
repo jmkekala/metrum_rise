@@ -440,6 +440,53 @@ pub fn rect_fit_room(
     fit_at_street(polygon, front, (w, d), Frames::OneStreet, &mut every, scratch)
 }
 
+/// The building-rectangle test of a parcel on a turning circle's rim
+/// ([`ParcelKind::Rim`](super::types::ParcelKind), `ROAD-149`), in place of [`rect_fit`] and of
+/// [`rect_fit_room`]. Its frontage is the arc of one disc without a street corner, so the chord is
+/// the frame however far the run turns, and the only one. The rectangle's street side lies at the
+/// height of the run's highest vertex, across the middle of the chord, and may be wider than the
+/// front: the parcel widens behind it between radial side lines. With the rectangle comes its room,
+/// as [`rect_fit_room`] has it. `O(n log n)` a run, no allocation once `scratch` has grown.
+pub fn rect_fit_rim(
+    polygon: &[Point],
+    front: &[bool],
+    w: i64,
+    d: i64,
+    scratch: &mut RectScratch,
+) -> Option<(FoundRect, i128)> {
+    let m = polygon.len();
+    if m < 3 || front.len() != m || twice_area(polygon) < 2 * w as i128 * d as i128 {
+        return None;
+    }
+    runs(polygon, front).find_map(|(s, len)| {
+        let anchor = polygon[s];
+        let dir = sub(polygon[(s + len) % m], anchor);
+        let l2 = len2(dir);
+        if l2 == 0 {
+            return None;
+        }
+        let width = ceil_sqrt(w as i128 * w as i128 * l2);
+        let depth = ceil_sqrt(d as i128 * d as i128 * l2);
+        to_frame(polygon, anchor, dir, &mut scratch.frame);
+        let across = (0..=len).map(|j| scratch.frame[(s + j) % m].1).max()?;
+        // the chord runs from 0 to its squared length in frame units
+        let (lo, hi) = (l2 / 2 - width, l2 / 2 + width);
+        place(&scratch.frame, width, depth, across, lo, hi, &mut scratch.intervals).map(
+            |(along, room)| {
+                let found = FoundRect {
+                    anchor,
+                    dir,
+                    along,
+                    across,
+                    width,
+                    depth,
+                };
+                (found, room)
+            },
+        )
+    })
+}
+
 // Whether some edge of the run of `len` edges from vertex `s` does not run with the run's
 // `chord` within the angle of `STRAIGHT_RUN`: whether the run *turns* (round P13u). `O(len)`.
 pub(super) fn run_turns(polygon: &[Point], s: usize, len: usize, chord: Point) -> bool {

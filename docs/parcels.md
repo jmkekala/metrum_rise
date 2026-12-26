@@ -1264,14 +1264,17 @@ in the sector); otherwise it is land, as before.
   the chain). `O(1)` more a sector, one comparison more a sample.
 - The side carries the disc's centre (`StreetSide::rim`), takes the cap's two roles as its keys
   and is no dead end. The block's other keys are those of the plain road end.
-- Strips: a rim gets no pieces, and its fillets are open corners whatever they turn, so the
-  street's last lot on either side takes the fillet's pocket. Box split: a rim is unzoned curb.
-  A rim is no frontage (`frontage_flags`). Each is `O(1)` an edge or side.
+- Strips: a zoned rim is cut into wedge lots ([section 7.3](#73-order-of-work), "A turning
+  circle's rim"). Box split: a rim is unzoned curb.
+- Frontage (`frontage_flags`): a rim's edges count only for a polygon with no frontage on any
+  other street, so a street's lot that runs along the rim is judged by its street. The split and
+  the checker judge a rim's own lot by the rim alone. `O(1)` an edge or side.
 - On open land a side runs over a fillet into the rim and out again, and breaks at both; a drag
   passes the fillets in the same way (`paint/run.rs`, `O(returns)`).
 
-Measured on a 1+1 street, with the lots of houses a later round could stand on the rim (at least
-18 m wide at the building line, cut 28 m from the rim); gravel at 30 m gives the same figures.
+Measured on a 1+1 street before the lots were built, with the lots of houses the rim has room for
+(at least 18 m wide at the building line, cut 28 m from the rim); gravel at 30 m gives the same
+figures. The lots as built, with their counts, stand in section 7.3.
 
 | Circle | Rim | Lots | Front | Width | Area cut at 28 m |
 |---:|---:|---:|---:|---:|---:|
@@ -1282,13 +1285,12 @@ Measured on a 1+1 street, with the lots of houses a later round could stand on t
 | 36 m | 271.5°, 92.4 m | 5 | 18.5 m | 20.0 m | 977 m² |
 
 **The street zoned and the rim not** (measured in round CL1b, houses in a closed block; nothing
-changed). Below 30 m the last lot takes the fillet's pocket as beside a zoned rim (1,095 to
-1,411 m²). At 30, 32 and 34 m it does not: the lot ends where the fillet begins (1,398, 1,339 and
-1,281 m², against 2,115, 2,072 and 2,029 m² beside a zoned rim) and the pocket is in no lot. At
-36 m it takes it again (1,997 m² both ways). The wide mouth's fillets turn by 42 degrees at 30 m
-and 46 at 36 m, and the land of a zoned stretch (`ring_shapes` in `blocks/reach.rs`) is produced
-through a corner only past 45 degrees; the rule for a rim's fillets, whatever they turn, stands in
-the strips alone.
+changed, nor in round CL2). Below 30 m the last lot takes the fillet's pocket (1,095 to 1,411 m²).
+At 30, 32 and 34 m it does not: the lot ends where the fillet begins (1,398, 1,339 and 1,281 m²)
+and the pocket is in no lot. At 36 m it takes it again (1,997 m²). The wide mouth's fillets turn by
+42 degrees at 30 m and 46 at 36 m, and the corner is open past 45 degrees in two places: a run's
+corner in the strips (7.3, step 2) and the land of a zoned stretch (`ring_shapes` in
+`blocks/reach.rs`). Neither knows that the unzoned curb beyond the fillet is a rim.
 
 **The rim's vertices in zoned open land** (round CL1b). The curb produced through a street corner
 (20.32, rule 4: `corner` in `zoned/land.rs`) is cut at the next street's first edge, and the cut's
@@ -4100,6 +4102,56 @@ Integers only.
     parcel of the output (exact test) is dropped; this happens only where rounding moved a point
     across a wall.
 
+**A turning circle's rim** (`ROAD-149`, round CL2; `strips/rim.rs`). A street side that carries a
+disc's centre goes through the same steps with these rules. A block without a rim is cut as before,
+bit for bit.
+
+- *Count* (step 6). A free stretch of the rim is cut into `N` equal pieces, no hashed width. `N` is
+  the greatest number up to 16 for which `W` stands across a piece's middle between radial lines at
+  the height of its curb's highest point; one piece at the least. In integers:
+  `4 R² c² >= W² (4 R² - c²)` for the rim's radius `R` and the first piece's chord `c`. `O(16 e)`
+  for the side's `e` edges.
+- *Side lines* (step 8) run away from the disc's centre: a boundary with a direction of its own, as
+  a corner mark's. No hash moves them and no bend rule applies (`tidy` leaves a rim alone).
+- *Fillets* (steps 4 and 5). Nobody owns the corner, as at an inward corner: no cut line is made
+  and the wall between the two strips parts the land. The returns go to the outranking side.
+- *The street's last piece* (step 6). The rim's strip takes the land behind the last 4 to 7 m of the
+  street's curb, so a last piece under about 24.5 m has no room for the rectangle. The length
+  with less than `D` of land behind it is read off the wall between the strips. A last piece narrower
+  than `W` and that length takes what it lacks from its neighbour, or all of the neighbour when
+  under `W` would be left. `O(w)` for the wall's `w` half-edges, once an end of a stretch.
+- *Test* (step 10). The least curb is the drive's width, as at a dead end: the lot widens behind it.
+  The rectangle stands square to the chord of the lot's curb, across its middle, at the height of
+  the curb's highest point (`rect_fit_rim`): the chord is the frame however far the rim turns, and
+  the rectangle may be wider than the front.
+- *Rear* (step 15). A rim lot is cut `D + 6 m` behind its curb's highest point, square to its chord,
+  through the box split's exact cut. A lot still over the re-cut limit (one wide fan on a rim zoned
+  in part) is also cut half the greatest width to each side of its middle. Each cut is kept only if
+  the lot still passes every test. The land behind stays unbuilt. Step 14 skips a rim's lots.
+- The lots have a kind of their own (`ParcelKind::Rim`). Growth, the queue and the lots joined from
+  several offer none of them (`ParcelBook::free_parcel`, `strip_sites`, `parcels_that_fit`), as no
+  house stands on a curved front yet.
+
+Houses on a 1+1 street, 1+1 gravel the same, street and rim zoned whole, on open land; the street
+runs along an axis:
+
+| Circle | Rim lots | Front | Area | Last street lots |
+|---:|---:|---:|---:|---:|
+| 18 m | 3 | 17.2 m | 1,168 to 1,461 m² | 766, 826 m² |
+| 24 m | 4 | 16.9 m | 941 to 1,131 m² | 782, 853 m² |
+| 29 m | 4 | 20.2 m | 1,136 to 1,255 m² | 744, 842 m² |
+| 30 m | 4 | 19.0 m | 1,102 to 1,128 m² | 1,221, 1,318 m² |
+| 36 m | 5 | 18.5 m | 977 to 1,308 m² | 895, 1,000 m² |
+
+In a closed block the counts are the same; the largest rim lot there is 1,461 m² and the largest last
+street lot 1,369 m². Apartments get 2, 2, 3, 3 and 3 lots of 1,966 to 2,359 m². One apartment lot
+round half a rim can pass its re-cut limit of 2,400 m² (at most 2,609 m²).
+
+Tests: `blocks/tests/wedges.rs` (every diameter from 18 to 36 m by a metre, paved and gravel, in 12
+directions: the count, the rectangle at each front, the greatest size, no free curb and no land of a
+fillet in no lot; a rim zoned in part, with two land uses and with a stretch kept empty; apartments;
+built rim lots) and `growth_leaves_the_lots_on_a_rim_empty`.
+
 ### 7.4 The skeleton, as computed
 
 The skeleton is computed in 64-bit floating point ([section 12](#12-determinism) says which
@@ -4854,6 +4906,7 @@ All of this is in `rust/src/simulation/parcels/` and `rust/tests/data/parcels/`.
 | --- | --- | --- | --- | --- |
 | Strips | `R` | the start vertex of its street side (for a parcel made in a region round built parcels, [section 9.1](#91-strips): of the region's side) | where its frontage starts and ends, as lengths along that side | pieces of frontage it was joined from |
 | Strips, at a dead end | `Y` | as above | as above | as above |
+| Strips, on a turning circle's rim | `W` | as above | as above | as above |
 | Box split, and a piece of a re-cut strips parcel | `Q` | the polygon's first vertex (its smallest) | 0, and its street frontage as the split counted it: the summed rounded lengths of its edges tagged as parts of street edges, blocked stretches left out (for a piece of a re-cut: of its edges on the re-cut parcel's frontage edges) | 1 |
 | Built | `P` | `[-9223372036854775808, -9223372036854775808]` | 0, 0 | 0 |
 

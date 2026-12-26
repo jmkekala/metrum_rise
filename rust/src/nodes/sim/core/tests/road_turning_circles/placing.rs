@@ -4,7 +4,7 @@
 //! case tried; a circle's road grows by its mouth with its houses, lots and doors in place, at
 //! either end; one undo record gives everything back; the bulldozer takes the disc and leaves the
 //! road; every edit after which the node may not hold the circle clears it, undo brings it back,
-//! and each result saves and loads; and no lot fronts the rim.
+//! and each result saves and loads; and a new rim is unzoned, its lots stay empty when zoned.
 
 use super::*;
 use crate::nodes::sim::core::road_commit::RoadCommitRequest;
@@ -583,11 +583,8 @@ fn an_edit_that_ends_a_circle_clears_it_and_undo_brings_it_back() {
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
-// A side street with a circle inside a closed block: the block's edge round the disc is a street
-// side of its own between two curb returns, on which no lot stands yet, and none is grown past
-// the plain end's largest.
-#[test]
-fn no_lot_fronts_a_circles_rim() {
+// A closed block with a side street into it, and the side street's end.
+fn block_with_a_side_street() -> (SimCore, u32) {
     let mut core = test_core();
     core.benchmark_mode = false;
     core.treasury.balance = 1.0e9;
@@ -602,6 +599,45 @@ fn no_lot_fronts_a_circles_rim() {
         plain(&mut core, &points, paved);
     }
     let node = node_at(&core, (0.0, 80.0));
+    (core, node)
+}
+
+// The rim zoned as well as the street: wedge lots stand on it, and growth fills the block's other
+// lots and leaves each of them free (no house for them yet).
+#[test]
+fn growth_leaves_the_lots_on_a_rim_empty() {
+    use crate::nodes::sim::core::street_scene::grow_full;
+    use crate::nodes::sim::core::tests::road_pockets::buildings::register_houses;
+    use crate::simulation::parcels::types::ParcelKind;
+    for (diameter_m, lots) in [(18.0, 3), (30.0, 4)] {
+        let (mut core, node) = block_with_a_side_street();
+        register_houses(&mut core);
+        assert_eq!(place(&mut core, node, diameter_m), "");
+        publish(&mut core);
+        let zoned = core.zone_block_at([30_000, 40_000], LineValue::Land(LandUse::ResidentialLow));
+        assert!(matches!(zoned, Some(Ok(lines)) if lines > 0), "{zoned:?}");
+        publish(&mut core);
+        let on_rim = |core: &SimCore| -> Vec<_> {
+            let parcels = core.parcels.painted_blocks().flat_map(|(_, held)| held.free_parcels());
+            let rim = parcels.filter(|parcel| parcel.kind == ParcelKind::Rim);
+            rim.map(|parcel| parcel.polygon.clone()).collect()
+        };
+        let before = on_rim(&core);
+        assert_eq!(before.len(), lots, "{diameter_m} m");
+        let (placed, _) = grow_full(&mut core);
+        assert!(placed >= 10, "{placed} buildings");
+        publish(&mut core);
+        assert_eq!(on_rim(&core), before, "{diameter_m} m: a building took a rim's lot");
+        assert_references_consistent_on_parcels(&mut core, "the grown block");
+    }
+}
+
+// A side street with a circle placed on zoned land: the block's edge round the disc is a street
+// side of its own between two curb returns, unzoned until the player zones it, so no lot stands
+// on it, and none is grown past the plain end's largest.
+#[test]
+fn a_new_circles_rim_is_unzoned_curb() {
+    let (mut core, node) = block_with_a_side_street();
     let largest_m2 = |core: &mut SimCore| -> f64 {
         publish(core);
         let parcels = core.parcels.painted_blocks().flat_map(|(_, held)| held.free_parcels());

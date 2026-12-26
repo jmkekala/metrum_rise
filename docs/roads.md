@@ -12909,7 +12909,8 @@ and never by the game. Without one a road ends in its plain cap.
   not stretched to meet the node. A walkway has no lead-in: it joins only when drawn to the middle.
 - **Rim.** Where both sides of the road are streets, the disc's side is a street side of its own for
   the block maker, between two curb returns on the fillets ([`parcels.md`](parcels.md#39-street-sides-dead-ends-and-keys),
-  "A turning circle's rim"); no lot stands on it yet. Else it is land. The load reads which side of the curb a built lot
+  "A turning circle's rim"); a new rim is unzoned, and zoned for houses it is cut into 3 to 5 wedge
+  lots, on which nothing is built yet. Else it is land. The load reads which side of the curb a built lot
   lies on at the curb's corners too (`BlockStore::open_land_at`): before, a lot whose rear corners lay
   nearest such corners, behind a plain road end as well, made its save refuse to load.
 - **Gravel** needs no code of its own: the level section, its one surface and its walkers' height

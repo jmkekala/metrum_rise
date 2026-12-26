@@ -9,7 +9,7 @@
 use super::geom::{
     cross, dot, inside_land, is_simple, len2, polygons_overlap, round_len, sub, twice_area,
 };
-use super::rect::{RectScratch, rect_any, rect_fit};
+use super::rect::{RectScratch, rect_any, rect_fit, rect_fit_rim};
 use super::types::{Block, EdgeKind, Parcel, ParcelKind, Point, Profile};
 
 /// What the checker found wrong in one block's result. All zero for a valid result.
@@ -28,7 +28,7 @@ pub struct Violations {
     /// does not run counter-clockwise with positive area.
     pub bad_polygon: u32,
     /// Free parcels with too little street frontage: under the building rectangle's width, or
-    /// under the drive width at a dead end.
+    /// under the drive width at a dead end and on a turning circle's rim.
     pub frontage: u32,
     /// Free parcels in which the building rectangle does not fit: at the parcel's street
     /// frontage by geometry, or anywhere in the parcel at a dead end.
@@ -58,11 +58,42 @@ impl Violations {
 /// vertices and `s` street edges; a street edge whose box is more than 2 mm from the polygon's
 /// box is passed over after `O(1)`.
 ///
-/// A turning circle's rim ([`Block::on_rim`]) is no frontage while no parcel stands on it
-/// (`ROAD-149`, round CL1): a street's last parcel that runs along it is judged by its street.
+/// A turning circle's rim ([`Block::on_rim`]) is frontage only of a polygon that has none on any
+/// other street (`ROAD-149`, round CL2): a wedge lot fronts on the rim, and a street's last parcel
+/// that runs along the rim is judged by its street. In a block without a rim that costs one pass
+/// over the sides of a polygon without frontage.
 pub fn frontage_flags(block: &Block, polygon: &[Point], flags: &mut Vec<bool>) {
     let street = |e: usize| block.edge_kinds()[e] == EdgeKind::Street && !block.on_rim(e);
     edge_flags(block, polygon, street, flags);
+    if !flags.contains(&true) && block.sides().iter().any(|s| s.rim.is_some()) {
+        edge_flags(block, polygon, |e| block.on_rim(e), flags);
+    }
+}
+
+/// Whether the building rectangle `w` by `d` fits the split's own free parcel `polygon` of kind
+/// `kind`: anywhere in it at a dead end ([`rect_any`]); on a turning circle's rim against the rim
+/// alone, whatever other street the parcel reaches ([`rect_fit_rim`]); else at its street frontage
+/// by geometry ([`frontage_flags`], [`rect_fit`]). The cost of those; `flags` is refilled but at a
+/// dead end.
+pub(super) fn rectangle_fits(
+    block: &Block,
+    kind: ParcelKind,
+    polygon: &[Point],
+    (w, d): (i64, i64),
+    flags: &mut Vec<bool>,
+    scratch: &mut RectScratch,
+) -> bool {
+    match kind {
+        ParcelKind::DeadEnd => rect_any(polygon, w, d, scratch).is_some(),
+        ParcelKind::Rim => {
+            edge_flags(block, polygon, |e| block.on_rim(e), flags);
+            rect_fit_rim(polygon, flags, w, d, scratch).is_some()
+        }
+        ParcelKind::Strip | ParcelKind::Box | ParcelKind::Built => {
+            frontage_flags(block, polygon, flags);
+            rect_fit(polygon, flags, w, d, scratch).is_some()
+        }
+    }
 }
 
 /// [`frontage_flags`] against the block's street edges and its curb returns: the edges of a
@@ -146,7 +177,7 @@ pub fn frontage_length(polygon: &[Point], flags: &[bool]) -> i64 {
 ///
 /// Frontage is read as the kernel states it for a strips parcel (`front_end - front_start`,
 /// the length along its side) and by geometry for a box-split parcel; the least frontage is
-/// the profile's rectangle width, or its drive width at a dead end.
+/// the profile's rectangle width, or its drive width at a dead end and on a turning circle's rim.
 ///
 /// `O(k^2 + sum of the exact tests)` for `k` parcels: every pair is compared, at `O(1)` when
 /// their boxes are apart. A checker for tests and audits, not for a frame path.
@@ -166,7 +197,9 @@ pub fn check_parcels(block: &Block, profile: &Profile, parcels: &[Parcel]) -> Vi
         let (have, need) = match p.kind {
             ParcelKind::Built => continue,
             ParcelKind::Strip => (p.front_end - p.front_start, profile.rect_width),
-            ParcelKind::DeadEnd => (p.front_end - p.front_start, profile.drive_width),
+            ParcelKind::DeadEnd | ParcelKind::Rim => {
+                (p.front_end - p.front_start, profile.drive_width)
+            }
             ParcelKind::Box => {
                 frontage_flags(block, &p.polygon, &mut flags);
                 (frontage_length(&p.polygon, &flags), profile.rect_width)
@@ -176,15 +209,7 @@ pub fn check_parcels(block: &Block, profile: &Profile, parcels: &[Parcel]) -> Vi
             v.frontage += 1;
         }
         // the building rectangle, with the frontage found from the outline's street edges alone
-        let fits = if p.kind == ParcelKind::DeadEnd {
-            rect_any(&p.polygon, w, d, &mut scratch).is_some()
-        } else {
-            if p.kind == ParcelKind::Strip {
-                frontage_flags(block, &p.polygon, &mut flags);
-            }
-            rect_fit(&p.polygon, &flags, w, d, &mut scratch).is_some()
-        };
-        if !fits {
+        if !rectangle_fits(block, p.kind, &p.polygon, (w, d), &mut flags, &mut scratch) {
             v.rectangle += 1;
         }
     }

@@ -213,8 +213,9 @@ pub(super) fn sites_with_cap(
     let mut place: Vec<Option<(u32, i32)>> = vec![None; count];
     let mut alone = vec![false; count];
     for (i, p) in parcels.iter().enumerate() {
-        // condition 1; a built parcel in the list is no free parcel
-        if p.kind == ParcelKind::Built || p.kind == ParcelKind::DeadEnd {
+        // condition 1; a built parcel in the list is no free parcel, and a rim lot takes no
+        // building yet (`ROAD-149`, round CL2)
+        if matches!(p.kind, ParcelKind::Built | ParcelKind::DeadEnd | ParcelKind::Rim) {
             continue;
         }
         let side = block
@@ -346,7 +347,9 @@ pub fn parcels_that_fit(
     let mut rect = RectScratch::default();
     for (i, p) in parcels.iter().enumerate() {
         let fits = match p.kind {
-            ParcelKind::Built => false,
+            // no building on a rim lot until its door and driveway are built (`ROAD-149`): this is
+            // the list growth takes its plots from
+            ParcelKind::Built | ParcelKind::Rim => false,
             ParcelKind::DeadEnd => rect_any(&p.polygon, width, depth, &mut rect).is_some(),
             ParcelKind::Strip | ParcelKind::Box => {
                 frontage_flags(block, &p.polygon, &mut front);
