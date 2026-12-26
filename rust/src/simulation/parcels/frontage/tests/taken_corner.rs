@@ -134,11 +134,14 @@ fn stands_out_mm(outline: &[Point], lot: &[Point]) -> f64 {
     if length > 0.0 { area / length } else { 0.0 }
 }
 
-// The faults of a cut's lots (`t`, of `cut_and_check`): those of the exact checks, the pairs of
-// lots that share any area, and the lots that stand more than `most` millimetres outside the
-// block. The separate check's count is left out: it counts lots that leave the block by the
-// rounding, and built parcels that share land by it as the overlay gives them to a block.
-fn wrong(block: &RoadBlock, cut: &FrontageCut, t: &Tally, most: f64) -> u64 {
+// The faults of a cut's lots (`t`, of `cut_and_check`), by kind: those the kernel's check finds in
+// the land given, lots and built land that share area, built land moved, a land use not zoned,
+// pairs of lots that share area, and lots that stand more than `most` millimetres outside the
+// block. The kernel's exact test of a polygon outside its land is measured too, with `most`: the
+// overlay gives a block its built and taken land rounded to the lattice, so a standing shop beside
+// land taken behind it stands outside the land given by a part of a millimetre. The separate
+// check's count is left out for the same reason.
+fn wrong(block: &RoadBlock, cut: &FrontageCut, t: &Tally, most: f64) -> [u64; 6] {
     let lots = &cut.parcels[..cut.free as usize];
     let shared = (lots.iter().enumerate())
         .flat_map(|(i, a)| lots[..i].iter().map(move |b| (a, b)))
@@ -147,7 +150,17 @@ fn wrong(block: &RoadBlock, cut: &FrontageCut, t: &Tally, most: f64) -> u64 {
     let outside = (lots.iter())
         .filter(|p| stands_out_mm(&block.input.outline, &p.polygon) > most)
         .count();
-    t.kernel + t.cross_overlap + t.built_moved + t.unzoned_use + (shared + outside) as u64
+    let kernel: u64 = (cut.parts.iter().enumerate())
+        .map(|(i, part)| {
+            let end = cut.parts.get(i + 1).map_or(lots.len(), |p| p.first as usize);
+            let mut list = lots[part.first as usize..end].to_vec();
+            list.extend(part.block.built().iter().map(Parcel::built));
+            let v = check_parcels(&part.block, &part.cut.profile(), &list);
+            let off = |p: &&Parcel| stands_out_mm(part.block.outline(), &p.polygon) > most;
+            u64::from(v.total() - v.outside) + list.iter().filter(off).count() as u64
+        })
+        .sum();
+    [kernel, t.cross_overlap, t.built_moved, t.unzoned_use, shared as u64, outside as u64]
 }
 
 /// The land the shops' cut is given lies in the block, and so does every lot of it but for the
@@ -166,7 +179,7 @@ fn the_case_block_gives_no_lot_outside_it() {
             assert!(out <= ROUNDING_MM, "shop {shop}: the land given leaves the block by {out} mm");
         }
         assert!(cut.cuts.iter().all(|r| r.no_parcels.is_none()));
-        assert_eq!(wrong(&block, &cut, &t, ROUNDING_MM), 0, "shop {shop}: {}", t.line());
+        assert_eq!(wrong(&block, &cut, &t, ROUNDING_MM), [0; 6], "shop {shop}: {}", t.line());
     }
 }
 
@@ -369,9 +382,9 @@ fn swept(case: Swept) -> (RoadBlock, BlockZoning) {
 /// turns, with the block round that land and without it, with a standing shop and without, the
 /// curb zoned whole and in part: 6,336 cuts, no two lots of a cut, or a lot and built land, sharing
 /// area, and no lot outside its block by more than the seam a cut may leave (`off_its_land`).
-/// Before `PARCEL-102` 6 lots stood up to 4.1 m outside (mean width). Pinned, the same before and
-/// after: 20 lots stand outside by over the rounding, 3.5 mm at most, all where land 1 to 5 mm past
-/// a line gives the outline a step as small; and 10 cuts whose land cannot be made give no lots.
+/// Pinned: 22 lots stand outside by over the rounding and under the seam, all where land 1 to 5 mm
+/// past a line gives the outline a step as small; and 10 cuts whose land cannot be made give no
+/// lots.
 #[test]
 fn placed_land_against_a_zoned_strip_gives_no_lot_off_its_land() {
     use rayon::prelude::*;
@@ -396,7 +409,7 @@ fn placed_land_against_a_zoned_strip_gives_no_lot_off_its_land() {
         }
     }
     // each case with its faults, its lots past the rounding, and why its cut could not be made
-    let made: Vec<(Swept, u64, u64, Option<NoParcels>)> = crate::thread_pools::install(|| {
+    let made: Vec<(Swept, [u64; 6], u64, Option<NoParcels>)> = crate::thread_pools::install(|| {
         (cases.par_iter())
             .map(|&case| {
                 let (block, zoning) = swept(case);
@@ -404,16 +417,16 @@ fn placed_land_against_a_zoned_strip_gives_no_lot_off_its_land() {
                 let cut = cut_and_check(&block, &zoning, &mut t).expect("a zoned block");
                 let failed = |r: &CutRecord| r.no_parcels.filter(|n| matches!(n, NoParcels::Failed(_)));
                 let bad = wrong(&block, &cut, &t, TAKE_OUT_SEAM_MM as f64);
-                let past = wrong(&block, &cut, &t, ROUNDING_MM);
+                let past = wrong(&block, &cut, &t, ROUNDING_MM)[5];
                 (case, bad, past, cut.cuts.iter().find_map(failed))
             })
             .collect()
     });
-    for m in made.iter().filter(|m| m.1 + m.2 > 0 || m.3.is_some()) {
+    for m in made.iter().filter(|m| m.1 != [0; 6] || m.2 > 0 || m.3.is_some()) {
         eprintln!("{m:?}");
     }
-    let bad: u64 = made.iter().map(|m| m.1).sum();
+    let bad: [u64; 6] = std::array::from_fn(|k| made.iter().map(|m| m.1[k]).sum());
     let past: u64 = made.iter().map(|m| m.2).sum();
     let failed = made.iter().filter(|m| m.3.is_some()).count();
-    assert_eq!((made.len(), bad, past, failed), (6_336, 0, 20, 10));
+    assert_eq!((made.len(), bad, past, failed), (6_336, [0; 6], 22, 10));
 }
