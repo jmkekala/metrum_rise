@@ -1702,6 +1702,16 @@ fn generated_candidate(
     if roll > density {
         return None;
     }
+    // The lot of a building the player placed reads as painted land does (`VEG-44`). Asked only of
+    // a plant that stands by its forest alone: one bounded site lookup.
+    let open = if canopy {
+        generator.canopy_accept(false)
+    } else {
+        generator.understory_accept(false)
+    };
+    if forest && !rock && roll > open && core.on_placed_lot(Vector2::new(x, z)) {
+        return None;
+    }
 
     // Resolve only wild bushes here, before clearance, occupancy or
     // publication. Authored plants and yards keep their original choices.
