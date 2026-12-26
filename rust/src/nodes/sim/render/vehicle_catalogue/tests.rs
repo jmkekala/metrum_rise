@@ -352,6 +352,11 @@ fn tiers_switch_at_the_asset_starts_and_lamps_sit_in_the_turned_frame() {
     let supports = catalogue.ground_supports();
     assert_eq!(supports.len(), 17);
     // The nine plan-box samples and nine contact-patch points a wheel.
+    // A refused set would fall back to the default car's footprint: the forest machines' eight
+    // wheels give the most.
+    for (support, model) in supports.iter().zip(&catalogue.models) {
+        assert_eq!(support.contacts().len(), 9 + 9 * model.data.wheels.len());
+    }
     assert_eq!(supports[0].contacts().len(), 9 + 36);
     assert!(supports[usize::from(TRUCK)].contacts().iter().any(|c| (c.z - (1.95 + 0.13)).abs() < 1e-5));
 }
