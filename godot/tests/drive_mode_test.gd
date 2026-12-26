@@ -49,7 +49,8 @@ class Ground extends Node:
 	func clear_player_vehicle() -> void: met = []
 	func set_player_collects_garbage(_collects: bool) -> bool: return true
 	func get_driver_held_up() -> Variant: return held
-	func get_vehicle_catalogue() -> Dictionary: return {"revision": 1, "looks": []}
+	var catalogue := {"revision": 1, "looks": []}
+	func get_vehicle_catalogue() -> Dictionary: return catalogue
 	func get_hovered_edge(_x: float, _z: float) -> int: return 0
 	func pick_building_at(_x: float, _z: float) -> Variant: return null
 	# Trees 25 m to the car's right, when there is a forest.
@@ -337,6 +338,58 @@ func _test_traffic(mode: DriveMode, ground: Ground) -> void:
 	ground.held = PackedFloat32Array()
 
 
+func _test_preparation(manager: Manager, ground: Ground) -> void:
+	var simulation := SimulationNode.new()
+	root.add_child(simulation)
+	simulation.load_asset_packs(ProjectSettings.globalize_path("res://bootstrap/mods"), PackedStringArray(["vehicles"]))
+	var old := ground.catalogue
+	ground.catalogue = simulation.get_vehicle_catalogue()
+	var mode := DriveMode.new()
+	mode.simulation_node = ground
+	mode.input_manager = manager
+	manager.add_child(mode)
+	mode.prepare()
+	for frame in 300:
+		await process_frame
+		if mode._steps.is_empty() and mode._cars.is_empty():
+			break
+	var prepared := mode._resources.prepared(mode._look)
+	expect(prepared != null and prepared.has_meta(DriveMode.VehicleResources.HAS_DRIVER_DOOR),
+		"the selected close-up has its door facts before placement")
+	mode.begin()
+	mode.start(Vector3.ZERO, 0.0)
+	mode.set_process(false)
+	expect(mode._car.multimesh.mesh == prepared, "placement shows the prepared close-up")
+	mode._open_menu(true)
+	for frame in 600:
+		await process_frame
+		if mode._cars.is_empty():
+			break
+	expect(not process_frame.is_connected(mode._prepare_frame), "preparation stops when the queue drains")
+	for pass_index in 2:
+		for i in mode._resources.looks.size():
+			var look: Dictionary = mode._resources.looks[i]
+			if not DriveMode.CarMenu.offered(look):
+				continue
+			var ready := mode._resources.prepared(i)
+			mode._show_car(i, 0)
+			expect(ready != null and mode._car.multimesh.mesh == ready, "menu uses prepared look %d" % i)
+			var body := mode._car.multimesh.mesh.surface_get_material(0) as ShaderMaterial
+			expect(body.get_shader_parameter("paint_enabled") == look.paint, "livery keeps its own paint setting")
+	var previous := mode._car.multimesh.mesh
+	mode.stop()
+	ground.catalogue.revision += 1
+	mode.begin()
+	mode.start(Vector3.ZERO, 0.0)
+	expect(mode._car.visible and mode._car.multimesh.mesh != previous
+		and mode._car.multimesh.mesh.has_meta(DriveMode.VehicleResources.HAS_DRIVER_DOOR),
+		"an immediate request after a pack change joins the new model")
+	mode.stop()
+	mode.free()
+	ground.catalogue = old
+	simulation.free()
+
+
 func _run() -> void:
 	var ground := Ground.new()
 	var manager := Manager.new()
@@ -347,6 +400,7 @@ func _run() -> void:
 	for node in [ground, manager, camera]:
 		root.add_child(node)
 	camera.current = true
+	await _test_preparation(manager, ground)
 	manager.add_child(mode)
 	await process_frame
 
@@ -509,6 +563,9 @@ func _run() -> void:
 			ground.part.append(pose.basis[column][row])
 		ground.part.append(pose.origin[row])
 	ground.part.append_array([0.0, 0.0])
+	mode._obstacles.prepare_near(ground, self, Vector2.ZERO)
+	mode._obstacles.prepare_cuts(ground, Time.get_ticks_usec() + 100000)
+	expect(mode._obstacles._cuts.size() == 1, "the hall's bumper outline is ready before placement")
 	for start_speed: float in [0.0, 49.0]:
 		mode.start(Vector3.ZERO, 0.0)
 		mode.set_process(false)

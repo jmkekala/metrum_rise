@@ -143,12 +143,71 @@ var _fence_rows: Dictionary[Vector2i, PackedFloat32Array] = {}
 var _fence_boxes: Dictionary[int, AABB] = {}
 
 
+# Only mesh cuts survive a change of placement. Re-read all live poses on entry.
+var _near_rows := PackedFloat32Array()
+var _near_index := 0
+var _near_chunks: Array[Vector2i] = []
+var _near := Vector2.ZERO
+var _cuts := {}
+
+
+func prepare_near(simulation: Node, tree: SceneTree, at: Vector2) -> void:
+	if not simulation.has_method("get_building_part_rows"):
+		return
+	_buildings = tree.root.find_child("Buildings", true, false)
+	if _buildings == null:
+		return
+	_near = at
+	_near_chunks.clear()
+	_near_rows = PackedFloat32Array()
+	_near_index = 0
+	var reach := Vector2.ONE * (PART_REACH_M + CELL_M * 2.0)
+	var low := Vector2i(((at - reach) / BUILDING_CHUNK_M).floor())
+	var high := Vector2i(((at + reach) / BUILDING_CHUNK_M).floor())
+	for x in range(low.x, high.x + 1):
+		for z in range(low.y, high.y + 1):
+			_near_chunks.append(Vector2i(x, z))
+
+
+func has_pending_cuts() -> bool:
+	return not _near_chunks.is_empty() or not _near_rows.is_empty()
+
+
+func prepare_cuts(simulation: Node, until: int) -> bool:
+	while is_instance_valid(_buildings) and Time.get_ticks_usec() < until:
+		if _near_index + 13 >= _near_rows.size():
+			_near_rows = PackedFloat32Array()
+			if _near_chunks.is_empty():
+				return true
+			_near_rows = simulation.get_building_part_rows(_near_chunks.pop_back())
+			_near_index = 0
+			continue
+		var i := _near_index
+		_near_index += 14
+		var at := Vector2(_near_rows[i + 3], _near_rows[i + 11])
+		if maxf(absf(_near.x - at.x), absf(_near.y - at.y)) > PART_REACH_M + CELL_M * 2.0:
+			continue
+		var mesh := _part_mesh(int(_near_rows[i + 12]))
+		if mesh != null:
+			var height := (_near_rows[i + 13] + BUMPER_M - _near_rows[i + 7]) / _near_rows[i + 5]
+			if not _outlines.has([mesh, snappedf(height, 0.01)]) and not _cuts.has([mesh, height]):
+				_cuts[[mesh, height]] = _cut(mesh, height)
+	return not is_instance_valid(_buildings)
+
+
 ## Forgets the last drive's shapes and reads the squares round `at`.
 func begin(simulation: Node, tree: SceneTree, at: Vector2) -> void:
 	forget(simulation, tree)
 	for x in range(-1, 2):
 		for z in range(-1, 2):
 			_read(_key(at) + Vector2i(x, z))
+	discard_cuts()
+
+
+func discard_cuts() -> void:
+	_near_rows = PackedFloat32Array()
+	_near_chunks.clear()
+	_cuts.clear()
 
 
 ## Forgets every shape and reads none; `read_round` does, a square a call.
@@ -551,6 +610,10 @@ func source_mesh(asset_id: String, index: int) -> Mesh:
 	return _buildings.lod_renderer.get_source_mesh(asset_id, index)
 
 
+func source_materials(mesh: Mesh) -> Array:
+	return _buildings.lod_renderer.source_materials(mesh) if _buildings != null else []
+
+
 func part_file(asset_id: String, index: int) -> String:
 	var id := _part_id(asset_id, index)
 	return "" if id < 0 else str(_buildings.lod_renderer.catalog[id].paths[0])
@@ -604,6 +667,14 @@ func _outline(mesh: ArrayMesh, height: float) -> PackedVector3Array:
 	var cache := [mesh, snappedf(height, 0.01)]
 	if _outlines.has(cache):
 		return _outlines[cache]
+	# The first real encounter still determines the exact cut for this centimetre.
+	var exact := [mesh, height]
+	var lines: PackedVector3Array = _cuts[exact] if _cuts.has(exact) else _cut(mesh, height)
+	_outlines[cache] = lines
+	return lines
+
+
+static func _cut(mesh: ArrayMesh, height: float) -> PackedVector3Array:
 	var lines := PackedVector3Array()
 	for surface in mesh.get_surface_count():
 		if mesh.surface_get_primitive_type(surface) != Mesh.PRIMITIVE_TRIANGLES:
@@ -630,7 +701,6 @@ func _outline(mesh: ArrayMesh, height: float) -> PackedVector3Array:
 				lines.append(b.lerp(c, (height - b.y) / (c.y - b.y)))
 			if up_c != up_a:
 				lines.append(c.lerp(a, (height - c.y) / (a.y - c.y)))
-	_outlines[cache] = lines
 	return lines
 
 

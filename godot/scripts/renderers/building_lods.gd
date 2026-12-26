@@ -209,6 +209,11 @@ func _with_panels(mesh: Mesh, places: Array[Transform3D], tier: int) -> Mesh:
 		_source_materials[_panelled[mesh]] = _source_materials[mesh]
 	return _panelled[mesh]
 
+## Original GLB surface materials in the bake's traversal order.
+func source_materials(mesh: Mesh) -> Array:
+	return _source_materials.get(mesh, [])
+
+
 func get_source_mesh(asset_id: String, part_index: int) -> Mesh:
 	return _source_parts.get("%s|part:%d" % [asset_id, part_index])
 

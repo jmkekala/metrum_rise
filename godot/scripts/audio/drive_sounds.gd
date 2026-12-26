@@ -139,7 +139,24 @@ var _covered := false
 var _open := Vector4.ZERO
 
 
+# Fill Sound's existing loop cache in small batches before attaching the players.
+static func prepare_loops(sound: Node, until: int, pending: Array[String]) -> bool:
+	if sound == null:
+		return true
+	if pending.is_empty():
+		for id: String in sound.bank.ids():
+			if id.begins_with(PREFIX) and sound.bank.events[id].settings.loop:
+				pending.append(id)
+		pending.append(DRAIN)
+	while not pending.is_empty():
+		sound.loop_stream(pending.pop_back())
+		if Time.get_ticks_usec() >= until:
+			break
+	return pending.is_empty()
+
+
 func _ready() -> void:
+	set_process(false)
 	_sound = get_node_or_null("/root/Sound")
 	if _sound == null:
 		return
@@ -171,6 +188,7 @@ func _exit_tree() -> void:
 ## Starts the engine; the sounds fade in.
 func begin() -> void:
 	_running = _sound != null
+	set_process(_running)
 	if not _running:
 		return
 	_dry()
@@ -393,6 +411,7 @@ func _process(delta: float) -> void:
 	if _sound == null:
 		return
 	_cut_rest = maxf(0.0, _cut_rest - delta)
+	var audible := false
 	for loop in _all:
 		var blend := 1.0 - exp(-loop.rate * delta)
 		loop.gain = lerpf(loop.gain, loop.target if _running else 0.0, blend)
@@ -401,6 +420,7 @@ func _process(delta: float) -> void:
 				loop.player.stop()
 				loop.echo.stop()
 			continue
+		audible = true
 		var level := loop.base_db + linear_to_db(maxf(loop.gain, 0.0001))
 		loop.player.volume_db = level - loop.fall_db * _away
 		loop.echo.volume_db = level - minf(loop.fall_db, ECHO_FALL_DB) * _away
@@ -409,6 +429,8 @@ func _process(delta: float) -> void:
 			var from := randf() * loop.player.stream.get_length()
 			loop.player.play(from)
 			loop.echo.play(from)
+	if not _running and not audible:
+		set_process(false)
 
 
 func _mix_engine(gears: DriveGears, kind: String) -> void:

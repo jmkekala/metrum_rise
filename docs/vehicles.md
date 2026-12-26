@@ -1831,6 +1831,11 @@ Tools > Drive lets the player drive one vehicle through the city in third person
 (`godot/scripts/tools/drive_mode.gd`). A click on a road places the car in the lane on that side;
 Esc or the gamepad's Start puts it away and gives the camera and the interface back.
 
+- **Preparation.** After city handover, drive setup yields between steps on a 2.5 ms budget.
+  Workers read the selected model, then other offered models when the car menu opens, including
+  door geometry and texture mipmaps. Each close-up mesh lasts for one catalogue revision.
+  Early selections wait for their own model. Placement still reads live obstacles and passengers
+  change seats only when the car changes.
 - **Presentation only.** The car is not an agent, and neither the simulation nor the save knows
   about it. The [traffic](traffic.md#external-vehicles) is told where it is, driven or left
   standing: cars wait behind it, pass it when the other side is free, and make room for the
@@ -2128,6 +2133,9 @@ Its file keeps every piece as a node about its own axis, so code can load the fi
 `godot/scripts/tools/car_wash_facts.gd` states the axes, reaches, nozzles and where the car stops,
 and how to hide the parked one meanwhile. The hall's own mesh has a second surface, its glass, which
 is really transparent up to 110 m and a painted window beyond.
+
+Within 60 m, the wash prepares its moving parts with the building’s original materials.
+The menu prewarms the standing machine’s hide shader, spray and wet close-up body.
 
 ### Close-up of the driven vehicle
 

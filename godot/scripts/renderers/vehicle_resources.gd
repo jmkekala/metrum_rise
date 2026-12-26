@@ -22,6 +22,7 @@ const PALETTE_SIZE := 64
 # (`r | g << 8 | b << 16`, exact below 2^24). A float format because Godot 4.7.2's
 # Compatibility renderer reads only the first component of a byte or half CUSTOM format.
 const IDS_CUSTOM := Mesh.ARRAY_CUSTOM_R_FLOAT
+const BODY_FORMAT := Mesh.ARRAY_FORMAT_NORMAL | Mesh.ARRAY_FORMAT_TANGENT | Mesh.ARRAY_FORMAT_CUSTOM0 | Mesh.ARRAY_FORMAT_TEX_UV
 const WHEEL_SLOTS := 8
 # The left disc brush among the parts, and what bristles are among the stuffs (tools/driven_closeup.py).
 const BACK_DOOR_PART := 18
@@ -63,11 +64,18 @@ var _lamp_materials: Dictionary = {}
 
 
 ## Reads the catalogue when its revision is not `wanted` (-1: always) and drops every mesh source
-## and material of the last one. Returns whether the looks changed.
-func refresh(simulation_node: Object, wanted := -1) -> bool:
+## and material of the last one. Drive mode checks the live revision with keep_current
+## so beginning placement and clicking do not each throw away the prepared cars.
+func refresh(simulation_node: Object, wanted := -1, keep_current := false) -> bool:
 	if wanted >= 0 and wanted == revision:
 		return false
 	var catalogue: Dictionary = simulation_node.get_vehicle_catalogue()
+	if keep_current and catalogue.revision == revision:
+		return false
+	drain_loads()
+	_driven.clear()
+	if keep_current:
+		_textures.clear()
 	revision = catalogue["revision"]
 	looks = catalogue["looks"]
 	_tier_arrays.clear()
@@ -97,45 +105,183 @@ func mesh_for_bucket(bucket: int) -> ArrayMesh:
 	return mesh
 
 
-## The mesh of look `look_index` for the one the player drives: its close-up, body and then glass,
-## or the first tier when it has none.
-func driven_mesh(look_index: int) -> ArrayMesh:
-	var look: Dictionary = looks[look_index] if look_index < looks.size() else {}
-	if not look.has("closeup"):
-		return mesh_for_bucket(look_index * TIERS)
-	var closeup: Dictionary = look["closeup"]
-	var surfaces := _import_surfaces(closeup["mesh"])
-	if surfaces.size() < 2:
-		push_error("A close-up needs a body and its glass: " + str(closeup["mesh"]))
-		return mesh_for_bucket(look_index * TIERS)
-	var body := _body_material(look, closeup, "", look["paint"])
-	body.shader = CLOSEUP_SHADER
-	var glass := ShaderMaterial.new()
-	glass.shader = GLASS_SHADER
-	glass.set_shader_parameter("albedo_texture", _texture(closeup["albedo"]))
-	glass.set_shader_parameter("orm_texture", _texture(closeup["orm"]))
-	var hinges := _rear_hinges(surfaces[0])
-	var back_hinges := _back_hinges(surfaces[0])
-	var shutter := _shutter_edges(surfaces[0])
-	for material: ShaderMaterial in [body, glass]:
-		material.set_shader_parameter("rear_hinges", hinges)
-		material.set_shader_parameter("back_hinges", back_hinges)
-		material.set_shader_parameter("shutter_edges", shutter)
-	var brushes := _brush_frames(surfaces[0])
-	for key: StringName in brushes:
-		body.set_shader_parameter(key, brushes[key])
-	var mesh := ArrayMesh.new()
-	for arrays: Array in surfaces.slice(0, 2):
-		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {},
-			IDS_CUSTOM << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
-	mesh.surface_set_material(0, body)
-	mesh.surface_set_material(1, glass)
-	mesh.set_meta(BACK_HINGES, back_hinges)
-	mesh.set_meta(HAS_DRIVER_DOOR, _has_part(surfaces[0], DRIVER_DOOR_PART))
-	mesh.set_meta(HAS_SHUTTER, shutter != Vector2.ZERO)
-	if lamps_enabled:
-		VehicleLamps.add_surfaces(mesh, "closeup%d" % look["model"], look["head_lamp"], look["tail_lamp"],
-			_lamp_materials, draw_fade_m)
+# Only private geometry and images cross the task boundary. Shaders, texture sharing
+# and lamp materials belong to the main thread.
+class DrivenLoad:
+	var mesh: ArrayMesh
+	var uniforms := {}
+	var images := {}
+	var task := -1
+	var driver := false
+
+
+class Geometry:
+	var document := GLTFDocument.new()
+	var data := GLTFState.new()
+
+	func scene() -> Node:
+		return document.generate_scene(data)
+
+
+static func read_geometry(path: String) -> Geometry:
+	var state := Geometry.new()
+	var glb := _without_textures(FileAccess.get_file_as_bytes(path)) if FileAccess.file_exists(path) else PackedByteArray()
+	if glb.is_empty() or state.document.append_from_buffer(glb, path.get_base_dir(), state.data) != OK:
+		return null
+	return state
+
+
+# Read the importer arrays directly. Generating a scene and reading its mesh back
+# would require the rendering thread while the main thread may be joining us.
+static func _read_car(job: DrivenLoad, path: String, close: bool, files: PackedStringArray) -> void:
+	var geometry := read_geometry(path)
+	if geometry == null:
+		return
+	var state := geometry.data
+	var nodes := state.get_nodes()
+	for node: GLTFNode in nodes:
+		if node.mesh < 0:
+			continue
+		var source: ImporterMesh = state.get_meshes()[node.mesh].mesh
+		if source.get_surface_count() < (2 if close else 1):
+			return
+		var transform := node.xform
+		while node.parent >= 0:
+			node = nodes[node.parent]
+			transform = node.xform * transform
+		job.mesh = ArrayMesh.new()
+		for i in (2 if close else 1):
+			var arrays := _drawn_arrays(source.get_surface_arrays(i), transform)
+			if close and i == 0:
+				_shape_car(job, arrays)
+			job.mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {},
+				IDS_CUSTOM << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
+		break
+	for file in files:
+		var image := Image.load_from_file(file)
+		if image != null and not image.is_empty():
+			image.generate_mipmaps()
+			job.images[file] = image
+
+
+static func _shape_car(job: DrivenLoad, body: Array) -> void:
+	job.uniforms = _brush_frames(body)
+	job.uniforms[&"rear_hinges"] = _rear_hinges(body)
+	job.uniforms[BACK_HINGES] = _back_hinges(body)
+	job.uniforms[&"shutter_edges"] = _shutter_edges(body)
+	job.driver = _has_part(body, DRIVER_DOOR_PART)
+
+
+# One geometry per model, including the lorry whose two liveries share it.
+var _driven: Dictionary[int, ArrayMesh] = {}
+var _loads: Dictionary[int, DrivenLoad] = {}
+
+
+func _model(index: int) -> int:
+	if index >= looks.size():
+		return -1
+	# A tier-only lorry has separate texture files per look.
+	return looks[index]["model"] if looks[index].has("closeup") else -2 - index
+
+
+func prepared(index: int) -> ArrayMesh:
+	return _driven.get(_model(index))
+
+
+func request_car(index: int) -> void:
+	var model := _model(index)
+	if prepared(index) or _loads.has(model):
+		return
+	if model == -1:
+		_driven[model] = _build_car_mesh()
+		return
+	var look: Dictionary = looks[index]
+	var close := look.has("closeup")
+	var maps: Dictionary = look.get("closeup", look)
+	var path: String = maps.mesh if close else look.tiers[0]
+	var files := PackedStringArray()
+	for key in ["albedo", "orm", "emission", "normal"]:
+		var file: String = maps.get(key, "")
+		if file != "" and not _textures.has(file) and _shared_texture(file) == null:
+			files.append(file)
+	var job := DrivenLoad.new()
+	_loads[model] = job
+	job.task = WorkerThreadPool.add_task(_read_car.bind(job, path, close, files))
+
+
+func finish_car(index: int, wait := false) -> bool:
+	if prepared(index):
+		return true
+	var model := _model(index)
+	var job: DrivenLoad = _loads[model]
+	if job.task >= 0:
+		if not wait and not WorkerThreadPool.is_task_completed(job.task):
+			return false
+		PerfDebug.step(&"car.join")
+		WorkerThreadPool.wait_for_task_completion(job.task)
+		job.task = -1
+	PerfDebug.step(&"car.textures")
+	while not job.images.is_empty():
+		var path: String = job.images.keys()[0]
+		if _shared_texture(path) == null:
+			_store_texture(path, job.images[path])
+		job.images.erase(path)
+		if not wait:
+			return false
+	_loads.erase(model)
+	PerfDebug.step(&"car.materials")
+	var look: Dictionary = looks[index]
+	var mesh := job.mesh
+	if mesh == null:
+		push_error("Could not read driven model: " + str(look.id))
+		_driven[model] = mesh_for_bucket(index * TIERS)
+		return true
+	if look.has("closeup"):
+		mesh.set_meta(BACK_HINGES, job.uniforms[BACK_HINGES])
+		mesh.set_meta(HAS_DRIVER_DOOR, job.driver)
+		mesh.set_meta(HAS_SHUTTER, job.uniforms[&"shutter_edges"] != Vector2.ZERO)
+		var closeup: Dictionary = look.closeup
+		var body := _body_material(look, closeup, "", look.paint, CLOSEUP_SHADER)
+		var glass := ShaderMaterial.new()
+		glass.shader = GLASS_SHADER
+		glass.set_shader_parameter("albedo_texture", _texture(closeup.albedo))
+		glass.set_shader_parameter("orm_texture", _texture(closeup.orm))
+		for key: StringName in job.uniforms:
+			body.set_shader_parameter(key, job.uniforms[key])
+			if key in [&"rear_hinges", BACK_HINGES, &"shutter_edges"]:
+				glass.set_shader_parameter(key, job.uniforms[key])
+		mesh.surface_set_material(0, body)
+		mesh.surface_set_material(1, glass)
+	else:
+		mesh.surface_set_material(0, _material(index))
+	if lamps_enabled and (look.has("closeup") or look.has_tail_lamp):
+		VehicleLamps.add_surfaces(mesh, "driven%d" % model, look.head_lamp, look.tail_lamp,
+			_lamp_materials, draw_fade_m, look.has("closeup") or look.has_head_lamp)
+	_driven[model] = mesh
+	return true
+
+
+func drain_loads() -> void:
+	for job: DrivenLoad in _loads.values():
+		if job.task >= 0:
+			WorkerThreadPool.wait_for_task_completion(job.task)
+	_loads.clear()
+
+
+## Only the selected look may change the shared model's paint or moving parts.
+func driven_mesh(index: int) -> ArrayMesh:
+	request_car(index)
+	finish_car(index, true)
+	var mesh := prepared(index)
+	if mesh.has_meta(HAS_DRIVER_DOOR):
+		_set_palette(mesh.surface_get_material(0), looks[index], looks[index].paint)
+		open_driver(mesh, Vector2.ZERO, 0.0)
+		leave_seat(mesh, false)
+		open_back(mesh, Vector2.ZERO)
+		open_rear(mesh, 0.0, false)
+		open_shutter(mesh, 0.0)
+		turn_loader(mesh, 0.0, 0.0)
+		spin_brushes(mesh, 0.0, 0.0)
 	return mesh
 
 
@@ -297,13 +443,11 @@ func _tier(path: String) -> Array:
 
 # The surface arrays of the first mesh in the GLB at `path`, in the drawn frame.
 func _import_surfaces(path: String) -> Array:
-	var document := GLTFDocument.new()
-	var state := GLTFState.new()
-	var glb := _without_textures(FileAccess.get_file_as_bytes(path)) if FileAccess.file_exists(path) else PackedByteArray()
-	if glb.is_empty() or document.append_from_buffer(glb, path.get_base_dir(), state) != OK:
+	var geometry := read_geometry(path)
+	if geometry == null:
 		push_error("Vehicle tier could not be read: " + path)
 		return []
-	var scene := document.generate_scene(state)
+	var scene := geometry.scene()
 	if scene == null:
 		push_error("Vehicle tier has no scene: " + path)
 		return []
@@ -418,22 +562,16 @@ func _material(look_index: int) -> ShaderMaterial:
 
 
 # The body shader with `look`'s palette and wheels and the maps in `maps`.
-func _body_material(look: Dictionary, maps: Dictionary, normal: String, painted: bool) -> ShaderMaterial:
+func _body_material(look: Dictionary, maps: Dictionary, normal: String, painted: bool, shader := BODY_SHADER) -> ShaderMaterial:
 	var material := ShaderMaterial.new()
-	material.shader = BODY_SHADER
+	material.shader = shader
 	material.set_shader_parameter("albedo_texture", _texture(maps["albedo"]))
 	material.set_shader_parameter("orm_texture", _texture(maps["orm"]))
 	material.set_shader_parameter("emission_texture", _texture(maps["emission"]))
 	material.set_shader_parameter("has_normal", normal != "")
 	if normal != "":
 		material.set_shader_parameter("normal_texture", _texture(normal))
-	material.set_shader_parameter("paint_enabled", painted)
-	var palette := PackedVector3Array()
-	palette.resize(PALETTE_SIZE)
-	var colours: PackedColorArray = look["palette"]
-	for i in mini(colours.size(), PALETTE_SIZE):
-		palette[i] = Vector3(colours[i].r, colours[i].g, colours[i].b)
-	material.set_shader_parameter("palette", palette)
+	_set_palette(material, look, painted)
 	var wheels := PackedVector4Array()
 	wheels.resize(WHEEL_SLOTS)
 	var centres: PackedVector4Array = look["wheels"]
@@ -443,6 +581,16 @@ func _body_material(look: Dictionary, maps: Dictionary, normal: String, painted:
 	if draw_fade_m != Vector2.ZERO:
 		material.set_shader_parameter("draw_fade_m", draw_fade_m)
 	return material
+
+
+static func _set_palette(material: ShaderMaterial, look: Dictionary, painted: bool) -> void:
+	material.set_shader_parameter("paint_enabled", painted)
+	var palette := PackedVector3Array()
+	palette.resize(PALETTE_SIZE)
+	var colours: PackedColorArray = look["palette"]
+	for i in mini(colours.size(), PALETTE_SIZE):
+		palette[i] = Vector3(colours[i].r, colours[i].g, colours[i].b)
+	material.set_shader_parameter("palette", palette)
 
 
 # Bucket `bucket`'s tier material: the look's, keeping the cars in the tier's band of the
@@ -459,19 +607,31 @@ func _tier_material(bucket: int) -> ShaderMaterial:
 	return material
 
 
-func _texture(path: String) -> Texture2D:
-	if _textures.has(path):
-		return _textures[path]
+func _store_texture(path: String, image: Image) -> Texture2D:
+	var texture := ImageTexture.create_from_image(image)
+	_shared_textures[path] = weakref(texture)
+	_textures[path] = texture
+	return texture
+
+
+func _shared_texture(path: String) -> Texture2D:
 	var shared: WeakRef = _shared_textures.get(path)
 	var texture: Texture2D = shared.get_ref() if shared != null else null
 	if texture != null:
 		_textures[path] = texture
+	return texture
+
+
+func _texture(path: String) -> Texture2D:
+	if _textures.has(path):
+		return _textures[path]
+	var texture := _shared_texture(path)
+	if texture != null:
 		return texture
 	var image := Image.load_from_file(path)
 	if image != null and not image.is_empty():
 		image.generate_mipmaps()
-		texture = ImageTexture.create_from_image(image)
-		_shared_textures[path] = weakref(texture)
+		return _store_texture(path, image)
 	else:
 		push_error("Vehicle texture could not be read: " + path)
 	_textures[path] = texture
@@ -529,9 +689,12 @@ func _add_quad(verts: Array, norms: Array,
 ## (any band selects it) on the tiers' vertex format (positions, normals, tangents, the ids in
 ## CUSTOM0 as one float, UVs).
 static func pipeline_prewarm_surfaces() -> Array:
-	var format := (Mesh.ARRAY_FORMAT_NORMAL | Mesh.ARRAY_FORMAT_TANGENT | Mesh.ARRAY_FORMAT_CUSTOM0
-		| Mesh.ARRAY_FORMAT_TEX_UV)
+	var format := BODY_FORMAT
 	var body := PipelineTemplate.bare(BODY_SHADER)
 	body.set_shader_parameter("draw_fade_m", Vector2.ONE)
 	return [[PipelineTemplate.format_mesh(format, false, IDS_CUSTOM), body],
 		[PipelineTemplate.format_mesh(format, false, IDS_CUSTOM), PipelineTemplate.bare(GLASS_SHADER)]]
+
+
+static func pipeline_prewarm_driven() -> Array:
+	return [[PipelineTemplate.format_mesh(BODY_FORMAT, false, IDS_CUSTOM), PipelineTemplate.bare(CLOSEUP_SHADER)]]

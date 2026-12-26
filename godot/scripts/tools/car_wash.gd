@@ -1,4 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+
+
 ## The car wash at work: a car driven into its bay is stopped, the gantry runs over it to the tail and
 ## back, and it is clean. The building draws the machine standing; while it works this draws its pieces
 ## in their place. Only the driven car is washed.
@@ -6,6 +8,9 @@ extends Node3D
 
 const Facts := preload("res://scripts/tools/car_wash_facts.gd")
 const Obstacles := preload("res://scripts/tools/drive_obstacles.gd")
+const VehicleResources := preload("res://scripts/renderers/vehicle_resources.gd")
+const Template := preload("res://scripts/renderers/pipeline_template.gd")
+const HIDDEN := preload("res://scripts/shaders/wash_hidden.gdshader")
 const SPRAY := preload("res://scripts/shaders/wash_spray.gdshader")
 ## How often the nearest one is looked up, and how near it must be.
 const LOOK_S := 0.5
@@ -30,7 +35,9 @@ var working := false
 ## 0 to 1 while the brushes turn, for their sound.
 var turning := 0.0
 var _obstacles: Obstacles
-var _buildings: Node
+var _task := -1
+var _load: Array = []
+var _nothing := Template.bare(HIDDEN)
 var _bay := Transform3D()
 var _found := false
 var _wait := 0.0
@@ -44,13 +51,24 @@ var _pieces: Node3D
 var _nodes: Dictionary[String, Node3D] = {}
 var _hidden: Array[Material] = []
 var _hidden_mesh: Mesh
-var _spray := MeshInstance3D.new()
+var _spray: MeshInstance3D
 var _wet := ShaderMaterial.new()
 
 
 func _init(obstacles: Obstacles) -> void:
 	_obstacles = obstacles
+
+
+static func pipeline_prewarm_surfaces() -> Array:
+	var drops := Mesh.ARRAY_FORMAT_TEX_UV | Mesh.ARRAY_FORMAT_TEX_UV2 | Mesh.ARRAY_FORMAT_COLOR
+	var machine := Mesh.ARRAY_FORMAT_NORMAL | Mesh.ARRAY_FORMAT_TEX_UV
+	return [[Template.format_mesh(drops), Template.bare(SPRAY)],
+		[Template.format_mesh(machine), Template.bare(HIDDEN)]]
+
+
+func _make_spray() -> void:
 	_wet.shader = SPRAY
+	_spray = MeshInstance3D.new()
 	_spray.mesh = _drops()
 	_spray.material_override = _wet
 	_spray.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -128,11 +146,56 @@ func _find(near: Vector3) -> void:
 			best = away
 			_bay = pose
 			_found = true
+	if _found and _pieces == null and _task < 0:
+		PerfDebug.step(&"wash.request")
+		var path := _obstacles.part_file(Facts.ASSET_ID, Facts.MACHINE_PART)
+		_task = WorkerThreadPool.add_task(_read.bind(path, _load))
+		if _spray == null:
+			_make_spray()
+		get_tree().process_frame.connect(_prepare, CONNECT_ONE_SHOT)
+
+
+static func _read(path: String, result: Array) -> void:
+	result.append(VehicleResources.read_geometry(path))
+
+
+func _prepare() -> void:
+	if _task < 0:
+		return
+	if WorkerThreadPool.is_task_completed(_task):
+		_build()
+	else:
+		get_tree().process_frame.connect(_prepare, CONNECT_ONE_SHOT)
+
+
+func forget_city() -> void:
+	stop()
+	if _pieces != null:
+		_pieces.free()
+		_pieces = null
+		_nodes.clear()
+	_hidden_mesh = null
+	_discard_load()
+
+
+func _exit_tree() -> void:
+	stop()
+	_discard_load()
+
+
+func _discard_load() -> void:
+	if get_tree().process_frame.is_connected(_prepare):
+		get_tree().process_frame.disconnect(_prepare)
+	if _task >= 0:
+		WorkerThreadPool.wait_for_task_completion(_task)
+		_task = -1
+		_load.clear()
 
 
 func _start() -> void:
 	if not _build():
 		return
+	PerfDebug.step(&"wash.start")
 	working = true
 	_time = 0.0
 	global_transform = _bay
@@ -155,29 +218,40 @@ func _finish() -> void:
 # Every wash near the camera shares the mesh; the others stand far off.
 func _hide_standing() -> void:
 	_hidden_mesh = _obstacles.source_mesh(Facts.ASSET_ID, Facts.MACHINE_PART)
-	var nothing := ShaderMaterial.new()
-	nothing.shader = Shader.new()
-	nothing.shader.code = "shader_type spatial;\nvoid vertex() { VERTEX = vec3(0.0); }\nvoid fragment() { discard; }"
 	for i in _hidden_mesh.get_surface_count():
 		_hidden.append(_hidden_mesh.surface_get_material(i))
-		_hidden_mesh.surface_set_material(i, nothing)
+		_hidden_mesh.surface_set_material(i, _nothing)
 
 
 func _build() -> bool:
 	if _pieces != null:
 		return true
-	var path := _obstacles.part_file(Facts.ASSET_ID, Facts.MACHINE_PART)
-	var document := GLTFDocument.new()
-	var state := GLTFState.new()
-	if path.is_empty() or document.append_from_file(path, state) != OK:
-		push_warning("The car wash has no machine to run: " + path)
+	if _task < 0:
 		return false
-	_pieces = document.generate_scene(state)
+	PerfDebug.step(&"wash.join")
+	WorkerThreadPool.wait_for_task_completion(_task)
+	_task = -1
+	var geometry: VehicleResources.Geometry = _load.pop_back()
+	PerfDebug.step(&"wash.machine")
+	_pieces = geometry.scene() if geometry != null else null
+	if _pieces == null:
+		push_warning("The car wash has no machine to run")
+		return false
+	_pieces.visible = false
+	# Match BuildingMeshes' depth-first bake. The building already owns the four maps.
+	var originals := _obstacles.source_materials(_obstacles.source_mesh(Facts.ASSET_ID, Facts.MACHINE_PART))
+	var surface := 0
+	for part: MeshInstance3D in _pieces.find_children("*", "MeshInstance3D", true, false):
+		for i in part.mesh.get_surface_count():
+			if surface < originals.size():
+				part.set_surface_override_material(i, originals[surface])
+			surface += 1
 	add_child(_pieces)
 	for name: String in [Facts.GANTRY, Facts.BRUSH_LEFT, Facts.BRUSH_RIGHT, Facts.BRUSH_TOP]:
 		_nodes[name] = _pieces.find_child(name, true, false) as Node3D
 		if _nodes[name] == null:
 			push_warning("The car wash's machine has no " + name)
+			_nodes.clear()
 			_pieces.free()
 			_pieces = null
 			return false

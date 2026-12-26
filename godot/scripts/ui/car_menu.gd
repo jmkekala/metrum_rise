@@ -48,6 +48,11 @@ func fill(looks: Array, at: int, colour: int, others: Array[Dictionary] = []) ->
 	_rows.clear()
 	for i in looks.size() + others.size():
 		var row := Button.new()
+		if i < looks.size() and not offered(looks[i]):
+			row.visible = false
+			_list.add_child(row)
+			_rows.append(row)
+			continue
 		row.text = _name_of(looks, i) if i < looks.size() else str(others[i - looks.size()]["name"])
 		row.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		row.toggle_mode = true
@@ -58,7 +63,6 @@ func fill(looks: Array, at: int, colour: int, others: Array[Dictionary] = []) ->
 		for state in ["pressed", "hover_pressed"]:
 			row.add_theme_stylebox_override(state, _row_style(Color(UIStyle.HUD_ACCENT, 0.35)))
 		row.pressed.connect(_choose.bind(i, 0))
-		row.visible = i >= looks.size() or offered(looks[i])
 		_list.add_child(row)
 		_rows.append(row)
 	_show_choice()
