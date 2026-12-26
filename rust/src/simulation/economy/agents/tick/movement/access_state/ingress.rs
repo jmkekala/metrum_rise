@@ -7,7 +7,8 @@ use super::super::super::access::{
     AccessPath, FREIGHT_KERB_INSET_M, ManeuverPath, kerb_stop_beside, kerb_stop_entrance,
     local_access_path, local_access_point,
     local_access_should_log_step, local_access_side_label, local_access_target_segment,
-    planned_detach_is_legal, pull_over_stand, pull_over_swing_in, pull_over_way_on,
+    opposite_side_car_lane, planned_detach_is_legal, pull_over_stand, pull_over_swing_in,
+    pull_over_way_on, same_side_car_lane,
 };
 use super::super::super::lane_nav::lane_origin_node;
 use super::super::super::planning::plan_network_replan;
@@ -17,7 +18,7 @@ use super::super::network::apply_network_replan;
 use super::super::replan_watchdog::delay_or_recover_after_network_replan_failure;
 use super::super::{NETWORK_REPLAN_DELAY_S, transit_mode_label};
 use super::{arrive_in_building, point, reset_invalid_access_plan, step_along_access_path};
-use crate::simulation::buildings::allocator::BuildingAllocator;
+use crate::simulation::buildings::allocator::{BuildingAllocator, BuildingEntrance};
 use crate::simulation::network::TransitNetwork;
 use crate::simulation::network::graph::RegionGraph;
 use crate::simulation::parking::{ParkingTrip, ParkingTripPhase};
@@ -409,10 +410,44 @@ unsafe fn regain_swing_in(
     }
 }
 
+/// The near lane of the entrance vehicle `i` heads for (its freight gate's, else `door`), the
+/// point on it beside where the vehicle stands and the node the lane starts at (`PARK-57`): where
+/// one that lost its lane point joins the road again. Beside the left kerb of a one-way road the
+/// near lane is the entrance's one lane. `None` where the road is gone. O(lane points), no
+/// allocation.
+///
+/// Safety: `i` must be unique to the current worker for every raw slice in `slices`.
+unsafe fn near_lane_beside(
+    i: usize,
+    door: &BuildingEntrance,
+    allocator: &BuildingAllocator,
+    transit_network: &TransitNetwork,
+    graph: &RegionGraph,
+    slices: &MovementSlices,
+) -> Option<(usize, f32, u32)> {
+    unsafe {
+        let trip = *slices.parking_trip.get(i);
+        let gate = slices
+            .parking
+            .and_then(|p| p.replan_entrance(trip, allocator, transit_network, graph));
+        let entrance = gate.as_ref().unwrap_or(door);
+        let lanes = &transit_network.lane_system.lanes;
+        let (lane_id, lane) = [same_side_car_lane(entrance), opposite_side_car_lane(entrance)]
+            .into_iter()
+            .find_map(|id| lanes.get(id).map(|lane| (id, lane)))?;
+        let node = lane_origin_node(lane_id, transit_network, graph)?;
+        let at = Vector2::new(*slices.pos_x.get(i), *slices.pos_y.get(i));
+        let d = BuildingAllocator::project_point_to_polyline_s(&lane.geometry, at);
+        Some((lane_id, d.min(lane.length), node))
+    }
+}
+
 /// Puts agent `i`, on its access path towards building `b_id`, back on its detach lane at its
 /// lane point (a car through an attach gap, `TRAFFIC-11`) and plans it again to its entrance:
 /// for an invalid ingress plan, and for a freight carrier that never enters a building
-/// (`PARK-36`). Without a lane point it waits at its detach node for a replan.
+/// (`PARK-36`). A vehicle whose lane point a road edit dropped with its plan takes the near lane
+/// beside where it stands (`PARK-57`, [`near_lane_beside`]). Without that lane either it is left
+/// without a place on the road, and the replan watchdog moves it to a border node.
 ///
 /// Safety: `i` must be unique to the current worker for every raw slice in `slices`.
 #[allow(clippy::too_many_arguments)]
@@ -444,6 +479,17 @@ unsafe fn return_to_lane(
         let s_path_idx = &slices.path_idx;
         let s_speed = &slices.speed;
         let entrance = &allocator.entrances[b_id];
+        let lane_gone = transit_network.lane_system.lanes.get(detach_lane_id).is_none();
+        let (detach_lane_id, detach_lane_d) = if lane_gone
+            && *s_tmode.get(i) != MODE_WALK
+            && let Some((lane, d, node)) =
+                near_lane_beside(i, entrance, allocator, transit_network, graph, slices)
+        {
+            *s_plan_detach_n.get_mut(i) = node;
+            (lane, d)
+        } else {
+            (detach_lane_id, detach_lane_d)
+        };
         if let Some(ingress_origin) = local_access_point(
             *s_tmode.get(i),
             entrance,
@@ -491,9 +537,12 @@ unsafe fn return_to_lane(
             *s_path_idx.get_mut(i) = 0;
             *s_transit.get_mut(i) = TRANSIT_NETWORK;
             if sim_time >= *s_next_replan_time.get(i) {
+                // One on the near lane beside it is past the lane's start and turned in there from
+                // no road: its plan must not ask for the turn from its own road back onto it.
+                let came_by = if lane_gone { usize::MAX } else { *s_cur_e.get(i) };
                 match plan_network_replan(
                     *s_plan_detach_n.get(i),
-                    *s_cur_e.get(i),
+                    came_by,
                     None,
                     b_id,
                     *s_tmode.get(i),

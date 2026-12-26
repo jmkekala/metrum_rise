@@ -4767,8 +4767,14 @@ field: a truck in the line before the gate is an `AtKerb` row whose lane point i
 
 **Recovery.** A freight carrier never enters a building on a failure either: one whose ingress
 plan a road edit dropped goes back onto its lane at the lane point and plans again (`return_to_lane`,
-the invalid-ingress path), instead of arriving inside. A carrier the watchdog sends to a border
-with a yard trip goes back to its gate with a plain yard trip (a granted dock is given up). The
+the invalid-ingress path), instead of arriving inside. The edit drops the lane point with the plan,
+so the truck takes the near lane beside where it stands, waits there for a gap as at any attach and
+plans from there (`PARK-57`, `near_lane_beside`; O(lane points), only for a truck without its lane
+point). Where the edit splits the road between the lot's middle and its door, the door's lane is the
+other half's and ends short of the truck, which then joins at that end: 38 m back at the
+test's 70 m wide lot. Where that lane is gone too, it is left without a place on the road and the
+watchdog moves it to a border node after three failed plans; without a border it stands. A carrier
+the watchdog sends to a border with a yard trip goes back to its gate with a plain yard trip (a granted dock is given up). The
 egress step's dropped-plan path (a road edit under a truck pulling out of a kerb stop) still puts
 it inside the building it was leaving, as before; not changed.
 
