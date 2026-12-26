@@ -383,7 +383,8 @@ is `GameSettings.GRASS_ENABLED`; there is no saved simulation state and no graph
   Grass receives shadows but casts none. Rejected cells become degenerate triangles.
 
 **Budget:** three two-segment cards a cell, **18 vertices / 12 triangles**; at most 31,329 cells
-a slot. Release, M2 Pro, 1080p, the clumps before `VEG-38`, alternating with `GRASS_ENABLED`
+a slot. Since `VEG-48` the near layer spends its 12 triangles on six one-segment cards (24
+vertices) and the far layer draws one card a cell (4 / 2). Release, M2 Pro, 1080p, the clumps before `VEG-38`, alternating with `GRASS_ENABLED`
 off: Kuopio `city_low` (20 m up) `8.20 -> 8.82 ms`, the lake shore of
 `reflections-noisy.sqlite` `18.74 -> 19.25 ms`; the overview and the town cost nothing, the camera
 being above the grass's reach. The near layer then measured `12.12 -> 12.45 ms` p50 on
