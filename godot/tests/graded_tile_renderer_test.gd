@@ -14,6 +14,7 @@
 extends SceneTree
 
 const GradedTiles := preload("res://scripts/renderers/terrain_graded_tiles.gd")
+const Materials := preload("res://scripts/renderers/world_materials.gd")
 const TerrainRenderer := preload("res://scripts/renderers/terrain.gd")
 const InputManager := preload("res://scripts/core/input_manager.gd")
 const GrassRenderer := preload("res://scripts/renderers/grass.gd")
@@ -68,6 +69,15 @@ func _run() -> void:
 	var graded := GradedTiles.new()
 	graded.setup(simulation, CELL_M, world_size, float(layout["patch_interval_cells"]) * CELL_M, [24, 24, 24, 24])
 	var created := _creation_counters(graded)
+	# A paving texture the cells' materials never take draws as plain white (`RENDER-107`).
+	var paving := ShaderMaterial.new()
+	paving.shader = GradedTiles.GRADED_SHADER
+	Materials.apply_terrain_paving_parameters(paving)
+	var taken := graded._patch_uniforms()
+	for uniform: Dictionary in paving.shader.get_shader_uniform_list():
+		var uniform_name := String(uniform["name"])
+		if uniform_name.begins_with("site_") and paving.get_shader_parameter(uniform_name) != null:
+			_expect(taken.has(uniform_name), "the graded cells must take the paving's %s" % uniform_name)
 	_expect(int(created["textures_created"]) == 4, "the world pages of GL0 and GL1 x (slots, atlas): %s" % created)
 	# A prewarmed set holds the five plain cell meshes and the walls' (round 10: the behind-the-road
 	# variant's four come with a flagged tile, _check_variant).
