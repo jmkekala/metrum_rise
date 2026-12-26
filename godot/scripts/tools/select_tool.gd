@@ -504,7 +504,7 @@ func set_selected_edge_class(class_int: int) -> void:
 ## Rust's verdict on giving every selected road `fwd` + `bkw` lanes, the median `median_style`
 ## of `median_width` metres (`ROAD-80`), kerbside `parking` (`PARK-05`: bit 0 left, bit 1 right)
 ## and a road type's `speed_kmh`, `sidewalks` (Rust's side code in each road's own forward
-## direction, `ROAD-107`), `zoning`, `street_lights` (`ROAD-101`), `cycling` sides (`ROAD-150`; -1
+## direction, `ROAD-107`), `zoning`, `street_lights` (`ROAD-101`), `cycling` sides (`ROAD-153`; -1
 ## keeps them) and `gravel` (`ROAD-148`: 1 gravel, 0 paved, -1 as each road is) in place: the first refusal
 ## (`invalid_reason`, `detail`), else `is_valid` with the selection's totals of Rust's
 ## `buildings_removed` and `cost_delta`, and `demolition_permanent` when any road's is, and the

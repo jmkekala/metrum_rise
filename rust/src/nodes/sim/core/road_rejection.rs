@@ -201,7 +201,7 @@ struct AttemptRecord<'a> {
     sidewalk_left_m: f32,
     sidewalk_right_m: f32,
     footpath_width_m: f32,
-    // `ROAD-150`: the sides split between walking and cycling, coded as `sidewalks`.
+    // `ROAD-153`: the sides split between walking and cycling, coded as `sidewalks`.
     cycling: u8,
     zoning: bool,
     street_lights: bool,

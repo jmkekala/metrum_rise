@@ -132,7 +132,7 @@ static func groups() -> Array[Dictionary]:
 		pairs.append_array(BuildingsRenderer.pipeline_prewarm_surfaces())
 		return pairs
 	out.append(_group("mirror", mirror, true))
-	# What the player drives and flies, seconds after a load at the soonest (`TOOLS-69`).
+	# What the player drives and flies, seconds after a load at the soonest (`TOOLS-77`).
 	out.append(_group("driven", func() -> Array:
 		var pairs := HelicopterModel.pipeline_prewarm_surfaces()
 		pairs.append_array(TyreMarks.pipeline_prewarm_surfaces())

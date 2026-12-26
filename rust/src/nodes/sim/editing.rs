@@ -4970,7 +4970,7 @@ mod tests {
         let mut core = roads_follow_core();
         let before = road_bits(&core);
         let samples = core.heightmap.clone_source_dense();
-        // A 40 m hill 120 m across, its sides as steep as a stroke leaves them (`TERRAIN-101`): no
+        // A 40 m hill 120 m across, its sides as steep as a stroke leaves them (`TERRAIN-108`): no
         // road profile within 1:3 climbs it.
         assert!(raise_at(&mut core, Vector2::ZERO, 60.0, 2.0, 4.0));
         assert_eq!(

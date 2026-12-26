@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Residents on bicycles (`ROAD-150`). A cyclist is a walker with a bicycle: its trip is planned,
+//! Residents on bicycles (`ROAD-153`). A cyclist is a walker with a bicycle: its trip is planned,
 //! routed and saved as a walk, on the same foot lanes, and only how it moves differs. Whether a
 //! resident takes the bicycle is decided once, as it sets off on foot from a building
 //! ([`takes_bicycle`]): a trip of middling length, enough of it along cycling halves, and a

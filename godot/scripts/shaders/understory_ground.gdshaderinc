@@ -1,4 +1,4 @@
-// The forest floor seen from above (VEG-43), shared by the terrain past the floor's rings and the
+// The forest floor seen from above (VEG-64), shared by the terrain past the floor's rings and the
 // floor's duff sheet under its patches (understory_floor.gd _duff_material), so whatever shows
 // between the patches is the floor's own structure at every distance (VEG-46): one layer per
 // floor set in understory_floor.gd SET_NAMES order, its first tile baked straight down over its

@@ -24,7 +24,7 @@
 //! change: an entry without it reads as lit and is written back as it was until edited.
 //! `pockets` (`ROAD-128`) is also additive in version 2: `{left, right, body_m}`; absent
 //! means neither role and the shared 60 m default. City save format is unchanged.
-//! `cycling` on a `sidewalk` or `footpath` part (`ROAD-150`) is additive too: absent means
+//! `cycling` on a `sidewalk` or `footpath` part (`ROAD-153`) is additive too: absent means
 //! walking only.
 
 use super::{

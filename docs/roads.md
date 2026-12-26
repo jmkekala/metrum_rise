@@ -12617,7 +12617,7 @@ failures. The isolated Godot builder, lane edit, cross-section, types, walkway p
 mixed-junction, render publication and rejection tests passed. The rendered junction
 reference reported the same terrain-pinhole count on both builds.
 
-#### Walking and cycling paths (ROAD-150)
+#### Walking and cycling paths (ROAD-153)
 
 A walkway or a road's sidewalk can be split in two: walking on one side, cycling on the other. It
 is an option of the part in the road builder and of a built road in Road Properties, not a road
@@ -12639,7 +12639,7 @@ type of its own; a walkway without it stays for walking only. With it on the wal
   Junction and joint pieces stay plain, so the line stops at the mouth; zebras are unchanged.
 - **Cost.** A split path costs what a plain one of its width does.
 
-Who cycles and how is in [traffic](traffic.md#cycling-road-150), the bicycles in
+Who cycles and how is in [traffic](traffic.md#cycling-road-153), the bicycles in
 [vehicles](vehicles.md#bicycles).
 
 #### Walkways merge record (2026-11-28)
@@ -20552,7 +20552,7 @@ meet without a change of colour. The unpaved kinds draw as Finnish light-traffic
     acceptance and the economy contract. Not timed: a rendered city full of gravel yards.
 - Footpath span quads carry road-space UVs and COLOR = (half-width in steps of 5 cm, 255
   footpath marker, surface kind 0 for paved with bit 6 set where no bank lies beside it,
-  128 + 127 × age). A path split between walking and cycling (`ROAD-150`) has bit 7 instead, with
+  128 + 127 × age). A path split between walking and cycling (`ROAD-153`) has bit 7 instead, with
   the cycling half's width below it and the walking half's in red.
 - Footpath bands in node pieces carry the same marker with zero half-width and age.
   This selects world space through bends, end caps and the ribbons that reach sidewalks.
@@ -20866,7 +20866,7 @@ per chunk rebuild, ordered by a total pose key, so the same network gives identi
 it ran beside other build jobs on the M2 Pro, so treat it as a scaling check, not an exact cost.
 In game (`traffic-signs.sqlite`) the warning signs face the traffic they warn, on its right.
 
-### Marker posts (`ROAD-148`)
+### Marker posts (`ROAD-152`)
 
 Country roads have white marker posts (reunapaalut). They have no settings and are not saved: like
 the signs they are derived from the network at every chunk rebuild

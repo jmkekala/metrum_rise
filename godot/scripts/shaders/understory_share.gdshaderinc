@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Where the forest floor replaces grass (VEG-45): the biome class's floor set and the stand's
+// Where the forest floor replaces grass (VEG-66): the biome class's floor set and the stand's
 // crown cover, shared by the terrain, which draws the floor's far colour there, and the grass,
 // which grows no blade there; and where bedrock shows through both (VEG-48). Needs biome_class.gdshaderinc and the land_cover_texture and
 // land_cover_world_bounds uniforms.

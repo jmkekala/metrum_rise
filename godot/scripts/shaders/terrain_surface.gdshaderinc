@@ -1526,7 +1526,7 @@ void fragment() {
 			// sky ambient and sky reflection (IRRADIANCE and RADIANCE with alpha 0: the engine's
 			// own, as the water leaves them) at water's reflectance (0.25 in Godot's encoding); the
 			// roughness of its unresolved ripples at the sea state and gusts; the sky a ruffled patch
-			// scatters; the moving clouds and dusk sky it reflects (`RENDER-103`, seen from far above, where the
+			// scatters; the moving clouds and dusk sky it reflects (`RENDER-130`, seen from far above, where the
 			// whole map is cells). Left out: its screen and planar reflections, the sun glitter and
 			// the waves' shading (`TERRAIN-41` D3); the bed through its last 2 % of opacity is the ground's albedo.
 			float backdrop_level = var_backdrop_level / max(var_backdrop_wet, 1e-6);

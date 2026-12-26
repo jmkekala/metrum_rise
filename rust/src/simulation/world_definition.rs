@@ -22,7 +22,7 @@ use std::path::Path;
 
 // Format 6 stores terrain heights and the base elevation in metres; formats 1-5 stored them in
 // units of 20 m (`LEGACY_HEIGHT_UNIT_M`) and load converted. Format 7 adds the authored biome
-// layer (`VEG-53`); an older world loads with none. Format 8 adds the starting roads (`TERRAIN-99`);
+// layer (`VEG-53`); an older world loads with none. Format 8 adds the starting roads (`TERRAIN-106`);
 // an older world has none. Format 9 adds the starting plants beside them, likewise.
 const WORLD_DEFINITION_FORMAT_VERSION: i64 = 9;
 
@@ -114,7 +114,7 @@ pub(crate) struct AuthoredOpenWaterFill {
     pub surface_elevation_m: f32,
 }
 
-/// One road a new game on the world starts with (`TERRAIN-99`), as the road tool would draw it.
+/// One road a new game on the world starts with (`TERRAIN-106`), as the road tool would draw it.
 /// An end at the world's edge becomes a border connection.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct StartingRoad {
@@ -166,7 +166,7 @@ pub(crate) struct LoadedWorldDefinition {
     pub authored_biomes: AuthoredBiomes,
     /// Roads a new game on the world starts with; none for a world of format 7 or older.
     pub starting_roads: Vec<StartingRoad>,
-    /// Plants a new game on the world starts with (`TERRAIN-99`), as the vegetation tool would
+    /// Plants a new game on the world starts with (`TERRAIN-106`), as the vegetation tool would
     /// plant them. A world that has any has authored open ground: the generator's lone meadow
     /// trees are left out there. None for a world of format 8 or older.
     pub starting_plants: Vec<AuthoredPlant>,
@@ -1094,7 +1094,7 @@ mod tests {
         std::fs::remove_file(path).ok();
     }
 
-    // `TERRAIN-99`: starting roads keep their order, points and lanes; a file from before format 8
+    // `TERRAIN-106`: starting roads keep their order, points and lanes; a file from before format 8
     // has no table for them and loads with none; a road off the world is refused.
     #[test]
     fn starting_roads_and_plants_round_trip_and_older_worlds_have_none() {

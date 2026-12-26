@@ -1,4 +1,4 @@
-// The forest floor's impostor body (VEG-43), shared by floor_impostor.gdshader (one plant a
+// The forest floor's impostor body (VEG-64), shared by floor_impostor.gdshader (one plant a
 // layer) and floor_patch_impostor.gdshader (a patch of plants a layer), which set
 // IMPOSTOR_FRAME_PX before including it: a camera-facing quad, cropped to the baked views around
 // the view direction and blended over three of them, as the trees' impostors are

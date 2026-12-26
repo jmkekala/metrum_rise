@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-## Cyclists in the agent renderer (`ROAD-150`): a bucket for each figure on foot, on a bicycle, on
+## Cyclists in the agent renderer (`ROAD-153`): a bucket for each figure on foot, on a bicycle, on
 ## an e-scooter and on near ones, every one of these drawn from its riders' own rows, within its vertex budget and in
 ## the format its pipeline is prewarmed with.
 extends SceneTree
