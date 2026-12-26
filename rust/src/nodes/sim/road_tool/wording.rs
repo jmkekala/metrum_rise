@@ -405,6 +405,17 @@ pub fn reason_text(reason: &str, facts: &ReasonFacts) -> Option<String> {
         "roundabout_replacement_too_large" => "A junction takes a roundabout of at most 60 m".into(),
         "invalid_roundabout_junction" => "This junction no longer exists".into(),
         "invalid_roundabout_dimensions" => "This diameter does not suit this roundabout".into(),
+        // A turning circle at a road's end (`ROAD-149`).
+        "turning_circle_needs_road_end" => "Click the end of a road".into(),
+        "turning_circle_exists" => "This end has a turning circle already".into(),
+        "turning_circle_footpath" => "A footpath needs no turning circle".into(),
+        "turning_circle_needs_ground" => "Not on a bridge or in a tunnel".into(),
+        "turning_circle_one_way" => "A one-way road has no way back".into(),
+        "turning_circle_road_too_wide" => "This road is too wide for a turning circle".into(),
+        "turning_circle_size" => "This diameter does not suit this road".into(),
+        "turning_circle_too_steep" => "Too steep to turn here".into(),
+        "turning_circle_no_room" => "No room: another road is in the way".into(),
+        "turning_circle_off_map" => "Too close to the edge of the map".into(),
         "median_requires_both_directions" => "A median needs lanes in both directions".into(),
         "median_requires_vehicle_road" => "Only roads with lanes can have a median".into(),
         "median_width_out_of_range" => "Median width out of range for its style".into(),
@@ -661,6 +672,26 @@ mod tests {
         );
         assert_eq!(say("no_such_key"), None);
         assert_eq!(say(""), None);
+    }
+
+    // Every turning circle refusal (`ROAD-149`) has words of its own: the keys are read from the
+    // two files that refuse, so a new one without words fails here.
+    #[test]
+    fn every_turning_circle_refusal_has_its_words() {
+        const SOURCES: [&str; 2] = [
+            include_str!("../../../simulation/network/turning_circles.rs"),
+            include_str!("../turning_circles.rs"),
+        ];
+        let keys: std::collections::BTreeSet<&str> = SOURCES
+            .iter()
+            .flat_map(|source| source.split('"'))
+            .filter(|text| text.starts_with("turning_circle_") && !text.contains(char::is_whitespace))
+            .collect();
+        assert_eq!(keys.len(), 10, "{keys:?}");
+        for key in keys {
+            let words = reason_text(key, &ReasonFacts::default());
+            assert!(words.is_some_and(|words| words != DEFAULT_REFUSAL), "{key} has no words");
+        }
     }
 
     // A junction that does not fit names the place: the two nodes across the short road, its

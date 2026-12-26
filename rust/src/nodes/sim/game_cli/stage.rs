@@ -14,7 +14,8 @@
 //! (`PARCEL-42`: the land's capacity under today's rules, no demand asked) and `grow_scan`
 //! through growth's own scan, hour after hour (`PARCEL-86`: the mix the land gives);
 //! `{"op":"street"}` commits a street as the road tool does (`ECON-52`: free land beside a city),
-//! plain or of a built-in `type` (`ROAD-148`: gravel);
+//! plain or of a built-in `type` (`ROAD-148`: gravel), and `{"op":"roundabout"}` clicks the
+//! Roundabout tool at a point (`ROAD-149`: a turning circle at a road's end);
 //! `{"op":"zone"}` zones the parcel system's land by frontage lines (`PARCEL-09` round F2) and
 //! `{"op":"place_parcel"}` puts one building on an exact free parcel (`PARCEL-08` round G3);
 //! `{"op":"drag"}`, `{"op":"hover"}`, `{"op":"undo"}` and `{"op":"redo"}` drive the zoning tool
@@ -34,6 +35,7 @@ use super::Outcome;
 use crate::nodes::sim::core::SimCore;
 use crate::nodes::sim::road_tool::intent::type_spec;
 use crate::simulation::network::road_types::{BUILTIN_ROAD_TYPES, RoadAttributes, RoadType};
+use crate::simulation::network::roundabouts::RoundaboutRequest;
 use serde_json::{Value, json};
 
 pub(super) use parcels::land_use_name;
@@ -57,6 +59,7 @@ enum Op {
     MoveIn,
     Border([f32; 2]),
     Street(Vec<[f32; 2]>, RoadAttributes),
+    Roundabout { at: [f32; 2], diameter_m: Option<f32> },
     Run(run::RunTo),
     Walk { seconds: f32 },
     DoorWalkers { target: Target, at: Vec<f32>, leaving: walkers::Leaving },
@@ -221,6 +224,12 @@ fn parse(op: &Value) -> Outcome<Op> {
                 .ok_or("street expects \"points\": [[X, Z], [X, Z], ...], two or more")?;
             Ok(Op::Street(points, attributes))
         }
+        "roundabout" => {
+            known(op, &["at", "diameter"])?;
+            let at = (op.get("at").and_then(|at| serde_json::from_value(at.clone()).ok()))
+                .ok_or("op roundabout expects the point clicked, \"at\": [X, Z]")?;
+            Ok(Op::Roundabout { at, diameter_m: number(op, "diameter")?.map(|m| m as f32) })
+        }
         "work_area" => {
             known(op, &["lot", "building", "polygon"])?;
             let polygon: Vec<[f32; 2]> = op
@@ -252,8 +261,8 @@ fn parse(op: &Value) -> Outcome<Op> {
             parse(&Value::from(kind))
         }
         other => Err(format!(
-            "unknown op '{other}' (run, walk, door_walkers, yard_walkers, truck, commuter, drive, street, zone, \
-             place_parcel, work_area, place, bury, drag, hover, undo, redo, free_lots, grow_full, grow_scan, \
+            "unknown op '{other}' (run, walk, door_walkers, yard_walkers, truck, commuter, drive, street, \
+             roundabout, zone, place_parcel, work_area, place, bury, drag, hover, undo, redo, free_lots, grow_full, grow_scan, \
              fill_parking, bulldoze:I)"
         )
         .into()),
@@ -366,6 +375,21 @@ impl Stage<'_> {
                     crate::nodes::sim::core::street_scene::add_road(self.core, &line, attributes)
                         .map_err(|why| format!("street {points:?}: {why}"))?;
                     self.report.push(json!({"op": "street", "points": points}));
+                }
+                Op::Roundabout { at: [x, z], diameter_m } => {
+                    // The tool's click for a road type of one lane each way.
+                    let ground = godot::prelude::Vector2::new(x, z);
+                    let y = self.core.get_world_surface_height_internal(ground);
+                    let point = godot::prelude::Vector3::new(x, y, z);
+                    let view = self.core.roundabout_site_at(point, 1);
+                    let diameter_m = diameter_m.unwrap_or(view.default_diameter_m);
+                    let request = RoundaboutRequest { site: view.site, diameter_m };
+                    if !self.core.place_roundabout_internal(request) {
+                        let refusal = self.core.last_road_rejection.as_ref();
+                        let why = refusal.map_or("refused", |refusal| refusal.reason.as_str());
+                        return Err(format!("roundabout of {diameter_m} m at {x}, {z}: {why}").into());
+                    }
+                    self.report.push(json!({"op": "roundabout", "at": [x, z], "diameter": diameter_m}));
                 }
                 Op::MoveIn => {
                     let families = crate::nodes::sim::core::street_scene::move_in(self.core);

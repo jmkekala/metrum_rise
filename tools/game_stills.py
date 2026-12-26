@@ -123,9 +123,25 @@ def load_job(path):
         for view in scene["views"]:
             check_tool_view(path, view)
             check_window_view(path, view)
+            check_roundabout_view(path, view)
     if not names:
         raise Failure(f"{path}: no scenes")
     return job
+
+
+def check_roundabout_view(path, view):
+    """A view with the Roundabout tool held over a ground point (`roundabout`: [X, Z]): a named
+    camera, without the zoning tool's keys or a window."""
+    if "roundabout" not in view:
+        return
+    where = f"{path}: view {view.get('name', view)}"
+    if "preset" in view or not view.get("name") or not ("eye" in view or "h" in view):
+        raise Failure(f"{where}: a view with roundabout is a named camera (eye and target, or h)")
+    if any(key in view for key in ("pointer", "ui", "tooltip", "window")):
+        raise Failure(f"{where}: roundabout goes without pointer, ui, tooltip and window")
+    point = view["roundabout"]
+    if not (isinstance(point, list) and len(point) == 2 and all(isinstance(v, (int, float)) for v in point)):
+        raise Failure(f"{where}: roundabout is a ground point [x, z]")
 
 
 def check_window_view(path, view):

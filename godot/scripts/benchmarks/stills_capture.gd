@@ -29,6 +29,9 @@
 ## shot: `{"building": [X, Z]}` the inspector of the building at that ground point, as a click there
 ## opens it, `{"economy": "Population"}` the Economy Overview on that page. The city's
 ## warnings about its dead show with it.
+##
+## A view's `roundabout` (`ROAD-149`), `[X, Z]`, holds the Roundabout tool over that ground point:
+## its outline, node markers and label, nothing placed.
 extends SceneTree
 
 const HudIcons = preload("res://scripts/ui/hud_icons.gd")
@@ -228,6 +231,14 @@ func _show_parcels(on: bool) -> void:
 func _pose(view: Dictionary) -> Dictionary:
 	if view.has("window"):
 		return await _open_window(view["window"])
+	if view.has("roundabout"):
+		var at := Vector2(float(view["roundabout"][0]), float(view["roundabout"][1]))
+		var tool: Node3D = _scene.get_node("InputManager").roundabout_tool
+		tool.set_tool_active(true)
+		tool.set_scripted_pointer(true, Vector3(at.x, _sim.get_world_surface_height(at), at.y))
+		for frame in 3:
+			await process_frame
+		return {"label": tool._label.text, "valid": tool.is_valid}
 	var pointer: Dictionary = view.get("pointer", {})
 	var ui := bool(view.get("ui", false)) or view.has("tooltip")
 	if pointer.is_empty() and not ui:
@@ -330,6 +341,12 @@ func _unpose(view: Dictionary) -> void:
 			_economy.queue_free()
 			_economy = null
 		_show_notices(false)
+		await process_frame
+		return
+	if view.has("roundabout"):
+		var tool: Node3D = _scene.get_node("InputManager").roundabout_tool
+		tool.set_scripted_pointer(false)
+		tool.set_tool_active(false)
 		await process_frame
 		return
 	if not (view.has("pointer") or view.has("ui") or view.has("tooltip")) or _tool == null:

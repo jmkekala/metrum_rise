@@ -1274,6 +1274,16 @@ class StillsTests(StillsBase):
             with self.assertRaises(game.Failure, msg=bad):
                 game_stills().load_job(self.job(views=[bad]))
 
+    def test_a_view_holds_the_roundabout_tool(self):
+        # ROAD-149: a named view's `roundabout` point reaches the capture; a malformed one is refused.
+        view = {"name": "d", "eye": [0, 80, 60], "target": [0, 0, 0], "roundabout": [3, 4.5]}
+        views = game_stills().load_job(self.job(views=[view]))["scenes"][0]["views"]
+        self.assertEqual(views[0]["roundabout"], [3, 4.5])
+        for bad in (dict(view, roundabout=[3]), dict(view, ui=True), dict(view, window={"economy": "Budget"}),
+                    {"name": "d", "preset": "street", "roundabout": [0, 0]}):
+            with self.assertRaises(game.Failure, msg=bad):
+                game_stills().load_job(self.job(views=[bad]))
+
     def test_a_view_opens_a_window(self):
         # Round CH-V1: a named view's open window reaches the capture; a malformed one is refused.
         view = {"name": "d", "eye": [0, 80, 60], "target": [0, 0, 0]}

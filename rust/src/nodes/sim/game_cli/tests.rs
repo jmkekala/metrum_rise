@@ -517,6 +517,30 @@ fn a_street_operation_joins_the_scenes_roads_and_gives_land() {
     assert!(typed("builtin:road_4l").is_err() && typed("gravel").is_err());
 }
 
+// `ROAD-149`: the roundabout operation at a road's end gives a turning circle of the tool's own
+// starting size or the named one, and a refusal ends the scene with its key.
+#[test]
+fn a_roundabout_operation_places_a_turning_circle_at_a_roads_end() {
+    let dir = scratch("roundabout_op");
+    let scene = |ops: &str| {
+        SceneSpec::parse(&format!(
+            r#"{{"v": 1, "streets": [{{"points": [[-120, 0], [120, 0]]}}], "packs": ["test"], "ops": [{ops}]}}"#
+        ))
+    };
+    let spec = scene(r#"{"op": "roundabout", "at": [120, 0]}, {"op": "roundabout", "at": [-120, 0], "diameter": 30}"#).unwrap();
+    let (entries, _) = load_packs(&spec.packs, &dir).unwrap();
+    let built = build(&spec, &dir, &entries).unwrap();
+    assert_eq!((&built.stage[0]["diameter"], &built.stage[1]["diameter"]), (&json!(18.0), &json!(30.0)));
+    let nodes = built.core.region_graph.nodes();
+    let mut radii: Vec<f32> = nodes.iter().filter_map(|node| node.turning_circle).collect();
+    radii.sort_by(f32::total_cmp);
+    assert_eq!(radii, [9.0, 15.0]);
+    let refused = scene(r#"{"op": "roundabout", "at": [120, 0], "diameter": 50}"#).unwrap();
+    let why = build(&refused, &dir, &entries).err().map(|error| error.message);
+    assert!(why.is_some_and(|why| why.contains("turning_circle_size")));
+    assert!(scene(r#"{"op": "roundabout"}"#).is_err());
+}
+
 // `ECON-74` round CH-V1: a scene puts an explicit building beside its street, or says why not; only
 // a cemetery has graves to take.
 #[test]

@@ -571,7 +571,7 @@ Current WorldEditor shortcuts:
 |------------|--------|
 | R          | Toggle Road tool |
 | X          | Toggle Walkway tool |
-| O          | Toggle Roundabout tool (the two keys right of P, `[` `]` on a US layout, step its diameter) |
+| O          | Toggle Roundabout tool (the two keys right of P, `[` `]` on a US layout, step its diameter); at the end of a road it makes a turning circle |
 | Z          | Toggle Zoning tool |
 | V          | Toggle Select tool |
 | Y          | Toggle Terrain Sculpt |

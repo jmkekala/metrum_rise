@@ -12798,10 +12798,9 @@ their branch, not landed.
 #### Turning circles (ROAD-149)
 
 Status: rounds CD1 (the shape, the save, format 149), CD2 (the loop a vehicle drives), CD2b (the
-loop's late shift and its speed) and CD3a (placing, undo, bulldoze and the circle's life under other
-edits, in Rust) are built on their branch, not landed. Open: the trailer of a truck and trailer still
-leaves the surface (**Bodies** below), and the player's side of the tool (round CD3b: the outline, the
-label, the Diameter row, the refusals' words).
+loop's late shift and its speed), CD3a (placing, undo, bulldoze and the circle's life under other
+edits, in Rust) and CD3b (the player's side of the tool) are built on their branch, not landed. Open:
+the trailer of a truck and trailer still leaves the surface (**Bodies** below).
 
 A cul-de-sac: an open paved disc at the end of any two-way road on the ground, placed by the player
 and never by the game. Without one a road ends in its plain cap.
@@ -12870,6 +12869,13 @@ and never by the game. Without one a road ends in its plain cap.
   where they were. The edit runs on the graph, its closure (both ends of the road) is compiled into a
   scratch roadbed and the graph is put back; hover, preview and commit are that one check. It takes the
   zoned land under its new pieces as a stroke does, and plotted land refuses it.
+- **Tool** (`roundabout_tool.gd`, the Roundabout button or O). Pointed at a road's end it speaks of a
+  turning circle: "Turning circle 18 m · price", the buildings it demolishes as a ring's, "Click to
+  place" and the size keys; neither the label nor the Diameter row names lanes. The outline is the
+  preview's `ring` and `walk`, blue, or red with the reason. The circles' diameter is one value apart
+  from the rings' two: until the player sets it every site starts at its own `default_diameter_m`,
+  and the slider and the keys hold it to the site's range. The refusals' words are `RoadWording`'s,
+  and a test reads the keys from the files that refuse, so none lacks its own.
 - **Refusals**, each changing nothing: the keys of the save's rule (**Save** below), and
   `turning_circle_exists`, `pocket_edit_first` (the road is a turn pocket's body),
   `turning_circle_too_steep` (over 6 %, as the disc carries the road's grade on),
@@ -12919,7 +12925,8 @@ and never by the game. Without one a road ends in its plain cap.
   `core/tests/road_turning_circles.rs` (a city saved and loaded, walkers within 1 mm of the
   surface, a stroke beside a circle) and its `placing.rs` (hover, preview and commit agree on every
   case; houses and lots kept at both ends of a road; each refusal; every edit of **Life** saved, loaded
-  and undone; no lot on the rim).
+  and undone; no lot on the rim). `godot/tests/road_roundabouts_test.gd` (the tool: words, outline,
+  sizes, click, undo, refusal, bulldozer).
 
 #### The road builder (ROAD-101, round RB2)
 
