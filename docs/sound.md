@@ -65,7 +65,8 @@ godot/assets/sounds` the hover sounds, and `tools/sounds/taxi_sounds.py
 godot/assets/sounds/world/taxi` the taxi's. `tools/sounds/horn_sounds.py
 godot/assets/sounds/world/drive` renders the horns and the siren, `sweeper_sounds.py` the street sweeper's, `door_sounds.py` the doors,
 `crossing_sounds.py` the kerbs and the paint, and `police_sounds.py
-godot/assets/sounds/world/police_shout` the officer's shouts. A new event needs a line in
+godot/assets/sounds/world/police_shout` the officer's shouts and `startled_sounds.py` what people say when
+the player startles them (`world.startled_man`, `world.startled_woman`). A new event needs a line in
 `credits.txt`. `tools/sounds/drive_preview.py` mixes a short drive without the
 game.
 

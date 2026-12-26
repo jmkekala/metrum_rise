@@ -51,6 +51,7 @@ const Flying := preload("res://scripts/tools/flying.gd")
 const HelicopterBody := preload("res://scripts/tools/helicopter_body.gd")
 const HelicopterModel := preload("res://scripts/tools/helicopter_model.gd")
 const Scooter := preload("res://scripts/tools/scooter.gd")
+const CityPeople := preload("res://scripts/tools/city_people.gd")
 const OnFoot := preload("res://scripts/tools/on_foot.gd")
 const WalkerBody := preload("res://scripts/tools/walker_body.gd")
 const TyreMarks := preload("res://scripts/tools/tyre_marks.gd")
@@ -387,6 +388,8 @@ var _grass := GrassTracks.new()
 var _scene := PackedFloat32Array()
 var _told_scene := PackedFloat32Array()
 var _obstacles := DriveObstacles.new()
+# The city's people as they react to the player.
+var _people: CityPeople
 # What the car rolls on, and the speed it allows.
 var _ground_kind := "road"
 var _ground_speed := INF
@@ -430,7 +433,7 @@ var _hedge_time := 0.0
 
 func _ready() -> void:
 	_steps = [_catalogue, _build_marks, _build_sounds, _build_taxi,
-		_build_foot, _build_air, _build_garbage, _build_lights, _build_controls, _fill_menu]
+		_build_foot, _load_people, _load_people, _load_people, _load_people, _build_air, _build_garbage, _build_lights, _build_controls, _fill_menu]
 	PerfDebug.place = func() -> String: return "city" if state == State.OFF else By.find_key(by).to_lower()
 	add_child(_splash)
 	process_priority = PROCESS_PRIORITY
@@ -481,6 +484,8 @@ func begin(what := By.CAR) -> void:
 ## Another city is loaded, with streets of its own.
 func forget_city() -> void:
 	_obstacles.discard_cuts()
+	if _people != null:
+		_people.let_go()
 	_read_again()
 	_loading = true
 	if _wash != null:
@@ -540,6 +545,7 @@ func stop() -> void:
 	_car.visible = false
 	_light.visible = false
 	_hud.visible = false
+	_people.let_go()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	SceneLighting.window_spill = true
 	_sounds.end()
@@ -1503,6 +1509,7 @@ func _go_on(delta: float) -> void:
 	if _city_garbage != null and _camera() != null:
 		_city_garbage.advance(delta, _camera().global_position)
 	_meet_traffic(delta)
+	_meet_people(minf(delta, 0.1))
 	var pedal := 0.0
 	var turn := 0.0
 	var handbrake := false
@@ -1568,6 +1575,7 @@ func _meet_traffic(delta: float) -> void:
 		_scene.append_array([car_position.x, car_position.y, car_position.z, heading, _size.x * 0.5, _size.y * 0.5])
 	if heli and (_rides or driven or _car_waits):
 		_scene.append_array(_helicopter_place())
+	_scene.append_array(_people.off_way(PERSON_M))
 	for at in _taxi.people_about():
 		_scene.append_array([at.x, at.y, at.z, 0.0, PERSON_M, PERSON_M])
 	var from := _air.body.at if by == By.AIR else car_position
@@ -1581,6 +1589,29 @@ func _meet_traffic(delta: float) -> void:
 		_told_scene = _scene.duplicate()
 		simulation_node.set_player_scene(_scene)
 	_waiting.advance(delta, driven and (_has_lifter or _has_brushes or _has_beacon or (_is_hearse and _taxi.holds_still())))
+
+
+# The city's people see the player come, before they move.
+func _meet_people(delta: float) -> void:
+	if by == By.CAR:
+		_people.advance(delta, CityPeople.Mover.CAR, car_position, heading,
+			Vector2(-sin(travel), -cos(travel)) * speed, Vector2(_size.x, _size.y) * 0.5)
+	elif _rides:
+		var way := _scooter.heading - _scooter.slide
+		var going := Vector2.ZERO if _scooter.is_down() else Vector2(-sin(way), -cos(way)) * _scooter.speed
+		_people.advance(delta, CityPeople.Mover.SCOOTER, _scooter.at, _scooter.heading, going,
+			CityPeople.SCOOTER_HALF_M)
+	elif by == By.FOOT:
+		_people.advance(delta, CityPeople.Mover.FOOT, _foot.body.at, _foot.body.heading, _foot.body.velocity,
+			Vector2.ONE * CityPeople.FOOT_RADIUS_M)
+	else:
+		_people.let_go()
+
+
+func _run_into_somebody(mps: float, way: Vector2) -> void:
+	_shake(mps)
+	if _rides:
+		_scooter.run_into(mps, way)
 
 
 # The helicopter as the traffic meets it: the reach of its rotor while somebody flies it, so that
@@ -2406,6 +2437,15 @@ func _build_foot() -> void:
 	_scooter.fell.connect(_sounds.scooter_fall)
 	_scooter.fell_sign.connect(_sounds.sign_hit)
 	add_child(_scooter)
+	_people = CityPeople.new(simulation_node, _obstacles)
+	_people.struck.connect(_run_into_somebody)
+	add_child(_people)
+
+
+# The clips of one figure a call.
+func _load_people() -> void:
+	PerfDebug.step(&"drive.people")
+	_people.prepare_clips(get_tree().root.find_child("Agents", true, false))
 
 
 func _build_air() -> void:

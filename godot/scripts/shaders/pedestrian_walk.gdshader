@@ -9,6 +9,13 @@ uniform sampler2D shapes_texture : hint_default_black, filter_nearest;
 // The same walk with an umbrella held in the right hand, for those on foot.
 uniform sampler2D umbrella_texture : hint_default_black, filter_nearest;
 uniform bool      on_foot = false;
+// How they react to the player (tools/people/reactions.py), the row of it and its share in the pose, the share
+// kept of the body's shape and how far the body is pitched forward, radians. city_people.gd sets them.
+uniform sampler2D react_texture : hint_default_black, filter_nearest;
+uniform float     react_row = 0.0;
+uniform float     react_share = 0.0;
+uniform float     shape_share = 1.0;
+uniform float     react_pitch = 0.0;
 uniform sampler2D albedo_texture : source_color, filter_nearest;
 uniform float     num_frames  = 30.0;
 // Palette texels recoloured per walker from INSTANCE_CUSTOM.y: top, trousers, hair (-1: none).
@@ -51,6 +58,7 @@ uniform float specular = 0.5;
 #include "res://scripts/shaders/standard_light.gdshaderinc"
 #include "res://scripts/shaders/agent_draw_fade.gdshaderinc"
 #include "res://scripts/shaders/umbrella.gdshaderinc"
+#include "res://scripts/shaders/taken_people.gdshaderinc"
 
 // Phase [0,1] → a position between two baked rows; blend the pair so the legs move
 // smoothly between the cycle's 30 baked poses instead of snapping from one to the next.
@@ -78,13 +86,22 @@ void vertex() {
 	if (held > 0.0) {
 		offset = mix(offset, clip_offset(umbrella_texture, vat_u, phase), smoothstep(0.0, 0.6, held));
 	}
+	if (react_share > 0.0) {
+		float rows = float(textureSize(react_texture, 0).y);
+		float row = floor(react_row);
+		vec3 one = texture(react_texture, vec2(vat_u, (row + 0.5) / rows)).rgb;
+		vec3 two = texture(react_texture, vec2(vat_u, (min(row + 1.0, rows - 1.0) + 0.5) / rows)).rgb;
+		offset = mix(offset, mix(one, two, react_row - row), react_share);
+		float pitch = react_pitch * react_share;
+		NORMAL.yz = mat2(vec2(cos(pitch), sin(pitch)), vec2(-sin(pitch), cos(pitch))) * NORMAL.yz;
+	}
 	// The body: .z heavy above 0 and old below, .w muscular, up to 2 (walker_gait.rs `walker_build`).
 	if (INSTANCE_CUSTOM.z != 0.0) {
 		float row = INSTANCE_CUSTOM.z > 0.0 ? 0.5 : 1.5;
-		offset += abs(INSTANCE_CUSTOM.z) * texture(shapes_texture, vec2(vat_u, row / 3.0)).rgb;
+		offset += shape_share * abs(INSTANCE_CUSTOM.z) * texture(shapes_texture, vec2(vat_u, row / 3.0)).rgb;
 	}
 	if (INSTANCE_CUSTOM.w > 0.0) {
-		offset += INSTANCE_CUSTOM.w * texture(shapes_texture, vec2(vat_u, 2.5 / 3.0)).rgb;
+		offset += shape_share * INSTANCE_CUSTOM.w * texture(shapes_texture, vec2(vat_u, 2.5 / 3.0)).rgb;
 	}
 	vat_id_debug = vat_u;
 	vat_offset_debug = length(offset);
@@ -93,8 +110,8 @@ void vertex() {
 	}
 	look = INSTANCE_CUSTOM.y;
 	draw_fade = agent_draw_fade(MODEL_MATRIX, MAIN_CAM_INV_VIEW_MATRIX, draw_fade_m);
-	// Faded out: every triangle collapses to the origin and rasterizes nothing.
-	if (draw_fade <= 0.0) {
+	// Faded out, or met by the player: every triangle collapses to the origin and rasterizes nothing.
+	if (draw_fade <= 0.0 || person_taken(look)) {
 		VERTEX = vec3(0.0);
 	}
 }

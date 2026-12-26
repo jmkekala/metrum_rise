@@ -1992,9 +1992,34 @@ The rider is the person on foot, so the view, the menu and the jobs treat them a
 - **The rider** (`WalkerFigure.ride`) stands in one modelled pose; hands and feet are then held to the
   bars and the deck, so every size of person fits and the hands follow the steering.
 - **Others.** The traffic is told of it as of the player's car, in its own small size; a car left standing
-  is not told of meanwhile. Solid things and water over 0.3 m stop it. Nobody else is hurt.
+  is not told of meanwhile. Solid things and water over 0.3 m stop it. People: [below](#people-react-traffic-52).
 - **The model** is built by `tools/scooter_model.py`, with nothing taken from elsewhere:
   `blender -b --factory-startup -P tools/scooter_model.py`.
+
+### People react (`TRAFFIC-52`)
+
+The city's people notice the player, on foot, on the e-scooter or in a car (`city_people.gd`). They are
+annoyed at most: nobody is hurt, no job or money changes, and the simulation knows nothing of it.
+
+- **They get out of the way.** Somebody who sees the player come steps aside, 1.1 s ahead of a car,
+  0.95 s of a scooter and 0.6 s of a walker. Above 3 m/s for a car and 4 m/s for the others they jump.
+  Those who look the other way notice later, and three in ten (`DREAMING`, by their look) are deep in
+  thought; one of those walking away from a scooter does not notice at all. Everybody hears a car.
+- **They are solid** for the player on foot and on the scooter.
+- **Run into** at 1.2 m/s or more they stumble, from 3.6 m/s they fall, get up, brush themselves off and
+  turn to the player with an arm out. The scooter's rider falls too from 3.6 m/s and only slows below it.
+  Before a car they always leap clear and never fall. Somebody riding wobbles and stays on.
+- **Voices.** `world.startled_man` and `world.startled_woman`, one word at most every 3 s each. An umbrella
+  drops and is taken up again.
+- **How.** Up to eight people at once are left out of the crowd by their look
+  (`taken_people.gdshaderinc`) and drawn by `city_people.gd` with the crowd's own mesh and paint, at an
+  offset from where the simulation has them. They walk back to that place at 1.6 m/s over its own pace, and
+  once there in place, direction and step the crowd draws them again.
+- **Traffic** is told of those who lie or stand off their way, as of the medics (`set_player_scene`).
+- **Clips.** `<figure>_vat_react.exr` holds six, 15 rows a second (`tools/people/reactions.py`):
+  `blender -b --factory-startup -P tools/people/export_crowd.py -- react`.
+- **Cost.** One read of the drawn rows a frame and the people met, whatever the city's size; nothing
+  outside drive mode. `godot/tests/city_people_test.gd` covers who does what and the way back.
 
 ### Bicycles
 

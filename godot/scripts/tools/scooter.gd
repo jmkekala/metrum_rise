@@ -317,6 +317,17 @@ func _hop(delta: float, held: bool) -> void:
 	_crouch = lerpf(_crouch, wanted, 1.0 - exp(-14.0 * delta))
 
 
+## Somebody was run into at `mps`: from CRASH_MPS on the rider flies off too.
+func run_into(mps: float, way: Vector2) -> void:
+	if _is_down or _airborne:
+		return
+	if mps > CRASH_MPS:
+		_crash(way)
+	else:
+		_jolt(0.12)
+		speed *= 0.45
+
+
 # Throws the rider off, on along `way`.
 func _crash(way: Vector2, by_sign := false) -> void:
 	_down_side = -1.0 if _turning < 0.0 else 1.0

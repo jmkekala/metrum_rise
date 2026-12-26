@@ -112,6 +112,8 @@ world.police_shout
 world.road_drag
 world.road_place
 world.road_snap
+world.startled_man
+world.startled_woman
 world.taxi.paid
 world.taxi.pickup
 world.tree_plant

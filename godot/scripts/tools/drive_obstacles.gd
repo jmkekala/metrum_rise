@@ -99,6 +99,8 @@ class Part:
 
 ## What the player left standing, solid as the city's cars are.
 var left_behind: Array[Shape] = []
+## The city's people near the player on foot or on the scooter (city_people.gd); none for a car.
+var people: Array[Shape] = []
 
 var simulation_node: Node
 var _buildings: Node
@@ -226,6 +228,7 @@ func forget(simulation: Node, tree: SceneTree) -> void:
 	_passing.clear()
 	_heights.clear()
 	_cars.clear()
+	people.clear()
 	_buildings = tree.root.find_child("Buildings", true, false) if simulation.has_method("get_building_part_rows") else null
 	_parts.clear()
 	_part_chunks.clear()
@@ -318,6 +321,10 @@ func hit(at: Vector2, radius: float, y: float) -> Dictionary:
 		if not contact.is_empty():
 			return contact
 	for shape in left_behind:
+		var contact := _touch(shape, at, radius, y)
+		if not contact.is_empty():
+			return contact
+	for shape in people:
 		var contact := _touch(shape, at, radius, y)
 		if not contact.is_empty():
 			return contact

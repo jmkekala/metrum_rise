@@ -13,7 +13,6 @@ from scipy import signal
 from scipy.io import wavfile
 
 R = 48000
-out = Path(sys.argv[1])
 # Unscaled resonances and relative levels in dB.
 phones = {
  'a': (760,1250,2520,0,-4,-12), 'ä':(700,1740,2550,0,-5,-11),
@@ -34,7 +33,8 @@ def noise(rng,n,lo,hi):
     x=signal.sosfilt(signal.butter(2,[lo,hi],fs=R,btype='band',output='sos'),rng.normal(size=n))
     return x/rms(x)
 
-def speak(score,seed):
+def speak(score,seed,higher=1.0):
+    """`higher` scales the resonances: 1 is the officer, a smaller head is above it."""
     rng=np.random.default_rng(seed)
     parts=[]
     for group in score.split():
@@ -86,7 +86,7 @@ def speak(score,seed):
         w=np.hanning(48*ms+1)
         return signal.fftconvolve(np.pad(x,((len(w)//2,)*2,(0,0)),mode='edge'),
                                   (w/w.sum())[:,None],mode='valid')
-    f=.83*smooth(f,76)
+    f=.83*higher*smooth(f,76)
     amp=smooth(amp,14)
     phase=np.cumsum(pitch/R)
     pulse=np.diff(np.floor(phase),prepend=0)*np.sqrt(R/pitch)
@@ -111,20 +111,24 @@ lines={
  'virallinen_1':'72/k68/o110/t86 59/i172/n76/_137 68/o112/l73/k145 62/a175/_56 70/h94/y124/v92 56/ä141',
  'oleskelu_1':'72/o110 64/l65/e94/s102 67/k85/e91 60/l67/u100/_54 72/j67/a102/t79/k90 61/u177/_60 70/k72/o102 63/t74/o92 56/n66/a134'
 }
-for seed,(key,score) in enumerate(lines.items()):
-    x=speak(score,seed)
-    x=np.pad(x,(240,720))
-    x/=np.max(abs(x))
-    # Smoothly round the pulse peaks to match crest factors.
-    low,high=0.,10.
-    for _ in range(22):
-        drive=(low+high)/2
-        y=np.tanh(drive*x)/np.tanh(drive)
-        if rms(y)<.25:
-            low=drive
-        else:
-            high=drive
-    pcm=np.rint(y*32768*10**(-3/20)).astype(np.int16)
-    assert len(pcm)<=2.2*R and max(abs(pcm))==23198
-    print(key,len(pcm)/R,round(20*np.log10(rms(pcm/32768)),2))
-    wavfile.write(out/(key+'.wav'),R,pcm)
+def render(lines,out,higher=1.0):
+    for seed,(key,score) in enumerate(lines.items()):
+        x=speak(score,seed,higher)
+        x=np.pad(x,(240,720))
+        x/=np.max(abs(x))
+        # Smoothly round the pulse peaks to match crest factors.
+        low,high=0.,10.
+        for _ in range(22):
+            drive=(low+high)/2
+            y=np.tanh(drive*x)/np.tanh(drive)
+            if rms(y)<.25:
+                low=drive
+            else:
+                high=drive
+        pcm=np.rint(y*32768*10**(-3/20)).astype(np.int16)
+        assert len(pcm)<=2.2*R and max(abs(pcm))==23198
+        print(key,len(pcm)/R,round(20*np.log10(rms(pcm/32768)),2))
+        wavfile.write(out/(key+'.wav'),R,pcm)
+
+if __name__=='__main__':
+    render(lines,Path(sys.argv[1]))

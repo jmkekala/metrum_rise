@@ -32,6 +32,7 @@ varying vec3 part_colour;
 #include "res://scripts/shaders/standard_light.gdshaderinc"
 #include "res://scripts/shaders/agent_draw_fade.gdshaderinc"
 #include "res://scripts/shaders/street_lamp_light.gdshaderinc"
+#include "res://scripts/shaders/taken_people.gdshaderinc"
 
 void vertex() {
 	int moved_by = int(round(CUSTOM0.a * 3.0));
@@ -49,8 +50,8 @@ void vertex() {
 	paint = PAINTS[min(int(fract(INSTANCE_CUSTOM.y * 37.0) * float(PAINT_COUNT)), PAINT_COUNT - 1)];
 	part_colour = CUSTOM0.rgb;
 	draw_fade = agent_draw_fade(MODEL_MATRIX, MAIN_CAM_INV_VIEW_MATRIX, draw_fade_m);
-	// Faded out: every triangle collapses to the origin and rasterizes nothing.
-	if (draw_fade <= 0.0) {
+	// Faded out, or met by the player: every triangle collapses to the origin and rasterizes nothing.
+	if (draw_fade <= 0.0 || person_taken(INSTANCE_CUSTOM.y)) {
 		VERTEX = vec3(0.0);
 	}
 }

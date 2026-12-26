@@ -23,6 +23,14 @@ window/stretch/mode="disabled"
 
 [shader_globals]
 
+taken_people_a={
+"type": "vec4",
+"value": Vector4(-1, -1, -1, -1)
+}
+taken_people_b={
+"type": "vec4",
+"value": Vector4(-1, -1, -1, -1)
+}
 terrain_brush_enabled={
 "type": "bool",
 "value": false

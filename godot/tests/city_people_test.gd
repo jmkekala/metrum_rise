@@ -1,0 +1,129 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+## The city's people round the player (docs/vehicles.md "People react"): who steps aside, who stumbles or
+## falls, that nobody falls before a car, and that all are handed back to the crowd.
+extends SceneTree
+
+const CityPeople := preload("res://scripts/tools/city_people.gd")
+const DriveObstacles := preload("res://scripts/tools/drive_obstacles.gd")
+const STEP := 1.0 / 60.0
+# By their look: one who sees where they go, and one deep in thought.
+const AWAKE := 0.5
+const DREAMS := 0.00001
+
+var failures := 0
+
+
+class City extends Node:
+	var rows := PackedFloat32Array()
+	func nearest_agent_rows(_buffers: Dictionary, _at: Vector3, _reach: float, _most: int) -> PackedFloat32Array: return rows
+	func get_surface_below(_at: Vector2, _y: float) -> float: return 0.0
+
+	# Somebody at `z`, facing the way of +Z or -Z.
+	func put(z: float, facing: float, look: float, bucket := 0) -> void:
+		rows = PackedFloat32Array([facing, 0, 0, 0, 0, 1, 0, 0, 0, 0, facing, z, 0.2, look, 0, 0, bucket])
+
+
+class Open extends DriveObstacles:
+	func hit(_at: Vector2, _radius: float, _y: float) -> Dictionary: return {}
+
+
+class Crowd extends Node:
+	const CROWD_DIR := ""
+	const CROWD_FIGURES := ["man_jacket", "man_hoodie", "woman_coat", "woman_skirt"]
+	var walker_buffers := {}
+	var walker_mmis := {}
+	var bicycle_mmis := {}
+	var umbrella_mmis := {}
+	func _init() -> void:
+		for bucket in 20:
+			var node := MultiMeshInstance3D.new()
+			node.multimesh = MultiMesh.new()
+			node.multimesh.mesh = BoxMesh.new()
+			var material := ShaderMaterial.new()
+			material.shader = Shader.new()
+			material.shader.code = "shader_type spatial;"
+			node.material_override = material
+			add_child(node)
+			walker_mmis[bucket] = node
+	func _load_vat(_path: String) -> Texture2D: return PlaceholderTexture2D.new()
+
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+
+func _check(what: String, ok: bool) -> void:
+	if not ok:
+		failures += 1
+		printerr("FAIL ", what)
+
+
+# The player comes along -Z from 6 m away at `mps`, over whoever is there, and on. Returns the clips
+# played, how hard they were run into and how far they were from their way at most.
+func _pass_by(people: CityPeople, mover: CityPeople.Mover, mps: float, half: Vector2) -> Dictionary:
+	var out := {"clips": [], "struck": 0.0, "off": 0.0}
+	var hit := func(hard: float, _way: Vector2) -> void: out.struck = maxf(out.struck, hard)
+	people.struck.connect(hit)
+	var at := Vector3(0.0, 0.0, 6.0 + half.x)
+	for i in int(12.0 / STEP):
+		people.advance(STEP, mover, at, 0.0, Vector2(0.0, -mps), half)
+		at.z -= mps * STEP
+		for person: CityPeople.Person in people._met.values():
+			if person.clip.x >= 0.0 and person.clip not in out.clips:
+				out.clips.append(person.clip)
+			out.off = maxf(out.off, person.at.distance_to(person.home))
+	people.struck.disconnect(hit)
+	_check("handed back", people._met.is_empty() and people._told == [CityPeople.HIDDEN, CityPeople.HIDDEN])
+	return out
+
+
+func _run() -> void:
+	var city := City.new()
+	var crowd := Crowd.new()
+	root.add_child(city)
+	root.add_child(crowd)
+	var people := CityPeople.new(city, Open.new())
+	root.add_child(people)
+	for i in 4:
+		people.prepare_clips(crowd)
+	var person := Vector2.ONE * CityPeople.FOOT_RADIUS_M
+	var car := Vector2(2.3, 0.9)
+
+	city.put(0.0, 1.0, AWAKE)
+	var met := _pass_by(people, CityPeople.Mover.FOOT, 1.5, person)
+	_check("somebody who sees a walker steps aside", met.struck == 0.0 and met.clips.is_empty() and met.off > 0.2)
+	met = _pass_by(people, CityPeople.Mover.SCOOTER, 6.0, CityPeople.SCOOTER_HALF_M)
+	_check("and jumps from a scooter", met.struck == 0.0 and CityPeople.JUMP in met.clips)
+	met = _pass_by(people, CityPeople.Mover.CAR, 12.0, car)
+	_check("and from a car", met.struck == 0.0 and CityPeople.JUMP in met.clips)
+
+	city.put(0.0, -1.0, DREAMS)
+	met = _pass_by(people, CityPeople.Mover.SCOOTER, 6.0, CityPeople.SCOOTER_HALF_M)
+	_check("one deep in thought falls", met.struck > 5.0 and CityPeople.FALL_FORWARD in met.clips)
+	met = _pass_by(people, CityPeople.Mover.SCOOTER, 2.5, CityPeople.SCOOTER_HALF_M)
+	_check("and only stumbles when it is slow", CityPeople.STUMBLE in met.clips and CityPeople.FALL_FORWARD not in met.clips)
+	for mps: float in [5.0, 15.0, 40.0]:
+		met = _pass_by(people, CityPeople.Mover.CAR, mps, car)
+		_check("nobody falls before a car at %d m/s" % mps,
+			CityPeople.FALL_FORWARD not in met.clips and CityPeople.FALL_BACK not in met.clips)
+
+	city.put(0.0, -1.0, DREAMS, 13)
+	met = _pass_by(people, CityPeople.Mover.SCOOTER, 6.0, CityPeople.SCOOTER_HALF_M)
+	_check("somebody riding stays on", met.struck > 5.0 and met.clips.is_empty())
+
+	# They walk round a player who stands in their way.
+	var nearest := INF
+	for i in int(8.0 / STEP):
+		city.put(-4.0 + i * STEP * 1.4, 1.0, AWAKE)
+		people.advance(STEP, CityPeople.Mover.SCOOTER, Vector3.ZERO, 0.0, Vector2.ZERO, CityPeople.SCOOTER_HALF_M)
+		for walker: CityPeople.Person in people._met.values():
+			var off := Vector2(walker.at.x, walker.at.z).abs() - Vector2(CityPeople.SCOOTER_HALF_M.y, CityPeople.SCOOTER_HALF_M.x)
+			nearest = minf(nearest, off.max(Vector2.ZERO).length())
+	_check("round somebody who stands there", nearest > CityPeople.RADIUS_M - 0.02 and is_finite(nearest) and people._met.is_empty())
+
+	city.put(30.0, 1.0, AWAKE)
+	people.advance(STEP, CityPeople.Mover.FOOT, Vector3.ZERO, 0.0, Vector2(0.0, -5.0), person)
+	_check("nobody behind the player is met", people._met.is_empty())
+	print("city_people_test: ", "OK" if failures == 0 else "%d failures" % failures)
+	quit(mini(failures, 1))

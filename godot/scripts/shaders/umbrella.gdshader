@@ -7,6 +7,7 @@ render_mode cull_disabled;
 // far out from the shaft a point of it is.
 
 #include "res://scripts/shaders/umbrella.gdshaderinc"
+#include "res://scripts/shaders/taken_people.gdshaderinc"
 
 // Where the figure's hand holds it (tools/people/export_crowd.py GRIP), and its lean over the head.
 uniform vec3 grip = vec3(-0.15, 1.10, 0.32);
@@ -34,7 +35,7 @@ void vertex() {
 	float open = umbrella_open(look);
 	draw_fade = agent_draw_fade(MODEL_MATRIX, MAIN_CAM_INV_VIEW_MATRIX, draw_fade_m);
 	cloth = CLOTHS[min(int(fract(look * UMBRELLA_DIGITS * 40.0) * float(CLOTH_COUNT)), CLOTH_COUNT - 1)];
-	if (open <= 0.0 || draw_fade <= 0.0) {
+	if (open <= 0.0 || draw_fade <= 0.0 || person_taken(look)) {
 		VERTEX = vec3(0.0);
 	} else {
 		// Folded, the cloth hangs along the shaft from its top.
