@@ -8,13 +8,13 @@
 
 use super::*;
 use crate::nodes::sim::core::RoadPreviewRequest;
+use crate::nodes::sim::core::scenario::save_cases::{agent_states, differing_tables};
 use crate::nodes::sim::core::road_commit::RoadCommitRequest;
 use crate::nodes::sim::core::street_scene::move_in;
 use crate::nodes::sim::core::tests::road_crosswalks::products;
 use crate::nodes::sim::core::tests::road_over_zoning::parcel_land_state;
 use crate::nodes::sim::core::tests::road_over_zoning::preview::tool_context;
 use crate::nodes::sim::core::tests::road_roundabouts::graph_state;
-use crate::simulation::core::scheduler::SLOTS_PER_MINUTE;
 use crate::simulation::network::road_types::RoadAttributes;
 use crate::simulation::network::roundabouts::RoundaboutRequest;
 
@@ -231,34 +231,40 @@ fn a_circle_ended_takes_its_houses_and_undo_gives_them_back() {
     }
 }
 
-// One resident at home, one driving off, one driving home and a neighbour walking to a rim house
-// when the circle goes; ten minutes after it, and after its undo.
+// A city with a circle: one resident of its rim at home, one driving off, one driving home and a
+// neighbour walking to a rim house. And the rim's houses.
+fn people_about(diameter_m: f32, what: &str) -> (SimCore, u32, Vec<usize>) {
+    let (mut core, node) = grown_circle(STREET_2L, diameter_m, Vector2::ZERO);
+    let target = parking_lot(&mut core);
+    let houses = round_the_rim(&core);
+    let [_, out, back] =
+        [0, 1, 2].map(|k| core.debug_add_parking_commuter(houses[k], target).expect("a home"));
+    move_in(&mut core);
+    let walker = neighbours(&core, node)[0];
+    assert!(core.agents.request_parking_fixture_trip(back, target));
+    core.agents.release_departure(back);
+    follow(&mut core, back, 20_000, |core| arrived(core, back, target));
+    for (agent, to) in [(out, target), (back, houses[2]), (walker, houses[0])] {
+        assert!(core.agents.request_parking_fixture_trip(agent, to), "{what}");
+        core.agents.release_departure(agent);
+    }
+    for _ in 0..150 {
+        tick(&mut core);
+    }
+    for agent in [out, back, walker] {
+        assert_ne!(core.agents.transit[agent], TRANSIT_IN_BUILDING, "{what}: {agent}");
+    }
+    (core, node, houses)
+}
+
+// The circle goes with [`people_about`]; ten minutes after it, and after its undo.
 #[test]
 fn people_out_and_at_home_when_a_circle_ends() {
     for diameter_m in [18.0, 30.0] {
         for end in [End::Bulldozed, End::DrawnOn] {
             for undone in [false, true] {
                 let what = format!("{diameter_m} m {end:?}, undone {undone}");
-                let (mut core, node) = grown_circle(STREET_2L, diameter_m, Vector2::ZERO);
-                let target = parking_lot(&mut core);
-                let houses = round_the_rim(&core);
-                let [_, out, back] = [0, 1, 2]
-                    .map(|k| core.debug_add_parking_commuter(houses[k], target).expect("a home"));
-                move_in(&mut core);
-                let walker = neighbours(&core, node)[0];
-                assert!(core.agents.request_parking_fixture_trip(back, target));
-                core.agents.release_departure(back);
-                follow(&mut core, back, 20_000, |core| arrived(core, back, target));
-                for (agent, to) in [(out, target), (back, houses[2]), (walker, houses[0])] {
-                    assert!(core.agents.request_parking_fixture_trip(agent, to), "{what}");
-                    core.agents.release_departure(agent);
-                }
-                for _ in 0..150 {
-                    tick(&mut core);
-                }
-                for agent in [out, back, walker] {
-                    assert_ne!(core.agents.transit[agent], TRANSIT_IN_BUILDING, "{what}: {agent}");
-                }
+                let (mut core, node, houses) = people_about(diameter_m, &what);
                 let rim = handles_of(&core, &houses);
                 let (all, before, at_home) = (standing(&core), homes(&mut core), inside(&core));
                 let people_before = people(&core, &at_home);
@@ -274,6 +280,95 @@ fn people_out_and_at_home_when_a_circle_ends() {
                 }
                 publish(&mut core);
                 play_ten_minutes(&mut core, &what);
+            }
+        }
+    }
+}
+
+// The circle ended and given back, then a street joined to its road: after each, the residents of
+// the rim's houses drive out and home as before.
+#[test]
+fn residents_drive_as_before_once_a_circle_is_given_back() {
+    for (road, diameter_m) in CASES {
+        for end in [End::Bulldozed, End::DrawnOn] {
+            let what = format!("{road} {diameter_m} m {end:?}");
+            let (mut core, node) = grown_circle(road, diameter_m, Vector2::ZERO);
+            let people = residents(&mut core);
+            for round in ["undone", "undone again"] {
+                assert_eq!(end_circle(&mut core, node, end).len(), people.0.len(), "{what}");
+                play_a_minute(&mut core);
+                assert!(core.undo_action_internal(), "{what}");
+                play_a_minute(&mut core);
+                assert_houses_stand(&core, node, &format!("{what}, {round}"));
+                all_drive(&mut core, node, &people, &format!("{what}, {round}"));
+            }
+            plain(&mut core, &[(0.0, 30.0), (60.0, 30.0)], attributes_of(road));
+            play_a_minute(&mut core);
+            all_drive(&mut core, node, &people, &format!("{what}, then joined"));
+        }
+    }
+}
+
+// A save made after the edit, at once or some frames later, plays ten minutes frame by frame as the
+// city that was not saved: with the circle and its houses gone, and with a street joined to the road
+// of a circle that stands. People are out and on their way home.
+#[test]
+fn a_save_after_the_edit_plays_on_as_the_city_itself() {
+    for (diameter_m, frames) in [(18.0, 0), (30.0, 4)] {
+        for end in [Some(End::Bulldozed), Some(End::DrawnOn), None] {
+            let what = format!("{diameter_m} m {end:?} after {frames} frames");
+            let (mut core, node, houses) = people_about(diameter_m, &what);
+            match end {
+                Some(end) => {
+                    assert_eq!(end_circle(&mut core, node, end).len(), houses.len(), "{what}");
+                }
+                None => plain(&mut core, &[(0.0, 30.0), (60.0, 30.0)], attributes_of(STREET_2L)),
+            }
+            for _ in 0..frames {
+                core.step_frame(FRAME_DT_S);
+            }
+            // The walker's trip was begun by hand, where the game would have noted a visitor's: a load
+            // finds it by looking.
+            core.rebuild_overdue_visits();
+            let path = temp_save_path("rim_houses_after_the_edit");
+            let mut loaded = save_and_load(&mut core, &path);
+            let _ = std::fs::remove_file(&path);
+            let left = if end.is_none() { houses.len() } else { 0 };
+            assert_eq!([&core, &loaded].map(|core| round_the_rim(core).len()), [left; 2], "{what}");
+            core.time.speed_multiplier = 1.0;
+            loaded.time.speed_multiplier = 1.0;
+            let (end, mut frame) = (core.time.absolute_slot() + 10 * SLOTS_PER_MINUTE, 0);
+            while core.time.absolute_slot() < end {
+                core.step_frame(FRAME_DT_S);
+                loaded.step_frame(FRAME_DT_S);
+                frame += 1;
+                assert_eq!(agent_states(&loaded), agent_states(&core), "{what}, frame {frame}");
+            }
+            // One column of this table differs after every road edit until the next freight refresh
+            // (`PARCEL-18`).
+            let saves = [(&mut core, "live"), (&mut loaded, "resumed")].map(|(core, name)| {
+                let path = temp_save_path(&format!("rim_houses_{name}"));
+                core.save_game_settled_at(path.to_str().unwrap(), None, 0).unwrap();
+                path
+            });
+            let differ = differing_tables(&saves[0], &saves[1]);
+            assert!(differ.iter().all(|table| table == "scheduler_state"), "{what}: {differ:?}");
+            let columns = saves.each_ref().map(|path| {
+                let save = rusqlite::Connection::open(path).unwrap();
+                let mut row = save.prepare("SELECT * FROM scheduler_state").unwrap();
+                let names: Vec<String> = row.column_names().iter().map(|name| name.to_string()).collect();
+                let values = |row: &rusqlite::Row| {
+                    let of = |k| row.get::<_, rusqlite::types::Value>(k).unwrap();
+                    Ok(names.iter().enumerate().map(|(k, name)| (name.clone(), of(k))).collect::<Vec<_>>())
+                };
+                row.query_row([], values).unwrap()
+            });
+            for (live, resumed) in columns[0].iter().zip(&columns[1]) {
+                assert!(live == resumed || live.0 == "freight_route_validity", "{what}: {live:?} {resumed:?}");
+            }
+            println!("{what}: {frame} frames alike, tables that differ {differ:?}");
+            for path in saves {
+                let _ = std::fs::remove_file(path);
             }
         }
     }
@@ -327,12 +422,14 @@ fn every_end_of_a_circle_takes_its_houses() {
     play_ten_minutes(&mut core, "the placing undone");
 }
 
-// The Roundabout tool along the stem and at its far end: the preview counts what the click takes,
-// whether the circle stays or goes.
+// The Roundabout tool along the stem and at its far end: the preview counts what the click takes. No
+// ring ends a circle: it replaces a junction of three roads or more, a circle's node has one, whose
+// end there a ring leaves as it is, and a ring that would take the circle's room is refused, as
+// is a second circle on its node.
 #[test]
 fn a_ring_beside_a_circle_takes_what_its_preview_counts() {
     let (mut core, node) = grown_circle(STREET_2L, 18.0, Vector2::ZERO);
-    let (mut accepted, mut ended) = (0, 0);
+    let (mut accepted, mut taken) = (0, 0);
     for z in [0.0, 30.0, 50.0, 60.0, 70.0, 76.0] {
         let view = core.roundabout_site_at(Vector3::new(0.0, 0.0, z), 1);
         let request = RoundaboutRequest { site: view.site, diameter_m: view.min_diameter_m };
@@ -341,24 +438,20 @@ fn a_ring_beside_a_circle_takes_what_its_preview_counts() {
         };
         let shown = handles_of(&core, &verdict.take.buildings);
         let (all, before) = (standing(&core), homes(&mut core));
-        let rim = handles_of(&core, &round_the_rim(&core));
         assert!(core.place_roundabout_internal(request), "{z}");
         let left = standing(&core);
         let gone: Vec<u64> = all.iter().copied().filter(|bits| !left.contains(bits)).collect();
         assert_eq!(gone, shown, "{z}");
+        assert!(core.region_graph.node(node).turning_circle.is_some(), "{z}: the circle stands");
         accepted += 1;
-        if core.region_graph.node(node).turning_circle.is_none() {
-            assert!(rim.iter().all(|bits| gone.contains(bits)), "{z}");
-            ended += 1;
-        }
-        println!("a ring at {z} m takes {}, the circle ended by {ended} so far", gone.len());
+        taken += gone.len();
         publish(&mut core);
         assert!(core.undo_action_internal());
         settle(&mut core);
         assert_same(&homes(&mut core), &before, &format!("{z}"));
     }
-    println!("{accepted} rings accepted, {ended} of them end the circle");
-    assert!(accepted > 0);
+    println!("{accepted} rings accepted, which take {taken} houses");
+    assert!(accepted > 0 && taken > 0);
 }
 
 // What the rim's corner figures compare with: how far a car's body corner runs over the walk

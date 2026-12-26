@@ -19,7 +19,7 @@ pub(super) fn save(core: &mut SimCore, path: &Path) {
 
 // The tables whose rows, in storage order, differ between two saves: what a byte difference
 // comes from.
-pub(super) fn differing_tables(first: &Path, second: &Path) -> Vec<String> {
+pub(in crate::nodes::sim::core) fn differing_tables(first: &Path, second: &Path) -> Vec<String> {
     let rows = |path: &Path| {
         let connection = rusqlite::Connection::open(path).unwrap();
         let tables: Vec<String> = connection
@@ -668,7 +668,7 @@ pub(in crate::nodes::sim::core) fn assert_same_network(live: &SimCore, loaded: &
 }
 
 // Every agent's movement state, its lane ids included, as bits.
-fn agent_states(core: &SimCore) -> Vec<[u64; 12]> {
+pub(in crate::nodes::sim::core) fn agent_states(core: &SimCore) -> Vec<[u64; 12]> {
     let a = &core.agents.agents;
     (0..a.len())
         .map(|i| {

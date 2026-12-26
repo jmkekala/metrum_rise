@@ -18,6 +18,8 @@ use crate::nodes::sim::core::tests::building_site_terrain::setback_ramps::polygo
 use crate::nodes::sim::core::tests::road_over_zoning::assert_references_consistent_on_parcels;
 use crate::nodes::simulation_node::vegetation_api::border_rows;
 use crate::simulation::buildings::allocator::{BuildingSiteEnvironment, RimEnd};
+use crate::simulation::core::handles::Handle;
+use crate::simulation::core::scheduler::SLOTS_PER_MINUTE;
 use crate::simulation::economy::agents::{MODE_CAR, TRANSIT_IN_BUILDING};
 use crate::simulation::network::turning_circles::rim_touch_angle;
 use crate::simulation::parcels::frontage::LineValue;
@@ -589,7 +591,6 @@ fn trips_of(core: &mut SimCore, node: u32, (b, target): (usize, usize), what: &s
 // house lived in: each house round the rim keeps its attachment, and its residents their way.
 #[test]
 fn an_edit_elsewhere_a_save_and_a_day_leave_a_rims_houses_as_they_were() {
-    use crate::simulation::core::scheduler::SLOTS_PER_MINUTE;
     for diameter_m in [18.0, 30.0] {
         let (mut core, node) = grown_circle(STREET_2L, diameter_m, Vector2::ZERO);
         let target = parking_lot(&mut core);
@@ -624,23 +625,58 @@ fn an_edit_elsewhere_a_save_and_a_day_leave_a_rims_houses_as_they_were() {
     }
 }
 
+// A minute of the game: its first frame publishes an edit's parking, and its first slots bring back
+// a car whose house was gone and is given back (by tow here, where no border is).
+fn play_a_minute(core: &mut SimCore) {
+    core.time.speed_multiplier = 1.0;
+    let end = core.time.absolute_slot() + SLOTS_PER_MINUTE;
+    while core.time.absolute_slot() < end {
+        core.step_frame(FRAME_DT_S);
+    }
+    settle(core);
+}
+
+// A resident with a car in every house round the rim, and the lot they drive to, by its handle.
+fn residents(core: &mut SimCore) -> (Vec<usize>, u64) {
+    let target = parking_lot(core);
+    let homes = round_the_rim(core).into_iter();
+    let agents = homes.map(|b| core.debug_add_parking_commuter(b, target).expect("a home")).collect();
+    (agents, core.allocator.building_handles.handle(target).to_bits())
+}
+
+// Each of [`residents`] drives off to the lot and home again.
+fn all_drive(core: &mut SimCore, node: u32, (agents, target): &(Vec<usize>, u64), what: &str) {
+    let target = core.allocator.building_handles.resolve(Handle::from_bits(*target)).expect("the lot stands");
+    for &agent in agents {
+        let b = core.agents.home_building[agent];
+        out_and_home(core, node, agent, (b, target), &format!("{what}, house {b}"));
+    }
+}
+
 // A street drawn into the circle's own road, which renumbers the piece the houses stand on: each
-// keeps its place, its verge to the rim and its bays, and so again after the undo.
+// keeps its place, its verge to the rim, its bays and its residents' way, and so again after the
+// undo and with the street drawn again.
 #[test]
 fn a_street_joined_to_a_circles_own_road_leaves_its_houses_as_they_were() {
     for (road, diameter_m) in [(STREET_2L, 18.0), (STREET_2L, 30.0), (GRAVEL, 30.0)] {
-        let what = format!("{road} {diameter_m} m");
         let (mut core, node) = grown_circle(road, diameter_m, Vector2::ZERO);
-        let (before, old) = (attachments(&core), sole_edge_of(&core, node));
-        plain(&mut core, &[(0.0, 30.0), (60.0, 30.0)], attributes_of(road));
-        settle(&mut core);
-        assert_ne!(sole_edge_of(&core, node), old, "{what}: the road is split");
-        assert_eq!(attachments(&core), before, "{what}: joined");
-        assert_houses_stand(&core, node, &format!("{what}: joined"));
-        assert!(core.undo_action_internal(), "{what}");
-        settle(&mut core);
-        assert_eq!(attachments(&core), before, "{what}: undone");
-        assert_houses_stand(&core, node, &format!("{what}: undone"));
+        let people = residents(&mut core);
+        let before = attachments(&core);
+        all_drive(&mut core, node, &people, &format!("{road} {diameter_m} m"));
+        for step in ["joined", "undone", "joined again", "undone again"] {
+            let what = format!("{road} {diameter_m} m: {step}");
+            let old = sole_edge_of(&core, node);
+            if step.starts_with("joined") {
+                plain(&mut core, &[(0.0, 30.0), (60.0, 30.0)], attributes_of(road));
+                assert_ne!(sole_edge_of(&core, node), old, "{what}: the road is split");
+            } else {
+                assert!(core.undo_action_internal(), "{what}");
+            }
+            play_a_minute(&mut core);
+            assert_eq!(attachments(&core), before, "{what}");
+            assert_houses_stand(&core, node, &what);
+            all_drive(&mut core, node, &people, &what);
+        }
     }
 }
 
