@@ -109,6 +109,11 @@ impl SimCore {
     /// shared pool, as every phase under the core lock does (CODE-17); the lock stays on the
     /// caller's thread (`SIM-01`). `O(dirty pieces + changed chunks)`.
     pub(crate) fn finalize_network_render_products(&mut self) -> Option<RoadToolPublication> {
+        // The parcel book's running job is finished here: the rebuild adopts the book on a pool
+        // worker, which must not wait for it (`PARCEL-100`).
+        if let Some(job) = self.parcel_book_completion() {
+            job.wait();
+        }
         crate::thread_pools::install(|| {
             self.rebuild_network_surface_terrain_internal();
             self.precompute_road_mesh_data();
