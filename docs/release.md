@@ -42,10 +42,12 @@ releases by hand.
 | Job | Runner | Work |
 | --- | --- | --- |
 | `version` | Ubuntu 24.04 | the version above |
+| `shipped-packs` | Ubuntu 24.04 | the [packs that go inside every package](#shipped-packs), fetched and checked |
 | `lib-linux` | Ubuntu 22.04 | `libmetrum_rise.so`; the oldest supported image keeps the glibc requirement low. Also the linked crates' licence texts (`tools/ci/third_party_licenses.py`), and the [content packs](#content-packs) checked by the `metrum-asset` it built |
 | `lib-windows` | Ubuntu 24.04 | `metrum_rise.dll`, cross-built with MinGW (`x86_64-pc-windows-gnu`) |
 | `lib-macos` | macOS 15 | `libmetrum_rise.dylib`, arm64 and x86_64 merged with `lipo`, macOS 11 minimum |
-| `export` | Ubuntu 24.04 | pinned official Godot editor and templates (`tools/ci/install_godot.sh`, checked against Godot's SHA512 sums), import, the three exports, the licence files, packages with `.sha256` files |
+| `export` | Ubuntu 24.04 | pinned official Godot editor and templates (`tools/ci/install_godot.sh`, checked against Godot's SHA512 sums), import, the three exports, the licence files, the Linux and Windows packages with `.sha256` files |
+| `package-macos` | macOS 15 | the shipped packs into the exported app, ad-hoc signed again and verified, and its package |
 | `smoke-linux`, `smoke-windows` | Ubuntu 24.04 | `tools/ci/smoke.sh` on the unpacked packages; Windows runs under WineHQ's Wine 11.0, pinned (Ubuntu's Wine 9.0 crashes starting Godot 4.7) |
 | `publish` | Ubuntu 24.04 | `main` only: a GitHub Release with the packages, the content packs and notes, published only when complete |
 
@@ -59,9 +61,9 @@ releases by hand.
 
 | File | Contents |
 | --- | --- |
-| `MetrumRise-linux-x86_64.tar.gz` | `MetrumRise/` with the executable, `MetrumRise.pck` and the library |
-| `MetrumRise-windows-x86_64.zip` | `MetrumRise/` with `MetrumRise.exe`, `MetrumRise.pck` and the DLL |
-| `MetrumRise-macos-universal.zip` | `Metrum Rise.app`, bundle ID `com.metrumrise.game`, ad-hoc signed |
+| `MetrumRise-linux-x86_64.tar.gz` | `MetrumRise/` with the executable, `MetrumRise.pck`, the library and `packs/` |
+| `MetrumRise-windows-x86_64.zip` | `MetrumRise/` with `MetrumRise.exe`, `MetrumRise.pck`, the DLL and `packs/` |
+| `MetrumRise-macos-universal.zip` | `Metrum Rise.app`, bundle ID `com.metrumrise.game`, ad-hoc signed, with `packs/` in its `Contents/Resources` |
 
 - Every package also carries `LICENSE.md` (GPL version 3), `CREDITS.md` and
   `THIRD-PARTY-LICENSES.txt`, beside the executable or, on macOS, beside the app in the zip
@@ -76,6 +78,7 @@ releases by hand.
   since Rust 1.78.
 - Players keep saves and packs in `user://`, so an update replaces only the game folder.
 - About 500 MB compressed per platform; 4K textures in `assets/textures/general` are most of it.
+  The shipped vegetation pack adds about 90 MB (336 MB unpacked).
 - Extra content packs are shared separately as `.metrum.zip` (`TOOLS-09`/`TOOLS-10`).
 
 ## Content packs
@@ -99,6 +102,23 @@ Import pack….
   name, then change its pin line to the new version, URL and SHA-256.
 - Not covered in CI: installing the pack in the exported game. The import verifies the archive
   again on the player's machine (`TOOLS-10`).
+
+## Shipped packs
+
+The vegetation pack goes inside every package (`VEG-54`), so the plants come with the game
+([where the game looks](terrain.md#vegetation-packs--veg-54)).
+
+- `tools/ci/shipped_packs.txt` pins it as `content_packs.txt` pins the attached packs, and the same
+  hosting rules hold. `tools/ci/fetch_packs.sh --shipped` makes the same archive checks but
+  `metrum-asset check` (the pack has no assets) and leaves the pack unpacked. The smoke test
+  proves that the exported game draws from it.
+- **No pack is pinned yet: it has no web address.** Until one is, the job fails with "no
+  vegetation pack pinned" and nothing is released.
+- To pin or update it: upload `vegetation-high-<version>.metrum.zip` (one root folder
+  `vegetation-high`, with the version in its `pack.toml`) under a new name, then write the line
+  with its URL and SHA-256.
+- A file added to a signed macOS app breaks its signature, and macOS then calls a downloaded copy
+  damaged, so `package-macos` signs the app again. It runs on macOS for `codesign`.
 
 ## Licence files
 
@@ -157,7 +177,8 @@ profile, with `tools/ci/smoke_driver.gd` injected as an autoload through `overri
 templates ignore `--script`). The driver starts a new game as the main menu does. A world passes
 when:
 
-- the driver reports a real `SimulationNode` in the gameplay scene;
+- the driver reports a real `SimulationNode` in the gameplay scene, and a vegetation pack drawn
+  (the fresh profile has none installed, so it is the shipped one);
 - the log has no `ERROR` or `WARNING` line, except Godot's release-template popup messages
   (`UI-11`, upstream godot#87626);
 - the first-run packs and worlds match the export job's `bootstrap.sha256` byte for byte, with no

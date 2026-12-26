@@ -123,8 +123,9 @@
 #   Missing/stale imported resources are repaired once per asset-source state.
 #   METRUM_SKIP_GODOT_IMPORT_REPAIR=1 skips the repair pass.
 #   METRUM_VEGETATION_PACK names the vegetation pack folder the game and the tests draw (VEG-54);
-#   unset, a built ../metrum_vegetation/packs/vegetation-high is used when there is one, else the
-#   game's installed pack, and the tests that read the art fail naming the missing pack.
+#   unset, a built ../metrum_vegetation/packs/vegetation-high is used when there is one, then
+#   $XDG_DATA_HOME/metrum_rise/vegetation-high ($HOME/.local/share/... when XDG_DATA_HOME is
+#   unset). With neither, the game draws its installed pack and --test stops before it builds.
 #   METRUM_FORCE_GODOT_IMPORT_REPAIR=1 retries even after a previous attempt.
 #
 # Git LFS assets:
@@ -151,11 +152,17 @@ for arg in "$@"; do
     fi
 done
 GODOT_DIR="$PROJECT_ROOT/godot"
-# The vegetation art is a pack built in its own repository (VEG-54, docs/terrain.md).
-if [ -z "${METRUM_VEGETATION_PACK:-}" ] \
-        && [ -f "$PROJECT_ROOT/../metrum_vegetation/packs/vegetation-high/vegetation.toml" ]; then
-    export METRUM_VEGETATION_PACK
-    METRUM_VEGETATION_PACK="$(cd "$PROJECT_ROOT/../metrum_vegetation/packs/vegetation-high" && pwd)"
+# The vegetation art is a pack built in its own repository (VEG-54, docs/terrain.md): a checkout of
+# it beside this one, or a copy of the pack in the user's data folder, which every worktree finds.
+VEGETATION_PACK_HOME="${XDG_DATA_HOME:-$HOME/.local/share}/metrum_rise/vegetation-high"
+if [ -z "${METRUM_VEGETATION_PACK:-}" ]; then
+    for pack in "$PROJECT_ROOT/../metrum_vegetation/packs/vegetation-high" "$VEGETATION_PACK_HOME"; do
+        if [ -f "$pack/vegetation.toml" ]; then
+            export METRUM_VEGETATION_PACK
+            METRUM_VEGETATION_PACK="$(cd "$pack" && pwd)"
+            break
+        fi
+    done
 fi
 case "$(uname -s)" in
     Linux)
@@ -636,6 +643,7 @@ godot_main_chain() {
         selection_gesture_test inspect_lifecycle_test crosswalk_toggle_test road_lane_edit_test road_cross_section_test road_turn_arrows_test road_pocket_test road_roundabouts_test road_mixed_junction_test ui_settings_test terrain_relief_setting_test \
         network_tool_chunk_renderer_test road_benchmark_metrics_test road_preview_metrics_test \
         stream_benchmark_report_test \
+        vegetation_pack_test \
         vegetation_edit_test vegetation_appearance_test vegetation_land_cover_test terrain_brush_tool_test \
         new_game_dialog_test user_data_bootstrap_test menu_back_button_test save_browser_refusal_test asset_menu_icon_test day_cycle_test weather_menu_test camera_save_load_test camera_motion_test wayland_input_test \
         zoning_stock_test debug_console_test sound_bank_test \
@@ -1433,6 +1441,13 @@ if [ $TEST -eq 1 ] || [ $TEST_QUICK -eq 1 ]; then
         exit 2
     fi
     if ! require_cargo_nextest; then
+        exit 2
+    fi
+    # The Godot stages read the art; without it they would fail only after the whole build.
+    if [ $TEST -eq 1 ] && [ ! -f "${METRUM_VEGETATION_PACK:-}/vegetation.toml" ]; then
+        echo "Error: --test needs a vegetation pack, and METRUM_VEGETATION_PACK" \
+            "${METRUM_VEGETATION_PACK:+($METRUM_VEGETATION_PACK) }names none." >&2
+        echo "Set it to a pack folder, or put the pack in $VEGETATION_PACK_HOME (docs/terrain.md, VEG-54)." >&2
         exit 2
     fi
 fi

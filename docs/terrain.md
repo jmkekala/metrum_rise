@@ -494,8 +494,8 @@ vegetation pack, or none, grows the same plants in the same places.
   pack keeps its lots. Options names the missing pack in one line. No placeholder trees: the
   procedural trees are gone, and a stand-in would be art of its own to keep.
 - **Development and tests.** `METRUM_VEGETATION_PACK` names a pack folder for tests, stills and
-  tools in place of the installed one. CI fetches the pinned packs from `tools/ci/content_packs.txt`
-  (`TOOLS-59`). Tests that read the art name the missing pack and fail, rather than pass on
+  tools in place of the installed one. CI fetches the pinned pack from `tools/ci/shipped_packs.txt`
+  ([release.md](release.md#shipped-packs)). Tests that read the art name the missing pack and fail, rather than pass on
   nothing.
 - **Order.** First the loader and the move (round 1, below), then the standard quality, then
   the pinned release packs.
@@ -530,7 +530,10 @@ vegetation pack, or none, grows the same plants in the same places.
   art (`vegetation_appearance_test`, `vegetation_edit_test`, `vegetation_level_match_test`,
   `vegetation_lod_measure.gd`) fail at once, naming the missing pack.
 - **The gate and the game** take a built `../metrum_vegetation/packs/vegetation-high` when
-  `METRUM_VEGETATION_PACK` is unset (`run.sh`).
+  `METRUM_VEGETATION_PACK` is unset (`run.sh`), then the pack in
+  `$XDG_DATA_HOME/metrum_rise/vegetation-high` (`$HOME/.local/share` when `XDG_DATA_HOME` is
+  unset), which every worktree finds. `--test` without a pack stops before it builds and names
+  the variable.
 - **Sharing.** A pack with `vegetation.toml` exports its whole `vegetation/` folder in the share
   archive (`assets/archive.rs`), so Options → Mods → Import pack installs it. Its export holds
   the art in memory (144 MB), as the files that sort after `checksums.sha256` always were. The
@@ -544,9 +547,19 @@ vegetation pack, or none, grows the same plants in the same places.
   tried and rejected: the variants differ in colour and size, and the floor lost its large ferns
   and the sphagnum's reds and yellows. The impostors stay full size until their shaders stop
   assuming 64-texel frames.
+- **Shipped with the game (2026-12-27).** Every package carries the high pack, so a player
+  installs nothing. It is the last place looked at: an installed pack of either quality wins, and
+  an installed pack that cannot be read gives way to it (`VegetationPack.find`). It is a plain
+  folder, `packs/vegetation-high`, beside the executable, and in `Contents/Resources` of the macOS
+  app; never in the `.pck`, because the files are read raw. The game only reads there, so a
+  read-only install folder works. Inside the macOS bundle the signature must cover the files, and
+  beside the app they would be lost: macOS runs a downloaded app from a copy without its
+  neighbours. `vegetation_pack_test` holds the order and the two places. How the release gets the
+  pack: [release.md](release.md#shipped-packs).
 - **Not yet.** A standard quality that draws less (fewer triangles, sparser floor, smaller
-  impostors), chosen against stills; hosting and pinning the packs (`tools/ci/content_packs.txt`)
-  and fetching one for CI's Godot tests; refusing to remove the drawn pack while the game runs.
+  impostors), chosen against stills; hosting the pack and pinning it
+  (`tools/ci/shipped_packs.txt`), without which no release builds; refusing to remove the drawn
+  pack while the game runs.
 
 ## Individual trees — VEG-55
 
