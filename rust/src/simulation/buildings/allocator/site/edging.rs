@@ -65,10 +65,10 @@ const PROBE_M: f32 = 0.05;
 // The walkway gap a kerb leaves at the entrance walk: the yard hedge's own.
 const ENTRANCE_GAP_HALF_M: f32 = 0.8;
 // Shortest stretch kept, metres.
-const MIN_STRETCH_M: f32 = 0.3;
+pub(super) const MIN_STRETCH_M: f32 = 0.3;
 // Collinear intervals this close merge; stretch ends this close meet in a corner.
 const MERGE_GAP_M: f32 = 0.01;
-const CORNER_EPS_M: f32 = 0.02;
+pub(super) const CORNER_EPS_M: f32 = 0.02;
 // A Driveway's rectangle, grown by this, holds a side lying on its edge.
 const DRIVEWAY_EPS_M: f32 = 0.01;
 // A mitre longer than this many widths (a corner sharper than about 28 degrees) ends square.
@@ -222,19 +222,22 @@ pub(crate) fn plan_edges(site: &EdgeSite<'_>) -> Vec<EdgeStretch> {
     corners(lines)
 }
 
-// The kept intervals (fractions of the side `p`-`q` of surface `index`) after rules 1 to 5.
-#[allow(clippy::too_many_arguments)]
-fn side_intervals(
+/// Fills `runs` with the bare runs of the side `p`-`q` of surface `index` (fractions of it, sorted
+/// and disjoint): the parts left by rules 1 to 3, with no other paving, wall or road just
+/// beyond. The paving lies left of the side when `left`. What the kerb planner cuts its rows from
+/// and the rounded outline ([`super::outline`]) finds its corners by. `cuts` is a buffer.
+/// O(N + W + R) for the N paving sides, W wall sides and R road seam segments within reach, and
+/// again for each stretch they cut the side into.
+pub(super) fn bare_runs(
     site: &EdgeSite<'_>,
     index: usize,
-    kind: SiteSurfaceEdge,
     p: Vector2,
     q: Vector2,
     left: bool,
     cuts: &mut Vec<f32>,
-    kept: &mut Vec<(f32, f32)>,
+    runs: &mut Vec<(f32, f32)>,
 ) {
-    kept.clear();
+    runs.clear();
     let d = q - p;
     let length = d.length();
     if length <= f32::EPSILON {
@@ -282,15 +285,31 @@ fn side_intervals(
     };
     for pair in cuts.windows(2) {
         if !beyond((pair[0] + pair[1]) * 0.5) {
-            match kept.last_mut() {
+            match runs.last_mut() {
                 Some(run) if run.1 >= pair[0] => run.1 = pair[1],
-                _ => kept.push((pair[0], pair[1])),
+                _ => runs.push((pair[0], pair[1])),
             }
         }
     }
-    if kind != SiteSurfaceEdge::Kerb {
+}
+
+// The kept intervals (fractions of the side `p`-`q` of surface `index`) after rules 1 to 5.
+#[allow(clippy::too_many_arguments)]
+fn side_intervals(
+    site: &EdgeSite<'_>,
+    index: usize,
+    kind: SiteSurfaceEdge,
+    p: Vector2,
+    q: Vector2,
+    left: bool,
+    cuts: &mut Vec<f32>,
+    kept: &mut Vec<(f32, f32)>,
+) {
+    bare_runs(site, index, p, q, left, cuts, kept);
+    if kind != SiteSurfaceEdge::Kerb || kept.is_empty() {
         return;
     }
+    let length = (q - p).length();
     // A car never drives through a kerb at a Driveway, nor a walker at the entrance walk.
     for driveway in site.driveways {
         if let Some(gap) = clip_convex(p, q, driveway, DRIVEWAY_EPS_M / length) {
@@ -316,7 +335,7 @@ fn polygon_crossings(a: Vector2, b: Vector2, polygon: &[Vector2], cuts: &mut Vec
 
 // The parameter along `a`-`b` where it crosses the segment `c`-`e`, both closed; none for
 // parallel segments, whose overlap the interval classification handles.
-fn crossing(a: Vector2, b: Vector2, c: Vector2, e: Vector2) -> Option<f32> {
+pub(super) fn crossing(a: Vector2, b: Vector2, c: Vector2, e: Vector2) -> Option<f32> {
     let (r, s) = (b - a, e - c);
     let denominator = r.cross(s);
     if denominator.abs() <= 1.0e-9 {
