@@ -88,6 +88,11 @@ impl RimEnd {
         if self.at_start { 0.0 } else { 1.0 }
     }
 
+    /// How far the walk round the rim reaches from the centre, metres: where a lot's front begins.
+    pub(crate) fn reach_m(&self) -> f32 {
+        self.outer_m
+    }
+
     /// How far `point` lies outside the walk round the rim, metres (negative within it).
     pub(crate) fn gap_m(&self, point: Vector2) -> f32 {
         self.centre.distance_to(point) - self.outer_m

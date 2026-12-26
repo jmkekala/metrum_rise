@@ -378,6 +378,20 @@ impl<'a> SiteSource<'a> {
         graph: &crate::simulation::network::graph::RegionGraph,
         zone_cell_m: f32,
     ) -> [f32; 3] {
+        let attached = (building.edge_idx, building.frontage_t);
+        self.front_gaps_attached(building, attached, graph, zone_cell_m)
+    }
+
+    /// [`Self::front_gaps_of`] with `building` attached at `(edge, frontage_t)`, which tells the
+    /// turning circle it stands round, if any (`ROAD-149`): for a caller that has derived a new
+    /// attachment and not written it.
+    pub(crate) fn front_gaps_attached(
+        self,
+        building: &Building,
+        (edge_idx, frontage_t): (usize, f32),
+        graph: &crate::simulation::network::graph::RegionGraph,
+        zone_cell_m: f32,
+    ) -> [f32; 3] {
         let center = godot::prelude::Vector2::new(building.center_x, building.center_y);
         match self.site_of(building) {
             Some(site) => site
@@ -385,7 +399,7 @@ impl<'a> SiteSource<'a> {
                 .gaps(
                     graph,
                     building.facing_dir,
-                    super::RimEnd::at(graph, building.edge_idx, building.frontage_t),
+                    super::RimEnd::at(graph, edge_idx, frontage_t),
                 ),
             None => {
                 let [half_width, half_depth] = self.lot_of(building, zone_cell_m).half_size();

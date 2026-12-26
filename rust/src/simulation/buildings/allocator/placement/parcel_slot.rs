@@ -1057,7 +1057,10 @@ impl BuildingAllocator {
                 continue;
             };
             let side_offset = frontage_side_offset_m(graph.edge(edge_idx), side);
-            let front_gap_m = self.sites().front_gaps_of(building, graph, zone_cell_m);
+            // of the new attachment: a rim house's verge is to the circle its road ends in
+            let attached = (edge_idx, frontage_t);
+            let front_gap_m =
+                self.sites().front_gaps_attached(building, attached, graph, zone_cell_m);
             let same = building.edge_idx == edge_idx
                 && building.side == side
                 && building.frontage_t.to_bits() == frontage_t.to_bits()

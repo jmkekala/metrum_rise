@@ -624,6 +624,26 @@ fn an_edit_elsewhere_a_save_and_a_day_leave_a_rims_houses_as_they_were() {
     }
 }
 
+// A street drawn into the circle's own road, which renumbers the piece the houses stand on: each
+// keeps its place, its verge to the rim and its bays, and so again after the undo.
+#[test]
+fn a_street_joined_to_a_circles_own_road_leaves_its_houses_as_they_were() {
+    for (road, diameter_m) in [(STREET_2L, 18.0), (STREET_2L, 30.0), (GRAVEL, 30.0)] {
+        let what = format!("{road} {diameter_m} m");
+        let (mut core, node) = grown_circle(road, diameter_m, Vector2::ZERO);
+        let (before, old) = (attachments(&core), sole_edge_of(&core, node));
+        plain(&mut core, &[(0.0, 30.0), (60.0, 30.0)], attributes_of(road));
+        settle(&mut core);
+        assert_ne!(sole_edge_of(&core, node), old, "{what}: the road is split");
+        assert_eq!(attachments(&core), before, "{what}: joined");
+        assert_houses_stand(&core, node, &format!("{what}: joined"));
+        assert!(core.undo_action_internal(), "{what}");
+        settle(&mut core);
+        assert_eq!(attachments(&core), before, "{what}: undone");
+        assert_houses_stand(&core, node, &format!("{what}: undone"));
+    }
+}
+
 // A truck for every rim house: it stands inside the rim's kerb before the house, having crossed
 // the disc and not driven the loop, and leaves as it came.
 #[test]

@@ -33,13 +33,16 @@ fn standing(core: &SimCore) -> Vec<u64> {
 }
 
 // The buildings with their places, lots and bays, the land, every person's and family's home, and
-// the money.
+// the money, bit for bit. A building is named by its place in the store: every removal's undo gives
+// it a new handle there. The land's one hash of all agents is left out: `people` compares them.
 fn homes(core: &mut SimCore) -> Vec<String> {
     let mut lines = parcel_land_state(core);
+    let (head, agents) = lines[0].split_once("(\"agents\", ").expect("the agents' hash");
+    lines[0] = without_lane_numbers(&format!("{head}{}", agents.split_once(')').unwrap().1));
     for (b, building) in core.allocator.buildings.iter().enumerate() {
         let handle = core.allocator.building_handles.handle(b).to_bits();
         lines.push(format!(
-            "{handle:x} {} {} {} {:x} {:?} {} {:?} {:?}",
+            "{b} {} {} {} {:x} {:?} {} {:?} {:?}",
             building.asset_id,
             building.edge_idx,
             building.side,
@@ -57,22 +60,47 @@ fn homes(core: &mut SimCore) -> Vec<String> {
     lines
 }
 
-// [`homes`], the roads with their pieces and lanes, and where everybody and each car is.
+// The entrances' lanes are named by number, which a rebuilt road's lanes take anew: whether there is
+// one is all that is compared.
+fn without_lane_numbers(text: &str) -> String {
+    let mut parts = text.split("_lane_");
+    let mut out = parts.next().unwrap_or_default().to_owned();
+    for part in parts {
+        let (which, lane) = part.split_once(": ").expect("a lane's field");
+        let end = lane.find(|c: char| !c.is_ascii_digit()).unwrap_or(lane.len());
+        let some = lane[..end] != usize::MAX.to_string();
+        out += &format!("_lane_{which}: {some}{}", &lane[end..]);
+    }
+    out
+}
+
+// The whole record of every person who is in a building: where they are, their car and its place.
+fn people(core: &SimCore, inside: &[usize]) -> Vec<String> {
+    (inside.iter()).map(|&i| format!("person {i}: {:?}", core.agents.agents.get(i))).collect()
+}
+
+fn inside(core: &SimCore) -> Vec<usize> {
+    (0..core.agents.len()).filter(|&i| core.agents.transit[i] == TRANSIT_IN_BUILDING).collect()
+}
+
+// [`homes`], [`people`] and the roads with their pieces and lanes.
 fn whole(core: &mut SimCore) -> Vec<String> {
     let mut lines = vec![graph_state(core), products(core)];
     lines.extend(homes(core));
-    lines.extend((0..core.agents.len()).map(|i| {
-        let agents = &core.agents;
-        format!("{i} in {} {} {:?}", agents.current_building[i], agents.transit[i], agents.parking_trip[i])
-    }));
+    assert_eq!(inside(core).len(), core.agents.len(), "everybody is in a building");
+    lines.extend(people(core, &inside(core)));
     lines
 }
 
 fn assert_same(now: &[String], was: &[String], what: &str) {
     assert_eq!(now.len(), was.len(), "{what}");
     for (k, (now, was)) in now.iter().zip(was).enumerate() {
-        let cut = |text: &str| text.chars().take(600).collect::<String>();
-        assert!(now == was, "{what}: line {k}\n{}\n{}", cut(now), cut(was));
+        let at = now.bytes().zip(was.bytes()).take_while(|(a, b)| a == b).count();
+        let cut = |text: &str| {
+            let near = text.bytes().skip(at.saturating_sub(200)).take(400);
+            String::from_utf8_lossy(&near.collect::<Vec<_>>()).into_owned()
+        };
+        assert!(now == was, "{what}: line {k} at {at}\n{}\n{}", cut(now), cut(was));
     }
 }
 
@@ -132,6 +160,8 @@ fn end_circle(core: &mut SimCore, node: u32, end: End) -> Vec<u64> {
 }
 
 // The circle's houses are gone, and nothing else; no bay of theirs is left and nobody is in them.
+// The land is read once the edit is published, as the game publishes it before anything else runs:
+// until then the lots are those of the pieces before it, after every road's removal.
 fn assert_only_the_rim_went(core: &mut SimCore, before: &[u64], rim: &[u64], what: &str) {
     let left: Vec<u64> = before.iter().copied().filter(|bits| !rim.contains(bits)).collect();
     assert_eq!(standing(core), left, "{what}");
@@ -143,6 +173,7 @@ fn assert_only_the_rim_went(core: &mut SimCore, before: &[u64], rim: &[u64], wha
         let at = core.agents.current_building[i];
         assert!(core.agents.transit[i] != TRANSIT_IN_BUILDING || at < count, "{what}: {i} in {at}");
     }
+    publish(core);
     assert_references_consistent_on_parcels(core, what);
 }
 
@@ -192,9 +223,8 @@ fn a_circle_ended_takes_its_houses_and_undo_gives_them_back() {
             assert_eq!(outcomes[0], outcomes[1], "{what}: after a load");
 
             assert!(core.undo_action_internal(), "{what}: {:?}", core.undo_stack.len());
-            assert_same(&whole(&mut core), &before, &format!("{what}, undone"));
-            assert_eq!(handles_of(&core, &round_the_rim(&core)), rim, "{what}");
             settle(&mut core);
+            assert_same(&whole(&mut core), &before, &format!("{what}, undone"));
             assert_houses_stand(&core, node, &format!("{what}, undone"));
             assert_references_consistent_on_parcels(&mut core, &format!("{what}, undone"));
         }
@@ -230,13 +260,17 @@ fn people_out_and_at_home_when_a_circle_ends() {
                     assert_ne!(core.agents.transit[agent], TRANSIT_IN_BUILDING, "{what}: {agent}");
                 }
                 let rim = handles_of(&core, &houses);
-                let (all, before) = (standing(&core), homes(&mut core));
+                let (all, before, at_home) = (standing(&core), homes(&mut core), inside(&core));
+                let people_before = people(&core, &at_home);
                 assert_eq!(end_circle(&mut core, node, end), rim, "{what}");
                 assert_only_the_rim_went(&mut core, &all, &rim, &what);
                 if undone {
                     publish(&mut core);
                     assert!(core.undo_action_internal(), "{what}");
+                    publish(&mut core);
+                    // those who are out have been sent on their way anew
                     assert_same(&homes(&mut core), &before, &what);
+                    assert_same(&people(&core, &at_home), &people_before, &what);
                 }
                 publish(&mut core);
                 play_ten_minutes(&mut core, &what);
@@ -266,7 +300,7 @@ fn every_end_of_a_circle_takes_its_houses() {
         move_in(&mut core);
         settle(&mut core);
         let rim = handles_of(&core, &round_the_rim(&core));
-        let before = homes(&mut core);
+        let before = whole(&mut core);
         let side = sole_edge_of(&core, node);
         assert!(edit(&mut core, node, side), "{what}");
         assert_eq!(core.region_graph.node(node).turning_circle, None, "{what}");
@@ -275,7 +309,8 @@ fn every_end_of_a_circle_takes_its_houses() {
         publish(&mut core);
         assert_references_consistent_on_parcels(&mut core, what);
         assert!(core.undo_action_internal(), "{what}");
-        assert_same(&homes(&mut core), &before, what);
+        settle(&mut core);
+        assert_same(&whole(&mut core), &before, what);
     }
 
     // The zoning, then the placing: the houses built since go with the disc.
@@ -305,17 +340,22 @@ fn a_ring_beside_a_circle_takes_what_its_preview_counts() {
             continue;
         };
         let shown = handles_of(&core, &verdict.take.buildings);
-        let all = standing(&core);
+        let (all, before) = (standing(&core), homes(&mut core));
+        let rim = handles_of(&core, &round_the_rim(&core));
         assert!(core.place_roundabout_internal(request), "{z}");
         let left = standing(&core);
         let gone: Vec<u64> = all.iter().copied().filter(|bits| !left.contains(bits)).collect();
         assert_eq!(gone, shown, "{z}");
         accepted += 1;
-        ended += u32::from(core.region_graph.node(node).turning_circle.is_none());
+        if core.region_graph.node(node).turning_circle.is_none() {
+            assert!(rim.iter().all(|bits| gone.contains(bits)), "{z}");
+            ended += 1;
+        }
+        println!("a ring at {z} m takes {}, the circle ended by {ended} so far", gone.len());
         publish(&mut core);
         assert!(core.undo_action_internal());
         settle(&mut core);
-        assert_eq!(standing(&core), all, "{z}");
+        assert_same(&homes(&mut core), &before, &format!("{z}"));
     }
     println!("{accepted} rings accepted, {ended} of them end the circle");
     assert!(accepted > 0);
