@@ -67,6 +67,10 @@ pub struct MeshPart {
     /// upright on the ground under its pivot. Its walls, box and hedge clearance stay the lot's.
     #[serde(default)]
     pub yard: bool,
+    /// The lamp of a yard prop that is one (`PARCEL-101`), as `[prop.yard]` states it: metres of
+    /// the model, before the part's scale. Its heads light the ground with the street lamps.
+    #[serde(default)]
+    pub lamp: Option<super::YardLamp>,
 }
 
 /// One opening in a mesh part that a vehicle drives into, or through when `through`.
@@ -96,6 +100,9 @@ pub struct Passage {
     #[serde(default)]
     pub through: bool,
 }
+
+// How far a lamp's head may stand outside its part's imported bounds, metres: the drafts' rounding.
+const LAMP_BOUNDS_TOLERANCE_M: f32 = 0.01;
 
 /// How far a passage's cut runs past its open ends, clearing the eaves the part's bounds hold.
 pub const PASSAGE_EAVES_MARGIN_M: f32 = 1.0;
@@ -132,6 +139,39 @@ impl MeshPart {
         plan
     }
 
+    /// The part's lamp at the part's scale (`PARCEL-101`); `None` for a part that lights nothing.
+    /// O(1).
+    pub fn yard_lamp(&self) -> Option<super::YardLamp> {
+        let scale = self.scale.max(0.001);
+        (self.lamp.filter(|_| self.yard)).map(|lamp| super::YardLamp {
+            height_m: lamp.height_m * scale,
+            offset_m: lamp.offset_m * scale,
+            count: lamp.count,
+        })
+    }
+
+    /// Refuses a lamp on a part that is no yard prop, one a yard prop may not state, and, once the
+    /// part's bounds are imported, a head outside them (`PARCEL-101`). O(heads).
+    pub(crate) fn check_lamp(&self) -> Result<(), String> {
+        let Some(lamp) = self.lamp else {
+            return Ok(());
+        };
+        let fail = |wrong: &str| Err(format!("mesh part '{}' {wrong}", self.name));
+        let Some(scaled) = self.yard_lamp() else {
+            return fail("lamp needs yard = true: only a prop of the lot lights the ground");
+        };
+        let size = (self.imported_bounds).map(|[lo, hi]| [0, 1, 2].map(|i| (hi[i] - lo[i]) * self.scale));
+        if let Some(wrong) = scaled.wrong(size.unwrap_or([super::yard_prop::YARD_PROP_MAX_M; 3])) {
+            return fail(wrong);
+        }
+        if let Some([lo, hi]) = self.imported_bounds
+            && !lamp.within(lo, hi, LAMP_BOUNDS_TOLERANCE_M)
+        {
+            return fail("lamp has a head outside the model's bounds");
+        }
+        Ok(())
+    }
+
     /// Creates a default-position building mesh part with one LOD0 mesh file.
     pub fn single_lod0(name: impl Into<String>, file: impl Into<String>) -> Self {
         Self {
@@ -149,6 +189,7 @@ impl MeshPart {
             passages: Vec::new(),
             footprint: Vec::new(),
             yard: false,
+            lamp: None,
         }
     }
 }

@@ -777,6 +777,9 @@ pub struct BuildingAllocator {
     /// building, in its parts' order, by handle bits: read with the lot's paving edges
     /// (`lot_edges.rs`), for drawing only, never saved.
     pub(crate) yard_part_ground: HashMap<u64, Box<[f32]>>,
+    /// The buildings with yard prop parts finished or deserted since the paving edges' last pass,
+    /// whose lamps come on or go out (`PARCEL-101`); for drawing only, never saved.
+    pub(crate) yard_lamp_changes: Vec<Handle<Building>>,
     /// Revision bumped whenever derived building entrance/access data changes.
     pub(crate) entrance_ref_revision: u64,
     /// Derived building entrance/access cache keyed by building index.
@@ -1290,6 +1293,7 @@ impl BuildingAllocator {
             production_changes: Default::default(),
             building_visual_revision: 0,
             yard_part_ground: HashMap::new(),
+            yard_lamp_changes: Vec::new(),
             entrance_ref_revision: 0,
             entrances: Vec::new(),
             walk_ways: Default::default(),
@@ -1503,6 +1507,7 @@ impl BuildingAllocator {
         building.construction_total_hours = 0;
         self.parking_site_changes
             .push(self.building_handles.handle(building_idx));
+        self.note_yard_lamps(building_idx);
         let building = &self.buildings[building_idx];
         debug_log!(
             "economy",
@@ -1522,6 +1527,15 @@ impl BuildingAllocator {
         }
     }
 
+    // Journals a building whose lot's lamps come on or go out without a site change (finished,
+    // deserted; `PARCEL-101`), when it holds yard prop parts. O(1).
+    fn note_yard_lamps(&mut self, building_idx: usize) {
+        let handle = self.building_handles.handle(building_idx);
+        if self.yard_part_ground.contains_key(&handle.to_bits()) {
+            self.yard_lamp_changes.push(handle);
+        }
+    }
+
     /// Completes every construction site at once and rebuilds the indices, for fixtures that
     /// need a finished city; their lots wait in the parking journal, as one completion's do.
     /// O(B).
@@ -1533,8 +1547,9 @@ impl BuildingAllocator {
                 if let Some(zone_idx) = baseline_private_zone_slot(building.zone_type) {
                     self.dirty_zones[zone_idx] = true;
                 }
-                self.parking_site_changes
-                    .push(self.building_handles.handle(idx));
+                let handle = self.building_handles.handle(idx);
+                self.parking_site_changes.push(handle);
+                self.yard_lamp_changes.push(handle);
             }
         }
         self.pending_construction.clear();
@@ -1566,6 +1581,7 @@ impl BuildingAllocator {
         self.removal_requests.clear();
         self.pending_yards.clear();
         self.changed_piles.clear();
+        self.yard_lamp_changes.clear();
         self.level_changes.clear();
         self.building_sites.clear();
         self.freight_gates.clear();

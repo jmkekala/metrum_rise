@@ -41,6 +41,9 @@ pub(super) fn level_change_rise_progress(elapsed: Duration) -> f32 {
 pub(crate) struct CatalogPart {
     /// Shared asset-wide HDR emission strength, bound once per material variant.
     pub window_brightness: f32,
+    /// Whether the part is a yard prop with a lamp (`MeshPart::lamp`, `PARCEL-101`): its emission
+    /// is a street lamp's lens, no windows.
+    pub lamp: bool,
     /// Qualified pack/asset identifier.
     pub asset: String,
     /// Authored mesh-part ordinal, unaffected by another part failing to import.
@@ -258,6 +261,7 @@ impl SpatialBatches {
         // Slot zero is the existing missing-asset marker, not an authored tier.
         self.catalog.push(CatalogPart {
             window_brightness: 0.0,
+            lamp: false,
             asset: "broken:error".into(),
             index: 0,
             paths: vec![String::new()],
@@ -288,6 +292,7 @@ impl SpatialBatches {
                         crate::assets::asset::BuildingData::default_window_brightness(),
                         |building| building.window_brightness,
                     ),
+                    lamp: part.yard_lamp().is_some(),
                     asset: id.into(),
                     index,
                     paths: part

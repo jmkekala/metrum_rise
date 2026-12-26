@@ -21254,12 +21254,16 @@ stand. A building's `yard_set` names a set of its own beside its recipe's.
 12 m and the prop's own), its distance from the pivot's axis (0 by default) and how many heads turn
 evenly about the axis, the first toward +Z (1 by default, at most 4). Lights side by side on a mast
 are one head. `metrum-asset yard-draft ... --lamp HEIGHT:OFFSET:HEADS` writes it, and `check` blocks
-a head outside the model's bounds.
+a head outside the model's bounds. A building's own lamp part states the same key (below).
 
 **A yard prop among the model parts** (`PARCEL-92`): `yard = true` on a `[[mesh_parts]]` marks a
 part that is a yard prop of an authored lot or an apartment's. The level pad and the recipe's
 building box leave it out, and it is drawn at the ground's height under its pivot; it keeps its
-place in the lot's other tests (it still blocks a walk or a car place). Absent: as before.
+place in the lot's other tests (it still blocks a walk or a car place). Absent: as before. Such a
+part may be a **lamp** (`PARCEL-101`,
+[21.41](#2141-as-built-a-buildings-own-lamps-light-the-ground-parcel-101)): the same
+`lamp = { height_m, offset_m, count }`, in the model's own metres (the part's `scale` scales it), by
+the same checks; without `yard = true` it is refused.
 
 Not in the contract until a consumer exists: a **garage door** (a sidecar `vehicle` door on a house;
 the house recipe would put its place in front of it; no shipped model has one) and **sides that
@@ -26608,7 +26612,7 @@ by distance, so the whole city counts against its 8,192 slots:
 | Shops' and six factory props, fences, house props | 35,400 | 14,100 |
 
 **Open.** The slots above (counted in the layer and mended since: `PARCEL-96`, 21.40). Factories take no lot prop yet, so no mast stands in one. A
-lamp that is a model part of an authored lot is no yard prop and stays dark.
+lamp that is a model part of an authored lot stayed dark here: `PARCEL-101`, 21.41.
 
 ---
 
@@ -26635,6 +26639,56 @@ to 118, 116, 62 and 33, triangles 2, 0, 6 and 17 % more.
 **Open.** 21.39's estimate gives the fences one colour and one gate, so it reads low. It says 14,064
 with six factory props too; its 2,550 slots for those on top of the 14,670 counted are about 17,200, over
 the limit: to be settled before factories take props.
+
+---
+
+### 21.41 As built: a building's own lamps light the ground (`PARCEL-101`)
+
+**Status (built 2026-12-26 on a branch, for review): a lamp among the model parts of a building's
+lot (an apartment's yard, a fuel station's) lights the ground at night with the street lamps.**
+Drawing only: nothing of the simulation reads it, nothing is saved. The key is in 21.5.
+
+**One hand-over.** A lit part lays a row in the lot layer's store beside the lot props' (`lot_fences.rs`
+`set_lamps`): the pose the building layer draws the part in, on the ground under its pivot. Its
+code (from 1024) names its lamp, one of the registry's distinct ones at the parts' scales
+(`AssetRegistry::yard_lamps`), listed in the lot catalogue as a piece without a model, so the layer
+draws nothing for it and the street lights' book takes its heads as any lot lamp's (21.39): the same
+colour, hours, cell grid, far map and pool.
+
+**When.** The row is laid where the ground under the building's yard parts is read, with the lot's
+paving edges (21.37): a building placed, changed, removed or restored, the ground under it edited, a
+load, a reload of the packs; and when it is finished or deserted, which change no site
+(`yard_lamp_changes`). Nothing is asked a frame.
+
+**The lens.** The building layer draws a lamp part's emission mask as a lens, not a window
+(`WINDOW_LAMP_LENS`), on with the street lamps whatever the building's window pattern. A model
+shared by a lamp part and another keeps a look for each. A building being built or deserted lights
+nothing, and its lens is dark. While a new level rises over its 2.5 s the heads already stand at
+their final height.
+
+**Bounds.** A building event: O(its yard parts) beside the height read each already took, and its
+chunk's rows; a pack load O(parts log lamps). No call and no allocation a frame, no batch of the lot
+layer.
+
+**Checked** (fresh, 2026-12-26).
+- The starter town with a post behind every house, a taller two-headed one at level 2: 68 heads, each
+  within 0.05 m along every axis of the lens the building layer draws; the same heads after a
+  reload, a save and a load, a removal and its undo; a level change gives the tall lamp's two for the
+  low one's; ground raised under a lamp lifts its head; a deserted house and one being built are
+  dark; none is left when the houses are gone. The hours of the city and the save's bytes equal with
+  the key and without.
+- No part with the key: no kind, no row, no catalogue piece; the recorded goldens of the street
+  lamps' grid, map and pool unedited.
+- `metrum-game query SAVE lamps` on streets of the four apartment buildings on both sides, street
+  lamps on: 33 streets by order of the buildings and shift of the sides, 8 of two streets back to
+  back, 10 crossings: the fullest cell 8 to 16 of 16, no head left out in any. The full cell is
+  where a low pair of two neighbouring yards meets the opposite side's and the street's own lamps.
+  Two fuel stations: 7 heads, 8 of 16.
+- The library suite whole: 4,632 passed, 0 failed. `SIM-02`: the 56 day records equal to the ones of the
+  branch it was cut from.
+
+**Open.** The night frame is not timed (`PARCEL-94`'s own open point). The asset editor's preview
+still lights the lens by its window clock. A driveway mast of a factory waits for `PARCEL-94`.
 
 ---
 

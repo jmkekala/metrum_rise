@@ -127,7 +127,7 @@ fn push_building_part_transform_for_pose(
 }
 
 /// Shared placed mesh transform for gameplay batches and service-placement previews.
-pub(super) fn building_part_pose(
+pub(in crate::nodes::sim) fn building_part_pose(
     center_2d: Vector2,
     world_y: f32,
     facing_dir: Vector2,

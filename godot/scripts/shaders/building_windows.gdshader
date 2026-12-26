@@ -108,6 +108,11 @@ void vertex() {
 	// A lot lamp's lens (window_materials.gd `create`'s `lamp_lens`, `PARCEL-94`): the street
 	// lamps' luminance and night factor (street_light.gdshader), the colour the mask's own.
 	window_radiance = vec3(4.0 * smoothstep(4.0, -2.0, scene_window_clock.y));
+#ifndef WINDOW_TIER_BAND
+	// A building's lamp part (building_lods.gd, `PARCEL-101`): dark with its building's windows
+	// while it is built (profile 0, window_lighting.rs), when no head lights the ground.
+	window_radiance *= step(0.5, INSTANCE_CUSTOM.w);
+#endif
 #elif defined(WINDOW_EMISSION)
 	vec4 schedule = window_preview ? window_preview_schedule : INSTANCE_CUSTOM;
 	vec2 clock = window_preview ? window_preview_clock : scene_window_clock;

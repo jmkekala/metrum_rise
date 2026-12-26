@@ -287,7 +287,14 @@ pub(crate) fn placed_part(part: &Value) -> crate::assets::MeshPart {
     placed.pivot_offset = part.get("pivot_offset").filter(|v| v.is_array()).map(triple);
     placed.footprint = part_footprint(part).unwrap_or_default();
     placed.yard = part["yard"].as_bool().unwrap_or(false);
+    placed.lamp = part_lamp(part);
     placed
+}
+
+/// A document mesh part's `lamp` (`PARCEL-101`); `None` without one or for one that does not read,
+/// which the export refuses. O(1).
+pub(crate) fn part_lamp(part: &Value) -> Option<crate::assets::asset::YardLamp> {
+    serde_json::from_value(part.get("lamp")?.clone()).ok()
 }
 
 /// A document mesh part's `footprint` rings (`BUILD-06`), part-local `[x, z]`; empty without the

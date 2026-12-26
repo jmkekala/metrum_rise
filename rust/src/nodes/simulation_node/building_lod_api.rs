@@ -39,6 +39,7 @@ impl SimulationNode {
             );
             item.set("schemes", scheme_bindings(part));
             item.set("window_brightness", part.window_brightness);
+            item.set("lamp", part.lamp);
             parts.push(&item.to_variant());
         }
         let mut result = VarDictionary::new();
