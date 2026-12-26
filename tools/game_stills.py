@@ -442,7 +442,8 @@ def command_shoot(args, machine):
     capture = {"size": size, "packs": job["packs"], "hours": job.get("hours", [10.0]),
                "weather": WEATHER[job.get("weather", "clear")], "grass": job.get("grass", True),
                "fill_parking": job.get("fill_parking", True), "walls": job.get("walls", "textured"),
-               "fov": job.get("fov", 60.0), "parcels": job.get("parcels", False), "env": job.get("env", {})}
+               "fov": job.get("fov", 60.0), "parcels": job.get("parcels", False),
+               "kerbs": job.get("kerbs", True), "env": job.get("env", {})}
     if "far" in job:
         capture["far"] = job["far"]  # the camera's far plane, metres (the script's 3000 without it)
     env = dict(os.environ, **capture["env"])
@@ -480,7 +481,7 @@ def command_shoot(args, machine):
                 # The capture script reads a camera from `eye` and `target`, or else from `h`.
                 shot = {"save": str(save), "out": str(out),
                         "views": [{k: v for k, v in view.items() if k != "h" or "eye" not in view} for view in views]}
-                for key in ("hours", "walls", "grass", "parcels"):
+                for key in ("hours", "walls", "grass", "parcels", "kerbs"):
                     if key in scene:
                         shot[key] = scene[key]
                 shots.append(shot)
@@ -856,6 +857,8 @@ def index_text(folder, record, written, by):
                   f"{duration(record.get('ran_s', 0))} in Godot."]
     if capture.get("parcels"):
         lines.append("The parcel system's paint tint and parcel outlines shown, as the paint tool shows them.")
+    if not capture.get("kerbs", True):
+        lines.append("The kerbs of the lots' paving not drawn.")
     if capture.get("env"):
         lines.append("Environment: " + " ".join(f"{k}={v}" for k, v in sorted(capture["env"].items())) + ".")
     if record.get("notes"):

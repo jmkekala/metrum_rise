@@ -507,6 +507,8 @@ script is written by hand. A job file names the builds, the pack copy, the light
   first corner: the area, the gravel roads offered and the price label, nothing built. `capture.json` records
   the label, whether the click would build, how many roads are offered and how long the offer took
   (`tool.label`, `tool.can_build`, `tool.road_count`, `tool.took_ms`).
+- **The paving without its kerbs** (`RENDER-108`). `"kerbs": false` (the job's, or a scene's own) leaves the
+  kerbs of the lots' paving undrawn, so the edge the ground's shader draws is seen.
 - **Playing on** (`ROAD-149`). A named view's `"play": SECONDS` (at most 600) runs the save on at normal
   speed before the shot, after the views before it, and stops it again: a drawn trailer follows the
   way it was drawn along, which no save holds, so a loaded one stands straight behind its truck.
