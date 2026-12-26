@@ -1479,6 +1479,23 @@ exactly as before.
   keeps the root's key, part `j` after it takes `root_key(key, j)`. `O(m^2)` for the needles,
   one overlay of the ring and `O(q m)` for the labels of its `q` vertices, for a root that
   would fail only.
+  *`PARCEL-102` (2026-12-26): the land a cut is given lies in its block.* Land a placed building
+  takes behind a zoned strip can end on the block's own outline (open land's block goes round
+  it), 40 m beyond the reach. A point on the outline said nothing about the reach, so the land was
+  not joined; the put-back alone then held it whole, with straight edges from the ring to its far
+  corners that passed the outline's corners by up to 36 m, and lots were cut out there. A point on
+  the outline 5 mm (the take-out seam) or more from the reach now joins its land
+  (`reach::beyond_reach`), at the same `O(v (n + m))`. *The guard* (`cut::off_its_land`): where a
+  lot shares any area with a built parcel or taken land of the block (the load's own test), or more
+  than a sliver (mean width over 5 mm) with land outside the block, the land it was cut from gives
+  no parcels (`DefectCause::LotOffItsLand`, logged on the spawn channel): `O(v n)` a lot and a box
+  test for each built parcel, the order of reading the lot's land use; one overlay only for a lot
+  not exactly inside its block. Beside built land a lot may stand outside by the lattice's
+  rounding, at most 0.652 mm in mean width over 720 street directions. *The load's repair* (`book/trim.rs`, `ParcelBook::restore_saved`): a saved built
+  parcel that overlaps earlier ones gives them the shared land where it then keeps its frontage
+  edges whole and its building's saved rectangle, and is one simple polygon; else the load
+  refuses the city as before. It is a check of the content, with no format step, logged on the
+  save channel and the same at every load.
   Blocks without built parcels do not move. The hole
   cut of a closed block with a road in it (round B3) is given no built parcels: the block maker
   cuts before any is known.
@@ -17300,7 +17317,7 @@ blocks of large land.
 | The outlines' keep-empty curb on open land (`render/paint_mask.rs`, `parcels_in_chunk`, `parcels_revision`, `outline_box`; `paint_mask/open_kept.rs`, new) | Every store block of large land with no entry under its key whose box met a keep-empty line: matched, its keep-empty pieces drawn, one line list per block, cut at cell lines | The street sides of the curb near the keep-empty lines round the chunk (`BlockStore::open_pieces_in` on each line's grown box), each side between road ends matched by `match_run` (the line step's own), its keep-empty pieces drawn as the drag's stretch puts them (`run::open_curbs`), one curb list per side (`curb_blocks`, keyed by a hash of the side's edges) drawn by the chunk of each piece's start; the revision hashes those lines; the box holds their points | The lines' index under the chunk; with no keep-empty line near it nothing else. Else per line the cells of its box and the sides found, a match each |
 | Closed blocks kept empty only (`kept_blocks`) | The store's blocks with no entry, closed or of large land | The store's blocks (closed only) | As before |
 | The preview's copy (`paint_mask/rest.rs`, `RestCopy::of`, `RestPlan::cut`) | The store blocks the area meets, closed or of large land; a touched block of large land drew its keep-empty pieces | The closed blocks the area meets, cut as before; the street sides of open land with an edge in the area (`open_pieces_in(area)`), copied by value, and the chunks of their standing keep-empty pieces; a move draws again the keep-empty pieces of the sides its lines' boxes meet, in place of the standing ones; the debug assert covers their chunks | The sides near the area and one match each at the press; a match per touched side a move |
-| `restore_saved`'s check of a built parcel on open land (`book.rs`) | It shares area with a store block of large land | One of its vertices lies strictly on the land side of the curb edge nearest it within the apron's depth (`BlockStore::open_land_at`; where the nearest point is a corner of the curb, the land lies on the outside of its left turn, so a lot behind a road's end or a turning circle loads, `ROAD-149`) | `O(c + E)` a vertex for the cells round it, read only for a parcel under no closed block; at a load only |
+| `restore_saved`'s check of a built parcel on open land (`book.rs`) | It shares area with a store block of large land | One of its vertices lies strictly on the land side of the curb edge nearest it within the apron's depth (`BlockStore::open_land_at`; where the nearest point is a corner of the curb, the land lies on the outside of its left turn, so a lot behind a road's end or a turning circle loads, `ROAD-149`), or a point a sixteenth along one of its sides from either end does (`PARCEL-103`: a lot deeper than the apron has its front corners on the curb and its rear ones out of reach) | `O(c + E)` a point for the cells round it, read only for a parcel under no closed block; at a load only |
 | `after_update`, `after_lines`, `cut_loaded` (`book.rs`), `Land::block`, `Land::blocks_in_chunk` (`book/open.rs`) | The store's blocks filtered to closed | The store's blocks (closed only): the filters are gone | As before |
 | The line step's sides (`book/lines.rs`, `sides_near`) | `open_streets_in`, `open_side`, pieces | `open_pieces_in` (the same, a ring started at a fixed edge, below) | As before |
 | The query's `--all-blocks` (`game_cli/query/parcels.rs`) | Closed store blocks and the open entries with no entry painted | The same rows (the store holds no other block) | As before |

@@ -756,7 +756,8 @@ impl BuildingAllocator {
                     inputs.insets = insets;
                     let (sides, read, unindexed) =
                         resolve_yard(surface, &inputs, YardTest::Smooth, scratch);
-                    let (yard, surfaces) = yard_surfaces(&inputs, sides);
+                    let (yard, mut surfaces) = yard_surfaces(&inputs, sides);
+                    super::gravel::lay_surfaces(&mut surfaces, self.building_sites[idx].on_gravel());
                     (idx, yard, surfaces, [read, unindexed])
                 })
                 .collect()

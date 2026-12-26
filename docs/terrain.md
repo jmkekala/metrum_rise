@@ -4057,8 +4057,8 @@ A seam's key is the bits of `a` then `b`, never a piece, edge or building id: a 
 pieces far from the edit whose vertices stay bit-identical (`ROAD-68-E` round 4). Every kind
 ties in at the slope ratio `k = 0.5` (1:2).
 
-**Material edges.** The sides of each site surface polygon (`SiteSurfaceMaterial`: asphalt or
-concrete), oriented with the surface on the left and keyed like seams (the bits of `a` then `b`,
+**Material edges.** The sides of each site surface polygon (`SiteSurfaceMaterial`: asphalt,
+concrete or gravel), oriented with the surface on the left and keyed like seams (the bits of `a` then `b`,
 unique). The material class at a point is the first surface, in canonical site order and then
 authored order, that contains it (closed: a point on a side is inside), which is the rule the
 deleted `SitePavingPartition` applied. Correction (`TERRAIN-07-C`): canonical site order is the
@@ -4083,7 +4083,8 @@ lattice sample:
 - B: the nearest road seam's index in the tile's seam row when `|sdf| < B`, else `-1`; the row
   lists the named mouth rows after the named road seams, in key order and the wall seams' order.
 - A: `16 × (e + 1) + class`, integer-valued: `class` the material class (0 none, 1 asphalt,
-  2 concrete), `e` the nearest material edge's index in the tile's edge row within `B`, else `-1`.
+  2 concrete, 3 gravel, a placed site's asphalt on a gravel road, `RENDER-107`; three bits), `e`
+  the nearest material edge's index in the tile's edge row within `B`, else `-1`.
   The nearest edge takes the seams' total order (distance, then the larger distance to its line,
   then the smaller key).
 
@@ -4719,10 +4720,17 @@ that does not fall, and bounds the push before the division. Ground whose push w
 range is discarded as before; ground the old guard discarded at `0 < ray_fall < 1e-3` with a push
 inside the range is now kept behind the road.
 
-The material class uses the same pattern with the material edges: away from an edge the nearest
-sample's class; near one, the class of a surrounding sample on the fragment's side of the nearest
-edge. A sample on the edge's line between its ends counts as the surface's (`RENDER-103`). A hidden
-edge inside another surface then has the same class on both sides and draws nothing.
+The material class uses the same pattern with the material edges. Where the four samples hold one
+class, that is the fragment's. Otherwise it is the class of the nearest sample the fragment sees: no
+edge the four samples name lies between the two (they are on different sides of the edge's line, and
+the edge's ends on different sides of the line joining them; `RENDER-108`). Where an edge hides
+every sample, it is the class of the nearest sample on the fragment's side of the nearest edge, the
+whole rule before `RENDER-108`: near a paving's corner such a sample may lie round the corner, which
+drew green triangles on the paving and grey ones on the grass. A sample on the edge's line between
+its ends counts as the surface's (`RENDER-103`). A hidden edge inside another surface then has the
+same class on both sides and draws nothing. Cost: at most four row reads, as before, and 16 side
+tests where the samples differ. What stays wrong lies at corners where no sample names the edge
+between; that needs extra candidate lists for the material edges, as the road seams have.
 
 ### Skirts
 

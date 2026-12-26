@@ -531,6 +531,10 @@ impl AgentSystem {
         }
         self.agents.parking_trip[i].retry_pending = true;
         self.agents.next_replan_time[i] = f32::MAX;
+        // A car on its drive stands in the road until then.
+        if seconds > 0 && self.agents.parking_trip[i].phase == ParkingTripPhase::Drive {
+            self.agents.speed[i] = 0.0;
+        }
         self.parking_retries.push((self.handles.handle(i), seconds));
         // A retry at the next slot only prepares the route's buffer: the leg is planned.
         let outcome = if seconds == 0 {

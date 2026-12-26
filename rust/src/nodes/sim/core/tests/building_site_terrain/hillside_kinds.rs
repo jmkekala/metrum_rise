@@ -20,8 +20,10 @@ pub(super) use crate::nodes::sim::core::street_scene::{place_kind_at, plane};
 use crate::nodes::sim::core::street_scene::{
     frozen_entries, hillside_entries, register_entries, town_entries,
 };
-use crate::simulation::buildings::allocator::resolve_ramps_unruled;
+use crate::assets::{SiteSurfaceEdge, SiteSurfaceMaterial};
+use crate::simulation::buildings::allocator::{BuildingSiteSurfaceClient, edging, resolve_ramps_unruled};
 use crate::simulation::parking::PlaceSource;
+use crate::simulation::terrain::graded::site_tests::assert_classes_match_partition;
 use crate::simulation::terrain::graded::{Level, TileKey, WallFace, bake_tiles};
 use std::collections::HashMap;
 
@@ -305,6 +307,156 @@ fn standing(core: &SimCore, idx: usize) -> String {
             &core.allocator.entrances[idx],
         )
     )
+}
+
+// What the ground shows of building `idx`: its placed surfaces, whether each is laid for the
+// street, its kerbs and flush rows as planned and as published, its bay lines as published and as
+// they would be on any paving (its places), and the class of each ground sample over its yard
+// against the surfaces.
+struct YardLook {
+    surfaces: Vec<BuildingSiteSurfaceClient>,
+    // the surfaces before its resolved yard's: the recipe's or the asset's own
+    own: usize,
+    stones: Vec<SiteSurfaceEdge>,
+    stone_rows: usize,
+    line_rows: usize,
+    places: Vec<[[f32; 2]; 2]>,
+}
+
+fn yard_look(core: &mut SimCore, idx: usize) -> YardLook {
+    for _ in 0..64 {
+        core.build_snapshot();
+        if !core.parking.has_paint_dirty() && !core.lot_edges.has_dirty() {
+            break;
+        }
+    }
+    assert!(core.allocator.wrongly_laid_sites(&core.region_graph).is_empty());
+    let surfaces = core.allocator.building_sites[idx].surfaces.clone();
+    let area = (surfaces.iter().flat_map(|s| &s.vertices_world)).fold(
+        [f32::MAX, f32::MAX, f32::MIN, f32::MIN],
+        |b, p| [b[0].min(p.x), b[1].min(p.y), b[2].max(p.x), b[3].max(p.y)],
+    );
+    if !surfaces.is_empty() {
+        let mut payload = Vec::new();
+        bake_tiles(
+            &core.heightmap,
+            &core.transit_network.roadbed,
+            &core.allocator,
+            &tiles_about(area),
+            Level::Gl0,
+            &mut payload,
+        )
+        .expect("bake");
+        assert_classes_match_partition(&core.heightmap, &payload, Level::Gl0, &surfaces, area);
+    }
+    let id = core.allocator.building_handles.handle(idx).to_bits();
+    let rows = |publication: &crate::simulation::buildings::lot_rows::RowsPublication| {
+        (publication.chunks.values())
+            .flat_map(|chunk| chunk.rows())
+            .collect::<Vec<f32>>()
+    };
+    let stones = rows(&core.lot_edges.publication());
+    let own = surfaces.len() - usize::from(core.allocator.building_sites[idx].yard.surfaces);
+    YardLook {
+        surfaces,
+        own,
+        stones: (core.lot_edge_stretches(id).iter()).map(|s| s.kind).collect(),
+        stone_rows: (stones.chunks(edging::STRIDE))
+            .filter(|row| row[15] == edging::KIND_KERB || row[15] == edging::KIND_FLUSH)
+            .count(),
+        line_rows: rows(&core.parking.paint_publication()).len(),
+        places: core.parking.paint_lines(id, |_| true).0,
+    }
+}
+
+// `on_gravel` is `street` with every asphalt surface as gravel: its own polygons and its places
+// the same, no kerb round the gravel and no line on it. Concrete keeps its row and its lines. The
+// resolved yard after them is gravel too, but may pave other sides: that is read off the ground,
+// which lies lower at a gravel road than at a raised sidewalk.
+fn assert_gravel_yard(street: &YardLook, on_gravel: &YardLook, label: &str) {
+    use SiteSurfaceMaterial::{Asphalt, Concrete, Gravel};
+    let mut laid = street.surfaces.clone();
+    for surface in &mut laid {
+        assert_ne!(surface.material, Gravel, "{label}: gravel on a street");
+        if surface.material == Asphalt {
+            surface.material = Gravel;
+        }
+    }
+    assert_eq!(on_gravel.surfaces[..on_gravel.own], laid[..street.own], "{label}");
+    assert_eq!(on_gravel.own == on_gravel.surfaces.len(), street.own == laid.len(), "{label}");
+    assert!(on_gravel.surfaces.iter().all(|s| s.material != Asphalt), "{label}: asphalt left");
+    assert_eq!(on_gravel.places, street.places, "{label}: the places");
+    assert!(!on_gravel.stones.contains(&SiteSurfaceEdge::Kerb), "{label}: a kerb");
+    if laid.iter().all(|s| s.material != Concrete) {
+        assert_eq!((on_gravel.stone_rows, on_gravel.line_rows), (0, 0), "{label}: stones, lines");
+        assert!(on_gravel.stones.is_empty(), "{label}: {:?}", on_gravel.stones);
+    }
+}
+
+/// `RENDER-107`: beside gravel a building of every kind has its asphalt laid as gravel, with
+/// neither kerb nor painted line there, whether it was placed there or its street turned; the
+/// ground's class words say so. The street paved again, each undo and a load give the yard of the
+/// street it then has, and a yard on a paved street holds no gravel.
+#[test]
+fn every_building_kind_has_a_gravel_yard_on_a_gravel_road() {
+    let ids = register_every_building(&mut test_core());
+    let paved = attributes_of("builtin:road_2l");
+    let turn = |core: &mut SimCore, to: RoadAttributes| {
+        let none = crate::simulation::network::graph::RoadParking::NONE;
+        assert!(core.set_edge_cross_section_internal(0, 1, 1, None, none, to));
+        core.finalize_network_render_products();
+    };
+    let same = |a: &YardLook, b: &YardLook, label: &str| {
+        assert_eq!(a.surfaces, b.surfaces, "{label}");
+        assert_eq!(a.stones, b.stones, "{label}");
+        assert_eq!((a.stone_rows, a.line_rows), (b.stone_rows, b.line_rows), "{label}");
+        assert_eq!(a.places, b.places, "{label}");
+    };
+    // kinds built, and of these with a kerb or row, with lines and with a yard of their own
+    let mut seen = [0; 4];
+    for asset in &ids {
+        let mut core = hillside_road(0.0, 0.0, paved);
+        register_every_building(&mut core);
+        let Ok(idx) = place_kind(&mut core, asset, 1.0) else {
+            continue;
+        };
+        core.finalize_network_render_products();
+        let street = yard_look(&mut core, idx);
+        let yard = core.allocator.building_sites[idx].yard.surfaces > 0;
+        let counts = [true, street.stone_rows > 0, street.line_rows > 0, yard];
+        for (seen, counts) in seen.iter_mut().zip(counts) {
+            *seen += usize::from(counts);
+        }
+        turn(&mut core, gravel());
+        let turned = yard_look(&mut core, idx);
+        assert_gravel_yard(&street, &turned, asset);
+
+        let path = temp_save_path("gravel-yards");
+        (core.save_game_settled_at(path.to_str().unwrap(), None, 0)).unwrap();
+        let mut loaded = hillside_road(0.0, 0.0, paved);
+        register_every_building(&mut loaded);
+        loaded.load_game_internal(path.to_str().unwrap()).unwrap();
+        std::fs::remove_file(path).unwrap();
+        same(&yard_look(&mut loaded, idx), &turned, &format!("{asset}: loaded"));
+
+        turn(&mut core, paved);
+        same(&yard_look(&mut core, idx), &street, &format!("{asset}: paved again"));
+        assert!(core.undo_action_internal());
+        same(&yard_look(&mut core, idx), &turned, &format!("{asset}: undone to gravel"));
+        assert!(core.undo_action_internal());
+        same(&yard_look(&mut core, idx), &street, &format!("{asset}: undone to the street"));
+
+        let mut core = hillside_road(0.0, 0.0, gravel());
+        register_every_building(&mut core);
+        let idx = place_kind(&mut core, asset, 1.0).expect("it stands on gravel too");
+        core.finalize_network_render_products();
+        assert_gravel_yard(&street, &yard_look(&mut core, idx), &format!("{asset}: placed"));
+    }
+    eprintln!("RENDER-107: {seen:?} kinds built, with stones, with lines, with a yard");
+    assert!(seen.iter().all(|&n| n > 0), "{seen:?} of {} kinds", ids.len());
+    for part in ["residential", "commercial", "industrial"] {
+        assert!(ids.iter().any(|id| id.contains(part)), "no {part} among {ids:?}");
+    }
 }
 
 /// `ROAD-148`: a street with a building of every kind turned to gravel and back in place. No lot

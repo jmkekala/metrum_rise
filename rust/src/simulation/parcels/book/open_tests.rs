@@ -254,8 +254,9 @@ fn the_open_book_is_the_same_in_any_line_order_and_after_a_save_and_load() {
         let releases = book.built().release_counts().collect();
         let mut again =
             ParcelBook::from_roads(*book.world(), &core.region_graph, &core.transit_network.roadbed);
+        let next_id = book.built().next_id();
         let left_out =
-            again.restore_saved(book.lines().clone(), built, book.built().next_id(), releases);
+            again.restore_saved(book.lines().clone(), built, next_id, releases, &|_| None);
         assert!(left_out.is_empty());
         again.cut_loaded();
         (again.open_blocks().zoned(), again.contents().free.blocks().clone())
@@ -285,6 +286,36 @@ fn open_free_parcels(core: &mut SimCore) -> Vec<(Vec<Point>, LandUse)> {
         }
     }
     out
+}
+
+/// `PARCEL-103`: a load finds the road of a lot on open land that is deeper than the apron (a
+/// service station's 72 m): its front corners lie on the curb and its rear ones past the apron's
+/// depth, so no corner alone tells. A lot of the same size on the street, or out of every road's
+/// reach, is still left out.
+#[test]
+fn a_lot_deeper_than_the_apron_loads_on_open_land() {
+    let mut core = open_town();
+    assert!(zone(&mut core, LineValue::Land(LandUse::CommercialLow), (-190.0, NORTH_Z), (-20.0, NORTH_Z)));
+    let curb = open_free_parcels(&mut core).iter().flat_map(|(p, _)| p.iter().map(|q| q[1])).min();
+    let curb = curb.expect("a free parcel");
+    let book = &core.parcels;
+    let left_out = |z: i64| {
+        let lot = vec![[-180_000, z], [-115_000, z], [-115_000, z + 72_000], [-180_000, z + 72_000]];
+        assert!(lot.iter().all(|&q| book.store().open_land_at(q, APRON_DEPTH_MM) != Some(true)), "{z}");
+        let built = vec![SavedBuilt {
+            id: 0,
+            record: BuiltRecord {
+                polygon: lot,
+                land_use: LandUse::CommercialLow,
+                build_generation: 0,
+            },
+            site: None,
+        }];
+        ParcelBook::from_roads(*book.world(), &core.region_graph, &core.transit_network.roadbed)
+            .restore_saved(book.lines().clone(), built, 1, Default::default(), &|_| None)
+    };
+    assert_eq!(left_out(curb), []);
+    assert_eq!(left_out(curb + APRON_DEPTH_MM + 60_000), [(0, BuiltLeftOut::NoBlock)]);
 }
 
 /// Round PF2, rule PF1-a (`docs/parcels.md` section 20.32, "As built: round PF2"): the edit of

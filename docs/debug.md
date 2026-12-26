@@ -619,6 +619,11 @@ thread's stack. `METRUM_HANG_ABORT=0` explicitly keeps that launch dump-only. He
 tests, benchmarks, profilers and replay automation never receive the abort default; a packaged
 game or a debugger launch outside `run.sh` also keeps its own environment policy.
 
+A load is no hang (`TOOLS-76`): the packs, a save or a world definition load on Godot's main thread
+with the simulation core locked, so the simulation thread makes no progress meanwhile. `LoadPause`
+holds the watchdog off for that time, and the ten seconds count from the load's end. A load that
+never ends is therefore not reported.
+
 An `add_road` command record carries its point count, start and end XYZ, lane counts, snapping
 mode and a 16-digit `points_hash`. The hash is allocation-free FNV-1a over the point count and
 the exact little-endian `f32` bits of every XYZ component. It distinguishes strokes with equal

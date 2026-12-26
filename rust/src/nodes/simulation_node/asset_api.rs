@@ -42,6 +42,7 @@ impl SimulationNode {
         enabled.sort();
         // Stamped before the read, so a file written meanwhile shows at the next call.
         let stamp = PackStamp::of(std::path::Path::new(&dir_path.to_string()));
+        let _pause = crate::debug::LoadPause::start();
         let mut core = self.lock_core();
         let revision = core.allocator.registry.revision();
         let unchanged = self.loaded_packs.as_ref().is_some_and(|last| {

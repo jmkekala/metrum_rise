@@ -5,7 +5,9 @@
 //! Band kinds map to layers as the legacy top-surface renderer did: carriageway to the road
 //! layer with road-space UVs, curb or shoulder to the curb layer, every other band to the
 //! sidewalk layer (the band kind marks footpath asphalt), and curb faces to the
-//! raised-step layer. Node pieces use world UVs throughout, and their carriageway keeps
+//! raised-step layer. The sidewalk layer's paving lies in world space and its UVs carry the metres
+//! in from the outer edge (`outer_edge.rs`), but on a footpath's stretches the road's own. Node
+//! pieces' other layers use world UVs, and their carriageway keeps
 //! `road_color`'s zero alpha: junction asphalt has no road space. The triangles are the pieces'
 //! own, so queries answer from what renders. A kerbed grass median's top goes to the median
 //! grass layer (`ROAD-80`), a paved one's to the sidewalk layer. Grounded pieces' skirts
@@ -27,6 +29,7 @@ use super::super::{
 };
 use super::coverage::CompiledSurfaceCoverage;
 use super::geometry::{emit_abutment_faces, emit_chain_strips, emit_lining, triangle_is_too_small};
+use super::outer_edge::{NO_EDGE, OuterLinks, has_bank, span_edges};
 use crate::simulation::network::graph::{Edge, MedianStyle, RegionGraph, RoadMedian};
 use crate::simulation::network::roadbed::{
     BandKind, CURB_BAND_WIDTH_M, PieceMesh, RoadbedSystem, StripKind,
@@ -59,13 +62,18 @@ fn is_grass(median: RoadMedian) -> bool {
 }
 
 #[derive(Clone, Copy)]
-enum Uvs {
+enum Uvs<'a> {
     // World XZ metres.
     World,
     // Station along the edge and the signed lateral offset from `centre_m`. The road shader
     // draws a carriageway centred on lateral 0, so a carriageway passes its own centre: a pocket
     // edge's lies `Edge::kerb_shift_m` off the centreline (`ROAD-95`), every other road's on it.
     RoadSpace { centre_m: f32 },
+    // Metres in from the outer edge, on the sidewalk layer (`outer_edge.rs`): from a span's two
+    // edges, by their laterals; from a node piece's outer chains; or none near.
+    SpanInset([f32; 2]),
+    NodeInset(&'a OuterLinks),
+    NoEdge,
 }
 
 pub(in crate::simulation::network::render::road) fn emit_piece_surfaces(
@@ -97,17 +105,20 @@ pub(in crate::simulation::network::render::road) fn emit_piece_surfaces(
         );
         emit_curb_faces(mesh, piece);
         for kind in NON_ROAD_KINDS {
-            let (uvs, color) = if kind == BandKind::Footpath {
-                (Uvs::RoadSpace { centre_m: 0.0 }, footpath_color(Some(edge)))
-            } else {
-                (Uvs::World, sidewalk_color())
+            let (uvs, color) = match kind {
+                BandKind::Footpath => (
+                    Uvs::RoadSpace { centre_m: 0.0 },
+                    footpath_color(Some(edge), has_bank(piece)),
+                ),
+                BandKind::Sidewalk => (Uvs::SpanInset(span_edges(piece)), sidewalk_color()),
+                _ => (Uvs::NoEdge, sidewalk_color()),
             };
             // A kerbed grass median's top draws on the grass layer (`ROAD-80`); paving stays
             // with the sidewalk.
-            let layer = if kind == BandKind::Median && edge.median.is_some_and(is_grass) {
-                MeshLayer::MedianGrass
+            let (layer, uvs) = if kind == BandKind::Median && edge.median.is_some_and(is_grass) {
+                (MeshLayer::MedianGrass, Uvs::World)
             } else {
-                MeshLayer::Sidewalk
+                (MeshLayer::Sidewalk, uvs)
             };
             emit_band(mesh, piece, kind, layer, uvs, color);
         }
@@ -140,12 +151,13 @@ pub(in crate::simulation::network::render::road) fn emit_piece_surfaces(
                 piece,
                 BandKind::Footpath,
                 MeshLayer::Sidewalk,
-                Uvs::World,
-                footpath_color(None),
+                Uvs::NodeInset(&OuterLinks::of(piece)),
+                footpath_color(None, true),
             );
             emit_skirts(mesh, piece);
             continue;
         }
+        let outer = OuterLinks::of(piece);
         emit_band(
             mesh,
             piece,
@@ -166,17 +178,19 @@ pub(in crate::simulation::network::render::road) fn emit_piece_surfaces(
                         .get_edge(edge)
                         .is_some_and(|edge| !edge.deleted && edge.median.is_some_and(is_grass))
                 });
-            let layer = if grass {
-                MeshLayer::MedianGrass
-            } else {
-                MeshLayer::Sidewalk
+            let (layer, uvs) = match kind {
+                _ if grass => (MeshLayer::MedianGrass, Uvs::World),
+                BandKind::Sidewalk | BandKind::Footpath => {
+                    (MeshLayer::Sidewalk, Uvs::NodeInset(&outer))
+                }
+                _ => (MeshLayer::Sidewalk, Uvs::NoEdge),
             };
             let color = if kind == BandKind::Footpath {
-                footpath_color(None)
+                footpath_color(None, true)
             } else {
                 sidewalk_color()
             };
-            emit_band(mesh, piece, kind, layer, Uvs::World, color);
+            emit_band(mesh, piece, kind, layer, uvs, color);
         }
         emit_band(
             mesh,
@@ -283,7 +297,7 @@ fn emit_band(
     piece: &PieceMesh,
     kind: BandKind,
     layer: MeshLayer,
-    uvs: Uvs,
+    uvs: Uvs<'_>,
     color: Color,
 ) {
     for triangle in piece.band_triangles(kind) {
@@ -294,6 +308,14 @@ fn emit_band(
                 let [s_m, lateral_m] = piece.road_space()[vertex as usize];
                 Vector2::new(s_m, lateral_m - centre_m)
             }),
+            Uvs::SpanInset([low_m, high_m]) => triangle.map(|vertex| {
+                let lateral_m = piece.road_space()[vertex as usize][1];
+                Vector2::new(lateral_m - low_m, high_m - lateral_m)
+            }),
+            Uvs::NodeInset(outer) => {
+                outer.insets(piece.positions(), *triangle, kind == BandKind::Footpath)
+            }
+            Uvs::NoEdge => [NO_EDGE; 3],
         };
         push_triangle(mesh, layer, vertices, uvs, color);
     }

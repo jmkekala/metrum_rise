@@ -12754,6 +12754,30 @@ and the Roads menu's button) and G4 (the outer edge as chosen, and the lots' mou
   on the CPU. Beside a paved road a site has no such row. Like the edges the strips draw to
   300 m; the placement preview does not show them. A chunk whose lots had no edge row at all
   takes the layer's one batch when a mouth is its first.
+- **Yards** (`RENDER-107`, `allocator/site/gravel.rs`). A building placed on a gravel road
+  (`Edge::lies_level`) has every asphalt surface of its placed site as gravel: drive, yard,
+  parking, loading area, a log landing's pull-over, and a generated plot's walks, whose paving is
+  asphalt too. Authored concrete stays concrete. Heights, pads, routes, places and prices read none
+  of it.
+  - **Derived, never saved**: `SiteSurfaceMaterial::Gravel` stands only in the allocator's placed
+    surfaces; no manifest can name it. The site publication lays each changed site for its street, a
+    road's publication the sites within the ramps' reach of its changed pieces, a load every site. So
+    turning the street either way, its undo and a load give the yards of the street as it stands.
+    A turned site is a ground change without a height, as a resolved yard is: its own tiles, edges
+    and bay lines are made again. `O(surfaces of the sites beside the changed pieces)`; nothing by
+    the tick or frame.
+  - **No kerb, no line.** A gravel surface plans no stone edge, whatever its asset asks for, and a
+    place or dock whose centre lies on gravel has no painted line. The mouths are as above.
+  - **Drawing.** The ground's class word 3 ([texels](terrain.md)); the graded terrain shader makes
+    the call the road shader makes at an all-gravel junction (`fr_surface_painted`, in world space,
+    full gravel, no wheel track) with the road materials' sheen, so road, mouth and yard meet
+    without a seam. One more texture is bound, the road's aggregate. A gravel fragment reads two
+    samples of it in place of the paving's five; a pixel quad on the edge of a surface tests once
+    whether it touches gravel; other fragments gain three comparisons. The edge towards the grass is a
+    clean line (`RENDER-106`'s second half). The placement preview still shows asphalt, and so does
+    the Compatibility renderer, which has no texture sampler left for the aggregate.
+  - **Tests:** `hillside_kinds.rs` (every building kind: classes in the baked ground, stones, lines
+    and places on a street, turned to gravel, loaded, paved again, undone and placed on gravel).
 - **Walkers' height.** `Lane::walk_level` holds the walkway's level, set when the lane is built, in
   the record's padding (112 bytes, as before); drawing a walker reads only its lane. A gravel
   lane that ends under a raised corner has a point 1 cm on each side of the corner's face
@@ -20420,8 +20444,42 @@ A paved walkway (surface kind 0) draws with the roadside sidewalk's paving
 meet without a change of colour. The unpaved kinds draw as Finnish light-traffic paths
 (`godot/scripts/shaders/path_surface_finnish.gdshaderinc`) in road space.
 
-- Footpath span quads carry road-space UVs and COLOR = (half-width in decimetres, 255
-  footpath marker, surface kind 0 for paved, 128 + 127 × age).
+- **The grass edge** (`RENDER-106`, first half). Grass creeps raggedly over the outermost
+  `FR_PATH_THIN_M`, 0.25 m, of a walkway on both sides and `FR_SIDEWALK_THIN_M`, 0.20 m, of a
+  street's sidewalk on the side away from the carriageway, by the code that thins a gravel road
+  (`fr_edge_grass`, `fr_edge_turf` in `road_surface_finnish.gdshaderinc`; both widths stand there). The
+  outline, the walking room, heights and the terrain's cut are as before. No texture read is added;
+  a fragment farther in than the last fleck costs one comparison.
+  - **The metres to the edge** (`standard_surface/outer_edge.rs`): the sidewalk layer's paving is
+    laid by world position and never read its UVs, so they now carry the distances to the two
+    stretches of the outer edge nearest the triangle, and the shader takes the smaller; no vertex
+    byte and no triangle is added. A walkway's stretch has them in its road coordinates. `O(1)` a
+    triangle and one list of a node piece's vertices, at the edit that builds the piece.
+  - **Clean lines.** The edge is read from the piece's outer chains, which stop at a mouth and
+    where a walkway's ribbon joins, so kerbs, medians, crossings and joints have none; bridge decks,
+    tunnels and a tunnel's walled approach have none at all.
+  - **Lots** keep their mouths by the gravel road's strips
+    ([`ROAD-148`](#gravel-roads-road-148), `MouthKind` in `edging/mouths.rs`): a strip of the paving
+    itself, 0.25 m deep on a sidewalk and 0.5 m on a walkway, wherever the lot's paving or a wall lies
+    just outside the edge, with thinning ends. Same store, batch, marks and bound; no road mesh is
+    built again. Every lot that reaches a street with its drive or walk has some now. The
+    placement preview does not show them.
+  - **Landing record** (2026-12-26, with `RENDER-107`, `RENDER-108` first part, `PARK-59`,
+    `PARCEL-102`, `PARCEL-103`). Level F, unprofiled release builds, the same boot, the frozen
+    Kuopio city of 30,000 residents; the control is the landing of forestry (`ECON-82`). Every
+    measure is level with it: 32x mean 3.951 ms (control 3.923), p99.9 11.01 ms (11.47), worst
+    unpreempted frame 12.02 and 12.84 ms (12.05 and 12.22; limit 8, still missed, `PERF-48`); 1x mean
+    0.991 ms (0.993), worst unpreempted frame 7.07 and 7.27 ms (6.90 and 7.12; limit 8, met). All 56
+    recorded `SIM-02` days are the same. The rendered camera moves on the shipped Kuopio world (31
+    phases, C B B C): GPU time level or better in every phase; frame time 22 level, 3 better and 6
+    worse by their same-binary spread, the largest median a night turn at 4.9 and 7.3 ms (4.4 and
+    5.0). The second branch run was slower at night than the first, and two of its night pans each
+    held one frame of 33 to 34 ms, which neither the first run nor the control has. The full gate
+    passed with only the stale tree impostor test left out (`VEG-43`). Left out by agreement: K22's
+    acceptance and the economy contract. Not timed: a rendered city full of gravel yards.
+- Footpath span quads carry road-space UVs and COLOR = (half-width in steps of 5 cm, 255
+  footpath marker, surface kind 0 for paved with the high bit where no bank lies beside it,
+  128 + 127 × age).
 - Footpath bands in node pieces carry the same marker with zero half-width and age.
   This selects world space through bends, end caps and the ribbons that reach sidewalks.
   Roadside sidewalk bands use the shared paving material.

@@ -41,11 +41,15 @@
 ## the shot, whether or not the game draws them: `{"asset": "PACK:ID", "at": [X, Z], "turn": DEGREES
 ## (0 the nose at -Z, 90 at -X), "empty": hides the load, "paint": palette index}`. They are drawn as
 ## parked cars are, each tier in its own distance band.
+##
+## `kerbs` false (job or shot, `RENDER-108`) leaves the kerbs of the lots' paving undrawn, so a still
+## shows the edge of the paving as the ground's shader draws it.
 extends SceneTree
 
 const HudIcons = preload("res://scripts/ui/hud_icons.gd")
 const EconomyOverview = preload("res://scripts/ui/economy_overview.gd")
 const VehicleResources = preload("res://scripts/renderers/vehicle_resources.gd")
+const WorldMaterials = preload("res://scripts/renderers/world_materials.gd")
 # The lamp byte's bit that hides a model's load (`vehicle_body.gdshader`).
 const LOAD_HIDDEN := 128.0
 
@@ -62,6 +66,8 @@ var _ui: CanvasLayer
 var _tool: Node3D
 # The Economy Overview while a view shows it.
 var _economy: Window
+# The lot edges' own material while a shot hides them (`kerbs`).
+var _kerb_stone: Material
 # The view's stood vehicles.
 var _stood: Array[Node3D] = []
 
@@ -101,6 +107,7 @@ func _shoot(shot: Dictionary) -> void:
 	var with_grass := bool(shot.get("grass", _job.get("grass", true)))
 	grass.visible = with_grass
 	grass.set_process(with_grass)
+	_show_kerbs(bool(shot.get("kerbs", _job.get("kerbs", true))))
 	_show_parcels(bool(shot.get("parcels", _job.get("parcels", false))))
 	for hour in hours:
 		_scene.get_node("SceneLighting").pin_hour_of_day(float(hour))
@@ -266,6 +273,17 @@ func _settle() -> bool:
 	for frame in int(_job.get("settle_frames", 60)):
 		await process_frame
 	return stable >= 3
+
+# The lot edges' one mesh (every chunk's batch draws it) with its stone, or with a material that
+# draws nothing.
+func _show_kerbs(on: bool) -> void:
+	var mesh := WorldMaterials.lot_edge_mesh()
+	if _kerb_stone == null:
+		_kerb_stone = mesh.surface_get_material(0)
+	var hidden := ShaderMaterial.new()
+	hidden.shader = Shader.new()
+	hidden.shader.code = "shader_type spatial;\nvoid fragment() {\n\tdiscard;\n}\n"
+	mesh.surface_set_material(0, _kerb_stone if on else hidden)
 
 # The parcels' drawing shown or hidden, as the zoning tool's `_show_land_paint` shows it (the tool
 # itself stays off: no cursor, no gesture).

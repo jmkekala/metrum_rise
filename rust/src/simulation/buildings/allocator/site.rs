@@ -7,6 +7,7 @@ mod derive;
 pub(crate) mod edging;
 mod geometry;
 mod grading;
+mod gravel;
 mod model;
 mod neighbours;
 pub(crate) mod paving;

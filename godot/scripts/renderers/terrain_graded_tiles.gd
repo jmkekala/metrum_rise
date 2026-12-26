@@ -258,12 +258,14 @@ func _attach_cells(uniforms: PackedStringArray) -> void:
 	for id: int in page_store.by_id:
 		_page_textures(id)
 
-# The patch material's parameters a set's materials take: all but the graded and cell ones. A set
+# The patch material's parameters a set's materials take: all the graded shader declares but the
+# graded and cell ones. Not the patch shader's list: a uniform only the graded variant declares (the
+# gravel yards' texture, `RENDER-107`) is not in it. A set
 # syncs them in steps under the install budget, so their number moves the frames that publish cells:
 # a trace records them, and a replay takes the recorded list whatever the shader declares today.
 func _patch_uniforms() -> PackedStringArray:
 	var uniforms := PackedStringArray()
-	for uniform: Dictionary in PATCH_SHADER.get_shader_uniform_list():
+	for uniform: Dictionary in GRADED_SHADER.get_shader_uniform_list():
 		var name := String(uniform["name"])
 		if not name.begins_with("graded_") and not name.begins_with("cell_"):
 			uniforms.append(name)

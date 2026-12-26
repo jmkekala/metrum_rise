@@ -179,6 +179,7 @@ pub(super) fn site_json(site: &PlotSite) -> Value {
             let material = match s.material {
                 SiteSurfaceMaterial::Asphalt => "asphalt",
                 SiteSurfaceMaterial::Concrete => "concrete",
+                SiteSurfaceMaterial::Gravel => "gravel",
             };
             json!({"material": material, "name": s.name, "vertices": s.vertices,
                 "setback": s.setback})
