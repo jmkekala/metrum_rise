@@ -33,6 +33,8 @@ var _over_m := 0.0
 
 func _init() -> void:
 	visible = false
+	set_process(false)
+	visibility_changed.connect(func() -> void: set_process(is_visible_in_tree()))
 	_ring = _part(BoxMesh.new(), LandingRing)
 	var tube := CylinderMesh.new()
 	tube.top_radius = 1.0

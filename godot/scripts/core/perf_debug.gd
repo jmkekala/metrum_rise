@@ -15,6 +15,15 @@ class_name PerfDebug
 const LOG_INTERVAL_S := 0.5
 const FRAME_SPIKE_THRESHOLD_MS := 16.0
 
+## A frame longer than this is a freeze to the player.
+const SLOW_FRAME_US := 80000
+
+## Tells what the player is at, for the slow frame lines; asked only when a frame was slow.
+static var place := Callable()
+static var _step: StringName
+static var _boundary_us := 0
+# METRUM_SLOW_FRAMES=1: slow frames go to Godot's log file, with or without the perf channel.
+static var _to_file := false
 static var _current_frame: int = -1
 static var _current_frame_total_ms: float = 0.0
 static var _last_log_us: int = 0
@@ -53,12 +62,50 @@ static func take_frame() -> Dictionary:
 	_captured = {}
 	return frame
 
+## Writes every slow frame to the game's log file when METRUM_SLOW_FRAMES=1 asks for it.
+static func watch_slow_frames() -> void:
+	_to_file = OS.get_environment("METRUM_SLOW_FRAMES") not in ["", "0"]
+	if _to_file:
+		_watch()
+
+
+## Names the last main-thread operation since the previous process_frame, including input.
+static func step(name: StringName) -> void:
+	if _boundary_us != 0:
+		_step = name
+
+
+static func _watch() -> void:
+	if _boundary_us == 0:
+		_boundary_us = Time.get_ticks_usec()
+		(Engine.get_main_loop() as SceneTree).process_frame.connect(_frame_boundary)
+
+
+static func _frame_boundary() -> void:
+	if not _to_file and not is_enabled():
+		(Engine.get_main_loop() as SceneTree).process_frame.disconnect(_frame_boundary)
+		_boundary_us = 0
+	else:
+		var now := Time.get_ticks_usec()
+		var elapsed := now - _boundary_us
+		if elapsed > SLOW_FRAME_US:
+			var line := "frame %.1f ms %s last=%s" % [elapsed / 1000.0,
+				place.call() if place.is_valid() else "city", _step if _step else &"-"]
+			MetrumDebug.log("perf", line)
+			# A debug channel reaches the terminal only; print is what Godot keeps in its log file.
+			if _to_file:
+				print("[SLOW] %s %s" % [Time.get_time_string_from_system(), line])
+		_boundary_us = now
+	_step = &""
+
+
 static func record(renderer_name: String, elapsed_ms: float, details: Dictionary = {}) -> void:
 	if not is_enabled():
 		return
 	if _capturing:
 		_capture(renderer_name, maxf(0.0, elapsed_ms), details)
 	var now_us := Time.get_ticks_usec()
+	_watch()
 	if _last_log_us == 0:
 		_last_log_us = now_us
 	_advance_frame(Engine.get_process_frames())

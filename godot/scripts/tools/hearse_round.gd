@@ -56,11 +56,19 @@ var job := {}
 ## How far the tailgate is open.
 var gate := 0.0
 ## Whether the player has the hearse: the city's own leave a body to them.
-var drives := false
+var drives := false:
+	set(value):
+		drives = value
+		if drives != _told_drives:
+			set_process(true)
 
 var _told_drives := false
 # What the simulation is still to hear of the body the player had.
-var _owed := &""
+var _owed := &"":
+	set(value):
+		_owed = value
+		if _owed != &"":
+			set_process(true)
 var _crew: BearerCrew
 var _gone: Array[BearerCrew] = []
 var _frame := Transform3D.IDENTITY
@@ -73,6 +81,7 @@ var _stood_s := 0.0
 
 
 func _init(simulation: Node) -> void:
+	set_process(false)
 	simulation_node = simulation
 
 
@@ -120,6 +129,8 @@ func _process(_delta: float) -> void:
 		_owed = &""
 	if _owed == &"" and drives != _told_drives and simulation_node.set_player_drives_hearse(drives):
 		_told_drives = drives
+	if _owed == &"" and drives == _told_drives:
+		set_process(false)
 
 
 ## The dead who wait near `from`, at most so many: `{has_cemetery, dead}`, or `false` when it cannot be

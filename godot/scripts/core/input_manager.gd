@@ -204,6 +204,9 @@ func _ready():
 		drive_mode.simulation_node = simulation_node
 		drive_mode.input_manager = self
 		add_child(drive_mode)
+		PerfDebug.watch_slow_frames()
+		world_ready.connect(drive_mode.prepare)
+		drive_mode.prepare()
 		burial_notice.is_driving = drive_mode.is_driving
 		schooling_notice.is_driving = drive_mode.is_driving
 		standing_helicopter = StandingHelicopter.new()

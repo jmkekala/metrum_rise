@@ -429,6 +429,9 @@ var _hedge_time := 0.0
 
 
 func _ready() -> void:
+	_steps = [_catalogue, _build_marks, _build_sounds, _build_taxi,
+		_build_foot, _build_air, _build_garbage, _build_lights, _build_controls, _fill_menu]
+	PerfDebug.place = func() -> String: return "city" if state == State.OFF else By.find_key(by).to_lower()
 	add_child(_splash)
 	process_priority = PROCESS_PRIORITY
 	Input.add_joy_mapping(PS3_PC_PAD, true)
@@ -439,6 +442,9 @@ func _ready() -> void:
 
 
 func _exit_tree() -> void:
+	# A script's statics outlive the scene.
+	PerfDebug.place = Callable()
+	_resources.drain_loads()
 	if state == State.DRIVING:
 		_dirt.keep()
 
@@ -461,8 +467,9 @@ func is_inside() -> bool:
 func begin(what := By.CAR) -> void:
 	if state == State.OFF:
 		by = what
-		# Now, so the click does not wait for it.
 		_build()
+		_near_pending = true
+		_schedule()
 		state = State.PLACING
 		set_process_input(true)
 		Input.set_default_cursor_shape(Input.CURSOR_CROSS)
@@ -473,6 +480,9 @@ func begin(what := By.CAR) -> void:
 
 ## Another city is loaded, with streets of its own.
 func forget_city() -> void:
+	_obstacles.discard_cuts()
+	if _wash != null:
+		_wash.forget_city()
 	if _sweeper != null:
 		_sweeper.clear()
 		_bins.clear()
@@ -686,6 +696,14 @@ func _menu_input(event: InputEvent) -> bool:
 func _open_menu(cars: bool) -> void:
 	if not cars and by == By.FOOT:
 		return
+	if cars:
+		PerfDebug.step(&"drive.menu_open")
+		_cars.clear()
+		for i in range(_resources.looks.size() - 1, -1, -1):
+			if CarMenu.offered(_resources.looks[i]) and not _resources.prepared(i):
+				_cars.append(i)
+		if not _cars.is_empty():
+			_schedule()
 	_menu.visible = cars
 	if _taxi.phone_open() == cars:
 		_taxi.toggle_phone()
@@ -837,6 +855,7 @@ func _work_again() -> void:
 
 # Takes the camera and the screen from the city; false without a camera.
 func _enter(at: Vector3) -> bool:
+	PerfDebug.step(&"drive.enter")
 	var camera := _camera()
 	if camera == null:
 		return false
@@ -856,6 +875,8 @@ func _enter(at: Vector3) -> bool:
 	_car_waits = false
 	_heli_waits = false
 	_leave_standing()
+	_near_pending = false
+	PerfDebug.step(&"drive.obstacles")
 	_obstacles.begin(simulation_node, get_tree(), Vector2(at.x, at.z))
 	state = State.DRIVING
 	_pad_mark.visible = false
@@ -880,7 +901,7 @@ func _enter(at: Vector3) -> bool:
 
 # Puts the car at `at` with its engine running.
 func _set_car(at: Vector3, yaw: float) -> void:
-	# Built here, not on entering: it takes half a second, which a flight or a walk need not wait.
+	PerfDebug.step(&"drive.place")
 	_show_car(_look, _paint)
 	_car_waits = false
 	_leave_standing()
@@ -2243,7 +2264,7 @@ func _camera() -> CameraNode:
 	return get_viewport().get_camera_3d() as CameraNode
 
 
-# The car, its headlight and the speed readout: the traffic's own model and materials, one car.
+# Street upkeep is also used before the first drive.
 func _make_sweeper() -> void:
 	if _sweeper == null:
 		_sweeper = StreetSweeper.new(simulation_node)
@@ -2254,80 +2275,201 @@ func _make_sweeper() -> void:
 		add_child(_city_garbage)
 
 
+# Check between indivisible main-thread operations. The car queue runs in menu order.
+const PREPARE_US := 2500
+var _steps: Array[Callable] = []
+var _near_pending := false
+var _loops: Array[String] = []
+var _cars: Array[int] = []
+var _menu_revision := -1
+
+
+# The handover schedules work for the following frames. No idle polling.
+func prepare() -> void:
+	if not _steps.has(_catalogue):
+		_steps.push_front(_catalogue)
+	if not _steps.has(_fill_menu):
+		_steps.append(_fill_menu)
+	_near_pending = true
+	_schedule()
+
+
+func _schedule() -> void:
+	if not get_tree().process_frame.is_connected(_prepare_frame):
+		get_tree().process_frame.connect(_prepare_frame, CONNECT_ONE_SHOT)
+
+
+func _prepare_frame() -> void:
+	if not input_manager.is_world_ready():
+		return
+	var until := Time.get_ticks_usec() + PREPARE_US
+	if _near_pending and state != State.DRIVING and _camera() != null:
+		_near_pending = false
+		var view := _camera().get_view_state()
+		_obstacles.prepare_near(simulation_node, get_tree(), Vector2(view[0], view[2]))
+	while not _steps.is_empty():
+		if _steps.front() == _build_sounds:
+			PerfDebug.step(&"drive.loops")
+			if not DriveSounds.prepare_loops(get_node_or_null("/root/Sound"), until, _loops):
+				_schedule()
+				return
+		_steps.pop_front().call()
+		if Time.get_ticks_usec() >= until:
+			_schedule()
+			return
+	while not _cars.is_empty():
+		var index := _cars[-1]
+		_resources.request_car(index)
+		if not _resources.finish_car(index):
+			break
+		_cars.pop_back()
+		if Time.get_ticks_usec() >= until:
+			break
+	var more := false
+	if state != State.DRIVING and _obstacles.has_pending_cuts():
+		PerfDebug.step(&"drive.outlines")
+		more = not _obstacles.prepare_cuts(simulation_node, until)
+	if more or not _cars.is_empty():
+		_schedule()
+
+
+# Early entry drains exactly the same builders. Only a car placement waits for its mesh.
 func _build() -> void:
-	if _car == null:
-		_car = MultiMeshInstance3D.new()
-		_car.name = "DrivenCar"
-		add_child(_car)
-		_marks = TyreMarks.new()
-		add_child(_marks)
-		_grooves = TyreMarks.new(TyreMarks.SAND, 4, 8192, 120.0)
-		add_child(_grooves)
-		_splash.water.simulation = simulation_node
-		_sounds = DriveSounds.new()
-		_waiting = ImpatientDrivers.new(simulation_node)
-		add_child(_waiting)
-		add_child(_sounds)
-		_taxi = DriveTaxi.new()
-		_taxi.simulation_node = simulation_node
-		add_child(_taxi)
-		_gears.shifted.connect(_sounds.shifted)
-		_crossings.kerb.connect(_sounds.kerb)
-		_crossings.paint.connect(_sounds.paint)
-		_splash.splashed.connect(func(_at: Vector3, _side: Vector3, strength: float) -> void:
-			_sounds.splash(strength, _rides))
-		_wash = CarWash.new(_obstacles)
-		add_child(_wash)
-		_foot = OnFoot.new(simulation_node, _obstacles)
-		_foot.visible = false
-		add_child(_foot)
-		_scooter = Scooter.new(simulation_node, _obstacles)
-		_scooter.kerb.connect(_sounds.scooter_kerb)
-		_scooter.fell.connect(_sounds.scooter_fall)
-		_scooter.fell_sign.connect(_sounds.sign_hit)
-		add_child(_scooter)
-		_air = Flying.new(simulation_node, _obstacles)
-		_air.visible = false
-		_air.body.bumped.connect(_shake)
-		_air.body.bumped.connect(_sounds.hit)
-		_air.body.tree_cut.connect(_shake)
-		_air.body.tree_cut.connect(_sounds.cut_tree)
-		add_child(_air)
-		_make_sweeper()
-		_taxi.take_garbage(_bins)
-		_taxi.is_swept = func(at: Vector2) -> bool: return _sweeper.dirt_at(at) <= 0.0
-		_pad_mark = SkyMark.new()
-		add_child(_pad_mark)
-		_light = VehicleHeadlights.make_lamp(true)
-		_car.add_child(_light)
-		for i in 2:
-			var tail := SpotLight3D.new()
-			tail.shadow_enabled = false
-			tail.light_volumetric_fog_energy = 0.0
-			tail.light_color = TAIL_COLOR
-			tail.light_specular = 0.4
-			tail.spot_range = TAIL_RANGE_M
-			tail.spot_attenuation = TAIL_DECAY
-			tail.spot_angle = TAIL_ANGLE_DEG
-			tail.spot_angle_attenuation = TAIL_ANGLE_ATTENUATION
-			tail.rotation = Vector3(-deg_to_rad(TAIL_DIP_DEG), PI, 0.0)
-			_car.add_child(tail)
-			_tails.append(tail)
-			var beacon := OmniLight3D.new()
-			beacon.shadow_enabled = false
-			beacon.light_volumetric_fog_energy = 0.0
-			beacon.light_color = BEACON_COLOR
-			beacon.light_specular = 0.4
-			beacon.omni_range = BEACON_RANGE_M
-			beacon.omni_attenuation = TAIL_DECAY
-			_car.add_child(beacon)
-			_beacons.append(beacon)
-		_build_hud()
+	_catalogue()
+	_steps.erase(_catalogue)
+	_steps.erase(_fill_menu)
+	while not _steps.is_empty():
+		_steps.pop_front().call()
+	_loops.clear()
+	_fill_menu()
+
+
+func _build_marks() -> void:
+	PerfDebug.step(&"drive.marks")
+	_car = MultiMeshInstance3D.new()
+	_car.name = "DrivenCar"
+	_car.visible = false
+	add_child(_car)
+	_marks = TyreMarks.new()
+	add_child(_marks)
+	_grooves = TyreMarks.new(TyreMarks.SAND, 4, 8192, 120.0)
+	add_child(_grooves)
+	_splash.water.simulation = simulation_node
+
+
+func _build_sounds() -> void:
+	PerfDebug.step(&"drive.sounds")
+	_sounds = DriveSounds.new()
+	_waiting = ImpatientDrivers.new(simulation_node)
+	add_child(_waiting)
+	add_child(_sounds)
+
+
+func _build_taxi() -> void:
+	PerfDebug.step(&"drive.taxi")
+	_taxi = DriveTaxi.new()
+	_taxi.simulation_node = simulation_node
+	add_child(_taxi)
+	_gears.shifted.connect(_sounds.shifted)
+	_crossings.kerb.connect(_sounds.kerb)
+	_crossings.paint.connect(_sounds.paint)
+	_splash.splashed.connect(func(_at: Vector3, _side: Vector3, strength: float) -> void:
+		_sounds.splash(strength, _rides))
+	_wash = CarWash.new(_obstacles)
+	add_child(_wash)
+
+
+func _build_foot() -> void:
+	PerfDebug.step(&"drive.foot")
+	_foot = OnFoot.new(simulation_node, _obstacles)
+	_foot.visible = false
+	add_child(_foot)
+	_scooter = Scooter.new(simulation_node, _obstacles)
+	_scooter.kerb.connect(_sounds.scooter_kerb)
+	_scooter.fell.connect(_sounds.scooter_fall)
+	_scooter.fell_sign.connect(_sounds.sign_hit)
+	add_child(_scooter)
+
+
+func _build_air() -> void:
+	PerfDebug.step(&"drive.air")
+	_air = Flying.new(simulation_node, _obstacles)
+	_air.visible = false
+	_air.body.bumped.connect(_shake)
+	_air.body.bumped.connect(_sounds.hit)
+	_air.body.tree_cut.connect(_shake)
+	_air.body.tree_cut.connect(_sounds.cut_tree)
+	add_child(_air)
+
+
+func _build_garbage() -> void:
+	PerfDebug.step(&"drive.garbage")
+	_make_sweeper()
+	_taxi.take_garbage(_bins)
+	_taxi.is_swept = func(at: Vector2) -> bool: return _sweeper.dirt_at(at) <= 0.0
+
+
+func _build_lights() -> void:
+	PerfDebug.step(&"drive.lights")
+	_pad_mark = SkyMark.new()
+	add_child(_pad_mark)
+	_light = VehicleHeadlights.make_lamp(true)
+	_car.add_child(_light)
+	for i in 2:
+		var tail := SpotLight3D.new()
+		tail.shadow_enabled = false
+		tail.light_volumetric_fog_energy = 0.0
+		tail.light_color = TAIL_COLOR
+		tail.light_specular = 0.4
+		tail.spot_range = TAIL_RANGE_M
+		tail.spot_attenuation = TAIL_DECAY
+		tail.spot_angle = TAIL_ANGLE_DEG
+		tail.spot_angle_attenuation = TAIL_ANGLE_ATTENUATION
+		tail.rotation = Vector3(-deg_to_rad(TAIL_DIP_DEG), PI, 0.0)
+		_car.add_child(tail)
+		_tails.append(tail)
+		var beacon := OmniLight3D.new()
+		beacon.shadow_enabled = false
+		beacon.light_volumetric_fog_energy = 0.0
+		beacon.light_color = BEACON_COLOR
+		beacon.light_specular = 0.4
+		beacon.omni_range = BEACON_RANGE_M
+		beacon.omni_attenuation = TAIL_DECAY
+		_car.add_child(beacon)
+		_beacons.append(beacon)
+
+
+func _build_controls() -> void:
+	PerfDebug.step(&"drive.controls")
+	_build_hud()
+	_taxi.prepare_hud(_hud)
+
+
+func _catalogue() -> void:
+	PerfDebug.step(&"drive.catalogue")
 	# The packs can change between drives.
-	_resources.refresh(simulation_node)
+	if not _resources.refresh(simulation_node, -1, true):
+		return
+	_cars.clear()
+	if _car != null and state == State.OFF:
+		_car.multimesh = null
+		_glow = null
 	if _look >= _resources.looks.size() or not CarMenu.offered(_resources.looks[_look]):
 		_look = maxi(_resources.looks.find_custom(CarMenu.offered), 0)
 		_paint = 0
+	_resources.request_car(_look)
+	_cars.append(_look)
+	_schedule()
+	_menu_revision = -1
+
+
+func _fill_menu() -> void:
+	if _menu_revision == _resources.revision:
+		if _menu.look != _look or _menu.paint != _paint:
+			_menu.choose_quietly(_look, _paint)
+		return
+	PerfDebug.step(&"drive.menu")
+	_menu_revision = _resources.revision
 	var others: Array[Dictionary] = []
 	for person in WalkerBody.PEOPLE:
 		others.append({"name": person["name"], "palette": PackedColorArray()})
@@ -2345,7 +2487,9 @@ func _show_car(look: int, paint: int) -> void:
 		return
 	_sounds.forget_doors()
 	_built_revision = _resources.revision
+	PerfDebug.step(&"car.mesh")
 	var mesh := _resources.driven_mesh(look)
+	PerfDebug.step(&"car.install")
 	var multimesh := MultiMesh.new()
 	multimesh.transform_format = MultiMesh.TRANSFORM_3D
 	multimesh.use_custom_data = true
@@ -2354,6 +2498,7 @@ func _show_car(look: int, paint: int) -> void:
 	multimesh.set_instance_transform(0, Transform3D.IDENTITY)
 	_car.multimesh = multimesh
 	_taxi.has_shutter = mesh.get_meta(VehicleResources.HAS_SHUTTER, false)
+	PerfDebug.step(&"car.seat")
 	_taxi.change_car(mesh.get_meta(VehicleResources.BACK_HINGES, Vector4.ZERO))
 	if mesh.has_meta(VehicleLamps.HEAD_LAMP_META):
 		var lamp: Vector3 = mesh.get_meta(VehicleLamps.HEAD_LAMP_META)

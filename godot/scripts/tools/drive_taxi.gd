@@ -356,8 +356,8 @@ func _ready() -> void:
 	add_child(hearse)
 
 
-## Opens for business; `hud` is the layer its figures are shown on.
-func begin(hud: CanvasLayer) -> void:
+## Build the controls without starting a shift.
+func prepare_hud(hud: CanvasLayer) -> void:
 	if not simulation_node.has_method("get_taxi_fares"):
 		return
 	if _hud == null:
@@ -372,6 +372,12 @@ func begin(hud: CanvasLayer) -> void:
 		_phone.switched.connect(_switch)
 		_set_work()
 		_show()
+
+
+func begin(hud: CanvasLayer) -> void:
+	prepare_hud(hud)
+	if _phone == null:
+		return
 	_offers_s = INF
 	if _phone.is_on or _work == Work.GARBAGE:
 		_start()
