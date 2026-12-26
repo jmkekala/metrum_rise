@@ -874,6 +874,27 @@ delivery at its dock or its kerb stop, inputs priced in its opening proof and in
   as a full one and orders less often.
 - **Cost.** O(inputs + outputs) per store-hour, no allocation, nothing more saved.
 
+**Landing record of the shops' goods (`ECON-81`, 2026-12-26).** Unprofiled release builds, the same
+boot, level L on the frozen Kuopio city of 30,000 residents; the control is the landing of the growth
+bars (`UI-21`). Each build made its own city.
+
+| Row | Control | Shops' goods |
+| --- | --- | --- |
+| 1x, worst unpreempted frame (limit 8 ms) | 7.15 ms | 7.25 and 7.09 ms |
+| 1x, mean | 0.952 ms | 0.973 ms |
+| 32x, worst unpreempted frame (limit 8 ms) | 16.98 and 17.01 ms | 18.67 and 18.65 ms, missed (`PERF-48`) |
+| 32x, mean | 3.811 ms | 3.892 ms |
+| 32x, mean slot work | 1.394 ms | 1.464 ms |
+| K22, click to acknowledgement | not timed | 8.43 ms |
+| Economy contract | not timed | passed |
+
+The worst 32x frame is the funding census at 00:31 in every run, 14.7 ms of slot work before and 16.7
+after. The recorded `SIM-02` days all move and were recorded anew: over the 14 days of each city the
+deliveries rise by 0.4, 0.1, 0.9 and 0.9 %; the two ordinary cities have no bankruptcy, as before, and
+the two under heavy taxes 695 and 2,401 against 701 and 2,437. In the test town with the five factories
+the shops buy all of their goods there, 2,200 kg in 25 days, and none closes. The full gate passed with
+only the stale tree impostor test left out (`VEG-43`).
+
 **Visible visits (`households/service_visits.rs`).** Services whose resource states `visits = true`
 also schedule capped representative visits for visible city life; these never change accounting.
 Shipped: `personal_services`, `dining`,
