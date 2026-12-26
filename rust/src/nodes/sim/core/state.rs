@@ -260,6 +260,8 @@ pub struct SimCore {
     pub vegetation: VegetationGenerator,
     /// Sparse authoritative player edits and render-patch revisions.
     pub vegetation_edits: crate::simulation::vegetation::edits::VegetationEdits,
+    /// The ground the forest areas' bare compartments show (`ECON-82`), derived and never saved.
+    pub(crate) felled_ground: Arc<crate::simulation::agriculture::felling::ground::FelledGround>,
     /// City-level fiscal ledger tracking infrastructure build cost and daily upkeep.
     pub treasury: CityTreasury,
     /// Player-controlled live service funding policies.
@@ -488,6 +490,7 @@ impl SimCore {
             logistics: ShipmentSystem::new(),
             config,
             vegetation_edits: Default::default(),
+            felled_ground: Default::default(),
             vegetation: VegetationGenerator::resolve(VegetationConfig::default(), &config),
             treasury: CityTreasury::default(),
             service_policy: Default::default(),

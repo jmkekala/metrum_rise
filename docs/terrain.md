@@ -5157,6 +5157,18 @@ km.
   fields' rectangle a bounds test, in it one mask read, in a field four reads more (eight on the
   rim's texels). Grass is bare where the mask is set. The Compatibility renderer has one sampler
   left (`TERRAIN-16`; `graded_cells_shader_test` guards it) and draws the field in its mean brown.
+- **Cut forest ground** (`ECON-82` round F3b) has a mask of its own (`get_felled_ground_data`, RG8, 16 m
+  texels over the compartments of all forest areas and a texel round them): red 255 where the forest stood
+  and is cut, green the day of the cut modulo 128, plus 128 where the area's strip roads run along world z.
+  Rust fills it from `FellingCalendar` (`felling/ground.rs`); the shader takes the age from the day shown, so
+  only a cut, a regrowth or an edited area makes a new revision: the changed compartments' texels are
+  written at the day's close, the published snapshot carries the mask, and `terrain_work_area_mask.gd` uploads it once.
+  100 ha are 9,800 bytes, 400 ha 33,800, two areas in opposite corners of 18 km 2,553,800. The look
+  (`terrain_felled.gdshaderinc`, its colours and widths named constants): brown slash, a strip road with two ruts
+  each 20 m on the world's grid, each its share of the pixel, brash, stumps close by, an edge that wanders
+  6 m out and 15 m in. It lies under the crowns' shade and the drawn fields. Blades stand where the grass is
+  drawn back. Cost a pixel: outside the areas' rectangle a bounds test, in it one read, in a patch three more.
+  The Compatibility renderer has no unit left and shows plain grass.
 - **Retaining walls.** The exact cut promotes structural sources (tunnel portals, bridge abutments)
   to wall faces. The graded terrain builds them as structure walls along the `SeamKind::Wall`
   seams of [`TERRAIN-07-C`](#terrain-07-c--sites-pads-paving-and-structure-ends)

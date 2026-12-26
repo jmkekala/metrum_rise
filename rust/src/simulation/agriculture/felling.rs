@@ -9,6 +9,8 @@
 //! so each lies in one patch, and a patch's compartments are cut and grow back on every fifth day
 //! only: its vegetation is rebuilt on at most one day in five.
 
+pub(crate) mod ground;
+
 use super::{FieldClearanceIndex, PolygonFootprint};
 use crate::simulation::core::config::WorldConfig;
 use crate::simulation::vegetation::hash;
@@ -80,17 +82,34 @@ impl FellingCalendar {
         compartment.map(|i| i.div_euclid(PATCH_COMPARTMENTS))
     }
 
-    /// How many days ago the compartment at a world position was cut, if it stands bare: the
-    /// one question the vegetation and the ground's picture ask. `areas` holds the forest areas
-    /// and `opened` gives the day one was opened. One chunk lookup where no area is near, then a
-    /// hash, and the polygons of that chunk only for a compartment inside its bare days; no
-    /// allocation.
+    /// The day of the calendar.
+    pub(crate) fn day(&self) -> u32 {
+        self.day
+    }
+
+    /// How many days ago the compartment at a world position was cut, if it stands bare
+    /// ([`Self::cut_at`]).
     pub(crate) fn felled_days_ago(
         &self,
         areas: &FieldClearanceIndex,
         opened: impl Fn(usize) -> Option<u32>,
         at: Vector2,
     ) -> Option<u32> {
+        self.cut_at(areas, opened, at).map(|(_, ago)| ago)
+    }
+
+    /// The building whose forest area the bare compartment at a world position belongs to and how
+    /// many days ago it was cut; `None` where it stands. The one question the vegetation and the
+    /// ground's picture ask. `areas` holds the forest areas
+    /// and `opened` gives the day one was opened. One chunk lookup where no area is near, then a
+    /// hash, and the polygons of that chunk only for a compartment inside its bare days; no
+    /// allocation.
+    pub(crate) fn cut_at(
+        &self,
+        areas: &FieldClearanceIndex,
+        opened: impl Fn(usize) -> Option<u32>,
+        at: Vector2,
+    ) -> Option<(usize, u32)> {
         if areas.is_empty() {
             return None;
         }
@@ -104,8 +123,8 @@ impl FellingCalendar {
         if ago >= BARE_DAYS {
             return None;
         }
-        let area = (near.iter()).find(|&&id| areas.area_holds(id, centre))?;
-        (self.day >= opened(*area)? + ago).then_some(ago)
+        let owner = *(near.iter()).find(|&&id| areas.area_holds(id, centre))?;
+        (self.day >= opened(owner)? + ago).then_some((owner, ago))
     }
 
     /// The compartments of an area opened on day `opened` that stand bare. `O(compartments in
@@ -125,14 +144,14 @@ impl FellingCalendar {
             })
     }
 
-    /// The render patches in which a compartment of an area opened on day `opened` was cut or
-    /// grew back today, each once. Only the patches whose felling day it is are walked, one in
-    /// five: `O(compartments in the bounds / 5)` hashes, no allocation.
-    pub(crate) fn patches_changed_today<'a>(
+    /// The compartments of an area opened on day `opened` that were cut or grew back today, each
+    /// once. Only the render patches whose felling day it is are walked, one in five:
+    /// `O(compartments in the bounds / 5)` hashes, no allocation.
+    pub(crate) fn changed_in<'a>(
         &'a self,
         area: &'a PolygonFootprint<'_>,
         opened: u32,
-    ) -> impl Iterator<Item = [i32; 2]> + 'a {
+    ) -> impl Iterator<Item = Compartment> + 'a {
         let [columns, rows] = self.bounds_of(area);
         let patches = |range: &RangeInclusive<i32>| {
             range.start().div_euclid(PATCH_COMPARTMENTS)..=range.end().div_euclid(PATCH_COMPARTMENTS)
@@ -145,12 +164,12 @@ impl FellingCalendar {
         let patch_columns = patches(&columns);
         patches(&rows)
             .flat_map(move |z| patch_columns.clone().map(move |x| [x, z]))
-            .filter(move |&patch| {
-                self.day % FELLING_PERIOD_DAYS == felling_day(patch)
-                    && within(&rows, patch[1]).any(|z| {
-                        within(&columns, patch[0]).any(|x| self.changed_today([x, z], area, opened))
-                    })
+            .filter(|&patch| self.day % FELLING_PERIOD_DAYS == felling_day(patch))
+            .flat_map(move |patch| {
+                let columns = within(&columns, patch[0]);
+                within(&rows, patch[1]).flat_map(move |z| columns.clone().map(move |x| [x, z]))
             })
+            .filter(move |&compartment| self.changed_today(compartment, area, opened))
     }
 
     // Whether a compartment was cut today, or grew back today after a cut that did happen.
@@ -161,8 +180,8 @@ impl FellingCalendar {
             && area.contains_point(self.centre(at))
     }
 
-    // The columns and rows of the compartments an area's bounds touch.
-    fn bounds_of(&self, area: &PolygonFootprint<'_>) -> [RangeInclusive<i32>; 2] {
+    /// The columns and rows of the compartments an area's bounds touch. O(1).
+    pub(crate) fn bounds_of(&self, area: &PolygonFootprint<'_>) -> [RangeInclusive<i32>; 2] {
         let (first, last) = (self.compartment_at(area.min), self.compartment_at(area.max));
         [first[0]..=last[0], first[1]..=last[1]]
     }

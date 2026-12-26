@@ -12,7 +12,7 @@
 
 mod clearance;
 pub(crate) mod felling;
-mod forest;
+pub(crate) mod forest;
 pub(crate) use clearance::{FieldClearanceIndex, PolygonFootprint};
 pub(crate) use forest::ForestGround;
 

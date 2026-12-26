@@ -858,6 +858,9 @@ pub struct RenderSnapshot {
     /// Revision of committed agricultural field visuals, read lock-free by the road tool's hover
     /// checks (`ROAD-55`).
     pub agriculture_field_revision: u64,
+    /// The ground of the forest areas' bare compartments (`ECON-82`), which changes at a day's
+    /// close: from here its upload never waits for the core.
+    pub(crate) felled_ground: Arc<crate::simulation::agriculture::felling::ground::FelledGround>,
     /// What Godot's per-frame queries read (`CODE-26`): land cover revisions, the coal pit
     /// revision, the growth summary and the visible surface, never older than this snapshot.
     pub(crate) queries: FrameQueries,
@@ -924,6 +927,7 @@ impl Default for RenderSnapshot {
             terrain_chunk_span_m: 0.0,
             terrain_border_loop: Arc::new(Vec::new()),
             agriculture_field_revision: 0,
+            felled_ground: Default::default(),
             queries: FrameQueries::default(),
             heightmap_height: 0,
         }
@@ -1143,6 +1147,7 @@ impl SimCore {
             snapshot.terrain_border_loop = Arc::new(self.heightmap.border_loop_positions());
         }
         snapshot.agriculture_field_revision = self.agriculture.visual_revision();
+        snapshot.felled_ground = Arc::clone(&self.felled_ground);
         snapshot
     }
 }

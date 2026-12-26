@@ -42,7 +42,8 @@ fn numbers(width: f32, depth: f32, from: u32) -> [f64; 6] {
             let calendar = FellingCalendar::new(WORLD, seed, day);
             let bare = calendar.felled_in(&area, OPENED).count() as f64 / compartments.len() as f64;
             (least, most) = (least.min(bare), most.max(bare));
-            let changed: BTreeSet<_> = calendar.patches_changed_today(&area, OPENED).collect();
+            let changed: BTreeSet<_> =
+                calendar.changed_in(&area, OPENED).map(FellingCalendar::patch_of).collect();
             assert!(changed.is_subset(&patches));
             let stale = (patches.iter()).filter(|[x, z]| {
                 (-1..=1).any(|dx| (-1..=1).any(|dz| changed.contains(&[x + dx, z + dz])))
@@ -156,12 +157,10 @@ fn the_point_the_area_and_the_patches_tell_one_story() {
             }
         }
         assert_eq!(told, listed, "day {day}");
-        let changed: BTreeSet<_> = (listed.symmetric_difference(&before))
-            .map(|&c| FellingCalendar::patch_of(c))
-            .collect();
-        let patches: Vec<_> = calendar.patches_changed_today(&area, OPENED).collect();
-        assert_eq!(patches.len(), changed.len(), "day {day}: a patch once");
-        assert_eq!(patches.into_iter().collect::<BTreeSet<_>>(), changed, "day {day}");
+        let changed: BTreeSet<_> = listed.symmetric_difference(&before).copied().collect();
+        let told: Vec<_> = calendar.changed_in(&area, OPENED).collect();
+        assert_eq!(told.len(), changed.len(), "day {day}: a compartment once");
+        assert_eq!(told.into_iter().collect::<BTreeSet<_>>(), changed, "day {day}");
         before = listed;
     }
 }

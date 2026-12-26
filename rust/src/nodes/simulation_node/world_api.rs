@@ -2,9 +2,17 @@
 
 //! World editor and save/load Godot API methods.
 
+use crate::simulation::agriculture::felling::ground::FelledGround;
 use super::*;
 use crate::nodes::camera_node::CameraNode;
 use crate::simulation::resources::DepositKind;
+
+impl SimulationNode {
+    // The bare compartments' ground of the latest published snapshot.
+    fn felled_ground(&self) -> std::sync::Arc<FelledGround> {
+        std::sync::Arc::clone(&self.snapshot.read().unwrap().felled_ground)
+    }
+}
 
 #[godot_api(secondary)]
 impl SimulationNode {
@@ -453,6 +461,36 @@ impl SimulationNode {
     pub fn get_agriculture_field_overlay_revision(&self) -> i64 {
         let revision = self.snapshot.read().unwrap().agriculture_field_revision;
         i64::try_from(revision).unwrap_or(i64::MAX)
+    }
+
+    /// Returns the ground of the forest areas' bare compartments as an RG8 mask in 16 m texels,
+    /// empty without a forest area: red is 255 where the forest stood and is cut (read it
+    /// filtered), green the day of the cut modulo 128, plus 128 where the area's strip roads run
+    /// along world z (read it unfiltered). It changes with [`Self::get_felled_ground_revision`];
+    /// this and the three below read the published snapshot and never the core.
+    #[func]
+    pub fn get_felled_ground_data(&self) -> PackedByteArray {
+        PackedByteArray::from(self.felled_ground().bytes())
+    }
+
+    /// Returns the pixel dimensions of the bare compartments' mask.
+    #[func]
+    pub fn get_felled_ground_size(&self) -> Vector2 {
+        let [columns, rows] = self.felled_ground().size();
+        Vector2::new(columns as f32, rows as f32)
+    }
+
+    /// Returns `(min_x, min_z, width, height)` of the bare compartments' mask in world metres.
+    #[func]
+    pub fn get_felled_ground_world_bounds(&self) -> Vector4 {
+        self.felled_ground().world_bounds()
+    }
+
+    /// Returns the revision of the bare compartments' mask: it moves only when a compartment is
+    /// cut or grows back, or a forest area changes.
+    #[func]
+    pub fn get_felled_ground_revision(&self) -> i64 {
+        self.felled_ground().revision() as i64
     }
 
     /// Commits the active transient lake-fill preview into authored world state.

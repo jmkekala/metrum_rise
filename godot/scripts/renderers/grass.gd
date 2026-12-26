@@ -37,6 +37,7 @@ const TERRAIN_PARAMETERS := [
 	&"watermap_inner_sample_size_texels", &"land_cover_texture", &"land_cover_world_bounds",
 	&"field_overlay_texture", &"field_overlay_world_bounds", &"coal_pit_texture",
 	&"coal_pit_overlay_world_bounds", &"peat_field_texture", &"peat_field_world_bounds",
+	&"felled_ground_texture", &"felled_ground_world_bounds",
 	&"terrain_grain_albedo", &"terrain_grain_detail_scale",
 	&"terrain_grain_tint", &"terrain_grain_brightness", &"terrain_grain_mix_strength",
 	&"terrain_grain_macro_strength", &"terrain_grass_albedo", &"terrain_grass_height",

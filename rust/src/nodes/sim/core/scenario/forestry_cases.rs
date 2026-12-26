@@ -156,13 +156,20 @@ fn a_forestry_town_keeps_its_books_and_saves_the_same_bytes() {
     let forest = cut_forest(&town.core);
     assert!(forest.0 > 10, "{} bare compartments", forest.0);
     assert_eq!(cut_forest(&loaded.core), forest);
+    let ground = |core: &SimCore| {
+        (core.felled_ground.world_bounds(), core.felled_ground.bytes().to_vec())
+    };
+    assert!(ground(&town.core).1.contains(&255));
+    assert_eq!(ground(&loaded.core), ground(&town.core));
     // Each day's close advanced the patches it changed.
     let (landing, today) = (&town.core.agriculture.sites()[0], town.core.time.day_index);
     let area = PolygonFootprint::new(&landing.polygon_world);
     let mut changes = std::collections::BTreeMap::<i64, u64>::new();
     for day in landing.opened_day + 1..=today {
         let calendar = FellingCalendar::new((WORLD_M, WORLD_M), town.core.vegetation.config.seed, day);
-        for [x, z] in calendar.patches_changed_today(&area, landing.opened_day) {
+        let patches: std::collections::BTreeSet<_> =
+            calendar.changed_in(&area, landing.opened_day).map(FellingCalendar::patch_of).collect();
+        for [x, z] in patches {
             *changes.entry(pack_patch_key(x, z)).or_default() += 1;
         }
     }

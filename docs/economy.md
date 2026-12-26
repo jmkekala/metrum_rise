@@ -2039,8 +2039,8 @@ A **log landing** is a field producer whose area is standing forest: `stand = "f
 profile (`forestry_basic`). Only a field producer may carry the word, and no field may grow a
 resource that another profile takes from a stand, so an area's resource tells which of the two it
 is and nothing more is saved. Built so far: the area and its yield (round F1), what a landing's
-asset states, with its pile (F2a), and the cut patches' trees (F3a). No asset binds the profile yet; the
-lot itself, the cut patches' ground, the machines and laid roads are later rounds.
+asset states, with its pile (F2a), and the cut patches' trees (F3a) and
+ground (F3b). No asset binds the profile yet; the lot itself, the machines and laid roads are later rounds.
 
 **The area** is drawn and edited as a field is ([above](#field-placement-and-editing-econ-07)) and
 takes the zoned land under it as a field does. Beyond the field's checks:
@@ -2103,9 +2103,12 @@ the seed, the day, the polygon and the opening day, so nothing is saved:
 
 A bare compartment refuses the generator's plants of both layers, rocks included
 (`VegetationWorld::felled`, in `evaluate_cell` beside the test for worked land); a plant of the brush
-stands. The brush plants nothing where a cut tree will grow back, as beside any standing one. The ground
-is grass for now: round F3b draws it from `FellingCalendar::felled_days_ago`, the days since the cut at a
-world point.
+stands. The brush plants nothing where a cut tree will grow back, as beside any standing one.
+
+The ground of a bare compartment is slash and soil with strip roads, stumps and brash, darker with the days,
+and grass comes through from the tenth day (round F3b, [the look](terrain.md#cliffs-coal-pits-retaining-walls)).
+It shows where the forest stood: a cell of 16 m whose centre is in a stand, on dry land, and not on
+painted land or a placed building's lot, whose plants are their own. A meadow in a bare compartment stays a meadow.
 
 At the day's close (`SimCore::close_forest_day`) each patch with a cut or a regrowth takes one new vegetation
 revision, and an area drawn, edited, removed or restored advances the patches whose bare compartments

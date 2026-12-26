@@ -14,7 +14,7 @@ use brush::preset;
 pub(crate) use jobs::VegetationJobs;
 pub(crate) use land_cover::PatchLandCover;
 pub(crate) use land_cover_jobs::LandCoverJobs;
-use world::VegetationWorld;
+pub(crate) use world::VegetationWorld;
 
 mod brush;
 mod hedge_runs;

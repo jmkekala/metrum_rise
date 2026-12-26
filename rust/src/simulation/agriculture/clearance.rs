@@ -116,6 +116,20 @@ impl<'a> PolygonFootprint<'a> {
         inside
     }
 
+    /// Whether the longest side (the first of equals) runs nearer to world z than to world x.
+    /// O(vertices).
+    pub(crate) fn longest_along_z(&self) -> bool {
+        let next = self.points.iter().cycle().skip(1);
+        let sides = self.points.iter().zip(next).map(|(a, b)| [b[0] - a[0], b[1] - a[1]]);
+        let mut longest = [0.0_f64; 2];
+        for side in sides {
+            if side[0].hypot(side[1]) > longest[0].hypot(longest[1]) {
+                longest = side;
+            }
+        }
+        longest[1].abs() > longest[0].abs()
+    }
+
     // These bounds as f64 `[min_x, min_z, max_x, max_z]`.
     fn bounds_f64(&self) -> [f64; 4] {
         [self.min.x, self.min.y, self.max.x, self.max.y].map(f64::from)

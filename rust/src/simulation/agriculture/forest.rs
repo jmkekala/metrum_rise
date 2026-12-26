@@ -15,8 +15,8 @@ use crate::simulation::water::WaterSystem;
 use godot::prelude::{Vector2, Vector3};
 use rayon::prelude::*;
 
-// The side of the cells the forest is counted in, metres: the default canopy grid's.
-const FOREST_CELL_M: f32 = 16.0;
+/// The side of the cells the forest is counted in, metres: the default canopy grid's.
+pub(crate) const FOREST_CELL_M: f32 = 16.0;
 /// How far a forwarder carries logs to a road: the greatest distance from a compartment's centre
 /// to the centre line of a road vehicles drive.
 pub(crate) const FORWARDING_REACH_M: f32 = 400.0;
@@ -39,8 +39,7 @@ impl ForestGround<'_> {
     pub(super) fn productive_m2(&self, footprint: &PolygonFootprint, area_m2: f32) -> f32 {
         let in_row = |row| {
             centres(footprint, FOREST_CELL_M, row).fold((0_u32, 0_u32), |(cells, forest), at| {
-                let stands = self.vegetation.in_stand(at.x, at.y)
-                    && !self.water.visible_water_at(at.x, at.y);
+                let stands = forest_stands_at(self.vegetation, self.water, at);
                 (cells + 1, forest + u32::from(stands))
             })
         };
@@ -88,6 +87,15 @@ impl ForestGround<'_> {
                 })
         })
     }
+}
+
+/// Whether the forest's stands grow at a world point, on dry land.
+pub(crate) fn forest_stands_at(
+    vegetation: &VegetationGenerator,
+    water: &WaterSystem,
+    at: Vector2,
+) -> bool {
+    vegetation.in_stand(at.x, at.y) && !water.visible_water_at(at.x, at.y)
 }
 
 // The rows of the world grid of `side`-metre cells whose centres may lie in `footprint`.

@@ -55,10 +55,12 @@ uniform float ground_shadow_min_visibility = 0.02;
 uniform float canopy_floor_sky_transmission = 0.4;
 global uniform vec4 scene_ambient_light : source_color;
 global uniform float scene_ambient_desaturation;
+global uniform int peat_game_day;
 
 #define GRASS_BAKED_WORLD_NOISE
 #include "res://scripts/shaders/ground_grass.gdshaderinc"
 #include "res://scripts/shaders/terrain_grain.gdshaderinc"
+#include "res://scripts/shaders/terrain_felled_mask.gdshaderinc"
 #include "res://scripts/shaders/weather_wind.gdshaderinc"
 #include "res://scripts/shaders/weather_clouds.gdshaderinc"
 #include "res://scripts/shaders/terrain_relief_light.gdshaderinc"
@@ -137,6 +139,17 @@ vec3 surface_at(vec2 patch_uv, vec2 height_uv) {
 			height_at(height_uv + vec2(0.0, texel.y)) - height_at(height_uv - vec2(0.0, texel.y))) / (2.0 * terrain_cell_m));
 }
 
+// Whether a blade may stand at `world_xz` of a forest area: on ground that is not cut, and on a cut
+// patch where the terrain draws the grass come back.
+bool uncut_or_regrown(vec2 world_xz) {
+#if CURRENT_RENDERER != RENDERER_COMPATIBILITY
+	FelledCut cut = felled_cut(world_xz, 0.0);
+	return cut.share < 0.5 || felled_grass_share(world_xz, cut.age, 0.0) > 0.5;
+#else
+	return true;
+#endif
+}
+
 void vertex() {
 	ivec2 cell = ivec2(window_cell) + ivec2(INSTANCE_ID % window_columns, INSTANCE_ID / window_columns);
 	vec2 jitter = vec2(cell_random(cell, 17u), cell_random(cell, 71u)) - 0.5;
@@ -199,6 +212,7 @@ void vertex() {
 			&& dot(surface.yz, surface.yz) < 0.36
 			&& overlay_at(coal_pit_texture, coal_pit_overlay_world_bounds, xz) < 0.01
 			&& overlay_at(peat_field_texture, peat_field_world_bounds, xz) < 0.01
+			&& (field_cover > 0.5 || uncut_or_regrown(xz))
 			&& cell_random(cell, 197u + part_salt) < mix(1.0, 0.24, forest_cover);
 	}
 	if (keep) {

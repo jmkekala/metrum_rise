@@ -380,6 +380,89 @@ fn a_forest_areas_cuts_restale_their_own_patches_alone() {
     }
 }
 
+// Asserts that the ground's mask says at every texel's centre what the vegetation is told there: the
+// day of the cut where the forest stood and is bare, nothing elsewhere. Its painted texels.
+fn painted_ground(core: &SimCore, along_z: bool) -> usize {
+    let ground = &core.felled_ground;
+    let ([columns, rows], bounds) = (ground.size(), ground.world_bounds());
+    let texels = ground.bytes().as_chunks::<2>().0;
+    assert_eq!(texels.len(), columns * rows);
+    assert_eq!((bounds.z, bounds.w), (columns as f32 * 16.0, rows as f32 * 16.0));
+    let mut painted = 0;
+    for (index, &[cover, word]) in texels.iter().enumerate() {
+        let texel = Vector2::new((index % columns) as f32 + 0.5, (index / columns) as f32 + 0.5);
+        let at = Vector2::new(bounds.x, bounds.y) + texel * 16.0;
+        let forest = core.vegetation.in_stand(at.x, at.y)
+            && !core.watermap.visible_water_at(at.x, at.y)
+            && !core.allocator.on_placed_lot(at);
+        let ago = core.felled_days_ago(at).filter(|_| forest);
+        assert_eq!(cover, if ago.is_some() { 255 } else { 0 }, "{at}");
+        if let Some(ago) = ago {
+            let day = u32::from(word) & 127;
+            assert_eq!((core.time.day_index - day) % 128, ago, "{at}");
+            assert_eq!(word >= 128, along_z, "{at}");
+            painted += 1;
+        }
+    }
+    painted
+}
+
+// The ground of the cut patches (round F3b) is the calendar's at every texel, day after day, over
+// an area's edits, its removal and its undo; it moves on the days a compartment changes and rests
+// on all others.
+#[test]
+fn the_bare_ground_is_the_calendars_and_rests_while_nothing_is_cut() {
+    let (mut core, _, landing, back) = landing_fixture();
+    lay_road(&mut core, (-400.0, 300.0), (400.0, 300.0), EdgeClass::Standard);
+    grow_forest(&mut core, 0.9);
+    assert_eq!(core.felled_ground.bytes().len(), 0);
+    let area = |half: f32, depth: f32| rectangle(-half, back, half * 2.0, depth);
+    core.commit_field_polygon_internal(landing, area(480.0, 500.0)).unwrap();
+    let (mut days_moved, mut most) = (0, 0);
+    for _ in 0..100 {
+        let (before, revision) = (core.felled_ground.clone(), core.felled_ground.revision());
+        core.time.day_index += 1;
+        core.close_forest_day(core.time.day_index);
+        most = most.max(painted_ground(&core, false));
+        let moved = before.bytes() != core.felled_ground.bytes();
+        assert_eq!(core.felled_ground.revision(), revision + u64::from(moved));
+        days_moved += u32::from(moved);
+    }
+    assert!((20..100).contains(&days_moved), "{days_moved} days of 100 moved");
+    assert!(most > 100, "{most} texels");
+
+    let held = core.felled_ground.clone();
+    core.commit_field_polygon_internal(landing, area(480.0, 500.0)).unwrap();
+    assert_eq!(core.felled_ground.revision(), held.revision(), "drawn again as it was");
+    // Narrower than deep: other bounds, and the strip roads turn.
+    core.commit_field_polygon_internal(landing, area(290.0, 690.0)).unwrap();
+    assert!(painted_ground(&core, true) > 0);
+    let held = core.felled_ground.clone();
+    core.rebuild_felled_ground();
+    assert_eq!(core.felled_ground.bytes(), held.bytes());
+    assert!(core.bulldoze_building(landing));
+    assert_eq!(core.felled_ground.bytes().len(), 0);
+    assert!(core.felled_ground.revision() > held.revision() + 1);
+    assert!(core.undo_action_internal());
+    assert_eq!(core.felled_ground.bytes(), held.bytes());
+}
+
+// The mask's bytes, told for the record: 16 m texels of two bytes over the areas' bounds.
+#[test]
+fn the_bare_grounds_mask_stays_small() {
+    use crate::simulation::agriculture::PolygonFootprint;
+    use crate::simulation::agriculture::felling::{FellingCalendar, ground::FelledGround};
+    let calendar = FellingCalendar::new((18_000.0, 18_000.0), 1, 0);
+    let bytes = |x: f32, width: f32| {
+        let area = rectangle(x, x, width, width);
+        let bounds = calendar.bounds_of(&PolygonFootprint::new(&area));
+        FelledGround::over(&calendar, Some(bounds), 0).bytes().len()
+    };
+    let told = [bytes(-500.0, 1_000.0), bytes(-1_000.0, 2_000.0), bytes(-9_000.0, 17_999.0)];
+    eprintln!("FELLED GROUND bytes: 100 ha {}, 400 ha {}, opposite corners {}", told[0], told[1], told[2]);
+    assert!(told[0] <= 12_000 && told[1] <= 40_000 && told[2] <= 2_600_000, "{told:?}");
+}
+
 // The stacks the lot layer draws, full and low, after the marked piles and rows are built.
 fn drawn(core: &mut SimCore) -> (usize, usize) {
     core.show_changed_yards();
