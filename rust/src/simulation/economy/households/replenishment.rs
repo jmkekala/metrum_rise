@@ -23,7 +23,9 @@ use super::worker_shopping::{
 use crate::debug_log;
 use crate::simulation::buildings::allocator::BuildingAllocator;
 use crate::simulation::core::handles::Handle;
-use crate::simulation::core::scheduler::{SLOTS_PER_DAY, SLOTS_PER_HOUR, SLOTS_PER_MINUTE};
+use crate::simulation::core::scheduler::{
+    LATEST_PACED_MINUTES, SLOTS_PER_DAY, SLOTS_PER_HOUR, SLOTS_PER_MINUTE,
+};
 use crate::simulation::core::time::MINUTES_PER_DAY;
 use crate::simulation::economy::accessibility::{
     BuildingModeComponents, ModeComponentIndex, ReachableBucketIndex, ReachableBucketScanEvent,
@@ -2080,22 +2082,22 @@ impl RestockPlanner<'_> {
                 .filter(|&member| age_group_can_shop(self.agents.age_group[member]))
         };
         let (mut last, mut goes, mut waits) = (None, None, false);
-        // Whether a church is in reach of a day's first departure, and of one now.
+        // Whether a church is in reach of a day's first ask, and of one now.
         let (mut in_reach, mut in_reach_now) = (false, false);
         while let Some((church, aid)) = service.next_church(home, last) {
             last = Some(church);
             let Some(trip) = minutes(church.1) else {
                 continue;
             };
-            let served = |member, asks, pace| {
+            let served = |member, asks| {
                 self.shift.reaches_food_aid(
-                    self.agents, self.allocator, member, asks, pace, trip, &aid,
+                    self.agents, self.allocator, member, asks, trip, &aid,
                 )
             };
             goes = members()
                 .find(|&member| {
                     eligible_shopper_for_household(self.agents, member, hid, household)
-                        && served(member, now, 0)
+                        && served(member, now)
                 })
                 .map(|member| (member, church.1));
             if goes.is_some() {
@@ -2104,9 +2106,11 @@ impl RestockPlanner<'_> {
             waits = waits
                 || (1..=24_u16).any(|hour| {
                     let asks = (now + hour * 60) % MINUTES_PER_DAY;
-                    members().any(|member| served(member, asks, 60))
+                    members().any(|member| served(member, asks))
                 });
-            let in_time = |leaves| u32::from(leaves) + trip < u32::from(aid.close_minute);
+            let in_time = |asks| {
+                u32::from(asks) + LATEST_PACED_MINUTES + trip < u32::from(aid.close_minute)
+            };
             in_reach |= in_time(FIRST_DEPARTURE_MINUTE);
             in_reach_now |= now >= FIRST_DEPARTURE_MINUTE && in_time(now);
         }

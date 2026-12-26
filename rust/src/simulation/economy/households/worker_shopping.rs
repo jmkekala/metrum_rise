@@ -8,7 +8,7 @@ use super::replenishment::{REPLENISHMENT_SHOPPING_RETURNING, REPLENISHMENT_SHOPP
 use super::{Household, HouseholdSystem};
 use crate::simulation::buildings::allocator::BuildingAllocator;
 use crate::simulation::core::handles::Handle;
-use crate::simulation::core::scheduler::SLOTS_PER_MINUTE;
+use crate::simulation::core::scheduler::{LATEST_PACED_MINUTES, SLOTS_PER_MINUTE};
 use super::food_aid::FIRST_DEPARTURE_MINUTE;
 use crate::simulation::economy::agents::tick::{
     agent_out_for_work, agent_shift_end_minutes, agent_shift_end_slot,
@@ -100,22 +100,20 @@ impl WorkerShift<'_> {
         })
     }
 
-    /// Whether member `agent`, asking for food aid at minute `asks` of the day and leaving within
-    /// `pace` minutes, is served at a church `trip` minutes away with the hours of `aid`
-    /// (`ECON-62`): there before it closes, and at the ask and the hand-out neither at work nor on
-    /// the way. O(1), pure.
-    #[allow(clippy::too_many_arguments)]
+    /// Whether member `agent`, asking for food aid at minute `asks` of the day, is served at a
+    /// church `trip` minutes away with the hours of `aid` (`ECON-62`) however late its paced
+    /// departure falls: there before it closes, and at the ask and the hand-out neither at work
+    /// nor on the way. O(1), pure.
     pub(super) fn reaches_food_aid(
         &self,
         agents: &AgentSystem,
         allocator: &BuildingAllocator,
         agent: usize,
         asks: u16,
-        pace: u32,
         trip: u32,
         aid: &FoodAidProfile,
     ) -> bool {
-        let arrives = u32::from(asks) + pace + trip;
+        let arrives = u32::from(asks) + LATEST_PACED_MINUTES + trip;
         let served = arrives.max(u32::from(aid.open_minute));
         asks >= FIRST_DEPARTURE_MINUTE
             && arrives < u32::from(aid.close_minute)

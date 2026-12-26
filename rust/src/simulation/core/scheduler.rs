@@ -64,6 +64,9 @@ pub(crate) fn slot_in_minute_for_key(key: u64) -> u64 {
 pub(crate) const LEVELER_MINUTES: usize = 128;
 // Minutes on either side of a target a levelled departure may move to.
 const LEVELER_REACH: u64 = 15;
+/// Minutes after the current one in which a departure with a [`spread_slot`] target leaves at the
+/// latest: the hour of the target and the window after it.
+pub(crate) const LATEST_PACED_MINUTES: u32 = 60 + LEVELER_REACH as u32;
 
 /// Departures already placed in each upcoming minute, so a new one can take the least busy
 /// minute near its target. A target's window is the 31 minutes centred on it, moved later to
@@ -520,7 +523,8 @@ mod tests {
             for (key, &released) in releases.iter().enumerate() {
                 let key = key as u64;
                 let slot = leveler.place(released, spread_slot(released, key));
-                assert!(slot > released && slot <= released + 2 * SLOTS_PER_HOUR);
+                let waited_minutes = slot / SLOTS_PER_MINUTE - released / SLOTS_PER_MINUTE;
+                assert!(slot > released && waited_minutes <= u64::from(LATEST_PACED_MINUTES));
                 waited += slot - released;
                 departures[(slot / SLOTS_PER_HOUR) as usize]
                     [((slot % SLOTS_PER_HOUR) / SLOTS_PER_MINUTE) as usize] += 1;

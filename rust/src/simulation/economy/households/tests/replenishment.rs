@@ -949,7 +949,7 @@ fn the_worker_who_shops_is_the_first_member_whose_shift_ends_within_the_hour() {
 // `ECON-62`: a member at work in the church's hours is served at no hourly ask of the day; one
 // without work is at some, whatever minute the asks fall on, and so is one on any of the three
 // shifts with asks half past the hour: the early shift comes home at most two hours before the
-// doors close.
+// doors close, asks half an hour later and may leave 75 minutes after that.
 #[test]
 fn only_a_member_off_work_in_the_churchs_hours_is_served_food_aid() {
     use super::super::worker_shopping::WorkerShift;
@@ -965,7 +965,7 @@ fn only_a_member_off_work_in_the_churchs_hours_is_served_food_aid() {
     let served = |world: &CarAwayWorld, ask: u16, trip: u32| {
         (0..24_u16).any(|hour| {
             let asks = ask + hour * 60;
-            shift.reaches_food_aid(&world.agents, &world.allocator, member, asks, 60, trip, &aid)
+            shift.reaches_food_aid(&world.agents, &world.allocator, member, asks, trip, &aid)
         })
     };
     for seed in 0..300 {
@@ -977,12 +977,12 @@ fn only_a_member_off_work_in_the_churchs_hours_is_served_food_aid() {
                 }
                 world.agents.work_building[member] = work;
                 world.agents.cached_work_profile_index[member] = profile;
-                assert_eq!(served(&world, ask, 15), comes, "seed {seed} ask {ask} profile {profile}");
+                assert_eq!(served(&world, ask, 14), comes, "seed {seed} ask {ask} profile {profile}");
             }
         }
     }
-    // Without work the longest way is the one from an ask at 06:00, left an hour later.
-    assert!(served(&world, 0, 539) && !served(&world, 0, 540));
+    // Without work the longest way is the one from an ask at 06:00, left as late as the pacing may.
+    assert!(served(&world, 0, 524) && !served(&world, 0, 525));
 }
 
 #[test]

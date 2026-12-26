@@ -1537,10 +1537,14 @@ arrival; the line in front of the church and its time in it are a later part.
 - **Who goes.** The first adult or elder free at home who is off work both when the family asks and
   when the church serves them: nobody misses a shift for a basket.
 - **Who waits.** A family short of money waits, and does not shop, only while one of its members can
-  be served at one of the family's hourly asks of the next 24 hours, leaving up to an hour after
-  the ask, with the household car where it stands now. Any other family shops as ever with the cash
-  it has, on the way home from work too: one whose adults all work in the church's hours, and one
-  too far from a church.
+  be served at one of the family's hourly asks of the next 24 hours, with the household car where it
+  stands now. Any other family shops as ever with the cash it has, on the way home from work too: one
+  whose adults all work in the church's hours, and one too far from a church.
+- **In time.** Both tests, who goes and who waits, count the trip from the latest minute the paced
+  departure may take, 75 minutes after the ask (`LATEST_PACED_MINUTES`): nobody is sent out to be
+  turned back at the door of its home. The trip is the free-flow estimate, and a drive takes 1.06 to
+  1.33 times as long (median 1.2; 183 drives in the city of 30,000 of round AID-1c): the farthest
+  drivers may still find the doors closed, 12 of 224 there.
 - **The basket** is the slider's days of food for every member, reserved at the family's own
   grocery as the shopper is sent; a partial shelf gives a partial basket. None is sent while the
   treasury is empty.

@@ -16,7 +16,7 @@ use crate::nodes::sim::core::populated_city::envelope::{MoneyCheck, reference_vi
 use crate::simulation::core::handles::Handle;
 use crate::simulation::core::time::MINUTES_PER_DAY;
 use crate::simulation::economy::agents::tick::agent_out_for_work;
-use crate::simulation::economy::agents::{TRANSIT_IN_BUILDING, age_group_can_shop};
+use crate::simulation::economy::agents::{AgentHandle, TRANSIT_IN_BUILDING, age_group_can_shop};
 use crate::simulation::economy::definitions::{
     EconomyProfileRuntimeKind, HOUSEHOLD_SUPPLY_RESOURCE_ID as SUPPLIES,
     load_runtime_economy_catalog, load_runtime_economy_tuning,
@@ -24,7 +24,7 @@ use crate::simulation::economy::definitions::{
 use crate::simulation::economy::households::{
     Household, REPLENISHMENT_SHOPPING_RETURNING, REPLENISHMENT_SHOPPING_TO_STORE,
 };
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 // Registers a churchyard that hands out food aid.
 fn register_church(core: &mut SimCore) {
@@ -76,8 +76,39 @@ struct Bound {
     family: Handle<Household>,
     // Else on its way home, with a basket or a purchase.
     bound_for_church: bool,
+    church: usize,
+    shopper: AgentHandle,
+    // The shopper still waits at home for its paced departure.
+    held: bool,
     amount: f32,
     stock: f32,
+}
+
+impl Bound {
+    // Why family `hid`, bound for its church as the frame began, is not any more and has no
+    // basket; `no_money` when the frame counted a hand-out the treasury could not pay.
+    fn why_refused(&self, core: &SimCore, hid: usize, no_money: bool) -> &'static str {
+        if core.households.households[hid].home_building_id == usize::MAX {
+            return "lost its home";
+        }
+        let Some(agent) = core.agents.resolve_agent(self.shopper) else {
+            return "no shopper";
+        };
+        let church = core.allocator.buildings.get(self.church);
+        if church.is_none_or(|church| church.worker_count == 0) {
+            "no worker at the church"
+        } else if self.held {
+            "turned back at its departure"
+        } else if no_money {
+            "no money"
+        } else if core.agents.current_building[agent] != self.church {
+            "timed out on its way"
+        } else if core.time.minute_of_day >= 16 * 60 {
+            "late at the church"
+        } else {
+            "no grocery or no way home"
+        }
+    }
 }
 
 // Follows every food aid basket frame by frame.
@@ -94,6 +125,8 @@ struct Baskets {
     full: u32,
     cut: u32,
     refused: u32,
+    // `refused` by cause.
+    causes: BTreeMap<&'static str, u32>,
     people: u32,
     // Minute of the last hand-out by family, and the days between two of one family.
     last: HashMap<Handle<Household>, u64>,
@@ -117,12 +150,17 @@ impl Baskets {
             .map(|(hid, family)| Bound {
                 family: core.households.handles.handle(hid),
                 bound_for_church: family.food_aid.church != usize::MAX,
+                church: family.food_aid.church,
+                shopper: family.shopping_agent,
+                held: (core.agents.resolve_agent(family.shopping_agent))
+                    .is_some_and(|agent| core.agents.departure_held(agent)),
                 amount: family.reserved_amount,
                 stock: family.stock,
             })
             .collect();
         let day = core.time.day_index;
         let (paid, vat) = (core.households.day_totals.food_aid, core.treasury.pending_household_vat);
+        let unpaid = core.households.day_totals.food_aid_unserved[4];
         core.step_frame(FRAME_DT_S);
         let closed = core.time.day_index != day;
         let totals = if closed {
@@ -132,8 +170,10 @@ impl Baskets {
         };
         let paid = totals.food_aid - paid;
         self.paid += paid;
+        let no_money = totals.food_aid_unserved[4] > unpaid;
         let mut kept = 0.0;
-        for Bound { family, bound_for_church, amount, stock } in bound {
+        for bound in bound {
+            let Bound { family, bound_for_church, amount, stock, .. } = bound;
             let Some(hid) = core.households.handles.resolve(family) else {
                 continue;
             };
@@ -169,6 +209,7 @@ impl Baskets {
                 }
             } else if bound_for_church {
                 self.refused += 1;
+                *self.causes.entry(bound.why_refused(core, hid, no_money)).or_default() += 1;
             }
         }
         if kept > 0.0 {
@@ -270,6 +311,34 @@ fn families_without_food_or_money_are_served_at_a_church() {
     let (residual, _) = money.advance(&town.core);
     assert!(residual.abs() < 0.5, "{residual} appeared");
     assert_sound(&town.core);
+}
+
+// From 14:45 a walk of up to 75 minutes still fits before the doors close, but not after the 75
+// minutes the paced departure may take: nobody is sent out to be turned back, and the families are
+// served the next day.
+#[test]
+fn a_family_too_late_for_its_paced_departure_is_served_the_next_day() {
+    let mut town = church_town();
+    while town.core.time.minute_of_day < 14 * 60 + 45 {
+        town.core.step_frame(FRAME_DT_S);
+    }
+    for household in &mut town.core.households.households {
+        household.budget = 0.0;
+        household.stock = 0.0;
+        household.stock_days = 0.0;
+    }
+    let mut baskets = Baskets::default();
+    let day = town.day();
+    while town.day() == day {
+        baskets.step(&mut town.core);
+        let sent = town.core.households.households.iter()
+            .any(|family| family.food_aid.church != usize::MAX);
+        assert!(!sent, "a shopper sent at {}", town.core.time.minute_of_day);
+    }
+    baskets.until_midnight(&mut town.core);
+    eprintln!("FOOD_AID_LATE families={} causes={:?}", baskets.families(), baskets.causes);
+    assert!(baskets.families() > 0);
+    assert_eq!(baskets.causes.get("turned back at its departure"), None);
 }
 
 // A treasury with money for one basket and a half: baskets paid whole while it lasts, one cut to
@@ -645,7 +714,7 @@ fn food_aid_city() {
         serde_json::json!({
             "families_served": baskets.families(), "people": baskets.people, "paid": baskets.paid,
             "baskets_units": baskets.handed, "basket_vat": baskets.vat, "cut": baskets.cut,
-            "refused": baskets.refused, "distinct_families": baskets.last.len(),
+            "refused": baskets.refused, "refused_by_cause": baskets.causes, "distinct_families": baskets.last.len(),
             "poor_families": poor.len(), "poor_left_in_city": stayed,
             "gap_days_min_median_max": [gap(0.0), gap(0.5), gap(1.0)],
             "evicted": evicted[0], "evicted_served": evicted[1],
