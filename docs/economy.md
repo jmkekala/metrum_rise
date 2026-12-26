@@ -1511,7 +1511,8 @@ Two profiles are shipped, both on the `daytime_work` schedule at wages of 80 to 
     utility's. Its wages are kept for the city only, not by building, so no wage line.
   - *Population page*: "Deaths yesterday: 125 (in the city 118, outside 7)": in the city are
     yesterday's dead who have a grave (O(yards)), outside the others.
-  - *Two warnings* on the HUD's yellow plates (`burial_notice.gd`), standing for the day after:
+  - *Two warnings* on the HUD's yellow plates (`burial_notice.gd`), shown for 8 s when a new day
+    changes them and never while the player drives (`daily_notice.gd`):
     "No free graves: N of yesterday's dead were buried outside the city. Build a churchyard." and
     "The hearses cannot keep up: N of the dead were not fetched in time yesterday and were buried
     outside the city." (`Graveyards::warnings`, in the render snapshot, O(1)). A city without a
@@ -1629,13 +1630,12 @@ Both work the `daytime_work` schedule at basic wages of 80 to 100 a day, a schoo
     and adults without a job by schooling. The residents are counted in the population page's own
     pass, for the visible page only; the places are summed over the hour's schools; jobs and jobless
     are the latest planning pass's count (`DemandSystem::labour_by_schooling`).
-  - *Two warnings* on the HUD's yellow plates (`schooling_notice.gd`, with the burial notice on
-    `daily_notice.gd`), standing for the day after: "N children have no school place. Build a
-    school.", the children who asked yesterday and got none, only where a school operates or from
-    100 of them on; and "N jobs need schooling that no jobless adult has.", the open jobs above the
-    lowest level left when every adult without a job takes the highest it may hold (`fill_jobs`), at
-    the day's last planning pass. O(1) a request, O(schools) at the day's close
-    (`households/schooling.rs`).
+  - *A warning* on the HUD's yellow plate (`schooling_notice.gd`, shown as the burial notice is):
+    "N children have no school place. Build a school.", the children who asked yesterday and got none,
+    only where a school operates or from 100 of them on. `get_schooling_warnings` also counts the open
+    jobs above the lowest level left when every adult without a job takes the highest it may hold
+    (`fill_jobs`), at the day's last planning pass; no notice shows them. O(1) a request, O(schools)
+    at the day's close (`households/schooling.rs`).
   - *Not saved*: a load counts the children without a place and the jobs as they stand, which hold
     until the first whole day closes. The refused university requests start at none.
 - **Saved** (format 147): `school_building` and `school_asks` of each agent, and the schools and

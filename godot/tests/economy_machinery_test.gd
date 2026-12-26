@@ -58,11 +58,23 @@ func _check_schooling() -> void:
 	await process_frame
 	var none: Dictionary = simulation.get_schooling_warnings()
 	_expect(none == {"children": 0, "jobs": 0}, "An empty city warns of no schooling: %s" % none)
-	notice.show_warnings({"children": 22, "jobs": 1})
+	notice.show_warnings({"children": 22})
 	_expect(notice.texts() == PackedStringArray([
 		"22 children have no school place. Build a school.",
-		"1 job needs schooling that no jobless adult has.",
-	]), "Both schooling warnings show: %s" % notice.texts())
+	]), "The schooling warning shows: %s" % notice.texts())
+	var plate: Control = notice._notices[0]
+	_expect(plate.row == 1, "It stands in the topmost free row: %d" % plate.row)
+	notice.is_driving = func() -> bool: return true
+	notice._process(60.0)
+	_expect(not notice.visible, "Nothing blocks the view of a driver")
+	notice.is_driving = func() -> bool: return false
+	notice._process(1.0)
+	_expect(notice.visible and notice.texts().size() == 1, "It waits until the drive is over")
+	notice._process(notice.HOLD_S)
+	_expect(notice.texts().is_empty(), "It goes by itself")
+	notice.show_warnings({"children": 22})
+	_expect(notice.texts().is_empty(), "The same number does not come back")
+	notice.show_warnings({"children": 23})
 	notice.refresh()
 	_expect(notice.texts().is_empty(), "A new day without them hides both: %s" % notice.texts())
 	var overview := EconomyOverview.new()
