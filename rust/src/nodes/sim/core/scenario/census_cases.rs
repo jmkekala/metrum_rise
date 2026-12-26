@@ -10,7 +10,7 @@ use crate::simulation::economy::definitions::{
     load_runtime_economy_catalog, load_runtime_economy_tuning,
 };
 use crate::simulation::economy::hiring::{
-    CENSUS_WINDOW_START, CensusProgress, FILL_SLOTS, FrozenCensusParameters, JobFunding,
+    CENSUS_WINDOW_START, CensusProgress, FILL_SLOTS, FrozenCensusParameters, JobFunding, StepWork,
 };
 
 // A town busy with homes, businesses and freight on the road.
@@ -617,6 +617,49 @@ fn the_published_census_continues_identically_after_save_load_in_the_planning_sl
         step_to_chunk(&mut source.core, chunk);
         assert_census_continues_after_reload(&mut source, &format!("planning-slot-{chunk}"));
     }
+}
+
+// The next hour window's census: the slots it takes and its work in each step.
+fn next_census_slots(core: &mut SimCore) -> (u64, StepWork) {
+    step_to_chunk(core, 0);
+    let mut chunk = CENSUS_WINDOW_START;
+    step_to_chunk(core, chunk);
+    while !core.households.census_run.is_done() {
+        chunk += 1;
+        assert!(chunk < SLOTS_PER_HOUR, "the census finishes in its window");
+        step_to_chunk(core, chunk);
+    }
+    (
+        chunk - CENSUS_WINDOW_START + 1,
+        core.households.census_run.planned_steps_for_test(),
+    )
+}
+
+// A load recomputes the published census on an empty route cache, at several times an hourly
+// census's work, but plans the next one from a pass on the filled cache (`PERF-48`): the first
+// census after the load is spread over the window as the second is, not squeezed into its first
+// slots. A census that does less than the one it is planned from ends earlier in a game never
+// loaded too, and the town's work varies by the hour, so the two are compared at the first load
+// where the published census and the two after it do the same work.
+#[test]
+fn the_first_census_after_a_load_takes_as_many_slots_as_the_second() {
+    let mut source = busy_town();
+    for _ in 0..24 {
+        step_to_chunk(&mut source.core, 1);
+        step_to_chunk(&mut source.core, 0);
+        let published = source.core.households.census_run.planned_steps_for_test();
+        let mut loaded = reloaded(&source.core, "census-plan");
+        let (first, first_work) = next_census_slots(&mut loaded.core);
+        if first_work != published {
+            continue;
+        }
+        let (second, second_work) = next_census_slots(&mut loaded.core);
+        if second_work == published {
+            assert!(first >= second, "{first} slots, then {second}");
+            return;
+        }
+    }
+    panic!("no three censuses in a row did the same work in a day");
 }
 
 // A planning slot's setup is held for its plan eight slots later and kept by a save in between
