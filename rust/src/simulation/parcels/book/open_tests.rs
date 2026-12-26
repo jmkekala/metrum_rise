@@ -287,6 +287,36 @@ fn open_free_parcels(core: &mut SimCore) -> Vec<(Vec<Point>, LandUse)> {
     out
 }
 
+/// `PARCEL-103`: a load finds the road of a lot on open land that is deeper than the apron (a
+/// service station's 72 m): its front corners lie on the curb and its rear ones past the apron's
+/// depth, so no corner alone tells. A lot of the same size on the street, or out of every road's
+/// reach, is still left out.
+#[test]
+fn a_lot_deeper_than_the_apron_loads_on_open_land() {
+    let mut core = open_town();
+    assert!(zone(&mut core, LineValue::Land(LandUse::CommercialLow), (-190.0, NORTH_Z), (-20.0, NORTH_Z)));
+    let curb = open_free_parcels(&mut core).iter().flat_map(|(p, _)| p.iter().map(|q| q[1])).min();
+    let curb = curb.expect("a free parcel");
+    let book = &core.parcels;
+    let left_out = |z: i64| {
+        let lot = vec![[-180_000, z], [-115_000, z], [-115_000, z + 72_000], [-180_000, z + 72_000]];
+        assert!(lot.iter().all(|&q| book.store().open_land_at(q, APRON_DEPTH_MM) != Some(true)), "{z}");
+        let built = vec![SavedBuilt {
+            id: 0,
+            record: BuiltRecord {
+                polygon: lot,
+                land_use: LandUse::CommercialLow,
+                build_generation: 0,
+            },
+            site: None,
+        }];
+        ParcelBook::from_roads(*book.world(), &core.region_graph, &core.transit_network.roadbed)
+            .restore_saved(book.lines().clone(), built, 1, Default::default())
+    };
+    assert_eq!(left_out(curb), []);
+    assert_eq!(left_out(curb + APRON_DEPTH_MM + 60_000), [(0, BuiltLeftOut::NoBlock)]);
+}
+
 /// Round PF2, rule PF1-a (`docs/parcels.md` section 20.32, "As built: round PF2"): the edit of
 /// built land is its polygon's box. Round PF1's census on the open town: every free parcel of
 /// every open entry (a zoning over the bound, parted at the cell lines x = -512, 0 and 512 m;
