@@ -1122,13 +1122,26 @@ impl ParcelBook {
         for SavedBuilt { id, record, site } in built {
             debug_assert!(id < next_id);
             // a built parcel on land the roads give no block: none of the store's closed blocks
-            // under it, and on open land none of its vertices strictly on the land side of the
-            // curb edge nearest it within the apron's depth (round U4; the open blocks are made
-            // after this, and a built parcel is zoned land of its own, rule 4 of section 20.32)
+            // under it, and on open land none of its vertices, and no point a sixteenth along a
+            // side from either end, strictly on the land side of the curb edge nearest it within
+            // the apron's depth (round U4; the open blocks are made after this, and a built parcel
+            // is zoned land of its own, rule 4 of section 20.32). The vertices alone do not do: a
+            // lot deeper than the apron has its front ones on the curb and its rear ones out of
+            // reach (`PARCEL-103`)
             free::blocks_under(&contents.store, &world, &record.polygon, &mut keys);
             let on_open_land = || {
-                (record.polygon.iter())
-                    .any(|&q| contents.store.open_land_at(q, APRON_DEPTH_MM) == Some(true))
+                let polygon = &record.polygon;
+                (0..polygon.len()).any(|i| {
+                    let (p, q) = (polygon[i], polygon[(i + 1) % polygon.len()]);
+                    let step = [(q[0] - p[0]) / 16, (q[1] - p[1]) / 16];
+                    [
+                        p,
+                        [p[0] + step[0], p[1] + step[1]],
+                        [q[0] - step[0], q[1] - step[1]],
+                    ]
+                    .iter()
+                    .any(|&at| contents.store.open_land_at(at, APRON_DEPTH_MM) == Some(true))
+                })
             };
             if keys.is_empty() && !on_open_land() {
                 left_out.push((id, BuiltLeftOut::NoBlock));
