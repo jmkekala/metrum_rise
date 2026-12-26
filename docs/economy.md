@@ -2038,10 +2038,8 @@ partly on a deposit is taken. A saved area with no reserve still loads.
 A **log landing** is a field producer whose area is standing forest: `stand = "forest"` in its
 profile (`forestry_basic`). Only a field producer may carry the word, and no field may grow a
 resource that another profile takes from a stand, so an area's resource tells which of the two it
-is and nothing more is saved. Built so far: the area and its yield (round F1), what a landing's
-asset states, with its pile (F2a), the cut patches' trees (F3a) and ground (F3b), and the machines in
-them (F4b), and the roads offered with a far area (F5). No asset binds the profile yet; the lot itself
-is a later round.
+is and nothing more is saved. Landed 2026-12-26; no asset of a
+pack binds the profile yet.
 
 **The area** is drawn and edited as a field is ([above](#field-placement-and-editing-econ-07)) and
 takes the zoned land under it as a field does. Beyond the field's checks:
@@ -2175,6 +2173,17 @@ off every road. A compartment is tried at six pairs of places, along x and z thr
 either side; with none free the next newest is, eight at most, 48 pairs an area. None stand while the area is
 whole. Nothing drives or works them, and the yield does not ask for them
 ([how they are drawn](vehicles.md#forest-machines-econ-82)).
+
+**Landing record** (2026-12-26). Level L, unprofiled release builds, the same boot, the frozen Kuopio
+city of 30,000 residents, which has no landing; the control is the landing of turning circles
+(`ROAD-149`). Every measure is level with it: 32x mean 3.919 ms (control 3.918), p99.9 10.88 ms
+(10.63), worst unpreempted frame 11.47 and 12.17 ms (12.10 and 12.45; limit 8, still missed,
+`PERF-48`); 1x mean 0.964 ms (0.981), worst unpreempted frame 6.97 and 7.17 ms (6.62; limit 8, met).
+K22 click to acknowledgement 8.46 ms (9.40), one sample; economy contract passed. All 56 recorded
+`SIM-02` days are the same. The rendered camera moves on the shipped Kuopio world (31 phases, C B B C):
+21 level, 7 better, 3 worse by their same-binary spread, the largest a jump back whose median frame
+is 5.0 ms (4.5); no move has a frame over 33.3 ms more than the control's. The full gate passed with only the
+stale tree impostor test left out (`VEG-43`). Not timed: a city with landings and cut forest.
 
 ### Business services (`ECON-41`)
 
