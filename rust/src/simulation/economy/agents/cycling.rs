@@ -9,10 +9,15 @@
 //! On a cycling half a cyclist rides at its own cycling speed, minds only other cyclists and is
 //! drawn on that half, while the walkers there keep to the other; elsewhere it rides at walking
 //! pace among the walkers ([`foot_speed`], [`split_shift_m`]).
+//!
+//! Some adults have an e-scooter instead ([`rides_scooter`]). They are cyclists in everything but
+//! where they ride: any trip of that length will do, with or without cycling halves, and on a
+//! plain sidewalk they ride past the walkers.
 
 use super::determinism::stable_unit_f32;
 use super::walker_gait::walker_speed;
 use super::{AGE_ADULT, AGE_CHILD, LaneEntry};
+use crate::config::AGENT_WALK_SPEED_MS;
 use crate::simulation::network::graph::RegionGraph;
 use crate::simulation::network::lanes::rebuild::sidewalk_offset;
 use crate::simulation::network::lanes::{Lane, LaneSystem, LaneType};
@@ -22,6 +27,10 @@ use crate::simulation::network::types::TransitType;
 pub(crate) const CYCLIST_SPEED_MS: f32 = 4.8;
 /// The widest cycling speed difference from the mean, as a fraction (16.5 to 18 km/h).
 const CYCLIST_SPREAD: f32 = 0.045;
+/// An e-scooter's mean speed on a cycling half and on a sidewalk, m/s (20.9 km/h).
+const SCOOTER_SPEED_MS: f32 = 5.8;
+/// The part of the residents who go by e-scooter once they are of age.
+const SCOOTER_SHARE: f32 = 0.22;
 /// Trips cycled, metres of road: shorter ones are quicker on foot than fetching the bicycle.
 const TRIP_M: [f32; 2] = [200.0, 3_500.0];
 /// The least part of a cycled trip on roads and paths with a cycling half.
@@ -36,11 +45,22 @@ pub(crate) const KEEP_RIGHT_M: f32 = 0.42;
 pub(crate) const OWN_KIND_MAX: usize = 24;
 
 const CYCLES_SALT: u64 = 0x4359_434C_4553_3F3F;
+const SCOOTER_SALT: u64 = 0x534B_5555_5421_3F3F;
 const SPEED_SALT: u64 = 0x4359_434C_5350_4544;
 
+/// Whether what this resident rides is an e-scooter, not a bicycle. Pure in the seed.
+#[inline(always)]
+pub(crate) fn rides_scooter(schedule_seed: u32) -> bool {
+    stable_unit_f32(u64::from(schedule_seed) ^ SCOOTER_SALT) < SCOOTER_SHARE
+}
+
 /// Whether this resident cycles at all: two adults in three, half of the children, a third of
-/// the elders. Pure in the seed, so the same people cycle every day.
+/// the elders. Those with an e-scooter's seed ride it as adults and nothing before or after. Pure
+/// in the seed, so the same people cycle every day.
 fn cycles(schedule_seed: u32, age_group: u8) -> bool {
+    if rides_scooter(schedule_seed) {
+        return age_group == AGE_ADULT;
+    }
     let share = match age_group {
         AGE_ADULT => 0.66,
         AGE_CHILD => 0.5,
@@ -76,7 +96,31 @@ pub(crate) fn takes_bicycle(
             return false;
         }
     }
-    total >= TRIP_M[0] && cycled >= total * CYCLE_SHARE_MIN
+    total >= TRIP_M[0]
+        && (rides_scooter(schedule_seed) || cycled >= total * CYCLE_SHARE_MIN)
+}
+
+/// What a cyclist rides on.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FootWay {
+    /// A cycling half.
+    Cycling,
+    /// A road's sidewalk or a path without one.
+    Plain,
+    /// A crossing or a junction's corner, where everybody keeps to walking pace.
+    Crossing,
+}
+
+/// What foot lane `lane` is to a cyclist. `O(1)`.
+#[inline]
+pub(crate) fn foot_way(lane: &Lane, graph: &RegionGraph) -> FootWay {
+    if has_cycle_half(lane, graph) {
+        FootWay::Cycling
+    } else if lane.lane_type == LaneType::Foot && lane.edge_id != usize::MAX {
+        FootWay::Plain
+    } else {
+        FootWay::Crossing
+    }
 }
 
 /// Whether foot lane `lane` runs along a cycling half. `O(1)`.
@@ -90,17 +134,26 @@ pub(crate) fn has_cycle_half(lane: &Lane, graph: &RegionGraph) -> bool {
         })
 }
 
-/// The own speed of a person on foot or bicycle, m/s: a cyclist's on a cycling half
-/// (`on_cycle_half`), else the walking pace. The movement step and the lane claims both take it
-/// from here.
+/// The own speed of a person on foot, bicycle or e-scooter, m/s: a cyclist's on a cycling half, an
+/// e-scooter's there and on a plain sidewalk, else the walking pace. The movement step and the
+/// lane claims both take it from here.
 #[inline(always)]
-pub(crate) fn foot_speed(schedule_seed: u32, cycling: bool, on_cycle_half: bool) -> f32 {
-    if cycling && on_cycle_half {
-        let unit = stable_unit_f32(u64::from(schedule_seed) ^ SPEED_SALT);
-        CYCLIST_SPEED_MS * (1.0 + CYCLIST_SPREAD * (2.0 * unit - 1.0))
-    } else {
-        walker_speed(schedule_seed)
-    }
+pub(crate) fn foot_speed(schedule_seed: u32, cycling: bool, way: FootWay) -> f32 {
+    let mean = match way {
+        FootWay::Cycling | FootWay::Plain if cycling && rides_scooter(schedule_seed) => {
+            SCOOTER_SPEED_MS
+        }
+        FootWay::Cycling if cycling => CYCLIST_SPEED_MS,
+        _ => return walker_speed(schedule_seed),
+    };
+    let unit = stable_unit_f32(u64::from(schedule_seed) ^ SPEED_SALT);
+    mean * (1.0 + CYCLIST_SPREAD * (2.0 * unit - 1.0))
+}
+
+/// The same as a share of the mean walking speed, as the crowd's rules count a pace.
+#[inline(always)]
+pub(crate) fn foot_pace(schedule_seed: u32, cycling: bool, way: FootWay) -> f32 {
+    foot_speed(schedule_seed, cycling, way) / AGENT_WALK_SPEED_MS
 }
 
 /// The entries of a lane `bucket` from distance `from` to `to` for which `is_own_kind` holds, in

@@ -117,3 +117,24 @@ def export(o, name):
     for q in S.objects: q.select_set(q in tree(o))
     bpy.context.view_layer.objects.active = o; bpy.ops.export_scene.gltf(filepath=f"{ROOT}/godot/assets/models/scooter/{name}.glb", use_selection=True, export_animations=False, export_vertex_color="ACTIVE")
     v = [q.matrix_world @ p.co for q in tree(o) for p in q.data.vertices]; print("MODEL", name, sum(len(p.vertices)-2 for q in tree(o) for p in q.data.polygons), "tris", [q.name for q in tree(o)], "size", [round(max(p[i] for p in v)-min(p[i] for p in v), 3) for i in range(3)], "lowest", round(min(p.z for p in v), 4))
+def crowd(o, folder, name, keep=1.):
+    """The city's riders' one, as tools/bicycles.py writes them for `bicycle.gdshader`: one mesh, a corner a point, the
+    wheels marked to turn about their hubs and the stand up out of sight. `keep` is the part of the triangles left."""
+    import numpy as np; sys.path.insert(0, HERE); from bicycles import WHEEL, write
+    at, normal, colour, uv, pivot, faces, seen = [], [], [], [], [], [], {}
+    for q in [q for q in tree(o) if q.name != "stand"]:
+        if keep < 1: m = q.modifiers.new("fewer", "DECIMATE"); m.ratio = keep
+        me = q.evaluated_get(bpy.context.evaluated_depsgraph_get()).to_mesh(); me.calc_loop_triangles(); M = q.matrix_world; N = M.to_3x3(); tint = me.color_attributes["Color"].data; w = q.name.startswith("wheel"); hub = M.translation if w else V()
+        for t in me.loop_triangles:
+            f = []
+            for l in t.loops:
+                p, n, c = M @ me.vertices[me.loops[l].vertex_index].co, (N @ V(me.corner_normals[l].vector)).normalized(), tint[l].color; row = (p.x, p.z, -p.y, n.x, n.z, -n.y, *c[:3], WHEEL if w else 0., -hub.y if w else 0., hub.z if w else 0.); key = tuple(round(x, 4) for x in row)
+                if key not in seen: seen[key] = len(at); at.append(row[:3]); normal.append(row[3:6]); colour.append(row[6:10]); uv.append((0., .5)); pivot.append(row[10:])
+                f.append(seen[key])
+            if len(set(f)) == 3: faces.append(f)
+    write(folder, name, {k: np.array(v, "f4") for k, v in dict(at=at, normal=normal, colour=colour, uv=uv, pivot=pivot).items()} | {"faces": np.array(faces, "u2")}); print("CROWD", name, len(at), "points", len(faces), "triangles")
+if __name__ == "__main__":
+    for q in list(S.objects): bpy.data.objects.remove(q)
+    if "crowd" in sys.argv:   # -- crowd FOLDER
+        for name, keep in (("scooter_near", 1.), ("scooter_far", .22)): crowd(scooter(low=True), sys.argv[-1], name, keep)
+    else: export(scooter(), "skuut")

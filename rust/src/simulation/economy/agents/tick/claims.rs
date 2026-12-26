@@ -19,7 +19,7 @@ use super::traffic::{
 use crate::config::CAR_JUNCTION_SPEED_MS;
 use crate::simulation::buildings::allocator::BuildingAllocator;
 use crate::simulation::economy::agents::LaneEntry;
-use crate::simulation::economy::agents::cycling::{foot_speed, has_cycle_half};
+use crate::simulation::economy::agents::cycling::{FootWay, foot_speed, foot_way};
 use crate::simulation::economy::agents::data::{AgentSystem, AgentVec, MovementClaimMode};
 use crate::simulation::network::TransitNetwork;
 use crate::simulation::network::graph::RegionGraph;
@@ -472,13 +472,13 @@ fn agent_network_claim_distance(
     if agents.transit_mode[i] != MODE_CAR {
         // The walker's own step this tick, as the movement pass takes it.
         let cycling = agents.cycling[i];
-        let on_cycle_half = cycling
-            && transit_network
-                .lane_system
-                .lanes
-                .get(agents.current_lane_id[i])
-                .is_some_and(|lane| has_cycle_half(lane, graph));
-        return foot_speed(agents.schedule_seed[i], cycling, on_cycle_half);
+        let way = cycling
+            .then(|| {
+                let lanes = &transit_network.lane_system.lanes;
+                Some(foot_way(lanes.get(agents.current_lane_id[i])?, graph))
+            })
+            .flatten();
+        return foot_speed(agents.schedule_seed[i], cycling, way.unwrap_or(FootWay::Crossing));
     }
     if agents.transit[i] == TRANSIT_INTERSECTION {
         let lane_id = agents.current_lane_id[i];

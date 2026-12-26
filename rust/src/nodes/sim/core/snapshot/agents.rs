@@ -57,11 +57,12 @@ use crate::nodes::sim::core::state::SimCore;
 use crate::nodes::sim::render::lane_pose::{sample_lane_change_pose, sample_lane_pose};
 use crate::simulation::economy::agents::data::AgentSystem;
 use crate::simulation::economy::agents::cycling::{
-    KEEP_RIGHT_M, OWN_KIND_MAX, own_kind, split_shift_m,
+    FootWay, KEEP_RIGHT_M, OWN_KIND_MAX, foot_pace, foot_way, own_kind, rides_scooter,
+    split_shift_m,
 };
 use crate::simulation::economy::agents::walker_crowd::{Opposing, walker_lateral_m};
 use crate::simulation::economy::agents::walker_gait::{
-    SIDE_OFFSET_MAX_M, walker_build, walker_is_child, walker_look, walker_pace, walker_side_offset_m,
+    SIDE_OFFSET_MAX_M, walker_build, walker_is_child, walker_look, walker_side_offset_m,
     walker_size, walker_step_beat,
 };
 use crate::simulation::economy::agents::{AGE_ELDER, MODE_CAR, TRANSIT_NETWORK, transit_is_visible};
@@ -357,7 +358,9 @@ fn walker_side_m(
     }
     let ease = ease.clamp(0.0, 1.0);
     let ease = ease * ease * (3.0 - 2.0 * ease);
-    let pace_of = |agent: usize| walker_pace(agents.schedule_seed[agent]);
+    // The paces the movement step passes and follows by.
+    let way = (lanes.lanes.get(lane_id)).map_or(FootWay::Crossing, |lane| foot_way(lane, graph));
+    let pace_of = |agent: usize| foot_pace(agents.schedule_seed[agent], agents.cycling[agent], way);
     let preferred = if cycling {
         if DRIVE_ON_LEFT {
             KEEP_RIGHT_M
@@ -436,14 +439,34 @@ fn walker_side_m(
 }
 
 /// The draw bucket of a walker of figure `pedestrian_type`: the figure itself on foot, 4 more on a
-/// bicycle and 8 more on one near enough the eye for the detailed model (`agents.gd`).
-fn walker_bucket(pedestrian_type: u8, cycling: bool, eye_distance_sq: Option<f32>) -> u8 {
+/// bicycle and 8 more on one near enough the eye for the detailed model, 12 and 16 more likewise
+/// on an e-scooter (`agents.gd`).
+fn walker_bucket(pedestrian_type: u8, ride: Option<Ride>, eye_distance_sq: Option<f32>) -> u8 {
     let figure = pedestrian_type & 3;
-    match (cycling, eye_distance_sq) {
-        (false, _) => figure,
-        (true, Some(d)) if d < NEAR_BICYCLE_M * NEAR_BICYCLE_M => figure + 8,
-        (true, _) => figure + 4,
-    }
+    let far = match ride {
+        None => return figure,
+        Some(Ride::Bicycle) => 4,
+        Some(Ride::Scooter) => 12,
+    };
+    let near = eye_distance_sq.is_some_and(|d| d < NEAR_BICYCLE_M * NEAR_BICYCLE_M);
+    figure + far + if near { 4 } else { 0 }
+}
+
+/// What a resident on a cycled trip rides.
+#[derive(Clone, Copy)]
+enum Ride {
+    Bicycle,
+    Scooter,
+}
+
+fn ride_of(agents: &AgentSystem, i: usize) -> Option<Ride> {
+    agents.cycling[i].then(|| {
+        if rides_scooter(agents.schedule_seed[i]) {
+            Ride::Scooter
+        } else {
+            Ride::Bicycle
+        }
+    })
 }
 
 fn widen(b: LanePlanarBox, m: f32) -> LanePlanarBox {
@@ -736,7 +759,7 @@ impl SimCore {
             Ok(PosedAgent {
                 key: walker_bucket(
                     self.agents.pedestrian_type[i],
-                    self.agents.cycling[i],
+                    ride_of(&self.agents, i),
                     view.eye
                         .map(|eye| eye.distance_sq(world_x, Some(world_y), world_z)),
                 ),
@@ -1229,7 +1252,7 @@ impl SimCore {
                 let basis = basis.map(|axis| axis * walker_size(seed, child));
                 let bucket = walker_bucket(
                     self.agents.pedestrian_type[i],
-                    self.agents.cycling[i],
+                    ride_of(&self.agents, i),
                     eye.map(|eye| eye.distance_sq(world_x, Some(world_y), world_z)),
                 );
                 let buffer = snapshot.pedestrian_transforms.entry(bucket).or_default();

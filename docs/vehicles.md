@@ -1684,7 +1684,7 @@ bike with 24 inch wheels and a low main tube.
 - **Two details.** `<name>_far` has under 400 vertices, for the crowd; `<name>_near` about 2,400, within
   25 m of the camera.
 - **Drawing.** Riders are the city's walkers in buckets of their own (`walker_bucket`: the figure, 4
-  more on a bicycle, 8 more on a near one), the same mesh and shader with a riding clip. The bicycle
+  more on a bicycle, 8 more on a near one, 12 and 16 more likewise on an e-scooter), the same mesh and shader with a riding clip. The bicycle
   is a second instanced draw from the same rows (`bicycle.gdshader`), so there is no node a cyclist and
   the figure can be changed without the bicycle.
 - **Motion.** One phase, a turn of the cranks every 5.7 m, picks the rider's pose and turns cranks,
@@ -1693,6 +1693,9 @@ bike with 24 inch wheels and a low main tube.
 - **Pose.** `tools/people/export_crowd.py` bakes `<figure>_vat_ride.exr` with the walk. Both bicycles have
   the saddle, cranks and grips in the same places (`RIDER`), so any figure rides either.
 - **Paint.** The rider's look picks one of eight frame colours.
+- **E-scooters.** `scooter_near` (2,700 vertices) and `scooter_far` (under 400) are the player's e-scooter with less
+  detail, all in its violet, written by `tools/scooter_model.py -- crowd` in the bicycles' format; `gear` turns the small
+  wheels seven times to a phase. Riders stand on it in `<figure>_vat_scooter.exr`.
 
 ### People from near
 
