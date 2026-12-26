@@ -121,6 +121,7 @@ impl SimulationNode {
             );
             item.set("schemes", scheme_bindings(part));
             item.set("window_brightness", part.window_brightness);
+            item.set("lamp", part.lamp);
             item.set("interior", part.interior.as_str());
             parts.push(&item.to_variant());
         }

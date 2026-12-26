@@ -337,7 +337,7 @@ func _check_card(panel: Window, details: Dictionary) -> void:
 	var tall: int = panel.size.y
 	panel.show_agent(trip.merged({"trouble": "no_way", "trouble_place": "Grocery Store"}, true), {"remaining_m": 600.0})
 	_expect(panel.trouble_text() == "No way to Grocery Store" and panel.size.y > tall, "trouble must have its row: %s" % panel.trouble_text())
-	for reason in ["stranded", "walks_home", "no_walk_from_bay", "no_way_out", "no_way_out_of_city", "no_way_to_home", "no_way_from_dock", "lost"]:
+	for reason in ["stranded", "walks_home", "no_walk_from_bay", "no_free_bay", "no_way_out", "no_way_out_of_city", "no_way_to_home", "no_way_from_dock", "lost"]:
 		panel.show_agent(trip.merged({"trouble": reason, "trouble_place": ""}, true), {})
 		_expect(not panel.trouble_text().is_empty(), "%s must be told" % reason)
 	panel.show_agent(trip.merged({"state": "in a building", "inside": home}, true), {})

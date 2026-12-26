@@ -68,6 +68,7 @@ impl RawBlock {
                         start_key: 0,
                         end_key: 0,
                         dead_end: false,
+                        rim: None,
                     });
                     seen.len() - 1
                 }

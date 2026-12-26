@@ -355,6 +355,36 @@ fn a_save_before_the_family_steps_out_and_one_mid_walk_continue_as_the_unsaved_r
     continues_after_load(&mut c, "family-arrival-mid-walk", 120);
 }
 
+// A road joined to the street at the home's drive takes its bays with the family on its way in
+// (`PARK-59`): the car leaves the road and waits off the map, the family goes on on foot and its
+// household forms at home, with the car its own; a save then loads.
+#[test]
+fn a_family_whose_bays_go_on_its_way_in_walks_on_home() {
+    let (mut c, carrier) = arriving();
+    let i = c.agents.resolve_agent(carrier).unwrap();
+    let car = c.agents.parking_trip[i].vehicle;
+    step_until(&mut c, 400, |c| {
+        c.agents.current_lane_id[i] != usize::MAX && c.agents.lane_distance[i] > 100.0
+    });
+    let drive = c.parking.place_curb(c.agents.parking_trip[i].destination).unwrap();
+    commit(&mut c, (drive.x, 0.0), (drive.x, 200.0));
+    let home = c.allocator.building_handles.handle(0).to_bits();
+    assert!(c.parking.first_free_candidate(home).is_none(), "no bay is left");
+    step_until(&mut c, 400, |c| c.agents.transit_mode[i] == MODE_WALK);
+    assert_eq!(c.agents.current_lane_id[i], usize::MAX, "off its lane");
+    assert!(c.parking.stored_car_home(car).is_some(), "the car waits off the map");
+    step_until(&mut c, 20_000, |c| household_of(c, carrier).is_some());
+    let family = members(&c, carrier);
+    assert_eq!(family.len(), usize::from(SIZE));
+    assert!(family.iter().all(|&i| c.agents.current_building[i] == 0), "at home");
+    c.step_frame(FRAME_S);
+    assert!(family.iter().all(|&i| c.agents.parking_trip[i].vehicle == car), "the car is theirs");
+    let path = temp_save_path("family-walks-on");
+    c.save_game_settled_at(path.to_str().unwrap(), None, 0).unwrap();
+    c.load_game_internal(path.to_str().unwrap()).unwrap();
+    std::fs::remove_file(path).unwrap();
+}
+
 #[test]
 fn a_carrier_without_a_car_is_driven_in_not_walking() {
     let (mut c, border) = road_and_home();

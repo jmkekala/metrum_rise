@@ -160,7 +160,8 @@ pub(crate) struct FenceCataloguePiece {
     /// Where its last tier ends, metres of camera distance: [`FENCE_DRAW_DISTANCE_M`] for a
     /// fence's piece, [`yard_prop_end`] for a yard prop's.
     pub(crate) end: f32,
-    /// The lamp of a yard prop that is one (`[prop.yard.lamp]`, `PARCEL-94`): its lens glows and
+    /// The lamp of a yard prop that is one (`[prop.yard.lamp]`, `PARCEL-94`), or of a building's
+    /// yard prop part (`PARCEL-101`, a piece without a model): its lens glows and
     /// its heads join the street lamps' book.
     pub(crate) lamp: Option<crate::assets::asset::YardLamp>,
 }
@@ -247,6 +248,27 @@ fn grave_pieces(registry: &crate::assets::AssetRegistry, pieces: &mut Vec<FenceC
     }
 }
 
+// The lamps of the buildings' yard prop parts (`PARCEL-101`), by code (`lot_fences.rs`
+// `YARD_LAMP_BASE` plus the lamp's place in the registry's yard lamps), appended to `pieces`: no
+// model, since the building layer draws the part; only the lamp, for the street lamps' book.
+// O(lamps).
+fn lamp_pieces(registry: &crate::assets::AssetRegistry, pieces: &mut Vec<FenceCataloguePiece>) {
+    let base = crate::nodes::sim::core::lot_fences::YARD_LAMP_BASE as u32;
+    pieces.extend(registry.yard_lamps().iter().enumerate().map(|(index, &lamp)| {
+        FenceCataloguePiece {
+            code: base + index as u32,
+            asset: String::new(),
+            dir: String::new(),
+            lods: Vec::new(),
+            starts: Vec::new(),
+            variants: Vec::new(),
+            cutout: None,
+            end: 0.0,
+            lamp: Some(lamp),
+        }
+    }));
+}
+
 // An asset's tiers' model files, joined to its folder.
 fn lod_files(entry: &crate::assets::AssetEntry) -> Vec<String> {
     (entry.manifest.lods.iter())
@@ -268,14 +290,16 @@ fn cutout_facts(cut: &crate::assets::asset::LineCutout) -> [f32; 3] {
 
 /// The registered fence family's pieces as the renderer loads them, by code, then the
 /// registered yard props' (round P13x, [`yard_tier_starts`]), then the grave rows'
-/// (`PARCEL-98`); empty when none is registered (`AssetRegistry::fence_family`,
-/// `AssetRegistry::yard_prop_ids`, `AssetRegistry::grave_row_ids`), and nothing is drawn. The
+/// (`PARCEL-98`), then the lamps of the buildings' yard prop parts (`PARCEL-101`, no model); empty
+/// when none is registered (`AssetRegistry::fence_family`, `AssetRegistry::yard_prop_ids`,
+/// `AssetRegistry::grave_row_ids`, `AssetRegistry::yard_lamps`), and nothing is drawn. The
 /// post's tiers start by its diameter, every other fence piece's by the bay's frame depth
 /// (`bounding_size_m`'s depth). O(pieces).
 pub(crate) fn fence_catalogue(registry: &crate::assets::AssetRegistry) -> Vec<FenceCataloguePiece> {
     let mut pieces = Vec::new();
     yard_pieces(registry, &mut pieces);
     grave_pieces(registry, &mut pieces);
+    lamp_pieces(registry, &mut pieces);
     let Some(family) = registry.fence_family() else {
         return pieces;
     };

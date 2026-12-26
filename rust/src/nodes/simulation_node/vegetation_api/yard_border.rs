@@ -372,7 +372,7 @@ pub(crate) fn border_of_plot(core: &SimCore, id: u64, out: &mut Vec<BorderStretc
 // stretches of its polygon with the lower-id rule against its touching neighbours with
 // generated plots, the street rows first so the side rows join them, cut at the paving and the
 // walls. `None` when no house of that build stands there on a generated plot.
-fn border_rows(core: &SimCore, key: YardKey) -> Option<Vec<YardHedgeRowWorld>> {
+pub(crate) fn border_rows(core: &SimCore, key: YardKey) -> Option<Vec<YardHedgeRowWorld>> {
     let LandKind::Built(id) = LandId::from_raw(key.0).kind() else {
         return None;
     };

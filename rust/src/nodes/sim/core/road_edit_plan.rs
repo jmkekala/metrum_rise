@@ -6,7 +6,7 @@ use super::road_preview::RoadPreviewRequest;
 use super::{RoadRejection, SimCore};
 use crate::simulation::agriculture::{FieldClearanceIndex, PolygonFootprint};
 use crate::simulation::buildings::allocator::{
-    BuildingAllocator, ExplicitServicePlacementRejection,
+    BuildingAllocator, ExplicitServicePlacementRejection, RimEnd,
 };
 use crate::simulation::network::graph::RegionGraph;
 use crate::simulation::network::road_edit::{
@@ -14,6 +14,7 @@ use crate::simulation::network::road_edit::{
     plan_road_edit,
 };
 use crate::simulation::network::roadbed::{PieceMesh, RoadbedSystem};
+use crate::simulation::network::turning_circles::EndedCircle;
 use crate::simulation::parcels::book::ParcelBook;
 use crate::simulation::parcels::types::Point;
 use crate::simulation::terrain::TerrainSystem;
@@ -137,6 +138,15 @@ pub(crate) trait RoadLandSource {
         min: Vector2,
         max: Vector2,
         visit: impl FnMut(u64, &[Point], Option<Self::Building>),
+    );
+    /// Visits the built parcels whose buildings stand round the turning circle `ended`
+    /// (`ROAD-149`), as [`Self::visit_built_parcels`] does over the disc's box. `graph` is the one
+    /// the source's buildings are attached to, before the edit or after it.
+    fn visit_rim_parcels(
+        &self,
+        graph: &RegionGraph,
+        ended: &EndedCircle,
+        visit: impl FnMut(u64, &[Point], Self::Building),
     );
 }
 
@@ -291,6 +301,25 @@ impl RoadLandSource for CoreLand<'_> {
             }
         }
     }
+
+    // `O(c log n + k)`, as above.
+    fn visit_rim_parcels(
+        &self,
+        graph: &RegionGraph,
+        ended: &EndedCircle,
+        mut visit: impl FnMut(u64, &[Point], usize),
+    ) {
+        let reach = Vector2::new(ended.reach_m, ended.reach_m);
+        let (min, max) = (ended.centre - reach, ended.centre + reach);
+        self.visit_built_parcels(min, max, |id, polygon, occupant| {
+            if let Some(index) = occupant.filter(|&index| {
+                let building = &self.allocator.buildings[index];
+                RimEnd::was_at(graph, building.edge_idx, building.frontage_t, ended.node)
+            }) {
+                visit(id, polygon, index);
+            }
+        });
+    }
 }
 
 /// The frontage band of a stretch of a live road (`PARCEL-57`): the stretch's centreline pieces,
@@ -433,7 +462,8 @@ impl RoadFrontages for CoreLand<'_> {
 /// replaced piece did ([`road_piece_newly_covers`]), a built parcel when a new piece overlaps its
 /// contact interior and no replaced piece did. An edit may take land beyond its pieces by the
 /// same rules, as extra footprints (a roundabout's island, decision D-ring:
-/// [`footprint_newly_covers`]). A plotted placement (`ZONE-11`) takes the land under its lot or
+/// [`footprint_newly_covers`]). An edit that ends a turning circle takes the buildings round its
+/// rim too ([`RoadLandTake::with_rims`]). A plotted placement (`ZONE-11`) takes the land under its lot or
 /// polygon by the same rules, as one footprint and no pieces ([`RoadLandTake::of_footprint`]).
 /// `B` names the buildings as the source does ([`RoadLandSource::Building`]).
 #[derive(Clone, Debug, PartialEq)]
@@ -617,6 +647,34 @@ impl<B: Copy + Ord> RoadLandTake<B> {
         }
     }
 
+    /// This take with the buildings round the rims of `ended`, the turning circles the edit ends,
+    /// and their parcels (`ROAD-149`): a building stands on a rim only while its circle does.
+    /// Nothing for a refused take. `O(1)` without an ended circle, else `O(c log n + k)` for the
+    /// `c` world cells of each disc's box and the `k` built parcels there.
+    pub(crate) fn with_rims<S: RoadLandSource<Building = B>>(
+        mut self,
+        land: &S,
+        graph: &RegionGraph,
+        ended: &[EndedCircle],
+    ) -> Self {
+        if ended.is_empty() || self.plotted.is_some() {
+            return self;
+        }
+        let mut built: Vec<(u64, DVec2)> = self.built.into_iter().zip(self.built_points).collect();
+        for circle in ended {
+            land.visit_rim_parcels(graph, circle, |id, polygon, building| {
+                built.push((id, point_of(polygon)));
+                self.buildings.push(building);
+            });
+        }
+        built.sort_unstable_by_key(|&(id, _)| id);
+        built.dedup_by_key(|&mut (id, _)| id);
+        (self.built, self.built_points) = built.into_iter().unzip();
+        self.buildings.sort_unstable_by(|a, b| b.cmp(a));
+        self.buildings.dedup();
+        self
+    }
+
     // The built parcels of the parcel book the covers newly cover (`PARCEL-10`, the user's
     // decision of 2026-12-05: as a road edit meets a lot's building today), ids ascending with
     // their buildings: a
@@ -635,8 +693,7 @@ impl<B: Copy + Ord> RoadLandTake<B> {
             land.visit_built_parcels(min, max, |id, polygon, occupant| {
                 let interior = built_parcel_contact_interior(polygon);
                 if cover.newly_covers_polygon(before, &interior) {
-                    let at = DVec2::new(polygon[0][0] as f64, polygon[0][1] as f64) / 1000.0;
-                    built.push((id, occupant, at));
+                    built.push((id, occupant, point_of(polygon)));
                 }
             });
         }
@@ -684,6 +741,11 @@ impl<B: Copy + Ord> RoadLandTake<B> {
             .map(PlottedOverlap::Building)
         })
     }
+}
+
+// The first vertex of a built parcel's polygon, world metres (`RoadLandTake::built_points`).
+fn point_of(polygon: &[Point]) -> DVec2 {
+    DVec2::new(polygon[0][0] as f64, polygon[0][1] as f64) / 1000.0
 }
 
 /// [`RoadLandTake::of`]'s plotted reservation only: the stroke's refusal, for the one-shot

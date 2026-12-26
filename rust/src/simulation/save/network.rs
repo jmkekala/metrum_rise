@@ -337,7 +337,7 @@ pub(super) fn load_graph(conn: &Connection) -> SaveLoadResult<RegionGraph> {
             let pocket = RoadPocket::from_codes(row.get(19)?, row.get(20)?).map_err(|reason| {
                 SaveLoadError::custom(format!("edge {eid} has an invalid pocket ({reason})"))
             })?;
-            // Bits 0-1 the sides with a sidewalk, bits 2-3 the sides with cycling (`ROAD-150`):
+            // Bits 0-1 the sides with a sidewalk, bits 2-3 the sides with cycling (`ROAD-153`):
             // a save from before cycling has them clear and loads as walking only.
             let sides_code = row.get::<_, i64>(21)?;
             let side_bits = |bits| {

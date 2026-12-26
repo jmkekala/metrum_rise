@@ -45,7 +45,9 @@ use super::super::geom::{
 use super::super::split_block;
 use super::super::types::{
     Block, BlockInput, BuiltParcel, EdgeKind, NO_SIDE, Parcel, Point, Profile, SplitMethod,
+    UnzonedCurb,
 };
+use super::super::lot::near_outline as within_of_ring;
 use super::super::geom::is_simple;
 use super::super::hash::point_key;
 use super::super::types::StreetSide;
@@ -264,13 +266,18 @@ pub(in crate::simulation::parcels) struct FrontageLand {
 /// against the outline's and the taken shapes' edges in their 8 m lookup cells.
 pub(in crate::simulation::parcels) fn frontage_land(
     block: &RoadBlock,
-    unzoned: &[bool],
+    unzoned: &[UnzonedCurb],
     taken: &Taken,
     thin: i64,
 ) -> FrontageLand {
     let counters = &mut ReachCounters::default();
-    let any_unzoned = unzoned.contains(&true);
-    if !any_unzoned && taken.is_empty() {
+    let lay = Lay {
+        depth: APRON_DEPTH_MM,
+        unzoned,
+        thin,
+        corners: true,
+    };
+    if !lay.any_unzoned() && taken.is_empty() {
         if block.land != BlockLand::Closed || surely_covered(&block.input) {
             return FrontageLand {
                 given: Given::Whole,
@@ -279,12 +286,6 @@ pub(in crate::simulation::parcels) fn frontage_land(
         }
         return reach_land(block, Lay::reach(thin), taken, counters);
     }
-    let lay = Lay {
-        depth: APRON_DEPTH_MM,
-        unzoned,
-        thin,
-        corners: true,
-    };
     reach_land(block, lay, taken, counters)
 }
 
@@ -296,7 +297,7 @@ pub(in crate::simulation::parcels) fn frontage_land(
 /// frame. `O(n)` shapes, besides one overlay per curb return beside a land edge.
 pub(in crate::simulation::parcels) fn claim_shapes(
     input: &BlockInput,
-    unzoned: &[bool],
+    unzoned: &[UnzonedCurb],
     depth: i64,
     out: &mut Vec<Vec<Point>>,
 ) {
@@ -339,7 +340,7 @@ pub(in crate::simulation::parcels) fn claim_shapes(
 #[derive(Clone, Copy)]
 struct Lay<'a> {
     depth: i64,
-    unzoned: &'a [bool],
+    unzoned: &'a [UnzonedCurb],
     thin: i64,
     corners: bool,
 }
@@ -355,8 +356,12 @@ impl Lay<'_> {
         }
     }
 
-    fn unzoned(&self, edge: usize) -> bool {
-        self.unzoned.get(edge).copied().unwrap_or(false)
+    fn unzoned(&self, edge: usize) -> UnzonedCurb {
+        self.unzoned.get(edge).copied().unwrap_or_default()
+    }
+
+    fn any_unzoned(&self) -> bool {
+        self.unzoned.iter().any(|&u| u != UnzonedCurb::No)
     }
 }
 
@@ -372,7 +377,7 @@ fn reach_land(
     let taking = !taken.is_empty();
     // a copy with unzoned curb is never given whole for a failure (round F1c): its whole land
     // would put parcels along curb no line of its cut zones
-    let strict = taking || lay.unzoned.contains(&true);
+    let strict = taking || lay.any_unzoned();
     let fail = |counters: &mut ReachCounters, cause: DefectCause| {
         counters.failed += 1;
         FrontageLand {
@@ -661,7 +666,8 @@ fn has_apron(kind: EdgeKind) -> bool {
 // own. Where the outline turns left from the street edge to the unzoned curb's first edge past
 // the returns by more than 45 degrees (the streets meet at under 135 degrees; integers), the
 // street edge's apron is produced through the corner and cut at that edge's line
-// (`produced_to_line`); otherwise the land ends square at the street edge's end. One more
+// (`produced_to_line`); otherwise, and always beside a turning circle's wide rim (`ROAD-149`),
+// the land ends square at the street edge's end. One more
 // shape per open corner, one overlay fewer per such return.
 fn ring_shapes(
     input: &BlockInput,
@@ -687,7 +693,8 @@ fn ring_shapes(
     };
     // unzoned curb of a run's corner, under rule 3 only
     let corner_curb = |j: Option<usize>| {
-        lay.corners && j.is_some_and(|j| kind(j) == EdgeKind::Land && lay.unzoned(j))
+        let curb = |j| kind(j) == EdgeKind::Land && lay.unzoned(j) != UnzonedCurb::No;
+        lay.corners && j.is_some_and(curb)
     };
     for i in 0..n {
         let k = kind(i);
@@ -701,8 +708,11 @@ fn ring_shapes(
             // The frontage stops where the curb goes on in a land edge, directly or after a
             // curb return: at the chain's start `a` when the outline after the edge does, at
             // its end `b` when the outline before it does.
-            let land =
-                |j: Option<usize>| j.is_some_and(|j| kind(j) == EdgeKind::Land && !lay.unzoned(j));
+            let land = |j: Option<usize>| {
+                j.is_some_and(|j| {
+                    kind(j) == EdgeKind::Land && lay.unzoned(j) == UnzonedCurb::No
+                })
+            };
             let (starts, ends) = (land(past(i, true)), land(past(i, false)));
             street_shapes(a, b, next, starts, ends, lay.depth, out);
             // rule 3: the apron produced through a run's open corner, after the edge along the
@@ -722,7 +732,8 @@ fn ring_shapes(
                 } else {
                     (cross(d_j, d_i), dot(d_j, d_i))
                 };
-                if c > 0 && (d <= 0 || c > d) {
+                let closed = lay.unzoned(j) == UnzonedCurb::WideRim;
+                if !closed && c > 0 && (d <= 0 || c > d) {
                     let shape = produced_to_line(
                         p[i],
                         p[(i + 1) % n],
@@ -755,7 +766,7 @@ fn ring_shapes(
         if before.is_some() != after.is_some() {
             counters.overlays += 1;
         }
-        cut_return_to_streets(before, after, a, from, lay.depth, out);
+        cut_return_to_streets(before, after, false, a, from, lay.depth, out);
     }
 }
 
@@ -859,8 +870,13 @@ fn counter_clockwise(polygon: &[Point]) -> Vec<Point> {
 
 // Whether a built parcel reaches past the reach: one of its vertices, or the middle of one of
 // its edges, lies strictly inside the block and outside every part of `region` (or in one of a
-// part's holes). Points on or outside the block's outline say nothing: a parcel made by the
-// split may stand a rounding past a street edge. `O(v (n + m))`.
+// part's holes). Points on or outside the block's outline within the overlay's rounding of the
+// region say nothing: a parcel made by the split may stand a rounding past a street edge. One on
+// the outline (within the lattice rounding) and `TAKE_OUT_SEAM_MM` or more from every part is
+// land beyond the reach too (`PARCEL-102`: land taken by a placed building whose rear is the
+// block's own outline, 40 m behind the reach; not joined, it was held whole by the put-back
+// alone, whose straight edges to its far corners passed the outline's corners and ran up to 36 m
+// outside the block). `O(v (n + m))`.
 fn beyond_reach(polygon: &[Point], outline: &[Point], region: &[Shape]) -> bool {
     let v = polygon.len();
     let doubled = |i: usize| {
@@ -873,11 +889,24 @@ fn beyond_reach(polygon: &[Point], outline: &[Point], region: &[Shape]) -> bool 
                 && !shape.holes.iter().any(|hole| place(hole) == Place::Inside)
         })
     };
+    let on_outline_beyond = |at: Point| {
+        near_outline(at, outline)
+            && !in_region(&|ring: &[Point]| point_in_polygon(ring, at))
+            && !region.iter().any(|shape| {
+                std::iter::once(&shape.outer)
+                    .chain(&shape.holes)
+                    .any(|ring| within_of_ring(ring, at, TAKE_OUT_SEAM_MM))
+            })
+    };
     (0..v).any(|i| {
         let at = polygon[i];
         let [a, b] = doubled(i);
-        (point_in_polygon(outline, at) == Place::Inside
-            && !in_region(&|ring: &[Point]| point_in_polygon(ring, at)))
+        // the edge's middle on the lattice: within the rounding `near_outline` allows
+        let middle = [(a[0] + b[0]).div_euclid(2), (a[1] + b[1]).div_euclid(2)];
+        on_outline_beyond(at)
+            || on_outline_beyond(middle)
+            || (point_in_polygon(outline, at) == Place::Inside
+                && !in_region(&|ring: &[Point]| point_in_polygon(ring, at)))
             || (midpoint_in_polygon(outline, a, b) == Place::Inside
                 && !in_region(&|ring: &[Point]| midpoint_in_polygon(ring, a, b)))
     })
@@ -977,7 +1006,7 @@ fn make_roots(
                     side => {
                         if number[side] == NO_SIDE {
                             number[side] = sides.len() as u32;
-                            sides.push(input.sides[side]);
+                            sides.push(input.sides[side].moved(block.origin));
                         }
                         number[side]
                     }
@@ -1445,7 +1474,7 @@ fn mended(draft: &mut Draft, input: &BlockInput, origin: Point) -> bool {
         }) else {
             continue;
         };
-        let side = input.sides[input.edge_side[e] as usize];
+        let side = input.sides[input.edge_side[e] as usize].moved(origin);
         let number = match draft.sides.iter().position(|s| *s == side) {
             Some(k) => k,
             None => {
@@ -1473,6 +1502,7 @@ fn mended(draft: &mut Draft, input: &BlockInput, origin: Point) -> bool {
                 start_key: point_key(start),
                 end_key: point_key(end),
                 dead_end: draft.sides[side as usize].dead_end,
+                rim: draft.sides[side as usize].rim,
             });
             let number = (draft.sides.len() - 1) as u32;
             for k in 0..count {

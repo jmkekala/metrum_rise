@@ -147,7 +147,7 @@ Draw calls, triangles and batches were identical in 14 views of those towns. The
 first load still reads the packs and models once and is not in the table; it grows with the packs.
 The stills tool also loaded the packs twice more; it no longer does.
 
-## Forest floor ground reads (RENDER-97)
+## Forest floor ground reads (RENDER-124)
 
 Zooming into a town, or flying low over it, froze single frames for 100-200 ms. Each new chunk of the
 forest floor reads its ground once (`get_floor_ground`), and a 96 m chunk gathered every road and site
@@ -602,7 +602,7 @@ match those bakes. Check both lighting directions at the handover and at distanc
 with `vegetation_level_match_test.gd`. Placement, wind, cloud shadows, alpha testing
 and the 512 px coverage-preserving mip chains retain their existing contracts.
 
-## Forest floor detail by distance — VEG-43
+## Forest floor detail by distance — VEG-64
 
 The 3D forest floor (`understory_floor.gd`) cost most of an eye-level forest frame. Counted from the
 pack's tiles, a floor set holds 8-9 plants a square metre at 1,700-2,100 triangles a square metre in
@@ -2680,7 +2680,7 @@ At the shipped range from the same poses the error on the tiles past it falls fr
 `1.6%` and from `2.3%` to `1.9%`; those poses hold only `9-13` such tiles. GPU p50 at those two
 far poses on the GTX 1060, same session: `6.14` to `6.16 ms` and `7.53` to `7.52-7.57 ms`.
 
-**Refitted for the grown crowns (2026-12-23, `RENDER-100`).** The user's report: zoomed out, Kuopio's
+**Refitted for the grown crowns (2026-12-23, `RENDER-127`).** The user's report: zoomed out, Kuopio's
 forest was a flat, saturated olive beside its trees. Two causes. The drawn far crowns have grown by
 `CROWN_GROWTH` (1.6), and the stand-in still took the published cover, so it hid too little of the
 floor; the sight-line exponent is now multiplied by the crowns' area (`canopy_far_crown_area`, 2.56).
@@ -2697,7 +2697,7 @@ less trees, from 7 km straight down (9 km at 46 degrees is within a level of the
 Before and after use separate captures of the trees. Overcast is slightly worse in red and green: the
 drawn crowns answer the sun more than the ground's diffuse does, so one albedo cannot meet both.
 
-### High above the map the backdrop draws all of it (2026-12-23, `RENDER-101`)
+### High above the map the backdrop draws all of it (2026-12-23, `RENDER-128`)
 
 Zoomed out, Kuopio took 38 ms a frame at the player's settings. The GPU was the limit, not the
 render thread (1-4 ms), and half the resolution saved 1.4 ms: the cost was the map's 1,296 patch
@@ -2721,7 +2721,7 @@ stream node reads those from the graded book each frame while the view is far (`
 building there counts at once. The water layer is no longer hidden as a whole: each held patch's
 water is held with its ground (`stream_hold_draw`). A town therefore costs its own patches' draws.
 
-### The far map from 4 km (2026-12-23, `RENDER-103`)
+### The far map from 4 km (2026-12-23, `RENDER-130`)
 
 Between 4 and 10 km the patches still took 27 to 34 ms. Three changes let the cells stand in there:
 
@@ -2730,7 +2730,7 @@ Between 4 and 10 km the patches still took 27 to 34 ms. Three changes let the ce
 - the cells' flat water takes the water's own gusts (`water_ruffle`, now in
   `water_waves.gdshaderinc`), the sky light ruffled water scatters, the clouds it reflects and the
   dusk sky, each by the water's own formula. Before, far lakes were dark and smooth;
-- the switch was at 4,000 m up and 3,600 m down; `RENDER-106` below lowers it.
+- the switch was at 4,000 m up and 3,600 m down; `RENDER-133` below lowers it.
 
 | Camera distance, 07:47 | patches | cells |
 |---|---|---|
@@ -2743,7 +2743,7 @@ At midday open water is 3 to 6 levels of 255 lighter than the patches' water. Wa
 drawn from there. The backdrop's data is 5.3 MB on Kuopio (was 1.8 MB) and 38 MB on a 60 km map (was
 12.7 MB), held twice as before; the tables under "The backdrop" are the 64 m lattice's.
 
-### The far map's coarser step (2026-12-23, `RENDER-105`)
+### The far map's coarser step (2026-12-23, `RENDER-132`)
 
 The 32 m lattice made the views above 6 km dearer than the 64 m one had: at 12 km its triangles are
 about 3 pixels wide. The cell mesh now carries a second index list over every other vertex as a mesh
@@ -2759,7 +2759,7 @@ the skirts cover the step between neighbours. No new vertices or textures.
 
 The picture differs by 0.5 of 255 on average at 7 km, 0.35 at 12 km: a few small shore details.
 
-### The far map from 2 km (2026-12-23, `RENDER-106`)
+### The far map from 2 km (2026-12-23, `RENDER-133`)
 
 Between 2 and 4 km the patches were the slowest views left, 24 to 32 ms. The switch is now at 2,000 m of
 camera height up and 1,800 m down; trees and built patches still draw there as before. Lost: water plants
@@ -2904,7 +2904,7 @@ Every lake a ray finds now has its whole mirror, and keeps it for five seconds a
 one. On the street that showed it, 120 frames of driving moved the strength between 0.15 and 0.95 before, and leave
 it at 1 now. The hidden lakes' mirrors are back: 2.4 to 2.9 ms a frame at two of fourteen places on Kuopio's roads.
 
-### The lake mirror stops with height (2026-12-23, `RENDER-102`)
+### The lake mirror stops with height (2026-12-23, `RENDER-129`)
 
 At 2.5 km over Kuopio a frame took 41.5 ms, the slowest of the whole zoom range: the lake's mirror
 drew the terrain a second time, 5,400 draws and 15 ms, for a shore's reflection a few pixels deep.
@@ -4952,8 +4952,8 @@ A seam's key is the bits of `a` then `b`, never a piece, edge or building id: a 
 pieces far from the edit whose vertices stay bit-identical (`ROAD-68-E` round 4). Every kind
 ties in at the slope ratio `k = 0.5` (1:2).
 
-**Material edges.** The sides of each site surface polygon (`SiteSurfaceMaterial`: asphalt or
-concrete), oriented with the surface on the left and keyed like seams (the bits of `a` then `b`,
+**Material edges.** The sides of each site surface polygon (`SiteSurfaceMaterial`: asphalt,
+concrete or gravel), oriented with the surface on the left and keyed like seams (the bits of `a` then `b`,
 unique). The material class at a point is the first surface, in canonical site order and then
 authored order, that contains it (closed: a point on a side is inside), which is the rule the
 deleted `SitePavingPartition` applied. Correction (`TERRAIN-07-C`): canonical site order is the
@@ -4978,7 +4978,8 @@ lattice sample:
 - B: the nearest road seam's index in the tile's seam row when `|sdf| < B`, else `-1`; the row
   lists the named mouth rows after the named road seams, in key order and the wall seams' order.
 - A: `16 × (e + 1) + class`, integer-valued: `class` the material class (0 none, 1 asphalt,
-  2 concrete, 3 a parking lot's asphalt), `e` the nearest material edge's index in the tile's edge row within `B`, else `-1`.
+  2 concrete, 3 gravel, a placed site's asphalt on a gravel road, `RENDER-107`, 4 a parking lot's
+  asphalt; three bits), `e` the nearest material edge's index in the tile's edge row within `B`, else `-1`.
   The nearest edge takes the seams' total order (distance, then the larger distance to its line,
   then the smaller key).
 
@@ -5617,10 +5618,17 @@ that does not fall, and bounds the push before the division. Ground whose push w
 range is discarded as before; ground the old guard discarded at `0 < ray_fall < 1e-3` with a push
 inside the range is now kept behind the road.
 
-The material class uses the same pattern with the material edges: away from an edge the nearest
-sample's class; near one, the class of a surrounding sample on the fragment's side of the nearest
-edge. A sample on the edge's line between its ends counts as the surface's (`RENDER-103`). A hidden
-edge inside another surface then has the same class on both sides and draws nothing.
+The material class uses the same pattern with the material edges. Where the four samples hold one
+class, that is the fragment's. Otherwise it is the class of the nearest sample the fragment sees: no
+edge the four samples name lies between the two (they are on different sides of the edge's line, and
+the edge's ends on different sides of the line joining them; `RENDER-108`). Where an edge hides
+every sample, it is the class of the nearest sample on the fragment's side of the nearest edge, the
+whole rule before `RENDER-108`: near a paving's corner such a sample may lie round the corner, which
+drew green triangles on the paving and grey ones on the grass. A sample on the edge's line between
+its ends counts as the surface's (`RENDER-103`). A hidden edge inside another surface then has the
+same class on both sides and draws nothing. Cost: at most four row reads, as before, and 16 side
+tests where the samples differ. What stays wrong lies at corners where no sample names the edge
+between; that needs extra candidate lists for the material edges, as the road seams have.
 
 ### Skirts
 
@@ -6067,6 +6075,14 @@ km.
   6 m out and 15 m in. It lies under the crowns' shade and the drawn fields. Blades stand where the grass is
   drawn back. Cost a pixel: outside the areas' rectangle a bounds test, in it one read, in a patch three more.
   The Compatibility renderer has no unit left and shows plain grass.
+- **What the Compatibility renderer's ground lacks** (`TERRAIN-16`). The graded variants hold 30 samplers
+  there, 28 of them in the fragment stage, and one more does not link (32 texture units); Forward+ holds 40.
+  Missing: the peat's strips and ground set, cut forest ground, gravel yards (drawn as asphalt), the baked
+  detail of the far forest floor (its flat colour stays), the single stones of a parking lot's asphalt
+  (cracks, patches and oil stay) and the street sweeper's clean trail on paving (dirt and sand stay).
+  Without a loss: the wind's gusts and the world noise are evaluated in the ground shader (4 hashes and up to
+  13 noise calls a fragment) instead of read from their bakes, and the biome view reads the patch's own biome
+  texture. The defines are at the top of `terrain_surface.gdshaderinc`.
 - **Retaining walls.** The exact cut promotes structural sources (tunnel portals, bridge abutments)
   to wall faces. The graded terrain builds them as structure walls along the `SeamKind::Wall`
   seams of [`TERRAIN-07-C`](#terrain-07-c--sites-pads-paving-and-structure-ends)
@@ -25551,7 +25567,7 @@ Current deterministic rules:
   - authored water records
   - authored coal and peat deposit chunks
   - authored biome chunks (format 7)
-  - starting roads (format 8, [below](#starting-roads-and-the-lakeside-map-terrain-99))
+  - starting roads (format 8, [below](#starting-roads-starting-plants-and-the-lakeside-map-terrain-106))
 - the current `WorldDefinition` format does not store:
   - a road network (a starting road is a stroke the new game draws)
   - zoning paint
@@ -26358,7 +26374,7 @@ was a mirror in a storm and showed the same hatched lines everywhere. Now:
   reads replace twelve hashes and five sine pairs; ruffled pixels add up to four mirror reads and
   three small panorama reads. Per frame it adds the 256² tile pass.
 
-### Clouds shaped like comets (RENDER-99)
+### Clouds shaped like comets (RENDER-126)
 
 2026-12-22. White clouds with a head and a tail stood in clear and fair skies at every zoom up to
 8 km. They were the cirrus: its patches were read from the weather map stretched 4:1 and cut by a
@@ -26384,7 +26400,7 @@ takes a gentler edge (gain 1.4 against the view's 2.6), and light scattered many
 that falls with depth as `1 / (1 + 0.3 depth)` rather than exponentially, in the sun's colour. It
 reuses the optical depth already read; closed decks do not take it.
 
-2026-12-23 (RENDER-104). A few solid white lumps still hung in clear skies: a lone noise peak reached
+2026-12-23 (RENDER-131). A few solid white lumps still hung in clear skies: a lone noise peak reached
 full density where the map barely holds cloud, and the few small clouds of a clear sky were as dense
 as fair-weather cumulus. Density now follows the column's presence up to 0.5, and falls to a tenth
 at the cover of a clear sky (0.08), rising to its old value by a cover of 0.35. Fair weather loses
@@ -26602,7 +26618,7 @@ Weather, clouds and the night sky (`RENDER-16`, `RENDER-17`, `RENDER-20`, `RENDE
   fully transparent at/above 8000 m and clouds return on descent; the 64² sampled ground-shadow
   image hashes identically at every altitude. Overview workload/timings are in
   [ui.md](ui.md#whole-map-zoom--cam-02). Stars and moon remain sky directions, not finite shells.
-- **High cloud** (`RENDER-25`, reshaped by `RENDER-99`). Above the cumulus a sheet of cirrus at
+- **High cloud** (`RENDER-25`, reshaped by `RENDER-126`). Above the cumulus a sheet of cirrus at
   8 km is drawn in the same march as one translucent surface (`high_clouds()` in
   `weather_cloud_march.glsl`): a broad blurred veil says where the ice is, and fibres stretched
   8:1 along the world diagonal texture it, bent by the veil read's regional field. Opacity is up
@@ -26924,7 +26940,7 @@ for the session.
 Flatten holds the source height sampled at press; pressed on a building's pad or paved yard,
 it holds that building's floor (support) height, so one stroke levels the yard flush with it.
 The preview and label show the same target. Smooth averages the pre-stroke heights within a
-quarter of the brush's radius of each sample, and at least its neighbours (`TERRAIN-101`). For Ramp, click A and B on the terrain, then drag.
+quarter of the brush's radius of each sample, and at least its neighbours (`TERRAIN-108`). For Ramp, click A and B on the terrain, then drag.
 The target follows the grade between them and clamps at the ends. The label shows the
 target, anchor elevations and grade. Select Ramp again to reset the anchors.
 
@@ -27076,7 +27092,7 @@ committed patch payloads are ready. Time per dab is proportional to the brush sa
 plus local protection queries when the mask moves. The live upload is proportional to
 the affected patch textures.
 
-**Slumping sides (`TERRAIN-101`, 2026-12-24).** A gameplay stroke of any mode leaves ground that
+**Slumping sides (`TERRAIN-108`, 2026-12-24).** A gameplay stroke of any mode leaves ground that
 stands like loose earth. After each frame's dabs `terrain_brush/slump.rs` settles the ground they
 moved: two neighbouring samples may differ by a slope of 0.6 (31 degrees), eased down to 0.18 where
 the change is still under 5 m, or by what they differed before the stroke, so natural cliffs, banks
@@ -27088,7 +27104,7 @@ from its edge. One Raise or Lower press changes the ground by at most 0.35 of th
 from there. Nothing is refused, and saved ground is not touched on load. Undo and redo hold the
 slumped samples bit for bit.
 
-**Global textures stay put (`TERRAIN-100`, 2026-12-24).** The live change and the protection mask
+**Global textures stay put (`TERRAIN-107`, 2026-12-24).** The live change and the protection mask
 are global shader textures that the terrain, the plants, hedges, cars and buildings read. Setting
 such a global to another texture queues every material that reads any global of that name for a new
 uniform set and notifies every instance drawn with it: 150 ms of render-thread time on the Kuopio
@@ -29568,7 +29584,7 @@ Deterministic non-goals of this refactor:
 - no automatic hydrology extraction from hydrography vectors or rasters
 - no full river-channel authoring tool yet
 
-### Starting roads, starting plants and the lakeside map (`TERRAIN-99`)
+### Starting roads, starting plants and the lakeside map (`TERRAIN-106`)
 
 - World format 8 adds `world_starting_roads` (`road`, `point`, `world_x`, `world_z`, `fwd_lanes`,
   `bkw_lanes`; one row a point, at least two points a road, at most the road tool's lanes each
@@ -30477,7 +30493,7 @@ plants bitwise. The sun stays at 60 degrees N regardless. It needs a save-format
 the latitude must be saved with the world and the game (world definition and save), and no
 format here reads an optional table or column. Also not done: painting.
 
-#### Ground looks: the re-scope (`VEG-45`)
+#### Ground looks: the re-scope (`VEG-66`)
 
 The user, 2026-12-15: tuning a look for each of the twelve classes at every distance is beyond
 the agent budget. Set against the concept art from the same cameras (birch forest, lake point,
@@ -30563,7 +30579,7 @@ by under `3 %`. Patch instances are `2.25` times as many; the stills' triangle c
 `0.01 M` of `1.4` to `4.5 M` (stills are no timing). Still off: at `40 m` a few slivers of the
 duff show between patches, and an oblique hillside still reads lumpy. The scattered patches
 no longer stood at the `3 m` cell centres the plants' hand-over read, which left bare holes in
-the `32-40 m` band at the eye-level and `12 m` views; the hand-over now goes by plant ([floor detail](#forest-floor-detail-by-distance--veg-43)).
+the `32-40 m` band at the eye-level and `12 m` views; the hand-over now goes by plant ([floor detail](#forest-floor-detail-by-distance--veg-64)).
 
 The slivers between patches (`VEG-46`, 2026-12-15): inside the duff's ring (to `88 m`) they
 showed the duff's flat far colour, a pale tan over the heath. The duff now turns, over its
@@ -31047,8 +31063,8 @@ column of a view, at least a pixel wide, now takes its own cut (`floor_impostor.
 `STEM_M`), so a bed keeps its cover through the switch on the same quads. Checked in stills of one
 stand from 20 to 80 m; not yet checked for shimmer in motion.
 
-Order: the table and grass by default (`VEG-45`), the forest floor finished as one set against
-the birch concept, including the open `VEG-43` faults (`VEG-46`), the shore (`VEG-47`), rocks
+Order: the table and grass by default (`VEG-66`), the forest floor finished as one set against
+the birch concept, including the open `VEG-64` faults (`VEG-46`), the shore (`VEG-47`), rocks
 (`VEG-48`), then rock heath (`VEG-49`). A road verge is grass by the same table. Where the art
 turns out to be the limit, a model round goes to the vegetation repository's tools (Astra) for
 that look only.

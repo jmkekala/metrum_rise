@@ -14,7 +14,9 @@ use super::{
 };
 use crate::assets::{Anchor, AnchorType};
 use crate::assets::asset::validation::ZONE_CELL_M;
-use crate::simulation::buildings::allocator::{BuildingAllocator, Site, building_local_xz_basis};
+use crate::simulation::buildings::allocator::{
+    BuildingAllocator, RimEnd, Site, building_local_xz_basis,
+};
 use crate::simulation::network::graph::RegionGraph;
 use crate::simulation::network::roadbed::RoadbedSystem;
 use crate::simulation::network::types::TransitFlags;
@@ -164,9 +166,17 @@ pub(crate) fn lot_proof(
         .iter()
         .map(|s| precise(&s.vertices_world))
         .collect();
+    // On a turning circle's rim (`ROAD-149`) the way crosses the disc, the node's piece.
+    let rim = RimEnd::at(graph, building.edge_idx, building.frontage_t);
+    let disc = rim.zip(graph.get_edge(building.edge_idx)).and_then(|(rim, edge)| {
+        roads.node_piece(if rim.at_start { edge.start_node } else { edge.end_node })
+    });
     // Driveway access may cross its frontage's sidewalk/carriageway, never another building.
-    if let Some(span) = roads.span_piece(building.edge_idx) {
-        let mesh = span.mesh();
+    let pieces = [
+        roads.span_piece(building.edge_idx).map(|span| span.mesh()),
+        disc.map(|node| node.mesh()),
+    ];
+    for mesh in pieces.into_iter().flatten() {
         support.extend(mesh.triangles().iter().map(|tri| {
             tri.iter()
                 .map(|&i| {
@@ -183,6 +193,13 @@ pub(crate) fn lot_proof(
         let edge = graph
             .get_edge(edge_idx)
             .filter(|e| !e.deleted && e.allowed_types & TransitFlags::CAR != 0)?;
+        if let Some(rim) = rim {
+            let cut = rim.connection(start, building.facing_dir);
+            let clear = !obeys_junction_rule(&parts, driveway)
+                || rim.cut_is_clear(edge, cut, driveway.width_m.unwrap_or(3.0));
+            let length = edge.physical_length;
+            return Some((edge_idx, side, length, rim.t() * length, clear));
+        }
         let station =
             BuildingAllocator::project_point_to_polyline_s(&edge.physical_geometry, start);
         let clear = !obeys_junction_rule(&parts, driveway)
@@ -215,12 +232,15 @@ pub(crate) fn lot_proof(
         if !clear {
             return None;
         }
-        let connection = BuildingAllocator::claimed_road_side_connection_pos(
-            graph,
-            edge_idx,
-            side,
-            station / length,
-        )?;
+        let connection = match rim {
+            Some(rim) => rim.connection(start, building.facing_dir),
+            None => BuildingAllocator::claimed_road_side_connection_pos(
+                graph,
+                edge_idx,
+                side,
+                station / length,
+            )?,
+        };
         // Placement already validates frontage support; repeat its exact connection proof.
         roads.height_at(connection.x, connection.y)?;
         let approach = start + inward * row.lead;
@@ -246,6 +266,13 @@ pub(crate) fn lot_proof(
                 length,
             },
         )
+    };
+    // A car's proven way on a turning circle's rim starts at the disc's centre, from where the
+    // drive is reached over no kerb: a long way (`PARK-25`), one point more. A way that already
+    // holds the most points a row stores is left as it is.
+    let from_centre = |route: &[Vector2]| {
+        rim.filter(|_| route.len() < crate::assets::asset::validation::MAX_ROUTE_POINTS)
+            .map(|rim| [&[rim.centre], route].concat())
     };
     let mut proof = LotProof::default();
     if has_parking {
@@ -297,6 +324,7 @@ pub(crate) fn lot_proof(
             );
             match checked {
                 Ok((route, _)) => {
+                    let route = from_centre(&route).unwrap_or(route);
                     let (path, way) = car_row_path(&route);
                     if let Some(way) = way {
                         let points: Vec<_> = way.iter().map(|p| [p.x, p.y]).collect();
@@ -350,7 +378,13 @@ pub(crate) fn lot_proof(
             |foot| structure_collision(allocator, ProofClass::Car, foot),
         );
         match checked {
-            Ok((path, _)) => {
+            Ok((mut path, _)) => {
+                if let Some(route) = from_centre(&path) {
+                    let points: Vec<_> = route.iter().map(|p| [p.x, p.y]).collect();
+                    let way = DockRoute::new(&points).expect("five points fit a row's way");
+                    proof.car_ways.push((anchor, way));
+                    path = car_row_path(&route).0;
+                }
                 proof.bays.push(place(anchor, path, pos, forward, width, length));
             }
             Err(rejection) => proof.issues.push(fail(&rejection.reason)),

@@ -7,7 +7,9 @@
 use crate::simulation::parcels::corner_cut::{LiveMark, live_marks};
 use crate::simulation::parcels::geom::{cross, dot, len2, round_inward, round_len, sub};
 use crate::simulation::parcels::hash::{mix, point_key};
-use crate::simulation::parcels::types::{Block, BuiltParcel, EdgeKind, NO_SIDE, Point, Profile};
+use crate::simulation::parcels::types::{
+    Block, BuiltParcel, EdgeKind, NO_SIDE, ParcelKind, Point, Profile,
+};
 
 /// "No side".
 pub(super) const NONE: usize = usize::MAX;
@@ -37,6 +39,8 @@ pub(super) struct Side {
     pub closed: bool,
     /// The side goes round the end of a dead-end road.
     pub dead: bool,
+    /// The side is a turning circle's rim: its disc's centre.
+    pub rim: Option<Point>,
 }
 
 /// The curb interval of one built parcel on one side: where it starts and ends as lengths
@@ -243,6 +247,7 @@ impl<'a> Prep<'a> {
                     end_key: s.end_key,
                     closed: s.closed,
                     dead: s.dead_end,
+                    rim: s.rim,
                 }
             })
             .collect();
@@ -314,6 +319,18 @@ impl<'a> Prep<'a> {
             next += 1;
         }
         leg
+    }
+
+    /// The kind of a parcel that fronts on side `si`.
+    pub fn kind_on(&self, si: usize) -> ParcelKind {
+        let sd = &self.sides[si];
+        if sd.dead {
+            ParcelKind::DeadEnd
+        } else if sd.rim.is_some() {
+            ParcelKind::Rim
+        } else {
+            ParcelKind::Strip
+        }
     }
 
     pub fn edge(&self, e: usize) -> (Point, Point) {
@@ -626,6 +643,7 @@ mod tests {
                 start_key: 0xA11CE,
                 end_key: 0xB0B,
                 dead_end: false,
+                rim: None,
             }],
             outline,
             built: Vec::new(),

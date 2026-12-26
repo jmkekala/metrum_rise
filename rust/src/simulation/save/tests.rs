@@ -2713,7 +2713,7 @@ fn sidewalk_widths_round_trip_through_the_edge_table() {
     assert!(network::load_graph(&conn).is_err());
 }
 
-// `ROAD-150`: cycling is saved beside the sidewalk sides; a row from before it loads as walking
+// `ROAD-153`: cycling is saved beside the sidewalk sides; a row from before it loads as walking
 // only, and cycling on too narrow a path is refused.
 #[test]
 fn cycling_round_trips_through_the_edge_table() {
@@ -2971,7 +2971,7 @@ fn footpath_widths_round_trip_in_the_current_format() {
     }
 }
 
-// `ROAD-150`: a resident's trip by bicycle stays one over a save, and a save from before cycling,
+// `ROAD-153`: a resident's trip by bicycle stays one over a save, and a save from before cycling,
 // whose transit mode is 0 or 1, loads with everyone on foot.
 #[test]
 fn a_cyclist_loads_on_its_bicycle_and_a_walker_on_foot() {

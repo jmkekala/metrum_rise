@@ -89,6 +89,8 @@ mod utility_plant_cases;
 mod yard_paving_cases;
 #[cfg(test)]
 mod yard_prop_cases;
+#[cfg(test)]
+mod yard_lamp_cases;
 mod diagnostics;
 pub use diagnostics::{GrowthBusinessCashFlow, GrowthBusinessOutcome, GrowthReport};
 

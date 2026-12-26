@@ -20,8 +20,8 @@ pub(crate) struct InspectedAgent {
 /// The inspected agent's latest trip failure as the player is told of it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct TripTrouble {
-    /// `stranded`, `walks_home`, `no_way`, `no_walk_from_bay`, `no_way_out`, `no_way_out_of_city`,
-    /// `no_way_to_home`, `no_way_from_dock` or `lost`.
+    /// `stranded`, `walks_home`, `no_way`, `no_walk_from_bay`, `no_free_bay`, `no_way_out`,
+    /// `no_way_out_of_city`, `no_way_to_home`, `no_way_from_dock` or `lost`.
     pub(crate) reason: &'static str,
     /// The name of the building it could not get to; empty for none.
     pub(crate) place: String,

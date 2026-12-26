@@ -29,6 +29,9 @@ const RETAINED: usize = 64;
 pub(crate) struct CatalogPart {
     /// Shared asset-wide HDR emission strength, bound once per material variant.
     pub window_brightness: f32,
+    /// Whether the part is a yard prop with a lamp (`MeshPart::lamp`, `PARCEL-101`): its emission
+    /// is a street lamp's lens, no windows.
+    pub lamp: bool,
     /// What is seen behind the windows (`[windows] interior`), empty where the use decides.
     pub interior: String,
     /// Qualified pack/asset identifier.
@@ -238,6 +241,7 @@ impl SpatialBatches {
         // Slot zero is the existing missing-asset marker, not an authored tier.
         self.catalog.push(CatalogPart {
             window_brightness: 0.0,
+            lamp: false,
             interior: String::new(),
             asset: "broken:error".into(),
             index: 0,
@@ -272,6 +276,7 @@ impl SpatialBatches {
                         crate::assets::asset::BuildingData::default_window_brightness(),
                         |building| building.window_brightness,
                     ),
+                    lamp: part.yard_lamp().is_some(),
                     interior: interior.clone(),
                     asset: id.into(),
                     index,

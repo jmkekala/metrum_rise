@@ -46,16 +46,26 @@ float lot_oil(vec2 p, float cell_m, float salt, float often) {
 }
 
 // Call where all four lanes of a quad do: it takes screen derivatives.
+#ifdef LOT_ASPHALT_NO_GRAIN
+// Without a sampler for the grain map: its mean, so the lot has no single stones.
+PavingSample sample_lot_asphalt(vec2 p) {
+#else
 PavingSample sample_lot_asphalt(sampler2D grain_map, vec2 p) {
+#endif
 	vec2 across = dFdx(p);
 	vec2 down = dFdy(p);
 	float longer = max(max(length(across), length(down)), 1.0e-6);
 	float finer = abs(across.x * down.y - across.y * down.x) / longer;
 	float px = max(sqrt(finer * longer), 0.0005);
+#ifdef LOT_ASPHALT_NO_GRAIN
+	vec4 grain = vec4(0.5);
+	float tone = 0.0;
+#else
 	vec4 grain = texture(grain_map, p / 1.6);
 	// Single stones melt into the lot's own grey with distance, as on the road.
 	grain.rgb = mix(grain.rgb, vec3(0.5), smoothstep(0.006, 0.024, finer));
 	float tone = texture(grain_map, vec2(0.883 * p.x - 0.469 * p.y, 0.469 * p.x + 0.883 * p.y) / 23.0).a - 0.5;
+#endif
 	float level = 0.125 * (1.0 + 0.32 * tone) * (0.90 + 0.20 * lot_noise(p * 0.21, 1.0));
 	float stones = (grain.r - 0.5) * 1.35;
 

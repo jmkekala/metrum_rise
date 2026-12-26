@@ -9,7 +9,7 @@
 //! money are the transaction's (`nodes::sim::turning_circles`). `docs/roads.md` ("Turning
 //! circles") owns the contract.
 
-use super::graph::{Edge, RegionGraph};
+use super::graph::{Edge, Node, RegionGraph, RegionGraphUndoDelta, SIDEWALK_WIDTH_MAX_M};
 use super::lanes::pedestrian_junctions::segment_distance_xz;
 use super::road_edit::{ROAD_OVER_TUNNEL_M, ROAD_UNDER_BRIDGE_M};
 use super::roadbed::{
@@ -19,7 +19,7 @@ use super::roadbed::{
 };
 use super::roundabouts::{ArmTrim, polygon_about};
 use super::types::{EdgeClass, NodeType, TransitFlags, TransitType};
-use godot::prelude::Vector3;
+use godot::prelude::{Vector2, Vector3};
 use std::collections::HashSet;
 
 /// The smallest and the largest diameter between the kerbs, metres.
@@ -90,6 +90,16 @@ fn fillet_feet_m(edge: &Edge, radius_m: f64) -> [f64; 2] {
         let across_m = f64::from(profile.side_half_widths_m(side).0) + fillet_m;
         (reach_m * reach_m - across_m * across_m).max(0.0).sqrt()
     })
+}
+
+/// The angle at the node between `edge` and the ray on which the rim of a circle of `radius_m`
+/// leaves its mouth's fillet, the later side's, radians: a kerb cut on the rim lies beyond it on
+/// both sides. As on a straight road. `O(1)`.
+pub(crate) fn rim_touch_angle(edge: &Edge, radius_m: f32) -> f32 {
+    let radius_m = f64::from(radius_m);
+    let reach_m = radius_m + fillet_radius_m(radius_m);
+    let [left_m, right_m] = fillet_feet_m(edge, radius_m);
+    (left_m.min(right_m) / reach_m).min(1.0).acos() as f32
 }
 
 // The mouth the layout gives a circle of `radius_m` on a straight road: [`straight_mouth_m`], or
@@ -225,6 +235,58 @@ pub(crate) fn clear_unheld_circle(graph: &mut RegionGraph, node: u32) -> bool {
         graph.set_turning_circle(node, None);
     }
     unheld
+}
+
+/// A turning circle an edit ended, as it stood before: the buildings round its rim go with it
+/// (`docs/parcels.md` section 7.3, "A house on a rim lot").
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct EndedCircle {
+    /// The disc's node, a road's end or no node any more.
+    pub(crate) node: u32,
+    /// The disc's centre.
+    pub(crate) centre: Vector2,
+    /// How far from the centre a lot round the rim begins at most: the widest walk included.
+    pub(crate) reach_m: f32,
+}
+
+impl EndedCircle {
+    /// The circles that stood when `checkpoint` was taken and no longer stand on `graph`, the
+    /// edited graph. One comparison for each node of the checkpoint, and nothing allocated unless a
+    /// circle ended.
+    pub(crate) fn of_edit(checkpoint: &RegionGraphUndoDelta, graph: &RegionGraph) -> Vec<Self> {
+        (checkpoint.stored_nodes())
+            .filter_map(|(id, node)| Self::before(id, node, node.turning_circle?))
+            .filter(|ended| {
+                (ended.node as usize) >= graph.node_count()
+                    || graph.get_valid_node(ended.node) != ended.node
+                    || graph.node(ended.node).turning_circle.is_none()
+            })
+            .collect()
+    }
+
+    /// The circles that stand on `graph` and that restoring `inverse`, an edit's undo record,
+    /// ends: those placed since. Costs as [`Self::of_edit`].
+    pub(crate) fn of_undo(inverse: &RegionGraphUndoDelta, graph: &RegionGraph) -> Vec<Self> {
+        (inverse.stored_nodes())
+            .filter(|&(id, node)| node.turning_circle.is_none() && (id as usize) < graph.node_count())
+            .filter_map(|(id, _)| Self::at(graph, id))
+            .collect()
+    }
+
+    /// The circle at `node`, for an edit about to end it. `O(1)`.
+    pub(crate) fn at(graph: &RegionGraph, node: u32) -> Option<Self> {
+        let record = graph.node(node);
+        Self::before(node, record, record.turning_circle?)
+    }
+
+    fn before(node: u32, record: &Node, radius_m: f32) -> Option<Self> {
+        Some(Self {
+            node,
+            centre: Vector2::new(record.pos.x, record.pos.z),
+            // and a decimetre, for the lots' rounding to the millimetre
+            reach_m: radius_m + SIDEWALK_WIDTH_MAX_M + 0.1,
+        })
+    }
 }
 
 /// A circle's plan (`ROAD-149`): the road end that grows into its middle, the line it grows along

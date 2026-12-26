@@ -884,7 +884,7 @@ pub(crate) fn load_from_sqlite(
     demand.restore_parcel_owners(&std::mem::take(&mut saved_parcels.owners));
     let mut parcel_book = ParcelBook::from_roads(world_frame, &graph, &transit_network.roadbed);
     let drives = std::mem::take(&mut saved_parcels.drives);
-    parcels::restore(&mut parcel_book, saved_parcels, &allocator)?;
+    parcels::restore(&mut parcel_book, saved_parcels, &allocator, registry, &drives)?;
     parcels::attach_buildings(&mut allocator, &parcel_book, registry, &drives)?;
 
     // The loaded store's own registry is empty until the load hands the live one over: the

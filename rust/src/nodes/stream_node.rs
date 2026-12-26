@@ -197,7 +197,7 @@ pub struct StreamNode {
     horizon_from: Option<(std::sync::Arc<Occluders>, [f32; 3])>,
     horizon_on: bool,
     horizon_us: f64,
-    // The whole map draws from the backdrop's cells (`RENDER-101`).
+    // The whole map draws from the backdrop's cells (`RENDER-128`).
     far_map: bool,
     far_heights: [f32; 2],
     built_patches: Vec<[i32; 2]>,
@@ -1429,7 +1429,7 @@ impl StreamNode {
         self.terrain.has_pending_work()
     }
 
-    /// The camera heights at which the far map (`RENDER-101`) turns on and off, for its checks.
+    /// The camera heights at which the far map (`RENDER-128`) turns on and off, for its checks.
     #[func]
     pub fn set_far_map_heights(&mut self, on_m: f64, off_m: f64) {
         self.far_heights = [on_m as f32, off_m as f32];
@@ -2540,7 +2540,7 @@ impl StreamNode {
                 );
             }
         }
-        // High above the map every patch draws its cell (`RENDER-101`): the switch is one height
+        // High above the map every patch draws its cell (`RENDER-128`): the switch is one height
         // for the whole map, so no ring of coarser ground shows in a view. The cells draw their
         // own flat water, so the water's patches are hidden with the ground's.
         let height = self.view.map_or(0.0, |view| view.eye[1]);
@@ -3208,7 +3208,7 @@ fn product_from_dictionary(data: &VarDictionary) -> Option<VegetationProduct> {
 }
 
 // Camera height, metres, above which the whole map draws from the backdrop's cells, and below which
-// it draws its patches again (`RENDER-101`).
+// it draws its patches again (`RENDER-128`).
 const FAR_MAP_ON_M: f32 = 2_000.0;
 const FAR_MAP_OFF_M: f32 = 1_800.0;
 // The post-load window's longest life outside the load's hold, seconds (AUDIT-stream-2 finding

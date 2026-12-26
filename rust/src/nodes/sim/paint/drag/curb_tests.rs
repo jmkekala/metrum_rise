@@ -220,6 +220,7 @@ pub(super) fn loaded(core: &SimCore) -> (ZonedBlocks, std::collections::BTreeMap
         built,
         book.built().next_id(),
         releases,
+        &|_| None,
     );
     assert!(left_out.is_empty());
     again.cut_loaded();

@@ -3,7 +3,7 @@
 //! Shared local access geometry helpers.
 
 use super::super::super::{MODE_CAR, MODE_WALK};
-use crate::simulation::buildings::allocator::{BuildingAllocator, BuildingEntrance};
+use crate::simulation::buildings::allocator::{BuildingAllocator, BuildingEntrance, RimEnd};
 use crate::simulation::network::TransitNetwork;
 use crate::simulation::network::graph::RegionGraph;
 use godot::prelude::Vector2;
@@ -62,12 +62,24 @@ pub(crate) const FREIGHT_KERB_INSET_M: f32 = 1.4;
 /// ([`DROP_OFF_KERB_INSET_M`] for a drop-off car, [`FREIGHT_KERB_INSET_M`] for a truck). A
 /// vehicle's access path to it is then the door's: from the lane point (across the road from
 /// the far lane of a two-sided frontage) to the stop, and back. `None` when the door's road is
-/// gone. O(edge points).
+/// gone. On a turning circle's rim (`ROAD-149`) the stop lies inside the rim's kerb towards the
+/// door, beside its lot. O(edge points).
 pub(crate) fn kerb_stop_entrance(
     entrance: &BuildingEntrance,
     graph: &RegionGraph,
     inset: f32,
 ) -> Option<BuildingEntrance> {
+    if entrance.on_rim() {
+        let edge = graph.get_edge(entrance.edge_idx).filter(|edge| !edge.deleted)?;
+        // a place of a line back along the road (`kerb_queue_entrance`) is the same stop
+        let t = (entrance.entrance_s_m / edge.physical_length.max(f32::MIN_POSITIVE)).round();
+        let rim = RimEnd::at(graph, entrance.edge_idx, t)?;
+        return Some(BuildingEntrance {
+            door_pos: rim.inside_kerb(entrance.door_pos, inset),
+            walk_m: 0.0,
+            ..entrance.clone()
+        });
+    }
     let edge_pos = entrance_edge_pos(entrance, graph)?;
     let normal = entrance_edge_normal(entrance, graph)?;
     let kerb = graph.edge(entrance.edge_idx).frontage_half_width_m(entrance.side);

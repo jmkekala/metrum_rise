@@ -34,7 +34,6 @@ impl SimulationNode {
         enabled_pack_ids: PackedStringArray,
     ) -> GString {
         use crate::nodes::sim::bridge::assets::load_asset_packs;
-        let _pause = crate::debug::HangWatchdogPause::new();
         let mut enabled: Vec<String> = enabled_pack_ids
             .as_slice()
             .iter()
@@ -43,6 +42,7 @@ impl SimulationNode {
         enabled.sort();
         // Stamped before the read, so a file written meanwhile shows at the next call.
         let stamp = PackStamp::of(std::path::Path::new(&dir_path.to_string()));
+        let _pause = crate::debug::LoadPause::start();
         let mut core = self.lock_core();
         let revision = core.allocator.registry.revision();
         let unchanged = self.loaded_packs.as_ref().is_some_and(|last| {

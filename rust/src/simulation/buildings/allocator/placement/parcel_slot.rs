@@ -34,7 +34,7 @@ use crate::simulation::zoning::ZoningProfileRegistry;
 use super::super::geometry::{MAX_FRONT_GAP_M, frontage_side_offset_m};
 use super::{AssetPlacementParams, ResolvedPlacement};
 use crate::simulation::buildings::allocator::{
-    BuildingAllocator, DemandSpawnPlacementRejection, LandId,
+    BuildingAllocator, DemandSpawnPlacementRejection, LandId, RimEnd,
 };
 use crate::simulation::economy::definitions::{RuntimeEconomyCatalog, RuntimeEconomyTuning};
 use crate::simulation::network::graph::RegionGraph;
@@ -48,8 +48,11 @@ use crate::simulation::parcels::plot::{
 };
 use crate::simulation::parcels::land_use::LandUse;
 use crate::simulation::parcels::lot::REST_REACH_MM;
-use crate::simulation::parcels::place::{PlacedSite, Plot, SavedSite, place_site};
-use crate::simulation::parcels::rect::{RectRule, RectScratch};
+use crate::simulation::parcels::place::{
+    PlacedSite, Plot, SavedSite, place_site, place_site_on_rim,
+};
+use crate::simulation::parcels::rect::{RectRule, RectScratch, rect_fit_rim};
+use crate::simulation::parcels::types::ParcelKind;
 use crate::simulation::terrain::TerrainSystem;
 use godot::prelude::Vector2;
 
@@ -417,11 +420,12 @@ impl BuildingAllocator {
         let along = Vector2::new(placement.facing_dir.y, -placement.facing_dir.x);
         self.placement_driveways(&site, placement, graph).any(|driveway| {
             let on_front = front_centre + along * (driveway.pos - front_centre).dot(along);
-            Self::claimed_road_side_connection_pos(
+            Self::claimed_connection_ahead(
                 graph,
                 driveway.edge_idx,
                 driveway.side,
                 driveway.edge_t,
+                (on_front, placement.facing_dir),
             )
             .is_none_or(|connection| connection.distance_to(on_front) > MAX_FRONT_GAP_M)
         })
@@ -457,6 +461,29 @@ impl ParcelNeed<'_> {
             ParcelNeed::Authored(_) => RectRule::Street,
             ParcelNeed::Generated(_) => RectRule::OneStreet,
         }
+    }
+
+    /// Whether the need stands on a turning circle's rim (`ROAD-149`): a house's generated plot
+    /// and an authored site (an apartment block) do; a row house, which stands among its
+    /// neighbours, a shop and a factory do not. O(1).
+    pub(crate) fn stands_on_rim(&self) -> bool {
+        matches!(self, ParcelNeed::Authored(_) | ParcelNeed::Generated(AssetPlots::House(_)))
+    }
+
+    /// Whether the need's rectangle fits the free parcel `plot` of kind `kind` as its placement
+    /// stands it: by [`Self::rule`], or on a turning circle's rim by `rect_fit_rim`. One fit.
+    pub(crate) fn fits(
+        &self,
+        kind: ParcelKind,
+        plot: &PlotToBuild,
+        scratch: &mut RectScratch,
+    ) -> bool {
+        let (rect, polygon, front) = (self.rect(), &plot.polygon[..], &plot.front[..]);
+        if kind == ParcelKind::Rim {
+            return self.stands_on_rim()
+                && rect_fit_rim(polygon, front, rect.width, rect.depth, scratch).is_some();
+        }
+        self.rule().fits(polygon, front, rect.width, rect.depth, scratch)
     }
 
     // What makes two needs place alike on one plot (the scan's distinct needs): an authored
@@ -727,7 +754,14 @@ pub(super) fn parcel_pose(
     scratch: &mut RectScratch,
 ) -> Result<ParcelPose, ParcelSlotRejection> {
     let mut other_off = false;
+    let rim = plot.on_rim(&block.input);
+    if rim && !need.stands_on_rim() {
+        return Err(ParcelSlotRejection::NoFit);
+    }
     let (placed, choice, (line, top, room)) = match need {
+        ParcelNeed::Authored(need) if rim => {
+            (place_site_on_rim(plot, need, scratch), None, (0, 0, 0))
+        }
         ParcelNeed::Authored(need) => (place_site(plot, need, scratch), None, (0, 0, 0)),
         ParcelNeed::Generated(plots) => {
             match generated_on(plots, plot, &block.input, (key, generation), scratch)? {
@@ -778,10 +812,14 @@ fn generated_on(
     // paving runs on to the road and the border opens across it; the first rung's surfaces,
     // whose street ends the ladder's other rungs keep or drop. A place it refuses passes the fit
     // on to its next place; `off` is its verdict on the last place offered, which is the place
-    // returned: the one it took, else (none taken) the first, refused as every one was
+    // returned: the one it took, else (none taken) the first, refused as every one was. On a
+    // turning circle's rim (`ROAD-149`) the street end is the rim's point ahead of it, where the
+    // paving is carried on to and the border opened (`RimEnd::verge_m`, `border_cuts`), so only
+    // `driveway_off_street` holds there
+    let rim = plot.on_rim(streets);
     let mut off = false;
     let guard = |placed: &PlacedSite, choice| {
-        off = street_end_off(plots, plot, &placed.rect, choice);
+        off = !rim && street_end_off(plots, plot, &placed.rect, choice);
         !off
     };
     let Some(on) = plots.plot_on_where(plot, streets, key, generation, guard, scratch) else {
@@ -793,7 +831,7 @@ fn generated_on(
     // the same guard on the other drive side's first rung, the rung `climb`'s step 2 starts
     // from (`PARCEL-47`)
     let other_off = (plots.other_side(on.choice))
-        .is_some_and(|other| street_end_off(plots, plot, &on.placed.rect, other));
+        .is_some_and(|other| !rim && street_end_off(plots, plot, &on.placed.rect, other));
     Ok(Some((on, other_off)))
 }
 
@@ -860,10 +898,18 @@ fn street_attachment(
             ) else {
                 return;
             };
-            let d2 = connection.distance_squared_to(front);
+            let (mut d2, mut t) = (connection.distance_squared_to(front), projection.t);
+            // a lot round a turning circle is attached at the road's end the circle lies at
+            // (`ROAD-149`): its front is nearer to the rim than to the road's side
+            for rim in RimEnd::ends(graph, road) {
+                let gap2 = rim.gap_m(front).powi(2);
+                if gap2 < d2 {
+                    (d2, t) = (gap2, rim.t());
+                }
+            }
             if best.is_none_or(|(least, edge, ..)| d2 < least || (d2 == least && edge_idx < edge))
             {
-                best = Some((d2, edge_idx, side, projection.t));
+                best = Some((d2, edge_idx, side, t));
             }
         },
     );
@@ -1011,7 +1057,10 @@ impl BuildingAllocator {
                 continue;
             };
             let side_offset = frontage_side_offset_m(graph.edge(edge_idx), side);
-            let front_gap_m = self.sites().front_gaps_of(building, graph, zone_cell_m);
+            // of the new attachment: a rim house's verge is to the circle its road ends in
+            let attached = (edge_idx, frontage_t);
+            let front_gap_m =
+                self.sites().front_gaps_attached(building, attached, graph, zone_cell_m);
             let same = building.edge_idx == edge_idx
                 && building.side == side
                 && building.frontage_t.to_bits() == frontage_t.to_bits()

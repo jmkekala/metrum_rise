@@ -65,10 +65,10 @@ const WATER_DRY: u8 = 8;
 const WATER_MESH: u8 = 16;
 // The patch's own draw is held (as last sent to the graded book).
 const HELD: u8 = 32;
-// It is held because its water does not draw (not because the view is far, `RENDER-101`).
+// It is held because its water does not draw (not because the view is far, `RENDER-128`).
 const WAITS: u8 = 64;
 // Something is built on it (roads, lots): the cells hold no graded ground, so the far map leaves it
-// drawn as a patch (`RENDER-101`).
+// drawn as a patch (`RENDER-128`).
 const BUILT: u8 = 128;
 
 // Whether a patch's water draws, by its state bits: dry, or shown holding a mesh.
@@ -113,7 +113,7 @@ pub(crate) struct Cells {
     // material and its three textures), as the last flush found it.
     holds_on: bool,
     ready: Vec<bool>,
-    // The whole map draws its cells (`RENDER-101`): the view is so high that a patch's finer
+    // The whole map draws its cells (`RENDER-128`): the view is so high that a patch's finer
     // ground is below a pixel, and a draw a patch costs far more than a draw a block.
     far: bool,
     // Per patch of the map: the terrain hides it from the camera (`RENDER-112`), so neither its
@@ -186,7 +186,7 @@ impl Cells {
         self.touch_all();
     }
 
-    /// Draws the whole map from its cells (`far`), or its resident patches again (`RENDER-101`).
+    /// Draws the whole map from its cells (`far`), or its resident patches again (`RENDER-128`).
     /// Refused, and off, while a block cannot draw its cells or no graded book holds the
     /// patches' own draws. Returns whether it is on. `O(patches)` on a change.
     pub(crate) fn set_far(&mut self, far: bool) -> bool {

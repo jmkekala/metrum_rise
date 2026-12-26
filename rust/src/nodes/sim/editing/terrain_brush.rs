@@ -15,7 +15,7 @@ mod slump;
 const MAX_DAB_INTERVAL_SEC: f64 = 1.0 / 240.0;
 const RAISE_PER_DIAMETER: [f32; 3] = [0.03, 0.10, 0.30];
 // The fastest Raise and Lower, metres a second at the centre: a 200 m Strong brush otherwise
-// moved 60 m in a second (`TERRAIN-101`).
+// moved 60 m in a second (`TERRAIN-108`).
 const MAX_RAISE_M_S: f32 = 16.0;
 // The most one Raise or Lower stroke changes the ground, as a share of the diameter, and the part
 // of it after which the brush slows down towards it. Another stroke goes on from there.
@@ -220,7 +220,7 @@ impl GameTerrainStroke {
         status
     }
 
-    // Lets the ground this frame moved slump to the slope loose earth holds (`TERRAIN-101`).
+    // Lets the ground this frame moved slump to the slope loose earth holds (`TERRAIN-108`).
     fn settle(&mut self, core: &mut SimCore, rect: GridRect) {
         let [x0, z0, x1, z1] = world_bounds(&core.heightmap, rect);
         let reach = Vector2::new(5.0, 5.0) * self.dab.radius;
@@ -1154,7 +1154,7 @@ mod tests {
             }
             assert!(levelled > 20);
             // The ground just outside the brush is the slope it was, but for the shoulder's foot
-            // running out softly (`TERRAIN-101`).
+            // running out softly (`TERRAIN-108`).
             let (rim_x, rim_z) = core.heightmap.world_to_grid_coords(at.x + radius + cell_m, at.y);
             let rim = core.heightmap.get_height(rim_x.round() as usize, rim_z.round() as usize);
             let (rx, _) = core
@@ -1273,7 +1273,7 @@ mod tests {
         most / map.cell_size_m()
     }
 
-    // `TERRAIN-101`: however long Strong is held, one press changes the ground by a share of the
+    // `TERRAIN-108`: however long Strong is held, one press changes the ground by a share of the
     // brush's size and its sides stand no steeper than loose earth; a second press goes deeper
     // and wider; undo restores every bit the slump moved outside the brush.
     #[test]

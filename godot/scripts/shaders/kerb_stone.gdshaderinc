@@ -3,8 +3,9 @@
 // The kerb stone (`RENDER-83`): the granite of the road kerb's faces (`road_sidewalk_face.gdshader`)
 // and of the lots' generated kerbs and stone rows (`lot_edge.gdshader`), one fragment so the two
 // never drift. The including shader's vertex() sets `world_pos` and `world_normal`. Cloud shadow,
-// rain and street lamps come with it. With KERB_STONE_GRAVEL defined, a piece whose `mouth.w` is 1
-// is a gravel road's surface instead (`ROAD-148`).
+// rain and street lamps come with it. With KERB_STONE_MOUTHS defined, a piece whose `mouth.w` is 1
+// is a gravel road's surface instead (`ROAD-148`), and one whose `mouth.w` is 2 a walkway's or
+// sidewalk's paving (`RENDER-106`).
 uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D normal_tex : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D roughness_tex : hint_roughness_r, filter_linear_mipmap_anisotropic, repeat_enable;
@@ -21,6 +22,15 @@ uniform vec3 granite_albedo = vec3(0.40, 0.395, 0.38);
 varying vec3 world_pos;
 varying vec3 world_normal;
 uniform float specular = 0.5;
+
+#ifdef KERB_STONE_MOUTHS
+// By w, one value over a triangle: 0 stone; 1 gravel, with metres in the road's axes (on a
+// junction the world's) and metres in from the outer edge as fr_gravel thins it; 2 paving, with how
+// full it is over the grass of the edge (0..1), that grass's width and metres in from the edge.
+varying vec4 mouth;
+// The sidewalks' paving has no sun glint (`specular_disabled` in road_path.gdshader).
+#define STANDARD_LIGHT_SPECULAR_SCALE (mouth.w > 1.5 ? 0.0 : 1.0)
+#endif
 
 // Godot's lighting with the cloud shadow on the sun; reads `specular`.
 #include "res://scripts/shaders/standard_light.gdshaderinc"
@@ -83,18 +93,43 @@ float road_shoulder_albedo(float speck, inout vec3 albedo) {
 }
 #endif
 
-#ifdef KERB_STONE_GRAVEL
+#ifdef KERB_STONE_MOUTHS
 #include "res://scripts/shaders/road_surface_finnish.gdshaderinc"
+#include "res://scripts/shaders/ground_paving.gdshaderinc"
+#include "res://scripts/shaders/street_sweep.gdshaderinc"
 
-// Metres in the road's axes (on a junction the world's), metres in from the gravel's outer edge
-// as fr_gravel thins it, and 1 on gravel, 0 on stone; w is one value over a triangle.
-varying vec4 mouth;
+// The sidewalk material's own values (`WorldMaterials.lot_edge_mesh` copies them); the textures
+// and the detail scale (`uv_scale`) are the stone's, which are the same.
+uniform float macro_uv_scale = 0.018;
+uniform float macro_influence = 0.25;
+uniform float brightness = 1.0;
+uniform vec3 albedo_floor = vec3(0.0);
+uniform float floor_influence = 0.0;
 #endif
 
 void fragment() {
-#ifdef KERB_STONE_GRAVEL
-	// Every lane of a quad takes the same branch (mouth.w), so both may take derivatives.
-	if (mouth.w > 0.5) {
+#ifdef KERB_STONE_MOUTHS
+	// Every lane of a quad takes the same branch (mouth.w), so all may take derivatives.
+	if (mouth.w > 1.5) {
+		// What road_path.gdshader draws beside it. Past a full end no grass is left at any pixel size.
+		PavingSample paving = sample_paving(
+			albedo_tex, normal_tex, roughness_tex, world_pos.xz,
+			uv_scale.x, macro_uv_scale, macro_influence, brightness, albedo_floor, floor_influence
+		);
+		sweep_paving(world_pos.xz, 0.30, paving.albedo, paving.roughness);
+		vec3 albedo = paving.albedo * tint.rgb;
+		vec3 normal = paving.normal_map;
+		float roughness = paving.roughness;
+		float full = clamp(mouth.x, 0.0, 1.0);
+		fr_walk_edge(world_pos.xz, mouth.z + mouth.y * 1.2 * full / (1.02 - full), mouth.y,
+			texture(detail_texture, fr_walk_grain_uv(world_pos.xz)).r, length(fwidth(world_pos.xz)),
+			albedo, normal, roughness);
+		TANGENT = paving_tangent(NORMAL, VIEW_MATRIX);
+		BINORMAL = normalize(cross(TANGENT, NORMAL));
+		ALBEDO = albedo;
+		NORMAL_MAP = normal;
+		ROUGHNESS = roughness;
+	} else if (mouth.w > 0.5) {
 		// What road_asphalt.gdshader draws beside it: the same call at the same world point. No
 		// wheel track reaches the walking room, so the lanes' place is left out.
 		vec3 gravel;
@@ -146,7 +181,7 @@ void fragment() {
 	ALBEDO = albedo;
 	NORMAL_MAP = normal;
 	ROUGHNESS = roughness;
-#ifdef KERB_STONE_GRAVEL
+#ifdef KERB_STONE_MOUTHS
 	}
 #endif
 	METALLIC = 0.0;

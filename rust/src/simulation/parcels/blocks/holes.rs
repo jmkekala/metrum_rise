@@ -509,6 +509,7 @@ fn draft_of(
             start_key,
             end_key,
             dead_end: whole.dead_end,
+            rim: whole.rim,
         });
     }
     Ok(Some(Draft {

@@ -63,7 +63,7 @@ var _last_sample_us := 0
 var _preview_enabled := false
 var _mask_image := Image.new()
 # Installed once and as wide as any mask (a 200 m brush at 1 m cells): another texture for a global
-# rebuilds every material that reads one (`TERRAIN-100`).
+# rebuilds every material that reads one (`TERRAIN-107`).
 const MASK_SIDE := 256
 var _mask_shown := Image.create_empty(MASK_SIDE, MASK_SIDE, false, Image.FORMAT_R8)
 var _mask_texture := ImageTexture.create_from_image(_mask_shown)

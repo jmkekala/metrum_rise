@@ -533,6 +533,7 @@ fn make_access_egress_agent(shared: &AccessSharedSetup) -> Agent {
         consecutive_unpaid_days: 0,
         vehicle_type: VEHICLE_CAR,
         pedestrian_type: 0,
+        cycling: false,
         walk_phase: 0.0,
     }
 }
@@ -607,6 +608,7 @@ fn make_access_ingress_agent(shared: &AccessSharedSetup) -> Agent {
         consecutive_unpaid_days: 0,
         vehicle_type: VEHICLE_CAR,
         pedestrian_type: 0,
+        cycling: false,
         walk_phase: 0.0,
     }
 }
@@ -723,6 +725,7 @@ fn make_idle_agent(shared: &SharedSetup) -> Agent {
         consecutive_unpaid_days: 0,
         vehicle_type: VEHICLE_CAR,
         pedestrian_type: 0,
+        cycling: false,
         walk_phase: 0.0,
     }
 }
@@ -801,6 +804,7 @@ fn make_on_road_agent(shared: &SharedSetup, route: Vec<u32>, progression: f32) -
         consecutive_unpaid_days: 0,
         vehicle_type: VEHICLE_CAR,
         pedestrian_type: 0,
+        cycling: false,
         walk_phase: 0.0,
     }
 }

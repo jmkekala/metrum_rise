@@ -570,6 +570,10 @@ impl HouseholdSystem {
         self.ensure_daily_ledger_len();
         for (household_id, household, ledger) in undo.records {
             if let Some(target) = self.households.get_mut(household_id) {
+                // Its house is back under a new handle: its car is told, as at a move.
+                if target.home_building_id != household.home_building_id {
+                    self.parking_changes.push(self.handles.handle(household_id));
+                }
                 *target = household;
             }
             if let Some(target) = self.daily_ledgers.get_mut(household_id) {

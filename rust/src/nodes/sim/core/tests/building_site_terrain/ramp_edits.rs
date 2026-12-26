@@ -378,6 +378,9 @@ fn yard_items_on_a_ramp_stand_on_it_through_road_changes_and_strokes() {
         let (mut rows, mut worst_row) = (0, 0.0f64);
         for chunk in publication.chunks.values() {
             for row in chunk.rows().as_chunks::<{ edging::STRIDE }>().0 {
+                if row[15] >= edging::KIND_GRAVEL {
+                    continue; // a mouth's row lies on the road, not at the lot's edge
+                }
                 // The row's ends on its centre line (`edging::push_instance`): the origin lies
                 // half the row's width outward of the centre line's middle, x spans the piece.
                 let half = if row[15] == edging::KIND_FLUSH {

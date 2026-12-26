@@ -1967,7 +1967,7 @@ The rider is the person on foot, so the view, the menu and the jobs treat them a
 
 ### Bicycles
 
-Residents who cycle ([traffic](traffic.md#cycling-road-150)) ride one of two bicycles, built by
+Residents who cycle ([traffic](traffic.md#cycling-road-153)) ride one of two bicycles, built by
 `tools/bicycles.py`: `city`, a step-through with 28 inch wheels and a basket, and `small`, a one-size
 bike with 24 inch wheels and a low main tube.
 

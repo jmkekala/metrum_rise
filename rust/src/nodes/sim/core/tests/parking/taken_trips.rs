@@ -247,6 +247,21 @@ impl Commute {
         cars
     }
 
+    // The driver stands in no lane and walks on from where its car stood, and the car waits off
+    // the map, given back (`PARK-59`).
+    fn left_its_car(&mut self) {
+        self.tick_until("left its car", |c, i| c.agents.parking_trip[i].phase == ParkingTripPhase::None);
+        let (a, i, car) = (&self.c.agents, self.agent, self.car());
+        assert_eq!(
+            (a.transit[i], a.transit_mode[i], a.current_lane_id[i], a.current_building[i]),
+            (TRANSIT_NETWORK, MODE_WALK, usize::MAX, usize::MAX),
+            "on foot, off its lane"
+        );
+        let parking = &self.c.parking;
+        assert_eq!((parking.vehicle_place(car), parking.borrowed_by(car)), (None, None));
+        assert!(parking.stored_car_home(car).is_some(), "the car waits off the map");
+    }
+
     // The agent's whole row as a load must leave it.
     fn row(&self) -> impl PartialEq + std::fmt::Debug + use<> {
         let (a, i) = (&self.c.agents, self.agent);
@@ -380,40 +395,20 @@ fn a_driver_with_no_bay_at_home_parks_where_it_booked_and_walks() {
     t.inside(home);
 }
 
-// No bay anywhere it can go: the car keeps its lane and waits on the retry, which a load leaves
-// as it stands in the very slot the retry fires (`PARK-08`), and a bay coming free sends it home.
+// No bay anywhere it can go: the car does not wait in the road for one (`PARK-59`). It goes off the
+// map and the driver walks home; a load on the way leaves the row as it stands. Before, the car
+// stood in its lane and asked again every 30 game minutes.
 #[test]
-fn a_car_with_no_bay_left_waits_on_its_lane_and_loads_as_it_stands() {
+fn a_car_with_no_bay_left_leaves_the_road_and_its_driver_walks_home() {
     let mut t = Commute::new();
     t.on_the_road();
-    let cars = t.fill_home_bays();
+    t.fill_home_bays();
     t.end_job();
     assert!(t.c.bulldoze_building(t.work));
-    t.tick_until("asked for a retry", |c, i| c.agents.parking_trip[i].retry_pending);
-    let agent = t.agent;
-    assert_ne!(t.c.agents.current_lane_id[agent], usize::MAX, "it keeps its lane");
-    let home = t.c.agents.home_building[agent];
-    assert_eq!(t.c.agents.target_building[agent], home);
-    while t.c.agents.parking_trip[agent].retry_pending {
-        let next = t.c.time.absolute_slot() + 1;
-        t.c.run_slots_through_for_test(next);
-    }
-    assert_eq!(
-        t.c.agents.next_replan_time[agent].to_bits(),
-        0,
-        "the retry has fired: no retry time left on the row"
-    );
+    t.left_its_car();
+    let home = t.c.agents.home_building[t.agent];
+    assert_eq!(t.c.agents.target_building[t.agent], home);
     t.continues_exactly_across_a_save("taken-trip-no-bay", 50);
-    t.c.parking.release(cars[0]);
-    for _ in 0..4 {
-        // Each retry is 30 game minutes of slots.
-        while t.c.agents.parking_trip[agent].retry_pending {
-            let next = t.c.time.absolute_slot() + 1;
-            t.c.run_slots_through_for_test(next);
-        }
-        t.tick();
-    }
-    t.turned_for(home);
     t.inside(home);
 }
 
@@ -579,6 +574,25 @@ fn a_driver_with_nothing_left_leaves_the_car_and_settles() {
     t.continues_exactly_across_a_save("taken-trip-settled", 20);
     t.c.agents.relocate_household_member_home(agent, usize::MAX, home, false);
     t.inside(home);
+}
+
+// A demolished house's car goes off the map. The undo gives the house a new handle, which the car
+// follows: it comes back to it within a minute, by tow where no border is.
+#[test]
+fn the_undo_of_a_demolished_house_brings_its_car_back() {
+    let mut t = Commute::new();
+    let car = t.car();
+    t.c.agents.hold_departure(t.agent);
+    assert!(t.c.parking.vehicle_place(car).is_some());
+    assert!(t.c.bulldoze_building(t.home));
+    assert_eq!(t.c.parking.vehicle_place(car), None);
+    assert!(t.c.undo_action_internal());
+    t.c.time.speed_multiplier = 1.0;
+    let end = t.c.time.absolute_slot() + crate::simulation::core::scheduler::SLOTS_PER_MINUTE;
+    while t.c.parking.vehicle_place(car).is_none() {
+        assert!(t.c.time.absolute_slot() < end, "the car is still off the map");
+        t.c.step_frame(crate::nodes::sim::core::frame::FRAME_DT_S);
+    }
 }
 
 // On an access path the leg finishes: a pull-in ends in its own bay, a walk at its own door, and

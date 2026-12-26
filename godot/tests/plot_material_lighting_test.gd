@@ -40,6 +40,12 @@ func mesh_with_tag(tag: Color, yaw: float = 0.0) -> ArrayMesh:
 	# Live plot meshes have positions and normals, without UVs or tangents.
 	arrays[Mesh.ARRAY_TANGENT] = null
 	arrays[Mesh.ARRAY_TEX_UV] = null
+	if tag == SIDEWALK_TAG:
+		# A sidewalk's vertices carry the metres in from its outer edge (`RENDER-106`): far from it.
+		var insets := PackedVector2Array()
+		insets.resize(arrays[Mesh.ARRAY_VERTEX].size())
+		insets.fill(Vector2(1000, 1000))
+		arrays[Mesh.ARRAY_TEX_UV] = insets
 	var colours := PackedColorArray()
 	colours.resize(arrays[Mesh.ARRAY_VERTEX].size())
 	colours.fill(tag)

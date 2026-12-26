@@ -6,6 +6,7 @@ mod bridge;
 mod coverage;
 mod geometry;
 mod markings;
+mod outer_edge;
 mod shoulder;
 mod top_surface;
 

@@ -27,6 +27,7 @@ fn side(start_key: u64, end_key: u64) -> StreetSide {
         start_key,
         end_key,
         dead_end: false,
+        rim: None,
     }
 }
 

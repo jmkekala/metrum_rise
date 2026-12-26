@@ -34,6 +34,7 @@ fn parcel(outline: &[[i64; 2]], streets: usize) -> (Block, Vec<bool>) {
             start_key: 1,
             end_key: 2,
             dead_end: false,
+            rim: None,
         }],
         built: Vec::new(),
     };

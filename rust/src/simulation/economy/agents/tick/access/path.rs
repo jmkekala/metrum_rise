@@ -137,6 +137,15 @@ pub(crate) fn local_access_path<'a>(
         path.points[0] = entrance.door_pos;
         path.points[1] = entrance.curb_pos;
         path.count = 2;
+    } else if entrance.on_rim() {
+        // Across the open disc's centre (`ROAD-149`): from there every point of the rim is
+        // reached over no kerb, where the straight line from the mouth may cut a fillet.
+        path.points[..3].copy_from_slice(&[
+            entrance.door_pos,
+            entrance_edge_pos(entrance, graph)?,
+            lane_point,
+        ]);
+        path.count = 3;
     } else if entrance.vehicle_frontage_access == VehicleFrontageAccess::BothSides
         && lane_id == opposite_side_car_lane(entrance)
         && lane_id != usize::MAX

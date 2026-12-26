@@ -7,6 +7,7 @@
 
 use super::super::hover::Hover;
 use super::super::run::JOIN_MM;
+use super::tests::{assert_preview_is_commit, gesture};
 use super::*;
 use crate::nodes::sim::core::GrowthScenario;
 use crate::nodes::sim::undo::UndoOutcome;
@@ -506,5 +507,101 @@ fn a_drag_pressed_on_the_street_beside_a_closed_block_measures_from_the_press() 
         assert_eq!(drag.length(), length, "the stretch to x = {x}");
         let line = &drag.lines()[0].1;
         assert_eq!(line.as_slice(), [mm(-100.0, -95.0), mm(x, -95.0)], "the line to x = {x}");
+    }
+}
+
+/// Round CL1b (`ROAD-149`): one drag from one side of a street over the rim of the turning circle at
+/// its end to the street's other side, either way and from the rim itself, in a closed block and
+/// on open land, below and from 30 m: one line, on the curb of the side, the rim and the other
+/// side and with no vertex on a fillet between them; the preview is the release's; the block
+/// then has all three sides zoned; one undo step takes the line out.
+#[test]
+fn a_drag_goes_over_a_turning_circles_rim() {
+    use crate::nodes::sim::core::street_scene::{add_street, blank_world};
+    use crate::simulation::network::roundabouts::{RoundaboutRequest, RoundaboutSite};
+    use godot::prelude::Vector2;
+    for closed in [true, false] {
+        for diameter_m in [18.0_f32, 24.0, 32.0] {
+            let mut core = blank_world(|_| {});
+            // on open land the street leaves another: alone, its curb is one ring, on which a drag
+            // reaches half the ring either way (`round_from`) and not all of the other side
+            let mut streets = vec![[(-120.0, -60.0), (120.0, -60.0)], [(0.0, -60.0), (0.0, 20.0)]];
+            if closed {
+                streets.extend([
+                    [(120.0, -60.0), (120.0, 120.0)],
+                    [(120.0, 120.0), (-120.0, 120.0)],
+                    [(-120.0, 120.0), (-120.0, -60.0)],
+                ]);
+            }
+            for ends in streets {
+                add_street(&mut core, &ends.map(|(x, z)| Vector2::new(x, z))).expect("a street");
+            }
+            let node = (0..core.region_graph.node_count() as u32)
+                .find(|&n| {
+                    let p = core.region_graph.node(n).pos;
+                    !core.region_graph.is_retired_node(n) && p.x.abs() < 0.1 && (p.z - 20.0).abs() < 0.1
+                })
+                .expect("the street's end");
+            assert!(core.place_roundabout_internal(RoundaboutRequest {
+                site: RoundaboutSite::End(node),
+                diameter_m,
+            }));
+            core.adopt_book_and_seal_take();
+            core.finalize_network_render_products();
+            let at = core.region_graph.node(node).pos;
+            let (cx, cz) = (f64::from(at.x), f64::from(at.z));
+            // just outside the lot line, at `turn` degrees from the road's axis past the disc
+            let reach = 0.5 * f64::from(diameter_m) + 5.0;
+            let round = |turn: f64| {
+                let (sin, cos) = turn.to_radians().sin_cos();
+                (cx + reach * sin, cz + reach * cos)
+            };
+            let west = [(-8.0, -30.0), (-8.0, -20.0)];
+            let east = [(8.0, -20.0), (8.0, -30.0)];
+            let over = [-90.0, -45.0, 0.0, 45.0, 90.0].map(round);
+            let along: Vec<(f64, f64)> = [&west[..], &over, &east].concat();
+            let back: Vec<(f64, f64)> = along.iter().rev().copied().collect();
+            let mut lines = Vec::new();
+            for (what, points) in [("over", &along[..]), ("back", &back), ("from the rim", &along[4..])] {
+                let name = format!("{diameter_m} m, closed {closed}, {what}");
+                let before: Vec<_> = core.parcels.lines().iter().cloned().collect();
+                let dragged = gesture(&mut core, DragControl::Street, SHOPS, points);
+                assert_eq!(dragged.committed.written, 1, "{name}: {:?}", dragged.committed);
+                assert_eq!(dragged.lines.len(), 1, "{name}: one line");
+                assert_preview_is_commit(&mut core, &dragged, &name);
+                let line = dragged.lines[0].1.clone();
+                // how far each vertex lies from the disc's middle and the road's axis
+                let place = |p: &Point| {
+                    let (x, z) = (p[0] as f64 / 1000.0 - cx, p[1] as f64 / 1000.0 - cz);
+                    (x, z, x.hypot(z))
+                };
+                let rim_m = line.iter().map(place).find(|p| p.2 < reach && p.1 > 0.0);
+                let rim_m = rim_m.unwrap_or_else(|| panic!("{name}: no rim about {cx}, {cz}: {line:?}")).2;
+                let on_rim = |p: &Point| (place(p).2 - rim_m).abs() < 0.01;
+                let on_curb = |p: &Point, side: f64| (place(p).0 - side * 5.0).abs() < 0.8 && !on_rim(p);
+                assert!(line.iter().filter(|p| on_rim(p)).count() > 20, "{name}: the rim, {line:?}");
+                assert!(line.iter().any(|p| on_curb(p, 1.0)), "{name}: the east side");
+                assert_eq!(line.iter().any(|p| on_curb(p, -1.0)), what != "from the rim", "{name}");
+                for p in &line {
+                    assert!(on_rim(p) || on_curb(p, 1.0) || on_curb(p, -1.0), "{name}: {p:?} on a fillet");
+                }
+                // the block's zoned sides: the rim and the street's
+                let (key, road) = core.parcels.block_at(mm(cx + reach + 5.0, cz)).expect("a block");
+                let rim = road.input.sides.iter().position(|s| s.rim.is_some()).expect("a rim side");
+                let entry = core.parcels.free_block(key).expect("zoned");
+                assert!(!entry.zoning.sides[rim].is_empty(), "{name}: the rim is zoned");
+                let zoned = entry.zoning.sides.iter().filter(|s| !s.is_empty()).count();
+                assert_eq!(zoned, if what == "from the rim" { 2 } else { 3 }, "{name}: zoned sides");
+                lines.push(line);
+                assert_eq!(core.undo_with_outcome(), UndoOutcome::Done);
+                core.adopt_book_and_seal_take();
+                assert_eq!(
+                    core.parcels.lines().iter().cloned().collect::<Vec<_>>(),
+                    before,
+                    "{name}: one undo step takes the line out"
+                );
+            }
+            assert_eq!(lines[0].len(), lines[1].len(), "the same curb either way");
+        }
     }
 }

@@ -812,7 +812,9 @@ impl SimulationNode {
         removed
     }
 
-    /// Returns the deterministic bulldoze target under one world-space point. A per-frame hover
+    /// Returns the deterministic bulldoze target under one world-space point; for a turning circle
+    /// with buildings round it also `demolish_count`, `demolish_parcels` and
+    /// `demolish_parcel_lines` (as the road preview's), which go with it. A per-frame hover
     /// query: unless `wait`, while the simulation thread holds the core (a tick or an edit) it
     /// answers at once with `busy` set and no target, and the hover asks again next frame
     /// (`CODE-20`).
@@ -824,7 +826,16 @@ impl SimulationNode {
         #[opt(default = false)] wait: bool,
     ) -> VarDictionary {
         match self.lock_core_if(wait) {
-            Some(mut core) => core.get_bulldoze_target_at_internal(world_x, world_z),
+            Some(mut core) => {
+                let (mut dict, take) = core.get_bulldoze_target_at_internal(world_x, world_z);
+                if !take.is_empty() {
+                    let (parcels, lines) = road_tool::core_parcel_highlight(&core, &take);
+                    dict.set("demolish_count", take.buildings.len() as i64);
+                    dict.set("demolish_parcels", parcels);
+                    dict.set("demolish_parcel_lines", lines);
+                }
+                dict
+            }
             None => {
                 let mut dict = VarDictionary::new();
                 dict.set("valid", false);

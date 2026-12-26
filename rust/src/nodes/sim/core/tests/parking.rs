@@ -1135,7 +1135,7 @@ fn a_lots_paint_reads_the_gathered_surface_as_point_queries_do() {
     let bits = |rows: &[f32]| rows.iter().map(|f| f.to_bits()).collect::<Vec<_>>();
     for (building, _, rows) in c.paint_buildings(buildings) {
         assert!(rows.len() >= 16 * paint::STRIDE, "two rows of six bays");
-        let (lines, _) = c.parking.paint_lines(building);
+        let (lines, _) = c.parking.paint_lines(building, |_| true);
         let mut point = Vec::new();
         c.with_graded_surface(|surface, scratch| {
             let height =

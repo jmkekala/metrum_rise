@@ -21,11 +21,15 @@
 //! counter-clockwise or outside the world, a land use or rectangle out of range, an id at or
 //! above the counter, a slot at or above the slot count, a key held by two slots, a building on a
 //! free key or on a built parcel the save does not hold, two buildings on one built parcel, a
-//! built parcel the loaded roads put in no block or that overlaps one put back before it, a
+//! built parcel the loaded roads put in no block or that overlaps one put back before it and
+//! cannot give the shared land up, a
 //! building on a built parcel with no rectangle, a building on land of the retired zoning lots
 //! (decision D5 of `PARCEL-12`): each refuses the load with its reason. The running game writes
-//! none of these, and nothing is quarantined or repaired. A built parcel no building stands on is
-//! dropped (logged on the save channel): it names nothing.
+//! none of these. A built parcel no building stands on is
+//! dropped (logged on the save channel): it names nothing. **One repair** (`PARCEL-102`): a built
+//! parcel that overlaps earlier ones gives them the shared land when it keeps its frontage and its
+//! building's rectangle without it (`ParcelBook::restore_saved`; logged on the save channel, the
+//! same at every load): a cut's fault had written such a city.
 //!
 //! **A pack changed under the save** (`BUILD-08`, `docs/parcels.md` section 19.24): a building
 //! on a built parcel whose asset is gone, or no longer gives the lot it was placed with, is no
@@ -349,11 +353,14 @@ pub(super) fn refuse_retired_lot_land(allocator: &BuildingAllocator) -> SaveLoad
 
 /// Puts the saved lines and built parcels into `book`, a book just made from the loaded roads,
 /// after checking them against `allocator`'s buildings (module documentation); a bad one refuses
-/// the load. `O(B + n log n)` and the book's [`ParcelBook::restore_saved`].
+/// the load. A built parcel over an earlier one is trimmed to what its building needs, read from
+/// `registry` and the plot choices `drives`. `O(B + n log n)` and the book's [`ParcelBook::restore_saved`].
 pub(super) fn restore(
     book: &mut ParcelBook,
     saved: SavedParcels,
     allocator: &BuildingAllocator,
+    registry: &AssetRegistry,
+    drives: &BTreeMap<u64, PlotChoice>,
 ) -> SaveLoadResult<()> {
     let SavedParcels {
         lines,
@@ -409,7 +416,14 @@ pub(super) fn restore(
             "parcel_load dropped_built_without_building={orphans}"
         );
     }
-    let left_out = book.restore_saved(lines, kept, next_built_id, releases);
+    // the need a trimmed built parcel must still hold: its building's, with its saved plot choice
+    // (which `attach_buildings` gives the building only after this)
+    let need_of = |id: u64| {
+        let mut building = allocator.buildings[*named.get(&id)?].clone();
+        building.plot_choice = drives.get(&id).copied();
+        Some(placed_need(&building, registry))
+    };
+    let left_out = book.restore_saved(lines, kept, next_built_id, releases, &need_of);
     match left_out.first() {
         None => Ok(()),
         Some((id, BuiltLeftOut::NoBlock)) => Err(SaveLoadError::custom(format!(

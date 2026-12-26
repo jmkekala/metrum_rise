@@ -489,7 +489,7 @@ fn footpath_widths_use_the_half_metre_grid() {
     }
 }
 
-// `ROAD-150`: cycling needs 3.5 m, on a walkway and on each sidewalk, and the parts give back
+// `ROAD-153`: cycling needs 3.5 m, on a walkway and on each sidewalk, and the parts give back
 // the cross-section they came from.
 #[test]
 fn cycling_needs_a_wide_path() {

@@ -112,7 +112,8 @@ impl SimulationNode {
     /// Loads a SQLite snapshot, replaces the live world, and restores its saved orbit camera.
     #[func]
     pub fn load_game(&mut self, path: GString) -> bool {
-        let _pause = crate::debug::HangWatchdogPause::new();
+        // To the end: the snapshot and the camera read the loaded core too.
+        let _pause = crate::debug::LoadPause::start();
         let result = {
             let mut core = self.lock_core();
             core.load_game_internal(&path.to_string())
@@ -151,7 +152,7 @@ impl SimulationNode {
     }
 
     /// Starts a game on a world definition with player-chosen vegetation parameters and the
-    /// world's starting roads (`TERRAIN-99`).
+    /// world's starting roads (`TERRAIN-106`).
     ///
     /// `vegetation_seed` is taken as a 64-bit integer because that is what GDScript has, and
     /// wrapped into the generator's 32-bit seed. The remaining values are sanitised in Rust, so
@@ -181,6 +182,7 @@ impl SimulationNode {
         starting_roads: bool,
     ) -> bool {
         let result = {
+            let _pause = crate::debug::LoadPause::start();
             let mut core = self.lock_core();
             core.load_world_definition_internal(&path.to_string(), vegetation)
                 .map(|()| {

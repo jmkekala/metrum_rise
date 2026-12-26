@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! The lots' lamps in the street lamps' book (`PARCEL-94`, `docs/parcels.md` section 21.39): the
-//! heads of the yard props that state one (`[prop.yard.lamp]`), read from the lot layer's rows
+//! heads of the yard props that state one (`[prop.yard.lamp]`) and of the buildings' own yard prop
+//! parts (`MeshPart::lamp`, `PARCEL-101`, section 21.41), read from the lot layer's rows
 //! (`core/lot_fences.rs`) as `lot_fences.gd` hands a changed chunk over, and kept by that layer's
 //! 512 m chunk beside the road chunks' lamps. The lamp grid, the far map and the pool read them
 //! as any street lamp's; each lamp prop is a kind past the street lights' own, with its height's
@@ -216,9 +217,9 @@ impl LampBook {
     }
 }
 
-#[cfg(test)]
+// The counts of `metrum-game query SAVE lamps` and of the tests; the renderer calls none.
 impl LampBook {
-    /// The lots' heads and their kinds, sorted (tests).
+    /// The lots' heads as bits and their kinds, sorted.
     pub(crate) fn lot_heads(&self) -> Vec<([u32; 3], u8)> {
         let mut heads: Vec<_> = (self.lots.chunks.values())
             .flat_map(|chunk| chunk.heads.iter().map(|h| h.map(f32::to_bits)).zip(chunk.kinds.iter().copied()))
@@ -227,13 +228,21 @@ impl LampBook {
         heads
     }
 
-    /// The heads of the fullest cell and the heads the last pack found no slot for (tests).
+    /// The low corner of the fullest cell in the world; the lamp grid's own without one lit.
+    pub(crate) fn fullest_at(&self) -> [f32; 2] {
+        let origin = self.grid.map_or([0.0; 2], |grid| grid.origin);
+        let most = self.counts.iter().copied().max().unwrap_or(0);
+        let cell = self.counts.iter().position(|&n| n == most).unwrap_or(0);
+        [origin[0] + (cell % SIDE) as f32 * CELL_M, origin[1] + (cell / SIDE) as f32 * CELL_M]
+    }
+
+    /// The heads of the fullest cell and the heads the last pack found no slot for.
     pub(crate) fn fullest_cell(&self) -> (u8, usize) {
         (self.counts.iter().copied().max().unwrap_or(0), self.refused_heads)
     }
 
     /// Installs world-space `lights`, five floats each as a road chunk's payload, each in the
-    /// 512 m chunk its pole stands in (tests).
+    /// 512 m chunk its pole stands in.
     pub(crate) fn set_world_lights(&mut self, lights: &[[f32; 5]]) {
         self.set_kinds(&[[1.0; 4]; KINDS], &[[1.0; 4]; KINDS], &[true; KINDS]);
         let mut chunks: BTreeMap<(i32, i32), Vec<f32>> = BTreeMap::new();

@@ -17,7 +17,7 @@ mod level_yards;
 mod ramp_edits;
 mod ramp_stills;
 mod ramps;
-mod setback_ramps;
+pub(super) mod setback_ramps;
 mod walked_ways;
 mod yard_walks;
 mod street_follow;

@@ -37,7 +37,7 @@ use crate::debug_log;
 use crate::simulation::agriculture::PolygonFootprint;
 use crate::simulation::buildings::allocator::{
     Building, BuildingAllocator, DemandSpawnPlacementRejection, ExplicitServicePlacementRejection,
-    LandId, LandKind, baseline_private_zone_slot, resolve_building_economy_profile_binding_with_catalog,
+    LandId, LandKind, RimEnd, baseline_private_zone_slot, resolve_building_economy_profile_binding_with_catalog,
     zone_class_to_zone_type, zone_type_to_zone_class,
 };
 use crate::simulation::economy::definitions::{
@@ -1395,7 +1395,11 @@ impl BuildingAllocator {
         placement.front_gap_m = match self.placement_site(placement) {
             Some(site) => site
                 .world_front(placement.zone_cell_m, placement.center_2d, placement.facing_dir)
-                .gaps(graph, placement.facing_dir),
+                .gaps(
+                    graph,
+                    placement.facing_dir,
+                    RimEnd::at(graph, placement.edge_idx, placement.frontage_t),
+                ),
             None => {
                 let [half_width, half_depth] = placement_lot(None, placement).half_size();
                 super::geometry::lot_front_gaps(
@@ -1515,11 +1519,12 @@ impl BuildingAllocator {
         if let Some(frontage_height) =
             self.frontage_connection_height(placement, graph, road_surface)
         {
-            let point = Self::claimed_road_side_connection_pos(
+            let point = Self::claimed_connection_ahead(
                 graph,
                 placement.edge_idx,
                 placement.side,
                 placement.frontage_t,
+                (placement.center_2d, placement.facing_dir),
             )
             .ok_or(DemandSpawnPlacementRejection::FrontageRoadSurfaceMissing)?;
             return Ok((frontage_height, vec![(point, frontage_height)]));
@@ -1591,19 +1596,30 @@ impl BuildingAllocator {
                 })?;
                 let pos =
                     placement.center_2d + basis_x * anchor.position[0] + basis_z * anchor.position[2];
-                let station_m = Self::project_point_to_polyline_s(&edge.physical_geometry, pos);
+                let width_m = anchor.width_m.unwrap_or(3.0);
+                let (edge_t, clear_of_junctions) =
+                    match RimEnd::at(graph, edge_idx, placement.frontage_t) {
+                        Some(rim) => {
+                            let cut = rim.connection(pos, placement.facing_dir);
+                            (rim.t(), rim.cut_is_clear(edge, cut, width_m))
+                        }
+                        None => {
+                            let station_m =
+                                Self::project_point_to_polyline_s(&edge.physical_geometry, pos);
+                            let clear = crate::simulation::parking::kerb_cut_clear_of_junctions(
+                                edge, station_m, width_m,
+                            );
+                            (station_m / edge.physical_length, clear)
+                        }
+                    };
                 Some(PlacedDriveway {
                     anchor,
                     authored_order,
                     pos,
                     edge_idx,
                     side,
-                    edge_t: station_m / edge.physical_length,
-                    clear_of_junctions: crate::simulation::parking::kerb_cut_clear_of_junctions(
-                        edge,
-                        station_m,
-                        anchor.width_m.unwrap_or(3.0),
-                    ),
+                    edge_t,
+                    clear_of_junctions,
                 })
             })
     }
@@ -1648,11 +1664,12 @@ impl BuildingAllocator {
         let mut driveways = self
             .placement_driveways(&site, placement, graph)
             .filter_map(|driveway| {
-                let connection_pos = Self::claimed_road_side_connection_pos(
+                let connection_pos = Self::claimed_connection_ahead(
                     graph,
                     driveway.edge_idx,
                     driveway.side,
                     driveway.edge_t,
+                    (driveway.pos, placement.facing_dir),
                 )?;
                 let height_m = road_surface.height_at(connection_pos.x, connection_pos.y);
                 Some(DrivewayConnectionCandidate {
@@ -1674,11 +1691,12 @@ impl BuildingAllocator {
         graph: &RegionGraph,
         road_surface: &RoadbedSystem,
     ) -> Option<f32> {
-        let pos = Self::claimed_road_side_connection_pos(
+        let pos = Self::claimed_connection_ahead(
             graph,
             placement.edge_idx,
             placement.side,
             placement.frontage_t,
+            (placement.center_2d, placement.facing_dir),
         )?;
         road_surface.height_at(pos.x, pos.y)
     }

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! White marker posts (reunapaalut) beside country roads (`ROAD-148`).
+//! White marker posts (reunapaalut) beside country roads (`ROAD-152`).
 //!
 //! The rule follows Väylävirasto's guideline 27/2023: posts stand in pairs every 50 m, every 25 m
 //! where the road's radius is under 300 m, just outside the shoulder. Stations are multiples along

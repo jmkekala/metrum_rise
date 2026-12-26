@@ -414,10 +414,10 @@ the conflict instead of teleporting or stopping only at the exact handoff point.
   sides, smoothness, pace range), `tests/walker_crowds.rs` (a sidewalk pass, a held pass while
   someone comes the other way), `walkers_queue_behind_one_standing_and_walk_through_moving_ones`.
 
-### Cycling (`ROAD-150`)
+### Cycling (`ROAD-153`)
 
 A cyclist is a walker with a bicycle: its trip is planned, routed, charged and saved as a walk, on the
-same foot lanes ([split paths](roads.md#walking-and-cycling-paths-road-150)). Code: `agents/cycling.rs`.
+same foot lanes ([split paths](roads.md#walking-and-cycling-paths-road-153)). Code: `agents/cycling.rs`.
 
 - **Who.** Of those without an e-scooter two adults in three, half of the children and a third of the
   elders cycle at all, by their seed. One of them takes the bicycle as it sets off on foot when the trip is 200 to 3,500 m
@@ -3537,8 +3537,7 @@ Recovery (`drive_cut_off`) now releases the booking and:
 - **(b)** with none, gives the trip up and drives home: the first free bay of home's catchment it
   can reach, as (a), the trip turned home as a trip taken on the way turns (`parking_trip_target`).
 - **(c)** with home cut off too, books the first free bay of the trip's end again (home, or with no
-  home its destination; its old bay when none is free, so the lost-booking watch leaves it alone),
-  drops its route and drives to the end of a road lane, where it stands: the lane it is on, or
+  home its destination), drops its route and drives to the end of a road lane, where it stands: the lane it is on, or
   held for, or, at a node, the vehicle road lane out of the node whose start is nearest the car
   (ties by lane id), which it enters as a held car enters its attach lane (`hold_for_lane_attach`,
   so it waits for a clear slot and is drawn on the lane's start from then; the `TRAFFIC-34` test
@@ -3565,6 +3564,29 @@ The rule needs a road route to fail, so it never runs where none failed: freight
 carriers, which have no parking leg, keep `TRAFFIC-20`; a move-in's delivery car is a parking leg
 and takes (a) or (c) to its new home's catchment.
 
+**No free bay where it is going (`PARK-59`, 2026-12-26).** A booking goes with its bay when an
+edit takes the bay, for example a new road joined to the street at the building's drive. With
+another bay of the destination free the driver books that one. With none free, a car on its drive
+does not wait in its lane for one (`no_free_bay`): the driver gives the trip up by the rule above,
+planned from its lane's end or the node it stands at. (a) finds nothing, so it drives home (b);
+with bays free at home but no road there, it waits as in (c).
+
+With no free bay at home either, or with no home none at the destination, there is no bay to wait
+for, and the car leaves the road (`leave_the_road`): it goes off the map, where the off-map retry
+brings it back once a bay by its home is free, and the driver goes on to where it was going on
+foot, across the ground to the nearest sidewalk and on by the walker rules. This holds for a drive
+cut off by road too, which used to book its old bay again and stand at a lane's end. A stored car on
+its way in waits off the map again and its carrier retires; a family moving in walks on to its home.
+
+Between its lane and a bay (`PullOut`, `PullIn`) a car with nothing free stands off the road and asks
+again every 30 game minutes, as before; only one caught on its way across a lane (`PARK-32`), which
+holds that lane, leaves the road as above. The `events` line reads `no free parking place at
+building B`, then `gives up and drives home to building H` or `no free bay to drive home to: its car
+waits off the map for one, and the driver walks on to building B`; one per failure. Nothing new is
+saved, and the cost is the rule's above: once per failure and per backoff step, nothing per tick.
+Before, such a car stood in its lane and asked every 30 game minutes, for good at a building with
+no parking left: in a played city two of them held about 150 cars.
+
 **No walk on from the bay (the user's rule of 2026-11-10).** A driver whose pull-in ends in its bay
 and who finds no walk from there to its destination (`walk_cut_off`, at the pull-in's next leg)
 takes the car again and drives home: the first free bay of home, as a trip home books one, the car
@@ -3587,8 +3609,8 @@ target has to know it:
   destination the agent holds, a demolition's move home; else its home; else, with no home, the
   building it was going to, which still shelters it until the household's next home. A car still
   on the road moves its reservation to the first free bay there, and with none free keeps the bay
-  it booked, parks there and walks. With no bay at all it waits on its lane for the 30 game
-  minute retry. No trip failed, so there is no record. Off a parking leg, in a city with no
+  it booked, parks there and walks. With no bay at all it leaves the road and the driver walks on
+  (`PARK-59`, above), which is a failure and writes its record; a turn alone writes none. Off a parking leg, in a city with no
   parking system, the car sets off for home through the replan gate from the node it reached, and
   with no home stands off the lane for its next one, as a walker waits.
 - **On an access path** the trip stays (`on_access_path`): a pull-in ends in its own bay and a walk
@@ -3612,8 +3634,7 @@ target has to know it:
 
 A recovery whose building has gone reaches the same choice, at any leg: it used to ask again every
 30 game minutes for good, with the car standing on its lane. The cost is O(1) at the lane end and
-one route query in the commit, plus O(k) for the bay; nothing scans or polls, and a car with no
-bay costs one O(k) look per retry.
+one route query in the commit, plus O(k) for the bay; nothing scans or polls.
 
 ### Economy quotes (`PARK-02`)
 

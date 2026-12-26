@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! A new game lays its world's starting roads (`TERRAIN-99`): the road is there, joined to the
+//! A new game lays its world's starting roads (`TERRAIN-106`): the road is there, joined to the
 //! outside, free, with nothing to undo, and it is an ordinary road in the save. After it the world's
 //! starting plants stand, in place of the lone trees the generator dots over a meadow.
 

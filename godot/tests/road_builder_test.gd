@@ -26,7 +26,7 @@ const RoadTypeText = preload("res://scripts/ui/road_type_text.gd")
 const TIMEOUT_MS := 60000
 const LIBRARY := "user://road_types.json"
 const SW := {"kind": "sidewalk", "width_m": 1.5}
-# A stored type states the cycling half too (`ROAD-150`).
+# A stored type states the cycling half too (`ROAD-153`).
 const STORED_SW := {"kind": "sidewalk", "width_m": 1.5, "cycling": false}
 const BACK := {"kind": "car_lane", "forward": false}
 const AHEAD := {"kind": "car_lane", "forward": true}
@@ -268,7 +268,7 @@ func _run() -> void:
 	_expect(_builder.parts[0].width_m == 3.0 and _builder.parts[-1].width_m == 1.5,
 		"only the left sidewalk grew")
 	_expect(_widths_are(7.0, 11.5), "the strip measures 7 + 3 + 1.5 m")
-	# Cycling (`ROAD-150`): 3 m is too narrow and the status line says so; 3.5 m takes it.
+	# Cycling (`ROAD-153`): 3 m is too narrow and the status line says so; 3.5 m takes it.
 	var cycling: CheckButton = _builder.part_popup.cycling_check
 	_expect(cycling.visible and not cycling.button_pressed, "the sidewalk offers cycling")
 	cycling.button_pressed = true
