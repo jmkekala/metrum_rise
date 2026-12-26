@@ -959,7 +959,8 @@ mod tests {
             Color::from_rgba(
                 channel(f32::from(edge.fwd_lanes)),
                 channel(f32::from(edge.bkw_lanes)),
-                channel(edge.speed_limit * 3.6),
+                // The top bit is the gravel flag's.
+                channel((edge.speed_limit * 3.6).round().min(127.0)),
                 channel(128.0 + 127.0 * super::road_condition(edge)),
             )
         };

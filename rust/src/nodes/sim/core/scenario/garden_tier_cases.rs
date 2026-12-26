@@ -62,8 +62,9 @@ const OLD_APPLE_PRESET: i64 = 27;
 // household supplies (`ECON-41`: a grocery stands in construction after the day again; it was
 // `0x9370c6b4bc3e5742`), and for the steel mill and the electronics plant in the frozen pack
 // (`TOOLS-57` L4b: some of the town's factories are of the two new kinds; it was
-// `0x53c88f3ac5394c9b`).
-const TOWN_WITHOUT_GARDENS: u64 = 0xc25d_5bd9_4b8d_89d1;
+// `0x53c88f3ac5394c9b`), and for the merge with the fork's roads and traffic (it was
+// `0xc25d5bd94b8d89d1`).
+const TOWN_WITHOUT_GARDENS: u64 = 0x21f5_f499_882c_f077;
 
 // The game's catalogue for the garden members as `vegetation.gd` packs it: a unit box per canopy
 // variant and no impostor layer (the forest's own lanes are the product goldens' business), then

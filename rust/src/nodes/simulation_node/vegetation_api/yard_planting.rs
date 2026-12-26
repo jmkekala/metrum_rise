@@ -753,15 +753,16 @@ mod tests {
     }
 
     /// `VEG-45`: the kinds before the small trees plant what they planted before it, bit for bit
-    /// (recorded on `int-7` before the change).
+    /// (recorded on `int-7` before the change; the two kinds with perennials again without the
+    /// phlox, the same number of plants).
     #[test]
     fn the_first_four_kinds_keep_their_plants() {
         let got = YardPlantKind::ALL[..4].iter().map(|&kind| kind_hash(kind, 0..64));
         let recorded = [
             (1626, 3_794_291_532_617_936_295),
             (5467, 16_383_968_387_403_624_158),
-            (19268, 2_873_914_642_047_422_097),
-            (44333, 14_016_224_783_287_133_309),
+            (19268, 1_579_887_098_147_429_547),
+            (44333, 9_213_817_825_698_033_243),
         ];
         assert_eq!(got.collect::<Vec<_>>(), recorded);
     }
