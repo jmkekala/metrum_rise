@@ -7541,3 +7541,79 @@ fn freight_cooldowns_end_at_the_buildings_next_phase() {
         phase_slot + SLOTS_PER_HOUR
     ));
 }
+
+// `ECON-81`: a service store that needs goods orders them as a factory does: nothing at its
+// reorder line, whole batches below it, and its first order, from no stock, out of its owner's
+// equity. A van brings them, from the city's factory when it has some, else from outside.
+#[test]
+fn a_service_store_orders_its_goods_by_van_from_below_its_reorder_line() {
+    use crate::simulation::economy::definitions::{
+        TestEconomy, load_runtime_economy_catalog as standing_catalog, stand_on_test_economy,
+    };
+    let (graph, network, industrial_edge, commercial_edge, _) = simple_graph_with_border();
+    for (stock, supplier, ordered) in
+        [(80.0, false, None), (79.0, false, Some(50.0)), (79.0, true, Some(50.0)), (0.0, false, Some(150.0))]
+    {
+        // The fixtures' own catalog knows the barber without goods.
+        let mut allocator = BuildingAllocator::new();
+        let asset = register_test_asset_with_profile(
+            &mut allocator,
+            "test",
+            "goods_barber",
+            ZoneClass::Commercial,
+            Some("personal_service_small"),
+        );
+        let zone = ZoneType::Commercial;
+        let barber = make_building(&allocator, 50.0, zone, commercial_edge, &asset, 0.0, 0.0);
+        allocator.buildings.push(barber);
+        if supplier {
+            let asset =
+                register_test_asset(&mut allocator, "test", "supplier", ZoneClass::Industrial);
+            let zone = ZoneType::Industrial;
+            let supplier =
+                make_building(&allocator, -50.0, zone, industrial_edge, &asset, 800.0, 0.0);
+            allocator.buildings.push(supplier);
+        }
+        stand_on_test_economy(TestEconomy::GoodsBarber);
+        let catalog = standing_catalog().unwrap();
+        let tuning = load_runtime_economy_tuning().unwrap();
+        let food = catalog.resource_runtime_id_for_id("packaged_food").unwrap();
+        let profile = catalog.profile_for_id("personal_service_small").unwrap();
+        let equity = profile.zoned_startup_budget(&catalog, tuning.owa_import_price_multiplier);
+        let barber = &mut allocator.buildings[0];
+        assert_eq!(barber.economy_profile_runtime_id, profile.runtime_id);
+        barber.set_inventory_units(food, stock);
+        barber.operating_budget = equity;
+        barber.worker_count = profile.worker_capacity;
+        allocator.rebuild_entrance_cache(&graph, &network.lane_system);
+        allocator.rebuild_zone_index();
+
+        let mut shipments = ShipmentSystem::new();
+        let mut agents = AgentSystem::new();
+        create_profile_input_shipments_for_test(&mut shipments, &mut allocator, &network, &graph, 480);
+        let case = format!("{stock} kg, a factory: {supplier}");
+        let orders: Vec<_> = shipments.shipments.iter().map(|shipment| shipment.amount).collect();
+        assert_eq!(orders, ordered.into_iter().collect::<Vec<_>>(), "{case}");
+        let Some(amount) = ordered else {
+            continue;
+        };
+        let shipment = &shipments.shipments[0];
+        assert_eq!(shipment.carrier_class, CarrierClass::Van, "{case}");
+        assert_eq!(shipment.source.building_id(), supplier.then_some(1), "{case}");
+        let paid = equity - allocator.buildings[0].operating_budget;
+        assert!((paid - shipment.total_cost).abs() < 0.01 && paid < equity, "{case}: {paid}");
+        for arrived in [false, true] {
+            if arrived {
+                mark_carrier_arrived(&shipments, &mut agents, 0);
+            }
+            progress_shipments_for_test(
+                &mut shipments,
+                &mut allocator,
+                &mut agents,
+                &network,
+                &graph,
+            );
+        }
+        assert_eq!(allocator.buildings[0].inventory_units(food), stock + amount, "{case}");
+    }
+}

@@ -298,7 +298,7 @@ day.
 | `metals` (9) | kg | 100 | Import-only, 6.4/kg reference price |
 | `iron_ore` (10) | kg | 100 | Import-only, 0.4/kg reference price (`ECON-35` chain 1) |
 | `components` (11) | kg | 100 | Made by `components_factory_basic`, which owns the 24/kg price; no import price (`ECON-35` chain 2, `ECON-47`) |
-| `electronics` (12) | kg | 100 | Made by `electronics_plant_basic`, which owns the 83/kg price; no import price, export only |
+| `electronics` (12) | kg | 10 | Made by `electronics_plant_basic`, which owns the 83/kg price; no import price, export only |
 | `logs` (13) | kg | 40,000 | Import-only, 0.10/kg reference price; full loads of a truck and trailer only (`carrier = "combination"`, `ECON-47`) |
 | `sawn_timber` (14) | kg | 100 | Made by `sawmill_basic`, which owns the 0.53/kg price |
 | `pulp` (15) | kg | 100 | Made by `pulp_mill_basic`, which owns the 0.83/kg price |
@@ -339,7 +339,7 @@ Vehicle volume is not modeled.
 | --- | --- |
 | `processor` | Converts inputs to stored goods (food processor, machinery factory) |
 | `store` | Retail goods sold to household shoppers (grocery, kiosk) |
-| `service_store` | Aggregate service capacity with no inventory or freight (barber, pharmacy) |
+| `service_store` | Aggregate service capacity (barber, pharmacy); it may need goods, no shipped one does ([goods](#goods-of-a-service-store-econ-81)) |
 | `field_producer` | Player-drawn field; output and staffing scale with area (grain farm) |
 | `extractor` | Player-drawn extraction area over a finite deposit (coal mine, peat field) |
 | `utility_producer`, `utility_processor` | Power, water and sewage providers |
@@ -369,16 +369,16 @@ At full operation, before staffing, input, stock, deposit and customer limits:
 | `furniture_factory_basic` | 14 | 600 kg sawn timber + 1 kg machinery | 500 kg furniture | 4.8 |
 | `personal_service_small` | 4 | — | 80 service | 20 |
 | `health_essentials_small` | 6 | — | 120 service | 14 |
-| `restaurant_small` | 6 | — | 90 service (dining) | 30 |
+| `restaurant_small` | 6 | 50 kg packaged food | 90 service (dining) | 30 |
 | `clinic_small` | 12 | — | 60 service (health care) | 60 |
-| `service_station` | 4 | — | 80 service (car services) | 20 |
-| `home_goods_store` | 8 | — | 120 service (home goods) | 30 |
+| `service_station` | 4 | 8 kg machinery | 80 service (car services) | 20 |
+| `home_goods_store` | 8 | 100 kg furniture + 5 kg electronics | 120 service (home goods) | 30 |
 | `power_plant_basic` | 20 | up to 10,800 kg coal + 4 kg machinery | up to 24,000 kWh (1,000 kW) | 0.20/kWh |
 | `peat_power_plant_basic` | 20 | up to 24,000 kg peat + 4 kg machinery | up to 24,000 kWh (1,000 kW) | 0.20/kWh |
 | `water_plant_basic` | 9 | 0.5 kg machinery | provider presence | 2.0/m³ |
 | `wastewater_treatment_basic` | 12 | 0.5 kg machinery | provider presence | 1.5/m³ |
 | `fuel_station_small` | 3 | 45 kg packaged food | 45 kg household supplies | 27 |
-| `office_small` | 20 | — | 125 service (business services) | 40 |
+| `office_small` | 20 | 20 kg paper | 125 service (business services) | 40 |
 | `components_factory_basic` | 16 | 130 kg metals + 80 kg steel + 1 kg machinery | 180 kg components | 24 |
 
 Wages are authored ranges for a job without schooling (80–100 everywhere but 50–70 barber and 70–95
@@ -839,13 +839,61 @@ started no store of the four in 60 days. The others, 60 days:
   their tenth open day; the town that had 1,075 has 1,051 level 2 residents, two restaurants (crews
   of 6 and 5), a clinic (11), a service station (4) and a home goods store (4), all of them paying.
 
-Permanent tests: the level 1 town, the town of 333 over its first 8 days with one paying store of
-each service, and the town of 202 on the day its stores open (`ECON-70`).
+Permanent tests: the level 1 town, the town of 333 over its first 12 days with one paying store of
+each service, and a town with 228 residents at level 2 on the day its stores open (`ECON-70`; in the
+town of 202 the restaurant's goods, `ECON-81`, leave no second one to refuse).
 `better_homes_services_report` (ignored) prints a scene day by day.
 
 A service store's active worker slots follow its own funded census activity: the share of output
-its reachable, affordable households reserved. There is no inventory, freight, VAT or
-liquidation for services.
+its reachable, affordable households reserved. A service itself has no inventory, freight, VAT or
+liquidation.
+
+#### Goods of a service store (`ECON-81`)
+
+A service store may state inputs in kilograms. The restaurant (packaged food), the home goods store
+(furniture and electronics), the service station (machinery, as spare parts) and the small office
+(paper) do; the rule's own tests stand on a test
+catalog (`TestEconomy::GoodsBarber`). Each holds 4 days of its full crew's use, orders below 2 and
+is critical below half a day, and receives by day. The store buys, stocks and pays for them as a factory
+does, with the same code: orders below the reorder line, a local supplier first, else an import,
+delivery at its dock or its kerb stop, inputs priced in its opening proof and in the census.
+- **It opens without goods.** Its owner's equity holds the first buffer at the import price; it
+  sells nothing until the first load is there. A positive `starting_inventory_days` on a service
+  store fails the load.
+- **Less goods, less sale; none of one good, no sale.** The capacity it records for the next hour
+  is its staffed share times the scarcest good's share of an hour's need.
+- **Goods are used for what it sold.** Its draw of the pool uses them for its share of full sale in
+  the hour, not for what its crew, rounded up to whole workers, could have sold. Hourly production
+  leaves a service store's stock alone.
+- **It never sells beyond its stock.** The pool can hold money priced on a larger capacity than
+  the store has left: its own of an hour before, or that of a store that ran out. A store with
+  goods draws at most its recorded capacity and what its stock covers; the rest stays in the pool
+  for the next hour, neither lost nor paid twice. Every share is of the money fixed at the hour's
+  start, so the order of the stores does not matter. A store without goods draws as before.
+- **Stock lines** follow the full crew, not the sales: a store with one worker holds the same stock
+  as a full one and orders less often.
+- **Cost.** O(inputs + outputs) per store-hour, no allocation, nothing more saved.
+
+**Landing record of the shops' goods (`ECON-81`, 2026-12-26).** Unprofiled release builds, the same
+boot, level L on the frozen Kuopio city of 30,000 residents; the control is the landing of the growth
+bars (`UI-21`). Each build made its own city.
+
+| Row | Control | Shops' goods |
+| --- | --- | --- |
+| 1x, worst unpreempted frame (limit 8 ms) | 7.15 ms | 7.25 and 7.09 ms |
+| 1x, mean | 0.952 ms | 0.973 ms |
+| 32x, worst unpreempted frame (limit 8 ms) | 16.98 and 17.01 ms | 18.67 and 18.65 ms, missed (`PERF-48`) |
+| 32x, mean | 3.811 ms | 3.892 ms |
+| 32x, mean slot work | 1.394 ms | 1.464 ms |
+| K22, click to acknowledgement | not timed | 8.43 ms |
+| Economy contract | not timed | passed |
+
+The worst 32x frame is the funding census at 00:31 in every run, 14.7 ms of slot work before and 16.7
+after. The recorded `SIM-02` days all move and were recorded anew: over the 14 days of each city the
+deliveries rise by 0.4, 0.1, 0.9 and 0.9 %; the two ordinary cities have no bankruptcy, as before, and
+the two under heavy taxes 695 and 2,401 against 701 and 2,437. In the test town with the five factories
+the shops buy all of their goods there, 2,200 kg in 25 days, and none closes. The full gate passed with
+only the stale tree impostor test left out (`VEG-43`).
 
 **Visible visits (`households/service_visits.rs`).** Services whose resource states `visits = true`
 also schedule capped representative visits for visible city life; these never change accounting.
@@ -1917,7 +1965,8 @@ throughput = base_rate × staffing_factor × input_factor × output_headroom_fac
 - **Opening stock (`ECON-43`):** a grocery and a kiosk are placed with a full shelf
   (`starting_inventory_days` = `stock_target_days`: 3 days, 600 kg; 4 days, 100 kg), once per
   placed building; a level change keeps the shelf it finds. Without it a new city's households find
-  stores sold out for weeks. Every other profile opens empty.
+  stores sold out for weeks. Every other profile opens empty; a service store must
+  ([goods](#goods-of-a-service-store-econ-81)).
 
 Hourly production is O(buildings) with Rayon; area production follows the indexed site list.
 Input stock targets hold at least two minimum batches; reorder thresholds keep at least one.
@@ -1989,8 +2038,8 @@ A business may buy a service from offices, as households buy theirs from service
 (round L5b, 2026-12-22; data with `ECON-35` round L6).
 
 **Shipped data.** `office_small` (service store, 20 workers, half of its jobs higher and half
-secondary ones on wages of 80-100 ([job levels](#job-levels-econ-35)), `daytime_work`, no inputs,
-electricity 10 idle and 20 operating kWh a day) sells 125
+secondary ones on wages of 80-100 ([job levels](#job-levels-econ-35)), `daytime_work`, 20 kg of
+[paper](#goods-of-a-service-store-econ-81) a day, electricity 10 idle and 20 operating kWh a day) sells 125
 `business_services` a day at 40. No asset binds it yet, so no city builds one and every buyer
 pays the outside price, 50 (the price times the `OWA` import multiplier). Processors, stores and
 service stores buy 0.25 a worker a day at full authored staffing, 12.5 a worker a day at the

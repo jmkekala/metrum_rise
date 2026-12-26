@@ -43,6 +43,8 @@ pub(crate) enum TestEconomy {
     Churchyard,
     /// `mixed_jobs_source`: workplaces with jobs of several levels.
     MixedJobs,
+    /// `goods_barber_source`: the shipped catalog with a barber that needs goods.
+    GoodsBarber,
     /// `school_town_source`: the shipped catalog with a school of 30 places.
     SchoolTown,
     /// `plain_jobs_source`: the shipped catalog before its workplaces asked for schooling, for the
@@ -417,6 +419,36 @@ fn leisure_town_catalog() -> Result<Arc<RuntimeEconomyCatalog>, String> {
         .clone()
 }
 
+/// The shipped `profiles.toml` with a service store that needs goods (`ECON-81`): the barber
+/// (80 sales a day at 20) uses 40 kg of packaged food a day at full sale, half a kilogram a sale,
+/// on the kiosk's stock days: it holds at most 160 kg and orders below 80.
+#[cfg(test)]
+pub(crate) fn goods_barber_source() -> String {
+    let shipped = include_str!("../../../../../economy/profiles.toml");
+    let (before, rest) = shipped.split_once("id = \"personal_service_small\"\n").unwrap();
+    let (own, after) = rest.split_once("[[profiles.outputs]]\n").unwrap();
+    let days = "stock_target_days = 0.0\nreorder_threshold_days = 0.0\ncritical_threshold_days = 0.0\n";
+    assert_eq!(own.matches(days).count(), 1);
+    let own = own.replace(
+        days,
+        "stock_target_days = 4.0\nreorder_threshold_days = 2.0\ncritical_threshold_days = 0.5\n\
+         freight_timing_profile = \"daytime_receive\"\n",
+    );
+    format!(
+        "{before}id = \"personal_service_small\"\n{own}[[profiles.inputs]]\n\
+         resource = \"packaged_food\"\nunits_per_day = 40.0\n\n[[profiles.outputs]]\n{after}"
+    )
+}
+
+/// The compiled `goods_barber_source`.
+#[cfg(test)]
+fn goods_barber_catalog() -> Result<Arc<RuntimeEconomyCatalog>, String> {
+    static GOODS: OnceLock<Result<Arc<RuntimeEconomyCatalog>, String>> = OnceLock::new();
+    GOODS
+        .get_or_init(|| compile_test_catalog(&goods_barber_source()).map(Arc::new))
+        .clone()
+}
+
 /// The shipped `profiles.toml` plus `churchyard_test`, a churchyard's five jobs at 80 to 100 a day
 /// (`ECON-74`), for the towns whose recorded days are its own and not the shipped profiles'.
 #[cfg(test)]
@@ -559,6 +591,7 @@ pub(crate) fn load_runtime_economy_catalog() -> Result<Arc<RuntimeEconomyCatalog
         TestEconomy::LeisureTown => return leisure_town_catalog(),
         TestEconomy::Churchyard => return churchyard_town_catalog(),
         TestEconomy::MixedJobs => return mixed_jobs_catalog(),
+        TestEconomy::GoodsBarber => return goods_barber_catalog(),
         TestEconomy::SchoolTown => return school_town_catalog(),
         TestEconomy::PlainJobs => return plain_jobs_catalog(),
     }

@@ -166,6 +166,7 @@ impl SimCore {
                 }
                 // Before its age: who has finished school asks for a university on the day it
                 // turns 18 and is an adult without a place there.
+                observer.school_day_opened(self, agent_idx);
                 attend_school(agent_idx, day, &mut self.agents, &mut self.allocator, &catalog);
                 if self.households.wants_school(agent_idx, day, &self.agents, &self.allocator) {
                     let round = enrolment.get_or_insert_with(|| {
