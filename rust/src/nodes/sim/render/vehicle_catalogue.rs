@@ -397,7 +397,8 @@ impl VehicleCatalogue {
             Truck | Bus => &[Truck, Van, Car],
             TimberTruck => &[TimberTruck, Truck, Van, Car],
             PeatTruck => &[PeatTruck, TimberTruck, Truck, Van, Car],
-            TimberDolly | TimberTrailer | PeatTrailer | Tractor | HarvesterWagon | WheelLoader => &[],
+            TimberDolly | TimberTrailer | PeatTrailer | Tractor | HarvesterWagon | WheelLoader | Harvester
+            | Forwarder => &[],
         };
         let class = order
             .iter()

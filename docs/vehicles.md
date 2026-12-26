@@ -62,6 +62,8 @@ results.
 | `tractor` | 5.85 × 3.65 × 3.35 | wider than a lane: field and yard only |
 | `harvester_wagon` | 9.15 × 4.05 × 4.50 | a tractor's peat harvester wagon, field and yard only |
 | `wheel_loader` | 9.05 × 3.45 × 3.45 | yard only |
+| `harvester` | 7.48 × 2.90 × 3.90 | fells and cuts to length: forest and yard only (`ECON-82`) |
+| `forwarder` | 9.98 × 2.90 × 3.91 | carries the logs to the landing: forest and yard only (`ECON-82`) |
 
 - Width is without mirrors. Mirrors may add 0.12 m a side on a car and 0.25 m on the others.
   Nothing but the mirrors reaches past the width: the validator takes vertices outside it, above
@@ -71,7 +73,7 @@ results.
   tolerance -0.05 to 0, so it is built slightly under: the pilot estate is 4.48 m long and the
   pilot truck 2.53 m wide, nominal.
 
-**The last eight, as built (`TOOLS-72`):** they are read, drafted and checked; the bundled pack holds
+**The last ten, as built (`TOOLS-72`, the forest machines `ECON-82`):** they are read, drafted and checked; the bundled pack holds
 the three timber units and the two peat units. A timber or peat truck draws a truck and trailer's agent with its towed units behind it
 ([below](#as-built-the-drawn-train-render-101)); nothing draws or simulates the others. One table, `CLASS_RULES` in
 `rust/src/assets/asset/vehicle.rs`, drives the sidecar reader and the pack check; the first four
@@ -87,6 +89,19 @@ classes keep their rules.
 | `tractor` | `tow` | `null` | both front | as every vehicle | 1 or more |
 | `harvester_wagon` | `eye` | `null` | none | 3 (or 1 and 2), 4, 5 | 0 |
 | `wheel_loader` | `null` | `null` | left front | as every vehicle | 1 or more |
+| `harvester` | `null` | `null` | left front | as every vehicle | 1 or more |
+| `forwarder` | `null` | a box, `door` `null` | left front | as every vehicle | 1 or more |
+
+The same table states each class's moving parts, the sidecar's `joints` (version 5); no other class
+has any. The crane's parts carry nothing.
+
+| Class | Parts, in list order | What they carry |
+| --- | --- | --- |
+| `wheel_loader` | 10 front frame, 11 lifting arms, 12 bucket | any wheel parts |
+| `harvester` | 15 rear frame, 16 crane post, 17 and 18 its booms, 19 the harvester head | 15 just wheels 5 to 8 |
+| `forwarder` | 15 rear frame, 16 crane post, 17 and 18 its booms, 19 the grapple | 15 just wheels 5 to 8 and the load, 9 |
+
+Like the wheels, the parts exist on LOD0 and LOD1 alone; from LOD2 on all but a load is body.
 
 ### Fleet
 
@@ -147,14 +162,15 @@ as a **normalised `UNSIGNED_BYTE` `VEC4`**. There is no float form and no second
 
 | Channel | Meaning | Byte value |
 | --- | --- | --- |
-| R | part | `0` body; `1` front left wheel, `2` front right, `3` rear left, `4` rear right (up to `8`, in sidecar order); `9` the `load` of a timber truck or trailer, on every tier; `10` a wheel loader's front frame, `11` its lifting arms, `12` its bucket |
+| R | part | `0` body; `1` front left wheel, `2` front right, `3` rear left, `4` rear right (up to `8`, in sidecar order); `9` the `load` of a timber truck or trailer or a forwarder, on every tier; `10` a wheel loader's front frame, `11` its lifting arms, `12` its bucket; `15` a harvester's or forwarder's rear frame, `16` to `19` its crane ([joints](#body-classes)) |
 | G | surface | `0` plain; `1..16` a lamp; `32..47` glass; other values unused |
 | B | paint | `255` on painted body panels, `0` elsewhere (glass, tyres, trim, lamps, plates) |
 | A | unused | `255` |
 
 - The three corners of every triangle carry identical values, R, G and B alike: ids never blend
   and paint never fades across a panel edge.
-- A lamp or glass face is body: R = 0 and B = 0 wherever G is not 0.
+- A lamp or glass face is body: R = 0 and B = 0 wherever G is not 0. A harvester's and a forwarder's
+  rear lamps sit on the rear frame and have R = 15.
 - B is 0 or 255 at every vertex.
 - A face is a lamp, or glass, or neither, so one channel holds both ranges.
 
@@ -199,7 +215,7 @@ model has no glow, halo or beam geometry; the game adds those.
 | 13 | `beacon` | not defined yet | roof (emergency, maintenance) | reserved |
 | 14 | `sign` | not defined yet | taxi sign, bus destination board | reserved |
 | 15 | `marker` | amber, white, red | truck and bus outline lamps | reserved |
-| 16 | `work` | white | a tractor's and a wheel loader's cab roof, front and rear; refused on every other class | reserved |
+| 16 | `work` | white | the cab roof of a tractor, wheel loader, harvester or forwarder, front and rear; refused on every other class | reserved |
 
 - Every vehicle but a towed one ([Body classes](#body-classes)) has 3 (or 1 and 2), 4, 5, 6, 7, 8
   and 9. A car also has 2 on its high-mounted
@@ -209,6 +225,8 @@ model has no glow, halo or beam geometry; the game adds those.
   each lens with its lit colour: `white`, `amber` or `red`. The colour is the group's own from
   the table; a marker's may be any of the three. The colours of `beacon` and `sign` are defined
   with the emergency-vehicle and bus orders; until then any of the three is accepted.
+- A lamp is on the body (part 0); on a harvester and a forwarder it may also be on the rear frame
+  (part 15), and on no other part or class.
 - LOD0 and LOD1 carry every lamp face. LOD2 keeps the ids on flat faces inside the same lens
   rectangles; a lamp id missing on LOD2 is a warning, not a failure. LOD3 has none.
 - Emission is exported bound with factor zero.
@@ -296,7 +314,8 @@ These replace the [earlier provisional tier numbers](#earlier-provisional-tier-n
 
 `export/<name>.model.json`, schema `metrum-model-facts`, **version 2** or **3**, with `"kind":
 "vehicle"`. Version 3 adds door positions ([Doors](#doors-sidecar-version-3-tools-43)); the game
-reads both. Version 5 is a wheel loader's: version 3 plus `joints` (below, `TOOLS-72`). Building
+reads both. Version 5 is version 3 plus `joints` (below, `TOOLS-72`), for the classes with moving parts
+(a wheel loader, a harvester, a forwarder). Building
 sidecars are versions 1 and 4, in the same version sequence (see
 [`buildings.md`](buildings.md#versions)). Metres, in the exported
 frame. Geometry and files only.
@@ -367,11 +386,13 @@ measured from its own files.
   `{"eye": [0, y, z], "tow": [0, y, z]}` with just the points its class has: a follower's `eye` is
   pinned to the `tow` of the vehicle ahead. The timber units: truck `tow` (0, 0.90, −4.60); dolly
   `eye` (0, 0.90, 3.60), `tow` (0, 1.25, 0); trailer `eye` (0, 1.25, 8.70).
-- `joints` (version 5 only, and there required): one entry per moving part of a wheel loader, parts
-  10, 11, 12 in that order: `part`, `parent` (0 the body, or an earlier part), `point`, `axis` (a
-  unit vector within 0.01), `min_deg` ≤ 0 ≤ `max_deg` (0 is the exported pose, positive by the
-  right-hand rule) and `carries`, the wheel parts that move with it, each at most once. The reader
-  checks them and the draft does not copy them: nothing bends a loader yet.
+- `joints` (version 5 only, and there required): one entry per moving part of the class, in the order
+  of its row under [Body classes](#body-classes): `part`, `parent` (0 the body, or an earlier part),
+  `point`, `axis` (a unit vector within 0.01), `min_deg` ≤ 0 ≤ `max_deg` (0 is the exported pose,
+  positive by the right-hand rule) and `carries`, the parts that move with it: a loader's any wheel
+  parts, each at most once, a forest machine's just its row's. The reader checks them and the draft
+  does not copy them: nothing bends a machine yet. A limit is a joint's own: some combinations put
+  a crane through the cab, so the cranes stay folded.
 - `interior`: `null`, or `{"file": "…", "triangles": n, "sha256": "…"}` once a model ships the
   optional interior mesh; `null` in the pilot.
 - `textures.normal`: `null` when the model has no normal map.
@@ -435,11 +456,11 @@ The models repository runs these on the exported files:
    [Frame](#frame).
 3. Ids, read from the GLB accessors: `COLOR_0` is a normalised `UNSIGNED_BYTE` `VEC4`; R and G
    are exact bytes from the allowed sets; the three corners of every triangle are identical, so
-   R, G and B are uniform per triangle; R = 0 and B = 0 wherever G is not 0; B is 0 or 255; A is
+   R, G and B are uniform per triangle; R = 0 (or 15, [Lamps](#lamps)) and B = 0 wherever G is not 0; B is 0 or 255; A is
    255. No Draco or meshopt extension.
 4. Per tier: LOD0 and LOD1 have every wheel part (16 to 20 sides on LOD0, 8 to 10 on LOD1),
    every required lamp id and every required and listed glass id; LOD2 has no wheel parts, and a
-   lamp id missing there is a warning; LOD3 has R = 0 and G = 0 everywhere.
+   lamp id missing there is a warning; LOD3 has R = 0 (a load 9) and G = 0 everywhere.
 5. On LOD0 and LOD1 each wheel part's vertices lie inside its sidecar cylinder (plus 5 mm) and
    no body vertex does.
 6. Wheel clearance: every wheel straight ahead, and each steering wheel turned +35 and -35
@@ -1367,7 +1388,8 @@ The paint is an index: a train's models must list the same paints, or none.
 **The load.** `custom.z` bit 7 hides part 9 in the body shader, moving and in the shadow passes. The
 snapshot sets it for a type 6 or 7 vehicle whose shipment is `Returning`, found by a binary search:
 O(log shipments), no allocation, one compare for any other vehicle. The peat units' boxes are closed
-and have no part 9: a peat train looks the same loaded and empty.
+and have no part 9: a peat train looks the same loaded and empty. The bit works on any model with a
+part 9, so it hides a forwarder's logs too; nothing draws a forwarder yet.
 
 **Lamps.** A towed model without low beams gets no headlight glow, beam or place in the headlight pool,
 only its tail glow; one without rear lamps (the dolly) gets no lamp surface. Its lenses light by the

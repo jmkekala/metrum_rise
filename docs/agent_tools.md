@@ -497,6 +497,10 @@ script is written by hand. A job file names the builds, the pack copy, the light
   the world and closes it after the shot: `{"building": [X, Z]}` the inspector of the building at that
   ground point, as a click there opens it; `{"economy": "Budget"|"Services"|"Policy"|"Population"|"Education"}` the
   Economy Overview on that page. `capture.json` records its texts (`tool.window`).
+- **Stood vehicles** (`ECON-82` round F4a). A named view's `"vehicles": [{"asset": "PACK:ID", "at": [X, Z],
+  "turn": DEGREES, "empty": true, "paint": N}]` stands models of the job's packs parked on the ground for
+  the shot, whether or not the game draws them (a forest machine, a towed unit): `turn` 0 points the
+  nose at -Z and 90 at -X, `empty` hides the load, `paint` is a palette index.
 - **Safety.** Only through an isolated profile (`godot_isolated.create`) holding a copy of the
   job's packs (a player path is refused, exit 4), gamescope headless at `size`, the P-cores,
   eight workers, `.run.lock` then `.timing.lock` exclusive; the player's Godot profile is

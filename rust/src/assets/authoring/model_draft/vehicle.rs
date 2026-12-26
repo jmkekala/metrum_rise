@@ -2,7 +2,7 @@
 
 //! Vehicle drafts (`TOOLS-41`, docs/vehicles.md "Facts sidecar" and docs/asset_editor.md "Draft
 //! command"): the version 2, 3 or 5 `kind: "vehicle"` facts sidecar (3 adds `doors`, `TOOLS-43`; 5
-//! a wheel loader's `joints`, `TOOLS-72`), read as strictly as version 1, the vehicle role, and
+//! the `joints` of a machine with moving parts, `TOOLS-72`), read as strictly as version 1, the vehicle role, and
 //! the `[vehicle]` asset a draft publishes. No lot, door or parking rule applies. Runs once per
 //! draft command: O(file size) to read, O(listed file bytes) to hash.
 
@@ -16,11 +16,9 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-/// The sidecar versions a vehicle export may carry: 2, 3 with its `doors` (`TOOLS-43`), and 5, a
-/// wheel loader's, with its `joints` too (`TOOLS-72`).
+/// The sidecar versions a vehicle export may carry: 2, 3 with its `doors` (`TOOLS-43`), and 5, with
+/// its `joints` too, of a class that has them (`TOOLS-72`, `ECON-82`).
 pub(crate) const VERSIONS: [u64; 3] = [2, 3, 5];
-/// The parts of a version 5 sidecar's `joints`, in list order: front frame, arms, bucket.
-const JOINT_PARTS: [u8; 3] = [10, 11, 12];
 /// The tier bands of a 4.5 m car (docs/vehicles.md "Tiers"); a model's are these scaled by its
 /// length over [`REFERENCE_LENGTH_M`], so a tier switches at the same size on screen.
 const TIER_STARTS_M: [f32; 4] = [0.0, 30.0, 100.0, 400.0];
@@ -144,7 +142,7 @@ pub(crate) struct Coupling {
     pub(crate) tow: Option<[f32; 3]>,
 }
 
-/// One bending joint of a wheel loader. Checked only: nothing bends it yet.
+/// One bending joint of an off-road machine. Checked only: nothing bends it yet.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Joint {
@@ -155,7 +153,7 @@ pub(crate) struct Joint {
     pub(crate) axis: [f32; 3],
     pub(crate) min_deg: f32,
     pub(crate) max_deg: f32,
-    /// Wheel parts that move with it.
+    /// The wheel parts, and a forwarder's load, that move with it.
     pub(crate) carries: Vec<u8>,
 }
 
@@ -404,22 +402,27 @@ impl VehicleFacts {
         }
     }
 
-    // A wheel loader's joints, and no other class's: one a part in part order, each hung on the body
-    // or an earlier part, its exported pose within its limits, no wheel carried twice.
+    // The class's joints ([`JointRule`]), and none for a class without: one a part in part order, each
+    // hung on the body or an earlier part, its exported pose within its limits, carrying what its rule
+    // says, no wheel twice.
     fn check_joints(&self) -> Result<(), String> {
-        if (self.body.class == BodyClass::WheelLoader) != self.joints.is_some() {
-            return Err("sidecar version 5 with joints is a wheel loader's, and only its".into());
+        let rules = self.body.class.rules().joints;
+        if rules.is_empty() == self.joints.is_some() {
+            return Err("sidecar version 5 with joints is a wheel loader's, harvester's or forwarder's, \
+                        and only theirs"
+                .into());
         }
         let Some(joints) = &self.joints else {
             return Ok(());
         };
-        if !joints.iter().map(|joint| joint.part).eq(JOINT_PARTS) {
-            return Err(format!("sidecar joints must be parts {JOINT_PARTS:?} in that order"));
+        if !joints.iter().map(|joint| joint.part).eq(rules.iter().map(|rule| rule.part)) {
+            let parts: Vec<_> = rules.iter().map(|rule| rule.part).collect();
+            return Err(format!("sidecar joints of a {:?} must be parts {parts:?} in that order", self.body.class));
         }
         let mut carried = Vec::new();
-        for joint in joints {
+        for (index, (joint, rule)) in joints.iter().zip(rules).enumerate() {
             let part = joint.part;
-            if joint.parent != 0 && !(JOINT_PARTS[0]..part).contains(&joint.parent) {
+            if joint.parent != 0 && !rules[..index].iter().any(|earlier| earlier.part == joint.parent) {
                 return Err(format!("sidecar joint {part} must have parent 0 or an earlier part"));
             }
             let length = joint.axis.iter().map(|v| v * v).sum::<f32>().sqrt();
@@ -428,6 +431,12 @@ impl VehicleFacts {
             }
             if !(joint.min_deg <= 0.0 && joint.max_deg >= 0.0) {
                 return Err(format!("sidecar joint {part} must have min_deg <= 0 <= max_deg"));
+            }
+            if let Some(wanted) = rule.carries {
+                if joint.carries != wanted {
+                    return Err(format!("sidecar joint {part} must carry just {wanted:?}, not {:?}", joint.carries));
+                }
+                continue;
             }
             for &wheel in &joint.carries {
                 if carried.contains(&wheel) || !self.wheels.iter().any(|w| w.part == wheel) {

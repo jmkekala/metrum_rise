@@ -123,9 +123,31 @@ def load_job(path):
         for view in scene["views"]:
             check_tool_view(path, view)
             check_window_view(path, view)
+            check_stood_vehicles(path, view)
     if not names:
         raise Failure(f"{path}: no scenes")
     return job
+
+
+def check_stood_vehicles(path, view):
+    """A view's `vehicles`: models of the packs stood parked at ground points for the shot, whether or not
+    the game draws them: [{"asset": "PACK:ID", "at": [X, Z], "turn": DEGREES, "empty": BOOL, "paint": N}]."""
+    if "vehicles" not in view:
+        return
+    where = f"{path}: view {view.get('name', view)}"
+    number = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)
+    if "preset" in view or not view.get("name") or not ("eye" in view or "h" in view):
+        raise Failure(f"{where}: a view with vehicles is a named camera (eye and target, or h)")
+    if not isinstance(view["vehicles"], list) or not view["vehicles"]:
+        raise Failure(f"{where}: vehicles is a list of {{asset, at, turn, empty, paint}}")
+    for stood in view["vehicles"]:
+        at = stood.get("at") if isinstance(stood, dict) else None
+        if not (isinstance(at, list) and len(at) == 2 and all(number(v) for v in at)
+                and re.fullmatch(r"[^:]+:[^:]+", str(stood.get("asset")))
+                and set(stood) <= {"asset", "at", "turn", "empty", "paint"}
+                and number(stood.get("turn", 0)) and isinstance(stood.get("empty", False), bool)
+                and stood.get("paint", 0) in range(64)):
+            raise Failure(f"{where}: a vehicle is {{asset: PACK:ID, at: [x, z], turn, empty, paint}}, not {stood}")
 
 
 def check_window_view(path, view):

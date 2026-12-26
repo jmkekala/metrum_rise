@@ -294,6 +294,30 @@ fn the_timber_units_change_no_pick_of_a_car_van_or_truck() {
     assert!(with.trains_drawn(&ids(key, &[1])).is_some());
 }
 
+// The harvester and the forwarder in the bundled pack: every simulated vehicle draws what it drew,
+// and none draws them.
+#[test]
+fn the_forest_machines_change_no_pick() {
+    let without = bundled();
+    let mut registry = registry_of(|_| true);
+    for asset in crate::assets::authoring::model_draft::vehicle::tests::forest_assets() {
+        registry.register("vehicles", asset, String::new());
+    }
+    let with = VehicleCatalogue::from_registry(&registry);
+    assert_eq!(with.models.len(), without.models.len() + 2);
+    for identity in 0..1000u64 {
+        for vehicle_type in 0..=VEHICLE_HEARSE {
+            let (old, new) =
+                (without.pick_type(vehicle_type, identity).unwrap(), with.pick_type(vehicle_type, identity).unwrap());
+            assert_eq!(without.models[usize::from(old.model)].id, with.models[usize::from(new.model)].id);
+            assert_eq!((old.paint, old.blink), (new.paint, new.blink));
+        }
+        for class in [BodyClass::Harvester, BodyClass::Forwarder] {
+            assert_eq!(with.pick(class, identity), None);
+        }
+    }
+}
+
 #[test]
 fn the_custom_data_packs_lamps_paint_and_blink_exactly_in_half_floats() {
     let drawn = DrawnVehicle { look: 0, model: 0, paint: 63, blink: 15 };
