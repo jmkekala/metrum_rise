@@ -2084,7 +2084,8 @@ without that click, and the roads end without a turning circle.
   step, and the area after them. Undo takes the roads back and leaves the area.
 
 The offer is asked for when a corner is set, never at a mouse move, and worked out on the simulation thread
-while the tool draws on. Cost: O(roads × compartments of the area) plus the local work of eight strokes at most.
+while the tool draws on; an offer of eight roads for 325 ha took 34 ms there (one reading beside other work,
+2026-12-26). Cost: O(roads × compartments of the area) plus the local work of eight strokes at most.
 
 Measured 2026-12-26 on the shipped Kuopio map, 30 fixed places by its roads, 100 ha each: 4 hold too little
 forest; of the other 26, whose old fault was the reach alone, 20 are offered roads that can be built, 2 need
