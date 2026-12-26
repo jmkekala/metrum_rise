@@ -63,7 +63,7 @@ impl SimulationNode {
         let mut best = 625.0;
         for x in first.x as i32..=last.x as i32 {
             for z in first.y as i32..=last.y as i32 {
-                let Some(mesh) = snapshot.road_mesh_chunks.get(&(x, z)) else { continue };
+                let Some(mesh) = snapshot.road_surface_chunks.get(&(x, z)) else { continue };
                 let min = origin + Vector2::new(x as f32, z as f32) * span;
                 let centre = Vector2::new(
                     render_frame_centre(min.x, span),

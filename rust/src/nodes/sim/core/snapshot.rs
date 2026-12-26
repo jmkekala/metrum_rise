@@ -850,6 +850,8 @@ pub struct RenderSnapshot {
     pub network_generation: u64,
     /// Road-mesh upserts accumulated for the unacknowledged render revision.
     pub road_mesh_chunks: Arc<BTreeMap<SurfaceChunkKey, Arc<NetworkMeshData>>>,
+    /// Every committed road chunk, uploaded or not: what queries on the drawn surface read.
+    pub(crate) road_surface_chunks: crate::simulation::network::render::RoadChunkMap,
     /// Changed or removed chunks accumulated for the unacknowledged revision.
     pub pending_road_mesh_chunks: Arc<BTreeSet<SurfaceChunkKey>>,
     /// Whether the next upload must discard every previously rendered road chunk.
@@ -958,6 +960,7 @@ impl Default for RenderSnapshot {
             network_dirty: false,
             network_generation: 0,
             road_mesh_chunks: Arc::new(BTreeMap::new()),
+            road_surface_chunks: Default::default(),
             pending_road_mesh_chunks: Arc::new(BTreeSet::new()),
             road_mesh_full_replace: true,
             road_mesh_chunk_span_m: 0.0,
@@ -1150,6 +1153,8 @@ impl SimCore {
         snapshot.network_dirty = self.network_dirty;
         snapshot.network_generation = self.cached_road_mesh_generation;
         snapshot.road_mesh_chunks = Arc::clone(&self.published_road_mesh_chunks);
+        // A persistent map: shared in O(1).
+        snapshot.road_surface_chunks = self.cached_road_mesh_chunks.clone();
         snapshot.pending_road_mesh_chunks = Arc::clone(&self.pending_road_mesh_chunks);
         snapshot.road_mesh_full_replace = self.road_mesh_full_replace;
         snapshot.road_mesh_chunk_span_m = self.transit_network.roadbed.chunk_span_m();
