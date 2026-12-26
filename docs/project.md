@@ -15,8 +15,8 @@ the gravel look and the Roads menu's button, and an outer edge that thins into t
 full up to a lot's paving. Landed 2026-12-26. [Gravel roads (`ROAD-148`)](roads.md#gravel-roads-road-148).
 
 Cul-de-sacs: an open turning circle at a road's end (save format 149) that
-vehicles drive round, placed, undone and bulldozed with the Roundabout tool. Landed 2026-12-26; a long
-trailer still cuts the kerb on the way in, and no lot fronts the rim yet.
+vehicles drive round, placed, undone and bulldozed with the Roundabout tool. Landed 2026-12-26; a
+truck and trailer turns between the kerbs from 30 m on, and no lot fronts the rim yet.
 [Turning circles (`ROAD-149`)](roads.md#turning-circles-road-149).
 
 Veeti's icon UI (`UI-12`: HUD, menus, save browser, card inspectors, select-tool pick and highlights), with road
@@ -2089,6 +2089,7 @@ reopening requires a current reproduction, not an assumption that the old geomet
 
 ## Recent Structural Changes
 
+- A forest area gives logs `ECON-82` (landed 2026-12-26; [forestry](economy.md#forestry-econ-82)): a log landing's drawn area yields from the standing forest in it, needs a road within 400 m of its forest (the gravel roads a farther one needs are offered with their price and built by the same click), and roads may cross it while nothing else may stand on it. Its stock stands on the lot as stacks of logs, one a truck load ([the log pile](asset_editor.md#the-log-pile)), its trucks load on a [pull-over](entrance_and_exit.md#the-pull-over-of-a-landing-econ-82) beside them, off the driving lane, and a fifth of its forest stands cut in 64 m patches that grow back, with brown slash, strip roads and stumps on their ground. A harvester and a forwarder stand in each area's newest cut ([forest machines](vehicles.md#forest-machines-econ-82)), for show. No landing is in a pack yet. Save format 150.
 - A service store may need goods `ECON-81` (landed 2026-12-26; [goods of a service store](economy.md#goods-of-a-service-store-econ-81)): it opens without them, buys them as a factory does, sells no more than its stock covers and uses them for what it sold. The restaurant, the home goods store, the service station and the office have goods; the inspector no longer shows a stock tile for a barber or a pharmacy, which hold none.
 - The growth bars show what the city lacks `UI-21` (landed 2026-12-26; [the three bars](demand.md#growth-diagnostics)): homes, also when no residential land is free, as the open jobs of a full city keep asking for them; shops for what residents want to buy; jobs for adults without work. A full bar is a tenth of what the city has. How the city grows is unchanged but for that [need for homes](demand.md#residential).
 - Children take places at the city's schools `ECON-78` (landed 2026-12-25; [schools](economy.md#schools-econ-78)): a child of 7 to 17 gets a place at the quickest school on foot with a free one, and the city pays one job for ten pupils. A day at a school with half its staff counts, nine of them give secondary schooling at 18, and who has it asks once for a university, where a student stays a child of its household until 22 and earns higher education in three days. Every pupil and student walks to school and home, leaving by its own pace. The inspectors, an education page and two daily warnings show it. No school asset is in a pack yet. Save format 147.

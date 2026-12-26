@@ -74,6 +74,17 @@ pub(crate) enum SimCommand {
         /// Single nonblocking acknowledgment after acceptance/refusal and query publication.
         completion: std::sync::mpsc::SyncSender<super::road_commit::RoadCommitAck>,
     },
+    /// The roads offered with a forest area, or the area built with them (`ECON-82` round F5).
+    ForestRoads {
+        /// The landing's index.
+        building: usize,
+        /// The area drawn, world metres.
+        polygon: Vec<godot::prelude::Vector2>,
+        /// What is asked.
+        request: super::ForestRoadsRequest,
+        /// Single nonblocking answer.
+        answer: std::sync::mpsc::SyncSender<super::ForestRoadsAnswer>,
+    },
     /// Undo the latest authoring operation entirely on the simulation thread; `answer` gets what
     /// it did (round X1: a refusal's reason is shown to the player).
     Undo {
@@ -109,6 +120,11 @@ impl SimCore {
     /// shared pool, as every phase under the core lock does (CODE-17); the lock stays on the
     /// caller's thread (`SIM-01`). `O(dirty pieces + changed chunks)`.
     pub(crate) fn finalize_network_render_products(&mut self) -> Option<RoadToolPublication> {
+        // The parcel book's running job is finished here: the rebuild adopts the book on a pool
+        // worker, which must not wait for it (`PARCEL-100`).
+        if let Some(job) = self.parcel_book_completion() {
+            job.wait();
+        }
         crate::thread_pools::install(|| {
             self.rebuild_network_surface_terrain_internal();
             self.precompute_road_mesh_data();
@@ -395,6 +411,33 @@ pub(crate) fn run_sim_thread(
                         refused_stroke: batch.refused_stroke,
                         pocket_refusals: outcome.pocket_refusals,
                     });
+                }
+                Ok(SimCommand::ForestRoads { building, polygon, request, answer }) => {
+                    commands_processed += 1;
+                    let (reply, publication) = {
+                        let mut c = turnstile.take(&core).expect("simulation core lock poisoned");
+                        match request {
+                            super::ForestRoadsRequest::Offer => {
+                                let offer = c.offer_forest_roads(building, &polygon).map(Arc::new);
+                                (super::ForestRoadsAnswer::Offer(offer), None)
+                            }
+                            super::ForestRoadsRequest::Build(offer) => {
+                                add_road_commands += 1;
+                                let built =
+                                    c.commit_forest_area_with_roads(building, polygon, &offer);
+                                parcels_completion = c.parcel_book_completion();
+                                let (site, publication) = match built {
+                                    Ok((site, publication)) => (Ok(site), publication),
+                                    Err(why) => (Err(why), None),
+                                };
+                                (super::ForestRoadsAnswer::Built(site), publication)
+                            }
+                        }
+                    };
+                    if let Some(publication) = publication {
+                        road_tool.publish(publication);
+                    }
+                    let _ = answer.try_send(reply);
                 }
                 Ok(SimCommand::Stop) | Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                     should_quit = true;

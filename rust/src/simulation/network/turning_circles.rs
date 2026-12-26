@@ -13,8 +13,9 @@ use super::graph::{Edge, RegionGraph};
 use super::lanes::pedestrian_junctions::segment_distance_xz;
 use super::road_edit::{ROAD_OVER_TUNNEL_M, ROAD_UNDER_BRIDGE_M};
 use super::roadbed::{
-    MAX_ROADBED_HALF_WIDTH_M, MIN_MOUTH_STATION_M, NodeArms, RoadProfile, sole_edge,
-    terminal_plane, visual_roadbed_half_width_m, widest_side_band_width_m,
+    ArmKey, EdgeEnd, MAX_ROADBED_HALF_WIDTH_M, MIN_MOUTH_STATION_M, NodeArms, RoadProfile,
+    arm_max_station_m, far_end_reserve_m, sole_edge, terminal_plane, visual_roadbed_half_width_m,
+    widest_side_band_width_m,
 };
 use super::roundabouts::{ArmTrim, polygon_about};
 use super::types::{EdgeClass, NodeType, TransitFlags, TransitType};
@@ -26,6 +27,12 @@ pub(crate) const DIAMETER_RANGE_M: [f32; 2] = [18.0, 36.0];
 /// The diameter a circle starts at: on a street, and on a gravel road, where a truck with a
 /// trailer turns.
 const DEFAULT_DIAMETER_M: [f32; 2] = [18.0, 30.0];
+// From this diameter on a circle's mouth lets a truck with a trailer in between the kerbs, on
+// fillets of the second.
+const WIDE_MOUTH_DIAMETER_M: f32 = 30.0;
+const WIDE_FILLET_M: f64 = 30.0;
+// The largest diameter a tool offers below the wide mouth: one step of its slider less.
+const NARROW_MOUTH_MAX_M: f32 = WIDE_MOUTH_DIAMETER_M - 1.0;
 // The steepest road end a circle carries on, its whole plane at that grade (`ROAD-149`).
 const MAX_GRADE: f32 = 0.06;
 // The run back from a road's end that its line and grade are read over.
@@ -37,10 +44,20 @@ const RIM_TO_PATH_M: f32 = 3.0;
 // Beyond the mouth of an exactly straight stem, for the rounding of its knots.
 const RESERVE_SLACK_M: f64 = 0.01;
 
-/// Radius of the path round a circle of surface radius `radius_m`, and of the fillets that lead
-/// the road's edges into its rim.
+/// Radius of the path round a circle of surface radius `radius_m`.
 pub(crate) fn path_radius_m(radius_m: f64) -> f64 {
     radius_m - f64::from(RIM_TO_PATH_M)
+}
+
+/// Radius of the fillets that lead the road's edges into the rim of a circle of surface radius
+/// `radius_m`: the path's own, and from [`WIDE_MOUTH_DIAMETER_M`] on [`WIDE_FILLET_M`], where the
+/// trailer of a truck and trailer cuts in behind a truck that steers out to the path.
+pub(crate) fn fillet_radius_m(radius_m: f64) -> f64 {
+    if 2.0 * radius_m < f64::from(WIDE_MOUTH_DIAMETER_M) {
+        path_radius_m(radius_m)
+    } else {
+        WIDE_FILLET_M
+    }
 }
 
 /// The nearest a circle's mouth may lie to its centre: a lane on the axis then shifts onto the
@@ -60,12 +77,33 @@ pub(crate) fn mouth_reserve_m(edge: &Edge, radius_m: f64) -> f64 {
 // Where the mouth of a circle of `radius_m` lies on a straight road: the farther of the lead-in and
 // the foot of the narrower side's fillet. `O(1)`.
 fn straight_mouth_m(edge: &Edge, radius_m: f64) -> f64 {
+    let [left_m, right_m] = fillet_feet_m(edge, radius_m);
+    left_m.max(right_m).max(lead_in_m(radius_m))
+}
+
+// The station of the left and the right fillet's foot on a straight road. `O(1)`.
+fn fillet_feet_m(edge: &Edge, radius_m: f64) -> [f64; 2] {
     let profile = RoadProfile::for_edge(edge);
-    let half_m = [true, false].map(|side| f64::from(profile.side_half_widths_m(side).0));
-    let path_m = path_radius_m(radius_m);
-    let (reach_m, across_m) = (radius_m + path_m, half_m[0].min(half_m[1]) + path_m);
-    let fillet_m = (reach_m * reach_m - across_m * across_m).max(0.0).sqrt();
-    fillet_m.max(lead_in_m(radius_m))
+    let fillet_m = fillet_radius_m(radius_m);
+    let reach_m = radius_m + fillet_m;
+    [true, false].map(|side| {
+        let across_m = f64::from(profile.side_half_widths_m(side).0) + fillet_m;
+        (reach_m * reach_m - across_m * across_m).max(0.0).sqrt()
+    })
+}
+
+// The mouth the layout gives a circle of `radius_m` on a straight road: [`straight_mouth_m`], or
+// where a foot would lie less than [`MIN_MOUTH_STATION_M`] short of it, that far beyond the
+// farther foot. `O(1)`.
+fn drawn_mouth_m(edge: &Edge, radius_m: f64) -> f64 {
+    let mouth_m = straight_mouth_m(edge, radius_m);
+    let feet_m = fillet_feet_m(edge, radius_m);
+    let short = |foot_m: f64| foot_m < mouth_m && mouth_m - foot_m < MIN_MOUTH_STATION_M;
+    if feet_m.into_iter().any(short) {
+        feet_m[0].max(feet_m[1]) + MIN_MOUTH_STATION_M
+    } else {
+        mouth_m
+    }
 }
 
 /// The diameters a circle at the end of `edge` may have, `[min, max]`: every lane lies inside the
@@ -76,6 +114,24 @@ pub(crate) fn diameter_range_m(edge: &Edge) -> [f32; 2] {
     let half_m = [true, false].map(|side| profile.side_half_widths_m(side).0);
     let floor_m = 2.0 * (half_m[0].max(half_m[1]) + RIM_TO_PATH_M);
     [DIAMETER_RANGE_M[0].max(floor_m), DIAMETER_RANGE_M[1]]
+}
+
+/// The diameters a tool offers at road end `node`, `[min, max]`: [`diameter_range_m`] of its road,
+/// ending below the wide mouth where the place has room for a circle just under it and none for
+/// one with it, which stands some 8 m farther out. The whole range at a node that is no road's
+/// end. `O(the road's points + log E + nearby roads x their points)`.
+pub(crate) fn site_diameter_range_m(graph: &RegionGraph, node: u32) -> [f32; 2] {
+    let Some(edge) = sole_edge(graph, node, None) else {
+        return DIAMETER_RANGE_M;
+    };
+    let [min_m, max_m] = diameter_range_m(graph.edge(edge));
+    let room = |diameter_m: f32| {
+        TurningCirclePlan::prepare(graph, node, diameter_m).is_ok_and(|plan| plan.has_room(graph))
+    };
+    let narrow = min_m <= NARROW_MOUTH_MAX_M
+        && !room(WIDE_MOUTH_DIAMETER_M)
+        && room(NARROW_MOUTH_MAX_M);
+    [min_m, if narrow { NARROW_MOUTH_MAX_M } else { max_m }]
 }
 
 /// Whether `node` may hold a circle of surface radius `radius_m`: the end of exactly one road, on
@@ -111,9 +167,9 @@ pub(crate) fn validate_turning_circle(
     Ok(())
 }
 
-/// The diameter a circle at the end of `edge` starts at, within [`diameter_range_m`]. `O(1)`.
-pub(crate) fn default_diameter_m(edge: &Edge) -> f32 {
-    let [min_m, max_m] = diameter_range_m(edge);
+/// The diameter a circle at the end of `edge` starts at, within the site's range `[min_m, max_m]`
+/// ([`site_diameter_range_m`]). `O(1)`.
+pub(crate) fn default_diameter_m(edge: &Edge, [min_m, max_m]: [f32; 2]) -> f32 {
     DEFAULT_DIAMETER_M[usize::from(edge.gravel)].min(max_m).max(min_m)
 }
 
@@ -278,8 +334,12 @@ impl TurningCirclePlan {
     /// The two corridors the edit newly covers on the applied graph, each a centreline and its
     /// half width: the road's growth and the disc with its walk. `O(1)`.
     pub(crate) fn corridors(&self, graph: &RegionGraph) -> [([Vector3; 2], f32); 2] {
+        self.corridors_to(graph, graph.node(self.node).pos)
+    }
+
+    // [`Self::corridors`] with the disc's middle at `centre`, before or after the growth.
+    fn corridors_to(&self, graph: &RegionGraph, centre: Vector3) -> [([Vector3; 2], f32); 2] {
         let edge = graph.edge(self.edge);
-        let centre = graph.node(self.node).pos;
         // A corridor needs a length: a centimetre at the disc's middle.
         let hair = self.outward * MIN_OVERLAP_M;
         [
@@ -308,8 +368,31 @@ impl TurningCirclePlan {
     /// road's clearance above and a tunnel less than its cover below. `O(log E + nearby roads x
     /// their points)`.
     pub(crate) fn road_in_the_way(&self, graph: &RegionGraph) -> Option<usize> {
-        let corridors = self.corridors(graph);
-        let centre = graph.node(self.node).pos;
+        self.road_in_the_way_of(graph, graph.node(self.node).pos)
+    }
+
+    // Whether the circle would have its room, read on the graph as it stands: the grown road long
+    // enough for the mouth beside what its other end takes, and no road or circle in the way. The
+    // edit's own check refuses for either as `turning_circle_no_room`. `O(the road's points + log E
+    // + nearby roads x their points)`.
+    fn has_room(&self, graph: &RegionGraph) -> bool {
+        let edge = graph.edge(self.edge);
+        let mouth_m = drawn_mouth_m(edge, f64::from(self.radius_m));
+        let run_m = |pair: &[Vector3]| {
+            f64::from(pair[1].x - pair[0].x).hypot(f64::from(pair[1].z - pair[0].z))
+        };
+        let length_m = edge.geometry.windows(2).map(run_m).sum::<f64>() + mouth_m;
+        let end = if self.at_start { EdgeEnd::Start } else { EdgeEnd::End };
+        let far_m = far_end_reserve_m(graph, ArmKey { edge: self.edge, end });
+        arm_max_station_m(length_m, far_m) >= mouth_m
+            && self
+                .road_in_the_way_of(graph, self.from + self.outward * mouth_m as f32)
+                .is_none()
+    }
+
+    // [`Self::road_in_the_way`] of a disc whose middle is `centre`.
+    fn road_in_the_way_of(&self, graph: &RegionGraph, centre: Vector3) -> Option<usize> {
+        let corridors = self.corridors_to(graph, centre);
         let pad_m = corridors[1].1 + MAX_ROADBED_HALF_WIDTH_M;
         let pad = Vector3::new(pad_m, 0.0, pad_m);
         let min = self.from.coord_min(centre) - pad;

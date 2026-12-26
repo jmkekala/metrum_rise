@@ -511,7 +511,11 @@ func extend_lot_at_back(cells: int) -> void:
 		for vertex: Array in surface.get("vertices", []):
 			vertex[0] = float(vertex[0]) + shift.x
 			vertex[1] = float(vertex[1]) + shift.y
-	for bed: Dictionary in p.get("grave_beds", []):
+	var beds: Array = p.get("grave_beds", []).duplicate()
+	for rect in ["pile_bed", "pull_over"]:
+		if p.get(rect) is Dictionary:
+			beds.append(p[rect])
+	for bed: Dictionary in beds:
 		for corner: Array in [bed["min"], bed["max"]]:
 			corner[0] = float(corner[0]) + shift.x
 			corner[1] = float(corner[1]) + shift.y
@@ -540,11 +544,11 @@ func _preview_yard_hedge() -> void:
 	_editor._preview.set_yard_hedge(rows if rows is Array else [],
 		["low", "medium", "tall"].find(str(params.get("yard_hedge", ""))))
 
-## Every grave row of the beds, as the game lays them (`PARCEL-98`): planned in Rust, the row props
-## read from the pack the asset belongs to.
+## Every grave row of the beds, as the game lays them (`PARCEL-98`), or every stack of a log landing's
+## pile bed (`ECON-82`): planned in Rust, the row props read from the pack the asset belongs to.
 func _preview_grave_rows() -> void:
 	var beds = params.get("grave_beds")
-	if not (beds is Array) or beds.is_empty():
+	if (not (beds is Array) or beds.is_empty()) and not (params.get("pile_bed") is Dictionary):
 		_editor._preview.set_grave_rows([])
 		return
 	var assets := ProjectSettings.globalize_path("user://mods/%s/assets" % params.get("pack_id", ""))

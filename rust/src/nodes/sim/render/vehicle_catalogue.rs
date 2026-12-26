@@ -28,7 +28,9 @@ use godot::prelude::Vector3;
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
-use crate::simulation::economy::agents::{VEHICLE_HEARSE, hearse_cemetery, hearse_identity};
+use crate::simulation::economy::agents::{
+    VEHICLE_FORWARDER, VEHICLE_HARVESTER, VEHICLE_HEARSE, hearse_cemetery, hearse_identity,
+};
 
 /// Looks a `u8` bucket key holds at four tiers each.
 pub(crate) const MAX_LOOKS: usize = 64;
@@ -348,7 +350,8 @@ impl VehicleCatalogue {
 
     /// The look and paint of a simulated vehicle of `vehicle_type` ([`drawn_class`],
     /// [`Self::pick`]): a hearse draws from the hearse models, and as a van without one; no other
-    /// vehicle draws a hearse. O(models of the class + paints).
+    /// vehicle draws a hearse. A forest machine draws its own class or nothing.
+    /// O(models of the class + paints).
     pub(crate) fn pick_type(&self, vehicle_type: u8, identity: u64) -> Option<DrawnVehicle> {
         let hash = mix(identity);
         self.drawn(self.type_model(vehicle_type, hash)?, hash)
@@ -397,6 +400,8 @@ impl VehicleCatalogue {
             Truck | Bus => &[Truck, Van, Car],
             TimberTruck => &[TimberTruck, Truck, Van, Car],
             PeatTruck => &[PeatTruck, TimberTruck, Truck, Van, Car],
+            Harvester => &[Harvester],
+            Forwarder => &[Forwarder],
             TimberDolly | TimberTrailer | PeatTrailer | Tractor | HarvesterWagon | WheelLoader => &[],
         };
         let class = order
@@ -502,6 +507,8 @@ fn drawn_class(vehicle_type: u8) -> BodyClass {
         VEHICLE_FREIGHT_DELIVERY => BodyClass::Truck,
         // A hearse, without a model of its own ([`VehicleCatalogue::pick_type`]), as a van.
         VEHICLE_FREIGHT_VAN | VEHICLE_HEARSE => BodyClass::Van,
+        VEHICLE_HARVESTER => BodyClass::Harvester,
+        VEHICLE_FORWARDER => BodyClass::Forwarder,
         _ => BodyClass::Car,
     }
 }
@@ -644,14 +651,16 @@ impl crate::nodes::sim::core::SimCore {
 }
 
 /// The catalogue as the parked chunks ask it (`RENDER-65`): a parked car is drawn as the look its
-/// identity picks, posed by that look's model, with every lamp bit zero.
+/// identity picks, posed by that look's model, with every lamp bit zero, and its load hidden when
+/// it stands empty.
 pub(crate) struct CatalogueLooks<'a>(pub(crate) &'a VehicleCatalogue);
 
 impl crate::simulation::parking::ParkedLooks for CatalogueLooks<'_> {
-    fn look(&self, model: u8, _colour: u8, identity: u64) -> (u8, u8, [f32; 4]) {
+    fn look(&self, model: u8, _colour: u8, identity: u64, empty: bool) -> (u8, u8, [f32; 4]) {
+        let load = if empty { LOAD_HIDDEN } else { 0 };
         self.0
             .pick_type(model, identity)
-            .map_or((0, 0, [0.0; 4]), |drawn| (drawn.look, drawn.model, drawn.custom(0.0, 0)))
+            .map_or((0, 0, [0.0; 4]), |drawn| (drawn.look, drawn.model, drawn.custom(0.0, load)))
     }
 
     fn ground_model(&self, model: u8, _colour: u8, identity: u64) -> u8 {

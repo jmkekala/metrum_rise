@@ -612,6 +612,15 @@ save (no turning circle) is re-saved at format 149 as at 148; a second run write
 against the format-148 file only `save_meta` and the new, empty table differ; `placements.json`
 re-pinned.
 
+Save format 150 (`ECON-82`, 2026-12-26) adds `productive_m2` and `opened_day` to
+`agriculture_field_sites`: the part of a drawn area that yields, all of it for a field, and the day
+it was first drawn ([`economy.md`](economy.md#forestry-econ-82)). A productive area larger than the
+site's area is refused. Saves of format 149 and older are refused. The Kuopio reference save (no
+field) is re-saved at format 150 as at 149: its `save_meta` set to 150 and the empty table given the
+columns, then `record_kuopio_reference_save` with `KUOPIO_RESAVE`; a second run writes the same
+bytes; against the format-149 file only `save_meta` and that table's schema differ;
+`placements.json` re-pinned.
+
 ## Scheduler
 
 Every system registers a declaration. The dispatcher runs declarations in one fixed order per

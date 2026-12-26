@@ -224,7 +224,7 @@ pub(in crate::simulation::economy::agents::tick) fn same_side_car_lane(entrance:
     }
 }
 
-pub(super) fn opposite_side_car_lane(entrance: &BuildingEntrance) -> usize {
+pub(in crate::simulation::economy::agents::tick) fn opposite_side_car_lane(entrance: &BuildingEntrance) -> usize {
     if entrance.side == -1 {
         entrance.car_lane_bkw
     } else {

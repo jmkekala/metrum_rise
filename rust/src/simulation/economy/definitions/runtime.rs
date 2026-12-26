@@ -498,6 +498,9 @@ pub(crate) struct EconomyProfileRuntime {
     pub area_worker_capacity_max: Option<u32>,
     /// Smallest field that may be newly committed or resized for this crop profile.
     pub minimum_field_area_m2: f32,
+    /// Whether the drawn area is standing forest (`stand = "forest"`, `ECON-82`): it keeps its
+    /// plants, roads may cross it and only its forested share yields.
+    pub harvests_forest: bool,
     /// Initial site preparation cost per added hectare, separate from the building footprint.
     pub area_build_cost_per_hectare: f32,
     /// Additional electricity (kWh), water (m³), sewage (m³) per operational hectare/day.
@@ -563,9 +566,17 @@ impl EconomyProfileRuntime {
         }
     }
 
-    /// Checks the crop's area minimum for previews and commits, before land or cash changes.
+    /// Checks the crop's minimum of the area that yields, for previews and commits, before land or
+    /// cash changes.
     pub(crate) fn validate_field_area(&self, area_m2: f32) -> Result<(), String> {
         if area_m2 < self.minimum_field_area_m2 {
+            if self.harvests_forest {
+                return Err(format!(
+                    "the area must hold at least {:.1} ha of forest; it holds {:.1}",
+                    self.minimum_field_area_m2 / 10_000.0,
+                    area_m2 / 10_000.0
+                ));
+            }
             return Err(format!(
                 "field must cover at least {:.1} ha ({:.0} m²)",
                 self.minimum_field_area_m2 / 10_000.0,
@@ -935,6 +946,16 @@ impl RuntimeEconomyCatalog {
     /// Returns the default runtime unit price for one resource when `OWA` imports it.
     pub(crate) fn unit_price_for_resource(&self, resource: ResourceRuntimeId) -> Option<f32> {
         self.price_by_resource.get(&resource).copied()
+    }
+
+    /// Whether an area that gives `resource_id` is standing forest (`ECON-82`): the resource
+    /// alone tells it, since the load refuses one that a sown field gives too. O(profiles), for
+    /// edits and loads.
+    pub(crate) fn harvested_from_forest(&self, resource_id: &str) -> bool {
+        self.resource_runtime_id_for_id(resource_id).is_some_and(|resource| {
+            (self.profiles.iter())
+                .any(|profile| profile.harvests_forest && profile.output_port(resource).is_some())
+        })
     }
 
     /// Returns a slice of all compiled runtime profiles in this catalog.

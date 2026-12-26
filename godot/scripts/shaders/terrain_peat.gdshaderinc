@@ -69,11 +69,11 @@ int peat_slot(vec2 uv) {
 }
 
 // The share of the footprint `[from, to]` (metres across the strips) that lies within `half_width`
-// of the lines at `phase` in every strip.
-float peat_line_share(vec2 span, float phase, float half_width) {
+// of the lines at `phase` in every strip of `strip_m`.
+float repeated_line_share(vec2 span, float strip_m, float phase, float half_width) {
 	vec2 at = span - phase + half_width;
-	vec2 strips = floor(at / PEAT_STRIP_M);
-	vec2 covered = strips * 2.0 * half_width + min(at - strips * PEAT_STRIP_M, vec2(2.0 * half_width));
+	vec2 strips = floor(at / strip_m);
+	vec2 covered = strips * 2.0 * half_width + min(at - strips * strip_m, vec2(2.0 * half_width));
 	return (covered.y - covered.x) / (span.y - span.x);
 }
 
@@ -131,8 +131,8 @@ PeatGround peat_ground(vec2 world_xz, vec2 across, vec2 along) {
 	float pixel_m = sqrt(max(dot(across, across), dot(along, along)));
 	vec2 span = s + vec2(-0.5, 0.5) * max(footprint, 0.06);
 
-	float ditch = peat_line_share(span, 0.0, PEAT_DITCH_HALF_M);
-	float ridge = peat_line_share(span, PEAT_STRIP_M * 0.5, PEAT_RIDGE_HALF_M);
+	float ditch = repeated_line_share(span, PEAT_STRIP_M, 0.0, PEAT_DITCH_HALF_M);
+	float ridge = repeated_line_share(span, PEAT_STRIP_M, PEAT_STRIP_M * 0.5, PEAT_RIDGE_HALF_M);
 	// A pixel on a ditch lies in two strips: their colours by their shares, and past two strips a
 	// pixel the mean of them all.
 	vec2 strips = floor(span / PEAT_STRIP_M);

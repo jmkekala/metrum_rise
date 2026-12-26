@@ -103,6 +103,12 @@ pub struct ParkingTrip {
     /// Lives in the row's padding and is not written when false.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(crate) joined_from_left: bool,
+    /// A freight carrier joined its lane from a building's pull-over (`ECON-82`), by a swing drawn
+    /// as it is driven: no gate turn is drawn on the lane after it. Written at every join, kept on
+    /// the lane like [`Self::joined_from_left`]. Nothing in the simulation reads it. Lives in the
+    /// row's padding and is not written when false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) joined_from_pull_over: bool,
 }
 
 // Every agent's row is in the movement pass's working set: growth here costs each tick.

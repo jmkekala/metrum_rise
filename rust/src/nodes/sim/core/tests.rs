@@ -14,6 +14,8 @@ mod graded_queries;
 mod grid_alignment;
 mod junction_connector_sweep;
 pub(super) mod fields;
+mod forest_areas;
+mod forest_roads;
 pub(super) mod graded_stage;
 pub(in crate::nodes::sim::core) mod parking;
 mod road_edit_order;
@@ -1464,6 +1466,8 @@ fn register_test_asset_with(
             private_business: false,
             yard_set: None,
             grave_beds: Vec::new(),
+            pile_bed: None,
+            pull_over: None,
             corner_side: None,
         }),
         prop: None,

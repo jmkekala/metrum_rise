@@ -71,8 +71,8 @@ pub(crate) fn asset_files(manifest: &AssetManifest, directory: &Path) -> Result<
     files::plan(&models, &extras)
 }
 
-// A line piece's, a yard prop's or a grave row's colour variants (`PARCEL-13` rounds P13w and
-// P13x, `PARCEL-98`): the
+// A line piece's, a yard prop's, a grave row's or a log stack's colour variants (`PARCEL-13` rounds
+// P13w and P13x, `PARCEL-98`, `ECON-82`): the
 // renderer reads `<material>_albedo_<variant>.png` beside the asset for every variant but the
 // default (`lot_fences.gd`), so each file of the folder so named for a listed variant is the
 // asset's. Sorted by name. O(folder entries x variants).
@@ -80,10 +80,10 @@ fn variant_albedos(manifest: &AssetManifest, directory: &Path) -> Result<Vec<(St
     let Some(prop) = manifest.prop.as_ref() else {
         return Ok(Vec::new());
     };
-    let variants = match (&prop.line, &prop.yard, &prop.grave_row) {
-        (Some(line), _, _) => &line.variants,
+    let variants = match (&prop.line, &prop.yard, manifest.bed_prop()) {
+        (Some(line), _, _) => &line.variants[..],
         (None, Some(yard), _) => &yard.variants,
-        (None, None, Some(row)) => &row.variants,
+        (None, None, Some((_, variants))) => variants,
         (None, None, None) => return Ok(Vec::new()),
     };
     let tails: Vec<String> = (variants.iter().skip(1)).map(|v| format!("_albedo_{v}.png")).collect();

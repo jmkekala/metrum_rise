@@ -78,11 +78,15 @@ pub enum BodyClass {
     HarvesterWagon,
     /// 9.05 × 3.45 × 3.45 m: off the roads only.
     WheelLoader,
+    /// 7.48 × 2.90 × 3.90 m: a forest machine that fells, off the roads only.
+    Harvester,
+    /// 9.98 × 2.90 × 3.91 m: a forest machine that carries logs, off the roads only.
+    Forwarder,
 }
 
 impl BodyClass {
     /// How many body classes there are.
-    pub const COUNT: usize = 12;
+    pub const COUNT: usize = 14;
 
     /// The class box, length × width (without mirrors) × height, metres.
     pub fn box_m(self) -> [f32; 3] {
@@ -119,6 +123,15 @@ pub(crate) enum DoorRule {
     Exactly(&'static [(DoorRow, DoorSide)]),
 }
 
+/// One moving part a class's facts sidecar lists under `joints`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct JointRule {
+    /// The part id, the `R` byte of its vertices.
+    pub(crate) part: u8,
+    /// Just the parts that move with it, `None` for any of the wheels.
+    pub(crate) carries: Option<&'static [u8]>,
+}
+
 /// What a body class's facts sidecar and pack asset must hold (docs/vehicles.md "Body classes").
 #[derive(Debug)]
 pub(crate) struct ClassRules {
@@ -142,6 +155,8 @@ pub(crate) struct ClassRules {
     pub(crate) work_lamps: bool,
     /// Whether a driver sits in it: 1 or more seats, else none.
     pub(crate) driven: bool,
+    /// Its moving parts in list order; none has no `joints`, any a version 5 sidecar.
+    pub(crate) joints: &'static [JointRule],
 }
 
 const FRONT_DOORS: &[(DoorRow, DoorSide)] =
@@ -160,6 +175,24 @@ const DRIVEN_LAMPS: &[LampGroup] = &[
 const TRAILER_LAMPS: &[LampGroup] =
     &[LampGroup::IndicatorLeft, LampGroup::IndicatorRight, LampGroup::Marker];
 
+/// Front frame, lifting arms, bucket.
+const LOADER_JOINTS: &[JointRule] = &[
+    JointRule { part: 10, carries: None },
+    JointRule { part: 11, carries: None },
+    JointRule { part: 12, carries: None },
+];
+/// Rear frame on its four wheels, then the crane: slewing post, two booms, the tool.
+const HARVESTER_JOINTS: &[JointRule] = &forest_joints(&[5, 6, 7, 8]);
+/// The harvester's, with the load on the rear frame.
+const FORWARDER_JOINTS: &[JointRule] = &forest_joints(&[5, 6, 7, 8, 9]);
+
+const fn forest_joints(rear_frame: &'static [u8]) -> [JointRule; 5] {
+    const fn crane(part: u8) -> JointRule {
+        JointRule { part, carries: Some(&[]) }
+    }
+    [JointRule { part: 15, carries: Some(rear_frame) }, crane(16), crane(17), crane(18), crane(19)]
+}
+
 const CAR_RULES: ClassRules = ClassRules {
     class: BodyClass::Car,
     box_m: [4.50, 1.80, 1.95],
@@ -172,6 +205,7 @@ const CAR_RULES: ClassRules = ClassRules {
     own_lamp: Some((LampGroup::Brake, "a car needs its high-mounted brake lamp (group brake)")),
     work_lamps: false,
     driven: true,
+    joints: &[],
 };
 const TRUCK_RULES: ClassRules = ClassRules {
     class: BodyClass::Truck,
@@ -200,6 +234,7 @@ const TIMBER_TRAILER_RULES: ClassRules = ClassRules {
     own_lamp: None,
     work_lamps: false,
     driven: false,
+    joints: &[],
 };
 const TRACTOR_RULES: ClassRules = ClassRules {
     class: BodyClass::Tractor,
@@ -210,6 +245,14 @@ const TRACTOR_RULES: ClassRules = ClassRules {
     own_lamp: None,
     work_lamps: true,
     ..CAR_RULES
+};
+const WHEEL_LOADER_RULES: ClassRules = ClassRules {
+    class: BodyClass::WheelLoader,
+    box_m: [9.05, 3.45, 3.45],
+    tow: false,
+    doors: DoorRule::Exactly(&[FRONT_DOORS[0]]),
+    joints: LOADER_JOINTS,
+    ..TRACTOR_RULES
 };
 
 /// The rules of every body class, by `BodyClass as usize`: the one table the sidecar reader and
@@ -263,12 +306,19 @@ const CLASS_RULES: [ClassRules; BodyClass::COUNT] = [
         lamps: &[LampGroup::IndicatorLeft, LampGroup::IndicatorRight],
         ..TIMBER_TRAILER_RULES
     },
+    WHEEL_LOADER_RULES,
     ClassRules {
-        class: BodyClass::WheelLoader,
-        box_m: [9.05, 3.45, 3.45],
-        tow: false,
-        doors: DoorRule::Exactly(&[FRONT_DOORS[0]]),
-        ..TRACTOR_RULES
+        class: BodyClass::Harvester,
+        box_m: [7.48, 2.90, 3.90],
+        joints: HARVESTER_JOINTS,
+        ..WHEEL_LOADER_RULES
+    },
+    ClassRules {
+        class: BodyClass::Forwarder,
+        box_m: [9.98, 2.90, 3.91],
+        cargo: CargoRule::Door(None),
+        joints: FORWARDER_JOINTS,
+        ..WHEEL_LOADER_RULES
     },
 ];
 
@@ -366,7 +416,7 @@ pub enum LampGroup {
     Sign,
     /// 15: outline marker of a truck or bus (reserved).
     Marker,
-    /// 16: work lamp on a tractor's or wheel loader's cab roof (reserved).
+    /// 16: work lamp on an off-road machine's cab roof (reserved).
     Work,
 }
 

@@ -352,8 +352,8 @@ impl AssetAuthoringPolicy {
         PackedFloat32Array::from(yard_preview::records(&plants).as_slice())
     }
 
-    /// The grave rows the beds of `document` hold, every one, as the game lays them on level
-    /// ground (`PARCEL-98`): a dictionary a row prop with `model` (the path of its nearest tier's
+    /// The grave rows the beds of `document` hold, every one, or the full stacks of its pile bed
+    /// (`ECON-82`), as the game lays them on level ground (`PARCEL-98`): a dictionary a row prop with `model` (the path of its nearest tier's
     /// model) and `rows` (16 floats a row, the lot layer's: a row-major 3 x 4 transform, then four
     /// custom floats). `assets` is the folder of the pack the row props are read from. Empty
     /// without beds or without rows. O(rows log rows + the row props' manifests), on a document
@@ -363,15 +363,20 @@ impl AssetAuthoringPolicy {
         use crate::nodes::sim::core::lot_fences::{FENCE_STRIDE, GRAVE_PIECE_BASE, grave_rows};
         let data = serde_json::from_str::<Value>(&document.to_string()).unwrap_or(Value::Null);
         let assets = assets.to_string();
-        let Some(graves) = authoring::graves::document_graves(&data, std::path::Path::new(&assets))
+        let assets = std::path::Path::new(&assets);
+        let Some((plan, models)) = authoring::graves::document_graves(&data, assets)
+            .map(|graves| (graves.plan, graves.models))
+            .or_else(|| {
+                authoring::graves::document_pile(&data, assets).map(|pile| (pile.plan, pile.models))
+            })
         else {
             return Array::new();
         };
-        let mut rows = Vec::with_capacity(graves.plan.rows.len() * FENCE_STRIDE);
+        let mut rows = Vec::with_capacity(plan.rows.len() * FENCE_STRIDE);
         let level = [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]];
-        grave_rows(&graves.plan, level, usize::MAX, |_| 0.0, &mut rows);
+        grave_rows(&plan, level, usize::MAX, |_| 0.0, &mut rows);
         let mut groups = Array::new();
-        for (index, model) in graves.models.iter().enumerate() {
+        for (index, model) in models.iter().enumerate() {
             let code = GRAVE_PIECE_BASE + index as f32;
             let of_prop: Vec<f32> = (rows.as_chunks::<FENCE_STRIDE>().0.iter())
                 .filter(|row| row[12] == code)

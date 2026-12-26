@@ -29,7 +29,7 @@ fn scanned(s: &ParkingSystem, key: (i32, i32)) -> Rows {
         let model = s.vehicles.model[v];
         let (pose, _) = flat_pose(
             model,
-            s.places.source[p],
+            Some(s.places.source[p]),
             s.places.position[p],
             s.places.heading[p],
         );
@@ -408,5 +408,87 @@ fn hearses_stand_in_their_docks_as_parked_cars_do() {
     s.replace_docks(9, &[], &[], &[]);
     s.build_dirty_chunks();
     assert_eq!((s.published_hearses().len(), cars(&s)), (0, alone));
+    s.check_parked_lists().unwrap();
+}
+
+// Vehicles in the open (`ECON-82`) are rows of their chunk beside the parked cars: a chunk with
+// nothing else is built for one and empties when it leaves, only a chunk one appears in, leaves or
+// changes in is built again, each is posed once and again when its ground moves, and neither the
+// places, the cars' rows nor the save know of them.
+#[test]
+fn vehicles_in_the_open_are_rows_of_their_chunk_and_nothing_else() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let solves = AtomicUsize::new(0);
+    let build = |s: &mut ParkingSystem| {
+        solves.store(0, Ordering::Relaxed);
+        s.build_dirty_chunks_with(|model, source, at, heading| {
+            solves.fetch_add(1, Ordering::Relaxed);
+            flat_pose(model, source, at, heading)
+        });
+        solves.load(Ordering::Relaxed)
+    };
+    let mut s = ParkingSystem::default();
+    let car_bay = s.add_place(PlaceSource::Building { building: 1, anchor: 0 }, bay_at(100.0, 100.0, 1));
+    let car = s.assign_household(1, ZoneDensity::Low, [100.0, 100.0]);
+    assert!(s.occupy(car, car_bay));
+    build(&mut s);
+    let json = s.save_json(|source| source).unwrap();
+    let cars = s.published_poses();
+    let versions = |s: &ParkingSystem| -> BTreeMap<_, _> {
+        s.publications(true).iter().map(|(key, chunk)| (*key, (chunk.version, chunk.cars()))).collect()
+    };
+    let alone = versions(&s);
+    let at = |identity, x: f32, empty| StandingVehicle {
+        vehicle_type: 3,
+        identity,
+        empty,
+        position: [x, 40.0],
+        heading: 0.5,
+    };
+
+    // One beside the car, one alone two chunks on.
+    s.show_standing(&[at(7, 1100.0, true), at(4, 20.0, false)]);
+    assert_eq!(build(&mut s), 2, "the car keeps its pose");
+    assert_eq!(versions(&s), BTreeMap::from([((0, 0), (alone[&(0, 0)].0 + 1, 2)), ((2, 0), (1, 1))]));
+    let rows: Vec<_> = s.publications(true).iter()
+        .flat_map(|(_, chunk)| {
+            chunk.rows().map(|(b, pose, custom, ids)| (b, pose[3], custom[2], ids[0])).collect::<Vec<_>>()
+        })
+        .filter(|row| row.3 >> 62 == 0)
+        .collect();
+    assert_eq!(rows, [(30, 20.0, 0.0, 4), (30, 1100.0, 1.0, 7)]);
+    assert_eq!(s.published_poses(), cars);
+
+    // Named again as they are, nothing is built; one changed or moved builds its own chunks alone.
+    s.show_standing(&[at(4, 20.0, false), at(7, 1100.0, true)]);
+    assert!(!s.has_dirty_chunks());
+    s.show_standing(&[at(4, 20.0, false), at(7, 1100.0, false)]);
+    let was = versions(&s);
+    assert_eq!(build(&mut s), 1);
+    assert_eq!(versions(&s)[&(0, 0)], was[&(0, 0)]);
+    assert_eq!(versions(&s)[&(2, 0)], (2, 1));
+
+    // Its ground moves; the ground elsewhere does not matter.
+    s.invalidate_ground([1090.0, 30.0, 1110.0, 50.0]);
+    assert_eq!(build(&mut s), 1);
+    s.invalidate_ground([1200.0, 30.0, 1210.0, 50.0]);
+    assert!(!s.has_dirty_chunks());
+    s.invalidate_all_ground();
+    assert_eq!(build(&mut s), 3);
+
+    // Nothing of them is saved, and a load stands none.
+    assert_eq!(s.save_json(|source| source).unwrap(), json);
+    let loaded = ParkingSystem::load_json(&json).unwrap();
+    assert!(!loaded.has_standing());
+
+    // From one chunk to another, then gone: an empty chunk takes its instances off the renderer.
+    s.show_standing(&[at(4, 20.0, false), at(7, 600.0, false)]);
+    build(&mut s);
+    assert_eq!((versions(&s)[&(2, 0)].1, versions(&s)[&(1, 0)].1), (0, 1));
+    s.show_standing(&[]);
+    assert_eq!(build(&mut s), 0);
+    assert!(!s.has_standing());
+    assert_eq!(versions(&s).values().map(|chunk| chunk.1).collect::<Vec<_>>(), [1, 0, 0]);
+    assert_eq!(s.published_poses(), cars);
     s.check_parked_lists().unwrap();
 }

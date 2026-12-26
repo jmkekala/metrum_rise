@@ -365,6 +365,27 @@ fn a_sixty_hectare_peat_field_pays_its_top_wage() {
     }
 }
 
+/// `ECON-82` round F1: 100 ha of forest pays its ten workers at the top wage and its machinery.
+#[test]
+fn a_hundred_hectares_of_forest_pay_their_top_wage() {
+    let catalog = load_runtime_economy_catalog().unwrap();
+    let tuning = load_runtime_economy_tuning().unwrap();
+    let profile = catalog.profile_for_id("forestry_basic").unwrap();
+    assert!(profile.harvests_forest);
+    // The balance is of the area two workers, a field's fewest, harvest.
+    let hundred = 100.0 / reference_scale(profile);
+    let day = DailyBalance::at_full_staffing(profile, &catalog, &tuning, 1.0);
+    let [sales, wages, machinery, left] =
+        [day.revenue, day.wages, day.input_cost, day.profit()].map(|v| v * hundred);
+    eprintln!(
+        "forestry_basic, 100 ha, top wage: sales {sales:.1} - wages {wages:.1} - machinery \
+         {machinery:.1} = {left:.1}/day"
+    );
+    for (value, paper) in [(sales, 4_000.0), (wages, 1_000.0), (machinery, 100.0), (left, 2_900.0)] {
+        assert!((value - paper).abs() < 0.05, "{value} against {paper}");
+    }
+}
+
 #[test]
 fn closed_chain_jobs_per_thousand_residents_matches_recorded_baseline() {
     let catalog = load_runtime_economy_catalog().unwrap();

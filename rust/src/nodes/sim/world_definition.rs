@@ -605,6 +605,7 @@ impl SimCore {
         self.resource_deposits = ResourceDepositSystem::from_world_config(&self.config);
         self.resource_extraction.clear();
         self.agriculture.clear();
+        self.rebuild_felled_ground();
         self.clear_world_transient_state();
         // World replacement explicitly rebuilds renderer residency. Dirty flags describe actual
         // patch ledgers; an empty flat world has no payload acknowledgements to clear a forced flag.

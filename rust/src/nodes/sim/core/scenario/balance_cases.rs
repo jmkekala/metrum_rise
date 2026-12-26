@@ -2353,8 +2353,9 @@ fn production_area_construction_charges_only_successful_added_area() {
             }
         };
         let before_cash = core.treasury.balance;
+        let larger = (hectares + 1.0) * 10_000.0;
         assert_eq!(
-            core.industry_area_quote_internal(owner, (hectares + 1.0) * 10_000.0)
+            core.industry_area_quote_internal(owner, larger, larger)
                 .unwrap()
                 .0,
             rate

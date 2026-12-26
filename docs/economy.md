@@ -299,7 +299,7 @@ day.
 | `iron_ore` (10) | kg | 100 | Import-only, 0.4/kg reference price (`ECON-35` chain 1) |
 | `components` (11) | kg | 100 | Made by `components_factory_basic`, which owns the 24/kg price; no import price (`ECON-35` chain 2, `ECON-47`) |
 | `electronics` (12) | kg | 10 | Made by `electronics_plant_basic`, which owns the 83/kg price; no import price, export only |
-| `logs` (13) | kg | 40,000 | Import-only, 0.10/kg reference price; full loads of a truck and trailer only (`carrier = "combination"`, `ECON-47`) |
+| `logs` (13) | kg | 40,000 | Harvested from standing forest by `forestry_basic` ([forestry](#forestry-econ-82)), which owns the 0.10/kg price; no import price, so bought logs cost 0.10 x 1.25 = 0.125/kg; full loads of a truck and trailer only (`carrier = "combination"`, `ECON-47`) |
 | `sawn_timber` (14) | kg | 100 | Made by `sawmill_basic`, which owns the 0.53/kg price |
 | `pulp` (15) | kg | 100 | Made by `pulp_mill_basic`, which owns the 0.83/kg price |
 | `paper` (16) | kg | 100 | Made by `paper_mill_small`, which owns the 1.85/kg price; no import price, export only |
@@ -340,7 +340,7 @@ Vehicle volume is not modeled.
 | `processor` | Converts inputs to stored goods (food processor, machinery factory) |
 | `store` | Retail goods sold to household shoppers (grocery, kiosk) |
 | `service_store` | Aggregate service capacity (barber, pharmacy); it may need goods, no shipped one does ([goods](#goods-of-a-service-store-econ-81)) |
-| `field_producer` | Player-drawn field; output and staffing scale with area (grain farm) |
+| `field_producer` | Player-drawn field or forest area; output and staffing scale with area (grain farm, log landing) |
 | `extractor` | Player-drawn extraction area over a finite deposit (coal mine, peat field) |
 | `utility_producer`, `utility_processor` | Power, water and sewage providers |
 | `cemetery` | Jobs and electricity of a cemetery or churchyard; no inputs, outputs or sales (`ECON-74`) |
@@ -357,6 +357,7 @@ At full operation, before staffing, input, stock, deposit and customer limits:
 | `grain_farm_basic` | 2–6 by area | 0.1 kg machinery per ha | 20 kg grain per ha | 4.8 |
 | `coal_mine_basic` | 5 per ha | 4 kg machinery per ha | 9,600 kg coal per ha | 0.1 |
 | `peat_field_basic` | 1 per 10 ha, at most 12 | 0.05 kg machinery per ha | 400 kg peat per ha | 0.04 |
+| `forestry_basic` | 1 per 10 ha of forest, at most 12 | 0.05 kg machinery per ha | 400 kg logs per ha | 0.10 |
 | `food_processor_basic` | 24 | 600 kg grain + 6 kg machinery | 600 kg packaged food | 12 |
 | `grocery_basic` | 15 | 200 kg packaged food | 200 kg household supplies | 27 |
 | `grocery_kiosk` | 2 | 25 kg packaged food | 25 kg household supplies | 27 |
@@ -2004,7 +2005,7 @@ polygons; loading rebuilds the reservations.
 ### Machinery upkeep (`ECON-09`)
 
 Machinery is a recurring input, with no individual machines or wear timers:
-- farms use 0.1 kg/ha, mines 4 kg/ha and peat fields 0.05 kg/ha;
+- farms use 0.1 kg/ha, mines 4 kg/ha, peat fields and forest areas 0.05 kg/ha;
 - food processors and steel mills use 6 kg, a power plant 4 kg, and water and sewage plants
   0.5 kg each;
 - the factory keeps 8 kg of its own output.
@@ -2031,6 +2032,158 @@ No asset binds the profile yet. A peat plant buys the field's peat; the rest is 
 An area with no deposit of its building's resource under it is refused, for coal and for peat, when
 drawn and when an existing area is moved ("there is no peat deposit under this area"); an area
 partly on a deposit is taken. A saved area with no reserve still loads.
+
+### Forestry (`ECON-82`)
+
+A **log landing** is a field producer whose area is standing forest: `stand = "forest"` in its
+profile (`forestry_basic`). Only a field producer may carry the word, and no field may grow a
+resource that another profile takes from a stand, so an area's resource tells which of the two it
+is and nothing more is saved. Landed 2026-12-26; no asset of a
+pack binds the profile yet.
+
+**The area** is drawn and edited as a field is ([above](#field-placement-and-editing-econ-07)) and
+takes the zoned land under it as a field does. Beyond the field's checks:
+- **It yields from its forest.** The productive area is the drawn area times the share of its 16 m
+  cells whose centre is in a stand and on dry land. It decides output, jobs, buffer, power and
+  machinery; opening is paid for the whole drawn area (200 a hectare). An area without a gap counts
+  exactly its own area. No forest under it is refused, and so is less than 25 ha of forest: four
+  days of 25 ha are exactly the one 40,000 kg load that logs travel in, so less would never leave.
+- **A road is near its forest.** The centre of each of its 64 m compartments with forest is within 400 m
+  (`FORWARDING_REACH_M`) of the centre line of a road cars may drive; the refusal states the
+  hectares of those that are too far. A compartment is one with forest (`ForestGround::holds_forest`) when at
+  least one of its 16 m cells inside the area counts as forest above. Any other gives no logs: it is
+  neither refused nor asked for a road, however far it lies.
+- **Roads may cross it**; lots, zoning, fields, mines and other forest areas may not lie on it. Its
+  polygon is in a third index beside the fields' and the mines' (`forest_clearance`): the road
+  checks and the test that clears plants read only the first two, so its trees stand.
+
+Forest and roads are read when the area is drawn or edited, never afterwards. A road removed later,
+trees felled or planted by brush and water added change nothing until the next edit. So trees planted
+later on far ground that had none give nothing and need no road; an edit then counts them, and is refused
+while they are out of reach. Cost: O(area /
+256 m²) stand and water reads and O(compartments × log edges) road queries at a preview or a commit,
+over the Rayon pool; nothing per tick, per hour or at a load. A site saves its productive area and
+the day it was opened (save format 150); an edit keeps the day.
+
+**Roads for a far area** (round F5, 2026-12-26). An area whose only fault is the reach is shown with the
+gravel roads that would reach it, and the click that closes the area builds them with it. Nothing is laid
+without that click, and the roads end without a turning circle.
+- **Which roads** (`ForestGround::spurs`, pure). While a compartment with forest is out of reach, and at most
+  eight times: the one farthest from any road (ties by the lowest z, then x), and from the nearest point of a
+  road on the ground, earlier offered ones included, a straight road towards its centre in whole metres, 50 m at
+  least, that stops once every compartment it is the nearest road of is in reach. Forest still out of reach
+  after eight: no offer, and the refusal as before.
+- **Each is judged as a drawn road** (`SimCore::judge_road_batch`): the road tool's own planning, terrain, water
+  and junction rules on the live roads, each with those before it laid, then put back. An offered road takes
+  no building, no zoned or built parcel. One refused road refuses the offer: the label gives the road tool's reason,
+  there is no price, and the click builds nothing.
+- **The click** works the offer out again and refuses it if it is no longer what was shown, or if the
+  treasury does not hold the roads and the area. Then the roads commit as one road batch, which is one undo
+  step, and the area after them. Undo takes the roads back and leaves the area.
+
+The offer is asked for when a corner is set, never at a mouse move, and worked out on the simulation thread
+while the tool draws on; an offer of eight roads for 325 ha took 34 ms there (one reading beside other work,
+2026-12-26). Cost: O(roads × compartments of the area) plus the local work of eight strokes at most.
+
+Measured 2026-12-26 on the shipped Kuopio map, 30 fixed places by its roads, 100 ha each: 4 hold too little
+forest; of the other 26, whose old fault was the reach alone, 20 are offered roads that can be built, 2 need
+none and 4 are refused (3 over water, 1 over a placed building's lot). While treeless ground still counted for
+the reach, 17 of the 26 got no offer.
+
+Known limits: a road to forest straight behind the landing crosses the landing's own lot and is refused, and
+editing an existing area offers no roads.
+
+**The numbers.** 400 kg a hectare a day, one worker per 10 ha and at most 12, by day. 100 ha of full
+forest give 40,000 kg a day, one truck and trailer and a sawmill's need, with 10 workers; on paper at
+the top wage they sell 4,000, pay 1,000 in wages and 100 for machinery and keep 2,900, before tax,
+power and freight. The profile owns the 0.10 a kg that was the import reference price, so a mill in
+a city without forestry pays the same 0.125 outside as before. Logs no mill of the city takes are
+exported by full loads.
+
+The area's preview and the landing's inspector show the forest in the drawn area and its yield
+("forest 31.0 of 100.0 ha, 12400 kg a day"), or why the area is refused. The inspector also states the
+logs in stock, in tonnes ("Log pile: 87.5 t"); where the last load went is not kept, so it is not said.
+
+**The pile** (round F2a, 2026-12-26). The landing's stock stands on its asset's
+[pile bed](asset_editor.md#the-log-pile) as stacks, one a truck load: the stock over 40,000 kg, rounded
+up, the last one the low model while it holds under 20,000 kg, no more than the bed's cells (nine at
+most, 360 t). The stock is read to the whole kilogram, so a sum's rounding begins no stack. At 100 ha the
+landing's buffer is four stacks. A building whose profile harvests forest needs a pile bed and no
+other may have one (`landing_rule`: the export, the asset check, placement); it is no home, has no
+dock, and its trucks load on its asset's
+[pull-over](entrance_and_exit.md#the-pull-over-of-a-landing-econ-82) beside the pile, off the driving
+lane (round F2d, 2026-12-26), or at the kerb of a lot without one.
+
+What stands is derived and never saved. What a site makes, a truck loads and a failed trip brings
+back goes through `BuildingAllocator::change_stock` (`allocator/log_piles.rs`), which notes a landing only
+when its stock crosses a half load; the next snapshot takes the notes and rewrites that building's
+rows alone. O(1) a stock change, one asset lookup at a half load crossed, O(1) a snapshot with none
+noted and for each noted; no building is walked. A load, a placement and an asset reload plan the bed
+and note the landing.
+
+**The cut patches** (round F3a, 2026-12-26; `agriculture/felling.rs`). A forest area is cut in 64 m
+compartments, each once in 80 days and then bare for 15. Which ones are bare is a pure function of
+the seed, the day, the polygon and the opening day, so nothing is saved:
+- The compartments count from the world's corner, as the 512 m render patches do: a patch holds 64
+  whole ones. Only those with their centre in the area are cut.
+- A patch is cut, and grows back, on every fifth day only, its own by `(px + 2 pz) mod 5`; patches side by
+  side never share a day. Each block of 4 x 4 compartments draws the rotation's 16 five-day periods
+  once each, in an order hashed from the seed, so three compartments of a whole block are always bare.
+- A cut counts only if it fell on or after the opening day: a new area starts whole, but for the few
+  compartments due on that day itself, and has its full patchwork after 15 days. An edit keeps the day.
+- The patches follow the calendar and not the landing: the yield is flat, and a landing without
+  workers still shows the cuts.
+
+A bare compartment refuses the generator's plants of both layers, rocks included
+(`VegetationWorld::felled`, in `evaluate_cell` beside the test for worked land); a plant of the brush
+stands. The brush plants nothing where a cut tree will grow back, as beside any standing one.
+
+The ground of a bare compartment is slash and soil with strip roads, stumps and brash, darker with the days,
+and grass comes through from the tenth day (round F3b, [the look](terrain.md#cliffs-coal-pits-retaining-walls)).
+It shows where the forest stood: a cell of 16 m whose centre is in a stand, on dry land, and not on
+painted land or a placed building's lot, whose plants are their own. A meadow in a bare compartment stays a meadow.
+
+At the day's close (`SimCore::close_forest_day`) each patch with a cut or a regrowth takes one new vegetation
+revision, and an area drawn, edited, removed or restored advances the patches whose bare compartments
+it changed; no other patch moves. A worked area still restales all it covers.
+
+| Square area, over the 80 days once it is 80 days old, 24 places and seeds | 25 ha | 100 ha | 400 ha |
+| --- | ---: | ---: | ---: |
+| Bare on a day | 10.9 to 26.8 % | 14.7 to 22.5 % | 17.6 to 19.9 % |
+| Patches rebuilt a day, mean | 0.50 | 1.36 | 4.22 |
+| Of the area's patches, mean and worst day | 16.7 %, 100 % | 18.2 %, 33 % | 18.9 %, 25 % |
+| Land covers stale a day, mean | 1.7 | 6.4 | 21.0 |
+
+A long 400 ha (4 x 1 km) rebuilds as many and was 16.9 to 20.0 % bare.
+
+The first design gave every compartment its own hashed day. A patch then changed on four days in five
+and the bare share of 400 ha ran from 14 to 23 %; that rule was dropped before it was built. The limits, held on the square 400 ha:
+17 to 21 % bare on every day, and no more than a quarter of the patches rebuilt a day in the mean.
+
+Cost: a candidate asks nothing where the patch's snapshot holds no forest area, one chunk lookup beside
+one, then a hash, and the polygon only inside a compartment's bare days; no lock and no allocation. The
+day's close is O(areas + compartments / 5) with one key list. A stale land cover also follows from the
+eight patches around it; its bake runs on the background pool, only its texture upload on the main thread.
+
+**The machines** (round F4b, 2026-12-26). A harvester and, 15 m behind it, a forwarder stand in the
+area's newest bare compartment: the fewest days since its cut, then the lowest row and column. They
+are where the day's cuts say, so they move at the day's close and a load finds them again; a road laid over
+them moves them at once. Each stands on dry ground that was forest, inside the area, which holds no lot, and
+off every road. A compartment is tried at six pairs of places, along x and z through its centre and 16 m to
+either side; with none free the next newest is, eight at most, 48 pairs an area. None stand while the area is
+whole. Nothing drives or works them, and the yield does not ask for them
+([how they are drawn](vehicles.md#forest-machines-econ-82)).
+
+**Landing record** (2026-12-26). Level L, unprofiled release builds, the same boot, the frozen Kuopio
+city of 30,000 residents, which has no landing; the control is the landing of turning circles
+(`ROAD-149`). Every measure is level with it: 32x mean 3.919 ms (control 3.918), p99.9 10.88 ms
+(10.63), worst unpreempted frame 11.47 and 12.17 ms (12.10 and 12.45; limit 8, still missed,
+`PERF-48`); 1x mean 0.964 ms (0.981), worst unpreempted frame 6.97 and 7.17 ms (6.62; limit 8, met).
+K22 click to acknowledgement 8.46 ms (9.40), one sample; economy contract passed. All 56 recorded
+`SIM-02` days are the same. The rendered camera moves on the shipped Kuopio world (31 phases, C B B C):
+21 level, 7 better, 3 worse by their same-binary spread, the largest a jump back whose median frame
+is 5.0 ms (4.5); no move has a frame over 33.3 ms more than the control's. The full gate passed with only the
+stale tree impostor test left out (`VEG-43`). Not timed: a city with landings and cut forest.
 
 ### Business services (`ECON-41`)
 

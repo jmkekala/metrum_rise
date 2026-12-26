@@ -117,26 +117,66 @@ fn mm(v: f32) -> i64 {
     (f64::from(v) * 1000.0).round() as i64
 }
 
+/// What is wrong with the cell, the pivot, the variants or the bounds of a model that fills a bed
+/// cell by cell: a grave row's or a log stack's. O(variants²).
+pub(super) fn cell_fault(
+    cell_m: [f32; 2],
+    pivot_m: [f32; 2],
+    variants: &[String],
+    bounds: [f32; 3],
+) -> Option<&'static str> {
+    if !cell_m.iter().all(|c| (CELL_MIN_M..=YARD_PROP_MAX_M).contains(c)) {
+        Some("cell_m must be 0.5 to 13 m a side")
+    } else if !(0..2).all(|i| pivot_m[i].abs() <= cell_m[i] / 2.0) {
+        Some("pivot_m must lie in the cell")
+    } else if !(bounds[1] < YARD_PROP_MAX_M && bounds[0] <= cell_m[0] && bounds[2] <= cell_m[1]) {
+        Some("bounding_size_m must fit the cell in plan and stay under 13 m high")
+    } else if variants.is_empty()
+        || !variants.iter().all(|v| id_ok(v))
+        || (1..variants.len()).any(|i| variants[..i].contains(&variants[i]))
+    {
+        Some("variants must list at least one id of lowercase letters, digits and underscores, each once")
+    } else {
+        None
+    }
+}
+
+/// What is wrong with the rectangle `min` to `max` as a bed of the building of `manifest`: it is
+/// finite, inside the lot and off its front strip (`FRONT_INSET_M`). O(1).
+pub(super) fn bed_rect_fault(
+    building: &BuildingData,
+    manifest: &AssetManifest,
+    [min, max]: [[f32; 2]; 2],
+) -> Option<String> {
+    let half = [building.lot_width_cells, building.lot_depth_cells]
+        .map(|cells| f32::from(cells) * super::validation::ZONE_CELL_M * 0.5);
+    let corners = rect_corners(min, max);
+    if !corners.iter().flatten().all(|v| v.is_finite()) || !(0..2).all(|k| min[k] < max[k]) {
+        Some("needs a finite min below its max".into())
+    } else if (corners.iter()).any(|c| (0..2).any(|k| c[k].abs() > half[k] + LOT_EPS_M)) {
+        Some(format!("must lie inside the lot (x ±{}, z ±{} m)", half[0], half[1]))
+    } else if manifest.front_edge().is_some_and(|(n, d)| {
+        (corners.iter()).any(|c| n[0] * c[0] + n[1] * c[1] > d - FRONT_INSET_M + LOT_EPS_M)
+    }) {
+        Some(format!("must keep {FRONT_INSET_M} m behind the lot's front line"))
+    } else {
+        None
+    }
+}
+
+/// The four corners of the rectangle `a` to `b`, in order round it.
+pub(super) fn rect_corners(a: [f32; 2], b: [f32; 2]) -> [[f32; 2]; 4] {
+    [a, [b[0], a[1]], b, [a[0], b[1]]]
+}
+
 impl PropGraveRow {
     /// Checks the block, with the prop's bounds `bounds` (`[prop] bounding_size_m`).
     /// O(variants²).
     pub(crate) fn validate(&self, asset_id: &str, bounds: [f32; 3]) -> Result<(), ManifestError> {
         let wrong = if self.graves != GRAVES_A_ROW {
             "graves must be 5: the rows shown are counted by fives"
-        } else if !self.cell_m.iter().all(|c| (CELL_MIN_M..=YARD_PROP_MAX_M).contains(c)) {
-            "cell_m must be 0.5 to 13 m a side"
-        } else if !(0..2).all(|i| self.pivot_m[i].abs() <= self.cell_m[i] / 2.0) {
-            "pivot_m must lie in the cell"
-        } else if !(bounds[1] < YARD_PROP_MAX_M
-            && bounds[0] <= self.cell_m[0]
-            && bounds[2] <= self.cell_m[1])
-        {
-            "bounding_size_m must fit the cell in plan and stay under 13 m high"
-        } else if self.variants.is_empty()
-            || !self.variants.iter().all(|v| id_ok(v))
-            || (1..self.variants.len()).any(|i| self.variants[..i].contains(&self.variants[i]))
-        {
-            "variants must list at least one id of lowercase letters, digits and underscores, each once"
+        } else if let Some(wrong) = cell_fault(self.cell_m, self.pivot_m, &self.variants, bounds) {
+            wrong
         } else {
             return Ok(());
         };
@@ -159,8 +199,7 @@ impl PropGraveRow {
 impl GraveBed {
     /// The bed's four corners, asset-local `[x, z]`, in order round it.
     pub fn corners(&self) -> [[f32; 2]; 4] {
-        let (a, b) = (self.min, self.max);
-        [a, [b[0], a[1]], b, [a[0], b[1]]]
+        rect_corners(self.min, self.max)
     }
 
     /// Whether the asset-local point lies in the bed. O(1).
@@ -178,7 +217,7 @@ impl GraveBed {
 
     // The lines the bed holds and the cells of a line, of rows with the cell `cell` (width,
     // depth): `n` lines are `n` cells and a walk between two pairs deep. O(1).
-    fn shape(&self, cell: [i64; 2]) -> (i64, i64) {
+    pub(super) fn shape(&self, cell: [i64; 2]) -> (i64, i64) {
         let (along, across) = self.axes();
         let size = |i: usize| mm(self.max[i]) - mm(self.min[i]);
         let (walk, way) = (mm(GRAVE_WALK_M), mm(self.service_way_m));
@@ -338,21 +377,10 @@ impl BuildingData {
         if beds.len() > GRAVE_BEDS_MAX {
             return fail(format!("at most {GRAVE_BEDS_MAX} [[building.grave_beds]]"));
         }
-        let half = [self.lot_width_cells, self.lot_depth_cells]
-            .map(|cells| f32::from(cells) * super::validation::ZONE_CELL_M * 0.5);
         for (i, bed) in beds.iter().enumerate() {
             let (along, _) = bed.axes();
-            let corners = bed.corners();
-            let wrong = if !corners.iter().flatten().all(|v| v.is_finite())
-                || !(0..2).all(|k| bed.min[k] < bed.max[k])
-            {
-                "needs a finite min below its max".into()
-            } else if (corners.iter()).any(|c| (0..2).any(|k| c[k].abs() > half[k] + LOT_EPS_M)) {
-                format!("must lie inside the lot (x ±{}, z ±{} m)", half[0], half[1])
-            } else if manifest.front_edge().is_some_and(|(n, d)| {
-                (corners.iter()).any(|c| n[0] * c[0] + n[1] * c[1] > d - FRONT_INSET_M + LOT_EPS_M)
-            }) {
-                format!("must keep {FRONT_INSET_M} m behind the lot's front line")
+            let wrong = if let Some(wrong) = bed_rect_fault(self, manifest, [bed.min, bed.max]) {
+                wrong
             } else if !(bed.service_way_m >= 0.0 && bed.service_way_m < bed.max[along] - bed.min[along]) {
                 "service_way_m must be 0 or more and narrower than the bed".into()
             } else if !(1..=GRAVE_BED_PROPS_MAX).contains(&bed.rows.len())

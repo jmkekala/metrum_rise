@@ -12,6 +12,8 @@ mod budget;
 mod demand_requests;
 mod entity_days;
 mod entity_phases;
+mod forest_patches;
+mod forest_roads;
 mod frame;
 mod graded_edits;
 mod graded_stage;
@@ -98,6 +100,8 @@ pub(crate) use water_preview::{
 pub(crate) use road_batch::{
     BATCH_TOO_LARGE_REASON, BatchPreview, BatchVerdict, RoadBatchRequest, polyline_length_m,
 };
+pub(crate) use forest_patches::WorkAreaPlants;
+pub(crate) use forest_roads::{ForestRoadOffer, ForestRoadsAnswer, ForestRoadsRequest};
 pub(crate) use road_commit::RoadCommitRequest;
 #[cfg(test)]
 pub(crate) use road_preview::road_tool_snapshot_from_core;

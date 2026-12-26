@@ -250,6 +250,9 @@ pub struct SimCore {
     /// The fences of industrial plots and their rows by chunk (`PARCEL-13` round P13v): render
     /// data, never saved.
     pub(crate) lot_fences: crate::nodes::sim::core::lot_fences::LotFences,
+    /// What the standing forest machines were last placed from (`ECON-82`,
+    /// [`Self::show_forest_machines`]), or none when an area changed: render data, never saved.
+    pub(crate) forest_machines_key: Option<[u64; 5]>,
     /// Explicit household runtime records and first-pass daily economy logic.
     pub households: HouseholdSystem,
     /// Active building-level freight reservations and delayed deliveries.
@@ -260,6 +263,8 @@ pub struct SimCore {
     pub vegetation: VegetationGenerator,
     /// Sparse authoritative player edits and render-patch revisions.
     pub vegetation_edits: crate::simulation::vegetation::edits::VegetationEdits,
+    /// The ground the forest areas' bare compartments show (`ECON-82`), derived and never saved.
+    pub(crate) felled_ground: Arc<crate::simulation::agriculture::felling::ground::FelledGround>,
     /// City-level fiscal ledger tracking infrastructure build cost and daily upkeep.
     pub treasury: CityTreasury,
     /// Player-controlled live service funding policies.
@@ -484,10 +489,12 @@ impl SimCore {
             parking: Default::default(),
             lot_edges: Default::default(),
             lot_fences: Default::default(),
+            forest_machines_key: None,
             households: HouseholdSystem::new(),
             logistics: ShipmentSystem::new(),
             config,
             vegetation_edits: Default::default(),
+            felled_ground: Default::default(),
             vegetation: VegetationGenerator::resolve(VegetationConfig::default(), &config),
             treasury: CityTreasury::default(),
             service_policy: Default::default(),
@@ -1683,8 +1690,8 @@ impl SimCore {
     /// (`SIM-02-G`): every entity has settled once since the last close, and the city's day
     /// totals become the day's budget report. Road upkeep reads the rolling upkeep sum. O(1)
     /// apart from the schools' places, summed for the player (`ECON-78`), the cemeteries' yards,
-    /// which free their oldest graves and give up their late fetches (`ECON-74`), and debug
-    /// reports.
+    /// which free their oldest graves and give up their late fetches (`ECON-74`), the forest
+    /// areas' cuts (`ECON-82`, [`Self::close_forest_day`]) and debug reports.
     pub(super) fn close_calendar_day(
         &mut self,
         day_index: u32,
@@ -1702,6 +1709,7 @@ impl SimCore {
         self.households.graveyards.close_day(day_index, &mut self.agents);
         self.send_hearses();
         self.allocator.close_city_input_day();
+        self.close_forest_day(day_index);
         let equivalent_m = self.road_upkeep.equivalent_m(&self.region_graph);
         self.treasury.settle_daily_upkeep(
             equivalent_m * crate::simulation::network::road_types::cost::UPKEEP_PER_M_DAY,

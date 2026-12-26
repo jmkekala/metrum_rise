@@ -13,7 +13,8 @@
 //! made twice from the same inputs is the same plan.
 //!
 //! A shop's lot props (`PARCEL-92`, `plot/lot_props.rs`) are planned at the same events and kept
-//! in the same store. So are a placed cemetery's grave rows (`PARCEL-98`), at `YardEvent::Graves`
+//! in the same store. So are a placed cemetery's grave rows (`PARCEL-98`) and a log landing's
+//! stacks (`ECON-82`), at `YardEvent::Graves`
 //! ([`plan_graves`]): `O(R log R)` for its `R` rows, no height read.
 //!
 //! **Planting keeps clear.** The props' grown footprints are kept in the store's clearance index;
@@ -91,12 +92,14 @@ pub(super) fn drop_props(core: &mut SimCore, key: YardKey) {
 /// Plans the grave rows of the placed building of `key` (`PARCEL-98`) and keeps them in the
 /// fences' store, replacing what it held; a building that stands no more or whose asset lays no
 /// row drops what it held. The patches under the beds that came or went are bumped.
-/// The next snapshot shows as many rows as a cemetery's burials ask (`SimCore::show_changed_yards`).
+/// The next snapshot shows as many rows as a cemetery's burials or a log landing's stock ask
+/// (`SimCore::show_changed_yards`).
 /// `O(R log R)` for the `R` rows.
 pub(super) fn plan_graves(core: &mut SimCore, key: YardKey) {
     let plot = grave_plot(core, key);
     if let (Some(_), YardOwner::Placed(building)) = (&plot, YardOwner::of(key)) {
         core.households.graveyards.mark(building);
+        core.allocator.mark_pile(building);
     }
     if let Some(plot) = &plot {
         core.invalidate_vegetation_over(span(plot.bounds));
@@ -115,12 +118,12 @@ fn grave_plot(core: &SimCore, key: YardKey) -> Option<GravePlot> {
     let index = core.allocator.yard_building(key)?;
     let building = core.allocator.buildings.get(index)?;
     let asset = core.allocator.site_of(index)?.asset;
-    let plan = core.allocator.registry.grave_plan(asset)?;
+    let plan = core.allocator.registry.bed_plan(asset)?;
     let frontage = asset.manifest.building_frontage_forward();
     let (basis_x, basis_z) = building_local_xz_basis(building.facing_dir, frontage);
     let origin = Vector2::new(building.center_x, building.center_y);
-    let beds: Vec<[Vector2; 4]> = (asset.manifest.building.as_ref()?.grave_beds.iter())
-        .map(|bed| bed.corners().map(|[x, z]| origin + basis_x * x + basis_z * z))
+    let beds: Vec<[Vector2; 4]> = (asset.manifest.building.as_ref()?.beds())
+        .map(|corners| corners.map(|[x, z]| origin + basis_x * x + basis_z * z))
         .collect();
     let bounds = (beds.iter().flatten())
         .fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |b, p| {
@@ -132,6 +135,7 @@ fn grave_plot(core: &SimCore, key: YardKey) -> Option<GravePlot> {
         plan,
         pose: [origin, basis_x, basis_z].map(|v| [v.x, v.y]),
         shown: 0,
+        last_low: false,
         beds,
         bounds,
         chunk: chunk_of([mm((bounds[0] + bounds[2]) * 0.5), mm((bounds[1] + bounds[3]) * 0.5)]),

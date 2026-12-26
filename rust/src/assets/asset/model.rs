@@ -423,6 +423,10 @@ pub struct PropData {
     /// ([`super::GraveBed`]). Absent for every other prop.
     #[serde(default)]
     pub grave_row: Option<super::grave_row::PropGraveRow>,
+    /// A stack of logs (`[prop.log_stack]`, `ECON-82`) that fills a log landing's pile bed
+    /// ([`super::PileBed`]). Absent for every other prop.
+    #[serde(default)]
+    pub log_stack: Option<super::pile_bed::PropLogStack>,
 }
 
 // ── Top-level AssetManifest ───────────────────────────────────────────────────

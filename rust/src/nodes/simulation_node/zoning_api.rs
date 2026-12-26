@@ -3,6 +3,7 @@
 //! Zoning and service-building Godot API methods.
 
 use super::network_api::road_tool;
+use crate::nodes::sim::editing::WorkAreaPreview;
 use crate::simulation::agriculture::FIELD_POLYGON_LINK_DISTANCE_M;
 use crate::simulation::buildings::allocator::ExplicitPlacementKind;
 use crate::simulation::extraction::EXTRACTOR_POLYGON_LINK_DISTANCE_M;
@@ -89,6 +90,7 @@ impl SimulationNode {
             }
             ExplicitServicePlacementRejection::Cemetery(fault) => fault.message(),
             ExplicitServicePlacementRejection::School(fault) => fault.message(),
+            ExplicitServicePlacementRejection::LogLanding(message) => message,
             ExplicitServicePlacementRejection::ExtractorProfileUnavailable => {
                 "industry building has no supported extractor profile"
             }
@@ -137,6 +139,9 @@ impl SimulationNode {
             ExplicitServicePlacementRejection::FieldOverlap => {
                 "building lot overlaps a farm field"
             }
+            ExplicitServicePlacementRejection::ForestAreaOverlap => {
+                "building lot overlaps a forest area"
+            }
             ExplicitServicePlacementRejection::ExtractionAreaOverlap => {
                 "building lot overlaps a mine's extraction area"
             }
@@ -153,6 +158,7 @@ impl SimulationNode {
             }
             ExplicitServicePlacementRejection::Cemetery(fault) => fault.message(),
             ExplicitServicePlacementRejection::School(fault) => fault.message(),
+            ExplicitServicePlacementRejection::LogLanding(message) => message,
             ExplicitServicePlacementRejection::ExtractorProfileUnavailable => {
                 "industry building has no supported extractor profile"
             }
@@ -206,6 +212,9 @@ impl SimulationNode {
             }
             ExplicitServicePlacementRejection::FieldOverlap => {
                 "building lot overlaps a farm field"
+            }
+            ExplicitServicePlacementRejection::ForestAreaOverlap => {
+                "building lot overlaps a forest area"
             }
             ExplicitServicePlacementRejection::ExtractionAreaOverlap => {
                 "building lot overlaps a mine's extraction area"
@@ -639,7 +648,8 @@ impl SimulationNode {
     }
 
     // A field's or extraction area's hover dictionary: `ok` with the area, its cost, its
-    // imported utilities and its take, else the commit's refusal as `error`.
+    // imported utilities, its take and a forest area's `forest_summary` (empty for every other
+    // area), else the commit's refusal as `error`.
     fn work_area_preview_dict(
         core: &mut SimCore,
         building_id: i32,
@@ -649,27 +659,42 @@ impl SimulationNode {
             .map_err(|_| "invalid industry building id".to_owned())
             .and_then(|idx| {
                 let preview = core.preview_work_area_internal(idx, polygon_points.as_slice())?;
-                let (cost, utilities) = core.industry_area_quote_internal(idx, preview.area_m2)?;
-                Ok((preview, cost, utilities))
+                let (area, productive) = (preview.area_m2, preview.productive_m2);
+                let (cost, utilities) = core.industry_area_quote_internal(idx, area, productive)?;
+                Ok((idx, preview, cost, utilities))
             });
         match preview {
-            Ok((preview, cost, utilities)) => {
-                let (parcels, lines) = road_tool::core_parcel_highlight(core, &preview.take);
-                vdict! {
-                    "ok": true,
-                    "area_m2": f64::from(preview.area_m2),
-                    "area_hectares": f64::from(preview.area_m2) / 10_000.0,
-                    "build_cost": cost,
-                    "imported_utilities_per_day": f64::from(utilities),
-                    "demolish_count": preview.take.buildings.len() as i64,
-                    "demolish_parcels": parcels,
-                    "demolish_parcel_lines": lines,
-                }
+            Ok((idx, preview, cost, utilities)) => {
+                Self::work_area_quote_dict(core, idx, &preview, cost, utilities)
             }
             Err(error) => vdict! {
                 "ok": false,
                 "error": GString::from(error.as_str()),
             },
+        }
+    }
+
+    // An accepted area's quote, `ok` ([`Self::work_area_preview_dict`]).
+    pub(super) fn work_area_quote_dict(
+        core: &SimCore,
+        building_idx: usize,
+        preview: &WorkAreaPreview,
+        cost: f64,
+        utilities: f32,
+    ) -> VarDictionary {
+        let (area, productive) = (preview.area_m2, preview.productive_m2);
+        let forest = core.forest_area_summary(building_idx, area, productive).unwrap_or_default();
+        let (parcels, lines) = road_tool::core_parcel_highlight(core, &preview.take);
+        vdict! {
+            "ok": true,
+            "area_m2": f64::from(area),
+            "area_hectares": f64::from(area) / 10_000.0,
+            "build_cost": cost,
+            "imported_utilities_per_day": f64::from(utilities),
+            "forest_summary": GString::from(forest.as_str()),
+            "demolish_count": preview.take.buildings.len() as i64,
+            "demolish_parcels": parcels,
+            "demolish_parcel_lines": lines,
         }
     }
 
@@ -706,6 +731,11 @@ impl SimulationNode {
                     dict.set("center_z", expected_center.y);
                     dict.set("field_has_site", true);
                     dict.set("field_area_m2", f64::from(summary.area_m2));
+                    if let Some(forest) = core.agriculture.site_for_building(idx).and_then(|site| {
+                        core.forest_area_summary(idx, site.area_m2, site.productive_m2)
+                    }) {
+                        dict.set("forest_summary", GString::from(forest.as_str()));
+                    }
                     dict.set("field_polygon", polygon_points);
                     let building = &core.allocator.buildings[idx];
                     dict.set("worker_count", building.worker_count as i64);

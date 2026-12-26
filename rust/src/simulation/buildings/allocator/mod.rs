@@ -12,6 +12,7 @@ mod entrance;
 mod geometry;
 mod index;
 mod lifecycle;
+mod log_piles;
 mod parcel_land;
 mod placement;
 mod production_changes;
@@ -157,6 +158,8 @@ pub(crate) enum ExplicitServicePlacementRejection {
     Cemetery(crate::assets::asset::CemeteryFault),
     /// The selected asset breaks the school's rule (`ECON-78`).
     School(crate::simulation::economy::schools::SchoolFault),
+    /// The selected asset breaks the log landing's rule (`ECON-82`), in words.
+    LogLanding(&'static str),
     /// The selected extractor asset references an unsupported or mismatched runtime profile.
     ExtractorProfileUnavailable,
     /// The selected field asset references an unsupported or mismatched runtime profile.
@@ -191,6 +194,8 @@ pub(crate) enum ExplicitServicePlacementRejection {
     FieldOverlap,
     /// The selected lot overlaps a mine's extraction area (`ZONE-11`).
     ExtractionAreaOverlap,
+    /// The selected lot overlaps a log landing's forest area (`ECON-82`).
+    ForestAreaOverlap,
     /// A Driveway's kerb cut would reach into a junction on the street it serves: a corner
     /// asset's (`ZONE-15`) or a freight one (`ZONE-23`).
     DrivewayAtJunction,
@@ -707,6 +712,11 @@ pub struct BuildingAllocator {
     /// (`ZONE-09`, `extraction_area_overlap`). Unlike fields they block no cell or placement.
     /// Writers go through [`Self::extraction_clearance_mut`].
     pub(crate) extraction_clearance: std::sync::Arc<FieldClearanceIndex>,
+    /// Derived forest areas of the log landings (`ECON-82`), kept by AgricultureSystem as its
+    /// fields are. Buildings, zoning and other areas read it as they read the fields; the road
+    /// checks and the plants do not: roads may cross it and its trees stand. Writers go through
+    /// [`Self::drawn_field_mut`].
+    pub(crate) forest_clearance: std::sync::Arc<FieldClearanceIndex>,
     /// Ordered swap removals awaiting production-site owner remapping in SimCore.
     pub(crate) pending_production_site_removals: Vec<(usize, usize)>,
     /// Slot in progress on the simulation clock, set by SimCore; construction deadlines count
@@ -729,6 +739,9 @@ pub struct BuildingAllocator {
     pub(crate) last_city_input_day: CityInputDay,
     /// Yard hedges to lay and remove, in the order the buildings were placed and removed.
     pub(crate) pending_yards: Vec<yard::YardEvent>,
+    /// Log landings whose pile may look different since the last snapshot (`ECON-82`,
+    /// `log_piles.rs`). Derived, never saved.
+    pub(crate) changed_piles: Vec<Handle<Building>>,
     /// Recent in-place level changes, read by the renderer to animate the replacement.
     pub(crate) level_changes: LevelChangeLog,
     /// Maximum half-diagonal of placed lots in zoning cells, rebuilt with [`Self::building_chunks`].
@@ -1181,7 +1194,20 @@ impl BuildingAllocator {
         )
     }
 
-    // A swap removal's field and extraction-area update: drops the removed building's polygon
+    /// The index the areas AgricultureSystem owns are written to, copied first while shared, as
+    /// [`Self::field_clearance_mut`]: the forest areas' for a `forest`, else the fields'.
+    pub(crate) fn drawn_field_mut(&mut self, forest: bool) -> parcel_land::AreaWrites<'_> {
+        if !forest {
+            return self.field_clearance_mut();
+        }
+        parcel_land::AreaWrites::new(
+            std::sync::Arc::make_mut(&mut self.forest_clearance),
+            &self.building_handles,
+            &mut self.land_noted,
+        )
+    }
+
+    // A swap removal's field, forest and extraction-area update: drops the removed building's polygon
     // and rebinds the moved last building's, copying a shared index only when either holds one.
     fn remap_field_clearance(&mut self, removed: usize, last: usize) {
         if self.field_clearance.has_field(removed) || self.field_clearance.has_field(last) {
@@ -1192,6 +1218,9 @@ impl BuildingAllocator {
         {
             self.extraction_clearance_mut()
                 .remove_and_remap(removed, last);
+        }
+        if self.forest_clearance.has_field(removed) || self.forest_clearance.has_field(last) {
+            self.drawn_field_mut(true).remove_and_remap(removed, last);
         }
     }
 
@@ -1234,6 +1263,7 @@ impl BuildingAllocator {
             max_building_support_count: 0,
             field_clearance: Default::default(),
             extraction_clearance: Default::default(),
+            forest_clearance: Default::default(),
             pending_production_site_removals: Vec::new(),
             now_slot: 0,
             next_applicant_seed: 0,
@@ -1243,6 +1273,7 @@ impl BuildingAllocator {
             city_input_day: CityInputDay::default(),
             last_city_input_day: CityInputDay::default(),
             pending_yards: Vec::new(),
+            changed_piles: Vec::new(),
             level_changes: LevelChangeLog::default(),
             max_lot_radius_cells: 0.0,
             max_lot_radius_count: 0,
@@ -1529,10 +1560,12 @@ impl BuildingAllocator {
         self.land_reset = true;
         self.field_clearance_mut().clear();
         self.extraction_clearance_mut().clear();
+        self.drawn_field_mut(true).clear();
         self.pending_production_site_removals.clear();
         self.pending_construction.clear();
         self.removal_requests.clear();
         self.pending_yards.clear();
+        self.changed_piles.clear();
         self.level_changes.clear();
         self.building_sites.clear();
         self.freight_gates.clear();

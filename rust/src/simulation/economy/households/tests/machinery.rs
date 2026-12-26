@@ -59,6 +59,8 @@ fn farm_upkeep_follows_area_staffing_and_available_stock() {
         resource_id: "grain".to_owned(),
         polygon_world: Vec::new(),
         area_m2: 20_000.0,
+        productive_m2: 20_000.0,
+        opened_day: 0,
     }]);
     agriculture.apply_work_area_scales(&mut allocator);
     agriculture.produce_hourly(&mut allocator, &catalog);

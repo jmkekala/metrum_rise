@@ -117,18 +117,28 @@ pub(crate) fn export_issues(
         out.warnings.push(issue("model", "mesh_parts", message));
     }
     loading_door_issues(parts, part_bounds, anchors, &labels, &mut out.issues);
-    if params["grave_beds"].is_array() {
+    if params["grave_beds"].is_array() || params["pile_bed"].is_object() {
         // the walls as the yard hedge reads them: the document's, footprints and all
         let (walls, _, _) =
             crate::simulation::parking::validation::document_mesh_parts(params, part_bounds);
         for message in super::graves::beds_over_building(params, &walls) {
             out.issues.push(issue("site", "grave_beds", message));
         }
+        for message in super::graves::pile_over_site(params, &walls) {
+            out.issues.push(issue("site", "pile_bed", message));
+        }
     }
     out.lot = lot;
     // The walk plan's warnings (`PARK-40`): never blocking.
     out.foot_ways = crate::simulation::buildings::walk_plan::document_payload(lot_params, part_bounds);
     out.warnings.extend(crate::simulation::buildings::walk_plan::foot_way_warnings(&out.foot_ways));
+    if params["pull_over"].is_object() {
+        let (walls, _, _) =
+            crate::simulation::parking::validation::document_mesh_parts(params, part_bounds);
+        for message in super::graves::pull_over_over_site(params, &walls, &out.foot_ways) {
+            out.issues.push(issue("site", "pull_over", message));
+        }
+    }
     out
 }
 

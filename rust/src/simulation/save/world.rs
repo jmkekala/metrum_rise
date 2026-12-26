@@ -1126,7 +1126,7 @@ fn save_agriculture(
     maps: &SnapshotMaps,
 ) -> SaveLoadResult<()> {
     let mut site_stmt = tx.prepare(
-        "INSERT INTO agriculture_field_sites(site_id, building_id, resource_id, area_m2) VALUES (?1, ?2, ?3, ?4)",
+        "INSERT INTO agriculture_field_sites(site_id, building_id, resource_id, area_m2, productive_m2, opened_day) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
     )?;
     let mut point_stmt = tx.prepare(
         "INSERT INTO agriculture_field_site_points(site_id, point_index, x, z) VALUES (?1, ?2, ?3, ?4)",
@@ -1144,6 +1144,8 @@ fn save_agriculture(
             saved_building_id,
             site.resource_id.as_str(),
             site.area_m2,
+            site.productive_m2,
+            i64::from(site.opened_day),
         ])?;
         for (point_index, point) in site.polygon_world.iter().enumerate() {
             point_stmt.execute(params![
@@ -1757,7 +1759,7 @@ pub(super) fn load_agriculture(
     building_count: usize,
 ) -> SaveLoadResult<AgricultureSystem> {
     let mut stmt = conn.prepare(
-        "SELECT site_id, building_id, resource_id, area_m2 FROM agriculture_field_sites ORDER BY site_id",
+        "SELECT site_id, building_id, resource_id, area_m2, productive_m2, opened_day FROM agriculture_field_sites ORDER BY site_id",
     )?;
     let mut rows = stmt.query([])?;
     let mut sites = Vec::new();
@@ -1778,11 +1780,19 @@ pub(super) fn load_agriculture(
                 "field site has non-finite saved area",
             ));
         }
+        let productive_m2: f32 = row.get(4)?;
+        if !(0.0..=area_m2 + 0.1).contains(&productive_m2) {
+            return Err(SaveLoadError::custom(
+                "field site yields from more than its saved area",
+            ));
+        }
         sites.push(FieldSite {
             building_idx,
             resource_id: row.get(2)?,
             polygon_world: Vec::new(),
             area_m2,
+            productive_m2,
+            opened_day: i64_to_u32(row.get(5)?)?,
         });
     }
 

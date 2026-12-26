@@ -87,8 +87,8 @@ pub(crate) enum YardEvent {
     /// The yard props of the house or shop on the generated plot of the key are planned again, as
     /// it stands: a load (`PARCEL-13` round P13x, `PARCEL-92`; props are not saved).
     Props(YardKey),
-    /// The grave rows of the placed building of the key are planned (`PARCEL-98`): its placement,
-    /// a load, an asset reload; they are not saved.
+    /// The grave rows or log stacks of the placed building of the key are planned (`PARCEL-98`,
+    /// `ECON-82`): its placement, a load, an asset reload; they are not saved.
     Graves(YardKey),
     /// A building was removed.
     Removed(YardKey),
@@ -113,10 +113,10 @@ fn yard_shapes(site: &Site<'_>) -> YardShapes {
     (surfaces, structures)
 }
 
-// Whether the site is a placed building's whose asset has grave beds. O(1).
+// Whether the site is a placed building's whose asset has grave beds or a pile bed. O(1).
 fn holds_beds(site: &Site<'_>) -> bool {
     !site.is_generated()
-        && (site.asset.manifest.building.as_ref()).is_some_and(|b| !b.grave_beds.is_empty())
+        && (site.asset.manifest.building.as_ref()).is_some_and(|b| b.beds().next().is_some())
 }
 
 impl BuildingAllocator {

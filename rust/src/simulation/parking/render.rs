@@ -18,12 +18,13 @@ use std::sync::atomic::{AtomicU64, Ordering};
 /// and its instance custom data, from its saved model and colour bytes and its identity. The
 /// renderer's catalogue answers in the game; the simulation never reads it.
 pub(crate) trait ParkedLooks: Sync {
-    /// `(bucket, ground model, custom data)` of a car saved as `model` and `colour`.
-    fn look(&self, model: u8, colour: u8, identity: u64) -> (u8, u8, [f32; 4]);
+    /// `(bucket, ground model, custom data)` of a car saved as `model` and `colour`; `empty`
+    /// hides the model's load.
+    fn look(&self, model: u8, colour: u8, identity: u64, empty: bool) -> (u8, u8, [f32; 4]);
 
     /// The ground model of [`Self::look`] alone.
     fn ground_model(&self, model: u8, colour: u8, identity: u64) -> u8 {
-        self.look(model, colour, identity).1
+        self.look(model, colour, identity, false).1
     }
 }
 
@@ -34,8 +35,8 @@ pub(crate) struct SavedLooks;
 
 #[cfg(test)]
 impl ParkedLooks for SavedLooks {
-    fn look(&self, model: u8, colour: u8, _: u64) -> (u8, u8, [f32; 4]) {
-        (model * 10 + colour, model, [0.0; 4])
+    fn look(&self, model: u8, colour: u8, _: u64, empty: bool) -> (u8, u8, [f32; 4]) {
+        (model * 10 + colour, model, [0.0, 0.0, f32::from(u8::from(empty)), 0.0])
     }
 }
 
@@ -192,7 +193,7 @@ pub(crate) type PublishedPose = (u8, PlaceSource, [f32; 3], f32, [f32; 12]);
 pub(crate) struct ChunkJob {
     key: (i32, i32),
     chunk: Option<Arc<ParkedChunk>>,
-    solved: Vec<(usize, u8, ([f32; 12], bool))>,
+    solved: Vec<(Spot, u8, ([f32; 12], bool))>,
 }
 
 #[cfg(test)]
@@ -203,6 +204,23 @@ impl ChunkJob {
     }
 }
 
+// What a row of a chunk's payload stands on: a place, by its row, or no place, by the vehicle's slot
+// in its chunk's `standing` list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Spot {
+    Place(usize),
+    Open(usize),
+}
+
+// What stands on a spot: its model and colour bytes, the identity it is drawn by and whether its
+// load is hidden.
+struct Body {
+    model: u8,
+    colour: u8,
+    identity: u64,
+    empty: bool,
+}
+
 // A car's instance custom data `z` (its lamp bits, 0-255; parked cars light none) gains this
 // when the car follows a held terrain stroke's live change (`vehicle_body.gdshader`,
 // `TERRAIN-74`). Below 2048, so the Compatibility renderer's half floats keep it exact.
@@ -211,8 +229,9 @@ const FOLLOWS_STROKE: f32 = 256.0;
 // A load solves every car at once; a slot keeps no more than a busy frame's arrivals need.
 const SOLVED_KEPT: usize = 64;
 
-// Bucket, bay, place row, ground model and custom data of each car of the chunk being rebuilt.
-type ParkedOrder = Vec<(u8, Handle<Place>, usize, u8, [f32; 4])>;
+// Bucket, bay (none in the open), spot, ground model and custom data of each car of the chunk being
+// rebuilt.
+type ParkedOrder = Vec<(u8, Option<Handle<Place>>, Spot, u8, [f32; 4])>;
 
 thread_local! {
     // One per worker: its size follows the largest chunk the worker met, however many there are.
@@ -223,7 +242,7 @@ thread_local! {
 #[cfg(test)]
 pub(super) fn flat_pose(
     _: u8,
-    _: PlaceSource,
+    _: Option<PlaceSource>,
     [x, y, z]: [f32; 3],
     heading: f32,
 ) -> ([f32; 12], bool) {
@@ -270,7 +289,7 @@ impl ParkingSystem {
     #[cfg(test)]
     pub(crate) fn build_dirty_chunks_with(
         &mut self,
-        pose: impl Fn(u8, PlaceSource, [f32; 3], f32) -> ([f32; 12], bool) + Sync,
+        pose: impl Fn(u8, Option<PlaceSource>, [f32; 3], f32) -> ([f32; 12], bool) + Sync,
     ) {
         let mut jobs = self.take_dirty_jobs();
         self.solve_dirty_chunks(&mut jobs, &SavedLooks, pose);
@@ -310,88 +329,142 @@ impl ParkingSystem {
     /// list is in no order, and the payload's order is bay handle order within each bucket. The
     /// solves of every dirty chunk run as one parallel loop before the payloads: a site edit
     /// unsolves the bays round it, most of them in one chunk, and each solve is independent.
+    /// `pose` is given no source for a vehicle in the open (`standing.rs`), which is a row as any.
     pub(crate) fn solve_dirty_chunks(
         &self,
         jobs: &mut [ChunkJob],
         looks: &impl ParkedLooks,
-        pose: impl Fn(u8, PlaceSource, [f32; 3], f32) -> ([f32; 12], bool) + Sync,
+        pose: impl Fn(u8, Option<PlaceSource>, [f32; 3], f32) -> ([f32; 12], bool) + Sync,
     ) {
         let jobs = &mut jobs[..self.dirty.len()];
         crate::thread_pools::install(|| {
             jobs.par_iter_mut().for_each(|job| self.unsolved_places(job, looks));
             jobs.par_iter_mut()
-                .flat_map(|job| job.solved.par_iter_mut())
-                .for_each(|(p, model, solved)| {
-                    let p = *p;
-                    let source = self.places.source[p];
-                    let (position, heading) = if matches!(source, PlaceSource::Dock { .. }) {
-                        self.dock_stand(p)
-                    } else {
-                        (self.places.position[p], self.places.heading[p])
-                    };
+                .flat_map(|job| {
+                    let chunk = &self.chunks[&job.key];
+                    job.solved.par_iter_mut().map(move |solve| (chunk, solve))
+                })
+                .for_each(|(chunk, (spot, model, solved))| {
+                    let (source, position, heading) = self.stand_of(chunk, *spot);
                     *solved = pose(*model, source, position, heading);
                 });
             jobs.par_iter_mut().for_each(|job| self.build_chunk(job, looks));
         });
     }
 
-    // Lists the chunk's parked cars whose place has no pose for their model, by place row, each
-    // with a pose still to solve. O(C + S log S), S of them.
-    fn unsolved_places(&self, job: &mut ChunkJob, looks: &impl ParkedLooks) {
-        for &handle in &self.chunks[&job.key].parked {
+    // The spots of a chunk's rows, its parked cars' with their bays, then those in the open.
+    fn spots<'a>(
+        &'a self,
+        chunk: &'a data::Chunk,
+    ) -> impl Iterator<Item = (Option<Handle<Place>>, Spot)> + 'a {
+        let parked = chunk.parked.iter().map(|&handle| {
             let p = self.place_handles.resolve(handle).expect("parked bay");
-            let (model, colour, identity) = self.parked_body(p);
-            let model = looks.ground_model(model, colour, identity);
-            if self.places.ground_model[p] != model {
-                job.solved.push((p, model, ([0.0; 12], false)));
-            }
-        }
-        job.solved.sort_unstable_by_key(|&(p, ..)| p);
+            (Some(handle), Spot::Place(p))
+        });
+        parked.chain((0..chunk.standing.len()).map(|i| (None, Spot::Open(i))))
     }
 
-    // What stands on listed place `p`: its model and colour bytes and the identity it is drawn
-    // by, the same as when it drives (`SimCore::drawn_car`): a car's handle, or in a dock the
-    // hearse of that bay. O(1).
-    fn parked_body(&self, p: usize) -> (u8, u8, u64) {
+    // Lists the chunk's parked cars whose spot has no pose for their model, by spot, each
+    // with a pose still to solve. O(C + S log S), S of them.
+    fn unsolved_places(&self, job: &mut ChunkJob, looks: &impl ParkedLooks) {
+        let chunk = &self.chunks[&job.key];
+        for (_, spot) in self.spots(chunk) {
+            let body = self.body_on(chunk, spot);
+            let model = looks.ground_model(body.model, body.colour, body.identity);
+            if self.cached_pose(chunk, spot).0 != model {
+                job.solved.push((spot, model, ([0.0; 12], false)));
+            }
+        }
+        job.solved.sort_unstable_by_key(|&(spot, ..)| spot);
+    }
+
+    // The place, position and heading of what stands on a spot. O(1).
+    fn stand_of(&self, chunk: &data::Chunk, spot: Spot) -> (Option<PlaceSource>, [f32; 3], f32) {
+        match spot {
+            Spot::Place(p) => {
+                let source = self.places.source[p];
+                let (position, heading) = if matches!(source, PlaceSource::Dock { .. }) {
+                    self.dock_stand(p)
+                } else {
+                    (self.places.position[p], self.places.heading[p])
+                };
+                (Some(source), position, heading)
+            }
+            Spot::Open(i) => {
+                let vehicle = &chunk.standing[i].vehicle;
+                let [x, z] = vehicle.position;
+                (None, [x, 0.0, z], vehicle.heading)
+            }
+        }
+    }
+
+    // The ground model a spot's cached pose is of, the pose, and whether it follows a stroke. O(1).
+    fn cached_pose<'a>(&'a self, chunk: &'a data::Chunk, spot: Spot) -> (u8, &'a [f32; 12], bool) {
+        match spot {
+            Spot::Place(p) => {
+                (self.places.ground_model[p], &self.places.ground[p], self.places.ground_follows[p])
+            }
+            Spot::Open(i) => {
+                let standing = &chunk.standing[i];
+                (standing.ground_model, &standing.ground, standing.ground_follows)
+            }
+        }
+    }
+
+    // What stands on a spot, drawn by the same identity as when it drives
+    // (`SimCore::drawn_car`): a car's handle, or in a dock the hearse of that bay. O(1).
+    fn body_on(&self, chunk: &data::Chunk, spot: Spot) -> Body {
+        let p = match spot {
+            Spot::Place(p) => p,
+            Spot::Open(i) => {
+                let vehicle = &chunk.standing[i].vehicle;
+                let (model, identity, empty) = (vehicle.vehicle_type, vehicle.identity, vehicle.empty);
+                return Body { model, colour: 0, identity, empty };
+            }
+        };
         if let PlaceSource::Dock { building, anchor } = self.places.source[p] {
-            return (VEHICLE_HEARSE, 0, hearse_identity(building, anchor));
+            let identity = hearse_identity(building, anchor);
+            return Body { model: VEHICLE_HEARSE, colour: 0, identity, empty: false };
         }
         let v = self
             .vehicle_handles
             .resolve(self.places.occupant[p])
             .expect("parked car");
         let identity = self.places.occupant[p].to_bits() | (1_u64 << 62);
-        (self.vehicles.model[v], self.vehicles.colour[v], identity)
+        let (model, colour) = (self.vehicles.model[v], self.vehicles.colour[v]);
+        Body { model, colour, identity, empty: false }
     }
 
     fn build_chunk(&self, job: &mut ChunkJob, looks: &impl ParkedLooks) {
         let chunk = &self.chunks[&job.key];
         let mut parked = PARKED_ORDER.take();
         parked.clear();
-        parked.extend(chunk.parked.iter().map(|&handle| {
-            let p = self.place_handles.resolve(handle).expect("parked bay");
-            let (model, colour, identity) = self.parked_body(p);
-            let (bucket, model, custom) = looks.look(model, colour, identity);
-            (bucket, handle, p, model, custom)
+        parked.extend(self.spots(chunk).map(|(handle, spot)| {
+            let body = self.body_on(chunk, spot);
+            let (bucket, model, custom) =
+                looks.look(body.model, body.colour, body.identity, body.empty);
+            (bucket, handle, spot, model, custom)
         }));
-        // Bays are unique: the order is the bucket's, then the bay handle's.
-        parked.sort_unstable_by_key(|&(bucket, handle, ..)| (bucket, handle));
+        // Bays are unique: the order is the bucket's, then the bay handle's, and a bucket's
+        // vehicles in the open, without one, come first in their list's order.
+        parked.sort_unstable_by_key(|&(bucket, handle, spot, ..)| (bucket, handle, spot));
         let shared = job.chunk.as_mut().expect("a prepared job");
         let payload = Arc::get_mut(shared).expect("a job's buffers are its own");
         payload.clear();
         payload.version = chunk.version + 1;
-        for &(bucket, _, p, model, custom) in &parked {
-            let (grounded, follows) = if self.places.ground_model[p] == model {
-                (self.places.ground[p], self.places.ground_follows[p])
+        for &(bucket, _, spot, model, custom) in &parked {
+            let (cached, grounded, follows) = self.cached_pose(chunk, spot);
+            let (grounded, follows) = if cached == model {
+                (*grounded, follows)
             } else {
-                let i = job.solved.binary_search_by_key(&p, |&(p, ..)| p);
+                let i = job.solved.binary_search_by_key(&spot, |&(spot, ..)| spot);
                 job.solved[i.expect("a solved pose")].2
             };
             let mut custom = custom;
             if follows {
                 custom[2] += FOLLOWS_STROKE;
             }
-            payload.push(bucket, &grounded, custom, self.parked_body(p).2);
+            payload.push(bucket, &grounded, custom, self.body_on(chunk, spot).identity);
         }
         PARKED_ORDER.set(parked);
     }
@@ -406,16 +479,26 @@ impl ParkingSystem {
         self.publication.serial += 1;
         let serial = self.publication.serial;
         for job in &mut jobs[..self.dirty.len()] {
-            for (p, model, (pose, follows)) in job.solved.drain(..) {
-                self.places.ground[p] = pose;
-                self.places.ground_follows[p] = follows;
-                self.places.ground_model[p] = model;
+            let chunk = self.chunks.get_mut(&job.key).expect("dirty chunk");
+            for (spot, model, (pose, follows)) in job.solved.drain(..) {
+                match spot {
+                    Spot::Place(p) => {
+                        self.places.ground[p] = pose;
+                        self.places.ground_follows[p] = follows;
+                        self.places.ground_model[p] = model;
+                    }
+                    Spot::Open(i) => {
+                        let standing = &mut chunk.standing[i];
+                        standing.ground = pose;
+                        standing.ground_follows = follows;
+                        standing.ground_model = model;
+                    }
+                }
             }
             if job.solved.capacity() > SOLVED_KEPT {
                 job.solved = Vec::new();
             }
             let (key, built) = (job.key, job.chunk.take().expect("a built job"));
-            let chunk = self.chunks.get_mut(&key).expect("dirty chunk");
             chunk.version = built.version;
             chunk.dirty = false;
             chunk.spare = self.published.insert(key, Arc::clone(&built));
@@ -491,7 +574,8 @@ impl ParkingSystem {
 
     /// Forgets the pose of every place within `rect` (world `[min_x, min_z, max_x, max_z]`),
     /// because the ground there changed, and dirties chunks with a car on such a place; the
-    /// bay paint of every chunk it touches is rebuilt. A hearse in its dock is as a car.
+    /// bay paint of every chunk it touches is rebuilt. A hearse in its dock is as a car, and so is
+    /// a vehicle standing in the open.
     /// O(chunks the rectangle touches + their places), at edit boundaries only.
     pub(crate) fn invalidate_ground(&mut self, rect: [f64; 4]) {
         let [min_x, min_z, max_x, max_z] = rect.map(|v| v as f32);
@@ -506,6 +590,9 @@ impl ParkingSystem {
                         self.forget_dock_pose(p);
                     }
                 }
+                self.forget_standing_poses((x, z), |[px, pz]| {
+                    (min_x..=max_x).contains(&px) && (min_z..=max_z).contains(&pz)
+                });
                 let Some(chunk) = self.chunks.get(&(x, z)) else {
                     continue;
                 };
@@ -537,6 +624,10 @@ impl ParkingSystem {
                 let [x, _, z] = self.places.position[p];
                 self.mark_dirty(chunk_at([x, z]));
             }
+        }
+        let standing: Vec<_> = self.standing.values().copied().collect();
+        for key in standing {
+            self.forget_standing_poses(key, |_| true);
         }
     }
 }

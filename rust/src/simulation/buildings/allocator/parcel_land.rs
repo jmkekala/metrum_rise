@@ -262,7 +262,7 @@ impl BuildingAllocator {
     // The taken land of building `idx`, world millimetres, each polygon counter-clockwise: none
     // for a building on a built parcel (its land is the built parcel), else its lot's rectangle
     // (the site's lot, `placement_site_corners`' reading of the pose) and the polygon of its
-    // field or extraction area. `O(v)` for the areas' `v` vertices.
+    // field, forest or extraction area. `O(v)` for the areas' `v` vertices.
     fn land_of(&self, idx: usize, zone_cell_m: f32) -> Vec<Vec<Point>> {
         let building = &self.buildings[idx];
         if matches!(building.parcel_id.kind(), LandKind::Built(_) | LandKind::Free(_)) {
@@ -284,7 +284,7 @@ impl BuildingAllocator {
             })
             .collect();
         let mut land = vec![lot];
-        for index in [&self.field_clearance, &self.extraction_clearance] {
+        for index in [&self.field_clearance, &self.extraction_clearance, &self.forest_clearance] {
             if let Some(points) = index.polygon_of(idx) {
                 land.push(points.iter().map(|p| [mm(p[0]), mm(p[1])]).collect());
             }

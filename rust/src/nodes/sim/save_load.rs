@@ -248,6 +248,7 @@ impl SimCore {
             .adopt_loaded_topology(&self.transit_network, &self.region_graph);
         self.resource_extraction = loaded.resource_extraction;
         self.agriculture = loaded.agriculture;
+        self.rebuild_felled_ground();
         self.agents = loaded.agents;
         self.agents.settlement_days = loaded.scheduler.agent_settlement_days;
         let (front_m, back_mm, sweep_edges, next_edge, measured) = loaded.scheduler.road_upkeep;

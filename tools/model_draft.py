@@ -3,7 +3,7 @@
 """Drafts a zoned building asset (`TOOLS-33`) or a vehicle (`TOOLS-41`) from a `metrum_models`
 facts sidecar (docs/asset_editor.md "Draft command"). A building sidecar is version 1 or 4, whose
 doors add `floor_y_m` and `storey` (docs/buildings.md "Facts sidecar"). A version 2, 3 or 5 sidecar with
-`kind: "vehicle"` (3 adds `doors`, 5 a wheel loader's `joints`) takes a vehicle role (`pack_id`, `asset_id`, `vehicle_class`,
+`kind: "vehicle"` (3 adds `doors`, 5 a machine's `joints`) takes a vehicle role (`pack_id`, `asset_id`, `vehicle_class`,
 `vehicle_family`, `seats`, optional `display_name`, `spawn_weight`, `paints` and `towed`) and drafts a
 `[vehicle]` asset (docs/vehicles.md).
 

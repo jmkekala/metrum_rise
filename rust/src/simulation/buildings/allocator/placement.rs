@@ -29,7 +29,7 @@ pub(crate) use feasibility::{BuildingSiteEnvironment, SiteFeasibilityCache};
 // What a plot offers a wanted rectangle, for the game tool's lot query (round NP1).
 pub(crate) use lot_verdicts::FitNumbers;
 
-use crate::assets::asset::{cemetery_rule, is_hearse_bay};
+use crate::assets::asset::{cemetery_rule, is_hearse_bay, landing_rule};
 use crate::simulation::economy::schools::school_rule;
 use crate::assets::AnchorType;
 use crate::simulation::buildings::allocator::site_source::{LotRect, Site};
@@ -709,6 +709,9 @@ impl BuildingAllocator {
             .and_then(|id| catalog.profile_for_id(id))
             .filter(|profile| profile.runtime_supported)
             .map(|profile| (profile.kind, profile.worker_capacity));
+        // no city service harvests forest
+        landing_rule(false, building.pile_bed.is_some())
+            .map_err(ExplicitServicePlacementRejection::LogLanding)?;
         let bay = (entry.manifest.anchors.iter())
             .any(|a| is_hearse_bay(a.anchor_type, a.vehicle_class.as_deref()));
         cemetery_rule(Some(service_class), profile, !building.grave_beds.is_empty(), bay)
@@ -762,6 +765,8 @@ impl BuildingAllocator {
                     ExplicitServicePlacementRejection::ExtractorProfileUnavailable
                 }
             })?;
+        landing_rule(profile.harvests_forest, building.pile_bed.is_some())
+            .map_err(ExplicitServicePlacementRejection::LogLanding)?;
         if placed_business {
             if !profile.can_run_placed() {
                 return Err(ExplicitServicePlacementRejection::ProcessorProfileUnavailable);
@@ -1125,9 +1130,9 @@ impl BuildingAllocator {
     }
 
     fn placement_overlaps_existing_flat_support(&self, placement: &ResolvedPlacement) -> bool {
-        if self
-            .field_clearance
-            .overlaps_polygon(&self.placement_site_corners(placement))
+        let corners = self.placement_site_corners(placement);
+        if self.field_clearance.overlaps_polygon(&corners)
+            || self.forest_clearance.overlaps_polygon(&corners)
         {
             return true;
         }

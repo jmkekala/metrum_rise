@@ -23,7 +23,7 @@ use crate::simulation::economy::agents::walker_gait::walker_speed;
 use crate::simulation::network::TransitNetwork;
 use crate::simulation::network::graph::RegionGraph;
 use crate::simulation::network::lanes::LaneType;
-use detach::try_network_detach;
+use detach::{aim_at_pull_over, try_network_detach};
 use junction::{LaneEndAction, handle_lane_end};
 use lane_change::prepare_lane_change_and_overtake;
 use lane_entry::{LaneEntryAction, prepare_lane_entry, try_pending_lane_attach};
@@ -136,6 +136,11 @@ pub(super) unsafe fn handle_network_movement(
             if lane_id >= transit_network.lane_system.lanes.len() {
                 reset_invalid_lane(i, slices);
                 break;
+            }
+
+            // The one test a city without a pull-over pays here (`ECON-82`).
+            if allocator.registry.has_pull_over() {
+                aim_at_pull_over(i, lane_id, allocator, transit_network, slices);
             }
 
             lane_id = prepare_lane_change_and_overtake(

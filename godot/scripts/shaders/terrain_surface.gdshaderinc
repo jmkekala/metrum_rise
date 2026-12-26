@@ -218,6 +218,7 @@ vec2 watermap_centered_uv(vec2 patch_uv) {
 
 #include "res://scripts/shaders/terrain_grain.gdshaderinc"
 #include "res://scripts/shaders/terrain_peat.gdshaderinc"
+#include "res://scripts/shaders/terrain_felled.gdshaderinc"
 
 float sample_world_height(vec2 uv) {
 	vec2 clamped_uv = clamp(uv, vec2(0.0), vec2(1.0));
@@ -990,6 +991,17 @@ void fragment() {
 			vec3 luminance_weights = vec3(0.2126, 0.7152, 0.0722);
 			forest_floor *= dot(color, luminance_weights) / dot(forest_floor, luminance_weights);
 			color = mix(color, forest_floor, floor_cover);
+			// Taken before every branch on a fragment's own values: a quad on such a branch's edge has
+			// lanes outside it.
+			vec2 across = dFdx(var_world_pos.xz);
+			vec2 along = dFdy(var_world_pos.xz);
+			// A forest area's cut patches: a bounds test outside the areas' rectangle, one mask read
+			// inside it. Under the crowns' shade and haze below, which the stand beside a patch throws.
+			FelledGround felled = FelledGround(vec3(0.0), 0.0, vec2(0.0), 1.0);
+#if CURRENT_RENDERER != RENDERER_COMPATIBILITY
+			felled = felled_ground(var_world_pos.xz, across, along);
+			color = mix(color, felled.albedo, felled.share);
+#endif
 			// Past the cascades there are no tree shadows left to supply it, and the floor of a
 			// closed stand returned to open-meadow brightness while the crowns standing on it kept
 			// their own replacement term. That is the pale far field: lit field with dark specks,
@@ -1035,9 +1047,6 @@ void fragment() {
 			// of the ground from above hides most of it. O(1): one pow, on a fetch already made.
 			float far_ramp = smoothstep(canopy_far_begin_m, canopy_far_end_m, var_view_distance_m);
 			float crowns_seen = 0.0;
-			// Taken before the ramp's branch: a quad on the ramp's start has lanes outside it.
-			vec2 across = dFdx(var_world_pos.xz);
-			vec2 along = dFdy(var_world_pos.xz);
 			if (far_ramp > 0.0) {
 				vec3 to_camera = CAMERA_POSITION_WORLD - var_world_pos;
 				float cot_elevation = length(to_camera.xz) / max(to_camera.y, 0.001);
@@ -1122,9 +1131,9 @@ void fragment() {
 			PeatGround peat = peat_ground(var_world_pos.xz, across, along);
 			color = mix(color, peat.albedo, peat.share);
 			// Wind waves rolling over the grass and grain; the forest floor is sheltered and the
-			// coal pit and the peat field bare.
+			// coal pit, the peat field and the cut forest's ground bare.
 			color *= mix(grass_wind_sheen(var_world_pos.xz, length(fwidth(var_world_pos.xz)),
-				field_mask, floor_cover), 1.0, max(coal_pit_mask, peat.share));
+				field_mask, floor_cover), 1.0, max(max(coal_pit_mask, peat.share), felled.share));
 			float hillshade = hillshade_mask(normal);
 			color = mix(color, cliff_face_color, cliff_face * cliff_face_strength);
 			vec3 hillshade_tint = mix(hillshade_shadow_tint, hillshade_light_tint, hillshade);
@@ -1192,6 +1201,9 @@ void fragment() {
 			color = mix(color, vec3(dot(color, vec3(0.2126, 0.7152, 0.0722))), scene_ambient_desaturation);
 			// Wet before the ambient floor is emitted from it, so rain darkens both.
 			float ground_roughness = mix(mix(0.96, 0.76, rock_mask), 0.90, cliff_face * 0.70);
+			// A drawn field or pit beside the forest lies over the cut ground.
+			felled.share *= (1.0 - field_mask) * (1.0 - coal_pit_mask);
+			ground_roughness = mix(ground_roughness, felled.roughness, felled.share);
 			ground_roughness = mix(ground_roughness, peat.roughness, peat.share);
 			weather_wet_surface(weather_wetness((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).y), 1.0,
 				color, ground_roughness);
@@ -1200,6 +1212,7 @@ void fragment() {
 				* scene_ambient_light.rgb;
 			ROUGHNESS = ground_roughness;
 			SPECULAR = 0.08;
+			turf_tilt = mix(turf_tilt, felled.tilt, felled.share);
 			turf_tilt = mix(turf_tilt, peat.tilt, peat.share);
 			// light() reads the turf's lean, so the sun rakes it.
 			NORMAL = normalize(NORMAL + (VIEW_MATRIX * vec4(turf_tilt.x, 0.0, turf_tilt.y, 0.0)).xyz);

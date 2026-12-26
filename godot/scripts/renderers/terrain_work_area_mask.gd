@@ -1,12 +1,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-## One work area mask of the terrain shader: the drawn coal pits, grain fields or peat fields as a
-## texture over their own rectangle of the world. Rust builds the texels; this holds the texture,
+## One work area mask of the terrain shader: the drawn coal pits, grain fields or peat fields, or
+## the bare compartments of the forest areas, as a texture over their own rectangle of the world. Rust builds the texels; this holds the texture,
 ## uploads it only when the sites' revision moves (or the mask was marked dirty) and binds it.
 ##
 ## Rust methods called: `<prefix>_size()`, `<prefix>_world_bounds()` and `<prefix>_data()` of the
 ##   prefix given (`get_coal_pit_overlay`, `get_agriculture_field_overlay`,
-##   `get_peat_field_overlay`).
+##   `get_peat_field_overlay`, `get_felled_ground`).
 extends RefCounted
 
 var texture: ImageTexture

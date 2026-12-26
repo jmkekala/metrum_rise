@@ -1565,7 +1565,7 @@ pivot_m = [0.0, -0.78]        # the model's pivot from the cell's centre, +Z the
 variants = ["mixed_granite"]  # colour variants, the default first
 ```
 
-A prop is a line piece, a yard prop or a grave row, one of them. `metrum-asset check` on it reads
+A prop is a line piece, a yard prop, a grave row or a log stack, one of them. `metrum-asset check` on it reads
 the block, LOD0's bounds against `bounding_size_m`, and that the model stays inside its cell.
 
 A cemetery is the building class `cemetery` ("Cemetery" among the service subtypes, profile
@@ -1610,6 +1610,65 @@ ground at the cell's ends. Only the first `shown` rows are published: `ceil((use
 new cemetery shows none. A change rewrites that building's rows alone. Plants keep off the beds whatever is shown. Nothing is saved. A churchyard
 takes 12 of the layer's 16,384 slots, the cemetery of 420 rows 12 in one cell of a chunk and 48
 across a corner of four.
+
+### The Log Pile
+
+A log landing (`ECON-82`, [forestry](economy.md#forestry-econ-82)) states one bed, and the game stands
+its stock on it as stacks of logs. The stack's two models are props of the building's own pack:
+
+```toml
+[prop.log_stack]
+fill = "full"                 # or "low": the model while the last load is under half
+cell_m = [6.5, 5.5]           # width along the road (the pitch), depth; the same for both
+pivot_m = [0.0, 0.0]          # optional: the pivot from the cell's centre, +Z towards the road
+variants = ["spruce_pine"]    # colour variants, the default first
+```
+
+The building, an explicit one with `[building.field]` `resource = "logs"` and a profile that
+harvests forest (`forestry_basic`), states the bed:
+
+```toml
+[building.pile_bed]
+min = [-34.5, 8.0]            # the rectangle, asset-local x, z
+max = [24.0, 13.5]
+stack = "prop.logs.full"
+low = "prop.logs.low"
+```
+
+**The layout** (`assets/asset/pile_bed.rs`, `plan_pile`) is the grave rows' for a bed of one line: the
+line runs along the lot's front, whichever way that faces, with the log ends towards the road, its
+cells centred on the bed; the cell nearest the first Driveway (the main entrance without one) fills
+first. 58.5 m holds the nine stacks a pile may have. The lot has no dock and no freight Driveway: the
+truck and trailer stops at the kerb, or on the lot's pull-over (below). A building with a pile bed keeps no household.
+
+**Checks.** The manifest refuses a bed as it refuses a grave bed's rectangle, and one on a lot whose
+front is not along an axis. The export, `metrum-asset check` and placement refuse a pile bed on another
+profile and a forestry profile without one. The export and `check` refuse a bed over the building's
+walls or over a parking or loading bay; `check` also a stack prop the pack lacks, of the wrong fill or
+of another cell, a bed too small for one stack, one that would hold a second line, and more than nine
+stacks. Nothing checks that a car's or a person's way keeps off the bed. `metrum-asset pile-bed` sets
+the bed, `move-site` takes it along, `check` of a stack prop reads its block, its bounds and its cell, and
+the editor previews the full bed.
+
+**The pull-over** (`assets/asset/pull_over.rs`). A building with a pile bed may state the strip along
+its front on which a truck called to it is to stand, off the driving lane:
+
+```toml
+[building.pull_over]
+min = [-34.5, 13.6]           # the rectangle, asset-local x, z
+max = [24.0, 17.1]
+```
+
+It is ground, not a surface: what it is paved with is a site surface of its own. The manifest refuses
+one without a pile bed, outside the lot, not wholly in front of the bed, shorter along the front than a
+truck and trailer (25 m) or narrower than 3.2 m (a 2.6 m body and 0.3 m a side). The export and `check`
+also refuse one over the building's walls, a parking or loading bay or the mouth of a Driveway, and one
+a walked way crosses, for every way the walk plan could lay. `metrum-asset pull-over` sets it, `move-site`
+and the footprint's back-yard buttons take it along, and the export writes it back. How trucks use it is
+[the pull-over's](entrance_and_exit.md#the-pull-over-of-a-landing-econ-82).
+
+**In the game** the stacks are rows of the same store and layer as the graves', the low model in the
+last cell while it is low. What stands is [the stock's](economy.md#forestry-econ-82); nothing is saved.
 
 ### Back Yards
 

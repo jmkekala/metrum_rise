@@ -184,6 +184,26 @@ impl RegionGraph {
             });
     }
 
+    /// Whether `test` holds for an edge whose bounds intersect the AABB, tested in the tree's
+    /// unspecified order until one does. Allocation-free.
+    pub(crate) fn any_edge_near_aabb(
+        &self,
+        min: Vector3,
+        max: Vector3,
+        mut test: impl FnMut(usize) -> bool,
+    ) -> bool {
+        let envelope = AABB::from_corners([min.x, min.z], [max.x, max.z]);
+        self.spatial_edge_rt
+            .locate_in_envelope_intersecting_int(&envelope, |entry| {
+                if test(entry.edge_idx) {
+                    std::ops::ControlFlow::Break(())
+                } else {
+                    std::ops::ControlFlow::Continue(())
+                }
+            })
+            .is_break()
+    }
+
     /// Visits indexed nodes inside an inclusive XZ rectangle without allocating candidates.
     /// Cost is O(min(covered cells, hash table capacity) + nodes in visited cells).
     pub(crate) fn visit_nodes_near_aabb(

@@ -858,6 +858,41 @@ fn a_school_has_places_and_jobs_and_no_goods() {
     }
 }
 
+// `ECON-82`: one shipped profile takes its resource from standing forest. Only a field producer
+// may, and no field grows the same resource: an area's resource tells which of the two it is.
+#[test]
+fn only_a_field_producer_harvests_a_stand_and_no_field_grows_its_resource() {
+    let shipped = super::load_runtime_economy_catalog().unwrap();
+    let forestry: Vec<_> = (shipped.all_profiles().iter())
+        .filter(|profile| profile.harvests_forest)
+        .map(|profile| profile.id.as_str())
+        .collect();
+    assert_eq!(forestry, ["forestry_basic"]);
+    assert!(shipped.harvested_from_forest("logs") && !shipped.harvested_from_forest("grain"));
+    let source = include_str!("../../../../../economy/profiles.toml");
+    let stand = "stand = \"forest\"\n";
+    let at = source.find("id = \"grain_farm_basic\"\n").unwrap();
+    let ports = source[at..].find("[[profiles.outputs]]\n").unwrap() + at;
+    let logs = "[[profiles.outputs]]\nresource = \"logs\"\nunits_per_day = 1.0\n\n";
+    for (bad, says) in [
+        (source.replacen(stand, "stand = \"meadow\"\n", 1), "unknown variant"),
+        (
+            source.replacen("id = \"sawmill_basic\"\n", &format!("id = \"sawmill_basic\"\n{stand}"), 1),
+            "'sawmill_basic'.stand requires a field producer",
+        ),
+        (
+            format!("{}{logs}{}", &source[..ports], &source[ports..]),
+            "profile 'grain_farm_basic' grows 'logs', which another profile harvests",
+        ),
+    ] {
+        assert_ne!(bad, source);
+        let Err(error) = super::compile_test_catalog(&bad) else {
+            panic!("the load must fail: {says}");
+        };
+        assert!(error.contains(says), "{error}");
+    }
+}
+
 // `ECON-81`: a service store may need goods, but opens without them, as a factory does; a service
 // itself cannot be stored. A positive opening stock fails the load.
 #[test]

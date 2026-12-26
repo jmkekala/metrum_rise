@@ -32,7 +32,9 @@
 //! placed building's planned rows by its yard key ([`GravePlot`]), of which the first `shown`
 //! are drawn, their code [`GRAVE_PIECE_BASE`] plus the prop's index in the registry's grave
 //! rows. A row is sheared along itself to the ground at its cell's two ends, as a bay is. The
-//! beds are kept clear of plants whether or not a row stands.
+//! beds are kept clear of plants whether or not a row stands. A log landing's stacks (`ECON-82`,
+//! `assets/asset/pile_bed.rs`) are the same: a row a cell, the last one its low model while the
+//! last load is under half.
 
 use std::collections::HashMap;
 
@@ -41,6 +43,7 @@ use rayon::prelude::*;
 
 use crate::nodes::sim::core::state::SimCore;
 use crate::assets::YardKind;
+use crate::assets::asset::GraveRow;
 use crate::assets::registry::GravePlan;
 use crate::simulation::agriculture::FieldClearanceIndex;
 use crate::simulation::buildings::allocator::LandId;
@@ -115,12 +118,23 @@ pub(crate) struct GravePlot {
     pub(crate) pose: [[f32; 2]; 3],
     /// How many rows stand, from the first; at most the plan's.
     pub(crate) shown: usize,
+    /// Whether the last row shown is its cell's low one ([`GravePlan::low`]).
+    pub(crate) last_low: bool,
     /// The beds' corners on the world, metres.
     pub(crate) beds: Vec<[Vector2; 4]>,
     /// The beds' bounds, world metres `[min x, min z, max x, max z]`.
     pub(crate) bounds: [f32; 4],
     /// The 512 m chunk its rows publish in.
     pub(crate) chunk: (i32, i32),
+}
+
+impl GravePlot {
+    // The rows that stand, in order. O(1) to start.
+    fn drawn(&self) -> impl Iterator<Item = &GraveRow> {
+        let full = self.shown - usize::from(self.last_low && self.shown > 0);
+        let last = self.plan.low.get(full..self.shown).unwrap_or_default();
+        self.plan.rows.iter().take(full).chain(last)
+    }
 }
 
 /// One plot's yard props (round P13x, `plot/yard_props.rs`; a shop's, `plot/lot_props.rs`) and
@@ -325,8 +339,9 @@ impl LotFences {
         let mut shown = was.as_ref().map_or(0, |w| w.shown);
         if let Some(mut plot) = plot {
             if let Some(was) = was.as_ref().filter(|w| w.generation == key.1) {
-                plot.shown = was.shown;
+                (plot.shown, plot.last_low) = (was.shown, was.last_low);
             }
+            plot.last_low &= plot.shown <= plot.plan.low.len();
             plot.shown = plot.shown.min(plot.plan.rows.len());
             shown = shown.max(plot.shown);
             for (bed, corners) in plot.beds.iter().enumerate() {
@@ -344,14 +359,20 @@ impl LotFences {
     /// ([`shown_rows`](crate::assets::asset::shown_rows)), clipped to its plan; whether that
     /// changed anything: the building's rows are marked only then. O(1).
     pub(crate) fn set_graves_shown(&mut self, key: YardKey, shown: usize) -> bool {
+        self.set_stacks_shown(key, shown, false)
+    }
+
+    /// [`Self::set_graves_shown`] for a log landing's stacks (`ECON-82`), the last one shown low
+    /// when `last_low`. O(1).
+    pub(crate) fn set_stacks_shown(&mut self, key: YardKey, shown: usize, last_low: bool) -> bool {
         let Some(plot) = (self.graves.get_mut(&key.0)).filter(|g| g.generation == key.1) else {
             return false;
         };
         let shown = shown.min(plot.plan.rows.len());
-        if shown == plot.shown {
+        if (shown, last_low) == (plot.shown, plot.last_low) {
             return false;
         }
-        plot.shown = shown;
+        (plot.shown, plot.last_low) = (shown, last_low);
         self.rows.mark(key.0);
         true
     }
@@ -535,8 +556,19 @@ pub(crate) fn yard_rows(
 /// row.
 pub(crate) fn grave_rows(
     plan: &GravePlan,
-    [origin, basis_x, basis_z]: [[f32; 2]; 3],
+    pose: [[f32; 2]; 3],
     shown: usize,
+    height: impl FnMut([f32; 2]) -> f32,
+    rows: &mut Vec<f32>,
+) {
+    place_rows(plan, plan.rows.iter().take(shown), pose, height, rows);
+}
+
+// `placed`, rows of `plan`, as [`grave_rows`] writes them.
+fn place_rows<'a>(
+    plan: &GravePlan,
+    placed: impl Iterator<Item = &'a GraveRow>,
+    [origin, basis_x, basis_z]: [[f32; 2]; 3],
     mut height: impl FnMut([f32; 2]) -> f32,
     rows: &mut Vec<f32>,
 ) {
@@ -546,7 +578,7 @@ pub(crate) fn grave_rows(
             basis_x[1] * x + basis_z[1] * z + 0.0,
         ]
     };
-    for row in plan.rows.iter().take(shown) {
+    for row in placed {
         let Some((code, width)) = plan.props[usize::from(row.prop)] else {
             continue;
         };
@@ -590,7 +622,7 @@ pub fn grave_row_build(
     let count = rows.len();
     let mut out = Vec::with_capacity(count * FENCE_STRIDE);
     let pose = [[100.0, 50.0], [0.6, 0.8], [-0.8, 0.6]];
-    grave_rows(&GravePlan { rows, props }, pose, count, |[x, _]| x * 0.05, &mut out);
+    grave_rows(&GravePlan { rows, props, ..Default::default() }, pose, count, |[x, _]| x * 0.05, &mut out);
     out
 }
 
@@ -641,7 +673,7 @@ impl SimCore {
                             yard_rows(yard, &mut height, &mut rows);
                         }
                         if let Some(g) = grave {
-                            grave_rows(&g.plan, g.pose, g.shown, &mut height, &mut rows);
+                            place_rows(&g.plan, g.drawn(), g.pose, &mut height, &mut rows);
                         }
                     });
                     (key, Some(chunk), rows)
@@ -733,7 +765,8 @@ mod tests {
             prop,
             variant: prop,
         };
-        GravePlan { rows: vec![row(0.0, 0), row(6.0, 1)], props: vec![Some((4, 6.0)), Some((7, 6.0))] }
+        let props = vec![Some((4, 6.0)), Some((7, 6.0))];
+        GravePlan { rows: vec![row(0.0, 0), row(6.0, 1)], props, ..Default::default() }
     }
 
     /// `PARCEL-98`: a grave row stands at its pivot turned with its building, upright on level

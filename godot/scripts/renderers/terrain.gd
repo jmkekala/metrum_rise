@@ -10,6 +10,7 @@
 ##   get_pollution_image_data(), get_noise_image_data(), get_current_day(),
 ##   get_desirability_image_data(), get_coal_pit_overlay_revision(),
 ##   get_agriculture_field_overlay_revision(), get_peat_field_overlay_strip_table(),
+##   get_felled_ground_revision(),
 ##   and the masks' own of terrain_work_area_mask.gd
 extends Node3D
 
@@ -182,6 +183,9 @@ var grain_field_mask := WorkAreaMask.new(&"get_agriculture_field_overlay", Image
 	&"field_overlay_texture", &"field_overlay_world_bounds")
 var peat_field_mask := WorkAreaMask.new(&"get_peat_field_overlay", Image.FORMAT_RG8,
 	&"peat_field_texture", &"peat_field_world_bounds")
+# The ground of the forest areas' bare compartments (`ECON-82`, terrain_felled.gdshaderinc).
+var felled_ground_mask := WorkAreaMask.new(&"get_felled_ground", Image.FORMAT_RG8,
+	&"felled_ground_texture", &"felled_ground_world_bounds")
 # The peat fields' strip frames, a row a slot of their mask; null until a field is drawn.
 var peat_strip_table: ImageTexture
 var empty_water_texture: ImageTexture
@@ -376,7 +380,8 @@ func rebuild_from_simulation_state() -> void:
 		graded_tiles = null
 	_prewarm_regular_terrain_mesh_variants()
 	_ensure_overlay_texture()
-	for mask: WorkAreaMask in [coal_pit_mask, grain_field_mask, peat_field_mask]:
+	for mask: WorkAreaMask in [coal_pit_mask, grain_field_mask, peat_field_mask,
+			felled_ground_mask]:
 		mask.dirty = true
 	_refresh_work_area_masks()
 	_ensure_empty_water_texture()
@@ -2622,7 +2627,7 @@ func _update_overlay_texture() -> bool:
 	overlay_texture.update(overlay_image)
 	return true
 
-# Takes the work area masks whose sites changed and binds them everywhere; two revision reads and
+# Takes the work area masks whose sites changed and binds them everywhere; three revision reads and
 # compares a frame otherwise. Pits and peat fields share the extractors' revision.
 func _refresh_work_area_masks() -> void:
 	var extractors := int(simulation_node.get_coal_pit_overlay_revision())
@@ -2632,7 +2637,9 @@ func _refresh_work_area_masks() -> void:
 		_update_peat_strip_table()
 	var fields: bool = grain_field_mask.refresh(
 		simulation_node, int(simulation_node.get_agriculture_field_overlay_revision()))
-	if pits or peat or fields:
+	var felled: bool = felled_ground_mask.refresh(
+		simulation_node, int(simulation_node.get_felled_ground_revision()))
+	if pits or peat or fields or felled:
 		_rebind_work_areas()
 
 func _rebind_work_areas() -> void:
@@ -2651,6 +2658,7 @@ func _bind_work_areas(material: ShaderMaterial) -> void:
 	coal_pit_mask.bind(material)
 	grain_field_mask.bind(material)
 	peat_field_mask.bind(material)
+	felled_ground_mask.bind(material)
 	material.set_shader_parameter("peat_strip_table", peat_strip_table)
 
 func _update_peat_strip_table() -> void:
@@ -2662,7 +2670,8 @@ func _update_peat_strip_table() -> void:
 	else:
 		peat_strip_table.update(image)
 
-# The peat strips show another state each game day (terrain_peat.gdshaderinc).
+# The peat strips show another state each game day (terrain_peat.gdshaderinc), and the cut forest
+# ground its age (terrain_felled_mask.gdshaderinc).
 func _refresh_peat_day(current_day: int) -> void:
 	if current_day == cached_peat_day:
 		return

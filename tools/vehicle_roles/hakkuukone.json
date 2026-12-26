@@ -1,0 +1,12 @@
+{
+  "pack_id": "vehicles",
+  "asset_id": "vehicle.utility.harvester",
+  "display_name": "Harvester",
+  "vehicle_class": "utility",
+  "vehicle_family": "truck",
+  "seats": 1,
+  "paints": [
+    { "colour": [0.437, 0.556, 0.349], "weight": 2.0 },
+    { "colour": [0.78, 0.6, 0.16], "weight": 1.0 }
+  ]
+}

@@ -1284,6 +1284,18 @@ class StillsTests(StillsBase):
             with self.assertRaises(game.Failure, msg=bad):
                 game_stills().load_job(self.job(views=[bad]))
 
+    def test_a_view_holds_a_drawn_area(self):
+        # ECON-82 F5: a named view's `area` reaches the capture; a malformed one is refused.
+        area = {"building": 2, "polygon": [[0, 0], [9, 0], [9, 9.5]]}
+        view = {"name": "d", "eye": [0, 80, 60], "target": [0, 0, 0], "area": area}
+        views = game_stills().load_job(self.job(views=[view]))["scenes"][0]["views"]
+        self.assertEqual(views[0]["area"], area)
+        for bad in (dict(view, area=[0, 0]), dict(view, area=dict(area, polygon=[[0, 0], [9, 0]])),
+                    dict(view, area=dict(area, building="2")), dict(view, roundabout=[0, 0]),
+                    {"name": "d", "preset": "street", "area": area}):
+            with self.assertRaises(game.Failure, msg=bad):
+                game_stills().load_job(self.job(views=[bad]))
+
     def test_a_view_plays_the_save_on(self):
         # ROAD-149: a named view's `play` seconds reach the capture; a malformed one is refused.
         view = {"name": "d", "eye": [0, 80, 60], "target": [0, 0, 0], "play": 2.5}
@@ -1305,6 +1317,20 @@ class StillsTests(StillsBase):
                     dict(view, window={}), dict(view, window={"building": [0, 0], "economy": "Budget"}),
                     dict(view, window={"economy": "Budget"}, ui=True),
                     {"name": "d", "preset": "street", "window": {"economy": "Budget"}}):
+            with self.assertRaises(game.Failure, msg=bad):
+                game_stills().load_job(self.job(views=[bad]))
+
+    def test_a_view_stands_vehicles(self):
+        # `ECON-82` round F4a: models no trip draws, stood for a shot; a malformed one is refused.
+        view = {"name": "d", "eye": [0, 80, 60], "target": [0, 0, 0]}
+        stood = {"asset": "vehicles:vehicle.utility.forwarder", "at": [3, 4.5]}
+        good = [dict(view, vehicles=[stood, dict(stood, turn=90, empty=True, paint=2)])]
+        views = game_stills().load_job(self.job(views=good))["scenes"][0]["views"]
+        self.assertEqual(views[0]["vehicles"], good[0]["vehicles"])
+        for bad in (dict(view, vehicles=[]), dict(view, vehicles=[dict(stood, at=3)]),
+                    dict(view, vehicles=[dict(stood, asset="forwarder")]),
+                    dict(view, vehicles=[dict(stood, load=False)]), dict(view, vehicles=[dict(stood, paint=64)]),
+                    {"name": "d", "preset": "street", "vehicles": [stood]}):
             with self.assertRaises(game.Failure, msg=bad):
                 game_stills().load_job(self.job(views=[bad]))
 

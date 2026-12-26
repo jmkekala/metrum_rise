@@ -98,6 +98,12 @@ pub(super) fn move_site(asset: &mut Asset, dx: f64, dz: f64) -> Op {
             (bed["min"], bed["max"]) = (json!(min), json!(max));
         }
     }
+    for (key, moved) in [("pile_bed", moved.pile), ("pull_over", moved.pull_over)] {
+        if let Some([min, max]) = moved {
+            let bed = &mut params[key];
+            (bed["min"], bed["max"]) = (json!(min), json!(max));
+        }
+    }
     Ok(format!("moved the whole site by {dx} m, {dz} m"))
 }
 
@@ -143,6 +149,36 @@ pub(super) fn set_yard_hedge(asset: &mut Asset, kind: &str, edges: &[String]) ->
     } else {
         format!("set the yard hedge to {kind}")
     })
+}
+
+/// The bed a log landing's stock stands on (`[building.pile_bed]`, `ECON-82`): the rectangle and
+/// the full and the low stack's props, or none.
+pub(super) fn set_pile_bed(asset: &mut Asset, bed: Option<([f64; 4], [&str; 2])>) -> Op {
+    let params = asset.params_mut();
+    let Some(([x0, z0, x1, z1], [stack, low])) = bed else {
+        if let Some(object) = params.as_object_mut() {
+            object.remove("pile_bed");
+        }
+        return Ok("removed the pile bed".into());
+    };
+    let (min, max) = ([x0.min(x1), z0.min(z1)], [x0.max(x1), z0.max(z1)]);
+    params["pile_bed"] = json!({"min": min, "max": max, "stack": stack, "low": low});
+    Ok(format!("set the pile bed to {min:?} .. {max:?}"))
+}
+
+/// The strip a truck called to a log landing stands on (`[building.pull_over]`, `ECON-82`), or
+/// none.
+pub(super) fn set_pull_over(asset: &mut Asset, strip: Option<[f64; 4]>) -> Op {
+    let params = asset.params_mut();
+    let Some([x0, z0, x1, z1]) = strip else {
+        if let Some(object) = params.as_object_mut() {
+            object.remove("pull_over");
+        }
+        return Ok("removed the pull-over".into());
+    };
+    let (min, max) = ([x0.min(x1), z0.min(z1)], [x0.max(x1), z0.max(z1)]);
+    params["pull_over"] = json!({"min": min, "max": max});
+    Ok(format!("set the pull-over to {min:?} .. {max:?}"))
 }
 
 /// The inspector's upgrade family field (`asset_set`, `DEM-02`): the levels of one family

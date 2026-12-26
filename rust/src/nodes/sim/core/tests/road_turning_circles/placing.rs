@@ -21,7 +21,9 @@ use crate::simulation::network::pockets::PocketRequest;
 use crate::simulation::network::road_types::RoadAttributes;
 use crate::simulation::network::roadbed::{EdgeEnd, sole_edge};
 use crate::simulation::network::roundabouts::{RoundaboutRequest, RoundaboutSite};
-use crate::simulation::network::turning_circles::{outer_radius_m, validate_turning_circle};
+use crate::simulation::network::turning_circles::{
+    circle_lines, outer_radius_m, validate_turning_circle,
+};
 use crate::simulation::parcels::frontage::LineValue;
 use crate::simulation::parcels::geom::twice_area;
 use crate::simulation::parcels::land_use::LandUse;
@@ -70,6 +72,8 @@ fn place(core: &mut SimCore, node: u32, diameter_m: f32) -> String {
             assert_eq!((live.cost, &live.rim, &live.walk), (hover.cost, &hover.rim, &hover.walk));
             assert_eq!(live.take.buildings.len(), hover.take.buildings.len());
             assert_eq!(live.rim.first(), live.rim.last(), "a closed outline");
+            let built = circle_lines(&core.region_graph, node);
+            assert_eq!([live.rim, live.walk], built, "the preview's outline is the built one's");
             assert_eq!(core.undo_stack.len(), undo_records + 1, "one undo record");
             assert!(live.cost > 0.0);
             let charged = f64::from_bits(before.3) - core.treasury.balance;
@@ -214,6 +218,47 @@ fn a_site_at_a_road_end_takes_a_circle() {
     assert_eq!(place(&mut core, end, 20.0), "turning_circle_exists");
     let outside = site(&core, centre.x + 40.0, 0.0).site;
     assert!(matches!(outside, RoundaboutSite::Ground { .. }), "{outside:?}");
+}
+
+// Round CW: the wide mouth of 30 m and more takes 9 m more road than a 29 m circle's. Where only the
+// smaller one has room, by its road's length or for what stands beyond the end, the range ends at
+// 29 m, a gravel road starts there, and 30 m is refused for the room; a metre more road, or the
+// other road farther off, gives the whole range again.
+#[test]
+fn a_site_without_room_for_the_wide_mouth_ends_below_30_m() {
+    let paved = attributes_of("builtin:road_2l");
+    let avenue = [(-150.0, 0.0), (150.0, 0.0)];
+    // The side road's length, what crosses beyond its end, and whether 30 m fits.
+    for (length_m, across_z, wide) in [
+        (22.0, None, false),
+        (29.9, None, false),
+        (30.2, None, true),
+        (100.0, Some(146.0), false),
+        (100.0, Some(156.0), true),
+    ] {
+        for (kind, start_m) in [(paved, 18.0), (gravel(), 30.0)] {
+            let what = format!("{length_m} m, {across_z:?}, starting at {start_m}");
+            let mut core = test_core();
+            plain(&mut core, &avenue, paved);
+            plain(&mut core, &[(0.0, 0.0), (0.0, length_m)], kind);
+            if let Some(z) = across_z {
+                plain(&mut core, &[(-80.0, z), (80.0, z)], paved);
+            }
+            let node = node_at(&core, (0.0, length_m));
+            // One range wherever the pointer stands on the end, whatever size is shown.
+            for x in [-2.0, 0.0, 2.0] {
+                let view = core.roundabout_site_at(Vector3::new(x, 0.0, length_m), 1);
+                let max_m = if wide { 36.0 } else { 29.0 };
+                let sizes = (view.min_diameter_m, view.default_diameter_m, view.max_diameter_m);
+                assert_eq!(sizes, (18.0, f32::min(start_m, max_m), max_m), "{what}");
+            }
+            let verdict = if wide { "" } else { "turning_circle_no_room" };
+            assert_eq!(place(&mut core, node, 30.0), verdict, "{what}");
+            if !wide {
+                assert_eq!(place(&mut core, node, 29.0), "", "{what}");
+            }
+        }
+    }
 }
 
 #[test]
@@ -431,8 +476,9 @@ const LIFE: [(&str, f32, Fate, Edit); 28] = [
     ("a stroke onto the stem inside the mouth", 30.0, Fate::Cleared, |core, node, _| {
         stroke(core, node, &[(-80.0, -10.0), (0.0, -10.0)], 1)
     }),
+    // Past the 9 m within which the road's end grows on to a stroke and the circle goes.
     ("a stroke through the disc", 30.0, Fate::Refused, |core, node, _| {
-        stroke(core, node, &[(-80.0, 9.0), (80.0, 9.0)], 1)
+        stroke(core, node, &[(-80.0, 9.5), (80.0, 9.5)], 1)
     }),
     ("a stroke through the disc's middle", 18.0, Fate::Cleared, |core, node, _| {
         stroke(core, node, &[(-80.0, 0.0), (80.0, 0.0)], 1)

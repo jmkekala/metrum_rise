@@ -244,7 +244,7 @@ fn grain_field_minimum_rejects_preview_commit_and_shrink_without_spending() {
         .validate_field_polygon_internal(farm, &undersized)
         .unwrap_err();
     assert!(error.contains("4.0 ha"), "{error}");
-    assert!(core.industry_area_quote_internal(farm, 39_900.0).is_err());
+    assert!(core.industry_area_quote_internal(farm, 39_900.0, 39_900.0).is_err());
     assert!(
         core.commit_field_polygon_internal(farm, undersized.clone())
             .is_err()
@@ -262,7 +262,7 @@ fn grain_field_minimum_rejects_preview_commit_and_shrink_without_spending() {
         40_000.0
     );
     assert_eq!(
-        core.industry_area_quote_internal(farm, 40_000.0).unwrap().0,
+        core.industry_area_quote_internal(farm, 40_000.0, 40_000.0).unwrap().0,
         80_000.0
     );
     core.commit_field_polygon_internal(farm, minimum.clone())

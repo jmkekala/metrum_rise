@@ -9,8 +9,8 @@ use super::runtime::{
     RuntimeServiceNeed, SchoolProfile, VisitedService,
 };
 use super::schema::{
-    AuthoredProfileKind, EconomyProfile, EconomyResource, PROFILE_KIND_DEMAND_SINK, ResourceCarrier, ResourcePort,
-    SchoolGives,
+    AuthoredProfileKind, EconomyProfile, EconomyResource, FieldStand, PROFILE_KIND_DEMAND_SINK,
+    ResourceCarrier, ResourcePort, SchoolGives,
 };
 use super::validation::validate_range;
 use std::collections::{BTreeMap, BTreeSet};
@@ -169,6 +169,21 @@ pub(super) fn compile_runtime_catalog(
     }
 
     validate_required_runtime_catalog(&catalog)?;
+    for (idx, field) in catalog.profiles.iter().enumerate() {
+        // An area's resource tells whether it is forest (`harvested_from_forest`).
+        if field.kind == EconomyProfileRuntimeKind::FieldProducer
+            && !field.harvests_forest
+            && let Some(resource) = authored_profiles[idx]
+                .outputs
+                .iter()
+                .find(|port| catalog.harvested_from_forest(&port.resource))
+        {
+            return Err(format!(
+                "profile '{}' grows '{}', which another profile harvests from standing forest",
+                field.id, resource.resource
+            ));
+        }
+    }
     (catalog.funding_phases, catalog.funding_phase_count) =
         super::supply_order::compile_phases(&catalog);
     for profile in &catalog.profiles {
@@ -513,6 +528,12 @@ fn compile_runtime_profile(
             profile.id
         ));
     }
+    if profile.stand.is_some() && kind != EconomyProfileRuntimeKind::FieldProducer {
+        return Err(format!(
+            "profile '{}'.stand requires a field producer",
+            profile.id
+        ));
+    }
     let home_level_min = u8::try_from(profile.home_level_min)
         .ok()
         .filter(|level| (1..=HOME_LEVELS).contains(&usize::from(*level)))
@@ -658,6 +679,7 @@ fn compile_runtime_profile(
         workers_per_hectare,
         area_worker_capacity_max: profile.area_worker_capacity_max,
         minimum_field_area_m2: profile.minimum_field_area_m2,
+        harvests_forest: profile.stand == Some(FieldStand::Forest),
         area_build_cost_per_hectare: profile.area_build_cost_per_hectare,
         area_utility_units_per_hectare: profile.area_utility_units_per_hectare,
         electricity: profile.electricity,

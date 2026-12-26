@@ -12,13 +12,15 @@ use crate::config;
 use crate::debug_log;
 use crate::nodes::sim::core::{
     CoreLand, RoadEditPlan, RoadEditSite, RoadLandTake, RoadRejection,
-    SERVICE_BUILD_COST_PER_LOT_CELL, SimCore, TriedGraphEdit, compile_closure, edge_grade,
-    steepened_profile,
+    SERVICE_BUILD_COST_PER_LOT_CELL, SimCore, TriedGraphEdit, WorkAreaPlants, compile_closure,
+    edge_grade, steepened_profile,
 };
 use crate::nodes::sim::benchmark::road_edit::RoadEditMetrics;
 use crate::nodes::sim::road_tool::validate_road_candidate_against_water;
 use crate::nodes::simulation_node::vegetation_api::{self, CANOPY_CLEAR_RADIUS_M};
-use crate::simulation::agriculture::PolygonFootprint;
+use crate::simulation::agriculture::{
+    FieldArea, FieldGround, ForestGround, PolygonFootprint, Spur, is_forest,
+};
 use crate::simulation::buildings::allocator::{
     ExplicitPlacementKind, ExplicitServicePlacementPreview, ExplicitServicePlacementRejection,
 };
@@ -37,6 +39,7 @@ use crate::simulation::network::roadbed::{
 use crate::simulation::network::roundabouts::ring_near_stroke;
 use crate::simulation::terrain::TerrainSystem;
 use crate::simulation::vegetation::edits::pack_patch_key;
+use crate::simulation::work_area::WorkAreaKind;
 use crate::traffic_log;
 use godot::prelude::*;
 use std::collections::HashSet;
@@ -53,24 +56,32 @@ fn explicit_lot_take(
     land: &CoreLand,
     lot: &[Vector2; 4],
 ) -> Result<RoadLandTake, ExplicitServicePlacementRejection> {
-    let take = RoadLandTake::of_footprint(land, &PolygonFootprint::new(lot), None);
+    let lot = PolygonFootprint::new(lot);
+    let take = RoadLandTake::of_footprint(land, &lot, None);
     match take.plotted {
         Some(overlap) => Err(overlap.placement_rejection()),
+        None if land.forests().overlaps(&lot, None) => {
+            Err(ExplicitServicePlacementRejection::ForestAreaOverlap)
+        }
         None => Ok(take),
     }
 }
 
-// The land under a field (`field`) or an extraction area of `owner` (`ZONE-11`): its take, the
-// owner's own polygon and lot excepted, or the refusal of the plotted land it holds.
+// The land under a work area `kind` of `owner` (`ZONE-11`): its take, the owner's own polygon and
+// lot excepted, or the refusal of the plotted land it holds.
 fn work_area_take(
     land: &CoreLand,
     footprint: &PolygonFootprint<'static>,
     owner: usize,
-    field: bool,
+    kind: WorkAreaKind,
 ) -> Result<RoadLandTake, String> {
     let take = RoadLandTake::of_footprint(land, footprint, Some(owner));
     match take.plotted {
-        Some(overlap) => Err(overlap.work_area_refusal(field)),
+        Some(overlap) => Err(overlap.work_area_refusal(kind)),
+        None if land.forests().overlaps(footprint, Some(owner)) => {
+            let another = if kind == WorkAreaKind::Forest { "another" } else { "a" };
+            Err(format!("{} overlaps {another} forest area", kind.label()))
+        }
         None => Ok(take),
     }
 }
@@ -90,11 +101,26 @@ pub(crate) struct ExplicitPlacementHover {
 
 /// A field's or extraction area's hover (`ZONE-11`): its area and the zoned land it would take,
 /// as its commit takes it.
+#[derive(Debug)]
 pub(crate) struct WorkAreaPreview {
     /// The polygon's area in square metres.
     pub(crate) area_m2: f32,
+    /// The part of it that yields: less than the area only for a forest area (`ECON-82`).
+    pub(crate) productive_m2: f32,
     /// The built parcels and buildings the polygon takes.
     pub(crate) take: RoadLandTake,
+}
+
+/// The metres a stroke along `points` is charged for. O(points).
+pub(super) fn charged_length_m(points: &[Vector3]) -> f64 {
+    (points.windows(2))
+        .map(|w| {
+            let dx = (w[1].x - w[0].x) as f64;
+            let dy = (w[1].y - w[0].y) as f64;
+            let dz = (w[1].z - w[0].z) as f64;
+            (dx * dx + dy * dy + dz * dz).sqrt()
+        })
+        .sum()
 }
 
 /// Axis-aligned world bounds of one player polygon, or `None` for fewer than three points.
@@ -376,7 +402,7 @@ impl SimCore {
         let mut households_among = Vec::new();
         let mut scanned = None;
         let mut site_bounds = Vec::with_capacity(buildings.len());
-        let mut area_bounds = Vec::new();
+        let mut area_plants = Vec::new();
         for (position, &building_idx) in buildings.iter().enumerate() {
             let stores = (self.agents.agents.len(), self.households.households.len());
             if scanned != Some(stores) {
@@ -405,7 +431,7 @@ impl SimCore {
                 scanned = Some(stores);
             }
             site_bounds.extend(self.allocator.site_dirty_bounds(building_idx));
-            area_bounds.extend(self.work_area_bounds(building_idx));
+            area_plants.extend(self.work_area_plants(building_idx));
             let removed = self.allocator.remove_building_for_road(
                 building_idx,
                 &mut self.agents,
@@ -420,8 +446,8 @@ impl SimCore {
         }
         let sites_start = Instant::now();
         self.publish_pending_building_site_changes();
-        for bounds in area_bounds {
-            self.invalidate_vegetation_over(bounds);
+        for plants in area_plants {
+            self.restale_work_area(Some(plants), None);
         }
         for bounds in site_bounds {
             self.mark_building_site_terrain_dirty_bounds(bounds);
@@ -1151,14 +1177,14 @@ impl SimCore {
         let dirty_bounds = self.allocator.site_dirty_bounds(building_idx);
         // Read while the building still owns its field or extraction area: removing it gives the
         // ground back, and the plants the area was hiding have to return with it.
-        let area_bounds = self.work_area_bounds(building_idx);
+        let area_plants = self.work_area_plants(building_idx);
         self.allocator
             .accumulate_pending_site_dirty_bounds(dirty_bounds);
         if record_undo && !self.push_building_removal_undo(building_idx) {
             return false;
         }
         let _ = self.allocator.take_pending_site_dirty_bounds();
-        let Some(refund) = self.remove_captured_building(building_idx, dirty_bounds, area_bounds)
+        let Some(refund) = self.remove_captured_building(building_idx, dirty_bounds, area_plants)
         else {
             if record_undo {
                 self.undo_stack.pop_back();
@@ -1204,13 +1230,13 @@ impl SimCore {
         building_idx: usize,
     ) -> Option<crate::nodes::sim::core::BuildingRemovalUndo> {
         let dirty_bounds = self.allocator.site_dirty_bounds(building_idx);
-        let area_bounds = self.work_area_bounds(building_idx);
+        let area_plants = self.work_area_plants(building_idx);
         self.allocator
             .accumulate_pending_site_dirty_bounds(dirty_bounds);
         let mut journal = self.capture_building_removal_undo(building_idx)?;
         let _ = self.allocator.take_pending_site_dirty_bounds();
         let refund =
-            self.remove_captured_building_in_place(building_idx, dirty_bounds, area_bounds)?;
+            self.remove_captured_building_in_place(building_idx, dirty_bounds, area_plants)?;
         // Its built parcel is released now, on the blocks of the roads before the edit's store
         // follows it: the undo takes those blocks' counts back, whatever blocks the edit leaves
         // there.
@@ -1231,10 +1257,10 @@ impl SimCore {
         &mut self,
         building_idx: usize,
         dirty_bounds: Option<(f32, f32, f32, f32)>,
-        area_bounds: Option<(Vector2, Vector2)>,
+        area_plants: Option<WorkAreaPlants>,
     ) -> Option<f64> {
         let refund =
-            self.remove_captured_building_in_place(building_idx, dirty_bounds, area_bounds)?;
+            self.remove_captured_building_in_place(building_idx, dirty_bounds, area_plants)?;
         // A removal changes no road and no other building's rectangle (`PARCEL-65`, C3): the
         // cache only when it was not current (a removal keeps a current one).
         self.repair_entrances_after_edit(&HashSet::new(), &[]);
@@ -1247,7 +1273,7 @@ impl SimCore {
         &mut self,
         building_idx: usize,
         dirty_bounds: Option<(f32, f32, f32, f32)>,
-        area_bounds: Option<(Vector2, Vector2)>,
+        area_plants: Option<WorkAreaPlants>,
     ) -> Option<f64> {
         self.agents.evacuate_building_for_removal(
             building_idx,
@@ -1270,9 +1296,7 @@ impl SimCore {
             return None;
         }
         self.publish_pending_building_site_changes();
-        if let Some(bounds) = area_bounds {
-            self.invalidate_vegetation_over(bounds);
-        }
+        self.restale_work_area(area_plants, None);
         if let Some(bounds) = dirty_bounds {
             self.mark_building_site_terrain_dirty_bounds(bounds);
         }
@@ -2091,15 +2115,7 @@ impl SimCore {
         let dt_undo_ms = t_undo.elapsed().as_micros();
 
         // Compute polyline length before fixed_points is moved into add_road.
-        let build_length_m: f64 = fixed_points
-            .windows(2)
-            .map(|w| {
-                let dx = (w[1].x - w[0].x) as f64;
-                let dy = (w[1].y - w[0].y) as f64;
-                let dz = (w[1].z - w[0].z) as f64;
-                (dx * dx + dy * dy + dz * dz).sqrt()
-            })
-            .sum();
+        let build_length_m = charged_length_m(&fixed_points);
         // The road type's cost weight on the stroke's prepared class (`ROAD-101`): exactly 1.0,
         // so 15 / m, for the 2-Lane Road at 50 km/h on the ground.
         let build_weight = road_cost::stroke_weight(
@@ -2471,7 +2487,8 @@ impl SimCore {
             &self.allocator,
             &self.transit_network.roadbed,
             |footprint| {
-                let take = work_area_take(&land, footprint, building_idx, false)?;
+                let take =
+                    work_area_take(&land, footprint, building_idx, WorkAreaKind::Extraction)?;
                 let buildings = take.buildings.clone();
                 taken = Some(take);
                 Ok(buildings)
@@ -2483,10 +2500,13 @@ impl SimCore {
             .site_for_building(building_idx)
             .map_or(0.0, |site| site.area_m2);
         // The ground the old polygon gives back and the ground the new one takes, as a field's.
-        let previous = self.work_area_bounds(building_idx);
-        let committed = polygon_world_bounds(&polygon_world);
+        let previous = self.work_area_plants(building_idx);
         let building_idx = self.take_land_for_work_area(taken.unwrap_or_default(), building_idx);
-        self.debug_assert_work_area_land_taken(&polygon_world, building_idx, false);
+        self.debug_assert_work_area_land_taken(
+            &polygon_world,
+            building_idx,
+            WorkAreaKind::Extraction,
+        );
         let summary = self
             .resource_extraction
             .commit_site(
@@ -2499,18 +2519,22 @@ impl SimCore {
             )
             .expect("an area validated before its land was taken commits");
         self.charge_industry_area_expansion(building_idx, previous_area, summary.area_m2);
-        for bounds in [previous, committed].into_iter().flatten() {
-            self.invalidate_vegetation_over(bounds);
-        }
+        let committed = self.work_area_plants(building_idx);
+        self.restale_work_area(previous, committed);
         Ok(summary)
     }
 
     // Debug builds: after a work area's take, the land under its polygon holds nothing more to
     // take or refuse (`ZONE-11`). O(the take).
-    fn debug_assert_work_area_land_taken(&self, polygon: &[Vector2], owner: usize, field: bool) {
+    fn debug_assert_work_area_land_taken(
+        &self,
+        polygon: &[Vector2],
+        owner: usize,
+        kind: WorkAreaKind,
+    ) {
         if cfg!(debug_assertions) {
             let footprint = PolygonFootprint::new(polygon);
-            let fresh = work_area_take(&CoreLand::of(self), &footprint, owner, field);
+            let fresh = work_area_take(&CoreLand::of(self), &footprint, owner, kind);
             debug_assert!(
                 fresh.is_ok_and(|take| take.is_empty()),
                 "the land under the area was taken"
@@ -2520,10 +2544,12 @@ impl SimCore {
 
     /// Quotes the extra construction charge and all-import daily utilities for a valid area.
     /// The footprint is paid separately; reshaping/shrinking an existing area gives no refund.
+    /// The whole area is paid for; the utilities follow `productive_m2`, the part that yields.
     pub(crate) fn industry_area_quote_internal(
         &self,
         building_idx: usize,
         area_m2: f32,
+        productive_m2: f32,
     ) -> Result<(f64, f32), String> {
         if !area_m2.is_finite() || area_m2 < 0.0 {
             return Err("production area must be finite and nonnegative".to_owned());
@@ -2538,7 +2564,7 @@ impl SimCore {
             .profile_by_runtime_id(building.economy_profile_runtime_id)
             .filter(|p| crate::simulation::work_area::profile_kind_uses_explicit_work_area(p.kind))
             .ok_or_else(|| "building does not use a production area".to_owned())?;
-        profile.validate_field_area(area_m2)?;
+        profile.validate_field_area(productive_m2)?;
         let previous_area = self
             .agriculture
             .site_for_building(building_idx)
@@ -2551,7 +2577,7 @@ impl SimCore {
             .unwrap_or(0.0);
         let tuning = load_runtime_economy_tuning().expect("runtime tuning loaded");
         let utilities = profile
-            .utility_demand_units_per_day(area_m2 / 10_000.0)
+            .utility_demand_units_per_day(productive_m2 / 10_000.0)
             .into_iter()
             .zip(crate::simulation::economy::households::local_utility_service_costs(catalog))
             .map(|(units, price)| units * price * tuning.owa_import_price_multiplier)
@@ -2560,6 +2586,57 @@ impl SimCore {
             profile.area_expansion_cost(previous_area, area_m2),
             utilities,
         ))
+    }
+
+    /// What a forest area of `building_idx` holds and yields with its full crew, for its inspector
+    /// and its preview (`ECON-82`); `None` for a building whose area is no forest. O(1).
+    pub(crate) fn forest_area_summary(
+        &self,
+        building_idx: usize,
+        area_m2: f32,
+        productive_m2: f32,
+    ) -> Option<String> {
+        let profile = (self.allocator.buildings.get(building_idx))
+            .and_then(|building| {
+                (self.demand.runtime_catalog())
+                    .profile_by_runtime_id(building.economy_profile_runtime_id)
+            })
+            .filter(|profile| profile.harvests_forest)?;
+        let hectares = productive_m2 / 10_000.0;
+        let kg_a_day: f32 = (profile.outputs.iter())
+            .map(|output| output.units_per_day * hectares)
+            .sum();
+        Some(format!(
+            "forest {hectares:.1} of {:.1} ha, {kg_a_day:.0} kg a day",
+            area_m2 / 10_000.0
+        ))
+    }
+
+    // What a drawn field is validated against ([`FieldGround`]).
+    // `laid` as [`ForestGround::laid`].
+    pub(super) fn field_ground<'a>(&'a self, laid: Option<&'a [Spur]>) -> FieldGround<'a> {
+        FieldGround {
+            config: &self.config,
+            roads: &self.transit_network.roadbed,
+            forest: ForestGround {
+                vegetation: &self.vegetation,
+                water: &self.watermap,
+                graph: &self.region_graph,
+                laid,
+            },
+        }
+    }
+
+    // What building `building_idx` draws: a field or a forest area by its resource, else an
+    // extraction area.
+    pub(super) fn work_area_kind(&self, building_idx: usize) -> WorkAreaKind {
+        let resource = (self.allocator.buildings.get(building_idx))
+            .and_then(|building| self.allocator.registry.field_resource(&building.asset_id));
+        match resource {
+            Some(resource) if is_forest(resource) => WorkAreaKind::Forest,
+            Some(_) => WorkAreaKind::Field,
+            None => WorkAreaKind::Extraction,
+        }
     }
 
     fn charge_industry_area_expansion(
@@ -2609,36 +2686,41 @@ impl SimCore {
         building_idx: usize,
         polygon_world: &[Vector2],
     ) -> Result<WorkAreaPreview, String> {
+        self.preview_work_area_with(building_idx, polygon_world, Some(&[]))
+    }
+
+    /// [`Self::preview_work_area_internal`] with a forest area's reach judged on `laid`
+    /// ([`ForestGround::laid`]).
+    pub(super) fn preview_work_area_with(
+        &mut self,
+        building_idx: usize,
+        polygon_world: &[Vector2],
+        laid: Option<&[Spur]>,
+    ) -> Result<WorkAreaPreview, String> {
         self.prepare_field_polygon_validation(true)?;
-        let field = self
-            .allocator
-            .buildings
-            .get(building_idx)
-            .is_some_and(|building| {
-                self.allocator
-                    .registry
-                    .field_resource(&building.asset_id)
-                    .is_some()
-            });
+        let kind = self.work_area_kind(building_idx);
         let land = CoreLand::of(self);
         let mut taken = None;
         let land_test = |footprint: &PolygonFootprint<'static>| {
-            let take = work_area_take(&land, footprint, building_idx, field)?;
+            let take = work_area_take(&land, footprint, building_idx, kind)?;
             let buildings = take.buildings.clone();
             taken = Some(take);
             Ok(buildings)
         };
-        let area_m2 = if field {
+        let FieldArea {
+            area_m2,
+            productive_m2,
+        } = if kind != WorkAreaKind::Extraction {
             self.agriculture.validate_site(
                 building_idx,
                 polygon_world,
                 &self.allocator,
-                &self.config,
-                &self.transit_network.roadbed,
+                self.field_ground(laid),
                 land_test,
             )?
         } else {
-            self.resource_extraction
+            let area_m2 = self
+                .resource_extraction
                 .validate_site(
                     building_idx,
                     polygon_world.to_vec(),
@@ -2647,10 +2729,15 @@ impl SimCore {
                     &self.transit_network.roadbed,
                     land_test,
                 )?
-                .area_m2
+                .area_m2;
+            FieldArea {
+                area_m2,
+                productive_m2: area_m2,
+            }
         };
         Ok(WorkAreaPreview {
             area_m2,
+            productive_m2,
             take: taken.unwrap_or_default(),
         })
     }
@@ -2705,16 +2792,16 @@ impl SimCore {
         // A commit's deferred lots first: this edit reads or writes them (`ROAD-68-G` part 7).
         self.adopt_book_and_seal_take();
         self.prepare_field_polygon_validation(false)?;
+        let kind = self.work_area_kind(building_idx);
         let land = CoreLand::of(self);
         let mut taken = None;
         self.agriculture.validate_site(
             building_idx,
             &polygon_world,
             &self.allocator,
-            &self.config,
-            &self.transit_network.roadbed,
+            self.field_ground(Some(&[])),
             |footprint| {
-                let take = work_area_take(&land, footprint, building_idx, true)?;
+                let take = work_area_take(&land, footprint, building_idx, kind)?;
                 let buildings = take.buildings.clone();
                 taken = Some(take);
                 Ok(buildings)
@@ -2727,37 +2814,35 @@ impl SimCore {
             .map_or(0.0, |site| site.area_m2);
         // Captured before the commit: a resize has to give back the ground the old polygon
         // covered as well as take the ground the new one covers.
-        let previous = self.work_area_bounds(building_idx);
-        let committed = polygon_world_bounds(&polygon_world);
+        let previous = self.work_area_plants(building_idx);
         let building_idx = self.take_land_for_work_area(taken.unwrap_or_default(), building_idx);
-        self.debug_assert_work_area_land_taken(&polygon_world, building_idx, true);
+        self.debug_assert_work_area_land_taken(&polygon_world, building_idx, kind);
+        // `field_ground`'s fields, borrowed beside the allocator.
+        let ground = FieldGround {
+            config: &self.config,
+            roads: &self.transit_network.roadbed,
+            forest: ForestGround {
+                vegetation: &self.vegetation,
+                water: &self.watermap,
+                graph: &self.region_graph,
+                laid: Some(&[]),
+            },
+        };
         let summary = self
             .agriculture
             .commit_site(
                 building_idx,
                 polygon_world,
                 &mut self.allocator,
-                &self.config,
-                &self.transit_network.roadbed,
+                ground,
+                self.time.day_index,
                 |_| Ok(Vec::new()),
             )
             .expect("a field validated before its land was taken commits");
         self.charge_industry_area_expansion(building_idx, previous_area, summary.area_m2);
-        for bounds in [previous, committed].into_iter().flatten() {
-            self.invalidate_vegetation_over(bounds);
-        }
+        let committed = self.work_area_plants(building_idx);
+        self.restale_work_area(previous, committed);
         Ok(summary)
-    }
-
-    /// The world bounds of the field or extraction area building `building_idx` owns, for
-    /// [`Self::invalidate_vegetation_over`]. `O(log S + V)` for `S` sites and `V` vertices.
-    pub(crate) fn work_area_bounds(&self, building_idx: usize) -> Option<(Vector2, Vector2)> {
-        let field = self.agriculture.site_for_building(building_idx);
-        let polygon = field.map(|site| &site.polygon_world).or_else(|| {
-            let area = self.resource_extraction.site_for_building(building_idx);
-            area.map(|site| &site.polygon_world)
-        })?;
-        polygon_world_bounds(polygon)
     }
 
     /// Restales every vegetation patch a world-space box touches, so plants a field or an

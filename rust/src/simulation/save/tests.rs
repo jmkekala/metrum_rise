@@ -131,6 +131,8 @@ fn register_test_asset(
                 private_business: false,
                 yard_set: None,
                 grave_beds: Vec::new(),
+                pile_bed: None,
+                pull_over: None,
                 corner_side: None,
             }),
             prop: None,
@@ -625,6 +627,8 @@ fn sqlite_round_trip_preserves_authoritative_state() {
             Vector2::new(-8.0, 4.0),
         ],
         area_m2: 128.0,
+        productive_m2: 96.0,
+        opened_day: 7,
     }]);
     let mut households = HouseholdSystem::new();
     households.households.push(Household {
@@ -1641,6 +1645,7 @@ fn sqlite_round_trip_preserves_authoritative_state() {
     assert_eq!(loaded_field.resource_id, "grain");
     assert_eq!(loaded_field.polygon_world.len(), 4);
     assert!((loaded_field.area_m2 - 128.0).abs() < 0.001);
+    assert_eq!((loaded_field.productive_m2, loaded_field.opened_day), (96.0, 7));
     assert_eq!(loaded.households.households.len(), 1);
     assert_eq!(
         loaded.households.households[0].reserved_store_building_id,
@@ -2883,7 +2888,7 @@ fn footpath_widths_round_trip_in_the_current_format() {
     conn.execute_batch(SCHEMA).unwrap();
     let maps = build_snapshot_maps(&graph, &BuildingAllocator::new()).unwrap();
     let tx = conn.transaction().unwrap();
-    assert_eq!(SAVE_VERSION, 149);
+    assert_eq!(SAVE_VERSION, 150);
     tx.execute(
         "INSERT INTO save_meta VALUES (?1, 0, 'test')",
         [SAVE_VERSION],

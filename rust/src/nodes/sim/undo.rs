@@ -1336,25 +1336,24 @@ impl SimCore {
 
         // Parcel and field authoring need not add history entries or change building IDs.
         // Recheck current land owners before restoring either the lot or its larger field.
-        if let Some((_, site)) = undo.sites.iter().find(|(idx, _)| *idx == undo.building_idx) {
-            let footprint = PolygonFootprint::new(&site.lot_footprint_world);
-            if self.allocator.field_clearance.overlaps(&footprint, None)
-                || self.allocator.extraction_clearance.overlaps(&footprint, None)
-            {
-                return false;
-            }
+        let under_a_work_area = |footprint: &PolygonFootprint| {
+            let allocator = &self.allocator;
+            allocator.field_clearance.overlaps(footprint, None)
+                || allocator.forest_clearance.overlaps(footprint, None)
+                || allocator.extraction_clearance.overlaps(footprint, None)
+        };
+        if let Some((_, site)) = undo.sites.iter().find(|(idx, _)| *idx == undo.building_idx)
+            && under_a_work_area(&PolygonFootprint::new(&site.lot_footprint_world))
+        {
+            return false;
         }
         if let Some(field) = undo
             .field_sites
             .iter()
             .find(|field| field.building_idx == undo.building_idx)
+            && under_a_work_area(&PolygonFootprint::new(&field.polygon_world))
         {
-            let footprint = PolygonFootprint::new(&field.polygon_world);
-            if self.allocator.field_clearance.overlaps(&footprint, None)
-                || self.allocator.extraction_clearance.overlaps(&footprint, None)
-            {
-                return false;
-            }
+            return false;
         }
 
         let current_agent_count = self.agents.agents.len();
@@ -1471,9 +1470,8 @@ impl SimCore {
         // Only the removed building's field or extraction area changes land coverage. The
         // swap-moved one keeps its polygon, so restoring its owner index must not invalidate
         // distant cells or plants.
-        if let Some(bounds) = self.work_area_bounds(building_idx) {
-            self.invalidate_vegetation_over(bounds);
-        }
+        let restored = self.work_area_plants(building_idx);
+        self.restale_work_area(None, restored);
 
         // Each carrier returns to its old dense slot with a new handle; the agent it displaces
         // keeps its handle at the end of the store.

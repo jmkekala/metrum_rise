@@ -449,6 +449,20 @@ fn a_load_drops_a_running_job() {
     check(&mut core, "after the dropped job ended");
 }
 
+// `PARCEL-100`: an edit published while a commit's job still runs waits for the job before it enters
+// the pool, where the rebuild adopts the book.
+#[test]
+fn a_publication_waits_for_a_running_job_outside_the_pool() {
+    let mut core = city();
+    core.parcels.hooks.job_delay = Some(Duration::from_secs(1));
+    let (x, t) = (-H - 100.0, trunk_z());
+    commit(&mut core, (x, t), (x, t + 120.0));
+    assert!(core.parcels.in_job(), "the commit's job runs");
+    core.finalize_network_render_products();
+    assert!(!core.parcels.in_job(), "the publication adopted the book");
+    check(&mut core, "the publication");
+}
+
 // W1-3 in the default suite: frames with no road edit call nothing of the book. The populated
 // city's day is the release test below.
 #[test]

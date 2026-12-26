@@ -7,7 +7,7 @@ use crate::simulation::network::types::{EdgeClass, NodeType, TransitType, Vehicl
 
 /// Current save format version. A save loads only at this format: every format change breaks
 /// older saves, with no load branch for them (`SAVE-14`).
-pub const SAVE_VERSION: i64 = 149;
+pub const SAVE_VERSION: i64 = 150;
 
 /// Sentinel for an absent reference column.
 pub const NONE_REF: i64 = -1;
@@ -410,7 +410,9 @@ CREATE TABLE agriculture_field_sites(
     site_id INTEGER PRIMARY KEY,
     building_id INTEGER NOT NULL,
     resource_id TEXT NOT NULL,
-    area_m2 REAL NOT NULL
+    area_m2 REAL NOT NULL,
+    productive_m2 REAL NOT NULL,
+    opened_day INTEGER NOT NULL
 );
 CREATE TABLE agriculture_field_site_points(
     site_id INTEGER NOT NULL,
