@@ -3,15 +3,16 @@ shader_type spatial;
 // Mudguards, basket and guards are single sheets, seen from both sides.
 render_mode cull_disabled;
 
-// The bicycles under the cyclists (docs/vehicles.md "Bicycles"), drawn from the cyclists' own rows:
+// The bicycles and e-scooters under the cyclists (docs/vehicles.md "Bicycles"), drawn from the cyclists' own rows:
 // INSTANCE_CUSTOM.x is the turn of the cranks, 0 to 1 with the right pedal up at 0, the same phase
 // that picks the rider's pose; .y the rider's look, which picks the paint.
 // The mesh (tools/bicycles.py): CUSTOM0.rgb a part's colour, CUSTOM0.a what moves it (0 nothing, 1/3
 // a wheel, 2/3 the cranks, 1 a pedal), UV2 the pivot (z, y), UV.x 1 on paint, UV.y the roughness. In
 // CUSTOM0 because Compatibility multiplies COLOR by an instance colour nobody writes (`RENDER-70`).
 
-// Wheel turns to one of the cranks: whole, so the wheels meet where the phase wraps.
-const float GEAR = 3.0;
+// Wheel turns to one of the cranks: whole, so the wheels meet where the phase wraps. An e-scooter
+// has none, but its small wheels turn by the same phase.
+uniform float gear = 3.0;
 uniform float crank_length = 0.165;
 // The walkers' draw distance fade band from the camera, metres (agents.gd sets it from Rust).
 uniform vec2 draw_fade_m = vec2(1.0e9, 2.0e9);
@@ -34,7 +35,7 @@ varying vec3 part_colour;
 
 void vertex() {
 	int moved_by = int(round(CUSTOM0.a * 3.0));
-	float angle = INSTANCE_CUSTOM.x * TAU * (moved_by == 1 ? GEAR : 1.0);
+	float angle = INSTANCE_CUSTOM.x * TAU * (moved_by == 1 ? gear : 1.0);
 	// Rolling forwards takes the top of a wheel towards +Z: in (y, z).
 	mat2 roll = mat2(vec2(cos(angle), sin(angle)), vec2(-sin(angle), cos(angle)));
 	if (moved_by == 3) {

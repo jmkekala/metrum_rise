@@ -35,9 +35,10 @@ const WALK_SHADER := preload("res://scripts/shaders/pedestrian_walk.gdshader")
 @onready var simulation_node = $"../SimulationNode"
 
 # Key: walker bucket (int), Value: MultiMeshInstance3D. A bucket is the figure (0 to 3) on foot, 4
-# more on a bicycle and 8 more on one near the camera (`ROAD-150`, Rust's `walker_bucket`).
+# more on a bicycle and 8 more on one near the camera, 12 and 16 more likewise on an e-scooter
+# (`ROAD-150`, Rust's `walker_bucket`).
 var walker_mmis: Dictionary = {}
-# Key: a cyclists' walker bucket, Value: the MultiMeshInstance3D of their bicycles, drawn from the
+# Key: a cyclists' walker bucket, Value: the MultiMeshInstance3D of their bicycles or scooters, drawn from the
 # same rows as the riders.
 var bicycle_mmis: Dictionary = {}
 # Key: car bucket (look * 4 + tier), Value: MultiMeshInstance3D
@@ -62,6 +63,8 @@ const BICYCLE_SHADER := preload("res://scripts/shaders/bicycle.gdshader")
 const BICYCLE_DIR := "res://assets/models/bicycles/"
 # Each figure's bicycle (tools/bicycles.py).
 const BICYCLES: Array[String] = ["city", "small", "small", "city"]
+# Wheel turns of the e-scooter (tools/scooter_model.py) over the metres of one turn of the cranks.
+const SCOOTER_GEAR := 7.0
 # A car's transform, then its custom data.
 const CAR_STRIDE := 16
 # A walker's transform, then its custom data (the walk phase, the look and the body's two).
@@ -119,16 +122,20 @@ func _ready():
 
 		var walk_tex := _load_vat(figure + "_vat_walk.exr")
 		var ride_tex := _load_vat(figure + "_vat_ride.exr")
+		var scooter_tex := _load_vat(figure + "_vat_scooter.exr")
 		var umbrella_tex := _load_vat(figure + "_vat_umbrella.exr")
-		if walk_tex == null or ride_tex == null or umbrella_tex == null:
+		if walk_tex == null or ride_tex == null or scooter_tex == null or umbrella_tex == null:
 			continue
-		# On foot, on a bicycle, on a bicycle near the camera.
-		for bucket in [p_type, p_type + FIGURE_COUNT, p_type + 2 * FIGURE_COUNT]:
-			var rides: bool = bucket >= FIGURE_COUNT
+		# On foot, on a bicycle, on one near the camera, on an e-scooter, on one near the camera.
+		for way in 5:
+			var bucket := p_type + way * FIGURE_COUNT
+			var rides := way > 0
+			var on_scooter := way > 2
+			var shapes := "_scooter_shapes.exr" if on_scooter else ("_ride_shapes.exr" if rides else "_shapes.exr")
 			var mat := ShaderMaterial.new()
 			mat.shader = WALK_SHADER
-			mat.set_shader_parameter("vat_texture",    ride_tex if rides else walk_tex)
-			mat.set_shader_parameter("shapes_texture", _load_source_texture(figure + ("_ride_shapes.exr" if rides else "_shapes.exr")))
+			mat.set_shader_parameter("vat_texture",    scooter_tex if on_scooter else (ride_tex if rides else walk_tex))
+			mat.set_shader_parameter("shapes_texture", _load_source_texture(figure + shapes))
 			mat.set_shader_parameter("albedo_texture", _load_source_texture(figure + "_palette.png"))
 			mat.set_shader_parameter("num_frames",     WALKER_VAT_FRAMES)
 			mat.set_shader_parameter("garment_slots",  GARMENT_SLOTS)
@@ -145,12 +152,14 @@ func _ready():
 				held.visible = false
 				umbrella_mmis[bucket] = held
 				continue
-			var detail := "near" if bucket >= 2 * FIGURE_COUNT else "far"
-			var bicycle := _load_bicycle("%s_%s" % [BICYCLES[p_type], detail])
+			var detail := "near" if way in [2, 4] else "far"
+			var bicycle := _load_bicycle("%s_%s" % ["scooter" if on_scooter else BICYCLES[p_type], detail])
 			if bicycle == null:
 				continue
 			var paint := ShaderMaterial.new()
 			paint.shader = BICYCLE_SHADER
+			if on_scooter:
+				paint.set_shader_parameter("gear", SCOOTER_GEAR)
 			paint.set_shader_parameter("draw_fade_m", Vector2(draw[0], draw[1]))
 			bicycle_mmis[bucket] = _add_walker_node(bicycle, paint)
 

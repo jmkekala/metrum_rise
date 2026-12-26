@@ -5,7 +5,8 @@
 use super::support::*;
 use super::*;
 use crate::simulation::economy::agents::cycling::{
-    OWN_KIND_MAX, foot_speed, has_cycle_half, own_kind, split_shift_m, takes_bicycle,
+    FootWay, OWN_KIND_MAX, foot_speed, foot_way, has_cycle_half, own_kind, rides_scooter,
+    split_shift_m, takes_bicycle,
 };
 use crate::simulation::economy::agents::walker_gait::walker_speed;
 use crate::simulation::network::graph::{SidewalkSides, SidewalkWidths};
@@ -31,7 +32,7 @@ fn split_road(cycling: bool) -> (TransitNetwork, RegionGraph, Vec<usize>) {
 
 fn seed_that_cycles(graph: &RegionGraph) -> u32 {
     (0..)
-        .find(|&seed| takes_bicycle(seed, AGE_ADULT, &[0, 1], graph))
+        .find(|&seed| !rides_scooter(seed) && takes_bicycle(seed, AGE_ADULT, &[0, 1], graph))
         .unwrap()
 }
 
@@ -41,13 +42,13 @@ fn residents_cycle_only_where_there_is_cycling_and_the_same_ones_every_time() {
     let (_, split, _) = split_road(true);
     let riders = |graph: &RegionGraph, age: u8| {
         (0..2_000)
-            .filter(|&seed| takes_bicycle(seed, age, &[0, 1], graph))
+            .filter(|&seed| !rides_scooter(seed) && takes_bicycle(seed, age, &[0, 1], graph))
             .count()
     };
     assert_eq!(riders(&plain, AGE_ADULT), 0, "no cycling half, no cyclists");
     let (adults, elders) = (riders(&split, AGE_ADULT), riders(&split, AGE_ELDER));
-    assert!((1_200..1_440).contains(&adults), "{adults} of 2000 adults");
-    assert!((560..760).contains(&elders), "{elders} of 2000 elders");
+    assert!((930..1_130).contains(&adults), "{adults} of 2000 adults");
+    assert!((430..600).contains(&elders), "{elders} of 2000 elders");
     let seed = seed_that_cycles(&split);
     assert!(
         takes_bicycle(seed, AGE_ADULT, &[1, 0], &split),
@@ -57,6 +58,30 @@ fn residents_cycle_only_where_there_is_cycling_and_the_same_ones_every_time() {
         !takes_bicycle(seed, AGE_ADULT, &[0], &split),
         "a trip without a road"
     );
+}
+
+#[test]
+fn some_adults_go_by_scooter_with_or_without_cycling_and_ride_past_the_walkers() {
+    for cycling in [false, true] {
+        let (network, graph, foot) = split_road(cycling);
+        let riders = |age: u8| {
+            (0..2_000)
+                .filter(|&seed| rides_scooter(seed) && takes_bicycle(seed, age, &[0, 1], &graph))
+                .count()
+        };
+        assert!((380..500).contains(&riders(AGE_ADULT)));
+        assert_eq!(riders(AGE_CHILD) + riders(AGE_ELDER), 0);
+        let way = foot_way(&network.lane_system.lanes[foot[0]], &graph);
+        assert!(way == if cycling { FootWay::Cycling } else { FootWay::Plain });
+    }
+    for seed in (0..500).filter(|&seed| rides_scooter(seed)) {
+        let kmh = |way| foot_speed(seed, true, way) * 3.6;
+        for way in [FootWay::Plain, FootWay::Cycling] {
+            assert!((19.9..22.0).contains(&kmh(way)), "{} km/h", kmh(way));
+        }
+        assert_eq!(foot_speed(seed, true, FootWay::Crossing), walker_speed(seed));
+        assert_eq!(foot_speed(seed, false, FootWay::Plain), walker_speed(seed));
+    }
 }
 
 #[test]
@@ -105,11 +130,12 @@ fn cyclists_and_walkers_keep_to_their_own_halves() {
 
 #[test]
 fn a_cyclist_rides_at_15_to_18_kmh_on_a_cycling_half_and_at_walking_pace_elsewhere() {
-    for seed in 0..500 {
-        let kmh = foot_speed(seed, true, true) * 3.6;
+    for seed in (0..500).filter(|&seed| !rides_scooter(seed)) {
+        let kmh = foot_speed(seed, true, FootWay::Cycling) * 3.6;
         assert!((15.0..=18.1).contains(&kmh), "{kmh} km/h");
-        assert_eq!(foot_speed(seed, true, false), walker_speed(seed));
-        assert_eq!(foot_speed(seed, false, true), walker_speed(seed));
+        assert_eq!(foot_speed(seed, true, FootWay::Crossing), walker_speed(seed));
+        assert_eq!(foot_speed(seed, false, FootWay::Cycling), walker_speed(seed));
+        assert_eq!(foot_speed(seed, true, FootWay::Plain), walker_speed(seed));
     }
 }
 
@@ -159,7 +185,7 @@ fn a_cyclist_rides_past_a_walker_and_keeps_its_own_speed() {
             agents.tick(&allocator, &mut network, &mut graph, 0.1, &test_clock(0, 0));
         }
         let expected = if cycling {
-            foot_speed(seed, true, true)
+            foot_speed(seed, true, FootWay::Cycling)
         } else {
             walker_speed(slow)
         };

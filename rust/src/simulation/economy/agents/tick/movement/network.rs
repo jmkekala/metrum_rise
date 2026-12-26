@@ -19,7 +19,7 @@ use crate::config::CAR_JUNCTION_SPEED_MS;
 use crate::simulation::buildings::allocator::BuildingAllocator;
 use crate::simulation::economy::agents::LaneEntry;
 use crate::simulation::economy::agents::cycling::{
-    OWN_KIND_MAX, foot_speed, has_cycle_half, own_kind,
+    FootWay, OWN_KIND_MAX, foot_speed, foot_way, own_kind,
 };
 use crate::simulation::economy::agents::walker_crowd::{Opposing, walker_lane_speed};
 use crate::simulation::network::TransitNetwork;
@@ -279,13 +279,11 @@ unsafe fn walker_network_speed(
     unsafe {
         let lane_id = *slices.lane_id.get(i);
         let lanes = &transit_network.lane_system;
-        let split = lanes
-            .lanes
-            .get(lane_id)
-            .is_some_and(|lane| has_cycle_half(lane, graph));
+        let way = (lanes.lanes.get(lane_id)).map_or(FootWay::Crossing, |lane| foot_way(lane, graph));
+        let split = way == FootWay::Cycling;
         let cycling = |agent: usize| *slices.cycling.get(agent);
         let pace_speed =
-            |agent: usize| foot_speed(*slices.schedule_seed.get(agent), cycling(agent), split);
+            |agent: usize| foot_speed(*slices.schedule_seed.get(agent), cycling(agent), way);
         let own = pace_speed(i);
         let (Some(lane), Some(bucket)) = (lanes.lanes.get(lane_id), lane_buckets.get(lane_id))
         else {

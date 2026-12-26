@@ -419,17 +419,23 @@ the conflict instead of teleporting or stopping only at the exact handoff point.
 A cyclist is a walker with a bicycle: its trip is planned, routed, charged and saved as a walk, on the
 same foot lanes ([split paths](roads.md#walking-and-cycling-paths-road-150)). Code: `agents/cycling.rs`.
 
-- **Who.** Two adults in three, half of the children and a third of the elders cycle at all, by their
-  seed. One of them takes the bicycle as it sets off on foot when the trip is 200 to 3,500 m
-  and at least a third of it runs along cycling halves. Without such paths nobody cycles. The check
+- **Who.** Of those without an e-scooter two adults in three, half of the children and a third of the
+  elders cycle at all, by their seed. One of them takes the bicycle as it sets off on foot when the trip is 200 to 3,500 m
+  and at least a third of it runs along cycling halves. Without such paths nobody rides a bicycle. The check
   reads the planned path once a departure.
 - **Speed.** 4.8 m/s (17.3 km/h) within 4.5 % on a cycling half; elsewhere, among the walkers, the
   resident's walking speed.
+- **E-scooters.** Some 22 % of the adults (`rides_scooter`, by their seed) have an e-scooter and never a bicycle.
+  They are cyclists in everything but where they ride: any trip of 200 to 3,500 m on foot will do, with
+  or without cycling halves. They ride at 5.8 m/s (21 km/h) on cycling halves and plain sidewalks,
+  past the walkers by the walkers' own rules for overtaking, and at walking pace over crossings and
+  junctions. The drawn sides use the same paces as the step.
 - **Place.** On a cycling half cyclists are drawn on it, to the right of its middle, and walkers on the
   other half. Each minds only its own kind there. The shift eases in and out over the ends of
   the lane. A cyclist counts a sidewalk without cycling as 30 m longer when it picks the side of a road.
 - **Not done.** Mode choice and the route are the walk's: a cycle path draws no trip from the car and
-  no longer way round. A cyclist standing still stays on the saddle.
+  no longer way round. A cyclist standing still stays on the saddle. Bicycles and scooters go
+  indoors with their riders: none is left parked.
 - **Save.** Bit 2 of a resident's saved `transit_mode` says it is cycling; older saves have none.
 
 ### One walking code path and the walking speed (`TRAFFIC-41`, `TRAFFIC-42`)

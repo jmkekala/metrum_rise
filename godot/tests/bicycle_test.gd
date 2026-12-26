@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-## Cyclists in the agent renderer (`ROAD-150`): a bucket for each figure on foot, on a bicycle and
-## on a near one, every bicycle drawn from its riders' own rows, within its vertex budget and in
+## Cyclists in the agent renderer (`ROAD-150`): a bucket for each figure on foot, on a bicycle, on
+## an e-scooter and on near ones, every one of these drawn from its riders' own rows, within its vertex budget and in
 ## the format its pipeline is prewarmed with.
 extends SceneTree
 
@@ -39,15 +39,15 @@ func _run() -> void:
 	root.add_child(simulation)
 	var renderer := AgentRenderer.new()
 	root.add_child(renderer)
-	_expect(renderer.walker_mmis.size() == 3 * FIGURES, "%d walker buckets" % renderer.walker_mmis.size())
-	_expect(renderer.bicycle_mmis.size() == 2 * FIGURES, "%d bicycle buckets" % renderer.bicycle_mmis.size())
+	_expect(renderer.walker_mmis.size() == 5 * FIGURES, "%d walker buckets" % renderer.walker_mmis.size())
+	_expect(renderer.bicycle_mmis.size() == 4 * FIGURES, "%d bicycle buckets" % renderer.bicycle_mmis.size())
 	var warmed: Array[int] = []
 	for pair: Array in AgentRenderer.pipeline_prewarm_surfaces():
 		warmed.append(_format(pair[0] as Mesh))
 	for bucket: int in renderer.bicycle_mmis:
 		var mesh: Mesh = renderer.bicycle_mmis[bucket].multimesh.mesh
 		var vertices := (mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX] as PackedVector3Array).size()
-		_expect(vertices > 200 and vertices < (500 if bucket < 2 * FIGURES else 3000),
+		_expect(vertices > 200 and vertices < (500 if (bucket / FIGURES) % 2 == 1 else 3000),
 			"bicycle %d has %d vertices" % [bucket, vertices])
 		_expect(_format(mesh) in warmed, "bicycle %d's format is not prewarmed" % bucket)
 		_expect(renderer.walker_mmis[bucket].multimesh.mesh == renderer.walker_mmis[bucket % FIGURES].multimesh.mesh,
