@@ -13,8 +13,8 @@ by their node pairs. [Road crossings (`ROAD-147`)](roads.md#crossing-a-road-twic
 Gravel roads: the rule, cost and save flag (save format 148), the level section without kerbs,
 the gravel look and the Roads menu's button, and an outer edge that thins into the grass but runs
 full up to a lot's paving. Landed 2026-12-26. [Gravel roads (`ROAD-148`)](roads.md#gravel-roads-road-148).
-The same grass creeps far less over the edges of walkways and sidewalks (`RENDER-106`, built, not timed).
-A building on a gravel road has a gravel yard, without kerbs or bay lines (`RENDER-107`, built, not timed).
+The same grass creeps far less over the edges of walkways and sidewalks (`RENDER-106`, landed 2026-12-26).
+A building on a gravel road has a gravel yard, without kerbs or bay lines (`RENDER-107`, landed 2026-12-26).
 
 Two faults that kept a played city from loading are repaired: lots cut beside a placed building's land could
 stand on a neighbour's lot (`PARCEL-102`, a load trims such a pair), and a load did not find the road of a lot

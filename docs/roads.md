@@ -20464,6 +20464,19 @@ meet without a change of colour. The unpaved kinds draw as Finnish light-traffic
     just outside the edge, with thinning ends. Same store, batch, marks and bound; no road mesh is
     built again. Every lot that reaches a street with its drive or walk has some now. The
     placement preview does not show them.
+  - **Landing record** (2026-12-26, with `RENDER-107`, `RENDER-108` first part, `PARK-59`,
+    `PARCEL-102`, `PARCEL-103`). Level F, unprofiled release builds, the same boot, the frozen
+    Kuopio city of 30,000 residents; the control is the landing of forestry (`ECON-82`). Every
+    measure is level with it: 32x mean 3.951 ms (control 3.923), p99.9 11.01 ms (11.47), worst
+    unpreempted frame 12.02 and 12.84 ms (12.05 and 12.22; limit 8, still missed, `PERF-48`); 1x mean
+    0.991 ms (0.993), worst unpreempted frame 7.07 and 7.27 ms (6.90 and 7.12; limit 8, met). All 56
+    recorded `SIM-02` days are the same. The rendered camera moves on the shipped Kuopio world (31
+    phases, C B B C): GPU time level or better in every phase; frame time 22 level, 3 better and 6
+    worse by their same-binary spread, the largest median a night turn at 4.9 and 7.3 ms (4.4 and
+    5.0). The second branch run was slower at night than the first, and two of its night pans each
+    held one frame of 33 to 34 ms, which neither the first run nor the control has. The full gate
+    passed with only the stale tree impostor test left out (`VEG-43`). Left out by agreement: K22's
+    acceptance and the economy contract. Not timed: a rendered city full of gravel yards.
 - Footpath span quads carry road-space UVs and COLOR = (half-width in steps of 5 cm, 255
   footpath marker, surface kind 0 for paved with the high bit where no bank lies beside it,
   128 + 127 × age).
