@@ -23406,6 +23406,9 @@ detail step 8, in blocks of 16 x 16 patches (8,192 m), three channels a block:
 | Land cover, R8, 32 m | 257 x 257 | 66,049 | 0.59 MB | 4.23 MB |
 | Sum | | 199,177 | 1,792,593 bytes | 12,747,328 bytes |
 
+Since `RENDER-130` both height channels stand on the 32 m lattice, 257 x 257 texels: 594,441 bytes a
+block, 5.35 MB on 18,432 m.
+
 The same bytes are held twice: the system-memory copy an edit rewrites and the textures. A ground
 sample is the base heightmap's sample at that lattice point, bit for bit (what a step-8 patch draws
 at that vertex); points beyond the world's last sample (the last blocks of a map that is not a whole
