@@ -12984,6 +12984,18 @@ and never by the game. Without one a road ends in its plain cap.
   acknowledgement 9.40 ms (8.72), one sample, inside the 8.2 to 9.5 ms of the landings before it;
   economy contract passed. All 56 recorded `SIM-02` days are the same. The full gate passed with only
   the stale tree impostor test left out (`VEG-43`). Not timed: a city with turning circles.
+- **Landing record of the homes** (2026-12-27). Level F, unprofiled release builds, the same boot, the
+  frozen Kuopio city of 30,000 residents, which has no turning circle; the control is the landing of the
+  grass edges and gravel yards (`RENDER-106`, `RENDER-107`). Every measure is level: 1x worst unpreempted
+  frame 6.83 ms (control 7.07, limit 8), mean 0.962 ms (0.979); 32x worst 11.82 and 11.80 ms (11.68 and
+  12.32; over the limit in both, `PERF-48`), mean 3.905 ms (3.915); K22 click to acknowledgement 8.59 ms
+  (8.74). The control's 1x day is the one timed earlier the same evening. All 56 recorded `SIM-02` days
+  are the same, and so are the 36,608 rows of the lot product. The full gate passed with only the stale
+  tree impostor test left out (`VEG-43`), on its second run: the first met the random terrain brush fault
+  (`TERRAIN-81`). Two lot bars are missed and stand for review: with an unzoned rim, houses on open land
+  beside circles of 18 to 29 m get lots up to 1,822 m² (bar 1,600, no larger than before), and with the
+  rim zoned at 32 m two lots measure 1,484 and 1,489 m² (bar 1,450). Not run: the economy contract, by
+  the agreement on shorter sessions. Not timed: a city with turning circles.
 
 #### The road builder (ROAD-101, round RB2)
 

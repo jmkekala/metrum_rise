@@ -26694,7 +26694,7 @@ the limit: to be settled before factories take props.
 
 ### 21.41 As built: a building's own lamps light the ground (`PARCEL-101`)
 
-**Status (built 2026-12-26 on a branch, for review): a lamp among the model parts of a building's
+**Status (landed 2026-12-26): a lamp among the model parts of a building's
 lot (an apartment's yard, a fuel station's) lights the ground at night with the street lamps.**
 Drawing only: nothing of the simulation reads it, nothing is saved. The key is in 21.5.
 
@@ -26737,7 +26737,11 @@ layer.
 - The library suite whole: 4,632 passed, 0 failed. `SIM-02`: the 56 day records equal to the ones of the
   branch it was cut from.
 
-**Open.** The night frame is not timed (`PARCEL-94`'s own open point). The asset editor's preview
+**Night frame** (2026-12-27, release builds, C B B C, a street of apartments, the camera at 150 m). With
+the yard lamps lit against the same street without them, the frame is level: p50 1.4 to 1.8 ms in both, no
+frame over 3 ms. The GPU pays 0.01 to 0.03 ms more in every phase (1.19 against 1.17 ms standing still).
+
+**Open.** The asset editor's preview
 still lights the lens by its window clock. A driveway mast of a factory waits for `PARCEL-94`.
 
 ---
