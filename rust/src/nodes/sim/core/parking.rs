@@ -708,8 +708,10 @@ impl SimCore {
     /// since the last snapshot: its first [`shown_rows`](crate::assets::asset::shown_rows) grave
     /// rows, and a parked hearse in each of its docks whose hearse is not out. The one place that
     /// decides either; a count or a dock that stays as it was marks no row. O(1) with none marked,
-    /// else O(log yards) and O(bays × hearses out) a cemetery marked.
+    /// else O(log yards) and O(bays × hearses out) a cemetery marked. The log landings' piles go
+    /// with them ([`Self::show_changed_piles`]).
     pub(crate) fn show_changed_yards(&mut self) {
+        self.show_changed_piles();
         while let Some(cemetery) = self.households.graveyards.take_changed() {
             let building = self.allocator.building_handles.resolve(cemetery);
             let Some(yard) = building.and_then(|index| self.households.graveyards.yard(index)) else {
@@ -730,6 +732,36 @@ impl SimCore {
                 self.parking.set_dock_parked(dock, at_home);
             }
         }
+    }
+
+    // Shows the stacks of each log landing noted since the last snapshot (`ECON-82`,
+    // `allocator/log_piles.rs`): as many as its stock of its profile's outputs fills
+    // (`shown_stacks`). O(1) with none noted and for each noted.
+    fn show_changed_piles(&mut self) {
+        while let Some(landing) = self.allocator.changed_piles.pop() {
+            let Some(index) = self.allocator.building_handles.resolve(landing) else {
+                continue;
+            };
+            let Some(key) = self.allocator.yard_key(index) else {
+                continue;
+            };
+            let Some(plot) = self.lot_fences.graves.get(&key.0) else {
+                continue;
+            };
+            let (shown, last_low) =
+                crate::assets::asset::shown_stacks(self.output_stock(index), plot.plan.low.len());
+            if !plot.plan.low.is_empty() {
+                self.lot_fences.set_stacks_shown(key, shown, last_low);
+            }
+        }
+    }
+
+    /// The building's stock of its profile's outputs, in their units. O(outputs).
+    pub(crate) fn output_stock(&self, index: usize) -> f32 {
+        crate::simulation::economy::households::building_total_output_inventory(
+            self.demand.runtime_catalog(),
+            &self.allocator.buildings[index],
+        )
     }
 
     /// Rebuilds the bay paint (`PARK-30`) of the next marked buildings (a snapshot's share, see

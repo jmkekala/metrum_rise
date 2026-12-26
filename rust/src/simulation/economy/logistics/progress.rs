@@ -64,8 +64,7 @@ impl ShipmentSystem {
                 continue;
             }
             if let ShipmentEndpoint::Building(source_idx) = shipment.source {
-                allocator.buildings[source_idx]
-                    .remove_inventory_units(shipment.resource_runtime_id, shipment.amount);
+                allocator.change_stock(source_idx, shipment.resource_runtime_id, -shipment.amount);
             }
             self.update_shipment(idx, |shipment| shipment.cargo_loaded = true);
             self.held_dispatches.push(self.shipments[idx].id);
@@ -799,8 +798,7 @@ impl ShipmentSystem {
             && let ShipmentEndpoint::Building(source_idx) = shipment.source
             && source_idx < allocator.buildings.len()
         {
-            allocator.buildings[source_idx]
-                .add_inventory_units(shipment.resource_runtime_id, shipment.amount);
+            allocator.change_stock(source_idx, shipment.resource_runtime_id, shipment.amount);
             allocator.buildings[source_idx].shipment_cooldown_until_slot = event_cooldown_until(
                 allocator,
                 source_idx,
@@ -886,8 +884,7 @@ fn return_loaded_cargo(shipment: &Shipment, allocator: &mut BuildingAllocator) {
     if let ShipmentEndpoint::Building(source_idx) = shipment.source
         && source_idx < allocator.buildings.len()
     {
-        allocator.buildings[source_idx]
-            .add_inventory_units(shipment.resource_runtime_id, shipment.amount);
+        allocator.change_stock(source_idx, shipment.resource_runtime_id, shipment.amount);
     }
 }
 

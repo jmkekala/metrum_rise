@@ -2038,8 +2038,9 @@ partly on a deposit is taken. A saved area with no reserve still loads.
 A **log landing** is a field producer whose area is standing forest: `stand = "forest"` in its
 profile (`forestry_basic`). Only a field producer may carry the word, and no field may grow a
 resource that another profile takes from a stand, so an area's resource tells which of the two it
-is and nothing more is saved. Built so far, round F1: the area and its yield. No asset binds the
-profile yet; its lot with the pile, the cut patches, the machines and laid roads are later rounds.
+is and nothing more is saved. Built so far: the area and its yield (round F1), and what a landing's
+asset states, with its pile (F2a). No asset binds the profile yet; the lot itself, the cut patches, the
+machines and laid roads are later rounds.
 
 **The area** is drawn and edited as a field is ([above](#field-placement-and-editing-econ-07)) and
 takes the zoned land under it as a field does. Beyond the field's checks:
@@ -2069,7 +2070,23 @@ a city without forestry pays the same 0.125 outside as before. Logs no mill of t
 exported by full loads.
 
 The area's preview and the landing's inspector show the forest in the drawn area and its yield
-("forest 31.0 of 100.0 ha, 12400 kg a day"), or why the area is refused.
+("forest 31.0 of 100.0 ha, 12400 kg a day"), or why the area is refused. The inspector also states the
+logs in stock, in tonnes ("Log pile: 87.5 t"); where the last load went is not kept, so it is not said.
+
+**The pile** (round F2a, 2026-12-26). The landing's stock stands on its asset's
+[pile bed](asset_editor.md#the-log-pile) as stacks, one a truck load: the stock over 40,000 kg, rounded
+up, the last one the low model while it holds under 20,000 kg, no more than the bed's cells (nine at
+most, 360 t). The stock is read to the whole kilogram, so a sum's rounding begins no stack. At 100 ha the
+landing's buffer is four stacks. A building whose profile harvests forest needs a pile bed and no
+other may have one (`landing_rule`: the export, the asset check, placement); it is no home, has no
+dock, and its trucks load at the kerb.
+
+What stands is derived and never saved. What a site makes, a truck loads and a failed trip brings
+back goes through `BuildingAllocator::change_stock` (`allocator/log_piles.rs`), which notes a landing only
+when its stock crosses a half load; the next snapshot takes the notes and rewrites that building's
+rows alone. O(1) a stock change, one asset lookup at a half load crossed, O(1) a snapshot with none
+noted and for each noted; no building is walked. A load, a placement and an asset reload plan the bed
+and note the landing.
 
 ### Business services (`ECON-41`)
 

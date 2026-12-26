@@ -368,6 +368,8 @@ impl SimulationNode {
                     core.forest_area_summary(best_idx, site.area_m2, site.productive_m2)
                 {
                     dict.set("forest_summary", GString::from(forest.as_str()));
+                    let tonnes = f64::from(core.output_stock(best_idx)) / 1000.0;
+                    dict.set("log_pile", GString::from(format!("{tonnes:.1} t").as_str()));
                 }
                 dict.set(
                     "field_polygon",

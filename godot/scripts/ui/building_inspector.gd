@@ -708,6 +708,8 @@ func _add_field_section(page: VBoxContainer, info: Dictionary) -> void:
 	# A forest area's standing forest and what it gives a day.
 	if info.has("forest_summary"):
 		_row(page, "Yield", str(info["forest_summary"]))
+	if info.has("log_pile"):
+		_row(page, "Log pile", str(info["log_pile"]))
 	var edit_button := Button.new()
 	edit_button.text = "Edit Area" if info.has("forest_summary") else "Edit Field"
 	edit_button.focus_mode = Control.FOCUS_NONE

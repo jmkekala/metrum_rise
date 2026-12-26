@@ -299,6 +299,7 @@ impl AssetManifest {
                 )));
             }
             b.validate_grave_beds(self)?;
+            b.validate_pile_bed(self)?;
             for area in &b.yard_planting {
                 validate_lot_polygon(
                     &self.asset_id,
@@ -362,6 +363,17 @@ impl AssetManifest {
                 )));
             }
             row.validate(&self.asset_id, prop.bounding_size_m)?;
+        }
+        if let Some(prop) = &self.prop
+            && let Some(stack) = &prop.log_stack
+        {
+            if prop.line.is_some() || prop.yard.is_some() || prop.grave_row.is_some() {
+                return Err(ManifestError::Validation(format!(
+                    "asset_id '{}': a log stack is no line piece, no yard prop and no grave row",
+                    self.asset_id
+                )));
+            }
+            stack.validate(&self.asset_id, prop.bounding_size_m)?;
         }
 
         Ok(())

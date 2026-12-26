@@ -8,10 +8,12 @@ use super::balance_cases::verify_accounting;
 use super::placed_business_cases::{lay_road, register_mill};
 use super::save_cases::{assert_same_bytes, save};
 use super::*;
-use crate::assets::asset::AnchorType;
+use crate::assets::asset::pile_bed::tests::register_landing;
+use crate::assets::asset::{AnchorType, shown_stacks};
 use crate::nodes::sim::core::frame::EconomyObserver;
+use crate::nodes::simulation_node::vegetation_api::publish_yards;
 use crate::simulation::buildings::allocator::BuildingAllocator;
-use crate::simulation::economy::logistics::Shipment;
+use crate::simulation::economy::logistics::{Shipment, ShipmentEndpoint};
 use crate::simulation::vegetation::{VegetationConfig, VegetationGenerator};
 
 const FARM: &str = "kuopio-test:building.agricultural.grain_farm_1";
@@ -35,7 +37,7 @@ fn register_forestry(core: &mut SimCore) {
         }
     }
     manifest.validate().expect("the landing's manifest");
-    (core.allocator.registry).register("test", manifest, String::new());
+    register_landing(&mut core.allocator.registry, "test", manifest, 9);
     assert_eq!(register_mill(core, "sawmill", "sawmill_basic"), SAWMILL);
 }
 
@@ -149,5 +151,76 @@ fn a_forestry_town_keeps_its_books_and_saves_the_same_bytes() {
     super::save_cases::run_alike(&mut town.core, &mut loaded.core, 600, "forestry");
     for path in [first, second] {
         std::fs::remove_file(path).unwrap();
+    }
+}
+
+// What a snapshot draws of the piles: every published row of the lot layer, as bits.
+fn drawn_piles(core: &mut SimCore) -> Vec<u32> {
+    core.publish_pending_building_site_changes();
+    core.prepare_site_queries();
+    publish_yards(core);
+    core.show_changed_yards();
+    core.build_lot_fences();
+    let published = core.lot_fences.publication();
+    let rows = published.chunks.values().flat_map(|chunk| chunk.rows());
+    rows.map(f32::to_bits).collect()
+}
+
+// The stacks of the landing's pile that stand, and whether the last one is low.
+fn standing(core: &SimCore, landing: usize) -> (usize, bool) {
+    let key = core.allocator.yard_key(landing).unwrap();
+    let plot = &core.lot_fences.graves[&key.0];
+    (plot.shown, plot.last_low)
+}
+
+// The bar of a fortnight: every load that leaves the landing is a whole truck and trailer, and at
+// each day's end the pile shows the day's stock.
+#[test]
+fn a_landings_pile_shows_its_stock_for_a_fortnight() {
+    let (mut town, landing) = forestry_town();
+    let logs = town.core.demand.runtime_catalog().resource_runtime_id_for_id("logs").unwrap();
+    let (mut left, mut most, mut days) = (std::collections::BTreeMap::new(), 0, Vec::new());
+    while town.core.time.day_index < 14 {
+        let day = town.core.time.day_index;
+        town.core.step_frame_observed(FRAME_DT_S, &mut Loads::default());
+        for shipment in &town.core.logistics.shipments {
+            if shipment.source == ShipmentEndpoint::Building(landing) && shipment.cargo_loaded {
+                left.insert(shipment.id, shipment.amount);
+            }
+        }
+        if town.core.time.day_index != day {
+            drawn_piles(&mut town.core);
+            let stock = town.core.allocator.buildings[landing].inventory_units(logs);
+            let stands = standing(&town.core, landing);
+            assert_eq!(stands, shown_stacks(stock, 9), "day {day}: {stock} kg");
+            most = most.max(stands.0);
+            days.push((stock.round(), stands));
+        }
+    }
+    eprintln!("PILE by day {days:?}, loads left {left:?}");
+    assert!(!left.is_empty() && most > 0);
+    assert!(left.values().all(|kg| (kg - 40_000.0).abs() < 1.0), "{left:?}");
+}
+
+// A pile is derived: a town loaded from a save draws the bits the saved one drew, for a low, a
+// middle and a full bed.
+#[test]
+fn a_pile_is_the_same_after_a_load() {
+    let (mut town, landing) = forestry_town();
+    let logs = town.core.demand.runtime_catalog().resource_runtime_id_for_id("logs").unwrap();
+    for (tonnes, stands) in [(15.0, (1, true)), (130.0, (4, true)), (150.0, (4, false)), (400.0, (9, false))] {
+        let stock = town.core.allocator.buildings[landing].inventory_units(logs);
+        (town.core.allocator).change_stock(landing, logs, tonnes * 1_000.0 - stock);
+        let drawn = drawn_piles(&mut town.core);
+        assert_eq!(standing(&town.core, landing), stands, "{tonnes} t");
+        let path = std::env::temp_dir()
+            .join(format!("metrum-pile-{tonnes}-{}.sqlite", std::process::id()));
+        save(&mut town.core, &path);
+        let mut loaded = GrowthScenario::starter_town_in_world(WORLD_M);
+        register_forestry(&mut loaded.core);
+        loaded.core.load_game_internal(path.to_str().unwrap()).unwrap();
+        std::fs::remove_file(path).unwrap();
+        assert_eq!(drawn_piles(&mut loaded.core), drawn, "{tonnes} t after a load");
+        assert_eq!(standing(&loaded.core, landing), stands);
     }
 }

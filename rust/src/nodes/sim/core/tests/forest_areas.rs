@@ -5,7 +5,10 @@
 
 use super::fields::farm_fixture;
 use super::*;
-use crate::assets::asset::{BuildingExtractorData, BuildingFieldData};
+use crate::assets::asset::pile_bed::tests::register_landing;
+use crate::assets::asset::{BuildingExtractorData, BuildingFieldData, shown_stacks};
+use crate::nodes::sim::core::lot_fences::{FENCE_STRIDE, GRAVE_PIECE_BASE};
+use crate::nodes::simulation_node::vegetation_api::publish_yards;
 use crate::simulation::buildings::allocator::ExplicitServicePlacementRejection;
 use crate::simulation::vegetation::{VegetationConfig, VegetationGenerator};
 use godot::prelude::Vector2;
@@ -66,9 +69,8 @@ fn landing_fixture() -> (SimCore, usize, usize, f32) {
         resource: "coal".into(),
         area_mode: "player_polygon".into(),
     });
-    for manifest in [landing, mine] {
-        (core.allocator.registry).register("test", manifest, String::new());
-    }
+    register_landing(&mut core.allocator.registry, "test", landing, 9);
+    (core.allocator.registry).register("test", mine, String::new());
     let landing = core
         .place_industry_building_internal("test:landing_test", -300.0, 8.0)
         .unwrap();
@@ -285,4 +287,88 @@ fn a_forest_area_follows_its_landing_through_removals_undo_and_load() {
     restored.apply_work_area_scales(&mut core.allocator);
     assert!(core.allocator.forest_clearance.overlaps_polygon(&probe));
     assert!(core.allocator.field_clearance.is_empty());
+}
+
+// The stacks the lot layer draws, full and low, after the marked piles and rows are built.
+fn drawn(core: &mut SimCore) -> (usize, usize) {
+    core.show_changed_yards();
+    core.build_lot_fences();
+    let ids: Vec<_> = core.allocator.registry.grave_row_ids().map(str::to_owned).collect();
+    let code = |id: &str| GRAVE_PIECE_BASE + ids.iter().position(|other| other == id).unwrap() as f32;
+    let [full, low] = ["test:prop.logs.full", "test:prop.logs.low"].map(code);
+    let published = core.lot_fences.publication();
+    let rows: Vec<f32> = published.chunks.values().flat_map(|chunk| chunk.rows()).collect();
+    let count = |code: f32| rows.as_chunks::<FENCE_STRIDE>().0.iter().filter(|r| r[12] == code).count();
+    assert_eq!(rows.len(), (count(full) + count(low)) * FENCE_STRIDE);
+    (count(full), count(low))
+}
+
+// The bar of the pile: from 0 to 400 t and back the drawn stacks are the stock's loads begun, the
+// last one low under half a load, nine at most; only a half load crossed notes the landing, and a
+// farm's stock never does.
+#[test]
+fn a_landings_stacks_follow_its_stock() {
+    let (mut core, farm, landing, _) = landing_fixture();
+    core.publish_pending_building_site_changes();
+    core.prepare_site_queries();
+    publish_yards(&mut core);
+    assert_eq!(drawn(&mut core), (0, 0));
+    let catalog = core.demand.runtime_catalog();
+    let [logs, grain] = ["logs", "grain"].map(|id| catalog.resource_runtime_id_for_id(id).unwrap());
+    let step = 2_500.0;
+    let mut noted = 0;
+    for (change, steps) in [(step, 160), (-step, 160)] {
+        for _ in 0..steps {
+            let before = core.allocator.buildings[landing].inventory_units(logs);
+            core.allocator.change_stock(landing, logs, change);
+            core.allocator.change_stock(farm, grain, change.abs());
+            let stock = core.allocator.buildings[landing].inventory_units(logs);
+            assert_eq!(stock, before + change);
+            let crossed = !core.allocator.changed_piles.is_empty();
+            assert_eq!(crossed, shown_stacks(before, 99) != shown_stacks(stock, 99), "{stock} kg");
+            noted += u32::from(crossed);
+            // what stands, stated apart from the rule's own function
+            let begun = (stock as u32).div_ceil(40_000);
+            let last_low = stock > 0.0 && (stock as u32 - 1) % 40_000 + 1 < 20_000;
+            let expected = match begun {
+                10.. => (9, 0),
+                begun => (begun as usize - usize::from(last_low), usize::from(last_low)),
+            };
+            assert_eq!(drawn(&mut core), expected, "{stock} kg");
+        }
+    }
+    // 20 half loads each way: a stack begun and its half reached
+    assert_eq!(noted, 40);
+}
+
+// `ECON-82`: a landing is no home, warns of no dock or yard it lacks, and needs its pile bed as no
+// other building may have one.
+#[test]
+fn a_landing_has_a_pile_and_neither_home_nor_dock() {
+    let (mut core, farm, landing, _) = landing_fixture();
+    let ids = [farm, landing].map(|index| core.allocator.buildings[index].asset_id.clone());
+    let capacity = |id: &str| {
+        let manifest = &core.allocator.registry.get(id).unwrap().manifest;
+        manifest.building.as_ref().unwrap().effective_household_capacity()
+    };
+    assert_eq!((capacity(&ids[0]), capacity(&ids[1])), (1, 0));
+    assert!(core.dock_lines(landing).is_none() && core.dock_drive_lines(landing).is_empty());
+    let hover = core.get_industry_building_placement_preview_internal(&ids[1], 200.0, 8.0).unwrap();
+    assert!(hover.preview.valid, "{:?}", hover.preview.rejection);
+    for warning in &hover.warnings {
+        assert!(!["yard", "dock", "bay", "gate"].iter().any(|word| warning.contains(word)), "{warning}");
+    }
+    let bare = |core: &mut SimCore, id: &str, name: &str, pile: bool| {
+        let mut manifest = core.allocator.registry.get(id).unwrap().manifest.clone();
+        let bed = core.allocator.registry.get(&ids[1]).unwrap().manifest.building.clone().unwrap().pile_bed;
+        manifest.asset_id = name.to_owned();
+        let building = manifest.building.as_mut().unwrap();
+        building.pile_bed = bed.filter(|_| pile);
+        core.allocator.registry.register("test", manifest, String::new());
+        core.place_industry_building_internal(&format!("test:{name}"), 200.0, 8.0).unwrap_err()
+    };
+    let refused = bare(&mut core, &ids[1], "no_pile", false);
+    assert_eq!(refused, ExplicitServicePlacementRejection::LogLanding("a log landing needs a pile bed"));
+    let refused = bare(&mut core, &ids[0], "farm_pile", true);
+    assert!(matches!(refused, ExplicitServicePlacementRejection::LogLanding(_)));
 }

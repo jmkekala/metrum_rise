@@ -22,7 +22,8 @@ const SETBACK_MIN_M: f64 = crate::assets::asset::validation::SETBACK_MIN_RUN_M a
 /// The check's report: `verdict` (`ready` or `blocked`), the editor's `issues`, `warnings` and
 /// access-list `notes`, `access` (accepted spots and docks), `explanations`, `setback`, what
 /// meets the front line (`front`, `BUILD-07`), the walk plan's `foot_ways` (`PARK-40`) and the
-/// models' `bounds`, and the `graves` its beds hold (`PARCEL-98`).
+/// models' `bounds`, the `graves` its beds hold (`PARCEL-98`) and the stacks of its `pile`
+/// (`ECON-82`).
 pub(super) fn report(asset: &Asset) -> Value {
     let inspection = crate::assets::authoring::inspect(
         &asset.params().to_string(),
@@ -43,6 +44,7 @@ pub(super) fn report(asset: &Asset) -> Value {
         &image_signature,
     );
     let (graves, wrong_graves) = graves_report(asset);
+    let (pile, wrong_pile) = pile_report(asset);
     let anchors = lot_params["anchors"].as_array().map(Vec::as_slice).unwrap_or_default();
     let labels = access_point_labels(anchors);
     let label = |entry: &Value| {
@@ -89,6 +91,7 @@ pub(super) fn report(asset: &Asset) -> Value {
         }
     }
     found.issues.extend(wrong_graves);
+    found.issues.extend(wrong_pile);
     let verdict = if found.issues.is_empty() { "ready" } else { "blocked" };
     json!({
         "asset": asset.qualified_id(),
@@ -105,7 +108,21 @@ pub(super) fn report(asset: &Asset) -> Value {
         "bounds_errors": asset.bounds_errors,
         "doors": doors_report(asset),
         "graves": graves,
+        "pile": pile,
     })
+}
+
+// The stacks the asset's pile bed holds (`ECON-82`), null without one, and what is wrong with it
+// and its props, which the editor's own entries do not read: the pack's other manifests.
+fn pile_report(asset: &Asset) -> (Value, Option<Value>) {
+    let found = (asset.dir.parent())
+        .and_then(|assets| crate::assets::authoring::graves::document_pile(asset.params(), assets));
+    let Some(found) = found else {
+        return (Value::Null, None);
+    };
+    let issue = (found.issue)
+        .map(|message| json!({"section": "site", "field": "pile_bed", "message": message}));
+    (json!({"stacks": found.plan.rows.len()}), issue)
 }
 
 // The rows and graves the asset's beds hold (`PARCEL-98`), null without beds, and what is wrong
@@ -387,6 +404,9 @@ pub(super) fn text(report: &Value) -> String {
     }
     if let Some(graves) = report["graves"].as_object() {
         let _ = writeln!(out, "  graves: {} in {} row(s)", graves["graves"], graves["rows"]);
+    }
+    if let Some(pile) = report["pile"].as_object() {
+        let _ = writeln!(out, "  pile: {} stack(s) of logs", pile["stacks"]);
     }
     doors_text(&report["doors"], &mut out);
     super::front::text(&report["front"], &mut out);

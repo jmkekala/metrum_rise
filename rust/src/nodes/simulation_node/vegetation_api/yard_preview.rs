@@ -16,6 +16,8 @@ struct FlatYard {
     edits: VegetationEdits,
     // the grave beds, kept clear of plants as a placed cemetery keeps them (`PARCEL-98`)
     beds: Vec<crate::assets::asset::GraveBed>,
+    // a log landing's pile bed, kept clear the same way (`ECON-82`)
+    pile: Option<crate::assets::asset::PileBed>,
 }
 
 impl HedgeSite for FlatYard {
@@ -37,7 +39,9 @@ impl HedgeSite for FlatYard {
         // Identical nine samples and wall/paving predicate to a flat developed game site.
         clear_footprint(plant.x, plant.z, 0.0, radius, 0.0, |x, z| {
             let p = Vector2::new(x, z);
-            if self.beds.iter().any(|bed| bed.contains([x, z])) {
+            if self.beds.iter().any(|bed| bed.contains([x, z]))
+                || self.pile.as_ref().is_some_and(|bed| bed.contains([x, z]))
+            {
                 return None;
             }
             (!self.site.contains_point(p) || !self.site.blocks_yard_plant(p)).then_some(0.0)
@@ -179,6 +183,7 @@ pub(crate) fn plan(data: &Value, parts: &[MeshPart], salt: u64) -> Vec<Plant> {
         },
         edits: VegetationEdits::default(),
         beds: serde_json::from_value(data["grave_beds"].clone()).unwrap_or_default(),
+        pile: serde_json::from_value(data["pile_bed"].clone()).unwrap_or_default(),
     };
     let mut result = Vec::new();
     if let Some(preset) = YardHedgeKind::from_name(data["yard_hedge"].as_str().unwrap_or_default())

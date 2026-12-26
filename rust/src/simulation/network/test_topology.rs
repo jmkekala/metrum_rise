@@ -64,6 +64,7 @@ mod tests {
                     private_business: false,
                     yard_set: None,
                     grave_beds: Vec::new(),
+                    pile_bed: None,
                     corner_side: None,
                 }),
                 prop: None,

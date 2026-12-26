@@ -30,6 +30,8 @@ pub(crate) struct MovedSite {
     pub(crate) surfaces: Vec<Vec<[f64; 2]>>,
     /// Each grave bed's new `min` and `max` (`PARCEL-98`).
     pub(crate) beds: Vec<[[f64; 2]; 2]>,
+    /// The pile bed's new `min` and `max` (`ECON-82`).
+    pub(crate) pile: Option<[[f64; 2]; 2]>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -156,20 +158,24 @@ pub(crate) fn move_site(
         }
         surfaces.push(vertices);
     }
-    let mut beds = Vec::new();
-    for (index, bed) in list(&params["grave_beds"]).iter().enumerate() {
+    let moved_bed = |bed: &Value, what: String| {
         let moved = ["min", "max"]
             .map(|key| shift([number(&bed[key][0]), number(&bed[key][1])], [dx, dz]));
-        if !moved.iter().all(|&[x, z]| inside(x, z)) {
-            return Err(outside(format!("grave bed {}", index + 1)));
-        }
-        beds.push(moved);
-    }
+        if moved.iter().all(|&[x, z]| inside(x, z)) { Ok(moved) } else { Err(outside(what)) }
+    };
+    let beds = (list(&params["grave_beds"]).iter().enumerate())
+        .map(|(index, bed)| moved_bed(bed, format!("grave bed {}", index + 1)))
+        .collect::<Result<_, _>>()?;
+    let pile = Some(&params["pile_bed"])
+        .filter(|bed| bed.is_object())
+        .map(|bed| moved_bed(bed, "the pile bed".into()))
+        .transpose()?;
     Ok(MovedSite {
         parts,
         anchors,
         surfaces,
         beds,
+        pile,
     })
 }
 

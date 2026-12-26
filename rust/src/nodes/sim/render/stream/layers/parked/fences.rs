@@ -218,8 +218,8 @@ fn yard_pieces(registry: &crate::assets::AssetRegistry, pieces: &mut Vec<FenceCa
     }
 }
 
-// The registered grave rows as pieces, by code (`lot_fences.rs` `GRAVE_PIECE_BASE` plus the
-// prop's index in the registry's grave rows), their tiers by the model's size as a yard prop's
+// The registered grave rows and log stacks as pieces, by code (`lot_fences.rs` `GRAVE_PIECE_BASE`
+// plus the prop's index in the registry's grave rows), their tiers by the model's size as a yard prop's
 // (`PARCEL-98`), appended to `pieces`. O(grave rows).
 fn grave_pieces(registry: &crate::assets::AssetRegistry, pieces: &mut Vec<FenceCataloguePiece>) {
     let base = crate::nodes::sim::core::lot_fences::GRAVE_PIECE_BASE as u32;
@@ -228,7 +228,7 @@ fn grave_pieces(registry: &crate::assets::AssetRegistry, pieces: &mut Vec<FenceC
             continue;
         };
         let manifest = &entry.manifest;
-        let (Some(prop), Some(row)) = (manifest.prop.as_ref(), manifest.prop_grave_row()) else {
+        let (Some(prop), Some((_, variants))) = (manifest.prop.as_ref(), manifest.bed_prop()) else {
             continue;
         };
         let size = prop.bounding_size_m.iter().fold(0.0f32, |m, &v| m.max(v));
@@ -239,7 +239,7 @@ fn grave_pieces(registry: &crate::assets::AssetRegistry, pieces: &mut Vec<FenceC
             dir: entry.asset_dir.clone(),
             starts: yard_tier_starts(size, lods.len().min(FENCE_TIERS as usize), &[]),
             lods,
-            variants: row.variants.clone(),
+            variants: variants.to_vec(),
             cutout: None,
             end: yard_prop_end(size, None),
             lamp: None,
@@ -817,7 +817,7 @@ pub(crate) mod tests {
             let props = (0..3).map(|k| Some((k, 6.0))).collect();
             let count = rows.len();
             let mut out = Vec::new();
-            grave_rows(&GravePlan { rows, props }, [at, [1.0, 0.0], [0.0, 1.0]], count, |_| 0.0, &mut out);
+            grave_rows(&GravePlan { rows, props, ..Default::default() }, [at, [1.0, 0.0], [0.0, 1.0]], count, |_| 0.0, &mut out);
             let mut layer = ParkedLayer::lot_fences();
             register_catalogue(&mut layer, &registry, &pieces);
             let mut groups = FenceGroups::default();

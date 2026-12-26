@@ -7,7 +7,7 @@
 
 use crate::assets::asset::{
     AnchorType, GraveLines, LotEdge, Passage, PlacementMode, SiteSurfaceMaterial, YardHedgeKind,
-    cemetery_rule, is_hearse_bay,
+    cemetery_rule, is_hearse_bay, landing_rule,
     YardPlantKind,
 };
 use crate::assets::pack::toml_string;
@@ -215,6 +215,9 @@ pub struct ExportParams {
     /// Beds of the lot filled with rows of graves (`PARCEL-98`), as the manifest states them.
     #[serde(default)]
     pub grave_beds: Vec<crate::assets::asset::GraveBed>,
+    /// The bed a log landing's stock stands on (`ECON-82`), as the manifest states it.
+    #[serde(default)]
+    pub pile_bed: Option<crate::assets::asset::PileBed>,
     /// Development level (1 = lowest density / newest; higher = denser / upgraded).
     #[serde(default = "default_level", deserialize_with = "whole_number")]
     pub level: u8,
@@ -453,6 +456,14 @@ fn build_asset_toml(p: &ExportParams) -> Result<String, String> {
                 if bed.service_way_m != 0.0 {
                     out.push_str(&format!("service_way_m = {}\n", bed.service_way_m));
                 }
+            }
+            if let Some(bed) = &p.pile_bed {
+                let ([x0, z0], [x1, z1]) = (bed.min, bed.max);
+                out.push_str(&format!(
+                    "\n[building.pile_bed]\nmin = [{x0}, {z0}]\nmax = [{x1}, {z1}]\nstack = {}\nlow = {}\n",
+                    toml_string(&bed.stack),
+                    toml_string(&bed.low)
+                ));
             }
         }
         other => {
@@ -913,6 +924,12 @@ fn validate_building_export_contract(params: &ExportParams) -> Result<(), String
                 return Err("explicit buildings must not export zone_type or density".to_owned());
             }
             validate_city_service(params, service_class, economy_profile)?;
+            let harvests_forest = match economy_profile {
+                Some(id) => (load_runtime_economy_catalog()?.profile_for_id(id))
+                    .is_some_and(|profile| profile.harvests_forest),
+                None => false,
+            };
+            landing_rule(harvests_forest, params.pile_bed.is_some())?;
             if params.private_business == Some(true) {
                 // The manifest's own validation refuses the key beside an extractor, a field, a
                 // service class or an upgrade family.
@@ -1152,6 +1169,10 @@ pub(crate) fn manifest_document(pack_id: &str, m: &AssetManifest) -> serde_json:
         // only a cemetery carries the key (`PARCEL-98`)
         if !b.grave_beds.is_empty() {
             obj["grave_beds"] = serde_json::json!(b.grave_beds);
+        }
+        // only a log landing carries the key (`ECON-82`)
+        if let Some(bed) = &b.pile_bed {
+            obj["pile_bed"] = serde_json::json!(bed);
         }
         // Only a placed business carries the key, so other documents stay as they were.
         if b.private_business {

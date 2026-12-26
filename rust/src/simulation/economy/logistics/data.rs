@@ -584,8 +584,7 @@ impl ShipmentSystem {
                 && let ShipmentEndpoint::Building(source_id) = shipment.source
                 && source_id < allocator.buildings.len()
             {
-                allocator.buildings[source_id]
-                    .add_inventory_units(shipment.resource_runtime_id, shipment.amount);
+                allocator.change_stock(source_id, shipment.resource_runtime_id, shipment.amount);
                 allocator.buildings[source_id].shipment_cooldown_until_slot =
                     event_cooldown_until(allocator, source_id, retry_from, retry_cooldown_hours);
             }

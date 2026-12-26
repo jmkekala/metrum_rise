@@ -101,19 +101,24 @@ pub struct AssetRegistry {
     /// The lot props' `use` rows by set, each set's sorted by slot, rank, asset id and row
     /// ([`Self::index_lot_uses`]).
     lot_uses: std::collections::BTreeMap<String, Vec<crate::assets::LotUse>>,
-    /// The qualified ids of grave rows (`[prop.grave_row]`, `PARCEL-98`), sorted: the lot layer
-    /// names one by its place here ([`Self::grave_plan`]).
+    /// The qualified ids of grave rows (`[prop.grave_row]`, `PARCEL-98`) and log stacks
+    /// (`[prop.log_stack]`, `ECON-82`), sorted: the lot layer names one by its place here
+    /// ([`Self::bed_plan`]).
     grave_rows: std::collections::BTreeSet<String>,
 }
 
-/// A placed building's grave rows as planned on its lot ([`AssetRegistry::grave_plan`]).
-#[derive(Clone, Debug)]
+/// A placed building's grave rows or log stacks as planned on its lot
+/// ([`AssetRegistry::bed_plan`]).
+#[derive(Clone, Debug, Default)]
 pub(crate) struct GravePlan {
     /// The rows, in the order they are shown.
     pub(crate) rows: Vec<crate::assets::asset::GraveRow>,
     /// What a row's `prop` indexes: the prop's place among the registered grave rows and its
     /// cell's width, metres; `None` for one that is not registered (no row names it).
     pub(crate) props: Vec<Option<(u32, f32)>>,
+    /// The low stack of each cell of a log landing's pile (`ECON-82`), which takes the place of
+    /// `rows`' full one while the last load is under half; empty for graves.
+    pub(crate) low: Vec<crate::assets::asset::GraveRow>,
 }
 
 /// Level-change pool key for assets outside any upgrade family.
@@ -263,7 +268,7 @@ impl AssetRegistry {
         } else {
             self.line_props.remove(&qid);
         }
-        if manifest.prop_grave_row().is_some() {
+        if manifest.bed_prop().is_some() {
             self.grave_rows.insert(qid.clone());
         } else {
             self.grave_rows.remove(&qid);
@@ -630,7 +635,8 @@ impl AssetRegistry {
         }
     }
 
-    /// The registered grave rows (`PARCEL-98`), by qualified id, sorted. O(1) to start.
+    /// The registered grave rows (`PARCEL-98`) and log stacks (`ECON-82`), by qualified id,
+    /// sorted. O(1) to start.
     pub(crate) fn grave_row_ids(&self) -> impl Iterator<Item = &str> {
         self.grave_rows.iter().map(String::as_str)
     }
@@ -650,15 +656,41 @@ impl AssetRegistry {
         let kinds: Vec<_> = (ids.iter())
             .map(|id| Some(self.entries.get(id)?.manifest.prop_grave_row()?.kind()))
             .collect();
-        let props = (ids.iter().zip(&kinds))
-            .map(|(id, kind)| {
-                let index = self.grave_rows.iter().position(|other| other == id)?;
-                Some((index as u32, (*kind)?.cell_mm[0] as f32 / 1000.0))
-            })
-            .collect();
+        let props = (ids.iter().zip(&kinds)).map(|(id, kind)| self.bed_code(id, *kind)).collect();
         let entrance = entry.manifest.main_entrance_xz();
         let rows = crate::assets::asset::plan_grave_rows(beds, &kinds, entrance);
-        (!rows.is_empty()).then_some(GravePlan { rows, props })
+        (!rows.is_empty()).then_some(GravePlan { rows, props, low: Vec::new() })
+    }
+
+    // The bed prop `id`'s place among the registered ones and its cell's width, metres. O(bed
+    // props registered).
+    fn bed_code(&self, id: &str, kind: Option<crate::assets::asset::GraveKind>) -> Option<(u32, f32)> {
+        let index = self.grave_rows.iter().position(|other| other == id)?;
+        Some((index as u32, kind?.cell_mm[0] as f32 / 1000.0))
+    }
+
+    /// The log stacks of the placed building `entry`, planned on its pile bed (`ECON-82`,
+    /// [`plan_pile`](crate::assets::asset::plan_pile)); `None` for a building without one or whose
+    /// bed holds no stack. O(bed props registered).
+    pub(crate) fn pile_plan(&self, entry: &AssetEntry) -> Option<GravePlan> {
+        let bed = entry.manifest.building.as_ref()?.pile_bed.as_ref()?;
+        let (front, _) = entry.manifest.front_edge()?;
+        let ids = [&bed.stack, &bed.low].map(|id| format!("{}:{id}", entry.pack_id));
+        let kinds = ids.each_ref().map(|id| {
+            Some(self.entries.get(id)?.manifest.prop_log_stack()?.kind())
+        });
+        let [rows, low] =
+            crate::assets::asset::plan_pile(bed, kinds, front, entry.manifest.driveway_xz())?;
+        let props = (ids.iter().zip(kinds))
+            .map(|(id, kind)| self.bed_code(id, kind.map(|(_, kind)| kind)))
+            .collect();
+        Some(GravePlan { rows, props, low })
+    }
+
+    /// What fills the beds of the placed building `entry`: a cemetery's grave rows or a log
+    /// landing's stacks. The bounds of [`Self::grave_plan`] and [`Self::pile_plan`].
+    pub(crate) fn bed_plan(&self, entry: &AssetEntry) -> Option<GravePlan> {
+        self.grave_plan(entry).or_else(|| self.pile_plan(entry))
     }
 
     /// The graves the building `qualified_id` holds: the sum over its planned rows, 0 for a
@@ -752,6 +784,7 @@ mod tests {
                 private_business: false,
                 yard_set: None,
                 grave_beds: Vec::new(),
+                pile_bed: None,
                 corner_side: None,
             }),
             prop: None,

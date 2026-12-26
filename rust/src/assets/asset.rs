@@ -7,13 +7,14 @@
 //! split by ownership while this module preserves the established public API.
 
 mod appearance;
-mod building;
+pub(crate) mod building;
 mod character;
 mod doors;
 pub(crate) mod line;
 pub(crate) mod geometry;
 pub(crate) mod grave_row;
 mod model;
+pub(crate) mod pile_bed;
 pub(crate) mod passage;
 mod plot_need;
 pub(crate) mod validation;
@@ -39,6 +40,8 @@ pub use model::{
     Anchor, AnchorStreet, AnchorType, AssetClass, AssetManifest, BayStand, LodEntry, MeshPart, PASSAGE_EAVES_MARGIN_M,
     Passage, PropData, SiteSurface, SiteSurfaceEdge, SiteSurfaceMaterial, SnapMode, TerrainBehavior,
 };
+pub(crate) use pile_bed::{landing_rule, plan_pile, pile_fault, shown_stacks};
+pub use pile_bed::{LOG_STACK_KG, LOG_STACKS_MAX, PileBed, PropLogStack, StackFill};
 pub use plot_need::{PlotNeed, ZONE_CELL_MM};
 pub use vehicle::{
     BodyClass, DoorRow, DoorSide, LampColour, LampGroup, LampPosition, MAX_PAINTS, MAX_WHEELS,

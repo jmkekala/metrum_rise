@@ -89,6 +89,7 @@ impl SimulationNode {
             }
             ExplicitServicePlacementRejection::Cemetery(fault) => fault.message(),
             ExplicitServicePlacementRejection::School(fault) => fault.message(),
+            ExplicitServicePlacementRejection::LogLanding(message) => message,
             ExplicitServicePlacementRejection::ExtractorProfileUnavailable => {
                 "industry building has no supported extractor profile"
             }
@@ -156,6 +157,7 @@ impl SimulationNode {
             }
             ExplicitServicePlacementRejection::Cemetery(fault) => fault.message(),
             ExplicitServicePlacementRejection::School(fault) => fault.message(),
+            ExplicitServicePlacementRejection::LogLanding(message) => message,
             ExplicitServicePlacementRejection::ExtractorProfileUnavailable => {
                 "industry building has no supported extractor profile"
             }

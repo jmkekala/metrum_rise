@@ -117,12 +117,15 @@ pub(crate) fn export_issues(
         out.warnings.push(issue("model", "mesh_parts", message));
     }
     loading_door_issues(parts, part_bounds, anchors, &labels, &mut out.issues);
-    if params["grave_beds"].is_array() {
+    if params["grave_beds"].is_array() || params["pile_bed"].is_object() {
         // the walls as the yard hedge reads them: the document's, footprints and all
         let (walls, _, _) =
             crate::simulation::parking::validation::document_mesh_parts(params, part_bounds);
         for message in super::graves::beds_over_building(params, &walls) {
             out.issues.push(issue("site", "grave_beds", message));
+        }
+        for message in super::graves::pile_over_site(params, &walls) {
+            out.issues.push(issue("site", "pile_bed", message));
         }
     }
     out.lot = lot;

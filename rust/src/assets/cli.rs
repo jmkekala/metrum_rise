@@ -57,6 +57,9 @@ metrum-asset <command> <asset folder> [arguments] [--json] [--dry-run] [--check]
   yard-hedge low|medium|tall|none [EDGE]...
                                           the Yard hedge field; EDGE front, back, left, right
                                           (all four when none is named)
+  pile-bed X0 Z0 X1 Z1 STACK LOW | pile-bed none
+                                          the bed a log landing's stock stands on and its full
+                                          and low stack props
   add-surface MATERIAL X0 Z0 X1 Z1 [--name N] [--setback]
   set-rect SURFACE X0 Z0 X1 Z1            Set rectangle
   set-vertex SURFACE I X Z | insert-vertex SURFACE AFTER X Z | delete-vertex SURFACE I
@@ -597,6 +600,15 @@ fn edit(asset: &mut Asset, command: &str, rest: &[String], args: &Args) -> Resul
                 r.exactly(1)?;
             }
             ops::set_yard_hedge(asset, r.text(0)?, &rest[1..])
+        }
+        "pile-bed" => {
+            let r = Rest(rest, "pile-bed <asset> X0 Z0 X1 Z1 STACK LOW | pile-bed <asset> none");
+            if rest.len() == 1 && rest[0] == "none" {
+                return ops::set_pile_bed(asset, None);
+            }
+            r.exactly(6)?;
+            let rect = [r.number(0)?, r.number(1)?, r.number(2)?, r.number(3)?];
+            ops::set_pile_bed(asset, Some((rect, [r.text(4)?, r.text(5)?])))
         }
         "add-surface" => {
             args.known(&["--name"])?;
