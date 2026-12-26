@@ -569,7 +569,7 @@ fn a_driver_whose_bays_go_drives_home() {
 }
 
 // As above with every bay at home taken, or with no home: there is no bay to wait for, so the car
-// leaves the road for the map's edge, where a bay coming free at home fetches it, and the driver
+// leaves the road and waits off the map, from where a bay coming free at home fetches it, and the driver
 // walks on to work. A save on the walk loads as it stands.
 #[test]
 fn a_driver_with_no_bay_at_home_either_leaves_its_car_and_walks_on() {
@@ -628,7 +628,8 @@ fn a_cut_off_car_with_no_bay_at_home_leaves_the_road() {
     );
 }
 
-// A car caught on its way out across a lane (`PARK-32`) with its bay gone and none free stands in the road as one on its lane does: it leaves the road too and holds the lane no longer.
+// A car caught on its way out across a lane (`PARK-32`) with its bay gone and none free stands in
+// the road as one on its lane does: it leaves the road too and holds the lane no longer.
 #[test]
 fn a_car_caught_crossing_a_lane_with_no_bay_left_leaves_the_road() {
     let mut t = Commute::on_roads(&pieces());
