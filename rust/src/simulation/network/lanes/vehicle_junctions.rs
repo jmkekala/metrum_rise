@@ -169,7 +169,8 @@ fn ring_lane_outward(lane: &Lane, leaves: bool) -> Option<RoadVec2> {
 /// Builds vehicle intersection connection lanes at a single node: one connector per allowed
 /// pair of an inbound and an outbound lane, under the node's whitelist or else the default lane
 /// use (`ROAD-94`). Writes every inbound lane's solid approach zone (`Lane::solid_zone_m`). `kerb_corners` are its layout's fitted kerb corners
-/// (`NodeWalkways::collect_with_kerbs`), empty without a layout.
+/// (`NodeWalkways::collect_with_kerbs`), empty without a layout. Returns the radius of the path
+/// round the node's turning circle, if the connectors are loops round one.
 pub(crate) fn build_vehicle_connections_at_node(
     lanes: &mut Vec<Lane>,
     lane_map: &HashMap<(usize, bool, i8), usize>,
@@ -178,7 +179,7 @@ pub(crate) fn build_vehicle_connections_at_node(
     node_lanes: &mut std::collections::HashMap<usize, Vec<usize>>,
     ring_entries: &mut Vec<RingEntry>,
     kerb_corners: &[Corner],
-) {
+) -> Option<f32> {
     // (edge, lane index, lane id, its end at the node).
     let mut inbound: Vec<(usize, i8, usize, VehicleLaneEnd)> = Vec::new();
     let mut outbound: Vec<(usize, i8, usize, VehicleLaneEnd)> = Vec::new();
@@ -331,6 +332,7 @@ pub(crate) fn build_vehicle_connections_at_node(
     }
 
     mark_ring_entries(lanes, ring_entries, graph, &inbound);
+    circle.map(|circle| circle.radius_m as f32)
 }
 
 // Writes `Lane::ring_entry` on the connectors from an arm onto a ring lane at this node: each

@@ -477,7 +477,7 @@ fn agent_network_claim_distance(
             .lane_system
             .lanes
             .get(lane_id)
-            .map(connector_turn_speed)
+            .map(|lane| connector_turn_speed(lane, &transit_network.lane_system))
             .unwrap_or(CAR_JUNCTION_SPEED_MS);
         junction_car_speed(agents.speed[i]).min(turn_speed)
     } else {

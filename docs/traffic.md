@@ -1924,6 +1924,9 @@ last non-degenerate tangents. For straight or very gentle connectors, the cap is
 radius = connector_length / turn_angle_radians
 ```
 
+On a loop round a [turning circle](roads.md#turning-circles-road-149) it is at most the radius of the
+loop's path: the connector's length there counts the way in and out.
+
 The turn speed cap is:
 
 ```text

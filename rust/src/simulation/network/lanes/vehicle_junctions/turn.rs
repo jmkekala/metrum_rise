@@ -21,8 +21,9 @@
 //!   piece; a degree-two node whose lane ends overlap links its lanes directly).
 //!
 //! At a turning circle (`ROAD-149`) the way back on to the same road is a **loop** instead
-//! ([`VehicleTurn::round_circle`]): a biarc from the arriving lane out to the circle's path beside
-//! the node, the half circle about the node, and a biarc in to the leaving lane.
+//! ([`VehicleTurn::round_circle`]): straight on from the arriving lane, a shift on two arcs of the
+//! path's radius out to its point beside the node, the half circle about the node, and the same
+//! mirrored in to the leaving lane.
 //!
 //! Building is `O(c)` for `c` kerb corners, `O(c * RADIUS_BISECTION_STEPS)` when the radius is
 //! reduced; a point is `O(1)`. Nothing is allocated but the returned polyline.
@@ -49,7 +50,7 @@ const STRAIGHT_RAD: f64 = 1.0e-9;
 const MIN_SAMPLED_PIECE_M: f64 = 1.0e-3;
 
 // Pieces of the longest construction, the loop round a turning circle.
-const MAX_PIECES: usize = 5;
+const MAX_PIECES: usize = 7;
 
 /// Which construction a connector uses.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -58,7 +59,7 @@ pub(crate) enum TurnKind {
     TangentArc,
     /// Two arcs with a common tangent.
     Biarc,
-    /// Round a turning circle: a biarc, half the circle, a biarc.
+    /// Round a turning circle: straight, two arcs, half the circle, two arcs, straight.
     Loop,
 }
 
@@ -176,10 +177,13 @@ impl VehicleTurn {
     }
 
     /// The loop round a turning circle (`ROAD-149`) about `centre` on a path of `radius_m`, from
-    /// `start`, arriving along unit `incoming`, to `end`, leaving the opposite way: out to the
-    /// circle's point beside the centre on the side of `start`, half round it, and back in. It
-    /// turns towards `end`, so it runs on the side the road is driven on. `None` where `start` or
-    /// `end` lies beside or beyond the centre. `O(1)`.
+    /// `start`, arriving along unit `incoming`, to `end`, leaving the opposite way: straight on, out
+    /// to the circle's point beside the centre on the side of `start`, half round it, and mirrored
+    /// back. The shift out begins as late as two arcs of `radius_m` allow, so a body keeps to its
+    /// lane while the kerb is still straight. Where they have no room (a lane across the road's axis)
+    /// it takes the whole way, on slightly tighter arcs. The loop turns towards `end`, so it runs on
+    /// the side the road is driven on. `None` where `start` or `end` lies beside or beyond the
+    /// centre. `O(1)`.
     pub(crate) fn round_circle(
         start: RoadVec2,
         incoming: RoadVec2,
@@ -195,10 +199,22 @@ impl VehicleTurn {
             length: std::f64::consts::PI * radius_m,
             curvature: sense / radius_m,
         };
-        let out = Self::biarc(start, incoming, half.start, incoming)?;
-        let back = Self::biarc(centre + beside, -incoming, end, -incoming)?;
-        let mut curve = Self::of(out.pieces(), TurnKind::Loop);
-        for &piece in [half].iter().chain(back.pieces()) {
+        let half_end = centre + beside;
+        // Straight on from a lane's end before two arcs of `radius_m`, which shift by `aside_m` over
+        // `sqrt(aside (4 radius - aside))`, reach the circle at `to`.
+        let straight_m = |lane_end: RoadVec2, to: RoadVec2| {
+            let way = to - lane_end;
+            let aside_m = incoming.perp_dot(way).abs();
+            let shift_m = (aside_m * (4.0 * radius_m - aside_m)).max(0.0).sqrt();
+            (way.dot(incoming) - shift_m).max(0.0)
+        };
+        let lead = Piece::straight(start, incoming, straight_m(start, half.start));
+        let tail_m = straight_m(end, half_end);
+        let tail = Piece::straight(end + incoming * tail_m, -incoming, tail_m);
+        let out = Self::biarc(lead.point(lead.length), incoming, half.start, incoming)?;
+        let back = Self::biarc(half_end, -incoming, tail.start, -incoming)?;
+        let mut curve = Self::of(&[lead], TurnKind::Loop);
+        for &piece in out.pieces().iter().chain([&half]).chain(back.pieces()).chain([&tail]) {
             curve.pieces[curve.count] = piece;
             curve.count += 1;
         }

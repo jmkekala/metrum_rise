@@ -12777,16 +12777,16 @@ the outer edge stays (below); the other then goes.
 
 #### Turning circles (ROAD-149)
 
-Status: rounds CD1 (the shape, the save, format 149) and CD2 (the loop a vehicle drives) are built on
-their branch, not landed. Open from CD2: a truck and trailer still leaves the surface (**Bodies**
-below). No tool places a circle yet and no edit clears one: round CD3 (the Roundabout tool at a
+Status: rounds CD1 (the shape, the save, format 149), CD2 (the loop a vehicle drives) and CD2b (the
+loop's late shift and its speed) are built on their branch, not landed. Open: the trailer of a truck
+and trailer still leaves the surface (**Bodies** below). No tool places a circle yet and no edit clears one: round CD3 (the Roundabout tool at a
 road's end, undo, bulldoze, drawing on).
 
 A cul-de-sac: an open paved disc at the end of any two-way road on the ground, placed by the player
 and never by the game. Without one a road ends in its plain cap.
 
 - **Data.** `Node::turning_circle: Option<f32>`, the radius of the surface between the kerbs. It
-  adds no node, edge or lane; routing and the tick never read it. The node is the disc's centre.
+  adds no node, edge or lane, and routing never reads it. The node is the disc's centre.
 - **Sizes** (`network/turning_circles.rs`): 18 to 36 m across. The path of a vehicle's middle runs
   3 m inside the rim (`path_radius_m`), and every lane lies inside that path, so a wide road's floor
   is its carriageway and 6 m (`diameter_range_m`): 20 m on 2+2 lanes, 25 m on 2+2 with a 5 m
@@ -12803,29 +12803,37 @@ and never by the game. Without one a road ends in its plain cap.
   does (`JunctionLayout::lanes_end_at_mouths`); a plain road end's clip stays zero. Lanes end there,
   a kerb cut may not reach into it, and a stroke whose end touches it meets the node (`touch_node`).
 - **Loop** (`VehicleTurn::round_circle`, `CirclePath`). From every arriving to every leaving lane, for
-  every vehicle: a biarc from the lane's end out to the path beside the node, half the path's circle
-  about the node, a biarc in, on the side the road is driven on and at the disc's height. No arc is
-  tighter than the path while the arriving lane lies on its own side of the axis or on it. On a road
-  with two lanes more one way than the other a lane lies across it and shifts a little tighter
-  (3+1 lanes on 20 m: 6.4 m for a path of 7 m). A node with a second arm, or a road too short for
-  its circle, has no loop.
+  every vehicle: straight on from the lane's end, two arcs of exactly the path's radius out to the
+  path beside the node, half the path's circle about the node, and the same mirrored back in, on the
+  side the road is driven on and at the disc's height. The shift starts as late as it can, where the
+  fillet has given the kerb room. No arc is tighter than the path while the lane lies on its own side
+  of the axis or on it. A lane across the axis has no room for the straight: its two arcs take the
+  whole lead-in and are a little tighter. Smallest radius, with the path's, on the road's floor, 30 m
+  and 36 m: 3+1 lanes 6.39 (7), 11.29 (12), 14.26 (15); 4+1 lanes 7.75 (8.75), 10.84, 13.75; 2+1
+  lanes with one parking lane beside the two 6.03 (6.5), 11.46, 14.49. A node with a second arm, or a
+  road too short for its circle, has no loop.
 - **Bodies.** Least distance to the kerb line on the way round, the drawn train's follow included,
   negative beyond it (`kerb_margins_of_every_body_round_the_circle`), metres:
 
   | Road, circle | Car | Van | 8 m truck | Truck of a train | Its trailer |
   |---|---:|---:|---:|---:|---:|
-  | 1+1, 18 m | 0.77 | 0.52 | 0.04 | -0.37 | -1.62 |
-  | 1+1, 30 m | 0.85 | 0.62 | 0.24 | -0.03 | -1.44 |
-  | 2+2, 20 m | 0.58 | 0.34 | -0.03 | -0.23 | -0.92 |
-  | 2+2, 30 m | 0.54 | 0.29 | -0.12 | -0.35 | -1.37 |
+  | 1+1, 18 m | 0.85 | 0.70 | 0.47 | 0.17 | -1.35 |
+  | 1+1, 30 m | 0.85 | 0.70 | 0.47 | 0.47 | -0.80 |
+  | 1+1, 36 m | 0.85 | 0.70 | 0.47 | 0.47 | -0.54 |
+  | 2+2, 20 m | 0.85 | 0.70 | 0.47 | 0.33 | -0.69 |
+  | 2+2, 30 m | 0.85 | 0.70 | 0.47 | 0.47 | -0.65 |
+  | 2+2, 36 m | 0.85 | 0.70 | 0.47 | 0.47 | -0.47 |
+  | 2+2, 5 m median, 25 m | 0.85 | 0.70 | 0.47 | 0.47 | -0.40 |
+  | 2+2, 5 m median, 30 m | 0.85 | 0.70 | 0.47 | 0.47 | -0.48 |
+  | 2+2, 5 m median, 36 m | 0.85 | 0.70 | 0.47 | 0.47 | -0.40 |
 
-  The trailer cuts the fillet on the way in, where the truck steers out towards the rim. On 2+2 lanes
-  with a 5 m median a van clears its floor of 25 m by 0.09 m and crosses the kerb line by 0.18 m on
-  30 m: a wide road's fillet starts after the lead-in does.
+  Car, van and 8 m truck keep the margin they have in their lane on the road. The trailer cuts the
+  fillet on the way in, where the truck steers out towards the rim; only a wider fillet would clear it.
 - **Cost and speed.** No route reads the loop: a route's cost is its edges' own. A vehicle's speed on
-  it comes from the connector's length over the angle between its ends (`connector_turn_speed`), which
-  counts the lead-in as part of the turn: 5.7 m/s on 18 m, 6 m/s (the junction cap) on 30 m, where a
-  6 m radius alone would give 3.6 m/s.
+  it follows every connector's rule (`connector_turn_speed`, [junction
+  speeds](traffic.md#junction-speeds)) for a curve no wider than the path, as the loop's length counts
+  its way in and out: 3.6 m/s on 18 m, 5.1 on 30 m, 5.7 on 36 m. The path's radius is kept by node
+  beside the lanes (`LaneSystem::circle_path_m`), and only a connector that turns back looks it up.
 - **Walkers** go round the rim on the pavement: the cap's corner route, along the longer edge.
 - **Room.** The circle's own layout may use what `mouth_reserve_m` says it needs on a straight road
   (1 m past the mouth), and the road's other end leaves it as much, where a plain cap gets 1 m. So
@@ -12843,10 +12851,12 @@ and never by the game. Without one a road ends in its plain cap.
   whose piece does not build.
 - **Cost.** `O(points of the disc)` when the node is laid out or its piece built, at most 0.5 m
   apart: the core loop is shown simple by one pass round the node (`seen_whole`), not by the pair
-  test. A loop is `O(1)` a lane pair at a lane rebuild, 50 points on 18 m and 91 on 30 m. Nothing per
-  tick, vehicle or walker, and no larger `Edge` or `Lane`.
+  test. A loop is `O(1)` a lane pair at a lane rebuild, 52 points on 18 m and 93 on 30 m. Nothing per
+  tick or walker, and no larger `Edge` or `Lane`; reading a connector's speed takes one comparison
+  more, and one `O(1)` lookup where it turns back.
 - **Tests:** `lanes/turning_circle_tests.rs` (the clip, every loop's side, heading, radius and height on
-  seven roads and three sizes, bodies between the kerbs), `agents/tests/u_turns.rs` (a car past its door
+  seven roads and three sizes, its speed, the lanes across the axis, and with them car, van and truck
+  between the kerbs), `agents/tests/u_turns.rs` (a car past its door
   drives round and back, on 1+1, 2+2 and gravel), `roadbed/node/tests/circles.rs` (two and four lanes, a median, one walk, no walk,
   parking on one side, gravel; three sizes, three headings, level and on 5 %, from both ends of the
   edge: watertight, on the road's plane, tangent, concentric, the walk round the rim, the room, the

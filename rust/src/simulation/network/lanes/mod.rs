@@ -196,6 +196,9 @@ pub struct LaneSystem {
     // What each ring entry gives way to (`Lane::ring_entry`). Retired connectors leave theirs until
     // the next whole rebuild, as their lanes stay as tombstones.
     ring_entries: Vec<RingEntry>,
+    // Radius of the path round each driven turning circle (`ROAD-149`), by node id: every vehicle
+    // connector there is a loop of it. Few nodes have one, so it is kept out of `Lane`.
+    circle_paths_m: HashMap<usize, f32>,
     revision: u64,
     // Render-cull boxes derived from `lanes`, keyed by `revision` (`SIM-02-K`).
     planar_bounds: bounds::LanePlanarBounds,
@@ -252,6 +255,7 @@ impl LaneSystem {
             node_lanes: HashMap::new(),
             crosswalks: HashMap::new(),
             ring_entries: Vec::new(),
+            circle_paths_m: HashMap::new(),
             revision: 0,
             planar_bounds: Default::default(),
             surface_synced_len: 0,
@@ -269,6 +273,13 @@ impl LaneSystem {
         self.ring_entries.get(index.get() as usize - 1).copied()
     }
 
+    /// Radius of the path round the turning circle at `node_id` (`ROAD-149`), whose vehicle
+    /// connectors are loops round it; `None` at every other node. `O(1)`.
+    #[inline]
+    pub(crate) fn circle_path_m(&self, node_id: usize) -> Option<f32> {
+        self.circle_paths_m.get(&node_id).copied()
+    }
+
     /// Clears all lanes and structural mappings.
     pub fn clear(&mut self) {
         self.revision = self.revision.wrapping_add(1);
@@ -277,6 +288,7 @@ impl LaneSystem {
         self.node_lanes.clear();
         self.crosswalks.clear();
         self.ring_entries.clear();
+        self.circle_paths_m.clear();
         self.forget_lifts();
     }
 

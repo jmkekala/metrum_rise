@@ -244,7 +244,7 @@ unsafe fn network_movement_speed(
                 .lane_system
                 .lanes
                 .get(lane_id)
-                .map(connector_turn_speed)
+                .map(|lane| connector_turn_speed(lane, &transit_network.lane_system))
                 .unwrap_or(CAR_JUNCTION_SPEED_MS);
             let turn_speed = junction_car_speed(*s_speed.get(i)).min(turn_speed);
             *s_speed.get_mut(i) = turn_speed;

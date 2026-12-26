@@ -625,7 +625,7 @@ fn print_lanes(layout: Layout) {
             "arm"
         };
         let cap = if lane.edge_id == usize::MAX {
-            connector_turn_speed(lane)
+            connector_turn_speed(lane, &site.network.lane_system)
         } else {
             site.graph.edge(lane.edge_id).speed_limit
         };
@@ -689,7 +689,7 @@ fn report(name: &str, layout: Layout, demand: Demand, dt: f32, trace: bool) {
             } else {
                 "conn"
             };
-            (kind, connector_turn_speed(lane))
+            (kind, connector_turn_speed(lane, &site.network.lane_system))
         } else if site.graph.edge(lane.edge_id).roundabout.is_some() {
             ("ring", site.graph.edge(lane.edge_id).speed_limit)
         } else {

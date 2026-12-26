@@ -16,7 +16,10 @@ use super::vehicle_junctions::{
 };
 use super::*;
 use crate::simulation::economy::agents::tick::connector_turn_speed;
-use crate::config::{CAR_BODY_LENGTH_M, TRUCK_BODY_LENGTH_M, VAN_BODY_LENGTH_M};
+use crate::config::{
+    CAR_BODY_LENGTH_M, CAR_JUNCTION_LATERAL_ACCEL_MS2, CAR_JUNCTION_SPEED_MS, TRUCK_BODY_LENGTH_M,
+    VAN_BODY_LENGTH_M,
+};
 
 const STEM_M: f32 = 120.0;
 // `f32` lane points and piece vertices against each other.
@@ -38,16 +41,86 @@ fn stems() -> Vec<Stem> {
     ]
 }
 
-// A lane across the road's axis (3+1 lanes) shifts farther than the lead-in is long for: its arcs
-// are a little tighter than the path, never under `sqrt(3) / 2` of it (`ROAD-149`, open).
+// Roads with a lane across their axis.
+fn across() -> Vec<Stem> {
+    let parking = RoadParking { left: false, right: true };
+    vec![
+        Stem { name: "1+3", lanes: [1, 3], ..STREET },
+        Stem { name: "3+1", lanes: [3, 1], ..STREET },
+        Stem { name: "1+4", lanes: [1, 4], ..STREET },
+        Stem { name: "2+1 parking right", lanes: [2, 1], parking, ..STREET },
+    ]
+}
+
+// A lane across the road's axis shifts farther than the lead-in is long for: no straight before
+// it, and its two arcs take the whole lead-in, tighter than the path. By road and diameter, the
+// smallest radius and the path's (`ROAD-149`, open); every other road here has the room.
 #[test]
-fn a_lane_across_the_axis_shifts_a_little_tighter_than_the_path() {
-    let stem = Stem { name: "3+1", lanes: [1, 3], ..STREET };
-    let diameter_m = floor_m(stem);
-    let graph = cul_de_sac(stem, Some(diameter_m), (0.0, 0.0, STEM_M), true);
-    let path_m = path_radius_m(f64::from(0.5 * diameter_m));
-    let tightest = loops(&graph).iter().map(|(_, turn)| turn.min_radius_m()).fold(9.0, f64::min);
-    assert!((0.9 * path_m..0.92 * path_m).contains(&tightest), "{tightest} m, path {path_m} m");
+fn only_a_lane_across_the_axis_shifts_tighter_than_the_path() {
+    let mut tight = Vec::new();
+    for stem in stems().into_iter().chain(across()) {
+        for diameter_m in [floor_m(stem), 30.0, DIAMETER_RANGE_M[1]] {
+            let graph = cul_de_sac(stem, Some(diameter_m), (0.0, 0.0, STEM_M), true);
+            let path_m = path_radius_m(f64::from(0.5 * diameter_m));
+            let loops = loops(&graph);
+            let least_m = loops.iter().map(|(_, turn)| turn.min_radius_m()).fold(path_m, f64::min);
+            if least_m < path_m - 1.0e-5 {
+                tight.push(format!("{} {diameter_m} m: {least_m:.2} of {path_m}", stem.name));
+            }
+        }
+    }
+    let known = [
+        "1+3 20 m: 6.39 of 7",
+        "1+3 30 m: 11.29 of 12",
+        "1+3 36 m: 14.26 of 15",
+        "3+1 20 m: 6.39 of 7",
+        "3+1 30 m: 11.29 of 12",
+        "3+1 36 m: 14.26 of 15",
+        "1+4 23.5 m: 7.75 of 8.75",
+        "1+4 30 m: 10.84 of 12",
+        "1+4 36 m: 13.75 of 15",
+        "2+1 parking right 19 m: 6.03 of 6.5",
+        "2+1 parking right 30 m: 11.46 of 12",
+        "2+1 parking right 36 m: 14.49 of 15",
+    ];
+    assert_eq!(tight, known);
+}
+
+// A loop is driven no faster than its path allows, by the rule of every connector; a plain end's
+// U-turn as if there were no circle anywhere. The circle's path follows a local rebuild.
+#[test]
+fn a_loop_is_driven_at_the_speed_of_its_path() {
+    let speeds = |lanes: &LaneSystem, of: &LaneSystem, node: usize| {
+        let connectors = lanes.node_lanes[&node].iter().map(|&id| &lanes.lanes[id]);
+        connectors
+            .filter(|lane| lane.lane_type == LaneType::Vehicle)
+            .map(|lane| connector_turn_speed(lane, of))
+            .collect::<Vec<_>>()
+    };
+    let none = LaneSystem::new();
+    for stem in stems() {
+        for diameter_m in [floor_m(stem), 30.0, DIAMETER_RANGE_M[1]] {
+            let name = format!("{} {diameter_m} m", stem.name);
+            let mut graph = cul_de_sac(stem, Some(diameter_m), (63.0, 0.05, STEM_M), true);
+            let mut lanes = lanes_of(&mut graph);
+            let path_m = 0.5 * diameter_m - 3.0;
+            assert_eq!((lanes.circle_path_m(0), lanes.circle_path_m(1)), (Some(path_m), None));
+            let wanted = (CAR_JUNCTION_LATERAL_ACCEL_MS2 * path_m).sqrt();
+            assert!(wanted < CAR_JUNCTION_SPEED_MS);
+            let on_loops = speeds(&lanes, &lanes, 0);
+            assert!(on_loops.iter().all(|&speed| speed == wanted), "{name}: {on_loops:?}");
+            assert_eq!(speeds(&lanes, &lanes, 1), speeds(&lanes, &none, 1), "{name}");
+
+            let edges = std::collections::HashSet::from([0]);
+            lanes.rebuild_edges_incremental(&mut graph, &edges);
+            assert_eq!(speeds(&lanes, &lanes, 0), on_loops, "{name}: rebuilt");
+            graph.set_turning_circle(0, None);
+            finalize(&mut graph);
+            lanes.rebuild_edges_incremental(&mut graph, &edges);
+            assert_eq!(lanes.circle_path_m(0), None, "{name}: taken away");
+            assert_eq!(speeds(&lanes, &lanes, 0), speeds(&lanes, &none, 0), "{name}");
+        }
+    }
 }
 
 fn floor_m(stem: Stem) -> f32 {
@@ -310,14 +383,16 @@ fn sweep(graph: &RegionGraph, turn: &VehicleTurn, body: Body) -> [(f64, RoadVec2
 }
 
 #[test]
-fn cars_and_vans_stay_between_the_kerbs_on_the_smallest_circle() {
-    for stem in stems() {
-        let graph = cul_de_sac(stem, Some(floor_m(stem)), (0.0, 0.0, STEM_M), true);
-        for (pair, turn) in loops(&graph) {
-            for body in [CAR, VAN] {
-                let [(margin_m, at), _] = sweep(&graph, &turn, body);
-                let name = format!("{} on {} {pair:?}", body.name, stem.name);
-                assert!(margin_m >= 0.0, "{name}: {margin_m:.3} m at {at}");
+fn cars_vans_and_trucks_stay_between_the_kerbs() {
+    for stem in stems().into_iter().chain(across()) {
+        for diameter_m in [floor_m(stem), 30.0, DIAMETER_RANGE_M[1]] {
+            let graph = cul_de_sac(stem, Some(diameter_m), (0.0, 0.0, STEM_M), true);
+            for (pair, turn) in loops(&graph) {
+                for body in [CAR, VAN, TRUCK] {
+                    let [(margin_m, at), _] = sweep(&graph, &turn, body);
+                    let name = format!("{} on {} {diameter_m} m {pair:?}", body.name, stem.name);
+                    assert!(margin_m >= 0.0, "{name}: {margin_m:.3} m at {at}");
+                }
             }
         }
     }
@@ -326,14 +401,14 @@ fn cars_and_vans_stay_between_the_kerbs_on_the_smallest_circle() {
 #[test]
 #[ignore = "record of the bodies' margins to the kerb round a turning circle (ROAD-149, round CD2)"]
 fn kerb_margins_of_every_body_round_the_circle() {
-    for stem in stems() {
+    for stem in stems().into_iter().chain(across()) {
         for diameter_m in [floor_m(stem), 30.0, DIAMETER_RANGE_M[1]] {
             let mut graph = cul_de_sac(stem, Some(diameter_m), (0.0, 0.0, STEM_M), true);
             let (mouth_m, _) = clips(&graph);
             let lanes = lanes_of(&mut graph);
             let connectors = lanes.node_lanes[&0].iter().map(|&id| &lanes.lanes[id]);
             for lane in connectors.filter(|lane| lane.lane_type == LaneType::Vehicle) {
-                let speed = connector_turn_speed(lane);
+                let speed = connector_turn_speed(lane, &lanes);
                 let (points, length_m) = (lane.geometry.len(), lane.length);
                 println!(
                     "{} {diameter_m} m: mouth {mouth_m:.2}, loop {length_m:.1} m, {points} points, \
