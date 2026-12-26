@@ -147,6 +147,7 @@ func _ready() -> void:
 	_home.resize(RAYS)
 	_make_bus()
 	_drain = _player("Ambience")
+	_load_drain()
 	for i in ECHO_SHOTS:
 		_echo_shots.append(_player(ECHO_BUS))
 	_sound.event_played.connect(_on_event_played)
@@ -470,12 +471,7 @@ func gutter(delta: float, water: Puddles, at: Vector3, rain: float, inside: bool
 			_drain.stop()
 		return
 	if _drain.stream == null:
-		_drain.stream = _sound.loop_stream(DRAIN)
-		if _drain.stream == null:
-			return
-		var settings: Dictionary = _sound.bank.events[DRAIN].settings
-		_drain.bus = settings.bus
-		_drain_db = settings.volume_db
+		return
 	_drain.volume_db = _drain_db + linear_to_db(_drain_gain)
 	if not _drain.playing:
 		_drain.play()
@@ -639,10 +635,18 @@ func _make_bus() -> void:
 	AudioServer.add_bus_effect(index, _reverb)
 
 
+func _load_drain() -> void:
+	_drain.stream = _sound.loop_stream(DRAIN)
+	if _drain.stream != null:
+		var settings: Dictionary = _sound.bank.events[DRAIN].settings
+		_drain.bus = settings.bus
+		_drain_db = settings.volume_db
+
+
 func _on_bank_reloaded(changed: PackedStringArray) -> void:
 	if DRAIN in changed:
 		stop_gutter()
-		_drain.stream = null
+		_load_drain()
 	for id in changed:
 		if id.begins_with(PREFIX):
 			_load()

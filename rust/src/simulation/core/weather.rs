@@ -40,20 +40,30 @@ pub enum WeatherScenario {
     Overcast,
     /// A dark, heavy deck, strong gusty wind and a downpour, without lightning yet.
     Storm,
-    /// A closed, dark rain deck and moderate wind: steady rain, lighter than a storm's. Last, so
-    /// the older scenarios keep their saved indices.
+    /// A closed, dark rain deck and moderate wind: steady rain, lighter than a storm's.
     Rain,
+    /// Manual broken sky with saturated ground and no falling rain.
+    AfterRain,
 }
 
 impl WeatherScenario {
     /// Every scenario, in the order their stable `index` values count.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Clear,
         Self::FairCumulus,
         Self::Overcast,
         Self::Storm,
         Self::Rain,
+        Self::AfterRain,
     ];
+
+    // Resume the five-state schedule from fair weather after a manual shower.
+    fn scheduled(self) -> Self {
+        match self {
+            Self::AfterRain => Self::FairCumulus,
+            other => other,
+        }
+    }
 
     /// Stable index used by saves and the Godot bridge.
     pub fn index(self) -> u8 {
@@ -76,6 +86,7 @@ fn profile(scenario: WeatherScenario) -> Profile {
     match scenario {
         WeatherScenario::Clear => [2.0, 0.5, 0.08, 0.4, 0.3],
         WeatherScenario::FairCumulus => [4.0, 1.5, 0.47, 1.05, 0.2],
+        WeatherScenario::AfterRain => [5.0, 1.8, 0.53, 1.35, 0.12],
         WeatherScenario::Overcast => [6.0, 2.0, 1.0, 2.5, 0.6],
         WeatherScenario::Storm => [14.0, 5.0, 1.0, 4.0, 0.0],
         // Deep enough to rain at about 0.6 of a storm's intensity (RAIN_DEPTH).
@@ -242,6 +253,8 @@ pub struct WeatherSample {
     pub wind_offset_m: [f32; 2],
     /// Whether the seeded schedule moves the weather, rather than a scenario the player chose.
     pub automatic: bool,
+    /// Hold surface water at full depth after a manually selected shower.
+    pub after_rain: bool,
     /// Rain intensity in `[0, 1]`, from dry to a downpour. Derived from the deck's coverage and
     /// optical depth, so it needs no state of its own and follows every transition.
     pub rain: f32,
@@ -470,9 +483,10 @@ impl WeatherState {
     // dwell after it, each from its own draw.
     fn change(&mut self, seconds_per_hour: f64) {
         let event = self.event_index;
-        let from = self.target.index() as usize;
+        let origin = self.target.scheduled();
+        let from = origin.index() as usize;
         let mut pick = draw(self.seed, event, 0);
-        let mut next = self.target;
+        let mut next = origin;
         for (scenario, weight) in WeatherScenario::ALL.iter().zip(NEXT_WEIGHTS[from]) {
             if pick < weight {
                 next = *scenario;
@@ -506,7 +520,7 @@ impl WeatherState {
 
     // The middle of a scenario's dwell range, for a schedule restarted by the player.
     fn dwell_hours(&self, scenario: WeatherScenario) -> f64 {
-        let [low, high] = DWELL_HOURS[scenario.index() as usize];
+        let [low, high] = DWELL_HOURS[scenario.scheduled().index() as usize];
         0.5 * (low + high)
     }
 
@@ -615,6 +629,7 @@ impl WeatherState {
             high_cover: current[4] as f32,
             wind_direction: [(wind[0] / speed) as f32, (wind[1] / speed) as f32],
             automatic: self.automatic,
+            after_rain: !self.automatic && self.target == WeatherScenario::AfterRain,
             rain: rain(current[2], current[3]) as f32,
         }
     }
@@ -893,6 +908,28 @@ mod tests {
             seen[*scenario as usize] = true;
         }
         assert!(seen.iter().filter(|s| **s).count() >= 3);
+    }
+
+    #[test]
+    fn after_rain_saves_and_releases_to_the_fair_schedule() {
+        let mut state = WeatherState::new(9);
+        state.choose(WeatherScenario::AfterRain, 0.0);
+        assert_eq!(state.record().target, 5);
+        let mut loaded = WeatherState::from_record(state.record()).unwrap();
+        assert!(loaded.sample().after_rain);
+        assert_eq!(loaded.sample().rain, 0.0);
+        assert!((0.3..0.7).contains(&loaded.sample().cloud_coverage));
+        loaded.set_automatic(true);
+        assert!(!loaded.sample().after_rain);
+        let mut fair = WeatherState::new(9);
+        fair.choose(WeatherScenario::FairCumulus, 0.0);
+        fair.set_automatic(true);
+        for _ in 0..400 {
+            loaded.advance_scheduled(30.0, 60.0);
+            fair.advance_scheduled(30.0, 60.0);
+            assert_eq!(loaded.event_index, fair.event_index);
+            assert_eq!(loaded.target().scheduled(), fair.target());
+        }
     }
 
     #[test]

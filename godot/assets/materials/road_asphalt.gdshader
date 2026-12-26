@@ -51,7 +51,7 @@ void gutter_water(vec4 drain, float inset, float pixel, inout vec3 base,
 			* (1.0 - u*u + 0.065 * sin(q.x * 6.3 + drain.w * 20.0) + 0.032 * sin(q.x * 15.7));
 		pool = fill * smoothstep(0.0, 0.12, bank - inset);
 	}
-	float run = weather_rain.x * (1.0 - smoothstep(1.0, 2.95, along))
+	float run = weather_rain.w * (1.0 - smoothstep(1.0, 2.95, along))
 		* (1.0 - smoothstep(0.14, 0.46, abs(q.y)));
 	float cover = max(smoothstep(0.0, 0.35, pool), run * 0.8);
 	base = mix(base, vec3(0.016, 0.023, 0.029), cover * (1.0 - bars));

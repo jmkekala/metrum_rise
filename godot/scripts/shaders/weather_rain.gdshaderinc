@@ -8,7 +8,7 @@
 #include "res://scripts/shaders/weather_wind.gdshaderinc"
 
 // x: rain intensity in [0, 1], from dry to downpour. y: how wet the ground is, in [0, 1]: it soaks in
-// the first half minute of rain and dries for minutes after it (scene_lighting.gd). z: gutter fill. w reserved.
+// the first half minute of rain and dries for minutes after it (scene_lighting.gd). z: gutter fill. w: runoff at grates.
 global uniform vec4 weather_rain;
 
 // How wet the rain has made a surface facing `world_up` (its world normal's y), in [0, 1]. Upward

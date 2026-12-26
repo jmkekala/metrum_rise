@@ -121,6 +121,9 @@ func _process(delta: float) -> void:
 
 func _hear_rain(delta: float, simulation: Node, eye: Vector3) -> void:
 	var lighting := simulation.get_node_or_null("../SceneLighting")
+	if lighting != null and lighting.after_rain:
+		_rain.stop_shower()
+		return
 	var amount: float = lighting.rain if lighting != null else 0.0
 	var place := "open"
 	if amount > 0.0:

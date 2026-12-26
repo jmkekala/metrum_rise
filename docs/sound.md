@@ -129,12 +129,13 @@ sky layers have no sounds yet and stay silent. The console's
 
 `tools/sounds/puddle_sounds.py` generates three variants each of `world.drive.puddle_car`
 and `world.drive.puddle_scooter` and the 24 s `weather.rain.storm_drain` loop. The first
-wheel through a pool triggers the splash. While it rains, the player samples the nearest
+wheel through a pool triggers the splash. While water runs into grates, the player samples the nearest
 drain every 0.12 s. The Ambience loop fades out by 12 m and plays at 9% gain inside a
 car. It follows the player on foot even when the engine mixer has stopped.
 
 `Ambience` owns `scripts/audio/rain_sounds.gd` and calls `rain(delta, amount, place, trees)`
-each frame, dry ones too, with the rain of `SceneLighting` and the share of forest it samples. Use 0 for dry, 0.6 for steady rain and 1 for a downpour.
+with the rain of `SceneLighting` and the share of forest it samples. After rain cuts the beds
+and individual drops immediately and leaves the drain loop running. Use 0 for dry, 0.6 for steady rain and 1 for a downpour.
 The mixer follows the city pause and sends `weather.rain.*` to Ambience. Keeping the events
 outside `ambience.*` lets the rain mixer alone start and stop them.
 

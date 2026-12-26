@@ -20269,7 +20269,8 @@ chooses the side and length. Only kerbed town asphalt outside zebra strips takes
 water. The grate stays visible under the moving film. The wind clock drives the current
 and the existing drop rings. Ground wetness takes 30 s to build and 240 s to dry, while
 `weather_rain.z` takes 150 s to fill and 480 s to empty at full range. Both hold on pause
-and reset to the current weather on a clock jump.
+and reset to the current weather on a clock jump. After rain holds both at full depth.
+The flow at grates uses `weather_rain.w` so runoff can continue without falling drops.
 
 `SimulationNode.get_gutter` reads the published chunk triangles and their UVs, colour and
 crossing data. It interpolates road metres at a tyre and inverts UVs at grate centres for

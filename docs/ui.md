@@ -259,7 +259,9 @@ and right click or Backspace goes back to the outer ring.
 
 - **Looks** are the seven summer looks (`RENDER-93`), each an hour, a weather and a preview day.
 - **Time** is Follow clock, then the `DayCycleConfig.PRESET_HOURS` in clock order from midnight.
-- **Weather** is Automatic, then every scenario.
+- **Weather** lists Automatic, Clear, Fair Cumulus, Overcast, Storm, Rain and After rain.
+  After rain holds wet streets and full puddles under broken clouds at the chosen hour.
+  The city saves this choice like the others. Automatic releases the hold.
 
 Each slice shows its name, the time for looks and hours, and a three-colour sky swatch; the hub
 is empty. A dim outline marks the current choice in each ring, and the outline on Live shows
