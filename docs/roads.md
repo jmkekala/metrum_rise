@@ -20444,7 +20444,7 @@ meet without a change of colour. The unpaved kinds draw as Finnish light-traffic
 (`godot/scripts/shaders/path_surface_finnish.gdshaderinc`) in road space.
 
 - **The grass edge** (`RENDER-106`, first half). Grass creeps raggedly over the outermost
-  `FR_PATH_THIN_M`, 0.25 m, of a walkway on both sides and `FR_SIDEWALK_THIN_M`, 0.10 m, of a
+  `FR_PATH_THIN_M`, 0.25 m, of a walkway on both sides and `FR_SIDEWALK_THIN_M`, 0.20 m, of a
   street's sidewalk on the side away from the carriageway, by the code that thins a gravel road
   (`fr_edge_grass`, `fr_edge_turf` in `road_surface_finnish.gdshaderinc`; both widths stand there). The
   outline, the walking room, heights and the terrain's cut are as before. No texture read is added;

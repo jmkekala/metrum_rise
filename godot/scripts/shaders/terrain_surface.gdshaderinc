@@ -166,7 +166,7 @@ uniform float contour_flat_relief_end_m = 1.25;
 #include "res://scripts/shaders/terrain_stroke_change.gdshaderinc"
 #include "res://scripts/shaders/vegetation_brush.gdshaderinc"
 
-varying float h;
+varying float var_height;
 varying vec2 var_centered_uv;
 varying vec2 var_water_uv;
 varying vec3 var_world_pos;
@@ -593,7 +593,7 @@ void vertex() {
 	vec2 local_m = min(vec2(k) * lattice_m, INSTANCE_CUSTOM.zw);
 	float skirt = VERTEX.y < -0.5 ? BACKDROP_SKIRT_M : 0.0;
 	VERTEX = vec3(local_m.x, (wet ? surface : ground) - skirt, local_m.y);
-	h = ground;
+	var_height = ground;
 	var_centered_uv = (vec2(at) + 0.5) / vec2(last + ivec2(1));
 	var_water_uv = var_centered_uv;
 	UV = vec2(k) / float(max(per_patch, 1));
@@ -664,11 +664,11 @@ void vertex() {
 		UV = patch_uv;
 	}
 	var_water_uv = watermap_centered_uv(patch_uv);
-	h = texture(heightmap, centered_uv).r;
+	var_height = texture(heightmap, centered_uv).r;
 	vec2 cell_delta_gradient_m = vec2(0.0);
 	if (cells) {
 		float base_m = terrain_brush_live_height
-			? h : cell_base_height_m(cell.origin_hm + cell_p, cell_hm);
+			? var_height : cell_base_height_m(cell.origin_hm + cell_p, cell_hm);
 #ifdef TERRAIN_GRADED
 		var_cell_delta = cell_texel_here.r;
 		vec2 away = vec2(cell_p) * 0.5 - var_cell_local_m;
@@ -686,9 +686,9 @@ void vertex() {
 #endif
 		// base + delta in f32, the same expression on both sides of a shared vertex.
 		VERTEX.y = base_m + var_cell_delta;
-		h = VERTEX.y;
+		var_height = VERTEX.y;
 	} else {
-		VERTEX.y += h;
+		VERTEX.y += var_height;
 	}
 	// Today's base gradient plus the central difference of delta over the apron.
 	vec2 base_gradient = sample_height_gradient(centered_uv);
@@ -908,7 +908,7 @@ void fragment() {
 		// canopy still passes its transmission share.
 		float sky_gap = (1.0 - land_cover) * (1.0 - land_cover);
 		float floor_sky = mix(canopy_floor_sky_transmission, 1.0, sky_gap);
-		float world_elevation = h;
+		float world_elevation = var_height;
 		float macro_mask = macro_variation(var_world_pos.xz);
 		vec4 terrain_mask = terrain_mask_layer >= 0.0
 			? texture(terrain_masks, vec3(var_centered_uv * terrain_mask_uv_scale, terrain_mask_layer))
@@ -961,7 +961,7 @@ void fragment() {
 		if (terrain_visual_debug_mode > 0) {
 			vec3 debug_color = terrain_visual_debug_color(
 				UV,
-				h,
+				var_height,
 				world_elevation,
 				local_relief,
 				slope,
@@ -1239,7 +1239,7 @@ void fragment() {
 			// reflections, the reflected moving clouds, the sun glitter and the waves' shading
 			// (`TERRAIN-41` D3); the bed through its last 2 % of opacity is the ground's albedo.
 			float backdrop_level = var_backdrop_level / max(var_backdrop_wet, 1e-6);
-			if (var_backdrop_wet > 0.0 && backdrop_level > h) {
+			if (var_backdrop_wet > 0.0 && backdrop_level > var_height) {
 				vec3 up_view = normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
 				float fresnel = 0.02 + 0.98 * pow(
 					1.0 - clamp(dot(up_view, normalize(-VERTEX)), 0.0, 1.0), backdrop_water_fresnel.x);

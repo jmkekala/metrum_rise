@@ -165,7 +165,7 @@ const float FR_GRAVEL_FILL_M = 0.85;
 // a walkway, and on the side of a street's sidewalk away from the carriageway. The strips that
 // keep a drive's mouth clean are deeper than either (`MouthKind::depth_m`, edging/mouths.rs).
 const float FR_PATH_THIN_M = 0.25;
-const float FR_SIDEWALK_THIN_M = 0.10;
+const float FR_SIDEWALK_THIN_M = 0.20;
 
 // Pebbles of a few centimetres and tufts of a hand's width, 0..1, both faded to their mean before
 // they are finer than a pixel (`aa` is half a pixel's metres). The lattice wraps so its hash keeps
