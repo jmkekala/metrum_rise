@@ -111,6 +111,9 @@ pub(super) struct EconomyProfile {
     /// Minimum area accepted by field placement and edits; zero imposes no economic floor.
     #[serde(default)]
     pub(super) minimum_field_area_m2: f32,
+    /// What already stands on the drawn area of a field producer and is its yield (`ECON-82`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) stand: Option<FieldStand>,
     /// Initial preparation cost for each added hectare of field or extraction area.
     #[serde(default)]
     pub(super) area_build_cost_per_hectare: f32,
@@ -169,6 +172,14 @@ pub(super) struct EconomyProfile {
     pub(super) inputs: Vec<ResourcePort>,
     #[serde(default)]
     pub(super) outputs: Vec<ResourcePort>,
+}
+
+/// What a field producer harvests instead of what it grows; any other word fails the load.
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum FieldStand {
+    /// The world's standing forest (`ECON-82`).
+    Forest,
 }
 
 /// The schooling a school may give; any other word fails the load.

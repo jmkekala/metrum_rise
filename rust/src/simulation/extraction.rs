@@ -18,7 +18,8 @@ use crate::simulation::economy::households::{
 use crate::simulation::network::roadbed::RoadbedSystem;
 use crate::simulation::resources::{DepositKind, ResourceDepositSystem};
 use crate::simulation::work_area::{
-    explicit_work_area_scale, remove_work_area_owner, top_up_explicit_work_area_startup_budget,
+    WorkAreaKind, explicit_work_area_scale, remove_work_area_owner,
+    top_up_explicit_work_area_startup_budget,
 };
 use crate::utils::point_in_polygon;
 use godot::prelude::Vector2;
@@ -212,7 +213,8 @@ impl ResourceExtractionSystem {
         )?;
         let footprint = PolygonFootprint::new(&polygon_world);
         let taken = land(&footprint)?;
-        work_area_clearance(&footprint, "extraction area", allocator, roads, &taken)?;
+        let label = WorkAreaKind::Extraction.label();
+        work_area_clearance(&footprint, label, allocator, Some(roads), &taken)?;
 
         let position = self
             .sites
@@ -668,6 +670,8 @@ mod tests {
                             resource_id: "grain".to_owned(),
                             polygon_world: site.polygon_world.clone(),
                             area_m2: site.extracted_units,
+                            productive_m2: site.extracted_units,
+                            opened_day: 0,
                         })
                         .collect(),
                 );

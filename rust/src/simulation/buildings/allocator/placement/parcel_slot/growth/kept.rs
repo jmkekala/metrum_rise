@@ -108,9 +108,10 @@ struct Inputs {
     // test's) is told by its size
     graph: (u64, usize, usize),
     zone_cell: u32,
-    // The field index itself: a write while it is watched moves it to a new allocation
-    // (`Arc::make_mut`), and this one's address is not used again while this is held.
+    // The field and the forest-area index themselves: a write while one is watched moves it to a
+    // new allocation (`Arc::make_mut`), and its address is not used again while this is held.
     fields: Weak<FieldClearanceIndex>,
+    forests: Weak<FieldClearanceIndex>,
 }
 
 impl Inputs {
@@ -118,6 +119,7 @@ impl Inputs {
         (self.registry, self.terrain, self.roads, self.graph, self.zone_cell)
             == (other.registry, other.terrain, other.roads, other.graph, other.zone_cell)
             && self.fields.ptr_eq(&other.fields)
+            && self.forests.ptr_eq(&other.forests)
     }
 }
 
@@ -343,6 +345,7 @@ impl KeptScans {
             graph: (graph.node_role_revision(), graph.node_count(), graph.edge_count()),
             zone_cell: zone_cell_m.to_bits(),
             fields: Arc::downgrade(&allocator.field_clearance),
+            forests: Arc::downgrade(&allocator.forest_clearance),
         };
         if !self.inputs.as_ref().is_some_and(|then| then.same(&now)) {
             self.scans.clear();

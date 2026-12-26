@@ -1,0 +1,288 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! A log landing's forest area (`ECON-82`): its survey, what may lie on it and its yield. The
+//! landing is the field tests' farm on the forestry profile, until a pack binds one.
+
+use super::fields::farm_fixture;
+use super::*;
+use crate::assets::asset::{BuildingExtractorData, BuildingFieldData};
+use crate::simulation::buildings::allocator::ExplicitServicePlacementRejection;
+use crate::simulation::vegetation::{VegetationConfig, VegetationGenerator};
+use godot::prelude::Vector2;
+
+const HECTARE_M2: f32 = 10_000.0;
+
+fn rectangle(x: f32, z: f32, width: f32, depth: f32) -> Vec<Vector2> {
+    let corner = Vector2::new(x, z);
+    [(0.0, 0.0), (width, 0.0), (width, depth), (0.0, depth)]
+        .map(|(x, z)| corner + Vector2::new(x, z))
+        .to_vec()
+}
+
+fn grow_forest(core: &mut SimCore, coverage: f32) {
+    let config = VegetationConfig {
+        coverage,
+        ..VegetationConfig::default()
+    };
+    core.vegetation = VegetationGenerator::resolve(config, &core.config);
+}
+
+fn lay_road(core: &mut SimCore, from: (f32, f32), to: (f32, f32), class: EdgeClass) {
+    let points = [from, to].map(|(x, z)| Vector3::new(x, 0.0, z)).to_vec();
+    let cell = core.config.zone_cell_m;
+    core.transit_network.add_road(
+        &mut core.region_graph,
+        points,
+        1,
+        1,
+        class,
+        cell,
+        &mut core.allocator,
+    );
+    core.transit_network.roadbed.compile_dirty(&core.region_graph);
+}
+
+// The farm's fixture under forest everywhere, its farm at x 0 and a landing at x -300 on the
+// same street, which runs from x -500 to 500 at z 0; with the z just behind their lots.
+fn landing_fixture() -> (SimCore, usize, usize, f32) {
+    let (mut core, farm, _) = farm_fixture();
+    grow_forest(&mut core, 1.0);
+    let farm_id = core.allocator.buildings[farm].asset_id.clone();
+    let grain = core.allocator.registry.get(&farm_id).unwrap().manifest.clone();
+    let mut landing = grain.clone();
+    landing.asset_id = "landing_test".to_owned();
+    let building = landing.building.as_mut().unwrap();
+    building.economy_profile = Some("forestry_basic".into());
+    building.field = Some(BuildingFieldData {
+        resource: "logs".into(),
+        area_mode: "player_polygon".into(),
+    });
+    let mut mine = grain;
+    mine.asset_id = "mine_test".to_owned();
+    let building = mine.building.as_mut().unwrap();
+    building.economy_profile = Some("coal_mine_basic".into());
+    building.field = None;
+    building.extractor = Some(BuildingExtractorData {
+        resource: "coal".into(),
+        area_mode: "player_polygon".into(),
+    });
+    for manifest in [landing, mine] {
+        (core.allocator.registry).register("test", manifest, String::new());
+    }
+    let landing = core
+        .place_industry_building_internal("test:landing_test", -300.0, 8.0)
+        .unwrap();
+    let lots = [farm, landing].map(|idx| core.allocator.building_sites[idx].lot_footprint_world);
+    let back = lots.iter().flatten().map(|corner| corner.y).fold(f32::MIN, f32::max) + 1.0;
+    (core, farm, landing, back)
+}
+
+fn bulldoze(core: &mut SimCore, building: usize) {
+    assert!(core.allocator.remove_building_for_bulldoze(
+        building,
+        &mut core.agents,
+        &mut core.households,
+        &mut core.logistics,
+        &mut core.treasury.balance,
+        core.time.day_index,
+    ));
+    core.publish_pending_building_site_changes();
+}
+
+// The logs one day of its full crew gives, with machinery for its upkeep.
+fn logs_of_a_full_day(core: &mut SimCore, landing: usize) -> f32 {
+    let catalog = load_runtime_economy_catalog().unwrap();
+    let crew = core.allocator.worker_capacity_with_catalog(landing, &catalog);
+    let [logs, machinery] =
+        ["logs", "machinery"].map(|id| catalog.resource_runtime_id_for_id(id).unwrap());
+    let building = &mut core.allocator.buildings[landing];
+    building.worker_count = crew;
+    building.commercial_activity_floor_scale = 1.0;
+    building.set_inventory_units(machinery, 100.0);
+    building.set_inventory_units(logs, 0.0);
+    for _ in 0..24 {
+        (core.agriculture).produce_hourly(&mut core.allocator, &catalog);
+    }
+    core.allocator.buildings[landing].inventory_units(logs)
+}
+
+#[test]
+fn a_hundred_hectares_of_forest_give_forty_tonnes_a_day_and_half_the_forest_half() {
+    let (mut core, _, landing, back) = landing_fixture();
+    lay_road(&mut core, (-300.0, 200.0), (-300.0, 900.0), EdgeClass::Standard);
+    lay_road(&mut core, (200.0, 200.0), (200.0, 900.0), EdgeClass::Standard);
+    let area = rectangle(-500.0, back, 1_000.0, 1_000.0);
+    core.time.day_index = 5;
+    core.commit_field_polygon_internal(landing, area.clone()).unwrap();
+    let site = core.agriculture.site_for_building(landing).unwrap();
+    assert_eq!((site.area_m2, site.productive_m2), (100.0 * HECTARE_M2, 100.0 * HECTARE_M2));
+    assert_eq!(site.opened_day, 5);
+    assert_eq!(core.allocator.buildings[landing].work_area_scale, 100.0);
+    let whole = logs_of_a_full_day(&mut core, landing);
+    assert!((whole - 40_000.0).abs() < 1.0, "{whole} kg");
+
+    // A lake over the area's western half: its cells' centres are dry from x 0 on.
+    let (west, north) = core.watermap.world_to_grid_cell_clamped(-600.0, 0.0);
+    let (east, south) = core.watermap.world_to_grid_cell_clamped(-1.0, 1_100.0);
+    let width = core.watermap.width;
+    let lake: Vec<_> = (north..=south)
+        .flat_map(|z| (west..east).map(move |x| (z * width + x, 2.0)))
+        .collect();
+    core.watermap.write_baseline_depth_samples(&lake);
+    // The site keeps what it was surveyed with until its area is drawn again.
+    core.allocator.buildings[landing].worker_count = 0;
+    assert_eq!(
+        core.agriculture.site_for_building(landing).unwrap().productive_m2,
+        100.0 * HECTARE_M2
+    );
+    core.time.day_index = 9;
+    let preview = core.preview_work_area_internal(landing, &area).unwrap();
+    core.commit_field_polygon_internal(landing, area).unwrap();
+    let site = core.agriculture.site_for_building(landing).unwrap();
+    assert_eq!((preview.area_m2, preview.productive_m2), (site.area_m2, site.productive_m2));
+    let share = site.productive_m2 / site.area_m2;
+    assert!((share - 0.5).abs() < 0.02, "{share}");
+    assert_eq!(site.opened_day, 5, "an edit keeps the opening day");
+    let (area_m2, productive_m2) = (site.area_m2, site.productive_m2);
+    let half = logs_of_a_full_day(&mut core, landing);
+    assert!((half - 40_000.0 * share).abs() < 1.0, "{half} kg");
+    let summary = core.forest_area_summary(landing, area_m2, productive_m2).unwrap();
+    assert_eq!(
+        summary,
+        format!(
+            "forest {:.1} of 100.0 ha, {:.0} kg a day",
+            productive_m2 / HECTARE_M2,
+            40_000.0 * share
+        )
+    );
+}
+
+#[test]
+fn an_area_without_enough_forest_or_too_far_from_a_road_is_refused() {
+    let (mut core, farm, landing, back) = landing_fixture();
+    let near = rectangle(-480.0, back, 960.0, 360.0);
+    assert!(core.validate_field_polygon_internal(landing, &near).is_ok());
+    let cash = core.treasury.balance;
+    let refusal = |core: &mut SimCore, area: &[Vector2]| {
+        core.commit_field_polygon_internal(landing, area.to_vec()).unwrap_err()
+    };
+    // 960 m of compartment rows centred at z 416 to 608 lie past the street's 400 m.
+    let deep = rectangle(-480.0, back, 960.0, 600.0);
+    let error = refusal(&mut core, &deep);
+    assert!(error.contains("ha of this area is more than 400 m from a road"), "{error}");
+    let far: f32 = error.split(' ').next().unwrap().parse().unwrap();
+    assert!((far - 4.0 * 15.0 * 0.4096).abs() < 3.0, "{error}");
+    // A second road brings the rows within reach.
+    lay_road(&mut core, (-400.0, 700.0), (400.0, 700.0), EdgeClass::Standard);
+    assert!(core.validate_field_polygon_internal(landing, &deep).is_ok());
+    let small = rectangle(-480.0, back, 400.0, 500.0);
+    let error = refusal(&mut core, &small);
+    assert!(error.contains("at least 25.0 ha of forest; it holds 20.0"), "{error}");
+    grow_forest(&mut core, 0.0);
+    assert_eq!(refusal(&mut core, &near), "there is no forest under this area");
+    assert_eq!(core.treasury.balance, cash);
+    assert!(core.agriculture.site_for_building(landing).is_none());
+    // A farm's field asks for no forest and no road, and it yields from all of its area.
+    let field = rectangle(-8.0, back, 400.0, 600.0);
+    core.commit_field_polygon_internal(farm, field).unwrap();
+    let site = core.agriculture.site_for_building(farm).unwrap();
+    assert_eq!(site.productive_m2, site.area_m2);
+}
+
+#[test]
+fn roads_cross_a_forest_area_and_nothing_else_stands_on_it() {
+    let (mut core, farm, landing, back) = landing_fixture();
+    lay_road(&mut core, (-400.0, 200.0), (400.0, 200.0), EdgeClass::Standard);
+    let area = rectangle(-480.0, back, 960.0, 360.0);
+    assert!(
+        core.validate_field_polygon_internal(farm, &area)
+            .unwrap_err()
+            .contains("road")
+    );
+    core.commit_field_polygon_internal(landing, area.clone()).unwrap();
+    assert!(core.allocator.field_clearance.is_empty());
+
+    // Houses and every other lot, in the hover and the commit.
+    for asset in ["test:landing_test", "test:field_test"] {
+        let preview = core
+            .get_industry_building_placement_preview_internal(asset, 200.0, 208.0)
+            .unwrap()
+            .preview;
+        assert_eq!(preview.rejection, Some(ExplicitServicePlacementRejection::ForestAreaOverlap));
+        assert_eq!(
+            core.place_industry_building_internal(asset, 200.0, 208.0),
+            Err(ExplicitServicePlacementRejection::ForestAreaOverlap)
+        );
+    }
+    // Zoning: the crossing road's sides give no parcel, the street outside the area does.
+    core.adopt_book_and_seal_take();
+    core.finalize_network_render_products();
+    let crossing = (0..core.region_graph.edge_count())
+        .find(|&edge| {
+            let edge = core.region_graph.edge(edge);
+            !edge.deleted && edge.geometry[0].z == 200.0
+        })
+        .expect("the crossing road");
+    let land_use = crate::simulation::parcels::land_use::LandUse::ResidentialLow;
+    use crate::nodes::sim::core::street_scene::{free_parcel_at, zone_side_at};
+    let point = Vector2::new(100.0, 208.0);
+    zone_side_at(&mut core, crossing, point, 60.0, land_use);
+    assert_eq!(free_parcel_at(&mut core, point), None);
+
+    // Fields, mines and another forest, each behind its own building.
+    let behind = |x: f32| rectangle(x - 8.0, back, 100.0, 100.0);
+    let error = core.validate_field_polygon_internal(farm, &behind(0.0)).unwrap_err();
+    assert_eq!(error, "field overlaps a forest area");
+    let mine = core
+        .place_industry_building_internal("test:mine_test", 250.0, 8.0)
+        .unwrap();
+    let error = core.preview_work_area_internal(mine, &behind(250.0)).err();
+    assert_eq!(error.as_deref(), Some("extraction area overlaps a forest area"));
+    let second = core
+        .place_industry_building_internal("test:landing_test", 380.0, 8.0)
+        .unwrap();
+    let error = core.preview_work_area_internal(second, &behind(380.0)).err();
+    assert_eq!(error.as_deref(), Some("forest area overlaps another forest area"));
+    // The area itself may be drawn again, over its own land.
+    assert!(core.validate_field_polygon_internal(landing, &area).is_ok());
+
+    // The grain mask draws no forest, and the plants under it stay.
+    assert_eq!(
+        core.get_agriculture_field_overlay_world_bounds_internal(),
+        godot::prelude::Vector4::ZERO
+    );
+}
+
+#[test]
+fn a_forest_area_follows_its_landing_through_removals_undo_and_load() {
+    let (mut core, farm, landing, back) = landing_fixture();
+    let area = rectangle(-480.0, back, 960.0, 300.0);
+    core.commit_field_polygon_internal(landing, area.clone()).unwrap();
+    let probe = rectangle(0.0, 100.0, 10.0, 10.0);
+    // The farm's removal moves the landing into its slot.
+    bulldoze(&mut core, farm);
+    let landing = farm;
+    assert!(core.allocator.forest_clearance.has_field(landing));
+    assert_eq!(core.agriculture.site_for_building(landing).unwrap().resource_id, "logs");
+    let saved = core.agriculture.site_for_building(landing).unwrap().clone();
+
+    assert!(core.push_building_removal_undo(landing));
+    bulldoze(&mut core, landing);
+    core.seal_building_removal_undo(0.0);
+    assert!(core.agriculture.sites().is_empty());
+    assert!(core.allocator.forest_clearance.is_empty());
+    assert!(core.undo_action_internal());
+    let site = core.agriculture.site_for_building(landing).unwrap();
+    assert_eq!(
+        (site.productive_m2, site.opened_day, &site.polygon_world),
+        (saved.productive_m2, saved.opened_day, &saved.polygon_world)
+    );
+    assert!(core.allocator.forest_clearance.overlaps_polygon(&probe));
+
+    // What a load does with the saved sites.
+    let restored = AgricultureSystem::from_sites(core.agriculture.sites().to_vec());
+    core.allocator.drawn_field_mut(true).clear();
+    restored.apply_work_area_scales(&mut core.allocator);
+    assert!(core.allocator.forest_clearance.overlaps_polygon(&probe));
+    assert!(core.allocator.field_clearance.is_empty());
+}

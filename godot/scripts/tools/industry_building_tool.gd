@@ -65,6 +65,8 @@ var _mode: Mode = Mode.PLACE_BUILDING
 var _pending_building_id: int = -1
 var _pending_building_footprint: PackedVector2Array = PackedVector2Array()
 var _pending_area_kind: String = "extractor"
+# The last quote was a forest area's.
+var _pending_forest := false
 var _pending_polygon_link_distance_m: float = POLYGON_LINK_DISTANCE_M
 var _polygon_points: Array[Vector2] = []
 # The pointer's last ground point, kept while the simulation thread holds the core (`CODE-25`).
@@ -626,6 +628,9 @@ func _update_polygon_mesh() -> void:
 			_price_label.text = "Area %.2f ha: setup %s; utilities %s/day if imported" % [
 				float(quote["area_hectares"]), _money(float(quote["build_cost"])),
 				_money(float(quote["imported_utilities_per_day"]))] + _demolition_text(int(quote.get("demolish_count", 0)))
+			_pending_forest = str(quote.get("forest_summary", "")) != ""
+			if _pending_forest:
+				_price_label.text += "; " + str(quote["forest_summary"])
 			_label_world_pos = _polygon_vertex(preview_points[preview_points.size() - 1])
 			_price_label.show()
 			_area_demolish_mesh.mesh = HighlightMesh.demolition(quote)
@@ -641,7 +646,8 @@ func _update_polygon_mesh() -> void:
 	var line_color := Color(0.62, 0.90, 1.0, 0.88)
 	var vertex_marker_color := Color(0.72, 0.92, 1.0, 0.74)
 	var fill_material: Material = _polygon_material
-	var use_field_texture := _pending_area_kind == "field" and not preview_invalid
+	# A forest area keeps the plain fill: its ground stays a forest's.
+	var use_field_texture := _pending_area_kind == "field" and not _pending_forest and not preview_invalid
 	if use_field_texture:
 		fill_color = FIELD_POLYGON_TINT
 		fill_material = _field_polygon_material

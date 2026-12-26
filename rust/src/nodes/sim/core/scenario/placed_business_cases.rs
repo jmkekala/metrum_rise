@@ -28,7 +28,7 @@ const MILL_PROFILE: &str = "food_processor_basic";
 const SITE: (f32, f32) = (-700.0, 8.0);
 
 // Registers `test:<name>`: the food factory's building on `profile`, placed by the player.
-fn register_mill(core: &mut SimCore, name: &str, profile: &str) -> String {
+pub(super) fn register_mill(core: &mut SimCore, name: &str, profile: &str) -> String {
     let mut manifest = (core.allocator.registry.get(FOOD_FACTORY).unwrap().manifest).clone();
     manifest.asset_id = name.to_owned();
     let building = manifest.building.as_mut().unwrap();
@@ -449,7 +449,12 @@ fn a_hover_notes_more_jobs_than_people_without_work() {
 }
 
 // A road of the given lanes through `points`, joined to what it meets.
-fn lay_road(core: &mut SimCore, points: &[(f32, f32)], fwd_lanes: i32, bkw_lanes: i32) {
+pub(super) fn lay_road(
+    core: &mut SimCore,
+    points: &[(f32, f32)],
+    fwd_lanes: i32,
+    bkw_lanes: i32,
+) {
     let outcome = core.commit_road(
         RoadCommitRequest {
             points: (points.iter())

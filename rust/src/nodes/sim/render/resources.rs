@@ -3,6 +3,7 @@
 //! Authored resource overlay rendering bridge.
 
 use crate::nodes::sim::core::SimCore;
+use crate::simulation::agriculture::is_forest;
 use crate::simulation::resources::{DepositKind, RESOURCE_RICHNESS_MAX, ResourceDepositSystem};
 use crate::utils::point_in_polygon;
 use godot::prelude::*;
@@ -183,7 +184,9 @@ impl SimCore {
                 self.clipped_mask_sites(extracted(DepositKind::Peat), padding_m)
             }
             WorkAreaMask::GrainField => {
-                let fields = self.agriculture.sites().iter();
+                // The ground under a forest area stays a forest's.
+                let fields = (self.agriculture.sites().iter())
+                    .filter(|site| !is_forest(&site.resource_id));
                 self.clipped_mask_sites(fields.map(|site| site.polygon_world.as_slice()), padding_m)
             }
         }
@@ -669,6 +672,8 @@ mod tests {
                     resource_id: "grain".to_owned(),
                     polygon_world: polygon(points),
                     area_m2: 1.0,
+                    productive_m2: 1.0,
+                    opened_day: 0,
                 })
                 .collect(),
         );

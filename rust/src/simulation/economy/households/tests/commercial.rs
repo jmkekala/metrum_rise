@@ -385,6 +385,8 @@ fn grain_farm_density_preserves_area_yield_and_startup_runway() {
             resource_id: "grain".to_owned(),
             polygon_world: Vec::new(),
             area_m2: hectares * 10_000.0,
+            productive_m2: hectares * 10_000.0,
+            opened_day: 0,
         }]);
         // Load reconstructs the hectare scale from saved sites using this same path.
         agriculture.apply_work_area_scales(&mut allocator);

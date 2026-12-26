@@ -16,6 +16,28 @@ pub(crate) const EXPLICIT_WORK_AREA_STARTUP_MIN_BUDGET: f32 = 500.0;
 /// Minimum physical workforce for a committed field with an enabled staffing profile.
 pub(crate) const MIN_FIELD_WORKERS: u32 = 2;
 
+/// What a player-drawn production area is, for its refusals.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum WorkAreaKind {
+    /// A farm's field.
+    Field,
+    /// A log landing's forest area (`ECON-82`): plants stay on it and roads may cross it.
+    Forest,
+    /// A mine's or a peat works' extraction area.
+    Extraction,
+}
+
+impl WorkAreaKind {
+    /// How a refusal names the area.
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::Field => "field",
+            Self::Forest => "forest area",
+            Self::Extraction => "extraction area",
+        }
+    }
+}
+
 /// Removes and remaps production sites after their owning building store swap-removes an entry.
 ///
 /// Sites must have unique, ascending building indices. Unrelated removals cost O(log S);

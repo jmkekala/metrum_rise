@@ -299,7 +299,7 @@ day.
 | `iron_ore` (10) | kg | 100 | Import-only, 0.4/kg reference price (`ECON-35` chain 1) |
 | `components` (11) | kg | 100 | Made by `components_factory_basic`, which owns the 24/kg price; no import price (`ECON-35` chain 2, `ECON-47`) |
 | `electronics` (12) | kg | 10 | Made by `electronics_plant_basic`, which owns the 83/kg price; no import price, export only |
-| `logs` (13) | kg | 40,000 | Import-only, 0.10/kg reference price; full loads of a truck and trailer only (`carrier = "combination"`, `ECON-47`) |
+| `logs` (13) | kg | 40,000 | Harvested from standing forest by `forestry_basic` ([forestry](#forestry-econ-82)), which owns the 0.10/kg price; no import price, so bought logs cost 0.10 x 1.25 = 0.125/kg; full loads of a truck and trailer only (`carrier = "combination"`, `ECON-47`) |
 | `sawn_timber` (14) | kg | 100 | Made by `sawmill_basic`, which owns the 0.53/kg price |
 | `pulp` (15) | kg | 100 | Made by `pulp_mill_basic`, which owns the 0.83/kg price |
 | `paper` (16) | kg | 100 | Made by `paper_mill_small`, which owns the 1.85/kg price; no import price, export only |
@@ -340,7 +340,7 @@ Vehicle volume is not modeled.
 | `processor` | Converts inputs to stored goods (food processor, machinery factory) |
 | `store` | Retail goods sold to household shoppers (grocery, kiosk) |
 | `service_store` | Aggregate service capacity (barber, pharmacy); it may need goods, no shipped one does ([goods](#goods-of-a-service-store-econ-81)) |
-| `field_producer` | Player-drawn field; output and staffing scale with area (grain farm) |
+| `field_producer` | Player-drawn field or forest area; output and staffing scale with area (grain farm, log landing) |
 | `extractor` | Player-drawn extraction area over a finite deposit (coal mine, peat field) |
 | `utility_producer`, `utility_processor` | Power, water and sewage providers |
 | `cemetery` | Jobs and electricity of a cemetery or churchyard; no inputs, outputs or sales (`ECON-74`) |
@@ -357,6 +357,7 @@ At full operation, before staffing, input, stock, deposit and customer limits:
 | `grain_farm_basic` | 2–6 by area | 0.1 kg machinery per ha | 20 kg grain per ha | 4.8 |
 | `coal_mine_basic` | 5 per ha | 4 kg machinery per ha | 9,600 kg coal per ha | 0.1 |
 | `peat_field_basic` | 1 per 10 ha, at most 12 | 0.05 kg machinery per ha | 400 kg peat per ha | 0.04 |
+| `forestry_basic` | 1 per 10 ha of forest, at most 12 | 0.05 kg machinery per ha | 400 kg logs per ha | 0.10 |
 | `food_processor_basic` | 24 | 600 kg grain + 6 kg machinery | 600 kg packaged food | 12 |
 | `grocery_basic` | 15 | 200 kg packaged food | 200 kg household supplies | 27 |
 | `grocery_kiosk` | 2 | 25 kg packaged food | 25 kg household supplies | 27 |
@@ -2004,7 +2005,7 @@ polygons; loading rebuilds the reservations.
 ### Machinery upkeep (`ECON-09`)
 
 Machinery is a recurring input, with no individual machines or wear timers:
-- farms use 0.1 kg/ha, mines 4 kg/ha and peat fields 0.05 kg/ha;
+- farms use 0.1 kg/ha, mines 4 kg/ha, peat fields and forest areas 0.05 kg/ha;
 - food processors and steel mills use 6 kg, a power plant 4 kg, and water and sewage plants
   0.5 kg each;
 - the factory keeps 8 kg of its own output.
@@ -2031,6 +2032,44 @@ No asset binds the profile yet. A peat plant buys the field's peat; the rest is 
 An area with no deposit of its building's resource under it is refused, for coal and for peat, when
 drawn and when an existing area is moved ("there is no peat deposit under this area"); an area
 partly on a deposit is taken. A saved area with no reserve still loads.
+
+### Forestry (`ECON-82`)
+
+A **log landing** is a field producer whose area is standing forest: `stand = "forest"` in its
+profile (`forestry_basic`). Only a field producer may carry the word, and no field may grow a
+resource that another profile takes from a stand, so an area's resource tells which of the two it
+is and nothing more is saved. Built so far, round F1: the area and its yield. No asset binds the
+profile yet; its lot with the pile, the cut patches, the machines and laid roads are later rounds.
+
+**The area** is drawn and edited as a field is ([above](#field-placement-and-editing-econ-07)) and
+takes the zoned land under it as a field does. Beyond the field's checks:
+- **It yields from its forest.** The productive area is the drawn area times the share of its 16 m
+  cells whose centre is in a stand and on dry land. It decides output, jobs, buffer, power and
+  machinery; opening is paid for the whole drawn area (200 a hectare). An area without a gap counts
+  exactly its own area. No forest under it is refused, and so is less than 25 ha of forest: four
+  days of 25 ha are exactly the one 40,000 kg load that logs travel in, so less would never leave.
+- **A road is near.** The centre of each of its 64 m compartments is within 400 m
+  (`FORWARDING_REACH_M`) of the centre line of a road cars may drive; the refusal states the
+  hectares that are too far.
+- **Roads may cross it**; lots, zoning, fields, mines and other forest areas may not lie on it. Its
+  polygon is in a third index beside the fields' and the mines' (`forest_clearance`): the road
+  checks and the test that clears plants read only the first two, so its trees stand.
+
+Forest and roads are read when the area is drawn or edited, never afterwards. A road removed later,
+trees felled or planted by brush and water added change nothing until the next edit. Cost: O(area /
+256 m²) stand and water reads and O(compartments × log edges) road queries at a preview or a commit,
+over the Rayon pool; nothing per tick, per hour or at a load. A site saves its productive area and
+the day it was opened (save format 150); an edit keeps the day.
+
+**The numbers.** 400 kg a hectare a day, one worker per 10 ha and at most 12, by day. 100 ha of full
+forest give 40,000 kg a day, one truck and trailer and a sawmill's need, with 10 workers; on paper at
+the top wage they sell 4,000, pay 1,000 in wages and 100 for machinery and keep 2,900, before tax,
+power and freight. The profile owns the 0.10 a kg that was the import reference price, so a mill in
+a city without forestry pays the same 0.125 outside as before. Logs no mill of the city takes are
+exported by full loads.
+
+The area's preview and the landing's inspector show the forest in the drawn area and its yield
+("forest 31.0 of 100.0 ha, 12400 kg a day"), or why the area is refused.
 
 ### Business services (`ECON-41`)
 

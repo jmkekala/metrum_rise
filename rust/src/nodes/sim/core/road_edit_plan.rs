@@ -17,6 +17,7 @@ use crate::simulation::network::roadbed::{PieceMesh, RoadbedSystem};
 use crate::simulation::parcels::book::ParcelBook;
 use crate::simulation::parcels::types::Point;
 use crate::simulation::terrain::TerrainSystem;
+use crate::simulation::work_area::WorkAreaKind;
 use glam::DVec2;
 use godot::prelude::{Vector2, Vector3};
 
@@ -66,18 +67,16 @@ impl PlottedOverlap {
         }
     }
 
-    /// The refusal of a field (`field`) or an extraction area whose polygon holds this overlap
-    /// (`ZONE-11`).
-    pub(crate) fn work_area_refusal(self, field: bool) -> String {
-        let (label, other) = if field {
-            ("field", "a mine's extraction area")
-        } else {
-            ("extraction area", "another mine's extraction area")
-        };
+    /// The refusal of a work area of `kind` whose polygon holds this overlap (`ZONE-11`).
+    pub(crate) fn work_area_refusal(self, kind: WorkAreaKind) -> String {
+        let label = kind.label();
         match self {
-            Self::Field if field => "field overlaps another field".to_owned(),
+            Self::Field if kind == WorkAreaKind::Field => "field overlaps another field".to_owned(),
             Self::Field => format!("{label} overlaps a farm field"),
-            Self::ExtractionArea => format!("{label} overlaps {other}"),
+            Self::ExtractionArea if kind == WorkAreaKind::Extraction => {
+                format!("{label} overlaps another mine's extraction area")
+            }
+            Self::ExtractionArea => format!("{label} overlaps a mine's extraction area"),
             Self::Building(_) => format!("{label} overlaps a placed building's lot"),
         }
     }
@@ -170,6 +169,12 @@ impl<'a> CoreLand<'a> {
             book,
             zone_cell_m,
         }
+    }
+
+    /// The log landings' forest areas (`ECON-82`): plotted for buildings and work areas, not a
+    /// [`RoadLandSource`]'s, since roads may cross them.
+    pub(crate) fn forests(&self) -> &'a FieldClearanceIndex {
+        &self.allocator.forest_clearance
     }
 }
 

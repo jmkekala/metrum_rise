@@ -705,8 +705,11 @@ func _add_field_section(page: VBoxContainer, info: Dictionary) -> void:
 
 	var area_m2 := maxf(float(info.get("field_area_m2", 0.0)), 0.0)
 	_row(page, "%s area" % resource_name, "%s m²" % UIStyle.thousands(roundi(area_m2)))
+	# A forest area's standing forest and what it gives a day.
+	if info.has("forest_summary"):
+		_row(page, "Yield", str(info["forest_summary"]))
 	var edit_button := Button.new()
-	edit_button.text = "Edit Field"
+	edit_button.text = "Edit Area" if info.has("forest_summary") else "Edit Field"
 	edit_button.focus_mode = Control.FOCUS_NONE
 	UIStyle.style_primary_button(edit_button)
 	UIStyle.set_font_size(edit_button, 12)

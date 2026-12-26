@@ -1125,9 +1125,9 @@ impl BuildingAllocator {
     }
 
     fn placement_overlaps_existing_flat_support(&self, placement: &ResolvedPlacement) -> bool {
-        if self
-            .field_clearance
-            .overlaps_polygon(&self.placement_site_corners(placement))
+        let corners = self.placement_site_corners(placement);
+        if self.field_clearance.overlaps_polygon(&corners)
+            || self.forest_clearance.overlaps_polygon(&corners)
         {
             return true;
         }

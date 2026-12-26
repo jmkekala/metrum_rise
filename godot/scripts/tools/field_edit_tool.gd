@@ -169,6 +169,9 @@ func _update_drag(release := false) -> void:
 	if ok:
 		_hint.text += "\nExpansion $%.0f; utilities $%.0f/day if imported" % [
 			float(validation.get("build_cost", 0.0)), float(validation.get("imported_utilities_per_day", 0.0))]
+		var forest := str(validation.get("forest_summary", ""))
+		if forest != "":
+			_hint.text += "; " + forest
 		var demolish := int(validation.get("demolish_count", 0))
 		if demolish > 0:
 			_hint.text += "  demolishes %d building%s" % [demolish, "" if demolish == 1 else "s"]

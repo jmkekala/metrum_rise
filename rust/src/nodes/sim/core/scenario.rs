@@ -34,6 +34,8 @@ mod contest_cases;
 #[cfg(test)]
 mod construction_cases;
 #[cfg(test)]
+mod forestry_cases;
+#[cfg(test)]
 mod freight_yard_cases;
 #[cfg(test)]
 mod job_level_cases;
