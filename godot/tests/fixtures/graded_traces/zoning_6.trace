@@ -4,58 +4,106 @@
 < uniforms heightmap,terrain_brush_live_height,terrain_masks,terrain_mask_layer,terrain_mask_uv_scale,overlay_texture,coal_pit_texture,field_overlay_texture,watermap,land_cover_texture,land_cover_world_bounds,terrain_coal_albedo,terrain_grain_albedo,site_asphalt_albedo_tex,site_asphalt_normal_tex,site_asphalt_roughness_tex,site_concrete_albedo_tex,site_concrete_normal_tex,site_concrete_roughness_tex,site_asphalt_uv_scale,site_asphalt_macro_uv_scale,site_asphalt_macro_influence,site_asphalt_brightness,site_asphalt_albedo_floor,site_asphalt_floor_influence,site_concrete_uv_scale,site_concrete_macro_uv_scale,site_concrete_macro_influence,site_concrete_brightness,site_concrete_albedo_floor,site_concrete_floor_influence,overlay_mode,world_size,coal_pit_overlay_world_bounds,field_overlay_world_bounds,terrain_debug_patch_key,terrain_debug_lod_step,scene_shadow_max_distance_m,scene_shadow_split_distances_m,ground_shadow_ambient,ground_shadow_sun_strength,ground_shadow_min_visibility,canopy_floor_shade_begin_m,canopy_floor_shade_end_m,canopy_floor_shade,canopy_floor_sky_transmission,canopy_floor_sun_visibility,canopy_far_begin_m,canopy_far_end_m,canopy_far_side_ratio,canopy_far_albedo,canopy_far_speckle,heightmap_texture_size,inner_sample_offset_texels,inner_sample_size_texels,watermap_texture_size,watermap_inner_sample_offset_texels,watermap_inner_sample_size_texels,patch_world_size_m,terrain_cell_m,terrain_coal_detail_scale,terrain_coal_pit_strength,terrain_coal_lift_color,terrain_coal_lift_strength,terrain_grain_detail_scale,terrain_field_strength,terrain_grain_tint,terrain_grain_brightness,terrain_grain_mix_strength,terrain_grain_macro_strength,terrain_rock_slope_start,terrain_rock_slope_end,terrain_relief_start_m,terrain_relief_end_m,terrain_shore_blend_strength,terrain_shore_lookup_radius_texels,cliff_slope_start,cliff_slope_end,cliff_relief_start_m,cliff_relief_end_m,cliff_sample_radius_texels,cliff_lateral_smoothing_texels,cliff_face_strength,cliff_edge_strength,cliff_contour_fade,cliff_face_color,cliff_top_edge_color,cliff_toe_edge_color,contour_minor_interval_m,contour_major_interval_m,contour_minor_thickness,contour_major_thickness,contour_minor_color,contour_major_color,contour_minor_strength,contour_major_strength,contour_relief_minor_boost_strength,contour_map_view_only,contour_zero_elevation_fade_m,contour_flat_relief_start_m,contour_flat_relief_end_m,terrain_grass_albedo,terrain_grass_height,hillshade_azimuth_deg,hillshade_altitude_deg,hillshade_strength,hillshade_ambient,hillshade_contrast,hillshade_shadow_tint,hillshade_light_tint,terrain_macro_variation_strength,terrain_grass_tint,terrain_grass_tint_strength,terrain_grass_albedo_strength,terrain_grass_macro_scale,terrain_grass_mid_scale,terrain_grass_macro_strength,terrain_grass_mid_strength,terrain_grass_micro_strength,terrain_grass_chroma_gain,terrain_natural_variation_strength,terrain_meadow_mottle_strength,terrain_grass_detail_scale,terrain_grass_detail_strength,terrain_grass_height_detail_strength,terrain_grass_detail_fade_start,terrain_grass_detail_fade_end
 > page_new 0 0 0,0 64 256
 > page_new 1 1 0,0 192 256
-< frame 0000000000803b4400002a43 0 1 - -
+< process 0000000000803b4400002a43 0 1 - -
 > view 0000000000803b4400002a43
 > poll 4
-< poll 0 0
-< frame 0000000000803b4400002a43 0 1 - -
+< poll 0 5
+< list 1 0 14 -
+< tile 1 0 2 0 0 1 0 0 0 20160 4096 -
+< tile 2 -2 2 0 0 1 0 0 0 20160 4096 -
+< tile 2 -1 2 0 0 1 0 0 0 20160 4096 -
+< tile 3 -1 2 0 0 0 0 0 0 20160 0 -
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+> poll 4
+< poll 0 4
+< tile -2 -3 2 0 0 1 0 0 0 20160 8192 -
+< tile -2 -2 2 0 0 1 0 0 0 20160 4096 -
+< tile -2 -1 2 0 0 1 0 0 0 20160 4096 -
+< tile -1 -4 2 0 0 1 0 0 0 20160 8192 -
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+> poll 4
+< poll 0 4
+< tile -4 1 2 0 11 0 0 0 0 20160 0 -
+< tile -4 2 2 0 11 1 0 0 0 20160 8192 -
+< tile -3 1 2 0 11 1 0 0 0 20160 4096 -
+< tile -3 2 2 0 11 1 0 0 0 20160 4096 -
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+> poll 4
+< poll 0 4
+< tile -2 0 2 0 11 1 0 0 0 20160 8192 -
+< tile -2 1 2 0 11 1 0 0 0 20160 20480 -
+< tile -2 2 2 0 11 1 0 0 0 20160 4096 -
+< tile -2 3 2 0 11 1 0 0 0 20160 8192 -
+< budget 1
+< budget 1
+< budget 1
+< budget 1
+< budget 1
+< budget 1
+< process 0000000000803b4400002a43 0 1 - -
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+> poll 4
+< poll 0 4
+< tile -1 0 2 0 11 1 0 0 0 20160 12288 -
+< tile -1 1 2 0 11 1 0 0 0 20160 8192 -
+< tile 0 -4 2 0 11 1 0 0 0 20160 4096 -
+< tile 0 -3 2 0 11 1 0 0 0 20160 4096 -
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+> poll 4
+< poll 0 4
+< tile 0 -2 2 0 11 1 0 0 0 20160 4096 -
+< tile 0 -1 2 0 11 1 0 0 0 20160 4096 -
+< tile 0 0 2 0 11 1 0 0 0 20160 8192 -
+< tile 1 -3 2 0 11 0 0 0 0 20160 0 -
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+> poll 4
+< poll 0 4
+< tile 1 -2 2 0 11 1 0 0 0 20160 4096 -
+< tile 1 -1 2 0 11 1 0 0 0 20160 20480 -
+< tile 3 -2 2 0 11 1 0 0 0 20160 8192 -
+< tile 4 -2 2 0 11 1 0 0 0 20160 8192 -
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
 > poll 4
 < poll 0 0
-< frame 0000000000803b4400002a43 0 1 - -
+< budget 0
+< process 0000000000803b4400002a43 0 1 - -
 > poll 4
 < poll 0 0
-< frame 0000000000803b4400002a43 0 1 - -
-> poll 4
-< poll 0 0
-< patch_node 1 2 157336734018 -9223371879501264636 0000a0c3000080c50000a0c3000020440000004600002044
-< patch_node 2 2 157252847930 -9223371879585150476 0000a0c3000080c50000a0c3000020440000004600002044
-< patch_node 1 1 157168962125 -9223371879669036842 0000a0c3000080c50000a0c3000020440000004600002044
-< patch_node 2 1 157085076074 -9223371879752922555 0000a0c3000080c50000a0c3000020440000004600002044
-< patch_node 1 3 157001189559 -9223371879836809054 0000a0c3000080c50000a0c3000020440000004600002044
-< patch_node 2 3 156917303538 -9223371879920695057 0000a0c3000080c50000a0c3000020440000004600002044
-< patch_node 0 2 156833417451 -9223371880004580855 0000a0c3000080c50000a0c3000020440000004600002044
-< patch_node 3 2 156749531705 -9223371880088466889 0000a0c3000080c50000a0c3000020440000004600002044
-< patch_node 0 1 156665645659 -9223371880172353304 0000a0c3000080c50000a0c3000020440000004600002044
-< patch_node 3 1 156581759217 -9223371880256239369 0000a0c3000080c50000a0c3000020440000004600002044
-< patch_node 1 0 156497873142 -9223371880340125519 0000a0c3000080c50000a0c3000020440000004600002044
-< patch_node 2 0 156413987374 -9223371880424011253 0000a0c3000080c50000a0c3000020440000004600002044
-< patch_node 0 3 156330101287 -9223371880507897576 0000a0c3000080c50000a0c3000020440000004600002044
-< patch_node 3 3 156246214926 -9223371880591783565 0000a0c3000080c50000a0c3000020440000004600002044
-< patch_node 0 0 156162329015 -9223371880675669450 0000a0c3000080c50000a0c3000020440000004600002044
-< patch_node 3 0 156078442902 -9223371880759555984 0000a0c3000080c50000a0c3000020440000004600002044
-< patch_core 1 2 000000c4000000000000004400000044 1 20
-< patch_core 2 2 00000000000000000000004400000044 1 20
-< patch_core 1 1 000000c4000000c40000004400000044 1 20
-< patch_core 2 1 00000000000000c40000004400000044 1 20
-< patch_core 1 3 000000c4000000440000004400000044 1 18
-< patch_core 2 3 00000000000000440000004400000044 1 18
-< patch_core 0 2 000080c4000000000000004400000044 1 18
-< patch_core 3 2 00000044000000000000004400000044 1 18
-< patch_core 0 1 000080c4000000c40000004400000044 1 18
-< patch_core 3 1 00000044000000c40000004400000044 1 18
-< patch_core 1 0 000000c4000080c40000004400000044 1 18
-< patch_core 2 0 00000000000080c40000004400000044 1 18
-< patch_core 0 3 000080c4000000440000004400000044 1 18
-< patch_core 3 3 00000044000000440000004400000044 1 18
-< patch_core 0 0 000080c4000080c40000004400000044 1 18
-< patch_core 3 0 00000044000080c40000004400000044 1 18
-< frame 0000000000803b4400002a43 0 0 1,2,2,2,1,1,2,1,1,3,2,3,0,2,3,2,0,1,3,1,1,0,2,0,0,3,3,3,0,0,3,0 1,2,2,2,1,1,2,1,1,3,2,3,0,2,3,2,0,1,3,1,1,0,2,0,0,3,3,3,0,0,3,0
+< patch 2 2 126785423592 -9223371910052574986 00000000000000000000004400000044 1 20 0000a0c3000080c50000a0c3000020440000004600002044
+< process 0000000000803b4400002a43 0 1 2,2 2,2
 > poll 4
 < poll 0 0
 < budget 0
 > bind 15 0 0
 > bind 15 1 1
-> park 15 1 2
+> park 15 2 2
 > count 15 all 0
 < budget 0
 < budget 0
@@ -141,1084 +189,15 @@
 < budget 0
 < budget 0
 < budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-> cells 1 2 4 1378815785
-> count 15 0 0
-> count 15 1 0
-> count 15 2 0
-> count 15 3 0
-> count 15 4 64
-> walls 1 2 0 256 0 546098158
-< budget 0
-> bind 14 0 0
-> bind 14 1 1
-> park 14 2 2
-> count 14 all 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-> cells 2 2 4 1378815785
-> count 14 0 0
-> count 14 1 0
-> count 14 2 0
-> count 14 3 0
-> count 14 4 64
-> walls 2 2 0 256 0 546098158
-< budget 0
-> bind 13 0 0
-> bind 13 1 1
-> park 13 1 1
-> count 13 all 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-> cells 1 1 4 1378815785
-> count 13 0 0
-> count 13 1 0
-> count 13 2 0
-> count 13 3 0
-> count 13 4 64
-> walls 1 1 0 256 0 546098158
 < budget 1
-> request_lists 1,2,20,2,2,20,1,1,20,2,1,20,1,3,18,2,3,18,0,2,18,3,2,18,0,1,18,3,1,18,1,0,18,2,0,18,0,3,18,3,3,18,0,0,18,3,0,18
-< request_lists 1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1
-> draw 1 2 2
+> request_lists 2,2,20
+< request_lists 1
 > draw 2 2 2
-> draw 1 1 2
-> draw 2 1 2
-> draw 1 3 2
-> draw 2 3 2
-> draw 0 2 2
-> draw 3 2 2
-> draw 0 1 2
-> draw 3 1 2
-> draw 1 0 2
-> draw 2 0 2
-> draw 0 3 2
-> draw 3 3 2
-> draw 0 0 2
-> draw 3 0 2
-< frame 0000000000803b4400002a43 0 0 - -
+< patch 2 1 126701537460 -9223371910136461127 00000000000000c40000004400000044 1 20 0000a0c3000080c50000a0c3000020440000004600002044
+< process 0000000000803b4400002a43 0 1 2,1 2,1
 > poll 4
-< poll 0 16
-< list 1 2 20 -2,0,-2,1,-2,2,-2,3,-1,1,-1,2,-1,3
+< poll 0 1
 < list 2 2 20 0,0,0,1,0,2,0,3,1,0,1,1,1,2,1,3
-< list 1 1 20 -3,-4,-3,-3,-3,-2,-2,-4,-2,-3,-2,-2,-2,-1
-< list 2 1 20 0,-4,0,-3,0,-2,0,-1,1,-4,1,-3,1,-2,1,-1
-< list 1 3 18 -
-< list 2 3 18 -
-< list 0 2 18 -
-< list 3 2 18 -
-< list 0 1 18 -
-< list 3 1 18 -
-< list 1 0 18 -
-< list 2 0 18 -
-< list 0 3 18 -
-< list 3 3 18 -
-< list 0 0 18 -
-< list 3 0 18 -
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-> bind 12 0 0
-> bind 12 1 1
-> park 12 2 1
-> count 12 all 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-> cells 2 1 4 1378815785
-> count 12 0 0
-> count 12 1 0
-> count 12 2 0
-> count 12 3 0
-> count 12 4 64
-> walls 2 1 0 256 0 546098158
-< budget 0
-> bind 11 0 0
-> bind 11 1 1
-> park 11 1 3
-> count 11 all 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-> cells 1 3 4 1378815785
-> count 11 0 0
-> count 11 1 0
-> count 11 2 0
-> count 11 3 0
-> count 11 4 64
-> walls 1 3 0 256 0 546098158
-< budget 0
-> bind 10 0 0
-> bind 10 1 1
-> park 10 2 3
-> count 10 all 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
 < budget 0
 < budget 0
 < budget 0
@@ -1269,667 +248,27 @@
 < budget 0
 < budget 0
 < budget 1
-> page_new 2 2 1,2 32 96
+> request_lists 2,1,20
+< request_lists 1
+> page_new 2 2 2,2 32 96
 > bind 15 2 2
-> page_new 3 2 2,2 32 96
-> bind 14 2 3
-> page_new 4 2 1,1 32 96
-> bind 13 2 4
-> page_new 5 2 2,1 32 96
-> bind 12 2 5
-> request_tiles -2,0,2,0,0,-2,1,2,0,0,-2,2,2,0,0,-2,3,2,0,0,-1,1,2,0,0,-1,2,2,0,0,-1,3,2,0,0,0,0,2,0,0,0,1,2,0,0,0,2,2,0,0,0,3,2,0,0,1,0,2,0,0,1,1,2,0,0,1,2,2,0,0,1,3,2,0,0,-3,-4,2,0,0,-3,-3,2,0,0,-3,-2,2,0,0,-2,-4,2,0,0,-2,-3,2,0,0,-2,-2,2,0,0,-2,-1,2,0,0,0,-4,2,0,0,0,-3,2,0,0,0,-2,2,0,0,0,-1,2,0,0,1,-4,2,0,0,1,-3,2,0,0,1,-2,2,0,0,1,-1,2,0,0
-< request_tiles 1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1
-> draw 1 2 2
+> request_tiles 0,0,2,0,0,0,1,2,0,0,0,2,2,0,0,0,3,2,0,0,1,0,2,0,0,1,1,2,0,0,1,2,2,0,0,1,3,2,0,0
+< request_tiles 1,1,1,1,1,1,1,1
 > draw 2 2 2
-> draw 1 1 2
 > draw 2 1 2
-> draw 1 3 0
-> draw 2 3 0
-> draw 0 2 0
-> draw 3 2 0
-> draw 0 1 0
-> draw 3 1 0
-> draw 1 0 0
-> draw 2 0 0
-> draw 0 3 0
-> draw 3 3 0
-> draw 0 0 0
-> draw 3 0 0
-< frame 0000000000803b4400002a43 0 0 - -
+< patch 1 2 126617651676 -9223371910220346905 000000c4000000000000004400000044 1 20 0000a0c3000080c50000a0c3000020440000004600002044
+< process 0000000000803b4400002a43 0 1 1,2 1,2
 > poll 4
-< poll 0 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-> cells 2 3 4 1378815785
-> count 10 0 0
-> count 10 1 0
-> count 10 2 0
-> count 10 3 0
-> count 10 4 64
-> walls 2 3 0 256 0 546098158
-< budget 0
-> bind 9 0 0
-> bind 9 1 1
-> park 9 0 2
-> count 9 all 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-> cells 0 2 4 1378815785
-> count 9 0 0
-> count 9 1 0
-> count 9 2 0
-> count 9 3 0
-> count 9 4 64
-> walls 0 2 0 256 0 546098158
-< budget 0
-> bind 8 0 0
-> bind 8 1 1
-> park 8 3 2
-> count 8 all 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-> cells 3 2 4 1378815785
-> count 8 0 0
-> count 8 1 0
-> count 8 2 0
-> count 8 3 0
-> count 8 4 64
-> walls 3 2 0 256 0 546098158
-< budget 0
-> bind 7 0 0
-> bind 7 1 1
-> park 7 0 1
-> count 7 all 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
+< poll 0 9
+< failed tile 0,2,2,0 0 1 busy
+< failed tile 0,3,2,0 0 1 busy
+< failed tile 0,1,2,0 0 1 busy
+< failed tile 1,2,2,0 0 1 busy
+< failed tile 1,3,2,0 0 1 busy
+< failed tile 1,1,2,0 0 1 busy
+< failed tile 0,0,2,0 0 1 busy
+< failed tile 1,0,2,0 0 1 busy
+< failed patch 2,1,0,0 20 1 busy
 < budget 0
 < budget 0
 < budget 0
@@ -1971,1693 +310,234 @@
 < budget 0
 < budget 0
 < budget 1
-> cells 0 1 4 1236245322
-> draw 2 3 0
-> draw 0 2 0
-> draw 3 2 0
-< frame 0000000000803b4400002a43 0 0 - -
-> poll 4
-< poll 0 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-> cells 0 1 4 1378815785
-> count 7 0 0
-> count 7 1 0
-> count 7 2 0
-> count 7 3 0
-> count 7 4 64
-> walls 0 1 0 256 0 546098158
-< budget 0
-> bind 6 0 0
-> bind 6 1 1
-> park 6 3 1
-> count 6 all 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-> cells 3 1 4 1378815785
-> count 6 0 0
-> count 6 1 0
-> count 6 2 0
-> count 6 3 0
-> count 6 4 64
-> walls 3 1 0 256 0 546098158
-< budget 0
-> bind 5 0 0
-> bind 5 1 1
-> park 5 1 0
-> count 5 all 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-> cells 1 0 4 1378815785
-> count 5 0 0
-> count 5 1 0
-> count 5 2 0
-> count 5 3 0
-> count 5 4 64
-> walls 1 0 0 256 0 546098158
-< budget 0
-> bind 4 0 0
-> bind 4 1 1
-> park 4 2 0
-> count 4 all 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-> cells 2 0 4 1378815785
-> count 4 0 0
-> count 4 1 0
-> count 4 2 0
-> count 4 3 0
-> count 4 4 64
-> walls 2 0 0 256 0 546098158
-< budget 0
-> bind 3 0 0
-> bind 3 1 1
-> park 3 0 3
-> count 3 all 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 1
-> draw 0 1 0
-> draw 3 1 0
-> draw 1 0 0
-> draw 2 0 0
-< frame 0000000000803b4400002a43 0 0 - -
-> poll 4
-< poll 0 4
-< tile -3 -4 2 0 0 1 0 0 0 20160 8192 -
-< tile -3 -3 2 0 0 1 0 0 0 20160 4096 -
-< tile -3 -2 2 0 0 1 0 0 0 20160 4096 -
-< tile -2 -4 2 0 0 1 0 0 0 20160 4096 -
-> write 4 0 0 2 -3 -4 2 0 0
-< budget 0
-> write 4 1 2 1 -3 -3 2 0 0
-< budget 0
-> write 4 2 3 1 -3 -2 2 0 0
-< budget 0
-> write 4 3 4 1 -2 -4 2 0 0
-< budget 0
-> poll 4
-< poll 0 4
-< tile -2 -3 2 0 0 1 0 0 0 20160 4096 -
-< tile -2 -2 2 0 0 1 0 0 0 20160 4096 -
-< tile -2 -1 2 0 0 1 0 0 0 20160 4096 -
-< tile -2 0 2 0 0 1 0 0 0 20160 4096 -
-< budget 0
-> write 4 4 5 1 -2 -3 2 0 0
-< budget 0
-> write 4 5 6 1 -2 -2 2 0 0
-< budget 0
-> write 4 6 7 1 -2 -1 2 0 0
-< budget 0
-> write 2 0 0 1 -2 0 2 0 0
-< budget 0
-> poll 4
-< poll 0 4
-< tile -2 1 2 0 0 1 0 0 0 20160 4096 -
-< tile -2 2 2 0 0 1 0 0 0 20160 4096 -
-< tile -2 3 2 0 0 1 0 0 0 20160 4096 -
-< tile -1 1 2 0 0 1 0 0 0 20160 4096 -
-< budget 0
-> write 2 1 1 1 -2 1 2 0 0
-< budget 0
-> write 2 2 2 1 -2 2 2 0 0
-< budget 0
-> write 2 3 3 1 -2 3 2 0 0
-< budget 0
-> write 2 4 4 1 -1 1 2 0 0
-< budget 0
-> poll 4
-< poll 0 4
-< tile -1 2 2 0 0 1 0 0 0 20160 4096 -
-< tile -1 3 2 0 0 1 0 0 0 20160 8192 -
-< tile 0 -4 2 0 0 1 0 0 0 20160 4096 -
-< tile 0 -3 2 0 0 1 0 0 0 20160 4096 -
-< budget 0
-> write 2 5 5 1 -1 2 2 0 0
-< budget 0
-> write 2 6 6 2 -1 3 2 0 0
-< budget 0
-> write 5 0 0 1 0 -4 2 0 0
-< budget 0
-> write 5 1 1 1 0 -3 2 0 0
-< budget 0
-> poll 4
-< poll 0 4
-< tile 0 -2 2 0 0 1 0 0 0 20160 4096 -
-< tile 0 -1 2 0 0 1 0 0 0 20160 4096 -
-< tile 0 0 2 0 0 1 0 0 0 20160 4096 -
-< tile 0 1 2 0 0 1 0 0 0 20160 4096 -
-< budget 0
-> write 5 2 2 1 0 -2 2 0 0
-< budget 0
-> write 5 3 3 1 0 -1 2 0 0
-< budget 0
-> write 3 0 0 1 0 0 2 0 0
-< budget 0
-> write 3 1 1 1 0 1 2 0 0
-< budget 0
-> poll 4
-< poll 0 4
-< tile 0 2 2 0 0 1 0 0 0 20160 4096 -
-< tile 0 3 2 0 0 1 0 0 0 20160 4096 -
-< tile 1 -4 2 0 0 1 0 0 0 20160 4096 -
-< tile 1 -3 2 0 0 1 0 0 0 20160 4096 -
-< budget 0
-> write 3 2 2 1 0 2 2 0 0
-< budget 0
-> write 3 3 3 1 0 3 2 0 0
-< budget 0
-> write 5 4 4 1 1 -4 2 0 0
-< budget 0
-> write 5 5 5 1 1 -3 2 0 0
-< budget 0
-> poll 4
-< poll 0 4
-< tile 1 -2 2 0 0 1 0 0 0 20160 4096 -
-< tile 1 -1 2 0 0 1 0 0 0 20160 4096 -
-< tile 1 0 2 0 0 1 0 0 0 20160 4096 -
-< tile 1 1 2 0 0 1 0 0 0 20160 4096 -
-< budget 0
-> write 5 6 6 1 1 -2 2 0 0
-< budget 0
-> write 5 7 7 1 1 -1 2 0 0
-< budget 0
-> write 3 4 4 1 1 0 2 0 0
-< budget 0
-> write 3 5 5 1 1 1 2 0 0
-< budget 0
+> cells 2 2 4 2444090542
+> request_lists 2,1,20,1,2,20
+< request_lists 1,1
+> request_tiles 0,2,2,0,0,0,3,2,0,0,0,1,2,0,0,1,2,2,0,0,1,3,2,0,0,1,1,2,0,0,0,0,2,0,0,1,0,2,0,0
+< request_tiles 1,1,1,1,1,1,1,1
+> draw 1 2 2
+< patch 3 2 126533765266 -9223371910304233025 00000044000000000000004400000044 1 18 0000a0c3000080c50000a0c3000020440000004600002044
+< process 0000000000803b4400002a43 0 1 3,2 3,2
 > poll 4
 < poll 0 2
+< list 2 1 20 0,-4,0,-3,0,-2,0,-1,1,-4,1,-3,1,-2,1,-1
+< list 1 2 20 -2,0,-2,1,-2,2,-2,3,-1,1,-1,2,-1,3
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 1
+> cells 2 2 4 1054905154
+> request_lists 3,2,18
+< request_lists 1
+> page_new 3 2 2,1 32 96
+> page_new 4 2 1,2 32 96
+> request_tiles 0,-4,2,0,0,0,-3,2,0,0,0,-2,2,0,0,0,-1,2,0,0,1,-4,2,0,0,1,-3,2,0,0,1,-2,2,0,0,1,-1,2,0,0,-2,0,2,0,0,-2,1,2,0,0,-2,2,2,0,0,-2,3,2,0,0,-1,1,2,0,0,-1,2,2,0,0,-1,3,2,0,0
+< request_tiles 1,1,1,1,1,1,1,1,1,1,1,1,1,1,1
+> draw 2 1 2
+> draw 1 2 2
+> draw 3 2 2
+< patch 2 3 126449879234 -9223371910388119468 00000000000000440000004400000044 1 18 0000a0c3000080c50000a0c3000020440000004600002044
+< process 0000000000803b4400002a43 0 1 2,3 2,3
+> poll 4
+< poll 0 20
+< list 3 2 18 -
+< failed tile -1,2,2,0 0 1 busy
+< failed tile -1,3,2,0 0 1 busy
+< failed tile -1,1,2,0 0 1 busy
+< failed tile -2,2,2,0 0 1 busy
+< failed tile -2,3,2,0 0 1 busy
+< failed tile -2,1,2,0 0 1 busy
+< failed tile -2,0,2,0 0 1 busy
+< failed tile 0,-1,2,0 0 1 busy
+< failed tile 1,-1,2,0 0 1 busy
+< failed tile 0,-2,2,0 0 1 busy
+< failed tile 1,-2,2,0 0 1 busy
+< failed tile 0,-3,2,0 0 1 busy
+< failed tile 1,-3,2,0 0 1 busy
+< failed tile 0,-4,2,0 0 1 busy
+< failed tile 1,-4,2,0 0 1 busy
+< tile 0 0 2 0 0 1 0 0 0 20160 4096 -
+< tile 0 1 2 0 0 1 0 0 0 20160 4096 -
+< tile 0 2 2 0 0 1 0 0 0 20160 4096 -
+< tile 0 3 2 0 0 1 0 0 0 20160 4096 -
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+> write 2 0 0 1 0 0 2 0 0
+< budget 1
+< budget 1
+< budget 1
+< budget 1
+< budget 1
+> cells 2 2 4 2802809420
+> request_lists 2,3,18
+< request_lists 1
+> request_tiles -1,2,2,0,0,-1,3,2,0,0,-1,1,2,0,0,-2,2,2,0,0,-2,3,2,0,0,-2,1,2,0,0,-2,0,2,0,0,0,-1,2,0,0,1,-1,2,0,0,0,-2,2,0,0,1,-2,2,0,0,0,-3,2,0,0,1,-3,2,0,0,0,-4,2,0,0,1,-4,2,0,0
+< request_tiles 1,1,1,1,1,1,1,1,1,1,1,1,1,1,1
+> count 15 4 38
+> count 15 2 1
+> cells 2 2 2 439441774
+> cells 2 2 4 3797743103
+> draw 3 2 0
+> draw 2 3 2
+> draw 2 2 2
+< patch 2 0 126365993155 -9223371910472005147 00000000000080c40000004400000044 1 18 0000a0c3000080c50000a0c3000020440000004600002044
+< process 0000000000803b4400002a43 0 1 2,0 2,0
+> write 2 1 1 1 0 1 2 0 0
+< budget 0
+> write 2 2 2 1 0 2 2 0 0
+< budget 0
+> write 2 3 3 1 0 3 2 0 0
+< budget 0
+> poll 4
+< poll 0 20
+< list 2 3 18 -
+< failed tile -1,2,2,0 0 1 busy
+< failed tile -1,3,2,0 0 1 busy
+< failed tile -1,1,2,0 0 1 busy
+< failed tile -2,2,2,0 0 1 busy
+< failed tile -2,3,2,0 0 1 busy
+< failed tile -2,1,2,0 0 1 busy
+< failed tile -2,0,2,0 0 1 busy
+< failed tile 0,-1,2,0 0 1 busy
+< failed tile 1,-1,2,0 0 1 busy
+< failed tile 0,-2,2,0 0 1 busy
+< failed tile 1,-2,2,0 0 1 busy
+< failed tile 0,-3,2,0 0 1 busy
+< failed tile 1,-3,2,0 0 1 busy
+< failed tile 0,-4,2,0 0 1 busy
+< failed tile 1,-4,2,0 0 1 busy
+< tile 1 0 2 0 0 1 0 0 0 20160 4096 -
+< tile 1 1 2 0 0 1 0 0 0 20160 4096 -
 < tile 1 2 2 0 0 1 0 0 0 20160 4096 -
 < tile 1 3 2 0 0 1 0 0 0 20160 4096 -
-< budget 0
-> write 3 6 6 1 1 2 2 0 0
-< budget 0
-> write 3 7 7 1 1 3 2 0 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-> cells 0 3 4 1378815785
-> count 3 0 0
-> count 3 1 0
-> count 3 2 0
-> count 3 3 0
-> count 3 4 64
-> walls 0 3 0 256 0 546098158
 < budget 1
-> count 13 4 63
-> count 13 2 1
-> count 13 4 62
-> count 13 2 2
-> count 13 4 61
-> count 13 2 3
-> count 13 4 60
-> count 13 2 4
-> count 13 4 59
-> count 13 2 5
-> count 13 4 58
-> count 13 2 6
-> count 13 4 57
-> count 13 2 7
-> count 15 4 63
-> count 15 2 1
-> count 15 4 62
+< budget 1
+< budget 1
+< budget 1
+< budget 1
+< budget 1
+< budget 1
+< budget 1
+< budget 1
+< budget 1
+< budget 1
+< budget 1
+< budget 1
+< budget 1
+< budget 1
+< budget 1
+< budget 1
+< budget 1
+< budget 1
+< budget 1
+< budget 1
+< budget 1
+> cells 2 2 4 2648597257
+> request_lists 2,0,18
+< request_lists 1
+> count 15 4 38
 > count 15 2 2
-> count 15 4 61
+> count 15 4 37
 > count 15 2 3
-> count 15 4 60
+> count 15 4 36
 > count 15 2 4
-> count 15 4 59
+> cells 2 2 2 1176319183
+> cells 2 2 4 3398580639
+> draw 2 0 2
+> draw 2 2 2
+< patch 1 1 126282107188 -9223371910555891209 000000c4000000c40000004400000044 1 20 0000a0c3000080c50000a0c3000020440000004600002044
+< process 0000000000803b4400002a43 0 1 1,1 1,1
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+> write 2 4 4 1 1 0 2 0 0
+< budget 0
+> write 2 5 5 1 1 1 2 0 0
+< budget 0
+> write 2 6 6 1 1 2 2 0 0
+< budget 0
+> write 2 7 7 1 1 3 2 0 0
+< budget 0
+> poll 4
+< poll 0 1
+< list 2 0 18 -
+< budget 0
+< budget 1
+> cells 2 2 4 1676207628
+> request_lists 1,1,20
+< request_lists 1
+> request_tiles -1,2,2,0,0,-1,3,2,0,0,-1,1,2,0,0,-2,2,2,0,0,-2,3,2,0,0,-2,1,2,0,0,-2,0,2,0,0,0,-1,2,0,0,1,-1,2,0,0,0,-2,2,0,0,1,-2,2,0,0,0,-3,2,0,0,1,-3,2,0,0,0,-4,2,0,0,1,-4,2,0,0
+< request_tiles 1,1,1,1,1,1,1,1,1,1,1,1,1,1,1
+> count 15 4 36
 > count 15 2 5
-> count 15 4 58
+> count 15 4 35
 > count 15 2 6
-> count 15 4 57
+> count 15 4 34
 > count 15 2 7
-> count 14 4 63
-> count 14 2 1
-> count 14 4 62
-> count 14 2 2
-> count 14 4 61
-> count 14 2 3
-> count 12 4 63
-> count 12 2 1
-> count 12 4 62
-> count 12 2 2
-> count 12 4 61
-> count 12 2 3
-> count 12 4 60
-> count 12 2 4
-> count 12 4 59
-> count 12 2 5
-> count 12 4 58
-> count 12 2 6
-> count 12 4 57
-> count 12 2 7
-> count 12 4 56
-> count 12 2 8
-> count 14 4 60
-> count 14 2 4
-> count 14 4 59
-> count 14 2 5
-> count 14 4 58
-> count 14 2 6
-> count 14 4 57
-> count 14 2 7
-> count 14 4 56
-> count 14 2 8
-> cells 1 1 2 3455198113
-> cells 1 1 4 2106413786
-> cells 1 2 2 2551766573
-> cells 1 2 4 1373796592
-> cells 2 2 2 1498360044
-> cells 2 2 4 2654451281
-> cells 2 1 2 700566117
-> cells 2 1 4 1531036158
-> draw 1 1 1
-> show 13 1 1
-> draw 1 2 1
-> show 15 1 2
-> draw 2 2 1
-> show 14 2 2
-> draw 2 1 1
-> show 12 2 1
-> draw 0 3 0
-> cells 2 1 2 1849089399
-> cells 2 2 2 4117092776
-> cells 1 2 2 2342180516
-> cells 1 1 2 959565157
-< frame 0000000000803b4400002a43 0 0 - -
+> count 15 4 33
+> count 15 2 8
+> cells 2 2 2 433208728
+> cells 2 2 4 3795589814
+> draw 2 3 0
+> draw 2 0 0
+> draw 1 1 2
+> draw 2 2 2
+< patch 3 1 126198221336 -9223371910639777694 00000044000000c40000004400000044 1 18 0000a0c3000080c50000a0c3000020440000004600002044
+< process 0000000000803b4400002a43 0 1 3,1 3,1
 > poll 4
-< poll 0 0
-< budget 0
-> bind 2 0 0
-> bind 2 1 1
-> park 2 3 3
-> count 2 all 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-> cells 3 3 4 1378815785
-> count 2 0 0
-> count 2 1 0
-> count 2 2 0
-> count 2 3 0
-> count 2 4 64
-> walls 3 3 0 256 0 546098158
-< budget 0
-> bind 1 0 0
-> bind 1 1 1
-> park 1 0 0
-> count 1 all 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-> cells 0 0 4 1378815785
-> count 1 0 0
-> count 1 1 0
-> count 1 2 0
-> count 1 3 0
-> count 1 4 64
-> walls 0 0 0 256 0 546098158
-< budget 0
-> bind 0 0 0
-> bind 0 1 1
-> park 0 3 0
-> count 0 all 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-> cells 3 0 4 1378815785
-> count 0 0 0
-> count 0 1 0
-> count 0 2 0
-> count 0 3 0
-> count 0 4 64
-> walls 3 0 0 256 0 546098158
-> draw 3 3 0
-> draw 0 0 0
-> draw 3 0 0
-< frame 0000000000803b4400002a43 0 0 - -
-> poll 4
-< poll 0 0
-< frame 0000000000803b4400002a43 0 0 - -
-> poll 4
-< poll 0 45
+< poll 0 46
 < edit 15 1 -1 0 0
 < edit 16 0 5 6 14
 < level 0 0 -3,-4,-3,-3,-2,-4,-2,-3,-2,-2,-2,-1,-2,0,-2,1,-2,2,-2,3,-1,1,-1,2,-1,3
 < level 1 0 -3,-4,-3,-3,-2,-4,-2,-3,-2,-2,-2,-1,-2,0,-2,1,-2,2,-2,3,-1,1,-1,2,-1,3
 < level 2 0 -3,-4,-3,-3,-3,-2,-2,-4,-2,-3,-2,-2,-2,-1,-2,0,-2,1,-2,2,-2,3,-1,1,-1,2,-1,3
 < level 3 2 -4,-5,-4,-4,-4,-3,-4,-2,-4,-1,-3,-5,-3,-4,-3,-3,-3,-2,-3,-1,-3,0,-3,1,-3,2,-3,3,-3,4,-2,-5,-2,-4,-2,-3,-2,-2,-2,-1,-2,0,-2,1,-2,2,-2,3,-2,4,-1,-5,-1,-4,-1,-3,-1,-2,-1,-1,-1,0,-1,1,-1,2,-1,3,-1,4,0,0,0,1,0,2,0,3,0,4
-< level 3 4 -5,-6,-5,-5,-5,-4,-5,-3,-5,-2,-5,-1,-4,-6,-4,-5,-4,-4,-4,-3,-4,-2,-4,-1,-4,0,-4,1,-4,2,-4,3,-4,4,-3,-6,-3,-5,-3,-4,-3,-3,-3,-2,-3,-1,-3,0,-3,1,-3,2,-3,3,-3,4,-3,5,-2,-6,-2,-5,-2,-4,-2,-3,-2,-2,-2,-1,-2,0,-2,1,-2,2,-2,3,-2,4,-2,5,-1,-6,-1,-5,-1,-4,-1,-3,-1,-2,-1,-1,-1,0,-1,1,-1,2,-1,3,-1,4,-1,5,0,-5,0,-4,0,-3,0,-2,0,-1,0,0,0,1,0,2,0,3,0,4,0,5,1,0,1,1,1,2,1,3,1,4
-< level 3 8 -7,-8,-7,-7,-7,-6,-7,-5,-7,-4,-7,-3,-7,-2,-7,-1,-7,0,-6,-8,-6,-7,-6,-6,-6,-5,-6,-4,-6,-3,-6,-2,-6,-1,-6,0,-6,1,-6,2,-6,3,-6,4,-6,5,-6,6,-5,-8,-5,-7,-5,-6,-5,-5,-5,-4,-5,-3,-5,-2,-5,-1,-5,0,-5,1,-5,2,-5,3,-5,4,-5,5,-5,6,-5,7,-4,-8,-4,-7,-4,-6,-4,-5,-4,-4,-4,-3,-4,-2,-4,-1,-4,0,-4,1,-4,2,-4,3,-4,4,-4,5,-4,6,-4,7,-3,-8,-3,-7,-3,-6,-3,-5,-3,-4,-3,-3,-3,-2,-3,-1,-3,0,-3,1,-3,2,-3,3,-3,4,-3,5,-3,6,-3,7,-2,-8,-2,-7,-2,-6,-2,-5,-2,-4,-2,-3,-2,-2,-2,-1,-2,0,-2,1,-2,2,-2,3,-2,4,-2,5,-2,6,-2,7,-1,-8,-1,-7,-1,-6,-1,-5,-1,-4,-1,-3,-1,-2,-1,-1,-1,0,-1,1,-1,2,-1,3,-1,4,-1,5,-1,6,-1,7,0,-8,0,-7,0,-6,0,-5,0,-4,0,-3,0,-2,0,-1,0,0,0,1,0,2,0,3,0,4,0,5,0,6,0,7,1,-8,1,-7,1,-6,1,-5,1,-4,1,-3,1,-2,1,-1,1,0,1,1,1,2,1,3,1,4,1,5,1,6,1,7,2,-6,2,-5,2,-4,2,-3,2,-2,2,-1,2,0,2,1,2,2,2,3,2,4,2,5,2,6,3,-1,3,0,3,1,3,2,3,3,3,4,3,5
+< level 3 4 -5,-5,-5,-4,-5,-3,-5,-2,-4,-6,-4,-5,-4,-4,-4,-3,-4,-2,-4,-1,-4,0,-4,1,-4,2,-4,3,-3,-6,-3,-5,-3,-4,-3,-3,-3,-2,-3,-1,-3,0,-3,1,-3,2,-3,3,-3,4,-3,5,-2,-6,-2,-5,-2,-4,-2,-3,-2,-2,-2,-1,-2,0,-2,1,-2,2,-2,3,-2,4,-2,5,-1,-6,-1,-5,-1,-4,-1,-3,-1,-2,-1,-1,-1,0,-1,1,-1,2,-1,3,-1,4,-1,5,0,-5,0,-4,0,-3,0,-2,0,-1,0,0,0,1,0,2,0,3,0,4,0,5,1,1,1,2,1,3,1,4
+< level 3 8 -7,-6,-7,-5,-7,-4,-7,-3,-7,-2,-6,-7,-6,-6,-6,-5,-6,-4,-6,-3,-6,-2,-6,-1,-6,0,-6,1,-6,2,-6,3,-6,4,-5,-8,-5,-7,-5,-6,-5,-5,-5,-4,-5,-3,-5,-2,-5,-1,-5,0,-5,1,-5,2,-5,3,-5,4,-5,5,-5,6,-4,-8,-4,-7,-4,-6,-4,-5,-4,-4,-4,-3,-4,-2,-4,-1,-4,0,-4,1,-4,2,-4,3,-4,4,-4,5,-4,6,-4,7,-3,-8,-3,-7,-3,-6,-3,-5,-3,-4,-3,-3,-3,-2,-3,-1,-3,0,-3,1,-3,2,-3,3,-3,4,-3,5,-3,6,-3,7,-2,-8,-2,-7,-2,-6,-2,-5,-2,-4,-2,-3,-2,-2,-2,-1,-2,0,-2,1,-2,2,-2,3,-2,4,-2,5,-2,6,-2,7,-1,-8,-1,-7,-1,-6,-1,-5,-1,-4,-1,-3,-1,-2,-1,-1,-1,0,-1,1,-1,2,-1,3,-1,4,-1,5,-1,6,-1,7,0,-8,0,-7,0,-6,0,-5,0,-4,0,-3,0,-2,0,-1,0,0,0,1,0,2,0,3,0,4,0,5,0,6,0,7,1,-7,1,-6,1,-5,1,-4,1,-3,1,-2,1,-1,1,0,1,1,1,2,1,3,1,4,1,5,1,6,1,7,2,-5,2,-4,2,-3,2,-2,2,-1,2,0,2,1,2,2,2,3,2,4,2,5,2,6,3,0,3,1,3,2,3,3,3,4,3,5
 < tile -3 -4 2 0 16 1 0 0 1 20160 8192 -
 < tile -3 -3 2 0 16 1 0 0 1 20160 4096 -
 < tile -3 -2 2 0 16 1 0 0 1 20160 4096 -
@@ -3671,14 +551,14 @@
 < tile -2 3 2 0 16 1 0 0 1 20160 4096 -
 < tile -1 1 2 0 16 1 0 0 1 20160 4096 -
 < tile -1 2 2 0 16 1 0 0 1 20160 4096 -
-< tile -1 3 2 0 16 1 0 0 1 20160 8192 -
+< tile -1 3 2 0 16 1 0 1 1 20160 8192 -
 < edit 17 0 5 6 16
 < level 0 0 0,-4,0,-3,0,-2,0,-1,0,0,0,1,0,2,0,3,1,-4,1,-3,1,-2,1,-1,1,0,1,1,1,2,1,3
 < level 1 0 0,-4,0,-3,0,-2,0,-1,0,0,0,1,0,2,0,3,1,-4,1,-3,1,-2,1,-1,1,0,1,1,1,2,1,3
 < level 2 0 0,-4,0,-3,0,-2,0,-1,0,0,0,1,0,2,0,3,1,-4,1,-3,1,-2,1,-1,1,0,1,1,1,2,1,3
 < level 3 2 -1,-5,-1,-4,-1,-3,-1,-2,-1,-1,-1,0,-1,1,-1,2,-1,3,-1,4,0,-5,0,-4,0,-3,0,-2,0,-1,0,0,0,1,0,2,0,3,0,4,1,-5,1,-4,1,-3,1,-2,1,-1,1,0,1,1,1,2,1,3,1,4,2,-5,2,-4,2,-3,2,-2,2,-1,2,0,2,1,2,2,2,3,2,4
-< level 3 4 -2,-6,-2,-5,-2,-4,-2,-3,-2,-2,-2,-1,-2,0,-2,1,-2,2,-2,3,-2,4,-1,-6,-1,-5,-1,-4,-1,-3,-1,-2,-1,-1,-1,0,-1,1,-1,2,-1,3,-1,4,-1,5,0,-6,0,-5,0,-4,0,-3,0,-2,0,-1,0,0,0,1,0,2,0,3,0,4,0,5,1,-6,1,-5,1,-4,1,-3,1,-2,1,-1,1,0,1,1,1,2,1,3,1,4,1,5,2,-6,2,-5,2,-4,2,-3,2,-2,2,-1,2,0,2,1,2,2,2,3,2,4,2,5,3,-5,3,-4,3,-3,3,-2,3,-1,3,0,3,1,3,2,3,3,3,4
-< level 3 8 -4,-8,-4,-7,-4,-6,-4,-5,-4,-4,-4,-3,-4,-2,-4,-1,-4,0,-4,1,-4,2,-4,3,-4,4,-4,5,-4,6,-3,-8,-3,-7,-3,-6,-3,-5,-3,-4,-3,-3,-3,-2,-3,-1,-3,0,-3,1,-3,2,-3,3,-3,4,-3,5,-3,6,-3,7,-2,-8,-2,-7,-2,-6,-2,-5,-2,-4,-2,-3,-2,-2,-2,-1,-2,0,-2,1,-2,2,-2,3,-2,4,-2,5,-2,6,-2,7,-1,-8,-1,-7,-1,-6,-1,-5,-1,-4,-1,-3,-1,-2,-1,-1,-1,0,-1,1,-1,2,-1,3,-1,4,-1,5,-1,6,-1,7,0,-8,0,-7,0,-6,0,-5,0,-4,0,-3,0,-2,0,-1,0,0,0,1,0,2,0,3,0,4,0,5,0,6,0,7,1,-8,1,-7,1,-6,1,-5,1,-4,1,-3,1,-2,1,-1,1,0,1,1,1,2,1,3,1,4,1,5,1,6,1,7,2,-8,2,-7,2,-6,2,-5,2,-4,2,-3,2,-2,2,-1,2,0,2,1,2,2,2,3,2,4,2,5,2,6,2,7,3,-8,3,-7,3,-6,3,-5,3,-4,3,-3,3,-2,3,-1,3,0,3,1,3,2,3,3,3,4,3,5,3,6,3,7,4,-8,4,-7,4,-6,4,-5,4,-4,4,-3,4,-2,4,-1,4,0,4,1,4,2,4,3,4,4,4,5,4,6,5,-7,5,-6,5,-5,5,-4,5,-3,5,-2,5,-1,5,0,5,1,5,2,5,3,5,4,5,5
+< level 3 4 -2,-5,-2,-4,-2,-3,-2,-2,-2,-1,-2,0,-2,1,-2,2,-2,3,-2,4,-1,-6,-1,-5,-1,-4,-1,-3,-1,-2,-1,-1,-1,0,-1,1,-1,2,-1,3,-1,4,-1,5,0,-6,0,-5,0,-4,0,-3,0,-2,0,-1,0,0,0,1,0,2,0,3,0,4,0,5,1,-6,1,-5,1,-4,1,-3,1,-2,1,-1,1,0,1,1,1,2,1,3,1,4,1,5,2,-6,2,-5,2,-4,2,-3,2,-2,2,-1,2,0,2,1,2,2,2,3,2,4,2,5,3,-5,3,-4,3,-3,3,-2,3,-1,3,0,3,1,3,2,3,3,3,4
+< level 3 8 -4,-5,-4,-4,-4,-3,-4,-2,-4,-1,-4,0,-4,1,-4,2,-4,3,-4,4,-3,-7,-3,-6,-3,-5,-3,-4,-3,-3,-3,-2,-3,-1,-3,0,-3,1,-3,2,-3,3,-3,4,-3,5,-3,6,-2,-8,-2,-7,-2,-6,-2,-5,-2,-4,-2,-3,-2,-2,-2,-1,-2,0,-2,1,-2,2,-2,3,-2,4,-2,5,-2,6,-2,7,-1,-8,-1,-7,-1,-6,-1,-5,-1,-4,-1,-3,-1,-2,-1,-1,-1,0,-1,1,-1,2,-1,3,-1,4,-1,5,-1,6,-1,7,0,-8,0,-7,0,-6,0,-5,0,-4,0,-3,0,-2,0,-1,0,0,0,1,0,2,0,3,0,4,0,5,0,6,0,7,1,-8,1,-7,1,-6,1,-5,1,-4,1,-3,1,-2,1,-1,1,0,1,1,1,2,1,3,1,4,1,5,1,6,1,7,2,-8,2,-7,2,-6,2,-5,2,-4,2,-3,2,-2,2,-1,2,0,2,1,2,2,2,3,2,4,2,5,2,6,2,7,3,-8,3,-7,3,-6,3,-5,3,-4,3,-3,3,-2,3,-1,3,0,3,1,3,2,3,3,3,4,3,5,3,6,3,7,4,-7,4,-6,4,-5,4,-4,4,-3,4,-2,4,-1,4,0,4,1,4,2,4,3,4,4,4,5,4,6,5,-6,5,-5,5,-4,5,-3,5,-2,5,-1,5,0,5,1,5,2,5,3,5,4,5,5
 < tile 0 -4 2 0 17 1 0 0 1 20160 4096 -
 < tile 0 -3 2 0 17 1 0 0 1 20160 4096 -
 < tile 0 -2 2 0 17 1 0 0 1 20160 4096 -
@@ -3694,220 +574,8 @@
 < tile 1 0 2 0 17 1 0 0 1 20160 4096 -
 < tile 1 1 2 0 17 1 0 0 1 20160 4096 -
 < tile 1 2 2 0 17 1 0 0 1 20160 4096 -
-< tile 1 3 2 0 17 1 0 0 1 20160 4096 -
-> cancel -3 -4
-< cancel -1
-> cancel -3 -3
-< cancel -1
-> cancel -3 -2
-< cancel -1
-> cancel -2 -4
-< cancel -1
-> cancel -2 -3
-< cancel -1
-> cancel -2 -2
-< cancel -1
-> cancel -2 -1
-< cancel -1
-> cancel -2 0
-< cancel -1
-> cancel -2 1
-< cancel -1
-> cancel -2 2
-< cancel -1
-> cancel -2 3
-< cancel -1
-> cancel -1 1
-< cancel -1
-> cancel -1 2
-< cancel -1
-> cancel -1 3
-< cancel -1
-> cancel 0 -4
-< cancel -1
-> cancel 0 -3
-< cancel -1
-> cancel 0 -2
-< cancel -1
-> cancel 0 -1
-< cancel -1
-> cancel 0 0
-< cancel -1
-> cancel 0 1
-< cancel -1
-> cancel 0 2
-< cancel -1
-> cancel 0 3
-< cancel -1
-> cancel 1 -4
-< cancel -1
-> cancel 1 -3
-< cancel -1
-> cancel 1 -2
-< cancel -1
-> cancel 1 -1
-< cancel -1
-> cancel 1 0
-< cancel -1
-> cancel 1 1
-< cancel -1
-> cancel 1 2
-< cancel -1
-> cancel 1 3
-< cancel -1
-< budget 0
-> cancel -3 -4
-< cancel -1
-> cancel -3 -3
-< cancel -1
-> cancel -2 -4
-< cancel -1
-> cancel -2 -3
-< cancel -1
-> cancel -2 -2
-< cancel -1
-> cancel -2 -1
-< cancel -1
-> cancel -2 0
-< cancel -1
-> cancel -2 1
-< cancel -1
-> cancel -2 2
-< cancel -1
-> cancel -2 3
-< cancel -1
-> cancel -1 1
-< cancel -1
-> cancel -1 2
-< cancel -1
-> cancel -1 3
-< cancel -1
-> cancel -3 -4
-< cancel -1
-> cancel -3 -3
-< cancel -1
-> cancel -2 -4
-< cancel -1
-> cancel -2 -3
-< cancel -1
-> cancel -2 -2
-< cancel -1
-> cancel -2 -1
-< cancel -1
-> cancel -2 0
-< cancel -1
-> cancel -2 1
-< cancel -1
-> cancel -2 2
-< cancel -1
-> cancel -2 3
-< cancel -1
-> cancel -1 1
-< cancel -1
-> cancel -1 2
-< cancel -1
-> cancel -1 3
-< cancel -1
-> cancel -3 -4
-< cancel -1
-> cancel -3 -3
-< cancel -1
-> cancel -3 -2
-< cancel -1
-> cancel -2 -4
-< cancel -1
-> cancel -2 -3
-< cancel -1
-> cancel -2 -2
-< cancel -1
-> cancel -2 -1
-< cancel -1
-> cancel -2 0
-< cancel -1
-> cancel -2 1
-< cancel -1
-> cancel -2 2
-< cancel -1
-> cancel -2 3
-< cancel -1
-> cancel -1 1
-< cancel -1
-> cancel -1 2
-< cancel -1
-> cancel -1 3
-< cancel -1
-> cancel -3 -4
-< cancel -1
-> cancel -3 -3
-< cancel -1
-> cancel -3 -2
-< cancel -1
-> cancel -2 -4
-< cancel -1
-> cancel -2 -3
-< cancel -1
-> cancel -2 -2
-< cancel -1
-> cancel -2 -1
-< cancel -1
-> cancel -2 0
-< cancel -1
-> cancel -2 1
-< cancel -1
-> cancel -2 2
-< cancel -1
-> cancel -2 3
-< cancel -1
-> cancel -1 1
-< cancel -1
-> cancel -1 2
-< cancel -1
-> cancel -1 3
-< cancel -1
-> cancel 0 0
-< cancel -1
-> cancel 0 1
-< cancel -1
-> cancel 0 2
-< cancel -1
-> cancel 0 3
-< cancel -1
-> cancel -3 -4
-< cancel -1
-> cancel -3 -3
-< cancel -1
-> cancel -3 -2
-< cancel -1
-> cancel -2 -4
-< cancel -1
-> cancel -2 -3
-< cancel -1
-> cancel -2 -2
-< cancel -1
-> cancel -2 -1
-< cancel -1
-> cancel -2 0
-< cancel -1
-> cancel -2 1
-< cancel -1
-> cancel -2 2
-< cancel -1
-> cancel -2 3
-< cancel -1
-> cancel -1 1
-< cancel -1
-> cancel -1 2
-< cancel -1
-> cancel -1 3
-< cancel -1
-> cancel 0 -4
-< cancel -1
-> cancel 0 -3
-< cancel -1
-> cancel 0 -2
-< cancel -1
-> cancel 0 -1
-< cancel -1
+< tile 1 3 2 0 17 1 0 1 1 20160 4096 -
+< list 1 1 20 -3,-4,-3,-3,-3,-2,-2,-4,-2,-3,-2,-2,-2,-1
 > cancel 0 0
 < cancel -1
 > cancel 0 1
@@ -3924,41 +592,69 @@
 < cancel -1
 > cancel 1 3
 < cancel -1
-> cancel -3 -4
+> cancel -1 2
 < cancel -1
-> cancel -3 -3
+> cancel -1 3
 < cancel -1
-> cancel -3 -2
-< cancel -1
-> cancel -2 -4
-< cancel -1
-> cancel -2 -3
-< cancel -1
-> cancel -2 -2
-< cancel -1
-> cancel -2 -1
-< cancel -1
-> cancel -2 0
-< cancel -1
-> cancel -2 1
+> cancel -1 1
 < cancel -1
 > cancel -2 2
 < cancel -1
 > cancel -2 3
 < cancel -1
-> cancel -1 1
+> cancel -2 1
 < cancel -1
-> cancel -1 2
+> cancel -2 0
 < cancel -1
-> cancel -1 3
+> cancel 0 -1
 < cancel -1
-> cancel 0 -4
-< cancel -1
-> cancel 0 -3
+> cancel 1 -1
 < cancel -1
 > cancel 0 -2
 < cancel -1
-> cancel 0 -1
+> cancel 1 -2
+< cancel -1
+> cancel 0 -3
+< cancel -1
+> cancel 1 -3
+< cancel -1
+> cancel 0 -4
+< cancel -1
+> cancel 1 -4
+< cancel -1
+< budget 1
+< budget 1
+< budget 1
+< budget 1
+> cells 2 2 4 2759436738
+> request_lists 3,1,18
+< request_lists 1
+> request_tiles 0,0,2,0,15,0,1,2,0,15,0,2,2,0,15,0,3,2,0,15,1,0,2,0,15,1,1,2,0,15,1,2,2,0,15,1,3,2,0,15,-1,2,2,0,15,-1,3,2,0,15,-1,1,2,0,15,-2,2,2,0,15,-2,3,2,0,15,-2,1,2,0,15,-2,0,2,0,15,0,-1,2,0,15,1,-1,2,0,15,0,-2,2,0,15,1,-2,2,0,15,0,-3,2,0,15,1,-3,2,0,15,0,-4,2,0,15,1,-4,2,0,15
+< request_tiles 1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1
+> draw 3 1 2
+< patch 0 2 126114335263 -9223371910723663631 000080c4000000000000004400000044 1 18 0000a0c3000080c50000a0c3000020440000004600002044
+< process 0000000000803b4400002a43 0 1 0,2 0,2
+> cancel -2 0
+< cancel 2
+> cancel -2 1
+< cancel 2
+> cancel -2 2
+< cancel 2
+> cancel -2 3
+< cancel 2
+> cancel -1 1
+< cancel 2
+> cancel -1 2
+< cancel 2
+> cancel -1 3
+< cancel 2
+> cancel 0 0
+< cancel -1
+> cancel 0 1
+< cancel -1
+> cancel 0 2
+< cancel -1
+> cancel 0 3
 < cancel -1
 > cancel 0 0
 < cancel -1
@@ -3968,13 +664,19 @@
 < cancel -1
 > cancel 0 3
 < cancel -1
-> cancel 1 -4
+> cancel 1 1
 < cancel -1
-> cancel 1 -3
+> cancel 1 2
 < cancel -1
-> cancel 1 -2
+> cancel 1 3
 < cancel -1
-> cancel 1 -1
+> cancel 0 0
+< cancel -1
+> cancel 0 1
+< cancel -1
+> cancel 0 2
+< cancel -1
+> cancel 0 3
 < cancel -1
 > cancel 1 0
 < cancel -1
@@ -4013,17 +715,31 @@
 > cancel -1 3
 < cancel -1
 < budget 1
-> request_tiles -3,-4,2,0,16,-3,-3,2,0,16,-3,-2,2,0,16,-2,-4,2,0,16,-2,-3,2,0,16,-2,-2,2,0,16,-2,-1,2,0,16,-2,0,2,0,16,-2,1,2,0,16,-2,2,2,0,16,-2,3,2,0,16,-1,1,2,0,16,-1,2,2,0,16,-1,3,2,0,16,0,-4,2,0,16,0,-3,2,0,16,0,-2,2,0,16,0,-1,2,0,16,0,0,2,0,16,0,1,2,0,16,0,2,2,0,16,0,3,2,0,16,1,-4,2,0,16,1,-3,2,0,16,1,-2,2,0,16,1,-1,2,0,16,1,0,2,0,16,1,1,2,0,16,1,2,2,0,16,1,3,2,0,16
-< request_tiles 1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1
-< frame 0000000000803b4400002a43 0 0 - -
-> cancel 0 -4
-< cancel -1
-> cancel 0 -3
-< cancel -1
-> cancel 0 -2
-< cancel -1
-> cancel 0 -1
-< cancel -1
+< budget 1
+> cells 2 2 4 1703777892
+> request_lists 0,2,18
+< request_lists 1
+> request_tiles -2,0,2,0,16,-2,1,2,0,16,-2,2,2,0,16,-2,3,2,0,16,-1,1,2,0,16,-1,2,2,0,16,-1,3,2,0,16,0,0,2,0,16,0,1,2,0,16,0,2,2,0,16,0,3,2,0,16,1,1,2,0,16,1,2,2,0,16,1,3,2,0,16,1,0,2,0,16
+< request_tiles 1,1,1,1,1,1,1,1,1,1,1,1,1,1,1
+> draw 0 2 2
+< patch 1 3 126030449155 -9223371910807549812 000000c4000000440000004400000044 1 18 0000a0c3000080c50000a0c3000020440000004600002044
+< process 0000000000803b4400002a43 0 1 1,3 1,3
+> cancel 0 0
+< cancel 2
+> cancel 0 1
+< cancel 2
+> cancel 0 2
+< cancel 2
+> cancel 0 3
+< cancel 2
+> cancel 1 0
+< cancel 2
+> cancel 1 1
+< cancel 2
+> cancel 1 2
+< cancel 2
+> cancel 1 3
+< cancel 2
 > cancel 0 0
 < cancel -1
 > cancel 0 1
@@ -4031,14 +747,6 @@
 > cancel 0 2
 < cancel -1
 > cancel 0 3
-< cancel -1
-> cancel 1 -4
-< cancel -1
-> cancel 1 -3
-< cancel -1
-> cancel 1 -2
-< cancel -1
-> cancel 1 -1
 < cancel -1
 > cancel 1 0
 < cancel -1
@@ -4049,13 +757,13 @@
 > cancel 1 3
 < cancel -1
 > cancel 0 -4
-< cancel -1
+< cancel 2
 > cancel 0 -3
-< cancel -1
+< cancel 2
 > cancel 0 -2
-< cancel -1
+< cancel 2
 > cancel 0 -1
-< cancel -1
+< cancel 2
 > cancel 0 0
 < cancel -1
 > cancel 0 1
@@ -4065,45 +773,13 @@
 > cancel 0 3
 < cancel -1
 > cancel 1 -4
-< cancel -1
+< cancel 2
 > cancel 1 -3
-< cancel -1
+< cancel 2
 > cancel 1 -2
-< cancel -1
+< cancel 2
 > cancel 1 -1
-< cancel -1
-> cancel 1 0
-< cancel -1
-> cancel 1 1
-< cancel -1
-> cancel 1 2
-< cancel -1
-> cancel 1 3
-< cancel -1
-> cancel 0 -4
-< cancel -1
-> cancel 0 -3
-< cancel -1
-> cancel 0 -2
-< cancel -1
-> cancel 0 -1
-< cancel -1
-> cancel 0 0
-< cancel -1
-> cancel 0 1
-< cancel -1
-> cancel 0 2
-< cancel -1
-> cancel 0 3
-< cancel -1
-> cancel 1 -4
-< cancel -1
-> cancel 1 -3
-< cancel -1
-> cancel 1 -2
-< cancel -1
-> cancel 1 -1
-< cancel -1
+< cancel 2
 > cancel 1 0
 < cancel -1
 > cancel 1 1
@@ -4113,19 +789,11 @@
 > cancel 1 3
 < cancel -1
 > cancel -1 1
-< cancel -1
+< cancel 2
 > cancel -1 2
-< cancel -1
+< cancel 2
 > cancel -1 3
-< cancel -1
-> cancel 0 -4
-< cancel -1
-> cancel 0 -3
-< cancel -1
-> cancel 0 -2
-< cancel -1
-> cancel 0 -1
-< cancel -1
+< cancel 2
 > cancel 0 0
 < cancel -1
 > cancel 0 1
@@ -4133,14 +801,6 @@
 > cancel 0 2
 < cancel -1
 > cancel 0 3
-< cancel -1
-> cancel 1 -4
-< cancel -1
-> cancel 1 -3
-< cancel -1
-> cancel 1 -2
-< cancel -1
-> cancel 1 -1
 < cancel -1
 > cancel 1 0
 < cancel -1
@@ -4159,26 +819,18 @@
 > cancel -2 -1
 < cancel -1
 > cancel -2 0
-< cancel -1
+< cancel 2
 > cancel -2 1
-< cancel -1
+< cancel 2
 > cancel -2 2
-< cancel -1
+< cancel 2
 > cancel -2 3
-< cancel -1
+< cancel 2
 > cancel -1 1
 < cancel -1
 > cancel -1 2
 < cancel -1
 > cancel -1 3
-< cancel -1
-> cancel 0 -4
-< cancel -1
-> cancel 0 -3
-< cancel -1
-> cancel 0 -2
-< cancel -1
-> cancel 0 -1
 < cancel -1
 > cancel 0 0
 < cancel -1
@@ -4187,14 +839,6 @@
 > cancel 0 2
 < cancel -1
 > cancel 0 3
-< cancel -1
-> cancel 1 -4
-< cancel -1
-> cancel 1 -3
-< cancel -1
-> cancel 1 -2
-< cancel -1
-> cancel 1 -1
 < cancel -1
 > cancel 1 0
 < cancel -1
@@ -4232,14 +876,6 @@
 < cancel -1
 > cancel -1 3
 < cancel -1
-> cancel 0 -4
-< cancel -1
-> cancel 0 -3
-< cancel -1
-> cancel 0 -2
-< cancel -1
-> cancel 0 -1
-< cancel -1
 > cancel 0 0
 < cancel -1
 > cancel 0 1
@@ -4247,14 +883,6 @@
 > cancel 0 2
 < cancel -1
 > cancel 0 3
-< cancel -1
-> cancel 1 -4
-< cancel -1
-> cancel 1 -3
-< cancel -1
-> cancel 1 -2
-< cancel -1
-> cancel 1 -1
 < cancel -1
 > cancel 1 0
 < cancel -1
@@ -4296,74 +924,16 @@
 < cancel -1
 > cancel 1 3
 < cancel -1
-< budget 0
-> poll 4
-< poll 0 0
-> request_tiles 0,-4,2,0,17,0,-3,2,0,17,0,-2,2,0,17,0,-1,2,0,17,0,0,2,0,17,0,1,2,0,17,0,2,2,0,17,0,3,2,0,17,1,-4,2,0,17,1,-3,2,0,17,1,-2,2,0,17,1,-1,2,0,17,1,0,2,0,17,1,1,2,0,17,1,2,2,0,17,1,3,2,0,17,-1,1,2,0,17,-1,2,2,0,17,-1,3,2,0,17,-2,-4,2,0,17,-2,-3,2,0,17,-2,-2,2,0,17,-2,-1,2,0,17,-2,0,2,0,17,-2,1,2,0,17,-2,2,2,0,17,-2,3,2,0,17,-3,-4,2,0,17,-3,-3,2,0,17,-3,-2,2,0,17
-< request_tiles 1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1
-< frame 0000000000803b4400002a43 0 0 - -
-> poll 4
-< poll 30 4
-< tile -3 -4 2 0 16 1 0 0 0 20160 8192 -
-< tile -3 -3 2 0 16 1 0 0 0 20160 4096 -
-< tile -3 -2 2 0 16 1 0 0 0 20160 4096 -
-< tile -2 -4 2 0 16 1 0 0 0 20160 4096 -
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-> poll 4
-< poll 26 4
-< tile -2 -3 2 0 16 1 0 0 0 20160 4096 -
-< tile -2 -2 2 0 16 1 0 0 0 20160 4096 -
-< tile -2 -1 2 0 16 1 0 0 0 20160 4096 -
-< tile -2 0 2 0 16 1 0 0 0 20160 4096 -
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-> poll 4
-< poll 22 4
-< tile -2 1 2 0 16 1 0 0 0 20160 4096 -
-< tile -2 2 2 0 16 1 0 0 0 20160 4096 -
-< tile -2 3 2 0 16 1 0 0 0 20160 4096 -
-< tile -1 1 2 0 16 1 0 0 0 20160 4096 -
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-> poll 4
-< poll 18 4
-< tile -1 2 2 0 16 1 0 0 0 20160 4096 -
-< tile -1 3 2 0 16 1 0 0 0 20160 8192 -
-< tile 0 -4 2 0 16 1 0 0 0 20160 4096 -
-< tile 0 -3 2 0 16 1 0 0 0 20160 4096 -
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-> poll 4
-< poll 14 12
-< failed tile -1,1,2,0 17 1 busy
-< failed tile -2,2,2,0 17 1 busy
-< failed tile -2,3,2,0 17 1 busy
-< failed tile -2,1,2,0 17 1 busy
-< failed tile -1,2,2,0 17 1 busy
-< failed tile -1,3,2,0 17 1 busy
-< failed tile 0,-3,2,0 17 1 busy
-< failed tile 0,-4,2,0 17 1 busy
-< tile 0 -2 2 0 16 1 0 0 0 20160 4096 -
-< tile 0 -1 2 0 16 1 0 0 0 20160 4096 -
-< tile 0 0 2 0 16 1 0 0 0 20160 4096 -
-< tile 0 1 2 0 16 1 0 0 0 20160 4096 -
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
+< budget 1
+< budget 1
+> cells 2 2 4 3824153597
+> request_lists 1,3,18
+< request_lists 1
+> request_tiles 0,0,2,0,17,0,1,2,0,17,0,2,2,0,17,0,3,2,0,17,1,0,2,0,17,1,1,2,0,17,1,2,2,0,17,1,3,2,0,17,0,-4,2,0,17,0,-3,2,0,17,0,-2,2,0,17,0,-1,2,0,17,1,-4,2,0,17,1,-3,2,0,17,1,-2,2,0,17,1,-1,2,0,17,-1,1,2,0,17,-1,2,2,0,17,-1,3,2,0,17,-2,0,2,0,17,-2,1,2,0,17,-2,2,2,0,17,-2,3,2,0,17
+< request_tiles 1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1
+> draw 1 3 2
+< patch 3 3 125946562659 -9223371910891435788 00000044000000440000004400000044 1 18 0000a0c3000080c50000a0c3000020440000004600002044
+< process 0000000000803b4400002a43 0 1 3,3 3,3
 < budget 0
 < budget 0
 < budget 0
@@ -4373,61 +943,54 @@
 < budget 0
 < budget 0
 > poll 4
-< poll 10 4
-< tile 0 2 2 0 16 1 0 0 0 20160 4096 -
-< tile 0 3 2 0 16 1 0 0 0 20160 4096 -
-< tile 1 -4 2 0 16 1 0 0 0 20160 4096 -
-< tile 1 -3 2 0 16 1 0 0 0 20160 4096 -
+< poll 23 7
+< list 3 1 18 -
+< list 0 2 18 -
+< failed patch 1,3,0,0 18 1 busy
+< tile -2 0 2 0 0 1 0 0 0 20160 4096 -
+< tile -2 1 2 0 0 1 0 0 0 20160 4096 -
+< tile -2 2 2 0 0 1 0 0 0 20160 4096 -
+< tile -2 3 2 0 0 1 0 0 0 20160 4096 -
+< budget 0
+< budget 0
+< budget 1
+< budget 1
+< budget 1
+< budget 1
+< budget 1
+< budget 1
+< budget 1
+> cells 2 2 4 360652093
+> request_lists 3,3,18
+< request_lists 1
+> page_new 5 2 1,1 32 96
+> request_tiles -2,-4,2,0,17,-2,-3,2,0,17,-2,-2,2,0,17,-2,-1,2,0,17,-3,-4,2,0,17,-3,-3,2,0,17,-3,-2,2,0,17
+< request_tiles 1,1,1,1,1,1,1
+> draw 1 1 2
+> draw 3 1 0
+> draw 0 2 0
+> draw 3 3 2
+< patch 1 0 125862676867 -9223371910975321698 000000c4000080c40000004400000044 1 18 0000a0c3000080c50000a0c3000020440000004600002044
+< process 0000000000803b4400002a43 0 1 1,0 1,0
 < budget 0
 < budget 0
 < budget 0
 < budget 0
 < budget 0
 > poll 4
-< poll 6 4
-< tile 1 -2 2 0 16 1 0 0 0 20160 4096 -
-< tile 1 -1 2 0 16 1 0 0 0 20160 4096 -
-< tile 1 0 2 0 16 1 0 0 0 20160 4096 -
-< tile 1 1 2 0 16 1 0 0 0 20160 4096 -
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-> poll 4
-< poll 2 2
-< tile 1 2 2 0 16 1 0 0 0 20160 4096 -
-< tile 1 3 2 0 16 1 0 0 0 20160 4096 -
-< budget 0
-< budget 0
-> request_tiles -1,1,2,0,17,-2,2,2,0,17,-2,3,2,0,17,-2,1,2,0,17,-1,2,2,0,17,-1,3,2,0,17,0,-3,2,0,17,0,-4,2,0,17
-< request_tiles 1,1,1,1,1,1,1,1
-< frame 0000000000803b4400002a43 0 0 - -
-> poll 4
-< poll 0 18
-< failed tile 1,1,2,0 17 1 busy
-< failed tile 1,0,2,0 17 1 busy
-< failed tile 1,-1,2,0 17 1 busy
-< failed tile 1,-2,2,0 17 1 busy
-< failed tile -1,2,2,0 17 1 busy
-< failed tile -1,3,2,0 17 1 busy
-< failed tile -1,1,2,0 17 1 busy
-< failed tile -2,2,2,0 17 1 busy
-< failed tile -2,3,2,0 17 1 busy
-< failed tile -2,1,2,0 17 1 busy
-< failed tile 0,-3,2,0 17 1 busy
-< failed tile 0,-4,2,0 17 1 busy
-< failed tile 1,2,2,0 17 1 busy
-< failed tile 1,3,2,0 17 1 busy
-< tile 0 2 2 0 17 1 0 0 0 20160 4096 -
-< tile 0 3 2 0 17 1 0 0 0 20160 4096 -
-< tile 1 -4 2 0 17 1 0 0 0 20160 4096 -
-< tile 1 -3 2 0 17 1 0 0 0 20160 4096 -
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
+< poll 19 12
+< list 3 3 18 -
+< failed tile -2,-1,2,0 17 1 busy
+< failed tile -2,-2,2,0 17 1 busy
+< failed tile -3,-2,2,0 17 1 busy
+< failed tile -2,-3,2,0 17 1 busy
+< failed tile -3,-3,2,0 17 1 busy
+< failed tile -2,-4,2,0 17 1 busy
+< failed tile -3,-4,2,0 17 1 busy
+< tile -1 1 2 0 0 1 0 0 0 20160 4096 -
+< tile -1 2 2 0 0 1 0 0 0 20160 4096 -
+< tile -1 3 2 0 0 1 0 0 0 20160 8192 -
+< tile 0 -4 2 0 0 1 0 0 0 20160 4096 -
 < budget 0
 < budget 0
 < budget 0
@@ -4442,171 +1005,26 @@
 < budget 0
 < budget 0
 > poll 4
-< poll 0 4
-< tile 0 -2 2 0 17 1 0 0 0 20160 4096 -
-< tile 0 -1 2 0 17 1 0 0 0 20160 4096 -
-< tile 0 0 2 0 17 1 0 0 0 20160 4096 -
-< tile 0 1 2 0 17 1 0 0 0 20160 4096 -
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-> poll 4
-< poll 0 4
-< tile -2 -3 2 0 17 1 0 0 0 20160 4096 -
-< tile -2 -2 2 0 17 1 0 0 0 20160 4096 -
-< tile -2 -1 2 0 17 1 0 0 0 20160 4096 -
-< tile -2 0 2 0 17 1 0 0 0 20160 4096 -
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-> poll 4
-< poll 0 4
-< tile -3 -4 2 0 17 1 0 0 0 20160 8192 -
-< tile -3 -3 2 0 17 1 0 0 0 20160 4096 -
-< tile -3 -2 2 0 17 1 0 0 0 20160 4096 -
-< tile -2 -4 2 0 17 1 0 0 0 20160 4096 -
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-> poll 4
-< poll 0 0
-> request_tiles 1,1,2,0,17,1,0,2,0,17,1,-1,2,0,17,1,-2,2,0,17,-1,2,2,0,17,-1,3,2,0,17,-1,1,2,0,17,-2,2,2,0,17,-2,3,2,0,17,-2,1,2,0,17,0,-3,2,0,17,0,-4,2,0,17,1,2,2,0,17,1,3,2,0,17
-< request_tiles 1,1,1,1,1,1,1,1,1,1,1,1,1,1
-< frame 0000000000803b4400002a43 0 0 - -
-> poll 4
-< poll 0 4
-< tile -2 1 2 0 17 1 0 0 0 20160 4096 -
-< tile -2 2 2 0 17 1 0 0 0 20160 4096 -
-< tile -2 3 2 0 17 1 0 0 0 20160 4096 -
-< tile -1 1 2 0 17 1 0 0 0 20160 4096 -
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-> poll 4
-< poll 0 4
-< tile -1 2 2 0 17 1 0 0 0 20160 4096 -
-< tile -1 3 2 0 17 1 0 0 0 20160 8192 -
-< tile 0 -4 2 0 17 1 0 0 0 20160 4096 -
-< tile 0 -3 2 0 17 1 0 0 0 20160 4096 -
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-> poll 4
-< poll 0 4
-< tile 1 -2 2 0 17 1 0 0 0 20160 4096 -
-< tile 1 -1 2 0 17 1 0 0 0 20160 4096 -
-< tile 1 0 2 0 17 1 0 0 0 20160 4096 -
-< tile 1 1 2 0 17 1 0 0 0 20160 4096 -
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-> poll 4
-< poll 0 2
-< tile 1 2 2 0 17 1 0 0 0 20160 4096 -
-< tile 1 3 2 0 17 1 0 0 0 20160 4096 -
-< budget 0
-< budget 0
-< frame 0000000000803b4400002a43 0 0 - -
-> write 5 0 0 1 0 -4 2 0 17
-> write 5 1 1 1 0 -3 2 0 17
-> write 5 2 2 1 0 -2 2 0 17
-> write 5 3 3 1 0 -1 2 0 17
-> write 3 0 0 1 0 0 2 0 17
-> write 3 1 1 1 0 1 2 0 17
-> write 3 2 2 1 0 2 2 0 17
-> write 3 3 3 1 0 3 2 0 17
-> write 5 4 4 1 1 -4 2 0 17
-> write 5 5 5 1 1 -3 2 0 17
-> write 5 6 6 1 1 -2 2 0 17
-> write 5 7 7 1 1 -1 2 0 17
-> write 3 4 4 1 1 0 2 0 17
-> write 3 5 5 1 1 1 2 0 17
-> write 3 6 6 1 1 2 2 0 17
-> write 3 7 7 1 1 3 2 0 17
-> write 4 4 5 1 -2 -3 2 0 17
-> write 4 5 6 1 -2 -2 2 0 17
-> write 4 6 7 1 -2 -1 2 0 17
-> write 2 0 0 1 -2 0 2 0 17
-> write 4 0 0 2 -3 -4 2 0 17
-> write 4 1 2 1 -3 -3 2 0 17
-> write 4 2 3 1 -3 -2 2 0 17
-> write 4 3 4 1 -2 -4 2 0 17
-> write 2 1 1 1 -2 1 2 0 17
-> write 2 2 2 1 -2 2 2 0 17
-> write 2 3 3 1 -2 3 2 0 17
-> write 2 4 4 1 -1 1 2 0 17
-> write 2 5 5 1 -1 2 2 0 17
-> write 2 6 6 2 -1 3 2 0 17
-< frame 0000000000803b4400002a43 0 0 - -
-> poll 4
-< poll 0 0
-< frame 0000000000803b4400002a43 0 0 - -
-> poll 4
-< poll 0 0
-< frame 0000000000803b4400002a43 0 0 - -
-> poll 4
-< poll 0 0
-< frame 0000000000803b4400002a43 0 0 - -
-> poll 4
-< poll 0 0
-< frame 0000000000803b4400002a43 0 0 - -
-> poll 4
-< poll 0 0
-< frame 0000000000803b4400002a43 0 0 - -
-> poll 4
-< poll 0 0
-< frame 0000000000803b4400002a43 0 0 - -
-> poll 4
-< poll 0 0
-< frame 0000000000803b4400002a43 0 0 - -
-> poll 4
-< poll 0 0
-< frame 0000000000803b4400002a43 0 0 - -
-> poll 4
-< poll 0 0
-< frame 0000000000803b4400002a43 0 0 - -
-> poll 4
-< poll 0 0
-< frame 0000000000803b4400002a43 0 0 - -
-> poll 4
-< poll 0 0
-< frame 0000000000803b4400002a43 0 0 - -
-> poll 4
-< poll 0 0
+< poll 15 4
+< tile 0 -3 2 0 0 1 0 0 0 20160 4096 -
+< tile 0 -2 2 0 0 1 0 0 0 20160 4096 -
+< tile 0 -1 2 0 0 1 0 0 0 20160 4096 -
+< tile 1 -4 2 0 0 1 0 0 0 20160 4096 -
+< budget 1
+< budget 1
+< budget 1
+< budget 1
+< budget 1
+< budget 1
+> cells 2 2 4 1637747382
+> request_lists 1,3,18,1,0,18
+< request_lists 1,1
+> request_tiles -2,-1,2,0,17,-2,-2,2,0,17,-3,-2,2,0,17,-2,-3,2,0,17,-3,-3,2,0,17,-2,-4,2,0,17,-3,-4,2,0,17
+< request_tiles 1,1,1,1,1,1,1
+> draw 3 3 0
+> draw 1 0 0
 < clear
-> page_release 4 1
-> bind 13 2 -1
 > page_release 2 1
 > bind 15 2 -1
-> page_release 5 1
-> bind 12 2 -1
-> page_release 3 1
-> bind 14 2 -1
-< release_patch 1 2 0
 < release_patch 2 2 0
-< release_patch 1 1 0
-< release_patch 2 1 0
-< release_patch 1 3 0
-< release_patch 2 3 0
-< release_patch 0 2 0
-< release_patch 3 2 0
-< release_patch 0 1 0
-< release_patch 3 1 0
-< release_patch 1 0 0
-< release_patch 2 0 0
-< release_patch 0 3 0
-< release_patch 3 3 0
-< release_patch 0 0 0
-< release_patch 3 0 0
 > cancel_all
