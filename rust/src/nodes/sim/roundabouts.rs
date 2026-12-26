@@ -89,7 +89,8 @@ impl<B> TriedRoundabout<B> {
 /// per direction: a junction within reach decides the ring's lanes by its arms, empty ground by
 /// the type, capped at two; a node one road meets, or a turning circle under the point, takes a
 /// turning circle (`ROAD-149`), whose refusals name why it does not. The live core's graph or the
-/// road tool's replica. `O(log N + degree)`.
+/// road tool's replica. `O(log N + degree)`, and at a road's end what the room for its circle
+/// takes ([`turning_circles::site_diameter_range_m`]).
 pub(crate) fn roundabout_site_at(
     graph: &RegionGraph,
     point: Vector3,
@@ -114,7 +115,10 @@ pub(crate) fn roundabout_site_at(
     let (min_diameter_m, max_diameter_m) = site.diameter_range_m(graph);
     let start_m = match site {
         RoundaboutSite::End(node) => sole_edge(graph, node, None)
-            .map_or(min_diameter_m, |edge| turning_circles::default_diameter_m(graph.edge(edge))),
+            .map_or(min_diameter_m, |edge| {
+                let range_m = [min_diameter_m, max_diameter_m];
+                turning_circles::default_diameter_m(graph.edge(edge), range_m)
+            }),
         _ => default_diameter_m(lanes).clamp(min_diameter_m, max_diameter_m),
     };
     RoundaboutSiteView {

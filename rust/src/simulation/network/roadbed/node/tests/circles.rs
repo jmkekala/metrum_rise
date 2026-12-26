@@ -7,7 +7,9 @@
 
 use super::*;
 use crate::simulation::network::graph::{RoadParking, SidewalkSides};
-use crate::simulation::network::roadbed::fixtures::{STREET, Stem, cul_de_sac, finalize, grass};
+use crate::simulation::network::roadbed::fixtures::{
+    ProductProbe, STREET, Stem, assert_probes, cul_de_sac, finalize, grass,
+};
 use crate::simulation::network::roadbed::{
     LayoutError, NodeWalkways, RoadProfile, SectorKind, far_end_reserve_m,
 };
@@ -100,7 +102,7 @@ fn a_turning_circles_piece_is_watertight_on_its_roads_plane() {
     eprintln!("ROAD-149: the largest circle's piece has {vertices} vertices");
 }
 
-// The rim: fillets of the path radius tangent to the road and to the disc, every band boundary
+// The rim: fillets of the path radius, and of 30 m from 30 m across on, tangent to the road and to the disc, every band boundary
 // concentric with them, no turn sharper than a sample's, and the mouth where the design puts it.
 #[test]
 fn the_rim_is_tangent_to_the_road_and_its_bands_are_concentric() {
@@ -109,12 +111,13 @@ fn the_rim_is_tangent_to_the_road_and_its_bands_are_concentric() {
         let layout = arms.layout().unwrap();
         let input = arms.input(0);
         let (radius_m, path_m) = (f64::from(0.5 * diameter_m), f64::from(0.5 * diameter_m - 3.0));
+        let fillet_m = if diameter_m < 30.0 { path_m } else { 30.0 };
         let sector = &layout.sectors[0];
         assert_eq!(sector.kind, SectorKind::Convex);
         let rim = sector.circle.expect("a circle");
         let halves = [input.left, input.right].map(|side| side.bands[side.core_bands - 1].outer_m);
         let foot = |half_m: f64| {
-            ((radius_m + path_m).powi(2) - (half_m + path_m).powi(2)).sqrt()
+            ((radius_m + fillet_m).powi(2) - (half_m + fillet_m).powi(2)).sqrt()
         };
         for (station_m, half_m) in rim.stations_m.into_iter().zip(halves) {
             assert!((station_m - foot(half_m)).abs() < 1e-3, "{name}: {station_m}");
@@ -132,7 +135,7 @@ fn the_rim_is_tangent_to_the_road_and_its_bands_are_concentric() {
             for &sample in samples {
                 // On a fillet, or on the disc's side of both.
                 let on_fillet = (0..2).any(|side| {
-                    let gap = sample.distance(rim.fillets[side]) - (path_m - beyond[side]);
+                    let gap = sample.distance(rim.fillets[side]) - (fillet_m - beyond[side]);
                     gap.abs() < 1e-3
                 });
                 let out_m = sample.distance(layout.node) - radius_m;
@@ -154,6 +157,42 @@ fn the_rim_is_tangent_to_the_road_and_its_bands_are_concentric() {
         }
     });
 }
+
+// Circles of less than 30 m, whose mouth the wider fillet of the larger ones left alone: layout,
+// piece, lanes, loops and walks bit for bit as recorded before it (round CW).
+#[test]
+fn circles_under_30_m_are_as_recorded() {
+    let mut actual = Vec::new();
+    for stem in stems() {
+        let plain = cul_de_sac(stem, None, (0.0, 0.0, STEM_M), true);
+        for diameter_m in [diameter_range_m(plain.edge(0))[0], 29.0] {
+            let graph = cul_de_sac(stem, Some(diameter_m), (63.0, GRADE, STEM_M), true);
+            let name = format!("{} {diameter_m}", stem.name);
+            actual.push((name, ProductProbe::of_graph(&graph)));
+        }
+    }
+    assert_probes(&actual, &SMALL_CIRCLES);
+}
+
+#[rustfmt::skip]
+const SMALL_CIRCLES: [(&str, [u64; 7]); 16] = [
+    ("1+1 18", [0x49908e024ecd0773, 0x4cd4688620de77c0, 0xddcf91708d943db2, 0xa4297bfa21d3b005, 0xc37d39c2b08dc928, 0x4737be21c537dee8, 0x3dc8fdd01cf0a5a6]),
+    ("1+1 29", [0x68f62fb8e744a673, 0xe83daa76e984241f, 0x20aecf88baa6c5c3, 0xf82ebc5a4a85f0cb, 0x7abcf222dd21e6f2, 0xf5ad919b5ff4c40c, 0xd8ec4deb203f918e]),
+    ("2+2 20", [0xf468c77214d2c85f, 0xc64c1eafd253897f, 0xe7bd207d90d7b7d5, 0x49509cb3c36911da, 0xd9dae2823b416d3c, 0xc04df2c8ef4efe6b, 0x3751c02adc1c2fd5]),
+    ("2+2 29", [0xac5830015faaf326, 0x37eed855d0d60035, 0x1af53c76e8714951, 0xb1fcf1d798bea527, 0x8475635e6eaa4a5a, 0x7c264afb1c89b582, 0xed29497f5bb91027]),
+    ("2+2 median 25", [0x90001d2a5f970f18, 0xfe86dc482ec56086, 0xda04b30193f6bb81, 0xbd4039d6a937362f, 0x8a96f1fb6628dffb, 0xfd05773bc5b23593, 0x8b6d896546c87fb8]),
+    ("2+2 median 29", [0xac5830015faaf326, 0xdd5bb5d3dbb7e326, 0xea9ad8c568545f38, 0xad1a6968fe334b13, 0xae51bc323b589513, 0xea5d2f5990e5e0de, 0xef4614dd7e3ac432]),
+    ("left walk 18", [0x49908e024ecd0773, 0xb0e182bd0ab42fe1, 0x42f28772663e8956, 0x47f5f84fbd2db563, 0xb7161d28c8b60925, 0xe60679e93242138d, 0x11d0c3dc4ff03060]),
+    ("left walk 29", [0x68f62fb8e744a673, 0x17d25f5a477990c9, 0x873f7594f89f215d, 0xe899976328fc0cab, 0xba4513052c8a059e, 0x545fc27949054df3, 0x584358fbb8ea3a02]),
+    ("right walk 18", [0x49908e024ecd0773, 0x0cdcde89adb0dc52, 0x706b5d45396bc9a0, 0x1f171e4c9d46fc0f, 0x6acb5bd91fb9049c, 0xbc58d131183f9f44, 0x66f604c1e59532d2]),
+    ("right walk 29", [0x68f62fb8e744a673, 0x1286675745df26f7, 0x8b67d71ae49ab8fe, 0xd04727dd2e6b2308, 0x407cee9168a0415c, 0x4cefde011d2e173c, 0x1ee10c725c4c407f]),
+    ("shoulders 18", [0x49908e024ecd0773, 0xd0733761f8c54d7a, 0x0a294933fb2296a4, 0x45bd08ba8bc224cb, 0x83d3c5f12eb269e4, 0x94dc927aebab9485, 0xc3ec9ed6c0897727]),
+    ("shoulders 29", [0x68f62fb8e744a673, 0x4ea91ded206253ac, 0xae480e5ea335a220, 0x47146dbb32051e38, 0x83d3c5f12eb269e4, 0x003f572cc3b3b724, 0x6d95a750f531947d]),
+    ("parking right 18", [0xa99321849f367cde, 0xe66d7a62827e9834, 0xe9ce05783bbb7ab8, 0x4050b338937f5409, 0x0c53a8fae2a92e5f, 0xcdcd0647a61338ea, 0xf5ddad36a1eb2499]),
+    ("parking right 29", [0x540ee2ccd6430434, 0xc88be7c693f78f8e, 0x571f93e04b0eb6bb, 0x23fa5450d9ec4afe, 0x80d5a7d0a56ac1d2, 0x76165b2e87a8185c, 0xce248990586e9a59]),
+    ("gravel 18", [0x49908e024ecd0773, 0x4ed46cce8deb2e9d, 0x5f5117d14e474f12, 0x96a93d79e3f012b2, 0xc37d39c2b08dc928, 0x4737be21c537dee8, 0x6bd50d89db1e72bb]),
+    ("gravel 29", [0x68f62fb8e744a673, 0x7cd1e1783f9e123a, 0x13486c91d174b263, 0x6423ec6e5bc58332, 0x7abcf222dd21e6f2, 0xf5ad919b5ff4c40c, 0x4f6fb84e6da029e0]),
+];
 
 // The walk runs round the rim from one sidewalk's end to the other's, in the middle of the
 // walkway, on a road with both sidewalks; with one it ends at the mouth, as at a cap.
@@ -198,7 +237,9 @@ fn the_walk_runs_round_the_rim() {
 #[test]
 fn a_circle_needs_its_room_and_a_road_end() {
     let layout = |graph: &RegionGraph, node: u32| NodeArms::collect(graph, node).unwrap().layout();
-    for (diameter_m, needed_m) in [(18.0_f32, 13.7_f32), (30.0, 24.2)] {
+    // Each mouth (11.6, 21.2 and 30.05 m) and 2.1 m: the plain cap's metre at the far end and as
+    // much to spare.
+    for (diameter_m, needed_m) in [(18.0_f32, 13.7_f32), (29.0, 23.4), (30.0, 32.15)] {
         let fits = |length_m: f32| {
             let graph = cul_de_sac(STREET, Some(diameter_m), (0.0, 0.0, length_m), true);
             (layout(&graph, 0).is_ok(), layout(&graph, 1).is_ok())
