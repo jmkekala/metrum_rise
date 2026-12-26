@@ -289,6 +289,8 @@ impl SimCore {
         // the loaded roads and terrain, read through the gather reference (the query index is
         // rebuilt below, from the sites with their yards).
         self.resolve_all_yards();
+        // And whether a site lies on a gravel road (`RENDER-107`).
+        self.allocator.lay_all_sites(&self.region_graph);
         self.terrain_dirty = true;
         self.water_dirty = true;
         self.mark_network_render_dirty();

@@ -24,6 +24,7 @@ mod outer_corner;
 mod records;
 mod review;
 mod sweeps;
+mod taken_corner;
 mod turns;
 
 /// A block of the split as a closed block of the block maker with its origin at `origin`.

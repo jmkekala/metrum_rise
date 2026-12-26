@@ -465,8 +465,13 @@ impl ParkingSystem {
     }
 
     /// The merged marking lines of `building`'s active places and docks, and the chunk of its
-    /// first painted place (none without one). O(P log P) for its P places and docks.
-    pub(crate) fn paint_lines(&self, building: u64) -> (Vec<Segment>, Option<(i32, i32)>) {
+    /// first painted place (none without one); a place whose centre fails `takes_paint` has no
+    /// line. O(P log P) for its P places and docks, and a test each.
+    pub(crate) fn paint_lines(
+        &self,
+        building: u64,
+        takes_paint: impl Fn([f32; 2]) -> bool,
+    ) -> (Vec<Segment>, Option<(i32, i32)>) {
         let car = self
             .source_rows(self.building_sources.get(&building))
             .map(|&h| (h, false));
@@ -476,8 +481,8 @@ impl ParkingSystem {
         let mut chunk = None;
         let lines = paint_segments(car.chain(docks).filter_map(|(handle, dock)| {
             let p = self.place_handles.resolve(handle)?;
-            self.places.active[p].then(|| {
-                let [x, _, z] = self.places.position[p];
+            let [x, _, z] = self.places.position[p];
+            (self.places.active[p] && takes_paint([x, z])).then(|| {
                 chunk.get_or_insert(chunk_at([x, z]));
                 PaintPlace {
                     centre: [x, z],

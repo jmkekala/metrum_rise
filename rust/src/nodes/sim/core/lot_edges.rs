@@ -20,12 +20,14 @@ use std::collections::HashMap;
 use godot::prelude::Vector2;
 use rayon::prelude::*;
 
-use crate::assets::{AnchorType, SiteSurfaceEdge};
+use crate::assets::{AnchorType, SiteSurfaceEdge, SiteSurfaceMaterial};
 use crate::nodes::sim::core::lot_fences::YARD_LAMP_BASE;
 use crate::nodes::sim::core::state::SimCore;
 use crate::nodes::sim::render::building_lod::spatial::yard_part_rise;
 use crate::nodes::sim::render::buildings::building_part_pose;
-use crate::simulation::buildings::allocator::edging::mouths::{self, GravelSeam, MouthPiece};
+use crate::simulation::buildings::allocator::edging::mouths::{
+    self, MouthKind, MouthPiece, OuterSeam,
+};
 use crate::simulation::buildings::allocator::edging::{self, EdgeSite};
 use crate::simulation::buildings::allocator::{
     Building, building_local_xz_pos, site_footprint_contains,
@@ -33,7 +35,7 @@ use crate::simulation::buildings::allocator::{
 use crate::simulation::buildings::lot_rows::{BuiltRows, LotRows, RowsPublication};
 use crate::simulation::core::handles::Handle;
 use crate::simulation::network::graph::RegionGraph;
-use crate::simulation::network::roadbed::PieceId;
+use crate::simulation::network::roadbed::{BandKind, PieceId};
 
 // The surface sides of the marked buildings one snapshot plans at most (one building at least);
 // the others wait, in id order, for the next snapshots, still drawn as they were.
@@ -41,6 +43,8 @@ const EDGE_SIDES_PER_SNAPSHOT: usize = 96;
 // How far around a site its neighbours' paving and walls are read, and how far around a change a
 // touching site is marked: beyond the planner's probe.
 const NEIGHBOUR_REACH_M: f32 = 0.1;
+// How far inside a road's outer edge its band is read, metres: within the narrowest pavement.
+const INSIDE_M: f64 = 0.05;
 // How far a yard prop part may stand from its site's bounds, metres, for an edit of the ground
 // under it to read it again (`MeshPart::yard`, `PARCEL-92`): the bounds hold the pad and the
 // paving, not the bare ground of the lot. Farther out it is read at the site's next change.
@@ -329,14 +333,11 @@ impl SimCore {
             .surfaces
             .iter()
             .enumerate()
-            .map(|(i, surface)| {
-                parts.as_ref().and_then(|p| p.surfaces.get(i)).map_or(
-                    match surface.material {
-                        crate::assets::SiteSurfaceMaterial::Asphalt => SiteSurfaceEdge::Kerb,
-                        crate::assets::SiteSurfaceMaterial::Concrete => SiteSurfaceEdge::Flush,
-                    },
-                    |authored| authored.edge_kind(),
-                )
+            .map(|(i, surface)| match surface.material {
+                // whatever edge it has on a paved street (`RENDER-107`)
+                SiteSurfaceMaterial::Gravel => SiteSurfaceEdge::None,
+                material => (parts.as_ref().and_then(|p| p.surfaces.get(i)))
+                    .map_or(material.default_edge(), |authored| authored.edge_kind()),
             })
             .collect();
         let (min_x, min_z, max_x, max_z) = site.bounds();
@@ -400,17 +401,18 @@ impl SimCore {
         })
     }
 
-    /// The gravel laid over the grass fringe of the gravel roads that the paving of the building
-    /// with handle bits `id` reaches (`ROAD-148`); nothing for a removed building, one without
-    /// paving or one beside paved roads only. O(road pieces within reach), plus the planning
-    /// ([`mouths::plan_mouths`]) over the gravel ones' outer segments within reach.
+    /// The road's own surface laid over its grass fringe where the paving of the building with
+    /// handle bits `id` reaches it, on gravel roads (`ROAD-148`), sidewalks and walkways
+    /// (`RENDER-106`; its walls there too); nothing for a removed building or one that reaches
+    /// none. O(road pieces within reach), plus an O(1) band lookup a paved outer segment and the
+    /// planning ([`mouths::plan_mouths`]) over the outer segments within reach.
     pub(crate) fn lot_mouths(&self, id: u64) -> Vec<MouthPiece> {
         let allocator = &self.allocator;
         let Some(index) = allocator.building_handles.resolve(Handle::from_bits(id)) else {
             return Vec::new();
         };
         let site = &allocator.building_sites[index];
-        if site.surfaces.is_empty() {
+        if site.surfaces.is_empty() && site.yard_walls().next().is_none() {
             return Vec::new();
         }
         let (min_x, min_z, max_x, max_z) = site.bounds();
@@ -425,16 +427,31 @@ impl SimCore {
                 PieceId::Span(edge) => graph.edge(edge).lies_level(),
                 PieceId::Node(node) => graph.level_side_m(node).is_some(),
             };
-            if gravel {
-                roadbed.for_each_piece_seam(piece, reach, |points, [from_m, to_m]| {
-                    seams.push(GravelSeam {
-                        points: points.map(|p| [p.x as f32, p.y as f32, p.z as f32]),
-                        along: matches!(piece, PieceId::Span(_)).then_some(from_m < to_m),
-                    });
+            roadbed.for_each_piece_seam(piece, reach, |points, [from_m, to_m]| {
+                // What lies just inside the edge: a side with no sidewalk has no grass to cover.
+                let band = || {
+                    let [a, b] = points;
+                    let (dx, dz) = (b.x - a.x, b.z - a.z);
+                    let inside = INSIDE_M / dx.hypot(dz).max(1.0e-6);
+                    let (x, z) = ((a.x + b.x) * 0.5, (a.z + b.z) * 0.5);
+                    roadbed.piece_band_at(piece, x - dz * inside, z + dx * inside)
+                };
+                let kind = match gravel {
+                    true => MouthKind::Gravel,
+                    false => match band() {
+                        Some(BandKind::Sidewalk) => MouthKind::Sidewalk,
+                        Some(BandKind::Footpath) => MouthKind::Walkway,
+                        _ => return,
+                    },
+                };
+                seams.push(OuterSeam {
+                    kind,
+                    points: points.map(|p| [p.x as f32, p.y as f32, p.z as f32]),
+                    along: matches!(piece, PieceId::Span(_)).then_some(from_m < to_m),
                 });
-            }
+            });
         }
-        mouths::plan_mouths(&site.surfaces, &seams)
+        mouths::plan_mouths(&site.surfaces, site.yard_walls(), &seams)
     }
 
     // One building's rows on the visible ground, and the bounds of its pieces off its pad. A

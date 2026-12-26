@@ -97,6 +97,7 @@ impl SimulationNode {
     #[func]
     pub fn load_game(&mut self, path: GString) -> bool {
         let result = {
+            let _pause = crate::debug::LoadPause::start();
             let mut core = self.lock_core();
             core.load_game_internal(&path.to_string())
         };
@@ -158,6 +159,7 @@ impl SimulationNode {
         vegetation: VegetationConfig,
     ) -> bool {
         let result = {
+            let _pause = crate::debug::LoadPause::start();
             let mut core = self.lock_core();
             core.load_world_definition_internal(&path.to_string(), vegetation)
         };

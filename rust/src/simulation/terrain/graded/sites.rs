@@ -851,7 +851,7 @@ impl SiteBuffer {
     }
 
     /// Rasterizes the material class over the lattice into `classes` (0 none, 1 asphalt,
-    /// 2 concrete), the first surface holding each point. `O(points in the boxes x corners)`.
+    /// 2 concrete, 3 gravel), the first surface holding each point. `O(points in the boxes x corners)`.
     pub(super) fn rasterize_classes(
         &mut self,
         xs: &[f64],
@@ -979,11 +979,13 @@ impl SiteBuffer {
     }
 }
 
-/// The class word of a material: 1 asphalt, 2 concrete (0 is no surface).
+/// The class word of a material: 1 asphalt, 2 concrete, 3 gravel (0 is no surface). At most 7,
+/// the texel's three bits.
 pub(super) fn material_class(material: SiteSurfaceMaterial) -> u8 {
     match material {
         SiteSurfaceMaterial::Asphalt => 1,
         SiteSurfaceMaterial::Concrete => 2,
+        SiteSurfaceMaterial::Gravel => 3,
     }
 }
 

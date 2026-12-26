@@ -300,7 +300,7 @@ fn build(s: &mut ParkingSystem) -> Vec<u64> {
     let built = dirty
         .iter()
         .map(|&building| {
-            let (lines, chunk) = s.paint_lines(building);
+            let (lines, chunk) = s.paint_lines(building, |_| true);
             let mut rows = Vec::new();
             paint_rows(&lines, |_, _| 0.0, &mut rows);
             (building, chunk, rows)

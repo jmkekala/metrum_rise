@@ -8,16 +8,17 @@
 //! The kernel is not changed: a block zoned whole with one land use is given to it byte for
 //! byte as today.
 
+use super::super::blocks::overlay::{Shape, difference};
 use super::super::blocks::{
-    BlockLand, DefectCause, Given, RoadBlock, Taken, claim_shapes, closed_block_key,
-    frontage_land, nearest_edge,
+    BlockLand, DefectCause, Given, RoadBlock, TAKE_OUT_SEAM_MM, Taken, claim_shapes,
+    closed_block_key, frontage_land, nearest_edge,
 };
 use super::super::box_split::{BoxSplit, box_split_tree_at_chords};
 use super::super::corner_cut::{corner_parts, live_marks};
 use super::super::check::frontage_flags;
 use super::super::geom::{
-    Place, cross, dot, inside_land, len2, point_in_polygon, polygons_overlap, round_inward, sub,
-    twice_area,
+    Place, cross, dot, inside_land, len2, point_in_polygon, polygons_overlap, round_inward,
+    round_len, sub, twice_area,
 };
 use super::super::hash::point_key;
 use super::super::land_use::LandUse;
@@ -304,6 +305,7 @@ pub fn cut_block(block: &RoadBlock, zoning: &BlockZoning) -> Option<FrontageCut>
         };
         let from = parcels.len();
         let given_any = !given.is_empty();
+        let mut refused = None;
         for (g, chords) in given {
             let first = parcels.len() as u32;
             let tree = match profile.method {
@@ -318,6 +320,18 @@ pub fn cut_block(block: &RoadBlock, zoning: &BlockZoning) -> Option<FrontageCut>
                     Some(split)
                 }
             };
+            if (parcels[first as usize..].iter())
+                .any(|p| off_its_land(&p.polygon, whole.outline(), &built_polygons))
+            {
+                crate::debug_log!(
+                    "spawn",
+                    "parcel_cut block={:#x} cut={cut:?} refused: a lot off its land",
+                    block.input.key
+                );
+                parcels.truncate(first as usize);
+                refused = Some(DefectCause::LotOffItsLand);
+                continue;
+            }
             parts.push(CutPart {
                 cut,
                 block: g,
@@ -327,6 +341,8 @@ pub fn cut_block(block: &RoadBlock, zoning: &BlockZoning) -> Option<FrontageCut>
             });
         }
         taken.extend(parcels[from..].iter().map(|p| p.polygon.clone()));
+        // a part the guard refused is a failure only where no other part gave a parcel
+        let failed = failed.or(refused.filter(|_| parcels.len() == from));
         let no_parcels = match failed {
             Some(cause) => Some(NoParcels::Failed(cause)),
             None if parcels.len() > from => None,
@@ -353,6 +369,31 @@ pub fn cut_block(block: &RoadBlock, zoning: &BlockZoning) -> Option<FrontageCut>
     };
     cut.land_use = land_uses(&whole, zoning, &cut);
     Some(cut)
+}
+
+// The guard of a cut (`PARCEL-102`): whether the free parcel `lot` shares any area with one of the
+// block's `built` parcels (taken land among them), or more than a sliver of the rounding with land
+// outside its `outline`, all counter-clockwise. Such a lot, built, is land two buildings hold; the
+// land it was cut from gives no parcels. The test against built land is the load's own
+// (`ParcelBook::restore_saved`), so no lot stands here that a load would have to trim. `O(v n)` for
+// the lot's `v` vertices and the outline's `n` and `O(v m)` for each built parcel of `m` vertices
+// whose box meets the lot's, `O(1)` for each other: the order of reading the lot's land use
+// (`land_uses`). One overlay only for a lot not exactly inside the outline.
+pub(super) fn off_its_land(lot: &[Point], outline: &[Point], built: &[Vec<Point>]) -> bool {
+    built.iter().any(|b| polygons_overlap(b, lot))
+        || (!inside_land(outline, lot)
+            && difference(outline[0], &[lot.to_vec()], &[outline.to_vec()])
+                .is_none_or(|shapes| shapes.iter().any(wider_than_the_seam)))
+}
+
+// Whether `shape` is more than the rounding of a cut: its mean width (twice its area over its
+// outline's length) over the take-out seam. `O(n)`.
+fn wider_than_the_seam(shape: &Shape) -> bool {
+    let ring = &shape.outer;
+    let length: i128 = (0..ring.len())
+        .map(|i| i128::from(round_len(len2(sub(ring[(i + 1) % ring.len()], ring[i])))))
+        .sum();
+    twice_area(ring).abs() > i128::from(TAKE_OUT_SEAM_MM) * length
 }
 
 // A block the box split is given, cut at its live outer street corners (`PARCEL-80`, rule 5,

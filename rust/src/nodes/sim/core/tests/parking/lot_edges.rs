@@ -150,7 +150,8 @@ fn a_lot_kerb_stops_at_the_roads_outer_seam_at_every_sidewalk_width() {
             );
         }
         seams.push(ends[0].0.y.abs());
-        // The rows publish in the lot's chunk; the two seam ends are tapers.
+        // The rows publish in the lot's chunk; the two seam ends are tapers (the driveway's
+        // mouth on the sidewalk, `RENDER-106`, thins out with the same flags).
         let rows: Vec<f32> = c
             .lot_edges
             .publication()
@@ -160,6 +161,7 @@ fn a_lot_kerb_stops_at_the_roads_outer_seam_at_every_sidewalk_width() {
             .collect();
         let tapers = rows
             .chunks(STRIDE)
+            .filter(|row| row[15] < edging::KIND_GRAVEL)
             .filter(|row| row[14] as u32 & (edging::FLAG_START_LOW | edging::FLAG_END_LOW) != 0)
             .count();
         assert_eq!(tapers, 2);
@@ -348,9 +350,12 @@ fn a_terrain_strokes_ground_change_marks_the_lots_in_its_rectangle() {
 // through one gather over all of them, the pad deep or not. The store's rows must equal these
 // bit for bit (`RENDER-83` round K2: a stretch deep on the pad stands at its support height).
 fn rows_read_everywhere(c: &SimCore, id: u64) -> Vec<u32> {
+    // The mouths' rows stand on the road, read from no surface.
+    let mut mouths = Vec::new();
+    edging::mouths::mouth_rows(&c.lot_mouths(id), &mut mouths);
     let stretches = c.lot_edge_stretches(id);
     let Some(([x, z], reach)) = edging::edge_gather_square(&stretches) else {
-        return Vec::new();
+        return mouths.iter().map(|f| f.to_bits()).collect();
     };
     let index = c
         .allocator
@@ -371,6 +376,7 @@ fn rows_read_everywhere(c: &SimCore, id: u64) -> Vec<u32> {
         };
         edging::edge_rows(&stretches, height, on_pad, &mut rows);
     });
+    rows.extend(mouths);
     rows.iter().map(|f| f.to_bits()).collect()
 }
 

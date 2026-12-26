@@ -13,6 +13,12 @@ by their node pairs. [Road crossings (`ROAD-147`)](roads.md#crossing-a-road-twic
 Gravel roads: the rule, cost and save flag (save format 148), the level section without kerbs,
 the gravel look and the Roads menu's button, and an outer edge that thins into the grass but runs
 full up to a lot's paving. Landed 2026-12-26. [Gravel roads (`ROAD-148`)](roads.md#gravel-roads-road-148).
+The same grass creeps far less over the edges of walkways and sidewalks (`RENDER-106`, landed 2026-12-26).
+A building on a gravel road has a gravel yard, without kerbs or bay lines (`RENDER-107`, landed 2026-12-26).
+
+Two faults that kept a played city from loading are repaired: lots cut beside a placed building's land could
+stand on a neighbour's lot (`PARCEL-102`, a load trims such a pair), and a load did not find the road of a lot
+deeper than the apron on open land (`PARCEL-103`).
 
 Cul-de-sacs: an open turning circle at a road's end (save format 149) that
 vehicles drive round, placed, undone and bulldozed with the Roundabout tool. Landed 2026-12-26; a
@@ -2109,6 +2115,7 @@ reopening requires a current reproduction, not an assumption that the old geomet
 - Peat goes by truck and trailer with its own look `ECON-51` (landed 2026-12-24; [as built](vehicles.md#truck-and-trailer-in-its-lane-traffic-50)): `carrier = "bulk_combination"`, the timber train's body, docks, rules and 40 t payload, drawn as a closed peat truck and trailer. No save step.
 - Peat fields have a look of their own `ECON-51` round PT-4b (landed 2026-12-24; [the mask and the look](terrain.md#cliffs-coal-pits-retaining-walls)): ditched 20 m strips from the field's longest side, a haul track, an edge ditch and a state a strip and day, painted by the terrain shader; the coal pit mask holds coal only. Peat fields and coal pits hide the plants on them as a farm's field does (round PT-4c). Drawing only, no save step.
 - A driver whose family moves goes on to the new home `PARK-54` (landed 2026-12-24; [recovery](traffic.md#recovery-park-02)): a member who drove home while its household moved parked by the old home, went in and stayed there for good, with the car. Anyone indoors with neither home, work nor errand there now goes home. No save step.
+- A driver whose parking place is gone no longer stands in the road `PARK-59` (2026-12-26; [recovery](traffic.md#recovery-park-02)): with no free place where it is going it drives home, and with none there either the car leaves the road and the driver walks on. No save step.
 - Homes for families that wait for a better one `ECON-52` (rounds U1, U2, landed 2026-12-24; [level changes](demand.md#level-changes)): a family that can pay waits in its home, growth builds a home of the next level for it, poorer families stay and newcomers get basic homes. Save format 144.
 - Mills the player places `ECON-66` (landed 2026-12-24; [economy](economy.md#building-bankruptcy)): a private processor on a placed site works, trades, pays and fails as a grown factory; the Industry menu shows its price, its jobs and a note without a truck route to a border.
 - Services by home level and by visit `ECON-67`, the peat field and the peat power plant `ECON-51`, components made in the city `ECON-47` (landed 2026-12-24; [catalog](economy.md#shipped-catalog)): data and rules only, no shipped asset uses them yet.

@@ -47,6 +47,7 @@ use super::super::types::{
     Block, BlockInput, BuiltParcel, EdgeKind, NO_SIDE, Parcel, Point, Profile, SplitMethod,
     UnzonedCurb,
 };
+use super::super::lot::near_outline as within_of_ring;
 use super::super::geom::is_simple;
 use super::super::hash::point_key;
 use super::super::types::StreetSide;
@@ -869,8 +870,13 @@ fn counter_clockwise(polygon: &[Point]) -> Vec<Point> {
 
 // Whether a built parcel reaches past the reach: one of its vertices, or the middle of one of
 // its edges, lies strictly inside the block and outside every part of `region` (or in one of a
-// part's holes). Points on or outside the block's outline say nothing: a parcel made by the
-// split may stand a rounding past a street edge. `O(v (n + m))`.
+// part's holes). Points on or outside the block's outline within the overlay's rounding of the
+// region say nothing: a parcel made by the split may stand a rounding past a street edge. One on
+// the outline (within the lattice rounding) and `TAKE_OUT_SEAM_MM` or more from every part is
+// land beyond the reach too (`PARCEL-102`: land taken by a placed building whose rear is the
+// block's own outline, 40 m behind the reach; not joined, it was held whole by the put-back
+// alone, whose straight edges to its far corners passed the outline's corners and ran up to 36 m
+// outside the block). `O(v (n + m))`.
 fn beyond_reach(polygon: &[Point], outline: &[Point], region: &[Shape]) -> bool {
     let v = polygon.len();
     let doubled = |i: usize| {
@@ -883,11 +889,24 @@ fn beyond_reach(polygon: &[Point], outline: &[Point], region: &[Shape]) -> bool 
                 && !shape.holes.iter().any(|hole| place(hole) == Place::Inside)
         })
     };
+    let on_outline_beyond = |at: Point| {
+        near_outline(at, outline)
+            && !in_region(&|ring: &[Point]| point_in_polygon(ring, at))
+            && !region.iter().any(|shape| {
+                std::iter::once(&shape.outer)
+                    .chain(&shape.holes)
+                    .any(|ring| within_of_ring(ring, at, TAKE_OUT_SEAM_MM))
+            })
+    };
     (0..v).any(|i| {
         let at = polygon[i];
         let [a, b] = doubled(i);
-        (point_in_polygon(outline, at) == Place::Inside
-            && !in_region(&|ring: &[Point]| point_in_polygon(ring, at)))
+        // the edge's middle on the lattice: within the rounding `near_outline` allows
+        let middle = [(a[0] + b[0]).div_euclid(2), (a[1] + b[1]).div_euclid(2)];
+        on_outline_beyond(at)
+            || on_outline_beyond(middle)
+            || (point_in_polygon(outline, at) == Place::Inside
+                && !in_region(&|ring: &[Point]| point_in_polygon(ring, at)))
             || (midpoint_in_polygon(outline, a, b) == Place::Inside
                 && !in_region(&|ring: &[Point]| midpoint_in_polygon(ring, a, b)))
     })

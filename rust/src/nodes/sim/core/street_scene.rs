@@ -135,6 +135,16 @@ pub(crate) fn add_road(
     points: &[Vector2],
     attributes: crate::simulation::network::road_types::RoadAttributes,
 ) -> Result<(), String> {
+    add_typed_road(core, points, 1, attributes)
+}
+
+/// [`add_road`] with `lanes` each way: one for a street, none for a walkway.
+pub(crate) fn add_typed_road(
+    core: &mut SimCore,
+    points: &[Vector2],
+    lanes: i32,
+    attributes: crate::simulation::network::road_types::RoadAttributes,
+) -> Result<(), String> {
     let points = points
         .iter()
         .map(|&p| Vector3::new(p.x, core.get_world_surface_height_internal(p), p.y))
@@ -142,8 +152,8 @@ pub(crate) fn add_road(
     let outcome = core.commit_road(
         RoadCommitRequest {
             points,
-            fwd_lanes: 1,
-            bkw_lanes: 1,
+            fwd_lanes: lanes,
+            bkw_lanes: lanes,
             snap_to_existing_roads: true,
             profile: crate::simulation::network::road_edit::RoadProfile::FollowGround,
             median: None,

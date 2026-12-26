@@ -8,13 +8,14 @@
 //   z: flags, 1 the start at the ground, 2 the end at the ground (a taper: the stone above the
 //      ground scales down to nothing at that end), 4 on a pad (it keeps its height under a held
 //      terrain stroke; every other piece follows the stroke's live ground, `TERRAIN-74`);
-//   w: the kind, 0 kerb, 1 flush row, 2 a gravel mouth.
+//   w: the kind, 0 kerb, 1 flush row, 2 a gravel mouth, 3 a sidewalk's, 4 a walkway's.
 // A gravel mouth (`ROAD-148`, `edging/mouths.rs`) is a strip of a gravel road's own surface over
 // the grass its outer edge thins into, beside a lot's paving: x along the road's edge, z into the
 // road, stretched so the profile's top face covers the fringe. It takes that face and the outer
 // one, as a rim closing the lift under it; the others fold away. Its flags 1 and 2 thin the gravel
 // out to the road's own fringe at that end, 8 is a piece laid against the road's direction and 16
-// one on a junction, whose surface has the world's axes.
+// one on a junction, whose surface has the world's axes. A sidewalk's or walkway's mouth
+// (`RENDER-106`) is the same strip of its paving, less deep.
 // The stone is the road kerb's (`kerb_stone.gdshaderinc`). Every row's basis is right-handed
 // (`edging::push_instance`): the mesh winds its faces for it. Both faces draw, so the inside shows
 // through a flush row's open end. The normals follow the taper and the piece's tilt: each face's
@@ -35,12 +36,13 @@ const float GRAVEL_LIFT_M = 0.005;
 const float GRAVEL_RISE_M = 0.010;
 const float GRAVEL_RIM_M = -0.02;
 
-#define KERB_STONE_GRAVEL
+#define KERB_STONE_MOUTHS
 #include "res://scripts/shaders/kerb_stone.gdshaderinc"
 #include "res://scripts/shaders/terrain_stroke_change.gdshaderinc"
 
 void vertex() {
 	vec4 custom = INSTANCE_CUSTOM;
+	// A mouth of any road's surface: gravel, or paving from 3 on.
 	bool gravel = custom.w > 1.5;
 	bool flush = custom.w > 0.5 && !gravel;
 	int flags = int(custom.z + 0.5);
@@ -101,5 +103,8 @@ void vertex() {
 		float in_m = p.z * length(MODEL_MATRIX[2].xyz);
 		vec2 road_m = vec2(p.x * length_m, in_m) * ((flags & 8) != 0 ? -1.0 : 1.0);
 		mouth = vec4((flags & 16) != 0 ? world_pos.xz : road_m, in_m + FR_GRAVEL_FILL_M * full, 1.0);
+		if (custom.w > 2.5) {
+			mouth = vec4(full, custom.w > 3.5 ? FR_PATH_THIN_M : FR_SIDEWALK_THIN_M, in_m, 2.0);
+		}
 	}
 }

@@ -247,6 +247,21 @@ impl Commute {
         cars
     }
 
+    // The driver stands in no lane and walks on from where its car stood, and the car waits off
+    // the map, given back (`PARK-59`).
+    fn left_its_car(&mut self) {
+        self.tick_until("left its car", |c, i| c.agents.parking_trip[i].phase == ParkingTripPhase::None);
+        let (a, i, car) = (&self.c.agents, self.agent, self.car());
+        assert_eq!(
+            (a.transit[i], a.transit_mode[i], a.current_lane_id[i], a.current_building[i]),
+            (TRANSIT_NETWORK, MODE_WALK, usize::MAX, usize::MAX),
+            "on foot, off its lane"
+        );
+        let parking = &self.c.parking;
+        assert_eq!((parking.vehicle_place(car), parking.borrowed_by(car)), (None, None));
+        assert!(parking.stored_car_home(car).is_some(), "the car waits off the map");
+    }
+
     // The agent's whole row as a load must leave it.
     fn row(&self) -> impl PartialEq + std::fmt::Debug + use<> {
         let (a, i) = (&self.c.agents, self.agent);
@@ -380,40 +395,20 @@ fn a_driver_with_no_bay_at_home_parks_where_it_booked_and_walks() {
     t.inside(home);
 }
 
-// No bay anywhere it can go: the car keeps its lane and waits on the retry, which a load leaves
-// as it stands in the very slot the retry fires (`PARK-08`), and a bay coming free sends it home.
+// No bay anywhere it can go: the car does not wait in the road for one (`PARK-59`). It goes off the
+// map and the driver walks home; a load on the way leaves the row as it stands. Before, the car
+// stood in its lane and asked again every 30 game minutes.
 #[test]
-fn a_car_with_no_bay_left_waits_on_its_lane_and_loads_as_it_stands() {
+fn a_car_with_no_bay_left_leaves_the_road_and_its_driver_walks_home() {
     let mut t = Commute::new();
     t.on_the_road();
-    let cars = t.fill_home_bays();
+    t.fill_home_bays();
     t.end_job();
     assert!(t.c.bulldoze_building(t.work));
-    t.tick_until("asked for a retry", |c, i| c.agents.parking_trip[i].retry_pending);
-    let agent = t.agent;
-    assert_ne!(t.c.agents.current_lane_id[agent], usize::MAX, "it keeps its lane");
-    let home = t.c.agents.home_building[agent];
-    assert_eq!(t.c.agents.target_building[agent], home);
-    while t.c.agents.parking_trip[agent].retry_pending {
-        let next = t.c.time.absolute_slot() + 1;
-        t.c.run_slots_through_for_test(next);
-    }
-    assert_eq!(
-        t.c.agents.next_replan_time[agent].to_bits(),
-        0,
-        "the retry has fired: no retry time left on the row"
-    );
+    t.left_its_car();
+    let home = t.c.agents.home_building[t.agent];
+    assert_eq!(t.c.agents.target_building[t.agent], home);
     t.continues_exactly_across_a_save("taken-trip-no-bay", 50);
-    t.c.parking.release(cars[0]);
-    for _ in 0..4 {
-        // Each retry is 30 game minutes of slots.
-        while t.c.agents.parking_trip[agent].retry_pending {
-            let next = t.c.time.absolute_slot() + 1;
-            t.c.run_slots_through_for_test(next);
-        }
-        t.tick();
-    }
-    t.turned_for(home);
     t.inside(home);
 }
 
