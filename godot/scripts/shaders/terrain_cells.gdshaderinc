@@ -345,6 +345,15 @@ bool cell_inside_edge(CellSeamHit hit) {
 		|| (hit.line_distance == 0.0 && hit.along > 0.0 && hit.along < 1.0);
 }
 
+// Whether a segment's ends lie on the two sides of the line through p and q, or on it: with p and
+// q on the two sides of the segment's own line, the segment lies between them.
+bool cell_segment_crosses(vec4 seg, vec2 p, vec2 q) {
+	vec2 to = q - p;
+	vec2 a = seg.xy - p;
+	vec2 b = seg.zw - p;
+	return (to.x * a.y - to.y * a.x) * (to.x * b.y - to.y * b.x) <= 0.0;
+}
+
 struct CellMask {
 	float sdf;
 	int class_id;
@@ -356,8 +365,9 @@ struct CellMask {
 // The exact seam mask and the material class at a fragment of a graded cell (docs/terrain.md
 // "The exact seam mask"): bilinear sdf of the four samples around it; within two texels of zero
 // the exact signed distance to the nearest of their seams and their square's extra candidates.
-// The class: the nearest sample's away from a material edge; near one, the nearest sample on the
-// fragment's side of the nearest edge.
+// The class: the four samples' where they agree; else the nearest sample's with no named material
+// edge between it and the fragment (`RENDER-108`), and where an edge hides every sample, the
+// nearest sample's on the fragment's side of the nearest edge. Without a named edge, the nearest's.
 CellMask cell_mask(CellFrame frame, vec2 p) {
 	vec2 sx = cell_axis_stop(frame, p.x, 0);
 	vec2 sz = cell_axis_stop(frame, p.y, 1);
@@ -412,9 +422,24 @@ CellMask cell_mask(CellFrame frame, vec2 p) {
 	// The material word: 16 (edge + 1) + 8 pad + class, under a moved point's pad mark.
 	int nearest = (sx.y < 0.5 ? 0 : 1) + (sz.y < 0.5 ? 0 : 2);
 	mask.class_id = int(t[nearest].a) & 7;
+	ivec4 classes = ivec4(vec4(t[0].a, t[1].a, t[2].a, t[3].a)) & ivec4(7);
+	if (all(equal(classes, ivec4(mask.class_id)))) {
+		return mask;
+	}
+	// The edges the samples name, each once: its row (-1: none, or named before), its segment and
+	// whether the fragment is on its surface's side.
+	int rows[4];
+	vec4 segs[4];
+	bool inside[4];
 	CellSeamHit edge = CellSeamHit(1e30, 0.0, 1e30, 1 << 30, 0.0);
 	for (int c = 0; c < 4; c++) {
 		int index = cell_material_word(t[c].a) / 16 - 1;
+		for (int k = 0; k < c; k++) {
+			if (rows[k] == index) {
+				index = -1;
+			}
+		}
+		rows[c] = index;
 		if (index < 0) {
 			continue;
 		}
@@ -422,27 +447,43 @@ CellMask cell_mask(CellFrame frame, vec2 p) {
 			header = cell_header(frame.slot);
 			headed = true;
 		}
-		vec4 seg = cell_row(header.y + index, header);
-		CellSeamHit hit = cell_segment_at(seg, p, index);
+		segs[c] = cell_row(header.y + index, header);
+		CellSeamHit hit = cell_segment_at(segs[c], p, index);
+		inside[c] = cell_inside_edge(hit);
 		if (cell_nearer(hit, edge)) {
 			edge = hit;
 		}
 	}
 	if (edge.index < (1 << 30)) {
-		vec4 seg = cell_row(header.y + edge.index, header);
-		bool inside = cell_inside_edge(edge);
-		float best_d = 1e30;
+		float seen_d = 1e30;
+		float side_d = 1e30;
+		int side_class = mask.class_id;
 		for (int c = 0; c < 4; c++) {
 			vec2 corner = vec2(
 				float(cell_index_hm(i0.x + (c & 1), frame.spacing.x)),
 				float(cell_index_hm(i0.y + (c >> 1), frame.spacing.y))
 			) * 0.5;
-			bool corner_inside = cell_inside_edge(cell_segment_at(seg, corner, edge.index));
-			float d = distance(corner, p);
-			if (corner_inside == inside && d < best_d) {
-				best_d = d;
-				mask.class_id = int(t[c].a) & 7;
+			bool seen = true;
+			bool same_side = true;
+			for (int k = 0; k < 4; k++) {
+				if (rows[k] < 0 || cell_inside_edge(cell_segment_at(segs[k], corner, rows[k])) == inside[k]) {
+					continue;
+				}
+				seen = seen && !cell_segment_crosses(segs[k], p, corner);
+				same_side = same_side && rows[k] != edge.index;
 			}
+			float d = distance(corner, p);
+			if (seen && d < seen_d) {
+				seen_d = d;
+				mask.class_id = classes[c];
+			}
+			if (same_side && d < side_d) {
+				side_d = d;
+				side_class = classes[c];
+			}
+		}
+		if (seen_d == 1e30) {
+			mask.class_id = side_class;
 		}
 	}
 	return mask;

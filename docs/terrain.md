@@ -4720,10 +4720,17 @@ that does not fall, and bounds the push before the division. Ground whose push w
 range is discarded as before; ground the old guard discarded at `0 < ray_fall < 1e-3` with a push
 inside the range is now kept behind the road.
 
-The material class uses the same pattern with the material edges: away from an edge the nearest
-sample's class; near one, the class of a surrounding sample on the fragment's side of the nearest
-edge. A sample on the edge's line between its ends counts as the surface's (`RENDER-103`). A hidden
-edge inside another surface then has the same class on both sides and draws nothing.
+The material class uses the same pattern with the material edges. Where the four samples hold one
+class, that is the fragment's. Otherwise it is the class of the nearest sample the fragment sees: no
+edge the four samples name lies between the two (they are on different sides of the edge's line, and
+the edge's ends on different sides of the line joining them; `RENDER-108`). Where an edge hides
+every sample, it is the class of the nearest sample on the fragment's side of the nearest edge, the
+whole rule before `RENDER-108`: near a paving's corner such a sample may lie round the corner, which
+drew green triangles on the paving and grey ones on the grass. A sample on the edge's line between
+its ends counts as the surface's (`RENDER-103`). A hidden edge inside another surface then has the
+same class on both sides and draws nothing. Cost: at most four row reads, as before, and 16 side
+tests where the samples differ. What stays wrong lies at corners where no sample names the edge
+between; that needs extra candidate lists for the material edges, as the road seams have.
 
 ### Skirts
 
