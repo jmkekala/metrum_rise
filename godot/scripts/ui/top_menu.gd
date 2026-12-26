@@ -80,8 +80,17 @@ func _ready() -> void:
 	if scene_kind == SCENE_GAMEPLAY:
 		_build_pause_menu()
 		add_to_group(&"game_menu")
-		_conditions_wheel = ConditionsWheel.new(_scene_root, is_pause_menu_open)
+		_conditions_wheel = ConditionsWheel.new(_scene_root, _is_wheel_blocked)
 		add_child(_conditions_wheel)
+		visibility_changed.connect(_close_hidden_wheel)
+
+# Drive mode hides this layer and has C for its own menu, but a hidden node still gets _input.
+func _is_wheel_blocked() -> bool:
+	return not visible or is_pause_menu_open()
+
+func _close_hidden_wheel() -> void:
+	if not visible and _conditions_wheel.is_open():
+		_conditions_wheel.toggle()
 
 func _build_menu_bar() -> void:
 	var root := Control.new()
