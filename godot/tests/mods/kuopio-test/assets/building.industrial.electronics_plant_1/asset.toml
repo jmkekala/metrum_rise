@@ -1,0 +1,227 @@
+asset_id = "building.industrial.electronics_plant_1"
+display_name = "Electronics Plant"
+thumbnail = "thumbnail.webp"
+
+[building]
+window_brightness = 3
+placement_mode = "zoned_private"
+zone_type = "industrial"
+density = "low"
+lot_width_cells = 5
+lot_depth_cells = 4
+frontage_forward = [0, 0, 1]
+level = 1
+economy_profile = "electronics_plant_basic"
+
+[[mesh_parts]]
+name = "elektroniikkatehdas_panel_hall_lod0.glb"
+position = [-6.72, 0, -1.97]
+rotation_degrees = [0, 0, 0]
+scale = 1
+pivot_offset = [0, 0, 0]
+footprint = [
+    [[-16.725, -10.635], [13.275, -10.635], [13.275, -9.735], [15.775, -9.735], [15.775, -5.535], [13.275, -5.535], [13.275, 7.365], [-4.725, 7.365], [-4.725, 10.365], [-16.725, 10.365]],
+    [[13.3, -5.5], [15.2, -5.5], [15.2, -2.9], [13.3, -2.9]],
+    [[-9.6, 10.4], [-9.35, 10.4], [-9.35, 11.465], [-9.6, 11.465]],
+]
+
+[[mesh_parts.lods]]
+file = "elektroniikkatehdas_panel_hall_lod0.glb"
+distance_min_m = 0
+distance_max_m = 35
+
+[[mesh_parts.lods]]
+file = "elektroniikkatehdas_panel_hall_lod1.glb"
+distance_min_m = 35
+distance_max_m = 70
+
+[[mesh_parts.lods]]
+file = "elektroniikkatehdas_panel_hall_lod2.glb"
+distance_min_m = 70
+distance_max_m = 120
+
+[[mesh_parts.lods]]
+file = "elektroniikkatehdas_panel_hall_lod3.glb"
+distance_min_m = 120
+
+[[anchors]]
+type = "entrance"
+name = "main"
+position = [-14.9606, 0, 8.395]
+forward = [0, 0, 1]
+
+[[anchors]]
+type = "service_door"
+name = "dock_side"
+position = [7.805, 0, -7.505]
+forward = [0, 0, 1]
+
+[[anchors]]
+type = "service_door"
+name = "exit"
+position = [-2.445, 0, -12.605]
+forward = [0, 0, -1]
+
+[[anchors]]
+type = "loading_door"
+name = "dock"
+position = [9.055, 0, -9.605]
+forward = [1, 0, 0]
+width_m = 2.625
+
+[[anchors]]
+type = "driveway"
+name = "truck_gate"
+position = [19.75, 0, 20]
+forward = [0, 0, -1]
+width_m = 5
+vehicle_class = "freight"
+
+[[anchors]]
+type = "loading_bay"
+name = "loading_door"
+position = [17.1, 0, -9.605]
+forward = [-1, 0, 0]
+width_m = 3.5
+length_m = 8
+vehicle_class = "freight"
+route_in = [[19.75, -3.605], [19.5996, -4.9401], [19.1558, -6.2083], [18.441, -7.3459], [17.4909, -8.296], [16.3533, -9.0108], [15.0851, -9.4546], [13.75, -9.605]]
+stand = "tail_in"
+
+[[anchors]]
+type = "parking"
+name = "parking"
+position = [10.75, 0, -14.6]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+route_in = [[19.4027, 15.0804], [11.3362, -12.667]]
+
+[[anchors]]
+type = "parking"
+name = "parking 2"
+position = [13.25, 0, -14.6]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "parking 3"
+position = [15.75, 0, -14.6]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "parking 4"
+position = [18.25, 0, -14.6]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "parking 5"
+position = [20.75, 0, -14.6]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "parking 6"
+position = [23.25, 0, -14.6]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "parking 7"
+position = [12.1, 0, 8.2]
+forward = [-1, 0, 0]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "parking 8"
+position = [12.1, 0, 5.7]
+forward = [-1, 0, 0]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "parking 9"
+position = [12.1, 0, 3.2]
+forward = [-1, 0, 0]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "parking 10"
+position = [12.1, 0, 0.7]
+forward = [-1, 0, 0]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[site_surfaces]]
+material = "asphalt"
+name = "yard"
+vertices = [[6.56, -19.6], [24.5, -19.6], [24.5, 10.645], [6.56, 10.645], [6.56, -7.5], [9.06, -7.5], [9.06, -11.71], [6.56, -11.71]]
+
+[[site_surfaces]]
+material = "asphalt"
+name = "drive"
+setback = true
+vertices = [[17.25, 10.645], [22.25, 10.645], [22.25, 20], [17.25, 20]]
+
+[[site_surfaces]]
+material = "concrete"
+name = "walk"
+vertices = [[-15.96, 8.4], [6.56, 8.4], [6.56, 10], [-15.96, 10]]
+
+[building.appearance]
+default_scheme = "white_graphite"
+spawn = "random_scheme"
+
+[[building.appearance.schemes]]
+id = "sand_graphite"
+name = "Sand Graphite"
+
+[[building.appearance.schemes.overrides]]
+part = "elektroniikkatehdas_panel_hall_lod0.glb"
+materials = ["elektroniikkatehdas_panel_hall", "elektroniikkatehdas_panel_hall", "elektroniikkatehdas_panel_hall", "elektroniikkatehdas_panel_hall"]
+albedo = "colours/elektroniikkatehdas_panel_hall_albedo_sand_graphite.png"
+
+[[building.appearance.schemes]]
+id = "silver_blue"
+name = "Silver Blue"
+
+[[building.appearance.schemes.overrides]]
+part = "elektroniikkatehdas_panel_hall_lod0.glb"
+materials = ["elektroniikkatehdas_panel_hall", "elektroniikkatehdas_panel_hall", "elektroniikkatehdas_panel_hall", "elektroniikkatehdas_panel_hall"]
+albedo = "colours/elektroniikkatehdas_panel_hall_albedo_silver_blue.png"
+
+[[building.appearance.schemes]]
+id = "white_graphite"
+name = "White Graphite"
+
+[[building.appearance.schemes.overrides]]
+part = "elektroniikkatehdas_panel_hall_lod0.glb"
+materials = ["elektroniikkatehdas_panel_hall", "elektroniikkatehdas_panel_hall", "elektroniikkatehdas_panel_hall", "elektroniikkatehdas_panel_hall"]
+albedo = "colours/elektroniikkatehdas_panel_hall_albedo_white_graphite.png"

@@ -645,6 +645,7 @@ impl SimCore {
     ) -> bool {
         agents.home_building[idx] == building_idx
             || agents.work_building[idx] == building_idx
+            || agents.school_building[idx] == building_idx
             || agents.current_building[idx] == building_idx
             || agents.target_building[idx] == building_idx
             || agents.planned_target_building[idx] == building_idx
@@ -1340,25 +1341,24 @@ impl SimCore {
 
         // Parcel and field authoring need not add history entries or change building IDs.
         // Recheck current land owners before restoring either the lot or its larger field.
-        if let Some((_, site)) = undo.sites.iter().find(|(idx, _)| *idx == undo.building_idx) {
-            let footprint = PolygonFootprint::new(&site.lot_footprint_world);
-            if self.allocator.field_clearance.overlaps(&footprint, None)
-                || self.allocator.extraction_clearance.overlaps(&footprint, None)
-            {
-                return false;
-            }
+        let under_a_work_area = |footprint: &PolygonFootprint| {
+            let allocator = &self.allocator;
+            allocator.field_clearance.overlaps(footprint, None)
+                || allocator.forest_clearance.overlaps(footprint, None)
+                || allocator.extraction_clearance.overlaps(footprint, None)
+        };
+        if let Some((_, site)) = undo.sites.iter().find(|(idx, _)| *idx == undo.building_idx)
+            && under_a_work_area(&PolygonFootprint::new(&site.lot_footprint_world))
+        {
+            return false;
         }
         if let Some(field) = undo
             .field_sites
             .iter()
             .find(|field| field.building_idx == undo.building_idx)
+            && under_a_work_area(&PolygonFootprint::new(&field.polygon_world))
         {
-            let footprint = PolygonFootprint::new(&field.polygon_world);
-            if self.allocator.field_clearance.overlaps(&footprint, None)
-                || self.allocator.extraction_clearance.overlaps(&footprint, None)
-            {
-                return false;
-            }
+            return false;
         }
 
         let current_agent_count = self.agents.agents.len();
@@ -1457,6 +1457,8 @@ impl SimCore {
             self.households.remap_building_indices(&inverse);
             self.logistics.remap_building_indices(&inverse);
         }
+        // A cemetery comes back with every grave free (`ECON-74`).
+        self.households.graveyards.place(building_idx, &self.allocator);
         self.resource_extraction
             .restore_sites_after_building_removal_undo(
                 building_idx,
@@ -1464,22 +1466,17 @@ impl SimCore {
                 undo.extractor_sites,
                 &mut self.allocator,
             );
-        // Only the removed field changes land coverage. The swap-moved field keeps its
-        // polygon, so restoring its owner index must not invalidate distant cells or plants.
-        let restored_field_bounds = undo
-            .field_sites
-            .iter()
-            .find(|site| site.building_idx == building_idx)
-            .and_then(|site| super::editing::polygon_world_bounds(&site.polygon_world));
         self.agriculture.restore_sites_after_building_removal_undo(
             building_idx,
             last_idx,
             undo.field_sites,
             &mut self.allocator,
         );
-        if let Some(bounds) = restored_field_bounds {
-            self.invalidate_vegetation_over(bounds);
-        }
+        // Only the removed building's field or extraction area changes land coverage. The
+        // swap-moved one keeps its polygon, so restoring its owner index must not invalidate
+        // distant cells or plants.
+        let restored = self.work_area_plants(building_idx);
+        self.restale_work_area(None, restored);
 
         // Each carrier returns to its old dense slot with a new handle; the agent it displaces
         // keeps its handle at the end of the store.
@@ -1506,7 +1503,17 @@ impl SimCore {
             self.agents.agents.push(moved);
             self.agents.agents.replace(carrier_idx, carrier);
         }
+        let mut rejoined: Vec<usize> =
+            undo.agents.iter().map(|(_, agent)| agent.household_id).collect();
+        rejoined.sort_unstable();
+        rejoined.dedup();
         for (agent_idx, mut agent) in undo.agents {
+            // A pupil of the removed school who came of age since stays an adult (`ECON-78`).
+            if agent.school_building == building_idx
+                && self.agents.age_group[agent_idx] != agent.age_group
+            {
+                continue;
+            }
             agent.parking_trip.prepare_route_buffer(&mut agent.current_path);
             self.agents.agents.replace(agent_idx, agent);
             // A restored row may stand where its leg ends with no step to note it (`PERF-40`).
@@ -1514,10 +1521,16 @@ impl SimCore {
         }
         // Restored records and the agents they displaced changed slots directly.
         self.agents.rebuild_household_members();
+        self.agents.recount_combinations();
         self.agents.rebuild_parking_work();
         self.agents.invalidate_lane_bucket_snapshot();
+        // A pupil may have found another school since the removal (`ECON-78`).
+        self.allocator.count_pupils(&self.agents);
 
         self.households.restore_building_undo(undo.households);
+        // Its staff have their jobs back, whose households the removal counted them out of
+        // (`ECON-79`).
+        self.households.recount_jobs(&rejoined, &self.agents);
         let restored_shipments = self.logistics.restore_building_undo(undo.logistics);
         for (shipment_id, handle) in restored_carriers {
             self.logistics.rebind_carrier(shipment_id, handle);
@@ -1543,7 +1556,9 @@ impl SimCore {
         self.allocator.bump_building_ref_revision();
         self.allocator.entrance_ref_revision = self.allocator.entrance_ref_revision.wrapping_add(1);
         let handle = self.allocator.building_handles.handle(building_idx);
-        self.repair_entrances_after_edit(&HashSet::new(), &[building_idx]);
+        // The building it displaced has its record of the removal's moment back too, which a road
+        // edit may have taken before it derived that building's place on the changed road.
+        self.repair_entrances_after_edit(&HashSet::new(), &[building_idx, last_idx]);
         self.allocator.parking_site_changes.push(handle);
         // Its paving is back: it and the sites it touches plan their edges again (`RENDER-83`).
         let bounds = undo
@@ -1560,6 +1575,14 @@ impl SimCore {
             let reach = crate::simulation::terrain::graded::GRADED_CHANGE_REACH_M;
             self.invalidate_parked_ground(ground, reach);
             self.mark_lot_edge_ground_near(ground, reach);
+            // Nor would the query index (`TERRAIN-101`): where no road reaches (its street gone
+            // with it), a tile without the restored pad reads the bare base.
+            let change = self.allocator.site_change(building_idx);
+            self.terrain_query_index.update_sites(
+                &self.transit_network.roadbed,
+                &self.allocator,
+                change.as_slice(),
+            );
         }
         // The bulldoze took the yard's hedge with it; restoring the building lays it again,
         // skipping whatever of it still stands. Its removal first, as every path that lays a

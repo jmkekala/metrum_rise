@@ -714,6 +714,22 @@ fn building_rejects_invalid_anchor_vehicle_class() {
     );
 }
 
+// `PARK-49`: the class of a truck and trailer's dock, and of nothing else.
+#[test]
+fn only_a_loading_bay_takes_the_combination_class() {
+    let with = |kind: &str| {
+        format!(
+            "{BUILDING_TOML}\n[[anchors]]\ntype = \"{kind}\"\nname = \"lane\"\nposition = [-3.0, 0.0, 4.0]\nforward = [0.0, 0.0, -1.0]\nwidth_m = 3.5\nlength_m = 10.0\nvehicle_class = \"combination\"\n"
+        )
+        .parse::<AssetManifest>()
+    };
+    with("loading_bay").unwrap();
+    for kind in ["driveway", "parking"] {
+        let error = with(kind).unwrap_err().to_string();
+        assert!(error.contains("'combination', which only a loading_bay may carry"), "{error}");
+    }
+}
+
 #[test]
 fn a_loading_bay_names_its_exit_and_carries_waypoints_and_nothing_else_does() {
     // `PARK-21`: the drive-through fields on a loading bay, with two freight Driveways.
@@ -1104,6 +1120,50 @@ fn explicit_building_rejects_zone_fields() {
             .contains("must not declare zone_type or density"),
         "wrong validation: {error}"
     );
+}
+
+// `ECON-66`: the key stands beside explicit placement and a profile, alone.
+#[test]
+fn private_business_is_an_explicit_building_on_its_profile_alone() {
+    let mut manifest = BUILDING_TOML.parse::<AssetManifest>().unwrap();
+    assert!(!manifest.building.as_ref().unwrap().private_business);
+    manifest.asset_set = None;
+    let building = manifest.building.as_mut().unwrap();
+    building.placement_mode = PlacementMode::Explicit;
+    building.zone_type = None;
+    building.density = None;
+    building.household_capacity = None;
+    building.service_class = None;
+    building.economy_profile = Some("sawmill_basic".into());
+    building.private_business = true;
+    manifest.validate().unwrap();
+    let edits: [fn(&mut AssetManifest); 5] = [
+        |m| m.building.as_mut().unwrap().economy_profile = None,
+        |m| m.building.as_mut().unwrap().service_class = Some("power".into()),
+        |m| m.asset_set = Some("mills".into()),
+        |m| {
+            m.building.as_mut().unwrap().extractor = Some(BuildingExtractorData {
+                resource: "coal".into(),
+                area_mode: "player_polygon".into(),
+            })
+        },
+        |m| {
+            m.building.as_mut().unwrap().field = Some(BuildingFieldData {
+                resource: "grain".into(),
+                area_mode: "player_polygon".into(),
+            })
+        },
+    ];
+    for (index, edit) in edits.into_iter().enumerate() {
+        let mut changed = manifest.clone();
+        edit(&mut changed);
+        let error = changed.validate().unwrap_err().to_string();
+        assert!(error.contains("private_business requires"), "{index}: {error}");
+    }
+    let mut zoned = BUILDING_TOML.parse::<AssetManifest>().unwrap();
+    zoned.building.as_mut().unwrap().private_business = true;
+    let error = zoned.validate().unwrap_err().to_string();
+    assert!(error.contains("private_business requires"), "{error}");
 }
 
 #[test]

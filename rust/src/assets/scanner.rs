@@ -28,7 +28,8 @@
 //! Broken packs (missing `pack.toml`, invalid TOML, validation failure) are skipped
 //! with a diagnostic entry in [`ScanResult::warnings`].
 
-use crate::assets::{AssetManifest, PackManifest};
+use crate::assets::{AssetManifest, PackManifest, VehicleData};
+use std::collections::HashMap;
 use std::path::Path;
 
 /// A successfully parsed content pack: one `pack.toml` and all its `asset.toml` files.
@@ -114,11 +115,38 @@ pub fn scan_pack(pack_dir: &Path, warnings: &mut Vec<String>) -> Option<ScannedP
 
     let mut assets = Vec::new();
     collect_assets(pack_dir, &mut assets, warnings);
+    drop_broken_trains(&mut assets, warnings);
 
     Some(ScannedPack {
         pack: pack_manifest,
         assets,
     })
+}
+
+/// Leaves out, with a warning, every vehicle whose `towed` list does not hold in this pack
+/// ([`VehicleData::validate_towed`](crate::assets::VehicleData)). O(vehicle assets).
+fn drop_broken_trains(assets: &mut Vec<(AssetManifest, String)>, warnings: &mut Vec<String>) {
+    let vehicles: HashMap<&str, &VehicleData> = assets
+        .iter()
+        .filter_map(|(asset, _)| Some((asset.asset_id.as_str(), asset.vehicle.as_ref()?)))
+        .collect();
+    let broken: Vec<(usize, String)> = assets
+        .iter()
+        .enumerate()
+        .filter_map(|(index, (asset, _))| {
+            let towed = asset.vehicle.as_ref()?.validate_towed(|id| vehicles.get(id).copied());
+            Some((index, towed.err()?))
+        })
+        .collect();
+    for (index, error) in broken.into_iter().rev() {
+        let (asset, directory) = assets.remove(index);
+        let path = Path::new(&directory).join("asset.toml");
+        warnings.push(format!(
+            "skipping '{}': asset_id '{}': vehicle {error}",
+            path.display(),
+            asset.asset_id
+        ));
+    }
 }
 
 /// Recursively walks `dir` and parses every `asset.toml` found.

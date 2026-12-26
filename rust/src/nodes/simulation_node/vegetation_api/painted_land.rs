@@ -6,7 +6,8 @@
 //! centre lies in a zoned parcel, free or built: round F2's derived raster), the generator reads
 //! "not in a stand" (`generated_candidate`): a parcel's yard outside its building's site shows
 //! the open planting, each plant still a hash of its grid cell and the saved seed. Land in no
-//! zoned parcel keeps its stands bit for bit. Nothing here is saved: the raster is derived from
+//! zoned parcel keeps its stands bit for bit, but for the lot of a building the player placed, which
+//! reads the same way from its site (`VEG-44`, `on_placed_lot`). Nothing here is saved: the raster is derived from
 //! the parcels, which are.
 //!
 //! **Its reads.** [`painted_at`] reads the texel that holds a candidate's exact position, once a
@@ -17,6 +18,8 @@
 //! the patches whose candidates changed ([`bump_painted_patches`]); a crown coverage reads its
 //! nine patches' revisions, so it follows them. A load starts the vegetation over (the
 //! renderer's reset), so it bumps nothing.
+//! A placed lot bumps nothing either: its site change's bounds hold the whole lot, so every patch
+//! it meets takes a new terrain payload generation, which the vegetation follows (`VEG-44`).
 //!
 //! **The book's rule of access.** A road commit's job holds the paint until the next tick frame
 //! adopts it. Edits and the synchronous queries adopt first; a snapshot and the yards adopt when

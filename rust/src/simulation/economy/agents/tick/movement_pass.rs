@@ -6,6 +6,7 @@ use super::TripQueryScratch;
 use super::claims::LaneClaimContext;
 use super::runtime::{PAR_THRESHOLD, dispatch_agents_with_owned_scratch};
 use super::slices::MovementSlices;
+use super::traffic::TailRule;
 use super::trip_failures::FailureSink;
 use crate::simulation::buildings::allocator::BuildingAllocator;
 use crate::simulation::core::time::TimeSystem;
@@ -63,13 +64,18 @@ impl AgentSystem {
 
         let mut slices = MovementSlices::new(&mut self.agents);
         slices.parking = parking;
+        #[cfg(test)]
+        {
+            slices.pupils_stay_home = self.pupils_stay_home;
+        }
         slices.parking_quotes = Some(&self.parking_work.quotes);
         slices.kerb_lines = &self.parking_work.kerb_lines;
         slices.exit_holds = &self.parking_work.exit_holds;
         slices.failures = FailureSink::new(std::mem::take(&mut self.trip_failures.buffer));
 
         let lane_buckets = &self.lane_buckets;
-        let mut lane_claims = LaneClaimContext::new(&self.lane_claim_owner, &self.movement_claim_modes);
+        let mut lane_claims = LaneClaimContext::new(&self.lane_claim_owner, &self.movement_claim_modes)
+            .with_tails(TailRule::new(self.combinations, &transit_network.lane_system));
         lane_claims.bodies = self.road_bodies.active().then_some(&self.road_bodies);
         lane_claims.junctions = Some(&self.junctions);
         let sim_time = self.sim_time;

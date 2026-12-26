@@ -436,14 +436,17 @@ impl HouseholdSystem {
         if reserve_days >= stay_threshold {
             diagnostics.stay_passed = diagnostics.stay_passed.saturating_add(1);
             self.households[household_id].stay_failure_days = 0;
-            if let Some(target_home) = affordable_home(
-                &self.households[household_id],
-                reserve_days,
-                terms,
-                allocator,
-                Some(current_home),
-                Some(current_level),
-            ) {
+            // The family of a one-home building stays: its home rises in place (`ECON-52`).
+            if allocator.families_move_up_from(current_home)
+                && let Some(target_home) = affordable_home(
+                    &self.households[household_id],
+                    reserve_days,
+                    terms,
+                    allocator,
+                    Some(current_home),
+                    Some(current_level),
+                )
+            {
                 self.relocate_household(household_id, current_home, target_home, agents, allocator);
                 diagnostics.relocated_upgrade = diagnostics.relocated_upgrade.saturating_add(1);
             }

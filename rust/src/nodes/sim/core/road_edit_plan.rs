@@ -17,6 +17,7 @@ use crate::simulation::network::roadbed::{PieceMesh, RoadbedSystem};
 use crate::simulation::parcels::book::ParcelBook;
 use crate::simulation::parcels::types::Point;
 use crate::simulation::terrain::TerrainSystem;
+use crate::simulation::work_area::WorkAreaKind;
 use glam::DVec2;
 use godot::prelude::{Vector2, Vector3};
 
@@ -66,18 +67,16 @@ impl PlottedOverlap {
         }
     }
 
-    /// The refusal of a field (`field`) or an extraction area whose polygon holds this overlap
-    /// (`ZONE-11`).
-    pub(crate) fn work_area_refusal(self, field: bool) -> String {
-        let (label, other) = if field {
-            ("field", "a mine's extraction area")
-        } else {
-            ("extraction area", "another mine's extraction area")
-        };
+    /// The refusal of a work area of `kind` whose polygon holds this overlap (`ZONE-11`).
+    pub(crate) fn work_area_refusal(self, kind: WorkAreaKind) -> String {
+        let label = kind.label();
         match self {
-            Self::Field if field => "field overlaps another field".to_owned(),
+            Self::Field if kind == WorkAreaKind::Field => "field overlaps another field".to_owned(),
             Self::Field => format!("{label} overlaps a farm field"),
-            Self::ExtractionArea => format!("{label} overlaps {other}"),
+            Self::ExtractionArea if kind == WorkAreaKind::Extraction => {
+                format!("{label} overlaps another mine's extraction area")
+            }
+            Self::ExtractionArea => format!("{label} overlaps a mine's extraction area"),
             Self::Building(_) => format!("{label} overlaps a placed building's lot"),
         }
     }
@@ -171,6 +170,12 @@ impl<'a> CoreLand<'a> {
             zone_cell_m,
         }
     }
+
+    /// The log landings' forest areas (`ECON-82`): plotted for buildings and work areas, not a
+    /// [`RoadLandSource`]'s, since roads may cross them.
+    pub(crate) fn forests(&self) -> &'a FieldClearanceIndex {
+        &self.allocator.forest_clearance
+    }
 }
 
 // Test builds count, on the calling thread, the built parcels the live core's take read from
@@ -195,6 +200,37 @@ pub(crate) fn polygon_box_meets(polygon: &[Point], b: [i64; 4]) -> bool {
         p = [p[0].min(v[0]), p[1].min(v[1]), p[2].max(v[0]), p[3].max(v[1])];
     }
     p[0] <= b[2] && b[0] <= p[2] && p[1] <= b[3] && b[1] <= p[3]
+}
+
+impl CoreLand<'_> {
+    /// Whether one of an edit's `pieces` newly covers a free parcel of zoned land, by the rules a
+    /// built one is covered by ([`RoadLandTake`]); a stroke the player draws takes such land
+    /// without a word, one the game offers does not (`ECON-82`). `O(world cells and free parcels
+    /// in the pieces' bounds * the pieces' triangles there)`.
+    pub(crate) fn free_parcel_covered(&self, pieces: &[&PieceMesh], before: &[&PieceMesh]) -> bool {
+        let world = self.book.world();
+        let mut blocks = Vec::new();
+        pieces.iter().any(|&piece| {
+            let cover = Cover::Piece(piece);
+            let (min, max) = cover.query_box();
+            let b = box_mm(min, max);
+            let (first, last) = (world.cell_of([b[0], b[1]]), world.cell_of([b[2], b[3]]));
+            (first.1..=last.1).flat_map(|z| (first.0..=last.0).map(move |x| (x, z))).any(|cell| {
+                self.book.painted_blocks_in_chunk(cell, &mut blocks);
+                blocks.iter().any(|&key| {
+                    self.book.free_parcels(key).iter().any(|parcel| {
+                        (self.book.to_world(key, &parcel.polygon)).is_some_and(|polygon| {
+                            polygon_box_meets(&polygon, b)
+                                && cover.newly_covers_polygon(
+                                    before,
+                                    &built_parcel_contact_interior(&polygon),
+                                )
+                        })
+                    })
+                })
+            })
+        })
+    }
 }
 
 impl RoadLandSource for CoreLand<'_> {

@@ -25,7 +25,7 @@ use crate::simulation::economy::agents::walker_crowd::{Opposing, walker_lane_spe
 use crate::simulation::network::TransitNetwork;
 use crate::simulation::network::graph::RegionGraph;
 use crate::simulation::network::lanes::LaneType;
-use detach::try_network_detach;
+use detach::{aim_at_pull_over, try_network_detach};
 use junction::{LaneEndAction, handle_lane_end};
 use lane_change::prepare_lane_change_and_overtake;
 use lane_entry::{LaneEntryAction, prepare_lane_entry, try_pending_lane_attach};
@@ -140,6 +140,11 @@ pub(super) unsafe fn handle_network_movement(
                 break;
             }
 
+            // The one test a city without a pull-over pays here (`ECON-82`).
+            if allocator.registry.has_pull_over() {
+                aim_at_pull_over(i, lane_id, allocator, transit_network, slices);
+            }
+
             lane_id = prepare_lane_change_and_overtake(
                 i,
                 lane_id,
@@ -247,7 +252,7 @@ unsafe fn network_movement_speed(
                 .lane_system
                 .lanes
                 .get(lane_id)
-                .map(connector_turn_speed)
+                .map(|lane| connector_turn_speed(lane, &transit_network.lane_system))
                 .unwrap_or(CAR_JUNCTION_SPEED_MS);
             let turn_speed = junction_car_speed(*s_speed.get(i)).min(turn_speed);
             *s_speed.get_mut(i) = turn_speed;

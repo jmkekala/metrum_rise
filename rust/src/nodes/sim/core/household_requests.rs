@@ -4,25 +4,40 @@
 //!
 //! Households queue requests at their phases and these systems serve the oldest a few per
 //! slot, after the cell-lot and freight queues: `housing requests` rehouses households without
-//! a usable home and serves the housing reviews of their daily phases, oldest first; `restock
+//! a usable home and serves the housing reviews of their daily phases, oldest first, then grown
+//! children moving out; `restock
 //! requests` reserves purchases and `visit requests` plans visible service visits against the
 //! rolling `household destinations` index; `job requests` runs agents' job searches against
-//! the hour's job board. A reserved shopper leaves near its household's slot of the hour ahead
-//! (`spread_slot`), in the least busy minute nearby (`MinuteLeveler`); a visitor, paced by the
+//! the hour's job board. A shopper reserved at home leaves near its household's slot of the hour
+//! ahead (`spread_slot`), in the least busy minute nearby (`MinuteLeveler`), and one reserved at
+//! work at its shift end, the slot it would have left for home (`ECON-38`); a visitor, paced by the
 //! visit credit, leaves at the next slot.
 
+use super::schedule::slot_calendar;
 use super::state::SimCore;
 use super::trips::TripEvent;
 use crate::simulation::core::scheduler::spread_slot;
+use crate::simulation::economy::households::TARGET_SEARCHES_PER_SLOT;
 
 impl SimCore {
-    /// One slot of the `housing requests` queue: up to `quota` rehousings and housing reviews.
-    /// O(1) with nothing queued; see `HouseholdSystem::serve_housing_requests`.
-    pub(super) fn serve_housing_request_queue(&mut self, quota: usize) {
-        self.households.serve_housing_requests(
+    /// One slot of the `housing requests` queue: up to `quota` rehousings and housing reviews,
+    /// then, with what they leave of it, grown children moving out (`ECON-69`), who walk the
+    /// vacancies from the hour's applicant seed as its arrivals do. O(1) with nothing queued; see
+    /// `HouseholdSystem::serve_housing_requests` and `HouseholdSystem::serve_move_outs`.
+    pub(super) fn serve_housing_request_queue(&mut self, slot: u64, quota: usize) {
+        let served = self.households.serve_housing_requests(
             quota,
             &mut self.agents,
             &mut self.allocator,
+            &self.fiscal_policy,
+        );
+        let (day, minute) = slot_calendar(slot);
+        self.households.serve_move_outs(
+            quota.saturating_sub(served),
+            day as usize * 24 + usize::from(minute / 60),
+            &mut self.agents,
+            &mut self.allocator,
+            &self.parking,
             &self.fiscal_policy,
         );
     }
@@ -43,10 +58,17 @@ impl SimCore {
         );
         let mut shoppers = std::mem::take(&mut self.households.held_shoppers);
         for household in shoppers.drain(..) {
-            let departure = self
-                .households
-                .shopper_departures
-                .place(slot, spread_slot(slot, household.to_bits()));
+            let shift_end = self.households.worker_departure_slot(
+                slot,
+                household,
+                &self.agents,
+                &self.allocator,
+            );
+            let departure = shift_end.unwrap_or_else(|| {
+                self.households
+                    .shopper_departures
+                    .place(slot, spread_slot(slot, household.to_bits()))
+            });
             self.schedule_trip(departure, TripEvent::ShopperDeparture { household });
         }
         self.households.held_shoppers = shoppers;
@@ -87,12 +109,29 @@ impl SimCore {
         );
     }
 
-    /// Slot `slot`'s chunk of the rolling job board.
+    /// Slot `slot`'s chunk of the rolling job board, and the slot's share of the route searches
+    /// its workplaces' commutes need (`PERF-47`).
     pub(super) fn advance_job_board(&mut self, slot: u64) {
         self.allocator
             .building_handles
             .register_appended(self.allocator.buildings.len());
         self.households.advance_job_board(slot, &self.allocator);
+        self.prepare_job_targets(TARGET_SEARCHES_PER_SLOT);
+    }
+
+    /// Up to `limit` of the route searches the job boards' workplaces still miss; see
+    /// `HouseholdSystem::prepare_job_targets`.
+    pub(in crate::nodes::sim) fn prepare_job_targets(&mut self, limit: usize) {
+        let searches = self.households.prepare_job_targets(
+            limit,
+            &self.allocator,
+            &self.transit_network,
+            &self.region_graph,
+            Some(&self.parking),
+        );
+        self.agents
+            .pathfind_count
+            .fetch_add(searches as u32, std::sync::atomic::Ordering::Relaxed);
     }
 
     /// Slot `slot`'s chunk of the rolling household destination index.

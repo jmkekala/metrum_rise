@@ -103,6 +103,12 @@ pub struct ParkingTrip {
     /// Lives in the row's padding and is not written when false.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(crate) joined_from_left: bool,
+    /// A freight carrier joined its lane from a building's pull-over (`ECON-82`), by a swing drawn
+    /// as it is driven: no gate turn is drawn on the lane after it. Written at every join, kept on
+    /// the lane like [`Self::joined_from_left`]. Nothing in the simulation reads it. Lives in the
+    /// row's padding and is not written when false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) joined_from_pull_over: bool,
 }
 
 // Every agent's row is in the movement pass's working set: growth here costs each tick.
@@ -147,7 +153,8 @@ impl ParkingTrip {
 
     /// A freight carrier's row once its pull-out has reached its departure gate's lane point
     /// (`PARK-20`): on to the freight gate of building `target`, or no yard trip at all, keeping
-    /// the side it joined its lane from (`PARK-41`). The dock it held is free from then on. O(1).
+    /// the side it joined its lane from (`PARK-41`) and the dock named to it there (a hearse's own
+    /// bay, `ECON-74`). The dock it held is free from then on. O(1).
     pub(crate) fn after_freight_pull_out(&self) -> Self {
         let next = Self {
             joined_from_left: self.joined_from_left,
@@ -158,6 +165,7 @@ impl ParkingTrip {
         } else {
             Self {
                 target: self.target,
+                destination: self.destination,
                 freight_gate: true,
                 ..next
             }

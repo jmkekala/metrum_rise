@@ -79,6 +79,9 @@ impl ParkingSystem {
                     kept = true;
                     self.mark_paint(source);
                     self.places.active[p] = true;
+                    if self.places.path[p] != bay.path || self.dock_backs_in(handle) != tail_in {
+                        self.forget_dock_pose(p);
+                    }
                     self.places.path[p] = bay.path;
                     self.places.width[p] = bay.width;
                     self.places.length[p] = bay.length;
@@ -102,6 +105,33 @@ impl ParkingSystem {
         } else {
             self.dock_tail_in.remove(&handle);
         }
+    }
+
+    /// Records which of the building's dock rows a truck and trailer may use (`PARK-49`):
+    /// `combination` answers for a dock's loading bay anchor. Derived, never saved. O(its dock
+    /// rows); an edit or load boundary.
+    pub(crate) fn set_dock_classes(&mut self, building: u64, combination: impl Fn(u32) -> bool) {
+        let docks: Vec<_> = self.building_dock_rows(building).collect();
+        for dock in docks {
+            if self.dock_anchor(dock).is_some_and(&combination) {
+                self.dock_combination.insert(dock);
+            } else {
+                self.dock_combination.remove(&dock);
+            }
+        }
+    }
+
+    /// Whether a truck and trailer may use `dock` (`PARK-49`). O(1); one emptiness test in a city
+    /// without such a dock.
+    pub(crate) fn dock_takes_combination(&self, dock: Handle<Place>) -> bool {
+        !self.dock_combination.is_empty() && self.dock_combination.contains(&dock)
+    }
+
+    /// Whether a carrier of `vehicle_type` may stand in `dock` (`PARK-49`): a truck and trailer
+    /// only in one of its class, any other in every dock. One compare for any other. O(1).
+    pub(crate) fn dock_admits(&self, dock: Handle<Place>, vehicle_type: u8) -> bool {
+        !crate::simulation::economy::agents::is_combination(vehicle_type)
+            || self.dock_takes_combination(dock)
     }
 
     // Records or clears a dock row's authored drive; its exit's access is derived again with
@@ -158,6 +188,7 @@ impl ParkingSystem {
             return;
         };
         self.mark_paint(self.places.source[p]);
+        self.set_dock_parked(handle, false);
         if !self.places.freight_holder[p].is_none() {
             self.places.active[p] = false;
             return;
@@ -166,6 +197,7 @@ impl ParkingSystem {
         self.dock_ways.remove(&handle);
         self.dock_exits.remove(&handle);
         self.dock_tail_in.remove(&handle);
+        self.dock_combination.remove(&handle);
         let source = self.places.source[p];
         let slot = self.places.source_slot[p];
         let list = self.sources.get_mut(&source).expect("indexed dock source");
@@ -178,6 +210,44 @@ impl ParkingSystem {
         }
         self.place_handles.swap_remove(p, self.places.len());
         self.places.swap_remove(p);
+    }
+
+    /// Draws a hearse standing at home in `dock` with the parked cars (`ECON-74`), or takes it
+    /// away. Derived, never saved: no vehicle of the store and no agent stands there. Its chunk is
+    /// built again only when that changed. O(1) amortised.
+    pub(crate) fn set_dock_parked(&mut self, dock: Handle<Place>, parked: bool) {
+        let Some(p) = self.place_handles.resolve(dock) else {
+            return;
+        };
+        if parked == (self.places.parked_slot[p] != data::NOT_PARKED) {
+            return;
+        }
+        let [x, _, z] = self.places.position[p];
+        let key = chunk_at([x, z]);
+        self.chunks.entry(key).or_default();
+        self.set_parked(p, parked);
+        self.mark_dirty(key);
+    }
+
+    // Forgets the drawn pose of dock row `p`, whose stand changed or whose ground did; its chunk
+    // is built again when a hearse stands there. O(1).
+    pub(super) fn forget_dock_pose(&mut self, p: usize) {
+        self.places.ground_model[p] = data::GROUND_UNSOLVED;
+        if self.places.parked_slot[p] != data::NOT_PARKED {
+            let [x, _, z] = self.places.position[p];
+            self.mark_dirty(chunk_at([x, z]));
+        }
+    }
+
+    /// Where a truck stands in dock row `p`, and its heading as a bay's (its tail's direction):
+    /// its route's end, along the route's last leg, turned about in a dock it backs into. O(1).
+    pub(super) fn dock_stand(&self, p: usize) -> ([f32; 3], f32) {
+        let [_, _, [ax, az], [x, z]] = self.places.path[p];
+        let (mut nose_x, mut nose_z) = (x - ax, z - az);
+        if self.dock_backs_in(self.place_handles.handle(p)) {
+            (nose_x, nose_z) = (-nose_x, -nose_z);
+        }
+        ([x, self.places.position[p][1], z], (-nose_x).atan2(-nose_z))
     }
 
     /// The building's active docks, in anchor order. O(its docks).
@@ -246,6 +316,31 @@ impl ParkingSystem {
                 self.places.freight_holder[p] = AgentHandle::NONE;
             }
         }
+    }
+
+    /// Whether a vehicle stands in, is booked into or holds a car place or a dock of the building
+    /// whose handle bits are `building`: its level change waits (`BUILD-09`), for a new layout
+    /// would tow it. A dock's recorded holder counts while `holds` confirms it, for a carrier
+    /// that left does not clear it. O(its places and docks), no allocation.
+    pub(crate) fn lot_in_use(
+        &self,
+        building: u64,
+        holds: impl Fn(AgentHandle, Handle<Place>) -> bool,
+    ) -> bool {
+        let rows = |sources: Option<&Vec<PlaceSource>>, used: &dyn Fn(usize, Handle<Place>) -> bool| {
+            (sources.into_iter().flatten())
+                .filter_map(|source| self.sources.get(source))
+                .flatten()
+                .any(|&row| self.place_handles.resolve(row).is_some_and(|p| used(p, row)))
+        };
+        rows(self.building_sources.get(&building), &|p, _| {
+            !self.places.occupant[p].is_none()
+                || !self.places.reservation[p].is_none()
+                || !self.places.retired_for[p].is_none()
+        }) || rows(self.building_docks.get(&building), &|p, dock| {
+            let holder = self.places.freight_holder[p];
+            !holder.is_none() && holds(holder, dock)
+        })
     }
 
     /// A dock's proven route: the gate's road connection, the approach, the aisle and the stop.

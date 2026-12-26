@@ -1,0 +1,244 @@
+asset_id = "building.commercial.clinic_1"
+display_name = "Clinic"
+thumbnail = "thumbnail.webp"
+
+[building]
+window_brightness = 3
+placement_mode = "zoned_private"
+zone_type = "commercial"
+density = "medium"
+lot_width_cells = 3
+lot_depth_cells = 4
+frontage_forward = [0, 0, 1]
+level = 1
+economy_profile = "clinic_small"
+
+[[mesh_parts]]
+name = "terveysasema_brick_ribbon_lod0.glb"
+position = [-3.6, 0, 2.885]
+rotation_degrees = [0, 0, 0]
+scale = 1
+pivot_offset = [0, 0, 0]
+footprint = [
+    [[-10.2, -8.285], [10.2, -8.285], [10.2, 6.115], [-10.2, 6.115]],
+    [[0.82, 8.17], [0.94, 8.17], [0.94, 8.3], [0.82, 8.3]],
+    [[5.06, 8.17], [5.18, 8.17], [5.18, 8.3], [5.06, 8.3]],
+]
+
+[[mesh_parts.lods]]
+file = "terveysasema_brick_ribbon_lod0.glb"
+distance_min_m = 0
+distance_max_m = 35
+
+[[mesh_parts.lods]]
+file = "terveysasema_brick_ribbon_lod1.glb"
+distance_min_m = 35
+distance_max_m = 70
+
+[[mesh_parts.lods]]
+file = "terveysasema_brick_ribbon_lod2.glb"
+distance_min_m = 70
+distance_max_m = 120
+
+[[mesh_parts.lods]]
+file = "terveysasema_brick_ribbon_lod3.glb"
+distance_min_m = 120
+
+[[anchors]]
+type = "entrance"
+name = "main"
+position = [-0.6, 0, 9]
+forward = [0, 0, 1]
+
+[[anchors]]
+type = "service_door"
+name = "stair"
+position = [6.6, 0, 7.2]
+forward = [1, 0, 0]
+
+[[anchors]]
+type = "service_door"
+name = "staff"
+position = [4.2, 0, -5.4]
+forward = [0, 0, -1]
+
+[[anchors]]
+type = "driveway"
+name = "gate"
+position = [10.1, 0, 20]
+forward = [0, 0, -1]
+width_m = 4.3
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "parking"
+position = [-11.75, 0, -13.2]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "parking 2"
+position = [-9.25, 0, -13.2]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "parking 3"
+position = [-6.75, 0, -13.2]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "parking 4"
+position = [-4.25, 0, -13.2]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "parking 5"
+position = [-1.75, 0, -13.2]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "parking 6"
+position = [0.75, 0, -13.2]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "parking 7"
+position = [3.25, 0, -13.2]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "parking 8"
+position = [5.75, 0, -13.2]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "parking 9"
+position = [8.25, 0, -13.2]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[site_surfaces]]
+material = "asphalt"
+name = "drive"
+setback = true
+vertices = [[7.95, 11.6], [12.25, 11.6], [12.25, 20], [7.95, 20]]
+
+[[site_surfaces]]
+material = "asphalt"
+name = "lane"
+vertices = [[7.95, -7.2], [12.25, -7.2], [12.25, 11.6], [7.95, 11.6]]
+
+[[site_surfaces]]
+material = "asphalt"
+name = "court"
+vertices = [[-14.2, -13.2], [13.2, -13.2], [13.2, -7.2], [-14.2, -7.2]]
+
+[[site_surfaces]]
+material = "asphalt"
+name = "places"
+vertices = [[-13, -18.2], [9.5, -18.2], [9.5, -13.2], [-13, -13.2]]
+
+[[site_surfaces]]
+material = "concrete"
+name = "front_walk"
+vertices = [[-3, 9.4], [7.95, 9.4], [7.95, 11.6], [-3, 11.6]]
+
+[[site_surfaces]]
+material = "concrete"
+name = "main_step"
+vertices = [[-1.8, 9], [0.6, 9], [0.6, 9.4], [-1.8, 9.4]]
+
+[[site_surfaces]]
+material = "concrete"
+name = "walk"
+setback = true
+vertices = [[-1.6, 11.6], [0.4, 11.6], [0.4, 20], [-1.6, 20]]
+
+[[site_surfaces]]
+material = "concrete"
+name = "side_walk"
+vertices = [[6.6, -7.2], [7.95, -7.2], [7.95, 9.4], [6.6, 9.4]]
+
+[[site_surfaces]]
+material = "concrete"
+name = "rear_walk"
+vertices = [[2.2, -7.2], [6.6, -7.2], [6.6, -5.8], [2.2, -5.8]]
+
+[[site_surfaces]]
+material = "concrete"
+name = "staff_step"
+vertices = [[3.4, -5.8], [5, -5.8], [5, -5.4], [3.4, -5.4]]
+
+[building.appearance]
+default_scheme = "white_brick"
+spawn = "random_scheme"
+
+[[building.appearance.schemes]]
+id = "pale_tile"
+name = "Pale Tile"
+
+[[building.appearance.schemes.overrides]]
+part = "terveysasema_brick_ribbon_lod0.glb"
+materials = ["terveysasema_brick_ribbon", "terveysasema_brick_ribbon", "terveysasema_brick_ribbon", "terveysasema_brick_ribbon"]
+albedo = "colours/terveysasema_brick_ribbon_albedo_pale_tile.png"
+
+[[building.appearance.schemes]]
+id = "red_brick"
+name = "Red Brick"
+
+[[building.appearance.schemes.overrides]]
+part = "terveysasema_brick_ribbon_lod0.glb"
+materials = ["terveysasema_brick_ribbon", "terveysasema_brick_ribbon", "terveysasema_brick_ribbon", "terveysasema_brick_ribbon"]
+albedo = "colours/terveysasema_brick_ribbon_albedo_red_brick.png"
+
+[[building.appearance.schemes]]
+id = "white_brick"
+name = "White Brick"
+
+[[building.appearance.schemes.overrides]]
+part = "terveysasema_brick_ribbon_lod0.glb"
+materials = ["terveysasema_brick_ribbon", "terveysasema_brick_ribbon", "terveysasema_brick_ribbon", "terveysasema_brick_ribbon"]
+albedo = "colours/terveysasema_brick_ribbon_albedo_white_brick.png"
+
+[[building.appearance.schemes]]
+id = "yellow_brick"
+name = "Yellow Brick"
+
+[[building.appearance.schemes.overrides]]
+part = "terveysasema_brick_ribbon_lod0.glb"
+materials = ["terveysasema_brick_ribbon", "terveysasema_brick_ribbon", "terveysasema_brick_ribbon", "terveysasema_brick_ribbon"]
+albedo = "colours/terveysasema_brick_ribbon_albedo_yellow_brick.png"

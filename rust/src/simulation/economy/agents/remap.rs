@@ -83,6 +83,7 @@ impl AgentSystem {
             for column in [
                 &mut agents.home_building,
                 &mut agents.work_building,
+                &mut agents.school_building,
                 &mut agents.current_building,
                 &mut agents.target_building,
                 &mut agents.planned_target_building,
@@ -91,7 +92,7 @@ impl AgentSystem {
                 &mut agents.cached_schedule_work_building,
             ] {
                 // A swap removal moves exactly one ID. Compare it directly instead of hashing
-                // eight mostly unchanged references per agent. Columns are independent and
+                // nine mostly unchanged references per agent. Columns are independent and
                 // retain simultaneous-map semantics, including cycles in larger remaps.
                 if mapping.len() == 1 {
                     let (&old, &new) = mapping.iter().next().unwrap();
@@ -118,6 +119,7 @@ impl AgentSystem {
         for column in [
             &mut agents.home_building,
             &mut agents.work_building,
+            &mut agents.school_building,
             &mut agents.current_building,
             &mut agents.target_building,
             &mut agents.planned_target_building,
@@ -344,12 +346,13 @@ impl AgentSystem {
             };
 
             let room = self.agents.transit_mode[i] == MODE_WALK || {
-                let half = self.lane_half_length_of(i);
+                let body = self.lane_body_of(i);
+                let centre = body.centre(candidate.lane_d);
                 let cars = reattached.entry(candidate.lane_id).or_default();
-                let clear = lane_attach_slot_clear(cars, candidate.lane_d, half);
+                let clear = lane_attach_slot_clear(cars, centre, body.half);
                 if clear {
-                    let at = cars.partition_point(|car| car.0 < candidate.lane_d);
-                    cars.insert(at, (candidate.lane_d, i, half));
+                    let at = cars.partition_point(|car| car.0 < centre);
+                    cars.insert(at, (centre, i, body.half));
                 }
                 clear
             };

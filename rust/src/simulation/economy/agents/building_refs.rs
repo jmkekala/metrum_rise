@@ -5,7 +5,8 @@
 use super::data::AgentSystem;
 use super::tick::{BuiltTripPlan, plan_building_origin_trip, plan_building_to_border_trip};
 use super::{
-    ACCESS_FREIGHT_BORDER_DESTINATION, ACTIVITY_HOME, ACTIVITY_SHOPPING, MODE_WALK,
+    ACCESS_FREIGHT_BORDER_DESTINATION, ACTIVITY_HOME, ACTIVITY_SCHOOL, ACTIVITY_SHOPPING,
+    ACTIVITY_WORK, MODE_WALK,
     TRANSIT_ACCESS_EGRESS, TRANSIT_ACCESS_INGRESS, TRANSIT_IN_BUILDING, TRANSIT_NETWORK,
     age_group_can_work,
 };
@@ -66,11 +67,12 @@ impl AgentSystem {
     }
 
     // The agent columns that hold building indices, as `remap_building_indices` remaps them.
-    pub(super) fn building_columns(&self) -> [&Vec<usize>; 8] {
+    pub(super) fn building_columns(&self) -> [&Vec<usize>; 9] {
         let agents = &self.agents;
         [
             &agents.home_building,
             &agents.work_building,
+            &agents.school_building,
             &agents.current_building,
             &agents.target_building,
             &agents.planned_target_building,
@@ -134,6 +136,7 @@ impl AgentSystem {
         self.agents.pending_household_size[agent_idx] = 0;
         self.agents.pending_household_adults[agent_idx] = 0;
         self.agents.pending_household_elders[agent_idx] = 0;
+        self.agents.pending_household_schooling[agent_idx] = 0;
         self.agents.target_building[agent_idx] = usize::MAX;
         self.agents.planned_target_building[agent_idx] = usize::MAX;
         self.clear_route_and_lane_state(agent_idx);
@@ -189,6 +192,7 @@ impl AgentSystem {
         self.agents.pending_household_size[agent_idx] = 0;
         self.agents.pending_household_adults[agent_idx] = 0;
         self.agents.pending_household_elders[agent_idx] = 0;
+        self.agents.pending_household_schooling[agent_idx] = 0;
         self.clear_schedule_building_cache(agent_idx);
     }
 
@@ -218,10 +222,13 @@ impl AgentSystem {
 
         if self.agents.home_building[agent_idx] != new_home {
             self.agents.home_building[agent_idx] = new_home;
+            self.ask_for_a_nearer_school(agent_idx);
             self.clear_schedule_building_cache(agent_idx);
         }
 
-        if old_home_live && self.agents.current_building[agent_idx] == old_home {
+        // On its way out (`TRANSIT_ACCESS_EGRESS`) an agent still names the building it left, and a
+        // driver pulling out the one it drives to: it keeps the trip (`PARK-51`).
+        if old_home_live && self.is_inside(agent_idx, old_home) {
             self.leave_lane_buckets(agent_idx);
             self.agents.current_building[agent_idx] = new_home;
             self.agents.target_building[agent_idx] = usize::MAX;
@@ -247,9 +254,11 @@ impl AgentSystem {
             let current = self.agents.current_building[agent_idx];
             let target = self.agents.target_building[agent_idx];
             let work = self.agents.work_building[agent_idx];
+            let school = self.agents.school_building[agent_idx];
             let bound_home_or_work = current == new_home
                 || target == new_home
-                || (work != usize::MAX && (current == work || target == work));
+                || (work != usize::MAX && (current == work || target == work))
+                || (school != usize::MAX && (current == school || target == school));
             if !old_home_live && current == usize::MAX && target == usize::MAX {
                 self.agents.target_building[agent_idx] = new_home;
                 self.agents.planned_target_building[agent_idx] = new_home;
@@ -271,7 +280,7 @@ impl AgentSystem {
             {
                 // A member evicted while away (a shopper released at or on the way to the
                 // store) goes to the new home after its current trip: the schedule only moves
-                // agents at home or at work.
+                // agents at home, at work or at school.
                 self.agents.planned_target_building[agent_idx] = new_home;
                 self.agents.planned_activity[agent_idx] = ACTIVITY_HOME;
             }
@@ -295,7 +304,7 @@ impl AgentSystem {
             self.clear_schedule_building_cache(agent_idx);
         }
 
-        if self.agents.current_building[agent_idx] == old_home {
+        if self.is_inside(agent_idx, old_home) {
             self.leave_lane_buckets(agent_idx);
             self.agents.current_building[agent_idx] = usize::MAX;
             self.agents.target_building[agent_idx] = usize::MAX;
@@ -311,12 +320,13 @@ impl AgentSystem {
             }
             if self.agents.planned_target_building[agent_idx] == old_home {
                 self.agents.planned_target_building[agent_idx] = usize::MAX;
-                // The eviction cancelled this shopper's trip and its return home; the schedule
-                // skips an agent shopping still owns, so hand it back explicitly.
-                if self.agents.activity[agent_idx] == ACTIVITY_SHOPPING {
-                    self.agents.activity[agent_idx] = ACTIVITY_HOME;
-                }
                 needs_replan = !on_access;
+            }
+            // The eviction cancelled this shopper's trip and its return home, and a visitor has no
+            // home to return to when its visit ends; the schedule skips an agent on an errand, so
+            // hand it back explicitly: it goes to the household's next home (`PARK-54`).
+            if self.agents.activity[agent_idx] == ACTIVITY_SHOPPING {
+                self.agents.activity[agent_idx] = ACTIVITY_HOME;
             }
             if needs_replan {
                 self.clear_plan_in_place(agent_idx);
@@ -330,6 +340,12 @@ impl AgentSystem {
         }
     }
 
+    // Whether the agent stands inside `building`, not on an access path that names it. O(1).
+    fn is_inside(&self, agent_idx: usize, building: usize) -> bool {
+        self.agents.transit[agent_idx] == TRANSIT_IN_BUILDING
+            && self.agents.current_building[agent_idx] == building
+    }
+
     // An agent on its access path keeps the trip it is on (`TRAFFIC-29`): off the road it has no
     // lane to plan from, and a pull-in or a walk to a door ends at its own bay or door. Once
     // inside, the ordinary schedule sends it on. O(1).
@@ -340,7 +356,95 @@ impl AgentSystem {
         )
     }
 
-    /// Assigns or clears an agent's workplace and invalidates derived work-trip caches.
+    /// Gives child `agent_idx` a place at school `school` (`usize::MAX` for none) in place of its
+    /// present one, and keeps both schools' numbers of pupils (`ECON-78`). A pupil in or on its way
+    /// to the old one goes home as a worker does whose job ends. O(1).
+    pub(crate) fn set_school(
+        &mut self,
+        agent_idx: usize,
+        school: usize,
+        allocator: &mut BuildingAllocator,
+    ) {
+        let old = self.agents.school_building[agent_idx];
+        self.give_up_place(agent_idx, allocator);
+        self.agents.school_building[agent_idx] = school;
+        if let Some(new) = allocator.buildings.get_mut(school) {
+            new.enrolled += 1;
+        }
+        if old != school {
+            self.clear_schedule_building_cache(agent_idx);
+            if old != usize::MAX {
+                self.leave_day_place(agent_idx, old, ACTIVITY_SCHOOL);
+            }
+        }
+    }
+
+    /// Ends the place at a school of `agent_idx`, who is leaving the city or changing schools, and
+    /// nothing else of it. O(1).
+    pub(super) fn give_up_place(&mut self, agent_idx: usize, allocator: &mut BuildingAllocator) {
+        let old = std::mem::replace(&mut self.agents.school_building[agent_idx], usize::MAX);
+        self.agents.school_asks[agent_idx] = false;
+        if let Some(old) = allocator.buildings.get_mut(old) {
+            old.enrolled = old.enrolled.saturating_sub(1);
+        }
+    }
+
+    // A child with a place whose home changed asks for a quicker school. O(1).
+    fn ask_for_a_nearer_school(&mut self, agent_idx: usize) {
+        self.agents.school_asks[agent_idx] = self.agents.school_building[agent_idx] != usize::MAX;
+    }
+
+    // Ends the place of a pupil of building `building_id`, which goes with its number of pupils;
+    // the removal itself sends home whoever is in it or on the way. O(1).
+    fn leave_removed_school(&mut self, agent_idx: usize, building_id: usize) {
+        if self.agents.school_building[agent_idx] == building_id {
+            self.agents.school_building[agent_idx] = usize::MAX;
+            self.agents.school_asks[agent_idx] = false;
+            self.clear_schedule_building_cache(agent_idx);
+        }
+    }
+
+    // Takes from the agent its trip to `place`, where its job or its place at a school has ended;
+    // `activity` is what it did there. One inside goes home by its schedule. O(1).
+    fn leave_day_place(&mut self, agent_idx: usize, place: usize, activity: u8) {
+        let mut needs_replan = false;
+        // A farm can also be home: changing jobs must preserve a trip home from shopping.
+        let place_is_home = place == self.agents.home_building[agent_idx];
+        let on_access = self.on_access_path(agent_idx);
+        if self.agents.target_building[agent_idx] == place
+            && (!place_is_home || self.agents.activity[agent_idx] == activity)
+            && !on_access
+        {
+            self.agents.target_building[agent_idx] = usize::MAX;
+            needs_replan = true;
+        }
+        // Nor does a trip held to shop at the old workplace go with the job (`ECON-38`).
+        if self.agents.planned_target_building[agent_idx] == place
+            && (!place_is_home || self.agents.planned_activity[agent_idx] == activity)
+            && !self.held_at_work(agent_idx)
+        {
+            self.agents.planned_target_building[agent_idx] = usize::MAX;
+            needs_replan = !on_access;
+        }
+        if needs_replan {
+            self.clear_plan_in_place(agent_idx);
+            self.agents.next_replan_time[agent_idx] = 0.0;
+            self.agents.network_replan_failures[agent_idx] = 0;
+            // A homeless walker whose trip this cancelled waits at its lane end for a home
+            // (`TRAFFIC-24`): report it as eviction does. Report-only.
+            self.note_waiting_for_home(agent_idx);
+        }
+        if place_is_home
+            && self.agents.current_building[agent_idx] == place
+            && self.agents.transit[agent_idx] == TRANSIT_IN_BUILDING
+            && self.agents.activity[agent_idx] == activity
+        {
+            self.agents.activity[agent_idx] = ACTIVITY_HOME;
+        }
+    }
+
+    /// Assigns or clears an agent's workplace and invalidates derived work-trip caches. The job is
+    /// one that asks for no schooling; hiring sets another level after this.
     pub(crate) fn assign_work_building(
         &mut self,
         agent_idx: usize,
@@ -355,43 +459,13 @@ impl AgentSystem {
             job_lock_days = 0;
         }
 
+        self.agents.job_level[agent_idx] = 0;
         let old_work = self.agents.work_building[agent_idx];
         if old_work != work_building {
             self.agents.work_building[agent_idx] = work_building;
             self.clear_schedule_building_cache(agent_idx);
             if old_work != usize::MAX {
-                let mut needs_replan = false;
-                // A farm can also be home: changing jobs must preserve a trip home from shopping.
-                let work_is_home = old_work == self.agents.home_building[agent_idx];
-                let on_access = self.on_access_path(agent_idx);
-                if self.agents.target_building[agent_idx] == old_work
-                    && (!work_is_home || self.agents.activity[agent_idx] == 1)
-                    && !on_access
-                {
-                    self.agents.target_building[agent_idx] = usize::MAX;
-                    needs_replan = true;
-                }
-                if self.agents.planned_target_building[agent_idx] == old_work
-                    && (!work_is_home || self.agents.planned_activity[agent_idx] == 1)
-                {
-                    self.agents.planned_target_building[agent_idx] = usize::MAX;
-                    needs_replan = !on_access;
-                }
-                if needs_replan {
-                    self.clear_plan_in_place(agent_idx);
-                    self.agents.next_replan_time[agent_idx] = 0.0;
-                    self.agents.network_replan_failures[agent_idx] = 0;
-                    // A homeless walker whose trip to work this cancelled waits at its lane end
-                    // for a home (`TRAFFIC-24`): report it as eviction does. Report-only.
-                    self.note_waiting_for_home(agent_idx);
-                }
-                if work_is_home
-                    && self.agents.current_building[agent_idx] == old_work
-                    && self.agents.transit[agent_idx] == TRANSIT_IN_BUILDING
-                    && self.agents.activity[agent_idx] == 1
-                {
-                    self.agents.activity[agent_idx] = 0;
-                }
+                self.leave_day_place(agent_idx, old_work, ACTIVITY_WORK);
             }
         }
         self.agents.job_lock_until_day[agent_idx] = self.settlement_days + u32::from(job_lock_days);
@@ -429,13 +503,17 @@ impl AgentSystem {
         candidates: &[usize],
         households: &mut HouseholdSystem,
         allocator: &BuildingAllocator,
+        day: u32,
     ) {
         let referencing = self.referencing_among(building_id, candidates);
         for &i in &referencing {
             if self.agents.pending_household_size[i] > 0
                 && self.agents.home_building[i] == building_id
             {
-                households.unhouse_arrival_carrier(i, self, allocator);
+                households.unhouse_arrival_carrier(i, self, allocator, day);
+            }
+            if self.agents.work_building[i] == building_id {
+                households.count_job_lost(i, self);
             }
         }
         self.evict_referencing(building_id, referencing);
@@ -463,9 +541,14 @@ impl AgentSystem {
                 || self.agents.next_departure_target_building[i] == building_id
                 || self.agents.cached_schedule_work_building[i] == building_id;
             let mut clear_schedule_cache = cache_touches_building;
+            // A worker held to shop on its way home (`ECON-38`) loses the trip with its store,
+            // its home or its workplace; a store or home gone leaves it at work.
+            self.drop_trip_held_at_work(i);
 
+            self.leave_removed_school(i, building_id);
             if self.agents.work_building[i] == building_id {
                 self.agents.work_building[i] = usize::MAX;
+                self.agents.job_level[i] = 0;
                 clear_schedule_cache = true;
             }
             if self.agents.home_building[i] == building_id {
@@ -512,6 +595,7 @@ impl AgentSystem {
         allocator: &mut BuildingAllocator,
         transit_network: &TransitNetwork,
         graph: &RegionGraph,
+        day: u32,
     ) {
         if building_id >= allocator.buildings.len() {
             return;
@@ -525,6 +609,7 @@ impl AgentSystem {
             allocator,
             transit_network,
             graph,
+            day,
         );
     }
 
@@ -532,6 +617,7 @@ impl AgentSystem {
     /// [`Self::agents_referencing_buildings`]: the ascending `candidates` that name
     /// `building_id` are exactly the agents that the full scan would find (`SIM-02-K`).
     /// O(candidates) plus their trips.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn evacuate_building_among(
         &mut self,
         building_id: usize,
@@ -540,6 +626,7 @@ impl AgentSystem {
         allocator: &mut BuildingAllocator,
         transit_network: &TransitNetwork,
         graph: &RegionGraph,
+        day: u32,
     ) {
         if building_id >= allocator.buildings.len() {
             return;
@@ -553,6 +640,7 @@ impl AgentSystem {
             allocator,
             transit_network,
             graph,
+            day,
         );
     }
 
@@ -562,6 +650,7 @@ impl AgentSystem {
     /// the batch instead of being rebuilt after each removal's swap-remove (`O(B)` each).
     /// `candidates` are [`Self::agents_referencing_any_building`]'s over the batch.
     /// O(candidates) per building plus the evacuees' trips.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn evacuate_buildings_among(
         &mut self,
         buildings: &[usize],
@@ -570,6 +659,7 @@ impl AgentSystem {
         allocator: &mut BuildingAllocator,
         transit_network: &TransitNetwork,
         graph: &RegionGraph,
+        day: u32,
     ) {
         for &building_id in buildings {
             if building_id >= allocator.buildings.len() {
@@ -584,6 +674,7 @@ impl AgentSystem {
                 allocator,
                 transit_network,
                 graph,
+                day,
             );
         }
     }
@@ -600,6 +691,7 @@ impl AgentSystem {
         allocator: &mut BuildingAllocator,
         transit_network: &TransitNetwork,
         graph: &RegionGraph,
+        day: u32,
     ) {
         // Agents that reference no removed building are left as they are, in both passes.
         let mut household_targets: HashMap<usize, Option<usize>> = HashMap::new();
@@ -611,7 +703,7 @@ impl AgentSystem {
                 // A family on its way in becomes an unhoused household (`ECON-29`): the housing
                 // queue finds its home by its own rule, not the first vacancy here. Ascending
                 // agent order, so the households are created in a fixed order.
-                let household_id = households.unhouse_arrival_carrier(agent_idx, self, allocator);
+                let household_id = households.unhouse_arrival_carrier(agent_idx, self, allocator, day);
                 household_targets.insert(household_id, None);
                 continue;
             }
@@ -654,11 +746,15 @@ impl AgentSystem {
                     .flatten()
                     .unwrap_or(usize::MAX);
                 self.agents.home_building[agent_idx] = home_after_removal;
+                self.ask_for_a_nearer_school(agent_idx);
                 self.clear_schedule_building_cache(agent_idx);
             }
 
+            self.leave_removed_school(agent_idx, building_id);
             if self.agents.work_building[agent_idx] == building_id {
+                households.count_job_lost(agent_idx, self);
                 self.agents.work_building[agent_idx] = usize::MAX;
+                self.agents.job_level[agent_idx] = 0;
                 self.agents.job_lock_until_day[agent_idx] = 0;
                 self.clear_schedule_building_cache(agent_idx);
             }
@@ -742,6 +838,11 @@ impl AgentSystem {
                         graph,
                     );
                 }
+            } else if self.agents.planned_target_building[agent_idx] == building_id
+                && self.drop_trip_held_at_work(agent_idx)
+            {
+                // Its store goes, its household is refunded, and it works on to its shift end
+                // (`ECON-38`).
             } else if self.agents.target_building[agent_idx] == building_id
                 || self.agents.planned_target_building[agent_idx] == building_id
             {
@@ -1096,6 +1197,11 @@ mod tests {
                 field: None,
                 yard_hedge: None,
                 yard_planting: Vec::new(),
+                private_business: false,
+                yard_set: None,
+                grave_beds: Vec::new(),
+                pile_bed: None,
+                pull_over: None,
                 corner_side: None,
             }),
             prop: None,
@@ -1128,6 +1234,7 @@ mod tests {
             deleted: false,
             no_building_spawn: false,
             no_street_lights: false,
+            gravel: false,
             vehicle_frontage_access:
                 crate::simulation::network::types::VehicleFrontageAccess::BothSides,
             median: None,
@@ -1168,6 +1275,8 @@ mod tests {
             cell_y: 0,
             occupancy,
             worker_count: 0,
+            schooled_workers: [0; 2],
+            enrolled: 0,
             service_funding_override: -1.0,
             asset_id: asset_id.to_owned(),
             level: 1,
@@ -1280,6 +1389,7 @@ mod tests {
             &mut allocator,
             &transit_network,
             &graph,
+            1,
         );
 
         assert_eq!(households.households[household_id].home_building_id, 1);
@@ -1364,6 +1474,7 @@ mod tests {
                         &mut allocator,
                         &network,
                         &graph,
+                        1,
                     );
                 }
                 let clock = TimeSystem::new();
@@ -1469,6 +1580,7 @@ mod tests {
                 &mut allocator,
                 &network,
                 &graph,
+                1,
             );
 
             assert_eq!(agents.agents.transit[resident], TRANSIT_NETWORK);

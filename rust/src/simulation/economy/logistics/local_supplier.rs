@@ -68,7 +68,7 @@ impl ShipmentSystem {
             allow_emergency,
             shipment_batch_kg,
             resource_runtime_id,
-            input_purchase_budget(allocator, dest_idx),
+            input_purchase_budget(allocator, catalog, dest_idx),
             allocator,
             transit_network,
             graph,
@@ -121,7 +121,11 @@ impl ShipmentSystem {
                 amount: choice.amount,
                 source: ShipmentEndpoint::Building(choice.supplier_idx),
                 destination: ShipmentEndpoint::Building(dest_idx),
-                carrier_class: CarrierClass::for_load(choice.amount, logistics_tuning),
+                carrier_class: CarrierClass::for_load(
+                    catalog.ships_by_combination(resource_runtime_id),
+                    choice.amount,
+                    logistics_tuning,
+                ),
                 status: ShipmentStatus::InTransit,
                 carrier: crate::simulation::economy::agents::AgentHandle::NONE,
                 total_cost: choice.total_cost,
@@ -306,7 +310,7 @@ fn update_best_local_supplier_choice(
         max_affordable,
         shipment_batch_kg,
         allow_emergency,
-        logistics_tuning.truck_payload_kg,
+        output_port.payload_kg,
     ) else {
         return;
     };
@@ -323,7 +327,7 @@ fn update_best_local_supplier_choice(
         (destination_budget - freight_cost).max(0.0) / effective_unit_price.max(f32::EPSILON),
         shipment_batch_kg,
         allow_emergency,
-        logistics_tuning.truck_payload_kg,
+        output_port.payload_kg,
     ) else {
         return;
     };

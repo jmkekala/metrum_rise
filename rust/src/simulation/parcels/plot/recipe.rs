@@ -81,6 +81,17 @@ impl Recipe {
             .map_or(BorderKind::Hedge, |&(_, _, border)| border)
     }
 
+    /// The set of lot props the recipe's buildings take (`PARCEL-92`, `[[prop.yard.use]]` `set`),
+    /// beside the one a building names itself; a house takes the yard props without a set. O(1).
+    pub fn lot_set(self) -> &'static str {
+        match self {
+            Recipe::House => "house",
+            Recipe::Shop => "shop",
+            Recipe::Industry => "industry",
+            Recipe::Row => "row",
+        }
+    }
+
     /// The recipe that serves `entry`'s kind: a zoned building (`ZonedPrivate`) whose zone type
     /// and density (none read as low) are a land use with a recipe. O(rows).
     pub fn serving(entry: &AssetEntry) -> Option<Recipe> {
@@ -240,16 +251,16 @@ pub enum AssetPlots {
 impl AssetPlots {
     /// The plots of `entry` for the recipe its kind takes ([`Recipe::serving`]), or why the
     /// recipe refuses it (it then grows on no parcel of that land use); `None` for an asset no
-    /// recipe serves. A shop's and a factory's places are its economy profile's workers in the
-    /// shipped catalog (`BuildingAllocator::worker_capacity_of`, the catalog the game runs). Once
+    /// recipe serves. A shop's and a factory's places are one shift's crew of its economy profile
+    /// in the shipped catalog (`BuildingAllocator::staff_places_of`, the catalog the game runs). Once
     /// per asset: `O(parts + wall points + places)`; allocates the sites.
     pub fn read(entry: &AssetEntry) -> Option<Result<Box<AssetPlots>, PlotRefusal>> {
-        let workers = || {
+        let places = || {
             let catalog =
                 crate::simulation::economy::definitions::load_runtime_economy_catalog().ok();
             catalog
                 .and_then(|catalog| {
-                    crate::simulation::buildings::allocator::BuildingAllocator::worker_capacity_of(
+                    crate::simulation::buildings::allocator::BuildingAllocator::staff_places_of(
                         Some(entry),
                         &catalog,
                     )
@@ -260,10 +271,10 @@ impl AssetPlots {
             Recipe::House => HousePlot::read(entry)
                 .map(AssetPlots::House)
                 .map_err(PlotRefusal::House),
-            Recipe::Shop => ShopPlot::read(entry, workers())
+            Recipe::Shop => ShopPlot::read(entry, places())
                 .map(AssetPlots::Shop)
                 .map_err(PlotRefusal::Shop),
-            Recipe::Industry => IndustryPlot::read(entry, workers())
+            Recipe::Industry => IndustryPlot::read(entry, places())
                 .map(AssetPlots::Industry)
                 .map_err(PlotRefusal::Industry),
             Recipe::Row => RowPlot::read(entry)

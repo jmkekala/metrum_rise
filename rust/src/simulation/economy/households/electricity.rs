@@ -5,7 +5,7 @@
 //! Each building and household records its own hour at its hourly phase (`SIM-02-I`,
 //! `docs/simulation.md#phases`): metered kWh with the coverage of the last finished hour, and a
 //! power plant's generation at that hour's dispatch of its capacity. The phases fold demand,
-//! capacity and coal into the hour's totals in phase order, and the hour's last slot turns them
+//! capacity and fuel into the hour's totals in phase order, and the hour's last slot turns them
 //! into the next hour's dispatch and coverage. O(ports) per building and O(1) per household at
 //! their phases, O(1) at the hour's end; no allocation.
 
@@ -17,7 +17,7 @@ use super::{DailyPowerSettlementSummary, HouseholdSystem};
 use crate::assets::AssetRegistry;
 use crate::simulation::buildings::allocator::{Building, BuildingAllocator};
 use crate::simulation::economy::definitions::{
-    EconomyProfileRuntime, EconomyProfileRuntimeKind, ResourceRuntimeId, RuntimeEconomyCatalog,
+    EconomyProfileRuntime, EconomyProfileRuntimeKind, RuntimeEconomyCatalog,
     load_runtime_economy_catalog, load_runtime_economy_tuning,
 };
 use crate::simulation::zoning::ZoneType;
@@ -71,9 +71,9 @@ pub(crate) struct ElectricityHour {
     pub(crate) demand_kwh: f64,
     /// Capacity the plants offered so far this hour, in kWh.
     pub(crate) capacity_kwh: f64,
-    /// Coal the plants burned so far this hour.
+    /// Fuel the plants burned so far this hour, whatever each burns.
     pub(crate) coal_burned_kg: f64,
-    /// Coal left at the plants that ran their phase this hour.
+    /// Fuel left at the plants that ran their phase this hour.
     pub(crate) coal_stock_kg: f64,
 }
 
@@ -98,11 +98,10 @@ pub(crate) struct ElectricityProfiles<'a> {
     catalog: &'a RuntimeEconomyCatalog,
     home: &'a EconomyProfileRuntime,
     fallback: &'a EconomyProfileRuntime,
-    coal: ResourceRuntimeId,
 }
 
 impl<'a> ElectricityProfiles<'a> {
-    /// Looks up the household, fallback workplace and coal definitions. O(profiles).
+    /// Looks up the household and fallback workplace definitions. O(profiles).
     pub(crate) fn new(catalog: &'a RuntimeEconomyCatalog) -> Self {
         Self {
             catalog,
@@ -110,22 +109,19 @@ impl<'a> ElectricityProfiles<'a> {
             fallback: catalog
                 .profile_for_id("building_electricity_default")
                 .expect("authored electricity fallback"),
-            coal: catalog
-                .resource_runtime_id_for_id("coal")
-                .expect("authored coal resource"),
         }
     }
 }
 
 // One building's workplace hour: its demand and, for a power plant, its staffed share, its
-// capacity and the coal that capacity would burn.
+// capacity and the fuel that capacity would burn.
 #[derive(Clone, Copy, Debug, Default)]
 struct WorkplaceHour {
     workplace_kwh: f32,
     power_plant: bool,
     capacity_kwh: f32,
     staffed_fraction: f32,
-    capacity_coal_kg: f32,
+    capacity_fuel_kg: f32,
 }
 
 fn active(building: &Building) -> bool {
@@ -137,7 +133,7 @@ fn active(building: &Building) -> bool {
 }
 
 // The hourly dispatch's rules for one building, from the activity its phase recorded and its
-// staffing, upkeep stock and coal. O(ports).
+// staffing, upkeep stock and fuel. O(ports).
 fn workplace_hour(
     profiles: &ElectricityProfiles,
     building: &Building,
@@ -148,7 +144,6 @@ fn workplace_hour(
         return hour;
     }
     let catalog = profiles.catalog;
-    let coal = profiles.coal;
     let authored = catalog.profile_by_runtime_id(building.economy_profile_runtime_id);
     let has_workplace = authored.is_some_and(|p| p.kind != EconomyProfileRuntimeKind::DemandSink)
         || registry.is_city_service_asset(&building.asset_id)
@@ -168,12 +163,13 @@ fn workplace_hour(
         0.0
     };
     if profile.utility_service.as_deref() == Some("power") {
+        let fuel = profile.power_fuel.expect("compiled power fuel");
         hour.power_plant = true;
         hour.staffed_fraction = staffing;
         let upkeep_factor = profile
             .inputs
             .iter()
-            .filter(|p| p.resource_runtime_id != coal)
+            .filter(|p| p.resource_runtime_id != fuel)
             .map(|p| {
                 let required = p.units_per_day * staffing / 24.0;
                 if required > 0.0 {
@@ -185,15 +181,15 @@ fn workplace_hour(
             .fold(1.0, f32::min);
         activity = staffing * upkeep_factor;
         let fuel_per_kwh = profile
-            .input_port(coal)
+            .input_port(fuel)
             .map_or(0.0, |p| p.units_per_day / profile.base_rate_units_per_day);
         hour.capacity_kwh = if fuel_per_kwh > 0.0 {
             (profile.power_capacity_kw * activity)
-                .min(building.inventory_units(coal).max(0.0) / fuel_per_kwh)
+                .min(building.inventory_units(fuel).max(0.0) / fuel_per_kwh)
         } else {
             0.0
         };
-        hour.capacity_coal_kg = hour.capacity_kwh * fuel_per_kwh;
+        hour.capacity_fuel_kg = hour.capacity_kwh * fuel_per_kwh;
     } else if authored.is_none() || profile.kind == EconomyProfileRuntimeKind::Unsupported {
         let slots = registry.worker_capacity(&building.asset_id);
         activity = if slots > 0 {
@@ -237,9 +233,9 @@ impl HouseholdSystem {
 
     /// Building `building_idx`'s electricity at its hourly phase, after its production and
     /// sales (`SIM-02-I`): its workplace kWh recorded with the last hour's coverage, and a
-    /// power plant's generation at the last hour's dispatch of its capacity, burning coal and
-    /// consuming staffed upkeep as the hourly dispatch did. Folds its demand, capacity and coal
-    /// into the hour's totals and resets the hour's activity. O(ports).
+    /// power plant's generation at the last hour's dispatch of its capacity, burning its
+    /// profile's fuel and consuming staffed upkeep as the hourly dispatch did. Folds its demand,
+    /// capacity and fuel into the hour's totals and resets the hour's activity. O(ports).
     pub(crate) fn run_building_electricity(
         &mut self,
         profiles: &ElectricityProfiles,
@@ -260,14 +256,15 @@ impl HouseholdSystem {
             return;
         }
         hour.capacity_kwh += f64::from(row.capacity_kwh);
+        let profile = profiles
+            .catalog
+            .profile_by_runtime_id(building.economy_profile_runtime_id)
+            .expect("power profile");
+        let fuel = profile.power_fuel.expect("compiled power fuel");
         if row.staffed_fraction > 0.0 {
-            let profile = profiles
-                .catalog
-                .profile_by_runtime_id(building.economy_profile_runtime_id)
-                .expect("power profile");
             let generated = row.capacity_kwh * hour.dispatch;
             for input in &profile.inputs {
-                let amount = if input.resource_runtime_id == profiles.coal {
+                let amount = if input.resource_runtime_id == fuel {
                     generated * input.units_per_day / profile.base_rate_units_per_day
                 } else {
                     input.units_per_day * row.staffed_fraction / 24.0
@@ -276,9 +273,9 @@ impl HouseholdSystem {
             }
             building.daily_power_service_units += generated;
             building.daily_power_served_units += generated;
-            hour.coal_burned_kg += f64::from(row.capacity_coal_kg) * f64::from(hour.dispatch);
+            hour.coal_burned_kg += f64::from(row.capacity_fuel_kg) * f64::from(hour.dispatch);
         }
-        hour.coal_stock_kg += f64::from(building.inventory_units(profiles.coal).max(0.0));
+        hour.coal_stock_kg += f64::from(building.inventory_units(fuel).max(0.0));
     }
 
     /// Household `household_id`'s electricity at its hourly phase (`SIM-02-I`): its share of
@@ -315,7 +312,7 @@ impl HouseholdSystem {
 
     /// Ends the hour's electricity at its last slot (`SIM-02-I`): the hour's generation, the
     /// least of its demand and capacity, over each becomes the next hour's dispatch and
-    /// coverage, and the coal it burned and the stock left go to the day's report. O(1).
+    /// coverage, and the fuel it burned and the stock left go to the day's report. O(1).
     pub(super) fn close_electricity_hour(&mut self) {
         let hour = &mut self.electricity_hour;
         let generated = hour.demand_kwh.min(hour.capacity_kwh);

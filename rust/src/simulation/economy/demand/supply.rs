@@ -67,15 +67,30 @@ pub(super) fn constructing(building: &Building, census_complete: bool) -> bool {
     building.is_under_construction() || !census_complete
 }
 
-/// A store proof in a contest round (`ECON-36`): the round, and the household and business
-/// units its quote must reach at full crew, below which it is refused without the rest of the
-/// proof (the fill share of the size's volume when its good has stores of several sizes).
+/// A store proof in a contest round (`ECON-36`): the round, and the share of the store's
+/// full-crew daily volume its household and business units must reach, below which it is
+/// refused without the rest of the proof (`ECON-49`).
 #[derive(Clone, Copy, Debug)]
 pub(super) struct ContestRound {
     /// The census claim round the proof stands in.
     pub(super) round: u8,
-    /// Units the quote must reach at full crew; any quote of zero units is refused.
-    pub(super) fill_units: f32,
+    /// `STORE_FILL_SHARE` where the proof opens a store, 0 where it proves one again (planned,
+    /// queued or constructing); any quote of zero units is refused.
+    pub(super) fill_share: f32,
+}
+
+/// The proofs of a store in the pipeline (planned, queued or constructing), in order (`ECON-36`):
+/// contest rounds 0 to `rounds` - 1, then today's proof (`None`). The next census claims a store's
+/// households in those rounds, so the first that funds it gives the book what that census will; a
+/// proof on free budget alone would hold less, and offer the rest to the next lot.
+pub(super) fn pipeline_proofs(rounds: u8) -> impl Iterator<Item = Option<ContestRound>> {
+    let contest = |round| {
+        Some(ContestRound {
+            round,
+            fill_share: 0.0,
+        })
+    };
+    (0..rounds).map(contest).chain([None])
 }
 
 /// One proposed operation stages inputs until every independent admission check passes.
@@ -99,12 +114,12 @@ pub(super) trait ProjectSupply {
     fn supported_workers(&self, fallback: u32) -> u32 {
         fallback
     }
-    /// Most workers a store's current probe may plan for (`DEM-02-C`); unlimited by default.
+    /// Most workers the current probe may plan for (`DEM-02-C`); unlimited by default.
     /// Reset by every `begin`, so only an explicit retry at the available crew sets it.
     fn crew_cap(&self) -> u32 {
         u32::MAX
     }
-    /// Limits the current probe's store crew to the workers the calendar can supply.
+    /// Limits the current probe's crew to the workers the calendar can supply.
     fn set_crew_cap(&mut self, _workers: u32) {}
     /// Retains exact activity and area alongside the supported rounded workforce.
     fn set_supported_plan(&mut self, _plan: OperationPlan) {}
@@ -138,6 +153,10 @@ pub(super) trait ProjectSupply {
     fn contest_passes(&self) -> u8 {
         0
     }
+    /// Share of its output the current probe's store must sell to local customers (`ECON-70`),
+    /// below which it is refused without the rest of the proof; a contest round brings its own.
+    /// Reset to none by every `begin`.
+    fn set_fill_share(&mut self, _share: f32) {}
     /// Sets the contest round the following new store proofs stand in (`ECON-36`); `None` is
     /// today's proof.
     fn set_contest(&mut self, _contest: Option<ContestRound>) {}
@@ -648,6 +667,8 @@ pub(super) struct SiteSupply<'a> {
     exports: f32,
     replacement_source: Option<usize>,
     crew_cap: u32,
+    // Least share of its output the current probe's store must sell (`ECON-70`); 0 for none.
+    fill_share: f32,
     // The contest round of the following new store proofs (`ECON-36`).
     contest: Option<ContestRound>,
 }
@@ -970,6 +991,7 @@ impl<'a> SiteSupply<'a> {
                 area: 1.0,
             },
             crew_cap: u32::MAX,
+            fill_share: 0.0,
             contest: None,
             customer_quote: ProjectCustomers::default(),
             replacement: None,
@@ -1020,6 +1042,7 @@ impl<'a> SiteSupply<'a> {
             area: 1.0,
         };
         self.crew_cap = u32::MAX;
+        self.fill_share = 0.0;
         self.exports = 0.0;
         self.replacement_source = None;
         self.customer_quote = ProjectCustomers::default();
@@ -1077,7 +1100,9 @@ impl<'a> SiteSupply<'a> {
     /// The construction epoch's proof of the whole queue (`SIM-02-I`): constructing buildings,
     /// then queued projects in queue order, each claiming workers by its completion from
     /// placed homes and, as the planner counts them, `queued` homes. Both books consume
-    /// projects in queue order; a labour rejection restores its finances. Preparation is
+    /// projects in queue order; a labour rejection restores its finances. A store of a good sold
+    /// out in the standing stores claims no workers, as when it was selected (`ECON-75`): its own
+    /// queue entry does not end that state here. Preparation is
     /// O(B + (Q + H) log H + quoted ports/routes), once per planning slot.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn reserve_execution_projects<'q>(
@@ -1104,7 +1129,7 @@ impl<'a> SiteSupply<'a> {
             &census.freight_capital,
             &|index| census.saw_operating(index),
         );
-        workforce.reset(
+        let shelves = workforce.reset(
             self.allocator,
             catalog,
             self.tuning,
@@ -1117,10 +1142,15 @@ impl<'a> SiteSupply<'a> {
         workforce.reserve_existing();
         self.reserve_queued(projects, catalog, replay, policy, |project, workers| {
             let deadline = project.completion_hour.saturating_sub(elapsed);
-            if workforce.claim_by_hour(deadline, workers) {
+            let Some(profile) = catalog.profile_by_runtime_id(project.profile_runtime_id) else {
+                return Err(0);
+            };
+            if shelves.sold_out(profile)
+                || workforce.claim_by_hour(deadline, profile.jobs_by_level(workers))
+            {
                 Ok(())
             } else {
-                Err(workforce.available_by_hour(deadline))
+                Err(workforce.available_by_hour(deadline, profile))
             }
         });
     }
@@ -1204,15 +1234,16 @@ impl<'a> SiteSupply<'a> {
                 continue;
             };
             let service = self.allocator.is_city_service_building(building);
+            let goods_multiplier = freight_goods_multiplier(
+                profile,
+                building.zone_type,
+                self.tuning,
+                self.minute_of_day,
+            );
             let carrier = self.begin_entrance(
                 self.allocator.entrances.get(index).cloned(),
                 Some(index),
-                freight_goods_multiplier(
-                    profile,
-                    building.zone_type,
-                    self.tuning,
-                    self.minute_of_day,
-                ),
+                goods_multiplier,
             );
             let prices = self.prices(catalog, building.zone_type, building.level, policy, carrier);
             let scale = output_area_scale_for_building(building, profile);
@@ -1281,34 +1312,28 @@ impl<'a> SiteSupply<'a> {
                     )
                 }
             };
-            let mut viable = prove(self, prices);
-            // A constructing store refused is proven again in the contest rounds, from round
-            // 0 until one funds it (`ECON-36`); nothing of it is saved.
-            if !viable && is_contest_store(building.zone_type, profile, catalog) {
-                for round in 0..self.contest_passes() {
-                    self.contest = Some(ContestRound {
-                        round,
-                        fill_units: 0.0,
-                    });
-                    let carrier = self.begin_entrance(
+            let rounds = if is_contest_store(building.zone_type, profile, catalog) {
+                self.contest_passes()
+            } else {
+                0
+            };
+            let mut viable = false;
+            for (attempt, contest) in pipeline_proofs(rounds).enumerate() {
+                // The first proof stands at the entrance begun above.
+                if attempt > 0 {
+                    self.begin_entrance(
                         self.allocator.entrances.get(index).cloned(),
                         Some(index),
-                        freight_goods_multiplier(
-                            profile,
-                            building.zone_type,
-                            self.tuning,
-                            self.minute_of_day,
-                        ),
+                        goods_multiplier,
                     );
-                    let prices =
-                        self.prices(catalog, building.zone_type, building.level, policy, carrier);
-                    viable = prove(self, prices);
-                    if viable {
-                        break;
-                    }
                 }
-                self.contest = None;
+                self.contest = contest;
+                viable = prove(self, prices);
+                if viable {
+                    break;
+                }
             }
+            self.contest = None;
             if viable {
                 self.reservations.building_workers[index] =
                     self.supported_workers(physical_worker_capacity_for_profile(building, profile));
@@ -1328,6 +1353,9 @@ impl<'a> SiteSupply<'a> {
         policy: &CityFiscalPolicy,
         mut workforce: impl FnMut(&super::queued::QueuedConstruction, u32) -> Result<(), u32>,
     ) {
+        // One factory of the queue at a time opens with a part crew (`ECON-44`): it still wants
+        // the workers of later homes, which a second one's later deadline would count on.
+        let mut part_factory = false;
         for project in projects {
             let Some(profile) = catalog.profile_by_runtime_id(project.profile_runtime_id) else {
                 continue;
@@ -1337,38 +1365,43 @@ impl<'a> SiteSupply<'a> {
             } else {
                 crate::simulation::zoning::ZoneType::Industrial
             };
-            let mut claimed =
-                self.prove_queued(project, profile, zone, catalog, market, policy, &mut workforce);
-            // A queued store refused for customers or income is proven again in the contest
-            // rounds, from round 0 until one funds it or its workers are short (`ECON-36`).
-            // The queue order is the commit order, so it meets the book it was proven on; no
+            let least_crew =
+                (project.commercial || !part_factory).then(|| profile.least_opening_crew());
+            let rounds = if is_contest_store(zone, profile, catalog) {
+                self.contest_passes()
+            } else {
+                0
+            };
+            // The queue order is the commit order, so a store meets the book it was proven on; no
             // queue state is saved.
-            if claimed.is_none() && is_contest_store(zone, profile, catalog) {
-                for round in 0..self.contest_passes() {
-                    self.contest = Some(ContestRound {
-                        round,
-                        fill_units: 0.0,
-                    });
-                    claimed = self.prove_queued(
-                        project,
-                        profile,
-                        zone,
-                        catalog,
-                        market,
-                        policy,
-                        &mut workforce,
-                    );
-                    if claimed.is_some() {
-                        break;
-                    }
+            let mut claimed = None;
+            for contest in pipeline_proofs(rounds) {
+                // Short of workers in one round, short in the next: today's proof is left.
+                if matches!(claimed, Some(Err(_))) && contest.is_some() {
+                    continue;
                 }
-                self.contest = None;
+                self.contest = contest;
+                claimed = self.prove_queued(
+                    project,
+                    profile,
+                    zone,
+                    catalog,
+                    market,
+                    policy,
+                    least_crew,
+                    &mut workforce,
+                );
+                if matches!(claimed, Some(Ok(()))) {
+                    break;
+                }
             }
+            self.contest = None;
             let crew_cap = self.crew_cap;
             if matches!(claimed, Some(Ok(()))) {
                 self.reservations
                     .queued_workers
                     .push((project.parcel_id, self.plan.workers));
+                part_factory |= !project.commercial && crew_cap < profile.worker_capacity;
                 self.accept();
             } else {
                 self.reservations
@@ -1391,9 +1424,9 @@ impl<'a> SiteSupply<'a> {
     }
 
     // A queued project's proof: its operation, then its workers by `workforce`; `None` when
-    // the operation is refused. The planner's rule again: a store short only of workers
-    // revalidates with the crew the calendar can still house (`DEM-02-C`). No queue state is
-    // saved for it.
+    // the operation is refused. The planner's rule again: a business short only of workers
+    // revalidates with the crew the calendar can still house (`DEM-02-C`), at least
+    // `least_crew`; `None` asks for its whole crew. No queue state is saved for it.
     #[allow(clippy::too_many_arguments)]
     fn prove_queued(
         &mut self,
@@ -1403,14 +1436,14 @@ impl<'a> SiteSupply<'a> {
         catalog: &RuntimeEconomyCatalog,
         market: &OutputAbsorptionContext,
         policy: &CityFiscalPolicy,
+        least_crew: Option<u32>,
         workforce: &mut impl FnMut(&super::queued::QueuedConstruction, u32) -> Result<(), u32>,
     ) -> Option<Result<(), u32>> {
         let mut claimed = self
             .probe_queued(project, profile, zone, catalog, market, policy, None)
             .then(|| workforce(project, self.plan.workers));
         if let Some(Err(available)) = claimed
-            && project.commercial
-            && available > 0
+            && least_crew.is_some_and(|least| available >= least)
         {
             claimed = self
                 .probe_queued(
@@ -1428,7 +1461,7 @@ impl<'a> SiteSupply<'a> {
     }
 
     // Starts a queued project's probe at its prepared door and checks its operation, with the
-    // store crew capped when `crew_cap` is set.
+    // crew capped when `crew_cap` is set.
     #[allow(clippy::too_many_arguments)]
     fn probe_queued(
         &mut self,
@@ -1465,6 +1498,7 @@ impl<'a> SiteSupply<'a> {
             market.market(),
             prices,
             self.tuning.owa_export_price_multiplier,
+            &|_| true,
             self,
         )
     }
@@ -1489,7 +1523,6 @@ impl<'a> SiteSupply<'a> {
                     1.0
                 },
             carrier_quote: carrier.unwrap_or(f32::INFINITY),
-            truck_payload: self.tuning.logistics.truck_payload_kg,
         }
     }
 }
@@ -1624,9 +1657,9 @@ impl ProjectSupply for SiteSupply<'_> {
                     Default::default()
                 };
                 let local = household + business.units;
-                if let Some(contest) = contest {
-                    short |= local <= 0.0 || local < f64::from(contest.fill_units * area);
-                }
+                let fill_share = contest.map_or(self.fill_share, |contest| contest.fill_share);
+                short |= (contest.is_some() && local <= 0.0)
+                    || local < f64::from(fill_share) * f64::from(output);
                 let exported = if exportable {
                     (f64::from(output) - local).max(0.0)
                 } else {
@@ -1704,6 +1737,9 @@ impl ProjectSupply for SiteSupply<'_> {
     }
     fn contest_passes(&self) -> u8 {
         self.reservations.customers.claim_passes()
+    }
+    fn set_fill_share(&mut self, share: f32) {
+        self.fill_share = share;
     }
     fn set_contest(&mut self, contest: Option<ContestRound>) {
         self.contest = contest;
@@ -1927,7 +1963,7 @@ fn par_collect_rows<T: Send>(owners: usize, fill: impl Fn(usize, &mut Vec<T>) + 
 
 // Every field of an operation row, as bits, for test builds' kept-row checks.
 #[cfg(test)]
-fn operation_bits(operation: &FundedOperation) -> [u64; 13] {
+fn operation_bits(operation: &FundedOperation) -> [u64; 12] {
     let prices = operation.prices;
     [
         u64::from(operation.profile),
@@ -1940,7 +1976,6 @@ fn operation_bits(operation: &FundedOperation) -> [u64; 13] {
         u64::from(prices.property_tax.to_bits()),
         u64::from(prices.imports.to_bits()),
         u64::from(prices.carrier_quote.to_bits()),
-        u64::from(prices.truck_payload.to_bits()),
         operation.headroom[0].to_bits(),
         operation.headroom[1].to_bits(),
     ]
@@ -1982,7 +2017,6 @@ mod tests {
                 property_tax: 2.0,
                 imports: 1.0,
                 carrier_quote: 3.0,
-                truck_payload: 1_000.0,
             },
             headroom: [4.0, 5.0],
         });

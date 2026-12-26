@@ -31,7 +31,7 @@ import time
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 import sim02_gate as gate  # noqa: E402
-from perf_contract import changed_paths  # noqa: E402
+from perf_contract import changed_paths, require_release  # noqa: E402
 
 LEVELS = ("R", "F", "L")
 SIDES = ("ctl", "br")
@@ -1423,6 +1423,7 @@ def build_session(args, settings):
         paths = changed_paths(args.base) if args.base else []
     path_level, reasons, edit, save = classify(paths)
     level = args.level or path_level or "R"
+    require_release(args.control, args.branch)
     warning = None
     if args.level and path_level and LEVELS.index(path_level) > LEVELS.index(args.level):
         warning = f"the brief says {args.level}, the path rule says {path_level}"

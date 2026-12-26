@@ -370,7 +370,7 @@ fn a_cover_noted_before_the_build_reaches_the_product_of_its_world_only() {
     shared.note_cover(world, [1, 1], values.clone());
     shared.note_cover(world + 5, [2, 1], values.clone());
     let blocks = build_blocks(&terrain(), &lakes([1.0, 1.0]), &layout());
-    assert!(shared.install_build(world, layout(), blocks.clone()));
+    assert!(shared.install_build(&mut shared.state.lock().unwrap(), world, layout(), blocks.clone()));
     let state = shared.state.lock().unwrap();
     let product = state.product.as_ref().unwrap();
     let mut expected = Product::new(layout(), world, blocks);
@@ -383,7 +383,7 @@ fn a_cover_noted_before_the_build_reaches_the_product_of_its_world_only() {
     shared.reset_world();
     assert!(shared.state.lock().unwrap().product.is_none());
     assert!(
-        !shared.install_build(world, layout(), Vec::new()),
+        !shared.install_build(&mut shared.state.lock().unwrap(), world, layout(), Vec::new()),
         "a stale build is refused"
     );
 }

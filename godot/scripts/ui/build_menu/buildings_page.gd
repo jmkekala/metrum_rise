@@ -10,7 +10,10 @@ extends "res://scripts/ui/build_menu/build_page.gd"
 const CLASSES := [["healthcare", "Health"], ["police", "Police"], ["fire", "Fire and rescue"],
 	["education", "Schools"], ["power", "Power"], ["water", "Water"], ["sewage", "Sewage"],
 	["waste", "Waste"], ["government", "Public works"], ["parks", "Sport and parks"],
-	["parking", "Parking"], ["transit", "Transport"], ["field", "Farms"], ["extractor", "Mines"]]
+	["parking", "Parking"], ["transit", "Transport"], ["field", "Farms"], ["extractor", "Mines"],
+	["forest", "Forestry"], ["none", "Industry"], ["cemetery", "Cemeteries"]]
+# The classes that borrow another icon of the menu.
+const CLASS_ICONS := {"forest": "trees", "none": "industrial", "cemetery": "parks"}
 
 ## A tile's picture was read.
 signal picture_ready
@@ -116,6 +119,8 @@ static func asset_icon(asset: Dictionary, id: String) -> String:
 	return own if not own.is_empty() and Look.has_icon(own) else class_icon(id)
 
 static func class_icon(id: String) -> String:
+	if CLASS_ICONS.has(id):
+		return CLASS_ICONS[id]
 	return id if CLASSES.any(func(named: Array) -> bool: return named[0] == id) else "other"
 
 static func _grouped(amount: float) -> String:

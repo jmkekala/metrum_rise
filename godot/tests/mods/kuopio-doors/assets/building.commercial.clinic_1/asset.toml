@@ -1,0 +1,101 @@
+asset_id = "building.commercial.clinic_1"
+display_name = "Clinic"
+thumbnail = "thumbnail.webp"
+
+[building]
+window_brightness = 3
+placement_mode = "zoned_private"
+zone_type = "commercial"
+density = "medium"
+lot_width_cells = 3
+lot_depth_cells = 4
+frontage_forward = [0, 0, 1]
+level = 1
+economy_profile = "clinic_small"
+
+[[mesh_parts]]
+name = "terveysasema_brick_ribbon_lod0.glb"
+position = [0, 0, -11.485]
+rotation_degrees = [0, 0, 0]
+scale = 1
+pivot_offset = [0, 0, 0]
+footprint = [
+    [[-10.2, -8.285], [10.2, -8.285], [10.2, 6.115], [-10.2, 6.115]],
+]
+
+[[mesh_parts.lods]]
+file = "terveysasema_brick_ribbon_lod0.glb"
+distance_min_m = 0
+distance_max_m = 35
+
+[[mesh_parts.lods]]
+file = "terveysasema_brick_ribbon_lod1.glb"
+distance_min_m = 35
+distance_max_m = 70
+
+[[mesh_parts.lods]]
+file = "terveysasema_brick_ribbon_lod2.glb"
+distance_min_m = 70
+distance_max_m = 120
+
+[[mesh_parts.lods]]
+file = "terveysasema_brick_ribbon_lod3.glb"
+distance_min_m = 120
+
+[[anchors]]
+type = "entrance"
+name = "main"
+position = [3, 0, -5.37]
+forward = [0, 0, 1]
+
+[[anchors]]
+type = "service_door"
+name = "stair"
+position = [10.2, 0, -7.17]
+forward = [1, 0, 0]
+
+[[anchors]]
+type = "service_door"
+name = "staff"
+position = [7.8, 0, -19.77]
+forward = [0, 0, -1]
+
+[building.appearance]
+default_scheme = "white_brick"
+spawn = "random_scheme"
+
+[[building.appearance.schemes]]
+id = "pale_tile"
+name = "Pale Tile"
+
+[[building.appearance.schemes.overrides]]
+part = "terveysasema_brick_ribbon_lod0.glb"
+materials = ["terveysasema_brick_ribbon", "terveysasema_brick_ribbon", "terveysasema_brick_ribbon", "terveysasema_brick_ribbon"]
+albedo = "colours/terveysasema_brick_ribbon_albedo_pale_tile.png"
+
+[[building.appearance.schemes]]
+id = "red_brick"
+name = "Red Brick"
+
+[[building.appearance.schemes.overrides]]
+part = "terveysasema_brick_ribbon_lod0.glb"
+materials = ["terveysasema_brick_ribbon", "terveysasema_brick_ribbon", "terveysasema_brick_ribbon", "terveysasema_brick_ribbon"]
+albedo = "colours/terveysasema_brick_ribbon_albedo_red_brick.png"
+
+[[building.appearance.schemes]]
+id = "white_brick"
+name = "White Brick"
+
+[[building.appearance.schemes.overrides]]
+part = "terveysasema_brick_ribbon_lod0.glb"
+materials = ["terveysasema_brick_ribbon", "terveysasema_brick_ribbon", "terveysasema_brick_ribbon", "terveysasema_brick_ribbon"]
+albedo = "colours/terveysasema_brick_ribbon_albedo_white_brick.png"
+
+[[building.appearance.schemes]]
+id = "yellow_brick"
+name = "Yellow Brick"
+
+[[building.appearance.schemes.overrides]]
+part = "terveysasema_brick_ribbon_lod0.glb"
+materials = ["terveysasema_brick_ribbon", "terveysasema_brick_ribbon", "terveysasema_brick_ribbon", "terveysasema_brick_ribbon"]
+albedo = "colours/terveysasema_brick_ribbon_albedo_yellow_brick.png"

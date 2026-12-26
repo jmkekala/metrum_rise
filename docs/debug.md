@@ -436,7 +436,8 @@ busy connector can put the car on another lane; the drawing then follows from th
   this point.
 - `no route on the roads`: the agent is in a building or moving in from the world border.
 
-Starting logs the agent on `events`. The inspection ends on Esc, the card's close button, a
+Starting logs the agent on `events`, once, with the first refresh the core answers (`UI-17`: at
+the click itself it may be busy). The inspection ends on Esc, the card's close button, a
 click that hits no agent (the click then reaches the building inspector), a world load, or the
 agent's removal; the camera stays where it is. A removal is explained on `events`:
 
@@ -513,7 +514,7 @@ rejection of each exit candidate:
 | `no route from node N to building B: ...` | The replan found no exit candidate. Each candidate's rejection follows: `no road path from node N to node M`, `no lane by the door from node M`, `no turn into exit lane X at node M`, `no way from exit lane X to the door`, `no walkable path ...`, and so on. |
 | `building B no longer exists`, `the road beside building B (edge E) is gone` | The destination itself is gone. |
 | `planned exit from the road no longer legal (building B, lane X at d m), then ...` | The planned exit lane no longer serves the door, and the replan failed for the reason that follows. |
-| `planned way onto the road no longer legal (building B, lane X at d m)` | The planned entry onto the road no longer serves the door, so the agent goes back inside. |
+| `planned way onto the road no longer legal (building B, lane X at d m)` | The planned entry onto the road no longer serves the door, so the agent goes back inside, or, on the way out to its car or in it, plans the leg again from where it was (`PARK-53`). |
 | `no road path from node N to border node M` | A freight carrier's route to its border. |
 | `no route from border node M to building B` | A household moving in. |
 | `no route from building A to building B by car or on foot` | A departure that could not be planned (also `on foot (no car)`). |
@@ -1132,8 +1133,8 @@ covers:
   window without toggling it, and keeps the camera there; Follow brings it back to the car;
 - the route: it starts at the car, reaches the far end of the road, measures the rest of it,
   and is drawn as a ribbon of six corners per segment;
-- while the car drives at 4x, the pivot sits on its drawn position (at least 80% of frames, never
-  more than 5 m off), a mouse wheel event over the world zooms with the window open, and orbit
+- while the car drives at 1x, the pivot sits on its drawn position (at least 80% of frames, never
+  more than 2.5 m off), a mouse wheel event over the world zooms with the window open, and orbit
   changes the view;
 - holding D through the Input singleton pans the camera, ends the follow and offers Follow,
   while the inspection, window and route stay and the camera stays where it was panned; Follow
@@ -1144,7 +1145,7 @@ covers:
 - a click beside the road ends a new inspection and reaches the building inspector;
 - a real Building Inspector window, open and then clicked, never keeps the keyboard, and WASD
   moves the camera while it is open;
-- the start line on `events`.
+- the start line on `events`, once an inspection, also when the core is busy at the click.
 
 Rust tests cover the rest:
 

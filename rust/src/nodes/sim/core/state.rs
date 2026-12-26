@@ -26,8 +26,8 @@ use crate::simulation::core::timing_wheel::{TimedEvent, TimingWheel};
 use crate::simulation::core::weather::WeatherState;
 use crate::simulation::economy::agents::AgentSystem;
 use crate::simulation::economy::demand::{
-    DemandBuildingActionPlan, DemandSpawnAction, DemandSystem, PlanningPreparation, PlanningSlot,
-    SpawnPermit, StartRefusal,
+    DemandBuildingActionPlan, DemandSpawnAction, DemandSpawnCandidatesByUse, DemandSystem,
+    PlanningPreparation, PlanningSlot, SpawnPermit, StartRefusal,
 };
 use crate::simulation::economy::fiscal::CityFiscalPolicy;
 use crate::simulation::economy::hiring::{
@@ -251,6 +251,9 @@ pub struct SimCore {
     /// The fences of industrial plots and their rows by chunk (`PARCEL-13` round P13v): render
     /// data, never saved.
     pub(crate) lot_fences: crate::nodes::sim::core::lot_fences::LotFences,
+    /// What the standing forest machines were last placed from (`ECON-82`,
+    /// [`Self::show_forest_machines`]), or none when an area changed: render data, never saved.
+    pub(crate) forest_machines_key: Option<[u64; 5]>,
     /// Explicit household runtime records and first-pass daily economy logic.
     pub households: HouseholdSystem,
     /// Active building-level freight reservations and delayed deliveries.
@@ -261,6 +264,8 @@ pub struct SimCore {
     pub vegetation: VegetationGenerator,
     /// Sparse authoritative player edits and render-patch revisions.
     pub vegetation_edits: crate::simulation::vegetation::edits::VegetationEdits,
+    /// The ground the forest areas' bare compartments show (`ECON-82`), derived and never saved.
+    pub(crate) felled_ground: Arc<crate::simulation::agriculture::felling::ground::FelledGround>,
     /// City-level fiscal ledger tracking infrastructure build cost and daily upkeep.
     pub treasury: CityTreasury,
     /// Player-controlled live service funding policies.
@@ -506,10 +511,12 @@ impl SimCore {
             parking: Default::default(),
             lot_edges: Default::default(),
             lot_fences: Default::default(),
+            forest_machines_key: None,
             households: HouseholdSystem::new(),
             logistics: ShipmentSystem::new(),
             config,
             vegetation_edits: Default::default(),
+            felled_ground: Default::default(),
             vegetation: VegetationGenerator::resolve(VegetationConfig::default(), &config),
             treasury: CityTreasury::default(),
             service_policy: Default::default(),
@@ -1610,13 +1617,46 @@ impl SimCore {
     }
 
     // The road surface compiled at load, as the first setup compiles it: a site solve on a
-    // stale surface is refused uncached. The free lots' site solves and business doors it
-    // warmed (`PERF-38`) went with the zoning lots (`PARCEL-12` round Z2a1); free parcels are
-    // solved by the first growth hour, as before.
+    // stale surface is refused uncached. Then the free parcels (`PERF-38`, `PERF-45`): the scans
+    // the hour's zone slots run keep their site solves and the painted blocks' scans (`PERF-46`;
+    // the shops' while they rank as with no unmet demand), and the doors of the business assets it
+    // prefers are derived, so the first hour after a load finds both kept as a later hour does.
     fn warm_loaded_site_feasibility(&mut self) {
         self.transit_network
             .roadbed
             .compile_dirty(&self.region_graph);
+        let parcels = (!self.parcels.in_job()).then_some(&self.parcels);
+        let catalog = self.demand.runtime_catalog();
+        let assets = self
+            .allocator
+            .collect_spawn_asset_candidates_by_profile(&self.zone_profiles, catalog);
+        let mut candidates = DemandSpawnCandidatesByUse::default();
+        for zone in [ZoneType::Residential, ZoneType::Commercial, ZoneType::Industrial] {
+            let mut found = self.allocator.collect_demand_spawn_candidates_from_assets(
+                self.config.zone_cell_m,
+                &self.zone_profiles,
+                &self.region_graph,
+                catalog,
+                &[],
+                crate::simulation::buildings::allocator::BuildingSiteEnvironment {
+                    road_surface: &self.transit_network.roadbed,
+                    terrain: &self.heightmap,
+                    parcels,
+                },
+                &assets,
+                Some(zone),
+            );
+            for candidate in found.take_zone_type(zone) {
+                candidates.push_zone_type(zone, candidate);
+            }
+        }
+        self.demand.warm_free_land_doors(
+            &candidates,
+            &self.allocator,
+            parcels,
+            &self.transit_network,
+            &self.region_graph,
+        );
     }
 
     // A finished census whose book no planning pass has prepared since the census started is
@@ -1680,7 +1720,9 @@ impl SimCore {
     /// The calendar close at the start of a day, before any daily phase of the new day
     /// (`SIM-02-G`): every entity has settled once since the last close, and the city's day
     /// totals become the day's budget report. Road upkeep reads the rolling upkeep sum. O(1)
-    /// apart from debug reports.
+    /// apart from the schools' places, summed for the player (`ECON-78`), the cemeteries' yards,
+    /// which free their oldest graves and give up their late fetches (`ECON-74`), the forest
+    /// areas' cuts (`ECON-82`, [`Self::close_forest_day`]) and debug reports.
     pub(super) fn close_calendar_day(
         &mut self,
         day_index: u32,
@@ -1690,7 +1732,15 @@ impl SimCore {
         // Job locks count calendar days (`SIM-02-D`).
         self.agents.settlement_days += 1;
         self.households.close_calendar_day();
+        self.households.close_schooling_day(
+            &self.allocator,
+            self.demand.runtime_catalog(),
+            self.demand.labour_by_schooling,
+        );
+        self.households.graveyards.close_day(day_index, &mut self.agents);
+        self.send_hearses();
         self.allocator.close_city_input_day();
+        self.close_forest_day(day_index);
         let equivalent_m = self.road_upkeep.equivalent_m(&self.region_graph);
         self.treasury.settle_daily_upkeep(
             equivalent_m * crate::simulation::network::road_types::cost::UPKEEP_PER_M_DAY,
@@ -1731,6 +1781,7 @@ impl SimCore {
             .roadbed
             .compile_dirty(&self.region_graph);
         self.refresh_demand_construction_queue(day_index, minute_of_day);
+        self.households.recount_pending_schooling(&self.agents);
         self.demand.prepare_planning_setup(
             slot,
             setup_at,
@@ -1783,6 +1834,7 @@ impl SimCore {
         self.demand
             .set_admission_candidate_hour(day_index, minute_of_day);
         self.refresh_demand_construction_queue(day_index, minute_of_day);
+        self.households.recount_pending_schooling(&self.agents);
         let prepare_ms = timing.map_or(0.0, |start| start.elapsed().as_secs_f64() * 1000.0);
         let planned = self.demand.run_planning_slot(
             slot,
@@ -2021,6 +2073,12 @@ impl SimCore {
         self.allocator.note_ramp_pending_yards();
         self.allocator
             .resolve_pending_site_ramps(&self.transit_network.roadbed);
+        // An edit may publish sites between its roadbed's compile and that change's own
+        // publication (a removed street's buildings, a re-seat on followed roads): the yards
+        // below read the ground through the index, so it follows the roadbed first
+        // (`TERRAIN-101`). O(1) with no such change.
+        self.terrain_query_index
+            .follow_roadbed(&self.transit_network.roadbed, &self.allocator);
         // The shops' and factories' yards (round YD2): the changed sites' and those the
         // changes' graded reach meets; their own changes ride on this publication.
         self.resolve_publication_yards();

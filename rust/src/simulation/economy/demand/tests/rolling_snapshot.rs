@@ -143,7 +143,7 @@ fn an_hour_long_sweep_equals_the_whole_city_snapshot() {
     assert_eq!(format!("{composed:?}"), format!("{whole:?}"));
     assert!(!whole.unhoused_workforce.is_empty());
     assert!(whole.open_job_slots > 0 && whole.under_construction_household_slots > 0);
-    let unlimited = affordable_consumer_residents(
+    let [unlimited, ..] = affordable_consumer_residents(
         &households.households,
         &allocator,
         &catalog,
@@ -151,7 +151,7 @@ fn an_hour_long_sweep_equals_the_whole_city_snapshot() {
         &policy,
         f64::MAX,
     );
-    let limited = affordable_consumer_residents(
+    let [limited, ..] = affordable_consumer_residents(
         &households.households,
         &allocator,
         &catalog,
@@ -260,12 +260,12 @@ fn the_planned_workforce_follows_a_hire_after_the_sweep() {
     collect_connected_border_nodes(&graph, &mut borders);
     let workforce = |snapshot: &DailyDemandSnapshot| {
         format!(
-            "{} {} {} {} {} {} {} {} {:?}",
+            "{} {} {} {:?} {:?} {} {} {} {:?}",
             snapshot.existing_unemployed_member_count,
             snapshot.open_job_slots,
             snapshot.move_in_job_slots,
-            snapshot.move_in_job_equivalent_slots,
-            snapshot.average_move_in_job_wage_per_day,
+            snapshot.move_in_jobs_schooled,
+            snapshot.move_in_wages_per_day,
             snapshot.physical_worker_capacity,
             snapshot.funded_worker_capacity,
             snapshot.open_jobs_unfunded,
@@ -620,7 +620,7 @@ fn one_household_below_a_level_clears_its_buildings_income_bit() {
             .push(building(ZoneType::Residential, 0.0, 2, 0, home.clone()));
     }
     let mut households = HouseholdSystem::new();
-    for (home, wages) in [(0, 180.0), (0, 90.0), (1, 180.0), (1, 60.0)] {
+    for (home, wages) in [(0, 180.0), (0, 100.0), (1, 180.0), (1, 60.0)] {
         let mut household = housed_household(home, 1, 1_000.0, 3.0);
         household.gross_daily_wages = wages;
         households.households.push(household);
@@ -635,7 +635,7 @@ fn one_household_below_a_level_clears_its_buildings_income_bit() {
 // ECON-40: the income bits are part of the saved front, back and planning workforce.
 #[test]
 fn saved_snapshots_keep_the_income_bits() {
-    let (allocator, households) = city();
+    let (allocator, mut households) = city();
     let config = load_builtin_demand_config().unwrap();
     let catalog = load_runtime_economy_catalog().unwrap();
     let tuning = load_runtime_economy_tuning().unwrap();
@@ -679,4 +679,237 @@ fn saved_snapshots_keep_the_income_bits() {
         .unwrap()
         .write_saved(&mut resaved);
     assert_eq!(resaved, saved);
+
+    // The adults without a job by schooling are saved with a held setup (`ECON-35`).
+    let idle = households
+        .households
+        .iter_mut()
+        .find(|household| household.adult_count > household.employed_adults)
+        .unwrap();
+    idle.unemployed_schooled = [0, 1];
+    let mut held = WorkforceView::default();
+    held.count_live(&allocator, &households, &catalog, &tuning, &policy);
+    let (mut saved, mut resaved) = (Vec::new(), Vec::new());
+    held.write_saved(&mut saved);
+    let read = WorkforceView::read_saved(&mut SavedReader { rest: &saved }).unwrap();
+    read.write_saved(&mut resaved);
+    assert_eq!(resaved, saved);
+    idle_households(&mut households);
+    held.count_live(&allocator, &households, &catalog, &tuning, &policy);
+    let mut unschooled = Vec::new();
+    held.write_saved(&mut unschooled);
+    assert_ne!(unschooled, saved);
+}
+
+// Takes every household's schooling away.
+fn idle_households(households: &mut HouseholdSystem) {
+    for household in &mut households.households {
+        household.unemployed_schooled = [0; 2];
+    }
+}
+
+// ECON-52: the eleven households of the ECON-40 table, with reserves for any level, reach level
+// 2 or higher seven times and level 3 twice. They wait only in a building of several homes, for
+// the level above it, and only with that level's reserves.
+#[test]
+fn families_waiting_for_a_better_home_are_counted_by_level() {
+    let mut allocator = BuildingAllocator::new();
+    let shared = register_test_asset(&mut allocator, "waiting_shared", ZoneType::Residential);
+    let mut manifest = allocator.registry.get(&shared).unwrap().manifest.clone();
+    manifest.asset_id = "waiting_single".to_owned();
+    manifest.building.as_mut().unwrap().household_capacity = Some(1);
+    allocator.registry.register("test", manifest, String::new());
+    let single = "test:waiting_single".to_owned();
+    // Homes of one and of six at each level; the level 2 and 3 shared ones have 4 and 5 vacant.
+    for (level, asset, occupancy) in [
+        (1, &shared, 6),
+        (2, &shared, 2),
+        (3, &shared, 1),
+        (1, &single, 1),
+        (2, &single, 1),
+        (3, &single, 1),
+    ] {
+        let mut home = building(ZoneType::Residential, 0.0, occupancy, 0, asset.clone());
+        home.level = level;
+        allocator.buildings.push(home);
+    }
+    for (level, asset) in [(1, &shared), (2, &shared), (3, &single)] {
+        let mut site = building(ZoneType::Residential, 0.0, 0, 0, asset.clone());
+        site.level = level;
+        site.set_construction_hours_left(4);
+        allocator.buildings.push(site);
+    }
+    let mut left = building(ZoneType::Residential, 0.0, 0, 0, shared.clone());
+    left.level = 2;
+    left.is_deserted = true;
+    allocator.buildings.push(left);
+
+    let config = load_builtin_demand_config().unwrap();
+    let catalog = load_runtime_economy_catalog().unwrap();
+    let tuning = load_runtime_economy_tuning().unwrap();
+    let policy = CityFiscalPolicy::from_runtime_tuning(tuning.as_ref());
+    let graph = graph_with_connected_border();
+    for (home, budget, waiting) in [
+        (0, 10_000.0, [7, 0]),
+        (1, 10_000.0, [0, 2]),
+        (2, 10_000.0, [0, 0]),
+        (3, 10_000.0, [0, 0]),
+        (4, 10_000.0, [0, 0]),
+        (5, 10_000.0, [0, 0]),
+        (usize::MAX, 10_000.0, [0, 0]),
+        (0, 10.0, [0, 0]),
+    ] {
+        let mut households = HouseholdSystem::new();
+        for (adults, children, wages) in [
+            (1, 0, 90.0),
+            (1, 0, 60.0),
+            (2, 0, 180.0),
+            (2, 0, 90.0),
+            (2, 2, 180.0),
+            (1, 0, 125.0),
+            (2, 2, 250.0),
+            (1, 0, 180.0),
+            (2, 0, 270.0),
+            (2, 0, 360.0),
+            (2, 2, 360.0),
+        ] {
+            let mut family = housed_household(home, adults + children, budget, 0.0);
+            family.adult_count = adults;
+            family.child_count = children;
+            family.gross_daily_wages = wages;
+            households.households.push(family);
+        }
+        let inputs = SweepInputs {
+            allocator: &allocator,
+            households: &households,
+            config: &config,
+            catalog: &catalog,
+            tuning: &tuning,
+            policy: &policy,
+            treasury: TREASURY,
+        };
+        let mut sweep = DemandSnapshotSweep::default();
+        for slot in 0..SLOTS_PER_HOUR {
+            sweep.advance(slot, &inputs);
+        }
+        let mut loaded = DemandSnapshotSweep::restore(&sweep.save()).unwrap();
+        let swept = sweep.take_front(&inputs).totals.home_levels();
+        assert_eq!(swept.waiting, waiting, "home {home}, budget {budget}");
+        assert_eq!((swept.free, swept.building), ([4, 5], [6, 1]));
+        assert_eq!(loaded.take_front(&inputs).totals.home_levels(), swept);
+        let whole =
+            DailyDemandSnapshot::from_runtime(&allocator, &households, &graph, &config, TREASURY);
+        assert_eq!(whole.home_levels, swept);
+    }
+}
+
+// ECON-52: a queued home counts in building at its asset's level, until its entry is consumed.
+#[test]
+fn queued_homes_count_as_in_building_at_their_level() {
+    let mut allocator = BuildingAllocator::new();
+    let homes = [1, 2, 3].map(|level| {
+        let id = format!("queued_home_{level}");
+        register_family_asset(&mut allocator, &id, ZoneType::Residential, None, level)
+    });
+    let (_, book) = parcel_run_both_sides(&graph_with_connected_border(), ZoneType::Residential);
+    let land = free_land(&book, ZoneType::Residential);
+    let actions: Vec<_> = (homes.into_iter().zip(land))
+        .map(|(asset_id, parcel_id)| DemandSpawnAction {
+            parcel_id,
+            asset_id,
+        })
+        .collect();
+    let mut demand = DemandSystem::new();
+    set_queued_on(
+        &mut demand,
+        &allocator,
+        &book,
+        0,
+        (actions.iter().zip(1..)).map(|(action, due)| (due, ZoneType::Residential, action)),
+    );
+    assert_eq!(demand.queued_construction.len(), 3);
+    let reserved = |demand: &DemandSystem| {
+        let mut snapshot = vacant_admission_snapshot();
+        snapshot.home_levels.building = [2, 0];
+        snapshot.reserve_queued_construction(&demand.runtime_catalog, &demand.queued_construction);
+        snapshot.home_levels.building
+    };
+    assert_eq!(reserved(&demand), [8, 6]);
+    demand.retire_queued_construction(2, actions[2].parcel_id);
+    assert_eq!(reserved(&demand), [8, 0]);
+}
+
+// `ECON-67`: residents and affordable baskets fold by home class, a service bought from level 2
+// on reads its class for its demand and its gap, and a sweep saved in mid-hour folds the same
+// front.
+#[test]
+fn a_gated_services_demand_counts_the_residents_of_its_level() {
+    use crate::simulation::economy::definitions::{compile_test_catalog, gated_service_town_source};
+    let mut allocator = BuildingAllocator::new();
+    let home = register_test_asset(&mut allocator, "classes_home", ZoneType::Residential);
+    let mut households = HouseholdSystem::new();
+    for (index, level) in [1, 1, 2, 3, 2].into_iter().enumerate() {
+        let mut building = building(ZoneType::Residential, 0.0, 1, 0, home.clone());
+        building.level = level;
+        allocator.buildings.push(building);
+        let mut family = housed_household(index, 2, 1_000.0, 0.0);
+        family.employed_adults = 2;
+        family.gross_daily_wages = 1_000.0;
+        households.households.push(family);
+    }
+    let config = load_builtin_demand_config().unwrap();
+    let catalog = compile_test_catalog(&gated_service_town_source()).unwrap();
+    let tuning = load_runtime_economy_tuning().unwrap();
+    let policy = CityFiscalPolicy::from_runtime_tuning(tuning.as_ref());
+    let inputs = SweepInputs {
+        allocator: &allocator,
+        households: &households,
+        config: &config,
+        catalog: &catalog,
+        tuning: &tuning,
+        policy: &policy,
+        treasury: TREASURY,
+    };
+    let mut sweep = DemandSnapshotSweep::default();
+    let mut loaded = DemandSnapshotSweep::default();
+    for slot in 0..SLOTS_PER_HOUR {
+        if slot == SLOTS_PER_HOUR / 2 {
+            loaded = DemandSnapshotSweep::restore(&sweep.save()).unwrap();
+        }
+        sweep.advance(slot, &inputs);
+        loaded.advance(slot, &inputs);
+    }
+    assert_eq!(sweep.save(), loaded.save());
+    let front = sweep.take_front(&inputs);
+    let snapshot = DailyDemandSnapshot::compose(
+        &front.totals,
+        &WorkforceView::of_totals(&front.totals),
+        &households,
+        1,
+        &catalog,
+        &tuning,
+        &policy,
+        TREASURY,
+    );
+    let resource = |id: &str| catalog.resource_runtime_id_for_id(id).unwrap();
+    for (id, demand) in [("leisure", 6.0 * 0.2), ("personal_services", 10.0 * 0.10)] {
+        assert_eq!(snapshot.output_absorption.unmet_units(resource(id)), demand, "{id}");
+        assert_eq!(
+            crate::simulation::economy::resource_totals::resource_amount(
+                &snapshot.committed_unmet_commercial_consumer_demand_by_resource,
+                resource(id),
+            ),
+            demand,
+            "{id}"
+        );
+    }
+    // An arrival's home is of level 1: its store labour counts no gated service.
+    let shipped = compile_test_catalog(
+        &crate::simulation::economy::definitions::fixture_profiles_source(),
+    )
+    .unwrap();
+    assert_eq!(
+        crate::simulation::economy::demand::workforce::resident_store_labor(&catalog),
+        crate::simulation::economy::demand::workforce::resident_store_labor(&shipped)
+    );
 }

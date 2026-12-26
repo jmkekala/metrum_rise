@@ -1,0 +1,308 @@
+asset_id = "building.commercial.office_1"
+display_name = "Office"
+thumbnail = "thumbnail.webp"
+
+[building]
+window_brightness = 3
+placement_mode = "zoned_private"
+zone_type = "commercial"
+density = "medium"
+lot_width_cells = 3
+lot_depth_cells = 4
+frontage_forward = [0, 0, 1]
+level = 1
+economy_profile = "office_small"
+
+[[mesh_parts]]
+name = "toimistotalo_rapattu_puukaista_lod0.glb"
+position = [4.2, 0, 4.36]
+rotation_degrees = [0, 0, 0]
+scale = 1
+pivot_offset = [0, 0, 0]
+footprint = [
+    [[-9.6, -5.16], [9.6, -5.16], [9.6, 5.64], [-9.6, 5.64]],
+]
+
+[[mesh_parts.lods]]
+file = "toimistotalo_rapattu_puukaista_lod0.glb"
+distance_min_m = 0
+distance_max_m = 35
+
+[[mesh_parts.lods]]
+file = "toimistotalo_rapattu_puukaista_lod1.glb"
+distance_min_m = 35
+distance_max_m = 70
+
+[[mesh_parts.lods]]
+file = "toimistotalo_rapattu_puukaista_lod2.glb"
+distance_min_m = 70
+distance_max_m = 120
+
+[[mesh_parts.lods]]
+file = "toimistotalo_rapattu_puukaista_lod3.glb"
+distance_min_m = 120
+
+[[anchors]]
+type = "entrance"
+name = "main"
+position = [0.8, 0, 10]
+forward = [0, 0, 1]
+
+[[anchors]]
+type = "service_door"
+name = "service_rear"
+position = [5.7, 0, -0.8]
+forward = [0, 0, -1]
+
+[[anchors]]
+type = "driveway"
+name = "gate"
+position = [-9.65, 0, 20]
+forward = [0, 0, -1]
+width_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "parking"
+position = [-5.75, 0, -7.4]
+forward = [0, 0, 1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "parking 2"
+position = [-3.25, 0, -7.4]
+forward = [0, 0, 1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "parking 3"
+position = [-0.75, 0, -7.4]
+forward = [0, 0, 1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "parking 4"
+position = [1.75, 0, -7.4]
+forward = [0, 0, 1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "parking 5"
+position = [4.25, 0, -7.4]
+forward = [0, 0, 1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "parking 6"
+position = [6.75, 0, -7.4]
+forward = [0, 0, 1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "parking 7"
+position = [9.25, 0, -7.4]
+forward = [0, 0, 1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "parking 8"
+position = [11.75, 0, -7.4]
+forward = [0, 0, 1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "parking 9"
+position = [-11.25, 0, -13.4]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "parking 10"
+position = [-8.75, 0, -13.4]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "parking 11"
+position = [-6.25, 0, -13.4]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "parking 12"
+position = [-3.75, 0, -13.4]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "parking 13"
+position = [-1.25, 0, -13.4]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "parking 14"
+position = [1.25, 0, -13.4]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "parking 15"
+position = [3.75, 0, -13.4]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "parking 16"
+position = [6.25, 0, -13.4]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "parking 17"
+position = [8.75, 0, -13.4]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "parking 18"
+position = [11.25, 0, -13.4]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[site_surfaces]]
+material = "asphalt"
+name = "drive"
+setback = true
+vertices = [[-12.15, 12], [-7.15, 12], [-7.15, 20], [-12.15, 20]]
+
+[[site_surfaces]]
+material = "asphalt"
+name = "lane"
+vertices = [[-12.15, -7.4], [-7.15, -7.4], [-7.15, 12], [-12.15, 12]]
+
+[[site_surfaces]]
+material = "asphalt"
+name = "court"
+vertices = [[-13.6, -13.4], [14.2, -13.4], [14.2, -7.4], [-13.6, -7.4]]
+
+[[site_surfaces]]
+material = "asphalt"
+name = "places"
+vertices = [[-7, -7.4], [13, -7.4], [13, -2.4], [-7, -2.4]]
+
+[[site_surfaces]]
+material = "asphalt"
+name = "places_rear"
+vertices = [[-12.5, -18.4], [12.5, -18.4], [12.5, -13.4], [-12.5, -13.4]]
+
+[[site_surfaces]]
+material = "concrete"
+name = "front_walk"
+vertices = [[-7.15, 10.4], [2.4, 10.4], [2.4, 12], [-7.15, 12]]
+
+[[site_surfaces]]
+material = "concrete"
+name = "main_step"
+vertices = [[-0.8, 10], [2.4, 10], [2.4, 10.4], [-0.8, 10.4]]
+
+[[site_surfaces]]
+material = "concrete"
+name = "walk"
+setback = true
+vertices = [[-0.2, 12], [1.8, 12], [1.8, 20], [-0.2, 20]]
+
+[[site_surfaces]]
+material = "concrete"
+name = "side_walk"
+vertices = [[-7.15, -2.4], [-5.4, -2.4], [-5.4, 10.4], [-7.15, 10.4]]
+
+[[site_surfaces]]
+material = "concrete"
+name = "rear_walk"
+vertices = [[-5.4, -2.4], [13, -2.4], [13, -0.8], [-5.4, -0.8]]
+
+[building.appearance]
+default_scheme = "warm_white"
+spawn = "random_scheme"
+
+[[building.appearance.schemes]]
+id = "light_grey"
+name = "Light Grey"
+
+[[building.appearance.schemes.overrides]]
+part = "toimistotalo_rapattu_puukaista_lod0.glb"
+materials = ["toimistotalo_rapattu_puukaista", "toimistotalo_rapattu_puukaista", "toimistotalo_rapattu_puukaista", "toimistotalo_rapattu_puukaista"]
+albedo = "colours/toimistotalo_rapattu_puukaista_albedo_light_grey.png"
+
+[[building.appearance.schemes]]
+id = "sand"
+name = "Sand"
+
+[[building.appearance.schemes.overrides]]
+part = "toimistotalo_rapattu_puukaista_lod0.glb"
+materials = ["toimistotalo_rapattu_puukaista", "toimistotalo_rapattu_puukaista", "toimistotalo_rapattu_puukaista", "toimistotalo_rapattu_puukaista"]
+albedo = "colours/toimistotalo_rapattu_puukaista_albedo_sand.png"
+
+[[building.appearance.schemes]]
+id = "warm_white"
+name = "Warm White"
+
+[[building.appearance.schemes.overrides]]
+part = "toimistotalo_rapattu_puukaista_lod0.glb"
+materials = ["toimistotalo_rapattu_puukaista", "toimistotalo_rapattu_puukaista", "toimistotalo_rapattu_puukaista", "toimistotalo_rapattu_puukaista"]
+albedo = "colours/toimistotalo_rapattu_puukaista_albedo_warm_white.png"

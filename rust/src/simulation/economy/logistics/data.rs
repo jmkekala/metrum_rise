@@ -7,10 +7,11 @@ use std::collections::{BTreeMap, HashMap, VecDeque};
 use crate::simulation::buildings::allocator::BuildingAllocator;
 use crate::simulation::core::scheduler::MinuteLeveler;
 use crate::simulation::economy::agents::{
-    AgentHandle, AgentSystem, VEHICLE_FREIGHT_DELIVERY, VEHICLE_FREIGHT_VAN,
+    AgentHandle, AgentSystem, VEHICLE_FREIGHT_BULK_COMBINATION, VEHICLE_FREIGHT_COMBINATION,
+    VEHICLE_FREIGHT_DELIVERY, VEHICLE_FREIGHT_VAN,
 };
 use crate::simulation::economy::definitions::{
-    LogisticsRuntimeTuning, ResourceRuntimeId, load_runtime_economy_tuning,
+    LogisticsRuntimeTuning, ResourceRuntimeId, RuntimeEconomyCatalog, load_runtime_economy_tuning,
 };
 use crate::simulation::network::graph::RegionGraph;
 use crate::simulation::network::types::NodeType;
@@ -59,24 +60,34 @@ pub enum CarrierClass {
     Truck,
     /// Delivery van, for a load of at most `runtime_tuning.logistics.van_payload_kg`.
     Van,
+    /// Truck and trailer, 25 m (`TRAFFIC-50`), for a resource whose economy entry names it.
+    Combination,
 }
 
 impl CarrierClass {
-    /// The class that carries a shipment of `amount` kg: a van up to and with its payload, a truck
-    /// above it. Decided once, where the shipment is created. O(1).
-    pub(crate) fn for_load(amount: f32, tuning: &LogisticsRuntimeTuning) -> Self {
-        if amount <= tuning.van_payload_kg {
+    /// The class that carries a shipment of `amount` kg: the combination for a resource that ships
+    /// by it (`RuntimeEconomyCatalog::ships_by_combination`), whatever the amount; else a van up to
+    /// and with its payload, a truck above it. Decided once, where the shipment is created. O(1).
+    pub(crate) fn for_load(
+        by_combination: bool,
+        amount: f32,
+        tuning: &LogisticsRuntimeTuning,
+    ) -> Self {
+        if by_combination {
+            CarrierClass::Combination
+        } else if amount <= tuning.van_payload_kg {
             CarrierClass::Van
         } else {
             CarrierClass::Truck
         }
     }
 
-    /// The vehicle type a carrier of this class is spawned with.
+    /// The vehicle type of this class; a load's carrier takes [`Shipment::vehicle_type`].
     pub(crate) fn vehicle_type(self) -> u8 {
         match self {
             CarrierClass::Truck => VEHICLE_FREIGHT_DELIVERY,
             CarrierClass::Van => VEHICLE_FREIGHT_VAN,
+            CarrierClass::Combination => VEHICLE_FREIGHT_COMBINATION,
         }
     }
 
@@ -84,6 +95,7 @@ impl CarrierClass {
         match self {
             CarrierClass::Truck => 0,
             CarrierClass::Van => 1,
+            CarrierClass::Combination => 2,
         }
     }
 
@@ -91,6 +103,7 @@ impl CarrierClass {
         match code {
             0 => Some(CarrierClass::Truck),
             1 => Some(CarrierClass::Van),
+            2 => Some(CarrierClass::Combination),
             _ => None,
         }
     }
@@ -180,6 +193,20 @@ pub struct Shipment {
     /// Whether the cargo has left the source building's stock: loaded at the end of the slot that
     /// planned it, carried from the carrier's departure on (`SIM-02-E`, `SIM-02-J`).
     pub(crate) cargo_loaded: bool,
+}
+
+impl Shipment {
+    /// The vehicle type this load's carrier is spawned with: its class's, and for a truck and
+    /// trailer the bulk one when `catalog` draws the resource so (`ECON-51`). O(1).
+    pub(crate) fn vehicle_type(&self, catalog: &RuntimeEconomyCatalog) -> u8 {
+        if self.carrier_class == CarrierClass::Combination
+            && catalog.drawn_as_bulk(self.resource_runtime_id)
+        {
+            VEHICLE_FREIGHT_BULK_COMBINATION
+        } else {
+            self.carrier_class.vehicle_type()
+        }
+    }
 }
 
 /// Stable key for unresolved input-freight request failure tracking.
@@ -557,8 +584,7 @@ impl ShipmentSystem {
                 && let ShipmentEndpoint::Building(source_id) = shipment.source
                 && source_id < allocator.buildings.len()
             {
-                allocator.buildings[source_id]
-                    .add_inventory_units(shipment.resource_runtime_id, shipment.amount);
+                allocator.change_stock(source_id, shipment.resource_runtime_id, shipment.amount);
                 allocator.buildings[source_id].shipment_cooldown_until_slot =
                     event_cooldown_until(allocator, source_id, retry_from, retry_cooldown_hours);
             }

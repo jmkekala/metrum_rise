@@ -2,6 +2,7 @@
 
 //! Serialization for terrain, water, buildings, and zoning systems.
 
+use crate::assets::asset::grave_row::GRAVES_MAX;
 use crate::nodes::sim::core::PendingDemandSpawnAction;
 use crate::simulation::agriculture::{AgricultureSystem, FieldSite, validate_field_polygon_world};
 use crate::simulation::buildings::allocator::{
@@ -12,12 +13,13 @@ use crate::simulation::core::config::WorldConfig;
 use crate::simulation::core::request_queue::RequestQueue;
 use crate::simulation::core::scheduler::{LEVELER_MINUTES, MinuteLeveler};
 use crate::simulation::economy::definitions::{
-    QuantityUnit, load_runtime_economy_catalog, load_runtime_economy_tuning,
+    HOME_LEVELS, QuantityUnit, load_runtime_economy_catalog,
 };
 use crate::simulation::economy::demand::{
     ConstructionPermit, DemandBuildingActionKey, DemandLevelChangeAction, DemandSpawnAction,
     DemandSystem, SpawnPermit,
 };
+use crate::simulation::economy::graveyards::{Fetch, GRAVE_REST_DAYS, Graveyards, Yard};
 use crate::simulation::economy::households::{
     DestinationRoll, Household, HouseholdSystem, JobBoardRoll, PendingHouseholdArrivals,
     SavedDestination, SavedDestinationRoll, SavedDestinationSweep, SavedJobBoard,
@@ -39,7 +41,7 @@ use crate::simulation::biome::{
     Biome, BiomeChunkRow, BiomeMap, LandCover, apply_biome_chunk_row, biome_chunk_rows,
 };
 use crate::simulation::resources::{
-    COAL_RESOURCE_ID, RESOURCE_RICHNESS_MAX, ResourceDepositSystem,
+    DepositKind, RESOURCE_RICHNESS_MAX, ResourceDepositSystem,
 };
 use crate::simulation::terrain::TerrainSystem;
 use crate::simulation::water::WaterSystem;
@@ -420,7 +422,7 @@ pub(super) fn save_world(
     let electricity = &households.electricity_hour;
     let sales = &households.service_sales;
     tx.execute(
-        "INSERT INTO city_hour_state(singleton, electricity_dispatch, electricity_coverage, electricity_demand_kwh, electricity_capacity_kwh, electricity_coal_burned_kg, electricity_coal_stock_kg, service_residents, service_gross_revenue, service_hour_residents, service_hour_collected) VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+        "INSERT INTO city_hour_state(singleton, electricity_dispatch, electricity_coverage, electricity_demand_kwh, electricity_capacity_kwh, electricity_coal_burned_kg, electricity_coal_stock_kg, service_gross_revenue, service_hour_collected) VALUES (1, ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
         params![
             electricity.dispatch,
             electricity.coverage,
@@ -428,12 +430,21 @@ pub(super) fn save_world(
             electricity.capacity_kwh,
             electricity.coal_burned_kg,
             electricity.coal_stock_kg,
-            i64::from(sales.residents),
             sales.gross_revenue,
-            i64::from(sales.hour_residents),
             sales.hour_collected,
         ],
     )?;
+    for home_class in 0..HOME_LEVELS {
+        tx.execute(
+            "INSERT INTO service_sales_classes(home_class, residents, gross, hour_residents) VALUES (?1, ?2, ?3, ?4)",
+            params![
+                usize_to_i64(home_class)?,
+                i64::from(sales.residents[home_class]),
+                sales.gross_by_class[home_class],
+                i64::from(sales.hour_residents[home_class]),
+            ],
+        )?;
+    }
     let mut sales_stmt = tx.prepare(
         "INSERT INTO service_sales_resources(resource_slot, gross, capacity, drawable, undrawn, hour_capacity, business_need, hour_business_need, hour_business_collected) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
     )?;
@@ -483,6 +494,17 @@ pub(super) fn save_world(
             generation
         ])?;
     }
+    // The members' own queues, in order: kinds 0 deaths, 1 members moving out.
+    let mut member_request_stmt = tx.prepare(
+        "INSERT INTO household_member_requests(kind, sequence, agent_slot, agent_generation) VALUES (?1, ?2, ?3, ?4)",
+    )?;
+    for (kind, queue) in [(0_i64, &households.deaths), (1, &households.move_outs)] {
+        for (sequence, &handle) in queue.iter().enumerate() {
+            let (slot, generation) = handle_to_db(handle);
+            member_request_stmt.execute(params![kind, sequence as i64, slot, generation])?;
+        }
+    }
+    save_graveyards(tx, &households.graveyards)?;
     let mut household_stmt = tx.prepare("INSERT INTO households(household_id, home_building, budget, stock, member_count, child_count, adult_count, elder_count, consumption_rate, stock_days, replenishment_state, cooldown_hours, replenishment_failure_count, reserved_store_building_id, reserved_amount, reserved_total_cost, shopping_agent_slot, shopping_agent_generation, shopping_timeout_hours_remaining, supply_store, stay_failure_days, unhoused_days_elapsed, replenishment_offset_hours, unemployment_days_elapsed, power_consumption_cost, water_consumption_cost, sewage_consumption_cost, electricity_account, gross_daily_wages, employed_adults, paid_workers_in_window, shopping_has_car) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32)")?;
     for (hid, household) in households.households.iter().enumerate() {
         let ledger = households
@@ -605,14 +627,22 @@ pub(super) fn save_world(
 // The visit credit, the shopper departure leveler, the household destination roll, the job
 // board and the queued job searches (`SIM-02-J`), for a game whose road components are of CCH
 // build `layout`, `None` while a road change waits for the next rebuild. The destination front's
-// entries are buffer 0 and the sweep's buffer 1, each kind (0 stores, 1 service stores) in its
-// own order.
+// entries are buffer 0 and the sweep's buffer 1, each kind in its own order: 0 the stores, else
+// the runtime id of the visited service its service stores sell (`ECON-67`), or `SCHOOL_KIND`.
+const SCHOOL_KIND: i64 = -1;
+
 pub(super) fn save_household_queue_state(
     tx: &Transaction,
     households: &HouseholdSystem,
     layout: Option<u32>,
 ) -> SaveLoadResult<()> {
     let roll = households.destinations.saved_for(layout);
+    let catalog = load_runtime_economy_catalog().map_err(SaveLoadError::custom)?;
+    let services = catalog.visited_services().iter();
+    let kinds: Vec<_> = std::iter::once(0)
+        .chain(services.map(|service| i64::from(service.resource)))
+        .chain([SCHOOL_KIND])
+        .collect();
     let (sweep_handles, sweep_hour, sweep_next_chunk) = match &roll.sweep {
         Some(sweep) => (
             u64_to_i64(sweep.building_handles)?,
@@ -695,13 +725,13 @@ pub(super) fn save_household_queue_state(
         let Some(entries) = entries else {
             continue;
         };
-        for (kind, entries) in entries.iter().enumerate() {
+        for (&kind, entries) in kinds.iter().zip(entries) {
             for (position, (building, x, y, (foot, foot_count), (car, car_count), parking_car)) in
                 entries.iter().enumerate()
             {
                 stmt.execute(params![
                     buffer,
-                    usize_to_i64(kind)?,
+                    kind,
                     usize_to_i64(position)?,
                     i64::from((*building >> 32) as u32),
                     i64::from(*building as u32),
@@ -733,7 +763,7 @@ type QueueStateRow = (
     (i64, i64, i64, i64),
 );
 
-fn load_household_queue_state(
+pub(super) fn load_household_queue_state(
     conn: &Connection,
     households: &mut HouseholdSystem,
 ) -> SaveLoadResult<()> {
@@ -768,6 +798,7 @@ fn load_household_queue_state(
         adults: i64_to_u32(pending_adults)?,
         elders: i64_to_u32(pending_elders)?,
         children: i64_to_u32(pending_children)?,
+        ..Default::default()
     };
     let mut board_buffers = [Vec::new(), Vec::new()];
     let mut stmt = conn.prepare(
@@ -818,18 +849,35 @@ fn load_household_queue_state(
     let counts = unpack_u16_blob(&counts, LEVELER_MINUTES)?;
     households.shopper_departures = MinuteLeveler::restore(i64_to_u64(first_minute)?, &counts)
         .ok_or_else(|| SaveLoadError::custom("invalid shopper departure counts"))?;
-    let mut buffers: [[Vec<SavedDestination>; 2]; 2] = Default::default();
+    let catalog = load_runtime_economy_catalog().map_err(SaveLoadError::custom)?;
+    let services = catalog.visited_services();
+    let mut buffers: [Vec<Vec<SavedDestination>>; 2] =
+        std::array::from_fn(|_| vec![Vec::new(); 2 + services.len()]);
     let mut stmt = conn.prepare("SELECT buffer, kind, building_slot, building_generation, chunk_x, chunk_y, foot_count, foot_a, foot_b, car_count, car_a, car_b, parking_components FROM household_destinations ORDER BY buffer, kind, position")?;
     let mut rows = stmt.query([])?;
     let chunk = |value: i64| {
         i32::try_from(value).map_err(|_| SaveLoadError::custom("destination chunk out of range"))
     };
     while let Some(row) = rows.next()? {
+        let invalid = || SaveLoadError::custom("invalid household destination buffer");
+        let kind = row.get::<_, i64>(1)?;
+        let position = match u16::try_from(kind) {
+            Err(_) if kind == SCHOOL_KIND => 1 + services.len(),
+            Err(_) => return Err(invalid()),
+            Ok(0) => 0,
+            Ok(kind) => match services.iter().position(|service| service.resource == kind) {
+                Some(position) => 1 + position,
+                // A service the catalog no longer has residents visit.
+                None if catalog.resource_measure(kind).is_some() => continue,
+                None => return Err(invalid()),
+            },
+        };
         let entries = usize::try_from(row.get::<_, i64>(0)?)
             .ok()
-            .zip(usize::try_from(row.get::<_, i64>(1)?).ok())
-            .and_then(|(buffer, kind)| buffers.get_mut(buffer)?.get_mut(kind))
-            .ok_or_else(|| SaveLoadError::custom("invalid household destination buffer"))?;
+            .and_then(|buffer| buffers.get_mut(buffer))
+            .ok_or_else(invalid)?
+            .get_mut(position)
+            .ok_or_else(invalid)?;
         entries.push((
             u64::from(i64_to_u32(row.get(2)?)?) << 32 | u64::from(i64_to_u32(row.get(3)?)?),
             chunk(row.get(4)?)?,
@@ -846,7 +894,7 @@ fn load_household_queue_state(
         ));
     }
     let [front, back] = buffers;
-    let has_entries = |entries: &[Vec<SavedDestination>; 2]| entries.iter().any(|e| !e.is_empty());
+    let has_entries = |entries: &[Vec<SavedDestination>]| entries.iter().any(|e| !e.is_empty());
     if (front_hour == NONE_REF && has_entries(&front))
         || (sweep_handles == NONE_REF && has_entries(&back))
     {
@@ -985,44 +1033,49 @@ fn save_resource_deposits(
     tx: &Transaction,
     resource_deposits: &ResourceDepositSystem,
 ) -> SaveLoadResult<()> {
-    let coal_dense = resource_deposits.clone_coal_richness_dense();
     let (resource_w, resource_h) = resource_deposits.grid_dimensions();
     let mut resource_stmt = tx.prepare(
         "INSERT INTO resource_deposit_chunks(resource_id, chunk_x, chunk_z, width_samples, height_samples, richness_blob_u16_le) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
     )?;
     let chunk_cols = resource_w.div_ceil(RESOURCE_DEPOSIT_CHUNK_SIZE_SAMPLES);
     let chunk_rows = resource_h.div_ceil(RESOURCE_DEPOSIT_CHUNK_SIZE_SAMPLES);
-    for chunk_z in 0..chunk_rows {
-        for chunk_x in 0..chunk_cols {
-            let origin_x = chunk_x * RESOURCE_DEPOSIT_CHUNK_SIZE_SAMPLES;
-            let origin_z = chunk_z * RESOURCE_DEPOSIT_CHUNK_SIZE_SAMPLES;
-            let width_samples = (resource_w - origin_x).min(RESOURCE_DEPOSIT_CHUNK_SIZE_SAMPLES);
-            let height_samples = (resource_h - origin_z).min(RESOURCE_DEPOSIT_CHUNK_SIZE_SAMPLES);
-            let mut payload = Vec::with_capacity(width_samples * height_samples);
-            let mut touched = false;
+    for kind in DepositKind::ALL {
+        if !resource_deposits.has_deposits(kind) {
+            continue;
+        }
+        let dense = resource_deposits.clone_richness_dense(kind);
+        for chunk_z in 0..chunk_rows {
+            for chunk_x in 0..chunk_cols {
+                let origin_x = chunk_x * RESOURCE_DEPOSIT_CHUNK_SIZE_SAMPLES;
+                let origin_z = chunk_z * RESOURCE_DEPOSIT_CHUNK_SIZE_SAMPLES;
+                let width_samples = (resource_w - origin_x).min(RESOURCE_DEPOSIT_CHUNK_SIZE_SAMPLES);
+                let height_samples = (resource_h - origin_z).min(RESOURCE_DEPOSIT_CHUNK_SIZE_SAMPLES);
+                let mut payload = Vec::with_capacity(width_samples * height_samples);
+                let mut touched = false;
 
-            for local_z in 0..height_samples {
-                let row_start = (origin_z + local_z) * resource_w + origin_x;
-                let row_end = row_start + width_samples;
-                let row = &coal_dense[row_start..row_end];
-                if !touched && row.iter().any(|value| *value != 0) {
-                    touched = true;
+                for local_z in 0..height_samples {
+                    let row_start = (origin_z + local_z) * resource_w + origin_x;
+                    let row_end = row_start + width_samples;
+                    let row = &dense[row_start..row_end];
+                    if !touched && row.iter().any(|value| *value != 0) {
+                        touched = true;
+                    }
+                    payload.extend_from_slice(row);
                 }
-                payload.extend_from_slice(row);
-            }
 
-            if !touched {
-                continue;
-            }
+                if !touched {
+                    continue;
+                }
 
-            resource_stmt.execute(params![
-                COAL_RESOURCE_ID,
-                chunk_x as i64,
-                chunk_z as i64,
-                usize_to_i64(width_samples)?,
-                usize_to_i64(height_samples)?,
-                pack_u16_slice(&payload),
-            ])?;
+                resource_stmt.execute(params![
+                    kind.resource_id(),
+                    chunk_x as i64,
+                    chunk_z as i64,
+                    usize_to_i64(width_samples)?,
+                    usize_to_i64(height_samples)?,
+                    pack_u16_slice(&payload),
+                ])?;
+            }
         }
     }
     Ok(())
@@ -1076,7 +1129,7 @@ fn save_agriculture(
     maps: &SnapshotMaps,
 ) -> SaveLoadResult<()> {
     let mut site_stmt = tx.prepare(
-        "INSERT INTO agriculture_field_sites(site_id, building_id, resource_id, area_m2) VALUES (?1, ?2, ?3, ?4)",
+        "INSERT INTO agriculture_field_sites(site_id, building_id, resource_id, area_m2, productive_m2, opened_day) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
     )?;
     let mut point_stmt = tx.prepare(
         "INSERT INTO agriculture_field_site_points(site_id, point_index, x, z) VALUES (?1, ?2, ?3, ?4)",
@@ -1094,6 +1147,8 @@ fn save_agriculture(
             saved_building_id,
             site.resource_id.as_str(),
             site.area_m2,
+            site.productive_m2,
+            i64::from(site.opened_day),
         ])?;
         for (point_index, point) in site.polygon_world.iter().enumerate() {
             point_stmt.execute(params![
@@ -1216,11 +1271,9 @@ pub(super) fn load_resource_deposits(
     let mut rows = stmt.query([])?;
     while let Some(row) = rows.next()? {
         let resource_id: String = row.get(0)?;
-        if resource_id != COAL_RESOURCE_ID {
-            return Err(SaveLoadError::custom(format!(
-                "unsupported resource deposit id '{resource_id}'"
-            )));
-        }
+        let kind = DepositKind::from_resource_id(&resource_id).ok_or_else(|| {
+            SaveLoadError::custom(format!("unsupported resource deposit id '{resource_id}'"))
+        })?;
         let chunk_x = i64_to_usize(row.get(1)?)?;
         let chunk_z = i64_to_usize(row.get(2)?)?;
         let width_samples = i64_to_usize(row.get(3)?)?;
@@ -1266,7 +1319,8 @@ pub(super) fn load_resource_deposits(
                         "resource deposit richness exceeds canonical range",
                     ));
                 }
-                resource_deposits.set_coal_richness_at(
+                resource_deposits.set_richness_at(
+                    kind,
                     origin_x + local_x,
                     origin_z + local_z,
                     *value,
@@ -1577,6 +1631,9 @@ pub(super) fn load_buildings(
             cell_y: i64_to_u16(row.get(6)?)?,
             occupancy: i64_to_u32(row.get(8)?)?,
             worker_count: i64_to_u32(row.get(9)?)?,
+            // Counted once the agents are loaded.
+            schooled_workers: [0; 2],
+            enrolled: 0,
             service_funding_override: row.get::<_, f32>(10)?.clamp(-1.0, 1.0),
             asset_id,
             revenue: row.get(11)?,
@@ -1760,7 +1817,7 @@ pub(super) fn load_agriculture(
     building_count: usize,
 ) -> SaveLoadResult<AgricultureSystem> {
     let mut stmt = conn.prepare(
-        "SELECT site_id, building_id, resource_id, area_m2 FROM agriculture_field_sites ORDER BY site_id",
+        "SELECT site_id, building_id, resource_id, area_m2, productive_m2, opened_day FROM agriculture_field_sites ORDER BY site_id",
     )?;
     let mut rows = stmt.query([])?;
     let mut sites = Vec::new();
@@ -1781,11 +1838,19 @@ pub(super) fn load_agriculture(
                 "field site has non-finite saved area",
             ));
         }
+        let productive_m2: f32 = row.get(4)?;
+        if !(0.0..=area_m2 + 0.1).contains(&productive_m2) {
+            return Err(SaveLoadError::custom(
+                "field site yields from more than its saved area",
+            ));
+        }
         sites.push(FieldSite {
             building_idx,
             resource_id: row.get(2)?,
             polygon_world: Vec::new(),
             area_m2,
+            productive_m2,
+            opened_day: i64_to_u32(row.get(5)?)?,
         });
     }
 
@@ -1828,8 +1893,8 @@ pub(super) fn load_agriculture(
 fn load_city_hour(conn: &Connection, households: &mut HouseholdSystem) -> SaveLoadResult<()> {
     let electricity = &mut households.electricity_hour;
     let sales = &mut households.service_sales;
-    let (residents, hour_residents): (i64, i64) = conn.query_row(
-        "SELECT electricity_dispatch, electricity_coverage, electricity_demand_kwh, electricity_capacity_kwh, electricity_coal_burned_kg, electricity_coal_stock_kg, service_residents, service_gross_revenue, service_hour_residents, service_hour_collected FROM city_hour_state WHERE singleton = 1",
+    conn.query_row(
+        "SELECT electricity_dispatch, electricity_coverage, electricity_demand_kwh, electricity_capacity_kwh, electricity_coal_burned_kg, electricity_coal_stock_kg, service_gross_revenue, service_hour_collected FROM city_hour_state WHERE singleton = 1",
         [],
         |row| {
             electricity.dispatch = row.get(0)?;
@@ -1838,13 +1903,21 @@ fn load_city_hour(conn: &Connection, households: &mut HouseholdSystem) -> SaveLo
             electricity.capacity_kwh = row.get(3)?;
             electricity.coal_burned_kg = row.get(4)?;
             electricity.coal_stock_kg = row.get(5)?;
-            sales.gross_revenue = row.get(7)?;
-            sales.hour_collected = row.get(9)?;
-            Ok((row.get(6)?, row.get(8)?))
+            sales.gross_revenue = row.get(6)?;
+            sales.hour_collected = row.get(7)?;
+            Ok(())
         },
     )?;
-    sales.residents = i64_to_u32(residents)?;
-    sales.hour_residents = i64_to_u32(hour_residents)?;
+    for home_class in 0..HOME_LEVELS {
+        let (residents, hour_residents): (i64, i64);
+        (residents, sales.gross_by_class[home_class], hour_residents) = conn.query_row(
+            "SELECT residents, gross, hour_residents FROM service_sales_classes WHERE home_class = ?1",
+            [usize_to_i64(home_class)?],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )?;
+        sales.residents[home_class] = i64_to_u32(residents)?;
+        sales.hour_residents[home_class] = i64_to_u32(hour_residents)?;
+    }
     let mut stmt = conn.prepare(
         "SELECT resource_slot, gross, capacity, drawable, undrawn, hour_capacity, business_need, hour_business_need, hour_business_collected FROM service_sales_resources ORDER BY resource_slot",
     )?;
@@ -1933,6 +2006,83 @@ pub(super) fn load_vacancy_order(
     Ok(saved)
 }
 
+// The cemeteries' yards by building, their open fetches in order and the deaths buried outside
+// (`ECON-74`).
+fn save_graveyards(tx: &Transaction, graveyards: &Graveyards) -> SaveLoadResult<()> {
+    let mut stmt =
+        tx.prepare("INSERT INTO graveyards(building_id, ring_blob_u16_le) VALUES (?1, ?2)")?;
+    let mut fetch_stmt = tx.prepare("INSERT INTO graveyard_fetches(building_id, sequence, home_slot, home_generation, death_day, hearse_slot, hearse_generation, bay) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)")?;
+    for yard in graveyards.yards() {
+        stmt.execute(params![usize_to_i64(yard.building)?, pack_u16_slice(&yard.ring)])?;
+        for (sequence, fetch) in yard.fetches().iter().enumerate() {
+            let (home, hearse) = (handle_to_db(fetch.home), handle_to_db(fetch.hearse));
+            fetch_stmt.execute(params![
+                usize_to_i64(yard.building)?,
+                usize_to_i64(sequence)?,
+                home.0,
+                home.1,
+                fetch.death_day,
+                hearse.0,
+                hearse.1,
+                fetch.bay,
+            ])?;
+        }
+    }
+    let [full, full_before] = graveyards.outside_full;
+    let [not_fetched, not_fetched_before] = graveyards.outside_not_fetched;
+    tx.execute(
+        "INSERT INTO graveyard_totals(singleton, outside_full_today, outside_full_yesterday, not_fetched_today, not_fetched_yesterday) VALUES (1, ?1, ?2, ?3, ?4)",
+        [full, full_before, not_fetched, not_fetched_before],
+    )?;
+    Ok(())
+}
+
+/// Loads the cemeteries' yards, their open fetches and the outside counts (`ECON-74`); the graves
+/// each holds are read from the live asset registry (`Graveyards::refresh`). A fetch without its
+/// grave in the ring is refused.
+pub(super) fn load_graveyards(
+    conn: &Connection,
+    building_count: usize,
+) -> SaveLoadResult<Graveyards> {
+    let mut stmt =
+        conn.prepare("SELECT building_id, ring_blob_u16_le FROM graveyards ORDER BY building_id")?;
+    let mut fetch_stmt = conn.prepare("SELECT home_slot, home_generation, death_day, hearse_slot, hearse_generation, bay FROM graveyard_fetches WHERE building_id = ?1 ORDER BY sequence")?;
+    let mut rows = stmt.query([])?;
+    let mut yards = Vec::new();
+    while let Some(row) = rows.next()? {
+        let building = i64_to_usize(row.get(0)?)?;
+        let ring = unpack_u16_blob(&row.get::<_, Vec<u8>>(1)?, GRAVE_REST_DAYS)?;
+        let ring = <[u16; GRAVE_REST_DAYS]>::try_from(ring).expect("unpacked to that length");
+        let used: u32 = ring.iter().map(|&taken| u32::from(taken)).sum();
+        if building >= building_count || used > GRAVES_MAX {
+            return Err(SaveLoadError::custom("invalid graveyard"));
+        }
+        let mut fetches = Vec::new();
+        let mut unclaimed = ring;
+        let mut fetch_rows = fetch_stmt.query([usize_to_i64(building)?])?;
+        while let Some(row) = fetch_rows.next()? {
+            let death_day: u32 = row.get(2)?;
+            let grave = &mut unclaimed[death_day as usize % GRAVE_REST_DAYS];
+            *grave = grave
+                .checked_sub(1)
+                .ok_or_else(|| SaveLoadError::custom("invalid graveyard fetch"))?;
+            fetches.push(Fetch {
+                home: handle_from_db(row.get(0)?, row.get(1)?)?,
+                death_day,
+                hearse: handle_from_db(row.get(3)?, row.get(4)?)?,
+                bay: row.get(5)?,
+            });
+        }
+        yards.push(Yard::restore(building, ring, fetches));
+    }
+    let (outside_full, not_fetched) = conn.query_row(
+        "SELECT outside_full_today, outside_full_yesterday, not_fetched_today, not_fetched_yesterday FROM graveyard_totals WHERE singleton = 1",
+        [],
+        |row| Ok(([row.get(0)?, row.get(1)?], [row.get(2)?, row.get(3)?])),
+    )?;
+    Ok(Graveyards::restore(yards, outside_full, not_fetched))
+}
+
 pub(super) fn load_households(conn: &Connection) -> SaveLoadResult<HouseholdSystem> {
     let mut households = HouseholdSystem::new();
     let (removed, day, last_day, coal): (String, String, String, f64) = conn.query_row(
@@ -1984,6 +2134,7 @@ pub(super) fn load_households(conn: &Connection) -> SaveLoadResult<HouseholdSyst
             // Refreshed only at the household's hourly recount, so saved (`PARK-02`).
             shopping_has_car: row.get::<_, i64>(31)? != 0,
             employed_adults: i64_to_u16(row.get(29)?)?,
+            unemployed_schooled: [0; 2],
             consumption_rate: row.get(8)?,
             stock_days: row.get(9)?,
             replenishment_state: i64_to_u8(row.get(10)?)?,
@@ -2065,6 +2216,18 @@ pub(super) fn load_households(conn: &Connection) -> SaveLoadResult<HouseholdSyst
     households.rehousing = RequestQueue::restore(rehousing);
     households.restock_requests = RequestQueue::restore(restocks);
     households.visit_requests = RequestQueue::restore(visits);
+    let mut stmt = conn.prepare(
+        "SELECT kind, agent_slot, agent_generation FROM household_member_requests ORDER BY kind, sequence",
+    )?;
+    let mut rows = stmt.query([])?;
+    while let Some(row) = rows.next()? {
+        let queue = match row.get::<_, i64>(0)? {
+            0 => &mut households.deaths,
+            1 => &mut households.move_outs,
+            _ => return Err(SaveLoadError::custom("unknown household member request kind")),
+        };
+        queue.push_back(handle_from_db(row.get(1)?, row.get(2)?)?);
+    }
     load_household_queue_state(conn, &mut households)?;
     Ok(households)
 }
@@ -2072,10 +2235,6 @@ pub(super) fn load_households(conn: &Connection) -> SaveLoadResult<HouseholdSyst
 pub(super) fn load_shipments(conn: &Connection) -> SaveLoadResult<ShipmentSystem> {
     let mut logistics = ShipmentSystem::new();
     let catalog = load_runtime_economy_catalog().map_err(SaveLoadError::custom)?;
-    let payload = load_runtime_economy_tuning()
-        .map_err(SaveLoadError::custom)?
-        .logistics
-        .truck_payload_kg;
     let mut stmt = conn.prepare("SELECT shipment_id, resource_runtime_id, amount, source_endpoint_kind, source_building_id, source_border_node, destination_endpoint_kind, destination_building_id, destination_border_node, carrier_class, status, carrier_slot, total_cost, eta_hours, leg_started_hour, freight_cost, carrier_generation, cargo_loaded, trip_event_slot FROM shipments ORDER BY shipment_id")?;
     let mut rows = stmt.query([])?;
     while let Some(row) = rows.next()? {
@@ -2083,13 +2242,12 @@ pub(super) fn load_shipments(conn: &Connection) -> SaveLoadResult<ShipmentSystem
         let amount: f32 = row.get(2)?;
         if !amount.is_finite()
             || amount <= 0.0
-            || amount > payload
-            || !catalog
-                .resource_measure(resource)
-                .is_some_and(|measure| measure.unit == QuantityUnit::Kilogram)
+            || !catalog.resource_measure(resource).is_some_and(|measure| {
+                measure.unit == QuantityUnit::Kilogram && amount <= measure.payload_kg
+            })
         {
             return Err(SaveLoadError::custom(
-                "saved shipment cargo must be physical kg within one vehicle's payload; oversized legacy shipments cannot be loaded",
+                "saved shipment cargo must be physical kg within its carrier's payload; oversized legacy shipments cannot be loaded",
             ));
         }
         let freight_cost: f32 = row.get(15)?;

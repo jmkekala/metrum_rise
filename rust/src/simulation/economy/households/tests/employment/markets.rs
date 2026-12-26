@@ -3,6 +3,7 @@
 //! Populated mixed-market funding across independent freight and household catchments.
 
 use super::*;
+use crate::simulation::economy::definitions::fixture_economy_catalog as load_runtime_economy_catalog;
 use crate::simulation::economy::definitions::{RuntimeEconomyCatalog, RuntimeEconomyTuning};
 use crate::simulation::economy::fiscal::CityFiscalPolicy;
 use crate::simulation::economy::hiring::JobFunding;
@@ -248,7 +249,7 @@ fn production_market_chunks_match_full_census_after_input_changes() {
                 6 => market.catalog = std::sync::Arc::new((*market.catalog).clone()),
                 7 => market.allocator.bump_building_ref_revision(),
                 8 => {
-                    let authored = include_str!("../../../../../../../economy/profiles.toml");
+                    let authored = &crate::simulation::economy::definitions::fixture_profiles_source();
                     market.catalog = std::sync::Arc::new(
                         crate::simulation::economy::definitions::compile_test_catalog(authored)
                             .unwrap(),
@@ -296,7 +297,7 @@ fn import_plan_handoff_matches_cold_funding_after_input_changes() {
                 5 => market.allocator.set_work_area_scale(HOMES, 2.0),
                 6 => market.catalog = std::sync::Arc::new((*market.catalog).clone()),
                 7 => {
-                    let authored = include_str!("../../../../../../../economy/profiles.toml");
+                    let authored = &crate::simulation::economy::definitions::fixture_profiles_source();
                     market.catalog = std::sync::Arc::new(
                         crate::simulation::economy::definitions::compile_test_catalog(authored)
                             .unwrap(),
@@ -528,14 +529,14 @@ fn household_quote_prefix_reuse_matches_ordinary_requotation_through_market_chan
 fn household_cross_census_reuse_matches_fresh_claims_after_each_input_changes() {
     use crate::simulation::economy::definitions::compile_test_catalog;
 
-    let authored = include_str!("../../../../../../../economy/profiles.toml");
+    let authored = &crate::simulation::economy::definitions::fixture_profiles_source();
     let start = authored
         .find("[[profiles]]\nid = \"grocery_basic\"")
         .unwrap();
     let end = start + authored[start + 1..].find("\n[[profiles]]").unwrap() + 1;
     let alternate = authored[start..end]
         .replace("grocery_basic", "expensive_grocery")
-        .replace("unit_price_currency = 25.0", "unit_price_currency = 37.0");
+        .replace("unit_price_currency = 27.0", "unit_price_currency = 37.0");
     let alternate_catalog =
         std::sync::Arc::new(compile_test_catalog(&format!("{authored}\n{alternate}")).unwrap());
     let mut replayed = 0;
@@ -825,7 +826,7 @@ fn freight_connectivity_and_frontage_prices_revalidate_populated_markets() {
     let mut tuning = (*load_runtime_economy_tuning().unwrap()).clone();
     tuning.owa_import_price_multiplier = 1.2;
     tuning.owa_export_price_multiplier = 0.0;
-    let authored = include_str!("../../../../../../../economy/profiles.toml");
+    let authored = &crate::simulation::economy::definitions::fixture_profiles_source();
     let start = authored
         .find("[[profiles]]\nid = \"food_processor_basic\"")
         .unwrap();
@@ -1032,7 +1033,7 @@ fn financing_links(
     use crate::simulation::economy::definitions::compile_test_catalog;
     use std::fmt::Write;
     assert!(length >= 2);
-    let authored = include_str!("../../../../../../../economy/profiles.toml");
+    let authored = &crate::simulation::economy::definitions::fixture_profiles_source();
     let start = authored
         .find("[[profiles]]\nid = \"food_processor_basic\"")
         .unwrap();
@@ -1044,9 +1045,9 @@ fn financing_links(
             "",
         );
     let mut catalog = authored.to_owned();
-    catalog.push_str("\n[[resources]]\nid = \"chain_feed\"\nquantity_unit = \"kg\"\nshipment_batch_kg = 50.0\nruntime_id = 13\nimport_unit_price_currency = 0.01\n");
+    catalog.push_str("\n[[resources]]\nid = \"chain_feed\"\nquantity_unit = \"kg\"\nshipment_batch_kg = 50.0\nruntime_id = 24\nimport_unit_price_currency = 0.01\n");
     for index in 0..length - usize::from(!cyclic) {
-        writeln!(catalog, "\n[[resources]]\nid = \"chain_goods_{index}\"\nquantity_unit = \"kg\"\nshipment_batch_kg = 50.0\nruntime_id = {}\nimport_unit_price_currency = {}.0", index + 14, 2 * (index + 1)).unwrap();
+        writeln!(catalog, "\n[[resources]]\nid = \"chain_goods_{index}\"\nquantity_unit = \"kg\"\nshipment_batch_kg = 50.0\nruntime_id = {}\nimport_unit_price_currency = {}.0", index + 25, 2 * (index + 1)).unwrap();
     }
     for index in 0..length {
         let input = if index > 0 {
@@ -1228,9 +1229,9 @@ fn partial_downstream_income_caps_the_supplier_chain_without_a_census_per_link()
     // Incomes at which the end operation sells part of its output, then fails after its
     // partial sales have already capped the chain (end price scales with chain length).
     for (length, partial, failing) in [
-        (2, 7_750.0, 7_500.0),
-        (8, 11_250.0, 10_500.0),
-        (32, 25_000.0, 24_500.0),
+        (2, 7_700.0, 7_450.0),
+        (8, 11_150.0, 10_400.0),
+        (32, 24_750.0, 24_250.0),
     ] {
         let mut market = financing_chain(length, 0);
         let mut replay = financing_chain(length, 0);
@@ -1504,10 +1505,10 @@ fn benchmark_partial_financing_cascade_depth() {
     tuning.owa_export_price_multiplier = 0.0;
     // Partial end-customer incomes from the replay regression; every link stays partly active.
     for (length, income, background) in [
-        (8, 11_250.0, 0),
-        (32, 25_000.0, 0),
-        (8, 11_250.0, 16_384),
-        (32, 25_000.0, 16_384),
+        (8, 11_150.0, 0),
+        (32, 24_750.0, 0),
+        (8, 11_150.0, 16_384),
+        (32, 24_750.0, 16_384),
     ] {
         let setup = Instant::now();
         let mut market = financing_chain(length, background);
@@ -1619,7 +1620,7 @@ fn cashless_rivals_do_not_hold_zero_or_partial_cascades_open() {
     tuning.owa_export_price_multiplier = 0.0;
     // A staffed rival without cash or stock stays a counted buyer unless its financing
     // impossibility is proven; otherwise every link waits for one more census.
-    for (length, partial) in [(2, 7_750.0), (8, 11_250.0), (32, 25_000.0)] {
+    for (length, partial) in [(2, 7_700.0), (8, 11_150.0), (32, 24_750.0)] {
         let mut market = rival_cascade(length, 0);
         let mut replay = rival_cascade(length, 0);
         replay.funding.disable_customer_cascade();
@@ -1714,8 +1715,8 @@ fn benchmark_combined_financing_cascades() {
     tuning.owa_import_price_multiplier = 10.0;
     tuning.owa_export_price_multiplier = 0.0;
     let incomes = |length| match length {
-        8 => 11_250.0,
-        32 => 25_000.0,
+        8 => 11_150.0,
+        32 => 24_750.0,
         _ => 0.0,
     };
     for (case, length, background) in [
@@ -1831,7 +1832,7 @@ fn a_census_restarted_after_any_slice_equals_one_run_bit_for_bit() {
     RESTARTED_AT.with_borrow_mut(Vec::clear);
     // The second census's income: unchanged (the reference retains its book) or changed; or
     // the census on a cold book, the first of its fixture.
-    for (second, cold) in [(1_000_000.0, false), (7_750.0, false), (7_750.0, true)] {
+    for (second, cold) in [(1_000_000.0, false), (7_700.0, false), (7_700.0, true)] {
         let census = |restart: Option<usize>| {
             let mut market = financing_chain(2, 3);
             if !cold {
@@ -1914,7 +1915,7 @@ fn a_census_in_slices_or_restarted_equals_one_run_bit_for_bit() {
         Box::new(|| MarketFixture::new(&[0, 1, 2, 3])),
         vec![0.0, 0.0],
     )];
-    for (length, partial, failing) in [(2, 7_750.0, 7_500.0), (8, 11_250.0, 10_500.0)] {
+    for (length, partial, failing) in [(2, 7_700.0, 7_450.0), (8, 11_150.0, 10_400.0)] {
         for cascade in [true, false] {
             cases.push((
                 format!("chain {length} cascade {cascade}"),
@@ -2414,4 +2415,75 @@ fn a_contested_claim_takes_late_claimed_budget_and_the_pass_restores_the_book() 
     book.reject();
     book.end_pass();
     assert_eq!(book.live_fingerprint_for_test(), live);
+}
+
+// `ECON-67`: a town whose only seller is a shop of a service bought from home level 2 on. A
+// family below holds an empty account that no claim visits; one at level 2 holds its basket's
+// share of its budget, and the census's claims visit those families only.
+#[test]
+fn the_census_claims_a_gated_service_from_homes_of_its_level_only() {
+    use crate::simulation::economy::definitions::{compile_test_catalog, gated_service_town_source};
+    const FAMILIES: usize = 30;
+    let catalog = std::sync::Arc::new(compile_test_catalog(&gated_service_town_source()).unwrap());
+    let leisure = catalog.resource_runtime_id_for_id("leisure").unwrap();
+    let tuning = load_runtime_economy_tuning().unwrap();
+    for upper in [0, 10] {
+        let mut graph = RegionGraph::new();
+        let a = graph.add_node(Vector3::ZERO, NodeType::Border);
+        let b = graph.add_node(Vector3::new(1_000.0, 0.0, 0.0), NodeType::Junction);
+        graph.add_edge(make_road_edge(a, b, 0.0, 1_000.0));
+        let mut allocator = BuildingAllocator::new();
+        let shop = register_test_asset(&mut allocator, "test", "gate_shop", ZoneClass::Commercial);
+        let home = register_test_asset(&mut allocator, "test", "gate_home", ZoneClass::Residential);
+        let mut store = make_building(20.0, ZoneType::Commercial, &shop, 0.0);
+        store.economy_profile_runtime_id =
+            catalog.profile_for_id("leisure_shop").unwrap().runtime_id;
+        store.worker_count = 10;
+        store.operating_budget = 1_000_000.0;
+        allocator.buildings.push(store);
+        let mut families = Vec::new();
+        for index in 0..FAMILIES {
+            let mut building =
+                make_building(100.0 + index as f32 * 4.0, ZoneType::Residential, &home, 0.0);
+            building.level = if index < upper { 2 } else { 1 };
+            allocator.buildings.push(building);
+            let mut family = make_household(index + 1, 20, 10_000.0, 0.0);
+            family.employed_adults = 20;
+            family.gross_daily_wages = 10_000.0;
+            families.push(family);
+        }
+        let mut network = TransitNetwork::new();
+        network.lane_system.rebuild(&mut graph);
+        network.cch_graph = CchGraph::build(&graph);
+        allocator.rebuild_zone_index();
+        allocator.rebuild_entrance_cache(&graph, &network.lane_system);
+        let mut market = MarketFixture {
+            catalog: catalog.clone(),
+            graph,
+            network,
+            allocator,
+            families,
+            funding: JobFunding::default(),
+            logistics: ShipmentSystem::new(),
+        };
+        market.refresh(&tuning);
+        let book = &market.funding.customers;
+        let [visited, _] = book.claim_work();
+        assert!(visited <= upper as u64, "{visited} visits, {upper} families");
+        assert_eq!(visited == 0, upper == 0);
+        // Ten families of twenty buy 0.2 a day each member: 40 of the shop's 120 units.
+        assert_eq!(market.funding.activities()[0] > 0.0, upper > 0);
+        let claimed: usize = (0..FAMILIES)
+            .filter(|&family| book.claim_tag_for_tool(family, leisure).is_some())
+            .count();
+        assert_eq!(claimed, upper);
+
+        let mut budgets = crate::simulation::economy::customers::ConsumerBudgets::default();
+        let policy = CityFiscalPolicy::from_runtime_tuning(&tuning);
+        budgets.reset(&market.families, &market.allocator, &catalog, &tuning, &policy, 0.0);
+        for family in 0..FAMILIES {
+            let units = if family < upper { f64::from(20.0_f32 * 0.2) } else { 0.0 };
+            assert_eq!(budgets.available(family, leisure, 12.0), units, "family {family}");
+        }
+    }
 }

@@ -16,9 +16,10 @@ use crate::simulation::economy::households::{
     scaled_output_buffer_capacity_units_for_building,
 };
 use crate::simulation::network::roadbed::RoadbedSystem;
-use crate::simulation::resources::{COAL_RESOURCE_ID, ResourceDepositSystem};
+use crate::simulation::resources::{DepositKind, ResourceDepositSystem};
 use crate::simulation::work_area::{
-    explicit_work_area_scale, remove_work_area_owner, top_up_explicit_work_area_startup_budget,
+    WorkAreaKind, explicit_work_area_scale, remove_work_area_owner,
+    top_up_explicit_work_area_startup_budget,
 };
 use crate::utils::point_in_polygon;
 use godot::prelude::Vector2;
@@ -27,6 +28,9 @@ use godot::prelude::Vector2;
 pub(crate) const EXTRACTOR_POLYGON_LINK_DISTANCE_M: f32 = 10.0;
 /// Coal units contributed by one square metre of full-richness authored deposit.
 pub(crate) const COAL_UNITS_PER_FULL_RICHNESS_M2: f32 = 480.0;
+/// Peat units contributed by one square metre of full-richness authored deposit: a usable layer
+/// of about 2 m, 10,000 full-production days of a field (`ECON-51`).
+pub(crate) const PEAT_UNITS_PER_FULL_RICHNESS_M2: f32 = 400.0;
 
 const MIN_EXTRACTOR_POLYGON_AREA_M2: f32 = 1.0;
 
@@ -175,7 +179,8 @@ impl ResourceExtractionSystem {
     /// the building, then `land` on the polygon (`ZONE-11`: plotted land refuses; the answer is
     /// the buildings the area will demolish, descending), then the building sites and roads it
     /// may not cover ([`crate::simulation::agriculture::work_area_clearance`], decision
-    /// D-extraction-rules), then the reserve.
+    /// D-extraction-rules), then the reserve, which an area with no deposit under it does not
+    /// have (`ECON-51`).
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn validate_site(
         &self,
@@ -208,23 +213,23 @@ impl ResourceExtractionSystem {
         )?;
         let footprint = PolygonFootprint::new(&polygon_world);
         let taken = land(&footprint)?;
-        work_area_clearance(&footprint, "extraction area", allocator, roads, &taken)?;
+        let label = WorkAreaKind::Extraction.label();
+        work_area_clearance(&footprint, label, allocator, Some(roads), &taken)?;
 
         let position = self
             .sites
             .binary_search_by_key(&building_idx, |site| site.building_idx);
-        let reserve_density_kg_per_m2 = position
-            .ok()
-            .map_or(COAL_UNITS_PER_FULL_RICHNESS_M2, |idx| {
-                self.sites[idx].reserve_density_kg_per_m2
-            });
-        let sampled_reserve_units = reserve_units_for_resource(
-            &resource_id,
-            deposits,
-            &polygon_world,
-            reserve_density_kg_per_m2,
-        )?;
+        let kind = deposit_kind_for_resource(&resource_id)?;
+        let reserve_density_kg_per_m2 = position.map_or_else(
+            |_| new_site_density_kg_per_m2(kind),
+            |idx| self.sites[idx].reserve_density_kg_per_m2,
+        );
+        let sampled_reserve_units =
+            deposits.reserve_units_for_polygon(kind, &polygon_world, reserve_density_kg_per_m2);
         validate_extractor_reserve(sampled_reserve_units, 0.0)?;
+        if sampled_reserve_units == 0.0 {
+            return Err(format!("there is no {resource_id} deposit under this area"));
+        }
         let extracted_units = position
             .ok()
             .map_or(0.0, |idx| self.sites[idx].extracted_units);
@@ -415,19 +420,18 @@ pub(crate) fn validate_extractor_reserve(total: f32, extracted: f32) -> Result<(
     }
 }
 
-fn reserve_units_for_resource(
-    resource_id: &str,
-    deposits: &ResourceDepositSystem,
-    polygon_world: &[Vector2],
-    reserve_density_kg_per_m2: f32,
-) -> Result<f32, String> {
-    match resource_id {
-        COAL_RESOURCE_ID => {
-            Ok(deposits.coal_reserve_units_for_polygon(polygon_world, reserve_density_kg_per_m2))
-        }
-        other => Err(format!(
-            "resource extractor deposits for '{other}' are not implemented yet"
-        )),
+// The deposit an extractor of `resource_id` stands on.
+fn deposit_kind_for_resource(resource_id: &str) -> Result<DepositKind, String> {
+    DepositKind::from_resource_id(resource_id).ok_or_else(|| {
+        format!("resource extractor deposits for '{resource_id}' are not implemented yet")
+    })
+}
+
+// Full-richness kg/m² of a site opened now; a standing site keeps its own.
+fn new_site_density_kg_per_m2(kind: DepositKind) -> f32 {
+    match kind {
+        DepositKind::Coal => COAL_UNITS_PER_FULL_RICHNESS_M2,
+        DepositKind::Peat => PEAT_UNITS_PER_FULL_RICHNESS_M2,
     }
 }
 
@@ -591,8 +595,49 @@ fn point_on_segment(point: Vector2, start: Vector2, end: Vector2) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::simulation::resources::RESOURCE_RICHNESS_MAX;
+    use crate::simulation::resources::{COAL_RESOURCE_ID, RESOURCE_RICHNESS_MAX};
 
+    // One extractor building of `profile` on `resource`, its lot centred at (`x`, 0).
+    fn extractor_fixture(profile: &str, resource: &str, x: f32) -> BuildingAllocator {
+        extractor_fixture_at(profile, resource, x, 0.0)
+    }
+
+    fn extractor_fixture_at(profile: &str, resource: &str, x: f32, z: f32) -> BuildingAllocator {
+        use crate::simulation::buildings::allocator::indexed_test_building;
+        use crate::simulation::zoning::ZoneType;
+
+        let manifest = serde_json::from_value(serde_json::json!({
+            "asset_id": "extractor", "display_name": "Extractor fixture",
+            "building": {
+                "placement_mode": "explicit", "lot_width_cells": 3, "lot_depth_cells": 3,
+                "economy_profile": profile,
+                "extractor": {"resource": resource, "area_mode": "player_polygon"}
+            }
+        }))
+        .unwrap();
+        let mut allocator = BuildingAllocator::new();
+        allocator.registry.register("test", manifest, String::new());
+        let mut building = indexed_test_building("test:extractor".to_owned(), ZoneType::None, 0);
+        building.economy_profile_runtime_id = load_runtime_economy_catalog()
+            .unwrap()
+            .profile_for_id(profile)
+            .unwrap()
+            .runtime_id;
+        building.center_x = x;
+        building.center_y = z;
+        allocator.buildings.push(building);
+        allocator.push_building_site_client(0, 10.0);
+        allocator
+    }
+
+    fn rectangle(x0: f32, x1: f32, z0: f32, z1: f32) -> Vec<Vector2> {
+        vec![
+            Vector2::new(x0, z0),
+            Vector2::new(x1, z0),
+            Vector2::new(x1, z1),
+            Vector2::new(x0, z1),
+        ]
+    }
     fn indexed_mine(building_idx: usize) -> ExtractorSite {
         ExtractorSite {
             building_idx,
@@ -625,6 +670,8 @@ mod tests {
                             resource_id: "grain".to_owned(),
                             polygon_world: site.polygon_world.clone(),
                             area_m2: site.extracted_units,
+                            productive_m2: site.extracted_units,
+                            opened_day: 0,
                         })
                         .collect(),
                 );
@@ -761,44 +808,14 @@ mod tests {
 
     #[test]
     fn replacing_mine_area_preserves_cumulative_extraction() {
-        use crate::simulation::buildings::allocator::indexed_test_building;
-        use crate::simulation::economy::definitions::load_runtime_economy_catalog;
-        use crate::simulation::zoning::ZoneType;
-
         // A bare 40 m deposit grid at 10 m: a unit fixture below the world rules.
         let mut deposits = ResourceDepositSystem::with_chunking(5, 5, 10.0, 52);
-        deposits.set_coal_richness_at(2, 2, RESOURCE_RICHNESS_MAX);
-        deposits.set_coal_richness_at(3, 2, RESOURCE_RICHNESS_MAX);
-        let manifest = serde_json::from_value(serde_json::json!({
-            "asset_id": "mine", "display_name": "Mine fixture",
-            "building": {
-                "placement_mode": "explicit", "lot_width_cells": 3, "lot_depth_cells": 3,
-                "economy_profile": "coal_mine_basic",
-                "extractor": {"resource": "coal", "area_mode": "player_polygon"}
-            }
-        }))
-        .unwrap();
-        let mut allocator = BuildingAllocator::new();
-        allocator.registry.register("test", manifest, String::new());
-        let mut mine = indexed_test_building("test:mine".to_owned(), ZoneType::None, 0);
-        let catalog = load_runtime_economy_catalog().unwrap();
-        mine.economy_profile_runtime_id = catalog
-            .profile_for_id("coal_mine_basic")
-            .unwrap()
-            .runtime_id;
+        deposits.set_richness_at(DepositKind::Coal, 2, 2, RESOURCE_RICHNESS_MAX);
+        deposits.set_richness_at(DepositKind::Coal, 3, 2, RESOURCE_RICHNESS_MAX);
         // West of the deposit, within the link distance: an area may not cover its own mine
         // (`ZONE-11`, decision D-extraction-rules).
-        mine.center_x = -25.0;
-        allocator.buildings.push(mine);
-        allocator.push_building_site_client(0, 10.0);
-        let polygon = |right| {
-            vec![
-                Vector2::new(-5.0, -5.0),
-                Vector2::new(right, -5.0),
-                Vector2::new(right, 5.0),
-                Vector2::new(-5.0, 5.0),
-            ]
-        };
+        let mut allocator = extractor_fixture("coal_mine_basic", COAL_RESOURCE_ID, -25.0);
+        let polygon = |right| rectangle(-5.0, right, -5.0, 5.0);
         let roads = RoadbedSystem::new(512.0);
         let mut extraction = ResourceExtractionSystem::new();
         let first = extraction
@@ -857,12 +874,152 @@ mod tests {
         assert!(allocator.extraction_clearance.overlaps_polygon(&probe));
     }
 
+    /// `ECON-51` round PT-2: 60 ha of full peat ground keep six workers and 24,000 kg a day for
+    /// 10,000 game days, thinner ground for proportionally fewer, and the reserve falls by what
+    /// the field took.
+    #[test]
+    fn a_sixty_hectare_peat_field_lasts_ten_thousand_days() {
+        use crate::simulation::economy::households::physical_worker_capacity_for_profile;
+
+        let catalog = load_runtime_economy_catalog().unwrap();
+        let profile = catalog.profile_for_id("peat_field_basic").unwrap();
+        let peat = catalog.resource_runtime_id_for_id("peat").unwrap();
+        let machinery = catalog.resource_runtime_id_for_id("machinery").unwrap();
+        for (richness, reserve, days) in [
+            (RESOURCE_RICHNESS_MAX, 240_000_000.0, 10_000.0),
+            (RESOURCE_RICHNESS_MAX / 10, 24_000_000.0, 1_000.0),
+        ] {
+            let mut deposits = ResourceDepositSystem::with_chunking(121, 81, 10.0, 52);
+            for z in 0..81 {
+                for x in 0..121 {
+                    deposits.set_richness_at(DepositKind::Peat, x, z, richness);
+                }
+            }
+            let mut allocator = extractor_fixture("peat_field_basic", "peat", -515.0);
+            let mut extraction = ResourceExtractionSystem::new();
+            let summary = extraction
+                .commit_site(
+                    0,
+                    rectangle(-495.0, 505.0, -295.0, 305.0),
+                    &deposits,
+                    &mut allocator,
+                    &RoadbedSystem::new(512.0),
+                    |_| Ok(Vec::new()),
+                )
+                .unwrap();
+            assert_eq!(summary.area_m2, 600_000.0);
+            assert!((summary.total_reserve_units / reserve - 1.0).abs() < 1.0e-5);
+            let field = &mut allocator.buildings[0];
+            assert_eq!(physical_worker_capacity_for_profile(field, profile), 6);
+            field.worker_count = 6;
+            field.commercial_activity_floor_scale = 1.0;
+            field.set_inventory_units(machinery, 80.0);
+            let mut taken = 0.0;
+            for _ in 0..24 {
+                extraction.produce_hourly(&mut allocator, &catalog);
+                taken += allocator.buildings[0].inventory_units(peat);
+                allocator.buildings[0].set_inventory_units(peat, 0.0);
+            }
+            assert_eq!(taken, 24_000.0);
+            let machinery_left = allocator.buildings[0].inventory_units(machinery);
+            assert!((machinery_left - 77.0).abs() < 0.001, "{machinery_left}");
+            let site = extraction.site_for_building(0).unwrap();
+            assert_eq!(site.extracted_units, taken);
+            assert_eq!(
+                site.remaining_reserve_units(),
+                summary.total_reserve_units - taken
+            );
+            assert!((summary.total_reserve_units / taken / days - 1.0).abs() < 1.0e-5);
+        }
+    }
+
+    /// `ECON-51` round PT-6: the shipped Kuopio holds 492.6 ha of full peat ground and no coal. A
+    /// 60 ha peat field commits on the swamps of its south-west corner and is refused on dry ground
+    /// 2 km east of them.
+    #[test]
+    fn the_shipped_kuopio_takes_a_peat_field_on_its_swamps() {
+        let world = crate::simulation::world_definition::load_world_definition_from_sqlite(
+            std::path::Path::new(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../godot/bootstrap/worlds/kuopio_18432m_8m.sqlite"
+            )),
+        )
+        .unwrap();
+        let deposits = &world.resource_deposits;
+        assert!(!deposits.has_deposits(DepositKind::Coal));
+        let richness = deposits.clone_richness_dense(DepositKind::Peat);
+        let peat = richness.iter().filter(|&&r| r > 0).count();
+        assert!(
+            richness
+                .iter()
+                .all(|&r| r == 0 || r == RESOURCE_RICHNESS_MAX)
+        );
+        assert_eq!(peat, 76_973, "492.6 ha of 8 m samples");
+
+        let commit = |x: f32, z: f32| {
+            let mut allocator =
+                extractor_fixture_at("peat_field_basic", "peat", x - 20.0, z + 500.0);
+            ResourceExtractionSystem::new().commit_site(
+                0,
+                rectangle(x, x + 600.0, z, z + 1000.0),
+                deposits,
+                &mut allocator,
+                &RoadbedSystem::new(512.0),
+                |_| Ok(Vec::new()),
+            )
+        };
+        let field = commit(-8792.0, 8200.0).unwrap();
+        assert_eq!(field.area_m2, 600_000.0);
+        let peat_ha =
+            field.total_reserve_units / new_site_density_kg_per_m2(DepositKind::Peat) / 10_000.0;
+        assert!((42.0..45.0).contains(&peat_ha), "{peat_ha} ha of peat");
+        assert_eq!(
+            commit(-6928.0, 7976.0).unwrap_err(),
+            "there is no peat deposit under this area"
+        );
+    }
+
+    /// `ECON-51` round PT-2: an area needs a deposit of its own resource somewhere under it.
+    #[test]
+    fn an_area_with_no_deposit_of_its_resource_is_refused() {
+        for (profile, resource, own, other) in [
+            ("coal_mine_basic", "coal", DepositKind::Coal, DepositKind::Peat),
+            ("peat_field_basic", "peat", DepositKind::Peat, DepositKind::Coal),
+        ] {
+            let mut deposits = ResourceDepositSystem::with_chunking(5, 5, 10.0, 52);
+            deposits.set_richness_at(other, 2, 2, RESOURCE_RICHNESS_MAX);
+            deposits.set_richness_at(own, 3, 2, RESOURCE_RICHNESS_MAX);
+            let mut allocator = extractor_fixture(profile, resource, -25.0);
+            let mut extraction = ResourceExtractionSystem::new();
+            let mut commit = |right| {
+                extraction.commit_site(
+                    0,
+                    rectangle(-5.0, right, -5.0, 5.0),
+                    &deposits,
+                    &mut allocator,
+                    &RoadbedSystem::new(512.0),
+                    |_| Ok(Vec::new()),
+                )
+            };
+            let refusal = format!("there is no {resource} deposit under this area");
+            assert_eq!(commit(5.0).unwrap_err(), refusal);
+            let density = new_site_density_kg_per_m2(own);
+            // Half the area is on the deposit; then the standing site may not leave it.
+            assert_eq!(commit(15.0).unwrap().total_reserve_units, 100.0 * density);
+            assert_eq!(commit(5.0).unwrap_err(), refusal);
+            assert_eq!(
+                extraction.site_for_building(0).unwrap().total_reserve_units,
+                100.0 * density
+            );
+        }
+    }
+
     #[test]
     fn coal_reserve_uses_polygon_area_and_richness() {
         // A bare 40 m deposit grid at 10 m: a unit fixture below the world rules.
         let mut deposits = ResourceDepositSystem::with_chunking(5, 5, 10.0, 2);
-        deposits.set_coal_richness_at(2, 2, RESOURCE_RICHNESS_MAX);
-        deposits.set_coal_richness_at(3, 2, RESOURCE_RICHNESS_MAX / 2);
+        deposits.set_richness_at(DepositKind::Coal, 2, 2, RESOURCE_RICHNESS_MAX);
+        deposits.set_richness_at(DepositKind::Coal, 3, 2, RESOURCE_RICHNESS_MAX / 2);
         let polygon = vec![
             Vector2::new(-5.0, -5.0),
             Vector2::new(15.0, -5.0),
@@ -870,7 +1027,7 @@ mod tests {
             Vector2::new(-5.0, 5.0),
         ];
 
-        let reserve = deposits.coal_reserve_units_for_polygon(&polygon, 2.0);
+        let reserve = deposits.reserve_units_for_polygon(DepositKind::Coal, &polygon, 2.0);
 
         assert!((reserve - 300.0).abs() <= 0.001);
     }

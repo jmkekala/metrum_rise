@@ -694,6 +694,85 @@ fn a_walking_return_releases_custody_of_a_car_towed_home() {
     assert!(parking.available_to(car, agents.agent_handle(1)));
 }
 
+// `PARK-47`. Agent 0 drives to work and home again; with `long_way_home` the home bay is swapped
+// meanwhile for one behind a 600 m driveway, so walking home reads quicker than driving. Returns
+// the route queries of the way home, after checking where the car and its custody end.
+fn driven_return(long_way_home: bool) -> u32 {
+    use crate::simulation::parking::stats::DepartureOutcome;
+    use std::sync::atomic::Ordering;
+    let (mut agents, mut parking, allocator, mut network, mut graph) = fixture();
+    agents.planned_target_building[1] = usize::MAX;
+    let clock = test_clock(0, 0);
+    let car = agents.parking_trip[0].vehicle;
+    let mut home_bay = parking.vehicle_place(car).unwrap();
+    let mut queries = 0;
+    for destination in [1, 0] {
+        queries = agents.pathfind_count.load(Ordering::Relaxed);
+        agents.planned_target_building[0] = destination;
+        agents.planned_activity[0] = destination as u8;
+        for _ in 0..8000 {
+            agents.tick_with_parking(
+                &allocator,
+                &mut network,
+                &mut graph,
+                0.1,
+                &clock,
+                &mut parking,
+            );
+            if agents.current_building[0] == destination
+                && agents.transit[0] == TRANSIT_IN_BUILDING
+                && agents.parking_trip[0].phase == ParkingTripPhase::None
+            {
+                break;
+            }
+        }
+        assert_eq!(agents.current_building[0], destination);
+        if destination == 1 {
+            assert_eq!(parking.departures.count(DepartureOutcome::Drove), 1);
+            assert_eq!(parking.borrowed_by(car), Some(agents.agent_handle(0)));
+            if long_way_home {
+                parking.remove_place(home_bay);
+                let e = &allocator.entrances[0];
+                let pos = e.door_pos + Vector2::new(13.0, 0.0);
+                home_bay = parking.add_place(
+                    PlaceSource::Building {
+                        building: allocator.building_handles.handle(0).to_bits(),
+                        anchor: 1,
+                    },
+                    Bay {
+                        identity: [0, 9],
+                        position: [pos.x, 0.0, pos.y],
+                        path: [
+                            [pos.x, e.curb_pos.y],
+                            [pos.x, pos.y - 300.0],
+                            [pos.x + 1.0, pos.y - 300.0],
+                            [pos.x, pos.y],
+                        ],
+                        heading: 0.0,
+                        width: 2.5,
+                        length: 5.0,
+                    },
+                );
+                parking.rebuild_candidates(&[0, 1], &allocator, &network, &graph, None);
+            }
+        }
+    }
+    let outcomes = [DepartureOutcome::Drove, DepartureOutcome::WalkingFaster]
+        .map(|outcome| parking.departures.count(outcome));
+    assert_eq!(outcomes, [2, 0], "drove, walked as walking was quicker");
+    assert_eq!(parking.vehicle_place(car), Some(home_bay));
+    assert!(parking.borrowed_by(car).is_none());
+    assert!(parking.available_to(car, agents.agent_handle(1)));
+    agents.pathfind_count.load(Ordering::Relaxed) - queries
+}
+
+#[test]
+fn the_driver_who_brought_the_car_drives_it_home_when_walking_is_quicker() {
+    let ordinary = driven_return(false);
+    assert!(ordinary > 0);
+    assert_eq!(driven_return(true), ordinary, "route queries of the way home");
+}
+
 #[test]
 fn a_resident_can_walk_farther_than_the_destination_catchment_to_the_actual_car() {
     use crate::simulation::economy::agents::tick::{ResidentMobility, quote_parking_trip};
@@ -771,6 +850,69 @@ fn shared_economy_quotes_match_resident_mode_choice_and_respect_custody() {
     assert!(!ResidentMobility::for_agent(&parking, &agents, 1).eligible);
 }
 
+#[test]
+fn a_job_search_projects_each_parking_end_once_and_drops_a_far_trip_after_two_legs() {
+    use crate::simulation::economy::agents::tick::{
+        SharedNetworkQuotes, TripEstimate, TripQueryScratch, estimate_parking_trip_seconds_within,
+    };
+    // The car stands at work and the free bay is the home's, so all four legs run on lanes.
+    let (agents, mut parking, mut allocator, mut network, graph) = fixture_at(45.0, 75.0, 75.0);
+    open_places_of(0, &mut allocator);
+    parking.rebuild_candidates(&[0, 1], &allocator, &network, &graph, None);
+    let car = agents.parking_trip[0].vehicle;
+    let work = allocator.building_handles.handle(1).to_bits();
+    let away = parking.first_free_candidate(work).unwrap().place;
+    assert!(parking.reserve(car, away));
+    parking.release(car);
+    assert!(parking.occupy(car, away));
+    let count = &agents.pathfind_count;
+    let mut shared = SharedNetworkQuotes::default();
+    shared.sync(&network);
+    let quote = |network: &TransitNetwork,
+                 shared: &SharedNetworkQuotes,
+                 query: &mut TripQueryScratch,
+                 budget_s: f32| {
+        query.prepare_deferred_quotes(network, &graph, shared);
+        let before = query.ends_projected_for_test();
+        let estimate = TripQueryScratch::with_owned(query, || {
+            estimate_parking_trip_seconds_within(
+                0, 1, car, true, &parking, &allocator, network, &graph, count, budget_s,
+                Some(shared),
+            )
+        });
+        let seconds = match estimate {
+            TripEstimate::Seconds(seconds) => Some(seconds),
+            TripEstimate::OverBudget => None,
+        };
+        (seconds, query.ends_projected_for_test() - before)
+    };
+    // Without shared quotes nothing is kept: every leg projects its own ends.
+    let plain = match estimate_parking_trip_seconds_within(
+        0, 1, car, true, &parking, &allocator, &network, &graph, count, f32::INFINITY, None,
+    ) {
+        TripEstimate::Seconds(seconds) => seconds,
+        TripEstimate::OverBudget => panic!("no budget to be over"),
+    };
+    assert!(plain.is_some());
+
+    // Two legs, the walk and the drive, prove a trip over a budget both exceed: four ends.
+    let mut far = TripQueryScratch::default();
+    assert_eq!(quote(&network, &shared, &mut far, 0.5), (None, 4));
+    // The other two legs share the door's departing end and the door's arriving end.
+    let mut query = TripQueryScratch::default();
+    assert_eq!(quote(&network, &shared, &mut query, f32::INFINITY), (Some(plain), 6));
+    // The next search projects nothing, and every budget splits at the exact seconds.
+    let seconds = plain.unwrap();
+    for budget in 0..=seconds + 2 {
+        let expected = (budget >= seconds).then_some(plain);
+        assert_eq!(quote(&network, &shared, &mut query, f32::from(budget)), (expected, 0));
+    }
+    // A new network metric may move any end: all are projected again.
+    network.cch_graph.customize(&graph);
+    shared.sync(&network);
+    assert_eq!(quote(&network, &shared, &mut query, f32::INFINITY), (Some(plain), 6));
+}
+
 // The quotes `ECON-37` compares, as bits: the car quote to work and the trip times both ways.
 type HomeQuotes = (Option<([u64; 4], [u64; 9])>, Option<u16>, Option<u16>, bool);
 
@@ -790,12 +932,25 @@ fn home_quotes(
     )
 }
 
+// Makes `building` a parking lot, whose places every door in reach lists (`PARK-56`).
+fn open_places_of(building: usize, allocator: &mut BuildingAllocator) {
+    let asset = &allocator.buildings[building].asset_id;
+    let mut manifest = allocator.registry.get(asset).unwrap().manifest.clone();
+    manifest.building.as_mut().unwrap().service_class = Some("parking".into());
+    allocator.registry.register("parking", manifest, String::new());
+}
+
 // `ECON-37` oracle: the car taken as parked at home quotes exactly what the real car quotes once
 // it stands free in that bay. The car is parked at work (bay W) first; `road_home` then sends it
-// home with the home bay H reserved. `shared`: H lies in the store's catchment.
+// home with the home bay H reserved. `shared`: H, open to all, lies in the store's catchment.
 fn assert_home_oracle(home_x: f32, work_x: f32, road_home: bool, shared: bool) {
     use crate::simulation::economy::agents::tick::ResidentMobility;
-    let (mut agents, mut parking, allocator, network, graph) = fixture_at(home_x, work_x, work_x);
+    let (mut agents, mut parking, mut allocator, network, graph) =
+        fixture_at(home_x, work_x, work_x);
+    if shared {
+        open_places_of(0, &mut allocator);
+        parking.rebuild_candidates(&[0, 1], &allocator, &network, &graph, None);
+    }
     let car = agents.parking_trip[0].vehicle;
     let driver = agents.agent_handle(1);
     let home_bay = parking.vehicle_place(car).unwrap();
@@ -844,7 +999,7 @@ fn assert_home_oracle(home_x: f32, work_x: f32, road_home: bool, shared: bool) {
 
 #[test]
 fn a_car_assumed_at_home_quotes_as_the_car_parked_there_when_home_and_store_share_bays() {
-    // Thirty metres apart, each bay lies in both doors' catchments.
+    // Thirty metres apart, and the home's bay open to all: it lies in both doors' catchments.
     assert_home_oracle(45.0, 75.0, false, true);
 }
 

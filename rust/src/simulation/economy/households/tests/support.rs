@@ -63,6 +63,8 @@ pub(super) fn make_building(
         cell_y: 0,
         occupancy: 0,
         worker_count: 0,
+        schooled_workers: [0; 2],
+        enrolled: 0,
         service_funding_override: -1.0,
         asset_id: asset_id.to_owned(),
         level: 1,
@@ -124,6 +126,7 @@ pub(super) fn make_foot_only_edge(start_node: u32, end_node: u32) -> Edge {
         deleted: false,
         no_building_spawn: false,
         no_street_lights: false,
+        gravel: false,
         vehicle_frontage_access:
             crate::simulation::network::types::VehicleFrontageAccess::BothSides,
         median: None,
@@ -162,6 +165,7 @@ pub(super) fn make_road_edge(start_node: u32, end_node: u32, start_x: f32, end_x
         deleted: false,
         no_building_spawn: false,
         no_street_lights: false,
+        gravel: false,
         vehicle_frontage_access:
             crate::simulation::network::types::VehicleFrontageAccess::BothSides,
         median: None,
@@ -219,6 +223,11 @@ fn test_building_data(zone: Option<ZoneClass>) -> BuildingData {
         field: None,
         yard_hedge: None,
         yard_planting: Vec::new(),
+        private_business: false,
+        yard_set: None,
+        grave_beds: Vec::new(),
+        pile_bed: None,
+        pull_over: None,
         corner_side: None,
     }
 }
@@ -312,7 +321,7 @@ pub(super) fn register_test_utility_asset(
     let mut building = test_building_data(None);
     building.economy_profile = Some(profile_id.to_owned());
     building.service_class = match profile_id {
-        "power_plant_basic" => Some("power".to_owned()),
+        "power_plant_basic" | "peat_power_plant_basic" => Some("power".to_owned()),
         "water_plant_basic" => Some("water".to_owned()),
         "wastewater_treatment_basic" => Some("waste".to_owned()),
         _ => None,
@@ -411,6 +420,7 @@ pub(super) fn make_household(
         child_count: 0,
         adult_count: member_count,
         employed_adults: 0,
+        unemployed_schooled: [0; 2],
         gross_daily_wages: 0.0,
         shopping_has_car: false,
         elder_count: 0,

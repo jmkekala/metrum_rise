@@ -15,7 +15,7 @@
 //! only pass-through nodes have crossings there.
 
 use super::super::graph::RegionGraph;
-use super::super::roadbed::{ArmKey, EdgeEnd, FootpathJoin, NodeWalkways, RoadVec3};
+use super::super::roadbed::{ArmKey, EdgeEnd, FootpathJoin, Level, NodeWalkways, RoadVec3};
 use super::super::types::{TransitFlags, TransitType};
 use super::geometry::{build_cum_dist, road_half_width};
 use super::{CrosswalkMarking, Lane, LaneCrosswalk, LaneSuccessors, LaneType, starts_left};
@@ -554,6 +554,7 @@ fn append_pedestrian_connection(
         node_id,
         solid_zone_m: 0.0,
         ring_entry: None,
+        walk_level: Level::Ground,
     });
     if let Some(crosswalk) = crosswalk {
         crosswalks.insert(connection_id, crosswalk);
@@ -694,6 +695,7 @@ fn append_stationary_pedestrian_connection(
         node_id,
         solid_zone_m: 0.0,
         ring_entry: None,
+        walk_level: Level::Ground,
     });
     node_lanes.entry(node_id).or_default().push(connection_id);
     lanes[mouth.in_id].next_lanes.push(connection_id);

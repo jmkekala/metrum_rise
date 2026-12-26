@@ -16,6 +16,10 @@
 //! | | `start_new_game` | `input_manager.gd` |
 //! | | `get_perf_stats` | `debug_panel.gd` |
 //! | | `get_economy_overview` | `economy_overview.gd` |
+//! | | `get_population_overview` | `economy_overview.gd` |
+//! | | `get_education_overview` | `economy_overview.gd` |
+//! | | `get_burial_warnings` | `burial_notice.gd` |
+//! | | `get_schooling_warnings` | `schooling_notice.gd` |
 //! | | `set_economy_service_funding` | `economy_overview.gd` |
 //! | | `get_growth_overview` | `main_ui.gd` |
 //! | | `apply_money_and_max_demand_cheat` | `input_manager.gd` |
@@ -30,16 +34,16 @@
 //! | | `get_world_lake_fill_preview` | `world_editor.gd` |
 //! | | `commit_world_lake_fill_preview` | `world_editor.gd` |
 //! | | `cancel_world_lake_fill_preview` | `world_editor.gd` |
-//! | | `paint_world_coal_deposit` | `world_editor.gd` |
-//! | | `erase_world_coal_deposit` | `world_editor.gd` |
-//! | | `get_world_coal_deposit_overlay_data` | `terrain.gd` |
-//! | | `get_coal_pit_overlay_data` | `terrain.gd` |
-//! | | `get_coal_pit_overlay_size` | `terrain.gd` |
-//! | | `get_coal_pit_overlay_world_bounds` | `terrain.gd` |
+//! | | `paint_world_deposit` | `world_editor.gd` |
+//! | | `erase_world_deposit` | `world_editor.gd` |
+//! | | `get_world_deposit_overlay_data` | `terrain.gd` |
+//! | | `get_coal_pit_overlay_data` | `terrain_work_area_mask.gd` |
+//! | | `get_coal_pit_overlay_size` | `terrain_work_area_mask.gd` |
+//! | | `get_coal_pit_overlay_world_bounds` | `terrain_work_area_mask.gd` |
 //! | | `get_coal_pit_overlay_revision` | `terrain.gd` |
-//! | | `get_agriculture_field_overlay_data` | `terrain.gd` |
-//! | | `get_agriculture_field_overlay_size` | `terrain.gd` |
-//! | | `get_agriculture_field_overlay_world_bounds` | `terrain.gd` |
+//! | | `get_agriculture_field_overlay_data` | `terrain_work_area_mask.gd` |
+//! | | `get_agriculture_field_overlay_size` | `terrain_work_area_mask.gd` |
+//! | | `get_agriculture_field_overlay_world_bounds` | `terrain_work_area_mask.gd` |
 //! | | `get_agriculture_field_overlay_revision` | `terrain.gd` |
 //! | | `get_biome_at` | debug probes |
 //! | | `get_biome_debug_map` | `terrain.gd` (debug view `biome`) |
@@ -49,6 +53,14 @@
 //! | | `get_biome_edit_generation`, `get_biome_patch_generation` | `terrain.gd`, `terrain_biome_debug.gd` (live painting) |
 //! | | `paint_biome`, `end_biome_stroke`, `get_biome_brush_max_radius` | `biome_brush_tool.gd` |
 //! | | `get_biome_debug_colors` | `biome_brush_tool.gd` |
+//! | | `get_peat_field_overlay_data` | `terrain_work_area_mask.gd` |
+//! | | `get_peat_field_overlay_size` | `terrain_work_area_mask.gd` |
+//! | | `get_peat_field_overlay_world_bounds` | `terrain_work_area_mask.gd` |
+//! | | `get_peat_field_overlay_strip_table` | `terrain.gd` |
+//! | | `get_felled_ground_data` | `terrain_work_area_mask.gd` |
+//! | | `get_felled_ground_size` | `terrain_work_area_mask.gd` |
+//! | | `get_felled_ground_world_bounds` | `terrain_work_area_mask.gd` |
+//! | | `get_felled_ground_revision` | `terrain.gd` |
 //! | **Environment** | `get_pollution_image_data` | `overlay_manager.gd` |
 //! | | `get_noise_image_data` | `overlay_manager.gd` |
 //! | | `get_desirability_image_data` | `overlay_manager.gd` |
@@ -172,6 +184,7 @@ mod variant_export;
 pub(crate) mod vegetation_api;
 mod water_api;
 mod world_api;
+mod forest_roads_api;
 mod zoning_api;
 
 use async_terrain::{
@@ -210,6 +223,8 @@ pub struct SimulationNode {
     /// One bounded completion receiver; replacing it abandons feedback, never the queued edit.
     pub(crate) road_commit_result:
         Option<std::sync::mpsc::Receiver<crate::nodes::sim::core::RoadCommitAck>>,
+    /// The industry tool's roads offered with a forest area (`ECON-82`).
+    pub(crate) forest_roads: forest_roads_api::ForestRoadsBridge,
     /// The answer to the last undo or redo queued, and whether it was a redo (round X1): read
     /// once by `take_undo_answer`, replaced by the next one.
     pub(crate) undo_answer: Option<(
@@ -592,6 +607,7 @@ impl INode3D for SimulationNode {
             cmd_rx: Some(cmd_rx),
             road_commit_request_id: 0,
             road_commit_result: None,
+            forest_roads: Default::default(),
             undo_answer: None,
             road_tool,
             road_tool_session: Default::default(),

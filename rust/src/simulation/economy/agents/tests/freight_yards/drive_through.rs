@@ -23,7 +23,7 @@ fn publish_drive_through(yard: &mut Yard, building: usize) -> DockWay {
 // [`publish_drive_through`] with the stop `depth` metres into the yard from the gate (more than
 // 14): its way in holds `floor((depth - 4) / 9)` trucks waiting behind the bay (`PARK-36`), one
 // for 20 m.
-fn publish_drive_through_deep(yard: &mut Yard, building: usize, depth: f32) -> DockWay {
+pub(super) fn publish_drive_through_deep(yard: &mut Yard, building: usize, depth: f32) -> DockWay {
     let handle = yard.allocator.building_handles.handle(building).to_bits();
     let entrance = yard.allocator.entrances[building].clone();
     let k = entrance.curb_pos.y;
@@ -70,6 +70,7 @@ fn publish_drive_through_deep(yard: &mut Yard, building: usize, depth: f32) -> D
         arrive: access(g),
         leave: access(e),
         elsewhere: Vec::new(),
+        combination: false,
     };
     yard.allocator.freight_gates.insert(handle, gate);
     way
@@ -496,10 +497,10 @@ fn a_removed_drive_through_truck_frees_its_dock_in_every_phase() {
         assert_eq!(yard.phase(carrier), phase);
         assert!(yard.holds(carrier, dock));
         let handle = yard.allocator.building_handles.handle(building).to_bits();
-        assert_eq!(yard.agents.first_free_dock(handle, &yard.parking), None);
+        assert_eq!(yard.agents.first_free_dock(handle, VEHICLE_FREIGHT_DELIVERY, &yard.parking), None);
         yard.agents.remove_freight_carrier(carrier, 0);
         assert_eq!(
-            yard.agents.first_free_dock(handle, &yard.parking),
+            yard.agents.first_free_dock(handle, VEHICLE_FREIGHT_DELIVERY, &yard.parking),
             Some(dock),
             "{phase:?}"
         );

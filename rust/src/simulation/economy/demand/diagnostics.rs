@@ -2,7 +2,7 @@
 
 //! Demand diagnostics snapshots and debug logging.
 
-use super::snapshot::DailyDemandSnapshot;
+use super::snapshot::{DailyDemandSnapshot, HomeLevelCounts};
 use super::spawn_need::residential_vacancy_reserve;
 use super::system::DemandSystem;
 use super::types::DemandUse;
@@ -90,6 +90,14 @@ pub(crate) struct BuildingActionDiagnostics {
     pub(crate) queued: u32,
     /// Missing household places before this pass selects actual residential capacities.
     pub(crate) housing_needed_slots: u32,
+    /// What the city lacks of this use, for its growth bar only (`UI-21`): first-level homes,
+    /// shops, or jobs for the adults without one. What is being built is taken off.
+    pub(crate) lack: f32,
+    /// What the city has of it, which scales the bar: ready homes, open shops or funded jobs.
+    pub(crate) stock: u32,
+    /// Families waiting for a better home, and the homes free or in building for them
+    /// (`ECON-52`); zero for businesses.
+    pub(crate) home_levels: HomeLevelCounts,
     pub(crate) spawn_planned: usize,
     pub(crate) spawn_selected: usize,
     pub(crate) spawn_rejected_absorption: usize,
@@ -137,6 +145,12 @@ impl DemandSystem {
     /// Returns the current admission opportunities without evaluating a hypothetical family.
     pub(crate) fn last_admission_debug_summary(&self) -> &HouseholdAdmissionDiagnostics {
         &self.last_admission_diagnostics
+    }
+
+    /// Sets the people without work the latest admission pass found.
+    #[cfg(test)]
+    pub(crate) fn set_unemployed_for_test(&mut self, members: u32) {
+        (self.last_admission_diagnostics).existing_unemployed_member_count = members;
     }
 
     /// Housing balance of the latest pass (`DEM-02-C`): net open jobs arrivals must staff,
@@ -193,11 +207,26 @@ impl DemandSystem {
                 DemandUse::Commercial => "Commercial",
                 DemandUse::Industrial => "Industrial",
             };
+            // Only the residential line carries the families waiting for a better home (`ECON-52`).
+            let home_levels = |f: &mut std::fmt::Formatter<'_>| {
+                let HomeLevelCounts {
+                    waiting,
+                    free,
+                    building,
+                } = diagnostics.home_levels;
+                match use_kind {
+                    DemandUse::Residential => write!(
+                        f,
+                        " homes_l2l3 waiting={waiting:?} free={free:?} building={building:?}"
+                    ),
+                    _ => Ok(()),
+                }
+            };
             debug_log!(
                 "economy",
                 "building action diagnostics: day={} minute={} use={} \
                  spawn_candidates={} \
-                 housing_needed_slots={} spawn_plan={} \
+                 housing_needed_slots={} lack={:.2} stock={} spawn_plan={} \
                  spawn_selected={} spawn_reject_absorption={} spawn_reject_viability={} \
                  spawn_reject_workforce={} spawn_not_needed={} \
                  upgrade_candidates={} upgrade_budget={:.3} \
@@ -205,12 +234,14 @@ impl DemandSystem {
                  downgrade_candidates={} downgrade_budget={:.3} \
                  downgrade_credit={:.3}->{:.3} downgrade_plan={} downgrade_selected={} \
                  despawn_candidates={} despawn_budget={:.3} \
-                 despawn_credit={:.3}->{:.3} despawn_plan={} despawn_selected={}",
+                 despawn_credit={:.3}->{:.3} despawn_plan={} despawn_selected={}{}",
                 day_index,
                 minute_of_day,
                 use_label,
                 diagnostics.spawn_candidates,
                 diagnostics.housing_needed_slots,
+                diagnostics.lack,
+                diagnostics.stock,
                 diagnostics.spawn_planned,
                 diagnostics.spawn_selected,
                 diagnostics.spawn_rejected_absorption,
@@ -235,6 +266,7 @@ impl DemandSystem {
                 diagnostics.despawn_credit_after,
                 diagnostics.despawn_planned,
                 diagnostics.despawn_selected,
+                std::fmt::from_fn(home_levels),
             );
         }
     }

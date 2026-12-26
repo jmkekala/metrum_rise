@@ -392,7 +392,7 @@ fn economy_queries_ignore_an_adopted_congestion_metric() {
         let mut source = CchBucketSource::default();
         for start in (0..nodes).step_by(7) {
             buckets.query_source(cch, start, usize::MAX, &mut source);
-            quotes.extend((0..targets.len()).map(|t| buckets.cost(t, &source).map(f32::to_bits)));
+            quotes.extend((0..targets.len()).map(|t| buckets.cost(t, cch, &source).map(f32::to_bits)));
         }
         quotes
     };
@@ -406,4 +406,88 @@ fn economy_queries_ignore_an_adopted_congestion_metric() {
     );
     assert_eq!(quotes(&cch), before);
     assert_eq!((cch.build_generation, cch.metric_revision), revisions);
+}
+
+// Kept target buckets (`PERF-47`): targets that join later, searched ahead or by the first of
+// several workers to ask, answer with a point query's bits and are searched once each.
+#[test]
+fn kept_targets_are_searched_once_and_answer_as_point_queries() {
+    let graph = varied_grid(8, true);
+    let nodes = graph.node_count() as u32;
+    let cch = CchGraph::build(&graph);
+    let mask = TransitFlags::CAR;
+    let mut buckets = CchBuckets::new(&cch, mask);
+    let mut searched = 0;
+    // Three boards, each of two thirds of the nodes; the first is asked for before any search.
+    for (board, limit) in [(1_u64, 0), (2, 5), (3, usize::MAX)] {
+        let targets: Vec<u32> = (0..nodes).filter(|n| u64::from(n % 3) != board % 3).collect();
+        for &node in &targets {
+            buckets.insert(&cch, node, usize::MAX, board);
+        }
+        let ahead = buckets.search_next(&cch, limit);
+        assert!(ahead <= limit);
+        let asked: usize = (0..nodes)
+            .into_par_iter()
+            .map(|start| {
+                let mut source = CchBucketSource::default();
+                let mut scratch = CchQueryScratch::default();
+                let mut searches = 0;
+                buckets.query_source(&cch, start, usize::MAX, &mut source);
+                for &end in &targets {
+                    let index = buckets.target_index(&cch, end, usize::MAX).unwrap();
+                    searches += usize::from(buckets.search_target(&cch, index));
+                    let point = cch.find_cost(
+                        start,
+                        end,
+                        usize::MAX,
+                        usize::MAX,
+                        &graph,
+                        mask,
+                        &mut scratch,
+                    );
+                    assert_eq!(
+                        buckets.cost(index, &cch, &source).map(f32::to_bits),
+                        point.map(f32::to_bits),
+                        "board {board}: {start} -> {end}"
+                    );
+                }
+                searches
+            })
+            .sum();
+        searched += ahead + asked;
+        assert_eq!(searched, buckets.len(), "one search per target, whoever ran it");
+    }
+    assert_eq!(buckets.search_next(&cch, usize::MAX), 0);
+    assert_eq!(buckets.unsearched(), 0);
+}
+
+// A set lets go of targets no longer used once they outnumber the others, so it holds at most
+// twice the targets in use.
+#[test]
+fn targets_no_longer_used_are_dropped_once_they_outnumber_the_rest() {
+    let graph = varied_grid(40, false);
+    let nodes = graph.node_count() as u32;
+    assert!(nodes >= 1_500);
+    let cch = CchGraph::build(&graph);
+    let mut buckets = CchBuckets::new(&cch, TransitFlags::CAR);
+    for node in 0..nodes {
+        buckets.insert(&cch, node, usize::MAX, 1);
+    }
+    buckets.search_next(&cch, usize::MAX);
+    let id = buckets.id;
+    let kept = nodes / 2 + 1;
+    for node in 0..kept {
+        buckets.insert(&cch, node, usize::MAX, 2);
+    }
+    buckets.retain_since(2);
+    assert_eq!((buckets.len(), buckets.id), (nodes as usize, id));
+    for node in 0..10 {
+        buckets.insert(&cch, node, usize::MAX, 3);
+    }
+    buckets.retain_since(3);
+    assert_eq!(buckets.len(), 10);
+    assert_ne!(buckets.id, id, "a new numbering");
+    assert_eq!(buckets.search_next(&cch, usize::MAX), 0, "their searches stay");
+    assert!(buckets.target_index(&cch, 10, usize::MAX).is_none());
+    assert_eq!(buckets.target_index(&cch, 9, usize::MAX), Some(9));
 }

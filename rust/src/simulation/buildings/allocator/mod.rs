@@ -12,6 +12,7 @@ mod entrance;
 mod geometry;
 mod index;
 mod lifecycle;
+mod log_piles;
 mod parcel_land;
 mod placement;
 mod production_changes;
@@ -84,7 +85,8 @@ use crate::simulation::agriculture::FieldClearanceIndex;
 use crate::simulation::core::handles::{Handle, HandleTable};
 use crate::simulation::core::scheduler::{SLOTS_PER_HOUR, SLOTS_PER_MINUTE};
 use crate::simulation::economy::definitions::{
-    EconomyProfileRuntime, ResourceRuntimeId, RuntimeEconomyCatalog, load_runtime_economy_catalog,
+    EconomyProfileRuntime, ResourceRuntimeId, RuntimeEconomyCatalog, SchoolingShares,
+    load_runtime_economy_catalog, load_runtime_economy_tuning,
 };
 use crate::simulation::economy::households::physical_worker_capacity_for_profile;
 use crate::simulation::network::graph::RegionGraph;
@@ -152,10 +154,19 @@ pub(crate) enum ExplicitServicePlacementRejection {
     NotIndustryBuilding,
     /// The selected utility asset references an unsupported or missing runtime profile.
     UtilityProfileUnavailable,
+    /// The selected asset breaks the cemetery's rule (`ECON-74`).
+    Cemetery(crate::assets::asset::CemeteryFault),
+    /// The selected asset breaks the school's rule (`ECON-78`).
+    School(crate::simulation::economy::schools::SchoolFault),
+    /// The selected asset breaks the log landing's rule (`ECON-82`), in words.
+    LogLanding(&'static str),
     /// The selected extractor asset references an unsupported or mismatched runtime profile.
     ExtractorProfileUnavailable,
     /// The selected field asset references an unsupported or mismatched runtime profile.
     FieldProfileUnavailable,
+    /// The selected private processor's runtime profile is missing, is no processor, or lacks
+    /// workers, inputs, outputs or a timing profile that a site without a zone needs (`ECON-66`).
+    ProcessorProfileUnavailable,
     /// No road frontage near the requested point can accept the building footprint.
     RoadFrontageUnavailable,
     /// The nearest road frontage is a side without a sidewalk (`ROAD-109`).
@@ -183,6 +194,8 @@ pub(crate) enum ExplicitServicePlacementRejection {
     FieldOverlap,
     /// The selected lot overlaps a mine's extraction area (`ZONE-11`).
     ExtractionAreaOverlap,
+    /// The selected lot overlaps a log landing's forest area (`ECON-82`).
+    ForestAreaOverlap,
     /// A Driveway's kerb cut would reach into a junction on the street it serves: a corner
     /// asset's (`ZONE-15`) or a freight one (`ZONE-23`).
     DrivewayAtJunction,
@@ -283,6 +296,13 @@ pub struct Building {
     pub occupancy: u32,
     /// Total workers currently assigned to this building.
     pub worker_count: u32,
+    /// Its workers in secondary and in higher-level jobs (`ECON-35`); the rest of
+    /// [`Self::worker_count`] hold jobs that ask for no schooling. Counted from the agents' job
+    /// levels after a load, not saved.
+    pub schooled_workers: [u32; 2],
+    /// Children enrolled at this school (`ECON-78`), 0 for any other building. Counted from the
+    /// agents' schools after a load, not saved.
+    pub enrolled: u32,
     /// Per-building service funding override in `0.0..=1.0`; negative means inherit city policy.
     pub service_funding_override: f32,
     /// Qualified asset ID identifying the model for this building.
@@ -496,6 +516,9 @@ pub(crate) struct FreightGate {
     /// The entrance a carrier leaving a dock starts from: the exit gate its docks' way out ends
     /// at (`PARK-21`), or the arrival gate for docks a truck backs out of.
     pub leave: BuildingEntrance,
+    /// Whether a dock of the building takes a truck and trailer (`PARK-49`): one arrives by this
+    /// gate only then, and every vehicle's place in the line before it is spaced for one.
+    pub combination: bool,
     /// The building's retired dock rows whose truck leaves by another gate than `leave`, as the
     /// handle bits of each (`PARK-21`): an edit moved the exit under a truck that holds one. A
     /// truck turned back in one plans its way out from the dock itself. Empty, unallocated,
@@ -523,11 +546,13 @@ impl BuildingAllocator {
     }
 
     /// [`Self::freight_gate_entrance`] of building `index`, with its stable handle bits: the
-    /// destination of a freight plan, whose carrier then uses the yard (`PARK-20`). O(1) plus
+    /// destination of a freight plan, whose carrier of `vehicle_type` then uses the yard
+    /// (`PARK-20`); `None` when no dock there takes it ([`Self::freight_gate_serves`]). O(1) plus
     /// the refresh.
     pub(crate) fn freight_gate_arrival(
         &self,
         index: usize,
+        vehicle_type: u8,
         graph: &RegionGraph,
         lanes: &crate::simulation::network::lanes::LaneSystem,
     ) -> Option<(u64, BuildingEntrance)> {
@@ -535,8 +560,27 @@ impl BuildingAllocator {
             return None;
         }
         let handle = self.building_handles.handle(index).to_bits();
+        if !self.freight_gate_serves(handle, vehicle_type) {
+            return None;
+        }
         self.freight_gate_entrance(handle, graph, lanes)
             .map(|entrance| (handle, entrance))
+    }
+
+    /// Whether the building whose stable handle bits are `handle` has a published dock a truck and
+    /// trailer may use (`PARK-49`). O(1).
+    pub(crate) fn freight_gate_takes_combination(&self, handle: u64) -> bool {
+        self.freight_gates.get(&handle).is_some_and(|gate| gate.combination)
+    }
+
+    /// Whether a carrier of `vehicle_type` uses the yard of the building whose stable handle bits
+    /// are `handle`: it has a published dock, for a truck and trailer one of its class
+    /// (`PARK-49`). O(1).
+    pub(crate) fn freight_gate_serves(&self, handle: u64, vehicle_type: u8) -> bool {
+        self.freight_gates.get(&handle).is_some_and(|gate| {
+            !crate::simulation::economy::agents::is_combination(vehicle_type)
+                || gate.combination
+        })
     }
 
     /// The departure entrance of building `index`'s freight gate (`PARK-20`): the origin of a
@@ -668,6 +712,11 @@ pub struct BuildingAllocator {
     /// (`ZONE-09`, `extraction_area_overlap`). Unlike fields they block no cell or placement.
     /// Writers go through [`Self::extraction_clearance_mut`].
     pub(crate) extraction_clearance: std::sync::Arc<FieldClearanceIndex>,
+    /// Derived forest areas of the log landings (`ECON-82`), kept by AgricultureSystem as its
+    /// fields are. Buildings, zoning and other areas read it as they read the fields; the road
+    /// checks and the plants do not: roads may cross it and its trees stand. Writers go through
+    /// [`Self::drawn_field_mut`].
+    pub(crate) forest_clearance: std::sync::Arc<FieldClearanceIndex>,
     /// Ordered swap removals awaiting production-site owner remapping in SimCore.
     pub(crate) pending_production_site_removals: Vec<(usize, usize)>,
     /// Slot in progress on the simulation clock, set by SimCore; construction deadlines count
@@ -690,6 +739,9 @@ pub struct BuildingAllocator {
     pub(crate) last_city_input_day: CityInputDay,
     /// Yard hedges to lay and remove, in the order the buildings were placed and removed.
     pub(crate) pending_yards: Vec<yard::YardEvent>,
+    /// Log landings whose pile may look different since the last snapshot (`ECON-82`,
+    /// `log_piles.rs`). Derived, never saved.
+    pub(crate) changed_piles: Vec<Handle<Building>>,
     /// Maximum half-diagonal of placed lots in zoning cells, rebuilt with [`Self::building_chunks`].
     pub(crate) max_lot_radius_cells: f32,
     /// Indexed buildings whose lot radius equals [`Self::max_lot_radius_cells`] (`SIM-02-K`).
@@ -719,6 +771,10 @@ pub struct BuildingAllocator {
     production_changes: crate::simulation::core::change_log::IndexChangeLog,
     /// Appearance-only revision; does not invalidate routing or entrance references.
     pub(crate) building_visual_revision: u64,
+    /// The ground's height, metres, under each yard prop part (`MeshPart::yard`, `PARCEL-92`) of a
+    /// building, in its parts' order, by handle bits: read with the lot's paving edges
+    /// (`lot_edges.rs`), for drawing only, never saved.
+    pub(crate) yard_part_ground: HashMap<u64, Box<[f32]>>,
     /// Revision bumped whenever derived building entrance/access data changes.
     pub(crate) entrance_ref_revision: u64,
     /// Derived building entrance/access cache keyed by building index.
@@ -761,6 +817,8 @@ pub struct BuildingAllocator {
     pub(crate) yard_land_marks: Vec<[f64; 4]>,
     // Geometry-only feasibility, independent of demand and dropped on allocator snapshots.
     site_feasibility: placement::SiteFeasibilityCache,
+    // Growth's block scans kept between hours (`PERF-46`): derived, never saved.
+    kept_scans: placement::KeptBlockScans,
     // Admission's border arrival sweeps, kept per routing revision; derived, never saved.
     border_arrival: lifecycle::BorderArrivalCosts,
     // The zone-index rebuild's reused storage.
@@ -1099,7 +1157,20 @@ impl BuildingAllocator {
         )
     }
 
-    // A swap removal's field and extraction-area update: drops the removed building's polygon
+    /// The index the areas AgricultureSystem owns are written to, copied first while shared, as
+    /// [`Self::field_clearance_mut`]: the forest areas' for a `forest`, else the fields'.
+    pub(crate) fn drawn_field_mut(&mut self, forest: bool) -> parcel_land::AreaWrites<'_> {
+        if !forest {
+            return self.field_clearance_mut();
+        }
+        parcel_land::AreaWrites::new(
+            std::sync::Arc::make_mut(&mut self.forest_clearance),
+            &self.building_handles,
+            &mut self.land_noted,
+        )
+    }
+
+    // A swap removal's field, forest and extraction-area update: drops the removed building's polygon
     // and rebinds the moved last building's, copying a shared index only when either holds one.
     fn remap_field_clearance(&mut self, removed: usize, last: usize) {
         if self.field_clearance.has_field(removed) || self.field_clearance.has_field(last) {
@@ -1110,6 +1181,9 @@ impl BuildingAllocator {
         {
             self.extraction_clearance_mut()
                 .remove_and_remap(removed, last);
+        }
+        if self.forest_clearance.has_field(removed) || self.forest_clearance.has_field(last) {
+            self.drawn_field_mut(true).remove_and_remap(removed, last);
         }
     }
 
@@ -1152,6 +1226,7 @@ impl BuildingAllocator {
             max_building_support_count: 0,
             field_clearance: Default::default(),
             extraction_clearance: Default::default(),
+            forest_clearance: Default::default(),
             pending_production_site_removals: Vec::new(),
             now_slot: 0,
             next_applicant_seed: 0,
@@ -1161,6 +1236,7 @@ impl BuildingAllocator {
             city_input_day: CityInputDay::default(),
             last_city_input_day: CityInputDay::default(),
             pending_yards: Vec::new(),
+            changed_piles: Vec::new(),
             max_lot_radius_cells: 0.0,
             max_lot_radius_count: 0,
             explicit_cell_sites: Vec::new(),
@@ -1175,6 +1251,7 @@ impl BuildingAllocator {
             production_revision: 0,
             production_changes: Default::default(),
             building_visual_revision: 0,
+            yard_part_ground: HashMap::new(),
             entrance_ref_revision: 0,
             entrances: Vec::new(),
             walk_ways: Default::default(),
@@ -1190,6 +1267,7 @@ impl BuildingAllocator {
             yards_all_pending: false,
             yard_land_marks: Vec::new(),
             site_feasibility: Default::default(),
+            kept_scans: Default::default(),
             border_arrival: Default::default(),
             index_scratch: Default::default(),
             kept_index: Default::default(),
@@ -1217,6 +1295,7 @@ impl BuildingAllocator {
         treasury_balance: &mut f64,
         network: &mut crate::simulation::network::TransitNetwork,
         graph: &mut RegionGraph,
+        day: u32,
     ) {
         // 1. Stale building cleanup.
         self.cleanup_stale_buildings(
@@ -1228,6 +1307,7 @@ impl BuildingAllocator {
             treasury_balance,
             graph,
             &network.lane_system,
+            day,
         );
 
         self.repair_derived_caches(zone_cell_m, network, graph);
@@ -1303,6 +1383,10 @@ impl BuildingAllocator {
         self.admit_households_from_demand(
             households_to_admit_today as usize,
             next_household_id,
+            load_runtime_economy_tuning()
+                .unwrap_or_else(|err| panic!("could not load built-in economy tuning: {err}"))
+                .education
+                .arrivals,
             transit_network,
             graph,
             claim_income,
@@ -1324,10 +1408,12 @@ impl BuildingAllocator {
     /// does, claiming each accepted family's home, without launching carriers: each decision
     /// joins `admitted` as `(home, size, composition, border)` for the admission queue, which
     /// creates the carriers over the hour (`SIM-02-J`). Returns how many were admitted.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn decide_demand_household_admission(
         &mut self,
         households_to_admit_today: u32,
         next_household_id: usize,
+        arrivals: SchoolingShares,
         transit_network: &crate::simulation::network::TransitNetwork,
         graph: &RegionGraph,
         claim_income: impl FnMut(
@@ -1345,6 +1431,7 @@ impl BuildingAllocator {
         self.admit_households_from_demand(
             households_to_admit_today as usize,
             next_household_id,
+            arrivals,
             transit_network,
             graph,
             claim_income,
@@ -1425,6 +1512,7 @@ impl BuildingAllocator {
         let had_entrances = !self.entrances.is_empty();
         let had_sites = !self.building_sites.is_empty();
         self.site_feasibility = placement::SiteFeasibilityCache::default();
+        self.kept_scans.clear();
         self.buildings.clear();
         self.building_handles.clear();
         self.parcel_buildings.clear();
@@ -1434,10 +1522,12 @@ impl BuildingAllocator {
         self.land_reset = true;
         self.field_clearance_mut().clear();
         self.extraction_clearance_mut().clear();
+        self.drawn_field_mut(true).clear();
         self.pending_production_site_removals.clear();
         self.pending_construction.clear();
         self.removal_requests.clear();
         self.pending_yards.clear();
+        self.changed_piles.clear();
         self.building_sites.clear();
         self.freight_gates.clear();
         self.site_cells.clear();
@@ -1551,6 +1641,13 @@ impl BuildingAllocator {
         self.registry.household_capacity(&b.asset_id)
     }
 
+    /// Whether a family of `building_idx` that passes a higher level's test leaves for a better
+    /// home (`ECON-52`): its building has more than one home. A one-home building rises in place
+    /// with its family instead. O(1).
+    pub(crate) fn families_move_up_from(&self, building_idx: usize) -> bool {
+        self.household_capacity(building_idx) > 1
+    }
+
     /// Rolls building `building_idx`'s daily accumulators at its daily phase (`SIM-02-G`): the
     /// finished 24-hour window becomes its `recent_*` values and the next window starts empty.
     /// O(1).
@@ -1641,7 +1738,7 @@ impl BuildingAllocator {
     /// [`Self::worker_capacity_for_asset_with_catalog`] of a registry entry (`None`: an asset not
     /// registered, which has no workers): its economy profile's worker capacity in `catalog`,
     /// `None` for a profile that does not resolve; else the manifest's own count, 0 without one.
-    /// What the shop recipe's places read at registration (`AssetPlots::read`). O(1).
+    /// O(1).
     pub(crate) fn worker_capacity_of(
         entry: Option<&crate::assets::AssetEntry>,
         catalog: &RuntimeEconomyCatalog,
@@ -1656,6 +1753,22 @@ impl BuildingAllocator {
             return None;
         }
         Some(building.and_then(|b| b.worker_capacity).unwrap_or(0))
+    }
+
+    /// The staff's car places of a generated plot, the one rule every reader calls
+    /// (`docs/parcels.md` 21.4): one shift's crew of the asset's economy profile
+    /// (`EconomyProfileRuntime::shift_crew`), so a workplace of one shift has a place a worker;
+    /// a manifest's own count as it is. `None` as [`Self::worker_capacity_of`]. O(1).
+    pub(crate) fn staff_places_of(
+        entry: Option<&crate::assets::AssetEntry>,
+        catalog: &RuntimeEconomyCatalog,
+    ) -> Option<u32> {
+        let profile = entry
+            .and_then(|entry| entry.manifest.building.as_ref())
+            .and_then(|building| building.economy_profile.as_deref())
+            .and_then(|id| catalog.profile_for_id(id));
+        let workers = Self::worker_capacity_of(entry, catalog)?;
+        Some(profile.map_or(workers, |profile| profile.shift_crew()))
     }
 
     /// Returns physical worker slots for a placed building, including its committed work area.

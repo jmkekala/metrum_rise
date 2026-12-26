@@ -255,6 +255,7 @@ func _populate(entry: Dictionary, info: Dictionary) -> void:
 	_add_notices(card, info)
 	# A site being built holds nobody and nothing yet.
 	if not info.get("under_construction", false) or _residents(info) + int(info.get("worker_count", 0)) > 0:
+		_add_service(card, info)
 		_add_people(card, info)
 		_add_goods(card, info)
 		_add_utility(card, info)
@@ -272,6 +273,12 @@ func _subtitle(info: Dictionary) -> String:
 	var zone := str(info.get("zone_type", ""))
 	if not service.is_empty():
 		kind = "%s utility" % service.capitalize()
+	elif info.has("graves"):
+		kind = "Cemetery"
+	elif info.has("school_places"):
+		kind = "University" if info.get("is_university", false) else "School"
+	elif info.has("forest_summary"):
+		kind = "Forestry"
 	elif info.has("field_resource"):
 		kind = "Farm"
 	elif info.has("extractor_resource"):
@@ -281,6 +288,10 @@ func _subtitle(info: Dictionary) -> String:
 	if kind.is_empty() or level.is_empty():
 		return kind + level
 	return "%s, %s" % [kind, level.to_lower()]
+
+# Whether the city pays for all of it: it has no budget, stock, sales or profit to show.
+func _is_city_service(info: Dictionary) -> bool:
+	return info.has("graves") or info.has("school_places")
 
 func _is_home(info: Dictionary) -> bool:
 	return str(info.get("zone_type", "")) == "residential"
@@ -316,6 +327,40 @@ func _add_notices(card: Card, info: Dictionary) -> void:
 		card.notice("Out of money")
 	if str(info.get("business_status", "")) == "Storage full":
 		card.notice("Storage full")
+	if info.get("school_understaffed", false):
+		card.notice("Too few staff: today does not count")
+
+# A cemetery's graves and hearses, or a school's pupils against its places. A cemetery without a
+# usable bay has no hearse and buries without.
+func _add_service(card: Card, info: Dictionary) -> void:
+	if info.has("graves"):
+		var graves := int(info["graves"])
+		var used := int(info.get("graves_used", 0))
+		card.row("Graves in use", UIStyle.thousands(used), Card.meter(float(used) / maxi(graves, 1)),
+			"of %s" % UIStyle.thousands(graves))
+		card.line("Buried yesterday", str(int(info.get("buried_yesterday", 0))))
+		card.line("Graves free again tomorrow", str(int(info.get("graves_free_tomorrow", 0))))
+		var hearses := int(info.get("hearses", 0))
+		if hearses > 0:
+			card.line("Hearses out", "%d of %d" % [int(info.get("hearses_out", 0)), hearses])
+			card.line("Bodies waiting", str(int(info.get("bodies_waiting", 0))))
+	if info.has("school_places"):
+		var places := int(info["school_places"])
+		var pupils := int(info.get("pupils", 0))
+		card.row("Students" if info.get("is_university", false) else "Pupils", UIStyle.thousands(pupils),
+			Card.meter(float(pupils) / maxi(places, 1)), "of %s places" % UIStyle.thousands(places))
+
+# The households' members by age, oldest first, a line each; Rust lists the first twelve.
+func _household_ages(info: Dictionary) -> String:
+	var lines: PackedStringArray = []
+	for ages: PackedInt32Array in info.get("household_ages", []):
+		lines.append(", ".join(Array(ages).map(func(age: int) -> String: return str(age))))
+	if lines.is_empty():
+		return ""
+	var more := int(info.get("household_count", 0)) - lines.size()
+	if more > 0:
+		lines.append("and %d more" % more)
+	return "Ages by home\n" + "\n".join(lines)
 
 # Who lives here, then who works here.
 func _add_people(card: Card, info: Dictionary) -> void:
@@ -327,7 +372,8 @@ func _add_people(card: Card, info: Dictionary) -> void:
 		var residents := adults + children + elders
 		var homes := int(info.get("household_capacity", 0))
 		card.row("Residents", str(residents), Card.people(adults, children, elders),
-			"%d of %d" % [int(info.get("household_count", 0)), homes] if homes > 1 else "", "Homes")
+			"%d of %d" % [int(info.get("household_count", 0)), homes] if homes > 1 else "", "Homes",
+			Card.Tone.PLAIN, "", _household_ages(info))
 		if residents > Card.PEOPLE_MAX:
 			card.cells([["Adults", str(adults)], ["Children", str(children)], ["Elders", str(elders)]], false)
 	if _is_home(info):
@@ -347,8 +393,15 @@ func _add_people(card: Card, info: Dictionary) -> void:
 			note += ", low demand"
 	card.row("Workers", str(workers) if is_plant or open_jobs <= 0 else "%d of %d" % [workers, open_jobs],
 		Card.people(workers, 0, 0, 0 if is_plant else maxi(0, open_jobs - workers)),
-		"%.0f%%" % (float(info["business_production_ratio"]) * 100.0) if info.has("business_production_ratio") else "",
+		"%.0f%%" % (float(info["business_production_ratio"]) * 100.0) if info.has("business_production_ratio") and not _is_city_service(info) else "",
 		"Output", Card.Tone.WARN if short else Card.Tone.PLAIN, note)
+	# The jobs of a workplace that has them at several levels, the highest first.
+	if info.has("job_levels"):
+		var levels: PackedInt32Array = info["job_levels"]
+		var filled: PackedInt32Array = info["job_levels_filled"]
+		for level in [2, 1, 0]:
+			if levels[level] > 0:
+				card.line(["Other jobs", "School jobs", "University jobs"][level], "%d of %d" % [filled[level], levels[level]])
 
 # A household's food, then a business's stocks: what it uses by the days left, the rest by weight.
 func _add_goods(card: Card, info: Dictionary) -> void:
@@ -435,8 +488,15 @@ func _add_site(card: Card, info: Dictionary) -> void:
 			card.notice("No pit")
 	if info.has("field_resource"):
 		if info.get("field_has_site", false):
-			card.line("%s field" % _resource_label(str(info["field_resource"])), _area(float(info.get("field_area_m2", 0.0))))
-			card.button("Edit field", func() -> void: get_node("../InputManager").edit_farm_field(info))
+			var forest: bool = info.has("forest_summary")
+			card.line("Forest area" if forest else "%s field" % _resource_label(str(info["field_resource"])),
+				_area(float(info.get("field_area_m2", 0.0))))
+			# A forest area's standing forest and what it gives a day.
+			if forest:
+				card.line("Yield", str(info["forest_summary"]))
+			if info.has("log_pile"):
+				card.line("Log pile", str(info["log_pile"]))
+			card.button("Edit area" if forest else "Edit field", func() -> void: get_node("../InputManager").edit_farm_field(info))
 		else:
 			card.notice("No field")
 
@@ -460,10 +520,13 @@ func _add_facts(card: Card, info: Dictionary) -> void:
 	if arrears > 0.0:
 		card.line("Unpaid power bills", _money(arrears), Card.Tone.WARN)
 	var facts := []
-	if info.get("business_summary", false):
+	var city := _is_city_service(info)
+	if info.has("daily_wages"):
+		facts.append(["Wages a day", _money(float(info["daily_wages"]))])
+	if info.get("business_summary", false) and not city:
 		facts.append(["Today", _signed_money(float(info.get("business_profit_today", 0.0)))])
 		facts.append(["Yesterday", _signed_money(float(info.get("business_profit_yesterday", 0.0)))])
-	if not home and info.has("operating_budget"):
+	if not home and not city and info.has("operating_budget"):
 		facts.append(["In the bank", _money(float(info["operating_budget"]))])
 	if households > 0:
 		var several := households > 1

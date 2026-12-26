@@ -3883,6 +3883,11 @@ patch that holds none. The verdict is re-derived per fetch rather than stored, s
 surface restores the plant bit for bit, which is already how a generated candidate behaves. The
 existing terrain payload revision drives the rebuild, because every road, site and terraform edit
 funnels through `bump_terrain_payload_patch_generations`, which `_is_patch_stale` already reads.
+A farm's committed field and a mine's committed extraction area hide every plant on them by the
+same test (`VegetationWorld::work_area_covers`) and, moving no ground, advance the vegetation
+revision of their patches when they are drawn, redrawn, removed or restored by an undo
+(`invalidate_vegetation_over`; extraction areas since `ECON-51` round PT-4c). A forest area hides
+only the generated plants of its cut compartments, by the day ([forestry](economy.md#forestry-econ-82)).
 Clearing a radius still finds and counts an authored plant hidden under a surface, which prunes
 it from the store.
 
@@ -5601,7 +5606,8 @@ inside the range is now kept behind the road.
 
 The material class uses the same pattern with the material edges: away from an edge the nearest
 sample's class; near one, the class of a surrounding sample on the fragment's side of the nearest
-edge. A hidden edge inside another surface then has the same class on both sides and draws nothing.
+edge. A sample on the edge's line between its ends counts as the surface's (`RENDER-103`). A hidden
+edge inside another surface then has the same class on both sides and draws nothing.
 
 ### Skirts
 
@@ -5725,6 +5731,10 @@ km.
     ramps between the pad's and the road's heights. The lot's bounds selected a tile behind the
     house whose products do not change. A road record updates the terrain query index once for
     the road change and its ramps (`TerrainQueryIndex::update_roads`, the union of their tiles).
+    An edit that publishes building sites between its roadbed's compile and that record (a
+    removed street's buildings, a re-seat on followed roads) brings the index to the roadbed
+    first, once a compile (`TerrainQueryIndex::follow_roadbed`, `TERRAIN-101`): the yards
+    resolved there read the roads that stand.
 - **A pad meets its roads within 1:2** (`TERRAIN-82`, decided 2026-11-30, T12 option (b) taken
   for roads). Placement (`solve_building_site_support_height` with `meet_roads`, every placement
   mode and the "Roads follow" re-seat) intersects the driveway intervals and the tie-in rays'
@@ -6010,7 +6020,40 @@ km.
   cliffs. The slope-aware rock weighting reads the rendered normal, as it reads the CDT mesh's
   normals today.
 - **Coal pits** are an overlay today (`get_coal_pit_overlay_data`, an L8 mask the terrain shader
-  paints), not a cut. They stay an overlay ([T15](#terrain-07-open-questions)).
+  paints), not a cut. They stay an overlay ([T15](#terrain-07-open-questions)). The mask holds coal
+  sites only.
+- **Peat fields** (`ECON-51` rounds PT-4a and PT-4b) are painted from a mask of their own; the ground
+  is not levelled. `get_peat_field_overlay_data` is RG8: red the coverage (the grain field's 2 m
+  feather and size rules), green the field's slot, unfiltered: the peat sites in site order, 1 to
+  255, 0 where the coverage is 0; the larger coverage names a shared texel, the lower slot on a tie,
+  and fields after the 255th share slot 255. `get_peat_field_overlay_strip_table` has a row a slot:
+  the unit normal of the longest side into the field, an offset and that side's length, so
+  `s = dot(xz, normal) - offset` is 0 on that side and grows inward (within 10 mm at 30 km in f32).
+  The three masks share one collector and rasteriser, O(texels x edges in the texel's bucket), and
+  `terrain_work_area_mask.gd`: one upload when the sites' revision moves, none otherwise; pit and
+  peat share `get_coal_pit_overlay_revision`.
+- **The peat's look** (`terrain_peat.gdshaderinc`), all from `s`: 20 m strips with a 1.5 m ditch
+  between them (dark; close by its cut banks and standing water) and a slight camber, harrow lines, wet patches by slow
+  noise beside the ditches, an 8 m haul track inside the longest side, an edge ditch where the
+  coverage runs from 0.25 to 0.6. Each strip shows one of four states (milled, drying, ridged,
+  collected) by a hash of strip, slot and game day (`peat_game_day`, a global set once a day; nothing
+  saved). Every line is its share of the pixel's footprint, so it fades into the strips' mean. The
+  ground set is one texture (normal x and y, brightness, roughness). Cost a pixel: outside the
+  fields' rectangle a bounds test, in it one mask read, in a field four reads more (eight on the
+  rim's texels). Grass is bare where the mask is set. The Compatibility renderer has one sampler
+  left (`TERRAIN-16`; `graded_cells_shader_test` guards it) and draws the field in its mean brown.
+- **Cut forest ground** (`ECON-82` round F3b) has a mask of its own (`get_felled_ground_data`, RG8, 16 m
+  texels over the compartments of all forest areas and a texel round them): red 255 where the forest stood
+  and is cut, green the day of the cut modulo 128, plus 128 where the area's strip roads run along world z.
+  Rust fills it from `FellingCalendar` (`felling/ground.rs`); the shader takes the age from the day shown, so
+  only a cut, a regrowth or an edited area makes a new revision: the changed compartments' texels are
+  written at the day's close, the published snapshot carries the mask, and `terrain_work_area_mask.gd` uploads it once.
+  100 ha are 9,800 bytes, 400 ha 33,800, two areas in opposite corners of 18 km 2,553,800. The look
+  (`terrain_felled.gdshaderinc`, its colours and widths named constants): brown slash, a strip road with two ruts
+  each 20 m on the world's grid, each its share of the pixel, brash, stumps close by, an edge that wanders
+  6 m out and 15 m in. It lies under the crowns' shade and the drawn fields. Blades stand where the grass is
+  drawn back. Cost a pixel: outside the areas' rectangle a bounds test, in it one read, in a patch three more.
+  The Compatibility renderer has no unit left and shows plain grass.
 - **Retaining walls.** The exact cut promotes structural sources (tunnel portals, bridge abutments)
   to wall faces. The graded terrain builds them as structure walls along the `SeamKind::Wall`
   seams of [`TERRAIN-07-C`](#terrain-07-c--sites-pads-paving-and-structure-ends)
@@ -14807,7 +14850,8 @@ the street lights set trees back), the water's visible depth (its `Arc` grid,
 `WaterSystem::visible_depth`) and the generator. Copied for the patch's window (the patch grown
 by 64 m, which holds every read of the scatter, the stand cover's 16 m margin and texel, the
 largest crown, the clearance and lamp setbacks): the edited vegetation cells and their blocks
-(`VegetationEdits::window`), the committed fields' chunks (`FieldClearanceIndex::window`), the
+(`VegetationEdits::window`), the committed fields',
+extraction and forest areas' chunks (`FieldClearanceIndex::window`), the
 terrain query index's tiles one tile further out (`TerrainQueryIndex::window`; a query that
 reaches a tile outside it takes the index-free gather, whose answers equal the index's bitwise,
 `ready_for`), and every building site whose lot centre lies within the largest site radius of
@@ -15102,8 +15146,9 @@ their arguments (`setup`, `process` with the camera, the settle flags and the ch
 `show_preview`, `release_preview`, `release_patch`, `clear`), `terrain.gd`'s mutations of the
 resident patch dictionary as it makes them (so a replay rebuilds it in the same order), every
 polled result (edits, lists, failures, tiles: keys, flags and wall bytes exactly, texel and row
-bytes by size), Rust's replies (requests accepted, cancels, lists accepted) and the install
-budget's answers. Its outputs are `>` lines: every Rust call (requests, cancels, list requests,
+bytes by size), Rust's replies (requests accepted, cancels, lists accepted), the patch shader's
+uniforms (a cell set syncs them in steps under the budget, so a replay takes the recorded list and
+a new uniform moves no golden) and the install budget's answers. Its outputs are `>` lines: every Rust call (requests, cancels, list requests,
 the view, polls), page creations, reuses, releases, drops and moves, every slot upload (page,
 slot, atlas run, tile, level, step, token), every cell buffer published (patch, mesh, hash) and
 every patch's draw state. Floats are recorded as their 32-bit bytes. `godot/tests/graded_replay.gd`
@@ -23202,6 +23247,9 @@ value), Automatic's value headless (256 MB), Options' Apply reaching the stream 
 blank world after the load's hand-over: every patch fits, then 45 MB (1,600 to 765 built against 775
 places), then every patch again (1,600), with no frame's predicted install
 ledger over 2.0 ms (worst 1,998 and 1,982 us predicted, 1,500 and 2,092 us measured: a unit's overrun).
+Since `TERRAIN-53` the test bounds the stream node's own units of a frame as predicted
+(`ledger_stream_predicted_us`, at most 1,960 us): the ledger's predicted total also holds the other
+owners' measured time, which a loaded machine stretches.
 
 **Loading later.** The fill is the prewarm units under the per-frame ledger. A load-time preload
 (fill what fits before the map is shown) needs no new mechanism: the load's hold already runs the
@@ -23465,12 +23513,13 @@ whatever the map's size.
 (`StreamNode.set_backdrop_drawing`), then `StreamNode.build_backdrop()` runs D1's sampling job on the
 calling thread and makes the textures at once, so the load's first frame shows the backdrop (without
 it the first job queued behind the load's payload jobs and the first frames showed sky: on the
-low-spec stand-in below the first 1.5 s of frames). That setup build waits for the core through the
-turnstile and for the backdrop's lock, as any main-thread caller does; the per-frame jobs keep
-`try_lock`. Until 2026-12-13 it also used `try_lock`, so a payload or land cover job holding the core
-at that moment left the first frames without cells until a frame's retry found the core free:
-`terrain_backdrop_handover_test` failed in 6 of 10 gates on this Mac (the Rust suite in parallel),
-up to about 30 whole-map frames uncovered, and passed 4 of 4 after. The overlay, coal pit and field overlay
+low-spec stand-in below the first 1.5 s of frames). At the setup, and only there, the job waits for the
+core, ahead of the simulation thread's next frame, and replaces a job still queued or running when the
+world has no product yet; the replaced job writes nothing (a serial a job, `run_now` in
+`async_backdrop.rs`). Until `TERRAIN-99` (2026-12-25) it only tried the core: the simulation thread's
+paused frame, 60 a second, held it at 9 of 1,060 setups of a blank 20 km world (2.8 ms left at the
+longest), and the build then queued behind the payload jobs, 37 to 69 frames without ground. A
+frame's own check still never waits. The overlay, coal pit and field overlay
 parameters follow the patch materials' updates. The block's textures are bound to its material once
 and replaced under their handles by D1's refreshes, so an edit under a drawn cell shows without a
 rebind.
@@ -25463,8 +25512,9 @@ Current deterministic rules:
 - each chunk payload is one dense row-major `f32` source-terrain block
 - only chunks containing at least one non-base terrain sample are persisted
 - authored resource deposits are stored as zero or more `world_resource_deposit_chunks` rows
-- resource deposit chunks are terrain-aligned `u16` richness grids keyed by `resource_id`,
-  starting with `coal`
+- resource deposit chunks are terrain-aligned `u16` richness grids keyed by `resource_id`:
+  `coal`, and `peat` since `ECON-51` round PT-1. Each kind has its own sparse grid and its own
+  rows; the table and the format are unchanged, and a kind with no painted cell writes no row
 - loading a `WorldDefinition` resets runtime state to a fresh blank city on that world
 - City load and blank-world reset share transient cleanup, including terrain brush state, render
   ownership, undo history, diagnostics and camera culling bounds. The final network-render
@@ -25486,7 +25536,7 @@ Current deterministic rules:
   - terrain config
   - source terrain chunks
   - authored water records
-  - authored coal deposit chunks
+  - authored coal and peat deposit chunks
   - authored biome chunks (format 7)
   - starting roads (format 8, [below](#starting-roads-and-the-lakeside-map-terrain-99))
 - the current `WorldDefinition` format does not store:
@@ -29376,6 +29426,7 @@ Current deterministic rules:
   - `Open Water`
 - world editor resource authoring is live through:
   - `Coal`
+  - `Peat`
   - `Erase`
 - terrain brush picking uses `intersect_terrain()` and therefore targets authored source terrain,
   not the visible graded surface
@@ -29402,11 +29453,17 @@ Current deterministic rules:
   - `Surface +m` adjusts the previewed surface
   - `OK` confirms
   - `Cancel` / `Esc` dismisses the preview without writing authored state
-- `Coal` paints authored deposit richness into a sparse terrain-aligned resource layer
-- the shared Deposits overlay currently renders richer coal deposits darker through terrain overlay mode `4`
-- `Erase` clears authored coal cells without modifying terrain height, water, zoning, roads, or
-  economy state
-- coal deposit rendering must stay shader-overlay based; it must not introduce terrain-following
+- `Coal` and `Peat` paint authored deposit richness into the sparse terrain-aligned layer of
+  their own kind (`DepositKind`); painting one leaves the other, so a cell may hold both.
+  Shift erases the active brush's kind only
+- the shared Deposits overlay (terrain overlay mode `4`) shows coal black and peat brown, richer
+  deposits darker. One RGBA8 texture carries both: alpha is the richness shown and red, green and
+  blue are the coal's, so a coal cell keeps its bytes and red below alpha means peat. Where both
+  kinds lie the richer one shows, coal on a tie. The payload costs one grid read a kind for each
+  terrain cell, O(cells), and is built only when the view opens or a deposit changes
+- `Erase` clears authored coal and peat cells without modifying terrain height, water, zoning,
+  roads, or economy state
+- deposit rendering must stay shader-overlay based; it must not introduce terrain-following
   mesh decals or CDT geometry just to show authored richness
 - world editor save/load is `WorldDefinition` only, not city-save persistence
 
@@ -29799,9 +29856,12 @@ World size and centre (grid alignment `A4`, 2026-11-24):
   with hand-made lakes (its map, lakes and deposits not converted). Rebuilt with
   `python3 tools/import_dem_world_definition.py --input-dir <the 25 sheets> --output
   godot/bootstrap/worlds/kuopio_18432m_8m.sqlite --world-name Kuopio --terrain-cell-m 8
-  --size-m 18432 --centre-e 533000 --centre-n 6975000 --hydrography <hydrografia.gpkg>`, it is
-  byte-identical (sha256 `594e11ce…045e23` since round `A9` dropped the narrow rivers; it was
-  `f13cd135…9e3160`); `kuopio_source_world_floods_exactly_its_water` checks its lakes in the
+  --size-m 18432 --centre-e 533000 --centre-n 6975000 --hydrography <hydrografia.gpkg>
+  --peat <topographic database.gpkg> --peat-joined maps/raw/Kuopio/peat_joined.geojson`, it is
+  byte-identical (sha256 `965b15eb…16a180` since its peat ground, `ECON-51` round PT-6;
+  `594e11ce…045e23` since round `A9` dropped the narrow rivers; it was `f13cd135…9e3160`). The
+  file header holds the version of the SQLite library that wrote it (3.55.0): another version
+  gives the same tables and two other bytes; `kuopio_source_world_floods_exactly_its_water` checks its lakes in the
   runtime: 95 lake and 12 open-water fills, exactly 2,541,500 wet samples (`A4b`: 98, 12 and
   2,541,524 with the two narrow rivers)
 
@@ -29817,6 +29877,8 @@ The Kuopio fixture on the shipped world (`benchmarks/fixtures/kuopio-terrain`, g
 - the reference save is re-recorded with `record_kuopio_reference_save` (two runs, same bytes,
   70 live edges as before) and pinned with `tools/road_terrain_replay.py --pin-reference`;
   `source_world_sha256`, `source_terrain_sha256` and `world_config` name the shipped world
+- its peat ground (`ECON-51` round PT-6, 2026-12-24) changed only the deposit rows, so
+  `source_world_sha256` moved and the terrain hash, the reference save and every stroke did not
 - `residential-buildability.json` takes its ground from the shipped world at 8 m over the same
   area (72 x 138 samples from sample (24, 1396), now covering node 1, which lay 9.5 m beyond the
   old world's edge); its roads, nodes and parcels are stored authority, as a save holds them, and
@@ -29927,7 +29989,7 @@ Lakes and rivers from hydrography vectors (`--hydrography`, `tools/dem_water.py`
   2-3.6 m where a lake at its mapped level meets lower scanned ground. Only straits carry
   water: an inlet, outlet or lone river is dry ground in its valley
 - surveyed lake beds (`--depths`, water round `W3`, 2026-11-24): optional, and without it the
-  importer is unchanged (the shipped Kuopio rebuilds to `594e11ce…045e23`). Source: the
+  importer is unchanged (the shipped Kuopio rebuilt to `594e11ce…045e23`). Source: the
   topographic database's height theme as a GeoPackage, layers `syvyyskayra` (depth contours,
   lines; 1.5, 3, 6, 10 m, then 5 m steps) and `syvyyspiste` (soundings, points), depth below the
   water in `syvyysarvo` (mm); vertex heights are not used. The rule:
@@ -29977,6 +30039,18 @@ Lakes and rivers from hydrography vectors (`--hydrography`, `tools/dem_water.py`
     than 0.5 m (worst 0.9 m, 106970628, 97.2 -> 96.3 m; part of the 9.7 km² 106869750 at 87.0 m
     joins the 86.2 m system), none more than 2 m; shore samples raised more than 0.5 m 29, more
     than 2 m none (max 1.45 m); worst imported strait 2.0 m under the scanned ground at a sample
+- peat ground (`--peat`, `--peat-joined`, `ECON-51` round PT-6, 2026-12-24): a terrain sample
+  strictly inside a polygon of the topographic database's `suo` (swamp) or `soistuma` (paludified
+  ground) layer, or of the GeoJSON layer `peat_joined`, gets richness 100 % in the `peat` deposit
+  chunks unless it is under imported water or on the world's border. No other table changes. The
+  importer knows nothing of how the joined polygons were made, and it writes no coal
+  - the shipped Kuopio holds 76,973 peat samples, 492.6 ha: 73,220 on the mapped ground and 3,753
+    joined. It holds `peat` rows only: the map has no coal deposit, by the user's decision of
+    2026-12-24. `the_shipped_kuopio_takes_a_peat_field_on_its_swamps` checks it in the runtime
+  - the joined ground (`maps/raw/Kuopio/peat_joined.geojson`, 121 polygons in EPSG:3067) fills the
+    gaps between the swamps of the south-west cluster, so that 60 ha fields fit there: gaps up to
+    150 m (closing radius 75 m), slope at most 4 %, within 2 m of the nearest mapped peat's height
+    and at least 24 m from water
 - the fill seed is the sample nearest the interior point of the group's largest polygon, else the
   group's deepest sample; a group with a sample on the world edge is an open-water fill, any
   other a lake fill
@@ -29998,6 +30072,7 @@ Lakes and rivers from hydrography vectors (`--hydrography`, `tools/dem_water.py`
   depths; an uncharted lake keeps the synthetic bed, and a chart whose features lie on land
   changes nothing; a partly charted lake is no deeper than the shallowest contour where none is
   drawn; the seam with uncharted water of the same group has no step; every water sample is wet)
+  and peat (the dry samples strictly inside its polygons, only deposit rows added, equal bytes)
 
 Explicit non-goals of v1 DEM import:
 

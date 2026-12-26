@@ -227,6 +227,11 @@ impl<T: Copy + PartialEq> SparseChunkGrid<T> {
         self.chunk_size
     }
 
+    /// Whether any cell differs from the default value: a chunk left all default is dropped. O(1).
+    pub(crate) fn has_stored_chunks(&self) -> bool {
+        !self.chunks.is_empty()
+    }
+
     /// Creates an empty grid with the same addressing and default value, without scanning chunks.
     pub(crate) fn empty_like(&self) -> Self {
         Self::new(self.width, self.height, self.chunk_size, self.default_value)

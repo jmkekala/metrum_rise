@@ -1,13 +1,19 @@
 """Timing session runner: path rule, plans, control cache, calibration and tolerance verdicts."""
 
+import argparse
 import datetime
 import os
 import sqlite3
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import graded_drag_probe
+import perf_contract
+import stream_benchmark
 import timing_session as ts
 
 
@@ -20,6 +26,54 @@ def frames(*worst):
     """A day's worst-frame lists, unpreempted, from (minute of the day, ms) pairs."""
     listed = [{"minute": minute, "ms": ms, "wait_ms": 0.0} for minute, ms in worst]
     return {"worst": listed, "worst_unpreempted": listed}
+
+
+class ReleaseOnlyTests(unittest.TestCase):
+    """`TOOLS-75`: only the release profile (one codegen unit) is timed."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+        self.release = self.built("release", [0])
+        self.quick = self.built("quick", range(16))
+
+    def built(self, name, units):
+        """A file with the codegen unit names rustc leaves in the debug information."""
+        path = self.folder / name
+        path.write_bytes(b"\0".join(b"src/lib.rs/@/metrum_rise.d9e70c90c84699e0-cgu.%02d" % n for n in units))
+        return path
+
+    def test_the_mark_is_one_codegen_unit(self):
+        perf_contract.require_release(self.release, self.release)
+        for path in (self.quick, self.built("unmarked", []), self.built("one-of-many", [3])):
+            with self.assertRaises(SystemExit) as refusal:
+                perf_contract.require_release(self.release, path)
+            self.assertIn("not a release build", str(refusal.exception))
+
+    def refused(self, module, *argv):
+        with patch.object(sys, "argv", [module.__name__, *map(str, argv)]), \
+                patch.object(ts, "load_settings", return_value={}), \
+                patch.object(subprocess, "Popen", side_effect=AssertionError("ran")), \
+                self.assertRaises(SystemExit) as refusal:
+            module.main()
+        self.assertIn(f"refused: {self.quick} is not a release build", str(refusal.exception))
+
+    def test_every_timing_tool_refuses_a_quick_build_before_it_runs_anything(self):
+        out = self.folder / "out"
+        self.refused(ts, "--level", "R", "--control", self.release, "--branch", self.quick, "--artifacts", out)
+        self.refused(ts, "--level", "R", "--control", self.quick, "--branch", self.release, "--artifacts", out)
+        self.refused(perf_contract, "--binary", self.quick, "--artifacts", out)
+        self.refused(ts.gate, "perf07", "--binary", self.quick, "--artifacts", out)
+        with patch.object(graded_drag_probe.timing_session, "load_settings", side_effect=AssertionError("ran")), \
+                self.assertRaises(SystemExit) as refusal:
+            graded_drag_probe.main(["--out", str(out), "--label", "a", "--timing", "--library", str(self.quick)])
+        self.assertIn("not a release build", str(refusal.exception))
+        rows = [("a-ctl1", self.release, None, "", "ctl", ""), ("a-br1", self.quick, None, "", "br", "")]
+        with patch.object(stream_benchmark, "rows_of", return_value=rows), \
+                self.assertRaises(SystemExit) as refusal:
+            stream_benchmark.run(argparse.Namespace(out=str(out)))
+        self.assertIn("not a release build", str(refusal.exception))
 
 
 class PathRuleTests(unittest.TestCase):

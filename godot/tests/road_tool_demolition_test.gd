@@ -104,9 +104,13 @@ func _preview_until(tool: Node3D, points: PackedVector3Array, done: Callable) ->
 		await process_frame
 	return {}
 
-# Clicks the previewed stroke and waits for Rust's answer; true when it committed.
+# Clicks the previewed stroke and waits for Rust's answer and, when it committed, for the render
+# generation: the simulation thread answers before the frame that publishes the edit's snapshot, so
+# a poll between the two reads the generation from before the road (`ROAD-133`). True when the
+# stroke committed and published. The core's own generation says at once whether it committed.
 func _click(tool: Node3D, points: PackedVector3Array) -> bool:
 	var generation := simulation.get_network_render_generation()
+	var core_generation := int(simulation.get_road_benchmark_state()["generation"])
 	if not tool._commit_segment(points[-1]):
 		return false
 	var deadline := Time.get_ticks_msec() + TIMEOUT_MS
@@ -114,6 +118,10 @@ func _click(tool: Node3D, points: PackedVector3Array) -> bool:
 		tool._process(1.0 / 60.0)
 		await process_frame
 	_expect(tool._commit_request_id == 0, "the commit must answer")
+	if int(simulation.get_road_benchmark_state()["generation"]) == core_generation:
+		return false
+	while simulation.get_network_render_generation() == generation and Time.get_ticks_msec() < deadline:
+		await process_frame
 	return simulation.get_network_render_generation() > generation
 
 # The stroke through the house block takes the `count` houses on built parcels the recorder's

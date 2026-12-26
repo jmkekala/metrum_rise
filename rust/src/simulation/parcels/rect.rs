@@ -262,6 +262,47 @@ fn to_frame(polygon: &[Point], anchor: Point, u: Point, out: &mut Vec<Frame>) {
     }
 }
 
+/// The whole start along `rect`'s frame in `lo ..= hi` nearest to `rect.along` at which `rect`
+/// (its size, its frame and its height kept) lies in the counter-clockwise `polygon`, given in
+/// the frame of `rect.anchor`'s coordinates; the lower of two starts equally near; `None` when
+/// it stands at none. A level change's place (`docs/parcels.md` section 21.2, path 4).
+///
+/// The gaps of `place` are walked from `lo` up and `rect.along` is clamped to each, so the
+/// answer is exact; the walk ends at the first gap that reaches `rect.along`.
+/// `O(g n log n)` for `n` vertices and the `g` gaps up to there (one on a parcel without a
+/// notch in the band); no allocation once `scratch` has grown.
+pub fn rect_start_nearest(
+    polygon: &[Point],
+    rect: &FoundRect,
+    (lo, hi): (i128, i128),
+    scratch: &mut RectScratch,
+) -> Option<i128> {
+    to_frame(polygon, rect.anchor, rect.dir, &mut scratch.frame);
+    let (width, depth, across) = (rect.width, rect.depth, rect.across);
+    let mut best: Option<i128> = None;
+    let mut from = lo;
+    while let Some((first, last)) = place(
+        &scratch.frame,
+        width,
+        depth,
+        across,
+        from,
+        hi + width,
+        &mut scratch.intervals,
+    ) {
+        let start = rect.along.clamp(first, last);
+        let away = |t: i128| (t - rect.along).abs();
+        if best.is_none_or(|kept| away(start) < away(kept)) {
+            best = Some(start);
+        }
+        if last >= rect.along {
+            break;
+        }
+        from = last + 1;
+    }
+    best
+}
+
 // Which heights a direction is searched at.
 #[derive(Clone, Copy)]
 enum Heights {

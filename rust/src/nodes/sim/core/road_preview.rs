@@ -291,7 +291,7 @@ impl RoadToolQuerySnapshot {
             &self.roadbed,
             request.snap_to_existing_roads,
             request.profile,
-            fwd_lanes == 0 && bkw_lanes == 0,
+            (fwd_lanes == 0 && bkw_lanes == 0) || request.attributes.gravel,
         );
         prepared.median = request.median;
         prepared.parking = request.parking;

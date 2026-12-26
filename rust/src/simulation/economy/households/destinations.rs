@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Where households shop and visit (`SIM-02-J`): the stores selling household supplies and the
-//! service stores hosting visible visits, as building handles in buckets by foot and car
+//! Where households shop, visit and send their children (`SIM-02-J`): the stores selling
+//! household supplies, the service stores hosting visible visits, one list per visited service
+//! (`ECON-67`), and the schools (`ECON-78`), as building handles in buckets by foot and car
 //! component and 512 m chunk.
 //!
 //! The index is a rolling snapshot (`docs/simulation.md#snapshots`). The hour's first slot
@@ -28,15 +29,21 @@ use crate::simulation::economy::accessibility::{
 };
 use crate::simulation::economy::definitions::{
     EconomyProfileRuntimeKind, ResourceRuntimeId, RuntimeEconomyCatalog,
+    SchoolProfile,
 };
 use crate::simulation::network::TransitNetwork;
 use crate::simulation::network::graph::RegionGraph;
 use crate::simulation::network::types::TransitFlags;
 use crate::simulation::zoning::ZoneType;
 
-// Destination kinds: the index of each in the per-kind arrays.
-const STORES: usize = 0;
-const SERVICES: usize = 1;
+/// Destination kind of the stores: the index of each kind in the per-kind lists.
+pub(super) const STORES: usize = 0;
+
+/// Destination kind of the service stores of the visited service at `position` of
+/// `RuntimeEconomyCatalog::visited_services`.
+pub(super) const fn service_kind(position: usize) -> usize {
+    position + 1
+}
 
 // Building handle slots per parallel task of a whole fold.
 const HANDLES_PER_TASK: usize = 1_024;
@@ -207,20 +214,30 @@ pub(super) struct DestinationFront {
     hour: u64,
     components: Option<u32>,
     pub(super) stores: DestinationIndex,
-    pub(super) services: DestinationIndex,
+    // By position in the catalog's visited services.
+    pub(super) services: Vec<DestinationIndex>,
+    // The last kind: the schools and universities.
+    pub(super) schools: DestinationIndex,
 }
 
 impl DestinationFront {
-    fn new(
-        hour: u64,
-        components: Option<u32>,
-        [stores, services]: [Vec<DestinationEntry>; 2],
-    ) -> Self {
+    // From the entries of each kind: the stores, each visited service's, the schools.
+    fn new(hour: u64, components: Option<u32>, mut entries: Vec<Vec<DestinationEntry>>) -> Self {
+        let schools = DestinationIndex::from_entries(entries.pop().unwrap_or_default());
+        let mut kinds = entries.into_iter().map(DestinationIndex::from_entries);
         Self {
             hour,
             components,
-            stores: DestinationIndex::from_entries(stores),
-            services: DestinationIndex::from_entries(services),
+            stores: kinds.next().unwrap_or_default(),
+            services: kinds.collect(),
+            schools,
+        }
+    }
+
+    fn kind(&self, kind: usize) -> Option<&DestinationIndex> {
+        match kind.checked_sub(service_kind(0)) {
+            None => Some(&self.stores),
+            Some(position) => self.services.get(position),
         }
     }
 }
@@ -266,6 +283,22 @@ pub(super) fn service_hosts_visits(
         && building_operation_factors(catalog, building, profile).throughput_factor > 0.0
 }
 
+/// The school or university at `building` when it operates, whether it has a free place or not
+/// (`ECON-78`). O(1).
+pub(super) fn school_of<'a>(
+    catalog: &'a RuntimeEconomyCatalog,
+    building: &Building,
+) -> Option<&'a SchoolProfile> {
+    if building.broken
+        || building.is_deserted
+        || building.is_under_construction()
+        || building.edge_idx == usize::MAX
+    {
+        return None;
+    }
+    economy_profile_for_building(catalog, building)?.school.as_ref()
+}
+
 /// Live state a fold reads.
 pub(super) struct DestinationFold<'a> {
     pub(super) allocator: &'a BuildingAllocator,
@@ -273,23 +306,35 @@ pub(super) struct DestinationFold<'a> {
     pub(super) catalog: &'a RuntimeEconomyCatalog,
     pub(super) topology: &'a HouseholdTopology,
     pub(super) supplies: u16,
-    pub(super) services: Option<ResourceRuntimeId>,
     pub(super) parking: Option<&'a crate::simulation::parking::ParkingSystem>,
 }
 
 impl DestinationFold<'_> {
-    // The kinds building `idx` serves now, and its entry; `None` when it serves neither or its
-    // door reaches no component. O(outputs).
-    fn entry(&self, idx: usize) -> Option<([bool; 2], DestinationEntry)> {
-        let building = &self.allocator.buildings[idx];
-        let kinds = [
-            store_sells_supplies(self.catalog, building, self.supplies),
-            self.services
-                .is_some_and(|resource| service_hosts_visits(self.catalog, building, resource)),
-        ];
-        if kinds == [false; 2] {
-            return None;
+    fn kind_count(&self) -> usize {
+        self.school_kind() + 1
+    }
+
+    // The schools' kind, after every visited service's.
+    fn school_kind(&self) -> usize {
+        service_kind(self.catalog.visited_services().len())
+    }
+
+    // Whether `building` serves `kind` now. O(outputs).
+    fn serves(&self, building: &Building, kind: usize) -> bool {
+        match kind.checked_sub(service_kind(0)) {
+            None => store_sells_supplies(self.catalog, building, self.supplies),
+            Some(_) if kind == self.school_kind() => school_of(self.catalog, building).is_some(),
+            Some(position) => service_hosts_visits(
+                self.catalog,
+                building,
+                self.catalog.visited_services()[position].resource,
+            ),
         }
+    }
+
+    // Building `idx`'s entry; `None` when its door reaches no component. O(1).
+    fn entry(&self, idx: usize) -> Option<DestinationEntry> {
+        let building = &self.allocator.buildings[idx];
         let allocator = self.allocator;
         let foot =
             self.topology
@@ -303,51 +348,51 @@ impl DestinationFold<'_> {
         if foot.as_slice().is_empty() && car.as_slice().is_empty() && parking_car.as_ref().is_none_or(|components| components.is_empty()) {
             return None;
         }
-        Some((
-            kinds,
-            DestinationEntry {
-                building: allocator.building_handles.handle(idx),
-                chunk: chunk_for_point(building.center_x, building.center_y),
-                foot,
-                car,
-                parking_car,
-            },
-        ))
+        Some(DestinationEntry {
+            building: allocator.building_handles.handle(idx),
+            chunk: chunk_for_point(building.center_x, building.center_y),
+            foot,
+            car,
+            parking_car,
+        })
     }
 
-    // Appends the destinations in handle slots `slots` to `back`, in slot order; a free slot
-    // adds nothing. O(slots × outputs), allocation-free once `back` has room.
-    fn fold(&self, slots: Range<usize>, back: &mut [Vec<DestinationEntry>; 2]) {
+    // Appends the destinations in handle slots `slots` to `back`'s kinds, in slot order; a free
+    // slot adds nothing. O(slots × kinds × outputs), allocation-free once `back` has room.
+    fn fold(&self, slots: Range<usize>, back: &mut [Vec<DestinationEntry>]) {
         for slot in slots {
             let Some(idx) = self.allocator.building_handles.dense_at(slot) else {
                 continue;
             };
-            if let Some((kinds, entry)) = self.entry(idx) {
-                for kind in [STORES, SERVICES] {
-                    if kinds[kind] {
-                        back[kind].push(entry.clone());
-                    }
+            let building = &self.allocator.buildings[idx];
+            // Found once, for the first kind the building serves.
+            let mut entry = None;
+            for (kind, back) in back.iter_mut().enumerate() {
+                if self.serves(building, kind)
+                    && let Some(entry) = entry.get_or_insert_with(|| self.entry(idx))
+                {
+                    back.push(entry.clone());
                 }
             }
         }
     }
 
     // Every handle slot's destinations, folded on Rayon in fixed parts and merged in slot
-    // order. O(handles × outputs).
-    fn fold_all(&self) -> [Vec<DestinationEntry>; 2] {
+    // order. O(handles × kinds × outputs).
+    fn fold_all(&self) -> Vec<Vec<DestinationEntry>> {
         let handles = self.allocator.building_handles.capacity();
-        let parts: Vec<[Vec<DestinationEntry>; 2]> = crate::thread_pools::install(|| {
+        let parts: Vec<Vec<Vec<DestinationEntry>>> = crate::thread_pools::install(|| {
             (0..handles.div_ceil(HANDLES_PER_TASK))
                 .into_par_iter()
                 .map(|task| {
                     let start = task * HANDLES_PER_TASK;
-                    let mut back = [Vec::new(), Vec::new()];
+                    let mut back = vec![Vec::new(); self.kind_count()];
                     self.fold(start..(start + HANDLES_PER_TASK).min(handles), &mut back);
                     back
                 })
                 .collect()
         });
-        let mut all = [Vec::new(), Vec::new()];
+        let mut all = vec![Vec::new(); self.kind_count()];
         for part in parts {
             for (kind, entries) in part.into_iter().enumerate() {
                 all[kind].extend(entries);
@@ -376,15 +421,16 @@ pub(crate) struct SavedDestinationSweep {
     pub(crate) hour: u64,
     /// Chunk the sweep expects next.
     pub(crate) next_chunk: u64,
-    /// Stores and service stores folded so far, each in handle order.
-    pub(crate) entries: [Vec<SavedDestination>; 2],
+    /// The entries of each kind folded so far, in handle order.
+    pub(crate) entries: Vec<Vec<SavedDestination>>,
 }
 
-/// Saved state of a [`DestinationRoll`], so a loaded game continues it identically.
+/// Saved state of a [`DestinationRoll`], so a loaded game continues it identically. Its lists by
+/// kind hold the stores, then the service stores of each of the catalog's visited services.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct SavedDestinationRoll {
-    /// The absolute hour the front serves, and its stores and service stores in index order.
-    pub(crate) front: Option<(u64, [Vec<SavedDestination>; 2])>,
+    /// The absolute hour the front serves, and the entries of each kind in index order.
+    pub(crate) front: Option<(u64, Vec<Vec<SavedDestination>>)>,
     /// The sweep in progress.
     pub(crate) sweep: Option<SavedDestinationSweep>,
     /// Whether the front and the sweep were folded with the saved game's road topology. A load
@@ -400,13 +446,13 @@ pub(crate) struct DestinationRoll {
     sweep: Option<Sweep>,
     next_chunk: u64,
     // Destinations folded so far by kind, each in handle order.
-    back: [Vec<DestinationEntry>; 2],
+    back: Vec<Vec<DestinationEntry>>,
     // Whether a restored front and sweep are current, until a load labels them.
     restored_current: [bool; 2],
 }
 
 impl DestinationRoll {
-    /// Slot `slot`'s chunk of the hour's sweep. O(H/S × outputs) and allocation-free once the
+    /// Slot `slot`'s chunk of the hour's sweep. O(H/S × kinds × outputs) and allocation-free once the
     /// back has room; the hour's last slot also builds the front, O(E log E) for E entries.
     pub(super) fn advance(&mut self, slot: u64, fold: &DestinationFold) {
         let chunk = slot % SLOTS_PER_HOUR;
@@ -417,6 +463,7 @@ impl DestinationRoll {
                 hour: slot / SLOTS_PER_HOUR + 1,
                 components,
             });
+            self.back.resize_with(fold.kind_count(), Vec::new);
             self.back.iter_mut().for_each(Vec::clear);
         } else if chunk != self.next_chunk
             || self
@@ -448,13 +495,23 @@ impl DestinationRoll {
         }
     }
 
-    /// Whether the front for absolute hour `hour` lists stores and service stores; `None`
-    /// before the hour has one. O(1).
-    pub(super) fn listed(&self, hour: u64) -> Option<[bool; 2]> {
+    /// Whether the front for absolute hour `hour` lists a destination of `kind`; `true` before
+    /// the hour has one. O(1).
+    pub(super) fn lists(&self, hour: u64, kind: usize) -> bool {
         self.front
             .as_ref()
             .filter(|front| front.hour == hour)
-            .map(|front| [front.stores.has_any(), front.services.has_any()])
+            .is_none_or(|front| front.kind(kind).is_some_and(DestinationIndex::has_any))
+    }
+
+    /// Whether the latest front, of whatever hour, lists a school. O(1).
+    pub(super) fn knows_a_school(&self) -> bool {
+        self.front.as_ref().is_some_and(|front| front.schools.has_any())
+    }
+
+    /// The schools and universities the hour's front lists.
+    pub(super) fn listed_schools(&self) -> impl Iterator<Item = Handle<Building>> + '_ {
+        (self.front.iter()).flat_map(|front| front.schools.entries.iter().map(|entry| entry.building))
     }
 
     /// Takes back a front lent by [`Self::take_front`].
@@ -510,17 +567,18 @@ impl DestinationRoll {
             front: self.front.as_ref().map(|front| {
                 (
                     front.hour,
-                    [
-                        entries(&front.stores.entries),
-                        entries(&front.services.entries),
-                    ],
+                    std::iter::once(&front.stores)
+                        .chain(&front.services)
+                        .chain([&front.schools])
+                        .map(|index| entries(&index.entries))
+                        .collect(),
                 )
             }),
             sweep: self.sweep.map(|sweep| SavedDestinationSweep {
                 building_handles: sweep.building_handles,
                 hour: sweep.hour,
                 next_chunk: self.next_chunk,
-                entries: [entries(&self.back[STORES]), entries(&self.back[SERVICES])],
+                entries: self.back.iter().map(|back| entries(back)).collect(),
             }),
         }
     }
@@ -529,15 +587,11 @@ impl DestinationRoll {
     /// [`Self::adopt_loaded_topology`] labels the buffers saved as current.
     pub(crate) fn restore(saved: SavedDestinationRoll) -> Result<Self, String> {
         let loaded =
-            |entries: [Vec<SavedDestination>; 2]| -> Result<[Vec<DestinationEntry>; 2], String> {
-                let [stores, services] = entries;
-                let load = |entries: Vec<SavedDestination>| {
-                    entries
-                        .into_iter()
-                        .map(DestinationEntry::loaded)
-                        .collect::<Result<Vec<_>, _>>()
-                };
-                Ok([load(stores)?, load(services)?])
+            |kinds: Vec<Vec<SavedDestination>>| -> Result<Vec<Vec<DestinationEntry>>, String> {
+                kinds
+                    .into_iter()
+                    .map(|entries| entries.into_iter().map(DestinationEntry::loaded).collect())
+                    .collect()
             };
         let mut roll = Self {
             restored_current: saved.current,

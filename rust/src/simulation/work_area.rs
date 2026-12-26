@@ -16,6 +16,28 @@ pub(crate) const EXPLICIT_WORK_AREA_STARTUP_MIN_BUDGET: f32 = 500.0;
 /// Minimum physical workforce for a committed field with an enabled staffing profile.
 pub(crate) const MIN_FIELD_WORKERS: u32 = 2;
 
+/// What a player-drawn production area is, for its refusals.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum WorkAreaKind {
+    /// A farm's field.
+    Field,
+    /// A log landing's forest area (`ECON-82`): plants stay on it and roads may cross it.
+    Forest,
+    /// A mine's or a peat works' extraction area.
+    Extraction,
+}
+
+impl WorkAreaKind {
+    /// How a refusal names the area.
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            Self::Field => "field",
+            Self::Forest => "forest area",
+            Self::Extraction => "extraction area",
+        }
+    }
+}
+
 /// Removes and remaps production sites after their owning building store swap-removes an entry.
 ///
 /// Sites must have unique, ascending building indices. Unrelated removals cost O(log S);
@@ -134,10 +156,11 @@ pub(crate) fn scaled_work_area_worker_capacity(
     }
 }
 
-/// Returns the initial operating budget needed for the area-scaled active workforce.
+/// Returns the initial operating budget needed for the area-scaled active workforce, whose wages
+/// a day `daily_payroll` gives for a number of workers.
 pub(crate) fn explicit_work_area_startup_budget(
     workers_per_hectare: f32,
-    average_daily_wage: f32,
+    daily_payroll: impl Fn(u32) -> f64,
     area_scale: f32,
     minimum_workers: u32,
     maximum_workers: Option<u32>,
@@ -148,8 +171,7 @@ pub(crate) fn explicit_work_area_startup_budget(
         minimum_workers,
         maximum_workers,
     );
-    (active_worker_capacity as f32
-        * average_daily_wage.max(0.0)
+    (daily_payroll(active_worker_capacity) as f32
         * EXPLICIT_WORK_AREA_STARTUP_RUNWAY_DAYS)
         .max(EXPLICIT_WORK_AREA_STARTUP_MIN_BUDGET)
 }
@@ -177,7 +199,7 @@ pub(crate) fn top_up_explicit_work_area_startup_budget(
         .sum();
     let target = explicit_work_area_startup_budget(
         profile.workers_per_hectare,
-        profile.average_daily_wage(),
+        |workers| profile.daily_payroll(workers),
         area_scale,
         minimum_work_area_workers(profile.kind),
         profile.area_worker_capacity_max,
@@ -251,24 +273,25 @@ mod tests {
 
     #[test]
     fn startup_budget_uses_scaled_worker_capacity() {
+        let wages = |workers: u32| f64::from(workers) * 90.0;
         assert_eq!(
-            explicit_work_area_startup_budget(10.0, 90.0, 0.0, 0, None),
+            explicit_work_area_startup_budget(10.0, wages, 0.0, 0, None),
             500.0
         );
         assert_eq!(
-            explicit_work_area_startup_budget(10.0, 90.0, 0.5, 0, None),
+            explicit_work_area_startup_budget(10.0, wages, 0.5, 0, None),
             3150.0
         );
         assert_eq!(
-            explicit_work_area_startup_budget(16.0, 90.0, 0.25, 0, None),
+            explicit_work_area_startup_budget(16.0, wages, 0.25, 0, None),
             2520.0
         );
         assert_eq!(
-            explicit_work_area_startup_budget(0.1, 90.0, 1.0, MIN_FIELD_WORKERS, Some(6)),
+            explicit_work_area_startup_budget(0.1, wages, 1.0, MIN_FIELD_WORKERS, Some(6)),
             1260.0
         );
         assert_eq!(
-            explicit_work_area_startup_budget(0.1, 90.0, 100.0, MIN_FIELD_WORKERS, Some(6)),
+            explicit_work_area_startup_budget(0.1, wages, 100.0, MIN_FIELD_WORKERS, Some(6)),
             3780.0
         );
     }

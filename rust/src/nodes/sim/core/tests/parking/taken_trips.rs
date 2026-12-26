@@ -20,6 +20,10 @@ struct Commute {
     work: usize,
 }
 
+// The buildings of `with_lots_near_work`'s two extra lots, placed after the home and the workplace.
+const CAR_LOT: usize = 2;
+const NEW_HOME: usize = 3;
+
 // A road's two ends on the ground, (x, z).
 type Road = ((f32, f32), (f32, f32));
 
@@ -37,13 +41,22 @@ impl Commute {
     // `on_roads` with a public lot of its own `x` metres short of the workplace for each `x` in
     // `near_work`, on the way from home.
     fn with_lots_near_work(roads: &[Road], near_work: &[f32]) -> Self {
+        Self::beside_kerbs(roads, near_work, crate::simulation::network::graph::RoadParking::NONE)
+    }
+
+    // `with_lots_near_work` on roads with parking lanes `parking`.
+    fn beside_kerbs(
+        roads: &[Road],
+        near_work: &[f32],
+        parking: crate::simulation::network::graph::RoadParking,
+    ) -> Self {
         let mut c = SimCore::new(
             WorldConfig::new(2048.0, 1024.0, 16.0, 10.0)
                 .with_terrain_resolution(2.0),
         );
         c.treasury.balance = 1_000_000.0;
         for &(a, b) in roads {
-            commit(&mut c, a, b);
+            commit_with(&mut c, a, b, parking);
         }
         let id = register_lot(&mut c);
         let mut manifest = c.allocator.registry.get(&id).unwrap().manifest.clone();
@@ -168,6 +181,59 @@ impl Commute {
     // The driver's household loses its home while it is out.
     fn lose_home(&mut self) {
         self.c.agents.evict_household_member_home(self.agent, self.home);
+    }
+
+    // Parks the household's car in the first free bay by `building`'s door.
+    fn park_car_at(&mut self, building: usize) {
+        let handle = self.building_handle(building);
+        let place = self.c.parking.first_free_candidate(handle).unwrap().place;
+        let car = self.car();
+        self.c.parking.release(car);
+        assert!(self.c.parking.occupy(car, place));
+    }
+
+    // A commuter leaving home on foot for its car, which stands at the lot `CAR_LOT` down
+    // the road: on its access path it still names the home it left. The second lot is a home to
+    // move to.
+    fn walking_out_to_its_car() -> Self {
+        let mut t = Self::with_lots_near_work(&[((-600.0, 0.0), (600.0, 0.0))], &[700.0, 300.0]);
+        t.park_car_at(CAR_LOT);
+        t.tick_until("walked out to its car", |c, i| {
+            c.agents.parking_trip[i].phase == ParkingTripPhase::WalkToCar
+                && c.agents.transit[i] == TRANSIT_ACCESS_EGRESS
+        });
+        assert_eq!(t.c.agents.current_building[t.agent], t.home);
+        t
+    }
+
+    // A driver at work pulling out for home: its access path names the home it drives to.
+    fn pulling_out_for_home() -> Self {
+        let mut t = Self::with_lots_near_work(&[((-600.0, 0.0), (600.0, 0.0))], &[700.0, 300.0]);
+        let (home, work) = (t.home, t.work);
+        t.on_the_road();
+        t.inside(work);
+        assert!(t.c.agents.request_parking_fixture_trip(t.agent, home));
+        t.c.agents.release_departure(t.agent);
+        t.tick_until("pulled out", |c, i| {
+            c.agents.parking_trip[i].phase == ParkingTripPhase::PullOut
+                && c.agents.transit[i] == TRANSIT_ACCESS_EGRESS
+        });
+        assert_eq!(t.c.agents.current_building[t.agent], home);
+        t
+    }
+
+    // The driver is inside, its trip over: the car stands in a bay with no bay booked, and only
+    // the driver's own outing may still hold it.
+    fn trip_over_at(&mut self, building: usize) {
+        self.inside(building);
+        self.tick();
+        let (car, agent) = (self.car(), self.agent);
+        assert!(self.c.parking.vehicle_place(car).is_some(), "the car stands in a bay");
+        assert!(
+            self.c.parking.available_to(car, self.c.agents.agent_handle(agent)),
+            "with no bay booked"
+        );
+        assert!(self.c.agents.has_car[agent]);
     }
 
     // Takes every free bay at home with the parked cars of new neighbours.
@@ -406,6 +472,87 @@ fn a_move_during_a_pull_in_waits_for_the_door() {
     t.inside(work);
 }
 
+// A household moving while its driver walks out to the car (`PARK-51`): it is outside, not in the
+// old home, so the trip goes on and the driver comes back to the new home with the car.
+#[test]
+fn a_move_during_a_walk_to_the_car_keeps_the_trip() {
+    let mut t = Commute::walking_out_to_its_car();
+    let (agent, home, work) = (t.agent, t.home, t.work);
+    t.c.agents.relocate_household_member_home(agent, home, NEW_HOME, true);
+    t.tick();
+    assert_eq!(t.c.agents.home_building[agent], NEW_HOME);
+    assert_eq!(t.c.agents.target_building[agent], work);
+    t.trip_over_at(work);
+    t.end_job();
+    t.c.agents.agents.activity[agent] = ACTIVITY_WORK;
+    t.tick_until("left for the new home", |c, i| c.agents.target_building[i] == NEW_HOME);
+    t.trip_over_at(NEW_HOME);
+    assert_eq!(t.c.parking.borrowed_by(t.car()), None);
+}
+
+// Moving while the driver pulls out for the old home: it drives there, goes in and leaves for the
+// new home, as one already on its pull-in does.
+#[test]
+fn a_move_during_a_pull_out_for_home_waits_for_the_door() {
+    let mut t = Commute::pulling_out_for_home();
+    let (agent, home) = (t.agent, t.home);
+    t.c.agents.relocate_household_member_home(agent, home, NEW_HOME, true);
+    assert_eq!(t.c.agents.target_building[agent], home);
+    assert_eq!(t.c.agents.planned_target_building[agent], NEW_HOME);
+    t.inside(home);
+    t.tick_until("left for the new home", |c, i| c.agents.target_building[i] == NEW_HOME);
+    t.trip_over_at(NEW_HOME);
+    assert_eq!(t.c.parking.borrowed_by(t.car()), None);
+}
+
+// The household losing its home on the same two legs: the trip goes on to its end.
+#[test]
+fn an_eviction_during_a_walk_to_the_car_keeps_the_trip() {
+    let mut t = Commute::walking_out_to_its_car();
+    t.lose_home();
+    t.tick();
+    let work = t.work;
+    assert_eq!(t.c.agents.target_building[t.agent], work);
+    assert_eq!(t.c.agents.transit[t.agent], TRANSIT_ACCESS_EGRESS);
+    t.trip_over_at(work);
+}
+
+#[test]
+fn an_eviction_during_a_pull_out_for_home_ends_at_the_old_door() {
+    let mut t = Commute::pulling_out_for_home();
+    t.lose_home();
+    t.tick();
+    let home = t.home;
+    assert_eq!(t.c.agents.target_building[t.agent], home);
+    t.trip_over_at(home);
+    assert_eq!(t.c.agents.home_building[t.agent], usize::MAX);
+}
+
+// A road edit drops the plan of a driver on either leg out (`PARK-53`): it does not go indoors
+// on the leg, but plans it again from where it was and goes on.
+#[test]
+fn a_road_edit_during_a_walk_to_the_car_keeps_the_trip() {
+    let mut t = Commute::walking_out_to_its_car();
+    let work = t.work;
+    edit_the_road_under(&mut t);
+    t.trip_over_at(work);
+}
+
+#[test]
+fn a_road_edit_during_a_pull_out_keeps_the_trip() {
+    let mut t = Commute::pulling_out_for_home();
+    let home = t.home;
+    edit_the_road_under(&mut t);
+    t.trip_over_at(home);
+}
+
+// Splits the commute's road by a side road, which drops the agent's access plan.
+fn edit_the_road_under(t: &mut Commute) {
+    commit(&mut t.c, (0.0, 0.0), (0.0, 300.0));
+    assert_eq!(t.c.agents.access_flags[t.agent] & ACCESS_PLAN_VALID, 0, "the edit drops the plan");
+    t.tick();
+}
+
 // No destination, no home and nothing left of where it was going: the car goes off the map, the
 // driver settles for its household's next home, and rehousing takes it there on foot.
 #[test]
@@ -495,4 +642,80 @@ fn a_road_edit_under_a_pull_in_ends_it_in_its_bay() {
     assert!(t.c.parking.vehicle_place(t.car()).is_some(), "it parked");
 }
 
+// The same edit under a car that leaves its lane for a bay at the kerb, which lies on the edited
+// road itself (`PARK-57`'s check): it parks and the driver walks in, where a truck without a plan
+// has to join its lane again.
+#[test]
+fn a_road_edit_under_a_car_leaving_its_lane_for_the_kerb_still_parks_it() {
+    use crate::simulation::network::graph::RoadParking;
+    use crate::simulation::parking::PlaceSource;
+    let both = RoadParking { left: true, right: true };
+    let mut t = Commute::beside_kerbs(&[((-600.0, 0.0), (600.0, 0.0))], &[], both);
+    let edge = t.c.allocator.entrances[t.work].edge_idx as u32;
+    let sides = [true, false].map(|right| PlaceSource::Kerb { edge, right });
+    let kerb: Vec<_> =
+        sides.into_iter().flat_map(|side| t.c.parking.source_bays(side)).map(|(bay, _)| bay).collect();
+    let work = t.building_handle(t.work);
+    while !kerb.contains(&t.c.parking.first_free_candidate(work).unwrap().place.to_bits()) {
+        t.c.debug_add_parking_commuter(t.work, t.home).unwrap();
+    }
+    t.tick_until("left its lane", |c, i| {
+        c.agents.parking_trip[i].phase == ParkingTripPhase::PullIn
+            && c.agents.transit[i] == TRANSIT_ACCESS_INGRESS
+    });
+    let agent = t.agent;
+    let bay = t.c.agents.parking_trip[agent].destination.to_bits();
+    assert!(kerb.contains(&bay), "it is bound for the kerb");
+    commit(&mut t.c, (300.0, 0.0), (300.0, 300.0));
+    assert_eq!(t.c.agents.access_flags[agent] & ACCESS_PLAN_VALID, 0, "the edit drops the plan");
+    t.inside(t.work);
+    assert!(t.c.parking.vehicle_place(t.car()).is_some(), "it parked");
+}
+
 mod cut_off;
+mod moved;
+mod moving_out;
+
+// `ECON-69`: a worker who turns 65 inside its workplace loses the job there and then, drives
+// home and gives the car back. Its death waits while it is out and comes once it stands idle at
+// home, and the household it was the last of leaves with the car.
+#[test]
+fn a_worker_who_retires_at_work_drives_home_and_dies_there() {
+    use crate::simulation::economy::agents::{AGE_ELDER, ages::death_age};
+    let mut t = Commute::new();
+    t.on_the_road();
+    let (home, work, agent) = (t.home, t.work, t.agent);
+    t.inside(work);
+    let day = 200;
+    let catalog =
+        crate::simulation::economy::definitions::load_runtime_economy_catalog().unwrap();
+    let age = |c: &mut SimCore, years: i32| {
+        c.agents.agents.birth_day[agent] = day as i32 - years;
+        let grown =
+            c.households.age_resident(agent, day, &mut c.agents, &mut c.allocator, &catalog);
+        assert!(!grown);
+    };
+    age(&mut t.c, 64);
+    assert_eq!(t.c.agents.work_building[agent], work);
+    age(&mut t.c, 65);
+    assert_eq!(t.c.agents.work_building[agent], usize::MAX);
+    assert_eq!(t.c.agents.age_group[agent], AGE_ELDER);
+    let household = &t.c.households.households[t.c.agents.household_id[agent]];
+    assert_eq!((household.elder_count, household.employed_adults), (1, 0));
+    let end = death_age(t.c.agents.schedule_seed[agent]);
+    age(&mut t.c, end);
+    t.c.serve_death_queue(2, t.c.time.day_index);
+    assert_eq!(t.c.households.deaths.len(), 1, "it is not home");
+    t.tick_until("set off home", |c, i| c.agents.transit[i] != TRANSIT_IN_BUILDING);
+    t.c.serve_death_queue(2, t.c.time.day_index);
+    assert_eq!(t.c.households.deaths.len(), 1, "it is on its way");
+    t.inside(home);
+    let car = t.car();
+    assert_eq!(t.c.parking.borrowed_by(car), None, "it gave the car back");
+    t.c.serve_death_queue(2, t.c.time.day_index);
+    assert!(t.c.households.deaths.is_empty());
+    assert_eq!((t.c.agents.len(), t.c.households.households.len()), (0, 0));
+    assert_eq!(t.c.allocator.buildings[home].occupancy, 0, "its home is free");
+    t.c.publish_parking_households();
+    assert_eq!(t.c.parking.vehicle_place(car), None, "its car is gone");
+}

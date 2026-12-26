@@ -20,6 +20,8 @@ pub(crate) const FRAME_DT_S: f64 = 1.0 / 60.0;
 /// Read-only boundaries used by the headless economy report. The live path uses `()`;
 /// monomorphization removes its empty callbacks, without storing telemetry in `SimCore`.
 pub(super) trait EconomyObserver {
+    /// The queued spawn of this id is about to start: placed, rejected or left waiting.
+    fn construction_starting(&mut self, _core: &SimCore, _id: u64) {}
     fn buildings_changed(&mut self, _core: &SimCore) {}
     fn hourly_economy(&mut self, _core: &SimCore) {}
     fn freight_delivered(
@@ -35,6 +37,9 @@ pub(super) trait EconomyObserver {
         _payment: crate::simulation::economy::households::WagePayment,
     ) {
     }
+    /// A resident's daily phase is about to judge its school day (`ECON-78`): its school, the
+    /// pupils and the staff are those the day is judged on.
+    fn school_day_opened(&mut self, _core: &SimCore, _agent_idx: usize) {}
     /// A building is about to settle its 24-hour window at its daily phase.
     fn building_day_opened(&mut self, _core: &SimCore, _building_idx: usize) {}
     /// A building settled its 24-hour window; its accumulators still hold the window.

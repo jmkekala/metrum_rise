@@ -168,7 +168,7 @@ fn materialized_family_leaves_the_pending_count_at_once() {
     households.record_pending_arrival(arriving);
     agents.current_building[carrier] = 0;
     agents.transit[carrier] = TRANSIT_IN_BUILDING;
-    assert!(households.materialize_arrival_carrier(carrier, &mut agents, &allocator));
+    assert!(households.materialize_arrival_carrier(carrier, &mut agents, &allocator, 1));
     let mut only_staying = HouseholdSystem::new();
     only_staying.record_pending_arrival(staying);
     assert_eq!(households.pending_arrivals, only_staying.pending_arrivals);

@@ -6,7 +6,8 @@
 //! light: chunk-local pole base, yaw, model kind). Render-consumer state, never saved; GDScript
 //! hands every chunk over as it installs it and uploads what this builds. The chunks' batches
 //! draw on pooled server slots (`street_lights/draw.rs`), the poles at the levels each 64 m cell
-//! drew at (`street_lights/poles.rs`, `RENDER-46`).
+//! drew at (`street_lights/poles.rs`, `RENDER-46`). The lots' lamps (`PARCEL-94`) join the same
+//! grid, map and pool under keys of their own (`street_lights/lots.rs`).
 //!
 //! Every product is bit for bit what `street_lamp_grid.gd` and `street_lights.gd` built (Godot
 //! 4.7, `real_t` single precision, no fused multiply-add): single precision where the engine
@@ -36,15 +37,17 @@
 
 use super::stream::backend::GodotBackend;
 use super::vegetation_product::godot_math::{Aabb, Basis, basis_axis_angle};
+use crate::assets::asset::YardLamp;
 use draw::LampDraw;
 use godot::classes::Mesh;
 use godot::prelude::*;
 use std::cmp::Ordering;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 type Map<K, V> = HashMap<K, V, foldhash::fast::FixedState>;
 
 mod draw;
+pub(crate) mod lots;
 mod poles;
 
 /// Lamp grid cell side in metres.
@@ -113,6 +116,14 @@ const LIGHT_POINTS: [&[[f32; 3]]; KINDS] = [
 // single-precision array).
 fn kind_reach(kind: usize) -> f32 {
     (f64::from(LIGHT_POINTS[kind][0][1]) + LAMP_RANGE_MARGIN_M) as f32
+}
+
+// The mean light a head at `height` of linear colour `color` puts on its far map texel:
+// colour * energy * ground flux / far cell area.
+fn far_light(height: f64, cone: f64, color: [f32; 4]) -> [f32; 3] {
+    let flux = ground_flux(height, height + LAMP_RANGE_MARGIN_M, cone);
+    let scale = (LAMP_ENERGY * flux / f64::from(FAR_CELL_M * FAR_CELL_M)) as f32;
+    [color[0] * scale, color[1] * scale, color[2] * scale]
 }
 
 // Godot's CLAMP(a, min, max).
@@ -196,6 +207,8 @@ struct CellRows<'a> {
     bytes: &'a mut [u8],
     counts: &'a mut [u8],
     z_base: i32,
+    // Heads a full cell had no slot for.
+    refused: usize,
 }
 
 impl CellRows<'_> {
@@ -244,6 +257,8 @@ fn pack_head(
                 write_f32(rows.bytes, offset + 2, head[2]);
                 write_f32(rows.bytes, offset + 3, slot_kind);
                 rows.counts[cell] += 1;
+            } else {
+                rows.refused += 1;
             }
         }
     }
@@ -396,6 +411,8 @@ pub(crate) struct LampBook {
     // Per kind: linear colour * energy * ground flux / far cell area.
     kind_light: [[f32; 3]; KINDS],
     chunks: Map<(i32, i32), Chunk>,
+    // The lots' lamps (`PARCEL-94`), by the lot layer's chunk.
+    lots: lots::LotLamps,
     // Chunks in upload order (a re-upload moves a chunk to the end, as a Dictionary does).
     order: BTreeMap<u64, (i32, i32)>,
     next_order: u64,
@@ -417,6 +434,8 @@ pub(crate) struct LampBook {
     pool: Vec<f32>,
     // Last update's work: lamps packed into the grid, heads splatted.
     packed_rows: usize,
+    // Heads the last pack found no slot for, over its cells.
+    refused_heads: usize,
 }
 
 impl Default for LampBook {
@@ -428,6 +447,7 @@ impl Default for LampBook {
             colors: [[1.0; 4]; KINDS],
             kind_light: [[0.0; 3]; KINDS],
             chunks: Map::default(),
+            lots: lots::LotLamps::default(),
             order: BTreeMap::new(),
             next_order: 0,
             grid: None,
@@ -445,6 +465,7 @@ impl Default for LampBook {
             candidates: Vec::new(),
             pool: Vec::with_capacity(4 + POOL_SIZE * 4),
             packed_rows: 0,
+            refused_heads: 0,
         }
     }
 }
@@ -473,11 +494,8 @@ impl LampBook {
         for (kind, points) in LIGHT_POINTS.iter().enumerate() {
             self.colors[kind] = colors.get(kind).copied().unwrap_or([1.0; 4]);
             self.loaded[kind] = loaded.get(kind).copied().unwrap_or(false);
-            let height = f64::from(points[0][1]);
-            let flux = ground_flux(height, height + LAMP_RANGE_MARGIN_M, cone);
-            let scale = (LAMP_ENERGY * flux / f64::from(FAR_CELL_M * FAR_CELL_M)) as f32;
             let color = linear.get(kind).copied().unwrap_or([0.0; 4]);
-            self.kind_light[kind] = [color[0] * scale, color[1] * scale, color[2] * scale];
+            self.kind_light[kind] = far_light(f64::from(points[0][1]), cone, color);
         }
     }
 
@@ -728,7 +746,7 @@ impl LampBook {
             ];
             moved[0].max(moved[1]) > GRID_RECENTRE_CELLS
         });
-        let grid_due = recentre || !self.grid_edits.is_empty();
+        let grid_due = recentre || !self.grid_edits.is_empty() || !self.lots.edits.is_empty();
         let focus = ground_focus(eye, forward);
         let far_due = !self.far_built || {
             let dx = focus[0] - self.far_centre[0];
@@ -741,6 +759,7 @@ impl LampBook {
                 self.pool_age_s = f64::INFINITY;
             } else {
                 self.pack_edits(cells);
+                self.pack_lot_edits(cells);
             }
             self.cells_upload = true;
             self.far_waited = far_due;
@@ -758,6 +777,7 @@ impl LampBook {
         ];
         self.grid = Some(GridWindow { cell, origin });
         self.grid_edits.clear();
+        self.lots.edits.clear();
         self.pack_region(CellRect::WINDOW, cells);
     }
 
@@ -819,21 +839,23 @@ impl LampBook {
             [high[0] + margin, high[1] + margin],
         );
         self.rows.clear();
+        let near = |p: f32, low: f32, high: f32| {
+            f64::from(p) >= f64::from(low) - 32.0 && f64::from(p) <= f64::from(high) + 32.0
+        };
+        let near = |head: &[f32; 3]| {
+            near(head[0], origin[0], end[0])
+                && near(head[2], origin[1], end[1])
+                && near(head[0], low[0], high[0])
+                && near(head[2], low[1], high[1])
+        };
         if let Some(keys) = window_keys.intersect(region_keys) {
-            let near = |p: f32, low: f32, high: f32| {
-                f64::from(p) >= f64::from(low) - 32.0 && f64::from(p) <= f64::from(high) + 32.0
-            };
             for z in keys.z0..=keys.z1 {
                 for x in keys.x0..=keys.x1 {
                     let Some(chunk) = self.chunks.get(&(x, z)) else {
                         continue;
                     };
                     for (head, &kind) in chunk.heads.iter().zip(&chunk.kinds) {
-                        if near(head[0], origin[0], end[0])
-                            && near(head[2], origin[1], end[1])
-                            && near(head[0], low[0], high[0])
-                            && near(head[2], low[1], high[1])
-                        {
+                        if near(head) {
                             self.rows.push(Row {
                                 head: *head,
                                 kind,
@@ -844,17 +866,24 @@ impl LampBook {
                 }
             }
         }
+        for chunk in self.lots.over(low.map(|p| p - 32.0), high.map(|p| p + 32.0)) {
+            for (head, &kind) in chunk.heads.iter().zip(&chunk.kinds).filter(|(head, _)| near(head)) {
+                self.rows.push(Row { head: *head, kind, reach: self.lots.reach(kind) });
+            }
+        }
         self.rows.sort_unstable_by(row_order);
         let mut band = CellRows {
             bytes: cells,
             counts: &mut self.counts,
             z_base: 0,
+            refused: 0,
         };
         clear_cells(&mut band, region);
         for row in &self.rows {
             let slot_kind = f32::from(row.kind + 1);
             pack_head(&mut band, row.head, slot_kind, row.reach, origin, region);
         }
+        self.refused_heads = band.refused;
         self.packed_rows += self.rows.len();
     }
 
@@ -897,6 +926,13 @@ impl LampBook {
             }
             self.packed_rows += chunk.heads.len();
         }
+        let (low, side) = (self.far_origin, FAR_SIDE as i32);
+        for chunk in self.lots.over(low.map(|p| p - FAR_CELL_M), low.map(|p| p + side_m + FAR_CELL_M)) {
+            for (head, &kind) in chunk.heads.iter().zip(&chunk.kinds) {
+                splat_head(far, *head, self.lots.light(kind), 1.0, low, FAR_CELL_M, side);
+            }
+            self.packed_rows += chunk.heads.len();
+        }
         self.far_upload = true;
     }
 
@@ -909,23 +945,29 @@ impl LampBook {
         );
         let radius_sq = POOL_RADIUS_M * POOL_RADIUS_M;
         self.candidates.clear();
-        for z in keys.z0..=keys.z1 {
-            for x in keys.x0..=keys.x1 {
-                let Some(chunk) = self.chunks.get(&(x, z)) else {
-                    continue;
-                };
-                for (head, &kind) in chunk.heads.iter().zip(&chunk.kinds) {
-                    let d: [f32; 3] = std::array::from_fn(|i| eye[i] - head[i]);
-                    let distance_sq = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
-                    if f64::from(distance_sq) < radius_sq {
-                        self.candidates.push(Candidate {
-                            distance_sq,
-                            head: *head,
-                            kind,
-                        });
-                    }
+        let candidates = &mut self.candidates;
+        let mut offer = |heads: &[[f32; 3]], kinds: &[u8]| {
+            for (head, &kind) in heads.iter().zip(kinds) {
+                let d: [f32; 3] = std::array::from_fn(|i| eye[i] - head[i]);
+                let distance_sq = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+                if f64::from(distance_sq) < radius_sq {
+                    candidates.push(Candidate {
+                        distance_sq,
+                        head: *head,
+                        kind,
+                    });
                 }
             }
+        };
+        for z in keys.z0..=keys.z1 {
+            for x in keys.x0..=keys.x1 {
+                if let Some(chunk) = self.chunks.get(&(x, z)) {
+                    offer(&chunk.heads, &chunk.kinds);
+                }
+            }
+        }
+        for chunk in self.lots.over([eye[0] - reach, eye[2] - reach], [eye[0] + reach, eye[2] + reach]) {
+            offer(&chunk.heads, &chunk.kinds);
         }
         let mut handoff = POOL_RADIUS_M;
         if self.candidates.len() > POOL_SIZE {
@@ -1068,6 +1110,54 @@ impl StreetLightBook {
         result.set("transforms", transforms);
         result.set("glow", PackedFloat32Array::from(batches.glow.as_slice()));
         result
+    }
+
+    /// Sets the lots' lamp props (`PARCEL-94`; `lot_fences.gd`, from the catalogue): each one's
+    /// piece code in the lot rows, sorted, and `lamps`' three floats (head height, offset, count),
+    /// all shining the linear colour `linear`. Every lot chunk's lamps go. `O(lamps + heads)`.
+    #[func]
+    pub fn set_lot_lamps(&mut self, codes: PackedInt32Array, lamps: PackedFloat32Array, linear: Color) {
+        self.buffers();
+        let lamps: Vec<(u32, YardLamp)> = (codes.as_slice().iter())
+            .zip(lamps.as_slice().as_chunks::<3>().0)
+            .map(|(&code, &[height_m, offset_m, count])| {
+                (code as u32, YardLamp { height_m, offset_m, count: count as u8 })
+            })
+            .collect();
+        let linear = [linear.r, linear.g, linear.b, linear.a];
+        self.book.set_lot_lamps(&lamps, linear, self.far.as_mut_slice());
+    }
+
+    /// Takes a lot payload (`SimulationNode.get_lot_fences`): the lamps of each listed chunk's
+    /// `rows` replace the chunk's, and a `full` payload's unlisted chunks go; a chunk whose lamps
+    /// stand as they stood changes nothing. `O(listed rows)`.
+    #[func]
+    pub fn apply_lot_rows(&mut self, payload: VarDictionary) {
+        self.buffers();
+        let far = self.far.as_mut_slice();
+        let chunks: Vec<((i32, i32), PackedFloat32Array)> = (payload.get("chunks"))
+            .and_then(|chunks| chunks.try_to::<VarArray>().ok())
+            .iter()
+            .flat_map(|chunks| chunks.iter_shared())
+            .filter_map(|chunk| {
+                let chunk = chunk.try_to::<VarDictionary>().ok()?;
+                let key = chunk.get("chunk")?.try_to::<Vector2i>().ok()?;
+                Some(((key.x, key.y), chunk.get("rows")?.try_to().ok()?))
+            })
+            .collect();
+        if payload.get("full").is_some_and(|full| full.try_to::<bool>().unwrap_or(false)) {
+            let listed: BTreeSet<(i32, i32)> = chunks.iter().map(|(key, _)| *key).collect();
+            self.book.keep_lot_chunks(|key| listed.contains(&key), far);
+        }
+        for (key, rows) in &chunks {
+            self.book.set_lot_rows(*key, rows.as_slice(), far);
+        }
+    }
+
+    /// The lot lamps' light ranges, by kind after the street lights' ([`Self::kind_ranges`]).
+    #[func]
+    pub fn lot_ranges(&self) -> PackedFloat32Array {
+        self.book.lots.ranges().collect()
     }
 
     /// Takes a chunk's lights out; false when it held none. `O(chunk lights)`.
@@ -1394,6 +1484,7 @@ impl StreetLightBook {
             bytes: &mut bytes,
             counts: &mut counts,
             z_base: 0,
+            refused: 0,
         };
         for ((head, &kind), &reach) in heads_of(&heads)
             .zip(kinds.as_slice())

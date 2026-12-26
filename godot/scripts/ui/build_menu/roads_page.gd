@@ -48,7 +48,10 @@ func _on_roundabout_size(diameter_m: float, min_m: float, max_m: float, lanes: i
 	diameter_slider.max_value = max_m
 	diameter_slider.value = diameter_m
 	diameter_slider.set_block_signals(false)
-	_diameter_text.text = "%.0f m, %d %s" % [diameter_m, lanes, "lane" if lanes == 1 else "lanes"]
+	# A turning circle at a road's end has no lanes to show (`ROAD-149`).
+	_diameter_text.text = "%.0f m" % diameter_m
+	if lanes > 0:
+		_diameter_text.text += ", %d %s" % [lanes, "lane" if lanes == 1 else "lanes"]
 
 func panel_height() -> float:
 	return 226.0 if items_of(lists()[0]).size() > 6 else 118.0

@@ -1,13 +1,20 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 ## Explicit industry area placement tool with a player-drawn production polygon.
+## A placed business (`ECON-66`, `area_kind` "none") has no polygon: its click leaves the tool
+## ready for the next one.
 ## The building and its polygon take the zoned land under them (`ZONE-11`): the building's hover
 ## and the polygon's quote outline the lots and built parcels (`PARCEL-10`) they would take with
 ## the bulldoze highlight and
 ## their labels name the buildings demolished.
+## A forest area too far from a road (`ECON-82` round F5) is shown with the gravel roads that would
+## reach it, asked for at each corner set and drawn by Rust as the road tool draws a draft; the
+## click that closes the area builds them with it.
 ##
 ## Rust methods called: get_industry_building_placement_preview(),
 ##   place_industry_building(), commit_extractor_polygon(), commit_field_polygon(),
+##   request_forest_roads_offer(), take_forest_roads_offer(), drop_forest_roads_offer(),
+##   build_forest_area_with_roads(), take_forest_area_result(),
 ##   get_world_surface_height(), intersect_world_surface(), hover_world_surface()
 extends Node3D
 
@@ -57,6 +64,7 @@ var _preview_cache_error: String = ""
 var _preview_cache_label_world_pos: Vector3 = Vector3.ZERO
 var _preview_cache_demolish_mesh: Mesh = null
 var _preview_cache_demolish_count: int = 0
+var _preview_cache_warnings: PackedStringArray = PackedStringArray()
 # The lots the building's hover and the polygon's quote would take.
 var _demolish_mesh: MeshInstance3D
 var _area_demolish_mesh: MeshInstance3D
@@ -64,6 +72,15 @@ var _mode: Mode = Mode.PLACE_BUILDING
 var _pending_building_id: int = -1
 var _pending_building_footprint: PackedVector2Array = PackedVector2Array()
 var _pending_area_kind: String = "extractor"
+# The last quote was a forest area's.
+var _pending_forest := false
+# The roads asked for with the corners set (0: none under way), what was offered (empty: nothing),
+# and the area being built with them (0: none).
+var _roads_request := 0
+var _roads_offer: Dictionary = {}
+var _build_request := 0
+# The pointer's ground point for the stills' tool (null: the mouse).
+var _scripted_pointer = null
 var _pending_polygon_link_distance_m: float = POLYGON_LINK_DISTANCE_M
 var _polygon_points: Array[Vector2] = []
 # The pointer's last ground point, kept while the simulation thread holds the core (`CODE-25`).
@@ -195,6 +212,13 @@ func _process(_delta: float) -> void:
 		_project_preview_price_label()
 	else:
 		_hide_preview_visuals()
+		if _build_request != 0:
+			var built = simulation_node.take_forest_area_result(_build_request)
+			if built == null:
+				return
+			_build_request = 0
+			_finish_polygon(built)
+		_poll_roads()
 		_update_polygon_mesh()
 		_update_polygon_cursor_marker()
 		_project_preview_price_label()
@@ -208,6 +232,9 @@ func _unhandled_input(event) -> void:
 			get_viewport().set_input_as_handled()
 		return
 
+	# The area is being built as drawn.
+	if _build_request != 0:
+		return
 	if event is InputEventMouseButton and event.pressed:
 		if event.button_index == MOUSE_BUTTON_LEFT:
 			_add_polygon_point_at_mouse()
@@ -216,6 +243,7 @@ func _unhandled_input(event) -> void:
 		if event.keycode == KEY_BACKSPACE:
 			if not _polygon_points.is_empty():
 				_polygon_points.pop_back()
+				_ask_for_roads()
 				_update_polygon_mesh()
 			get_viewport().set_input_as_handled()
 
@@ -236,15 +264,8 @@ func _commit_building_at_mouse() -> void:
 		_show_tool_notification("Industry placement rejected: " + str(result.get("error", "")))
 		_clear_preview_cache()
 		return
-	_pending_building_id = int(result.get("building_id", -1))
-	_pending_building_footprint = _footprint_from_result(
-		result.get("plot_corners", PackedVector3Array())
-	)
-	_pending_area_kind = str(result.get("area_kind", "extractor"))
-	_pending_polygon_link_distance_m = float(
-		result.get("polygon_link_distance_m", POLYGON_LINK_DISTANCE_M)
-	)
-	if _pending_building_id < 0:
+	var building_id := int(result.get("building_id", -1))
+	if building_id < 0:
 		print("Industry placement failed: missing building id")
 		_clear_preview_cache()
 		return
@@ -253,6 +274,18 @@ func _commit_building_at_mouse() -> void:
 		buildings_node.update_all_buildings()
 	if terrain_node:
 		terrain_node.update_terrain_visuals()
+	var area_kind := str(result.get("area_kind", "extractor"))
+	if area_kind == "none":
+		_clear_preview_cache()
+		return
+	_pending_building_id = building_id
+	_pending_building_footprint = _footprint_from_result(
+		result.get("plot_corners", PackedVector3Array())
+	)
+	_pending_area_kind = area_kind
+	_pending_polygon_link_distance_m = float(
+		result.get("polygon_link_distance_m", POLYGON_LINK_DISTANCE_M)
+	)
 	_mode = Mode.DRAW_POLYGON
 	_polygon_points.clear()
 	if _pending_area_kind == "field":
@@ -283,7 +316,33 @@ func _add_polygon_point_at_mouse() -> void:
 		_show_tool_notification("Production area edges cannot cross.")
 		return
 	_polygon_points.append(wp)
+	_ask_for_roads()
 	_update_polygon_mesh()
+
+# Asks which roads the area closed at the corners set would need; a mine asks for none, and a farm
+# is offered none.
+func _ask_for_roads() -> void:
+	_drop_roads()
+	if _pending_area_kind == "field" and _polygon_points.size() >= 3:
+		_roads_request = simulation_node.request_forest_roads_offer(_pending_building_id, PackedVector2Array(_polygon_points))
+
+func _drop_roads() -> void:
+	if _roads_request != 0 or not _roads_offer.is_empty():
+		simulation_node.drop_forest_roads_offer()
+	_roads_request = 0
+	_roads_offer = {}
+
+func _poll_roads() -> void:
+	if _roads_request == 0:
+		return
+	# Rust draws the offer on the road tool's drawing as it hands it out.
+	var road_tool := get_node_or_null("../RoadTool")
+	if road_tool:
+		road_tool.ensure_gizmos()
+	var offer = simulation_node.take_forest_roads_offer(_roads_request)
+	if offer != null:
+		_roads_request = 0
+		_roads_offer = offer
 
 func _commit_polygon() -> void:
 	if _pending_building_id < 0:
@@ -297,13 +356,24 @@ func _commit_polygon() -> void:
 	var packed := PackedVector2Array()
 	for point in _polygon_points:
 		packed.append(point)
+	if not _roads_offer.is_empty():
+		if bool(_roads_offer["can_build"]):
+			_build_request = simulation_node.build_forest_area_with_roads(_pending_building_id, packed)
+		else:
+			_show_tool_notification(str(_roads_offer["roads_text"]))
+		return
 	var result: Dictionary
 	if _pending_area_kind == "field":
 		result = simulation_node.commit_field_polygon(_pending_building_id, packed)
 	else:
 		result = simulation_node.commit_extractor_polygon(_pending_building_id, packed)
+	_finish_polygon(result)
+
+# Ends the drawing of an area Rust took; a refused one stays as drawn.
+func _finish_polygon(result: Dictionary) -> void:
 	if not bool(result.get("ok", false)):
 		_show_tool_notification("Production area rejected: " + str(result.get("error", "")))
+		_ask_for_roads()
 		return
 	if _pending_area_kind == "field":
 		if terrain_node and terrain_node.has_method("mark_field_overlay_dirty"):
@@ -350,6 +420,7 @@ func _update_preview() -> void:
 	var label_world_pos := _preview_label_world_pos(payload, wp, corners)
 	_preview_cache_demolish_mesh = HighlightMesh.demolition(payload) if is_valid else null
 	_preview_cache_demolish_count = int(payload.get("demolish_count", 0)) if is_valid else 0
+	_preview_cache_warnings = payload.get("warnings", PackedStringArray())
 	_preview_cache_valid = true
 	_preview_cache_asset_id = selected_asset_id
 	_preview_cache_pos = wp
@@ -371,7 +442,8 @@ func _apply_cached_preview() -> void:
 		_preview_cache_placeable,
 		_preview_cache_error,
 		_preview_cache_label_world_pos,
-		_preview_cache_demolish_count
+		_preview_cache_demolish_count,
+		_preview_cache_warnings
 	)
 
 func _apply_preview_mesh(mesh: Mesh) -> void:
@@ -379,6 +451,11 @@ func _apply_preview_mesh(mesh: Mesh) -> void:
 	preview_mesh.visible = mesh != null
 
 func _reset_tool_state() -> void:
+	_drop_roads()
+	# A landing whose area is being built stays: its index must hold until the build ran.
+	if _build_request != 0:
+		_pending_building_id = -1
+		_build_request = 0
 	_plot_overlay.clear_boundaries()
 	_field_hint.hide()
 	_discard_pending_building()
@@ -403,6 +480,7 @@ func _clear_preview_cache() -> void:
 	_preview_cache_label_world_pos = Vector3.ZERO
 	_preview_cache_demolish_mesh = null
 	_preview_cache_demolish_count = 0
+	_preview_cache_warnings = PackedStringArray()
 	_hide_preview_visuals()
 
 func _hide_preview_visuals() -> void:
@@ -506,7 +584,8 @@ func _apply_preview_price_label(
 	is_valid: bool,
 	error: String,
 	label_world_pos: Vector3,
-	demolish: int
+	demolish: int,
+	warnings: PackedStringArray
 ) -> void:
 	if not _price_label:
 		return
@@ -516,6 +595,9 @@ func _apply_preview_price_label(
 		_price_label.add_theme_color_override("font_color", Color(1.0, 0.28, 0.18, 0.98))
 	else:
 		_price_label.add_theme_color_override("font_color", Color(1.0, 1.0, 1.0, 0.95))
+	# What the place lacks, a line each under the price; none of it refuses the click.
+	for warning in warnings:
+		price_text += "\n" + warning
 	_price_label.text = price_text
 	_label_world_pos = label_world_pos
 	_price_label.visible = true
@@ -526,7 +608,9 @@ func _project_preview_price_label() -> void:
 	var camera := get_viewport().get_camera_3d()
 	if camera:
 		var screen_pos: Vector2 = camera.unproject_position(_label_world_pos)
-		_price_label.position = screen_pos + Vector2(8.0, -24.0)
+		# Inside the window, as the terrain brush's panel.
+		var limit := get_viewport().get_visible_rect().end - _price_label.get_combined_minimum_size() - Vector2(6, 6)
+		_price_label.position = (screen_pos + Vector2(8.0, -24.0)).clamp(Vector2(6, 6), limit.max(Vector2(6, 6)))
 
 func _preview_label_world_pos(
 	payload: Dictionary,
@@ -608,11 +692,17 @@ func _update_polygon_mesh() -> void:
 	else:
 		# A pending quote (the simulation thread holds the core) keeps the label and outline as
 		# they were.
-		var quote: Dictionary = simulation_node.get_industry_area_quote(_pending_building_id, PackedVector2Array(preview_points))
+		# At the closing click the offered roads stand in for the refusal they answer.
+		var closing := preview_points.size() == _polygon_points.size() and not _roads_offer.is_empty()
+		var quote: Dictionary = (_roads_offer if closing
+			else simulation_node.get_industry_area_quote(_pending_building_id, PackedVector2Array(preview_points)))
 		if bool(quote.get("ok", false)):
 			_price_label.text = "Area %.2f ha: setup %s; utilities %s/day if imported" % [
 				float(quote["area_hectares"]), _money(float(quote["build_cost"])),
 				_money(float(quote["imported_utilities_per_day"]))] + _demolition_text(int(quote.get("demolish_count", 0)))
+			_pending_forest = str(quote.get("forest_summary", "")) != ""
+			if _pending_forest:
+				_price_label.text += "; " + str(quote["forest_summary"])
 			_label_world_pos = _polygon_vertex(preview_points[preview_points.size() - 1])
 			_price_label.show()
 			_area_demolish_mesh.mesh = HighlightMesh.demolition(quote)
@@ -623,12 +713,16 @@ func _update_polygon_mesh() -> void:
 			_label_world_pos = _polygon_vertex(preview_points[preview_points.size() - 1])
 			_price_label.show()
 			_area_demolish_mesh.visible = false
+		if not _roads_offer.is_empty() and not bool(quote.get("pending", false)):
+			_price_label.text += "\n" + str(_roads_offer["roads_text"])
+			preview_invalid = preview_invalid or (closing and not bool(_roads_offer["can_build"]))
 	var im := ImmediateMesh.new()
 	var fill_color := Color(0.42, 0.82, 1.0, 0.18)
 	var line_color := Color(0.62, 0.90, 1.0, 0.88)
 	var vertex_marker_color := Color(0.72, 0.92, 1.0, 0.74)
 	var fill_material: Material = _polygon_material
-	var use_field_texture := _pending_area_kind == "field" and not preview_invalid
+	# A forest area keeps the plain fill: its ground stays a forest's.
+	var use_field_texture := _pending_area_kind == "field" and not _pending_forest and not preview_invalid
 	if use_field_texture:
 		fill_color = FIELD_POLYGON_TINT
 		fill_material = _field_polygon_material
@@ -873,6 +967,8 @@ func _point_on_segment_2d(point: Vector2, start: Vector2, end: Vector2) -> bool:
 # The ground point under the pointer, null for none. A click's query waits for the core; the
 # previews' query keeps the last point while the simulation thread holds it (`CODE-25`).
 func _mouse_world_pos(click := false) -> Variant:
+	if _scripted_pointer != null:
+		return _scripted_pointer
 	var mouse_pos = get_viewport().get_mouse_position()
 	var camera = get_viewport().get_camera_3d()
 	if camera == null:

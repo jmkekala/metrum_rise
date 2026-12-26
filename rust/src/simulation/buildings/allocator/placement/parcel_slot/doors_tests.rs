@@ -108,8 +108,8 @@ fn the_doors_pack_grows_on_parcels() {
         ("building.commercial.barber_1", 4, 0),
         ("building.commercial.pharmacy_1", 6, 0),
         ("building.commercial.grocery_store_1", 15, 1),
-        ("building.industrial.machinery_factory_1", 4, 1),
-        ("building.industrial.food_processing_factory_1", 10, 1),
+        ("building.industrial.machinery_factory_1", 6, 1),
+        ("building.industrial.food_processing_factory_1", 8, 1),
     ];
     assert_eq!(found, want);
 }

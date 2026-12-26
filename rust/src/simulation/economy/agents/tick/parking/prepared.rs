@@ -32,7 +32,7 @@ use super::super::planning::{
     parking_trip_bays, quote_parking_between_places, quote_parking_leg,
 };
 use super::{
-    AGE_CHILD, AgentSystem, MODE_WALK, ParkingTripPhase, next_parking_leg, walk_is_quicker,
+    AGE_CHILD, AgentSystem, MODE_WALK, ParkingTripPhase, next_parking_leg, walks_instead,
 };
 use crate::simulation::buildings::allocator::BuildingAllocator;
 use crate::simulation::core::handles::Handle;
@@ -393,9 +393,11 @@ impl AgentSystem {
             count,
             shared,
         );
+        let (car, driver) = (self.agents.parking_trip[i].vehicle, self.handles.handle(i));
+        let origin_handle = allocator.building_handles.handle(current).to_bits();
         let bays = parking_trip_bays(
-            self.agents.parking_trip[i].vehicle,
-            self.handles.handle(i),
+            car,
+            driver,
             self.agents.age_group[i] != AGE_CHILD,
             target,
             parking,
@@ -410,7 +412,9 @@ impl AgentSystem {
         let driven = trip
             .as_ref()
             .and_then(|(_, quote)| quote.as_ref())
-            .filter(|quote| !walk_is_quicker(walk.as_ref(), quote));
+            .filter(|quote| {
+                !walks_instead(walk.as_ref(), quote, car, driver, origin_handle, parking)
+            });
         let route = match (driven, walk.as_ref()) {
             (Some(quote), _) => {
                 let to_car = LegKey::on_foot(LegEnd::Door(current), LegEnd::Bay(quote.source));

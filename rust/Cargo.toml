@@ -12,7 +12,9 @@ godot = { version = "0.4.5", features = ["experimental-threads"] }
 rayon = "1.10"
 rusqlite = { version = "0.32", features = ["bundled"] }
 serde = { version = "1.0", features = ["derive"] }
-serde_json = "1.0"
+# `float_roundtrip`: without it the parser may read a float one last digit off, and a save's
+# totals would not load as they were written (`SAVE-20`).
+serde_json = { version = "1.0", features = ["float_roundtrip"] }
 toml = "0.8"
 chrono = "0.4"
 foldhash = "0.2"
@@ -59,6 +61,14 @@ debug = 1
 # the 16 units' sensitivity; fat LTO on top of one unit bought about 2% more on the 30k 32x mean
 # for 1.2-1.6x these build times (`docs/simulation.md`, release codegen units).
 codegen-units = 1
+
+# Release code in rustc's default 16 codegen units, for city runs, scenes, stills and editor jobs
+# (`TOOLS-75`): a fraction of the release build time, the same floating-point results. Which
+# helpers are inlined follows the crate's split, so its times compare with nothing: the timing
+# runner and the benchmarks refuse it (`tools/perf_contract.py`, `require_release`).
+[profile.quick]
+inherits = "release"
+codegen-units = 16
 
 [profile.test]
 opt-level = 1

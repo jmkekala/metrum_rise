@@ -10,7 +10,7 @@ use crate::simulation::economy::definitions::{
     load_runtime_economy_catalog, load_runtime_economy_tuning,
 };
 use crate::simulation::economy::hiring::{
-    CENSUS_WINDOW_START, CensusProgress, FILL_SLOTS, FrozenCensusParameters, JobFunding,
+    CENSUS_WINDOW_START, CensusProgress, FILL_SLOTS, FrozenCensusParameters, JobFunding, StepWork,
 };
 
 // A town busy with homes, businesses and freight on the road.
@@ -55,7 +55,7 @@ fn the_census_on_the_input_copy_equals_the_live_census_over_an_unchanged_hour() 
     assert!(inputs.front_equals(&core.allocator, &core.households.households));
     let catalog = load_runtime_economy_catalog().unwrap();
     let tuning = load_runtime_economy_tuning().unwrap();
-    let service_funding = core.electricity_funding_by_building();
+    let service_funding = core.service_funding_by_building();
     let minute_of_day = slot_calendar(start + SLOTS_PER_HOUR).1;
     let mut inputs = std::mem::take(&mut core.households.census_inputs);
     // The finished copy's frozen parameters apply, not these.
@@ -182,6 +182,7 @@ fn the_input_copy_follows_building_and_household_removals() {
             &mut core.households,
             &mut core.logistics,
             &mut core.treasury.balance,
+            core.time.day_index,
         ));
     };
     let remove_household = |core: &mut SimCore, index: usize| {
@@ -383,7 +384,18 @@ fn the_census_on_a_copy_of_the_live_books_equals_one_on_fresh_storage() {
 // only memoizes storage, so a loaded game runs the same on it as on cold scratch.
 #[test]
 fn route_scratch_prepared_at_load_runs_as_cold_scratch_does() {
-    let source = busy_town();
+    let mut source = busy_town();
+    // Everyone in the town has a job, so its board is empty: list every building on it. One
+    // without an open job is no option, so the searches choose as before.
+    let core = &mut source.core;
+    let mut members: Vec<_> = (0..core.allocator.buildings.len())
+        .map(|building| core.allocator.building_handles.handle(building))
+        .collect();
+    members.sort_unstable();
+    let mut board = core.households.job_board.saved();
+    board.front = Some((core.time.absolute_slot() / SLOTS_PER_HOUR, members));
+    core.households.job_board =
+        crate::simulation::economy::households::JobBoardRoll::restore(board).unwrap();
     let saved = std::env::temp_dir().join(format!(
         "metrum-route-scratch-{}.sqlite",
         std::process::id()
@@ -406,6 +418,16 @@ fn route_scratch_prepared_at_load_runs_as_cold_scratch_does() {
     assert!(
         core.households
             .job_search_scratch_prepared_for_test(&core.transit_network)
+    );
+    // Its workplaces' route targets too (`PERF-47`), so no slot after a load searches them all.
+    let (targets, unsearched) = core.households.job_target_counts_for_test();
+    assert!(targets > 0 && unsearched == 0, "{unsearched} of {targets} left");
+    cold.core.households.discard_job_search_scratch_for_test();
+    cold.core.prepare_job_targets(usize::MAX);
+    assert_eq!(
+        cold.core.households.job_target_counts_for_test(),
+        (targets, 0),
+        "the load prepared walking and driving ends alike"
     );
     cold.core.slot_route_scratch = Default::default();
     cold.core.households.discard_job_search_scratch_for_test();
@@ -595,6 +617,49 @@ fn the_published_census_continues_identically_after_save_load_in_the_planning_sl
         step_to_chunk(&mut source.core, chunk);
         assert_census_continues_after_reload(&mut source, &format!("planning-slot-{chunk}"));
     }
+}
+
+// The next hour window's census: the slots it takes and its work in each step.
+fn next_census_slots(core: &mut SimCore) -> (u64, StepWork) {
+    step_to_chunk(core, 0);
+    let mut chunk = CENSUS_WINDOW_START;
+    step_to_chunk(core, chunk);
+    while !core.households.census_run.is_done() {
+        chunk += 1;
+        assert!(chunk < SLOTS_PER_HOUR, "the census finishes in its window");
+        step_to_chunk(core, chunk);
+    }
+    (
+        chunk - CENSUS_WINDOW_START + 1,
+        core.households.census_run.planned_steps_for_test(),
+    )
+}
+
+// A load recomputes the published census on an empty route cache, at several times an hourly
+// census's work, but plans the next one from a pass on the filled cache (`PERF-48`): the first
+// census after the load is spread over the window as the second is, not squeezed into its first
+// slots. A census that does less than the one it is planned from ends earlier in a game never
+// loaded too, and the town's work varies by the hour, so the two are compared at the first load
+// where the published census and the two after it do the same work.
+#[test]
+fn the_first_census_after_a_load_takes_as_many_slots_as_the_second() {
+    let mut source = busy_town();
+    for _ in 0..24 {
+        step_to_chunk(&mut source.core, 1);
+        step_to_chunk(&mut source.core, 0);
+        let published = source.core.households.census_run.planned_steps_for_test();
+        let mut loaded = reloaded(&source.core, "census-plan");
+        let (first, first_work) = next_census_slots(&mut loaded.core);
+        if first_work != published {
+            continue;
+        }
+        let (second, second_work) = next_census_slots(&mut loaded.core);
+        if second_work == published {
+            assert!(first >= second, "{first} slots, then {second}");
+            return;
+        }
+    }
+    panic!("no three censuses in a row did the same work in a day");
 }
 
 // A planning slot's setup is held for its plan eight slots later and kept by a save in between
@@ -1041,6 +1106,7 @@ fn the_claimer_follows_a_building_remap_and_is_cleared_on_removal() {
         &mut core.households,
         &mut core.logistics,
         &mut core.treasury.balance,
+        core.time.day_index,
     ));
     assert_eq!(core.households.households.len(), households);
     for household in &core.households.households {
@@ -1147,6 +1213,7 @@ fn start_site_in_window(firm: bool) -> (GrowthScenario, usize) {
 // twice.
 #[test]
 fn a_workplace_completed_after_the_copy_keeps_one_claim_until_a_census_sees_it() {
+    crate::simulation::economy::definitions::fixture_economy_catalog().unwrap();
     let (mut scenario, site) = start_site_in_window(true);
     let core = &mut scenario.core;
     // Started in the window, the site completes in a later hour's window, after that copy.
@@ -1322,7 +1389,7 @@ fn a_policy_change_in_the_census_window_reaches_the_next_census_and_survives_sav
         &catalog,
         &tuning,
         &core.fiscal_policy,
-        &core.electricity_funding_by_building(),
+        &core.service_funding_by_building(),
         core.treasury.balance,
         core.time.minute_of_day,
     );

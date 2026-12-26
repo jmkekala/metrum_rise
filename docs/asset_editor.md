@@ -803,6 +803,14 @@ draw and list the results.
   export only when the asset has such a gate; otherwise it is a note on the bay, in amber in the
   access list and above its properties ("unused: no freight Driveway", or the narrow gate's
   reason when the freight driveway is under 4 m), and the asset still exports.
+- **A truck and trailer's bay** (`PARK-49`) is a loading bay of vehicle class `combination`, which
+  no other access point may carry. It is proven on its own row
+  ([rules](traffic.md#a-dock-for-a-truck-and-trailer-park-49-as-built)): a drive-through between two
+  freight Driveways at least 16 m wide, a 9 m strip of clear paving (3.5 m between walls from 28 m after
+  a bend to 16 m before the next, `PARK-50`), bends of at most 15° on at
+  least 12 m (Add arc with radius 12 or more), the last 22 m straight along the bay, a bay at least
+  10 m long and Passages at least 4.5 m high. Trucks and vans use it too. `metrum-asset check` and
+  `explain` name the class.
 - **The preview** draws the selected loading bay's proven route, from the gate's road connection
   to the bay's centre, or its failed shape, and every passage as a dashed rectangle with a solid
   line across each open end. For a drive-through it draws the whole way in (blue), the way out
@@ -1160,7 +1168,8 @@ vertices = [...]
   mitre run at the start and at the end (metres, signed, on a stretch's first and last piece), the
   flags (1 the start at the ground, 2 the end at the ground: a taper; 4 the piece's middle on the
   building's pad, which a held terrain stroke does not move, `TERRAIN-74`) and the kind (0 kerb,
-  1 flush).
+  1 flush; 2 a strip of a gravel road's surface at the lot's mouth, with flags of its own,
+  [`ROAD-148`](roads.md#gravel-roads-road-148)).
 - Store: the bay markings' per-building store (`lot_rows::LotRows`, shared with the paint): each
   building's rows, published by 512 m chunk under a revision; a snapshot plans up to 96 surface
   sides of marked buildings in parallel and republishes only chunks whose rows changed bit for
@@ -1382,13 +1391,20 @@ variant), and the stream node draws them through a fourth parked-style layer
   pixels, a veil of the tile's coverage.
 - Yard props (round P13x, [21.33](parcels.md#2133-as-built-round-p13x)): a prop asset with a
   `[prop.yard]` block (`footprint` in plan metres, `front` when one side faces the house,
-  `variants`, `[prop.yard.cutout]` for a net; under 4 m along every axis) stands in a house's
-  back yard. Drafted from a model's facts by `metrum-asset yard-draft <pack> <model folder>
-  [--front]`, checked by `metrum-asset check` (an invalid block refused with its message, the
-  footprint inside the plan, `LOD0` within `bounding_size_m`). The catalogue lists the props
+  `variants`, `[prop.yard.cutout]` for a net; under 13 m along every axis) stands in a house's
+  back yard, or on a shop's lot when it has `[[prop.yard.use]]` rows (`PARCEL-92`: `set`, `slot`
+  of `island`, `drive_mouth`, `court_side` or `street_corner`, `levels`, `share`, `count`, `rank`;
+  a building names a set of its own with `yard_set`). `end_m` states its far cut and `tiers_m`
+  the starts of its further tiers. `lamp = { height_m, offset_m, count }` makes it a lamp
+  (`PARCEL-94`): its heads light the ground with the street lamps, its emission mask is the lens.
+  `yard = true` on a building's `[[mesh_parts]]` marks a part
+  that is a yard prop: off the level pad, drawn on the ground under it
+  ([parcels](parcels.md#215-the-buildings-manifest-contract)). Drafted from a model's facts by `metrum-asset yard-draft <pack> <model folder>
+  [--front] [--lamp HEIGHT:OFFSET:HEADS] [--use SET:SLOT]...`, checked by `metrum-asset check` (an invalid block refused with its message, the
+  footprint inside the plan, a lamp's heads inside the model, `LOD0` within `bounding_size_m`). The catalogue lists the props
   after the fence's pieces from code 16 (the registry's yard props by id); the same layer
   and bridge draw them, their tiers starting where the prop's greatest extent covers 512 and 256
-  pixels and ending where it covers 2. A pack's share archive carries each colour's albedo.
+  pixels and ending where it covers 2 (or at `tiers_m`, `end_m` and 1,871 m). A pack's share archive carries each colour's albedo.
 
 ### Yard Hedges
 
@@ -1462,13 +1478,13 @@ A building asset may mark lawn areas its yard grows trees, shrubs or flowers in 
 
 ```toml
 [[building.yard_planting]]
-plants = "trees"                                     # trees | bushes | mixed | flowers
+plants = "trees"                                     # trees | bushes | mixed | flowers | small_trees
 name = "back yard"                                   # optional editor label
 vertices = [[-9, -14], [9, -14], [9, -6.5], [-9, -6.5]]
 ```
 
 The editor keeps planting areas among the yard surfaces (Site → Surfaces, `Plant trees`, `Plant
-bushes`, `Plant mixed`, `Plant flowers`, or Create → Yard planting), as a surface whose material is the plant kind,
+bushes`, `Plant mixed`, `Plant flowers`, `Plant small trees`, or Create → Yard planting), as a surface whose material is the plant kind,
 so they are drawn, dragged and edited like paving and preview as a green wash. Their labels are
 near-white in the dark theme and near-black in the light one, not the wash's green, which
 vanished against the lawn (`UI-07`); every site label carries a 10-pixel halo. Export writes them as
@@ -1476,7 +1492,7 @@ vanished against the lawn (`UI-07`); every site label carries a 10-pixel halo. E
 surfaces. They are validated like surfaces: inside the lot, three or more vertices, non-zero area,
 no self-intersection. They do not cut the yard hedge.
 
-When a zoned building is placed, each area is filled on a jittered grid in the lot's frame: trees
+When a building is placed, each area is filled on a jittered grid in the lot's frame: trees
 (the brush's scattered broadleaf-led mix) about one per 50 m², shrubs (the six yard shrubs) about one
 per 14 m², mixed as a few trees among fewer shrubs and a few drifts of flowers, and flowers as a
 bed: a perennial (peony, lupine or summer bedding) about every 1.6 m² in drifts of one kind
@@ -1491,6 +1507,23 @@ vegetation, recorded per yard (save version `69`, table `yard_planting_plants`);
 standing goes with its building, and undoing a bulldoze plants the same set again. Plants the
 player added are never recorded. Planting costs O(area / spacing²) bounded clearance tests per
 area, each with a scan of the few dozen plants that area already planted, once per spawn.
+
+`small_trees` (`VEG-45`) is for a lawn in front of a facade: the garden's three apple trees (at
+most `4.8 m` tall) about one per 60 m², among a yard shrub about every 45 m². An apple
+tree clears paving and walls by its stem only, as in a garden, so draw the area in from a path its
+crown must not reach over (up to `2.9 m` from the stem, the leaning tree's `4.7 m` on one side).
+None is planted where a wild plant stands within its crown's radius.
+
+A building the player places (a school, a church, a water plant) lays the same hedge and plants the
+same areas (`VEG-44`). It stands on no parcel, so its yard is recorded under its stable handle: a
+yard's key is one number and the build generation, and a parcel's numbers and a handle's never meet
+(`YardOwner`). The number is saved in the yard tables' `parcel_id` column, whose format is
+unchanged. Its plants are seeded by the building's own saved seed, not by the handle, which is new
+after an undo: a bulldoze's undo plants the same set again. The wild vegetation reads its lot as
+zoned land, the open planting instead of a stand; as on a parcel, wild trees keep fully clear only
+of its pad and paving, so an open-planting tree may stand on a front lawn. The cost is one bounded site
+lookup for each wild plant that stands by its stand alone. A save made before keeps the hand-placed
+buildings it holds bare until they are placed again.
 
 Plants keep off the walls as hedges do (above): with a `footprint`, inside the parts' boxes only
 its solids and the 3 m strip round its outer ring (`BUILD-06` F3).
@@ -1520,6 +1553,127 @@ existing vegetation edit-cell index for scratch occupancy. Acceptance remains se
 each accepted plant and hedge row constrains the next. Work is local: O(V² + L × V + C × (V + P))
 for lot vertices V, hedge length L, candidate count C and accepted plants P in an area, plus
 bounded neighbor queries; no city-wide scans or new spatial index.
+
+### Grave Rows
+
+A cemetery or a churchyard (`PARCEL-98`) states beds, and the game fills them with rows of graves.
+Two blocks, both written by hand in `asset.toml`; the editor keeps the beds, moves them with **Move
+whole site** and **Extend lot**, and previews every row.
+
+The row model is a prop of the building's own pack, its folder named by its asset id:
+
+```toml
+[prop.grave_row]
+graves = 5                    # always 5: the rows shown are counted by fives
+cell_m = [6.0, 2.5]           # width along the row (the pitch), depth
+pivot_m = [0.0, -0.78]        # the model's pivot from the cell's centre, +Z the graves' front
+variants = ["mixed_granite"]  # colour variants, the default first
+```
+
+A prop is a line piece, a yard prop, a grave row or a log stack, one of them. `metrum-asset check` on it reads
+the block, LOD0's bounds against `bounding_size_m`, and that the model stays inside its cell.
+
+A cemetery is the building class `cemetery` ("Cemetery" among the service subtypes, profile
+`churchyard_basic` by default). It goes with a profile of the kind `cemetery` and needs a grave bed
+and a freight loading bay for its hearses; the export, `metrum-asset check` and placement refuse
+anything else (`ECON-74`, [economy.md](economy.md#cemeteries-econ-74)).
+
+A school is the building class `education`, with a profile of the kind `school` (`school_town` by
+default); neither goes without the other (`ECON-78`, [economy.md](economy.md#schools-econ-78)).
+
+The building, a placed one (`placement_mode = "explicit"`), states up to 32 beds:
+
+```toml
+[[building.grave_beds]]
+min = [-19.5, -24.9]          # the rectangle, asset-local x, z
+max = [19.5, 16.6]
+lines = "x"                   # the axis the lines run along
+rows = ["prop.grave.hautarivi_1", "prop.grave.hautarivi_2"]  # alternated, all of one cell, at most 8
+service_way_m = 3             # optional: a way across every line at the bed's middle
+```
+
+**The layout** (`assets/asset/grave_row.rs`, `plan_grave_rows`, pure and in whole millimetres).
+Lines fill the bed from its end nearest the main entrance, in pairs back to back with a walk of
+1.5 m between pairs; the first line faces that end. Cells are centred on the bed, or stand on both
+sides of the service way. Rows are ordered as they will be shown: the nearest line to the entrance
+first, in a line the nearest place first. 39.0 by 41.5 m holds 13 lines of 6 cells, 78 rows and 390
+graves; 87.0 by 96.0 m 420 rows and 2,100 graves. A building's graves are the sum over its rows
+(`AssetRegistry::graves`), never typed. `O(R log R)` for `R` rows, when the building is placed,
+loaded or its asset reloaded.
+
+**Checks.** The manifest refuses a bed outside the lot or within 0.75 m of its front line, one that
+overlaps another, and beds on a zoned building. The editor's export and `metrum-asset check` refuse a
+bed over the building's walls (its `footprint`, else the parts' boxes: a churchyard wall round the
+beds needs a footprint, or a part a side). `metrum-asset check` also refuses a row prop the pack
+lacks or of another cell, a bed too small for one row, and more than 65,535 graves, and reports the
+rows and graves.
+
+**In the game** the rows join the lot fences' store and layer (`nodes/sim/core/lot_fences.rs`,
+piece codes from 512), with tiers by the model's size as a yard prop's, sheared along the row to the
+ground at the cell's ends. Only the first `shown` rows are published: `ceil((used - open_fetches) / 5)`
+(`shown_rows`), set from the cemetery's [burials](economy.md#cemeteries-econ-74) when they change, so a
+new cemetery shows none. A change rewrites that building's rows alone. Plants keep off the beds whatever is shown. Nothing is saved. A churchyard
+takes 12 of the layer's 16,384 slots, the cemetery of 420 rows 12 in one cell of a chunk and 48
+across a corner of four.
+
+### The Log Pile
+
+A log landing (`ECON-82`, [forestry](economy.md#forestry-econ-82)) states one bed, and the game stands
+its stock on it as stacks of logs. The stack's two models are props of the building's own pack:
+
+```toml
+[prop.log_stack]
+fill = "full"                 # or "low": the model while the last load is under half
+cell_m = [6.5, 5.5]           # width along the road (the pitch), depth; the same for both
+pivot_m = [0.0, 0.0]          # optional: the pivot from the cell's centre, +Z towards the road
+variants = ["spruce_pine"]    # colour variants, the default first
+```
+
+The building, an explicit one with `[building.field]` `resource = "logs"` and a profile that
+harvests forest (`forestry_basic`), states the bed:
+
+```toml
+[building.pile_bed]
+min = [-34.5, 8.0]            # the rectangle, asset-local x, z
+max = [24.0, 13.5]
+stack = "prop.logs.full"
+low = "prop.logs.low"
+```
+
+**The layout** (`assets/asset/pile_bed.rs`, `plan_pile`) is the grave rows' for a bed of one line: the
+line runs along the lot's front, whichever way that faces, with the log ends towards the road, its
+cells centred on the bed; the cell nearest the first Driveway (the main entrance without one) fills
+first. 58.5 m holds the nine stacks a pile may have. The lot has no dock and no freight Driveway: the
+truck and trailer stops at the kerb, or on the lot's pull-over (below). A building with a pile bed keeps no household.
+
+**Checks.** The manifest refuses a bed as it refuses a grave bed's rectangle, and one on a lot whose
+front is not along an axis. The export, `metrum-asset check` and placement refuse a pile bed on another
+profile and a forestry profile without one. The export and `check` refuse a bed over the building's
+walls or over a parking or loading bay; `check` also a stack prop the pack lacks, of the wrong fill or
+of another cell, a bed too small for one stack, one that would hold a second line, and more than nine
+stacks. Nothing checks that a car's or a person's way keeps off the bed. `metrum-asset pile-bed` sets
+the bed, `move-site` takes it along, `check` of a stack prop reads its block, its bounds and its cell, and
+the editor previews the full bed.
+
+**The pull-over** (`assets/asset/pull_over.rs`). A building with a pile bed may state the strip along
+its front on which a truck called to it is to stand, off the driving lane:
+
+```toml
+[building.pull_over]
+min = [-34.5, 13.6]           # the rectangle, asset-local x, z
+max = [24.0, 17.1]
+```
+
+It is ground, not a surface: what it is paved with is a site surface of its own. The manifest refuses
+one without a pile bed, outside the lot, not wholly in front of the bed, shorter along the front than a
+truck and trailer (25 m) or narrower than 3.2 m (a 2.6 m body and 0.3 m a side). The export and `check`
+also refuse one over the building's walls, a parking or loading bay or the mouth of a Driveway, and one
+a walked way crosses, for every way the walk plan could lay. `metrum-asset pull-over` sets it, `move-site`
+and the footprint's back-yard buttons take it along, and the export writes it back. How trucks use it is
+[the pull-over's](entrance_and_exit.md#the-pull-over-of-a-landing-econ-82).
+
+**In the game** the stacks are rows of the same store and layer as the graves', the low model in the
+last cell while it is low. What stands is [the stock's](economy.md#forestry-econ-82); nothing is saved.
 
 ### Back Yards
 
@@ -2602,8 +2756,9 @@ V1 inspector and viewport contract:
      editor's service subtype order, unknown classes after them by name;
   3. `Parking lots`: explicit buildings of service class `parking`;
   4. `Resource extractor · <resource>` (an explicit `[building.extractor]`), then
-     `Farm · <resource>` (an explicit `[building.field]`); an explicit building's kind follows
-     the editor's authoring precedence: extractor, field, service class, plain explicit;
+     `Farm · <resource>` (an explicit `[building.field]`), then `Placed industry`
+     (`private_business`, `ECON-66`); an explicit building's kind follows the editor's authoring
+     precedence: placed industry, extractor, field, service class, plain explicit;
   5. `Other explicit buildings`, then `Props · <category>`, `Vehicles`, `Characters` and a
      fallback `Other assets`.
 - Members of one upgrade family (the same `asset_set`) in one pack and group form one row, named
@@ -2631,7 +2786,7 @@ V1 inspector and viewport contract:
   names without an asset that no pack fills, each as a greyed, non-selectable `(0)` row in group
   order: each built-in zoning profile's zone and density, each service subtype the editor
   creates that an executable economy profile serves (by the editor's own profile test; today
-  power, water and wastewater), parking lots, and each resource an executable extractor or field
+  power, water and wastewater), parking lots, placed industry, and each resource an executable extractor or field
   economy profile produces. A subtype without gameplay (police, fire, ...) is never listed as
   missing, though a pack's assets of it still show in their group. Other explicit buildings, props, vehicles and characters have no such list and never
   appear there. A group with any asset in any pack is not missing, even if no level-1 asset
@@ -3070,10 +3225,11 @@ Optional fields:
   an anchor's `street` is read by nothing, and an asset that declares `corner_side` is kept out
   of growth on parcels
 - `service_class`: enum, one of `none`, `police`, `fire`, `healthcare`, `education`, `power`, `water`, `waste`, `transit`, `parks`, `government`; default `none`. Non-`none` service classes are valid only for `placement_mode = "explicit"` in baseline `v1`.
-- `economy_profile`: reference to an authored economy profile. Utility service assets require a resolved utility profile; the starter mappings are `power -> power_plant_basic`, `water -> water_plant_basic`, and `waste -> wastewater_treatment_basic` (`waste` is the asset-side service class for sewage treatment). Ordinary zoned commercial service assets such as barbers and pharmacies select reusable commercial profiles such as `personal_service_small` or `health_essentials_small`; they do not set `service_class` or define barber/pharmacy-specific economy fields.
+- `economy_profile`: reference to an authored economy profile. Utility service assets require a resolved utility profile; the starter mappings are `power -> power_plant_basic` or `peat_power_plant_basic`, `water -> water_plant_basic`, and `waste -> wastewater_treatment_basic` (`waste` is the asset-side service class for sewage treatment). Ordinary zoned commercial service assets such as barbers and pharmacies select reusable commercial profiles such as `personal_service_small` or `health_essentials_small`; they do not set `service_class` or define barber/pharmacy-specific economy fields.
 - The incoming small Machinery factory uses `placement_mode = "zoned_private"`, `zone_type = "industrial"`, `density = "low"`, `level = 1`, and `economy_profile = "machinery_factory_basic"`. Leave `service_class`, field and extractor metadata unset. Choose lot dimensions that fit the mesh; provide the usual `entrance/main` and freight-capable road access/site anchors. The profile supplies four jobs and consumes 12 Steel, 4 Metals and 2 Machinery per day to produce 42 Machinery (40 net). No factory-specific script or new asset schema is needed. Steel/Metals/Machinery imports work before upstream assets exist; see [`economy.md`](economy.md#machinery-upkeep-econ-09).
 - `[building.extractor]`: optional explicit extraction contract with `resource` and `area_mode = "player_polygon"`.
 - `[building.field]`: optional explicit agricultural field contract with `resource` and `area_mode = "player_polygon"`; the economy profile must be a `field_producer` that outputs the same resource, and its authored daily output is interpreted per 10,000 m2 of committed field area.
+- `private_business`: boolean, default `false` (`ECON-66`). A processor the player places and a private owner runs as a grown factory is run; it has no drawn area. The editor's asset type `Placed industry` sets it and offers the processor profiles that can run placed; export writes the key only when it is set and refuses any other profile. Choosing another type clears it.
 - Field/extractor economy profiles use `worker_capacity_area_m2` for staffing independently of hectare-based output. It defaults to 10,000 m2; the grain farm uses one worker per 100,000 m2. The economy editor exposes this as “Area for Worker Capacity (m²)”.
 - `min_zone_width_cells`, `min_zone_depth_cells`: retired keys of the old zoning (`PARCEL-12`),
   still parsed so an older manifest loads and read by nothing
@@ -3234,6 +3390,10 @@ Building rules:
 - `placement_mode = "explicit"` may export either `[building.extractor]` or `[building.field]`, but not both.
 - Explicit extractor assets require an `economy_profile` that resolves to an `extractor` profile outputting the same resource.
 - Explicit field assets require an `economy_profile` that resolves to a `field_producer` profile outputting the same resource.
+- `private_business = true` requires `placement_mode = "explicit"` and an `economy_profile`, and
+  forbids `[building.extractor]`, `[building.field]`, `service_class` and `asset_set`. The profile
+  must resolve to a `processor` with workers, inputs, outputs and both timing profiles; placing the
+  building checks that.
 - Exactly one `[[anchors]]` entry with `type = "entrance"` and `name = "main"` is required.
 - `[building].frontage_forward` defines the asset-local frontage direction used by building
   placement, rendering, and entrance-cache derivation. Older assets that omit it fall back first to
@@ -3604,12 +3764,12 @@ information lines marked `info:`. Exit status: 0 drafted (and written), or an ex
 no stale line (information lines do not count); 1 refused, failed the acceptance check, or not
 run; 2 an existing asset with stale lines.
 
-**Vehicle mode (`TOOLS-41`, 2026-11-22).** A version 2 or 3 (with doors, `TOOLS-43`) sidecar
-with `"kind": "vehicle"` is
+**Vehicle mode (`TOOLS-41`, 2026-11-22).** A version 2, 3 (with doors, `TOOLS-43`) or 5
+(a wheel loader's, `TOOLS-72`) sidecar with `"kind": "vehicle"` is
 drafted as a `[vehicle]` asset instead, with the same flags, steps (the copy first, `--write`
 into the real pack, never over an existing asset), ledger, exit statuses and `--check`. Its role
 file gives `pack_id`, `asset_id`, `vehicle_class`, `vehicle_family` and `seats`, and optionally
-`display_name`, `spawn_weight` and `paints` (sRGB `colour` and `weight` each). The summary's
+`display_name`, `spawn_weight`, `paints` (sRGB `colour` and `weight` each) and `towed`. The summary's
 draft line reads `vehicle: <body class> [length, width, height] m; tiers [triangles] from [tier
 starts] m; <n> wheels, <n> lenses; variants [...]`; a rerun on an existing vehicle reports the
 role values and the published tiers and maps that no longer match. The reader, the asset it
@@ -3784,7 +3944,7 @@ Existing validation is reused wherever it exists; "new" marks what must be writt
 | The LOD chain starts at 0 and is contiguous; a zoned building has four tiers | `authoring::lod_chain_error`; tier count new |
 | Each part's bounds import, and the part fits its lot | `import_building_bounds`; the fit rule is new in Rust, moved from `_mesh_part_fits_in_lot` so the editor and the check share it (`CODE-36`) |
 | Every scheme texture decodes and every scheme names a material each tier has | `colour_dependencies`, `BuildingAppearance::validate`, `colour_material_error` |
-| A level-1 asset is a spawn candidate of its zoning profile; a higher level has a level below it with the same zone, density and lot cells | `stocked_zone_profiles` (the allocator's filter); the level rule is new, from the registry's upgrade rule |
+| A level-1 asset is a spawn candidate of its zoning profile, and so is a home of level 2 or 3 while families wait for one (`ECON-52`); a higher level has a level below it with the same zone, density and lot cells | `stocked_zone_profiles` (the allocator's filter); the level rule is new, from the registry's upgrade rule |
 | Door sanity, from the ledger sidecar: every `entrance` and `service` door's `height_m` in 2.0–2.6, `width_m` in 0.7–6.0, threshold `y` in 0–1.5 (`vehicle`, `balcony` and `store` doors are not sized: amended 2026-11-20); `entrance/main` within 0.5 m of the `main` door in plan, and a ledger sidecar without a main door fails, since the draft refuses one | new |
 | Triangles per tier within the ceilings of [Tiers](buildings.md#tiers), from each `.glb` index count | new; a warning, since the models validator owns this gate |
 | A workplace (an `economy_profile`, or an older asset's `worker_capacity`) has a parking anchor | new; a warning: a draft has none until the owner adds them (Q3) |
@@ -4026,7 +4186,7 @@ screen-size LOD policy and staged package publisher. The shipped contract is:
 - With no document open, a welcome screen offers New asset and Browse asset library; File retains Open Draft.
   There is no dummy building, visible lot, inspector, validation count or automatic modal;
   document-only menu actions are disabled. Cancelling creation/open leaves the welcome state intact.
-- New asset asks for Residential, Commercial, Industrial, Resource extractor, Farm,
+- New asset asks for Residential, Commercial, Industrial, Resource extractor, Farm, Placed industry,
   Service/utility (with subtype), or Other explicitly placed building, then name, destination
   pack and optional model. These are presets of existing Rust contracts, not runtime categories.
   Unsupported asset classes and unimplemented simulation options are not offered.

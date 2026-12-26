@@ -7,7 +7,7 @@ use crate::simulation::network::types::{EdgeClass, NodeType, TransitType, Vehicl
 
 /// Current save format version. A save loads only at this format: every format change breaks
 /// older saves, with no load branch for them (`SAVE-14`).
-pub const SAVE_VERSION: i64 = 143;
+pub const SAVE_VERSION: i64 = 151;
 
 /// Sentinel for an absent reference column.
 pub const NONE_REF: i64 = -1;
@@ -287,6 +287,10 @@ CREATE TABLE roundabout_edges(
     centre_z REAL NOT NULL,
     radius_m REAL NOT NULL
 );
+CREATE TABLE turning_circles(
+    node_id INTEGER PRIMARY KEY,
+    radius_m REAL NOT NULL
+);
 CREATE TABLE network_edges(
     edge_id INTEGER PRIMARY KEY,
     start_node INTEGER NOT NULL,
@@ -307,6 +311,7 @@ CREATE TABLE network_edges(
     median_style INTEGER NOT NULL DEFAULT 0,
     median_width REAL NOT NULL DEFAULT 0,
     no_street_lights INTEGER NOT NULL DEFAULT 0,
+    gravel INTEGER NOT NULL DEFAULT 0,
     pocket_end INTEGER NOT NULL DEFAULT 0,
     pocket_roles INTEGER NOT NULL DEFAULT 0,
     sidewalks INTEGER NOT NULL DEFAULT 0,
@@ -418,7 +423,9 @@ CREATE TABLE agriculture_field_sites(
     site_id INTEGER PRIMARY KEY,
     building_id INTEGER NOT NULL,
     resource_id TEXT NOT NULL,
-    area_m2 REAL NOT NULL
+    area_m2 REAL NOT NULL,
+    productive_m2 REAL NOT NULL,
+    opened_day INTEGER NOT NULL
 );
 CREATE TABLE agriculture_field_site_points(
     site_id INTEGER NOT NULL,
@@ -443,10 +450,14 @@ CREATE TABLE city_hour_state(
     electricity_capacity_kwh REAL NOT NULL,
     electricity_coal_burned_kg REAL NOT NULL,
     electricity_coal_stock_kg REAL NOT NULL,
-    service_residents INTEGER NOT NULL,
     service_gross_revenue REAL NOT NULL,
-    service_hour_residents INTEGER NOT NULL,
     service_hour_collected REAL NOT NULL
+);
+CREATE TABLE service_sales_classes(
+    home_class INTEGER PRIMARY KEY,
+    residents INTEGER NOT NULL,
+    gross REAL NOT NULL,
+    hour_residents INTEGER NOT NULL
 );
 CREATE TABLE service_sales_resources(
     resource_slot INTEGER PRIMARY KEY,
@@ -466,6 +477,35 @@ CREATE TABLE household_requests(
     household_slot INTEGER NOT NULL,
     household_generation INTEGER NOT NULL,
     PRIMARY KEY(kind, sequence)
+);
+CREATE TABLE household_member_requests(
+    kind INTEGER NOT NULL,
+    sequence INTEGER NOT NULL,
+    agent_slot INTEGER NOT NULL,
+    agent_generation INTEGER NOT NULL,
+    PRIMARY KEY(kind, sequence)
+);
+CREATE TABLE graveyards(
+    building_id INTEGER PRIMARY KEY,
+    ring_blob_u16_le BLOB NOT NULL
+);
+CREATE TABLE graveyard_totals(
+    singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
+    outside_full_today INTEGER NOT NULL,
+    outside_full_yesterday INTEGER NOT NULL,
+    not_fetched_today INTEGER NOT NULL,
+    not_fetched_yesterday INTEGER NOT NULL
+);
+CREATE TABLE graveyard_fetches(
+    building_id INTEGER NOT NULL,
+    sequence INTEGER NOT NULL,
+    home_slot INTEGER NOT NULL,
+    home_generation INTEGER NOT NULL,
+    death_day INTEGER NOT NULL,
+    hearse_slot INTEGER NOT NULL,
+    hearse_generation INTEGER NOT NULL,
+    bay INTEGER NOT NULL,
+    PRIMARY KEY(building_id, sequence)
 );
 CREATE TABLE household_queue_state(
     singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
@@ -497,7 +537,8 @@ CREATE TABLE admission_requests(
     child_count INTEGER NOT NULL,
     adult_count INTEGER NOT NULL,
     elder_count INTEGER NOT NULL,
-    border_node INTEGER NOT NULL
+    border_node INTEGER NOT NULL,
+    adult_schooling INTEGER NOT NULL
 );
 CREATE TABLE building_removal_requests(
     sequence INTEGER PRIMARY KEY,
@@ -737,6 +778,7 @@ CREATE TABLE agents(
     pending_household_size INTEGER NOT NULL DEFAULT 0,
     pending_household_adults INTEGER NOT NULL DEFAULT 0,
     pending_household_elders INTEGER NOT NULL DEFAULT 0,
+    pending_household_schooling INTEGER NOT NULL DEFAULT 0,
     freight_shipment_id INTEGER NOT NULL,
     work_building INTEGER NOT NULL,
     current_building INTEGER NOT NULL,
@@ -785,7 +827,13 @@ CREATE TABLE agents(
     overtake_cooldown_s REAL NOT NULL,
     job_lock_until_day INTEGER NOT NULL,
     consecutive_unpaid_days INTEGER NOT NULL,
-    parking_trip TEXT NOT NULL
+    parking_trip TEXT NOT NULL,
+    birth_day INTEGER NOT NULL,
+    education INTEGER NOT NULL,
+    schooling INTEGER NOT NULL,
+    job_level INTEGER NOT NULL,
+    school_building INTEGER NOT NULL,
+    school_asks INTEGER NOT NULL
 );
 CREATE TABLE agent_crossings(
     agent_id INTEGER PRIMARY KEY,

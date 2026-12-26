@@ -1,0 +1,106 @@
+asset_id = "building.industrial.components_factory_1"
+display_name = "Components Factory"
+thumbnail = "thumbnail.webp"
+
+[building]
+window_brightness = 3
+placement_mode = "zoned_private"
+zone_type = "industrial"
+density = "low"
+lot_width_cells = 5
+lot_depth_cells = 4
+frontage_forward = [0, 0, 1]
+level = 1
+economy_profile = "components_factory_basic"
+
+[[mesh_parts]]
+name = "osatehdas_punaharmaa_pelti_lod0.glb"
+position = [0, 0, -10.035]
+rotation_degrees = [0, 0, 0]
+scale = 1
+pivot_offset = [0, 0, 0]
+footprint = [
+    [[-21.65, -4.485], [-15.85, -4.485], [-15.85, -9.485], [21.65, -9.485], [21.65, 2.215], [16.55, 2.215], [16.55, 8.115], [10.55, 8.115], [10.55, 9.715], [6.35, 9.715], [6.35, 8.115], [-15.85, 8.115], [-15.85, 7.515], [-21.65, 7.515]],
+]
+
+[[mesh_parts.lods]]
+file = "osatehdas_punaharmaa_pelti_lod0.glb"
+distance_min_m = 0
+distance_max_m = 35
+
+[[mesh_parts.lods]]
+file = "osatehdas_punaharmaa_pelti_lod1.glb"
+distance_min_m = 35
+distance_max_m = 70
+
+[[mesh_parts.lods]]
+file = "osatehdas_punaharmaa_pelti_lod2.glb"
+distance_min_m = 70
+distance_max_m = 120
+
+[[mesh_parts.lods]]
+file = "osatehdas_punaharmaa_pelti_lod3.glb"
+distance_min_m = 120
+
+[[anchors]]
+type = "entrance"
+name = "main"
+position = [-17.6297, 0, -2.52]
+forward = [0, 0, 1]
+
+[[anchors]]
+type = "service_door"
+name = "hall"
+position = [-3.65, 0, -1.92]
+forward = [0, 0, 1]
+
+[[anchors]]
+type = "service_door"
+name = "dock_side"
+position = [6.35, 0, -1.12]
+forward = [-1, 0, 0]
+
+[[anchors]]
+type = "loading_door"
+name = "goods"
+position = [-7.75, 0, -1.92]
+forward = [0, 0, 1]
+width_m = 3.6
+
+[[anchors]]
+type = "loading_door"
+name = "dock"
+position = [8.45, 0, -0.32]
+forward = [0, 0, 1]
+width_m = 2.6
+
+[building.appearance]
+default_scheme = "red_grey"
+spawn = "random_scheme"
+
+[[building.appearance.schemes]]
+id = "graphite_yellow"
+name = "Graphite Yellow"
+
+[[building.appearance.schemes.overrides]]
+part = "osatehdas_punaharmaa_pelti_lod0.glb"
+materials = ["osatehdas_punaharmaa_pelti", "osatehdas_punaharmaa_pelti", "osatehdas_punaharmaa_pelti", "osatehdas_punaharmaa_pelti"]
+albedo = "colours/osatehdas_punaharmaa_pelti_albedo_graphite_yellow.png"
+
+[[building.appearance.schemes]]
+id = "green_grey"
+name = "Green Grey"
+
+[[building.appearance.schemes.overrides]]
+part = "osatehdas_punaharmaa_pelti_lod0.glb"
+materials = ["osatehdas_punaharmaa_pelti", "osatehdas_punaharmaa_pelti", "osatehdas_punaharmaa_pelti", "osatehdas_punaharmaa_pelti"]
+albedo = "colours/osatehdas_punaharmaa_pelti_albedo_green_grey.png"
+
+[[building.appearance.schemes]]
+id = "red_grey"
+name = "Red Grey"
+
+[[building.appearance.schemes.overrides]]
+part = "osatehdas_punaharmaa_pelti_lod0.glb"
+materials = ["osatehdas_punaharmaa_pelti", "osatehdas_punaharmaa_pelti", "osatehdas_punaharmaa_pelti", "osatehdas_punaharmaa_pelti"]
+albedo = "colours/osatehdas_punaharmaa_pelti_albedo_red_grey.png"

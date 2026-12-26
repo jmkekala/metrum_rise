@@ -66,6 +66,11 @@ pub(super) fn register_test_asset(
             field: None,
             yard_hedge: None,
             yard_planting: Vec::new(),
+            private_business: false,
+            yard_set: None,
+            grave_beds: Vec::new(),
+            pile_bed: None,
+            pull_over: None,
             corner_side: None,
         }),
         prop: None,
@@ -100,6 +105,7 @@ pub(super) fn create_test_edge(n0: u32, n1: u32) -> Edge {
         deleted: false,
         no_building_spawn: false,
         no_street_lights: false,
+        gravel: false,
         vehicle_frontage_access:
             crate::simulation::network::types::VehicleFrontageAccess::BothSides,
         median: None,
@@ -134,6 +140,8 @@ pub(super) fn create_test_building(edge_idx: usize, side: i8) -> Building {
         cell_y: 0,
         occupancy: 0,
         worker_count: 0,
+        schooled_workers: [0; 2],
+        enrolled: 0,
         service_funding_override: -1.0,
         asset_id: "test:placeholder".to_owned(),
         level: 1,
@@ -331,6 +339,7 @@ pub(super) fn build_two_edge_road(fwd: u8, bkw: u8) -> (TransitNetwork, RegionGr
         deleted: false,
         no_building_spawn: false,
         no_street_lights: false,
+        gravel: false,
         vehicle_frontage_access:
             crate::simulation::network::types::VehicleFrontageAccess::BothSides,
         median: None,
@@ -382,6 +391,7 @@ pub(super) fn build_4way_junction(
         deleted: false,
         no_building_spawn: false,
         no_street_lights: false,
+        gravel: false,
         vehicle_frontage_access:
             crate::simulation::network::types::VehicleFrontageAccess::BothSides,
         median: None,
@@ -468,6 +478,7 @@ pub(super) fn build_short_block_street(link_m: f32, arms: [(f32, f32); 3]) -> Sh
             deleted: false,
             no_building_spawn: false,
             no_street_lights: false,
+            gravel: false,
             vehicle_frontage_access:
                 crate::simulation::network::types::VehicleFrontageAccess::BothSides,
             median: None,

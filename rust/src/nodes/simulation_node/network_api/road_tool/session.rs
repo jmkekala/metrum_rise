@@ -71,7 +71,7 @@ pub(crate) struct RoadToolBridge {
     batch_ghost: bool,
     pub(super) ghost: Ghost,
     // The tool's drawing (round R2-3, `nodes::sim::road_tool::draw`), once its setup attached.
-    draw: Option<ToolDraw<GodotBackend>>,
+    pub(in crate::nodes::simulation_node) draw: Option<ToolDraw<GodotBackend>>,
     // What the tick keeps between frames (round R2-2, `tick.rs`).
     tick: TickState,
     // The draft's footprint hue (round HU), built with each preview of a new pose, off the
@@ -339,7 +339,7 @@ impl SimulationNode {
     /// (the type R draws), `fwd_lanes`, `bkw_lanes`, `median_style` (0 none, 1 painted, 2 kerbed
     /// grass, 3 kerbed paving), `median_width` (metres, 0 without), `parking` (bit 0 the left
     /// kerb, bit 1 the right), `speed_kmh`, `sidewalks` (0 none, 1 left, 2 right, 3 both),
-    /// `zoning`, `street_lights`, the snapping options `network_snap`, `guide_lines`,
+    /// `zoning`, `street_lights`, `gravel`, the snapping options `network_snap`, `guide_lines`,
     /// `angle_step_deg` and `length_step_m` (0 for off), `continuous` and `straight_grade`.
     #[func]
     pub fn road_tool_intent(&self) -> VarDictionary {
@@ -361,6 +361,7 @@ impl SimulationNode {
             "cycling": i64::from(spec.attributes.sidewalk_widths.cycling().bits()),
             "zoning": spec.attributes.zoning,
             "street_lights": spec.attributes.street_lights,
+            "gravel": spec.attributes.gravel,
             "network_snap": snap.network,
             "guide_lines": snap.guides,
             "angle_step_deg": snap.angle_step_deg.unwrap_or(0.0),

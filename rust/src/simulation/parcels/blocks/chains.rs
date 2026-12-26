@@ -375,10 +375,13 @@ fn sector_kinds(
     };
     let (samples, cap) = match layout.kind {
         // A cap is a dead-end side when both sides of its road are streets and the node is no
-        // border connection. A footpath attached in the cap parts it; such a cap is land.
+        // border connection. A footpath attached in the cap parts it; such a cap is land, and so
+        // is a turning circle's rim (`ROAD-149`): no lot fronts it, and each side of the road
+        // ends at the mouth.
         NodeKind::Terminal => {
             let border = graph.node(node).node_type == NodeType::Border;
-            (run(from && to && !border && attached == 0), true)
+            let plain = !border && attached == 0 && s.circle.is_none();
+            (run(from && to && plain), true)
         }
         // two road arms: the side runs on through the bend when both are streets, unless the
         // road turns tightly towards this sector, which is then a street corner (round B)

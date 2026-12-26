@@ -5,7 +5,7 @@
 
 mod siren;
 
-use super::{connector_turn_speed, lane_entry_slot_clear, occupied, occupancy::ring_entry_clear};
+use super::{connector_turn_speed, lane_entry_slot_clear, occupied, occupancy::{LaneBody, ring_entry_clear}, tail::TailRule};
 use crate::config::{IDM_S_MIN, LANE_WIDTH};
 use crate::simulation::buildings::allocator::BuildingAllocator;
 use crate::simulation::economy::agents::{AgentSystem, TRANSIT_NETWORK};
@@ -285,7 +285,7 @@ impl RoadBodies {
             return true;
         }
         let Some(turn) = ls.movement(id) else { return false };
-        let speed = connector_turn_speed(&ls.lanes[id]);
+        let speed = connector_turn_speed(&ls.lanes[id], ls);
         turn.conflicts.iter().any(|z| {
             let approach = ls.movement(z.other).unwrap().from;
             let lane = &ls.lanes[approach];
@@ -317,30 +317,33 @@ impl AgentSystem {
         let ls = &network.lane_system;
         let Some(lane) = ls.lanes.get(connector) else { return false };
         let buckets = &self.lane_buckets;
+        let body = LaneBody { back: 0., half };
+        let tails = TailRule::new(self.combinations, ls);
         if lane.edge_id != usize::MAX || lane.lane_type != LaneType::Vehicle
             || lane.next_lanes.is_empty()
-            || (!buckets.is_empty() && (!lane_entry_slot_clear(connector, half, buckets)
-                || !ring_entry_clear(connector, half, ls, buckets)))
+            || (!buckets.is_empty() && (!lane_entry_slot_clear(connector, body, tails, buckets)
+                || !ring_entry_clear(connector, body, ls, buckets)))
             || occupied(connector, half, ls, buckets).is_some()
             || self.road_bodies.holds_turn(connector, ls)
         {
             return false;
         }
         let Some(turn) = ls.movement(connector) else { return true };
-        let speed = connector_turn_speed(lane);
+        let speed = connector_turn_speed(lane, ls);
         for z in &turn.conflicts {
             let other = ls.movement(z.other).unwrap().from;
-            let Some(&(d, car, h)) = buckets.get(other).and_then(|b| b.last()) else { continue };
+            let Some(&(d, car, _)) = buckets.get(other).and_then(|b| b.last()) else { continue };
+            let them = self.lane_body_of(car);
             if z.priority.is_gt() || self.agents.current_lane_id[car] != other
                 || self.planned_connector(car, network, graph) != Some(z.other)
-                || !lane_entry_slot_clear(z.other, h, buckets)
-                || occupied(z.other, h, ls, buckets).is_some()
+                || !lane_entry_slot_clear(z.other, them, tails, buckets)
+                || occupied(z.other, them.front(), ls, buckets).is_some()
             {
                 continue;
             }
-            let cap = connector_turn_speed(&ls.lanes[z.other]);
-            let eta = (ls.lanes[other].length - d) / self.agents.speed[car].max(cap);
-            if eta + (z.there[0] - h).max(0.) / cap <= (z.here[1] + half) / speed {
+            let cap = connector_turn_speed(&ls.lanes[z.other], ls);
+            let eta = (ls.lanes[other].length - them.back - d) / self.agents.speed[car].max(cap);
+            if eta + (z.there[0] - them.front()).max(0.) / cap <= (z.here[1] + half) / speed {
                 return false;
             }
         }
@@ -507,7 +510,8 @@ impl RoadBodies {
                 return false;
             }
             let (lane, target) = (&ls.lanes[p.home], &ls.lanes[p.borrowed]);
-            let (d, half, v) = (agents.lane_distance[i], agents.lane_half_length_of(i), agents.speed[i]);
+            let taken = agents.lane_body_of(i);
+            let (d, half, v) = (taken.centre(agents.lane_distance[i]), taken.half, agents.speed[i]);
             let limit = graph.edge(lane.edge_id).speed_limit;
             let on = |id: usize| {
                 let start = spans.partition_point(|s| s.lane < id);
@@ -706,7 +710,7 @@ impl AgentSystem {
     #[cfg(test)]
     pub(crate) fn body_gap_of(&self, i: usize) -> f32 {
         let (lane, d) = (self.current_lane_id[i], self.lane_distance[i]);
-        self.road_bodies.agent_gap(lane, self.render_id[i], d, self.lane_half_length_of(i))
+        self.road_bodies.agent_gap(lane, self.render_id[i], self.lane_body_of(i).centre(d), self.lane_body_of(i).half)
     }
 
     /// Signed offset in metres to the right of the simulated travel direction.

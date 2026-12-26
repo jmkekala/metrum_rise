@@ -18,6 +18,19 @@ use super::labels::PreviewFacts;
 use super::wording::ReasonFacts;
 use crate::simulation::network::road_edit::RoadPreviewValidation;
 
+/// The numbers of a stroke's validation as its refusal is worded.
+pub(crate) fn validation_facts(v: &RoadPreviewValidation) -> ReasonFacts {
+    ReasonFacts {
+        clearance_m: f64::from(v.clearance_m),
+        required_clearance_m: f64::from(v.required_clearance_m),
+        geometry_measured: Some(f64::from(v.geometry_measured)),
+        geometry_limit: f64::from(v.geometry_limit),
+        // The junction place's roles (`ROAD-118` round JS1), as the verdict dictionary's
+        // `junction_roles` names them.
+        junction_roles: v.junction_place.map(|place| place.roles),
+    }
+}
+
 /// The key a stroke the core refused at its commit shows until the pointer or the context
 /// moves (the session's rule: the unchanged stroke on the same context stays refused).
 pub(crate) const COMMIT_REJECTED_REASON: &str = "road_commit_rejected";
@@ -120,17 +133,7 @@ impl PreviewOutcome {
 
     /// The refusal's numbers as the notice words them.
     pub(crate) fn reason_facts(&self) -> ReasonFacts {
-        self.validation
-            .as_ref()
-            .map_or_else(ReasonFacts::default, |v| ReasonFacts {
-                clearance_m: f64::from(v.clearance_m),
-                required_clearance_m: f64::from(v.required_clearance_m),
-                geometry_measured: Some(f64::from(v.geometry_measured)),
-                geometry_limit: f64::from(v.geometry_limit),
-                // The junction place's roles (`ROAD-118` round JS1), as the verdict dictionary's
-                // `junction_roles` names them.
-                junction_roles: v.junction_place.map(|place| place.roles),
-            })
+        self.validation.as_ref().map_or_else(ReasonFacts::default, validation_facts)
     }
 
     /// A grade over the design tier the preview warns about, with that tier.

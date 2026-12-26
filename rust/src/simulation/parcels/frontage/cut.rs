@@ -30,8 +30,8 @@ use super::matching::{BlockZoning, edge_length, edge_starts, side_lengths};
 
 /// A cut (section 20.3): the land uses whose profiles in force are equal, cut together, named
 /// by the least of them. Cuts are made in the order of that land use's id: today houses
-/// (residential low and medium), city (residential high, commercial medium and high), shops
-/// (commercial low), industry (the one industrial land use).
+/// (residential low and medium), apartments (residential high), shops (commercial low), city
+/// (commercial medium and high), industry (the one industrial land use).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Cut(LandUse);
 
@@ -242,13 +242,15 @@ pub fn cut_block(block: &RoadBlock, zoning: &BlockZoning) -> Option<FrontageCut>
             }
         }
         let profile = cut.profile();
+        // the strips cannot take land out: every built parcel, one in an earlier claim too, and
+        // an earlier cut's free parcels are built land to them (section 9.1; the apartments'
+        // rows after the houses', `PARCEL-86`)
+        let strips = profile.method == SplitMethod::Strips;
         let mut built: Vec<BuiltParcel> = (whole.built().iter().enumerate())
-            .filter(|&(index, _)| !built_taken[index])
+            .filter(|&(index, _)| strips || !built_taken[index])
             .map(|(_, b)| b.clone())
             .collect();
-        if profile.method == SplitMethod::Strips {
-            // the strips cannot take land out: an earlier cut's free parcels are built land to
-            // them (section 9.1); today the strips' cut is always the first
+        if strips {
             built.extend((parcels.iter()).map(|p| BuiltParcel {
                 polygon: p.polygon.clone(),
             }));

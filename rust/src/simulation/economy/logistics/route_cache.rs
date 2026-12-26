@@ -505,7 +505,15 @@ impl FreightRouteCache {
         )
     }
 
-    fn prepared_minimum_border_eta(
+    /// Whether the least cost from a border stands for every node of `graph`; it is dropped with
+    /// the network it was swept on. O(1).
+    pub(super) fn border_minimum_prepared(&self, graph: &RegionGraph) -> bool {
+        self.minimum_border_costs.len() == graph.node_count()
+    }
+
+    /// The time from the nearest border to a proposed door, from the prepared least cost
+    /// ([`Self::border_minimum_prepared`]). O(lanes at the door), no sweep.
+    pub(super) fn prepared_minimum_border_eta(
         &self,
         entrance: &BuildingEntrance,
         network: &TransitNetwork,

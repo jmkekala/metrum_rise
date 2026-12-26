@@ -330,10 +330,11 @@ fn every_shop_of_the_doors_pack_has_a_path_to_each_service_door() {
     let catalog = crate::simulation::economy::definitions::load_runtime_economy_catalog().unwrap();
     for entry in doors_pack() {
         let id = entry.manifest.asset_id.clone();
-        if !id.starts_with("building.commercial") {
+        // the drafted stations state no pump island and are refused (`forecourt_tests`)
+        if !id.starts_with("building.commercial") || id.contains("station") {
             continue;
         }
-        let workers = BuildingAllocator::worker_capacity_of(Some(&entry), &catalog).unwrap();
+        let workers = BuildingAllocator::staff_places_of(Some(&entry), &catalog).unwrap();
         let plot = ShopPlot::read(&entry, workers).unwrap_or_else(|why| panic!("{id}: {why:?}"));
         let stated = (entry.manifest.anchors.iter())
             .filter(|a| a.anchor_type == AnchorType::ServiceDoor)
@@ -376,6 +377,22 @@ fn every_shop_of_the_doors_pack_has_a_path_to_each_service_door() {
             let site = plot.site_of(form).unwrap();
             let laid = site.surfaces.iter().filter(|s| s.name == "path").count();
             assert_eq!(laid, rects.len() - own.len(), "{id} {form:?}");
+            // `PARCEL-87`: the grocery's loading door stands in a recess the path to its loading
+            // staff's door crosses: the bay's paving before and behind the path, apart from every
+            // other surface; the home goods store's stands in one no path crosses
+            let mut recess = Vec::new();
+            layout.recess(&rects[own.len()..], &mut recess);
+            let pieces = match id.as_str() {
+                "building.commercial.grocery_store_1" => 2,
+                "building.commercial.home_goods_store_1" => 1,
+                _ => 0,
+            };
+            assert_eq!(recess.len(), pieces, "{id} {form:?}");
+            let laid = site.surfaces.iter().filter(|s| s.name == "recess").count();
+            assert_eq!(laid, recess.len(), "{id} {form:?}");
+            for piece in &recess {
+                assert!(rects.iter().all(|r| !overlaps(*r, piece.rect)), "{id} {form:?}: {piece:?}");
+            }
             assert_eq!(before, 1, "{id} {form:?}: the paving in pieces");
         }
     }

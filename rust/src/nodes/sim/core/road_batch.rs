@@ -23,8 +23,10 @@
 
 use std::time::Instant;
 
+mod judge;
 mod preview;
 
+pub(crate) use judge::JudgedStroke;
 pub(crate) use preview::{
     BATCH_TOO_LARGE_REASON, BatchPreview, BatchPreviewProducts, BatchVerdict, polyline_length_m,
 };
@@ -416,7 +418,8 @@ impl SimCore {
                 previewed = None;
             }
             *preview_reused += usize::from(planned.is_some());
-            match self.dry_run_stroke(stroke, planned, &mut roadbed, &mut checkpoints, parts) {
+            let planned = planned.map(|(plan, delta, _)| (plan, Some(delta)));
+            match self.dry_run_stroke(stroke, planned, &mut roadbed, &mut checkpoints, parts, false) {
                 Ok(stroke) => dry.push(stroke),
                 Err(rejection) => {
                     verdict = Err((index, rejection));
@@ -432,43 +435,47 @@ impl SimCore {
         verdict.map(|()| dry)
     }
 
+    // `stroke` planned on the graph and roadbed the earlier strokes left.
+    fn plan_batch_stroke(&self, stroke: &RoadCommitRequest, roadbed: &RoadbedSystem) -> RoadEditPlan {
+        RoadEditPlan::compile_from(
+            &self.heightmap,
+            &self.region_graph,
+            roadbed,
+            &CoreLand::of(self),
+            RoadPreviewRequest {
+                surface_generation: self.road_tool_surface_generation,
+                points: stroke.points.clone(),
+                fwd_lanes: stroke.fwd_lanes,
+                bkw_lanes: stroke.bkw_lanes,
+                snap_to_existing_roads: stroke.snap_to_existing_roads,
+                profile: stroke.profile,
+                median: stroke.median,
+                parking: stroke.parking,
+                attributes: stroke.attributes,
+            },
+        )
+    }
+
     // One stroke of the dry run, with the commit's checks in the commit's order: the plan's
     // readiness, the stroke checks, the pieces' plotted land, then failed node pieces. Applies
     // the plan to the live graph (its checkpoint pushed to `checkpoints`) and installs the
-    // stroke's pieces into `roadbed`, the dry run's copy.
+    // stroke's pieces into `roadbed`, the dry run's copy. With `keeps_zoned_land` a stroke that
+    // would take a zoned lot is refused, where the commit would take it.
     fn dry_run_stroke(
         &mut self,
         stroke: &RoadCommitRequest,
-        planned: Option<(RoadEditPlan, RoadbedDelta, RoadPreviewFingerprint)>,
+        planned: Option<(RoadEditPlan, Option<RoadbedDelta>)>,
         roadbed: &mut RoadbedSystem,
         checkpoints: &mut Vec<RegionGraphUndoDelta>,
         parts: &mut DryRunParts,
+        keeps_zoned_land: bool,
     ) -> Result<DryRunStroke, RoadRejection> {
         let mut clock = Instant::now();
         let fingerprint =
             RoadPreviewFingerprint::of(self.road_tool_surface_generation, roadbed, &self.heightmap);
         let (plan, planned_delta) = match planned {
-            Some((plan, delta, _)) => (plan, Some(delta)),
-            None => (
-                RoadEditPlan::compile_from(
-                    &self.heightmap,
-                    &self.region_graph,
-                    roadbed,
-                    &CoreLand::of(self),
-                    RoadPreviewRequest {
-                        surface_generation: self.road_tool_surface_generation,
-                        points: stroke.points.clone(),
-                        fwd_lanes: stroke.fwd_lanes,
-                        bkw_lanes: stroke.bkw_lanes,
-                        snap_to_existing_roads: stroke.snap_to_existing_roads,
-                        profile: stroke.profile,
-                        median: stroke.median,
-                        parking: stroke.parking,
-                        attributes: stroke.attributes,
-                    },
-                ),
-                None,
-            ),
+            Some(planned) => planned,
+            None => (self.plan_batch_stroke(stroke, roadbed), None),
         };
         DryRunParts::lap(&mut parts.plan_ms, &mut clock);
         // The live roadbed is the dry run's base and stays untouched, so the plan's readiness
@@ -525,6 +532,9 @@ impl SimCore {
         DryRunParts::lap(&mut parts.land_ms, &mut clock);
         if let Some(overlap) = plotted {
             return Err(overlap.rejection(self));
+        }
+        if keeps_zoned_land && let Some(refusal) = judge::zoned_land_refusal(self, &installed, &before) {
+            return Err(refusal);
         }
         if let Some(&node) = roadbed.failed_nodes().first() {
             let reason = format!(

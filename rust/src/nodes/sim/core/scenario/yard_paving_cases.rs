@@ -10,6 +10,8 @@
 //! fence and stops `GROUND_STRIP_MM` short of a line that carries a hedge, the land's own or a
 //! neighbour's, following its neighbours' placements and releases.
 
+mod index_follow;
+
 use super::commit_road;
 use super::generated_plot_cases::in_pool;
 use super::parcel_save_cases::saved_and_loaded;

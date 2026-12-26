@@ -31,6 +31,18 @@ pub(crate) fn lot_axis_forward(part: &MeshPart, passage: &Passage) -> Option<[f3
     }
 }
 
+/// Whether a passage is a lane along the street (`docs/parcels.md` section 21.4, "Forecourt
+/// variant"): open at both ends, clear for a car and running square to the frontage axis `front`
+/// (`PlotNeed::front`). A shop with one is laid out with a forecourt, and its draft states no
+/// loading door. O(1).
+pub(crate) fn is_street_lane(part: &MeshPart, passage: &Passage, front: [i8; 2]) -> bool {
+    let car = crate::simulation::parking::validation::ProofClass::Car.proof();
+    passage.through
+        && passage.clear_height_m >= car.clear_height
+        && lot_axis_forward(part, passage)
+            .is_some_and(|[x, z]| x * f32::from(front[0]) + z * f32::from(front[1]) == 0.0)
+}
+
 /// The passage's asset-local `[min, max]` (`[x, z]`) rectangle: `width_m` across and `length_m`
 /// deep from the mouth, and with `margins` lengthened by [`PASSAGE_EAVES_MARGIN_M`] in front of
 /// the mouth and, when `through`, behind the far end. `None` off a lot axis. O(1).
@@ -212,6 +224,20 @@ mod tests {
             freight,
             vec![super::super::structure_footprint(&part).unwrap()]
         );
+    }
+
+    #[test]
+    fn a_street_lane_is_open_clear_for_a_car_and_square_to_the_frontage() {
+        let lane = |part: &MeshPart, front| is_street_lane(part, &part.passages[0], front);
+        let part = bunker(true, 2.0, 16.25);
+        // The lane runs along -z: across a frontage on either x side, not on a z side.
+        assert!(lane(&part, [1, 0]) && lane(&part, [-1, 0]));
+        assert!(!lane(&part, [0, 1]) && !lane(&part, [0, -1]));
+        assert!(!lane(&bunker(false, 2.0, 16.25), [1, 0]), "blind");
+        assert!(!lane(&bunker(true, 1.9, 16.25), [1, 0]), "too low");
+        let mut turned = bunker(true, 2.0, 16.25);
+        turned.rotation_degrees[1] = 90.0;
+        assert!(lane(&turned, [0, 1]) && !lane(&turned, [1, 0]));
     }
 
     #[test]

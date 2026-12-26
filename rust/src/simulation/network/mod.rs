@@ -29,6 +29,7 @@ pub(crate) mod road_edit;
 pub(crate) mod road_types;
 pub(crate) mod roundabouts;
 pub mod topology;
+pub(crate) mod turning_circles;
 use crate::config;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
@@ -44,8 +45,8 @@ use types::*;
 /// type's `attributes` (`ROAD-101`): a car road carries the sidewalk sides `attributes.sidewalks`
 /// (`ROAD-107`), `FOOT` exactly when it has one, and its speed limit; a walkway is always walked
 /// and keeps the default limit, which walking ignores; zoning off sets `no_building_spawn`,
-/// street lights off `no_street_lights`. `base_cost` is left 0 for the caller's `CostCalculator`
-/// pass.
+/// street lights off `no_street_lights`, gravel `gravel` (`ROAD-148`). `base_cost` is left 0 for
+/// the caller's `CostCalculator` pass.
 #[allow(clippy::too_many_arguments)]
 pub(in crate::simulation::network) fn build_surface_edge(
     start_node: u32,
@@ -109,6 +110,7 @@ pub(in crate::simulation::network) fn build_surface_edge(
         deleted: false,
         no_building_spawn: !attributes.zoning,
         no_street_lights: !attributes.street_lights,
+        gravel: attributes.gravel,
         vehicle_frontage_access,
         median,
         parking,

@@ -8,6 +8,7 @@ use crate::simulation::network::graph::{
     SidewalkSides, SidewalkWidths,
 };
 use crate::simulation::network::roundabouts::validate_ring_edge;
+use crate::simulation::network::turning_circles::validate_turning_circle;
 use crate::simulation::network::validate::{
     RoadGeometryLimits, RoadGeometryTier, RoadGeometryViolation, grade_violation,
 };
@@ -63,7 +64,7 @@ pub(super) fn save_network(
 
     // 2. Edges: every live edge at its id.
     {
-        let mut stmt = tx.prepare("INSERT INTO network_edges(edge_id, start_node, end_node, primary_type, allowed_types, class, width, fwd_lanes, bkw_lanes, speed_limit, base_cost, physical_length, start_clip, end_clip, no_building_spawn, vehicle_frontage_access, median_style, median_width, no_street_lights, pocket_end, pocket_roles, sidewalks, parking, sidewalk_left_m, sidewalk_right_m) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25)")?;
+        let mut stmt = tx.prepare("INSERT INTO network_edges(edge_id, start_node, end_node, primary_type, allowed_types, class, width, fwd_lanes, bkw_lanes, speed_limit, base_cost, physical_length, start_clip, end_clip, no_building_spawn, vehicle_frontage_access, median_style, median_width, no_street_lights, pocket_end, pocket_roles, sidewalks, parking, sidewalk_left_m, sidewalk_right_m, gravel) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26)")?;
         for (saved_id, edge) in graph.edges().iter().enumerate() {
             if edge.deleted {
                 continue;
@@ -100,7 +101,8 @@ pub(super) fn save_network(
                 i64::from(edge.sidewalks.bits() | edge.sidewalk_widths.cycling().bits() << 2),
                 edge.parking.code(),
                 edge.sidewalk_widths.on_lateral(false),
-                edge.sidewalk_widths.on_lateral(true)
+                edge.sidewalk_widths.on_lateral(true),
+                i64::from(edge.gravel)
             ])?;
         }
     }
@@ -120,6 +122,17 @@ pub(super) fn save_network(
                 ring.centre.y,
                 ring.radius_m
             ])?;
+        }
+    }
+
+    // Turning circles at road ends (`ROAD-149`), a sparse table.
+    {
+        let mut stmt =
+            tx.prepare("INSERT INTO turning_circles(node_id, radius_m) VALUES (?1, ?2)")?;
+        for id in (0..graph.node_count() as u32).filter(|&id| maps.node(id).is_some()) {
+            if let Some(radius_m) = graph.node(id).turning_circle {
+                stmt.execute(params![i64::from(id), radius_m])?;
+            }
         }
     }
 
@@ -284,7 +297,7 @@ pub(super) fn load_graph(conn: &Connection) -> SaveLoadResult<RegionGraph> {
     }
 
     {
-        let mut stmt = conn.prepare("SELECT edge_id, start_node, end_node, primary_type, allowed_types, class, width, fwd_lanes, bkw_lanes, speed_limit, base_cost, physical_length, start_clip, end_clip, no_building_spawn, vehicle_frontage_access, median_style, median_width, no_street_lights, pocket_end, pocket_roles, sidewalks, parking, sidewalk_left_m, sidewalk_right_m FROM network_edges ORDER BY edge_id")?;
+        let mut stmt = conn.prepare("SELECT edge_id, start_node, end_node, primary_type, allowed_types, class, width, fwd_lanes, bkw_lanes, speed_limit, base_cost, physical_length, start_clip, end_clip, no_building_spawn, vehicle_frontage_access, median_style, median_width, no_street_lights, pocket_end, pocket_roles, sidewalks, parking, sidewalk_left_m, sidewalk_right_m, gravel FROM network_edges ORDER BY edge_id")?;
         let mut rows = stmt.query([])?;
         while let Some(row) = rows.next()? {
             let eid = i64_to_usize(row.get(0)?)?;
@@ -368,6 +381,7 @@ pub(super) fn load_graph(conn: &Connection) -> SaveLoadResult<RegionGraph> {
                 deleted: false,
                 no_building_spawn,
                 no_street_lights: row.get::<_, i64>(18)? != 0,
+                gravel: row.get::<_, i64>(25)? != 0,
                 vehicle_frontage_access: vehicle_frontage_access_from_i64(row.get(15)?)?,
                 median,
                 parking,
@@ -424,6 +438,31 @@ pub(super) fn load_graph(conn: &Connection) -> SaveLoadResult<RegionGraph> {
             validate_ring_edge(&graph, eid).map_err(|reason| {
                 SaveLoadError::custom(format!("edge {eid} is an invalid ring edge ({reason})"))
             })?;
+        }
+    }
+    // A gravel road loads only as a stroke or an edit could have built it (`ROAD-148`): after the
+    // rings, whose edges the rule leaves to their own.
+    for (eid, edge) in graph.edges().iter().enumerate().filter(|(_, edge)| !edge.deleted) {
+        edge.validate_gravel().map_err(|reason| {
+            SaveLoadError::custom(format!("edge {eid} is an invalid gravel road ({reason})"))
+        })?;
+    }
+    // A turning circle loads only where the player could have placed it (`ROAD-149`); a road too
+    // short for it fails with its node's piece.
+    {
+        let mut stmt =
+            conn.prepare("SELECT node_id, radius_m FROM turning_circles ORDER BY node_id")?;
+        let mut rows = stmt.query([])?;
+        while let Some(row) = rows.next()? {
+            let node = i64_to_u32(row.get(0)?)?;
+            let radius_m = row.get(1)?;
+            if row_nodes.get(node as usize) != Some(&true) {
+                return Err(SaveLoadError::custom("turning circle row names no node"));
+            }
+            validate_turning_circle(&graph, node, radius_m).map_err(|reason| {
+                SaveLoadError::custom(format!("node {node} is an invalid turning circle ({reason})"))
+            })?;
+            graph.set_turning_circle(node, Some(radius_m));
         }
     }
 

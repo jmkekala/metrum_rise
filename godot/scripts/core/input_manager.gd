@@ -191,6 +191,14 @@ func _ready():
 		undo_notice.name = "UndoNotice"
 		undo_notice.simulation_node = simulation_node
 		add_child(undo_notice)
+		var burial_notice := preload("res://scripts/ui/burial_notice.gd").new()
+		burial_notice.name = "BurialNotice"
+		burial_notice.simulation_node = simulation_node
+		add_child(burial_notice)
+		var schooling_notice := preload("res://scripts/ui/schooling_notice.gd").new()
+		schooling_notice.name = "SchoolingNotice"
+		schooling_notice.simulation_node = simulation_node
+		add_child(schooling_notice)
 		drive_mode = DriveMode.new()
 		drive_mode.name = "DriveMode"
 		drive_mode.simulation_node = simulation_node

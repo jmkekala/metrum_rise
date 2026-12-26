@@ -12,7 +12,7 @@ pub mod spatial;
 
 pub(crate) use cross_section::{CycleHalf, MAX_LANES_PER_DIRECTION, POCKET_MEDIAN_STUB_M};
 pub use cross_section::{
-    CYCLING_MIN_WIDTH_M, CYCLING_NEEDS_WIDTH, MedianStyle, PARKING_LANE_WIDTH_M, RoadMedian,
+    CYCLING_MIN_WIDTH_M, CYCLING_NEEDS_WIDTH, MedianStyle, PARKING_LANE_WIDTH_M, PocketLanes, RoadMedian,
     RoadParking, RoadPocket, RoundaboutRing, SIDEWALK_WIDTH_MAX_M, SIDEWALK_WIDTH_MIN_M,
     SIDEWALK_WIDTH_STEP_M, SidewalkSides, SidewalkWidths, cycle_half_width_m,
 };

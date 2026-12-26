@@ -2,7 +2,7 @@
 
 //! Authored TOML schema for economy resources, profiles, and runtime tuning.
 
-use super::runtime::{EducationTier, ElectricityDemand, QuantityUnit, RuntimeEconomyTuning};
+use super::runtime::{ElectricityDemand, QuantityUnit, RuntimeEconomyTuning, SchoolingShares};
 use super::serde_helpers::{deserialize_u16_from_number, deserialize_u32_from_number};
 use crate::simulation::work_area::EXPLICIT_WORK_AREA_BASE_M2;
 use serde::{Deserialize, Serialize};
@@ -16,6 +16,8 @@ pub(super) const PROFILE_KIND_DEMAND_SINK: &str = "demand_sink";
 pub(super) const PROFILE_KIND_EXTRACTOR: &str = "extractor";
 pub(super) const PROFILE_KIND_UTILITY_PRODUCER: &str = "utility_producer";
 pub(super) const PROFILE_KIND_UTILITY_PROCESSOR: &str = "utility_processor";
+pub(super) const PROFILE_KIND_CEMETERY: &str = "cemetery";
+pub(super) const PROFILE_KIND_SCHOOL: &str = "school";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum AuthoredProfileKind {
@@ -28,6 +30,8 @@ pub(super) enum AuthoredProfileKind {
     Extractor,
     UtilityProducer,
     UtilityProcessor,
+    Cemetery,
+    School,
     Unsupported,
 }
 
@@ -43,6 +47,8 @@ impl AuthoredProfileKind {
             PROFILE_KIND_EXTRACTOR => Self::Extractor,
             PROFILE_KIND_UTILITY_PRODUCER => Self::UtilityProducer,
             PROFILE_KIND_UTILITY_PROCESSOR => Self::UtilityProcessor,
+            PROFILE_KIND_CEMETERY => Self::Cemetery,
+            PROFILE_KIND_SCHOOL => Self::School,
             _ => Self::Unsupported,
         }
     }
@@ -61,9 +67,29 @@ pub(super) struct EconomyResource {
     /// Minimum ordinary freight batch in kg, independent of vehicle payload; zero for services.
     #[serde(default)]
     pub(super) shipment_batch_kg: f32,
+    /// The vehicle every load of this resource goes by, whatever its amount, which also sets the
+    /// largest load; absent, the amount chooses a van or a truck.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) carrier: Option<ResourceCarrier>,
     /// Reference price for import-only goods that have no producing profile yet.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) import_unit_price_currency: Option<f32>,
+    /// Whether power plants burn this resource; a power profile has exactly one such input.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(super) power_fuel: bool,
+    /// Whether residents are seen visiting the stores that sell this service (`ECON-67`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(super) visits: bool,
+}
+
+/// A vehicle a resource may name as its only carrier; any other word fails the load.
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum ResourceCarrier {
+    /// The truck and trailer (`CarrierClass::Combination`, `TRAFFIC-50`).
+    Combination,
+    /// The same truck and trailer, drawn with closed bulk bodies (`ECON-51`).
+    BulkCombination,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -85,6 +111,9 @@ pub(super) struct EconomyProfile {
     /// Minimum area accepted by field placement and edits; zero imposes no economic floor.
     #[serde(default)]
     pub(super) minimum_field_area_m2: f32,
+    /// What already stands on the drawn area of a field producer and is its yield (`ECON-82`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) stand: Option<FieldStand>,
     /// Initial preparation cost for each added hectare of field or extraction area.
     #[serde(default)]
     pub(super) area_build_cost_per_hectare: f32,
@@ -103,9 +132,10 @@ pub(super) struct EconomyProfile {
     pub(super) wage_min_currency_per_day: f32,
     #[serde(default)]
     pub(super) wage_max_currency_per_day: f32,
-    /// Schooling the workplace requires (`none`, `secondary`, `higher`); another value fails.
+    /// Percent of the jobs that ask for higher and for secondary schooling; the rest, all of
+    /// them when absent, ask for none.
     #[serde(default)]
-    pub(super) education: EducationTier,
+    pub(super) job_shares: SchoolingShares,
     #[serde(default)]
     pub(super) unit_price_currency: f32,
     #[serde(default)]
@@ -116,12 +146,24 @@ pub(super) struct EconomyProfile {
     pub(super) critical_threshold_days: f32,
     #[serde(default)]
     pub(super) consumption_rate_per_resident: f32,
+    /// Lowest home level whose residents buy this demand sink's service (1 to `HOME_LEVELS`).
+    #[serde(default = "default_home_level_min")]
+    pub(super) home_level_min: i64,
     #[serde(default)]
     pub(super) starting_inventory_days: f32,
     #[serde(default)]
     pub(super) utility_service: Option<String>,
     #[serde(default)]
     pub(super) utility_quantity_unit: Option<QuantityUnit>,
+    /// Residents a full crew serves; a water or sewage plant then opens positions by its load.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) full_crew_residents: Option<u32>,
+    /// A school's places for pupils (`ECON-78`); only for the kind `school`, which needs both.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) places: Option<u32>,
+    /// Schooling a school gives.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) gives: Option<SchoolGives>,
     #[serde(default)]
     pub(super) work_schedule_profile: Option<String>,
     #[serde(default)]
@@ -130,6 +172,24 @@ pub(super) struct EconomyProfile {
     pub(super) inputs: Vec<ResourcePort>,
     #[serde(default)]
     pub(super) outputs: Vec<ResourcePort>,
+}
+
+/// What a field producer harvests instead of what it grows; any other word fails the load.
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum FieldStand {
+    /// The world's standing forest (`ECON-82`).
+    Forest,
+}
+
+/// The schooling a school may give; any other word fails the load.
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum SchoolGives {
+    /// Secondary schooling, to children of 7 to 17.
+    Secondary,
+    /// Higher education.
+    Higher,
 }
 
 impl EconomyProfile {
@@ -141,6 +201,10 @@ impl EconomyProfile {
     pub(super) fn workers_per_hectare(&self) -> f32 {
         self.worker_capacity as f32 * (EXPLICIT_WORK_AREA_BASE_M2 / self.worker_capacity_area_m2)
     }
+}
+
+fn default_home_level_min() -> i64 {
+    1
 }
 
 fn default_worker_capacity_area_m2() -> f32 {

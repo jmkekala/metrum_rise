@@ -36,6 +36,23 @@
 ## one brush stroke a disc (`paint_biome`, `VEG-53`); a refused disc fails the shot.
 ## With `parcels` (job or shot) the parcel system's drawing (the parcels' fills and outlines) is
 ## shown as the zoning tool shows it, the tool itself off.
+##
+## A view's `window` (round CH-V1) opens one of the game's windows over the world, closed after the
+## shot: `{"building": [X, Z]}` the inspector of the building at that ground point, as a click there
+## opens it, `{"economy": "Population"}` the Economy Overview on that page. The city's
+## warnings about its dead show with it.
+##
+## A view's `roundabout` (`ROAD-149`), `[X, Z]`, holds the Roundabout tool over that ground point:
+## its outline, node markers and label, nothing placed.
+##
+## A view's `play` (`ROAD-149`), seconds, runs the simulation on at the game's normal speed before
+## the shot and stops it again, after the views before it: a drawn trailer's angle comes from
+## the way it was drawn along, which no save holds.
+##
+## A view's `vehicles` (`ECON-82` round F4a) stands models of the loaded packs parked on the ground for
+## the shot, whether or not the game draws them: `{"asset": "PACK:ID", "at": [X, Z], "turn": DEGREES
+## (0 the nose at -Z, 90 at -X), "empty": hides the load, "paint": palette index}`. They are drawn as
+## parked cars are, each tier in its own distance band.
 extends SceneTree
 
 const ConditionsWheel := preload("res://scripts/ui/conditions_wheel.gd")
@@ -44,6 +61,10 @@ const ConditionsWheel := preload("res://scripts/ui/conditions_wheel.gd")
 const COST_FRAMES := 30
 # Pixel stride each way of a view's `measure` regions.
 const MEASURE_STRIDE := 3
+const EconomyOverview = preload("res://scripts/ui/economy_overview.gd")
+const VehicleResources = preload("res://scripts/renderers/vehicle_resources.gd")
+# The lamp byte's bit that hides a model's load (`vehicle_body.gdshader`).
+const LOAD_HIDDEN := 128.0
 
 var _job: Dictionary
 var _scene: Node3D
@@ -55,6 +76,10 @@ var _tiles: Node3D
 var _failed := false
 # The parcel system's drawing while a shot shows it (`parcels`), else empty.
 var _parcel_drawings: Array = []
+# The Economy Overview while a view shows it.
+var _economy: Window
+# The view's stood vehicles.
+var _stood: Array[Node3D] = []
 
 func _initialize() -> void:
 	OS.set_environment("METRUM_HDR", "0")
@@ -157,6 +182,8 @@ func _shoot(shot: Dictionary) -> void:
 				for frame in run_frames + 1:
 					pin.call(lerpf(from_hour, capture_hour, float(frame) / float(run_frames)))
 					await process_frame
+			if view.has("play"):
+				await _play(float(view["play"]))
 			var variants: Array = [true]
 			if walls == "both" and _wall_material() != null:
 				variants = [true, false]
@@ -166,6 +193,8 @@ func _shoot(shot: Dictionary) -> void:
 				var material := _wall_material()
 				if material != null and walls != "textured":
 					material.set_shader_parameter(&"textured", textured)
+				_stand_vehicles(view.get("vehicles", []))
+				var said := await _pose(view)
 				var settled := await _settle(int(view.get("settle_frames", _job.get("settle_frames", 60))))
 				if view.has("run_s"):
 					await _run_for(float(view["run_s"]))
@@ -196,13 +225,17 @@ func _shoot(shot: Dictionary) -> void:
 				records.append({"image": label + ".png", "view": view["name"], "hour": capture_hour,
 					"textured": textured, "settled": settled, "saved": saved,
 					"camera": _vector(get_root().get_camera_3d().global_position), "cost": cost,
-					"measure": measured})
+					"measure": measured, "tool": said})
 				print("STILL %s settled %s saved %s" % [path, settled, saved])
 				for region: String in measured:
 					var m: Dictionary = measured[region]
 					print("STILL MEASURE %s %s srgb %s linear %s" % [label, region, m["srgb"], m["linear"]])
 				print("STILL COST %s triangles %.2fM draws %d frame %.2f ms gpu %.2f ms" % [label,
 					cost["triangles"] / 1.0e6, cost["draws"], cost["frame_ms"], cost["gpu_ms"]])
+				await _unpose(view)
+				for node in _stood:
+					node.queue_free()
+				_stood.clear()
 	var record := {"v": 1, "save": source, "images": records,
 		"seconds": float(Time.get_ticks_msec() - started) / 1000.0}
 	var file := FileAccess.open(out.path_join("capture.json"), FileAccess.WRITE)
@@ -296,6 +329,7 @@ func _load(save: String, is_world: bool, shot_visual: Dictionary, vegetation: Di
 	for child in _scene.get_children():
 		if child is CanvasLayer:
 			child.visible = false
+	_show_notices(false)
 	_terrain = _scene.get_node("Terrain")
 	manager.terrain_brush.set_process(false)
 	var visual: Dictionary = _job.get("visual", {}).duplicate()
@@ -308,6 +342,15 @@ func _load(save: String, is_world: bool, shot_visual: Dictionary, vegetation: Di
 	for frame in int(_job.get("load_frames", 120)):
 		await process_frame
 	return true
+
+# The simulation at normal speed for `seconds` of frame time.
+func _play(seconds: float) -> void:
+	_sim.set_simulation_speed(1.0)
+	var played := 0.0
+	while played < seconds:
+		await process_frame
+		played += root.get_process_delta_time()
+	_sim.set_simulation_speed(0.0)
 
 func _aim(view: Dictionary) -> void:
 	if str(view["name"]) == "saved" and not view.has("eye"):
@@ -337,6 +380,36 @@ func _aim(view: Dictionary) -> void:
 	var target: Array = view["target"]
 	_camera.position = Vector3(eye[0], eye[1], eye[2])
 	_camera.look_at(Vector3(target[0], target[1], target[2]), Vector3.UP)
+
+func _stand_vehicles(vehicles: Array) -> void:
+	if vehicles.is_empty():
+		return
+	var resources := VehicleResources.new()
+	resources.lamps_enabled = false
+	resources.tier_bands = true
+	resources.refresh(_sim)
+	for asked: Dictionary in vehicles:
+		var look := resources.looks.find_custom(func(entry): return entry["id"] == asked["asset"])
+		if look < 0:
+			push_error("STILLS: no vehicle %s in the loaded packs" % asked["asset"])
+			_failed = true
+			continue
+		var at := Vector2(asked["at"][0], asked["at"][1])
+		var pose := Transform3D(Basis(Vector3.UP, deg_to_rad(float(asked.get("turn", 0.0)))),
+			Vector3(at.x, _sim.get_world_surface_height(at), at.y))
+		var custom := Color(0.0, 0.0, LOAD_HIDDEN if asked.get("empty", false) else 0.0, float(asked.get("paint", 0)))
+		for tier in VehicleResources.TIERS:
+			var cars := MultiMesh.new()
+			cars.transform_format = MultiMesh.TRANSFORM_3D
+			cars.use_custom_data = true
+			cars.mesh = resources.mesh_for_bucket(look * VehicleResources.TIERS + tier)
+			cars.instance_count = 1
+			cars.set_instance_transform(0, pose)
+			cars.set_instance_custom_data(0, custom)
+			var node := MultiMeshInstance3D.new()
+			node.multimesh = cars
+			_scene.add_child(node)
+			_stood.append(node)
 
 # The held view's mean triangles, draw calls, wall frame time and GPU render time a frame over
 # COST_FRAMES, vsync off for them (the GPU time reads 0 where the driver has no timestamps).
@@ -468,6 +541,109 @@ func _show_parcels(on: bool) -> void:
 	drawing.shown = on
 	if on:
 		_parcel_drawings.append(drawing)
+
+func _industry_tool() -> Node3D:
+	return _scene.get_node("InputManager").industry_building_tool
+
+# The industry tool with the area's corners set (`ECON-82` round F5), once Rust answered with the
+# roads it offers.
+func _hold_area(area: Dictionary) -> Dictionary:
+	var tool: Node3D = _industry_tool()
+	tool.active = true
+	tool._pending_building_id = int(area["building"])
+	tool._pending_area_kind = "field"
+	tool._mode = tool.Mode.DRAW_POLYGON
+	tool._polygon_points.clear()
+	for corner: Array in area["polygon"]:
+		tool._polygon_points.append(Vector2(float(corner[0]), float(corner[1])))
+	tool._scripted_pointer = tool._polygon_points[0]
+	tool._ask_for_roads()
+	for frame in 600:
+		await process_frame
+		if tool._roads_request == 0 and tool._price_label.visible:
+			break
+	for frame in 3:
+		await process_frame
+	return {"label": tool._price_label.text, "can_build": bool(tool._roads_offer.get("can_build", false)),
+		"road_count": int(tool._roads_offer.get("road_count", 0)), "took_ms": float(tool._roads_offer.get("took_ms", 0.0))}
+
+# Opens the view's window or sets its tool's state; returns what they say, empty for a view with
+# neither.
+func _pose(view: Dictionary) -> Dictionary:
+	if view.has("window"):
+		return await _open_window(view["window"])
+	if view.has("roundabout"):
+		var at := Vector2(float(view["roundabout"][0]), float(view["roundabout"][1]))
+		var tool: Node3D = _scene.get_node("InputManager").roundabout_tool
+		tool.set_tool_active(true)
+		tool.set_scripted_pointer(true, Vector3(at.x, _sim.get_world_surface_height(at), at.y))
+		for frame in 3:
+			await process_frame
+		return {"label": tool._label.text, "valid": tool.is_valid}
+	if view.has("area"):
+		return await _hold_area(view["area"])
+	return {}
+
+# The input manager's own HUD lines (`burial_notice.gd`), shown only beside a window.
+func _show_notices(on: bool) -> void:
+	for child in _scene.get_node("InputManager").get_children():
+		if child is CanvasLayer:
+			child.visible = on
+
+# Opens the view's window; returns its texts, or fails the shot when nothing opens.
+func _open_window(asked: Dictionary) -> Dictionary:
+	var shown: Node = null
+	_show_notices(true)
+	if asked.has("building"):
+		var at: Array = asked["building"]
+		var ground := Vector2(float(at[0]), float(at[1]))
+		var world := Vector3(ground.x, _sim.get_height_at(ground), ground.y)
+		var inspector: Node = _scene.get_node("InputManager").building_inspector
+		if inspector.try_inspect(world, _camera.unproject_position(world), false):
+			shown = inspector._open_windows.values()[0]["window"]
+	else:
+		_economy = EconomyOverview.new()
+		_economy.simulation_node = _sim
+		_scene.add_child(_economy)
+		_economy.popup_centered()
+		var tabs: TabContainer = _economy._tabs
+		tabs.current_tab = tabs.get_tab_idx_from_control(tabs.get_node(str(asked["economy"])))
+		shown = _economy
+	if shown == null:
+		push_error("STILLS: no window for %s" % asked)
+		_failed = true
+		return {}
+	await process_frame
+	var texts: Array[String] = []
+	for label: Label in shown.find_children("*", "Label", true, false):
+		if label.is_visible_in_tree():
+			texts.append(label.text)
+	return {"window": texts}
+
+# Closes what `_pose` opened.
+func _unpose(view: Dictionary) -> void:
+	if view.has("window"):
+		_scene.get_node("InputManager").building_inspector.close_window()
+		if _economy != null:
+			_economy.queue_free()
+			_economy = null
+		_show_notices(false)
+		await process_frame
+		return
+	if view.has("roundabout"):
+		var tool: Node3D = _scene.get_node("InputManager").roundabout_tool
+		tool.set_scripted_pointer(false)
+		tool.set_tool_active(false)
+		await process_frame
+		return
+	if view.has("area"):
+		# The building stands in the save: leaving the tool must not take it as a placement given up.
+		var tool: Node3D = _industry_tool()
+		tool._pending_building_id = -1
+		tool._scripted_pointer = null
+		tool.active = false
+		await process_frame
+		return
 
 func _free_scene() -> void:
 	if _scene != null:

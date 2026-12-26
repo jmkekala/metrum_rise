@@ -428,9 +428,9 @@ measurements appear only during a placement. See [road interaction](roads.md).
 
 | Button  | Activates |
 |---------|-----------|
-| Roads   | The usable road types from Rust (`ROAD-101`), all together or the player's own with "New road type" and "New walking and cycling path" (both open the road builder, the second on a 3.5 m path with cycling on), and "Junctions and edits": Roundabout (O, `ROAD-62`), Zebra crossing and Edit roads (`SelectTool`, V: click a built road for Road Properties, a junction for the Junction window; a building opens the Building Inspector). A type's tile has its cross-section, width and price; its hover card (`road_type_card.gd`) gives the speed limit sign, symbol chips for the lanes, median, parking and turn pockets, the unusual sidewalk, street light and zoning cases, and Rust's cost. The strip has the drawing options: Straight, Curve (three clicks), S-curve (four) or Freeform (clicked nodes, then an edit phase, `ROAD-112` round N), Continuous, Bridges and tunnels (T), Snap to roads, Guide lines, the angle step and the length step (Shift draws free); for a roundabout its diameter over the range Rust gives for the site (the two keys right of P step 2 m). The tool's outline is blue when it would build, red with the reason when not; see [`roads.md`](roads.md#roundabouts-road-62) |
+| Roads   | The usable road types from Rust (`ROAD-101`; the Gravel Road, `ROAD-148`, is the last built-in), all together or the player's own with "New road type" and "New walking and cycling path" (both open the road builder, the second on a 3.5 m path with cycling on), and "Junctions and edits": Roundabout (O, `ROAD-62`), Zebra crossing and Edit roads (`SelectTool`, V: click a built road for Road Properties, a junction for the Junction window; a building opens the Building Inspector). A type's tile has its cross-section, width and price; its hover card (`road_type_card.gd`) gives the speed limit sign, symbol chips for the lanes, median, parking and turn pockets, the unusual sidewalk, street light and zoning cases, and Rust's cost. The strip has the drawing options: Straight, Curve (three clicks), S-curve (four) or Freeform (clicked nodes, then an edit phase, `ROAD-112` round N), Continuous, Bridges and tunnels (T), Snap to roads, Guide lines, the angle step and the length step (Shift draws free); for a roundabout its diameter over the range Rust gives for the site (the two keys right of P step 2 m). The tool's outline is blue when it would build, red with the reason when not; see [`roads.md`](roads.md#roundabouts-road-62) |
 | Zoning  | Street or Block, the seven land uses by group, Keep empty and Erase. The parcels show while the category is open; nothing is zoned until a land use is picked. The strip has Street and Block again and Rust's line on what is under the pointer. A land use no enabled pack has a building for is grey, and the strip says so once picked |
-| Buildings | Every service building, farm and mine of the enabled packs, all together and by class (only classes with buildings). Beside a road side without a sidewalk the preview turns red and the click is refused with "buildings need a sidewalk on their side of the road" (`ROAD-109`). A mine temporarily shows the Deposits overlay through building placement and extraction-polygon drawing; placing it switches to that drawing with a pale-blue cursor sphere under the mouse and a live filled preview of the current polygon; the first vertex must start within 10 m of the building footprint and becomes a stronger light-blue close marker, edges may not cross, closing only happens by clicking that first vertex again, the committed polygon is still validated against the building link distance, and committed coal pits render as a terrain-shader coal-texture mask |
+| Buildings | Every service building, farm, mine, forestry site and placed business (`ECON-66`, no area to draw) of the enabled packs, all together and by class (only classes with buildings). Beside a road side without a sidewalk the preview turns red and the click is refused with "buildings need a sidewalk on their side of the road" (`ROAD-109`). A mine temporarily shows the Deposits overlay through building placement and extraction-polygon drawing; placing it switches to that drawing with a pale-blue cursor sphere under the mouse and a live filled preview of the current polygon; the first vertex must start within 10 m of the building footprint and becomes a stronger light-blue close marker, edges may not cross, closing only happens by clicking that first vertex again, the committed polygon is still validated against the building link distance, and committed coal pits render as a terrain-shader coal-texture mask |
 | Terrain | Ground (Raise, Lower, Flatten, Smooth and Ramp, bedrock, land types), Trees, Shrubs, Flowers, Hedges, Rocks and dead wood, and Remove plants (E). A plant's picture is a file, `assets/ui/vegetation/<name>.png`, baked offline by `tests/bake_vegetation_pictures.gd` (run headful: `godot --path godot --script res://tests/bake_vegetation_pictures.gd`) from Rust's `get_vegetation_preset_sample` (one plant, a stand of seven for a mix, or a four-module hedge row) drawn with the game's meshes in a private world with fixed light, so weather and wind never show in it; re-bake when a preset or a plant mesh changes, and `vegetation_edit_test` fails on a missing file. Shift + wheel steps through every plant, and the strip follows. See [`terrain.md`](terrain.md) |
 
 Bulldoze sits after a separator at the right end of the bar and activates `BulldozeTool`; again
@@ -455,7 +455,7 @@ building(s)" unless noted:
 | Roundabout tool | the label beside the ring |
 | Road Properties | the selected roads' widenings outlined (lots and built parcels); Apply asks "Apply removes N building(s). This cannot be undone.", without the second sentence when only buildings on built parcels go, which the undo gives back (`PARCEL-10`) |
 | Junction window | the pocket row's verdict ("..., demolishes N building(s)") and the row's take outlined |
-| Services and Industry building placement | the price label; while the core is busy the hover keeps its last ghost, outline and label |
+| Services and Industry building placement | the price label; a valid place's notes (`warnings`, [`economy.md`](economy.md#asset-binding-and-failure-states)) stand a line each under the price; while the core is busy the hover keeps its last ghost, outline and label |
 | Industry extraction polygon | the quote label; the close click takes the land |
 | Edit Field | the hint line; refusals name the plotted land ("field overlaps a placed building's lot") |
 
@@ -491,8 +491,9 @@ from the left: treasury, agents and per zone its project count, Rust's growth fi
 chips (named on hover; zero free lots warns) and the constraint notes the figures cannot show.
 While Roads, Zoning or Terrain is open, 1-9 act on its tiles, each showing its digit in a small disc at
 its bottom-right corner (`HudIcons.set_number`; `MainUI.handle_number_key`); a key press plays
-the tile's click animation (`HudIcons.activate`). Roads: the five built-in types, new
-custom road (6 again closes the builder; digits typed in the builder reach the palette unless a
+the tile's click animation (`HudIcons.activate`). Roads: the five built-in types
+before the Gravel Road (which has none: all ten digits were taken, `ROAD-148`), new custom road
+(6 again closes the builder; digits typed in the builder reach the palette unless a
 text field has focus), the custom-roads tile (each press picks the next custom type), Roundabout, Edit
 roads. Zoning: Residential, Commercial, Industrial (again: that zone's next profile), the
 cells/parcels switch (its digit sits on the workflow it switches to), the four cell shapes,
@@ -501,10 +502,12 @@ Raise and lower, Trees, Shrubs, Flowers, Hedges, Rocks (again: that category's n
 Remove.
 The city-status panel shows a money icon, current treasury value and a small live agent count,
 and refreshes continuously so paused-state edits such as road building still update the value
-immediately. The growth meter shows exact Residential / Commercial / Industrial project counts
-from the last hourly assessment: newly selected, previously queued, and physically constructing.
-The green / blue / yellow bars share a scale whose maximum is the largest current count; they are
-not percentages. Three tinted tracks remain visible at zero; the exact counts and all three
+immediately. The growth meter draws the Residential / Commercial / Industrial `bar` Rust gives from
+the last hourly assessment (`UI-21`, [what each measures](demand.md#growth-diagnostics)): the homes,
+shops and jobs the city lacks, a full bar at a tenth of what it has. The City panel's bars are the
+same, with the lack as a figure beside the projects, and the meter's hover says what they mean.
+Neither tells the player to zone.
+Three tinted tracks remain visible at zero; the exact project counts and all three
 explanations are available in the shared styled tooltip. Rust supplies housing need, ready homes, live funded
 jobs, missing assets, free/unsuitable lots and customer/income/workforce rejections from recorded
 planner decisions. Reading the HUD never runs another city scan or changes a reservation. Until
@@ -608,7 +611,7 @@ Current WorldEditor shortcuts:
 |------------|--------|
 | R          | Toggle Road tool |
 | X          | Toggle Walkway tool |
-| O          | Toggle Roundabout tool (the two keys right of P, `[` `]` on a US layout, step its diameter) |
+| O          | Toggle Roundabout tool (the two keys right of P, `[` `]` on a US layout, step its diameter); at the end of a road it makes a turning circle |
 | Z          | Toggle Zoning tool |
 | V          | Toggle Select tool |
 | Y          | Toggle Terrain Sculpt |
@@ -769,7 +772,7 @@ Both inspectors are cards of `building_card.gd` and use `UIStyle.keep_keyboard_w
 | Junction | Click a junction's paved area with `SelectTool` (a dot marks it, above) | `scripts/ui/junction_window.gd` *(implemented)*, rows in `scripts/ui/junction_pocket_row.gd` | The game's card chrome (`inspector_card.gd`: borderless, the header drags it, × closes it): a "Junction" eyebrow over "Turn pockets" with the junction icon. Opens beside the click (never over the junction; a moved window stays unless it would cover the click); keeps the game's keyboard so Ctrl+Z undoes with it open; the lane spheres and crosswalk toggles stay in the world. Under "Roads coming in" (`ROAD-95`), one card per incoming car road from Rust's `get_junction_pockets`, clockwise from north: "From west" over the road's type, what its end has as a pill ("No pocket", "Left, 60 m"), Left and Right turn-arrow toggles (a side the road cannot carry disabled with Rust's reason), the length from the junction as a − 60 m + stepper (20-300 m by 10; the wheel steps it, a click on the number types it, Enter), then Rust's verdict and accent "Apply (+N)" only once a request differs; the hovered (else last changed) row's road highlighted cyan from the junction over the length and the row outlined (every control in a row passes the mouse on, so the hover holds across the row). After an Apply or an undo the rows are read again, keeping unapplied requests. Above the rows, a warning when the junction's lane rules leave approach lanes without a turn (Rust's `no_movement`, `ROAD-119`): their count and the fix, read again with the rows on each new render generation (`ROAD-120`). No pocket section at a pocket's lane transition or a node without incoming car roads. The card fits its rows, up to four, more scroll; see [`roads.md`](roads.md#the-turn-pocket-tool-round-r5b2). |
 | Mods | Options → Mods | `scripts/ui/pack_manager.gd` *(implemented)* | Embedded content-pack browser / manager panel. |
 | City Statistics | City → City Statistics | inline placeholder in `scripts/ui/top_menu.gd` | Placeholder window for future population, housed/unhoused counts, budget summary, and utility status. |
-| Economy Overview | City → Economy Overview | `scripts/ui/economy_overview.gd` *(implemented)* | Live fiscal budget, services, and policy overview with persisted window layout and split-panel offsets. |
+| Economy Overview | City → Economy Overview | `scripts/ui/economy_overview.gd` *(implemented)* | Live fiscal budget, services, policy, population and education overview with persisted window layout and split-panel offsets. |
 | Demand Overview | City → Demand Overview | inline placeholder in `scripts/ui/top_menu.gd` | Placeholder window for a future expanded view of the HUD’s project counts and concrete growth constraints. |
 | Keyboard Shortcuts | Help → Keyboard Shortcuts | inline in `scripts/ui/top_menu.gd` *(implemented)* | Read-only shortcut reference. |
 
@@ -934,8 +937,8 @@ Color constants
   ZONE_INDUSTRIAL  = Color(0.55, 0.47, 0.14, 0.75)
 
 The `SIGN_*` colours are the Finnish traffic sign colours, used only with the signs' meanings:
-yellow warns (city panel warnings, the yellow alerts in the building inspector, and the gridlock
-and stranded-walker notices as yellow plates with a red edge); red forbids or removes (Bulldoze,
+yellow warns (city panel warnings, the yellow alerts in the building inspector, and the gridlock,
+stranded-walker and burial notices as yellow plates with a red edge); red forbids or removes (Bulldoze,
 zoning Erase and Free light red when selected, through `HudIcons.set_accent`, and broken states
 read in `TEXT_ALERT`).
 
@@ -1108,7 +1111,7 @@ ui/debug_console/        DebugConsole autoload controller, widget view, events L
 core/input_manager.gd   Tool state, keyboard shortcuts, camera, Ctrl+S/L save/load
 editors/world_editor.gd WorldEditor shell, tool UI, world load/save flow, camera policy owner
 editors/world_editor_camera_input.gd  WorldEditor camera input wrapper and UI-capture gating
-SimulationNode.get_growth_overview  Cached hourly project counts, figures, constraint notes and full text; O(1) in city size
+SimulationNode.get_growth_overview  Cached hourly bars, project counts, figures, constraint notes and full text; O(1) in city size
 SimulationNode.get_treasury_balance  HUD treasury source, snapshot-backed for paused-state edits
 SimulationNode.get_agent_count       HUD live-agent source, snapshot-backed
 ```

@@ -21,12 +21,19 @@
 //! 9. **The border**: the house recipe's step 8 unchanged ([`super::border::border_stretches`]).
 //! 10. **The land left over** takes the open planting: nothing here.
 //!
+//! A gas station, a shop whose box holds lanes along the street, takes the **forecourt variant**
+//! (`PARCEL-83`, `forecourt`): the box's street edge stands on the setback run, a gate at each of
+//! its ends, the court's one column beside the left one, and places at the pumps.
+//!
 //! No drive side: the court and the lane are fixed by the doors, so nothing is chosen and nothing
 //! is saved beyond the built parcel's rectangle. Integers throughout; the float reads are in
 //! [`ShopInputs::read`] and the one conversion out in [`ShopLayout::to_site`]. Wired in round
 //! P13e2: a shop asset's plot is made once, at its registration ([`ShopPlot`]), and growth
 //! places a commercial-low building on a parcel by [`plot_shop_on`].
 
+mod forecourt;
+#[cfg(test)]
+pub(crate) mod forecourt_tests;
 mod inputs;
 mod layout;
 mod plot;
@@ -36,11 +43,15 @@ mod site;
 #[cfg(test)]
 pub(crate) mod tests;
 
+pub use forecourt::{LANES_MAX, PUMPS_MAX};
+pub(super) use forecourt::Forecourt;
 pub use inputs::ShopInputs;
 pub use layout::{ShopLayout, ShopSurface};
 pub use plot::ShopPlot;
 pub(super) use layout::SETBACK_RUN_MM;
-pub(super) use inputs::{DEFAULT_BAY_LENGTH_M, LIMIT_MM, building_box, faces_front, mm};
+pub(super) use inputs::{
+    DEFAULT_BAY_LENGTH_M, LIMIT_MM, building_box, dock_recess, faces_front, meets_walls, mm,
+};
 pub use site::ShopSite;
 
 use super::super::place::{PlacedSite, Plot, SavedSite};
@@ -73,6 +84,12 @@ pub const LANE_GAP_MM: i64 = 600;
 pub const BAY_WIDTH_MM: i64 = 3_500;
 /// A loading bay's length: the truck's body (`CLASS_TABLE`'s least bay), millimetres.
 pub const BAY_LENGTH_MM: i64 = 8_000;
+/// What a bay in a recess keeps clear of the door it stands against (`PARCEL-93`), millimetres. A
+/// stated door lies on its wall's edge, and the lot proof takes any overlap of the bay with a wall
+/// as a hit: a bay flush with the wall is refused wherever `f32` rounding of the two in the world
+/// lays them over each other. 5 cm is what the proof already forgives for paving and other bays,
+/// and holds the rounding (2 mm a coordinate) at 30 km from the origin.
+pub const DOCK_WALL_CLEARANCE_MM: i64 = 50;
 /// The dock lane's least length from the gate to the loading door, millimetres: the truck's lead
 /// to its approach (4,250), its lead before the bay (4,250), the bay (8,000) and 500 between
 /// the approach and the aisle point, so the truck's way in is one straight line with no bend.
@@ -98,6 +115,10 @@ pub enum ShopRefusal {
     NoFit,
     /// The walk from the door to the box's face crosses a wall.
     NoWalk,
+    /// Lanes along the street through the box ([`ShopInputs::read`]'s forecourt) the recipe does
+    /// not serve: they disagree in direction, do not span the box, overlap or run into the front
+    /// path; no place at a pump island, or too many; or more places than its one column holds.
+    Forecourt,
 }
 
 impl ShopRefusal {
@@ -115,6 +136,10 @@ impl ShopRefusal {
             ShopRefusal::Workers => "no workers, or more than 255",
             ShopRefusal::NoFit => "the recipe rectangle fits no place at the frontage",
             ShopRefusal::NoWalk => "the walk from the door crosses a wall",
+            ShopRefusal::Forecourt => {
+                "a forecourt the shop recipe does not serve (lanes that disagree or do not span \
+                 the building, no pump island beside a lane, or more than five workers)"
+            }
         }
     }
 }

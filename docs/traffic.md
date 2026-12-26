@@ -312,8 +312,10 @@ VEHICLE_FREIGHT_DELIVERY`, whether loaded or not) the `truck` class's 8.0 m, a d
 The `bus` (12.0 m) class has no simulated vehicle yet. A lane bucket entry is `(distance, agent,
 half length)` (`LaneEntry`): the half length fills the padding of the old `(f32, usize)` pair, so
 an entry stays 16 bytes and a test reads its neighbour's length from the entry it already loads.
-`lane_half_length(transit_mode, vehicle_type)` is the one source; the fill and every patch write
-it, and the test-build rebuild check compares it.
+`lane_body(transit_mode, vehicle_type)` is the one source; the fill and every patch write it, and
+the test-build rebuild check compares it. A truck and trailer (`VEHICLE_FREIGHT_COMBINATION`, 25 m)
+is the one class whose lane distance is not its centre, and the one whose tail is looked for across
+a lane end: [`vehicles.md`](vehicles.md#truck-and-trailer-in-its-lane-traffic-50).
 
 Every spacing is pairwise, the centre distance against both half lengths:
 
@@ -2066,6 +2068,9 @@ last non-degenerate tangents. For straight or very gentle connectors, the cap is
 radius = connector_length / turn_angle_radians
 ```
 
+On a loop round a [turning circle](roads.md#turning-circles-road-149) it is at most the radius of the
+loop's path: the connector's length there counts the way in and out.
+
 The turn speed cap is:
 
 ```text
@@ -2481,7 +2486,17 @@ performance contract. Implementation: `simulation/parking.rs` and `simulation/pa
 `simulation/parking.rs` owns SoA place and vehicle rows behind generational handle tables,
 per-source lists and signed, floor-divided 512 m chunks. A place is one bay with one occupant or
 reservation, and its `PlaceSource` says who hosts it: a building's `parking` anchor or one parking
-lane of a road. All of them are public supply. A car keeps its model, one of five colours, the
+lane of a road.
+
+**Whose place it is (`PARK-56`, the user's rule of 2026-12-24).** A place on a building's lot is
+taken only for a trip to that building: at a home by the households that live there, at a shop,
+workplace, factory, farm or service by its workers and visitors. Kerb places and the places of
+parking lots (a building of the service class `parking`, `BuildingAllocator::is_parking_lot`) are
+open to every trip. The [door catchments](#door-catchments-park-02) carry the rule, so no choice
+tests it again. A car that stood in another building's place when the rule came stays there until
+its next trip; nothing is towed and nothing new is saved.
+
+A car keeps its model, one of five colours, the
 bay it holds, the bay it has reserved and a home point. The fleet exists only through households
 ([below](#household-cars-and-custody-park-02)), or through the explicit `debug_fill_parking()`
 bridge command, which ordinary gameplay never calls.
@@ -2586,7 +2601,7 @@ Bay paint and signs are `PARK-04`.
 
 ### Anchor lots (`PARK-01`)
 
-Each fitting `parking` anchor is public supply. Its `position` is the bay's entry edge and the bay
+Each fitting `parking` anchor is supply, for its building's trips or, on a parking lot, for all. Its `position` is the bay's entry edge and the bay
 runs `length_m` along `forward`, as asset validation and the asset editor draw it. Existing
 building transforms, paving, structure footprints and validated frontage driveways are reused. A
 bay whose entry edge lies on the lot's street edge (within 0.6 m) and points into the lot opens
@@ -3140,6 +3155,25 @@ the driveway, which debug builds stop on ("resident/move-in car leg must end at 
 door") and release builds skip, seating the driver at the door with its leg still a pull-in.
 Latent on `dev` too: `a_road_edit_under_a_pull_in_ends_it_in_its_bay` fails on `6d09be0c`.
 
+Access egress has the same case for a resident leaving by car (`PARK-53`). On the walk to the car,
+before the sidewalk, or on the pull-out, an agent with its plan dropped, or its way onto the road
+gone stale, waits where it stands for the same tick's commit, which plans the leg again
+(`leaves_by_car`, `recover_parking_leg`): the walk from the door or bay it left, the pull-out from
+its bay. Before, it was put back indoors with its leg kept, and an agent indoors on a leg is never
+a departure candidate: it stayed in for good, with the household's car and a bay taken. Any other
+agent, on foot all the way, still goes back inside and leaves again.
+
+A level change of a building tows no car of its lot (`BUILD-09`): it waits while a car stands in,
+is booked into or leaves one of its places, or a truck holds a dock
+([level changes](demand.md#level-changes)). A drop-off car holds no place, so it does not make the
+change wait and may be moved with its stop; a car at the kerb where the new layout opens its drive
+is towed as at a road edit. A walker does not make it wait: its door, walk way and kerb point move
+under it, and it walks on without a jump. Off its access path it heads for the path's nearest point
+at its own speed (`advance_along_local_access_path`, O(points)); leaving, it joins the sidewalk beside
+the new kerb point; arriving, it leaves the sidewalk where it stands at the planned point and crosses from there
+(`entrance_moved_along`). A door that has not moved gives the same steps to the bit. Only a change
+that moves the building to another road edge drops the walk's plan, as a road edit does.
+
 ### Construction sites (`PERF-25`)
 
 A building under construction has no parking (the user's decision of 2026-11-16): its lot is not
@@ -3261,16 +3295,19 @@ A new car reserves the first free fitting place of its home door's catchment bef
 With no place it stays off-map and unavailable, and supply and release events wake only nearby
 waiting home chunks. A woken car drives in from a border; with no border that reaches its home it is
 towed into the free bay (`PARK-10`). A resident keeps the vehicle handle through an outing: `reserve_trip` takes
-exclusive custody and the destination together, in the ordered phase. Returning home releases
-custody even if the car stays at a distant bay.
+exclusive custody and the destination together, in the ordered phase. The driver holding the car
+takes it along from every door it stands by ([the itinerary](#the-itinerary-park-02), `PARK-47`).
+Returning home releases custody even if the car stays at a distant bay, as when no bay was
+free near home or no car trip could be made.
 
 ### Door catchments (`PARK-02`)
 
 Each door publishes one candidate list from two bounded directed searches over the pedestrian
 lanes, one each way (`WalkField`), connector lengths and zebra links included, out to 400 m of
 walking (`400 / AGENT_WALK_SPEED_MS` seconds). A place is a candidate if it lies within 400 m in a
-straight line, which only rejects the impossible before the walk is read, and its walk is within
-the limit. Every door has foot access (`ROAD-109`: a building stands on a side with a sidewalk),
+straight line, which only rejects the impossible before the walk is read, its walk is within the
+limit, and it is not on another building's lot, unless that is a parking lot (`PARK-56`,
+`ParkingSystem::place_owner`: O(1) a bay, read once for all doors of a rebuild). Every door has foot access (`ROAD-109`: a building stands on a side with a sidewalk),
 so a catchment reaches its bays on foot lanes and no walk leaves them. The list is ordered by
 walking seconds, then the fixed free-flow bay manoeuvre, then the place handle: a single list
 cannot order equal walks by an origin-dependent road trip, so the manoeuvre is its tie-break and
@@ -3361,7 +3398,7 @@ order (`PARK-16`):
 | Commit stage | O(edges): the edge ids are kept for the next frame |
 | Destination choice | O(k), first free fitting entry, no route query or allocation |
 | Complete departure quote | O(k + Q), three exact leg quotes after selecting one place |
-| Candidate storage at 100k nonempty doors | Approximately 9.6 MB map and header storage + 1.6 MB per mean candidate capacity + 0.4 MB per mean road-component count + 1.6 MB per mean distinct car target count; empty lists omitted. The kerbside fixture's mean is 433 entries a door, about 148 MB at its 30k tier's 21,415 doors |
+| Candidate storage at 100k nonempty doors | Approximately 9.6 MB map and header storage + 1.6 MB per mean candidate capacity + 0.4 MB per mean road-component count + 1.6 MB per mean distinct car target count; empty lists omitted. The kerbside fixture's mean is 433 entries a door, about 148 MB at its 30k tier's 21,415 doors (before `PARK-56`; the prepared 10k city's mean fell from 446 to 177 entries with it) |
 
 ### The itinerary (`PARK-02`)
 
@@ -3374,7 +3411,11 @@ applies to the destination. The walking tie-break and the 180-second
 `CAR_MODE_CHOICE_OVERHEAD_S` are unchanged from `dev`.
 
 A resident walks instead when no adult-eligible car is free, when no bay is free within 400 m of
-the destination, when no drive route joins the two bays, or when walking is quicker. A household
+the destination, when no drive route joins the two bays, or when walking is quicker. Quicker
+walking does not count for the driver who holds the car while it stands in the catchment of the
+door they leave from (`PARK-47`): on a route that is short on foot and long by road they would
+walk home and leave the car at work or at a shop. The check is O(1), plus one O(k) scan of that
+catchment for such a driver, and adds no route query. A household
 whose car is stored walks until supply appears. Each reason is counted in
 `parking/stats.rs` since the last load and printed by the debug console. A failed claim walks or
 waits for a saved timing-wheel event: route-buffer preparation takes the next eligible event slot,
@@ -3442,7 +3483,9 @@ carrier, just before the tick, O(cars changed × household members), O(arrival c
 no household owns yet. That moment matters: the economy reads `has_car` between ticks, so a
 reservation made in a commit shows from the next tick, as it did when a pass rewrote the column.
 Rows that change with no event, a load and an undo, ask the next tick for one O(agents) rebuild.
-Debug test builds check every tick of every test against the full scans these lists replaced.
+Debug test builds check every tick of every test against the full scans these lists replaced. The
+same scan asserts that no agent is indoors on a car's leg: only `None`, and a walk to the door that
+has just ended, may be found there.
 
 ### Recovery (`PARK-02`)
 
@@ -3545,6 +3588,16 @@ target has to know it:
 - **On an access path** the trip stays (`on_access_path`): a pull-in ends in its own bay and a walk
   at its own door, where a replan has no lane to start from. Inside, the ordinary schedule sends
   the agent on, home from a job that ended. A move to a new home waits for that door the same way.
+  So does a move, or the loss of the home, on the way out (`PARK-51`): the walk to the car and the
+  pull-out go on, although the agent's row still names the home it left, or on a drive home the one
+  it drives to. Only a member inside the old home moves with it at once.
+- **A trip that ends where the driver has nothing to do** (`PARK-54`): with its household moved on
+  the way, the car still parks in the bay it booked by the old home and the driver walks in there,
+  which is neither its home, its workplace nor an errand. It leaves again at once for its home, a
+  driver with the car. The schedule holds the rule in one place (`maybe_schedule_work_trip`), for
+  every age and however the resident came to stand there: moved, evicted and housed again, or its job
+  ended. A shopper or visitor on an errand is left to it; an eviction ends the errand. One comparison
+  for a resident indoors who does not work, no more for one who does.
 - **With nothing left**, no destination, no home and the building gone, the itinerary ends
   (`settle_without_car`): the car stays in its bay, or from the road goes off the map until a bay
   takes it, and the driver settles for the household's next home, as an evicted resident does. A
@@ -3642,7 +3695,8 @@ free places nearest the home in a straight line within 1,000 m (`WIDER_ARRIVAL_S
 `WIDER_ARRIVAL_CANDIDATES`), over the nine place chunks around the home that
 `nearest_with` reads, ties by handle, tried in that order until one is reachable by road from
 the border and on foot to the door, and reserved as a catchment place is
-(`ParkingSystem::nearest_free_places`). Straight line, because a road distance per candidate
+(`ParkingSystem::nearest_free_places`), none of them on another building's lot (`PARK-56`).
+Straight line, because a road distance per candidate
 would be a route query per candidate; the two proofs then make the choice real. O(local places
 + 8 × 2Q) at the departure. The walk from it is the ordinary `WalkToDoor` leg: the 400 m bound
 is the catchment's, not the walk's.
@@ -3667,7 +3721,7 @@ the ordinary class and looks (its look is the agent's own render id, not the hou
   parking lane the stop lies in that lane and may overlap a parked car for the stop (owner
   choice). Every home has a sidewalk on its side (`ROAD-109`). A door no car reaches (a
   footpath frontage) takes the nearest free place a car reaches and a walk leads from, as the
-  wider search finds one; with none of the three the departure waits for its next check, as a
+  wider search finds one, on any building's lot, since the car only stops there (`PARK-56`); with none of the three the departure waits for its next check, as a
   carrier with no route did before.
 - **The step-out.** In the ordered parking commit the stopped car lists itself; right after the
   tick (`SimCore::settle_parked_arrivals`) the household forms once as on a family arrival
@@ -3889,6 +3943,7 @@ both rounds).
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | car | 1.8 × 4.5 m | 4.85 m | 2.5 m | 30° | 1.8 × 4.5 m | 1.8 m | 2.0 m |
 | freight | 2.6 × 8.0 m | 8.45 m | 4.25 m | 15° | 3.0 × 8.0 m | 4.0 m | 4.0 m |
+| combination ([`PARK-49`](#a-dock-for-a-truck-and-trailer-park-49-as-built)) | 9.0 × 10.0 m | none: refused above 15° | 4.25 m | never | 3.0 × 10.0 m | 16.0 m | 4.5 m |
 
 The envelope is the body's diagonal rounded up (√(2.6² + 8.0²) = 8.41), as 4.85 is for the car.
 Turning 15° about its centre an 8 m body leaves the two corridors by under 4 cm, against 14 cm at
@@ -4576,6 +4631,67 @@ Driveway, so no existing city has a dock and none changes.
 (`nodes/sim/core/snapshot`, `simulation/parking`, per-frame paths), and K22 is added because the
 lot proof's reconcile runs on every edit.
 
+#### A dock for a truck and trailer (`PARK-49`), as built
+
+**Built** 2026-12-23. A `loading_bay` with `vehicle_class =
+"combination"` is a dock the 25 m truck and trailer
+([`TRAFFIC-50`](vehicles.md#truck-and-trailer-in-its-lane-traffic-50)) may use, and so may every
+truck and van. It uses no other dock. No shipped asset has one and no shipped resource goes by one,
+so every existing city is unchanged. No save step.
+
+**The proof** (`ProofClass::Combination`, `parking/validation/route.rs`) is the drive-through proof
+of [`PARK-21`](#stage-b-drive-through-routes-park-21-as-built) with the third row of the
+[class table](#stage-a1-docks-park-19-as-built) and four rules of its own (`LongDrive`), each refused
+with its leg:
+
+- the bay names an `exit`: a truck and trailer never backs;
+- the arrival gate and the exit are `freight` Driveways at least 16 m wide;
+- no bend of the way in, of the way out or at the stop is over 15° (no turn square stands in for
+  it), and each turns on at least 12 m: the shorter of its two legs taken as a chord,
+  `chord / (2 sin(bend / 2))`, 0.1 m allowed for `f32` world coordinates;
+- the last 22 m before the stop run within 15° of the bay.
+
+The row holds the path of the truck: on 12 m the trailer cuts 4.3 m inside it, so a 9 m corridor
+covers the whole train. A gantry over it needs a Passage at least 4.5 m clear. The car and freight
+rows, and every shipped asset's result, are bit for bit as before.
+
+**Straight through a hall** (`PARK-50`, `route/straight.rs`). Walls must clear only 3.5 m where the
+drive, way in and way out as one, has run straight for 28 m and runs straight on for 16 m: the bends
+in that reach sum to at most 2°, the turn off and on to the street counting over the lot's first and
+last 10 m. Legs are proven piece by piece. The 9 m stay for other bays and for the paving, which
+follows the 3.5 m inside a Passage. A hall `h` long needs `44 + h` metres between its bends.
+
+- *Run-in.* After a 12 m turn the trailer's axles lie 6.1 m off the lane and close on it by e every
+  8.7 m: the tail is inside the strip after 15.5 m, 3 m later at 32x (1.6 m a frame), and 9.5 m more
+  (8.7 ln 3) leave a third of what the strip allows it, the rest for bends of 2°: 28 m.
+- *Run-out.* A bend swings the tail out before it: 11.3 m behind the turntable and the 4.6 m the
+  truck's tow lies behind its centre, 16 m. The timber train drawn through the tightest hall the
+  proof admits, on 24 drives at 0.05 to 1.6 m a frame, keeps 0.25 m from its walls.
+
+**In the game.** A dock's class is derived from its anchor when the lot is published and after a
+load (`SimCore::derive_dock_classes`); nothing is saved. A truck and trailer is planned to a freight
+gate, granted a dock and spawned in one only where a dock takes its class; anywhere else it uses
+the truck's [kerb stop](#kerb-deliveries-and-the-dock-queue-park-36-as-built), and while one is in
+the city the building's freight inspection line says so. Waiting places in a line for such a dock
+are 26 m apart, body and 1 m, for whoever stands in it, on the way in and at the kerb
+(`LinePlaces`); the way in holds as many as fit with 20 m of body behind the place. At a building
+with docks of both classes the kerb line keeps its order: no truck passes a truck and trailer that
+waits for its dock.
+
+**Its own side of the road.** A truck and trailer never crosses a lane to a gate or a door, for its
+trailer would lie across it long after the truck has left it. Its plans enter and leave a building
+from the near lane only (`near_side`, `lifecycle.rs`), and one that still reaches a gate on the far
+lane takes the way round of [`PARK-32`](#crossing-the-road-park-32-as-built) at once, never the gap. Where no road
+leads to the near lane it is not dispatched; one already under way asks again every 30 s until its
+leg times out.
+
+**Cost.** For any other carrier one compare at a plan, a grant and a detach. O(1) a grant and a
+place; a proof is an edit or load boundary. No allocation in a tick path.
+
+**Limits.** Vehicles dispatched at the same moment from a building without a dock still start 9 m
+apart at its kerb, so two trucks and trailers would overlap there. The yard moves the truck's point
+along its path; the trailer is a matter of the drawing.
+
 #### Kerb deliveries and the dock queue (`PARK-36`), as built
 
 **Built** on branch `kerb-freight` (2026-11-22, round 2 on 2026-11-23: freight always driven,
@@ -4805,8 +4921,14 @@ field: a truck in the line before the gate is an `AtKerb` row whose lane point i
 
 **Recovery.** A freight carrier never enters a building on a failure either: one whose ingress
 plan a road edit dropped goes back onto its lane at the lane point and plans again (`return_to_lane`,
-the invalid-ingress path), instead of arriving inside. A carrier the watchdog sends to a border
-with a yard trip goes back to its gate with a plain yard trip (a granted dock is given up). The
+the invalid-ingress path), instead of arriving inside. The edit drops the lane point with the plan,
+so the truck takes the near lane beside where it stands, waits there for a gap as at any attach and
+plans from there (`PARK-57`, `near_lane_beside`; O(lane points), only for a truck without its lane
+point). Where the edit splits the road between the lot's middle and its door, the door's lane is the
+other half's and ends short of the truck, which then joins at that end: 38 m back at the
+test's 70 m wide lot. Where that lane is gone too, it is left without a place on the road and the
+watchdog moves it to a border node after three failed plans; without a border it stands. A carrier
+the watchdog sends to a border with a yard trip goes back to its gate with a plain yard trip (a granted dock is given up). The
 egress step's dropped-plan path (a road edit under a truck pulling out of a kerb stop) still puts
 it inside the building it was leaving, as before; not changed.
 

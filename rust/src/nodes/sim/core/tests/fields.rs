@@ -244,7 +244,7 @@ fn grain_field_minimum_rejects_preview_commit_and_shrink_without_spending() {
         .validate_field_polygon_internal(farm, &undersized)
         .unwrap_err();
     assert!(error.contains("4.0 ha"), "{error}");
-    assert!(core.industry_area_quote_internal(farm, 39_900.0).is_err());
+    assert!(core.industry_area_quote_internal(farm, 39_900.0, 39_900.0).is_err());
     assert!(
         core.commit_field_polygon_internal(farm, undersized.clone())
             .is_err()
@@ -262,7 +262,7 @@ fn grain_field_minimum_rejects_preview_commit_and_shrink_without_spending() {
         40_000.0
     );
     assert_eq!(
-        core.industry_area_quote_internal(farm, 40_000.0).unwrap().0,
+        core.industry_area_quote_internal(farm, 40_000.0, 40_000.0).unwrap().0,
         80_000.0
     );
     core.commit_field_polygon_internal(farm, minimum.clone())
@@ -434,6 +434,7 @@ fn demolition_undo_preserves_a_newer_resize_of_the_swap_moved_field() {
         &mut core.households,
         &mut core.logistics,
         &mut core.treasury.balance,
+        core.time.day_index,
     ));
     core.publish_pending_building_site_changes();
     core.seal_building_removal_undo(0.0);
@@ -479,6 +480,7 @@ fn demolition_undo_rechecks_another_fields_later_expansion() {
         &mut core.households,
         &mut core.logistics,
         &mut core.treasury.balance,
+        core.time.day_index,
     ));
     core.publish_pending_building_site_changes();
     core.seal_building_removal_undo(0.0);
@@ -534,7 +536,8 @@ fn building_removal_keeps_a_clean_entrance_cache_equal_to_a_rebuild() {
         &mut core.agents,
         &mut core.households,
         &mut core.logistics,
-        &mut core.treasury.balance
+        &mut core.treasury.balance,
+        core.time.day_index,
     ));
     assert!(!core.allocator.entrances_dirty);
     assert_ne!(core.allocator.entrance_ref_revision(), revision);
@@ -563,7 +566,8 @@ fn ordinary_building_removal_remaps_saved_field_owner_and_reservation() {
         &mut core.agents,
         &mut core.households,
         &mut core.logistics,
-        &mut core.treasury.balance
+        &mut core.treasury.balance,
+        core.time.day_index,
     ));
     core.publish_pending_building_site_changes();
     assert_eq!(
@@ -589,7 +593,8 @@ fn ordinary_building_removal_remaps_saved_field_owner_and_reservation() {
         &mut core.agents,
         &mut core.households,
         &mut core.logistics,
-        &mut core.treasury.balance
+        &mut core.treasury.balance,
+        core.time.day_index,
     ));
     core.publish_pending_building_site_changes();
     assert!(core.agriculture.sites().is_empty());
@@ -664,7 +669,8 @@ fn demolition_undo_restores_field_land_and_area() {
         &mut core.agents,
         &mut core.households,
         &mut core.logistics,
-        &mut core.treasury.balance
+        &mut core.treasury.balance,
+        core.time.day_index,
     ));
     core.publish_pending_building_site_changes();
     core.seal_building_removal_undo(0.0);

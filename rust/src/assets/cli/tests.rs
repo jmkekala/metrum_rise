@@ -706,3 +706,220 @@ fn check_of_a_yard_prop_blocks_an_invalid_block() {
     assert!(text.contains("[prop.yard] variants"), "{text}");
     let _ = std::fs::remove_dir_all(&root);
 }
+
+/// `PARCEL-98`: `check` counts a cemetery's rows and graves and refuses a bed over the building, a
+/// row prop the pack lacks, a bed no row fits and more graves than sixteen bits; `move-site`
+/// takes the beds along; `check` of the row prop itself reads its block and its model.
+#[test]
+fn check_counts_and_refuses_grave_beds() {
+    use crate::assets::asset::grave_row::tests::row_toml;
+    let fixture = Fixture::new("graves");
+    let file = fixture.dir().join("asset.toml");
+    let assets = fixture.dir().parent().unwrap().to_path_buf();
+    for n in 1..=3 {
+        let dir = assets.join(format!("prop.grave.hautarivi_{n}"));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("asset.toml"), row_toml(n)).unwrap();
+        std::fs::write(dir.join("row_lod0.glb"), boxes_glb(&[[-2.915, 0.0, -0.37, 2.915, 1.26, 0.37]])).unwrap();
+    }
+    let placed = MANIFEST
+        .replace("placement_mode = \"zoned_private\"\nzone_type = \"residential\"\ndensity = \"low\"", "placement_mode = \"explicit\"")
+        .replace("household_capacity = 4\n", "")
+        .replace("lot_width_cells = 4\nlot_depth_cells = 3", "lot_width_cells = 30\nlot_depth_cells = 30")
+        .replace("position = [10, 0, 15]", "position = [10, 0, 150]");
+    let write = |beds: &[([f32; 4], &str)]| {
+        let mut toml = placed.clone();
+        for ([x0, z0, x1, z1], rows) in beds {
+            toml.push_str(&format!(
+                "\n[[building.grave_beds]]\nmin = [{x0}, {z0}]\nmax = [{x1}, {z1}]\nlines = \"x\"\nrows = [{rows}]\nservice_way_m = 3\n"
+            ));
+        }
+        std::fs::write(&file, toml).unwrap();
+    };
+    let check = || -> Value {
+        serde_json::from_str(&fixture.run(&["check", "--json"]).unwrap().0).unwrap()
+    };
+    let all = "\"prop.grave.hautarivi_1\", \"prop.grave.hautarivi_2\", \"prop.grave.hautarivi_3\"";
+    let said = |report: &Value, words: &str| {
+        (report["issues"].as_array().unwrap().iter())
+            .any(|i| i["field"] == "grave_beds" && i["message"].as_str().unwrap().contains(words))
+    };
+    write(&[]);
+    assert!(check()["graves"].is_null());
+    write(&[([-19.5, -60.0, 19.5, -18.5], all)]);
+    let report = check();
+    assert_eq!(report["graves"], json!({"rows": 78, "graves": 390}), "{report}");
+    assert!(!said(&report, ""), "{report}");
+    assert!(fixture.run(&["check"]).unwrap().0.contains("graves: 390 in 78 row(s)"));
+    fixture.run(&["move-site", "-1", "0"]).unwrap();
+    assert!(fixture.manifest().contains("min = [-20.5, -60"), "{}", fixture.manifest());
+    // the block stands at x -15 to 5, z -10 to 0
+    write(&[([-19.5, -41.5, 19.5, -9.5], all)]);
+    assert!(said(&check(), "bed 1 lies over the building"));
+    write(&[([-19.5, -60.0, 19.5, -18.5], "\"prop.grave.missing\"")]);
+    assert!(said(&check(), "'prop.grave.missing' is not a prop with [prop.grave_row]"));
+    write(&[([-19.5, -60.0, 19.5, -58.0], all)]);
+    assert!(said(&check(), "bed 1 is too small for one row"));
+    // the largest lots hold fewer than sixteen bits' graves of this row: a small cell exceeds it
+    let small = row_toml(1).replace("[6.0, 2.5]", "[0.5, 0.5]").replace("[0.0, -0.78]", "[0.0, 0.0]").replace("[5.83, 1.26, 0.74]", "[0.5, 1.26, 0.5]");
+    std::fs::write(assets.join("prop.grave.hautarivi_1/asset.toml"), small).unwrap();
+    write(&[([-149.0, -149.0, 149.0, -20.0], "\"prop.grave.hautarivi_1\"")]);
+    let report = check();
+    assert!(said(&report, "more than the 65535 a building can"), "{report}");
+    // the row prop's own check: ready, its model past the cell, an invalid block
+    let row = |n: usize, toml: Option<String>| {
+        let dir = assets.join(format!("prop.grave.hautarivi_{n}"));
+        if let Some(toml) = toml {
+            std::fs::write(dir.join("asset.toml"), toml).unwrap();
+        }
+        execute(&["check".to_owned(), dir.to_string_lossy().into_owned()]).unwrap()
+    };
+    let (text, status) = row(2, None);
+    assert_eq!((status, text.contains("Ready to export")), (0, true), "{text}");
+    let (text, _) = row(2, Some(row_toml(2).replace("-0.78", "-1.0")));
+    assert!(text.contains("past its cell_m"), "{text}");
+    let (text, status) = row(3, Some(row_toml(3).replace("graves = 5", "graves = 4")));
+    assert!(status == 1 && text.contains("graves must be 5"), "{text}");
+}
+
+// `ECON-66`: the editor's type change, with the profile the type needs bound in the same edit.
+#[test]
+fn a_building_becomes_placed_industry_and_back() {
+    let fixture = Fixture::new("set-type");
+    let before = fixture.manifest();
+    let refusal = fixture.run(&["set-type", "placed_industry"]).unwrap_err();
+    assert!(refusal.contains("requires economy_profile"), "{refusal}");
+    let refusal = fixture.run(&["set-type", "mill"]).unwrap_err();
+    assert!(refusal.contains("Unsupported building authoring type"), "{refusal}");
+    assert_eq!(fixture.manifest(), before);
+    let mill = ["set-type", "placed_industry", "--profile", "food_processor_basic"];
+    fixture.run(&mill).unwrap();
+    let manifest = fixture.manifest();
+    for line in [
+        "placement_mode = \"explicit\"\n",
+        "economy_profile = \"food_processor_basic\"\n",
+        "private_business = true\n",
+    ] {
+        assert!(manifest.contains(line), "{manifest}");
+    }
+    assert!(!manifest.contains("zone_type") && !manifest.contains("household_capacity"));
+    assert_eq!(fixture.run(&["round-trip"]).unwrap().1, 0);
+    // the kind again changes nothing but the profile it names
+    fixture.run(&mill).unwrap();
+    assert_eq!(fixture.manifest(), manifest);
+    fixture.run(&["set-type", "service", "--service", "parks"]).unwrap();
+    assert!(fixture.manifest().contains("service_class = \"parks\"\n"));
+    assert!(!fixture.manifest().contains("private_business"));
+}
+
+/// `ECON-82`: `pile-bed` sets a log landing's bed, `check` counts its stacks, and refuses a bed too
+/// small for one, over the building or a bay, with a stack prop missing or of another size, and on
+/// another profile; `move-site` takes it along and the export writes it back.
+#[test]
+fn check_counts_and_refuses_a_pile_bed() {
+    use crate::assets::asset::pile_bed::tests::stack_toml;
+    let fixture = Fixture::new("pile");
+    let file = fixture.dir().join("asset.toml");
+    let assets = fixture.dir().parent().unwrap().to_path_buf();
+    let stack = |fill: &str, toml: String| {
+        let dir = assets.join(format!("prop.logs.{fill}"));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("asset.toml"), toml).unwrap();
+        let top = if fill == "full" { 2.95 } else { 1.13 };
+        std::fs::write(dir.join("stack_lod0.glb"), boxes_glb(&[[-3.15, 0.0, -2.55, 3.15, top, 2.55]])).unwrap();
+        execute(&["check".to_owned(), dir.to_string_lossy().into_owned()]).unwrap()
+    };
+    for fill in ["full", "low"] {
+        let (text, status) = stack(fill, stack_toml(fill));
+        assert_eq!((status, text.contains("Ready to export")), (0, true), "{text}");
+    }
+    let (text, _) = stack("low", stack_toml("low").replace("variants", "pivot_m = [1.0, 0.0]\nvariants"));
+    assert!(text.contains("past its cell_m"), "{text}");
+    stack("low", stack_toml("low"));
+    // a landing of 70 by 30 m: the block at x -10 to 0, the parking bay at x 25 to 30, no dock
+    let dock = MANIFEST.find("[[anchors]]\ntype = \"loading_bay\"").unwrap();
+    let surface = MANIFEST.find("[[site_surfaces]]").unwrap();
+    let landing = format!("{}{}", &MANIFEST[..dock], &MANIFEST[surface..])
+        .replace("placement_mode = \"zoned_private\"\nzone_type = \"residential\"\ndensity = \"low\"", "placement_mode = \"explicit\"")
+        .replace("household_capacity = 4\n", "economy_profile = \"forestry_basic\"\n\n[building.field]\nresource = \"logs\"\narea_mode = \"player_polygon\"\n")
+        .replace("lot_width_cells = 4", "lot_width_cells = 7");
+    let bed = "\n[building.pile_bed]\nmin = [-34.5, 8]\nmax = [4.5, 13.5]\nstack = \"prop.logs.full\"\nlow = \"prop.logs.low\"\n";
+    std::fs::write(&file, format!("{landing}{bed}")).unwrap();
+    let check = || -> Value {
+        serde_json::from_str(&fixture.run(&["check", "--json"]).unwrap().0).unwrap()
+    };
+    let said = |report: &Value, words: &str| {
+        (report["issues"].as_array().unwrap().iter())
+            .any(|i| i["field"] == "pile_bed" && i["message"].as_str().unwrap().contains(words))
+    };
+    let report = check();
+    assert_eq!((&report["pile"], &report["graves"]), (&json!({"stacks": 6}), &Value::Null), "{report}");
+    assert_eq!(report["verdict"], "ready", "{report}");
+    let words = report["warnings"].to_string().to_lowercase();
+    assert!(!words.contains("loading bay") && !words.contains("yard"), "{words}");
+    assert!(fixture.run(&["check"]).unwrap().0.contains("pile: 6 stack(s) of logs"));
+    let set = |rect: [&str; 4], full: &str, low: &str| {
+        fixture.run(&["pile-bed", rect[0], rect[1], rect[2], rect[3], full, low]).unwrap();
+    };
+    let props = ["prop.logs.full", "prop.logs.low"];
+    set(["-30", "8", "4.5", "13.5"], props[0], props[1]);
+    assert_eq!(check()["pile"], json!({"stacks": 5}));
+    let (text, status) = fixture.run(&["round-trip"]).unwrap();
+    assert_eq!(status, 0, "{text}");
+    fixture.run(&["move-site", "-1", "0"]).unwrap();
+    let manifest = fixture.manifest();
+    assert!(manifest.contains("min = [-31, 8]") && manifest.contains("max = [3.5, 13.5]"), "{manifest}");
+    for (rect, full, low, words) in [
+        (["-30", "8", "-24", "13.5"], props[0], props[1], "too small for one stack"),
+        (["-30", "-4", "4.5", "1.5"], props[0], props[1], "lies over the building"),
+        (["10", "-3", "17", "2.5"], props[0], props[1], "lies over the bay 'p1'"),
+        (["-30", "8", "4.5", "13.5"], "prop.logs.none", props[1], "'prop.logs.none' is not a prop"),
+        (["-30", "8", "4.5", "13.5"], props[1], props[1], "'prop.logs.low' is not a full stack"),
+    ] {
+        set(rect, full, low);
+        let report = check();
+        assert!(said(&report, words) && report["verdict"] == "blocked", "{words}: {report}");
+    }
+    set(["-30", "8", "4.5", "13.5"], props[0], props[1]);
+    stack("low", stack_toml("low").replace("[6.5, 5.5]", "[6.5, 5.2]"));
+    assert!(said(&check(), "takes another cell"));
+    stack("low", stack_toml("low"));
+    // the pull-over in front of the bed: set, written back, moved along, and refused over the
+    // walls, a bay, a Driveway's mouth or a walked way, or where it is none
+    set(["-30", "5.4", "4.5", "10.9"], props[0], props[1]);
+    let strip = |rect: [&str; 4]| fixture.run(&["pull-over", rect[0], rect[1], rect[2], rect[3]]);
+    let laid = |report: &Value, words: &str| {
+        (report["issues"].as_array().unwrap().iter())
+            .any(|i| i["field"] == "pull_over" && i["message"].as_str().unwrap().contains(words))
+    };
+    strip(["-30", "11", "-1", "14.5"]).unwrap();
+    let report = check();
+    assert_eq!(report["verdict"], "ready", "{report}");
+    assert_eq!(fixture.run(&["round-trip"]).unwrap().1, 0);
+    fixture.run(&["move-site", "1", "0"]).unwrap();
+    let manifest = fixture.manifest();
+    assert!(manifest.contains("[building.pull_over]\nmin = [-29, 11]\nmax = [0, 14.5]"), "{manifest}");
+    fixture.run(&["move-site", "-1", "0"]).unwrap();
+    for (rect, words) in [
+        (["-30", "11", "-6", "14.5"], "too short for a truck and trailer's 25 m"),
+        (["-30", "11", "-1", "14"], "a truck needs 3.2 m"),
+        (["-30", "10", "-1", "14.5"], "in front of the pile bed"),
+        (["-30", "12", "-1", "15.5"], "inside the lot"),
+    ] {
+        let refused = strip(rect).unwrap_err();
+        assert!(refused.contains(words), "{words}: {refused}");
+    }
+    strip(["-34", "11", "34", "15"]).unwrap();
+    let report = check();
+    assert!(laid(&report, "a Driveway opens onto") || laid(&report, "a walked way crosses"), "{report}");
+    assert_eq!(report["verdict"], "blocked");
+    fixture.run(&["pull-over", "none"]).unwrap();
+    assert!(!fixture.manifest().contains("pull_over"));
+    // the rule of the profile, both ways
+    let refused = fixture.run(&["pile-bed", "none"]).unwrap_err();
+    assert!(refused.contains("a log landing needs a pile bed"), "{refused}");
+    let farm = format!("{landing}{bed}").replace("forestry_basic", "grain_farm_basic").replace("\"logs\"", "\"grain\"");
+    std::fs::write(&file, farm).unwrap();
+    let report = check().to_string();
+    assert!(report.contains("only a building whose economy profile harvests forest"), "{report}");
+}

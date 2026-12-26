@@ -19,7 +19,7 @@ use brush::preset;
 pub(crate) use jobs::VegetationJobs;
 pub(crate) use land_cover::PatchLandCover;
 pub(crate) use land_cover_jobs::LandCoverJobs;
-use world::VegetationWorld;
+pub(crate) use world::VegetationWorld;
 
 mod beach_litter;
 pub(super) mod bedrock;
@@ -42,7 +42,7 @@ mod world;
 mod yard_border;
 mod yard_props;
 #[cfg(test)]
-pub(crate) use yard_props::{inside_quad, plants_on_props, yard_plan_of};
+pub(crate) use yard_props::{inside_quad, lot_plan_of, plants_on_props, yard_plan_of};
 #[cfg(test)]
 pub(crate) use yard_border::hedge_module_clear;
 #[cfg(test)]
@@ -1599,7 +1599,10 @@ fn evaluate_cell(
     cell_m: f32,
     salt: u32,
 ) -> Option<Plant> {
+    // A forest area's bare compartments refuse the generator's plants of both layers, beside the
+    // test by which worked land does (`ECON-82` round F3a); a plant of the brush stands.
     generated_candidate(core, cell, cell_m, salt)
+        .filter(|plant| !core.felled(Vector2::new(plant.x, plant.z)))
         .filter(|plant| placement_clear(core, plant.x, plant.z, cell.layer))
         .filter(|plant| !core.on_lot(Vector2::new(plant.x, plant.z)))
         .filter(|plant| {
@@ -2172,6 +2175,30 @@ fn rowan_group(cx: i32, cz: i32, salt: u32) -> f32 {
     2.0 * ((field - 0.35) / 0.3).clamp(0.0, 1.0)
 }
 
+/// The generated trees whose stems stand inside the world quadrilateral `lot`, as a patch draws
+/// them: `query SAVE plants`' count of wild trees on a lot. The site index must be ready.
+/// O(canopy cells of its box).
+pub(crate) fn wild_trees_on(core: &SimCore, lot: &[Vector2; 4]) -> usize {
+    let (step, salt) = grid(core, VegetationLayer::Canopy);
+    let low = lot.iter().fold(lot[0], |a, &b| a.coord_min(b));
+    let high = lot.iter().fold(lot[0], |a, &b| a.coord_max(b));
+    let first = cell_at(low, VegetationLayer::Canopy, step);
+    let last = cell_at(high, VegetationLayer::Canopy, step);
+    (first.z..=last.z)
+        .flat_map(|z| (first.x..=last.x).map(move |x| (x, z)))
+        .filter(|&(x, z)| {
+            let layer = VegetationLayer::Canopy;
+            let cell = VegetationCell { layer, x, z };
+            !core.vegetation_edits.cell(cell).0
+                && evaluate_cell(core, cell, step, salt).is_some_and(|p| {
+                    let at = Vector2::new(p.x, p.z);
+                    let side = |i: usize| (lot[(i + 1) % 4] - lot[i]).cross(at - lot[i]);
+                    (0..4).all(|i| side(i) >= 0.0) || (0..4).all(|i| side(i) <= 0.0)
+                })
+        })
+        .count()
+}
+
 fn inside_world(core: &impl VegetationWorld, x: f32, z: f32) -> bool {
     let (world_w, world_h) = core.world_size();
     x.is_finite() && z.is_finite() && x.abs() < world_w * 0.5 - 8.0 && z.abs() < world_h * 0.5 - 8.0
@@ -2243,10 +2270,10 @@ fn check_site(
                 GroundClass::Pad => !yard,
                 GroundClass::Natural | GroundClass::Graded => false,
             };
-            // A committed field is worked land, so it clears plants exactly as a road deck or a
-            // building pad does: the test is the same predicate, and nothing is destroyed, so the
-            // stand returns if the field is redrawn or the farm is removed. The mask answers the
-            // ground; a bridge deck over it is the roadbed's visible surface. A tunnel's deck
+            // A committed field or extraction area is worked land, so it clears plants exactly as
+            // a road deck or a building pad does: the test is the same predicate, and nothing is
+            // destroyed, so the stand returns if the area is redrawn or its building is removed.
+            // The mask answers the ground; a bridge deck over it is the roadbed's visible surface. A tunnel's deck
             // lies under the hill, which keeps its plants.
             let road = core.roadbed().exposed_height_at(p.x, p.y);
             if built {
@@ -2259,7 +2286,7 @@ fn check_site(
             }
             if road.is_some()
                 || (yard && core.blocks_yard_plant(p))
-                || core.field_covers(p)
+                || core.work_area_covers(p)
                 || core.yard_prop_covers(p)
             {
                 refusal = AddRefusal::BuiltSurface;
@@ -2395,7 +2422,7 @@ fn floor_lattice(world: &SimCore, origin: Vector2, span: f32, step: f32) -> Floo
                             || on_road
                             || !inside
                             || depth > 0.001
-                            || world.field_covers(p),
+                            || world.work_area_covers(p),
                         verge_m: if on_road {
                             road_verge_m(world, piece, &mut pieces)
                         } else {
@@ -2561,6 +2588,8 @@ fn floor_base_range(lo: f32, hi: f32, tile: usize, size: usize) -> (usize, usize
     (first, last)
 }
 
+#[cfg(test)]
+mod felling_tests;
 #[cfg(test)]
 mod paint_record;
 #[cfg(test)]

@@ -18,11 +18,12 @@ use crate::simulation::core::time::TimeSystem;
 use crate::simulation::core::weather::WeatherScenario;
 use crate::simulation::economy::agents::AgentSystem;
 use crate::simulation::economy::agents::{
-    ACCESS_PLAN_VALID, AGE_ADULT, MODE_CAR, MODE_WALK, TRANSIT_NETWORK,
+    ACCESS_PLAN_VALID, AGE_ADULT, MODE_CAR, MODE_WALK, NO_BIRTH_DAY, TRANSIT_NETWORK,
 };
 use crate::simulation::economy::definitions::load_runtime_economy_catalog;
 use crate::simulation::economy::demand::{DemandSpawnAction, DemandSystem};
 use crate::simulation::economy::fiscal::CityFiscalPolicy;
+use crate::simulation::economy::graveyards::{Fetch, Graveyards, Yard};
 use crate::simulation::economy::households::{
     DestinationRoll, Household, HouseholdSystem, JobBoardRoll, REPLENISHMENT_SHOPPING_TO_STORE,
     SavedDestinationRoll, SavedDestinationSweep, SavedJobBoard, SavedJobBoardSweep,
@@ -41,7 +42,7 @@ use crate::simulation::network::graph::{Edge, RegionGraph};
 use crate::simulation::network::types::{
     EdgeClass, NodeType, TransitFlags, TransitType, VehicleFrontageAccess,
 };
-use crate::simulation::resources::{COAL_RESOURCE_ID, ResourceDepositSystem};
+use crate::simulation::resources::{COAL_RESOURCE_ID, DepositKind, ResourceDepositSystem};
 use crate::simulation::terrain::TerrainSystem;
 use crate::simulation::vegetation::VegetationConfig;
 use crate::simulation::vegetation::edits::{
@@ -127,6 +128,11 @@ fn register_test_asset(
                 field: None,
                 yard_hedge: None,
                 yard_planting: Vec::new(),
+                private_business: false,
+                yard_set: None,
+                grave_beds: Vec::new(),
+                pile_bed: None,
+                pull_over: None,
                 corner_side: None,
             }),
             prop: None,
@@ -167,6 +173,7 @@ fn loaded_runtime_preserves_saved_road_grade() {
         deleted: false,
         no_building_spawn: false,
         no_street_lights: false,
+        gravel: false,
         vehicle_frontage_access: VehicleFrontageAccess::BothSides,
         median: None,
         pocket: None,
@@ -209,6 +216,7 @@ fn snapshot_test_graph() -> (RegionGraph, usize) {
         deleted: false,
         no_building_spawn: false,
         no_street_lights: false,
+        gravel: false,
         vehicle_frontage_access: VehicleFrontageAccess::BothSides,
         median: None,
         pocket: None,
@@ -248,6 +256,8 @@ fn snapshot_test_building(
         cell_y: 0,
         occupancy: 2,
         worker_count: 0,
+        schooled_workers: [0; 2],
+        enrolled: 0,
         service_funding_override: 0.65,
         asset_id: residential_asset,
         level: 1,
@@ -497,8 +507,10 @@ fn sqlite_round_trip_preserves_authoritative_state() {
         .replace_baseline_depth_from_dense(&baseline_depth)
         .expect("baseline water depth dimensions should match");
     let mut resource_deposits = ResourceDepositSystem::from_world_config(&config);
-    resource_deposits.set_coal_richness_at(2, 3, 450);
-    resource_deposits.set_coal_richness_at(8, 7, 900);
+    resource_deposits.set_richness_at(DepositKind::Coal, 2, 3, 450);
+    resource_deposits.set_richness_at(DepositKind::Coal, 8, 7, 900);
+    resource_deposits.set_richness_at(DepositKind::Peat, 8, 7, 300);
+    resource_deposits.set_richness_at(DepositKind::Peat, 11, 4, 1000);
     let biome_map = {
         use crate::simulation::biome::{BIOME_COUNT, BiomeMap, LandCover};
         let mut map = BiomeMap::from_world_config(&config).with_land_cover(LandCover::Surveyed);
@@ -623,6 +635,8 @@ fn sqlite_round_trip_preserves_authoritative_state() {
             Vector2::new(-8.0, 4.0),
         ],
         area_m2: 128.0,
+        productive_m2: 96.0,
+        opened_day: 7,
     }]);
     let mut households = HouseholdSystem::new();
     households.households.push(Household {
@@ -634,6 +648,7 @@ fn sqlite_round_trip_preserves_authoritative_state() {
         child_count: 0,
         adult_count: 2,
         employed_adults: 1,
+        unemployed_schooled: [0; 2],
         gross_daily_wages: 137.125,
         shopping_has_car: true,
         elder_count: 0,
@@ -670,7 +685,12 @@ fn sqlite_round_trip_preserves_authoritative_state() {
     households.day_totals.coal_consumed_kg = 4.5;
     households.day_totals.unemployment_benefits = 3.25;
     households.day_totals.utility_providers = [0, 1, 2];
-    households.last_day_totals.private_payroll = 7.5;
+    // A sum of wages the default float parser reads as ...0317 (`SAVE-20`).
+    households.last_day_totals.private_payroll = 1427.5427415260315;
+    // The six counts of lives the population page shows for yesterday (`ECON-69`).
+    let lives = &mut households.last_day_totals;
+    (lives.born, lives.died, lives.arrived) = (1, 2, 3);
+    (lives.departed, lives.came_of_age, lives.retired) = (4, 5, 6);
     households.last_day_totals.utility_local_revenue = [0.0, 1.5, 0.75];
     households.coal_inventory_kg = 11.0;
     // The hour in progress spans a save bit for bit (`SIM-02-I`).
@@ -680,13 +700,14 @@ fn sqlite_round_trip_preserves_authoritative_state() {
     households.electricity_hour.capacity_kwh = 1.0 / 3.0;
     households.electricity_hour.coal_burned_kg = 2.0_f64.sqrt();
     households.electricity_hour.coal_stock_kg = 7.25;
-    households.service_sales.residents = 9;
+    households.service_sales.residents = [9, 5, 2];
+    households.service_sales.gross_by_class = [1.0 / 3.0, 1.0 / 7.0, 0.0];
     households.service_sales.gross_revenue = 1.0 / 3.0;
     households.service_sales.gross_by_resource = vec![0.0, 1.0 / 3.0];
     households.service_sales.capacity_by_resource = vec![0.5, 0.1];
     households.service_sales.drawable_by_resource = vec![0.0, 0.1 + 0.2];
     households.service_sales.undrawn_by_resource = vec![-1e-9, 0.7_f64.sqrt()];
-    households.service_sales.hour_residents = 4;
+    households.service_sales.hour_residents = [4, 3, 1];
     households.service_sales.hour_capacity_by_resource = vec![0.25, 0.0];
     households.service_sales.hour_collected = 1.0 / 7.0;
     // A business-service pool holding money across the save (`ECON-41`).
@@ -717,16 +738,31 @@ fn sqlite_round_trip_preserves_authoritative_state() {
         current: [true, false],
         front: Some((
             7,
-            [
+            vec![
                 vec![(1 << 32 | 3, -1, 0, ([4, 0], 1), ([2, 5], 2), vec![2, 5, 9])],
                 vec![(0, 2, 2, ([0, 0], 0), ([1, 0], 1), vec![]) ],
+                // The stores of the four services of better homes: none here.
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                // The schools (`ECON-78`).
+                vec![(3, 1, 1, ([4, 0], 1), ([0, 0], 0), vec![])],
             ],
         )),
         sweep: Some(SavedDestinationSweep {
             building_handles: 2,
             hour: 8,
             next_chunk: 300,
-            entries: [vec![(1, 0, -3, ([6, 0], 1), ([0, 0], 0), vec![6])], Vec::new()],
+            entries: vec![
+                vec![(1, 0, -3, ([6, 0], 1), ([0, 0], 0), vec![6])],
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+                Vec::new(),
+            ],
         }),
     };
     households.destinations = DestinationRoll::restore(destinations.clone()).unwrap();
@@ -742,6 +778,15 @@ fn sqlite_round_trip_preserves_authoritative_state() {
     households.job_board = JobBoardRoll::restore(job_board.clone()).unwrap();
     households.job_requests.push(37, Handle::from_parts(0, 0));
     households.exits.push_back(first_household);
+    households.deaths.push_back(Handle::from_parts(1, 0));
+    households.move_outs.extend([Handle::from_parts(1, 0), Handle::from_parts(0, 0)]);
+    let ring = std::array::from_fn(|day| 300 + day as u16);
+    // One body with the hearse of bay 6 out, one waiting (`ECON-74`).
+    let home = Handle::from_parts(0, 0);
+    let fetch = |hearse, bay| Fetch { home, death_day: 4, hearse, bay };
+    let fetches = vec![fetch(Handle::from_parts(1, 0), 6), fetch(Handle::NONE, 0)];
+    households.graveyards =
+        Graveyards::restore(vec![Yard::restore(0, ring, fetches)], [7, 9], [3, 5]);
     let mut logistics = ShipmentSystem::new();
     let catalog = load_runtime_economy_catalog().expect("runtime economy catalog");
     let household_supplies = catalog
@@ -762,6 +807,15 @@ fn sqlite_round_trip_preserves_authoritative_state() {
         leg_started_hour: 0,
         trip_event_slot: 0,
         cargo_loaded: false,
+    });
+    // A full truck and trailer of logs under way (`ECON-47`).
+    logistics.shipments.push(Shipment {
+        id: 1,
+        resource_runtime_id: catalog.resource_runtime_id_for_id("logs").unwrap(),
+        amount: 40_000.0,
+        carrier_class: CarrierClass::Combination,
+        total_cost: 5_052.0,
+        ..logistics.shipments[0].clone()
     });
     // Ids continue past dropped shipments, and the request queue keeps its order (`SIM-02-J`).
     logistics.next_shipment_id = 5;
@@ -811,11 +865,18 @@ fn sqlite_round_trip_preserves_authoritative_state() {
             home_building: 0,
             household_id: 0,
             age_group: AGE_ADULT,
+            birth_day: -29,
+            education: 1,
+            schooling: 2,
+            job_level: 3,
             pending_household_size: 0,
             pending_household_adults: 0,
             pending_household_elders: 0,
+            pending_household_schooling: 0,
             freight_shipment_id: u64::MAX,
             work_building: usize::MAX,
+            school_building: usize::MAX,
+            school_asks: false,
             current_building: usize::MAX,
             target_building: 0,
             freight_target_border_node: u32::MAX,
@@ -864,11 +925,18 @@ fn sqlite_round_trip_preserves_authoritative_state() {
             home_building: 0,
             household_id: 0,
             age_group: AGE_ADULT,
+            birth_day: NO_BIRTH_DAY,
+            education: 0,
+            schooling: 0,
+            job_level: 0,
             pending_household_size: 0,
             pending_household_adults: 0,
             pending_household_elders: 0,
+            pending_household_schooling: 0,
             freight_shipment_id: u64::MAX,
             work_building: usize::MAX,
+            school_building: usize::MAX,
+            school_asks: false,
             current_building: usize::MAX,
             target_building: usize::MAX,
             freight_target_border_node: u32::MAX,
@@ -1156,6 +1224,13 @@ fn sqlite_round_trip_preserves_authoritative_state() {
             serde_json::to_string(saved).unwrap()
         );
     }
+    let lives = &loaded.households.last_day_totals;
+    assert_eq!(
+        lives.private_payroll.to_bits(),
+        1427.5427415260315_f64.to_bits()
+    );
+    assert_eq!((lives.born, lives.died, lives.arrived), (1, 2, 3));
+    assert_eq!((lives.departed, lives.came_of_age, lives.retired), (4, 5, 6));
     assert_eq!(loaded.households.coal_inventory_kg, 11.0);
     let (saved_hour, loaded_hour) = (
         &households.electricity_hour,
@@ -1178,9 +1253,15 @@ fn sqlite_round_trip_preserves_authoritative_state() {
         (
             restored.residents,
             restored.hour_residents,
-            restored.gross_revenue
+            restored.gross_revenue,
+            restored.gross_by_class
         ),
-        (saved.residents, saved.hour_residents, saved.gross_revenue)
+        (
+            saved.residents,
+            saved.hour_residents,
+            saved.gross_revenue,
+            saved.gross_by_class
+        )
     );
     assert_eq!(
         restored.hour_collected.to_bits(),
@@ -1258,6 +1339,10 @@ fn sqlite_round_trip_preserves_authoritative_state() {
     assert_eq!(loaded.households.job_board.saved(), job_board);
     assert_eq!(loaded.households.job_requests, households.job_requests);
     assert_eq!(loaded.households.exits, [first_household]);
+    assert_eq!(loaded.households.deaths, households.deaths);
+    assert_eq!(loaded.households.move_outs, households.move_outs);
+    assert_eq!(loaded.households.graveyards, households.graveyards);
+    assert_eq!(loaded.households.graveyards.yards()[0].used(), 7_800);
     assert_eq!(
         (
             loaded.allocator.city_input_day.total,
@@ -1398,6 +1483,16 @@ fn sqlite_round_trip_preserves_authoritative_state() {
     }
     conn.execute("UPDATE shipments SET freight_cost = 16", [])
         .unwrap();
+    // Each cargo is held to its own carrier's payload: a truck's, or a truck and trailer's.
+    for (id, amount, over) in [(0, 80.0, 20_040.0), (1, 40_000.0, 40_001.0)] {
+        let set = "UPDATE shipments SET amount = ?2 WHERE shipment_id = ?1";
+        conn.execute(set, rusqlite::params![id, over]).unwrap();
+        assert!(
+            load_from_sqlite(&path, &allocator.registry).is_err(),
+            "shipment {id} of {over} kg"
+        );
+        conn.execute(set, rusqlite::params![id, amount]).unwrap();
+    }
     conn.execute("UPDATE households SET replenishment_offset_hours = 23", [])
         .unwrap();
     let current = load_from_sqlite(&path, &allocator.registry).expect("load current offsets");
@@ -1494,10 +1589,13 @@ fn sqlite_round_trip_preserves_authoritative_state() {
         loaded.water.clone_baseline_depth_dense(),
         water.clone_baseline_depth_dense()
     );
-    assert_eq!(
-        loaded.resource_deposits.clone_coal_richness_dense(),
-        resource_deposits.clone_coal_richness_dense()
-    );
+    for kind in DepositKind::ALL {
+        assert!(loaded.resource_deposits.has_deposits(kind));
+        assert_eq!(
+            loaded.resource_deposits.clone_richness_dense(kind),
+            resource_deposits.clone_richness_dense(kind)
+        );
+    }
     assert_eq!(loaded.biome_map.clone_dense(), biome_map.clone_dense());
     assert_eq!(loaded.biome_map.land_cover(), biome_map.land_cover());
     assert_eq!(
@@ -1561,6 +1659,7 @@ fn sqlite_round_trip_preserves_authoritative_state() {
     assert_eq!(loaded_field.resource_id, "grain");
     assert_eq!(loaded_field.polygon_world.len(), 4);
     assert!((loaded_field.area_m2 - 128.0).abs() < 0.001);
+    assert_eq!((loaded_field.productive_m2, loaded_field.opened_day), (96.0, 7));
     assert_eq!(loaded.households.households.len(), 1);
     assert_eq!(
         loaded.households.households[0].reserved_store_building_id,
@@ -1596,6 +1695,10 @@ fn sqlite_round_trip_preserves_authoritative_state() {
     assert_eq!(loaded.agents.len(), 2);
     assert_eq!(loaded.agents.age_group[0], AGE_ADULT);
     assert_eq!(loaded.agents.age_group[1], AGE_ADULT);
+    assert_eq!(loaded.agents.birth_day[..], [-29, NO_BIRTH_DAY]);
+    assert_eq!(loaded.agents.education[..], [1, 0]);
+    assert_eq!(loaded.agents.schooling[..], [2, 0]);
+    assert_eq!(loaded.agents.job_level[..], [3, 0]);
     assert_eq!(loaded.agents.current_path[0], vec![0, 1]);
     assert_eq!(loaded.agents.transit[1], TRANSIT_NETWORK);
     assert_eq!(loaded.agents.current_lane_id[1], usize::MAX);
@@ -1710,7 +1813,10 @@ fn sqlite_round_trip_preserves_authoritative_state() {
         loaded.allocator.buildings[0].inventory_units(packaged_food),
         42.0
     );
-    assert_eq!(loaded.logistics.shipments.len(), 1);
+    assert_eq!(
+        format!("{:?}", loaded.logistics.shipments),
+        format!("{:?}", logistics.shipments)
+    );
     assert_eq!(
         loaded.logistics.shipments[0].destination,
         ShipmentEndpoint::Building(0)
@@ -1771,6 +1877,7 @@ fn a_building_on_a_retired_zoning_lot_is_refused_by_name() {
         deleted: false,
         no_building_spawn: false,
         no_street_lights: false,
+        gravel: false,
         vehicle_frontage_access: VehicleFrontageAccess::BothSides,
         median: None,
         pocket: None,
@@ -1815,6 +1922,8 @@ fn a_building_on_a_retired_zoning_lot_is_refused_by_name() {
         cell_y: 0,
         occupancy: 0,
         worker_count: 0,
+        schooled_workers: [0; 2],
+        enrolled: 0,
         service_funding_override: -1.0,
         asset_id: residential_asset,
         level: 1,
@@ -2438,11 +2547,7 @@ fn pockets_round_trip_through_the_edge_table() {
     let mut loaded = network::load_graph(&conn).unwrap();
     assert_eq!(
         loaded.edge(1).pocket,
-        Some(RoadPocket {
-            end: EdgeEnd::End,
-            left: false,
-            right: true
-        })
+        RoadPocket::of(EdgeEnd::End, false, true)
     );
     assert!(loaded.is_lane_transition(1));
     let (mut lanes, mut loaded_lanes) = (LaneSystem::new(), LaneSystem::new());
@@ -2480,11 +2585,7 @@ fn pockets_round_trip_through_the_edge_table() {
         .unwrap();
     assert_eq!(
         network::load_graph(&conn).unwrap().edge(1).pocket,
-        Some(RoadPocket {
-            end: EdgeEnd::End,
-            left: true,
-            right: false
-        })
+        RoadPocket::of(EdgeEnd::End, true, false)
     );
 
     // Round R5b1: a left pocket's edge stores its narrowed median (1.5 m, below grass's 2 m
@@ -2740,6 +2841,47 @@ fn roundabout_rings_round_trip_through_their_table() {
     }
 }
 
+// `ROAD-149`, save format 149: a turning circle round-trips exactly through the sparse
+// `turning_circles` table, its road end's piece included, and loads only where the player could
+// have placed it.
+#[test]
+fn turning_circles_round_trip_through_their_table() {
+    use crate::simulation::network::roadbed::fixtures::{ProductProbe, finalize, hub_graph};
+    let (mut graph, _) = hub_graph(&[0.0, 90.0, 180.0], (1, 1), true);
+    graph.set_turning_circle(1, Some(9.1));
+    graph.set_turning_circle(2, Some(15.0));
+    finalize(&mut graph);
+    let save = |graph: &RegionGraph| {
+        let maps = build_snapshot_maps(graph, &BuildingAllocator::new()).unwrap();
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(SCHEMA).unwrap();
+        let tx = conn.transaction().unwrap();
+        network::save_network(&tx, graph, &maps, 0).unwrap();
+        tx.commit().unwrap();
+        conn
+    };
+    let loaded = network::load_graph(&save(&graph)).unwrap();
+    let circles = |graph: &RegionGraph| -> Vec<Option<u32>> {
+        (0..graph.node_count() as u32)
+            .map(|node| graph.node(node).turning_circle.map(f32::to_bits))
+            .collect()
+    };
+    assert_eq!(circles(&loaded), [None, Some(9.1_f32.to_bits()), Some(15.0_f32.to_bits()), None]);
+    assert_eq!(ProductProbe::of_graph(&loaded), ProductProbe::of_graph(&graph));
+    for (sql, reason) in [
+        ("UPDATE turning_circles SET node_id = 0 WHERE node_id = 1", "turning_circle_needs_road_end"),
+        ("UPDATE turning_circles SET node_id = 99 WHERE node_id = 1", "names no node"),
+        ("UPDATE turning_circles SET radius_m = 8.0", "turning_circle_size"),
+        ("UPDATE network_edges SET bkw_lanes = 0", "turning_circle_one_way"),
+        ("UPDATE network_edges SET class = 1", "turning_circle_needs_ground"),
+    ] {
+        let conn = save(&graph);
+        conn.execute_batch(sql).unwrap();
+        let refusal = network::load_graph(&conn).err().expect("refused");
+        assert!(format!("{refusal:?}").contains(reason), "{sql}: {refusal:?}");
+    }
+}
+
 #[test]
 fn street_lights_round_trip_through_the_edge_table() {
     let (mut graph, edge) = snapshot_test_graph();
@@ -2762,6 +2904,35 @@ fn street_lights_round_trip_through_the_edge_table() {
     }
 }
 
+// `ROAD-148`: the gravel flag round trips, and a gravel road with a parking lane is refused.
+#[test]
+fn gravel_round_trips_and_a_gravel_road_with_parking_is_refused() {
+    use crate::simulation::network::graph::SidewalkSides;
+
+    let (mut graph, edge) = snapshot_test_graph();
+    for gravel in [false, true] {
+        graph.edge_mut(edge).set_sidewalks(SidewalkSides::BOTH);
+        graph.edge_mut(edge).gravel = gravel;
+        let maps = build_snapshot_maps(&graph, &BuildingAllocator::new()).unwrap();
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(SCHEMA).unwrap();
+        let tx = conn.transaction().unwrap();
+        network::save_network(&tx, &graph, &maps, 0).unwrap();
+        tx.commit().unwrap();
+        assert_eq!(network::load_graph(&conn).unwrap().edge(edge).gravel, gravel);
+
+        conn.execute("UPDATE network_edges SET parking = 3, width = width + 5.0", [])
+            .unwrap();
+        let loaded = network::load_graph(&conn);
+        if gravel {
+            let refusal = loaded.err().expect("gravel with parking is refused");
+            assert!(format!("{refusal:?}").contains("gravel_plain_only"), "{refusal:?}");
+        } else {
+            assert!(loaded.is_ok(), "the same paved road loads");
+        }
+    }
+}
+
 #[test]
 fn footpath_widths_round_trip_in_the_current_format() {
     use crate::simulation::network::roadbed::{RoadProfile, fixtures};
@@ -2781,7 +2952,7 @@ fn footpath_widths_round_trip_in_the_current_format() {
     conn.execute_batch(SCHEMA).unwrap();
     let maps = build_snapshot_maps(&graph, &BuildingAllocator::new()).unwrap();
     let tx = conn.transaction().unwrap();
-    assert_eq!(SAVE_VERSION, 143);
+    assert_eq!(SAVE_VERSION, 151);
     tx.execute(
         "INSERT INTO save_meta VALUES (?1, 0, 'test')",
         [SAVE_VERSION],
@@ -2825,4 +2996,46 @@ fn a_cyclist_loads_on_its_bicycle_and_a_walker_on_foot() {
         .unwrap();
     let old = agents::load_agents(&conn, 0.0).unwrap();
     assert_eq!(old.cycling[..], [false, false]);
+}
+
+// `ECON-67`: the destination lists are saved by the service their stores sell, so each comes
+// back to its own; a service residents no longer visit is left out, an unknown one refused.
+#[test]
+fn the_destinations_of_each_visited_service_round_trip() {
+    use crate::simulation::economy::definitions::{TestEconomy, stand_on_test_economy};
+    stand_on_test_economy(TestEconomy::LeisureTown);
+    let entry = |building: u64| (building, 1, 2, ([3, 0], 1), ([4, 0], 1), vec![4]);
+    let destinations = SavedDestinationRoll {
+        current: [true, false],
+        front: Some((7, vec![vec![entry(1)], vec![entry(2), entry(3)], vec![entry(4)], vec![entry(5)]])),
+        sweep: Some(SavedDestinationSweep {
+            building_handles: 5,
+            hour: 8,
+            next_chunk: 300,
+            entries: vec![Vec::new(), Vec::new(), vec![entry(4)], vec![entry(5)]],
+        }),
+    };
+    let mut households = HouseholdSystem::new();
+    households.destinations = DestinationRoll::restore(destinations.clone()).unwrap();
+    let mut conn = Connection::open_in_memory().unwrap();
+    conn.execute_batch(SCHEMA).unwrap();
+    let tx = conn.transaction().unwrap();
+    world::save_household_queue_state(&tx, &households, None).unwrap();
+    tx.commit().unwrap();
+    let load = || {
+        let mut loaded = HouseholdSystem::new();
+        world::load_household_queue_state(&conn, &mut loaded).map(|()| loaded.destinations.saved())
+    };
+    assert_eq!(load().unwrap(), destinations);
+
+    let set_leisure = |kind: i64| {
+        conn.execute("UPDATE household_destinations SET kind = ?1 WHERE building_generation = 4", [kind])
+            .unwrap();
+    };
+    // `health_essentials`: a service, but no visited one.
+    set_leisure(5);
+    let front = load().unwrap().front.unwrap().1;
+    assert_eq!(front, [vec![entry(1)], vec![entry(2), entry(3)], Vec::new(), vec![entry(5)]]);
+    set_leisure(25);
+    assert!(load().is_err());
 }

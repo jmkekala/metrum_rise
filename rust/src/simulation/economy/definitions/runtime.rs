@@ -5,6 +5,7 @@
 use super::serde_helpers::{
     deserialize_u16_from_number, deserialize_u16_vec_from_numbers, deserialize_u32_from_number,
 };
+use crate::simulation::zoning::ZoneType;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
@@ -23,6 +24,8 @@ pub(crate) struct RuntimeEconomyTuning {
     pub construction: ConstructionRuntimeTuning,
     /// City revenue policy applied to wages, consumption, freight purchases, and new buildings.
     pub fiscal: FiscalRuntimeTuning,
+    /// Pay by job level and the arrivals' schooling.
+    pub education: EducationRuntimeTuning,
     /// Multiplier applied to the local resource price when the OWA supplies an import.
     /// Values above 1.0 make OWA imports more expensive than local sourcing, giving local
     /// producers a cost advantage once they are operational. Must be >= 1.0; values below
@@ -88,8 +91,11 @@ pub(crate) struct OperationalClockRuntimeTuning {
 /// Runtime controls for batched freight.
 #[derive(Clone, Serialize, Deserialize, Debug)]
 pub(crate) struct LogisticsRuntimeTuning {
-    /// Maximum cargo mass carried by one physical freight vehicle, independent of batching.
+    /// Maximum cargo mass of one truck, independent of batching.
     pub truck_payload_kg: f32,
+    /// Maximum cargo mass of one truck and trailer (`carrier = "combination"` or
+    /// `"bulk_combination"`).
+    pub combination_payload_kg: f32,
     /// Heaviest shipment a delivery van carries, kg; a heavier one goes by truck.
     pub van_payload_kg: f32,
     /// Carrier contract fee per dispatched vehicle, independent of cargo mass.
@@ -190,6 +196,9 @@ pub(crate) struct HouseholdRuntimeTuning {
     pub household_starting_budget_floor: f32,
     /// Combined daily water/sewage charge per resident; electricity is metered separately.
     pub water_sewage_cost_per_member_per_day: f32,
+    /// Days a household's cash must pay the part of its basket and bills its recurring income
+    /// leaves open for the stores' census to count the household as whole customers (`ECON-73`).
+    pub customer_savings_days: f32,
     /// Minimum reserve-days required to move into each residential level.
     pub residential_move_in_min_reserve_days_by_level: Vec<f32>,
     /// Minimum recurring net income required to move into each residential level, as a multiple
@@ -237,21 +246,102 @@ pub(crate) enum QuantityUnit {
     Service,
 }
 
-/// Schooling a workplace requires of its workers (`ECON-35`); ordered, so a searcher of a tier
-/// qualifies for every job at or below it.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+/// A person's schooling and the level of a job (`ECON-35`); ordered, so a person of a tier may
+/// hold every job at or below it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 #[repr(u8)]
 pub(crate) enum EducationTier {
-    /// No requirement; every shipped profile and, until the education track, every searcher.
+    /// No schooling, or a job that asks for none.
     #[default]
-    #[serde(rename = "none")]
     None = 0,
     /// Secondary schooling.
-    #[serde(rename = "secondary")]
     Secondary = 1,
     /// Higher education.
-    #[serde(rename = "higher")]
     Higher = 2,
+}
+
+/// Job levels and schooling tiers.
+pub(crate) const EDUCATION_TIERS: usize = 3;
+
+impl EducationTier {
+    /// Every tier, lowest first; a tier's place is its number.
+    pub(crate) const ALL: [Self; EDUCATION_TIERS] = [Self::None, Self::Secondary, Self::Higher];
+
+    /// The tier an agent column holds; a number above the highest is the highest.
+    pub(crate) fn from_u8(value: u8) -> Self {
+        Self::ALL[usize::from(value).min(EDUCATION_TIERS - 1)]
+    }
+}
+
+/// Jobs by level or people by schooling, lowest first.
+pub(crate) type TierCounts = [u32; EDUCATION_TIERS];
+
+/// `total` by tier, of which `schooled` are secondary and higher ones. O(1).
+pub(crate) fn by_tier(total: u32, schooled: [u32; 2]) -> TierCounts {
+    let [secondary, higher] = schooled;
+    [total.saturating_sub(secondary.saturating_add(higher)), secondary, higher]
+}
+
+/// Fills `jobs` with `people`, the highest schooling first, each person taking the highest open
+/// job it may hold: those left over at a level fall to the one below. Returns the jobs filled;
+/// `jobs` keeps the rest. As a person may hold every job at or below its schooling, no other
+/// order fills more. O(1).
+pub(crate) fn fill_jobs(jobs: &mut TierCounts, people: TierCounts) -> TierCounts {
+    let mut filled = [0; EDUCATION_TIERS];
+    let mut free = 0_u32;
+    for level in (0..EDUCATION_TIERS).rev() {
+        free = free.saturating_add(people[level]);
+        filled[level] = free.min(jobs[level]);
+        jobs[level] -= filled[level];
+        free -= filled[level];
+    }
+    filled
+}
+
+/// Whole percents of a number of jobs or people with higher and with secondary schooling; the
+/// rest has none.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub(crate) struct SchoolingShares {
+    /// Percent with higher schooling.
+    pub higher: u8,
+    /// Percent with secondary schooling.
+    pub secondary: u8,
+}
+
+impl SchoolingShares {
+    /// Whether both shares fit in the whole.
+    pub(crate) fn is_valid(self) -> bool {
+        u32::from(self.higher) + u32::from(self.secondary) <= 100
+    }
+
+    /// Percent who may hold a job of each level, lowest first: those of its schooling or above.
+    pub(crate) fn may_hold(self) -> TierCounts {
+        [100, u32::from(self.higher) + u32::from(self.secondary), u32::from(self.higher)]
+    }
+
+    /// `jobs` jobs by level, lowest first: every fraction falls to the lower level, so a crew of
+    /// one has the lowest level the shares name. The jobs of a level or above never fall when
+    /// `jobs` rises. O(1).
+    pub(crate) fn split(self, jobs: u32) -> [u32; EDUCATION_TIERS] {
+        let part = |percent: u32| (u64::from(jobs) * u64::from(percent) / 100) as u32;
+        let higher = part(u32::from(self.higher));
+        let schooled = part(u32::from(self.higher) + u32::from(self.secondary));
+        [jobs - schooled, schooled - higher, higher]
+    }
+}
+
+/// Schooling's part in pay and in who arrives (`ECON-35`).
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct EducationRuntimeTuning {
+    /// Pay of a secondary-level job, as a multiple of the profile's average wage; at least 1.
+    pub secondary_wage_factor: f32,
+    /// Pay of a higher-level job, as a multiple of the profile's average wage; at least the
+    /// secondary one's, so that a higher level always pays more in one workplace.
+    pub higher_wage_factor: f32,
+    /// Schooling of the adults who arrive from the border.
+    pub arrivals: SchoolingShares,
 }
 
 impl QuantityUnit {
@@ -273,6 +363,14 @@ pub(crate) struct ResourceMeasure {
     pub unit: QuantityUnit,
     /// Minimum freight batch in kg; services have no freight batch.
     pub shipment_batch_kg: f32,
+    /// Whether every load goes by truck and trailer (`carrier = "combination"` or
+    /// `"bulk_combination"`, `TRAFFIC-50`).
+    pub by_combination: bool,
+    /// Whether that truck and trailer is drawn with closed bulk bodies (`"bulk_combination"`).
+    pub drawn_as_bulk: bool,
+    /// Largest single load in kg: the payload of the vehicle the resource ships by, the
+    /// combination's or the truck's.
+    pub payload_kg: f32,
 }
 
 /// One compiled runtime resource port.
@@ -284,6 +382,8 @@ pub(crate) struct RuntimeResourcePort {
     pub units_per_day: f32,
     /// Resource-specific ordinary freight batch, precompiled to avoid hot-path lookups.
     pub shipment_batch_kg: f32,
+    /// Largest single load in kg ([`ResourceMeasure::payload_kg`]), precompiled as the batch is.
+    pub payload_kg: f32,
 }
 
 /// One compiled business-service need (`ECON-41`): an authored input whose resource is a service
@@ -323,8 +423,32 @@ pub(crate) enum EconomyProfileRuntimeKind {
     UtilityProducer,
     /// City utility building that processes a service output (sewage treatment).
     UtilityProcessor,
+    /// City cemetery or churchyard (`ECON-74`): jobs and electricity, nothing bought or sold.
+    Cemetery,
+    /// City school or university (`ECON-78`): jobs for its pupils and electricity.
+    School,
     /// Authored profile kind that the live starter runtime does not execute yet.
     Unsupported,
+}
+
+/// Pupils a member of a school's staff is funded for.
+const PUPILS_PER_WORKER: u32 = 10;
+
+/// What a school profile states (`ECON-78`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct SchoolProfile {
+    /// Pupils it has room for.
+    pub places: u32,
+    /// Schooling it gives, secondary or higher.
+    pub gives: EducationTier,
+}
+
+impl SchoolProfile {
+    /// Jobs funded for `enrolled` pupils: one per ten, rounded up; the caller keeps them within
+    /// the profile's workers. O(1).
+    pub(crate) fn positions(&self, enrolled: u32) -> u32 {
+        enrolled.div_ceil(PUPILS_PER_WORKER)
+    }
 }
 
 /// Daily electricity coefficients; operating load is per hectare for field/mine profiles.
@@ -350,6 +474,8 @@ pub(crate) struct EconomyProfileRuntime {
     pub kind: EconomyProfileRuntimeKind,
     /// Optional authored work schedule profile id.
     pub work_schedule_profile: Option<String>,
+    /// Shifts of the work schedule: its arrival windows; 1 without a stated schedule.
+    pub shifts: u32,
     /// Optional authored freight timing profile id.
     pub freight_timing_profile: Option<String>,
     /// Fixed baseline unit sale price for the profile's main output.
@@ -360,8 +486,10 @@ pub(crate) struct EconomyProfileRuntime {
     pub wage_min_currency_per_day: f32,
     /// Fixed maximum daily wage offered by this profile.
     pub wage_max_currency_per_day: f32,
-    /// Schooling every job of this profile requires; a searcher below it is not offered them.
-    pub education: EducationTier,
+    /// How many of its jobs ask for higher and for secondary schooling ([`Self::jobs_by_level`]).
+    pub job_shares: SchoolingShares,
+    /// Pay of each job level, lowest first, as a multiple of [`Self::average_daily_wage`].
+    pub level_wage_factors: [f32; EDUCATION_TIERS],
     /// Authored worker slots, per staffing reference area for field/extraction profiles.
     pub worker_capacity: u32,
     /// Precompiled field/extraction worker density, independent of output per hectare.
@@ -370,6 +498,9 @@ pub(crate) struct EconomyProfileRuntime {
     pub area_worker_capacity_max: Option<u32>,
     /// Smallest field that may be newly committed or resized for this crop profile.
     pub minimum_field_area_m2: f32,
+    /// Whether the drawn area is standing forest (`stand = "forest"`, `ECON-82`): it keeps its
+    /// plants, roads may cross it and only its forested share yields.
+    pub harvests_forest: bool,
     /// Initial site preparation cost per added hectare, separate from the building footprint.
     pub area_build_cost_per_hectare: f32,
     /// Additional electricity (kWh), water (m³), sewage (m³) per operational hectare/day.
@@ -389,11 +520,24 @@ pub(crate) struct EconomyProfileRuntime {
     pub critical_threshold_days: f32,
     /// Household-demand consumption rate used by abstract sink profiles.
     pub consumption_rate_per_resident: f32,
+    /// Lowest home level whose residents buy this demand sink's service; 1 is every home and the
+    /// only value of any other profile. A higher one is no essential: a household buys it from
+    /// what its essentials leave, and no test of what it can afford counts it.
+    pub home_level_min: u8,
     /// Which utility service this building provides ("power", "water", or "sewage").
     /// `None` for non-utility profiles.
     pub utility_service: Option<String>,
     /// Physical measure of utility throughput and billing; absent for non-utilities.
     pub utility_quantity_unit: Option<QuantityUnit>,
+    /// The one input a power plant burns, in kg per generated kWh (`ECON-51`); `Some` for every
+    /// power profile and `None` for any other.
+    pub power_fuel: Option<ResourceRuntimeId>,
+    /// Residents a full crew of a water or sewage plant serves; its positions follow the
+    /// residents it serves (`ECON-44`). `None` opens every position at any load.
+    pub full_crew_residents: Option<u32>,
+    /// A school's places and what it gives (`ECON-78`): `Some` for the kind
+    /// [`EconomyProfileRuntimeKind::School`] and for no other.
+    pub school: Option<SchoolProfile>,
     /// Compiled typed input ports used by the live runtime.
     pub inputs: Vec<RuntimeResourcePort>,
     /// Compiled typed output ports used by the live runtime.
@@ -406,9 +550,33 @@ pub(crate) struct EconomyProfileRuntime {
 }
 
 impl EconomyProfileRuntime {
-    /// Checks the crop's area minimum for previews and commits, before land or cash changes.
+    /// One shift's crew: the authored worker slots shared over the schedule's shifts, rounded up;
+    /// every slot of a schedule of one shift. O(1).
+    pub(crate) fn shift_crew(&self) -> u32 {
+        self.worker_capacity.div_ceil(self.shifts)
+    }
+
+    /// Fewest workers a private project of this profile opens with when the town cannot house its
+    /// crew (`DEM-02-C`): any worker for a store or a service store, one shift's crew for a
+    /// factory, whose line needs its hands (`ECON-44`). O(1).
+    pub(crate) fn least_opening_crew(&self) -> u32 {
+        match self.kind {
+            EconomyProfileRuntimeKind::Store | EconomyProfileRuntimeKind::ServiceStore => 1,
+            _ => self.shift_crew(),
+        }
+    }
+
+    /// Checks the crop's minimum of the area that yields, for previews and commits, before land or
+    /// cash changes.
     pub(crate) fn validate_field_area(&self, area_m2: f32) -> Result<(), String> {
         if area_m2 < self.minimum_field_area_m2 {
+            if self.harvests_forest {
+                return Err(format!(
+                    "the area must hold at least {:.1} ha of forest; it holds {:.1}",
+                    self.minimum_field_area_m2 / 10_000.0,
+                    area_m2 / 10_000.0
+                ));
+            }
             return Err(format!(
                 "field must cover at least {:.1} ha ({:.0} m²)",
                 self.minimum_field_area_m2 / 10_000.0,
@@ -416,6 +584,36 @@ impl EconomyProfileRuntime {
             ));
         }
         Ok(())
+    }
+
+    /// Whether a building of this profile in `zone` is a processor the player placed, which works
+    /// as a grown factory does (`ECON-66`): an explicit site has no zone, and of the kinds placed
+    /// there only this one is a private business without a drawn area. O(1), no asset lookup.
+    pub(crate) fn runs_placed(&self, zone: ZoneType) -> bool {
+        zone == ZoneType::None && self.kind == EconomyProfileRuntimeKind::Processor
+    }
+
+    /// Whether an asset the player places may bind this profile as a private business
+    /// (`ECON-66`): a processor that hires, buys and sells, with both timing profiles, since
+    /// without a zone nothing stands in for one it leaves out (no truck would be sent and no
+    /// shift would start). O(1).
+    pub(crate) fn can_run_placed(&self) -> bool {
+        self.kind == EconomyProfileRuntimeKind::Processor
+            && self.worker_capacity > 0
+            && !self.inputs.is_empty()
+            && !self.outputs.is_empty()
+            && self.freight_timing_profile.is_some()
+            && self.work_schedule_profile.is_some()
+    }
+
+    /// The zone whose property tax a business of this profile in `zone` reckons with: a placed
+    /// processor's is a factory's ([`Self::runs_placed`]), any other building's its own. O(1).
+    pub(crate) fn property_tax_zone(&self, zone: ZoneType) -> ZoneType {
+        if self.runs_placed(zone) {
+            ZoneType::Industrial
+        } else {
+            zone
+        }
     }
 
     /// Private-building utility demand, including area maintenance independent of production.
@@ -463,9 +661,42 @@ impl EconomyProfileRuntime {
             * f64::from(self.area_build_cost_per_hectare)
     }
 
-    /// Returns the authored average daily wage for the profile.
+    /// The middle of the authored wage band: the daily wage of a job that asks for no schooling,
+    /// from which [`Self::daily_wage`] has the others.
     pub(crate) fn average_daily_wage(&self) -> f32 {
         ((self.wage_min_currency_per_day + self.wage_max_currency_per_day) * 0.5).max(0.0)
+    }
+
+    /// Daily wage of a job of `level`: the job decides it, not its holder's schooling. O(1).
+    pub(crate) fn daily_wage(&self, level: EducationTier) -> f32 {
+        self.average_daily_wage() * self.level_wage_factors[level as usize]
+    }
+
+    /// The levels of `funded` jobs, lowest first ([`SchoolingShares::split`]). O(1).
+    pub(crate) fn jobs_by_level(&self, funded: u32) -> [u32; EDUCATION_TIERS] {
+        self.job_shares.split(funded)
+    }
+
+    /// Daily wages of `workers_by_level`, lowest first. O(1).
+    pub(crate) fn wages_of(&self, workers_by_level: [u32; EDUCATION_TIERS]) -> f64 {
+        EducationTier::ALL
+            .into_iter()
+            .map(|level| {
+                f64::from(workers_by_level[level as usize]) * f64::from(self.daily_wage(level))
+            })
+            .sum()
+    }
+
+    /// Daily wages of a full crew of `workers` funded jobs; never falls when `workers` rises,
+    /// since the crew's jobs of each level or above do not. O(1).
+    pub(crate) fn daily_payroll(&self, workers: u32) -> f64 {
+        self.wages_of(self.jobs_by_level(workers))
+    }
+
+    /// Mean daily wage in a full crew of `workers` funded jobs, of one worker for none. O(1).
+    pub(crate) fn mean_daily_wage(&self, workers: u32) -> f32 {
+        let workers = workers.max(1);
+        (self.daily_payroll(workers) / f64::from(workers)) as f32
     }
 
     /// Returns one compiled input port by resource id.
@@ -560,7 +791,7 @@ impl EconomyProfileRuntime {
         catalog: &RuntimeEconomyCatalog,
         imports: f32,
     ) -> f32 {
-        (self.worker_capacity as f32 * self.average_daily_wage() * 7.0
+        (self.daily_payroll(self.worker_capacity) as f32 * 7.0
             + self.initial_input_import_cost(catalog, 1.0, imports))
         .max(500.0)
     }
@@ -570,6 +801,17 @@ impl EconomyProfileRuntime {
         let capacity = port.units_per_day.max(0.0) * self.stock_target_days.max(0.0);
         if capacity <= 0.0 { f32::MAX } else { capacity }
     }
+}
+
+/// A service residents are seen visiting: a resource with `visits = true` (`ECON-67`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct VisitedService {
+    /// The service.
+    pub(crate) resource: ResourceRuntimeId,
+    /// Lowest home class (level less 1) whose residents visit it.
+    pub(crate) home_class_min: usize,
+    /// Visits a resident of such a home makes a day: what its demand sinks consume.
+    pub(crate) rate_per_resident: f32,
 }
 
 /// Cached compiled runtime economy catalog derived from authored `economy_profile` data.
@@ -592,9 +834,27 @@ pub(crate) struct RuntimeEconomyCatalog {
     pub(super) cheapest_seller_prices: Vec<f32>,
     /// Whether some business needs the resource as a service input, by slot `runtime id - 1`.
     pub(super) business_services: Vec<bool>,
+    /// Lowest home level whose residents buy each resource, by slot `runtime id - 1`; 1 for a
+    /// resource no demand sink consumes.
+    pub(super) home_level_min_by_resource: Vec<u8>,
+    /// The services residents are seen visiting, in runtime id order.
+    pub(super) visited_services: Vec<VisitedService>,
+    /// Summed rate of the visited services residents of each home class buy.
+    pub(super) visit_rate_by_class: [f32; HOME_LEVELS],
 }
 
 impl RuntimeEconomyCatalog {
+    /// This catalog with `profile`'s jobs of the levels in `shares`, all paid alike, so that only
+    /// who may hold them differs.
+    #[cfg(test)]
+    pub(crate) fn with_job_shares(mut self, profile: &str, shares: SchoolingShares) -> Self {
+        self.identity = Default::default();
+        let profile = self.profiles.iter_mut().find(|found| found.id == profile).unwrap();
+        profile.job_shares = shares;
+        profile.level_wage_factors = [1.0; EDUCATION_TIERS];
+        self
+    }
+
     /// Lifetime-safe identity for derived caches; immutable catalog clones share the token.
     pub(crate) fn cache_identity(&self) -> &std::sync::Arc<()> {
         &self.identity
@@ -621,6 +881,31 @@ impl RuntimeEconomyCatalog {
             .checked_sub(1)
             .and_then(|slot| self.resource_measures.get(slot as usize))
             .copied()
+    }
+
+    /// Whether every load of `resource` goes by truck and trailer. O(1).
+    pub(crate) fn ships_by_combination(&self, resource: ResourceRuntimeId) -> bool {
+        self.resource_measure(resource)
+            .is_some_and(|measure| measure.by_combination)
+    }
+
+    /// Whether the truck and trailer of `resource` is drawn with closed bulk bodies. O(1).
+    pub(crate) fn drawn_as_bulk(&self, resource: ResourceRuntimeId) -> bool {
+        self.resource_measure(resource)
+            .is_some_and(|measure| measure.drawn_as_bulk)
+    }
+
+    /// Sets the largest single load of `resource`, on its measure and every port.
+    #[cfg(test)]
+    pub(crate) fn set_payload_kg(&mut self, resource: ResourceRuntimeId, payload_kg: f32) {
+        self.resource_measures[resource as usize - 1].payload_kg = payload_kg;
+        for profile in &mut self.profiles {
+            for port in profile.inputs.iter_mut().chain(&mut profile.outputs) {
+                if port.resource_runtime_id == resource {
+                    port.payload_kg = payload_kg;
+                }
+            }
+        }
     }
 
     /// Returns one compiled runtime profile by authored id.
@@ -663,6 +948,16 @@ impl RuntimeEconomyCatalog {
         self.price_by_resource.get(&resource).copied()
     }
 
+    /// Whether an area that gives `resource_id` is standing forest (`ECON-82`): the resource
+    /// alone tells it, since the load refuses one that a sown field gives too. O(profiles), for
+    /// edits and loads.
+    pub(crate) fn harvested_from_forest(&self, resource_id: &str) -> bool {
+        self.resource_runtime_id_for_id(resource_id).is_some_and(|resource| {
+            (self.profiles.iter())
+                .any(|profile| profile.harvests_forest && profile.output_port(resource).is_some())
+        })
+    }
+
     /// Returns a slice of all compiled runtime profiles in this catalog.
     pub(crate) fn all_profiles(&self) -> &[EconomyProfileRuntime] {
         &self.profiles
@@ -676,6 +971,26 @@ impl RuntimeEconomyCatalog {
             .get(usize::from(resource))
             .copied()
             .unwrap_or(f32::INFINITY)
+    }
+
+    /// Lowest home class (level less 1) whose residents buy `resource`: 0 when every home does.
+    /// O(1).
+    pub(crate) fn home_class_min(&self, resource: ResourceRuntimeId) -> usize {
+        resource
+            .checked_sub(1)
+            .and_then(|slot| self.home_level_min_by_resource.get(usize::from(slot)))
+            .map_or(0, |&level| usize::from(level) - 1)
+    }
+
+    /// The services residents are seen visiting, in runtime id order. O(1).
+    pub(crate) fn visited_services(&self) -> &[VisitedService] {
+        &self.visited_services
+    }
+
+    /// Visits a day of one resident of home class `home_class` to all the visited services it
+    /// buys. O(1).
+    pub(crate) fn visit_rate(&self, home_class: usize) -> f32 {
+        self.visit_rate_by_class[home_class]
     }
 
     /// Whether some business needs `resource` as a service input (`ECON-41`); such a resource is

@@ -1,0 +1,280 @@
+{
+  "sidecar": {
+    "bounds": {
+      "max": [
+        21.95,
+        8.77,
+        9.965
+      ],
+      "min": [
+        -21.95,
+        0.0,
+        -9.965
+      ]
+    },
+    "default_variant": "red_grey",
+    "doors": [
+      {
+        "facing": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "floor_y_m": 0.02,
+        "height_m": 2.2,
+        "id": "office",
+        "kind": "entrance",
+        "main": true,
+        "position": [
+          -17.6297,
+          0.0,
+          7.515
+        ],
+        "storey": 0,
+        "width_m": 1.0
+      },
+      {
+        "facing": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "floor_y_m": 0.02,
+        "height_m": 4.0,
+        "id": "goods",
+        "kind": "vehicle",
+        "main": false,
+        "position": [
+          -7.75,
+          0.0,
+          8.115
+        ],
+        "storey": 0,
+        "width_m": 3.6
+      },
+      {
+        "facing": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "floor_y_m": 0.02,
+        "height_m": 2.1,
+        "id": "hall",
+        "kind": "service",
+        "main": false,
+        "position": [
+          -3.65,
+          0.0,
+          8.115
+        ],
+        "storey": 0,
+        "width_m": 0.96
+      },
+      {
+        "facing": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "floor_y_m": 1.2,
+        "height_m": 2.8,
+        "id": "dock",
+        "kind": "vehicle",
+        "main": false,
+        "position": [
+          8.45,
+          1.2,
+          9.715
+        ],
+        "storey": null,
+        "width_m": 2.6
+      },
+      {
+        "facing": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "floor_y_m": 1.2,
+        "height_m": 2.1,
+        "id": "dock_side",
+        "kind": "service",
+        "main": false,
+        "position": [
+          6.35,
+          1.2,
+          8.915
+        ],
+        "storey": null,
+        "width_m": 0.96
+      },
+      {
+        "facing": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "floor_y_m": 0.02,
+        "height_m": 2.1,
+        "id": "cold_store",
+        "kind": "store",
+        "main": false,
+        "position": [
+          20.45,
+          0.0,
+          2.215
+        ],
+        "storey": 0,
+        "width_m": 0.96
+      }
+    ],
+    "dwellings": 0,
+    "footprint": [
+      [
+        -21.65,
+        -4.485
+      ],
+      [
+        -15.85,
+        -4.485
+      ],
+      [
+        -15.85,
+        -9.485
+      ],
+      [
+        21.65,
+        -9.485
+      ],
+      [
+        21.65,
+        2.215
+      ],
+      [
+        16.55,
+        2.215
+      ],
+      [
+        16.55,
+        8.115
+      ],
+      [
+        10.55,
+        8.115
+      ],
+      [
+        10.55,
+        9.715
+      ],
+      [
+        6.35,
+        9.715
+      ],
+      [
+        6.35,
+        8.115
+      ],
+      [
+        -15.85,
+        8.115
+      ],
+      [
+        -15.85,
+        7.515
+      ],
+      [
+        -21.65,
+        7.515
+      ]
+    ],
+    "hero": false,
+    "license": "CC-BY-4.0",
+    "lods": [
+      {
+        "file": "osatehdas_punaharmaa_pelti_lod0.glb",
+        "sha256": "914a888af93f5eaa74ee5757cf7fbedcfb544706ebc619ad4f46ca880fcf2d22",
+        "triangles": 2914
+      },
+      {
+        "file": "osatehdas_punaharmaa_pelti_lod1.glb",
+        "sha256": "0ea2e1d50e9fb28b8b18420afa2e6d63118640ce2f47838f863cdd5851c7799b",
+        "triangles": 2106
+      },
+      {
+        "file": "osatehdas_punaharmaa_pelti_lod2.glb",
+        "sha256": "a77de112457a65ebfc182c382a352c288c368c40e51c5dbad16779f4d603ade5",
+        "triangles": 1232
+      },
+      {
+        "file": "osatehdas_punaharmaa_pelti_lod3.glb",
+        "sha256": "32ea112645674e55e758330cbaf0789b4fe12caffff57ef4b389f7171cc9ca9d",
+        "triangles": 468
+      }
+    ],
+    "name": "osatehdas_punaharmaa_pelti",
+    "path": "buildings/industrial/osatehdas_punaharmaa_pelti",
+    "preview": {
+      "file": "../preview.png",
+      "sha256": "b23dfd9cc44b54ce66872a8a40349cbf60337a6bc0b1eab050cd521a0e99b929"
+    },
+    "schema": "metrum-model-facts",
+    "source": {
+      "blender": "5.3.1",
+      "commit": "0a8cc9cfd4c765e1dec3bd9926e6e7f30283c5d6",
+      "dirty": false
+    },
+    "storeys": [
+      {
+        "area_m2": 666.15,
+        "floor_y_m": 0.0
+      }
+    ],
+    "textures": {
+      "emission": {
+        "file": "osatehdas_punaharmaa_pelti_emission.png",
+        "sha256": "0b408061f1154c72e733b2e432bb25210b8a94a7fdca2a70619148dd798069d6"
+      },
+      "normal": {
+        "file": "osatehdas_punaharmaa_pelti_normal.png",
+        "sha256": "369f1e548248b9b94ee6a8f73ece9aa04a6963771b5c9b12c1f6c0aff82dfdfb"
+      },
+      "orm": {
+        "file": "osatehdas_punaharmaa_pelti_orm.png",
+        "sha256": "52fc2dc1d2d4ac9246c70e1211d98ef0c057447d152c6e99f2b6cc2b6aaaff77"
+      }
+    },
+    "variants": [
+      {
+        "albedo": "osatehdas_punaharmaa_pelti_albedo_red_grey.png",
+        "id": "red_grey",
+        "sha256": "ddde3cff2dadf91fd369ee59f1f223f796c72aad2b0f92b627aa50371e992097"
+      },
+      {
+        "albedo": "osatehdas_punaharmaa_pelti_albedo_graphite_yellow.png",
+        "id": "graphite_yellow",
+        "sha256": "aca657d589f3dd9a42db55cf807ebfb113ca52ccc9c2f5848b5c3cb34b3e34ed"
+      },
+      {
+        "albedo": "osatehdas_punaharmaa_pelti_albedo_green_grey.png",
+        "id": "green_grey",
+        "sha256": "d9d37a214446e9a805588673d65f2b97067d7f93d583abed6569e0dc4ca9daf1"
+      }
+    ],
+    "version": 4
+  },
+  "role": {
+    "asset_id": "building.industrial.components_factory_1",
+    "density": "low",
+    "display_name": "Components Factory",
+    "economy_profile": "components_factory_basic",
+    "level": 1,
+    "lot_cells": [
+      5,
+      4
+    ],
+    "pack_id": "kuopio",
+    "zone_type": "industrial"
+  },
+  "source_commit": "105dcca0d5948eb1e2353192c2ed8e60c9d195b3"
+}

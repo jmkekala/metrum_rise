@@ -268,7 +268,7 @@ fn available(
             cut::setback(p),
             |_| true,
         ),
-        world.field_covers(p) || world.blocks_yard_plant(p) || world.in_yard_planting(p),
+        world.work_area_covers(p) || world.blocks_yard_plant(p) || world.in_yard_planting(p),
     )
 }
 

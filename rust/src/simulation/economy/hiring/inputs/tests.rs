@@ -22,6 +22,7 @@ fn household(tag: u32, home: usize) -> Household {
         child_count: 0,
         adult_count: 2,
         employed_adults: 1,
+        unemployed_schooled: [0; 2],
         gross_daily_wages: 3.25,
         shopping_has_car: tag.is_multiple_of(2),
         elder_count: 0,

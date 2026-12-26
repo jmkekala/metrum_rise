@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! The test pack `kuopio-doors` (`PARCEL-13` round P13f, `docs/parcels.md` section 21.5): the
-//! frozen test pack's nine models with facts (`godot/tests/mods/kuopio-test/model_sources/`),
+//! frozen test pack's models with facts (`godot/tests/mods/kuopio-test/model_sources/`),
 //! each drafted in the building's manifest contract of generated plots: its manifest the draft's
 //! rules on the model's facts and its role (`rules::params`), written through the editor's
 //! export as a published draft is, and its model files the frozen asset's. The frozen pack stays

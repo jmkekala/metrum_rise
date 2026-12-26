@@ -10,8 +10,9 @@
 //!
 //! A yard prop (`[prop.yard]`, round P13x, section 21.33) is checked here too: its manifest valid
 //! (an invalid block blocks with the manifest's own message, never falling to the site check),
-//! and its LOD0 model's bounds against its `bounding_size_m` and its footprint. O(one model
-//! read).
+//! and its LOD0 model's bounds against its `bounding_size_m`, its footprint and its lamp's heads
+//! (`PARCEL-94`). O(one model read). So are a grave row (`[prop.grave_row]`, `PARCEL-98`) and a log
+//! stack (`[prop.log_stack]`, `ECON-82`): the bounds, and the model inside its cell.
 
 use crate::assets::{AssetManifest, GateHand, LineRole, family_issues};
 use serde_json::{Value, json};
@@ -27,16 +28,19 @@ pub(super) fn is_line_piece(dir: &Path) -> bool {
         .is_some_and(|m| m.prop_line().is_some())
 }
 
-/// Whether the manifest in `dir` holds a `[prop.yard]` table, valid or not (round P13x).
-pub(super) fn is_yard_prop(dir: &Path) -> bool {
+/// Whether the manifest in `dir` holds a `[prop.yard]` (round P13x), a `[prop.grave_row]`
+/// (`PARCEL-98`) or a `[prop.log_stack]` (`ECON-82`) table, valid or not.
+pub(super) fn is_lot_prop(dir: &Path) -> bool {
     (std::fs::read_to_string(dir.join("asset.toml")).ok())
         .and_then(|text| text.parse::<toml::Table>().ok())
-        .is_some_and(|t| (t.get("prop").and_then(|p| p.get("yard"))).is_some())
+        .and_then(|t| t.get("prop").cloned())
+        .is_some_and(|prop| ["yard", "grave_row", "log_stack"].iter().any(|key| prop.get(key).is_some()))
 }
 
-/// The yard prop's report in `check`'s shape (round P13x): `verdict`, `issues`, `warnings`. An
-/// invalid manifest blocks with its error; else LOD0's plan and height are its
-/// `bounding_size_m` and its footprint lies inside LOD0's plan, to the facts' rounding.
+/// The yard prop's, grave row's or log stack's report in `check`'s shape (round P13x, `PARCEL-98`):
+/// `verdict`, `issues`, `warnings`. An invalid manifest blocks with its error; else LOD0's plan and height are its
+/// `bounding_size_m` and its footprint lies inside LOD0's plan (a grave row: the model lies in its
+/// cell about its pivot), to the facts' rounding.
 pub(super) fn yard_report(dir: &Path) -> Result<Value, String> {
     let file = dir.join("asset.toml");
     let text = std::fs::read_to_string(&file).map_err(|e| format!("{}: {e}", file.display()))?;
@@ -47,8 +51,13 @@ pub(super) fn yard_report(dir: &Path) -> Result<Value, String> {
             return Ok(json!({"asset": name, "verdict": "blocked", "issues": [e.to_string()], "warnings": []}));
         }
     };
-    let (Some(prop), Some(yard)) = (manifest.prop.as_ref(), manifest.prop_yard()) else {
-        return Err("not a yard prop".into());
+    let (yard, row) = (manifest.prop_yard(), manifest.prop_grave_row());
+    let stack = manifest.prop_log_stack();
+    // the cell and the pivot of a model that fills a bed
+    let cell = (row.map(|row| (row.cell_m, row.pivot_m)))
+        .or(stack.map(|stack| (stack.cell_m, stack.pivot_m)));
+    let Some(prop) = manifest.prop.as_ref().filter(|_| yard.is_some() || cell.is_some()) else {
+        return Err("neither a yard prop, a grave row nor a log stack".into());
     };
     let mut issues: Vec<String> = Vec::new();
     match manifest.lods.first() {
@@ -65,10 +74,23 @@ pub(super) fn yard_report(dir: &Path) -> Result<Value, String> {
                     ));
                 }
                 let t = BOUNDS_TOLERANCE_M;
-                if (yard.footprint.iter()).any(|p| {
+                if let Some((cell_m, pivot_m)) = cell
+                    && [(0, 0), (1, 2)].iter().any(|&(i, axis)| {
+                        let half = cell_m[i] / 2.0 + t;
+                        pivot_m[i] + min[axis] < -half || pivot_m[i] + max[axis] > half
+                    })
+                {
+                    issues.push("the model reaches past its cell_m about its pivot_m".into());
+                }
+                if (yard.iter().flat_map(|yard| &yard.footprint)).any(|p| {
                     p[0] < min[0] - t || p[0] > max[0] + t || p[1] < min[2] - t || p[1] > max[2] + t
                 }) {
                     issues.push("the footprint reaches past the model's plan".into());
+                }
+                if (yard.iter().flat_map(|yard| &yard.lamp).flat_map(|lamp| lamp.heads()))
+                    .any(|head| (0..3).any(|i| head[i] < min[i] - t || head[i] > max[i] + t))
+                {
+                    issues.push("a lamp head stands outside the model's bounds".into());
                 }
             }
         },
@@ -79,7 +101,10 @@ pub(super) fn yard_report(dir: &Path) -> Result<Value, String> {
         "verdict": verdict,
         "issues": issues,
         "warnings": [],
-        "yard": {"front": yard.front, "variants": yard.variants, "cutout": yard.cutout.as_ref().map(|c| c.file.clone())},
+        "yard": yard.map(|yard| json!({"front": yard.front, "variants": yard.variants, "cutout": yard.cutout.as_ref().map(|c| c.file.clone()),
+            "lamp_heads": yard.lamp.map(|lamp| lamp.heads().collect::<Vec<_>>())})),
+        "grave_row": row.map(|row| json!({"graves": row.graves, "cell_m": row.cell_m, "pivot_m": row.pivot_m, "variants": row.variants})),
+        "log_stack": stack.map(|stack| json!({"fill": stack.fill, "cell_m": stack.cell_m, "pivot_m": stack.pivot_m, "variants": stack.variants})),
     }))
 }
 

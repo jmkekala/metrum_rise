@@ -3,6 +3,8 @@
 //! Demand tests.
 
 mod alternatives;
+mod better_homes;
+mod homes_needed;
 mod rolling_snapshot;
 
 use super::spawn_need::{
@@ -12,6 +14,7 @@ use super::spawn_need::{
 use super::types::DemandUse;
 use super::*;
 use crate::simulation::zoning::ZoningProfileRegistry;
+use crate::simulation::economy::definitions::fixture_economy_catalog as load_runtime_economy_catalog;
 use std::sync::Arc;
 use crate::assets::AssetManifest;
 use crate::assets::asset::{Anchor, AnchorType, BuildingData, MeshPart, PlacementMode, ZoneClass};
@@ -117,6 +120,11 @@ fn register_test_utility_asset(
                 field: None,
                 yard_hedge: None,
                 yard_planting: Vec::new(),
+                private_business: false,
+                yard_set: None,
+                grave_beds: Vec::new(),
+                pile_bed: None,
+            pull_over: None,
                 corner_side: None,
             }),
             prop: None,
@@ -180,6 +188,11 @@ fn register_explicit_profile_asset(
                 field: None,
                 yard_hedge: None,
                 yard_planting: Vec::new(),
+                private_business: false,
+                yard_set: None,
+                grave_beds: Vec::new(),
+                pile_bed: None,
+            pull_over: None,
                 corner_side: None,
             }),
             prop: None,
@@ -303,6 +316,11 @@ fn register_family_asset_with_economy_profile_and_flat_size(
             field: None,
             yard_hedge: None,
             yard_planting: Vec::new(),
+            private_business: false,
+            yard_set: None,
+            grave_beds: Vec::new(),
+            pile_bed: None,
+            pull_over: None,
             corner_side: None,
         }),
         prop: None,
@@ -353,6 +371,8 @@ fn building(
         cell_y: 0,
         occupancy,
         worker_count,
+        schooled_workers: [0; 2],
+        enrolled: 0,
         service_funding_override: -1.0,
         asset_id,
         level: 1,
@@ -407,6 +427,7 @@ fn housed_household(
         child_count: 0,
         adult_count: member_count,
         employed_adults: 0,
+        unemployed_schooled: [0; 2],
         gross_daily_wages: 0.0,
         shopping_has_car: false,
         elder_count: 0,
@@ -457,6 +478,7 @@ fn graph_with_connected_border() -> RegionGraph {
         deleted: false,
         no_building_spawn: false,
         no_street_lights: false,
+        gravel: false,
         vehicle_frontage_access: VehicleFrontageAccess::BothSides,
         median: None,
         pocket: None,
@@ -662,6 +684,7 @@ fn vacant_admission_snapshot() -> DailyDemandSnapshot {
         unhoused_workforce: Vec::new(),
         vacant_household_slots: 10,
         under_construction_household_slots: 0,
+        home_levels: Default::default(),
         constructing_by_use: [0; 3],
         queued_by_use: [0; 3],
         total_household_count: 4,
@@ -680,13 +703,16 @@ fn vacant_admission_snapshot() -> DailyDemandSnapshot {
         pension_daily_benefit_per_elder: 30.0,
         child_support_daily_benefit_per_child: 10.0,
         existing_unemployed_member_count: 0,
+        existing_unemployed_schooled: [0; 2],
         unfunded_shoppers: 0.0,
         existing_child_count: 0,
         existing_elder_count: 0,
         open_job_slots: 2,
+        open_jobs_schooled: [0; 2],
         move_in_job_slots: 2,
-        move_in_job_equivalent_slots: 2.0,
-        average_move_in_job_wage_per_day: 79.2,
+        move_in_jobs_schooled: [0; 2],
+        move_in_wages_per_day: [79.2, 0.0, 0.0],
+        arrivals: Default::default(),
         physical_worker_capacity: 0,
         funded_worker_capacity: 0,
         open_jobs_unfunded: 0,
@@ -697,7 +723,7 @@ fn vacant_admission_snapshot() -> DailyDemandSnapshot {
 #[test]
 fn customer_reservations_require_household_income() {
     // ECON-25: income is wages and the transfers the treasury pays, the unemployment benefit
-    // while it lasts; savings stay out.
+    // while it lasts. ECON-73: savings that pay the rest of the basket for a week count as well.
     let mut allocator = BuildingAllocator::new();
     let home = register_test_asset(&mut allocator, "consumer_home", ZoneType::Residential);
     allocator
@@ -706,7 +732,7 @@ fn customer_reservations_require_household_income() {
     let mut households = HouseholdSystem::new();
     households
         .households
-        .push(housed_household(0, 5, 1_000_000.0, 3.0));
+        .push(housed_household(0, 5, 0.0, 3.0));
     let graph = graph_with_connected_border();
     let config = load_builtin_demand_config().unwrap();
     let catalog = load_runtime_economy_catalog().unwrap();
@@ -724,11 +750,183 @@ fn customer_reservations_require_household_income() {
         "the benefit funds part: {benefit}"
     );
     households.households[0].unemployment_days_elapsed = u32::MAX;
-    assert_eq!(snapshot(&households), 0.0, "savings alone fund nothing");
+    assert_eq!(snapshot(&households), 0.0, "no income and no savings fund nothing");
+    households.households[0].budget = 1_000_000.0;
+    assert_eq!(snapshot(&households), 5.0, "savings for a week fund the whole basket");
     households.households[0].gross_daily_wages = 1_000.0;
     households.households[0].employed_adults = 5;
     households.households[0].budget = 0.0;
     assert_eq!(snapshot(&households), 5.0);
+}
+
+// The gas station is a third size of store for household supplies (`ECON-48`, `ECON-32`),
+// between the kiosk (25 kg a day) and the grocery (200 kg).
+#[test]
+fn a_gas_station_opens_between_the_kiosks_volume_and_a_grocerys() {
+    use crate::simulation::economy::definitions::EconomyProfileRuntimeKind;
+
+    let catalog = load_runtime_economy_catalog().unwrap();
+    let ids = ["grocery_kiosk", "fuel_station_small", "grocery_basic"];
+    let mut allocator = BuildingAllocator::new();
+    for id in ids {
+        register_family_asset_with_economy_profile(
+            &mut allocator,
+            id,
+            ZoneType::Commercial,
+            None,
+            1,
+            Some(id),
+        );
+    }
+    let assets = allocator.collect_spawn_asset_candidates_by_profile(&empty_zoning(), &catalog);
+    let sizes = BuildingAllocator::spawn_store_sizes(&assets, &catalog);
+    let [kiosk, station, grocery] = ids.map(|id| catalog.profile_for_id(id).unwrap());
+    assert_eq!(
+        [grocery, station, kiosk].map(|profile| sizes.rank(profile.runtime_id)),
+        [0, 1, 2]
+    );
+
+    // A resident's shopping is counted at the largest store of each good: the grocery's 15
+    // workers per 200 kg, though the station needs fewer per kg.
+    let mut labor = 0.0_f64;
+    for sink in catalog.all_profiles() {
+        if sink.kind != EconomyProfileRuntimeKind::DemandSink || sink.home_level_min > 1 {
+            continue;
+        }
+        for input in &sink.inputs {
+            let resource = input.resource_runtime_id;
+            let id = ["grocery_basic", "personal_service_small", "health_essentials_small"]
+                .into_iter()
+                .find(|id| catalog.profile_for_id(id).unwrap().output_port(resource).is_some())
+                .unwrap();
+            let store = catalog.profile_for_id(id).unwrap();
+            let output = store.net_output_units_per_day(store.output_port(resource).unwrap());
+            labor += f64::from(sink.consumption_rate_per_resident)
+                * (f64::from(store.worker_capacity) / f64::from(output));
+        }
+    }
+    let counted = super::workforce::resident_store_labor(&catalog);
+    assert_eq!(counted.to_bits(), labor.to_bits(), "{counted} {labor}");
+
+    let supplies = grocery.outputs[0].resource_runtime_id;
+    // `demand` kg a day against `placed` stores of each profile.
+    let station_defers = |demand: f32, placed: &[(&crate::simulation::economy::definitions::EconomyProfileRuntime, f32)]| {
+        let mut sizes = sizes.clone();
+        let mut capacity = 0.0;
+        for &(profile, stores) in placed {
+            sizes.commit(profile.runtime_id, stores);
+            capacity += stores * profile.outputs[0].units_per_day;
+        }
+        let market = OutputAbsorptionContext::from_resource_amounts(
+            catalog.resource_count(),
+            &[(supplies, capacity)],
+            &[(supplies, demand)],
+            1,
+            &[],
+        );
+        sizes.defers(station.runtime_id, &market)
+    };
+    assert!(station_defers(22.0, &[]));
+    assert!(!station_defers(22.5, &[]));
+    // Stores of its size or larger count against it, smaller ones do not.
+    assert!(station_defers(67.0, &[(station, 1.0)]));
+    assert!(!station_defers(67.5, &[(station, 1.0)]));
+    assert!(!station_defers(67.5, &[(station, 1.0), (kiosk, 2.0)]));
+    assert!(station_defers(222.0, &[(grocery, 1.0)]));
+    assert!(!station_defers(222.5, &[(grocery, 1.0)]));
+    // Never while a grocery would fill.
+    assert!(!station_defers(99.0, &[]));
+    assert!(station_defers(100.0, &[]));
+    assert!(station_defers(145.0, &[(station, 1.0)]));
+}
+
+// `ECON-75`: beside groceries that all sell out, with the whole crew hired and funded and less than
+// a day's sales on the shelf, the next one need not fill half its volume and opens in a town
+// without a free worker. One that is short of crew, has stock or is still to open keeps the bar,
+// and the next grocery waits for its crew.
+#[test]
+fn only_a_sold_out_good_opens_a_store_that_is_not_half_full() {
+    let catalog = load_runtime_economy_catalog().unwrap();
+    let tuning = load_runtime_economy_tuning().unwrap();
+    let [grocery, kiosk, pharmacy] = ["grocery_basic", "grocery_kiosk", "health_essentials_small"]
+        .map(|id| catalog.profile_for_id(id).unwrap());
+    // A store of `profile` with its whole crew and `days` of its sales on the shelf.
+    let store = |profile: &crate::simulation::economy::definitions::EconomyProfileRuntime, days: f32| {
+        let crew = profile.worker_capacity;
+        let mut store = building(ZoneType::Commercial, 0.0, 0, crew, profile.id.clone());
+        store.economy_profile_runtime_id = profile.runtime_id;
+        store.funded_job_capacity = crew;
+        let port = &profile.outputs[0];
+        store.set_inventory_units(port.resource_runtime_id, days * port.units_per_day);
+        store
+    };
+    // The share the next store of `next` must fill beside `stores` and the `queued` ones.
+    let share = |stores: Vec<Building>, queued: &[u16], next: &str| {
+        let next = catalog.profile_for_id(next).unwrap();
+        let mut market = OutputAbsorptionContext::from_resource_amounts(
+            catalog.resource_count(),
+            &[],
+            &[],
+            1,
+            &[],
+        );
+        let standing = stores.iter().filter(|store| !store.is_deserted);
+        let placed = standing.map(|store| store.economy_profile_runtime_id);
+        for id in placed.chain(queued.iter().copied()) {
+            market.reserve_candidate(catalog.profile_by_runtime_id(id).unwrap());
+        }
+        let mut allocator = BuildingAllocator::new();
+        allocator.buildings = stores;
+        let mut scan = super::workforce::WorkforceReservations::scan_free_places(
+            &allocator,
+            &catalog,
+            &tuning,
+            &vacant_admission_snapshot(),
+        );
+        let mut sizes = crate::simulation::economy::demand::StoreSizes::default();
+        sizes.add(grocery);
+        sizes.add_shelves(
+            scan.take_shelves(),
+            queued.iter().filter_map(|&id| catalog.profile_by_runtime_id(id)),
+        );
+        sizes.opening_fill_share(next, &market)
+    };
+    let bar = super::spawn_need::STORE_FILL_SHARE;
+    let sold_out = || store(grocery, 0.9);
+    assert_eq!(share(vec![], &[], "grocery_basic"), 0.0, "the first store has no bar");
+    assert_eq!(share(vec![sold_out(), sold_out()], &[], "grocery_basic"), 0.0);
+    // Selected and permitted, none refused for workers.
+    let opens = (1, true, 0);
+    assert_eq!(alternatives::grocery_without_workers(vec![sold_out(), sold_out()]), opens);
+    // One of the two still serves.
+    let mut short_of_crew = sold_out();
+    short_of_crew.worker_count -= 1;
+    let mut short_of_funds = sold_out();
+    short_of_funds.funded_job_capacity -= 1;
+    let mut constructing = sold_out();
+    constructing.set_construction_hours_left(3);
+    for (why, other) in [
+        ("short of crew", short_of_crew),
+        ("short of funded jobs", short_of_funds),
+        ("a day's sales on the shelf", store(grocery, 1.0)),
+        ("under construction", constructing),
+    ] {
+        let stores = vec![sold_out(), other];
+        assert_eq!(share(stores.clone(), &[], "grocery_basic"), bar, "{why}");
+        let (selected, permitted, refused) = alternatives::grocery_without_workers(stores);
+        assert_eq!((selected, permitted), (0, false), "{why}");
+        assert!(refused > 0, "{why}: refused for workers");
+    }
+    let queued = [grocery.runtime_id];
+    assert_eq!(share(vec![sold_out()], &queued, "grocery_basic"), bar, "queued");
+    // Smaller stores are not beside a grocery, larger ones are beside a kiosk.
+    assert_eq!(share(vec![sold_out(), store(kiosk, 4.0)], &[], "grocery_basic"), 0.0);
+    assert_eq!(share(vec![store(grocery, 3.0), store(kiosk, 0.0)], &[], "grocery_kiosk"), bar);
+    // A deserted store counts neither way; a service has no shelf and never sells out.
+    let mut deserted = store(grocery, 3.0);
+    deserted.is_deserted = true;
+    assert_eq!(share(vec![sold_out(), deserted], &[], "grocery_basic"), 0.0);
+    assert_eq!(share(vec![store(pharmacy, 0.0)], &[], "health_essentials_small"), bar);
 }
 
 #[test]
@@ -1030,12 +1228,12 @@ fn residential_need_counts_live_pull_and_committed_household_places() {
     let mut snapshot = vacant_admission_snapshot();
     snapshot.total_household_count = 8;
     snapshot.vacant_household_slots = 1;
-    assert_eq!(residential_missing_household_slots(&snapshot, 0), 0);
-    assert_eq!(residential_missing_household_slots(&snapshot, 2), 2);
+    assert_eq!(residential_missing_household_slots(&snapshot, 0, 0), 0);
+    assert_eq!(residential_missing_household_slots(&snapshot, 2, 0), 2);
     snapshot.vacant_household_slots = 0;
-    assert_eq!(residential_missing_household_slots(&snapshot, 2), 3);
+    assert_eq!(residential_missing_household_slots(&snapshot, 2, 0), 3);
     snapshot.under_construction_household_slots = 6;
-    assert_eq!(residential_missing_household_slots(&snapshot, 2), 0);
+    assert_eq!(residential_missing_household_slots(&snapshot, 2, 0), 0);
 }
 
 #[test]
@@ -1045,9 +1243,9 @@ fn residential_need_includes_displaced_households_before_spare_capacity() {
     snapshot.unhoused_household_count = 40;
     snapshot.vacant_household_slots = 10;
     snapshot.under_construction_household_slots = 20;
-    assert_eq!(residential_missing_household_slots(&snapshot, 5), 25);
+    assert_eq!(residential_missing_household_slots(&snapshot, 5, 0), 25);
     snapshot.under_construction_household_slots = 45;
-    assert_eq!(residential_missing_household_slots(&snapshot, 5), 0);
+    assert_eq!(residential_missing_household_slots(&snapshot, 5, 0), 0);
 }
 
 #[test]
@@ -1329,6 +1527,7 @@ fn max_demand_cheat_plans_commercial_spawn_without_consumer_need() {
 
 #[test]
 fn industrial_opening_requires_enough_homes_ready_by_completion() {
+    crate::simulation::economy::definitions::fixture_economy_catalog().unwrap();
     let mut allocator = BuildingAllocator::new();
     register_test_asset(&mut allocator, "industrial_labor", ZoneType::Industrial);
     let mut households = HouseholdSystem::new();
@@ -1345,21 +1544,31 @@ fn industrial_opening_requires_enough_homes_ready_by_completion() {
             > 0
     );
 
-    let home = register_test_asset(&mut allocator, "available_home", ZoneType::Residential);
-    allocator
-        .buildings
-        .push(building(ZoneType::Residential, 0.0, 0, 0, home.clone()));
+    // One free place of a standing home brings two workers at most; a shift of the factory needs
+    // four (`ECON-44`).
+    let asset = register_test_asset(&mut allocator, "available_home", ZoneType::Residential);
+    let mut full = building(ZoneType::Residential, 0.0, 0, 0, asset.clone());
+    full.occupancy = 5;
+    allocator.buildings.push(full);
     allocator.rebuild_zone_index();
     run_hourly_pass_on(&mut demand, &allocator, &mut households, (&graph, &profiles, &book), 100_000.0);
     assert!(
         demand.building_actions.industrial.spawns.is_empty(),
-        "six homes cannot supply ten workers"
+        "fewer workers than one shift open no factory"
+    );
+    assert!(
+        demand
+            .last_building_action_diagnostics
+            .industrial
+            .spawn_rejected_workforce
+            > 0
     );
 
-    let mut second_home = building(ZoneType::Residential, 0.0, 0, 0, home);
-    second_home.construction_total_hours = 18;
-    second_home.set_construction_hours_left(18);
-    allocator.buildings.push(second_home);
+    // A second home's six places staff the shift, once ready in time.
+    let mut home = building(ZoneType::Residential, 0.0, 0, 0, asset);
+    home.construction_total_hours = 18;
+    home.set_construction_hours_left(18);
+    allocator.buildings.push(home);
     allocator.rebuild_zone_index();
     run_hourly_pass_on(&mut demand, &allocator, &mut households, (&graph, &profiles, &book), 100_000.0);
     assert!(
@@ -1589,7 +1798,7 @@ fn queued_homes_obey_deadlines_and_are_claimed_only_once() {
         "queued_late_home",
         ZoneType::Residential,
         None,
-        3,
+        1,
     );
     let graph = graph_with_connected_border();
     let (_, book) = parcel_run(&graph, ZoneType::Residential);
@@ -1620,7 +1829,7 @@ fn queued_homes_obey_deadlines_and_are_claimed_only_once() {
     );
     workforce.reserve_existing();
     assert!(
-        !workforce.claim(12, 1),
+        !workforce.claim(1, [1, 0, 0]),
         "the queued home cannot complete by this factory deadline"
     );
     // Each place supplies its applicant's adults net of the store workers their shopping
@@ -1629,11 +1838,11 @@ fn queued_homes_obey_deadlines_and_are_claimed_only_once() {
     let store_workers = (f64::from(project.household_members)
         * super::workforce::resident_store_labor(&demand.runtime_catalog))
     .ceil() as u32;
-    let workers = project.household_workers - store_workers;
-    assert!(workers > 0);
+    let workers = [project.household_workers.iter().sum::<u32>() - store_workers, 0, 0];
+    assert!(workers[0] > 0);
     assert!(workforce.claim(24, workers));
     assert!(
-        !workforce.claim(24, 1),
+        !workforce.claim(24, [1, 0, 0]),
         "another project cannot reuse the claimed housing"
     );
 
@@ -1655,7 +1864,7 @@ fn queued_homes_obey_deadlines_and_are_claimed_only_once() {
         None,
         |_| true,
     );
-    assert!(!workforce.claim(12, 1));
+    assert!(!workforce.claim(1, [1, 0, 0]));
     assert!(workforce.claim(24, workers));
 }
 
@@ -1671,6 +1880,7 @@ fn admitted_families_store_labour_is_charged_until_a_census_funds_it() {
             adult_count: 2,
             child_count: 3,
             elder_count: 1,
+            ..Default::default()
         },
     );
     households.households.extend([
@@ -1706,7 +1916,8 @@ fn admitted_families_store_labour_is_charged_until_a_census_funds_it() {
             |_| true,
         );
         workforce.reserve_existing();
-        workforce.available(12)
+        let available = |workers| workforce.can_claim_ready([workers, 0, 0]);
+        (0..=100).rev().find(|&workers| available(workers)).unwrap()
     };
     assert_eq!(available(&snapshot), 20);
     snapshot.unfunded_shoppers = 18.0;
@@ -1751,7 +1962,7 @@ fn queued_shop_reserves_customers_but_never_admission_wages() {
         &[],
     );
     let live_jobs = snapshot.move_in_job_slots;
-    let live_wages = snapshot.average_move_in_job_wage_per_day;
+    let live_wages = snapshot.move_in_wages_per_day;
     snapshot.reserve_queued_construction(&demand.runtime_catalog, &demand.queued_construction);
     assert_eq!(
         snapshot
@@ -1764,7 +1975,7 @@ fn queued_shop_reserves_customers_but_never_admission_wages() {
         0.0
     );
     assert_eq!(snapshot.move_in_job_slots, live_jobs);
-    assert_eq!(snapshot.average_move_in_job_wage_per_day, live_wages);
+    assert_eq!(snapshot.move_in_wages_per_day, live_wages);
 }
 
 #[test]
@@ -1900,7 +2111,9 @@ fn rejected_applicant_does_not_block_later_affordable_households() {
     allocator.rebuild_entrance_cache(&graph, &network.lane_system);
     let profiles = empty_zoning();
     let mut demand = DemandSystem::new();
-    let policy = CityFiscalPolicy::from_runtime_tuning(demand.runtime_tuning());
+    // At the shipped support an average wage carries a parent of four; at this one it does not.
+    let mut policy = CityFiscalPolicy::from_runtime_tuning(demand.runtime_tuning());
+    policy.child_support_per_child_per_day = 20.0;
     publish_census(&mut allocator, &mut households, &graph, 100_000.0);
     demand.run_hourly_pass(&allocator, &mut households, &graph, WorldConfig::default().zone_cell_m, &profiles, 100_000.0);
     assert!(demand.households_to_admit_today > 0);
@@ -1908,7 +2121,8 @@ fn rejected_applicant_does_not_block_later_affordable_households() {
         HouseholdAgeComposition {
             adult_count: 1,
             child_count: 4,
-            elder_count: 0
+            elder_count: 0,
+            ..Default::default()
         },
         5,
         1,
@@ -1959,6 +2173,48 @@ fn job_funding_changes_do_not_release_employed_workers_to_new_projects() {
 }
 
 #[test]
+fn workers_held_over_funding_are_taken_off_the_open_jobs_of_other_stores() {
+    let mut allocator = BuildingAllocator::new();
+    let store = register_test_asset(&mut allocator, "netted_store", ZoneType::Commercial);
+    for _ in 0..2 {
+        allocator
+            .buildings
+            .push(building(ZoneType::Commercial, 0.0, 0, 0, store.clone()));
+    }
+    allocator.rebuild_zone_index();
+    let mut households = HouseholdSystem::new();
+    let graph = graph_with_connected_border();
+    let config = load_builtin_demand_config().unwrap();
+    let mut wages = Vec::new();
+    // The cut store releases its workers at its own daily wages; until then they hold a claim on
+    // the entrant's jobs (`ECON-44`).
+    for (funded, workers, open) in [
+        ([10, 12], [15, 0], 7),
+        ([10, 12], [10, 0], 12),
+        ([10, 12], [9, 0], 13),
+        ([1, 3], [15, 0], 0),
+        ([0, 12], [15, 0], 0),
+        ([0, 15], [12, 0], 3),
+    ] {
+        households.job_funding.capacities = funded.to_vec();
+        for index in 0..2 {
+            households.job_funding.set_activity(index, 1.0);
+            allocator.buildings[index].worker_count = workers[index];
+        }
+        let snapshot =
+            DailyDemandSnapshot::from_runtime(&allocator, &households, &graph, &config, 100_000.0);
+        assert_eq!(snapshot.funded_worker_capacity, funded.iter().sum::<u32>());
+        assert_eq!(snapshot.open_job_slots, open, "{funded:?} {workers:?}");
+        assert_eq!(snapshot.move_in_job_slots, open);
+        if open > 0 {
+            wages.push(snapshot.move_in_wages_per_day[0]);
+        }
+    }
+    // The net count scales the wage sum with the jobs, so the mean wage stays the store's.
+    assert!(wages[0] > 0.0 && wages.iter().all(|wage| (wage - wages[0]).abs() < 1.0e-3));
+}
+
+#[test]
 fn unhoused_employees_do_not_consume_housed_unemployed_workers() {
     let mut allocator = BuildingAllocator::new();
     let home = register_test_asset(&mut allocator, "unemployment_home", ZoneType::Residential);
@@ -1987,7 +2243,7 @@ fn unhoused_employees_do_not_consume_housed_unemployed_workers() {
     );
     assert_eq!(snapshot.existing_unemployed_member_count, 2);
     assert_eq!(snapshot.unhoused_workforce.len(), 1);
-    assert_eq!(snapshot.unhoused_workforce[0].workers, 1);
+    assert_eq!(snapshot.unhoused_workforce[0].workers, [1, 0, 0]);
 }
 
 #[test]
@@ -2016,7 +2272,7 @@ fn runtime_snapshot_uses_existing_unemployed_before_new_household_job_pull() {
     let config = load_builtin_demand_config().expect("built-in demand config must load");
     let before =
         DailyDemandSnapshot::from_runtime(&allocator, &households, &graph, &config, 100_000.0);
-    assert!(before.move_in_job_equivalent_slots > 0.0);
+    assert!(before.move_in_job_slots > 0);
     households.pending_arrivals.households = 5;
     households.pending_arrivals.adults = before.open_job_slots;
     households.pending_arrivals.elders = 2;
@@ -2036,10 +2292,8 @@ fn runtime_snapshot_uses_existing_unemployed_before_new_household_job_pull() {
 
     assert!(snapshot.open_job_slots > 0);
     assert!(snapshot.existing_unemployed_member_count >= snapshot.open_job_slots);
-    assert_eq!(snapshot.move_in_job_slots, 0);
-    assert_eq!(snapshot.move_in_job_slots, 0);
-    assert!(
-        snapshot.move_in_job_equivalent_slots <= 0.001,
+    assert_eq!(
+        snapshot.move_in_job_slots, 0,
         "raw open jobs should not pull immigrants while existing unemployed adults can fill them"
     );
 }
@@ -2615,7 +2869,7 @@ fn household_failures_and_city_size_do_not_veto_affordable_admission() {
 fn actual_admission_accounts_for_transfer_treasury_coverage() {
     let mut snapshot = vacant_admission_snapshot();
     snapshot.existing_unemployed_member_count = 100;
-    snapshot.move_in_job_equivalent_slots = 0.0;
+    snapshot.move_in_job_slots = 0;
     snapshot.daily_essential_cost_per_resident = 20.0;
     let config = load_builtin_demand_config().unwrap();
     let mut policy = CityFiscalPolicy::from_runtime_tuning(&load_runtime_economy_tuning().unwrap());
@@ -3197,7 +3451,6 @@ fn service_opening_requires_first_worker_and_overhead_from_unreserved_market() {
         ),
         imports: tuning.owa_import_price_multiplier,
         carrier_quote: tuning.logistics.dispatch_fee_currency,
-        truck_payload: tuning.logistics.truck_payload_kg,
     };
     for (id, demand_id) in [
         ("personal_service_small", "personal_service_demand"),
@@ -3282,7 +3535,6 @@ fn industrial_openings_require_profitable_unreserved_customers() {
         ),
         imports: tuning.owa_import_price_multiplier,
         carrier_quote: tuning.logistics.dispatch_fee_currency,
-        truck_payload: tuning.logistics.truck_payload_kg,
     };
     for id in ["food_processor_basic", "machinery_factory_basic"] {
         let profile = catalog.profile_for_id(id).unwrap();
@@ -3846,8 +4098,8 @@ fn demand_snapshot_is_bitwise_identical_across_worker_counts() {
                         100_000.0,
                     );
                     let scalar_bits = [
-                        snapshot.move_in_job_equivalent_slots,
-                        snapshot.average_move_in_job_wage_per_day,
+                        snapshot.move_in_job_slots as f32,
+                        snapshot.move_in_wages_per_day[0],
                     ]
                     .map(f32::to_bits);
                     let resource_bits: Vec<_> = snapshot

@@ -2,8 +2,17 @@
 
 //! World editor and save/load Godot API methods.
 
+use crate::simulation::agriculture::felling::ground::FelledGround;
 use super::*;
 use crate::nodes::camera_node::CameraNode;
+use crate::simulation::resources::DepositKind;
+
+impl SimulationNode {
+    // The bare compartments' ground of the latest published snapshot.
+    fn felled_ground(&self) -> std::sync::Arc<FelledGround> {
+        std::sync::Arc::clone(&self.snapshot.read().unwrap().felled_ground)
+    }
+}
 
 // What the player reads when a save held plants the game no longer has.
 fn retired_plants_notice(count: usize) -> String {
@@ -369,30 +378,45 @@ impl SimulationNode {
         markers
     }
 
-    /// Paints authored coal richness in a circular world-editor brush footprint.
+    /// Paints authored richness of the deposit kind `resource_id` (`coal`, `peat`) in a circular
+    /// world-editor brush footprint. Returns whether a cell changed; an id no deposit has
+    /// changes nothing.
     #[func]
-    pub fn paint_world_coal_deposit(
+    pub fn paint_world_deposit(
         &mut self,
+        resource_id: GString,
         pos: Vector2,
         radius_m: f32,
         richness_percent: f32,
     ) -> bool {
+        let Some(kind) = DepositKind::from_resource_id(&resource_id.to_string()) else {
+            return false;
+        };
         let mut core = self.lock_core();
-        core.paint_world_coal_deposit_internal(pos, radius_m, richness_percent)
+        core.paint_world_deposit_internal(kind, pos, radius_m, richness_percent)
     }
 
-    /// Erases authored coal richness in a circular world-editor brush footprint.
+    /// Erases authored richness of the deposit kind `resource_id` in a circular world-editor
+    /// brush footprint; other kinds stay. Returns whether a cell changed.
     #[func]
-    pub fn erase_world_coal_deposit(&mut self, pos: Vector2, radius_m: f32) -> bool {
+    pub fn erase_world_deposit(
+        &mut self,
+        resource_id: GString,
+        pos: Vector2,
+        radius_m: f32,
+    ) -> bool {
+        let Some(kind) = DepositKind::from_resource_id(&resource_id.to_string()) else {
+            return false;
+        };
         let mut core = self.lock_core();
-        core.erase_world_coal_deposit_internal(pos, radius_m)
+        core.erase_world_deposit_internal(kind, pos, radius_m)
     }
 
-    /// Returns authored coal richness as a terrain-sized RGBA8 overlay texture payload.
+    /// Returns the authored richness of every deposit kind as one terrain-sized RGBA8 overlay
+    /// texture payload.
     #[func]
-    pub fn get_world_coal_deposit_overlay_data(&self) -> PackedByteArray {
-        self.lock_core()
-            .get_world_coal_deposit_overlay_data_internal()
+    pub fn get_world_deposit_overlay_data(&self) -> PackedByteArray {
+        self.lock_core().get_world_deposit_overlay_data_internal()
     }
 
     /// Returns committed coal extraction polygons as a high-resolution L8 mask.
@@ -408,6 +432,24 @@ impl SimulationNode {
             .get_agriculture_field_overlay_data_internal()
     }
 
+    /// Returns committed peat fields as a high-resolution RG8 mask, two bytes a texel: red is the
+    /// coverage (read it filtered), green the field's slot, 1 to 255 and 0 for no field (read it
+    /// unfiltered). It changes with [`Self::get_coal_pit_overlay_revision`].
+    #[func]
+    pub fn get_peat_field_overlay_data(&self) -> PackedByteArray {
+        self.lock_core().get_peat_field_overlay_data_internal()
+    }
+
+    /// Returns the strips of the committed peat fields, 256 rows of four floats, one row a slot
+    /// of the mask (row 0 and unused rows zeros): normal x, normal z, offset, and the length of
+    /// the field's longest side in metres. `dot(xz, normal) - offset` is the distance from that
+    /// side into the field. Fields after the 255th share slot 255 and its row.
+    #[func]
+    pub fn get_peat_field_overlay_strip_table(&self) -> PackedFloat32Array {
+        self.lock_core()
+            .get_peat_field_overlay_strip_table_internal()
+    }
+
     /// Returns the pixel dimensions of the committed coal extraction mask.
     #[func]
     pub fn get_coal_pit_overlay_size(&self) -> Vector2 {
@@ -419,6 +461,12 @@ impl SimulationNode {
     pub fn get_agriculture_field_overlay_size(&self) -> Vector2 {
         self.lock_core()
             .get_agriculture_field_overlay_size_internal()
+    }
+
+    /// Returns the pixel dimensions of the committed peat field mask.
+    #[func]
+    pub fn get_peat_field_overlay_size(&self) -> Vector2 {
+        self.lock_core().get_peat_field_overlay_size_internal()
     }
 
     /// Returns `(min_x, min_z, width, height)` for the committed coal extraction mask.
@@ -435,7 +483,14 @@ impl SimulationNode {
             .get_agriculture_field_overlay_world_bounds_internal()
     }
 
-    /// Returns a monotonic revision for committed coal extraction polygon visuals, from the
+    /// Returns `(min_x, min_z, width, height)` for the committed peat field mask.
+    #[func]
+    pub fn get_peat_field_overlay_world_bounds(&self) -> Vector4 {
+        self.lock_core()
+            .get_peat_field_overlay_world_bounds_internal()
+    }
+
+    /// Returns a monotonic revision for committed coal and peat extraction visuals, from the
     /// published per-frame values (`CODE-26`): never the core lock.
     #[func]
     pub fn get_coal_pit_overlay_revision(&self) -> i64 {
@@ -448,6 +503,36 @@ impl SimulationNode {
     pub fn get_agriculture_field_overlay_revision(&self) -> i64 {
         let revision = self.snapshot.read().unwrap().agriculture_field_revision;
         i64::try_from(revision).unwrap_or(i64::MAX)
+    }
+
+    /// Returns the ground of the forest areas' bare compartments as an RG8 mask in 16 m texels,
+    /// empty without a forest area: red is 255 where the forest stood and is cut (read it
+    /// filtered), green the day of the cut modulo 128, plus 128 where the area's strip roads run
+    /// along world z (read it unfiltered). It changes with [`Self::get_felled_ground_revision`];
+    /// this and the three below read the published snapshot and never the core.
+    #[func]
+    pub fn get_felled_ground_data(&self) -> PackedByteArray {
+        PackedByteArray::from(self.felled_ground().bytes())
+    }
+
+    /// Returns the pixel dimensions of the bare compartments' mask.
+    #[func]
+    pub fn get_felled_ground_size(&self) -> Vector2 {
+        let [columns, rows] = self.felled_ground().size();
+        Vector2::new(columns as f32, rows as f32)
+    }
+
+    /// Returns `(min_x, min_z, width, height)` of the bare compartments' mask in world metres.
+    #[func]
+    pub fn get_felled_ground_world_bounds(&self) -> Vector4 {
+        self.felled_ground().world_bounds()
+    }
+
+    /// Returns the revision of the bare compartments' mask: it moves only when a compartment is
+    /// cut or grows back, or a forest area changes.
+    #[func]
+    pub fn get_felled_ground_revision(&self) -> i64 {
+        self.felled_ground().revision() as i64
     }
 
     /// Commits the active transient lake-fill preview into authored world state.

@@ -62,6 +62,11 @@ pub struct MeshPart {
     /// author adds (pillars, a bin). Empty: the part's plan box is its wall.
     #[serde(default)]
     pub footprint: Vec<Vec<[f32; 2]>>,
+    /// A yard prop standing on an authored lot (`PARCEL-92`: a waste shelter, a lamp): the part
+    /// is left out of the building's level pad and of its recipe's building box, and stands
+    /// upright on the ground under its pivot. Its walls, box and hedge clearance stay the lot's.
+    #[serde(default)]
+    pub yard: bool,
 }
 
 /// One opening in a mesh part that a vehicle drives into, or through when `through`.
@@ -143,6 +148,7 @@ impl MeshPart {
             }],
             passages: Vec::new(),
             footprint: Vec::new(),
+            yard: false,
         }
     }
 }
@@ -426,6 +432,14 @@ pub struct PropData {
     /// shelter, a playhouse, a swing, a trampoline. Absent for every other prop.
     #[serde(default)]
     pub yard: Option<super::yard_prop::PropYard>,
+    /// A row of graves (`[prop.grave_row]`, `PARCEL-98`) that fills a cemetery's beds
+    /// ([`super::GraveBed`]). Absent for every other prop.
+    #[serde(default)]
+    pub grave_row: Option<super::grave_row::PropGraveRow>,
+    /// A stack of logs (`[prop.log_stack]`, `ECON-82`) that fills a log landing's pile bed
+    /// ([`super::PileBed`]). Absent for every other prop.
+    #[serde(default)]
+    pub log_stack: Option<super::pile_bed::PropLogStack>,
 }
 
 // ── Top-level AssetManifest ───────────────────────────────────────────────────

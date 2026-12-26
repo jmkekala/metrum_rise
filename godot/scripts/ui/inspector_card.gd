@@ -19,12 +19,17 @@ const BAD := Color(0.96, 0.42, 0.42)
 ## Transparent margin around the card the shadow draws into, in base pixels.
 const SHADOW_PAD := 10
 const PAD := 14
+## Schooling by tier, as Rust numbers it: none, secondary, higher (`ECON-35`).
+const SCHOOLING := ["No schooling", "Secondary", "University"]
+## Residents' age bands, children, adults and elders, in a home's KPI meter and the city's bars.
+const AGE_COLORS := [Color(0.98, 0.80, 0.36), Color(0.42, 0.80, 0.95), Color(0.78, 0.62, 0.95)]
 
 ## Zone accents, brighter than the zoning overlay's fills so they read on the dark card.
 const ACCENTS := {
 	"residential": Color(0.40, 0.80, 0.48),
 	"commercial": Color(0.42, 0.64, 0.98),
 	"industrial": Color(0.95, 0.74, 0.28),
+	"industry": Color(0.95, 0.74, 0.28),
 	"utility": UIStyle.HUD_ACCENT,
 }
 

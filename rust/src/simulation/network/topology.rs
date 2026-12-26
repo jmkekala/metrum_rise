@@ -334,6 +334,7 @@ impl RegionGraph {
             lane_connections: std::collections::HashMap::new(),
             crosswalk_overrides: std::collections::HashMap::new(),
             retired: false,
+            turning_circle: None,
         });
         self.adjacency.push(Vec::new());
         self.add_node_to_spatial_index(id);
@@ -1689,6 +1690,7 @@ pub(crate) fn split_edge_graph(
     let class = old_edge.class;
     let no_building_spawn = old_edge.no_building_spawn;
     let no_street_lights = old_edge.no_street_lights;
+    let gravel = old_edge.gravel;
     let sidewalks = old_edge.sidewalks;
     let sidewalk_widths = old_edge.sidewalk_widths;
     let roundabout = old_edge.roundabout;
@@ -1750,6 +1752,7 @@ pub(crate) fn split_edge_graph(
         deleted: false,
         no_building_spawn,
         no_street_lights,
+        gravel,
         vehicle_frontage_access,
         median,
         parking,
@@ -2102,6 +2105,11 @@ mod tests {
                     field: None,
                     yard_hedge: None,
                     yard_planting: Vec::new(),
+                    private_business: false,
+                    yard_set: None,
+                    grave_beds: Vec::new(),
+                    pile_bed: None,
+                    pull_over: None,
                     corner_side: None,
                 }),
                 prop: None,
@@ -2538,6 +2546,8 @@ mod tests {
                 cell_y: 0,
                 occupancy: 0,
                 worker_count: 0,
+                schooled_workers: [0; 2],
+                enrolled: 0,
                 service_funding_override: -1.0,
                 asset_id: residential_asset,
                 level: 1,

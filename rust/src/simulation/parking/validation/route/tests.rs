@@ -34,6 +34,7 @@ fn prove(way: &DockWayInput, wall: [Vector2; 4]) -> Result<ProvenDock, Rejection
         &[yard],
         true,
         &[gate(0.0), gate(14.0)],
+        &[4.5; 2],
         None,
         way,
         |foot| overlaps(foot, &wall),

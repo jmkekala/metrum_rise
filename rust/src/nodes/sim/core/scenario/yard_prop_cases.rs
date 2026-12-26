@@ -498,10 +498,13 @@ fn the_towns_props_are_those_of_the_branch_point() {
 // `0x1cf3_1e50_4a12_a533` and `0x1c7a_f942_e0fe_f1b9`); the hillside's does not move. Round
 // p12-F1 (`PARCEL-12`) recorded the painted town's again: the starter town on parcels has cross
 // streets of 400 m half length, so it grows otherwise (they were `0x973b_e501_506d_822a` and
-// `0x8919_1aa7_2e0b_91b6`); the hillside's does not move.
+// `0x8919_1aa7_2e0b_91b6`); the hillside's does not move. `ECON-44`'s larger factory crews moved
+// the painted town's again: it houses more workers, 22 row houses instead of 3 after the day; with the old
+// crews and recipes the old values return (they were `0x39de_9ebb_8c95_1506` and
+// `0x8650_77d2_5ea0_fb0f`); the hillside's does not move.
 const TOWN_PROPS_AT_BRANCH_POINT: [u64; 3] = [
-    0x39de_9ebb_8c95_1506,
-    0x8650_77d2_5ea0_fb0f,
+    0x608c_44f3_ecf7_56da,
+    0x9a7e_0e9d_3a30_feb1,
     0xe072_8a15_349c_86d0,
 ];
 

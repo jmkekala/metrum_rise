@@ -1,0 +1,12 @@
+{
+  "pack_id": "vehicles",
+  "asset_id": "vehicle.utility.timber_truck",
+  "display_name": "Timber Truck",
+  "vehicle_class": "utility",
+  "vehicle_family": "truck",
+  "seats": 2,
+  "towed": [
+    "vehicle.utility.timber_dolly",
+    "vehicle.utility.timber_trailer"
+  ]
+}

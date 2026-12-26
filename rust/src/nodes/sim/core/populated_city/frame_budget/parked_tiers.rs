@@ -94,8 +94,11 @@ fn parked_tier_batches_on_a_prepared_city() {
     // A car's bounds: the bundled models' boxes, close enough for the ranges' centres.
     let bounds = Aabb::new([-1.0, 0.0, -2.5], [2.0, 1.6, 5.0]);
     let mut report = serde_json::Map::new();
-    for cells in [[1u16, 1, 1], [4, 4, 1], [8, 8, 1], [16, 16, 1], [8, 4, 1], [16, 8, 1], [8, 8, 4], [8, 8, 8]] {
-        let mut layer = ParkedLayer::new(1 << 20, 16, CAR_DRAW_DISTANCE_M);
+    let every = [[1u16, 1, 1], [4, 4, 1], [8, 8, 1], [16, 16, 1], [8, 4, 1], [16, 8, 1], [8, 8, 4], [8, 8, 8]];
+    // The built cells with a look's few cars of a chunk kept together (`RENDER-99`).
+    let kept = [4u32, 8, 16, 32, 64].map(|above| ([4u16, 4, 1], above));
+    for (cells, above) in every.map(|cells| (cells, 0)).into_iter().chain(kept) {
+        let mut layer = ParkedLayer::new(1 << 20, 16, CAR_DRAW_DISTANCE_M).splitting_above(above);
         let mut backend = Recorder::new();
         for look in 0..looks.len() as u32 {
             for tier in 0..TIERS as u32 {
@@ -175,7 +178,7 @@ fn parked_tier_batches_on_a_prepared_city() {
             }
             entry["old_rule_triangles_mean"] = (old / n).into();
         }
-        report.insert(format!("{}/{}/{}", cells[0], cells[1], cells[2]), entry);
+        report.insert(format!("{}/{}/{} above {above}", cells[0], cells[1], cells[2]), entry);
     }
     eprintln!(
         "PARKED_TIERS {}",

@@ -12,7 +12,7 @@ test executables need; stills and the real asset editor through Godot live in
     tools/game.py help COMMAND              one command, with an example
 
 Locks (`TOOLS-29`): `.gate.lock` or `.run.lock` before `.timing.lock`, never the other way.
-Builds and untimed work hold `.timing.lock` shared, the gate holds it exclusive, a timing
+Builds (once they have their slot) and untimed work hold `.timing.lock` shared, the gate holds it exclusive, a timing
 session takes its own. Every Godot step stats the player's editor settings and app_userdata
 before and after; a change is exit status 4 and a loud line.
 
@@ -89,7 +89,7 @@ class Machine:
 
 
 # The machine-wide lock files `locks` reports.
-LOCK_FILES = (".gate.lock", ".run.lock", ".timing.lock", ".build.lock", ".build.lock.2")
+LOCK_FILES = (".gate.lock", ".run.lock", ".timing.lock", ".build.lock", ".build.lock.2", ".suite.lock")
 
 
 def lock_table(machine, proc_locks="/proc/locks"):
@@ -97,8 +97,8 @@ def lock_table(machine, proc_locks="/proc/locks"):
     shared|exclusive, pid), from the kernel's flock table."""
     files = {}
     for name in LOCK_FILES:
-        path = machine.target / name
-        if path.exists():
+        # The build slot keeps its own lock files in a folder of the target directory.
+        for path in filter(Path.exists, (machine.target / name, machine.target / "parcels" / name)):
             st = path.stat()
             files[(f"{os.major(st.st_dev):02x}:{os.minor(st.st_dev):02x}", st.st_ino)] = name
     rows = []
@@ -168,8 +168,10 @@ class Held:
 
 
 def slot(machine, cargo_args):
-    """A cargo command through the build slot under the shared timing lock."""
-    return locked(machine, ["timing-shared"], [machine.build_slot, "cargo", *cargo_args])
+    """A cargo command through the build slot, which takes the shared timing lock itself once it has
+    a slot. Never under that lock from here: a build waiting for a slot would hold it against the
+    quiet window that holds the slots (a deadlock, 2026-12-24)."""
+    return [str(part) for part in (machine.build_slot, "cargo", *cargo_args)]
 
 
 def guard_paths(home=None):
@@ -353,6 +355,9 @@ def short(value, width=60):
 
 BUILD_KINDS = ("bins", "so", "test")
 
+# Each build profile's cargo arguments; its files land in rust/target/<profile>.
+BUILD_PROFILES = {"release": ["--release"], "quick": ["--profile", "quick"], "debug": []}
+
 
 def bin_names(wt):
     """The crate's `[[bin]]` names in `wt`'s Cargo.toml."""
@@ -393,11 +398,24 @@ def command_build(args, machine):
         raise Failure(f"--what {','.join(unknown)}: choose from {','.join(BUILD_KINDS)}")
     out = rnd / "bin" / args.tag
     log = rnd / "logs" / f"build-{args.tag}.log"
-    release = wt / "rust/target/release"
+    log.parent.mkdir(parents=True, exist_ok=True)  # a round's first build may be of the tests alone
+    # `quick`: release code in 16 codegen units, for city runs, scenes, stills and editor jobs; the
+    # timing runner and the benchmarks refuse it (`TOOLS-75`). `debug`: the worktree's warm debug
+    # profile, for a round that shoots stills of its own tree (slower to run).
+    profile = args.profile
+    if args.debug:
+        if profile not in (None, "debug"):
+            raise Failure(f"--debug with --profile {profile}: choose one")
+        profile = "debug"
+    profile = profile or "release"
+    if profile not in BUILD_PROFILES:
+        raise Failure(f"--profile {profile}: choose from {', '.join(BUILD_PROFILES)}")
+    flags = BUILD_PROFILES[profile]
+    release = wt / "rust/target" / profile
     files = {}
     started = time.monotonic()
     if "bins" in what or "so" in what:
-        cargo = ["build", "--release"] + (["--bins"] if "bins" in what else []) + (["--lib"] if "so" in what else [])
+        cargo = ["build"] + flags + (["--bins"] if "bins" in what else []) + (["--lib"] if "so" in what else [])
         if run_logged(slot(machine, cargo), log, cwd=wt / "rust"):
             raise Failure(f"build failed; see {log}")
         if "bins" in what:
@@ -406,7 +424,7 @@ def command_build(args, machine):
             files["libmetrum_rise.so"] = release / "libmetrum_rise.so"
     if "test" in what:
         messages = rnd / "logs" / f"build-{args.tag}-test.jsonl"
-        command = slot(machine, ["test", "--release", "--lib", "--no-run", "--message-format=json"])
+        command = slot(machine, ["test"] + flags + ["--lib", "--no-run", "--message-format=json"])
         with messages.open("w") as stdout, log.open("a") as stderr:
             if subprocess.run(command, cwd=wt / "rust", stdout=stdout, stderr=stderr).returncode:
                 raise Failure(f"test build failed; see {log}")
@@ -428,15 +446,16 @@ def command_build(args, machine):
         record["files"][name] = {"sha256": sha256(out / name), "size": (out / name).stat().st_size}
     previous = out / "build.json"
     if previous.is_file():
-        # Earlier kinds of the same tag stay listed (a tag built in two calls).
+        # Earlier kinds of the same tag stay listed (a tag built in two calls), of this profile only:
+        # the record states one profile for all its files.
         old = json.loads(previous.read_text())
-        if old.get("commit") == record["commit"]:
+        if old.get("commit") == record["commit"] and old.get("profile", "release") == profile:
             for name, entry in old.get("files", {}).items():
                 if name not in record["files"] and (out / name).is_file():
                     record["files"][name] = entry
             record["needs_worktree"] = record["needs_worktree"] or old.get("needs_worktree")
     write_json(out / "build.json", record)
-    text = [f"built {args.tag}: {record['commit'][:10]}{' dirty' if record['dirty'] else ''}, "
+    text = [f"built {args.tag}: {record['commit'][:10]}{' dirty' if record['dirty'] else ''}, {profile}, "
             f"{', '.join(sorted(record['files']))} in {duration(record['seconds'])} -> {out}"]
     if record["needs_worktree"]:
         text.append(f"lib-test needs {wt}: `clean` keeps it while {out}/lib-test is kept")
@@ -603,7 +622,12 @@ FROZEN_ASSETS = (
     "building.residential.rowhouse_1", "building.commercial.kiosk_1", "building.commercial.barber_1",
     "building.commercial.pharmacy_1", "building.commercial.grocery_store_1",
     "building.industrial.food_processing_factory_1", "building.industrial.machinery_factory_1",
-    "building.agricultural.grain_farm_1", "building.industrial.coal_mine_1", "building.power.power_plant_1")
+    "building.agricultural.grain_farm_1", "building.industrial.coal_mine_1", "building.power.power_plant_1",
+    "building.industrial.steel_mill_1", "building.industrial.electronics_plant_1",
+    "building.industrial.components_factory_1", "building.industrial.furniture_factory_1",
+    "building.industrial.paper_mill_1", "building.commercial.office_1", "building.commercial.fuel_station_small_1",
+    "building.commercial.restaurant_1", "building.commercial.clinic_1", "building.commercial.service_station_1",
+    "building.commercial.home_goods_store_1")
 # The bounds file holds every part's LOD0 bounds of the frozen pack and of the bundled parking
 # pack, whose small lot the hillside fixture places beside it (folders under godot/).
 BOUNDS_FILE = "tests/lod0_bounds.txt"
@@ -712,34 +736,12 @@ def bounds_lines(binary, folders):
     return sorted(lines)
 
 
-def command_freeze(args, machine):
-    """`packs freeze --from COPY --tag T`: the frozen test pack written from a copy of the live
-    pack (`packs copy`, never the live folder): the `FROZEN_ASSETS` folders with their models
-    and ledgers, no thumbnails, each imported file with a `keep` sidecar; `pack.toml` with the
-    pack's own id and a raised version; the freeze record; the bounds file (build T's
-    `metrum-game bounds`); the digest file. The folder is replaced whole."""
-    if not (args.source and args.tag) or args.names:
-        raise Failure("packs freeze --from PACK_COPY --tag T [--to GODOT_DIR]")
-    copy = Path(args.source).resolve()
-    refuse_player_path(copy)
-    godot = Path(args.to).resolve() if args.to else ROOT / "godot"
-    record_file = copy.parent / f"{copy.name}.source.json"
-    if not record_file.is_file():
-        raise Failure(f"no {record_file.name} beside {copy}: take the copy with `tools/game.py packs copy {copy.name}`, "
-                      "which records the commit it came from")
-    missing = [asset for asset in FROZEN_ASSETS if not (copy / "assets" / asset / "asset.toml").is_file()]
-    if missing:
-        raise Failure(f"{copy} lacks {', '.join(missing)}")
-    binary, _ = build_file(round_dir(args.round), args.tag, "metrum-game")
-    source_toml = (copy / "pack.toml").read_text()
-    source = dict(json.loads(record_file.read_text()), version=tomllib.loads(source_toml)["version"])
-    target = godot / FROZEN_FOLDER
-    version = raised_version(tomllib.loads((target / "pack.toml").read_text())["version"]) \
-        if (target / "pack.toml").is_file() else "1.0.0"
-    stage = target.with_name(f".{FROZEN_PACK}.staging")
+def stage_frozen(copy, stage, assets):
+    """The pack copy's `assets` and their ledgers under the staging folder `stage`: no thumbnail,
+    a `keep` sidecar beside each file Godot imports."""
     shutil.rmtree(stage, ignore_errors=True)
     skip = lambda folder, names: {n for n in names if n == "thumbnail.webp" or not seeded(n)}
-    for asset in FROZEN_ASSETS:
+    for asset in assets:
         shutil.copytree(copy / "assets" / asset, stage / "assets" / asset, ignore=skip)
         ledger = copy / "model_sources" / f"{asset}.json"
         if ledger.is_file():
@@ -748,6 +750,96 @@ def command_freeze(args, machine):
     for path in sorted(stage.rglob("*")):
         if path.is_file() and path.suffix.lower() in IMPORTED_SUFFIXES:
             path.with_name(path.name + ".import").write_text(KEEP_IMPORT)
+
+
+def added_record(text, source, version, assets):
+    """The freeze record `text` with `assets` appended to its list and one `[[added]]` table; the
+    whole freeze's own fields stay."""
+    head, end, tail = text.partition("\n]\n")
+    commit = source.get("commit")
+    lines = ["[[added]]", f"assets = {json.dumps(assets)}", f"source_version = {json.dumps(source['version'])}",
+             f"source_commit = {json.dumps(commit or 'none (not a Git folder)')}"]
+    if commit:
+        lines.append(f"source_commit_date = {json.dumps(source.get('commit_date', ''))}")
+    lines += [f"copied = {json.dumps(source.get('copied', ''))}",
+              f"frozen = {json.dumps(datetime.date.today().isoformat())}",
+              f"version = {json.dumps(version)}"]
+    return head + "".join(f"\n    {json.dumps(asset)}," for asset in assets) + end + tail + "\n" + "\n".join(lines) + "\n"
+
+
+def freeze_add(copy, source, godot, binary, assets):
+    """`packs freeze --add`: the copy's `assets` put into the frozen pack that stands. No file of
+    an asset frozen before and no line of the bounds file changes: the new assets are staged
+    alone, their parts' bounds read there and merged into the file."""
+    target = godot / FROZEN_FOLDER
+    if not (target / FREEZE_RECORD).is_file():
+        raise Failure(f"no frozen pack in {target}: --add puts assets into one (freeze it whole first)")
+    record = (target / FREEZE_RECORD).read_text()
+    held = set(tomllib.loads(record)["assets"])
+    held.update(path.name for path in (target / "assets").iterdir())
+    again = [asset for asset in assets if asset in held]
+    if again:
+        raise Failure(f"already frozen: {', '.join(again)} (--add never freezes an asset again)")
+    pack_toml = (target / "pack.toml").read_text()
+    version = raised_version(tomllib.loads(pack_toml)["version"])
+    stage = target.with_name(f".{FROZEN_PACK}.staging")
+    stage_frozen(copy, stage, assets)
+    pack_toml = re.sub(r"^version = .*$", f'version = "{version}"', pack_toml, count=1, flags=re.M)
+    (stage / "pack.toml").write_text(pack_toml)
+    bounds = bounds_lines(binary, [stage])
+    foreign = [line for line in bounds if line.split("\t")[0].partition(":")[2] not in assets]
+    if foreign:
+        raise Failure(f"metrum-game bounds named a part of no added asset: {foreign[0]}")
+    for part in ("assets", "model_sources"):
+        for path in sorted((stage / part).iterdir()) if (stage / part).is_dir() else ():
+            (target / part).mkdir(exist_ok=True)
+            path.rename(target / part / path.name)
+    shutil.rmtree(stage)
+    (target / "pack.toml").write_text(pack_toml)
+    (target / FREEZE_RECORD).write_text(added_record(record, source, version, assets))
+    lines = (godot / BOUNDS_FILE).read_text().splitlines()
+    header = [line for line in lines if line.startswith("#")]
+    rows = sorted([line for line in lines if not line.startswith("#")] + bounds)
+    (godot / BOUNDS_FILE).write_text("".join(f"{line}\n" for line in header + rows))
+    (godot / DIGEST_FILE).write_text(frozen_pack_digests(godot))
+    return OK, {"pack": FROZEN_PACK, "folder": str(target), "version": version, "added": assets,
+                "parts": len(bounds), "source": source}, [
+        f"added {', '.join(assets)} of {copy} ({source.get('commit') or 'no commit'}) to {FROZEN_PACK} {version} in "
+        f"{target}: {len(bounds)} parts' bounds; digests in {godot / DIGEST_FILE}"]
+
+
+def command_freeze(args, machine):
+    """`packs freeze --from COPY --tag T`: the frozen test pack written from a copy of the live
+    pack (`packs copy`, never the live folder): the `FROZEN_ASSETS` folders with their models
+    and ledgers, no thumbnails, each imported file with a `keep` sidecar; `pack.toml` with the
+    pack's own id and a raised version; the freeze record; the bounds file (build T's
+    `metrum-game bounds`); the digest file. The folder is replaced whole; with `--add ID[,ID]` it
+    stays and only the named assets are put into it (`freeze_add`)."""
+    if not (args.source and args.tag) or args.names:
+        raise Failure("packs freeze --from PACK_COPY --tag T [--add ID[,ID]] [--to GODOT_DIR]")
+    copy = Path(args.source).resolve()
+    refuse_player_path(copy)
+    godot = Path(args.to).resolve() if args.to else ROOT / "godot"
+    record_file = copy.parent / f"{copy.name}.source.json"
+    if not record_file.is_file():
+        raise Failure(f"no {record_file.name} beside {copy}: take the copy with `tools/game.py packs copy {copy.name}`, "
+                      "which records the commit it came from")
+    added = list(dict.fromkeys(asset.strip() for asset in (args.add or "").split(",") if asset.strip()))
+    if args.add is not None and not added:
+        raise Failure("packs freeze --add ID[,ID]: no asset named")
+    missing = [asset for asset in added or FROZEN_ASSETS if not (copy / "assets" / asset / "asset.toml").is_file()]
+    if missing:
+        raise Failure(f"{copy} lacks {', '.join(missing)}")
+    binary, _ = build_file(round_dir(args.round), args.tag, "metrum-game")
+    source_toml = (copy / "pack.toml").read_text()
+    source = dict(json.loads(record_file.read_text()), version=tomllib.loads(source_toml)["version"])
+    if added:
+        return freeze_add(copy, source, godot, binary, added)
+    target = godot / FROZEN_FOLDER
+    version = raised_version(tomllib.loads((target / "pack.toml").read_text())["version"]) \
+        if (target / "pack.toml").is_file() else "1.0.0"
+    stage = target.with_name(f".{FROZEN_PACK}.staging")
+    stage_frozen(copy, stage, FROZEN_ASSETS)
     (stage / "pack.toml").write_text(frozen_pack_toml(source_toml, version))
     (stage / FREEZE_RECORD).write_text(freeze_record(source, version, FROZEN_ASSETS))
     bounds = bounds_lines(binary, [stage] + [godot / folder for folder in BOUNDS_PACKS[1:]])
@@ -1617,7 +1709,8 @@ class Step:
         kind, spec = self.kind, self.spec
         if kind == "build":
             return [("build", self.game("build", "--wt", self.path(self.need("wt")), "--tag", self.need("tag"),
-                                        "--what", ",".join(spec.get("what", ["bins"]))), self.rnd, None, False)]
+                                        "--what", ",".join(spec.get("what", ["bins"])),
+                                        "--profile", spec.get("profile", "release")), self.rnd, None, False)]
         if kind == "clippy":
             wt = self.path(self.need("wt"))
             return [("clippy", slot(self.machine, ["clippy", "--all-targets"]), wt / "rust", None, False)]
@@ -1982,7 +2075,7 @@ def command_wait(args, machine):
 # ---------------------------------------------------------------------------------------------
 # clean
 
-PRUNE = {"debug", "release", "deps", "build", "incremental", ".fingerprint", "doc", "tmp", "nextest",
+PRUNE = {"debug", "release", "quick", "deps", "build", "incremental", ".fingerprint", "doc", "tmp", "nextest",
          "profiles", "mods", "saves", "stills", "logs", "chain", "art", "out"}
 
 
@@ -2088,7 +2181,7 @@ tools/game.py <command> [arguments] [--json]      (help COMMAND for one command)
   worktree rebase WT [--onto REF]               the worktree's branch replayed onto REF (dev)
   worktree import WT                            the isolated import alone (TOOLS-51)
   packs copy [NAME...] [--to DIR]               the player's packs copied (read only) to <round>/mods
-  packs freeze --from COPY --tag T              the frozen test pack written from a pack copy (TOOLS-57)
+  packs freeze --from COPY --tag T [--add IDS]  the frozen test pack written from a pack copy (TOOLS-57)
   compare product|test|asset-check|sim02 ...    two builds' products, joined and compared
   compare files A B                             two product files or folders compared
   chain FILE [--detach] [--from STEP]           a round's steps from one file, locks and statuses
@@ -2108,12 +2201,15 @@ A round's folder: --round DIR, METRUM_ROUND, or the current folder when it is on
 
 HELP = {
     "build": """\
-build --wt WT --tag T [--what bins,so,test] [--round DIR]
-  Builds the worktree in release through the build slot (shared .timing.lock) and copies into
-  <round>/bin/T/: bins (every [[bin]]: metrum-game, metrum-asset), so (libmetrum_rise.so),
-  test (the library test executable, as lib-test). build.json records the commit, the changed
-  rust/ paths, each file's SHA-256 and `needs_worktree` (a test executable reads its fixtures
-  through its worktree; `clean` keeps it). A tag built again at the same commit keeps its files.
+build --wt WT --tag T [--what bins,so,test] [--profile release|quick|debug] [--round DIR]
+  Builds the worktree in release, in quick (release code in 16 codegen units, for city runs,
+  scenes, SIM-02, stills and editor jobs: minutes instead of a quarter of an hour, never timed:
+  ./run.sh --timing and the benchmarks refuse it) or in debug (also --debug), through the build
+  slot (shared .timing.lock), and copies into <round>/bin/T/: bins (every [[bin]]: metrum-game,
+  metrum-asset), so (libmetrum_rise.so), test (the library test executable, as lib-test).
+  build.json records the commit, the profile, the changed rust/ paths, each file's SHA-256 and `needs_worktree` (a test executable reads its fixtures
+  through its worktree; `clean` keeps it). A tag built again at the same commit and
+  profile keeps its files.
 Example:
   tools/game.py build --round $R --wt $R/wt-ctl --tag ctl --what bins,test""",
     "worktree": """\
@@ -2135,15 +2231,19 @@ packs copy [NAME...] [--to DIR] [--round DIR]
   Copies the player's installed packs (all, or the named ones) to <round>/mods, or DIR, without
   their .git entries: tools, products and Godot runs then read the copy, never the profile.
   The player's packs are only read.
-packs freeze --from PACK_COPY --tag T [--to GODOT_DIR] [--round DIR]
+packs freeze --from PACK_COPY --tag T [--add ID[,ID]] [--to GODOT_DIR] [--round DIR]
   Writes the frozen test pack kuopio-test (TOOLS-57) into godot/tests/mods/kuopio-test of this
-  checkout (or GODOT_DIR) from a copy of the live Kuopio pack, never the live folder: its 16
-  assets with their models and ledgers, no thumbnails, a keep .import per imported file;
+  checkout (or GODOT_DIR) from a copy of the live Kuopio pack, never the live folder: its
+  FROZEN_ASSETS with their models and ledgers, no thumbnails, a keep .import per imported file;
   pack.toml with the pack's own id and a raised version (1.0.0 the first time); freeze.toml,
   the copy's source commit (from `packs copy`'s <name>.source.json), version and date; every
   part's LOD0 bounds with the parking pack's in godot/tests/lod0_bounds.txt (build T's
   metrum-game bounds); the digests a library test checks in godot/tests/frozen_pack.sha256.
   The folder is replaced whole. A refresh is its own round, on the user's word.
+  --add ID[,ID] leaves the folder and puts only the named assets of the copy into it, by the
+  same rules: the version raised, the ids and an [[added]] table in freeze.toml, their bounds
+  and the digests written; an id already frozen, or missing from the copy, is refused. Name
+  the ids in FROZEN_ASSETS here and in the library's list (street_scene/test_pack.rs) too.
 Example:
   tools/game.py packs copy kuopio --round $R
   tools/game.py packs freeze --from $R/mods/kuopio --tag br --round $R""",
@@ -2179,7 +2279,7 @@ chain FILE [--detach] [--from STEP] [--dry-run] [--round DIR]
 chain stop DIR [--timeout-min M]
   Runs a round's steps in order; a failed step stops the chain unless it says "continue".
   Status in <round>/chain/NAME/status.json, a log per step beside it. Kinds and their locks:
-    build {wt, tag, what}          the build command (shared .timing.lock, build slot)
+    build {wt, tag, what, profile} the build command (shared .timing.lock, build slot)
     clippy {wt}                    cargo clippy --all-targets (shared .timing.lock, build slot)
     gate {wt, import: true}        isolated import, then .gate.lock + exclusive .timing.lock,
                                    no displays, METRUM_SKIP_GODOT_IMPORT_REPAIR=1; guarded
@@ -2307,6 +2407,8 @@ def parser():
     build.add_argument("--wt")
     build.add_argument("--tag")
     build.add_argument("--what", default="bins")
+    build.add_argument("--profile")
+    build.add_argument("--debug", action="store_true")
     worktree = sub("worktree")
     worktree.add_argument("action", nargs="?", choices=("new", "import", "rebase"))
     worktree.add_argument("name", nargs="?")
@@ -2350,6 +2452,7 @@ def parser():
     packs.add_argument("--to")
     packs.add_argument("--from", dest="source")
     packs.add_argument("--tag")
+    packs.add_argument("--add")
     status = sub("status")
     status.add_argument("dir", nargs="?")
     wait = sub("wait")
@@ -2430,7 +2533,7 @@ def dispatch(args, machine):
         if args.action == "freeze":
             return command_freeze(args, machine)
         if args.action != "copy":
-            raise Failure("packs copy [NAME...] [--to DIR] | packs freeze --from COPY --tag T")
+            raise Failure("packs copy [NAME...] [--to DIR] | packs freeze --from COPY --tag T [--add ID[,ID]]")
         return command_packs(args, machine)
     if command == "status":
         if not args.dir:

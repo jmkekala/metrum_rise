@@ -279,7 +279,30 @@ pub(in crate::simulation::economy::agents::tick) fn local_access_should_log_step
     before_remaining.floor() != after_remaining.floor()
 }
 
-/// Advances along the polyline `points` by `step` meters. O(points).
+// The nearest point of the polyline `points` (two or more) to `pos`, the later segment's of two
+// equally near. O(points), no allocation.
+fn nearest_on_path(pos: Vector2, points: &[Vector2]) -> Vector2 {
+    let mut best = (f32::INFINITY, points[0]);
+    for w in points.windows(2) {
+        let ab = w[1] - w[0];
+        let len2 = ab.length_squared();
+        let t = if len2 > 1e-8 {
+            ((pos - w[0]).dot(ab) / len2).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let point = w[0] + ab * t;
+        let d2 = pos.distance_squared_to(point);
+        if d2 <= best.0 {
+            best = (d2, point);
+        }
+    }
+    best.1
+}
+
+/// Advances along the polyline `points` by `step` meters. An agent off the polyline, whose door
+/// moved under it (`BUILD-09`: a level change), first heads for its nearest point, at the same
+/// step. O(points), no allocation.
 pub(in crate::simulation::economy::agents::tick) fn advance_along_local_access_path(
     current: Vector2,
     points: &[Vector2],
@@ -295,7 +318,21 @@ pub(in crate::simulation::economy::agents::tick) fn advance_along_local_access_p
 
     loop {
         let Some(idx) = local_access_target_segment(pos, points) else {
-            return (points[count - 1], true);
+            let end = points[count - 1];
+            if segment_distance(pos, end) <= 0.05 {
+                return (end, true);
+            }
+            // Off the polyline: onto it at its nearest point, from where the segments lead on.
+            // Reached at most once, for a point of the polyline has a segment or is its end.
+            crate::debug::work::add(crate::debug::work::Work::AccessPathRejoins, 1);
+            let nearest = nearest_on_path(pos, points);
+            let dist = segment_distance(pos, nearest);
+            if remaining < dist {
+                return (pos + (nearest - pos) * (remaining / dist), false);
+            }
+            pos = nearest;
+            remaining -= dist;
+            continue;
         };
 
         let target = points[idx];

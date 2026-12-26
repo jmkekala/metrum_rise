@@ -95,7 +95,15 @@ fn bankrupt_grocery_is_cleared_and_replaced_without_rezoning() {
     // The starter town stops changing after its 10th day but for cash; 30 days leave margin.
     scenario.run_days(30);
     let catalog = scenario.core.demand.runtime_catalog();
-    let grocery_profile = catalog.profile_for_id("grocery_basic").unwrap().runtime_id;
+    let grocery = catalog.profile_for_id("grocery_basic").unwrap();
+    let grocery_profile = grocery.runtime_id;
+    let supplies = catalog.resource_runtime_id_for_id("household_supplies").unwrap();
+    let eaten_per_resident: f32 = (catalog.all_profiles().iter())
+        .filter(|profile| profile.input_port(supplies).is_some())
+        .map(|profile| profile.consumption_rate_per_resident)
+        .sum();
+    let residents_per_store =
+        f64::from(grocery.output_port(supplies).unwrap().units_per_day / eaten_per_resident);
     let failed = scenario
         .core
         .allocator
@@ -111,7 +119,37 @@ fn bankrupt_grocery_is_cleared_and_replaced_without_rezoning() {
     // employment, clearance and private entry must recover the category without player edits.
     building.operating_budget = -1_000_000.0;
     building.budget_distress = true;
-    let report = scenario.run_diagnosed_days(180);
+    let mut report = GrowthReport::new(&scenario.core);
+    // Each grocery the planner opened, in order: the day, the residents the census counted, and the
+    // stores standing or queued before it. The insolvent one serves nobody: the census gives it no
+    // customers from the first hour, and its replacement is queued before it closes that evening.
+    let mut openings = Vec::new();
+    let mut queued = std::collections::BTreeSet::new();
+    while report.days.len() < 180 {
+        let ticks = scenario.core.step_frame_observed(FRAME_DT_S, &mut report);
+        if ticks.daily_ticks > 0 {
+            report.days.push(scenario.record());
+        }
+        let core = &scenario.core;
+        let is_grocery = |asset: &str| {
+            let building = core.allocator.registry.get(asset).unwrap().manifest.building.as_ref();
+            building.unwrap().economy_profile.as_deref() == Some("grocery_basic")
+        };
+        let waiting: Vec<_> = (core.pending_demand_spawns.iter())
+            .filter(|spawn| is_grocery(&spawn.action.asset_id))
+            .map(|spawn| spawn.id)
+            .collect();
+        let standing = (core.allocator.buildings.iter())
+            .filter(|b| b.economy_profile_runtime_id == grocery_profile)
+            .filter(|b| !b.is_deserted && b.operating_budget >= 0.0)
+            .count();
+        for (before, &id) in waiting.iter().enumerate() {
+            if queued.insert(id) {
+                let residents = core.households.job_funding.customers.affordable_residents();
+                openings.push((core.time.day_index, residents, standing + before));
+            }
+        }
+    }
     if let Ok(path) = std::env::var("METRUM_GROWTH_RECOVERY_REPORT") {
         std::fs::write(path, report.daily_report()).unwrap();
     }
@@ -123,16 +161,22 @@ fn bankrupt_grocery_is_cleared_and_replaced_without_rezoning() {
         failed_firm.bankrupt && failed_firm.removed,
         "{failed_firm:?}"
     );
-    let replacements: Vec<_> = report
+    // One store replaces the failed one (day 31: 395 residents, one store of 200 left). People age
+    // (`ECON-69`), so the town may grow past what the stores serve, and only then does a further
+    // one open (day 59: 412 residents, two stores).
+    assert!(!openings.is_empty(), "no store replaced the failed one");
+    for (day, residents, stores) in &openings {
+        assert!(
+            *residents > residents_per_store * *stores as f64,
+            "day {day}: a store opened beside {stores}, which can serve all {residents} residents"
+        );
+    }
+    let opened: Vec<_> = report
         .business_outcomes()
         .filter(|firm| firm.profile_id == "grocery_basic" && firm.startup_cash > 0.0)
         .collect();
-    assert_eq!(
-        replacements.len(),
-        1,
-        "replacement capacity must not be duplicated: {replacements:?}"
-    );
-    let replacement = replacements[0];
+    assert!(!opened.is_empty() && opened.len() <= openings.len(), "{opened:?} {openings:?}");
+    let replacement = *opened.iter().max_by_key(|firm| firm.operating_hours).unwrap();
     assert!(
         !replacement.bankrupt && !replacement.removed,
         "{replacement:?}"
@@ -143,6 +187,12 @@ fn bankrupt_grocery_is_cleared_and_replaced_without_rezoning() {
         replacement.staffed_worker_hours >= replacement.capacity_worker_hours * 0.95,
         "{replacement:?}"
     );
+    for firm in report
+        .business_outcomes()
+        .filter(|firm| firm.profile_id == "grocery_basic" && !firm.removed)
+    {
+        assert!(!firm.bankrupt && firm.operating_cash_change > 0.0, "{firm:?}");
+    }
     assert!(scenario.record().residents > 100, "{:?}", scenario.record());
 }
 
@@ -237,6 +287,37 @@ pub(super) fn assert_growth_continues_after_reload_into(
             source.core.households.households.len(),
             loaded.core.households.households.len()
         );
+        // The residents' lives (`ECON-69`).
+        let (a, b) = (&source.core, &loaded.core);
+        assert_eq!(a.households.deaths, b.households.deaths);
+        assert_eq!(a.households.move_outs, b.households.move_outs);
+        assert_eq!(a.households.graveyards, b.households.graveyards);
+        assert_eq!(a.agents.household_id, b.agents.household_id);
+        assert_eq!(a.agents.home_building, b.agents.home_building);
+        assert_eq!(a.agents.age_group, b.agents.age_group);
+        assert_eq!(a.agents.birth_day, b.agents.birth_day);
+        assert_eq!(a.agents.school_building, b.agents.school_building);
+        assert_eq!(a.agents.school_asks, b.agents.school_asks);
+        assert_eq!(a.agents.schooling, b.agents.schooling);
+        assert_eq!(a.agents.education, b.agents.education);
+        for (a, b) in [
+            (&a.households.day_totals, &b.households.day_totals),
+            (&a.households.last_day_totals, &b.households.last_day_totals),
+        ] {
+            assert_eq!(
+                (a.came_of_age, a.retired, a.died),
+                (b.came_of_age, b.retired, b.died)
+            );
+            assert_eq!(
+                (a.born, a.arrived, a.departed),
+                (b.born, b.arrived, b.departed)
+            );
+        }
+        // The refused births' log figures are not saved: whole days after the load agree.
+        if a.time.day_index > target_day - 29 {
+            assert_eq!(a.households.last_births, b.households.last_births);
+            assert_eq!(a.households.last_move_outs, b.households.last_move_outs);
+        }
         for (a, b) in source
             .core
             .households
@@ -261,6 +342,7 @@ pub(super) fn assert_growth_continues_after_reload_into(
             assert_eq!(a.center_x, b.center_x);
             assert_eq!(a.center_y, b.center_y);
             assert_eq!(a.worker_count, b.worker_count);
+            assert_eq!(a.enrolled, b.enrolled);
             assert!(
                 (a.operating_budget - b.operating_budget).abs() < 0.01,
                 "firm cash differs after reload at day {} minute {} ({}): {} vs {}",
@@ -275,6 +357,12 @@ pub(super) fn assert_growth_continues_after_reload_into(
         }
     }
     std::fs::remove_file(path).unwrap();
+    // The unsaved counts the player reads of a day are the same from the first whole one on.
+    let read = |town: &GrowthScenario| {
+        let schooling = &town.core.households.schooling;
+        (schooling.yesterday, schooling.warnings(), town.core.demand.labour_by_schooling)
+    };
+    assert_eq!(read(&source), read(&loaded));
 }
 
 // The queued spawns' compared keys, borrowed: the lockstep compares them every frame.
@@ -312,15 +400,20 @@ fn assert_same_queued_spawns(source: &GrowthScenario, loaded: &GrowthScenario) {
 // extension, three industrial cross streets at the cells' 160 m step (24 new parcels, 96 jobs;
 // the cells' two gave 16), and the north road's short residential strokes. Measured (debug):
 // 45 residents and 34 employed on day 30; labour bound 10 (2 standing home slots, 8 possible
-// new homes); 11 workers supplied over the run; 2 entrants.
+// new homes); 11 workers supplied over the run; 2 entrants. Since people age (`ECON-69`): 36
+// adults on day 30, 49 on the run's best day, 35 on its last; 13 workers supplied, 1 entrant.
 #[test]
 fn many_new_industrial_lots_respect_scarce_labor_and_earn_their_owner_capital() {
     use crate::simulation::buildings::allocator::BuildingSiteEnvironment;
     use crate::simulation::economy::agents::age_group_can_work;
-    use crate::simulation::economy::definitions::load_runtime_economy_catalog;
+    use crate::simulation::economy::definitions::{
+        TestEconomy, load_runtime_economy_catalog, stand_on_test_economy,
+    };
     use crate::simulation::parcels::frontage::LineValue;
     use crate::simulation::parcels::land_use::LandUse;
 
+    // Scarce are the people, not their schooling: no job asks for any (`ECON-35`).
+    stand_on_test_economy(TestEconomy::PlainJobs);
     let mut scenario = GrowthScenario::starter_town_with_west_strokes(WORLD_SIZE_M, &mine_homes());
     // The starter town stops changing after its 10th day but for cash; 30 days leave margin.
     scenario.run_days(30);
@@ -459,7 +552,13 @@ fn many_new_industrial_lots_respect_scarce_labor_and_earn_their_owner_capital() 
         "start from a settled town"
     );
     let import_multiplier = core.demand.runtime_tuning().owa_import_price_multiplier;
-    let profiles = ["food_processor_basic", "machinery_factory_basic"];
+    // The factories the frozen pack offers industrial land (`TOOLS-57` L4b added two).
+    let profiles = [
+        "food_processor_basic",
+        "machinery_factory_basic",
+        "steel_mill_basic",
+        "electronics_plant_basic",
+    ];
     let min_workers = profiles
         .iter()
         .map(|id| catalog.profile_for_id(id).unwrap().worker_capacity)
@@ -476,15 +575,23 @@ fn many_new_industrial_lots_respect_scarce_labor_and_earn_their_owner_capital() 
             f64::from(profile.zoned_startup_budget(
                 &catalog,
                 core.demand.runtime_tuning().owa_import_price_multiplier,
-            )) / f64::from(profile.worker_capacity)
+            )) / f64::from(profile.least_opening_crew())
         })
         .fold(0.0, f64::max);
 
-    let report = scenario.run_diagnosed_days(270);
+    let mut report = GrowthReport::new(&scenario.core);
+    let mut most_adults = initial_adults;
+    while report.days.len() < 270 {
+        if scenario.core.step_frame_observed(FRAME_DT_S, &mut report).daily_ticks > 0 {
+            report.days.push(scenario.record());
+            most_adults = most_adults.max(housed_adults(&scenario.core));
+        }
+    }
     // Planning promises each future home's applicant adults (`DEM-02-C`); admission may
-    // admit other families, so the long-run equity bound uses observed workers.
-    let supplied_workers =
-        unemployed + housed_adults(&scenario.core).saturating_sub(initial_adults);
+    // admit other families, so the long-run equity bound uses observed workers: the most the town
+    // housed on one day of the run. People retire (`ECON-69`), so the last day's count alone says
+    // nothing of the workers a factory opened with; where nobody ages the two are the same.
+    let supplied_workers = unemployed + most_adults - initial_adults;
     assert!(
         supplied_workers > 0 && supplied_workers < new_lots as u32 * min_workers,
         "{supplied_workers} workers supplied, {new_lots} lots of {min_workers}"
@@ -503,6 +610,30 @@ fn many_new_industrial_lots_respect_scarce_labor_and_earn_their_owner_capital() 
     assert!(
         !entrants.is_empty(),
         "new viable industrial opportunity must actually open: {report}"
+    );
+    // One factory at a time opens with a part crew, one shift's at least (`ECON-44`): the
+    // supplied workers hold the whole crew of every entrant but the last to open, and that one's
+    // least crew.
+    let last = (entrants.iter())
+        .enumerate()
+        .min_by_key(|(_, firm)| firm.operating_hours)
+        .map(|(index, _)| index);
+    let crews: u32 = entrants
+        .iter()
+        .enumerate()
+        .map(|(index, firm)| {
+            let profile = catalog.profile_for_id(&firm.profile_id).unwrap();
+            if Some(index) == last {
+                profile.least_opening_crew()
+            } else {
+                profile.worker_capacity
+            }
+        })
+        .sum();
+    assert!(
+        crews <= supplied_workers,
+        "entry opened {} factories needing {crews} workers, the last at one shift, for only {supplied_workers} supplied workers: {report}",
+        entrants.len()
     );
     let owner_spent: f64 = entrants.iter().map(|firm| firm.startup_cash).sum();
     assert!(
@@ -535,8 +666,15 @@ fn many_new_industrial_lots_respect_scarce_labor_and_earn_their_owner_capital() 
             "the new project must open promptly: {firm:?}"
         );
         assert!(
+            firm.permitted_crew >= profile.least_opening_crew(),
+            "each entrant opens on a permit for one shift's crew at least: {firm:?}"
+        );
+        let permitted_worker_hours =
+            f64::from(firm.permitted_crew) * f64::from(firm.operating_hours);
+        assert!(
             firm.capacity_worker_hours > 0.0
-                && firm.staffed_worker_hours >= firm.capacity_worker_hours * 0.95,
+                && firm.staffed_worker_hours
+                    >= permitted_worker_hours.min(firm.capacity_worker_hours) * 0.95,
             "reserved workers must become actual sustained staffing: {firm:?}"
         );
         assert!(
@@ -558,7 +696,7 @@ fn place_producer(scenario: &mut GrowthScenario, mine: bool, hectares: f32, x: f
     owner
 }
 
-fn verify_accounting(report: &GrowthReport) {
+pub(super) fn verify_accounting(report: &GrowthReport) {
     assert!(report.max_city_cash_residual() < 0.1, "{report}");
     assert!(report.max_business_cash_residual() < 0.1, "{report}");
     assert!(report.max_household_cash_residual() < 0.1, "{report}");
@@ -678,6 +816,7 @@ fn service_placement_and_undo_register_fiscal_capacity_before_the_hourly_census(
             &mut core.households,
             &mut core.logistics,
             &mut core.treasury.balance,
+            core.time.day_index,
         ));
         core.publish_pending_building_site_changes();
         core.seal_building_removal_undo(core.treasury.balance - before);
@@ -720,6 +859,7 @@ fn power_demolition_undo_restores_the_meter_and_refunds_only_its_bill() {
         &mut core.households,
         &mut core.logistics,
         &mut core.treasury.balance,
+        core.time.day_index,
     ));
     core.publish_pending_building_site_changes();
     core.seal_building_removal_undo(core.treasury.balance - before);
@@ -748,6 +888,7 @@ fn power_demolition_undo_restores_the_meter_and_refunds_only_its_bill() {
         &mut core.households,
         &mut core.logistics,
         &mut core.treasury.balance,
+        core.time.day_index,
     ));
     core.publish_pending_building_site_changes();
     core.seal_building_removal_undo(core.treasury.balance - before);
@@ -1158,7 +1299,18 @@ pub(super) fn register_home_upgrades(core: &mut SimCore) {
 // fits, preferring `zone`. A deserted building, one awaiting its clearance, is skipped, as the
 // planner's viability checks skip it. Returns the building.
 fn queue_fitting_level_change(core: &mut SimCore, zone: Option<ZoneType>) -> Option<usize> {
-    queue_fitting_level_change_skipping(core, zone, &[])
+    let in_use = lots_in_use(core);
+    queue_fitting_level_change_skipping(core, zone, &in_use)
+}
+
+// The buildings whose lots a vehicle uses: their level changes are dropped (`BUILD-09`).
+fn lots_in_use(core: &SimCore) -> Vec<usize> {
+    (0..core.allocator.buildings.len())
+        .filter(|&index| {
+            let building = core.allocator.building_handles.handle(index).to_bits();
+            (core.parking).lot_in_use(building, |holder, dock| core.agents.holds_freight_dock(holder, dock))
+        })
+        .collect()
 }
 
 // `queue_fitting_level_change` past the buildings in `skip`.
@@ -1517,9 +1669,11 @@ fn level_changes_apply_one_a_minute_and_leave_the_caches_a_rebuild_gives() {
     // The hour's own changes, if any, go first.
     let queued = core.demand.level_change_requests.len() as u64 + 3;
     let mut changed = Vec::new();
+    let mut skip = lots_in_use(core);
     for _ in 0..3 {
-        let building = queue_fitting_level_change_skipping(core, None, &changed)
+        let building = queue_fitting_level_change_skipping(core, None, &skip)
             .expect("a level change that fits");
+        skip.push(building);
         changed.push(building);
     }
     let levels: Vec<_> = changed
@@ -1907,13 +2061,62 @@ fn city_hour_totals_continue_identically_after_a_mid_hour_save_load() {
     );
     // The town is full by then: no arrival is still on its way.
     source.run_days(10);
+    let source = assert_city_hours_continue_after_reload(source, "city-hour");
+    assert!(source.core.households.electricity_hour.dispatch > 0.0);
+    assert!(source.core.households.service_sales.gross_revenue > 0.0);
+}
+
+// `ECON-67`: a whole town whose personal services only homes of level 2 and higher buy. Every
+// other home stands at level 2; its families are the ones the hourly pool prices, the census
+// funds the barbers on them, and a save in mid-hour continues identically.
+#[test]
+fn a_town_with_a_gated_service_continues_identically_after_a_mid_hour_save_load() {
+    use crate::simulation::economy::definitions::{
+        TestEconomy, load_runtime_economy_catalog, stand_on_test_economy,
+    };
+    stand_on_test_economy(TestEconomy::GatedPersonalServices);
+    let mut source = GrowthScenario::starter_town();
+    // The homes level up on day 6, while the town still has vacant homes: a shop is planned
+    // only with workers for its crew, and the full town (every home taken by day 8 under
+    // `PARK-56`, all its workers employed) opens no barber.
+    source.run_days(6);
+    let homes = source.core.allocator.buildings.iter_mut();
+    for home in homes
+        .filter(|building| building.zone_type == ZoneType::Residential && building.occupancy > 0)
+        .step_by(2)
+    {
+        home.level = 2;
+    }
+    // The vacancy lists are kept by level.
+    source.core.allocator.rebuild_zone_index();
+    // As above, nobody is on the way when the town saves on day 10.
+    source.run_days(4);
+    let source = assert_city_hours_continue_after_reload(source, "gated-service");
+    let catalog = load_runtime_economy_catalog().unwrap();
+    let service = catalog.resource_runtime_id_for_id("personal_services").unwrap();
+    assert_eq!(catalog.home_class_min(service), 1);
+    let sales = &source.core.households.service_sales;
+    let [all, upper, _] = sales.residents;
+    assert!(0 < upper && upper < all, "{upper} of {all} residents");
+    // What the hour sold is at most what the upper homes ask for: 0.10 a resident a day at 20.
+    let gross = sales.gross_by_resource[usize::from(service) - 1];
+    assert_eq!(gross, sales.gross_by_class[1]);
+    assert!(0.0 < gross && gross <= upper as f32 * 2.0 / 24.0 + 1e-3, "{gross}");
+}
+
+// Saves `source` in mid-hour, loads it into a fresh town and compares the hour's totals, the
+// sales pool and the cash and meters they move every frame for three hours. Returns the source.
+fn assert_city_hours_continue_after_reload(
+    mut source: GrowthScenario,
+    name: &str,
+) -> GrowthScenario {
     // Save with the hour's totals part-folded by the phases that already ran (`SIM-02-I`).
     while !(10..=50).contains(&(source.core.time.minute_of_day % 60)) {
         source.core.step_frame(FRAME_DT_S);
     }
     assert!(source.core.households.electricity_hour.demand_kwh > 0.0);
     let path = std::env::temp_dir().join(format!(
-        "metrum-city-hour-continuation-{}.sqlite",
+        "metrum-{name}-continuation-{}.sqlite",
         std::process::id()
     ));
     source
@@ -1946,8 +2149,7 @@ fn city_hour_totals_continue_identically_after_a_mid_hour_save_load() {
         source.core.step_frame(FRAME_DT_S);
         loaded.core.step_frame(FRAME_DT_S);
     }
-    assert!(source.core.households.electricity_hour.dispatch > 0.0);
-    assert!(source.core.households.service_sales.gross_revenue > 0.0);
+    source
 }
 
 // The hourly city totals, the sales pool and the cash and meters they move, bit for bit.
@@ -1963,13 +2165,13 @@ fn assert_city_hour_identical(left: &SimCore, right: &SimCore) {
             e.capacity_kwh.to_bits(),
             e.coal_burned_kg.to_bits(),
             e.coal_stock_kg.to_bits(),
-            u64::from(s.residents),
             u64::from(s.gross_revenue.to_bits()),
-            u64::from(s.hour_residents),
             s.hour_collected.to_bits(),
             h.coal_inventory_kg.to_bits(),
             h.day_totals.coal_consumed_kg.to_bits(),
         ];
+        bits.extend(s.residents.iter().chain(&s.hour_residents).map(|&n| u64::from(n)));
+        bits.extend(s.gross_by_class.iter().map(|v| u64::from(v.to_bits())));
         for values in [
             &s.gross_by_resource,
             &s.capacity_by_resource,
@@ -2061,6 +2263,7 @@ fn electricity_save_continuation_preserves_bills_and_removed_meters() {
                 &mut core.households,
                 &mut core.logistics,
                 &mut core.treasury.balance,
+                core.time.day_index,
             ));
             core.publish_pending_building_site_changes();
         }
@@ -2150,8 +2353,9 @@ fn production_area_construction_charges_only_successful_added_area() {
             }
         };
         let before_cash = core.treasury.balance;
+        let larger = (hectares + 1.0) * 10_000.0;
         assert_eq!(
-            core.industry_area_quote_internal(owner, (hectares + 1.0) * 10_000.0)
+            core.industry_area_quote_internal(owner, larger, larger)
                 .unwrap()
                 .0,
             rate
@@ -2338,6 +2542,81 @@ fn starter_producer_restocks_and_pays_workers_from_sales(mine: bool) {
         (all.sales - all.local_sales - all.export_sales).abs() < 0.1,
         "{report}"
     );
+}
+
+// Registers `test:peat_works`: the coal mine's building on the peat field's profile
+// (`ECON-51`), until a pack binds one.
+fn register_peat_works(core: &mut SimCore) {
+    let mine = "kuopio-test:building.industrial.coal_mine_1";
+    let mut manifest = core.allocator.registry.get(mine).unwrap().manifest.clone();
+    manifest.asset_id = "peat_works".to_owned();
+    let building = manifest.building.as_mut().unwrap();
+    building.economy_profile = Some("peat_field_basic".into());
+    building.extractor.as_mut().unwrap().resource = "peat".into();
+    core.allocator
+        .registry
+        .register("test", manifest, String::new());
+}
+
+/// `ECON-51` round PT-2: with no plant that burns peat a 60 ha field sells every load outside,
+/// its reserve falls by what it dug, the peat mask alone shows it, and the town saves the same bytes
+/// after a load.
+#[test]
+fn a_peat_field_exports_its_peat_and_saves_the_same_bytes() {
+    use super::save_cases::{assert_same_bytes, save};
+    const WORLD_M: f32 = 4096.0;
+    let mut scenario = GrowthScenario::starter_town_in_world(WORLD_M);
+    let core = &mut scenario.core;
+    register_peat_works(core);
+    let revision = core.get_coal_pit_overlay_revision_internal();
+    place_work_area_site(
+        core,
+        "test:peat_works",
+        Some(DepositKind::Peat),
+        60.0,
+        -1900.0,
+    );
+    // The field is in its own mask and no pit; the revision the two share tells the renderer.
+    let nowhere = godot::prelude::Vector4::ZERO;
+    assert_ne!(core.get_peat_field_overlay_world_bounds_internal(), nowhere);
+    assert_eq!(core.get_coal_pit_overlay_world_bounds_internal(), nowhere);
+    assert_ne!(core.get_coal_pit_overlay_revision_internal(), revision);
+    let report = scenario.run_diagnosed_days(20);
+    verify_accounting(&report);
+    let trade = report.business_cash_flow("peat_field_basic", usize::MAX);
+    let site = &scenario.core.resource_extraction.sites()[0];
+    eprintln!(
+        "PEAT FIELD 20 days: dug {} of {} kg, exported {:.2}, payroll {:.2}, inputs {:.2}, cash change {:.2}",
+        site.extracted_units,
+        site.total_reserve_units,
+        trade.export_sales,
+        trade.payroll,
+        trade.input_purchases,
+        trade.operating_cash_change
+    );
+    assert!(trade.export_sales > 0.0 && trade.payroll > 0.0, "{report}");
+    assert_eq!(trade.local_sales, 0.0, "{report}");
+    assert!(
+        trade.export_sales <= f64::from(site.extracted_units) * 0.04 + 0.1,
+        "no more is sold than dug: {report}"
+    );
+    let path = |name: &str| {
+        std::env::temp_dir().join(format!("metrum-peat-{name}-{}.sqlite", std::process::id()))
+    };
+    let (first, second) = (path("first"), path("second"));
+    save(&mut scenario.core, &first);
+    let mut loaded = GrowthScenario::starter_town_in_world(WORLD_M);
+    register_peat_works(&mut loaded.core);
+    loaded
+        .core
+        .load_game_internal(first.to_str().unwrap())
+        .unwrap();
+    loaded.core.time.speed_multiplier = scenario.core.time.speed_multiplier;
+    save(&mut loaded.core, &second);
+    assert_same_bytes(&first, &second, "the save of the peat town loaded from it");
+    for path in [first, second] {
+        std::fs::remove_file(path).unwrap();
+    }
 }
 
 #[test]
@@ -2663,6 +2942,7 @@ fn the_flow_field_drain_rebuilds_a_stale_zone_index_first() {
         &mut core.allocator,
         &core.transit_network,
         &core.region_graph,
+        core.time.day_index,
     );
     assert!(core.allocator.remove_building_for_bulldoze(
         target,
@@ -2670,6 +2950,7 @@ fn the_flow_field_drain_rebuilds_a_stale_zone_index_first() {
         &mut core.households,
         &mut core.logistics,
         &mut core.treasury.balance,
+        core.time.day_index,
     ));
     assert!(core.allocator.dirty_index && !core.allocator.entrances_dirty);
     // A frame too short to reach the next slot: only the drain runs.

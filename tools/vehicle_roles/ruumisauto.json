@@ -1,0 +1,12 @@
+{
+  "pack_id": "vehicles",
+  "asset_id": "vehicle.utility.hearse",
+  "display_name": "Hearse",
+  "vehicle_class": "utility",
+  "vehicle_family": "hearse",
+  "seats": 2,
+  "paints": [
+    { "colour": [0.03, 0.03, 0.035], "weight": 3.0 },
+    { "colour": [0.15, 0.16, 0.17], "weight": 1.0 }
+  ]
+}

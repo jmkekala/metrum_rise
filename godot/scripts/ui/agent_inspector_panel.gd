@@ -61,6 +61,9 @@ const SERVICE_DOING := {
 }
 const SWEEPER_DOING := {"round": "Sweeping the streets", "at_base": "At the depot"}
 
+## Schooling by tier, as Rust numbers it: none, secondary, higher (`ECON-35`).
+const SCHOOLING := ["None", "Secondary", "University"]
+
 var _parts := {}
 var _look := {}
 var _is_night := false
@@ -113,7 +116,9 @@ func set_following(following: bool) -> void:
 ## Fills the card from `get_agent_inspection` and `get_agent_route_lines`.
 func show_agent(details: Dictionary, route: Dictionary) -> void:
 	_build()
-	var freight: bool = details.get("freight", false)
+	var carrier := String(details.get("carrier", ""))
+	var freight := not carrier.is_empty()
+	var hearse := carrier == "hearse"
 	var mode := "lorry" if freight else String(details.get("mode", ""))
 	var inside: Dictionary = details.get("inside", {})
 	var is_inside := String(details.get("state", "")) == "in a building"
@@ -122,7 +127,7 @@ func show_agent(details: Dictionary, route: Dictionary) -> void:
 	var work: Dictionary = {} if freight else details.get("work", {})
 	var left_m := float(route.get("remaining_m", 0.0))
 	var goes := not is_inside and not to.is_empty()
-	(_parts["title"] as Label).text = "Lorry" if freight else DriveTaxi.name_of(
+	(_parts["title"] as Label).text = "Hearse" if hearse else "Lorry" if freight else DriveTaxi.name_of(
 		int(details.get("render_id", 0)), int(details.get("figure", 0)))
 	(_parts["subtitle"] as Label).text = _subtitle(details, is_inside, inside, home, work)
 	var trouble := ""
@@ -132,13 +137,23 @@ func show_agent(details: Dictionary, route: Dictionary) -> void:
 			var place := String(details.get("trouble_place", ""))
 			trouble = trouble % (place if not place.is_empty() else "there")
 
-	var rows := [goes, trouble, home.is_empty(), work.is_empty()]
+	# Vehicles and families still on their way in have no age (-1); only a pupil has a school.
+	var age := int(details.get("age", -1))
+	var education := int(details.get("education", -1))
+	var school: Dictionary = details.get("school", {})
+	var rows := [goes, trouble, home.is_empty(), work.is_empty(), age, education, school.is_empty()]
 	if rows != _rows:
 		_rows = rows
-		_fill(goes, trouble, not home.is_empty(), not work.is_empty())
+		_fill(goes, trouble, not home.is_empty(), not work.is_empty(), not school.is_empty())
+		var card := Card.new(_parts["content"], _look)
+		if age >= 0:
+			card.line("Age", str(age))
+		if education >= 0:
+			card.line("Schooling", SCHOOLING[education])
 	_set_link("Going to", to)
 	_set_link("Home", home)
 	_set_link("Work", work)
+	_set_link("School", school)
 	if goes:
 		_follow_trip(details, to, left_m)
 		_distance.text = DriveTaxi.distance_text(left_m) if left_m > 0.0 else ""
@@ -198,7 +213,7 @@ func trouble_text() -> String:
 	return _trouble
 
 
-## The link in the row `Going to`, `Home` or `Work`, null when it is left out, for tests.
+## The link in the row `Going to`, `Home`, `Work` or `School`, null when it is left out, for tests.
 func link(row: String) -> Button:
 	return _links.get(row)
 
@@ -261,7 +276,7 @@ func _build() -> void:
 
 
 # The rows there are, empty.
-func _fill(goes: bool, trouble: String, has_home: bool, has_work: bool) -> void:
+func _fill(goes: bool, trouble: String, has_home: bool, has_work: bool, has_school := false) -> void:
 	var content: VBoxContainer = _parts["content"]
 	for child in content.get_children():
 		content.remove_child(child)
@@ -286,8 +301,9 @@ func _fill(goes: bool, trouble: String, has_home: bool, has_work: bool) -> void:
 	_trouble = trouble
 	if not trouble.is_empty():
 		card.notice(trouble)
-	for row: String in ["Home", "Work"]:
-		if not (has_home if row == "Home" else has_work):
+	var has := {"Home": has_home, "Work": has_work, "School": has_school}
+	for row: String in has:
+		if not has[row]:
 			continue
 		var line := _line(card.band(3, 3))
 		line.add_child(_label(row, 14, Card.FontRegular, _look["ink"]))
@@ -321,8 +337,9 @@ func _subtitle(details: Dictionary, is_inside: bool, inside: Dictionary, home: D
 			return "At work"
 		var place := String(inside.get("name", ""))
 		return "At %s" % place if not place.is_empty() else ""
-	if details.get("freight", false):
-		return "Delivery"
+	var carrier := String(details.get("carrier", ""))
+	if not carrier.is_empty():
+		return "To the cemetery" if carrier == "hearse" else "Delivery"
 	if String(details.get("state", "")) == "moving into the city":
 		return "Moving in"
 	return String(TRAVEL.get(details.get("mode", ""), ""))

@@ -176,6 +176,7 @@ impl AgentSystem {
         a.pending_household_size[i] = 0;
         a.pending_household_adults[i] = 0;
         a.pending_household_elders[i] = 0;
+        a.pending_household_schooling[i] = 0;
         a.home_building[i] = usize::MAX;
         a.planned_target_building[i] = usize::MAX;
         a.age_group[i] = AGE_CHILD;

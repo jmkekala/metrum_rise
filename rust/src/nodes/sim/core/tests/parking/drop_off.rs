@@ -197,6 +197,26 @@ fn with_every_place_taken_the_car_stops_at_the_kerb_by_the_door() {
     step_until(&mut c, 8000, |c| all_home(c, &members));
 }
 
+// Its road edited as it leaves its lane for that kerb stop, the car lets the household out all the
+// same and leaves (`PARK-57`'s check of a car).
+#[test]
+fn a_road_edit_as_the_car_leaves_its_lane_for_the_kerb_and_the_household_still_gets_home() {
+    let (mut c, border) = road_and_home();
+    c.parking.fill_test_fleet();
+    let (mut c, carrier) = arriving(c, border, 4, true);
+    step_until(&mut c, 8000, |c| {
+        let i = c.agents.resolve_agent(carrier).unwrap();
+        c.agents.transit[i] == crate::simulation::economy::agents::TRANSIT_ACCESS_INGRESS
+    });
+    commit(&mut c, (-200.0, 0.0), (-200.0, 120.0));
+    let i = c.agents.resolve_agent(carrier).unwrap();
+    assert_eq!(c.agents.planned_detach_lane_id[i], u32::MAX, "the edit drops the lane point");
+    step_until(&mut c, 8000, |c| home_household(c).is_some());
+    until_the_car_left(&mut c, carrier);
+    let members = family(&c, home_household(&c).unwrap());
+    step_until(&mut c, 8000, |c| all_home(c, &members));
+}
+
 #[test]
 fn a_car_finding_no_home_place_parks_at_the_nearest_free_place_beyond() {
     let (mut c, border) = road_and_home();
@@ -245,6 +265,9 @@ fn with_no_free_place_in_reach_the_car_stays_stored_and_the_household_is_dropped
     assert_eq!(c.parking.vehicle_place(car), None, "stored off the map");
     step_until(&mut c, 8000, |c| home_household(c).is_some());
     let h = home_household(&c).unwrap();
+    crate::simulation::economy::households::admission::assert_member_ages(&c.agents, h, c.time.day_index);
+    let carrier_birth = c.agents.birth_day[c.agents.resolve_agent(carrier).unwrap()];
+    assert_eq!(carrier_birth, i32::MIN, "the car is no member");
     c.step_frame(FRAME_S);
     let owner = c.households.handles.handle(h).to_bits();
     assert_eq!(

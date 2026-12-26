@@ -4,7 +4,8 @@
 //! paving's edges stand. `plants`: the yard hedge's modules and the planting areas' plants the
 //! save records for the building, and how many of each stand inside its parts' plan boxes (the
 //! ground the box called wall before the footprint), and its garden members (`VEG-41`: the
-//! planted plants that are a garden member, each as its name and place, round V41c's stills).
+//! planted plants that are a garden member, each as its name and place, round V41c's stills),
+//! and the generator's trees standing on its lot (`wild`, `VEG-44`).
 //! `edges`: the kerb and flush stretches the
 //! lot edge planner gives its paving as placed, their metres, and the metres whose middle lies
 //! inside a part's box. Rows by building index; read from the vegetation edits' yard records,
@@ -12,6 +13,7 @@
 
 use crate::assets::SiteSurfaceEdge;
 use crate::nodes::sim::core::SimCore;
+use crate::nodes::simulation_node::vegetation_api::wild_trees_on;
 use crate::simulation::vegetation::edits::{AuthoredPlant, garden_member};
 use godot::prelude::Vector2;
 use serde_json::{Value, json};
@@ -29,7 +31,6 @@ pub(super) fn plants(core: &SimCore) -> (Vec<Value>, Value) {
     let mut rows = Vec::new();
     let (mut hedge_total, mut planted_total, mut garden_total) = (0, 0, 0);
     for (idx, building) in allocator.buildings.iter().enumerate() {
-        let key = (building.parcel_id.raw(), building.build_generation);
         let count = |laid: Option<&Vec<(_, AuthoredPlant)>>| {
             laid.map_or((0, 0), |laid| {
                 let boxed = laid
@@ -39,7 +40,7 @@ pub(super) fn plants(core: &SimCore) -> (Vec<Value>, Value) {
                 (laid.len(), boxed)
             })
         };
-        let [hedges, planted] = edits.yard_record(key);
+        let [hedges, planted] = allocator.yard_key(idx).map_or([None, None], |key| edits.yard_record(key));
         let garden: Vec<Value> = (planted.into_iter().flatten())
             .filter_map(|(_, p)| garden_member(p.species, p.variant).map(|m| json!([m.name, p.x, p.z])))
             .collect();
@@ -48,9 +49,10 @@ pub(super) fn plants(core: &SimCore) -> (Vec<Value>, Value) {
         let (planted, planted_boxed) = count(planted);
         hedge_total += hedge;
         planted_total += planted;
+        let wild = wild_trees_on(core, &allocator.building_sites[idx].lot_footprint_world);
         rows.push(json!({"building": idx, "asset": building.asset_id, "hedge": hedge,
             "hedge_in_box": hedge_boxed, "planted": planted, "planted_in_box": planted_boxed,
-            "garden": garden}));
+            "garden": garden, "wild": wild}));
     }
     let summary = json!({"buildings": rows.len(), "hedge": hedge_total, "planted": planted_total,
         "garden": garden_total});

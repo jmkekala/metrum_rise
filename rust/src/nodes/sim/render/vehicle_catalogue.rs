@@ -20,10 +20,17 @@
 //! Built when packs load: O(vehicle assets × (wheels + lamps + paints)) plus O(assets log assets)
 //! for the order. A pick is O(models of the class + paints) with no allocation.
 
-use crate::assets::{AssetRegistry, BodyClass, LampGroup, VehicleData, VehicleLamp};
+use crate::assets::{AssetRegistry, BodyClass, LampGroup, VehicleData, VehicleFamily, VehicleLamp};
+use crate::nodes::sim::render::train_follow::{Follower, Train, bucket_key};
 use crate::nodes::sim::render::vehicle_ground::VehicleGroundSupport;
+use glam::Vec3;
 use godot::prelude::Vector3;
+use std::collections::HashMap;
 use std::path::Path;
+use std::sync::Arc;
+use crate::simulation::economy::agents::{
+    VEHICLE_FORWARDER, VEHICLE_HARVESTER, VEHICLE_HEARSE, hearse_cemetery, hearse_identity,
+};
 
 /// Looks a `u8` bucket key holds at four tiers each.
 pub(crate) const MAX_LOOKS: usize = 64;
@@ -33,6 +40,9 @@ pub(crate) const TIERS: usize = crate::assets::VEHICLE_TIERS;
 /// beam and marker lenses by it at night. The brake, indicator and reverse bits are
 /// [`super::vehicle_signals`]'s (`RENDER-66`); high beam and beacon stay zero (`RENDER-67`).
 pub(crate) const LAMP_LIGHTS_ON: u32 = 1;
+/// The instance's bit beside the lamps' that hides the model's `load` part (`RENDER-101`): a
+/// truck and trailer on its way back empty.
+pub(crate) const LOAD_HIDDEN: u32 = 128;
 
 /// One drawable model.
 pub(crate) struct CatalogueModel {
@@ -57,6 +67,12 @@ pub(crate) struct CatalogueModel {
     /// The radius the wheels roll with, metres: the first wheel's (the pilot pair's wheels are
     /// all one size); 0 without wheels.
     pub(crate) wheel_radius_m: f32,
+    /// Where a follower's `eye` is pinned, in the turned frame.
+    pub(crate) tow: Option<[f32; 3]>,
+    /// Where it is pinned to its leader's `tow`, in the turned frame; every towed class has one.
+    pub(crate) eye: Option<[f32; 3]>,
+    /// The models it tows, nearest first; empty when one of them has no model here.
+    pub(crate) towed: Vec<u8>,
     // Palette weights.
     paint: Weights,
     // The number of albedo variants.
@@ -134,8 +150,12 @@ pub(crate) struct VehicleCatalogue {
     pub(crate) revision: u64,
     pub(crate) models: Vec<CatalogueModel>,
     pub(crate) looks: Vec<Look>,
+    // The looks that tow others (`RENDER-101`).
+    trains: Arc<Vec<Train>>,
     // Per body class (index `BodyClass as usize`): spawn weights and model indices.
-    classes: [ClassModels; 4],
+    classes: [ClassModels; BodyClass::COUNT],
+    // The hearses (`VehicleFamily::Hearse`), in no body class's list: only a hearse draws them.
+    hearses: ClassModels,
 }
 
 // A body class's models and their spawn weights.
@@ -241,7 +261,11 @@ impl VehicleCatalogue {
                 data.paints.iter().map(|p| (p.colour, p.weight)).collect()
             };
             if data.spawn_weight > 0.0 {
-                let class = &mut catalogue.classes[data.body_class as usize];
+                let class = if data.vehicle_family == VehicleFamily::Hearse {
+                    &mut catalogue.hearses
+                } else {
+                    &mut catalogue.classes[data.body_class as usize]
+                };
                 class.weights.push(data.spawn_weight);
                 class.models.push(model);
             }
@@ -259,20 +283,100 @@ impl VehicleCatalogue {
                 palette: palette.iter().map(|&(c, _)| c.map(srgb_to_linear)).collect(),
                 axles: Axles::of(&data.wheels),
                 wheel_radius_m: data.wheels.first().map_or(0.0, |wheel| wheel.radius_m),
+                tow: data.tow.map(turned),
+                eye: data.eye.map(turned),
+                towed: Vec::new(),
                 data,
                 first_look,
             });
         }
+        catalogue.resolve_towed();
         catalogue
+    }
+
+    // Each leader's `towed` asset ids, of its own pack, as model indices. O(models + towed log models).
+    fn resolve_towed(&mut self) {
+        for index in 0..self.models.len() {
+            let model = &self.models[index];
+            let Some((pack, _)) = model.id.split_once(':') else {
+                continue;
+            };
+            let find = |asset: &String| {
+                let id = format!("{pack}:{asset}");
+                self.models.binary_search_by(|m| m.id.cmp(&id)).ok().map(|found| found as u8)
+            };
+            let towed: Option<Vec<u8>> = model.data.towed.iter().map(find).collect();
+            self.models[index].towed = towed.unwrap_or_default();
+        }
+        self.trains = Arc::new((0..self.looks.len()).filter_map(|look| self.train(look)).collect());
+    }
+
+    // What look `look` tows: each follower in the truck's albedo variant, or its last.
+    fn train(&self, look: usize) -> Option<Train> {
+        let Look { model, variant } = self.looks[look];
+        let leader = &self.models[usize::from(model)];
+        let followers = leader.towed.iter().map(|&towed| {
+            let unit = &self.models[usize::from(towed)];
+            let last = unit.data.variants.len() as u8 - 1;
+            Some(Follower {
+                look: unit.first_look + variant.min(last),
+                eye: Vec3::from_array(unit.eye?),
+                tow: unit.tow.map_or(Vec3::ZERO, Vec3::from_array),
+            })
+        });
+        let followers: Vec<Follower> = followers.collect::<Option<_>>()?;
+        (!followers.is_empty()).then_some(Train {
+            look: look as u8,
+            tow: Vec3::from_array(leader.tow?),
+            followers,
+        })
+    }
+
+    /// The trains, when a truck of one is among the drawn cars `ids` (by bucket key); else
+    /// `None`, and the frame job draws no follower. O(leader looks × tiers), no allocation.
+    pub(crate) fn trains_drawn(&self, ids: &HashMap<u8, Vec<i64>>) -> Option<Arc<Vec<Train>>> {
+        let drawn = |train: &Train| {
+            (0..TIERS).any(|tier| {
+                ids.get(&bucket_key(train.look, tier)).is_some_and(|ids| !ids.is_empty())
+            })
+        };
+        self.trains.iter().any(drawn).then(|| Arc::clone(&self.trains))
     }
 
     /// The look and paint of a vehicle drawn as `class`: a truck draws from the truck class (then
     /// van, then car, whichever has models), a van from van (then car, then truck, whose body would
-    /// reach into its neighbours in a van's place), a car from car, then van, then truck. `None`
-    /// with no model at all.
+    /// reach into its neighbours in a van's place), a car from car, then van, then truck. A timber
+    /// truck falls back to a truck's order and a peat truck to a timber truck's; the towed and the
+    /// off-road classes are never drawn by a pick. `None` with no model at all.
     pub(crate) fn pick(&self, class: BodyClass, identity: u64) -> Option<DrawnVehicle> {
         let hash = mix(identity);
-        let model = self.pick_model(class, hash)?;
+        self.drawn(self.pick_model(class, hash)?, hash)
+    }
+
+    /// The look and paint of a simulated vehicle of `vehicle_type` ([`drawn_class`],
+    /// [`Self::pick`]): a hearse draws from the hearse models, and as a van without one; no other
+    /// vehicle draws a hearse. A forest machine draws its own class or nothing.
+    /// O(models of the class + paints).
+    pub(crate) fn pick_type(&self, vehicle_type: u8, identity: u64) -> Option<DrawnVehicle> {
+        let hash = mix(identity);
+        self.drawn(self.type_model(vehicle_type, hash)?, hash)
+    }
+
+    /// The model [`Self::pick_type`] gives a vehicle, alone (a parked car's ground support).
+    /// O(models of the class).
+    pub(crate) fn model_type(&self, vehicle_type: u8, identity: u64) -> Option<u8> {
+        self.type_model(vehicle_type, mix(identity))
+    }
+
+    fn type_model(&self, vehicle_type: u8, hash: u64) -> Option<u8> {
+        if vehicle_type == VEHICLE_HEARSE && !self.hearses.models.is_empty() {
+            return Some(self.hearses.models[self.hearses.weights.pick(hash)]);
+        }
+        self.pick_model(drawn_class(vehicle_type), hash)
+    }
+
+    // `model`'s variant, paint and blink by an identity's first mix.
+    fn drawn(&self, model: u8, hash: u64) -> Option<DrawnVehicle> {
         let entry = &self.models[usize::from(model)];
         let variant = entry.variants.rem(hash >> 24) as u8;
         // The paint from a second mix, so it does not follow the model's or variant's pick.
@@ -297,19 +401,25 @@ impl VehicleCatalogue {
         })
     }
 
-    /// The model [`Self::pick`] gives a vehicle, alone (a parked car's ground support). O(models
-    /// of the class).
+    /// The model [`Self::pick`] gives a vehicle, alone. O(models of the class).
+    #[cfg(test)]
     pub(crate) fn model(&self, class: BodyClass, identity: u64) -> Option<u8> {
         self.pick_model(class, mix(identity))
     }
 
     // The model of the first class `class` draws from that has one, by the identity's first mix.
     fn pick_model(&self, class: BodyClass, hash: u64) -> Option<u8> {
-        let order = match class {
-            BodyClass::Car => [BodyClass::Car, BodyClass::Van, BodyClass::Truck],
-            BodyClass::Van => [BodyClass::Van, BodyClass::Car, BodyClass::Truck],
+        use BodyClass::*;
+        let order: &[BodyClass] = match class {
+            Car => &[Car, Van, Truck],
+            Van => &[Van, Car, Truck],
             // Nothing simulated is drawn as a bus.
-            BodyClass::Truck | BodyClass::Bus => [BodyClass::Truck, BodyClass::Van, BodyClass::Car],
+            Truck | Bus => &[Truck, Van, Car],
+            TimberTruck => &[TimberTruck, Truck, Van, Car],
+            PeatTruck => &[PeatTruck, TimberTruck, Truck, Van, Car],
+            Harvester => &[Harvester],
+            Forwarder => &[Forwarder],
+            TimberDolly | TimberTrailer | PeatTrailer | Tractor | HarvesterWagon | WheelLoader => &[],
         };
         let class = order
             .iter()
@@ -404,10 +514,18 @@ pub(crate) fn turned([x, y, z]: [f32; 3]) -> [f32; 3] {
 
 /// The body class a simulated vehicle type is drawn as. O(1).
 fn drawn_class(vehicle_type: u8) -> BodyClass {
-    use crate::simulation::economy::agents::{VEHICLE_FREIGHT_DELIVERY, VEHICLE_FREIGHT_VAN};
+    use crate::simulation::economy::agents::{
+        VEHICLE_FREIGHT_BULK_COMBINATION, VEHICLE_FREIGHT_COMBINATION, VEHICLE_FREIGHT_DELIVERY,
+        VEHICLE_FREIGHT_VAN,
+    };
     match vehicle_type {
+        VEHICLE_FREIGHT_BULK_COMBINATION => BodyClass::PeatTruck,
+        VEHICLE_FREIGHT_COMBINATION => BodyClass::TimberTruck,
         VEHICLE_FREIGHT_DELIVERY => BodyClass::Truck,
-        VEHICLE_FREIGHT_VAN => BodyClass::Van,
+        // A hearse, without a model of its own ([`VehicleCatalogue::pick_type`]), as a van.
+        VEHICLE_FREIGHT_VAN | VEHICLE_HEARSE => BodyClass::Van,
+        VEHICLE_HARVESTER => BodyClass::Harvester,
+        VEHICLE_FORWARDER => BodyClass::Forwarder,
         _ => BodyClass::Car,
     }
 }
@@ -449,7 +567,7 @@ fn default_palette(class: BodyClass) -> Vec<([f32; 3], f32)> {
             ([0.31, 0.21, 0.14], 2.0),
             ([0.85, 0.55, 0.10], 1.0),
         ],
-        BodyClass::Truck | BodyClass::Bus => vec![
+        _ => vec![
             ([0.92, 0.92, 0.91], 50.0),
             ([0.62, 0.08, 0.07], 12.0),
             ([0.10, 0.22, 0.48], 12.0),
@@ -479,10 +597,11 @@ impl crate::nodes::sim::core::SimCore {
 
     /// Agent `i`'s car bucket (`look * 4 + tier`) and instance custom data, the tier for a squared
     /// distance `distance_sq` to the eye (`None`: the nearest tier), its lamps and steer target
-    /// from `path`, how the snapshot posed it (`RENDER-66`, [`SimCore::car_signals`]). A car with
+    /// from `path`, how the snapshot posed it (`RENDER-66`, [`SimCore::car_signals`]), and a truck
+    /// and trailer's empty bit ([`LOAD_HIDDEN`]). A car with
     /// a parking vehicle is named by it, as its parked pose is, so it keeps its look across the
-    /// handoff; any other by its render id. Bucket 0 with no model at all (the procedural
-    /// fallback). O(1) plus the signals' lane samples.
+    /// handoff; a hearse by its own bay likewise (`ECON-74`); any other by its render id. Bucket 0 with no model at all (the procedural
+    /// fallback). O(1) plus the signals' lane samples (and a combination's shipment lookup).
     pub(crate) fn drawn_car(
         &self,
         i: usize,
@@ -495,16 +614,48 @@ impl crate::nodes::sim::core::SimCore {
             .parking
             .vehicle_visual(trip.vehicle)
             .filter(|_| !trip.drop_off)
-            .map_or(self.agents.render_id[i], |(_, _, identity)| identity);
-        let class = drawn_class(self.agents.vehicle_type[i]);
-        let Some(drawn) = self.vehicle_catalogue.pick(class, identity) else {
+            .map(|(_, _, identity)| identity)
+            .or_else(|| self.hearse_of_bay(i))
+            .unwrap_or(self.agents.render_id[i]);
+        let vehicle_type = self.agents.vehicle_type[i];
+        let Some(drawn) = self.vehicle_catalogue.pick_type(vehicle_type, identity) else {
             let (lamps, _) = self.car_signals(i, None, 0, distance_sq, path);
             return (0, [0.0, 0.0, lamps as f32, 0.0]);
         };
         let tier = distance_sq.map_or(0, |d| self.vehicle_catalogue.tier(drawn.model, d));
         let axles = self.vehicle_catalogue.models[usize::from(drawn.model)].axles;
         let (lamps, steer) = self.car_signals(i, axles, tier, distance_sq, path);
-        (drawn.look * TIERS as u8 + tier, drawn.custom(steer, lamps))
+        let custom = drawn.custom(steer, lamps | self.load_hidden(i));
+        (drawn.look * TIERS as u8 + tier, custom)
+    }
+
+    // The identity hearse `i` stands parked in its bay by, or none for any other vehicle: one
+    // compare. O(log cemeteries + hearses out of its own) for a hearse.
+    fn hearse_of_bay(&self, i: usize) -> Option<u64> {
+        if self.agents.vehicle_type[i] != VEHICLE_HEARSE {
+            return None;
+        }
+        let cemetery = hearse_cemetery(self.agents.freight_shipment_id[i])?;
+        let building = self.allocator.building_handles.resolve(cemetery)?;
+        let hearse = self.agents.handles.handle(i);
+        let bay = self.households.graveyards.bay_of(building, hearse)?;
+        Some(hearse_identity(cemetery.to_bits(), bay))
+    }
+
+    // `LOAD_HIDDEN` for a truck and trailer whose shipment is delivered, on its way back, else 0.
+    // A closed bulk body has no load part and shows no difference; the timber pair that stands in
+    // for a missing one does. One compare for every other vehicle; O(log shipments), no allocation.
+    fn load_hidden(&self, i: usize) -> u32 {
+        use crate::simulation::economy::agents::is_combination;
+        use crate::simulation::economy::logistics::ShipmentStatus;
+        if !is_combination(self.agents.vehicle_type[i]) {
+            return 0;
+        }
+        let empty = self
+            .logistics
+            .shipment_index(self.agents.freight_shipment_id[i])
+            .is_some_and(|k| self.logistics.shipments[k].status == ShipmentStatus::Returning);
+        if empty { LOAD_HIDDEN } else { 0 }
     }
 
     /// The model (ground support profile) bucket `key` draws. O(1).
@@ -517,17 +668,19 @@ impl crate::nodes::sim::core::SimCore {
 }
 
 /// The catalogue as the parked chunks ask it (`RENDER-65`): a parked car is drawn as the look its
-/// identity picks, posed by that look's model, with every lamp bit zero.
+/// identity picks, posed by that look's model, with every lamp bit zero, and its load hidden when
+/// it stands empty.
 pub(crate) struct CatalogueLooks<'a>(pub(crate) &'a VehicleCatalogue);
 
 impl crate::simulation::parking::ParkedLooks for CatalogueLooks<'_> {
-    fn look(&self, model: u8, _colour: u8, identity: u64) -> (u8, u8, [f32; 4]) {
+    fn look(&self, model: u8, _colour: u8, identity: u64, empty: bool) -> (u8, u8, [f32; 4]) {
+        let load = if empty { LOAD_HIDDEN } else { 0 };
         self.0
-            .pick(drawn_class(model), identity)
-            .map_or((0, 0, [0.0; 4]), |drawn| (drawn.look, drawn.model, drawn.custom(0.0, 0)))
+            .pick_type(model, identity)
+            .map_or((0, 0, [0.0; 4]), |drawn| (drawn.look, drawn.model, drawn.custom(0.0, load)))
     }
 
     fn ground_model(&self, model: u8, _colour: u8, identity: u64) -> u8 {
-        self.0.model(drawn_class(model), identity).unwrap_or(0)
+        self.0.model_type(model, identity).unwrap_or(0)
     }
 }

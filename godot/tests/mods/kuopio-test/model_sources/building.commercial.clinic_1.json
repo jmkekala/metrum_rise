@@ -1,0 +1,192 @@
+{
+  "sidecar": {
+    "bounds": {
+      "max": [
+        10.25,
+        9.14,
+        8.515
+      ],
+      "min": [
+        -10.25,
+        0.0,
+        -8.515
+      ]
+    },
+    "default_variant": "white_brick",
+    "doors": [
+      {
+        "facing": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "floor_y_m": 0.02,
+        "height_m": 2.1,
+        "id": "main",
+        "kind": "entrance",
+        "main": true,
+        "position": [
+          3.0,
+          0.0,
+          6.115
+        ],
+        "storey": 0,
+        "width_m": 1.9
+      },
+      {
+        "facing": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "floor_y_m": 0.02,
+        "height_m": 2.1,
+        "id": "stair",
+        "kind": "service",
+        "main": false,
+        "position": [
+          10.2,
+          0.0,
+          4.315
+        ],
+        "storey": 0,
+        "width_m": 1.0
+      },
+      {
+        "facing": [
+          0.0,
+          0.0,
+          -1.0
+        ],
+        "floor_y_m": 0.02,
+        "height_m": 2.1,
+        "id": "staff",
+        "kind": "service",
+        "main": false,
+        "position": [
+          7.8,
+          0.0,
+          -8.285
+        ],
+        "storey": 0,
+        "width_m": 1.0
+      }
+    ],
+    "dwellings": 0,
+    "footprint": [
+      [
+        -10.2,
+        -8.285
+      ],
+      [
+        10.2,
+        -8.285
+      ],
+      [
+        10.2,
+        6.115
+      ],
+      [
+        -10.2,
+        6.115
+      ]
+    ],
+    "hero": false,
+    "license": "CC-BY-4.0",
+    "lods": [
+      {
+        "file": "terveysasema_brick_ribbon_lod0.glb",
+        "sha256": "5661fe540d148197d0f1f99efaf025116ff469cbecd168de8059ad1c2ece7e46",
+        "triangles": 1092
+      },
+      {
+        "file": "terveysasema_brick_ribbon_lod1.glb",
+        "sha256": "038f9d9d1a5a4f6308c44301187ea575416506e5f3e3d72a11d37b607d4016fb",
+        "triangles": 874
+      },
+      {
+        "file": "terveysasema_brick_ribbon_lod2.glb",
+        "sha256": "fdccf231c8ac3a12761291bf6bc18d241ddd648ac3a2096d5740ac54f572f151",
+        "triangles": 700
+      },
+      {
+        "file": "terveysasema_brick_ribbon_lod3.glb",
+        "sha256": "d4d854cd145cae69c5fd8e3ffce5f7ee163250a78ca3a370fe132ff37e213980",
+        "triangles": 500
+      }
+    ],
+    "name": "terveysasema_brick_ribbon",
+    "path": "buildings/service/terveysasema_brick_ribbon",
+    "preview": {
+      "file": "../preview.png",
+      "sha256": "e883315c5d4512cf7c26d36fc85b8cd1de8699a4dbfde2fa831e6f6585a96b0c"
+    },
+    "schema": "metrum-model-facts",
+    "source": {
+      "blender": "5.3.1",
+      "commit": "665b62669a6550d299593a6a4b3f06ef628ab9d3",
+      "dirty": false
+    },
+    "storeys": [
+      {
+        "area_m2": 293.76,
+        "floor_y_m": 0.0
+      },
+      {
+        "area_m2": 293.76,
+        "floor_y_m": 3.3
+      }
+    ],
+    "textures": {
+      "emission": {
+        "file": "terveysasema_brick_ribbon_emission.png",
+        "sha256": "2afbdd97b021d250cc3d717bf53818e5625b929159bcb23e965550724658cd4c"
+      },
+      "normal": {
+        "file": "terveysasema_brick_ribbon_normal.png",
+        "sha256": "5f380fb8e6d65e504337373fbdb5c840cae335c59bea4947282706baa0bde4e4"
+      },
+      "orm": {
+        "file": "terveysasema_brick_ribbon_orm.png",
+        "sha256": "b3eb5fa02c91fb2434faaf1f693836aa3c8ab1d5d0e7cb8df7e1e59737933ebd"
+      }
+    },
+    "variants": [
+      {
+        "albedo": "terveysasema_brick_ribbon_albedo_white_brick.png",
+        "id": "white_brick",
+        "sha256": "57584869b7eaf885369afc1c7e1f3bdf7064cda9886b9db6983a6bce02f5d3f6"
+      },
+      {
+        "albedo": "terveysasema_brick_ribbon_albedo_red_brick.png",
+        "id": "red_brick",
+        "sha256": "14886d3e8bf6924c2977d70531535c535e56ae801a808b0178d8ddec2d1a3987"
+      },
+      {
+        "albedo": "terveysasema_brick_ribbon_albedo_pale_tile.png",
+        "id": "pale_tile",
+        "sha256": "70d29d890c219cfef7ecb65d4c99d09f4ef3767cc736bade4b57e5a3baa09829"
+      },
+      {
+        "albedo": "terveysasema_brick_ribbon_albedo_yellow_brick.png",
+        "id": "yellow_brick",
+        "sha256": "52356b3ef5c39d9ec6b6c6308f078f58d2237eccd35d38684dc1fca093c2d396"
+      }
+    ],
+    "version": 4
+  },
+  "role": {
+    "asset_id": "building.commercial.clinic_1",
+    "density": "medium",
+    "display_name": "Clinic",
+    "economy_profile": "clinic_small",
+    "level": 1,
+    "lot_cells": [
+      3,
+      4
+    ],
+    "pack_id": "kuopio",
+    "zone_type": "commercial"
+  },
+  "source_commit": "105dcca"
+}

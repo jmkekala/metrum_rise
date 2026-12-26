@@ -104,6 +104,12 @@ pub const TRUCK_BODY_LENGTH_M: f32 = 8.0;
 /// Body length of the `van` class in metres: what a delivery van takes in a lane. Its docks,
 /// gates and waiting places are the truck's.
 pub const VAN_BODY_LENGTH_M: f32 = 6.0;
+/// Length of the `combination` class in metres, truck, dolly and trailer (`TRAFFIC-50`): what a
+/// truck and trailer take in a lane.
+pub const COMBINATION_BODY_LENGTH_M: f32 = 25.0;
+/// How far a combination's body reaches ahead of its lane distance, the truck's own centre, in
+/// metres; the rest of [`COMBINATION_BODY_LENGTH_M`] lies behind it.
+pub const COMBINATION_LEAD_M: f32 = 5.0;
 /// Length a walker takes in a foot lane's bucket, in metres (`TRAFFIC-38`): a standing person's
 /// body depth front to back. Walkers queue single file at this plus [`IDM_S_MIN`].
 pub const WALKER_BODY_LENGTH_M: f32 = 0.5;

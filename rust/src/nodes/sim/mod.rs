@@ -17,6 +17,7 @@ pub mod query;
 pub mod render;
 mod road_pockets;
 pub(crate) mod roundabouts;
+pub(crate) mod turning_circles;
 pub mod road_tool;
 pub mod save_load;
 pub mod undo;

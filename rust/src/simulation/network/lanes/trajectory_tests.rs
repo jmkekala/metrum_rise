@@ -9,10 +9,12 @@
 use super::super::graph::{RegionGraph, SidewalkSides};
 use super::super::roadbed::fixtures::{finalize, footpath_fixtures, point, road_edge};
 use super::super::roadbed::{
-    ArmKey, BandKind, EdgeEnd, MouthFrame, NodeKind, NodeWalkways, RoadVec2, RoadbedSystem,
+    ArmKey, BandKind, EdgeEnd, MouthFrame, NodeWalkways, RoadVec2, RoadbedSystem,
 };
 use super::super::types::NodeType;
-use super::vehicle_junctions::{TurnKind, VehicleTurn, vehicle_lane_end, vehicle_mouth_frame};
+use super::vehicle_junctions::{
+    CirclePath, TurnKind, connector_turn, vehicle_lane_end, vehicle_mouth_frame,
+};
 use super::*;
 use crate::config;
 use std::collections::BTreeMap;
@@ -389,12 +391,13 @@ pub(crate) fn measure_connectors(
         };
         let (_, kerbs) = NodeWalkways::collect_with_kerbs(graph, node as u32);
         let kerbs = kerbs.unwrap_or_default();
-        // The compiled roadbed's own mouth of arm `key` here (zero at a terminal or without a
+        // The compiled roadbed's own mouth of arm `key` here (zero at a plain road end or without a
         // node piece): the reference the lane ends are measured against.
         let piece = roadbed.node_piece(node as u32);
+        let circle = CirclePath::at(graph, node as u32);
         let mouth = |key: ArmKey| {
             let station_m = piece
-                .filter(|piece| piece.layout().kind != NodeKind::Terminal)
+                .filter(|piece| piece.layout().lanes_end_at_mouths())
                 .and_then(|piece| piece.layout().arms.iter().find(|arm| arm.key == key))
                 .map_or(0.0, |arm| arm.mouth_station_m);
             MouthFrame::at(graph, node as u32, key, station_m)
@@ -535,14 +538,7 @@ pub(crate) fn measure_connectors(
             }
 
             // The frame-built curve on the same ends.
-            let as64 = |p: Vector3| RoadVec2::new(f64::from(p.x), f64::from(p.z));
-            let Some(turn) = VehicleTurn::new(
-                as64(end_in.point),
-                -end_in.outward,
-                as64(end_out.point),
-                end_out.outward,
-                &kerbs,
-            ) else {
+            let Some(turn) = connector_turn(circle.as_ref(), &end_in, &end_out, &kerbs) else {
                 counts.curve_none += 1;
                 counts.curve_failed += 1;
                 if verbose {

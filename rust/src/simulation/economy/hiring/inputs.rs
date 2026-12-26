@@ -45,7 +45,7 @@ use crate::simulation::economy::definitions::{
 };
 use crate::simulation::economy::fiscal::CityFiscalPolicy;
 use crate::simulation::economy::households::{
-    Household, service_funded_worker_capacity, write_electricity_funding_by_building,
+    Household, ServiceFunding, service_funded_worker_capacity, write_service_funding_by_building,
 };
 use crate::simulation::economy::logistics::ShipmentSystem;
 use crate::simulation::network::lanes::LaneSystem;
@@ -204,8 +204,8 @@ struct Front {
     households: Vec<Household>,
     // Paid goods and unsettled sales of each building when the copy finished.
     freight_capital: Vec<f64>,
-    // Electricity service funding by building, derived from the copy when the census starts.
-    service_funding: Vec<f32>,
+    // Service funding by building, derived from the copy when the census starts.
+    service_funding: Vec<ServiceFunding>,
     parameters: FrozenCensusParameters,
     production_floor: Option<u64>,
 }
@@ -594,8 +594,8 @@ impl CensusInputs {
 
     // Takes the entrances (when `take_entrances` and their revision changed) and the registry
     // from the live allocator with its building and entrance revisions, steps the copy's
-    // production revision and derives a finished copy's service funding. O(B) for the funding
-    // and copied entrances.
+    // production revision and derives a finished copy's service funding. O(B + H) for the
+    // funding, in parallel, and O(B) for copied entrances.
     fn bind(
         &mut self,
         live: &BuildingAllocator,
@@ -626,8 +626,9 @@ impl CensusInputs {
         self.production_revision += 1;
         copy.set_copied_production_step(since, self.production_revision, owners);
         let front = &mut self.front;
-        write_electricity_funding_by_building(
+        write_service_funding_by_building(
             &front.allocator.buildings,
+            &front.households,
             catalog,
             front.parameters.electricity_funding,
             &mut front.service_funding,
@@ -1081,8 +1082,11 @@ impl JobFunding {
             fiscal: &front.parameters.fiscal,
             treasury_balance: front.parameters.treasury,
             minute_of_day: front.parameters.minute_of_day,
-            service_capacity: |index, physical, profile: &EconomyProfileRuntime| {
-                service_funded_worker_capacity(physical, profile, index, &front.service_funding)
+            service_capacity: |index: usize, physical, _: &EconomyProfileRuntime| {
+                service_funded_worker_capacity(
+                    physical,
+                    front.service_funding.get(index).copied().unwrap_or_default(),
+                )
             },
             previous: None,
             freight_capital: Some(&front.freight_capital),

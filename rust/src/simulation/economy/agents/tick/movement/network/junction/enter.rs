@@ -12,7 +12,7 @@ use super::super::super::super::lane_nav::{
 use super::super::super::super::slices::{MovementSlices, enter_lane};
 use super::super::super::super::traffic::{
     ConnectorEntry, claim_connector_entry, claim_lane_entry, junction_car_speed,
-    junction_entry_speed, lane_half_length,
+    junction_entry_speed, LaneBody, lane_body,
 };
 use super::super::super::super::trip_failures::{FailureCause, FailureOutcome, record_failure};
 use super::{LaneEndAction, WalkerStranded};
@@ -161,7 +161,7 @@ unsafe fn try_enter_edge(
         let connector_entry = match walk_lane {
             Some(target_lane_id) => claim_connector_to_lane(
                 i,
-                lane_half_length(*slices.tmode.get(i), *slices.vehicle_type.get(i)),
+                lane_body(*slices.tmode.get(i), *slices.vehicle_type.get(i)),
                 lane_id,
                 target_lane_id,
                 connector_choice_seed(i, lane_id, target_lane_id, node_id, *s_path_idx.get(i)),
@@ -171,7 +171,7 @@ unsafe fn try_enter_edge(
             ),
             None => claim_connector_to_edge(
                 i,
-                lane_half_length(*slices.tmode.get(i), *slices.vehicle_type.get(i)),
+                lane_body(*slices.tmode.get(i), *slices.vehicle_type.get(i)),
                 lane_id,
                 to_edge,
                 connector_choice_seed(i, lane_id, to_edge, node_id, *s_path_idx.get(i)),
@@ -308,7 +308,7 @@ pub(super) unsafe fn enter_detach_lane_connector(
 
         let mut connector_entry = claim_connector_to_lane(
             i,
-            lane_half_length(*slices.tmode.get(i), *slices.vehicle_type.get(i)),
+            lane_body(*slices.tmode.get(i), *slices.vehicle_type.get(i)),
             lane_id,
             detach_lane_id,
             connector_choice_seed(i, lane_id, detach_lane_id, node_id, *s_path_idx.get(i)),
@@ -321,7 +321,7 @@ pub(super) unsafe fn enter_detach_lane_connector(
         if car && matches!(connector_entry, ConnectorEntry::MissingConnection) {
             connector_entry = claim_connector_to_edge(
                 i,
-                lane_half_length(*slices.tmode.get(i), *slices.vehicle_type.get(i)),
+                lane_body(*slices.tmode.get(i), *slices.vehicle_type.get(i)),
                 lane_id,
                 detach_edge,
                 connector_choice_seed(i, lane_id, detach_edge, node_id, *s_path_idx.get(i)),
@@ -550,7 +550,7 @@ unsafe fn enter_direct_vehicle_lane(
     unsafe {
         if !lane_claims.entry_clear(
             target_lane_id,
-            lane_half_length(*slices.tmode.get(i), *slices.vehicle_type.get(i)),
+            lane_body(*slices.tmode.get(i), *slices.vehicle_type.get(i)),
             lane_buckets,
         ) {
             *slices.path_idx.get_mut(i) = path_idx_before_lane_end;
@@ -616,7 +616,7 @@ fn target_edge_for_lane(lane_id: usize, transit_network: &TransitNetwork) -> usi
 #[inline]
 fn claim_connector_to_edge(
     agent_idx: usize,
-    half: f32,
+    body: LaneBody,
     lane_id: usize,
     edge_id: usize,
     seed: u64,
@@ -636,7 +636,7 @@ fn claim_connector_to_edge(
         );
         claim_connector_entry(
             agent_idx,
-            half,
+            body,
             &mut connector_candidates,
             any_routing_valid,
             seed,
@@ -651,7 +651,7 @@ fn claim_connector_to_edge(
 #[inline]
 fn claim_connector_to_lane(
     agent_idx: usize,
-    half: f32,
+    body: LaneBody,
     lane_id: usize,
     target_lane_id: usize,
     seed: u64,
@@ -669,7 +669,7 @@ fn claim_connector_to_lane(
         );
         claim_connector_entry(
             agent_idx,
-            half,
+            body,
             &mut connector_candidates,
             any_routing_valid,
             seed,
@@ -723,7 +723,10 @@ unsafe fn apply_connector_entry_speed(
                 .lane_system
                 .lanes
                 .get(conn_lane_id)
-                .map(|conn_lane| junction_entry_speed(*slices.speed.get(i), conn_lane))
+                .map(|conn_lane| {
+                    let speed = *slices.speed.get(i);
+                    junction_entry_speed(speed, conn_lane, &transit_network.lane_system)
+                })
                 .unwrap_or_else(|| junction_car_speed(*slices.speed.get(i)));
             let time_left = if speed > 1.0e-5 {
                 *remaining_dist / speed

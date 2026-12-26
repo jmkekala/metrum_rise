@@ -17,7 +17,7 @@ use crate::simulation::network::road_types::RoadAttributes;
 
 // The road tool's context as the simulation publishes it: the view, and the land it takes
 // (the site query index prepared, as frames leave it before the land refreshes its sites).
-pub(super) fn tool_context(core: &mut SimCore) -> RoadPreviewContext {
+pub(in crate::nodes::sim::core::tests) fn tool_context(core: &mut SimCore) -> RoadPreviewContext {
     core.precompute_road_mesh_data();
     core.refresh_road_terrain_inputs();
     core.allocator

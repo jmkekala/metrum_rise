@@ -14,6 +14,10 @@ use serde_json::Value;
 struct FlatYard {
     site: BuildingSiteClient,
     edits: VegetationEdits,
+    // the grave beds, kept clear of plants as a placed cemetery keeps them (`PARCEL-98`)
+    beds: Vec<crate::assets::asset::GraveBed>,
+    // a log landing's pile bed, kept clear the same way (`ECON-82`)
+    pile: Option<crate::assets::asset::PileBed>,
 }
 
 impl HedgeSite for FlatYard {
@@ -27,15 +31,19 @@ impl HedgeSite for FlatYard {
     }
 
     fn hedge_clear(&self, plant: &Plant) -> bool {
-        let class = brush::PlantClass::of(plant.species, plant.variant);
-        let radius = placement::authored_radius(
-            class,
+        let radius = placement::plant_clear_radius(
+            plant,
             self.site
                 .contains_yard_planting(Vector2::new(plant.x, plant.z)),
         );
         // Identical nine samples and wall/paving predicate to a flat developed game site.
         clear_footprint(plant.x, plant.z, 0.0, radius, 0.0, |x, z| {
             let p = Vector2::new(x, z);
+            if self.beds.iter().any(|bed| bed.contains([x, z]))
+                || self.pile.as_ref().is_some_and(|bed| bed.contains([x, z]))
+            {
+                return None;
+            }
             (!self.site.contains_point(p) || !self.site.blocks_yard_plant(p)).then_some(0.0)
         })
     }
@@ -54,7 +62,7 @@ impl FlatYard {
     }
 
     fn occupied(&self, plant: &Plant) -> bool {
-        let radius = brush::PlantClass::of(plant.species, plant.variant).spacing();
+        let radius = brush::plant_spacing(plant.species, plant.variant);
         let pos = Vector2::new(plant.x, plant.z);
         let first = cell_at(
             pos - Vector2::splat(radius),
@@ -159,6 +167,7 @@ pub(crate) fn plan(data: &Value, parts: &[MeshPart], salt: u64) -> Vec<Plant> {
             front_dir: Default::default(),
             ramps: Default::default(),
             yard: Default::default(),
+            placed: false,
             planting_world: planting
                 .iter()
                 .map(|area| {
@@ -174,6 +183,8 @@ pub(crate) fn plan(data: &Value, parts: &[MeshPart], salt: u64) -> Vec<Plant> {
             surfaces,
         },
         edits: VegetationEdits::default(),
+        beds: serde_json::from_value(data["grave_beds"].clone()).unwrap_or_default(),
+        pile: serde_json::from_value(data["pile_bed"].clone()).unwrap_or_default(),
     };
     let mut result = Vec::new();
     if let Some(preset) = YardHedgeKind::from_name(data["yard_hedge"].as_str().unwrap_or_default())

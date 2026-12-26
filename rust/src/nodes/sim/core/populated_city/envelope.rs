@@ -12,6 +12,7 @@ use super::super::state::SimCore;
 use super::PopulatedCity;
 use crate::debug::money::{MONEY_FLOW_COUNT, MONEY_FLOW_NAMES, snapshot as money_snapshot};
 use crate::debug::work::{Work, snapshot as work_snapshot};
+use crate::simulation::economy::agents::hearse_cemetery;
 use crate::simulation::economy::households::REPLENISHMENT_SHOPPING_TO_STORE;
 use crate::simulation::economy::logistics::{ShipmentEndpoint, ShipmentStatus};
 use std::collections::BTreeMap;
@@ -168,14 +169,14 @@ fn private_cash(core: &SimCore) -> f64 {
 /// Running money-conservation check: the change of city money between two checks must equal
 /// the recorded boundary flows. The treasury enters as an exact `f64` difference, so the large
 /// fixture treasury does not hide small residuals.
-struct MoneyCheck {
+pub(in crate::nodes::sim::core) struct MoneyCheck {
     treasury: f64,
     private_cash: f64,
     flows: [f64; MONEY_FLOW_COUNT],
 }
 
 impl MoneyCheck {
-    fn new(core: &SimCore) -> Self {
+    pub(in crate::nodes::sim::core) fn new(core: &SimCore) -> Self {
         Self {
             treasury: core.treasury.balance,
             private_cash: private_cash(core),
@@ -184,7 +185,10 @@ impl MoneyCheck {
     }
 
     /// Residual since the previous check, and the recorded flows by kind.
-    fn advance(&mut self, core: &SimCore) -> (f64, [f64; MONEY_FLOW_COUNT]) {
+    pub(in crate::nodes::sim::core) fn advance(
+        &mut self,
+        core: &SimCore,
+    ) -> (f64, [f64; MONEY_FLOW_COUNT]) {
         let next = Self::new(core);
         let flows: [f64; MONEY_FLOW_COUNT] = std::array::from_fn(|i| next.flows[i] - self.flows[i]);
         let change = (next.treasury - self.treasury) + (next.private_cash - self.private_cash);
@@ -211,10 +215,12 @@ fn reference_violations(core: &SimCore, jobs: bool) -> (BTreeMap<&'static str, u
     let building_ref = |index: usize| index == usize::MAX || index < buildings;
     let mut homed = vec![0_u32; buildings];
     let mut workers = vec![0_u32; buildings];
+    let mut pupils = vec![0_u32; buildings];
     for i in 0..agents.len() {
         for (rule, index) in [
             ("agent_home", agents.home_building[i]),
             ("agent_work", agents.work_building[i]),
+            ("agent_school", agents.school_building[i]),
             ("agent_current", agents.current_building[i]),
             ("agent_target", agents.target_building[i]),
         ] {
@@ -223,6 +229,9 @@ fn reference_violations(core: &SimCore, jobs: bool) -> (BTreeMap<&'static str, u
             }
         }
         if let Some(count) = workers.get_mut(agents.work_building[i]) {
+            *count += 1;
+        }
+        if let Some(count) = pupils.get_mut(agents.school_building[i]) {
             *count += 1;
         }
         let household = agents.household_id[i];
@@ -247,7 +256,17 @@ fn reference_violations(core: &SimCore, jobs: bool) -> (BTreeMap<&'static str, u
             }
         }
         let shipment_id = agents.freight_shipment_id[i];
-        if shipment_id != u64::MAX {
+        if let Some(cemetery) = hearse_cemetery(shipment_id) {
+            // A hearse has a fetch of its cemetery instead (`ECON-74`).
+            let hearse = core.agents.handles.handle(i);
+            let cemetery = core.allocator.building_handles.resolve(cemetery);
+            let owned = (core.households.graveyards.yards().iter())
+                .filter(|yard| Some(yard.building) == cemetery)
+                .any(|yard| yard.fetches().iter().any(|fetch| fetch.hearse == hearse));
+            if !owned {
+                fail("hearse_fetch", format!("hearse {i} has no fetch"));
+            }
+        } else if shipment_id != u64::MAX {
             match shipments.binary_search_by_key(&shipment_id, |s| s.id) {
                 Ok(position)
                     if core.agents.resolve_agent(shipments[position].carrier) != Some(i) =>
@@ -336,6 +355,10 @@ fn reference_violations(core: &SimCore, jobs: bool) -> (BTreeMap<&'static str, u
                 "occupancy_capacity",
                 format!("building {index} homes {} of {capacity}", homed[index]),
             );
+        }
+        if building.enrolled != pupils[index] {
+            let detail = format!("building {index} enrolled {} pupils {}", building.enrolled, pupils[index]);
+            fail("enrolled", detail);
         }
         if jobs && building.worker_count != workers[index] {
             fail(

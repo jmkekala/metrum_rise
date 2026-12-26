@@ -2,12 +2,13 @@
 
 //! Local access-egress movement from a building door to the planned network lane.
 
-use super::super::super::super::{ACCESS_PLAN_VALID, MODE_CAR};
+use super::super::super::super::{ACCESS_PLAN_VALID, MODE_CAR, MODE_WALK};
 use super::super::super::access::{
     AccessPath, FREIGHT_KERB_INSET_M, ManeuverPath, access_left_of_lane, crossing_at, crossing_clear,
-    kerb_stop_entrance, left_along, local_access_path, local_access_should_log_step,
-    local_access_side_label, local_access_target_segment, planned_attach_is_legal,
-    point_back_along, projected_lane_distance_for_entrance,
+    kerb_stop_beside, kerb_stop_entrance, left_along, local_access_path, local_access_should_log_step,
+    pull_over_stand,
+    local_access_side_label, local_access_target_segment, entrance_moved_along,
+    planned_attach_is_legal, point_back_along, projected_lane_distance_for_entrance,
 };
 use super::super::super::parking::exit_hold;
 use super::super::super::access::{CROSSING_GIVE_UP_S, NO_JOIN_HOLD};
@@ -19,12 +20,13 @@ use super::super::super::planning::plan_network_replan;
 use super::super::network::apply_network_replan;
 use super::super::super::slices::{MovementSlices, enter_lane, hold_for_lane_attach};
 use super::super::super::traffic::{
-    claim_lane_entry, join_hold, lane_attach_slot_clear, lane_half_length,
+    claim_lane_entry, join_hold, lane_attach_slot_clear, lane_body, LaneBody,
 };
 use super::super::super::trip_failures::{FailureCause, FailureOutcome, record_failure};
 use super::super::{BUILDING_REPLAN_DELAY_S, transit_mode_label};
 use super::{
-    point, pulls_out_of_a_dock, reset_invalid_access_plan, stand_in_yard, step_along_access_path,
+    leaves_by_car, point, pulls_out_of_a_dock, reset_invalid_access_plan, stand_in_yard,
+    step_along_access_path,
 };
 use crate::config::AGENT_DRIVEWAY_SPEED_MS;
 use crate::simulation::buildings::allocator::{BuildingAllocator, BuildingEntrance};
@@ -84,6 +86,10 @@ pub(in crate::simulation::economy::agents::tick::movement) unsafe fn handle_acce
         if defer && !plan_valid {
             return true;
         }
+        if !plan_valid && leaves_by_car(i, slices) {
+            stand_in_yard(i, slices);
+            return false;
+        }
         if b_id == usize::MAX || b_id >= allocator.buildings.len() {
             let pos = Vector2::new(*s_pos_x.get(i), *s_pos_y.get(i));
             reset_invalid_access_plan(i, usize::MAX, pos, 0.0, slices);
@@ -102,8 +108,8 @@ pub(in crate::simulation::economy::agents::tick::movement) unsafe fn handle_acce
         }
         if !plan_valid {
             // A road edit dropped a pull-out's plan (`clear_route_plan_after_road_edit`): the
-            // truck stops on its route out of the dock and plans again (`PARK-20`), where a
-            // car would go back inside its building.
+            // truck stops on its route out of the dock and plans again (`PARK-20`), as a
+            // resident's car does above. A walker goes back inside its building.
             if pulls_out_of_a_dock(i, slices) {
                 stand_in_yard(i, slices);
                 return false;
@@ -131,8 +137,27 @@ pub(in crate::simulation::economy::agents::tick::movement) unsafe fn handle_acce
         // A truck leaves a building by its kerb stop, never its door (`PARK-36`): it stands
         // there at its dispatch or after its delivery, and pulls out.
         let freight = *slices.freight_shipment_id.get(i) != u64::MAX;
-        let kerb_entrance = (freight && trip.phase == ParkingTripPhase::None)
-            .then(|| kerb_stop_entrance(&allocator.entrances[b_id], graph, FREIGHT_KERB_INSET_M))
+        let from_kerb = freight && trip.phase == ParkingTripPhase::None;
+        let attach_lane_id = *s_plan_attach_lane.get(i) as usize;
+        let attach_lane_d = *s_plan_attach_lane_d.get(i);
+        // A building with a pull-over (`ECON-82`), for a truck joining the lane beside it: by the
+        // strip's swing, or from the kerb beside its lane point.
+        let pull_over = from_kerb
+            .then(|| pull_over_stand(b_id, allocator, transit_network))
+            .flatten()
+            .filter(|stand| stand.lane == attach_lane_id);
+        let swing = pull_over
+            .and_then(|stand| stand.way(attach_lane_id, attach_lane_d, true, transit_network));
+        let kerb_entrance = from_kerb
+            .then(|| {
+                let door = &allocator.entrances[b_id];
+                if pull_over.is_none() {
+                    return kerb_stop_entrance(door, graph, FREIGHT_KERB_INSET_M);
+                }
+                let lane = transit_network.lane_system.lanes.get(attach_lane_id)?;
+                let point = BuildingAllocator::sample_pos_on_lane(lane, attach_lane_d);
+                kerb_stop_beside(door, graph, point)
+            })
             .flatten();
         // The building's own door, and its walked way (`PARK-40`); a place or a kerb stop has
         // none.
@@ -142,8 +167,6 @@ pub(in crate::simulation::economy::agents::tick::movement) unsafe fn handle_acce
             .or(kerb_entrance.as_ref())
             .unwrap_or(&allocator.entrances[b_id]);
         let way = if own_door { allocator.walk_ways.way(b_id) } else { &[] };
-        let attach_lane_id = *s_plan_attach_lane.get(i) as usize;
-        let attach_lane_d = *s_plan_attach_lane_d.get(i);
         let legal_attach = planned_attach_is_legal(
             *s_tmode.get(i),
             entrance,
@@ -162,6 +185,8 @@ pub(in crate::simulation::economy::agents::tick::movement) unsafe fn handle_acce
         let exact_path = if trip.phase == crate::simulation::parking::ParkingTripPhase::PullOut && !kerb_stop {
             maneuver = slices.parking.and_then(|p| p.maneuver_path(trip.source, attach_lane_id, attach_lane_d, transit_network, false, trip.freight_gate));
             maneuver.as_ref().map(ManeuverPath::as_slice)
+        } else if let Some(swing) = &swing {
+            Some(swing.as_slice())
         } else if legal_attach {
             access = local_access_path(
                 *s_tmode.get(i),
@@ -235,7 +260,7 @@ pub(in crate::simulation::economy::agents::tick::movement) unsafe fn handle_acce
                     attach_lane_id,
                     attach_lane_d,
                     reached_handoff,
-                    lane_half_length(MODE_CAR, *slices.vehicle_type.get(i)),
+                    lane_body(MODE_CAR, *slices.vehicle_type.get(i)),
                     *slices.crossing_wait.get(i),
                     delta,
                     transit_network,
@@ -249,7 +274,8 @@ pub(in crate::simulation::economy::agents::tick::movement) unsafe fn handle_acce
                 return true;
             }
             if let Some((crossed, crossed_d)) = crossing {
-                let half = lane_half_length(MODE_CAR, *slices.vehicle_type.get(i));
+                let body = lane_body(MODE_CAR, *slices.vehicle_type.get(i));
+                let attach_centre = body.centre(attach_lane_d);
                 // A crossing test runs in the serial part, after the parallel part wrote every
                 // lane car's speed: the margin takes the speed of the body behind the crossing,
                 // so a standing or crawling queue that leaves the slot free lets it in, where a
@@ -257,8 +283,8 @@ pub(in crate::simulation::economy::agents::tick::movement) unsafe fn handle_acce
                 // only when the test fails on the buckets alone (`lane_step`), and reads no speed.
                 let speed = |agent: usize| Some(*s_speed.get(agent));
                 let clear = |lane, d| {
-                    crossing_clear(lane, d, half, transit_network, graph, lane_buckets, speed)
-                        && lane_claims.bodies.is_none_or(|b| b.join_clear(lane, d, half))
+                    crossing_clear(lane, d, body.half, transit_network, graph, lane_buckets, speed)
+                        && lane_claims.bodies.is_none_or(|b| b.join_clear(lane, d, body.half))
                 };
                 // Holding its place in its target lane (`TRAFFIC-45`), its stop line standing
                 // there since the last tick, it needs the slot free with the bodies behind held.
@@ -266,14 +292,14 @@ pub(in crate::simulation::economy::agents::tick::movement) unsafe fn handle_acce
                 let placed = waited >= CROSSING_GIVE_UP_S && *slices.lane_d.get(i) >= 0.0;
                 let hold = |lag: f32| {
                     lane_buckets.get(attach_lane_id).map(|bucket| {
-                        join_hold(bucket, attach_lane_d, half, i, |agent| *s_speed.get(agent), lag)
+                        join_hold(bucket, attach_centre, body.half, i, |agent| *s_speed.get(agent), lag)
                     })
                 };
                 let target_open = || {
                     if placed {
                         hold(0.0).is_some_and(|(_, ready)| ready)
                     } else {
-                        clear(attach_lane_id, attach_lane_d)
+                        clear(attach_lane_id, attach_centre)
                     }
                 };
                 if !defer
@@ -352,15 +378,29 @@ pub(in crate::simulation::economy::agents::tick::movement) unsafe fn handle_acce
                 );
             }
             if reached_handoff {
+                // A walker whose door moved while it was on the lot joins its sidewalk beside
+                // the new kerb point it has just reached (`BUILD-09`).
+                let attach_lane_d = if own_door
+                    && *s_tmode.get(i) == MODE_WALK
+                    && entrance_moved_along(entrance, attach_lane_id, attach_lane_d, transit_network, graph)
+                {
+                    BuildingAllocator::project_point_to_polyline_s(
+                        &transit_network.lane_system.lanes[attach_lane_id].geometry,
+                        path[path.len() - 1],
+                    )
+                } else {
+                    attach_lane_d
+                };
                 // A car or truck that waited `CROSSING_GIVE_UP_S` to join holds its place in its
                 // lane (`TRAFFIC-45`): it enters once its slot is free ahead with the bodies
                 // behind held, and meanwhile its stop line stays in `lane_distance` (at the line
                 // itself while it holds a crossed lane there).
-                let half = lane_half_length(*s_tmode.get(i), *slices.vehicle_type.get(i));
+                let body = lane_body(*s_tmode.get(i), *slices.vehicle_type.get(i));
+                let attach_centre = body.centre(attach_lane_d);
                 let holding = *slices.crossing_wait.get(i) >= CROSSING_GIVE_UP_S;
                 let hold = |lag: f32| {
                     lane_buckets.get(attach_lane_id).map(|bucket| {
-                        join_hold(bucket, attach_lane_d, half, i, |agent| *s_speed.get(agent), lag)
+                        join_hold(bucket, attach_centre, body.half, i, |agent| *s_speed.get(agent), lag)
                     })
                 };
                 let attach_allowed = if *s_tmode.get(i) == MODE_CAR {
@@ -369,9 +409,9 @@ pub(in crate::simulation::economy::agents::tick::movement) unsafe fn handle_acce
                     } else {
                         lane_buckets
                             .get(attach_lane_id)
-                            .is_some_and(|bucket| lane_attach_slot_clear(bucket, attach_lane_d, half))
+                            .is_some_and(|bucket| lane_attach_slot_clear(bucket, attach_centre, body.half))
                     };
-                    open && lane_claims.bodies.is_none_or(|b| b.join_clear(attach_lane_id, attach_lane_d, half))
+                    open && lane_claims.bodies.is_none_or(|b| b.join_clear(attach_lane_id, attach_centre, body.half))
                         && claim_lane_entry(i, attach_lane_id, lane_claims)
                 } else {
                     true
@@ -393,7 +433,10 @@ pub(in crate::simulation::economy::agents::tick::movement) unsafe fn handle_acce
                 let mut trip = trip;
                 if freight {
                     trip.joined_from_left = access_left_of_lane(entrance, attach_lane_id, transit_network);
-                    slices.parking_trip.get_mut(i).joined_from_left = trip.joined_from_left;
+                    trip.joined_from_pull_over = pull_over.is_some();
+                    let row = slices.parking_trip.get_mut(i);
+                    row.joined_from_left = trip.joined_from_left;
+                    row.joined_from_pull_over = trip.joined_from_pull_over;
                 }
                 if trip.phase == crate::simulation::parking::ParkingTripPhase::PullOut {
                     if trip.freight_gate {
@@ -498,9 +541,9 @@ pub(in crate::simulation::economy::agents::tick::movement) unsafe fn handle_acce
                 lane: attach_lane_id,
                 lane_d: attach_lane_d,
             };
-            if pulls_out_of_a_dock(i, slices) {
-                // Its way onto the road is stale: it stops in the yard, and the parking phase's
-                // plan from the dock completes this record (`PARK-20`, `TRAFFIC-32`).
+            if pulls_out_of_a_dock(i, slices) || leaves_by_car(i, slices) {
+                // Its way onto the road is stale: it stops where it is, and the parking phase's
+                // plan of the leg completes this record (`PARK-20`, `PARK-53`, `TRAFFIC-32`).
                 record_failure(i, cause, FailureOutcome::ParkingRecovery, slices);
                 stand_in_yard(i, slices);
                 return false;
@@ -529,7 +572,7 @@ pub(in crate::simulation::economy::agents::tick::movement) unsafe fn handle_acce
 /// Whether a car's egress step, ending at the mouth or past it (`crossing`, the lane it would
 /// cross there) or at its lane point (`reached_handoff`), may test or claim a lane, give up a
 /// crossing, or take or move a join hold (`TRAFFIC-45`), this tick: the steps the serial part
-/// runs (`PERF-33`). `half` is the car's half length, `waited` its crossing wait before the
+/// runs (`PERF-33`). `body` is the car's body in a lane, `waited` its crossing wait before the
 /// step: every step that ends with the wait at `CROSSING_GIVE_UP_S` or more is serial. A
 /// crossing whose test fails on the buckets alone fails whatever the speeds the serial test
 /// reads: the margin behind is a body's speed, never below zero, times a positive time, so the
@@ -541,7 +584,7 @@ fn lane_step(
     attach_lane: usize,
     attach_d: f32,
     reached_handoff: bool,
-    half: f32,
+    body: LaneBody,
     waited: f32,
     delta: f32,
     network: &TransitNetwork,
@@ -551,9 +594,9 @@ fn lane_step(
     let Some((crossed, crossed_d)) = crossing else {
         return reached_handoff;
     };
-    let open = |lane, d| crossing_clear(lane, d, half, network, graph, lane_buckets, |_| Some(0.0));
+    let open = |lane, d| crossing_clear(lane, d, body.half, network, graph, lane_buckets, |_| Some(0.0));
     waited + delta >= CROSSING_GIVE_UP_S
-        || (open(crossed, crossed_d) && open(attach_lane, attach_d))
+        || (open(crossed, crossed_d) && open(attach_lane, body.centre(attach_d)))
 }
 
 /// A resident's car that waited [`CROSSING_GIVE_UP_S`] at its access mouth to cross the road

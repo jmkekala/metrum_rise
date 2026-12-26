@@ -9,36 +9,38 @@ use super::actions::{
 };
 use super::credits::advance_building_action_credit;
 use super::diagnostics::BuildingActionDiagnostics;
-use super::snapshot::{DailyDemandSnapshot, ResidentialOccupantSnapshot};
+use super::snapshot::{DailyDemandSnapshot, HomeLevelCounts, ResidentialOccupantSnapshot};
 use super::spawn_need::{
-    OutputAbsorptionContext, StoreSizes, candidate_economy_profile, incoming_household_need,
-    project_covers_operation, replacement_market_covers_operation,
-    residential_missing_household_slots, residential_vacancy_reserve, select_residential_spawns,
+    OutputAbsorptionContext, STORE_FILL_SHARE, StoreSizes, candidate_economy_profile,
+    homes_lacking, incoming_household_need, project_covers_operation,
+    replacement_market_covers_operation, residential_missing_household_slots,
+    residential_vacancy_reserve, second_level_homes, select_residential_spawns,
+    select_waiting_home_spawns,
 };
-use super::supply::ProjectSupply;
+use super::supply::{ContestRound, ProjectSupply};
 use super::system::DemandSystem;
 use super::types::{DemandUse, EPSILON};
 use super::viability::{
     building_is_viable_for_downgrade, building_is_viable_for_upgrade, level_change_is_compatible,
 };
-use super::workforce::WorkforceReservations;
+use super::workforce::{WorkforceReservations, added_crew};
 use crate::simulation::buildings::allocator::{
     BuildingAllocator, BuildingSiteEnvironment, LandId, SpawnProfileAssetCandidates,
     construction_duration_hours, free_land_available,
 };
 use crate::simulation::economy::definitions::{
-    ResourceRuntimeId, RuntimeEconomyCatalog, RuntimeEconomyTuning,
+    EconomyProfileRuntimeKind, ResourceRuntimeId, RuntimeEconomyCatalog, RuntimeEconomyTuning,
 };
 use crate::simulation::economy::fiscal::{CityFiscalPolicy, daily_property_tax};
 use crate::simulation::economy::hiring::JobFunding;
 use crate::simulation::economy::households::{
-    applicant_places_by_adults, local_utility_service_costs, output_area_scale_for_building,
+    local_utility_service_costs, output_area_scale_for_building,
 };
 use crate::simulation::economy::operation::OperationPrices;
 use crate::simulation::network::graph::RegionGraph;
 use crate::simulation::zoning::{ZoneType};
 use rayon::prelude::*;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Debug)]
 pub(super) struct LevelChangeCandidate {
@@ -88,6 +90,8 @@ impl ExistingActions {
 /// (`PLANNING_SETUP_LEAD` slots later); a plan without a setup scans them itself.
 #[derive(Debug, Default)]
 pub(super) struct PlanningScans {
+    // The residential slot's list starts with the homes of level 3, then 2, for the families
+    // that wait for them (`ECON-52`); every other candidate is of the first level.
     spawns: Vec<DemandSpawnCandidate>,
     availability: SpawnSiteAvailability,
     existing: ExistingBuildingCandidates,
@@ -207,6 +211,17 @@ enum SpawnRejection {
     Workforce,
 }
 
+// Which proof of a business spawn `business_spawn_rejection` makes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SpawnProof {
+    // Today's proof of a new business: the size choice and the fill share hold.
+    New,
+    // Today's proof of a planned business again: no fill share judges it.
+    Planned,
+    // A store's contest round (`ECON-36`), which made its own size choice on the lot's quote.
+    Contest,
+}
+
 #[allow(clippy::too_many_arguments)]
 fn nonresidential_spawn_rejection(
     allocator: &BuildingAllocator,
@@ -217,71 +232,114 @@ fn nonresidential_spawn_rejection(
     completion_hour: u16,
     prices: OperationPrices,
     exports: f32,
+    priced: bool,
+    sold_out: bool,
     supply: &mut impl ProjectSupply,
 ) -> Option<SpawnRejection> {
     let Some(profile) = candidate_economy_profile(allocator, catalog, asset_id) else {
         supply.reject();
         return Some(SpawnRejection::Customers);
     };
+    let claimable =
+        |crew| priced || workforce.can_claim(completion_hour, profile.jobs_by_level(crew));
     if !project_covers_operation(
         profile,
         catalog,
         absorption.market(),
         prices,
         exports,
+        &claimable,
         supply,
     ) {
-        let no_customers = supply.supported_workers(absorption.candidate_workers(profile)) == 0;
+        let workers = supply.supported_workers(absorption.candidate_workers(profile));
         supply.reject();
-        return Some(if no_customers {
+        return Some(if workers == 0 {
             SpawnRejection::Customers
+        } else if !claimable(workers) {
+            SpawnRejection::Workforce
         } else {
             SpawnRejection::OperatingIncome
         });
     }
-    if !workforce.can_claim(
-        completion_hour,
-        supply.supported_workers(absorption.candidate_workers(profile)),
-    ) {
+    // A store of a sold-out good does not wait for free workers (`ECON-75`): it serves
+    // households, so jobless adults and the workers of firms choose it first (`ECON-44`).
+    if !sold_out
+        && !workforce.can_claim(
+            completion_hour,
+            profile.jobs_by_level(supply.supported_workers(absorption.candidate_workers(profile))),
+        )
+    {
         supply.reject();
         return Some(SpawnRejection::Workforce);
     }
     None
 }
 
-// A business spawn's proof on `asset` at `parcel`: the full crew, then, for a store short only
-// of workers, the crew the calendar can house, serving that crew's share (`DEM-02-C`). A
-// passing proof leaves its claims staged in `supply`.
+// A business spawn's proof on `asset` at `parcel`: the full crew, then, when short only of
+// workers, the crew the calendar can house, serving that crew's share, if it is at least the
+// profile's least opening crew (`DEM-02-C`, `ECON-44`). Such a proof claims every worker left, so
+// no second one of the same completion hour passes. A passing proof leaves its claims staged in
+// `supply`. At most two probes.
 #[allow(clippy::too_many_arguments)]
 fn business_spawn_rejection(
     allocator: &BuildingAllocator,
     catalog: &RuntimeEconomyCatalog,
     absorption: &OutputAbsorptionContext,
     workforce: &WorkforceReservations,
-    zone_type: ZoneType,
     parcel: LandId,
     asset: &str,
     completion_hour: u16,
     prices: OperationPrices,
     exports: f32,
-    store_sizes: Option<&StoreSizes>,
+    store_sizes: &StoreSizes,
+    proof: SpawnProof,
     supply: &mut impl ProjectSupply,
 ) -> Option<SpawnRejection> {
     // The market leaves this store's customers to a store of another size (`ECON-32`): no
-    // probe, as for a store without customers. A contest proof (`store_sizes` `None`,
-    // `ECON-36`) has made its own size choice on the lot's quote.
-    if let Some(store_sizes) = store_sizes
+    // probe, as for a store without customers.
+    if proof != SpawnProof::Contest
         && let Some(profile) = candidate_economy_profile(allocator, catalog, asset)
         && store_sizes.defers(profile.runtime_id, absorption)
     {
         supply.reject();
         return Some(SpawnRejection::Customers);
     }
+    // A factory that cannot open even with a part crew needs its crew at once: with nobody left it
+    // is refused unread, and with too few to open before its inputs are priced (`PERF-45`), since free
+    // industrial land in a town at full employment refuses every lot every hour. A store's reason
+    // chooses the lots of the contest rounds (`ECON-36`), so a store is always priced.
+    let profile = candidate_economy_profile(allocator, catalog, asset);
+    // Beside another store of its good a new store must fill half its volume (`ECON-70`): one in
+    // the pipeline holds a contest round's quote, and the next census can give it all the rest.
+    // Not when all of them are sold out (`ECON-75`): they cannot serve what is left.
+    let fill_share = match profile {
+        Some(profile)
+            if proof == SpawnProof::New
+                && super::supply::is_contest_store(ZoneType::Commercial, profile, catalog) =>
+        {
+            store_sizes.opening_fill_share(profile, absorption)
+        }
+        _ => 0.0,
+    };
+    let sold_out = profile.is_some_and(|profile| store_sizes.sold_out(profile));
+    let available = profile.map_or(0, |profile| workforce.available(completion_hour, profile));
+    let priced = profile.is_none_or(|profile| {
+        matches!(
+            profile.kind,
+            EconomyProfileRuntimeKind::Store | EconomyProfileRuntimeKind::ServiceStore
+        ) || available >= profile.least_opening_crew()
+    });
+    // Nobody left who may hold the lowest of its jobs fills none of a larger crew either.
+    if !priced && available == 0 {
+        supply.reject();
+        return Some(SpawnRejection::Workforce);
+    }
     let mut probe = |crew_cap: Option<u32>| {
         let carrier_quote = supply.begin(parcel, asset);
         if let Some(workers) = crew_cap {
             supply.set_crew_cap(workers);
         }
+        supply.set_fill_share(fill_share);
         nonresidential_spawn_rejection(
             allocator,
             catalog,
@@ -294,22 +352,23 @@ fn business_spawn_rejection(
                 ..prices
             },
             exports,
+            priced,
+            sold_out,
             supply,
         )
     };
     let full = probe(None);
-    if zone_type == ZoneType::Commercial && matches!(full, Some(SpawnRejection::Workforce)) {
-        let available = workforce.available(completion_hour);
-        if available > 0 {
-            return probe(Some(available));
-        }
+    if matches!(full, Some(SpawnRejection::Workforce))
+        && profile.is_some_and(|profile| available >= profile.least_opening_crew())
+    {
+        return probe(Some(available));
     }
     full
 }
 
-// Commits a proved business spawn on `asset`: its workers by `completion_hour`, its customers
-// (a store's crew share of them) and its staged supply. Without the workers it commits nothing
-// and returns false.
+// Commits a proved business spawn on `asset`: its workers by `completion_hour` (none for a store
+// of a sold-out good, `ECON-75`), its customers (a part crew's share of them) and its staged
+// supply. Without the workers it commits nothing and returns false.
 #[allow(clippy::too_many_arguments)]
 fn commit_business_spawn(
     allocator: &BuildingAllocator,
@@ -324,9 +383,11 @@ fn commit_business_spawn(
 ) -> bool {
     if let Some(profile) = candidate_economy_profile(allocator, catalog, asset) {
         if !cheat
+            && !store_sizes.sold_out(profile)
             && !workforce.claim(
                 completion_hour,
-                supply.supported_workers(absorption.candidate_workers(profile)),
+                profile
+                    .jobs_by_level(supply.supported_workers(absorption.candidate_workers(profile))),
             )
         {
             supply.reject();
@@ -360,7 +421,6 @@ fn new_business_prices(
         property_tax: daily_property_tax(zone_type, 1, fiscal_policy),
         imports: tuning.owa_import_price_multiplier,
         carrier_quote: f32::INFINITY,
-        truck_payload: tuning.logistics.truck_payload_kg,
     }
 }
 
@@ -404,7 +464,6 @@ fn reserve_business_level_change(
         property_tax: daily_property_tax(building.zone_type, target_level, fiscal_policy),
         imports: tuning.owa_import_price_multiplier,
         carrier_quote: f32::INFINITY,
-        truck_payload: tuning.logistics.truck_payload_kg,
     };
     let paid_cargo = funded_jobs.paid_cargo_capital(candidate.building_idx);
     if target_level < building.level
@@ -462,11 +521,12 @@ fn reserve_business_level_change(
             0.0
         },
         supply,
-    ) || !workforce.claim_ready(
-        supply
-            .supported_workers(market.candidate_workers(target))
-            .saturating_sub(reserved_workers),
-    ) {
+    ) || !workforce.claim_ready(added_crew(
+        previous,
+        reserved_workers,
+        target,
+        supply.supported_workers(market.candidate_workers(target)),
+    )) {
         supply.reject();
         return false;
     }
@@ -593,19 +653,29 @@ impl DemandSystem {
                 environment,
                 &commercial_spawn_resource_priorities,
                 &spawn_assets,
+                snapshot.home_levels,
             )
         });
         let scan_ms = scan_begin.map_or(0.0, |begin| begin.elapsed().as_secs_f64() * 1_000.0);
         lap(1);
         let mut absorption_context = snapshot.output_absorption.clone();
         // The buildings' free places, scanned beside the slot's site preparation, or now.
-        let free_places = free_places.unwrap_or_else(|| {
+        let mut free_places = free_places.unwrap_or_else(|| {
             super::workforce::WorkforceReservations::scan_free_places(
                 allocator,
+                catalog,
                 economy_tuning,
                 snapshot,
             )
         });
+        let open_shops = free_places.open_shops();
+        // The goods sold out, for the stores the slot opens (`ECON-75`).
+        store_sizes.add_shelves(
+            free_places.take_shelves(),
+            (self.queued_construction.iter())
+                .filter(|project| project.active)
+                .filter_map(|project| catalog.profile_by_runtime_id(project.profile_runtime_id)),
+        );
         self.workforce_reservations.reset_scanned(
             free_places,
             allocator,
@@ -638,6 +708,12 @@ impl DemandSystem {
                 self.workforce_reservations
                     .add_home(allocator, economy_tuning, action, optional);
             }
+            self.workforce_reservations.add_freed_homes(
+                (snapshot.home_levels).first_level_homes_freed(second_level_homes(
+                    allocator,
+                    &self.building_actions.residential.spawns,
+                )),
+            );
             self.workforce_reservations.reserve_existing();
             // Business spawns, then upgrades, of earlier slots claim their workers, customers
             // and inputs again before this slot's decisions, in the single pass's order. One
@@ -657,25 +733,9 @@ impl DemandSystem {
                     std::mem::take(&mut self.building_actions.use_plan_mut(use_kind).spawns);
                 let planned = spawns.len();
                 spawns.retain(|action| {
-                    // Cheat mode planned them without proofs. A store a contest round selected
-                    // is proven again the same way: today's proof, then rounds 0, 1, ... until
-                    // one funds it (`ECON-36`).
+                    // Cheat mode planned them without proofs. A planned store is proven in the
+                    // contest rounds first and by today's proof last (`ECON-36`), as a queued one.
                     (cheat
-                        || business_spawn_rejection(
-                            allocator,
-                            catalog,
-                            &absorption_context,
-                            &self.workforce_reservations,
-                            zone_type,
-                            action.parcel_id,
-                            &action.asset_id,
-                            completion_hour,
-                            prices,
-                            economy_tuning.owa_export_price_multiplier,
-                            Some(&store_sizes),
-                            supply,
-                        )
-                        .is_none()
                         || (zone_type == ZoneType::Commercial
                             && contest_reproof(
                                 ContestProof {
@@ -690,7 +750,22 @@ impl DemandSystem {
                                 &absorption_context,
                                 &self.workforce_reservations,
                                 &store_sizes,
-                            )))
+                            ))
+                        || business_spawn_rejection(
+                            allocator,
+                            catalog,
+                            &absorption_context,
+                            &self.workforce_reservations,
+                            action.parcel_id,
+                            &action.asset_id,
+                            completion_hour,
+                            prices,
+                            economy_tuning.owa_export_price_multiplier,
+                            &store_sizes,
+                            SpawnProof::Planned,
+                            supply,
+                        )
+                        .is_none())
                         && commit_business_spawn(
                             allocator,
                             catalog,
@@ -751,41 +826,89 @@ impl DemandSystem {
                     .map_or(true, |index| !self.queued_construction[index].active)
             });
             let existing_candidates = zone_existing_candidates;
+            // Homes for the families that wait for a better one come first on the free lots
+            // (`ECON-52`): each also frees a first-level home. The lots they leave go on.
+            let mut selected_homes = Vec::new();
+            let mut upper_lands = BTreeSet::new();
+            let mut freed_homes = 0;
+            if use_kind == DemandUse::Residential {
+                let upper = spawn_candidates
+                    .iter()
+                    .take_while(|c| {
+                        (allocator.registry.get(&c.action.asset_id))
+                            .and_then(|entry| entry.manifest.building.as_ref())
+                            .is_some_and(|building| building.level > 1)
+                    })
+                    .count();
+                upper_lands = select_waiting_home_spawns(
+                    allocator,
+                    spawn_candidates.drain(..upper),
+                    &snapshot.home_levels,
+                    &mut selected_homes,
+                );
+                freed_homes = (snapshot.home_levels)
+                    .first_level_homes_freed(second_level_homes(allocator, &selected_homes));
+            }
             let spawn_candidate_count = spawn_candidates.len();
+            if !upper_lands.is_empty() {
+                spawn_candidates.retain(|c| !upper_lands.contains(&c.action.parcel_id));
+            }
             let upgrade_candidate_count = existing_candidates.upgrades.len();
             let despawn_candidate_count = existing_candidates.despawns.len();
             // Only households need a capacity target; businesses claim their own shared
             // customers and workforce below. The minute queue paces physical placement.
-            let housing_needed_slots = if use_kind == DemandUse::Residential {
-                let incoming = incoming_household_need(
-                    snapshot,
-                    allocator,
-                    &self.admission_budget,
-                    fiscal_policy,
-                    self.admission_candidate_seed,
-                    &spawn_candidates,
-                );
-                self.last_admission_diagnostics.incoming_household_need = incoming as f32;
-                let slots = residential_missing_household_slots(snapshot, incoming);
-                if self.cheat_max_demands_enabled {
-                    slots.max(1)
-                } else {
-                    slots
+            // `lack` and `stock` are for the growth bars only: nothing is selected by them.
+            let (housing_needed_slots, lack, stock) = match use_kind {
+                DemandUse::Residential => {
+                    let incoming = incoming_household_need(
+                        snapshot,
+                        allocator,
+                        &self.admission_budget,
+                        fiscal_policy,
+                        self.admission_candidate_seed,
+                        &spawn_candidates,
+                        &spawn_assets,
+                    );
+                    self.last_admission_diagnostics.incoming_household_need = incoming as f32;
+                    let slots =
+                        residential_missing_household_slots(snapshot, incoming, freed_homes);
+                    let homes = (snapshot.housed_household_count)
+                        .saturating_add(snapshot.vacant_household_slots);
+                    (
+                        slots.max(u32::from(self.cheat_max_demands_enabled)),
+                        homes_lacking(snapshot, incoming, freed_homes) as f32,
+                        homes,
+                    )
                 }
-            } else {
-                0
+                DemandUse::Commercial => (
+                    0,
+                    // Before this pass's own selections, as the homes and the jobs: the market
+                    // already holds the queued and constructing stores.
+                    store_sizes.shops_lacking(
+                        (snapshot.committed_unmet_commercial_consumer_demand_by_resource.iter())
+                            .map(|&(resource, _)| resource),
+                        &absorption_context,
+                    ),
+                    open_shops,
+                ),
+                DemandUse::Industrial => (
+                    0,
+                    self.workforce_reservations.jobs_lacking(snapshot) as f32,
+                    snapshot.funded_worker_capacity,
+                ),
             };
             let mut spawn_rejected_absorption = 0_usize;
             let mut spawn_rejected_viability = 0_usize;
             let mut spawn_rejected_workforce = 0_usize;
             let mut spawn_not_needed = 0_usize;
             let selected_spawns: Vec<_> = if zone_type == ZoneType::Residential {
-                let selected = select_residential_spawns(
+                let mut selected = selected_homes;
+                selected.extend(select_residential_spawns(
                     allocator,
                     spawn_candidates,
                     housing_needed_slots,
                     &mut optional_homes,
-                );
+                ));
                 spawn_not_needed = spawn_candidate_count.saturating_sub(selected.len());
                 for action in &selected {
                     self.workforce_reservations
@@ -795,6 +918,7 @@ impl DemandSystem {
                     self.workforce_reservations
                         .add_home(allocator, economy_tuning, action, true);
                 }
+                self.workforce_reservations.add_freed_homes(freed_homes);
                 self.workforce_reservations.reserve_existing();
                 // Offered to every later slot's employers (`SIM-02-I`).
                 self.optional_homes = std::mem::take(&mut optional_homes);
@@ -820,13 +944,13 @@ impl DemandSystem {
                                 catalog,
                                 &absorption_context,
                                 workforce,
-                                zone_type,
                                 parcel,
                                 asset,
                                 completion_hour,
                                 prices,
                                 economy_tuning.owa_export_price_multiplier,
-                                Some(&store_sizes),
+                                &store_sizes,
+                                SpawnProof::New,
                                 supply,
                             )
                         };
@@ -988,6 +1112,13 @@ impl DemandSystem {
                 constructing: snapshot.constructing_by_use[use_kind as usize],
                 queued: snapshot.queued_by_use[use_kind as usize],
                 housing_needed_slots,
+                lack,
+                stock,
+                home_levels: if use_kind == DemandUse::Residential {
+                    snapshot.home_levels
+                } else {
+                    Default::default()
+                },
                 spawn_planned: spawn_selected,
                 spawn_selected,
                 spawn_rejected_absorption,
@@ -1057,9 +1188,14 @@ impl DemandSystem {
                     cadence_fraction,
                 );
                 if use_kind == DemandUse::Residential && arrivals_possible {
+                    // Vacancies not promised to an employer's arrivals: the calendar's, and those
+                    // above the first level, which it never promises (`ECON-52`).
                     retirable_homes = self
                         .workforce_reservations
                         .unreserved_ready_homes()
+                        .saturating_add(
+                            snapshot.vacant_household_slots - snapshot.arrival_household_slots(),
+                        )
                         .saturating_sub(protected_homes);
                 }
                 let mut selected = Vec::with_capacity(planned);
@@ -1087,19 +1223,9 @@ impl DemandSystem {
                                     .registry
                                     .household_capacity(&candidate.action.target_asset_id),
                             );
-                        // Free places above the smaller capacity, by their applicants' adults.
-                        let capacity = allocator.household_capacity(candidate.building_idx);
-                        let retired = applicant_places_by_adults(
-                            allocator.flat_size_m2(candidate.building_idx),
-                            allocator.applicant_seed(candidate.building_idx),
-                            (capacity - lost)
-                                .max(allocator.buildings[candidate.building_idx].occupancy)
-                                ..capacity,
-                        );
-                        if lost > retirable_homes
-                            || (arrivals_possible
-                                && !self.workforce_reservations.retire_ready_homes(retired))
-                        {
+                        // A home that falls stands above the first level, so its lost places
+                        // are none of the calendar's.
+                        if lost > retirable_homes {
                             continue;
                         }
                         retirable_homes -= lost;
@@ -1199,6 +1325,7 @@ impl DemandSystem {
             environment,
             &priorities,
             &spawn_assets,
+            snapshot.home_levels,
         )
     }
 
@@ -1216,25 +1343,43 @@ impl DemandSystem {
         environment: BuildingSiteEnvironment<'_>,
         priorities: &[(ResourceRuntimeId, f32)],
         spawn_assets: &BTreeMap<u16, SpawnProfileAssetCandidates>,
+        home_levels: HomeLevelCounts,
     ) -> PlanningScans {
         let mut scans = PlanningScans::default();
         match slot.zone() {
             Some(use_kind) => {
                 let zone_type = use_kind.zone_type();
                 // Independent read-only scans of the lots and the buildings, side by side.
-                let (mut by_use, existing) = crate::thread_pools::install(|| {
+                let lots = |assets: &BTreeMap<u16, SpawnProfileAssetCandidates>| {
+                    allocator.collect_demand_spawn_candidates_from_assets(
+                        zone_cell_m,
+                        profiles,
+                        graph,
+                        catalog,
+                        priorities,
+                        environment,
+                        assets,
+                        Some(zone_type),
+                    )
+                };
+                let ((upper, mut by_use), existing) = crate::thread_pools::install(|| {
                     rayon::join(
                         || {
-                            allocator.collect_demand_spawn_candidates_from_assets(
-                                zone_cell_m,
-                                profiles,
-                                graph,
-                                catalog,
-                                priorities,
-                                environment,
-                                spawn_assets,
-                                Some(zone_type),
-                            )
+                            // The lots once more per level families lack homes of (`ECON-52`),
+                            // on the same site cache.
+                            let mut upper = Vec::new();
+                            for level in HomeLevelCounts::levels_desc() {
+                                if zone_type == ZoneType::Residential && home_levels.need(level) > 0
+                                {
+                                    upper.extend(
+                                        lots(&allocator.collect_home_candidates_by_profile(
+                                            profiles, catalog, level,
+                                        ))
+                                        .take_zone_type(zone_type),
+                                    );
+                                }
+                            }
+                            (upper, lots(spawn_assets))
                         },
                         || {
                             self.collect_existing_actions(
@@ -1242,13 +1387,15 @@ impl DemandSystem {
                                 catalog,
                                 economy_tuning,
                                 residential_occupants,
+                                home_levels,
                                 Some(zone_type),
                                 ExistingActions::ZONE_SLOT,
                             )
                         },
                     )
                 });
-                scans.spawns = by_use.take_zone_type(zone_type);
+                scans.spawns = upper;
+                scans.spawns.extend(by_use.take_zone_type(zone_type));
                 scans.availability = by_use.availability[use_kind as usize];
                 scans.existing = existing;
             }
@@ -1258,6 +1405,7 @@ impl DemandSystem {
                     catalog,
                     economy_tuning,
                     residential_occupants,
+                    home_levels,
                 );
             }
         }
@@ -1321,6 +1469,7 @@ impl DemandSystem {
             catalog,
             economy_tuning,
             residential_occupants,
+            HomeLevelCounts::default(),
             Some(zone_type),
             ExistingActions::ALL,
         )
@@ -1336,6 +1485,7 @@ impl DemandSystem {
         catalog: &RuntimeEconomyCatalog,
         economy_tuning: &RuntimeEconomyTuning,
         residential_occupants: &ResidentialOccupantSnapshot,
+        home_levels: HomeLevelCounts,
     ) -> [Vec<LevelChangeCandidate>; 3] {
         let mut by_use: [Vec<LevelChangeCandidate>; 3] = Default::default();
         for candidate in self
@@ -1344,6 +1494,7 @@ impl DemandSystem {
                 catalog,
                 economy_tuning,
                 residential_occupants,
+                home_levels,
                 None,
                 ExistingActions::ACTIONS_SLOT,
             )
@@ -1371,6 +1522,7 @@ impl DemandSystem {
                         catalog,
                         economy_tuning,
                         residential_occupants,
+                        home_levels,
                         Some(use_kind.zone_type()),
                         ExistingActions::ACTIONS_SLOT,
                     )
@@ -1392,12 +1544,14 @@ impl DemandSystem {
 
     // The `kinds` of existing-building actions of `zone_type`'s buildings, or of every zone's
     // with `None`. O(B / p), parallel.
+    #[allow(clippy::too_many_arguments)]
     fn collect_existing_actions(
         &self,
         allocator: &BuildingAllocator,
         catalog: &RuntimeEconomyCatalog,
         economy_tuning: &RuntimeEconomyTuning,
         residential_occupants: &ResidentialOccupantSnapshot,
+        home_levels: HomeLevelCounts,
         zone_type: Option<ZoneType>,
         kinds: ExistingActions,
     ) -> ExistingBuildingCandidates {
@@ -1449,6 +1603,7 @@ impl DemandSystem {
                             allocator,
                             economy_tuning,
                             residential_occupants,
+                            &home_levels,
                             building_idx,
                         )
                     {
@@ -1550,15 +1705,15 @@ struct ContestProof<'a> {
 }
 
 impl ContestProof<'_> {
-    // One store asset's contest proof on `parcel` in `round`: the largest size of its good
-    // only, the class masks at its door, then today's proof with its quote in the round. A
-    // passing proof leaves its claims staged.
+    // One store asset's contest proof on `parcel` in `contest`'s round: the largest size of its
+    // good only, the class masks at its door, then today's proof with its quote in the round,
+    // any quote when the good is sold out (`ECON-75`). A passing proof leaves its claims staged.
     #[allow(clippy::too_many_arguments)]
     fn prove(
         self,
         parcel: LandId,
         asset: &str,
-        round: u8,
+        mut contest: ContestRound,
         supply: &mut impl ProjectSupply,
         absorption: &OutputAbsorptionContext,
         workforce: &WorkforceReservations,
@@ -1567,26 +1722,26 @@ impl ContestProof<'_> {
         let profile = candidate_economy_profile(self.allocator, self.catalog, asset)?;
         if !super::supply::is_contest_store(ZoneType::Commercial, profile, self.catalog)
             || store_sizes.rank(profile.runtime_id) > 0
-            || !supply.contest_open(parcel, asset, round)
+            || !supply.contest_open(parcel, asset, contest.round)
         {
             return Some(SpawnRejection::Customers);
         }
-        supply.set_contest(Some(super::supply::ContestRound {
-            round,
-            fill_units: store_sizes.contest_fill_units(profile.runtime_id),
-        }));
+        if store_sizes.sold_out(profile) {
+            contest.fill_share = 0.0;
+        }
+        supply.set_contest(Some(contest));
         let rejection = business_spawn_rejection(
             self.allocator,
             self.catalog,
             absorption,
             workforce,
-            ZoneType::Commercial,
             parcel,
             asset,
             self.completion_hour,
             self.prices,
             self.exports,
-            None,
+            store_sizes,
+            SpawnProof::Contest,
             supply,
         );
         supply.set_contest(None);
@@ -1594,9 +1749,10 @@ impl ContestProof<'_> {
     }
 }
 
-// A planned store spawn today's proof refuses, proven again in the contest rounds (`ECON-36`):
-// rounds 0, 1, ... until one funds it, or none once its workers are short. A passing proof
-// leaves its claims staged. O(passes) proofs at most.
+// The contest part of a planned store spawn's proofs (`pipeline_proofs`, `ECON-36`): rounds 0, 1,
+// ... until one funds it, or none once its workers are short; no fill share, as it was judged when
+// the store was selected. A passing proof leaves its claims staged; a refused spawn is left to
+// today's proof. O(passes) proofs at most.
 fn contest_reproof(
     proof: ContestProof<'_>,
     action: &DemandSpawnAction,
@@ -1605,11 +1761,11 @@ fn contest_reproof(
     workforce: &WorkforceReservations,
     store_sizes: &StoreSizes,
 ) -> bool {
-    for round in 0..supply.contest_passes() {
+    for contest in super::supply::pipeline_proofs(supply.contest_passes()).flatten() {
         let rejection = proof.prove(
             action.parcel_id,
             &action.asset_id,
-            round,
+            contest,
             supply,
             absorption,
             workforce,
@@ -1641,8 +1797,9 @@ impl ContestSlot<'_> {
     // from the smallest ring opens. A lot is skipped in a round when no door of its store
     // assets reaches a household claimed later than the round (the class masks); else its
     // store assets, the largest size of each good only, in the selection order of the goods'
-    // whole demand, each proven with its quote in the round (`ProjectSupply::set_contest`)
-    // and today's proof, the crew retry included. A lot that opens, or is refused for
+    // whole demand, each proven with its quote in the round (`ProjectSupply::set_contest`),
+    // which must fill `STORE_FILL_SHARE` of the store's daily volume (`ECON-49`) unless the good
+    // is sold out (`ECON-75`), and today's proof, the crew retry included. A lot that opens, or is refused for
     // workforce, leaves the rounds. Returns the opened spawns with their rounds, by (round,
     // lot). O(passes × lots × store assets) mask checks plus the proofs of the lots that pass
     // them.
@@ -1662,9 +1819,13 @@ impl ContestSlot<'_> {
                     continue;
                 }
                 let mut short_of_workers = false;
+                let contest = ContestRound {
+                    round,
+                    fill_share: STORE_FILL_SHARE,
+                };
                 let prove = |asset: &str, supply: &mut _| {
                     self.proof
-                        .prove(parcel, asset, round, supply, absorption, workforce, store_sizes)
+                        .prove(parcel, asset, contest, supply, absorption, workforce, store_sizes)
                 };
                 let alternative = self.proof.allocator.select_demand_spawn_alternative(
                     // No asset is excluded: every store asset of the lot may open.

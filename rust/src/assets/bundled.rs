@@ -70,10 +70,14 @@ const RETIRED_SUFFIX: &str = ".replaced";
 // digests is the game's untouched copy and is replaced, or removed when no longer bundled. Only
 // worlds: a pre-receipt pack that differs from the bundle is trashed (decision D2 (a)).
 const LEGACY: &[(&str, &[&str])] = &[
-    // The 18,432 m Kuopio with its two narrow rivers (commit 2febfcd0b), never released.
+    // The 18,432 m Kuopio with its two narrow rivers (commit 2febfcd0b), never released, and the
+    // one without peat ground (commit d8d63d4ff).
     (
         "worlds/kuopio_18432m_8m.sqlite",
-        &["f13cd1350fee43009550ecf0a6f4a81c8715597996e5145d1f6314d91c9e3160"],
+        &[
+            "f13cd1350fee43009550ecf0a6f4a81c8715597996e5145d1f6314d91c9e3160",
+            "594e11ce4eb5b44fe2a55dbad4b6e751a251113ed5df195aab1eefa7e7045e23",
+        ],
     ),
     // The 18,000 m, 10 m Kuopio with hand-made lakes, replaced by kuopio_18432m_8m.sqlite.
     (

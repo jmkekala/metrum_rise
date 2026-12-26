@@ -234,6 +234,8 @@ impl SimCore {
         (self.allocator).tell_book(&mut self.parcels, self.config.zone_cell_m);
         self.parcels.cut_loaded();
         self.households = loaded.households;
+        // The graves each yard holds are the asset's, not saved (`ECON-74`).
+        self.households.graveyards.refresh(&self.allocator);
         self.logistics = loaded.logistics;
         self.logistics.hour_ticks = loaded.scheduler.logistics_hour_ticks;
         // The freight route cache is as valid as the saved game's (`SAVE-08`), before the job
@@ -253,6 +255,7 @@ impl SimCore {
             .adopt_loaded_topology(&self.transit_network, &self.region_graph);
         self.resource_extraction = loaded.resource_extraction;
         self.agriculture = loaded.agriculture;
+        self.rebuild_felled_ground();
         self.agents = loaded.agents;
         self.agents.settlement_days = loaded.scheduler.agent_settlement_days;
         let (front_m, back_mm, sweep_edges, next_edge, measured) = loaded.scheduler.road_upkeep;
@@ -265,6 +268,7 @@ impl SimCore {
         };
         self.environment_sweep = loaded.scheduler.environment;
         self.agents.rebuild_arrival_carriers();
+        self.households.recount_pending_schooling(&self.agents);
         // So are the visits that ran their hour on the way: from the loaded agents, households
         // and events (`PERF-40`).
         self.rebuild_overdue_visits();
@@ -322,6 +326,15 @@ impl SimCore {
         self.demand.hold_parcel_owners(true);
         self.warm_loaded_planning();
         self.demand.hold_parcel_owners(false);
+        // What the player reads of yesterday's schooling is counted, not saved (`ECON-78`).
+        self.demand.count_loaded_labour(&self.allocator, &self.households, &self.fiscal_policy);
+        self.households.open_loaded_schooling_day(
+            self.time.day_index,
+            &self.agents,
+            &self.allocator,
+            self.demand.runtime_catalog(),
+            self.demand.labour_by_schooling,
+        );
         // And the first agent tick's scrub and lane buckets.
         self.agents.parking_retries.reserve(self.agents.len());
         self.prepare_loaded_parking_routes();
@@ -335,6 +348,9 @@ impl SimCore {
         // waiting car wakes, as none did in the uninterrupted game.
         self.publish_parking_catchments(&buildings);
         self.complete_parking_economy_publication();
+        // The job board's route targets, where the published catchments let cars arrive
+        // (`PERF-47`): all here, so no slot after the load has to search them.
+        self.prepare_job_targets(usize::MAX);
         self.agents
             .prepare_loaded_tick(&self.allocator, &self.transit_network);
         // And the stranded walkers' set and report, from their saved bits (`ROAD-74`).

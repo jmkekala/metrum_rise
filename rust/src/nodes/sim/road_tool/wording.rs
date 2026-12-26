@@ -206,6 +206,13 @@ fn end_part_text(part: EndPart) -> &'static str {
     }
 }
 
+/// [`push_money`] as a new string.
+pub(crate) fn money(value: f64) -> String {
+    let mut out = String::new();
+    push_money(value, &mut out);
+    out
+}
+
 // Money in whole units with thousands separators: "$1,234", "-$56".
 fn push_money(value: f64, out: &mut String) {
     // The digits least significant first into a stack buffer (a `u64` has at most 20), so a
@@ -337,6 +344,9 @@ pub fn reason_text(reason: &str, facts: &ReasonFacts) -> Option<String> {
         "field_overlap" => "Road overlaps a farm field".into(),
         "extraction_area_overlap" => "Road overlaps a mine's extraction area".into(),
         "plotted_building_overlap" => "Road overlaps a placed building's lot".into(),
+        // A road offered with a forest area (`ECON-82`) takes nothing.
+        "offered_road_takes_building" => "Road overlaps a building's lot".into(),
+        "offered_road_takes_zoned_land" => "Road overlaps zoned land".into(),
         "surface_geometry_invalid" => "Road surface compilation failed".into(),
         "terrain_clip_missing_outer_boundary_owner" => "Road terrain boundary could not be built".into(),
         "road_grade_change" => "Road bends too sharply up or down".into(),
@@ -369,6 +379,7 @@ pub fn reason_text(reason: &str, facts: &ReasonFacts) -> Option<String> {
         "zebra_bridge" => "Not on a bridge".into(),
         "zebra_tunnel" => "Not in a tunnel".into(),
         "zebra_walkway" => "Needs a road with car lanes".into(),
+        "zebra_gravel" => "Not on a gravel road".into(),
         "crosswalk_arm_not_eligible" => "This road cannot have a crossing here".into(),
         "cross_section_not_road" => "A walkway cannot become a road: draw a road in its place".into(),
         "too_many_lanes" => "At most 4 lanes in each direction".into(),
@@ -405,6 +416,17 @@ pub fn reason_text(reason: &str, facts: &ReasonFacts) -> Option<String> {
         "roundabout_replacement_too_large" => "A junction takes a roundabout of at most 60 m".into(),
         "invalid_roundabout_junction" => "This junction no longer exists".into(),
         "invalid_roundabout_dimensions" => "This diameter does not suit this roundabout".into(),
+        // A turning circle at a road's end (`ROAD-149`).
+        "turning_circle_needs_road_end" => "Click the end of a road".into(),
+        "turning_circle_exists" => "This end has a turning circle already".into(),
+        "turning_circle_footpath" => "A footpath needs no turning circle".into(),
+        "turning_circle_needs_ground" => "Not on a bridge or in a tunnel".into(),
+        "turning_circle_one_way" => "A one-way road has no way back".into(),
+        "turning_circle_road_too_wide" => "This road is too wide for a turning circle".into(),
+        "turning_circle_size" => "This diameter does not suit this road".into(),
+        "turning_circle_too_steep" => "Too steep to turn here".into(),
+        "turning_circle_no_room" => "No room for a turning circle here".into(),
+        "turning_circle_off_map" => "Too close to the edge of the map".into(),
         "median_requires_both_directions" => "A median needs lanes in both directions".into(),
         "median_requires_vehicle_road" => "Only roads with lanes can have a median".into(),
         "median_width_out_of_range" => "Median width out of range for its style".into(),
@@ -429,6 +451,9 @@ pub fn reason_text(reason: &str, facts: &ReasonFacts) -> Option<String> {
         "layout_parking_needs_sidewalk" => "A parking lane needs a sidewalk on its side".into(),
         "parking_requires_vehicle_road" => "Only roads with lanes can have parking".into(),
         "parking_code_out_of_range" => "Unknown parking setting".into(),
+        "gravel_plain_only" => {
+            "A gravel road has sidewalks on both sides, no parking, median or turn pockets".into()
+        }
         "layout_unknown_part" => "Unknown road part".into(),
         "speed_out_of_range" => "Speed must be 20, 30, 40, 50, 60, 70, 80, 100 or 120 km/h".into(),
         "name_empty" => "Enter a name".into(),
@@ -662,6 +687,26 @@ mod tests {
         );
         assert_eq!(say("no_such_key"), None);
         assert_eq!(say(""), None);
+    }
+
+    // Every turning circle refusal (`ROAD-149`) has words of its own: the keys are read from the
+    // two files that refuse, so a new one without words fails here.
+    #[test]
+    fn every_turning_circle_refusal_has_its_words() {
+        const SOURCES: [&str; 2] = [
+            include_str!("../../../simulation/network/turning_circles.rs"),
+            include_str!("../turning_circles.rs"),
+        ];
+        let keys: std::collections::BTreeSet<&str> = SOURCES
+            .iter()
+            .flat_map(|source| source.split('"'))
+            .filter(|text| text.starts_with("turning_circle_") && !text.contains(char::is_whitespace))
+            .collect();
+        assert_eq!(keys.len(), 10, "{keys:?}");
+        for key in keys {
+            let words = reason_text(key, &ReasonFacts::default());
+            assert!(words.is_some_and(|words| words != DEFAULT_REFUSAL), "{key} has no words");
+        }
     }
 
     // A junction that does not fit names the place: the two nodes across the short road, its

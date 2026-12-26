@@ -4,7 +4,7 @@
 
 use super::super::super::{ACCESS_PLAN_VALID, ACCESS_ZERO_HOP_NODE_PATH, MODE_CAR};
 use super::candidate::{
-    PlannedTripCandidate, RouteStart, SharedNetworkQuotes, TripQueryScratch, parking_candidate,
+    PlannedTripCandidate, RouteStart, SharedNetworkQuotes, TripQueryScratch, parking_candidate, walk_is_over,
 };
 use super::types::BuiltTripPlan;
 use crate::simulation::buildings::allocator::BuildingEntrance;
@@ -396,6 +396,28 @@ pub(crate) fn quote_parking_between_places(
     count: &AtomicU32,
     shared: Option<&SharedNetworkQuotes>,
 ) -> Option<ParkingQuote> {
+    quote_between_places_within(
+        source, target, origin, destination, parking, allocator, network, graph, count,
+        f32::INFINITY, shared,
+    )
+}
+
+// `quote_parking_between_places`, or `None` once the drive alone takes longer than `limit_s`
+// (`PERF-49`): the walks to and from the car, which only add to it, then stay unquoted.
+#[allow(clippy::too_many_arguments)]
+fn quote_between_places_within(
+    source: crate::simulation::core::handles::Handle<crate::simulation::parking::Place>,
+    target: crate::simulation::core::handles::Handle<crate::simulation::parking::Place>,
+    origin: usize,
+    destination: usize,
+    parking: &crate::simulation::parking::ParkingSystem,
+    allocator: &crate::simulation::buildings::allocator::BuildingAllocator,
+    network: &TransitNetwork,
+    graph: &RegionGraph,
+    count: &AtomicU32,
+    limit_s: f32,
+    shared: Option<&SharedNetworkQuotes>,
+) -> Option<ParkingQuote> {
     let from = parking.place_entrance(source, allocator, network, graph)?;
     let to = parking.place_entrance(target, allocator, network, graph)?;
     let drive = quote_parking_leg(
@@ -411,6 +433,9 @@ pub(crate) fn quote_parking_between_places(
         count,
         shared,
     )?;
+    if drive.seconds() > limit_s {
+        return None;
+    }
     let to_car = quote_bay_walk(
         source,
         &from,
@@ -481,6 +506,9 @@ pub(crate) fn estimate_parking_trip_seconds(
 }
 
 /// Exact resident mode choice, bounded by physical travel time; O(k + Q), no claims or allocation.
+/// A trip whose walk and whose drive alone are both over `budget_s` is over it by either mode, so
+/// it is dropped after those two of its four legs, the walk only bounded where that settles it
+/// (`PERF-49`).
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn estimate_parking_trip_seconds_within(
     origin: usize,
@@ -500,24 +528,19 @@ pub(crate) fn estimate_parking_trip_seconds_within(
             .borrowed_by(car)
             .unwrap_or(crate::simulation::core::handles::Handle::NONE)
     };
-    estimate_with(origin, destination, allocator, network, graph, count, budget_s, shared, || {
-        quote_parking_trip(
-            car,
-            borrower(),
-            eligible,
-            origin,
-            destination,
-            parking,
-            allocator,
-            network,
-            graph,
-            count,
-            shared,
+    estimate_with(origin, destination, allocator, network, graph, count, budget_s, shared, |limit_s| {
+        let (source, target) =
+            parking_trip_bays(car, borrower(), eligible, destination, parking, allocator)?;
+        quote_between_places_within(
+            source, target, origin, destination, parking, allocator, network, graph, count,
+            limit_s, shared,
         )
     })
 }
 
 // The walk against `car`'s quote, walking on a mode-cost tie; physical seconds within `budget_s`.
+// `car` gets the seconds past which its quote no longer matters and may then be `None`: the
+// budget once the walk is over it, for the trip is over it whichever mode it takes.
 #[allow(clippy::too_many_arguments)]
 fn estimate_with(
     origin: usize,
@@ -528,7 +551,7 @@ fn estimate_with(
     count: &AtomicU32,
     budget_s: f32,
     shared: Option<&SharedNetworkQuotes>,
-    car: impl FnOnce() -> Option<ParkingQuote>,
+    car: impl Fn(f32) -> Option<ParkingQuote>,
 ) -> super::trip::TripEstimate {
     use super::trip::TripEstimate;
     let Some(from) = allocator.entrances.get(origin) else {
@@ -537,6 +560,24 @@ fn estimate_with(
     let Some(to) = allocator.entrances.get(destination) else {
         return TripEstimate::Seconds(None);
     };
+    let mut within = None;
+    if let Some(shared) = shared
+        && budget_s.is_finite()
+        && walk_is_over(from, to, budget_s, network, graph, count, shared)
+    {
+        debug_assert!(
+            quote_parking_leg(
+                super::super::super::MODE_WALK, from, to, [0.0; 2], network, graph, count,
+                Some(shared),
+            )
+            .is_some_and(|walk| walk.seconds() > budget_s),
+            "a bounded walk must be over the budget it was bounded by"
+        );
+        within = car(budget_s).filter(|car| car.seconds <= budget_s);
+        if within.is_none() {
+            return TripEstimate::OverBudget;
+        }
+    }
     let walk = quote_parking_leg(
         super::super::super::MODE_WALK,
         from,
@@ -547,7 +588,11 @@ fn estimate_with(
         count,
         shared,
     );
-    let seconds = match (walk, car()) {
+    let limit_s = match &walk {
+        Some(walk) if walk.seconds() > budget_s => budget_s,
+        _ => f32::INFINITY,
+    };
+    let seconds = match (walk, within.or_else(|| car(limit_s))) {
         (Some(walk), Some(car)) if walk.seconds() > car.mode_choice_seconds => car.seconds,
         (Some(walk), _) => walk.seconds(),
         (None, Some(car)) => car.seconds,
@@ -556,7 +601,12 @@ fn estimate_with(
     if seconds > budget_s {
         return TripEstimate::OverBudget;
     }
-    TripEstimate::Seconds(Some(seconds.ceil().min(f32::from(u16::MAX)) as u16))
+    TripEstimate::Seconds(Some(whole_seconds(seconds)))
+}
+
+// A trip estimate's seconds rounded up and saturated.
+fn whole_seconds(seconds: f32) -> u16 {
+    seconds.ceil().min(f32::from(u16::MAX)) as u16
 }
 
 /// Immutable actor context for resident economy quotes. O(1) construction; no custody mutation.
@@ -712,7 +762,7 @@ impl<'a> ResidentMobility<'a> {
         graph: &RegionGraph,
         count: &AtomicU32,
     ) -> Option<u16> {
-        let car = || self.car_quote(origin, destination, allocator, network, graph, count);
+        let car = |_| self.car_quote(origin, destination, allocator, network, graph, count);
         let (budget, shared) = (f32::INFINITY, Some(self.quotes));
         let estimate = estimate_with(
             origin, destination, allocator, network, graph, count, budget, shared, car,
@@ -764,35 +814,91 @@ impl<'a> ResidentMobility<'a> {
             return true;
         }
         if let Some(car) = driving {
-            let home = allocator.building_handles.handle(origin).to_bits();
-            // The assumed bay is free already; the car's own bays are freed as at the departure.
-            let target = match self.assumed_source {
-                None => self.parking.first_free_candidate_after_departure(home, car.source),
-                Some(_) => self.parking.first_free_candidate_moving(
-                    home,
-                    self.car,
-                    crate::simulation::core::handles::Handle::NONE,
-                ),
-            };
-            let Some(target) = target else {
-                return false;
-            };
-            quote_parking_between_places(
-                car.destination,
-                target.place,
-                destination,
-                origin,
-                self.parking,
-                allocator,
-                network,
-                graph,
-                count,
-                shared,
-            )
-            .is_some()
+            self.onward_quote(car, destination, origin, allocator, network, graph, count)
+                .is_some()
         } else {
             self.seconds(destination, origin, allocator, network, graph, count)
                 .is_some()
+        }
+    }
+
+    // The car's quote onward from `via`, where the leg `first` parked it, to the bay free at
+    // `end` once the car left its first bay. O(k + Q), no claims.
+    #[allow(clippy::too_many_arguments)]
+    fn onward_quote(
+        &self,
+        first: &ParkingQuote,
+        via: usize,
+        end: usize,
+        allocator: &crate::simulation::buildings::allocator::BuildingAllocator,
+        network: &TransitNetwork,
+        graph: &RegionGraph,
+        count: &AtomicU32,
+    ) -> Option<ParkingQuote> {
+        let door = allocator.building_handles.handle(end).to_bits();
+        // The assumed bay is free already; the car's own bays are freed as at the departure.
+        let target = match self.assumed_source {
+            None => self.parking.first_free_candidate_after_departure(door, first.source),
+            Some(_) => self.parking.first_free_candidate_moving(
+                door,
+                self.car,
+                crate::simulation::core::handles::Handle::NONE,
+            ),
+        }?;
+        quote_parking_between_places(
+            first.destination,
+            target.place,
+            via,
+            end,
+            self.parking,
+            allocator,
+            network,
+            graph,
+            count,
+            Some(self.quotes),
+        )
+    }
+
+    /// Physical seconds of `origin` to `via` to `end` (`ECON-38`), each leg as `seconds` rounds
+    /// it, the sum saturated: the second leg takes the car from the bay the first books, or
+    /// from its actual bay when the first walks. `None` when a leg has no trip; with `end` the
+    /// origin, `Some` exactly when `round_trip` holds. O(k + Q), no claims or allocations.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn chain_seconds(
+        &self,
+        origin: usize,
+        via: usize,
+        end: usize,
+        allocator: &crate::simulation::buildings::allocator::BuildingAllocator,
+        network: &TransitNetwork,
+        graph: &RegionGraph,
+        count: &AtomicU32,
+    ) -> Option<u16> {
+        let (from, to) = (allocator.entrances.get(origin)?, allocator.entrances.get(via)?);
+        let shared = Some(self.quotes);
+        let walk = quote_parking_leg(
+            super::super::super::MODE_WALK, from, to, [0.0; 2], network, graph, count, shared,
+        );
+        // Walking wins a mode-cost tie, as in `estimate_with`.
+        let driving = self
+            .car_quote(origin, via, allocator, network, graph, count)
+            .filter(|car| {
+                walk.as_ref()
+                    .is_none_or(|walk| walk.seconds() > car.mode_choice_seconds)
+            });
+        let Some(car) = driving else {
+            let first = whole_seconds(walk?.seconds());
+            let second = self.seconds(via, end, allocator, network, graph, count)?;
+            return Some(first.saturating_add(second));
+        };
+        let onward = |_| self.onward_quote(&car, via, end, allocator, network, graph, count);
+        match estimate_with(
+            via, end, allocator, network, graph, count, f32::INFINITY, shared, onward,
+        ) {
+            super::trip::TripEstimate::Seconds(second) => {
+                Some(whole_seconds(car.seconds).saturating_add(second?))
+            }
+            super::trip::TripEstimate::OverBudget => None,
         }
     }
 }

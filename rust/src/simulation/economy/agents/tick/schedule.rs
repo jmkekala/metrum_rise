@@ -4,11 +4,15 @@
 
 use super::planning::estimate_building_origin_trip_seconds;
 use crate::simulation::buildings::allocator::BuildingAllocator;
-use crate::simulation::core::scheduler::slot_in_minute_for_key;
+use crate::simulation::core::scheduler::{SLOTS_PER_MINUTE, slot_in_minute_for_key};
 use crate::simulation::core::time::{MINUTES_PER_DAY, TimeSystem};
-use crate::simulation::economy::agents::{ACTIVITY_HOME, ACTIVITY_SHOPPING, ACTIVITY_WORK};
+use crate::simulation::economy::agents::{
+    ACTIVITY_HOME, ACTIVITY_SCHOOL, ACTIVITY_SHOPPING, ACTIVITY_WORK,
+};
+use crate::simulation::economy::agents::walker_gait::walker_pace;
 use crate::simulation::economy::definitions::{
-    MinuteWindow, OperationalClockRuntimeTuning, RuntimeEconomyCatalog, WorkTimingProfile,
+    MinuteWindow, OperationalClockRuntimeTuning, RuntimeEconomyCatalog, SCHOOL_DAY_WORK_PROFILE,
+    WorkTimingProfile,
 };
 use crate::simulation::network::TransitNetwork;
 use crate::simulation::network::graph::RegionGraph;
@@ -73,12 +77,16 @@ impl ScheduleCacheMut<'_> {
 }
 
 /// Returns a scheduled work/home trip target when the current simulation minute reaches a window.
+/// A pupil's work is its school (`ECON-78`): `work_building` is the school then and
+/// `work_activity` [`ACTIVITY_SCHOOL`], which takes the school day's profile; else
+/// [`ACTIVITY_WORK`].
 #[allow(clippy::too_many_arguments)]
 pub(super) fn maybe_schedule_work_trip(
     current_building: usize,
     current_activity: u8,
     home_building: usize,
     work_building: usize,
+    work_activity: u8,
     has_car: bool,
     schedule_seed: u32,
     cache: &mut ScheduleCacheMut<'_>,
@@ -98,12 +106,12 @@ pub(super) fn maybe_schedule_work_trip(
         cache.clear_departure_if_cached();
         return None;
     }
-    // A job can end or change while its worker is still inside the old workplace.
-    // Return through the ordinary trip planner before using the new job's schedule.
+    // A resident inside a building that is neither its home nor its workplace, with no errand
+    // there, goes home through the ordinary trip planner, a driver with its car: its job ended or
+    // its household moved while it was in there or on the way (`PARK-54`).
     if home_building != usize::MAX
         && current_building != home_building
         && current_building != work_building
-        && current_activity == ACTIVITY_WORK
     {
         cache.clear_departure_if_cached();
         return Some((home_building, ACTIVITY_HOME));
@@ -112,16 +120,12 @@ pub(super) fn maybe_schedule_work_trip(
         cache.clear_departure_if_cached();
         return None;
     }
-    if current_building != home_building && current_building != work_building {
-        cache.clear_departure_if_cached();
-        return None;
-    }
-
     if home_building == work_building {
         cache.clear_departure_if_cached();
         *cache.cached_commute_minutes = 0;
         let profile_index = cached_work_profile_index_for_building(
             work_building,
+            work_activity,
             cache.cached_schedule_work_building,
             cache.cached_work_profile_index,
             allocator,
@@ -139,6 +143,7 @@ pub(super) fn maybe_schedule_work_trip(
             current_building,
             home_building,
             work_building,
+            work_activity,
             *cache.next_departure_target_building,
             *cache.next_departure_activity,
         )
@@ -161,6 +166,7 @@ pub(super) fn maybe_schedule_work_trip(
 
     let work_profile_index = cached_work_profile_index_for_building(
         work_building,
+        work_activity,
         cache.cached_schedule_work_building,
         cache.cached_work_profile_index,
         allocator,
@@ -181,6 +187,12 @@ pub(super) fn maybe_schedule_work_trip(
             estimate_building_origin_trip_seconds(home_building, work_building, has_car, allocator, transit_network, graph, pathfind_count, None)
         }
     {
+        // The estimate walks at the mean pace. A pupil, who always walks, leaves by its own.
+        let estimate = if work_activity == ACTIVITY_SCHOOL {
+            seconds_at_own_pace(estimate, schedule_seed)
+        } else {
+            estimate
+        };
         cache.record_commute_estimate(estimate, sim_time, time, operational_clock);
     }
     let commute_minutes = (*cache.cached_commute_minutes).max(1);
@@ -204,7 +216,7 @@ pub(super) fn maybe_schedule_work_trip(
                 commute_lead,
                 arrival_window.end_minute,
             );
-            (work_building, 1, day, minute)
+            (work_building, work_activity, day, minute)
         } else {
             let day = next_departure_day_for_minute(
                 time.day_index,
@@ -229,6 +241,11 @@ pub(super) fn maybe_schedule_work_trip(
     None
 }
 
+// The seconds a walk of `mean_seconds` at the mean pace takes the walker of `schedule_seed`. O(1).
+fn seconds_at_own_pace(mean_seconds: u16, schedule_seed: u32) -> u16 {
+    (f32::from(mean_seconds) / walker_pace(schedule_seed)).round() as u16
+}
+
 // Whether the clock has reached the departure slot of an agent due to leave in authored minute
 // `minute` (`SIM-02-K` part 4): the slot of the minute its seed keys, so one minute's departures
 // leave over the minute's slots and not all in the frame that crosses into it. The day's last
@@ -248,6 +265,17 @@ fn departure_slot_in_minute(minute: u16, schedule_seed: u32) -> u64 {
 
 // A resident farmer starts/ends the authored shift in place, including overnight shifts.
 fn on_site_work_activity(profile: &WorkTimingProfile, seed: u32, minute: u16) -> Option<u8> {
+    let (start, end) = shift_minutes(profile, seed)?;
+    Some(u8::from(if start <= end {
+        minute >= start && minute < end
+    } else {
+        minute >= start || minute < end
+    }))
+}
+
+// The scheduler's seeded arrival and departure minutes of the day of `seed`'s shift on
+// `profile`; `None` without matched windows. O(1), pure.
+fn shift_minutes(profile: &WorkTimingProfile, seed: u32) -> Option<(u16, u16)> {
     if profile.arrival_windows.is_empty()
         || profile.arrival_windows.len() != profile.departure_windows.len()
     {
@@ -260,18 +288,33 @@ fn on_site_work_activity(profile: &WorkTimingProfile, seed: u32, minute: u16) ->
         &profile.departure_windows[shift],
         seed.rotate_left(11),
     );
-    Some(u8::from(if start <= end {
-        minute >= start && minute < end
-    } else {
-        minute >= start || minute < end
-    }))
+    Some((start, end))
+}
+
+/// Minutes from `minute` of the day until `seed`'s shift on `profile` ends (`ECON-38`), at
+/// least 1, read from the same seeded minutes `maybe_schedule_work_trip` uses. `None` outside
+/// the span from the home departure (arrival minus commute and buffer) to that end. The night
+/// shift wraps midnight. O(1), pure.
+pub(crate) fn shift_end_minutes(
+    profile: &WorkTimingProfile,
+    seed: u32,
+    commute: u16,
+    minute: u16,
+) -> Option<u32> {
+    let (arrival, end) = shift_minutes(profile, seed)?;
+    let day = u32::from(MINUTES_PER_DAY);
+    let lead = (u32::from(commute.max(1)) + u32::from(profile.reliability_buffer_minutes)) % day;
+    // Every minute as an offset modulo the day, so a span across midnight needs no second case.
+    let start = (u32::from(arrival) + day - lead) % day;
+    let span = (u32::from(end) + day - start) % day;
+    let into_shift = (u32::from(minute) % day + day - start) % day;
+    (into_shift < span).then(|| span - into_shift)
 }
 
 /// Minutes from `minute` of the day until a commuting driver on `profile`'s shift is home again
-/// (`ECON-37`), read from the same seeded minutes and commute estimate `maybe_schedule_work_trip`
-/// uses. From the home departure (arrival minus commute and buffer) to the shift's end with
-/// `at_work`: to the end, plus the commute. Within a commute after the end: the rest of the
-/// drive home. Otherwise `None`. The night shift wraps midnight. O(1), pure.
+/// (`ECON-37`). During the shift (`shift_end_minutes`) with `at_work`: to its end, plus the
+/// commute. Within a commute after the end: the rest of the drive home. Otherwise `None`.
+/// O(1), pure.
 pub(crate) fn work_return_minutes(
     profile: &WorkTimingProfile,
     seed: u32,
@@ -279,31 +322,14 @@ pub(crate) fn work_return_minutes(
     at_work: bool,
     minute: u16,
 ) -> Option<u32> {
-    if profile.arrival_windows.is_empty()
-        || profile.arrival_windows.len() != profile.departure_windows.len()
-    {
-        return None;
+    let drive = u32::from(commute.max(1));
+    if at_work && let Some(left) = shift_end_minutes(profile, seed, commute, minute) {
+        return Some(left + drive);
     }
-    let shift = (seed % profile.arrival_windows.len() as u32) as usize;
-    let arrival = stable_minute_in_window(profile, &profile.arrival_windows[shift], seed);
-    let end = stable_minute_in_window(
-        profile,
-        &profile.departure_windows[shift],
-        seed.rotate_left(11),
-    );
+    let (_, end) = shift_minutes(profile, seed)?;
     let day = u32::from(MINUTES_PER_DAY);
-    let commute = u32::from(commute.max(1));
-    let lead = (commute + u32::from(profile.reliability_buffer_minutes)) % day;
-    // Every minute as an offset modulo the day, so a span across midnight needs no second case.
-    let start = (u32::from(arrival) + day - lead) % day;
-    let (end, now) = (u32::from(end), u32::from(minute) % day);
-    let span = (end + day - start) % day;
-    let into_shift = (now + day - start) % day;
-    if at_work && into_shift < span {
-        return Some(span - into_shift + commute);
-    }
-    let since_end = (now + day - end) % day;
-    (since_end < commute).then(|| commute - since_end)
+    let since_end = (u32::from(minute) % day + day - u32::from(end)) % day;
+    (since_end < drive).then(|| drive - since_end)
 }
 
 /// Why a household car out with another member has no return estimate (`ECON-37`).
@@ -353,22 +379,7 @@ pub(crate) fn car_return_minutes(
         .borrowed_by(car)
         .and_then(|borrower| agents.resolve_agent(borrower))
         .ok_or(NoCarReturn::NoDriver)?;
-    let work = agents.work_building[driver];
-    if work == usize::MAX || work == agents.home_building[driver] {
-        return Err(NoCarReturn::NoJob);
-    }
-    // The scheduler's cached profile when it is this job's; else the same lookup, uncached.
-    let cached = usize::from(agents.cached_work_profile_index[driver]);
-    let index = if agents.cached_schedule_work_building[driver] == work
-        && cached < operational_clock.work_profiles.len()
-    {
-        Some(cached)
-    } else {
-        resolve_work_profile_index(work, allocator, operational_clock, economy_catalog)
-    };
-    let profile = index
-        .and_then(|index| operational_clock.work_profiles.get(index))
-        .ok_or(NoCarReturn::NoShift)?;
+    let profile = commuter_profile(agents, driver, allocator, operational_clock, economy_catalog)?;
     work_return_minutes(
         profile,
         agents.schedule_seed[driver],
@@ -379,23 +390,97 @@ pub(crate) fn car_return_minutes(
     .ok_or(NoCarReturn::OffShift)
 }
 
+/// Minutes from `minute` of the day until commuter `agent`'s shift ends (`ECON-38`), from saved
+/// agent fields and the workplace's profile; `None` without a commuting job or a schedule, or
+/// off the shift (`shift_end_minutes`). Cost as `car_return_minutes`; pure.
+pub(crate) fn agent_shift_end_minutes(
+    agents: &crate::simulation::economy::agents::AgentSystem,
+    agent: usize,
+    allocator: &BuildingAllocator,
+    operational_clock: &OperationalClockRuntimeTuning,
+    economy_catalog: &RuntimeEconomyCatalog,
+    minute: u16,
+) -> Option<u32> {
+    let profile =
+        commuter_profile(agents, agent, allocator, operational_clock, economy_catalog).ok()?;
+    shift_end_minutes(
+        profile,
+        agents.schedule_seed[agent],
+        agents.cached_commute_minutes[agent],
+        minute,
+    )
+}
+
+/// The slot at which commuter `agent`, on shift at `slot`, leaves work at its shift end
+/// (`ECON-38`): the slot of the shift's last minute the scheduler sends it home at
+/// (`departure_slot_reached`). `None` as `agent_shift_end_minutes`, and at its cost; pure.
+pub(crate) fn agent_shift_end_slot(
+    agents: &crate::simulation::economy::agents::AgentSystem,
+    agent: usize,
+    allocator: &BuildingAllocator,
+    operational_clock: &OperationalClockRuntimeTuning,
+    economy_catalog: &RuntimeEconomyCatalog,
+    slot: u64,
+) -> Option<u64> {
+    let now = slot / SLOTS_PER_MINUTE;
+    let day = u64::from(MINUTES_PER_DAY);
+    let left = agent_shift_end_minutes(
+        agents, agent, allocator, operational_clock, economy_catalog, (now % day) as u16,
+    )?;
+    let end = now + u64::from(left);
+    let within = departure_slot_in_minute((end % day) as u16, agents.schedule_seed[agent]);
+    Some(end * SLOTS_PER_MINUTE + within)
+}
+
+// The work profile of `agent`'s commuting job, or why it has none.
+fn commuter_profile<'a>(
+    agents: &crate::simulation::economy::agents::AgentSystem,
+    agent: usize,
+    allocator: &BuildingAllocator,
+    operational_clock: &'a OperationalClockRuntimeTuning,
+    economy_catalog: &RuntimeEconomyCatalog,
+) -> Result<&'a WorkTimingProfile, NoCarReturn> {
+    let work = agents.work_building[agent];
+    if work == usize::MAX || work == agents.home_building[agent] {
+        return Err(NoCarReturn::NoJob);
+    }
+    // The scheduler's cached profile when it is this job's; else the same lookup, uncached.
+    let cached = usize::from(agents.cached_work_profile_index[agent]);
+    let index = if agents.cached_schedule_work_building[agent] == work
+        && cached < operational_clock.work_profiles.len()
+    {
+        Some(cached)
+    } else {
+        resolve_work_profile_index(
+            work, ACTIVITY_WORK, allocator, operational_clock, economy_catalog,
+        )
+    };
+    index
+        .and_then(|index| operational_clock.work_profiles.get(index))
+        .ok_or(NoCarReturn::NoShift)
+}
+
 fn cached_departure_matches_assignment(
     current_building: usize,
     home_building: usize,
     work_building: usize,
+    work_activity: u8,
     cached_target_building: usize,
     cached_activity: u8,
 ) -> bool {
     (current_building == home_building
         && cached_target_building == work_building
-        && cached_activity == 1)
+        && cached_activity == work_activity)
         || (current_building == work_building
             && cached_target_building == home_building
-            && cached_activity == 0)
+            && cached_activity == ACTIVITY_HOME)
 }
 
+// Whoever gains or loses a job or a place at a school loses the cached index with it, so the
+// building alone tells whose profile it is.
 fn cached_work_profile_index_for_building(
     work_building: usize,
+    work_activity: u8,
     cached_schedule_work_building: &mut usize,
     cached_work_profile_index: &mut u16,
     allocator: &BuildingAllocator,
@@ -412,8 +497,9 @@ fn cached_work_profile_index_for_building(
         }
     }
 
-    let index =
-        resolve_work_profile_index(work_building, allocator, operational_clock, economy_catalog);
+    let index = resolve_work_profile_index(
+        work_building, work_activity, allocator, operational_clock, economy_catalog,
+    );
     *cached_schedule_work_building = work_building;
     *cached_work_profile_index = index
         .and_then(|idx| u16::try_from(idx).ok())
@@ -424,11 +510,18 @@ fn cached_work_profile_index_for_building(
 
 fn resolve_work_profile_index(
     work_building: usize,
+    work_activity: u8,
     allocator: &BuildingAllocator,
     operational_clock: &OperationalClockRuntimeTuning,
     economy_catalog: &RuntimeEconomyCatalog,
 ) -> Option<usize> {
     let work_building_ref = allocator.buildings.get(work_building)?;
+    if work_activity == ACTIVITY_SCHOOL {
+        return operational_clock
+            .work_profiles
+            .iter()
+            .position(|profile| profile.id == SCHOOL_DAY_WORK_PROFILE);
+    }
     if let Some(profile_id) = economy_catalog
         .profile_by_runtime_id(work_building_ref.economy_profile_runtime_id)
         .and_then(|profile| profile.work_schedule_profile.as_deref())
@@ -552,6 +645,7 @@ mod tests {
                     ACTIVITY_WORK,
                     0,
                     work,
+                    ACTIVITY_WORK,
                     false,
                     0,
                     cache,
@@ -573,6 +667,7 @@ mod tests {
                     crate::simulation::economy::agents::ACTIVITY_SHOPPING,
                     0,
                     work,
+                    ACTIVITY_WORK,
                     false,
                     0,
                     cache,
@@ -618,6 +713,7 @@ mod tests {
                         ACTIVITY_SHOPPING,
                         0,
                         1,
+                        ACTIVITY_WORK,
                         false,
                         0,
                         cache,
@@ -682,6 +778,7 @@ mod tests {
                         0,
                         0,
                         1,
+                        ACTIVITY_WORK,
                         false,
                         0,
                         cache,
@@ -705,6 +802,7 @@ mod tests {
                         0,
                         0,
                         1,
+                        ACTIVITY_WORK,
                         false,
                         0,
                         cache,
@@ -762,6 +860,7 @@ mod tests {
             at as u8,
             0,
             1,
+            ACTIVITY_WORK,
             false,
             0,
             cache,
@@ -985,6 +1084,7 @@ mod tests {
                     ACTIVITY_HOME,
                     0,
                     1,
+                    ACTIVITY_WORK,
                     false,
                     seed,
                     cache,
@@ -1087,6 +1187,20 @@ mod tests {
         let clock = one_shift_clock();
         let profile = &clock.work_profiles[0];
         assert_eq!(work_return_minutes(profile, 3, 30, true, 1_000), Some(50));
+    }
+
+    #[test]
+    fn the_shift_end_counts_down_from_the_home_departure_to_the_last_minute() {
+        // As `work_return_minutes` without the commute; nothing before, at or after the end.
+        let day = shift_profile(480, 1_020, 10);
+        let left = |minute| shift_end_minutes(&day, 7, 20, minute);
+        assert_eq!([449, 450, 600, 1_019, 1_020].map(left), [None, Some(570), Some(420), Some(1), None]);
+        let night = shift_profile(1_290, 300, 10);
+        let left = |minute| shift_end_minutes(&night, 1, 30, minute);
+        assert_eq!([1_249, 1_250, 0, 299, 300].map(left), [None, Some(490), Some(300), Some(1), None]);
+        let mut broken = day.clone();
+        broken.departure_windows.clear();
+        assert_eq!(shift_end_minutes(&broken, 7, 20, 600), None);
     }
 
     #[test]

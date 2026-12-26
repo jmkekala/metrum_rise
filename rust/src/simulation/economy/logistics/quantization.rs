@@ -9,9 +9,9 @@ const MIN_POSITIVE_AMOUNT: f32 = 0.000_1;
 pub(crate) fn export_dispatch_target_kg(
     daily_net_output: f32,
     shipment_batch_kg: f32,
-    truck_payload_kg: f32,
+    payload_kg: f32,
 ) -> f32 {
-    let full_load = (truck_payload_kg / shipment_batch_kg).floor() * shipment_batch_kg;
+    let full_load = (payload_kg / shipment_batch_kg).floor() * shipment_batch_kg;
     ((daily_net_output / shipment_batch_kg).ceil().max(1.0) * shipment_batch_kg).min(full_load)
 }
 
@@ -22,35 +22,35 @@ pub(crate) fn quantize_requested_amount(
     affordable_amount: f32,
     shipment_batch_kg: f32,
     allow_emergency: bool,
-    truck_payload_kg: f32,
+    payload_kg: f32,
 ) -> Option<f32> {
     let max_amount = desired_amount.min(available_amount).min(affordable_amount);
     quantize_capped_amount(
         max_amount,
         shipment_batch_kg,
         allow_emergency,
-        truck_payload_kg,
+        payload_kg,
     )
 }
 
 pub(super) fn quantize_export_amount(
     available_amount: f32,
     shipment_batch_kg: f32,
-    truck_payload_kg: f32,
+    payload_kg: f32,
 ) -> Option<f32> {
-    quantize_capped_amount(available_amount, shipment_batch_kg, false, truck_payload_kg)
+    quantize_capped_amount(available_amount, shipment_batch_kg, false, payload_kg)
 }
 
 /// Whether unreserved stock can fill a legal batch within one physical vehicle's payload.
-pub(super) fn fills_one_batch(amount: f32, batch_kg: f32, truck_payload_kg: f32) -> bool {
-    quantize_capped_amount(amount, batch_kg, true, truck_payload_kg).is_some()
+pub(super) fn fills_one_batch(amount: f32, batch_kg: f32, payload_kg: f32) -> bool {
+    quantize_capped_amount(amount, batch_kg, true, payload_kg).is_some()
 }
 
 fn quantize_capped_amount(
     max_amount: f32,
     shipment_batch_kg: f32,
     allow_emergency: bool,
-    truck_payload_kg: f32,
+    payload_kg: f32,
 ) -> Option<f32> {
     if max_amount <= MIN_POSITIVE_AMOUNT || shipment_batch_kg <= 0.0 {
         return None;
@@ -58,7 +58,7 @@ fn quantize_capped_amount(
     // One shipment owns exactly one carrier. Excess stock remains for later orders;
     // never allocate a list of trucks or duplicate the full payment for a split load.
     let quantum = shipment_batch_kg;
-    let max_amount = max_amount.min(truck_payload_kg);
+    let max_amount = max_amount.min(payload_kg);
     let quantized = ((max_amount / quantum).floor() * quantum).min(max_amount);
     if quantized <= MIN_POSITIVE_AMOUNT {
         return None;
@@ -87,6 +87,23 @@ mod tests {
             export_dispatch_target_kg(36_000.0, 300.0, 20_000.0),
             19_800.0
         );
+    }
+
+    #[test]
+    fn a_full_load_only_batch_ships_whole_or_not_at_all() {
+        for payload in [20_000.0, 40_000.0] {
+            assert_eq!(export_dispatch_target_kg(90_000.0, payload, payload), payload);
+            assert_eq!(export_dispatch_target_kg(36_250.0, 50.0, payload), payload.min(36_250.0));
+            assert_eq!(quantize_export_amount(90_000.0, 50.0, payload), Some(payload));
+            for emergency in [false, true] {
+                let order = |affordable| {
+                    let (want, stock) = (320_000.0, f32::MAX);
+                    quantize_requested_amount(want, stock, affordable, payload, emergency, payload)
+                };
+                assert_eq!(order(f32::INFINITY), Some(payload));
+                assert_eq!(order(payload.next_down()), None);
+            }
+        }
     }
 
     #[test]

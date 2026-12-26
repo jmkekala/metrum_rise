@@ -20,7 +20,9 @@ pub(crate) use test_pack::{
     test_pack_manifest, town_entries_with_kiosk,
 };
 
+#[cfg(test)]
 pub(crate) use vehicles::dispatch_truck;
+pub(crate) use vehicles::dispatch_load;
 pub(crate) use walkers::{
     along_line, door_line, door_walker, drop_off_walker, point_along, yard_places,
 };
@@ -123,6 +125,16 @@ pub(crate) fn blank_world_of(size_m: f32, shape: impl Fn(&mut SimCore)) -> SimCo
 /// Commits one street stroke through `points` (plan), two lanes, following the ground; the
 /// commit's refusal otherwise.
 pub(crate) fn add_street(core: &mut SimCore, points: &[Vector2]) -> Result<(), String> {
+    use crate::simulation::network::road_types::RoadAttributes;
+    add_road(core, points, RoadAttributes::DEFAULT)
+}
+
+/// [`add_street`] of a road type's `attributes`.
+pub(crate) fn add_road(
+    core: &mut SimCore,
+    points: &[Vector2],
+    attributes: crate::simulation::network::road_types::RoadAttributes,
+) -> Result<(), String> {
     let points = points
         .iter()
         .map(|&p| Vector3::new(p.x, core.get_world_surface_height_internal(p), p.y))
@@ -136,7 +148,7 @@ pub(crate) fn add_street(core: &mut SimCore, points: &[Vector2]) -> Result<(), S
             profile: crate::simulation::network::road_edit::RoadProfile::FollowGround,
             median: None,
             parking: crate::simulation::network::graph::RoadParking::NONE,
-            attributes: crate::simulation::network::road_types::RoadAttributes::DEFAULT,
+            attributes,
             preview: None,
         },
         std::time::Instant::now(),
@@ -580,25 +592,7 @@ pub(crate) fn grow_full(core: &mut SimCore) -> (usize, usize) {
                 parcel_id: LandId::free(key),
                 asset_id: asset,
             };
-            let result = core.allocator.execute_parcel_spawn(
-                &mut core.parcels,
-                &action,
-                Some(key),
-                core.config.zone_cell_m,
-                &core.zone_profiles,
-                &core.region_graph,
-                &core.transit_network.roadbed,
-                &core.heightmap,
-                core.demand.runtime_catalog(),
-                core.demand.runtime_tuning(),
-            );
-            if let Ok(idx) = result {
-                core.rebuild_building_entrances_internal();
-                core.prepare_site_queries();
-                core.publish_pending_building_site_changes();
-                core.complete_construction_site(idx);
-                placed += 1;
-            }
+            placed += usize::from(spawn_built(core, &action));
         }
         if placed == before {
             break;
@@ -606,6 +600,77 @@ pub(crate) fn grow_full(core: &mut SimCore) -> (usize, usize) {
     }
     core.adopt_book_and_seal_take();
     (placed, passes)
+}
+
+// Places the queued spawn `action` as growth does at its minute (`execute_parcel_spawn`) and
+// builds it at once. Whether it was placed.
+fn spawn_built(core: &mut SimCore, action: &crate::simulation::economy::demand::DemandSpawnAction) -> bool {
+    core.adopt_book_and_seal_take();
+    let result = core.allocator.execute_parcel_spawn(
+        &mut core.parcels,
+        action,
+        Some(action.parcel_id.raw()),
+        core.config.zone_cell_m,
+        &core.zone_profiles,
+        &core.region_graph,
+        &core.transit_network.roadbed,
+        &core.heightmap,
+        core.demand.runtime_catalog(),
+        core.demand.runtime_tuning(),
+    );
+    let Ok(idx) = result else {
+        return false;
+    };
+    core.rebuild_building_entrances_internal();
+    core.prepare_site_queries();
+    core.publish_pending_building_site_changes();
+    core.complete_construction_site(idx);
+    true
+}
+
+/// Fills the zoned free land as growth's own hours do (`PARCEL-86`, `docs/parcels.md` 20.34;
+/// the agent tools' `grow_scan`): hour after hour the scan of the free land for every zone
+/// (`collect_demand_spawn_candidates_from_assets`: each land's one candidate by growth's
+/// selection key, joined plots by its own rules), every candidate placed in the scan's order as
+/// a queued spawn is at its minute and built at once, until an hour places nothing. No demand is
+/// asked, so the buildings are the mix the land gives, where [`grow_full`] picks among the
+/// standing assets itself. The buildings placed and the hours run. An hour costs one scan and
+/// one execution a candidate.
+pub(crate) fn grow_scan(core: &mut SimCore) -> (usize, usize) {
+    use crate::simulation::buildings::allocator::BuildingSiteEnvironment;
+    let catalog = core.demand.shared_runtime_catalog();
+    let assets =
+        (core.allocator).collect_spawn_asset_candidates_by_profile(&core.zone_profiles, &catalog);
+    let (mut placed, mut hours) = (0usize, 0usize);
+    // the bound of `grow_full`, for a book that never settles
+    while hours < 64 {
+        hours += 1;
+        core.adopt_book_and_seal_take();
+        let env = BuildingSiteEnvironment {
+            road_surface: &core.transit_network.roadbed,
+            terrain: &core.heightmap,
+            parcels: (!core.parcels.in_job()).then_some(&core.parcels),
+        };
+        let found = core.allocator.collect_demand_spawn_candidates_from_assets(
+            core.config.zone_cell_m,
+            &core.zone_profiles,
+            &core.region_graph,
+            &catalog,
+            &[],
+            env,
+            &assets,
+            None,
+        );
+        let before = placed;
+        for candidate in (found.residential.iter()).chain(&found.commercial).chain(&found.industrial) {
+            placed += usize::from(spawn_built(core, &candidate.action));
+        }
+        if placed == before {
+            break;
+        }
+    }
+    core.adopt_book_and_seal_take();
+    (placed, hours)
 }
 
 /// [`place_on_free_parcel`], or with `joined` on the plot growth gives `asset` at the free

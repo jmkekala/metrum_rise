@@ -24,12 +24,14 @@ static func channel(index: int) -> Vector4:
 # `floor_fade` drops whole forest-floor plants past the floor's ring (floor_fade.gdshaderinc).
 # `tier_band_m`, when set, is a fence piece's tier band `[begin, end)` of camera distance and
 # `screen_door` its chain link's cutout facts (coverage, texels a diamond) for an alpha-scissor
-# surface (lot_fences.gd, `PARCEL-13` round P13w); every other material is built as before.
-# `rooms` shows a room behind each of a building's windows (window_rooms.gdshaderinc); without it,
-# as on cars, the emission texture shines as it is.
+# surface (lot_fences.gd, `PARCEL-13` round P13w). `rooms` shows a room behind each of a building's
+# windows (window_rooms.gdshaderinc); without it, as on cars, the emission texture shines as it is.
+# `lamp_lens`: the emission mask is a lot lamp's lens, lit as the street lamps' (`PARCEL-94`), not
+# windows. Every other material is built as before.
 static func create(source: BaseMaterial3D, preview: bool = false, brightness: float = DEFAULT_BRIGHTNESS,
 		draw_fade_m := Vector2.ZERO, follows_ground := false, floor_fade := false,
-		tier_band_m := Vector2.ZERO, screen_door := Vector2.ZERO, rooms := false) -> ShaderMaterial:
+		tier_band_m := Vector2.ZERO, screen_door := Vector2.ZERO, rooms := false,
+		lamp_lens := false) -> ShaderMaterial:
 	var flags := ""
 	if floor_fade: flags += "#define WINDOW_FLOOR_FADE\n"
 	if draw_fade_m != Vector2.ZERO: flags += "#define AGENT_DRAW_FADE\n"
@@ -40,6 +42,7 @@ static func create(source: BaseMaterial3D, preview: bool = false, brightness: fl
 	if follows_ground: flags += "#define WINDOW_FOLLOWS_GROUND\n"
 	if source.emission_texture != null: flags += "#define WINDOW_EMISSION\n"
 	if source.emission_texture != null and rooms: flags += "#define WINDOW_ROOMS\n"
+	if lamp_lens and source.emission_texture != null: flags += "#define WINDOW_LAMP_LENS\n"
 	if source.normal_enabled: flags += "#define WINDOW_NORMAL\n"
 	if source.ao_enabled: flags += "#define WINDOW_AO\n"
 	if source.vertex_color_use_as_albedo: flags += "#define WINDOW_VERTEX_COLOR\n"

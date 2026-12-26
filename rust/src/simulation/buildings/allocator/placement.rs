@@ -6,8 +6,8 @@ mod feasibility;
 mod lot_verdicts;
 mod parcel_slot;
 pub(crate) use parcel_slot::{
-    ParcelSlot, ParcelSlotRejection, free_land_available, free_land_plot, generated_plot_stands,
-    parcel_need,
+    KeptBlockScans, ParcelSlot, ParcelSlotRejection, free_land_available, free_land_plot,
+    generated_plot_stands, parcel_need,
 };
 // Round G1b's painted grid town and placement, for the lifecycle tests of the core (round G3).
 #[cfg(test)]
@@ -29,6 +29,8 @@ pub(crate) use feasibility::{BuildingSiteEnvironment, SiteFeasibilityCache};
 // What a plot offers a wanted rectangle, for the game tool's lot query (round NP1).
 pub(crate) use lot_verdicts::FitNumbers;
 
+use crate::assets::asset::{cemetery_rule, is_hearse_bay, landing_rule};
+use crate::simulation::economy::schools::school_rule;
 use crate::assets::AnchorType;
 use crate::simulation::buildings::allocator::site_source::{LotRect, Site};
 use crate::debug_log;
@@ -109,7 +111,7 @@ impl BuildingAllocator {
         // (`PARCEL-12` round Z2a1).
         let mut candidates = match environment.parcels {
             Some(book) => {
-                let parcels = self.collect_parcel_spawn_candidates(
+                let (parcels, moved) = self.collect_parcel_spawn_candidates(
                     book,
                     zone_cell_m,
                     profiles,
@@ -120,7 +122,10 @@ impl BuildingAllocator {
                     asset_candidates_by_profile,
                     only,
                 );
-                self.prune_parcel_site_feasibility(&parcels.parcel_lands, only, profiles);
+                // the lands read are the last scan's when no block moved, and so is the prune
+                if moved {
+                    self.prune_parcel_site_feasibility(&parcels.parcel_lands, only, profiles);
+                }
                 parcels
             }
             None => DemandSpawnCandidateSortBuckets::default(),
@@ -153,6 +158,17 @@ impl BuildingAllocator {
         self.spawn_asset_candidates_by_profile(profiles, catalog)
     }
 
+    /// The homes of `level` each residential profile may build, for the families waiting for one
+    /// (`ECON-52`): the same filter and selection order as the first-level assets'.
+    pub(crate) fn collect_home_candidates_by_profile(
+        &self,
+        profiles: &ZoningProfileRegistry,
+        catalog: &RuntimeEconomyCatalog,
+        level: u8,
+    ) -> BTreeMap<u16, SpawnProfileAssetCandidates> {
+        self.asset_candidates_by_profile(profiles, catalog, Some(level))
+    }
+
     /// The runtime ids, ascending, of the zoning profiles with at least one spawn candidate in
     /// the registry: the planning pass's own filter, so a profile left out here never spawns.
     ///
@@ -177,8 +193,21 @@ impl BuildingAllocator {
         profiles: &ZoningProfileRegistry,
         catalog: &RuntimeEconomyCatalog,
     ) -> BTreeMap<u16, SpawnProfileAssetCandidates> {
+        self.asset_candidates_by_profile(profiles, catalog, None)
+    }
+
+    // Every zone's first-level assets, or with `home_level` the homes of that level alone.
+    fn asset_candidates_by_profile(
+        &self,
+        profiles: &ZoningProfileRegistry,
+        catalog: &RuntimeEconomyCatalog,
+        home_level: Option<u8>,
+    ) -> BTreeMap<u16, SpawnProfileAssetCandidates> {
         let mut by_profile = BTreeMap::new();
         for profile in profiles.profiles() {
+            if home_level.is_some() && profile.zone_type != ZoneType::Residential {
+                continue;
+            }
             let Some(zone_class) = zone_type_to_zone_class(profile.zone_type) else {
                 continue;
             };
@@ -193,7 +222,7 @@ impl BuildingAllocator {
                 let Some(building) = entry.manifest.building.as_ref() else {
                     continue;
                 };
-                if !building.is_zoned_private() || building.level != 1 {
+                if !building.is_zoned_private() || building.level != home_level.unwrap_or(1) {
                     continue;
                 }
                 let Some(params) = self.asset_placement_params(qualified_id, catalog) else {
@@ -444,6 +473,8 @@ impl BuildingAllocator {
             center_2d: placement.center_2d,
             support_height_m: placement.support_height_m,
             facing_dir: placement.facing_dir,
+            edge_idx: placement.edge_idx,
+            side: placement.side,
             valid: rejection.is_none(),
             rejection,
         })
@@ -567,6 +598,16 @@ impl BuildingAllocator {
         self.validate_explicit_car_frontage(placement, graph)
     }
 
+    /// Whether building `b` is a parking lot, whose places are open to every trip (`PARK-56`): an
+    /// explicit building of the service class `parking`. O(1), one registry lookup.
+    pub(crate) fn is_parking_lot(&self, b: usize) -> bool {
+        self.buildings.get(b).is_some_and(|building| self.is_parking_lot_asset(&building.asset_id))
+    }
+
+    fn is_parking_lot_asset(&self, asset_id: &str) -> bool {
+        self.registry.service_class(asset_id).is_some_and(|class| class.trim() == "parking")
+    }
+
     // A parking lot fronts a street cars use: its cars enter and leave the bays from that edge
     // (`parking::lots::lot_bays`), and a walkway carries none. Only a lot is refused: another
     // building with a few bays stands on a walkway with them unused, as `lot_bays` reports.
@@ -575,7 +616,7 @@ impl BuildingAllocator {
         placement: &ResolvedPlacement,
         graph: &RegionGraph,
     ) -> Result<(), ExplicitServicePlacementRejection> {
-        let lot = self.registry.service_class(&placement.asset_id) == Some("parking");
+        let lot = self.is_parking_lot_asset(&placement.asset_id);
         if lot && graph.edge(placement.edge_idx).allowed_types & TransitFlags::CAR == 0 {
             Err(ExplicitServicePlacementRejection::NoCarAccess)
         } else {
@@ -662,6 +703,21 @@ impl BuildingAllocator {
                 return Err(ExplicitServicePlacementRejection::UtilityProfileUnavailable);
             }
         }
+        // The cemetery's rule (`ECON-74`) and the school's (`ECON-78`): two lookups and
+        // O(anchors), no allocation.
+        let profile = (building.economy_profile.as_deref())
+            .and_then(|id| catalog.profile_for_id(id))
+            .filter(|profile| profile.runtime_supported)
+            .map(|profile| (profile.kind, profile.worker_capacity));
+        // no city service harvests forest
+        landing_rule(false, building.pile_bed.is_some())
+            .map_err(ExplicitServicePlacementRejection::LogLanding)?;
+        let bay = (entry.manifest.anchors.iter())
+            .any(|a| is_hearse_bay(a.anchor_type, a.vehicle_class.as_deref()));
+        cemetery_rule(Some(service_class), profile, !building.grave_beds.is_empty(), bay)
+            .map_err(ExplicitServicePlacementRejection::Cemetery)?;
+        school_rule(Some(service_class), profile.map(|profile| profile.0))
+            .map_err(ExplicitServicePlacementRejection::School)?;
 
         Ok(AssetPlacementParams {
             zone_type: ZoneType::None,
@@ -688,7 +744,8 @@ impl BuildingAllocator {
             .building
             .as_ref()
             .ok_or(ExplicitServicePlacementRejection::NotIndustryBuilding)?;
-        if !self.registry.is_industry_area_asset(asset_id) {
+        let placed_business = self.registry.is_placed_business_asset(asset_id);
+        if !placed_business && !self.registry.is_industry_area_asset(asset_id) {
             return Err(ExplicitServicePlacementRejection::NotIndustryBuilding);
         }
         let economy_binding = resolve_building_economy_profile_binding_with_catalog(
@@ -700,13 +757,21 @@ impl BuildingAllocator {
             .profile_by_runtime_id(economy_binding.runtime_id)
             .filter(|_| !economy_binding.economy_broken)
             .ok_or_else(|| {
-                if self.registry.is_field_producer_asset(asset_id) {
+                if placed_business {
+                    ExplicitServicePlacementRejection::ProcessorProfileUnavailable
+                } else if self.registry.is_field_producer_asset(asset_id) {
                     ExplicitServicePlacementRejection::FieldProfileUnavailable
                 } else {
                     ExplicitServicePlacementRejection::ExtractorProfileUnavailable
                 }
             })?;
-        if let Some(resource_id) = self.registry.extractor_resource(asset_id) {
+        landing_rule(profile.harvests_forest, building.pile_bed.is_some())
+            .map_err(ExplicitServicePlacementRejection::LogLanding)?;
+        if placed_business {
+            if !profile.can_run_placed() {
+                return Err(ExplicitServicePlacementRejection::ProcessorProfileUnavailable);
+            }
+        } else if let Some(resource_id) = self.registry.extractor_resource(asset_id) {
             let Some(resource_runtime_id) = catalog.resource_runtime_id_for_id(resource_id) else {
                 return Err(ExplicitServicePlacementRejection::ExtractorProfileUnavailable);
             };
@@ -1065,9 +1130,9 @@ impl BuildingAllocator {
     }
 
     fn placement_overlaps_existing_flat_support(&self, placement: &ResolvedPlacement) -> bool {
-        if self
-            .field_clearance
-            .overlaps_polygon(&self.placement_site_corners(placement))
+        let corners = self.placement_site_corners(placement);
+        if self.field_clearance.overlaps_polygon(&corners)
+            || self.forest_clearance.overlaps_polygon(&corners)
         {
             return true;
         }
@@ -1806,11 +1871,23 @@ impl BuildingAllocator {
                     .expect("explicit industry area profile checked above");
                 explicit_work_area_startup_budget(
                     profile.workers_per_hectare,
-                    profile.average_daily_wage(),
+                    |workers| profile.daily_payroll(workers),
                     work_area_scale,
                     minimum_work_area_workers(profile.kind),
                     profile.area_worker_capacity_max,
                 )
+            }
+            // A processor the player placed opens on a grown factory's equity (`ECON-66`).
+            ZoneType::None
+                if !economy_binding.economy_broken
+                    && catalog
+                        .profile_by_runtime_id(economy_binding.runtime_id)
+                        .is_some_and(|profile| profile.runs_placed(placement.zone_type)) =>
+            {
+                catalog
+                    .profile_by_runtime_id(economy_binding.runtime_id)
+                    .expect("placed processor profile checked above")
+                    .zoned_startup_budget(catalog, tuning.owa_import_price_multiplier)
             }
             ZoneType::Commercial | ZoneType::Industrial => {
                 if economy_binding.economy_broken {
@@ -1863,6 +1940,8 @@ impl BuildingAllocator {
             depth_cells: placement.depth_cells as u16,
             occupancy: 0,
             worker_count: 0,
+            schooled_workers: [0; 2],
+            enrolled: 0,
             service_funding_override: -1.0,
             asset_id: placement.asset_id,
             level: placement.initial_level,
@@ -2078,6 +2157,10 @@ pub(crate) struct ExplicitServicePlacementPreview {
     pub(crate) support_height_m: f32,
     /// Unit vector pointing from the candidate frontage toward the road.
     pub(crate) facing_dir: Vector2,
+    /// Road edge the lot fronts.
+    pub(crate) edge_idx: usize,
+    /// Side of that edge the lot stands on, -1 or 1.
+    pub(crate) side: i8,
     /// True when the preview can be committed without changing its current placement.
     pub(crate) valid: bool,
     /// Rejection reason for snapable previews that cannot be committed.
@@ -2307,6 +2390,7 @@ impl DemandSpawnCandidateSortKey {
 }
 
 #[derive(Default)]
+#[cfg_attr(test, derive(Debug, PartialEq))]
 struct DemandSpawnCandidateSortBuckets {
     availability: [SpawnSiteAvailability; 3],
     // The free land the parcel scan read (round G2): the keys its site solves may be cached
@@ -2332,14 +2416,15 @@ impl DemandSpawnCandidateSortBuckets {
         }
     }
 
-    fn extend(&mut self, other: Self) {
-        for (left, right) in self.availability.iter_mut().zip(other.availability) {
+    // Adds a copy of `other`'s candidates, lands and counts.
+    fn extend_from(&mut self, other: &Self) {
+        for (left, &right) in self.availability.iter_mut().zip(&other.availability) {
             left.merge(right);
         }
-        self.residential.extend(other.residential);
-        self.commercial.extend(other.commercial);
-        self.industrial.extend(other.industrial);
-        self.parcel_lands.extend(other.parcel_lands);
+        self.residential.extend_from_slice(&other.residential);
+        self.commercial.extend_from_slice(&other.commercial);
+        self.industrial.extend_from_slice(&other.industrial);
+        self.parcel_lands.extend_from_slice(&other.parcel_lands);
     }
 
     fn finish(mut self) -> DemandSpawnCandidatesByUse {
@@ -2572,6 +2657,7 @@ mod tests {
                 front_dir: Default::default(),
                 ramps: Default::default(),
                 yard: Default::default(),
+                placed: false,
                 planting_world: Vec::new(),
                 footprint_world: square_footprint(0.0, 0.0, 10.0, 10.0),
                 lot_footprint_world: [

@@ -44,9 +44,10 @@ use crate::simulation::parcels::book::{BuiltRecord, ParcelBook, PlotToBuild};
 use crate::assets::AssetEntry;
 use crate::assets::asset::PlotNeed;
 use crate::simulation::parcels::plot::{
-    AssetPlots, DriveSide, PlotChoice, PlotForm, PlotOn, PlotsKey, Recipe, Walk,
+    AssetPlots, DriveSide, PlotChoice, PlotForm, PlotOn, PlotsKey, Recipe, Walk, rect_stands_in,
 };
 use crate::simulation::parcels::land_use::LandUse;
+use crate::simulation::parcels::lot::REST_REACH_MM;
 use crate::simulation::parcels::place::{PlacedSite, Plot, SavedSite, place_site};
 use crate::simulation::parcels::rect::{RectRule, RectScratch};
 use crate::simulation::terrain::TerrainSystem;
@@ -55,14 +56,19 @@ use godot::prelude::Vector2;
 #[cfg(test)]
 mod doors_tests;
 mod growth;
+pub(crate) use growth::KeptBlockScans;
 #[cfg(test)]
 mod growth_tests;
 #[cfg(test)]
 mod industry_tests;
 #[cfg(test)]
+mod kept_tests;
+#[cfg(test)]
 mod lot_tests;
 #[cfg(test)]
 mod lot_open_tests;
+#[cfg(test)]
+mod group_lot_tests;
 #[cfg(test)]
 mod joined_lot_tests;
 #[cfg(test)]
@@ -77,6 +83,8 @@ pub(crate) mod row_tests;
 pub(crate) mod shop_tests;
 #[cfg(test)]
 pub(crate) mod tests;
+#[cfg(test)]
+mod turn_tests;
 
 pub(crate) use growth::{cut_to_lot, free_land_available, free_land_plot, joined_request, lot_on_node};
 #[cfg(test)]
@@ -1105,8 +1113,9 @@ impl BuildingAllocator {
 /// and 3 of `docs/parcels.md` section 21.2, rounds P13c and P13e2): it has a plot choice, its
 /// asset's recipe serves it and keeps that choice, the recipe is the built parcel's land use's,
 /// and the recipe rectangle its layout gives on the saved rectangle lies inside the built parcel
-/// (`rect_stands_in`, the exact test; 21.3, "A recipe's change and standing plots") on a frame
-/// along one street (`saved_frame_stands`, round P13u). `O(v)` for the parcel's `v` vertices.
+/// (`rect_stands_in`; 21.3, "A recipe's change and standing plots") to the 9 mm within which a
+/// kept leaf holds the lot the rectangle was found on (`PARCEL-99`: the built parcel is then
+/// wider than the lot, whose corners need not be its). `O(v)` for the parcel's `v` vertices.
 pub(crate) fn generated_plot_stands(
     building: &crate::simulation::buildings::allocator::Building,
     book: &ParcelBook,
@@ -1125,25 +1134,25 @@ pub(crate) fn generated_plot_stands(
     else {
         return false;
     };
-    crate::simulation::parcels::plot::rect_stands_in(&record.polygon, site, &need)
-        && crate::simulation::parcels::plot::saved_frame_stands(&record.polygon, site)
+    rect_stands_in(&record.polygon, site, &need, REST_REACH_MM as i64)
 }
 
 impl BuildingAllocator {
-    /// Rebuild path 4 of `docs/parcels.md` section 21.2 (rounds P13c and P13e2): the pose
-    /// `target` would take in place of `building_idx` on its generated plot, its layout for the
-    /// building's plot choice (a house's drive side) in the same saved rectangle
-    /// (`SavedSite::rect` with the target's need, from the same corner); `None` where the
-    /// building stands on no generated plot, the target is not of the standing asset's recipe or
-    /// the recipe refuses it, the book is not at hand, or the target's rectangle leaves the built
-    /// parcel by the exact test (`rect_stands_in`). A rectangle no larger than the standing one
-    /// lies in it and needs no test. `O(1)`, or `O(v)` and one allocation for a larger one.
+    /// Rebuild path 4 of `docs/parcels.md` section 21.2 (rounds P13c and P13e2, `BUILD-09`): the
+    /// rectangle and the pose `target` would take in place of `building_idx` on its generated
+    /// plot, its layout for the building's plot choice (a house's drive side) round the middle of
+    /// the standing rectangle, or as near to it as its built parcel holds it
+    /// ([`level_change_site`](crate::simulation::parcels::plot::level_change_site)); `None` where
+    /// the building stands on no generated plot, the target is not of the standing asset's
+    /// recipe or the recipe refuses it, the book is not at hand, or the built parcel holds the
+    /// target nowhere over the standing rectangle's width. `O(1)`, or `O(v log v)` for the
+    /// parcel's `v` vertices and two allocations for a larger target.
     pub(crate) fn level_change_pose(
         &self,
         building_idx: usize,
         target: &AssetEntry,
         book: Option<&ParcelBook>,
-    ) -> Option<(Vector2, Vector2)> {
+    ) -> Option<(SavedSite, (Vector2, Vector2))> {
         let building = self.buildings.get(building_idx)?;
         let choice = building.plot_choice?;
         let crate::simulation::buildings::allocator::LandKind::Built(id) = building.parcel_id.kind()
@@ -1160,16 +1169,20 @@ impl BuildingAllocator {
         let book = book?;
         let (saved, record) = (book.built().site(id)?, book.built().get(id)?);
         let standing = super::super::placed_need(building, &self.registry);
-        let within = need.width <= standing.width && need.depth <= standing.depth;
-        if !within
-            && !crate::simulation::parcels::plot::rect_stands_in(&record.polygon, saved, &need)
-        {
-            return None;
-        }
-        let engine = saved.pose(&need).to_engine();
+        let site = crate::simulation::parcels::plot::level_change_site(
+            &record.polygon,
+            saved,
+            &standing,
+            &need,
+            &mut RectScratch::default(),
+        )?;
+        let engine = site.pose(&need).to_engine();
         Some((
-            Vector2::new(engine.center_x, engine.center_y),
-            Vector2::new(engine.facing_dir[0], engine.facing_dir[1]),
+            site,
+            (
+                Vector2::new(engine.center_x, engine.center_y),
+                Vector2::new(engine.facing_dir[0], engine.facing_dir[1]),
+            ),
         ))
     }
 

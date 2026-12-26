@@ -188,14 +188,14 @@ impl BuiltParcels {
         }
     }
 
-    /// The rectangle that placed the building of the built parcel `id` (section 18.1, step 5):
-    /// what round S1 saves with it. `None` for a built parcel recorded without one (the tests'
+    /// The rectangle the building of the built parcel `id` stands on (section 18.1, step 5): the
+    /// one that placed it, moved by its level changes (`BUILD-09`); what round S1 saves with it. `None` for a built parcel recorded without one (the tests'
     /// hand-made parcels). `O(log n)`.
     pub fn site(&self, id: u64) -> Option<&SavedSite> {
         self.sites.get(&id)
     }
 
-    /// Keeps `site` as the rectangle that placed the building of the built parcel `id`, or
+    /// Keeps `site` as the rectangle the building of the built parcel `id` stands on, or
     /// forgets it. `O(log n)`.
     pub(super) fn set_site(&mut self, id: u64, site: Option<SavedSite>) {
         match site {

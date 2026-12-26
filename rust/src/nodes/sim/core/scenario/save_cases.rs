@@ -59,7 +59,7 @@ pub(super) fn differing_tables(first: &Path, second: &Path) -> Vec<String> {
     tables
 }
 
-fn assert_same_bytes(first: &Path, second: &Path, what: &str) {
+pub(super) fn assert_same_bytes(first: &Path, second: &Path, what: &str) {
     assert!(
         std::fs::read(first).unwrap() == std::fs::read(second).unwrap(),
         "{what}: tables differing in storage order: {:?}",
@@ -79,6 +79,12 @@ fn a_town_saves_the_same_bytes_twice_and_after_a_load() {
     // Eight days of play: households, jobs, shipments in transit, lanes and their connections
     // at every junction of the town's streets.
     let mut town = busy_town();
+    // Every resident has a birth day in the save, no vehicle or carrier has (`ECON-69`).
+    let agents = &town.core.agents;
+    for i in 0..agents.len() {
+        let resident = agents.household_id[i] != usize::MAX;
+        assert_eq!(agents.birth_day[i] != i32::MIN, resident, "agent {i}");
+    }
     save(&mut town.core, &first);
     save(&mut town.core, &second);
     assert_same_bytes(&first, &second, "a second save of the town");
@@ -580,8 +586,8 @@ pub(in crate::nodes::sim::core) fn assert_same_network(live: &SimCore, loaded: &
         if canonical == node && !retired {
             let (x, y) = (a.node(node), b.node(node));
             assert_eq!(
-                (x.pos, x.node_type, &x.crosswalk_overrides),
-                (y.pos, y.node_type, &y.crosswalk_overrides),
+                (x.pos, x.node_type, &x.crosswalk_overrides, x.turning_circle),
+                (y.pos, y.node_type, &y.crosswalk_overrides, y.turning_circle),
                 "{what}: node {node}"
             );
             assert_eq!(
@@ -600,7 +606,7 @@ pub(in crate::nodes::sim::core) fn assert_same_network(live: &SimCore, loaded: &
         }
         let record = |e: &crate::simulation::network::graph::Edge| {
             format!(
-                "{} {} {:?} {} {:?} {} {} {} {} {} {} {} {} {:?} {:?} {} {} {:?} {:?} {:?} {:?} {:?} {:?}",
+                "{} {} {:?} {} {:?} {} {} {} {} {} {} {} {} {:?} {:?} {} {} {} {:?} {:?} {:?} {:?} {:?} {:?}",
                 e.start_node,
                 e.end_node,
                 e.primary_type,
@@ -618,6 +624,7 @@ pub(in crate::nodes::sim::core) fn assert_same_network(live: &SimCore, loaded: &
                 e.physical_geometry,
                 e.no_building_spawn,
                 e.no_street_lights,
+                e.gravel,
                 e.vehicle_frontage_access,
                 e.median,
                 e.parking,

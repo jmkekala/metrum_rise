@@ -114,9 +114,141 @@ def load_job(path):
                     game.refuse_player_path(pack)
         scene.setdefault("views", job.get("views") or [{"preset": "street,oblique"}])
         scene["views"] = [dict(v, file=str(at(v["file"]))) if "file" in v else v for v in scene["views"]]
+        for view in scene["views"]:
+            check_tool_view(path, view)
+            check_window_view(path, view)
+            check_roundabout_view(path, view)
+            check_area_view(path, view)
+            check_play_view(path, view)
+            check_stood_vehicles(path, view)
     if not names:
         raise Failure(f"{path}: no scenes")
     return job
+
+
+def check_roundabout_view(path, view):
+    """A view with the Roundabout tool held over a ground point (`roundabout`: [X, Z]): a named
+    camera, without the zoning tool's keys or a window."""
+    if "roundabout" not in view:
+        return
+    where = f"{path}: view {view.get('name', view)}"
+    if "preset" in view or not view.get("name") or not ("eye" in view or "h" in view):
+        raise Failure(f"{where}: a view with roundabout is a named camera (eye and target, or h)")
+    if any(key in view for key in ("pointer", "ui", "tooltip", "window")):
+        raise Failure(f"{where}: roundabout goes without pointer, ui, tooltip and window")
+    point = view["roundabout"]
+    if not (isinstance(point, list) and len(point) == 2 and all(isinstance(v, (int, float)) for v in point)):
+        raise Failure(f"{where}: roundabout is a ground point [x, z]")
+
+
+def check_area_view(path, view):
+    """A view with a work area drawn and not yet closed (`area`: {"building": I, "polygon": [[X, Z], ...]}):
+    a named camera, without another tool or a window."""
+    if "area" not in view:
+        return
+    where = f"{path}: view {view.get('name', view)}"
+    if "preset" in view or not view.get("name") or not ("eye" in view or "h" in view):
+        raise Failure(f"{where}: a view with area is a named camera (eye and target, or h)")
+    if any(key in view for key in ("pointer", "ui", "tooltip", "window", "roundabout")):
+        raise Failure(f"{where}: area goes without pointer, ui, tooltip, window and roundabout")
+    area = view["area"]
+    if not isinstance(area, dict) or set(area) != {"building", "polygon"} or type(area["building"]) is not int:
+        raise Failure(f"{where}: area is {{\"building\": I, \"polygon\": [[x, z], ...]}}")
+    polygon = area["polygon"]
+    if not (isinstance(polygon, list) and len(polygon) >= 3 and all(
+            isinstance(p, list) and len(p) == 2 and all(isinstance(v, (int, float)) for v in p) for p in polygon)):
+        raise Failure(f"{where}: area's polygon is three ground points [x, z] or more")
+
+
+def check_play_view(path, view):
+    """A view taken after the save has been played on for `play` seconds at the game's normal speed,
+    after the views before it: what the picture shows of a moving vehicle that no save holds (a
+    drawn trailer's angle)."""
+    if "play" not in view:
+        return
+    where = f"{path}: view {view.get('name', view)}"
+    if "preset" in view or not view.get("name"):
+        raise Failure(f"{where}: a view with play is a named camera")
+    seconds = view["play"]
+    if isinstance(seconds, bool) or not isinstance(seconds, (int, float)) or not 0 < seconds <= 600:
+        raise Failure(f"{where}: play is seconds, more than 0 and at most 600")
+
+
+def check_stood_vehicles(path, view):
+    """A view's `vehicles`: models of the packs stood parked at ground points for the shot, whether or not
+    the game draws them: [{"asset": "PACK:ID", "at": [X, Z], "turn": DEGREES, "empty": BOOL, "paint": N}]."""
+    if "vehicles" not in view:
+        return
+    where = f"{path}: view {view.get('name', view)}"
+    number = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)
+    if "preset" in view or not view.get("name") or not ("eye" in view or "h" in view):
+        raise Failure(f"{where}: a view with vehicles is a named camera (eye and target, or h)")
+    if not isinstance(view["vehicles"], list) or not view["vehicles"]:
+        raise Failure(f"{where}: vehicles is a list of {{asset, at, turn, empty, paint}}")
+    for stood in view["vehicles"]:
+        at = stood.get("at") if isinstance(stood, dict) else None
+        if not (isinstance(at, list) and len(at) == 2 and all(number(v) for v in at)
+                and re.fullmatch(r"[^:]+:[^:]+", str(stood.get("asset")))
+                and set(stood) <= {"asset", "at", "turn", "empty", "paint"}
+                and number(stood.get("turn", 0)) and isinstance(stood.get("empty", False), bool)
+                and stood.get("paint", 0) in range(64)):
+            raise Failure(f"{where}: a vehicle is {{asset: PACK:ID, at: [x, z], turn, empty, paint}}, not {stood}")
+
+
+def check_window_view(path, view):
+    """A view's open `window`: a building's inspector ({"building": [X, Z]}, the ground point clicked) or
+    a page of the Economy Overview ({"economy": NAME}); a named camera, without the zoning tool's keys."""
+    window = view.get("window")
+    if window is None:
+        return
+    where = f"{path}: view {view.get('name', view)}"
+    if "preset" in view or not view.get("name") or not ("eye" in view or "h" in view):
+        raise Failure(f"{where}: a view with a window is a named camera (eye and target, or h)")
+    if any(key in view for key in ("pointer", "ui", "tooltip")):
+        raise Failure(f"{where}: a window goes without pointer, ui and tooltip")
+    if not isinstance(window, dict) or len(window) != 1:
+        raise Failure(f"{where}: window is one of building and economy")
+    point = window.get("building")
+    if "building" in window and not (isinstance(point, list) and len(point) == 2
+                                     and all(isinstance(v, (int, float)) for v in point)):
+        raise Failure(f"{where}: window's building is a ground point [x, z]")
+    if "economy" in window and window["economy"] not in ("Budget", "Services", "Policy", "Population", "Education"):
+        raise Failure(f"{where}: window's economy is Budget, Services, Policy, Population or Education")
+    if not {"building", "economy"} & set(window):
+        raise Failure(f"{where}: window is one of building and economy")
+
+
+def check_tool_view(path, view):
+    """A view that drives the zoning tool (`pointer`) or shows the interface (`ui`, `tooltip`):
+    a named camera as it stands (a preset's views carry no pointer), a control, a value code
+    (0 erase, 1 to 9 the land uses, 10 keep empty) and one gesture, the hover's ground point or
+    the drag's points (held open at the shot, or committed with `release`); a tooltip names `tool`, `control:N` or `value:N`."""
+    if not any(key in view for key in ("pointer", "ui", "tooltip")):
+        return
+    where = f"{path}: view {view.get('name', view)}"
+    if "preset" in view or not view.get("name") or not ("eye" in view or "h" in view):
+        raise Failure(f"{where}: a pointer or interface view is a named camera (eye and target, or h)")
+    point = lambda p: isinstance(p, list) and len(p) == 2 and all(isinstance(v, (int, float)) for v in p)
+    pointer = view.get("pointer")
+    if pointer is not None:
+        if not isinstance(pointer, dict) or pointer.get("control", "street") not in ("street", "block"):
+            raise Failure(f"{where}: pointer is {{control: street|block, value, hover or drag}}")
+        if not isinstance(pointer.get("value", 1), int) or not 0 <= pointer.get("value", 1) <= 10:
+            raise Failure(f"{where}: the pointer's value is a code from 0 to 10")
+        if ("hover" in pointer) == ("drag" in pointer):
+            raise Failure(f"{where}: the pointer hovers or drags, one of the two")
+        if "hover" in pointer and not point(pointer["hover"]):
+            raise Failure(f"{where}: hover is a ground point [x, z]")
+        if "drag" in pointer and not (isinstance(pointer["drag"], list) and len(pointer["drag"]) >= 2
+                                      and all(point(p) for p in pointer["drag"])):
+            raise Failure(f"{where}: drag is two or more ground points [[x, z], ...]")
+        if not isinstance(pointer.get("release", False), bool) or ("release" in pointer and "drag" not in pointer):
+            raise Failure(f"{where}: release (true or false) ends a drag")
+    if not isinstance(view.get("ui", False), bool):
+        raise Failure(f"{where}: ui is true or false")
+    tooltip = view.get("tooltip")
+    if tooltip is not None and not re.fullmatch(r"tool|control:[01]|value:(10|[0-9])", str(tooltip)):
+        raise Failure(f"{where}: tooltip is tool, control:N or value:N")
 
 
 def derived_spec(scene, folder, mods=None, assets=None):
@@ -300,7 +432,11 @@ def command_shoot(args, machine):
     capture = {"size": size, "packs": job["packs"], "hours": job.get("hours", [10.0]),
                "weather": WEATHER[job.get("weather", "clear")], "grass": job.get("grass", True),
                "fill_parking": job.get("fill_parking", True), "walls": job.get("walls", "textured"),
-               "fov": job.get("fov", 60.0), "zoom_steps": job.get("zoom_steps", 0)}
+               "fov": job.get("fov", 60.0), "zoom_steps": job.get("zoom_steps", 0),
+               "parcels": job.get("parcels", False), "env": job.get("env", {})}
+    if "far" in job:
+        capture["far"] = job["far"]  # the camera's far plane, metres (the script's 3000 without it)
+    env = dict(os.environ, **capture["env"])
     started = time.monotonic()
     record = {"v": 1, "job": job["file"], "name": job["name"], "started": game.now(), "capture": capture,
               "mods": job["mods"], "sides": [], "launches": 0, "notes": job.get("notes", ""),

@@ -27,6 +27,8 @@ its roadmap row. The owner accepted the plan on 2026-11-21.
 | Brake lights, indicators, reverse lamp, steered and rolling wheels (stage 1b) | as built | `RENDER-66` |
 | Low and high beam, hazard lights, later lamps, glass features | planned | `RENDER-67` |
 | Lane length by body class | as built | `TRAFFIC-38` |
+| Truck and trailer in its lane | as built; `logs` and `peat` go by it | `TRAFFIC-50` |
+| Dolly and trailer drawn behind the truck | as built, with the bundled timber and peat models | `RENDER-101` |
 | Waiting position at junctions | planned | `TRAFFIC-39` |
 | Night lamps (glows, beams, the headlight pool) | as built, from the sidecar lenses | `RENDER-26` |
 
@@ -52,6 +54,16 @@ results.
 | `van` | 6.00 × 2.10 × 2.70 | a large panel van; uses freight gates and docks |
 | `truck` | 8.00 × 2.55 × 3.80 | the freight lot proof body, 2.6 × 8.0 m, clear height 4.0 m |
 | `bus` | 12.00 × 2.55 × 3.20 | a 12 m city bus (not ordered yet) |
+| `timber_truck` | 10.00 × 2.55 × 4.20 | leads a timber train |
+| `timber_dolly` | 4.80 × 2.55 × 1.50 | the front bogie and drawbar of a timber or peat trailer |
+| `timber_trailer` | 12.90 × 2.55 × 4.20 | the trailer's body, pinned on its dolly |
+| `peat_truck` | 10.00 × 2.55 × 4.20 | leads a peat train |
+| `peat_trailer` | 12.90 × 2.55 × 4.20 | the trailer's body, pinned on its dolly |
+| `tractor` | 5.85 × 3.65 × 3.35 | wider than a lane: field and yard only |
+| `harvester_wagon` | 9.15 × 4.05 × 4.50 | a tractor's peat harvester wagon, field and yard only |
+| `wheel_loader` | 9.05 × 3.45 × 3.45 | yard only |
+| `harvester` | 7.48 × 2.90 × 3.90 | fells and cuts to length: forest and yard only (`ECON-82`) |
+| `forwarder` | 9.98 × 2.90 × 3.91 | carries the logs to the landing: forest and yard only (`ECON-82`) |
 
 - Width is without mirrors. Mirrors may add 0.12 m a side on a car and 0.25 m on the others.
   Nothing but the mirrors reaches past the width: the validator takes vertices outside it, above
@@ -60,6 +72,37 @@ results.
 - Sizes are targets within ±0.05 m. A dimension whose target equals a class limit has the
   tolerance -0.05 to 0, so it is built slightly under: the pilot estate is 4.48 m long and the
   pilot truck 2.53 m wide, nominal.
+
+**The last ten, as built (`TOOLS-72`, the forest machines `ECON-82`):** they are read, drafted and checked; the bundled pack holds
+the three timber units and the two peat units. A timber or peat truck draws a truck and trailer's agent with its towed units behind it
+([below](#as-built-the-drawn-train-render-101)). It holds the two forest machines too, drawn standing in a
+forest area's newest cut ([forest machines](#forest-machines-econ-82)); nothing draws or simulates the others. One table, `CLASS_RULES` in
+`rust/src/assets/asset/vehicle.rs`, drives the sidecar reader and the pack check; the first four
+classes keep their rules.
+
+| Class | `coupling` | `cargo` | `doors`, just these | Lamp groups required | `seats` |
+| --- | --- | --- | --- | --- | --- |
+| `timber_truck` | `tow` | a box, `door` `null` | both front | as `truck` | 1 or more |
+| `timber_dolly` | `eye`, `tow` | `null` | none | 15 | 0 |
+| `timber_trailer` | `eye` | a box, `door` `null` | none | 3 (or 1 and 2), 4, 5, 15 | 0 |
+| `peat_truck` | `tow` | a box, `door` `rear` | both front, rear cargo | as `truck` | 1 or more |
+| `peat_trailer` | `eye` | a box, `door` `rear` | rear cargo | as `timber_trailer` | 0 |
+| `tractor` | `tow` | `null` | both front | as every vehicle | 1 or more |
+| `harvester_wagon` | `eye` | `null` | none | 3 (or 1 and 2), 4, 5 | 0 |
+| `wheel_loader` | `null` | `null` | left front | as every vehicle | 1 or more |
+| `harvester` | `null` | `null` | left front | as every vehicle | 1 or more |
+| `forwarder` | `null` | a box, `door` `null` | left front | as every vehicle | 1 or more |
+
+The same table states each class's moving parts, the sidecar's `joints` (version 5); no other class
+has any. The crane's parts carry nothing.
+
+| Class | Parts, in list order | What they carry |
+| --- | --- | --- |
+| `wheel_loader` | 10 front frame, 11 lifting arms, 12 bucket | any wheel parts |
+| `harvester` | 15 rear frame, 16 crane post, 17 and 18 its booms, 19 the harvester head | 15 just wheels 5 to 8 |
+| `forwarder` | 15 rear frame, 16 crane post, 17 and 18 its booms, 19 the grapple | 15 just wheels 5 to 8 and the load, 9 |
+
+Like the wheels, the parts exist on LOD0 and LOD1 alone; from LOD2 on all but a load is body.
 
 ### Fleet
 
@@ -73,6 +116,7 @@ results.
 | Mid SUV | car | 4.50 × 1.80 × 1.68 | 2.69 | 0.36 | 5 % | fleet |
 | Small van | car | 4.45 × 1.80 × 1.83 | 2.75 | 0.32 | 5 % | fleet |
 | Large panel van | van | 5.95 × 2.05 × 2.60 | 3.66 | 0.35 | 100 % | fleet |
+| Hearse | van | 5.80 × 1.90 × 1.88 | 3.80 | 0.34 | hearses only | `ECON-74` |
 | Rigid box truck, two axles | truck | 7.90 × 2.55 × 3.70 | 4.50 | 0.52 | 100 % | pilot |
 
 The pilot pair proves the contract. The seven fleet models are ordered together, and only after
@@ -119,14 +163,15 @@ as a **normalised `UNSIGNED_BYTE` `VEC4`**. There is no float form and no second
 
 | Channel | Meaning | Byte value |
 | --- | --- | --- |
-| R | part | `0` body; `1` front left wheel, `2` front right, `3` rear left, `4` rear right (up to `8`, in sidecar order); in a close-up also `9` and `10` rear doors, `11` the stretcher, `12` to `17` [disc brushes](#street-sweeper), `18` and `19` [back doors or a lorry's right one](#getting-in), `20` the driver, `21` a [shutter](#loading-goods), `22` to `24` a [garbage truck's](#garbage-truck) tailgate, lifter and packer, `25` [the driver's door](#getting-in) |
-| G | surface | `0` plain; `1..15` a lamp; `32..47` glass; other values unused |
+| R | part | `0` body; `1` front left wheel, `2` front right, `3` rear left, `4` rear right (up to `8`, in sidecar order); `9` the `load` of a timber truck or trailer or a forwarder, on every tier, and `10` a wheel loader's front frame; in a driven close-up instead `9` and `10` rear doors, `11` the stretcher, `12` to `17` [disc brushes](#street-sweeper), `18` and `19` [back doors or a lorry's right one](#getting-in), `20` the driver, `21` a [shutter](#loading-goods), `22` to `24` a [garbage truck's](#garbage-truck) tailgate, lifter and packer, `25` [the driver's door](#getting-in) |
+| G | surface | `0` plain; `1..16` a lamp; `32..47` glass; other values unused |
 | B | paint | `255` on painted body panels, `0` elsewhere (glass, tyres, trim, lamps, plates) |
 | A | unused | `255` |
 
 - The three corners of every triangle carry identical values, R, G and B alike: ids never blend
   and paint never fades across a panel edge.
-- A lamp or glass face is body: R = 0 and B = 0 wherever G is not 0.
+- A lamp or glass face is body: R = 0 and B = 0 wherever G is not 0. A harvester's and a forwarder's
+  rear lamps sit on the rear frame and have R = 15.
 - B is 0 or 255 at every vertex.
 - A face is a lamp, or glass, or neither, so one channel holds both ranges.
 
@@ -171,14 +216,18 @@ model has no glow, halo or beam geometry; the game adds those.
 | 13 | `beacon` | not defined yet | roof (emergency, maintenance) | reserved |
 | 14 | `sign` | not defined yet | taxi sign, bus destination board | reserved |
 | 15 | `marker` | amber, white, red | truck and bus outline lamps | reserved |
+| 16 | `work` | white | the cab roof of a tractor, wheel loader, harvester or forwarder, front and rear; refused on every other class | reserved |
 
-- Every vehicle has 3 (or 1 and 2), 4, 5, 6, 7, 8 and 9. A car also has 2 on its high-mounted
+- Every vehicle but a towed one ([Body classes](#body-classes)) has 3 (or 1 and 2), 4, 5, 6, 7, 8
+  and 9. A car also has 2 on its high-mounted
   lamp, on the centre line, which is a lamp face and not glass. A truck also has 15.
 - Low beam, high beam and daytime are separate faces even inside one headlamp.
 - A lens is one connected group of faces of the same id, measured from LOD0. The sidecar lists
   each lens with its lit colour: `white`, `amber` or `red`. The colour is the group's own from
   the table; a marker's may be any of the three. The colours of `beacon` and `sign` are defined
   with the emergency-vehicle and bus orders; until then any of the three is accepted.
+- A lamp is on the body (part 0); on a harvester and a forwarder it may also be on the rear frame
+  (part 15), and on no other part or class.
 - LOD0 and LOD1 carry every lamp face. LOD2 keeps the ids on flat faces inside the same lens
   rectangles; a lamp id missing on LOD2 is a warning, not a failure. LOD3 has none.
 - Emission is exported bound with factor zero.
@@ -266,7 +315,9 @@ These replace the [earlier provisional tier numbers](#earlier-provisional-tier-n
 
 `export/<name>.model.json`, schema `metrum-model-facts`, **version 2** or **3**, with `"kind":
 "vehicle"`. Version 3 adds door positions ([Doors](#doors-sidecar-version-3-tools-43)); the game
-reads both. Building sidecars are versions 1 and 4, in the same version sequence (see
+reads both. Version 5 is version 3 plus `joints` (below, `TOOLS-72`), for the classes with moving parts
+(a wheel loader, a harvester, a forwarder). Building
+sidecars are versions 1 and 4, in the same version sequence (see
 [`buildings.md`](buildings.md#versions)). Metres, in the exported
 frame. Geometry and files only.
 
@@ -310,7 +361,7 @@ measured from its own files.
   own build states `cargo`, and may state `lamps`, `glass`, `coupling` or `interior` instead of
   the measured ones.
 - `bounds`: LOD0, mirrors included.
-- `body.class` is a size word (`car`, `van`, `truck`, `bus`); the game maps it to its own class.
+- `body.class` is a word of [Body classes](#body-classes); the game maps it to its own class.
   `wheelbase_m` runs from the first to the last axle; `ground_clearance_m` is the height of the
   lowest body point.
 - `axles`: front first; `twin` is true for an axle with twin wheels, one part a side.
@@ -330,8 +381,19 @@ measured from its own files.
 - `glass`: one entry per group present, with its id and area.
 - `lods`: all four tiers.
 - `cargo`: the load box of a van or truck, `{"min": [x, y, z], "max": [x, y, z], "door":
-  "rear"}`; `null` for a car, and a failure on a van or truck.
-- `coupling`: `null`; reserved for trailers (hitch point and kind).
+  "rear"}`; `null` for a car, and a failure on a van or truck. The key `door` is always there; a
+  timber unit's is `null`.
+- `coupling`: `null` on a class that neither tows nor is towed, else
+  `{"eye": [0, y, z], "tow": [0, y, z]}` with just the points its class has: a follower's `eye` is
+  pinned to the `tow` of the vehicle ahead. The timber units: truck `tow` (0, 0.90, −4.60); dolly
+  `eye` (0, 0.90, 3.60), `tow` (0, 1.25, 0); trailer `eye` (0, 1.25, 8.70).
+- `joints` (version 5 only, and there required): one entry per moving part of the class, in the order
+  of its row under [Body classes](#body-classes): `part`, `parent` (0 the body, or an earlier part),
+  `point`, `axis` (a unit vector within 0.01), `min_deg` ≤ 0 ≤ `max_deg` (0 is the exported pose,
+  positive by the right-hand rule) and `carries`, the parts that move with it: a loader's any wheel
+  parts, each at most once, a forest machine's just its row's. The reader checks them and the draft
+  does not copy them: nothing bends a machine yet. A limit is a joint's own: some combinations put
+  a crane through the cab, so the cranes stay folded.
 - `interior`: `null`, or `{"file": "…", "triangles": n, "sha256": "…"}` once a model ships the
   optional interior mesh; `null` in the pilot.
 - `textures.normal`: `null` when the model has no normal map.
@@ -372,7 +434,8 @@ no mesh, texture, vertex id or tier changes. Doors are painted seams of the body
 Validator checks, in the models repository: the front row exists on both sides and mirrors
 within 1 mm; rear and cargo rows mirror where both sides have one (a van with one sliding door is
 legal); a car, van or truck has both front doors, a bus at least one door; a van or truck has a
-cargo door on the side `cargo.door` names, no wider than the load box.
+cargo door on the side `cargo.door` names, no wider than the load box. The timber, peat and
+off-road classes have just the doors of their row in [Body classes](#body-classes).
 
 | Model | `side` | `row` | `centre` | `width_m` |
 | --- | --- | --- | --- | --- |
@@ -394,11 +457,11 @@ The models repository runs these on the exported files:
    [Frame](#frame).
 3. Ids, read from the GLB accessors: `COLOR_0` is a normalised `UNSIGNED_BYTE` `VEC4`; R and G
    are exact bytes from the allowed sets; the three corners of every triangle are identical, so
-   R, G and B are uniform per triangle; R = 0 and B = 0 wherever G is not 0; B is 0 or 255; A is
+   R, G and B are uniform per triangle; R = 0 (or 15, [Lamps](#lamps)) and B = 0 wherever G is not 0; B is 0 or 255; A is
    255. No Draco or meshopt extension.
 4. Per tier: LOD0 and LOD1 have every wheel part (16 to 20 sides on LOD0, 8 to 10 on LOD1),
    every required lamp id and every required and listed glass id; LOD2 has no wheel parts, and a
-   lamp id missing there is a warning; LOD3 has R = 0 and G = 0 everywhere.
+   lamp id missing there is a warning; LOD3 has R = 0 (a load 9) and G = 0 everywhere.
 5. On LOD0 and LOD1 each wheel part's vertices lie inside its sidecar cylinder (plus 5 mm) and
    no body vertex does.
 6. Wheel clearance: every wheel straight ahead, and each steering wheel turned +35 and -35
@@ -502,6 +565,55 @@ Wheels are 0.60 m across on every model. Length is about 0.57 of real, width abo
 about 0.9. A 1.8 m walker is 0.5 m taller than a sedan. Each model is 2,032 to 2,476 triangles,
 about 1,330 of them wheels.
 
+### Truck and trailer in its lane (`TRAFFIC-50`)
+
+**As built (2026-12-23), the simulation only; its docks are [`PARK-49`](traffic.md#a-dock-for-a-truck-and-trailer-park-49-as-built),
+the picture is [the drawn train](#as-built-the-drawn-train-render-101).** One agent,
+`vehicle_type` 6, `CarrierClass::Combination` (saved code 2): no second body, no new column, no save
+change. A resource asks for it with `carrier = "combination"`, which also gives its loads the 40 t
+payload; `logs` does (`ECON-47`, [`economy.md`](economy.md#resource-units-and-freight-payload)).
+`metrum-game` stages one with `{"op":"truck","class":"combination"}`.
+
+**The bulk one (`ECON-51`, 2026-12-24).** `carrier = "bulk_combination"`, which `peat` sets, is the
+same `CarrierClass::Combination` in every rule: body, docks, near side, tail rule and payload. Only its
+carrier's `vehicle_type` is 7 instead of 6, a new value in the same saved column (no save step), which
+the catalogue draws as the peat train. The rules ask `is_combination(vehicle_type)`, one compare;
+the type is chosen at the dispatch from the load's resource (`Shipment::vehicle_type`, O(1)).
+Staged by `"class":"bulk_combination"`, with peat.
+
+| | Length | Lane distance is | Bucket entry | Half length |
+| --- | --- | --- | --- | --- |
+| Every other class | 0.5 to 8.0 m | the body's centre | the lane distance | half the length |
+| Combination | 25.0 m | the truck's centre, 5.0 m behind the front | 7.5 m behind it, the body's centre | 12.5 m |
+
+- `lane_body(mode, vehicle_type)` gives offset and half length; the offset is exactly 0 for every
+  other class, so its tests read the same bits as before. Two compares for a car. A crossing entry
+  (`PARK-32`) keeps the truck's point.
+- **The tail rule:** a lane's head keeps both half lengths and `IDM_S_MIN` to a long body ahead
+  across the lane end. The body ahead is the first in the next lane or, when that is an empty
+  connector, in its one exit lane. An entry is refused while that tail is nearer than the entering
+  body's front and the gap; the speed pass brakes the head to a stop point pulled back from (or
+  pushed past) the lane end by the same measure, and never lets one step pass it.
+- The head also keeps clear of a tail still over its own lane end while the truck is on another
+  connector out of that lane.
+- Only a body longer than a truck counts. `TRAFFIC-51` would extend the rule to every class.
+- Cost: `AgentSystem::combinations`, a count kept by spawn and removal and recounted at load and
+  undo (never saved), turns the rule on. At 0 the speed pass is the copy without it and an entry
+  test reads one empty pointer. Otherwise one look is O(1) and a head near its lane end adds the
+  connectors out of its lane; nothing allocates.
+- The gridlock check counts a head held short of its lane end by a tail as waiting for the tail's
+  lane, and gives it no detour (it cannot change its turn there).
+- No discretionary overtaking and no return lane change for the class; planned lane changes stay.
+
+Limits, not solved:
+
+- The look is two lanes deep: over a road lane shorter than about 12 m between two junctions a
+  follower can reach the trailer's last metres.
+- A roundabout entry, a driveway within 20 m before a junction and a lane change into a lane whose
+  end lies under a tail do not see it. Crossing streams pass through it, as through every vehicle.
+- On another connector only a truck still on that connector is seen: when it is already in its exit
+  lane (a connector under 20 m) the last metres over the lane end hold only its own followers.
+
 ### Lane length by body class (`TRAFFIC-38`)
 
 **As built (2026-11-21, landed on `dev` 2026-11-22).** The rules, the
@@ -511,12 +623,19 @@ position convention and the hot-path cost are in [car following](traffic.md#car-
   half lengths plus `IDM_S_MIN`, plus the headway where a test adds it.
 - Class from saved columns, no new state and no save change: a walker 0.5 m, a freight truck
   (`vehicle_type` 4) the `truck` class 8.0 m, a delivery van (`vehicle_type` 5) the `van` class
-  6.0 m, every other vehicle the `car` class 4.5 m. The measurements below are from before the van,
+  6.0 m, as a cemetery's hearse (`vehicle_type` 8), a truck and trailer (`vehicle_type` 6 and 7)
+  25.0 m ([below](#truck-and-trailer-in-its-lane-traffic-50)), every other vehicle the `car` class
+  4.5 m.
+  The measurements below are from before the van,
   when every freight carrier was a truck. Bus 12.0 m waits for a simulated vehicle.
 - Which carrier a shipment gets is one comparison of its mass
   ([freight payload](economy.md#resource-units-and-freight-payload)). A van is a truck in everything but its lane
   length and its picture: the same docks and lot proofs, freight gates, kerb stop, waiting places
   9 m apart, freight quote and timeout (`is_freight_carrier`).
+- A hearse (`ECON-74`, [cemeteries](economy.md#cemeteries-econ-74)) is a van in every one of these but
+  the quote and the timeout: it carries no shipment, and its fetch ends at a day close. It draws the
+  [hearse model](#which-look-a-vehicle-gets), and stands parked in its bay while it is
+  [at home](#hearses-at-home-econ-74).
 - The lot proof table reads the same two lengths; the proofs are unchanged.
 - Walkers queue single file 0.6 m apart (0.5 m, a standing person's body depth, plus the
   standstill gap), where they kept the cars' 2.7 m. Since `TRAFFIC-40` only behind a walker
@@ -790,16 +909,22 @@ distance_max_m = 30.0
 
 [vehicle]
 vehicle_class = "civil"        # civil, police, fire, ambulance, utility, bus
-vehicle_family = "estate"      # sedan, hatchback, estate, suv, van, truck, bus; descriptive only
-body_class = "car"             # car, van, truck, bus: the box it must fit
+vehicle_family = "estate"      # sedan, hatchback, estate, suv, van, truck, bus: descriptive only;
+                               # hearse: a van-class model only a cemetery's hearse draws
+body_class = "car"             # a class of "Body classes": the box it must fit
 length_m = 4.48
 width_m = 1.79
 height_m = 1.468
-seats = 5                      # a pack value, not a model fact
+seats = 5                      # a pack value, not a model fact; 0 on a towed class
 spawn_weight = 1.0             # optional, default 1: the share among its class's models; 0 keeps it out of traffic
 orm = "estate_compact_orm.png"
 emission = "estate_compact_emission.png"
 normal = "estate_compact_normal.png"   # optional
+# A train's units only: `tow` and `eye` are the sidecar's `coupling`, `towed` is the role's: asset ids
+# of this pack, nearest first, at most two.
+# tow = [0.0, 0.9, -4.6]
+# eye = [0.0, 0.9, 3.6]
+# towed = ["vehicle.utility.timber_dolly", "vehicle.utility.timber_trailer"]
 
 [[vehicle.variants]]           # the first is the default
 name = "plain"
@@ -852,7 +977,14 @@ and high beam, daytime, and `tail_brake` or `tail` and `brake`; a car's `brake`,
 doors, when listed: each on the ground (`y` 0 within 1 mm) with a positive width, in list order
 (front, rear, cargo; left before right; once each), a `rear` side only for a cargo door, a left
 door at `+X` and a right one at `-X`, both front doors on a car, van or truck (any one on a bus),
-and each row present on both sides mirrored within 1 mm. A vehicle without doors is legal.
+and each row present on both sides mirrored within 1 mm. A vehicle of those four classes without
+doors is legal. The other classes follow their row in [Body classes](#body-classes), coupling
+points and seats included.
+
+**Trains (`TOOLS-72`).** Once a pack's assets are read, each `towed` list is checked across them,
+O(vehicle assets) for the pack: every id is a vehicle of the same pack with an `eye`, the vehicle ahead of
+it has a `tow`, and the two heights agree within 0.02 m. A leader that fails is left out with a
+warning; its followers stay.
 
 **Doors in the game.** The asset's doors are for drawing and tooling. The simulation keeps its
 own door points per body class (`rust/src/simulation/parking/doors.rs`): a simulated car has no
@@ -871,19 +1003,20 @@ switches at 30 / 100 / 398 m, the truck at 53 / 176 / 702 m.
 
 ### Vehicle drafts
 
-`tools/model_draft.py` takes a version 2 or 3 `kind: "vehicle"` sidecar
+`tools/model_draft.py` takes a version 2, 3 or 5 `kind: "vehicle"` sidecar
 (`rust/src/assets/authoring/model_draft/vehicle.rs`, the draft's flow in
 `rust/src/nodes/asset_files/model_draft.rs`); see
 [the draft command](asset_editor.md#draft-command):
 
 - the reader is as strict as version 1's: unknown keys, another schema, version or kind, a
-  non-null `coupling`, other than four `.glb` tiers, an id attribute other than `COLOR_0` with
+  `coupling`, `cargo` or `joints` its class does not have or misses, other than four `.glb` tiers,
+  an id attribute other than `COLOR_0` with
   `part`, `surface`, `paint`, wheels out of part order or steering unlike their axle, a missing
   `cargo` on a van, truck or bus, and a file outside the export folder are refusals; a dirty
   source and a file whose SHA-256 differs from the sidecar's too; version 3 requires `doors` and
   version 2 may not have the key;
 - the vehicle role gives `pack_id`, `asset_id`, `vehicle_class`, `vehicle_family`, `seats`, and
-  optionally `display_name`, `spawn_weight` and `paints`;
+  optionally `display_name`, `spawn_weight`, `paints` and `towed`;
 - the draft publishes the tiers, maps, albedos and the thumbnail through the editor's file plan,
   writes `asset.toml` (the default variant first) and the ledger
   `model_sources/<asset_id>.json`, and checks that the pack scanner loads the asset as a vehicle;
@@ -902,11 +1035,26 @@ disabled. Every file is imported as `keep`, so an exported game reads them raw (
 
 | Asset | Model | Variants |
 | --- | --- | --- |
-| `vehicles:vehicle.civil.estate_compact` | the pilot compact estate, seats 5 | `plain` |
+| `vehicles:vehicle.civil.estate_compact` | the pilot compact estate, seats 5, weight 1.0 | `plain` |
+| `vehicles:vehicle.civil.hatchback_compact` | compact hatchback, seats 5, weight 1.0 | `plain` |
+| `vehicles:vehicle.civil.hatchback_small` | small hatchback, seats 5, weight 0.8 | `plain` |
+| `vehicles:vehicle.civil.sedan_compact` | compact sedan, seats 5, weight 0.8 | `plain` |
+| `vehicles:vehicle.civil.suv_compact` | compact SUV, seats 5, weight 0.8 | `plain` |
+| `vehicles:vehicle.civil.suv_mid` | mid-size SUV, seats 5, weight 0.7 | `plain` |
+| `vehicles:vehicle.civil.van_small_glazed` | small glazed van, seats 5, weight 0.3, car class | `plain` |
+| `vehicles:vehicle.utility.forwarder` | the forwarder with its load of logs, seats 1, moss green (2 of 3) or ochre | `plain` |
+| `vehicles:vehicle.utility.harvester` | the harvester, seats 1, the same two paints | `plain` |
+| `vehicles:vehicle.utility.hearse` | the hearse, seats 2, black (3 of 4) or dark grey | `plain` |
 | `vehicles:vehicle.utility.panel_van_large` | the large panel van, seats 3 | `plain` |
+| `vehicles:vehicle.utility.peat_trailer` | the peat trailer's closed box, towed on the timber trailer's dolly | `plain`, `helma_vihrea` (green) |
+| `vehicles:vehicle.utility.peat_truck` | the peat truck with a closed box, seats 2, tows the dolly and the peat trailer | `plain`, `helma_vihrea` (green) |
 | `vehicles:vehicle.utility.rigid_box_18t` | the pilot rigid box truck, seats 2 | `plain`, `haulier` (`paint: false`) |
+| `vehicles:vehicle.utility.timber_dolly` | the timber trailer's dolly, towed | `plain` |
+| `vehicles:vehicle.utility.timber_trailer` | the timber trailer's body, towed | `plain` |
+| `vehicles:vehicle.utility.timber_truck` | the timber truck, seats 2, tows the dolly and trailer | `plain` |
 
-The van is 5.95 × 2.05 × 2.60 m, inside the `van` box; it draws the delivery vans
+The seven cars are of the `car` body class and fit its box; their arriving households use the class's
+door points (the estate's), whatever model is drawn. The panel van is 5.95 × 2.05 × 2.60 m, inside the `van` box; it draws the delivery vans
 ([which look a vehicle gets](#which-look-a-vehicle-gets)).
 
 The role files are `tools/vehicle_roles/<name>.json`. One command re-imports them from a commit
@@ -919,9 +1067,11 @@ tools/vehicle_roles/import.sh <metrum_models checkout> <commit> --write
 
 A draft never replaces an asset: remove `assets/<asset_id>/` and `model_sources/<asset_id>.json`
 first. The pack was imported from models commit `0f4757e` (version 3 sidecars from clean trees,
-with doors; the files are byte-identical to the earlier `428a413` import), the van from
-`5dd0f5f`;
-without `--write` the command is a dry run.
+with doors; the files are byte-identical to the earlier `428a413` import), the panel van from
+`5dd0f5f`, the seven cars (the estate again, for its new maps) from `088e682`
+the three timber units from `4d17862`, the two peat units from `c544ce4`, the hearse from `cd1a019` and the two forest machines from `79eea6b`;
+without `--write` the command is a dry run, which drafts into a temporary copy of the packs. Roles
+with `towed` are drafted last, so a leader finds its followers.
 
 Other packs may add vehicles: the catalogue merges them by body class and weight. With no
 vehicle model at all, a procedural box car the size of the car class box draws every vehicle.
@@ -942,7 +1092,8 @@ only fill values.
 (`SimCore::rebuild_vehicle_catalogue`, O(vehicle assets)): the models sorted by qualified asset
 id, and the **looks**, one per model and albedo variant. A car's bucket key is `look * 4 + tier`
 (a `u8` holds 64 looks). Per model: tier files and switch distances (the `[[lods]]` starts),
-wheels and lenses, the palette (linear colour) and its cumulative weights. Presentation only:
+wheels and lenses, the palette (linear colour) and its cumulative weights, and `tow`, `eye` and the
+model indices of `towed` ([the drawn train](#as-built-the-drawn-train-render-101)). Presentation only:
 the simulation never reads it, nothing of it is saved, and a revision number counts rebuilds.
 
 GDScript reads it once a revision (`SimulationNode.get_vehicle_catalogue`): per look the tier
@@ -951,15 +1102,21 @@ and the size. The `is_truck` flag selects the [engine sound](sound.md#traffic) a
 
 ### Which look a vehicle gets
 
-`VehicleCatalogue::pick(class, identity)`: a freight truck (vehicle type 4) draws from the truck
+`VehicleCatalogue::pick_type(vehicle type, identity)`: a freight truck (vehicle type 4) draws from the truck
 class (then van, then car, whichever has models), a delivery van (type 5) from the van class (then
 car, then truck: the truck's 7.9 m body would reach into its neighbours in a van's 6 m place), any
-other vehicle from the car class; a splitmix64 hash of the identity picks the model by spawn
+other vehicle from the car class; the class `timber_truck` has the order timber truck, truck, van,
+car, and a truck and trailer (type 6) asks for it; `peat_truck` has the same after its own and a bulk
+truck and trailer (type 7) asks for it, so without the peat models it is the timber train; the towed and
+off-road classes are never drawn by a pick; a hearse (type 8) draws from the models of the family
+`hearse`, which no other vehicle draws, and as a delivery van without one; a splitmix64 hash of the identity picks the model by spawn
 weight, the variant uniformly, the paint by palette weight (from a second mix) and a blink phase.
 The identity is the parking vehicle handle when the car has one (moving and parked alike, so a car
-keeps its look across the handoff), else the agent's render id. O(models of the class + paints), no
-allocation. With the bundled pack every car is the estate in its own paint, every delivery van the
-panel van in its own paint, and every freight truck the truck, about half of them `haulier`.
+keeps its look across the handoff), a hearse's its cemetery and bay, else the agent's render id. O(models of the class + paints), no
+allocation. With the bundled pack every car is one of the seven car models by weight, every delivery van the
+panel van, every freight truck the truck, about half of them `haulier`, and every truck and trailer the timber
+truck with its dolly and trailer, or for peat the peat truck, half of them green, with the dolly and a
+trailer of its own variant.
 The saved model and colour bytes are no longer read. The vehicle type names that meant models are
 gone; the freight types 4 (truck) and 5 (van) stay.
 
@@ -975,7 +1132,8 @@ A row is the MultiMesh transform (12 floats) and one custom-data vector:
 | `custom.w` | the look word, a whole number: bits 0-5 paint index, 6-9 blink phase | the snapshot |
 
 Lamp bits: 0 lights on (driving), 1 brake, 2 indicator left, 3 indicator right, 4 reverse,
-5 high beam, 6 beacon (only the driven ambulance sets it so far), 7 spare. The snapshot writes the vector per posed car
+5 high beam, 6 beacon (only the driven ambulance and garbage truck set it so far); bit 7 (128) is no lamp and hides the model's `load` part (`RENDER-101`),
+0 on every vehicle but an empty truck and trailer. The snapshot writes the vector per posed car
 (`RenderSnapshot::car_custom`, aligned with `car_transforms`); the smoothing carries it unchanged
 into the drawn rows and compares it in its untouched-bucket test, so a car at rest uploads
 nothing and a changed word uploads once. Parked rows carry the paint with every lamp bit zero.
@@ -1088,7 +1246,8 @@ buried, the lowest 0.3 mm under the 2 cm the solve lifts its support points (19.
   vertex.
 - Parked: four slots per chunk and look instead of one at first; since `RENDER-69` a far tier keeps
   one slot a chunk and look and a near tier one a 128 m cell with cars (1,758 slots on the 30k city
-  instead of 256), and each car draws at its own distance's tier.
+  instead of 256), and each car draws at its own distance's tier. Since `RENDER-99` a look with at
+  most 32 cars in a chunk is not split.
 - Not timed in this round (the owner batches timing); the prepared session is level F, see
   `TOOLS-41` in the roadmap's notes.
 
@@ -1206,6 +1365,75 @@ change of height owner, stops exactly and uploads nothing at rest, runs backward
 when a car is drawn anew; the steer eases and settles); `docks/backs_in.rs` (a truck backing into
 a `tail_in` dock shows the reverse lamp and no indicator, stands with every lamp dark, and leaves
 forward without it).
+
+## As built: the drawn train (`RENDER-101`)
+
+**As built (2026-12-23).** A truck and trailer
+([`TRAFFIC-50`](#truck-and-trailer-in-its-lane-traffic-50)) is one agent at its truck's centre. Its
+dolly and trailer are presentation only: the agents' frame job keeps two points a drawn train
+(`rust/src/nodes/sim/render/train_follow.rs`), never saved and never read by the simulation. The
+bundled pack's timber truck, dolly and trailer draw it, and for a bulk load (type 7) the peat truck and
+trailer on the same dolly, 24.805 m coupled.
+
+**The follow.** After the frame's cars are smoothed, solved and recorded, for each drawn truck whose
+model has `towed`, dolly first, then the trailer from the dolly's `tow`:
+
+- `H` is the leader's tow point in the world, `P` the follower's kept point on its axle at its eye's
+  height, `L` its `eye.z`: `nose = normalize(H - P)`, `P = H - nose * L`;
+- the follower stands at `P` less the eye's height along its up; its up is the truck's, made square to
+  the nose (two Newton steps for the length, no root: a rotation to 1e-6 up to 10 degrees between
+  the truck's and the follower's pitch, to 0.2 % at 30);
+- first seen, after a jump of the hitch past the smoother's 80 m, on a rebuilt catalogue or with `H`
+  on `P`: straight behind its leader.
+
+It cuts corners as a real trailer does, on lanes, connectors, lane changes, gate turns and yard ways
+alike, and needs no ground solve: the points trail the truck's grounded hitch. A step lags by half
+its angle `a`: on a circle of radius `R` the axle settles on `r² + 2 L r sin(a/2) = R² - L²`, so at 0.2 m
+a frame the trailer runs up to 86 mm further inside than `sqrt(R² - L²)`.
+
+**Rows.** A follower is a row of its look's bucket at the truck's tier (its own variant of the truck's
+index, else its last), with the truck's roll, lamp bits and look word and steer 0. No pick draws a towed
+class, so these buckets hold no car. Uploads, the draw fade and the shadow twins take them as cars.
+The paint is an index: a train's models must list the same paints, or none.
+
+**The load.** `custom.z` bit 7 hides part 9 in the body shader, moving and in the shadow passes. The
+snapshot sets it for a type 6 or 7 vehicle whose shipment is `Returning`, found by a binary search:
+O(log shipments), no allocation, one compare for any other vehicle. The peat units' boxes are closed
+and have no part 9: a peat train looks the same loaded and empty. The bit works on any model with a
+part 9, so it hides a forwarder's logs too; nothing draws a forwarder yet.
+
+**Lamps.** A towed model without low beams gets no headlight glow, beam or place in the headlight pool,
+only its tail glow; one without rear lamps (the dolly) gets no lamp surface. Its lenses light by the
+truck's bits.
+
+**Gate turn.** The class is drawn on a 10 m radius (a rigid truck 6 m), up to 4.15 m beside its lane; the
+snapshot's early cull widens by that for this class alone. Drawn only.
+
+**Rest and cost.**
+
+| Case | Cost a frame |
+| --- | --- |
+| No truck of a train drawn | one test in the frame job; per snapshot, four bucket lookups a towing look |
+| A moving train | 2 normalisations, 2 row writes (16 floats each), 1 map lookup |
+| A resting train, its truck's bucket at rest | none; nothing is uploaded |
+| A resting train beside a moving one in its bucket | 1 map lookup, 2 row copies, no normalisation |
+
+A follower bucket is written only in a frame that changed a truck bucket feeding it, and the
+follow is O(drawn trains) with every buffer reused. A train adds at most two buckets a tier. With the
+timber train's models a train has 10,608 / 3,984 / 948 / 160 triangles by tier; the peat train has
+7,188 / 2,948 / 740 / 116. A city
+without a train draws what it drew: the drawn-product hashes of the 10k city are identical in eight
+views of 300 frames. The frame job's time with 1,000 drawn trains is not measured yet (the ignored
+release test `a_thousand_drawn_trains_in_the_frame_job` prints it).
+
+**Limits.** The follow takes one step a frame, so at 32x the cut in a corner is coarse. A
+truck that enters the view mid-turn has its trailer straight for the first metres. The camera cull
+tests the truck alone; its 200 m padding hides that.
+
+**Tests.** `train_follow/tests.rs` (the closed form on a 12 m hitch circle, the coupled lengths, closed
+joints on a winding hilly way, first sight and snap, rest, counts and storage over 1,000 frames, shared
+dollies, tier changes); `core/tests/parking/combination.rs` (an agent through the snapshot and
+the frame job, and its load by shipment status); `gate_turn.rs` (the 10 m arc).
 
 ## Snapshot cost of the vehicle stage (performance round, 2026-11-22)
 
@@ -1442,6 +1670,37 @@ p99.9). The control's contract row is cache-only at L and was timed with the rer
 
 No verdict row reads worse.
 
+## Hearses at home (`ECON-74`)
+
+**As built (round CH-S1, 2026-12-25, on a branch, not landed).** Every vehicle is a real vehicle with a
+parked copy: each loading bay of a cemetery whose hearse is not out draws a hearse with the parked cars.
+
+- The bay's dock row goes on its chunk's parked list (`ParkingSystem::set_dock_parked`) without a
+  vehicle or an agent, so the parked chunk, its look, tiers, cells, shadow and draw distance are a
+  parked car's. One slot test in the list, no scan. Derived, never saved.
+- It stands where the driven one stands in the dock (`dock_stand`: the route's end, along its last leg,
+  turned about in a dock it backs into), on the ground as any parked car, and both are drawn by the
+  bay's identity (`hearse_identity`), so nothing changes at the handoff.
+- `SimCore::show_changed_yards` puts it there and takes it away, for the cemeteries whose hearses or docks
+  changed ([cemeteries](economy.md#cemeteries-econ-74)). A hearse that leaves or returns rebuilds its
+  chunk once; fourteen bays are fourteen rows a tier. A city without a cemetery has none of it.
+
+## Forest machines (`ECON-82`)
+
+**As built (landed 2026-12-26).** Each forest area shows a harvester and
+a forwarder standing still in its [newest cut](economy.md#forestry-econ-82). Decoration: no agent, no
+trip, no yield, nothing in a save.
+
+- They belong to no bay or dock, so they are **standing vehicles** (`parking/standing.rs`): a second
+  list in the parking chunk beside its parked cars, a row each of type, identity, load shown, place,
+  heading and cached pose, and no place row, which a save would hold. The rebuild, ground solve and
+  invalidation are the parked cars', so look, tiers, cells, shadow and draw distance are too. The
+  module holds no rule of the forest; a world without one pays an emptiness test a rebuilt chunk.
+- `SimCore::show_forest_machines` places them at a snapshot when the day, the world, an area, a road, the
+  water or the vehicle models changed, else after one compare. Only a chunk one appears in, leaves or
+  changes in is built again. Each draws its own body class, or nothing where no pack has it.
+- The forwarder shows its load in the odd half of the compartments, by hash (`LOAD_HIDDEN`).
+
 ## Parked cars at their own tier (`RENDER-69`)
 
 **As built (2026-11-22, branch `park-tiers`, for review).** The owner saw parked cars drawn at a
@@ -1516,6 +1775,37 @@ slots (72 % of the pool's 8,192 at 30k, so a larger city could fill it and have 
 more render CPU (Godot culls per instance: `RENDER-60`'s caster cells cost render CPU for the same
 reason) and twice the install time. 128 m cells are built. Installing one chunk again costs about
 22 µs on the Godot side with them (9 µs on `dev`).
+
+### A look with few cars is not split (`RENDER-99`)
+
+2026-12-23. With ten looks instead of three or four a chunk holds few cars of each, so 128 m cells gave
+almost every parked car a batch of its own in both near tiers: the 30k city (12,747 cars, 144 chunks)
+asked for 16,162 slots of the pool's 8,192. Chunks were refused, so their cars were not drawn, and each
+refused chunk was packed and sent again every frame (1.2 ms of the frame; `RENDER-100`). A look with at
+most `SPLIT_ABOVE_CARS` = 32 cars in a chunk now keeps one batch a near tier, and the pool's limit is
+16,384 slots. `parked_tier_batches_on_a_prepared_city`, ten looks:
+
+| Split only above | 30k slots | 30k shaded triangles a camera | Install all | 10k slots | 10k triangles |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 0 (before) | 16,162 | 0.36 M | 18.5 ms | 5,504 | 0.24 M |
+| 8 cars | 14,386 | 0.39 M | 15.2 ms | 4,578 | 0.28 M |
+| 16 cars | 8,476 | 0.58 M | 10.1 ms | 2,644 | 0.46 M |
+| **32 cars** | 4,096 | 0.79 M | 6.3 ms | 1,752 | 0.59 M |
+| never | 4,020 | 0.79 M | 6.3 ms | 1,752 | 0.59 M |
+
+At 32 this city splits almost nothing; a car park or a city with more cars a look still does. Rendered, the
+same city running at 1x, unprofiled release builds in the order four looks, 16, 32, 32, 16, four looks
+(gamescope headless, builds held; medians of 180 frames of the still view and of the 1.5 s zoom in):
+
+| Cars | Still frame | Render CPU | GPU | Draw calls | Zoom in | Texture memory |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| four looks (the vehicle pack before) | 4.80, 4.80 ms | 2.46 ms | 3.31 ms | 4,305 | 5.84, 5.75 ms | 3,206 MiB |
+| ten looks, before the fix (earlier the same night) | 7.42, 7.08 ms | | 4.95 ms | 4,545 | 8.0 ms | 3,335 MiB |
+| ten looks, above 16 | 5.52, 5.49 ms | 2.86 ms | 3.54 ms | 4,721 | 6.56, 6.58 ms | 3,335 MiB |
+| **ten looks, above 32** | 5.40, 5.32 ms | 2.78 ms | 3.62 ms | 4,748 | 6.64, 6.31 ms | 3,335 MiB |
+
+16 and 32 read alike, so the one with half the slots is built. What is left of the new models' cost,
+0.6 ms a frame, comes with 440 more draw calls and 130 MiB more textures.
 
 ### Proof
 

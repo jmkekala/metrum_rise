@@ -3,28 +3,30 @@
 //! Compilation from authored economy profiles into compact runtime catalog data.
 
 use super::runtime::{
-    EconomyProfileRuntime, EconomyProfileRuntimeKind, QuantityUnit, ResourceMeasure,
+    EDUCATION_TIERS, EconomyProfileRuntime, EconomyProfileRuntimeKind, EducationTier, HOME_LEVELS,
+    QuantityUnit, ResourceMeasure,
     ResourceRuntimeId, RuntimeEconomyCatalog, RuntimeEconomyTuning, RuntimeResourcePort,
-    RuntimeServiceNeed,
+    RuntimeServiceNeed, SchoolProfile, VisitedService,
 };
 use super::schema::{
-    AuthoredProfileKind, EconomyProfile, EconomyResource, PROFILE_KIND_DEMAND_SINK, ResourcePort,
+    AuthoredProfileKind, EconomyProfile, EconomyResource, FieldStand, PROFILE_KIND_DEMAND_SINK,
+    ResourceCarrier, ResourcePort, SchoolGives,
 };
 use super::validation::validate_range;
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::{HOUSEHOLD_DEMAND_PROFILE_ID, HOUSEHOLD_SUPPLY_RESOURCE_ID};
+use super::{HOUSEHOLD_DEMAND_PROFILE_ID, HOUSEHOLD_SUPPLY_RESOURCE_ID, SCHOOL_DAY_WORK_PROFILE};
 
 pub(super) fn compile_runtime_catalog(
     authored_profiles: &[EconomyProfile],
     authored_resources: &[EconomyResource],
     runtime_tuning: &RuntimeEconomyTuning,
 ) -> Result<RuntimeEconomyCatalog, String> {
-    let work_profile_ids: BTreeSet<&str> = runtime_tuning
+    let shifts_by_work_profile: BTreeMap<&str, u32> = runtime_tuning
         .operational_clock
         .work_profiles
         .iter()
-        .map(|profile| profile.id.as_str())
+        .map(|profile| (profile.id.as_str(), profile.arrival_windows.len() as u32))
         .collect();
     let freight_profile_ids: BTreeSet<&str> = runtime_tuning
         .operational_clock
@@ -34,6 +36,11 @@ pub(super) fn compile_runtime_catalog(
         .collect();
 
     let mut catalog = RuntimeEconomyCatalog::default();
+    let power_fuels: BTreeSet<ResourceRuntimeId> = authored_resources
+        .iter()
+        .filter(|resource| resource.power_fuel)
+        .map(|resource| resource.runtime_id)
+        .collect();
     let mut resources: Vec<_> = authored_resources.iter().collect();
     resources.sort_unstable_by_key(|resource| resource.runtime_id);
     for (idx, resource) in resources.into_iter().enumerate() {
@@ -55,22 +62,35 @@ pub(super) fn compile_runtime_catalog(
         }
         catalog.resource_id_by_runtime_id.push(resource.id.clone());
         let batch = resource.shipment_batch_kg;
+        let by_combination = resource.carrier.is_some();
+        let payload_kg = if by_combination {
+            runtime_tuning.logistics.combination_payload_kg
+        } else {
+            runtime_tuning.logistics.truck_payload_kg
+        };
         let valid_batch = match resource.quantity_unit {
-            QuantityUnit::Kilogram => {
-                batch > 0.0 && batch <= runtime_tuning.logistics.truck_payload_kg
-            }
+            QuantityUnit::Kilogram => batch > 0.0 && batch <= payload_kg,
             QuantityUnit::Service => batch == 0.0,
             QuantityUnit::KilowattHour | QuantityUnit::CubicMetre => false,
         };
         if !batch.is_finite() || !valid_batch {
             return Err(format!(
-                "resource '{}' needs a positive kg batch fitting one truck, or a non-freight service measure",
+                "resource '{}' needs a positive kg batch within its carrier's {payload_kg} kg, or a non-freight service measure",
+                resource.id
+            ));
+        }
+        if resource.visits && resource.quantity_unit != QuantityUnit::Service {
+            return Err(format!(
+                "resource '{}'.visits requires a service",
                 resource.id
             ));
         }
         catalog.resource_measures.push(ResourceMeasure {
             unit: resource.quantity_unit,
             shipment_batch_kg: batch,
+            by_combination,
+            drawn_as_bulk: resource.carrier == Some(ResourceCarrier::BulkCombination),
+            payload_kg,
         });
         if let Some(price) = resource.import_unit_price_currency {
             if !price.is_finite() || price <= 0.0 {
@@ -91,11 +111,19 @@ pub(super) fn compile_runtime_catalog(
             ));
         }
         if let Some(work_profile) = profile.work_schedule_profile.as_deref()
-            && !work_profile_ids.contains(work_profile)
+            && !shifts_by_work_profile.contains_key(work_profile)
         {
             return Err(format!(
                 "profile '{}' references missing work_schedule_profile '{}'",
                 profile.id, work_profile
+            ));
+        }
+        if profile.authored_kind() == AuthoredProfileKind::School
+            && !shifts_by_work_profile.contains_key(SCHOOL_DAY_WORK_PROFILE)
+        {
+            return Err(format!(
+                "profile '{}' is a school and there is no work profile '{SCHOOL_DAY_WORK_PROFILE}'",
+                profile.id
             ));
         }
         if let Some(freight_profile) = profile.freight_timing_profile.as_deref()
@@ -110,9 +138,21 @@ pub(super) fn compile_runtime_catalog(
         let runtime_id = u16::try_from(idx + 1)
             .map_err(|_| "runtime economy catalog exceeds u16 profile id range".to_owned())?;
         let mut compiled = compile_runtime_profile(runtime_id, profile, &catalog.resource_by_id)?;
+        compiled.level_wage_factors = [
+            1.0,
+            runtime_tuning.education.secondary_wage_factor,
+            runtime_tuning.education.higher_wage_factor,
+        ];
+        if let Some(work_profile) = profile.work_schedule_profile.as_deref() {
+            compiled.shifts = shifts_by_work_profile[work_profile].max(1);
+        }
         for port in compiled.inputs.iter_mut().chain(&mut compiled.outputs) {
-            port.shipment_batch_kg =
-                catalog.resource_measures[port.resource_runtime_id as usize - 1].shipment_batch_kg;
+            let measure = &catalog.resource_measures[port.resource_runtime_id as usize - 1];
+            port.shipment_batch_kg = measure.shipment_batch_kg;
+            port.payload_kg = measure.payload_kg;
+        }
+        if compiled.utility_service.as_deref() == Some("power") {
+            compiled.power_fuel = Some(power_fuel_input(&compiled, &power_fuels)?);
         }
         split_service_inputs(&mut compiled, &catalog);
         validate_profile_units(&compiled, &catalog)?;
@@ -129,6 +169,21 @@ pub(super) fn compile_runtime_catalog(
     }
 
     validate_required_runtime_catalog(&catalog)?;
+    for (idx, field) in catalog.profiles.iter().enumerate() {
+        // An area's resource tells whether it is forest (`harvested_from_forest`).
+        if field.kind == EconomyProfileRuntimeKind::FieldProducer
+            && !field.harvests_forest
+            && let Some(resource) = authored_profiles[idx]
+                .outputs
+                .iter()
+                .find(|port| catalog.harvested_from_forest(&port.resource))
+        {
+            return Err(format!(
+                "profile '{}' grows '{}', which another profile harvests from standing forest",
+                field.id, resource.resource
+            ));
+        }
+    }
     (catalog.funding_phases, catalog.funding_phase_count) =
         super::supply_order::compile_phases(&catalog);
     for profile in &catalog.profiles {
@@ -144,7 +199,101 @@ pub(super) fn compile_runtime_catalog(
         }
     }
     bind_service_needs(&mut catalog, runtime_tuning.owa_import_price_multiplier)?;
+    bind_home_levels(&mut catalog)?;
+    bind_visited_services(&mut catalog, authored_resources);
     Ok(catalog)
+}
+
+// Records the lowest home level that buys each resource. Only a service may ask for a level
+// above 1, and the sinks of one resource agree, so a resource has one class of buyers.
+fn bind_home_levels(catalog: &mut RuntimeEconomyCatalog) -> Result<(), String> {
+    let mut sink_by_resource: Vec<Option<&EconomyProfileRuntime>> =
+        vec![None; catalog.resource_count()];
+    let mut levels = vec![1; catalog.resource_count()];
+    for profile in &catalog.profiles {
+        if profile.kind != EconomyProfileRuntimeKind::DemandSink {
+            continue;
+        }
+        for port in &profile.inputs {
+            let slot = port.resource_runtime_id as usize - 1;
+            let resource = &catalog.resource_id_by_runtime_id[slot];
+            if profile.home_level_min > 1
+                && catalog.resource_measures[slot].unit != QuantityUnit::Service
+            {
+                return Err(format!(
+                    "profile '{}'.home_level_min above 1 requires a service, and '{resource}' is not one",
+                    profile.id
+                ));
+            }
+            if let Some(other) = sink_by_resource[slot]
+                && other.home_level_min != profile.home_level_min
+            {
+                return Err(format!(
+                    "profiles '{}' and '{}' consume '{resource}' with different home_level_min",
+                    other.id, profile.id
+                ));
+            }
+            sink_by_resource[slot] = Some(profile);
+            levels[slot] = profile.home_level_min;
+        }
+    }
+    catalog.home_level_min_by_resource = levels;
+    Ok(())
+}
+
+// Records the services residents are seen visiting (`ECON-67`), after their home levels, with
+// the rate its demand sinks consume each at and the summed rate of every home class.
+fn bind_visited_services(
+    catalog: &mut RuntimeEconomyCatalog,
+    authored_resources: &[EconomyResource],
+) {
+    let mut resources: Vec<ResourceRuntimeId> = authored_resources
+        .iter()
+        .filter(|resource| resource.visits)
+        .map(|resource| resource.runtime_id)
+        .collect();
+    resources.sort_unstable();
+    for resource in resources {
+        let rate_per_resident: f32 = catalog
+            .profiles
+            .iter()
+            .filter(|profile| profile.kind == EconomyProfileRuntimeKind::DemandSink)
+            .flat_map(|profile| {
+                profile
+                    .inputs
+                    .iter()
+                    .filter(move |input| input.resource_runtime_id == resource)
+                    .map(move |_| profile.consumption_rate_per_resident.max(0.0))
+            })
+            .sum();
+        let home_class_min = catalog.home_class_min(resource);
+        for rate in &mut catalog.visit_rate_by_class[home_class_min..] {
+            *rate += rate_per_resident;
+        }
+        catalog.visited_services.push(VisitedService {
+            resource,
+            home_class_min,
+            rate_per_resident,
+        });
+    }
+}
+
+// The one fuel among a power profile's inputs (`ECON-51`).
+fn power_fuel_input(
+    profile: &EconomyProfileRuntime,
+    power_fuels: &BTreeSet<ResourceRuntimeId>,
+) -> Result<ResourceRuntimeId, String> {
+    let mut fuels = profile
+        .inputs
+        .iter()
+        .filter(|port| power_fuels.contains(&port.resource_runtime_id));
+    match (fuels.next(), fuels.next()) {
+        (Some(port), None) if port.units_per_day > 0.0 => Ok(port.resource_runtime_id),
+        _ => Err(format!(
+            "profile '{}' power requires exactly one input of a power_fuel resource, with a positive amount",
+            profile.id
+        )),
+    }
 }
 
 // Moves a business's service-unit inputs out of `inputs` (`ECON-41`), so that every physical
@@ -339,6 +488,12 @@ fn compile_runtime_profile(
             &format!("profile '{}'.area_utility_units_per_hectare", profile.id),
         )?;
     }
+    if !profile.job_shares.is_valid() {
+        return Err(format!(
+            "profile '{}'.job_shares must sum to at most 100",
+            profile.id
+        ));
+    }
     if !profile.worker_capacity_area_m2.is_finite() || profile.worker_capacity_area_m2 <= 0.0 {
         return Err(format!(
             "profile '{}'.worker_capacity_area_m2 must be finite and > 0",
@@ -362,12 +517,38 @@ fn compile_runtime_profile(
         AuthoredProfileKind::Extractor => EconomyProfileRuntimeKind::Extractor,
         AuthoredProfileKind::UtilityProducer => EconomyProfileRuntimeKind::UtilityProducer,
         AuthoredProfileKind::UtilityProcessor => EconomyProfileRuntimeKind::UtilityProcessor,
+        AuthoredProfileKind::Cemetery => EconomyProfileRuntimeKind::Cemetery,
+        AuthoredProfileKind::School => EconomyProfileRuntimeKind::School,
         AuthoredProfileKind::Unsupported => EconomyProfileRuntimeKind::Unsupported,
     };
 
     if profile.minimum_field_area_m2 > 0.0 && kind != EconomyProfileRuntimeKind::FieldProducer {
         return Err(format!(
             "profile '{}'.minimum_field_area_m2 requires a field producer",
+            profile.id
+        ));
+    }
+    if profile.stand.is_some() && kind != EconomyProfileRuntimeKind::FieldProducer {
+        return Err(format!(
+            "profile '{}'.stand requires a field producer",
+            profile.id
+        ));
+    }
+    let home_level_min = u8::try_from(profile.home_level_min)
+        .ok()
+        .filter(|level| (1..=HOME_LEVELS).contains(&usize::from(*level)))
+        .ok_or_else(|| {
+            format!(
+                "profile '{}'.home_level_min must be 1 to {HOME_LEVELS}",
+                profile.id
+            )
+        })?;
+    if home_level_min > 1
+        && (kind != EconomyProfileRuntimeKind::DemandSink
+            || profile.id == HOUSEHOLD_DEMAND_PROFILE_ID)
+    {
+        return Err(format!(
+            "profile '{}'.home_level_min above 1 requires a demand sink other than '{HOUSEHOLD_DEMAND_PROFILE_ID}'",
             profile.id
         ));
     }
@@ -406,15 +587,61 @@ fn compile_runtime_profile(
     let compiled_outputs =
         compile_resource_ports(profile, &profile.outputs, "output", resource_by_id)?;
     if profile.utility_service.as_deref() == Some("power")
-        && (profile.worker_capacity == 0
-            || kind != EconomyProfileRuntimeKind::UtilityProducer
-            || !profile
-                .inputs
-                .iter()
-                .any(|p| p.resource == "coal" && p.units_per_day > 0.0))
+        && (profile.worker_capacity == 0 || kind != EconomyProfileRuntimeKind::UtilityProducer)
     {
         return Err(format!(
-            "profile '{}' power requires worker capacity and a positive coal recipe",
+            "profile '{}' power requires worker capacity and a utility producer",
+            profile.id
+        ));
+    }
+
+    if kind == EconomyProfileRuntimeKind::Cemetery
+        && (profile.worker_capacity == 0
+            || !compiled_inputs.is_empty()
+            || !compiled_outputs.is_empty()
+            || profile.utility_service.is_some())
+    {
+        return Err(format!(
+            "profile '{}' cemetery requires worker capacity and has no inputs, outputs or utility",
+            profile.id
+        ));
+    }
+
+    let school = match (kind == EconomyProfileRuntimeKind::School, profile.places, profile.gives) {
+        (true, Some(places @ 1..), Some(gives))
+            if profile.worker_capacity > 0
+                && compiled_inputs.is_empty()
+                && compiled_outputs.is_empty()
+                && profile.utility_service.is_none() =>
+        {
+            Some(SchoolProfile {
+                places,
+                gives: match gives {
+                    SchoolGives::Secondary => EducationTier::Secondary,
+                    SchoolGives::Higher => EducationTier::Higher,
+                },
+            })
+        }
+        (true, ..) => {
+            return Err(format!(
+                "profile '{}' school requires worker capacity, places and what it gives, and has \
+                 no inputs, outputs or utility",
+                profile.id
+            ));
+        }
+        (false, None, None) => None,
+        (false, ..) => {
+            return Err(format!(
+                "profile '{}' places and gives require the kind 'school'",
+                profile.id
+            ));
+        }
+    };
+
+    if kind == EconomyProfileRuntimeKind::ServiceStore && profile.starting_inventory_days > 0.0 {
+        return Err(format!(
+            "profile '{}' is a service store and opens without stock (a service cannot be stored, \
+             its goods are bought): starting_inventory_days must be 0",
             profile.id
         ));
     }
@@ -428,7 +655,9 @@ fn compile_runtime_profile(
         }
         EconomyProfileRuntimeKind::ServiceStore => !compiled_outputs.is_empty(),
         EconomyProfileRuntimeKind::UtilityProducer
-        | EconomyProfileRuntimeKind::UtilityProcessor => true,
+        | EconomyProfileRuntimeKind::UtilityProcessor
+        | EconomyProfileRuntimeKind::Cemetery
+        | EconomyProfileRuntimeKind::School => true,
         EconomyProfileRuntimeKind::DemandSink | EconomyProfileRuntimeKind::Unsupported => false,
     };
 
@@ -437,16 +666,20 @@ fn compile_runtime_profile(
         id: profile.id.clone(),
         kind,
         work_schedule_profile: profile.work_schedule_profile.clone(),
+        shifts: 1,
         freight_timing_profile: profile.freight_timing_profile.clone(),
         unit_price_currency: profile.unit_price_currency,
         base_rate_units_per_day,
         wage_min_currency_per_day: profile.wage_min_currency_per_day,
         wage_max_currency_per_day: profile.wage_max_currency_per_day,
-        education: profile.education,
+        job_shares: profile.job_shares,
+        // The tuning's, set by catalog compilation.
+        level_wage_factors: [1.0; EDUCATION_TIERS],
         worker_capacity: profile.worker_capacity,
         workers_per_hectare,
         area_worker_capacity_max: profile.area_worker_capacity_max,
         minimum_field_area_m2: profile.minimum_field_area_m2,
+        harvests_forest: profile.stand == Some(FieldStand::Forest),
         area_build_cost_per_hectare: profile.area_build_cost_per_hectare,
         area_utility_units_per_hectare: profile.area_utility_units_per_hectare,
         electricity: profile.electricity,
@@ -456,8 +689,13 @@ fn compile_runtime_profile(
         reorder_threshold_days: profile.reorder_threshold_days,
         critical_threshold_days: profile.critical_threshold_days,
         consumption_rate_per_resident: profile.consumption_rate_per_resident,
+        home_level_min,
         utility_service: profile.utility_service.clone(),
         utility_quantity_unit: profile.utility_quantity_unit,
+        // Bound to the marked resources by catalog compilation.
+        power_fuel: None,
+        full_crew_residents: profile.full_crew_residents,
+        school,
         inputs: compiled_inputs,
         outputs: compiled_outputs,
         service_inputs: Vec::new(),
@@ -532,6 +770,23 @@ fn validate_profile_units(
             profile.id
         ));
     }
+    if let Some(residents) = profile.full_crew_residents {
+        let staffed_by_load = matches!(
+            profile.kind,
+            EconomyProfileRuntimeKind::UtilityProducer
+                | EconomyProfileRuntimeKind::UtilityProcessor
+        ) && matches!(
+            profile.utility_service.as_deref(),
+            Some("water" | "sewage")
+        );
+        if residents == 0 || !staffed_by_load {
+            return Err(format!(
+                "profile '{}' full_crew_residents must be positive and needs a water or sewage \
+                 utility",
+                profile.id
+            ));
+        }
+    }
     validate_service_inputs(profile, catalog)?;
     if profile.kind != EconomyProfileRuntimeKind::DemandSink
         && profile.inputs.iter().any(|port| {
@@ -602,7 +857,9 @@ fn compile_resource_ports(
             Ok(RuntimeResourcePort {
                 resource_runtime_id,
                 units_per_day: port.units_per_day,
-                shipment_batch_kg: 0.0, // Bound to the resource measure by catalog compilation.
+                // Both bound to the resource measure by catalog compilation.
+                shipment_batch_kg: 0.0,
+                payload_kg: 0.0,
             })
         })
         .collect()

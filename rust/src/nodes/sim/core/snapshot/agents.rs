@@ -15,7 +15,8 @@
 //!   box of those lanes' points ([`LaneSystem::planar_bounds`]), widened by
 //!   [`CULL_ROUNDING_MARGIN_M`] for interpolation rounding, and for a car by
 //!   `GATE_LANE_OFFSET_M`: near its lane point a car is drawn on its gate turn, off its lane pose
-//!   (`PARK-31`). Lanes the box cannot bound, and non-finite lane distances, are posed.
+//!   (`PARK-31`); both margins are wider for a truck and trailer (`RENDER-101`). Lanes the box
+//!   cannot bound, and non-finite lane distances, are posed.
 //! - A walker on a foot lane is drawn beside the lane's centre line, on its own side of the
 //!   sidewalk (`walker_gait`), so its box is widened by that side's reach too.
 //!
@@ -45,8 +46,8 @@ use std::collections::HashMap;
 use rayon::prelude::*;
 
 use super::{
-    AGENT_SURFACE_CLEARANCE_M, RenderSnapshot, access_phase_direction, default_model_basis,
-    lane_car_gate_pose, model_basis, off_lane_car_drawn, pedestrian_lane_surface_height,
+    AGENT_SURFACE_CLEARANCE_M, COMBINATION_GATE_HOP_OFFSET_M, COMBINATION_GATE_LANE_OFFSET_M,
+    RenderSnapshot, access_phase_direction, default_model_basis, lane_car_gate_pose, model_basis, off_lane_car_drawn, pedestrian_lane_surface_height,
     transform_floats,
 };
 use crate::nodes::sim::render::vehicle_signals::CarPath;
@@ -64,7 +65,9 @@ use crate::simulation::economy::agents::walker_gait::{
     SIDE_OFFSET_MAX_M, walker_build, walker_is_child, walker_look, walker_pace, walker_side_offset_m,
     walker_size, walker_step_beat,
 };
-use crate::simulation::economy::agents::{AGE_ELDER, MODE_CAR, TRANSIT_NETWORK, transit_is_visible};
+use crate::simulation::economy::agents::{
+    AGE_ELDER, MODE_CAR, TRANSIT_NETWORK, is_combination, transit_is_visible,
+};
 use crate::simulation::network::graph::RegionGraph;
 use crate::simulation::network::lanes::LanePlanarBox;
 use crate::simulation::network::lanes::LaneSystem;
@@ -586,7 +589,7 @@ impl SimCore {
             if car {
                 // Drawn on its manoeuvre's arcs or its gate turn, near the stored position
                 // (`PARK-29`, `PARK-31`).
-                let m = MAX_DRAWN_OFFSET_M;
+                let m = self.drawn_offset_m(i, MAX_DRAWN_OFFSET_M, COMBINATION_GATE_HOP_OFFSET_M);
                 return view.cut_box([x - m, z - m, x + m, z + m], car);
             }
             // Posed at the stored position; a walker's height comes later, never nearer.
@@ -597,14 +600,12 @@ impl SimCore {
         }
         // A car may be drawn on its gate turn, off its lane pose (`PARK-31`); a walker up to its
         // side offset beside the lane, or beside the middle of its half of a split path.
-        let mut bounds = widen(
-            lane_box,
-            if car {
-                GATE_LANE_OFFSET_M
-            } else {
-                SIDE_OFFSET_MAX_M + SPLIT_SHIFT_MAX_M
-            },
-        );
+        let beside = if car {
+            self.drawn_offset_m(i, GATE_LANE_OFFSET_M, COMBINATION_GATE_LANE_OFFSET_M)
+        } else {
+            SIDE_OFFSET_MAX_M + SPLIT_SHIFT_MAX_M
+        };
+        let mut bounds = widen(lane_box, beside);
         // A superset of the lane-change blend's condition in `pose_agent`.
         if car
             && self.agents.transit[i] == TRANSIT_NETWORK
@@ -613,11 +614,19 @@ impl SimCore {
             if !self.agents.lane_change_start_d[i].is_finite() {
                 return None;
             }
-            let m = GATE_LANE_OFFSET_M;
-            let source_box = [source_box[0] - m, source_box[1] - m, source_box[2] + m, source_box[3] + m];
-            bounds = union(bounds, source_box);
+            bounds = union(bounds, widen(source_box, beside));
         }
         view.cut_box(bounds, car)
+    }
+
+    // How far car `i` may be drawn from its simulated place: `other`, or `combination` for a truck
+    // and trailer, whose gate turn is wider (`RENDER-101`). One compare.
+    fn drawn_offset_m(&self, i: usize, other: f32, combination: f32) -> f32 {
+        if is_combination(self.agents.vehicle_type[i]) {
+            combination
+        } else {
+            other
+        }
     }
 
     // Agent `i`'s instance, or why the view cuts it. The pose of the full-pose loop, unchanged.
@@ -731,8 +740,7 @@ impl SimCore {
             // model faces +Z in Godot. basis_z = fwd aligns +Z with travel dir.
             let basis = forward.map(model_basis).unwrap_or_else(default_model_basis);
             let seed = self.agents.schedule_seed[i];
-            let child = walker_is_child(self.agents.age_group[i], self.agents.household_id[i]);
-            let basis = basis.map(|axis| axis * walker_size(seed, child));
+            let basis = basis.map(|axis| axis * walker_size(seed, self.drawn_as_child(i)));
             Ok(PosedAgent {
                 key: walker_bucket(
                     self.agents.pedestrian_type[i],
@@ -749,7 +757,7 @@ impl SimCore {
                 look: walker_look(seed),
                 build: walker_build(
                     seed,
-                    child,
+                    self.drawn_as_child(i),
                     self.agents.age_group[i] == AGE_ELDER,
                     self.gyms.near(&self.allocator, self.agents.home_building[i]),
                 ),
@@ -788,6 +796,12 @@ impl SimCore {
                 build: [0.0; 2],
             })
         }
+    }
+
+    // Whether walker `i` is drawn at a child's scale today. O(1).
+    fn drawn_as_child(&self, i: usize) -> bool {
+        let a = &self.agents;
+        walker_is_child(a.age_group[i], a.household_id[i], a.birth_day[i], self.time.day_index)
     }
 
     // Grounds each car bucket's off-lane instances as `ground_off_lane_cars` does, taking the
@@ -1225,7 +1239,7 @@ impl SimCore {
                     .map(|(_, tangent)| tangent)
                     .or_else(|| access_phase_direction(self, i, world_x, world_z));
                 let basis = forward.map(model_basis).unwrap_or_else(default_model_basis);
-                let child = walker_is_child(self.agents.age_group[i], self.agents.household_id[i]);
+                let child = self.drawn_as_child(i);
                 let basis = basis.map(|axis| axis * walker_size(seed, child));
                 let bucket = walker_bucket(
                     self.agents.pedestrian_type[i],

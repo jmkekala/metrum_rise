@@ -97,6 +97,7 @@ static func road_asphalt_material() -> ShaderMaterial:
 		_road_asphalt_material.resource_name = "road_asphalt_finnish"
 		_road_asphalt_material.shader = _load_shader(ROAD_ASPHALT_SHADER)
 		_road_asphalt_material.set_shader_parameter("grain_texture", load_texture(ROAD_ASPHALT_GRAIN))
+		_road_asphalt_material.set_shader_parameter("detail_texture", load_texture(ROAD_AGGREGATE_DETAIL))
 	return _road_asphalt_material
 
 static func road_marking_material() -> ShaderMaterial:

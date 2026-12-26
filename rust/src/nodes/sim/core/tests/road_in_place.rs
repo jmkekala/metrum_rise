@@ -304,7 +304,7 @@ fn a_border_connection_undoes_to_the_road_it_lengthened() {
 
 // The in-place edit's verdict and its commit on the full spec: `""` when applied, else the
 // refusal's reason. The preview must give the same verdict, and a refusal must change nothing.
-fn edit(
+pub(super) fn edit(
     core: &mut SimCore,
     edge: usize,
     (fwd, bkw, median): (u8, u8, Option<RoadMedian>),
@@ -1219,11 +1219,8 @@ fn a_ring_edge_refuses_every_in_place_edit() {
         Err("roundabout_fixed")
     );
     let mut with_pocket = core.region_graph.edge(edge).clone();
-    with_pocket.pocket = Some(crate::simulation::network::graph::RoadPocket {
-        end: EdgeEnd::End,
-        left: false,
-        right: true,
-    });
+    with_pocket.pocket =
+        crate::simulation::network::graph::RoadPocket::of(EdgeEnd::End, false, true);
     assert_eq!(with_pocket.validate_pocket(), Err("roundabout_fixed"));
 
     core.set_edge_class_internal(edge as i32, 1);

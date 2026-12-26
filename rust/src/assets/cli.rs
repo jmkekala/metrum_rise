@@ -47,11 +47,21 @@ metrum-asset <command> <asset folder> [arguments] [--json] [--dry-run] [--check]
   set-lot WIDTH DEPTH                     lot size in 10 m cells
   copy-asset NEW_ID [--name DISPLAY]      copy the folder to a new asset id
   asset-set FAMILY                        the upgrade family (asset_set); '' for none
+  set-type TYPE [--profile P] [--service S]
+                                          the editor's type change: residential, commercial,
+                                          industrial, extractor, farm, placed_industry, service
+                                          (--service: its subtype) or explicit, its other fields
+                                          cleared; --profile: the economy profile it then runs on
   setback SURFACE on|off                  mark or unmark a setback drive or walk
   material SURFACE MATERIAL               asphalt, concrete or a planting kind
   yard-hedge low|medium|tall|none [EDGE]...
                                           the Yard hedge field; EDGE front, back, left, right
                                           (all four when none is named)
+  pile-bed X0 Z0 X1 Z1 STACK LOW | pile-bed none
+                                          the bed a log landing's stock stands on and its full
+                                          and low stack props
+  pull-over X0 Z0 X1 Z1 | pull-over none  the strip in front of that bed a truck stands on, off
+                                          its lane
   add-surface MATERIAL X0 Z0 X1 Z1 [--name N] [--setback]
   set-rect SURFACE X0 Z0 X1 Z1            Set rectangle
   set-vertex SURFACE I X Z | insert-vertex SURFACE AFTER X Z | delete-vertex SURFACE I
@@ -103,12 +113,17 @@ metrum-asset line-draft <pack folder> <model folder | folder of models>... [--fa
                                           copied, kept raw, the sidecar under model_sources/;
                                           the models are only read
 metrum-asset yard-draft <pack folder> <model folder | folder of models>... [--front]
-                         [--dry-run] [--json]
+                         [--lamp HEIGHT:OFFSET:HEADS] [--use SET:SLOT]... [--dry-run] [--json]
                                           a prop asset (prop.yard.<model>) with its [prop.yard]
                                           drafted from each model's facts (footprint, variants,
                                           cutout), as line-draft writes a line piece; --front:
                                           the models have a front (+Z, turned to the house), a
-                                          fact the sidecars do not state
+                                          fact the sidecars do not state; --lamp: a lamp whose
+                                          heads, that high and that far from the pivot's axis,
+                                          light the ground at night; --use: a lot prop of
+                                          the plots of those buildings instead of a house's back
+                                          yard (sets shop or a building's yard_set; slots island,
+                                          drive_mouth, court_side, street_corner)
 metrum-asset plot-needs <pack folder | folder of packs> [--json]
                                           read only: each zoned building's land use, cell lot and
                                           plot need, then each parcel profile's building
@@ -283,7 +298,9 @@ fn execute(args: &[String]) -> Result<(String, i32), String> {
     if command == "line-draft" || command == "yard-draft" {
         use crate::assets::authoring::model_draft::line::DraftKind;
         let line = command == "line-draft";
-        args.known(if line { &["--family"] } else { &[] })?;
+        args.known(if line { &["--family"] } else { &["--lamp", "--use"] })?;
+        let uses = args.all("--use");
+        let uses: Vec<&str> = uses.iter().map(String::as_str).collect();
         let usage = format!("Usage: {command} <pack folder> <model folder>...");
         let [_, pack, models @ ..] = args.positional.as_slice() else {
             return Err(usage);
@@ -301,7 +318,7 @@ fn execute(args: &[String]) -> Result<(String, i32), String> {
                 let kind = if line {
                     DraftKind::Line(args.value("--family"))
                 } else {
-                    DraftKind::Yard(args.switch("--front"))
+                    DraftKind::Yard(args.switch("--front"), args.value("--lamp"), &uses)
                 };
                 match crate::assets::authoring::model_draft::line::draft(&sidecar, pack, kind, args.switch("--dry-run")) {
                     Ok(line) => drafted.push(line),
@@ -346,7 +363,7 @@ fn execute(args: &[String]) -> Result<(String, i32), String> {
         ),
         _ => return Err("--pack and --id go together".into()),
     };
-    let yard = command == "check" && line_check::is_yard_prop(&folder);
+    let yard = command == "check" && line_check::is_lot_prop(&folder);
     if command == "check" && (yard || line_check::is_line_piece(&folder)) {
         args.known(&[])?;
         let report = if yard {
@@ -557,6 +574,13 @@ fn edit(asset: &mut Asset, command: &str, rest: &[String], args: &Args) -> Resul
             r.exactly(1)?;
             ops::set_asset_set(asset, r.text(0)?)
         }
+        "set-type" => {
+            args.known(&["--profile", "--service"])?;
+            let r = Rest(rest, "set-type <asset> TYPE [--profile P] [--service S]");
+            r.exactly(1)?;
+            let service = args.value("--service").unwrap_or_default();
+            ops::set_type(asset, r.text(0)?, service, args.value("--profile"))
+        }
         "setback" => {
             let r = Rest(rest, "setback <asset> SURFACE on|off");
             r.exactly(2)?;
@@ -578,6 +602,23 @@ fn edit(asset: &mut Asset, command: &str, rest: &[String], args: &Args) -> Resul
                 r.exactly(1)?;
             }
             ops::set_yard_hedge(asset, r.text(0)?, &rest[1..])
+        }
+        "pile-bed" => {
+            let r = Rest(rest, "pile-bed <asset> X0 Z0 X1 Z1 STACK LOW | pile-bed <asset> none");
+            if rest.len() == 1 && rest[0] == "none" {
+                return ops::set_pile_bed(asset, None);
+            }
+            r.exactly(6)?;
+            let rect = [r.number(0)?, r.number(1)?, r.number(2)?, r.number(3)?];
+            ops::set_pile_bed(asset, Some((rect, [r.text(4)?, r.text(5)?])))
+        }
+        "pull-over" => {
+            let r = Rest(rest, "pull-over <asset> X0 Z0 X1 Z1 | pull-over <asset> none");
+            if rest.len() == 1 && rest[0] == "none" {
+                return ops::set_pull_over(asset, None);
+            }
+            r.exactly(4)?;
+            ops::set_pull_over(asset, Some([r.number(0)?, r.number(1)?, r.number(2)?, r.number(3)?]))
         }
         "add-surface" => {
             args.known(&["--name"])?;

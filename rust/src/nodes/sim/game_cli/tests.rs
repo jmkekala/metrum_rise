@@ -263,6 +263,9 @@ fn staging_ops_and_clock_times_are_checked() {
     let ok = r#"{"v": 1, "ops": ["free_lots", "fill_parking", "bulldoze:2", {"op": "run", "hours": 2},
         {"op": "walk"}, {"op": "door_walkers", "lot": 0, "at": [0.5]}, {"op": "yard_walkers", "building": 1, "from": 0.1, "step": 0.2},
         {"op": "truck", "from": {"lot": 0}, "to": {"building": 1}}, {"op": "commuter", "from": {"lot": 1}, "to": {"lot": 0}},
+        {"op": "truck", "from": {"lot": 0}, "to": {"lot": 1}, "class": "combination"},
+        {"op": "truck", "from": {"lot": 0}, "to": {"lot": 1}, "class": "bulk_combination"},
+        {"op": "bury", "lot": 0, "graves": 260}, {"op": "place", "asset": "a:b", "at": [0, 8]},
         {"op": "drive", "seconds": 5, "trace": false}]}"#;
     assert!(SceneSpec::parse(ok).is_ok());
     for bad in [
@@ -277,7 +280,10 @@ fn staging_ops_and_clock_times_are_checked() {
         r#"{"v": 1, "ops": [{"op": "door_walkers", "lot": 0, "at": [1.5]}]}"#,
         r#"{"v": 1, "ops": [{"op": "walk", "minutes": 1}]}"#,
         r#"{"v": 1, "ops": [{"op": "truck", "from": 0, "to": {"lot": 1}}]}"#,
+        r#"{"v": 1, "ops": [{"op": "truck", "from": {"lot": 0}, "to": {"lot": 1}, "class": "bus"}]}"#,
         r#"{"v": 1, "ops": [{"op": "commuter", "from": {"lot": 0}}]}"#,
+        r#"{"v": 1, "ops": [{"op": "bury", "lot": 0}]}"#,
+        r#"{"v": 1, "ops": [{"op": "place", "asset": "a:b"}]}"#,
         r#"{"v": 1, "ops": [{"op": "drive", "trace": 1}]}"#,
         r#"{"v": 1, "city": {"residents": 0}}"#,
         r#"{"v": 1, "city": {"residents": 100}, "save": "x.sqlite"}"#,
@@ -308,8 +314,15 @@ fn door_walkers_walk_the_way_they_are_quoted() {
     let (trips, _) = query::run(&mut built.core, &built.clock, "trips", false, None).unwrap();
     assert_eq!(trips.len(), 2);
     let quoted = trips[0]["quote"]["door_m"].as_f64().unwrap();
-    // on its parcel the recipe's plot gives the way 23.85 m (40 m down the cell lot's truck drive)
-    assert!(quoted > 20.0, "the setback factory's way: {quoted}");
+    // the quote is the whole way of its plot, down the court's aisle and not the straight line,
+    // and on over the pavement (its street line to the curb point, under a pavement's width)
+    let site = built.core.allocator.site_of(0).unwrap();
+    let way = site.door_way.as_deref().expect("a door way");
+    let length = |a: [f32; 2], b: [f32; 2]| f64::from((a[0] - b[0]).hypot(a[1] - b[1]));
+    let whole: f64 = way.windows(2).map(|leg| length(leg[0], leg[1])).sum();
+    let straight = length(way[0], way[way.len() - 1]);
+    let pavement = quoted - whole;
+    assert!((0.0..1.5).contains(&pavement) && whole > straight + 1.0, "{quoted} of {whole}, {straight}");
     let mut report = Vec::new();
     stage::Stage { core: &mut built.core, lots: &built.lots, clock: &mut built.clock, report: &mut report }
         .apply(std::slice::from_ref(&walk))
@@ -470,6 +483,137 @@ fn drive_follows_each_truck_through_its_joins() {
         assert_eq!(turns.fold(0.0, f64::max), out["max_turn"].as_f64().unwrap(), "{truck}");
         assert!(rows.iter().any(|r| r["on_lane"] == true) && rows.iter().any(|r| r["on_lane"] == false));
     }
+}
+
+// `ECON-52`: a street operation joins the scene's street, and land zones along it.
+#[test]
+fn a_street_operation_joins_the_scenes_roads_and_gives_land() {
+    let dir = scratch("street_op");
+    let spec = SceneSpec::parse(
+        r#"{"v": 1, "streets": [{"points": [[-120, 0], [120, 0]]}], "packs": ["test"],
+        "ops": [{"op": "street", "points": [[0, 0], [0, 150]]},
+                {"op": "zone", "value": "residential_low", "from": [12, 40], "to": [12, 140]}]}"#,
+    )
+    .unwrap();
+    let (entries, _) = load_packs(&spec.packs, &dir).unwrap();
+    let built = build(&spec, &dir, &entries).unwrap();
+    let graph = &built.core.region_graph;
+    let roads = (0..graph.edge_count()).filter(|&edge| !graph.edge(edge).deleted).count();
+    assert_eq!(roads, 3, "the street splits the one it meets");
+    assert_eq!(built.stage[1]["lines"], 1, "{}", built.stage[1]);
+    let one_point = r#"{"v": 1, "ops": [{"op": "street", "points": [[0, 0]]}]}"#;
+    assert!(SceneSpec::parse(one_point).is_err());
+    // `ROAD-148`: a built-in road type by its id, one lane each way.
+    let typed = |id: &str| {
+        SceneSpec::parse(&format!(
+            r#"{{"v": 1, "streets": [{{"points": [[-120, 0], [120, 0]]}}], "packs": ["test"],
+            "ops": [{{"op": "street", "points": [[0, 0], [0, 150]], "type": "{id}"}}]}}"#
+        ))
+    };
+    let built = build(&typed("builtin:gravel").unwrap(), &dir, &entries).unwrap();
+    let graph = &built.core.region_graph;
+    let gravel = (0..graph.edge_count()).filter(|&edge| graph.edge(edge).gravel).count();
+    assert_eq!(gravel, 1, "the street of the named type alone");
+    assert!(typed("builtin:road_4l").is_err() && typed("gravel").is_err());
+}
+
+// `ROAD-149`: the roundabout operation at a road's end gives a turning circle of the tool's own
+// starting size or the named one, and a refusal ends the scene with its key.
+#[test]
+fn a_roundabout_operation_places_a_turning_circle_at_a_roads_end() {
+    let dir = scratch("roundabout_op");
+    let scene = |ops: &str| {
+        SceneSpec::parse(&format!(
+            r#"{{"v": 1, "streets": [{{"points": [[-120, 0], [120, 0]]}}], "packs": ["test"], "ops": [{ops}]}}"#
+        ))
+    };
+    let spec = scene(r#"{"op": "roundabout", "at": [120, 0]}, {"op": "roundabout", "at": [-120, 0], "diameter": 30}"#).unwrap();
+    let (entries, _) = load_packs(&spec.packs, &dir).unwrap();
+    let built = build(&spec, &dir, &entries).unwrap();
+    assert_eq!((&built.stage[0]["diameter"], &built.stage[1]["diameter"]), (&json!(18.0), &json!(30.0)));
+    let nodes = built.core.region_graph.nodes();
+    let mut radii: Vec<f32> = nodes.iter().filter_map(|node| node.turning_circle).collect();
+    radii.sort_by(f32::total_cmp);
+    assert_eq!(radii, [9.0, 15.0]);
+    let refused = scene(r#"{"op": "roundabout", "at": [120, 0], "diameter": 50}"#).unwrap();
+    let why = build(&refused, &dir, &entries).err().map(|error| error.message);
+    assert!(why.is_some_and(|why| why.contains("turning_circle_size")));
+    assert!(scene(r#"{"op": "roundabout"}"#).is_err());
+}
+
+// `ECON-74` round CH-V1: a scene puts an explicit building beside its street, or says why not; only
+// a cemetery has graves to take.
+#[test]
+fn a_scene_places_an_explicit_building_and_refuses_graves_without_a_cemetery() {
+    let dir = scratch("place_op");
+    let spec = |ops: &str| {
+        let text = format!(
+            r#"{{"v": 1, "streets": [{{"points": [[-120, 0], [120, 0]]}}], "packs": ["test"], "ops": [{ops}]}}"#
+        );
+        SceneSpec::parse(&text).unwrap()
+    };
+    let plant = r#"{"op": "place", "asset": "kuopio-test:building.power.power_plant_1", "at": [0, 10]}"#;
+    let placed = spec(&format!(r#"{plant}, {{"op": "place", "asset": "kuopio-test:none", "at": [0, 10]}}"#));
+    let (entries, _) = load_packs(&placed.packs, &dir).unwrap();
+    let built = build(&placed, &dir, &entries).unwrap();
+    assert_eq!((&built.stage[0]["verdict"], &built.stage[0]["building"]), (&json!("built"), &json!(0)));
+    assert_eq!(built.stage[1]["verdict"], "refused", "{}", built.stage[1]);
+    let graves = spec(&format!(r#"{plant}, {{"op": "bury", "building": 0, "graves": 1}}"#));
+    assert!(build(&graves, &dir, &entries).is_err(), "a power plant has no graves");
+}
+
+// `ECON-51` round PT-4b: a scene draws a farm's field and a mine's extraction area, whose deposit
+// it paints; a building of neither kind and a polygon of two corners are refused.
+#[test]
+fn a_scene_draws_the_work_areas_of_a_farm_and_a_mine() {
+    let dir = scratch("work_areas");
+    // The area starts a metre behind the lot: a field lies within 10 m of its building.
+    let scene = |asset: &str| {
+        let spec = format!(
+            r#"{{"v": 1, "world": {{"size": 1024}}, "streets": [{{"points": [[-300, 0], [300, 0]]}}],
+            "packs": ["test"], "lots": [{{"asset": "{asset}", "side": 1, "along": 0}}]}}"#
+        );
+        let spec = SceneSpec::parse(&spec).unwrap();
+        let (entries, _) = load_packs(&spec.packs, &dir).unwrap();
+        let mut built = build(&spec, &dir, &entries).unwrap();
+        let lot = &built.lots[0];
+        let number = |value: &serde_json::Value| value.as_f64().unwrap();
+        let (z, depth) = (number(&lot["centre"][1]), number(&lot["depth"]));
+        let near = z + z.signum() * (0.5 * depth + 1.0);
+        let far = near + z.signum() * 250.0;
+        let op = json!({"op": "work_area", "lot": 0,
+            "polygon": [[-100, near], [100, near], [100, far], [-100, far]]});
+        let mut report = Vec::new();
+        let drawn =
+            stage::Stage { core: &mut built.core, lots: &built.lots, clock: &mut built.clock, report: &mut report }
+                .apply(&[op]);
+        drawn.map(|()| (built.core, report.remove(0)))
+    };
+    let (core, row) = scene("kuopio-test:building.agricultural.grain_farm_1").unwrap();
+    assert!((row["area_m2"].as_f64().unwrap() - 50_000.0).abs() < 1.0, "{row}");
+    assert_eq!(core.agriculture.sites().len(), 1);
+    let (core, row) = scene("kuopio-test:building.industrial.coal_mine_1").unwrap();
+    assert_eq!(row["resource"], "coal", "{row}");
+    let site = &core.resource_extraction.sites()[0];
+    assert!((site.area_m2 - 50_000.0).abs() < 1.0 && site.total_reserve_units > 0.0);
+    assert!(scene("kuopio-test:building.commercial.kiosk_1").is_err());
+    let line = r#"{"v": 1, "ops": [{"op": "work_area", "lot": 0, "polygon": [[0, 0], [9, 9]]}]}"#;
+    assert!(SceneSpec::parse(line).is_err());
+}
+
+// `ECON-82` round F5: `roads` is true or false; a field, which needs no road, is drawn with it as
+// without. The roads of a forest area are the core's tests' (`core/tests/forest_roads.rs`).
+#[test]
+fn a_scenes_work_area_takes_the_roads_offered() {
+    let line = |roads: &str| {
+        let line = format!(
+            r#"{{"v": 1, "ops": [{{"op": "work_area", "lot": 0, "roads": {roads},
+            "polygon": [[0, 0], [9, 0], [9, 9]]}}]}}"#
+        );
+        SceneSpec::parse(&line)
+    };
+    assert!(line("true").is_ok() && line("false").is_ok());
+    assert!(line("1").is_err() && line(r#""yes""#).is_err());
 }
 
 // `PARCEL-08` round G3 (bar G3-7), `PARCEL-09` round F2 (bar F2-6): a scene zones the land beside
@@ -1160,4 +1304,59 @@ fn corner_marks_of_a_save() {
     again.adopt_book_and_seal_take();
     assert_eq!(marks(&again), (all, street), "the marks after a save and a load");
     eprintln!("MARKS the same after a save and a load");
+}
+
+// ECON-52: on a saved city, the sweep's counts of the families waiting for a better home and of
+// the homes that meet them equal a walk over every household with the housing review's own test
+// and over every building.
+#[test]
+#[ignore = "reads a save named by HOME_LEVEL_SAVE"]
+fn home_level_counts_of_a_save() {
+    use crate::simulation::economy::households::{
+        HomeLevelTerms, household_is_housed, household_reserve_days,
+    };
+    let save = PathBuf::from(std::env::var("HOME_LEVEL_SAVE").expect("HOME_LEVEL_SAVE"));
+    let packs = query::save_packs(&args(&[]), &save).unwrap();
+    let (entries, _) = super::packs::load_packs(&packs, Path::new(".")).unwrap();
+    let core = query::load_save(&save, &entries).unwrap();
+    let policy = &core.fiscal_policy;
+    let [last, now] =
+        (core.demand).home_level_counts_for_test(&core.allocator, &core.households, policy);
+    let catalog = core.demand.runtime_catalog();
+    let tuning = core.demand.runtime_tuning();
+    let terms = HomeLevelTerms::new(catalog, tuning, policy);
+    let [mut waiting, mut passing_alone, mut free, mut building] = [[0_u32; 2]; 4];
+    let mut housed = 0_u32;
+    for family in &core.households.households {
+        if family.member_count == 0 || !household_is_housed(family, &core.allocator) {
+            continue;
+        }
+        housed += 1;
+        let reserve_days = household_reserve_days(catalog, tuning, family);
+        for level in [2, 3] {
+            let home = &core.allocator.buildings[family.home_building_id];
+            if home.level == level - 1 && terms.qualifies(family, reserve_days, level) {
+                let shared = core.allocator.household_capacity(family.home_building_id) > 1;
+                let counts = if shared { &mut waiting } else { &mut passing_alone };
+                counts[usize::from(level) - 2] += 1;
+            }
+        }
+    }
+    for (index, home) in core.allocator.buildings.iter().enumerate() {
+        if !(2..=3).contains(&home.level) || home.broken || home.economy_broken || home.is_deserted {
+            continue;
+        }
+        let level = usize::from(home.level) - 2;
+        if home.is_under_construction() {
+            building[level] += core.allocator.registry.household_capacity(&home.asset_id);
+        } else {
+            let homes = core.allocator.household_capacity(index);
+            free[level] += homes.saturating_sub(home.occupancy);
+        }
+    }
+    eprintln!(
+        "HOME_LEVELS housed={housed} recount waiting={waiting:?} free={free:?} \
+         building={building:?} in homes of one={passing_alone:?}; last sweep {last:?}"
+    );
+    assert_eq!((now.waiting, now.free, now.building), (waiting, free, building));
 }

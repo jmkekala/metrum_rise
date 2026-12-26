@@ -70,7 +70,8 @@ This section describes the current cadence. Its replacement is planned in
 - **Operational clock:** travel, work, deliveries, consumption, wages and production. At 1×
   speed one game day is 24 real minutes (`seconds_per_day = 1440`), so one game hour is 60 real
   seconds and one game minute is one real second. Supported speeds are 0–32×.
-- **Demographic clock:** aging and schooling, deliberately separate. There is no aging yet.
+- **Demographic clock:** the operational day count: one game day is one year of a resident's age
+  ([ages](#ages-econ-69)). There is no schooling yet.
 - The saved day duration is authoritative for an existing world; configuration supplies the
   default for new worlds. Day durations must be finite and at least 60 seconds.
 - Trip estimators return physical seconds. Schedules convert them to operational minutes with the
@@ -114,7 +115,7 @@ it runs in steps over the second half, and it publishes at the next hour's first
 before this pass, copying funded jobs and activity onto the buildings. Every reader that hour
 sees that census; its copy is 31–60 minutes old when it publishes. Membership is a maintained
 list of each household's members (`SIM-02-I`): each household recounts its members, car access, stock days, employed adults and expected wages at its own
-hourly phase, a job change also updates the household's employed adults at once, and
+hourly phase, a job change or a workplace's removal (`ECON-79`) also updates the household's employed adults at once, and
 buildings' worker counts follow every job change.
 
 Hourly phases (`nodes/sim/core/entity_phases.rs`): a building sets its activity floor from the
@@ -171,6 +172,8 @@ Work and freight timing are authored as minute windows in
   buffer.
 - `three_shift_work` (industry, farms, mines, utilities): three arrival and departure windows,
   10-minute buffer.
+- `school_day` (pupils and students, [schools](#schools-econ-78)): arrive 08:05–08:55, leave
+  14:00–15:00, 5-minute buffer.
 - Freight profiles `always_open`, `daytime_receive` and `early_morning_preferred` are soft
   preferences: deliveries outside the window pay a cost multiplier (1.10 and 1.05) and an ETA
   penalty.
@@ -265,9 +268,17 @@ invalid quantity units, freight batches on non-physical resources, oversized bat
 processing or retail recipes that create net material mass. Each resource appears at most once
 per port direction. A resource may appear on both sides for self-upkeep.
 
+A `demand_sink` may state `home_level_min` (1 to 3, default 1): only residents of homes of that
+level or higher buy it ([services](#services), `ECON-67`). Load failures, each naming the
+profile: a value outside the range; a value above 1 on `basic_household_demand`, on any other
+kind or on a sink whose resource is not a service; two sinks of one resource with different
+values.
+
 Resource `runtime_id`s are explicit, contiguous from 1 and persisted in saves: append new IDs and
 never renumber. Profile runtime IDs are append-only by authored order. Import-only resources may
-declare `import_unit_price_currency` until a producing profile owns their price.
+declare `import_unit_price_currency` until a producing profile owns their price. A service that
+residents are seen visiting states `visits = true` ([visits](#services), `ECON-67`); the flag on a
+resource that is not a service fails the load.
 
 ### Resource units and freight payload
 
@@ -279,26 +290,48 @@ day.
 | `household_supplies` (1) | kg | 40 | Retail basket; 1 kg per resident/day |
 | `packaged_food` (2) | kg | 50 | |
 | `grain` (3) | kg | 50 | |
-| `coal` (4) | kg | 40 | Extracted from finite deposits |
+| `coal` (4) | kg | 40 | Extracted from finite deposits; a power plant's fuel (`power_fuel`) |
 | `health_essentials` (5) | service | — | Aggregate service capacity, never freight |
 | `personal_services` (6) | service | — | Aggregate service capacity, never freight |
 | `machinery` (7) | kg | 40 | Equipment and spare parts |
 | `steel` (8) | kg | 100 | Made by `steel_mill_basic`, which owns the 3.2/kg price; a city without a mill buys it at the outside 4.0 |
 | `metals` (9) | kg | 100 | Import-only, 6.4/kg reference price |
 | `iron_ore` (10) | kg | 100 | Import-only, 0.4/kg reference price (`ECON-35` chain 1) |
-| `components` (11) | kg | 100 | Import-only, 24/kg reference price (`ECON-35` chain 2) |
-| `electronics` (12) | kg | 100 | Made by `electronics_plant_basic`, which owns the 80/kg price; no import price, export only |
+| `components` (11) | kg | 100 | Made by `components_factory_basic`, which owns the 24/kg price; no import price (`ECON-35` chain 2, `ECON-47`) |
+| `electronics` (12) | kg | 10 | Made by `electronics_plant_basic`, which owns the 83/kg price; no import price, export only |
+| `logs` (13) | kg | 40,000 | Harvested from standing forest by `forestry_basic` ([forestry](#forestry-econ-82)), which owns the 0.10/kg price; no import price, so bought logs cost 0.10 x 1.25 = 0.125/kg; full loads of a truck and trailer only (`carrier = "combination"`, `ECON-47`) |
+| `sawn_timber` (14) | kg | 100 | Made by `sawmill_basic`, which owns the 0.53/kg price |
+| `pulp` (15) | kg | 100 | Made by `pulp_mill_basic`, which owns the 0.83/kg price |
+| `paper` (16) | kg | 100 | Made by `paper_mill_small`, which owns the 1.85/kg price; no import price, export only |
+| `furniture` (17) | kg | 100 | Made by `furniture_factory_basic`, which owns the 4.8/kg price; no import price, export only |
+| `business_services` (18) | service | — | Sold by `office_small`, which owns the 40 price; bought by businesses, never freight |
+| `peat` (19) | kg | 40 | Extracted from finite peat ground by `peat_field_basic`, which owns the 0.04/kg price; no import price, so bought peat costs 0.04 x 1.25 = 0.05/kg; a power plant's fuel (`power_fuel`, `ECON-51`); goes by truck and trailer (`carrier = "bulk_combination"`) |
+| `dining` (20) | service | — | Sold by `restaurant_small`, which owns the 30 price; bought by residents of level 2 and higher homes, visited |
+| `health_care` (21) | service | — | Sold by `clinic_small`, which owns the 60 price; bought by residents of level 2 and higher homes, visited |
+| `car_services` (22) | service | — | Sold by `service_station`, which owns the 20 price; bought by residents of level 2 and higher homes, visited |
+| `home_goods` (23) | service | — | Sold by `home_goods_store`, which owns the 30 price; bought by residents of level 2 and higher homes, visited |
 | Electricity | kWh | — | Utility layer; MWh in large displays |
 | Water / sewage | m³ | — | Utility layer |
 
-`runtime_tuning.logistics.truck_payload_kg = 20000` caps every shipment. `shipment_batch_kg` is
+A shipment is capped by its resource's payload: `runtime_tuning.logistics.truck_payload_kg = 20000`,
+or `combination_payload_kg = 40000` for a resource that ships by truck and trailer. The catalog
+compiles it onto the resource measure and every port beside the batch (`payload_kg`), where the
+planners, the funding quotes, the supplier index and the save's check read it in O(1); a batch above
+its resource's payload fails the load. `shipment_batch_kg` is
 the per-resource minimum and rounding quantum: a 400 kg order travels in one vehicle without waiting
 for a full load. Quantization rounds down the smallest of requested stock, available stock,
 affordability and payload, with O(1) arithmetic per candidate. A shipment of at most
 `runtime_tuning.logistics.van_payload_kg = 1200` goes by delivery van, any other by truck: one
 comparison when the shipment is created (`CarrierClass::for_load`), saved with it. The quote and the
 timeout do not depend on the vehicle; the van's lane length and picture are in
-[`vehicles.md`](vehicles.md#lane-length-by-body-class-traffic-38). Vehicle volume is not modeled.
+[`vehicles.md`](vehicles.md#lane-length-by-body-class-traffic-38). A resource with `carrier =
+"combination"` in `profiles.toml` goes by truck and trailer whatever its mass (`TRAFFIC-50`);
+`"bulk_combination"` is the same vehicle and payload drawn with closed bulk bodies
+([`vehicles.md`](vehicles.md#truck-and-trailer-in-its-lane-traffic-50)); any other word fails the load.
+`logs` sets the first, with a batch equal to the payload: the vehicle never drives part loaded, and a
+mill that cannot pay a full load and its freight orders none. `peat` sets the second and keeps its
+40 kg batch, so a plant with a small store is still refilled, by a part load.
+Vehicle volume is not modeled.
 
 ### Profile kinds
 
@@ -306,10 +339,12 @@ timeout do not depend on the vehicle; the van's lane length and picture are in
 | --- | --- |
 | `processor` | Converts inputs to stored goods (food processor, machinery factory) |
 | `store` | Retail goods sold to household shoppers (grocery, kiosk) |
-| `service_store` | Aggregate service capacity with no inventory or freight (barber, pharmacy) |
-| `field_producer` | Player-drawn field; output and staffing scale with area (grain farm) |
-| `extractor` | Player-drawn extraction area over a finite deposit (coal mine) |
+| `service_store` | Aggregate service capacity (barber, pharmacy); it may need goods, no shipped one does ([goods](#goods-of-a-service-store-econ-81)) |
+| `field_producer` | Player-drawn field or forest area; output and staffing scale with area (grain farm, log landing) |
+| `extractor` | Player-drawn extraction area over a finite deposit (coal mine, peat field) |
 | `utility_producer`, `utility_processor` | Power, water and sewage providers |
+| `cemetery` | Jobs and electricity of a cemetery or churchyard; no inputs, outputs or sales (`ECON-74`) |
+| `school` | Places, jobs and electricity of a school; no inputs, outputs or sales (`ECON-78`) |
 | `demand_sink` | Household consumption profiles; not bound to assets |
 | `unsupported` | Electricity fallback for occupied buildings without a recipe |
 
@@ -321,25 +356,50 @@ At full operation, before staffing, input, stock, deposit and customer limits:
 | --- | ---: | --- | --- | ---: |
 | `grain_farm_basic` | 2–6 by area | 0.1 kg machinery per ha | 20 kg grain per ha | 4.8 |
 | `coal_mine_basic` | 5 per ha | 4 kg machinery per ha | 9,600 kg coal per ha | 0.1 |
-| `food_processor_basic` | 10 | 200 kg grain + 2 kg machinery | 200 kg packaged food | 12 |
-| `grocery_basic` | 15 | 200 kg packaged food | 200 kg household supplies | 25 |
-| `grocery_kiosk` | 2 | 25 kg packaged food | 25 kg household supplies | 25 |
-| `machinery_factory_basic` | 4 | 30 kg steel + 10 kg metals + 2 kg machinery | 42 kg machinery (40 net) | 20 |
-| `steel_mill_basic` | 12 | 1,600 kg iron ore + 800 kg coal + 4 kg machinery | 1,000 kg steel | 3.2 |
-| `electronics_plant_basic` | 20 | 60 kg components + 20 kg metals + 1 kg machinery | 80 kg electronics | 80 |
+| `peat_field_basic` | 1 per 10 ha, at most 12 | 0.05 kg machinery per ha | 400 kg peat per ha | 0.04 |
+| `forestry_basic` | 1 per 10 ha of forest, at most 12 | 0.05 kg machinery per ha | 400 kg logs per ha | 0.10 |
+| `food_processor_basic` | 24 | 600 kg grain + 6 kg machinery | 600 kg packaged food | 12 |
+| `grocery_basic` | 15 | 200 kg packaged food | 200 kg household supplies | 27 |
+| `grocery_kiosk` | 2 | 25 kg packaged food | 25 kg household supplies | 27 |
+| `machinery_factory_basic` | 16 | 120 kg steel + 40 kg metals + 8 kg machinery | 168 kg machinery (160 net) | 20 |
+| `steel_mill_basic` | 18 | 2,400 kg iron ore + 1,200 kg coal + 6 kg machinery | 1,500 kg steel | 3.2 |
+| `electronics_plant_basic` | 20 | 60 kg components + 20 kg metals + 1 kg machinery | 80 kg electronics | 83 |
+| `sawmill_basic` | 24 | 40,000 kg logs + 6 kg machinery | 16,000 kg sawn timber | 0.53 |
+| `pulp_mill_basic` | 36 | 80,000 kg logs + 10 kg machinery | 20,000 kg pulp | 0.83 |
+| `paper_mill_small` | 16 | 5,000 kg pulp + 6 kg machinery | 5,000 kg paper | 1.85 |
+| `furniture_factory_basic` | 14 | 600 kg sawn timber + 1 kg machinery | 500 kg furniture | 4.8 |
 | `personal_service_small` | 4 | — | 80 service | 20 |
 | `health_essentials_small` | 6 | — | 120 service | 14 |
+| `restaurant_small` | 6 | 50 kg packaged food | 90 service (dining) | 30 |
+| `clinic_small` | 12 | — | 60 service (health care) | 60 |
+| `service_station` | 4 | 8 kg machinery | 80 service (car services) | 20 |
+| `home_goods_store` | 8 | 100 kg furniture + 5 kg electronics | 120 service (home goods) | 30 |
 | `power_plant_basic` | 20 | up to 10,800 kg coal + 4 kg machinery | up to 24,000 kWh (1,000 kW) | 0.20/kWh |
-| `water_plant_basic` | 3 | 0.5 kg machinery | provider presence | 2.0/m³ |
-| `wastewater_treatment_basic` | 3 | 0.5 kg machinery | provider presence | 1.5/m³ |
+| `peat_power_plant_basic` | 20 | up to 24,000 kg peat + 4 kg machinery | up to 24,000 kWh (1,000 kW) | 0.20/kWh |
+| `water_plant_basic` | 9 | 0.5 kg machinery | provider presence | 2.0/m³ |
+| `wastewater_treatment_basic` | 12 | 0.5 kg machinery | provider presence | 1.5/m³ |
+| `fuel_station_small` | 3 | 45 kg packaged food | 45 kg household supplies | 27 |
+| `office_small` | 20 | 20 kg paper | 125 service (business services) | 40 |
+| `components_factory_basic` | 16 | 130 kg metals + 80 kg steel + 1 kg machinery | 180 kg components | 24 |
 
-Wages are authored ranges (80–100 for most industry and retail, 50–70 barber, 70–95 pharmacy,
-100–130 power plant, 90–110 water). Household demand sinks: 1 kg supplies, 0.10 personal-service
-and 0.16 health equivalents per resident/day.
+Wages are authored ranges for a job without schooling (80–100 everywhere but 50–70 barber and 70–95
+pharmacy and restaurant); a job that asks for schooling pays its [level's factor](#job-levels-econ-35)
+of that, and that section's table has each profile's shares. Each processor, store and service store but
+the office also buys [business services](#business-services-econ-41) (`ECON-41`), 0.25 a worker a
+day. The two water plants' workers are their full crews; they open
+positions [by load](#utility-service-layer). Household demand sinks: 1 kg supplies, 0.10 personal-service
+and 0.16 health equivalents per resident/day; in homes of level 2 and higher also 0.15 dining,
+0.05 health-care, 0.10 car-service and 0.05 home-goods units (`ECON-67`).
+
+**Why household supplies cost 27.** At 25 the grocery's business services, 187.5 a day at full
+crew, left even a full grocery short of the [contest gate](demand.md#contest-rounds-econ-36), which
+prices its food at the dearest receiving hour and asks for one more day's wage: no grocery opened
+beside a farther one. In the small far district 26 fails as well and 27 passes. The grocery, the
+kiosk and the gas station sell the one good at the one price (2026-12-23).
 
 **Kiosk (`ECON-32`).** `grocery_kiosk` is the grocery's goods at a small scale: two workers (the
 owner asked for one to three), 25 kg a day (12.5 kg a worker against the grocery's 13.3), the
-grocery's price 25 and wages 80-100, the `daytime_work` and `daytime_receive` profiles, and
+grocery's price 27 and wages 80-100, the `daytime_work` and `daytime_receive` profiles, and
 electricity idle 2 and operating 3 kWh a day (a fridge, a till and lights; about a quarter of the
 grocery's 8/12, as its one lot cell is a quarter of the grocery's four). Its stock target is 4
 days and its reorder line 2 days: the 2 days between them are 50 kg, one packaged-food batch, so a
@@ -365,6 +425,29 @@ keeps 2 kg of its own output for upkeep. A profile without a matching asset cann
   `flat_size_m2` remain asset metadata.
 - Explicit farms and mines are industry-area assets placed by the player, followed by a drawn
   polygon within 10 m of the building.
+- A **placed processor** (`ECON-66`) is a factory whose asset says `private_business`
+  ([the key](asset_editor.md#v1-building-assettoml-schema)): the player chooses its site, a
+  private owner runs it. It stands without a zone and a parcel, as a mine does, and has no drawn
+  area. The simulation knows it by its zone `None` and its profile's kind `processor`
+  (`EconomyProfileRuntime::runs_placed`, one comparison, no asset lookup), and it produces, hires,
+  buys, sells and pays as a grown factory of its profile does. Growth and level changes never
+  offer the asset. Placing refuses a profile that is no processor or that lacks workers, inputs,
+  outputs, `freight_timing_profile` or `work_schedule_profile`: a site without a zone has no
+  timing to fall back on.
+  - The Industry menu lists it beside the farms and mines, and its price is theirs and the
+    services': 2,500 a lot cell, paid once by the city when it is placed and not returned
+    (8 x 7 cells 140,000, 12 x 7 cells 210,000). The firm's equity is its owner's.
+  - The hover of every explicit building carries `warnings`, short notes on what the place lacks
+    that refuse nothing. "N jobs, M people without work", while the last admission pass found
+    fewer people without work than the profile has workers (O(1), a kept count). "no truck route
+    to a border", for a profile that buys or sells goods, when no truck from a border reaches the
+    door by the border tables freight quotes read. The quote reads the door's lanes on both sides
+    of the road; the note reads the near lane alone when any of the profile's goods go by truck
+    and trailer, which never crosses a lane to a door
+    ([`traffic.md`](traffic.md), `PARK-49`). O(ports + lanes at the door), no sweep.
+    - Limit: the route note is silent while the border tables are not of the present roads. The
+      hourly planning prepares them, so it says nothing from a road edit to the next planning
+      slot, and never while the game stays paused after one.
 - **Missing asset:** the building becomes a *broken asset*: placement is preserved, it takes no
   part in the economy, and it recovers if the pack returns.
 - **Missing profile:** the building becomes *economy-broken*: it stays visible but inert, and
@@ -395,9 +478,9 @@ an `operating_budget`. Sales, export receipts, liquidation receipts and private 
 enter it; wages, input purchases, utilities and business taxes leave it.
 
 - **Startup capital.** A new private business receives owner equity once, at creation:
-  `max(workers × average wage × 7 + first imported input buffer, 500)`. A farm or mine receives its
+  `max(full crew's daily wages × 7 + first imported input buffer, 500)`. A farm or mine receives its
   area-scaled payroll, utilities and opening inputs on its first area commit; resizing never adds
-  equity. Equity is capital, not revenue, and there is no refill.
+  equity. A placed processor receives a grown factory's equity when it is placed. Equity is capital, not revenue, and there is no refill.
 - **City-owned facilities** (player-placed utilities and services) pay wages, construction and
   inputs from the treasury, deposit local fees into the treasury, and never enter the private
   bankruptcy loop.
@@ -479,10 +562,10 @@ the live policy.
 | Income tax | 12% | Withheld from gross wages. An employer that cannot pay the gross wage pays neither wage nor tax. |
 | Household VAT | 8% | Added to store purchases, reserved with the shopping payment and collected at pickup. Seller revenue excludes it. Business purchases pay none. |
 | Business profit tax | 10% | At the building's daily phase, on `max(0, operating_budget − baseline)` after its window's flows; the baseline then resets. No loss carryforward; startup equity is never taxed. |
-| Property tax | 2 / 25 / 35 per day | Per occupied home / active commercial / active industrial building, × 1.75 per level above 1. City-owned and unzoned buildings pay none. |
-| Unemployment benefit | 30/day | Per unemployed adult, for at most `unemployment_max_days` (30) |
-| Pension | 30/day | Per elder |
-| Child support | 20/day | Per child |
+| Property tax | 2 / 25 / 35 per day | Per occupied home / active commercial / active industrial building, × 1.75 per level above 1. A farm, a mine and a placed processor pay the industrial rate; city-owned and other unzoned buildings pay none. |
+| Unemployment benefit | 35/day | Per unemployed adult, for at most `unemployment_max_days` (30) |
+| Pension | 35/day | Per elder |
+| Child support | 30/day | Per child |
 
 Daily budget history keeps separate buckets for each tax, each property class and each transfer.
 Pending transaction taxes roll into the report at the daily close.
@@ -497,7 +580,12 @@ order decides who is paid.
 
 - Unemployment benefit stops once every adult is employed (resetting the counter) or after the
   maximum duration. Exhausting it does not by itself cause departure.
-- Pension and child support depend only on age composition and need no valid home.
+- Pension and child support depend only on age composition and need no valid home. Child support is
+  30 a child a day (`ECON-55`): with the benefit of 35 a jobless adult with one child has 65 a day for
+  supplies of 58.32.
+- Benefit and pension are 35 a day since supplies cost 27 (2026-12-23; 30 before): one member's
+  supplies cost 29.16. The benefit stays below the lowest net wage, the barber's 52.80. Neither
+  opens a level 2 home: a lone pensioner's income is 0.85 of its essential cost there, not 2.0.
 
 #### Money source
 
@@ -518,8 +606,8 @@ surplus, and a paid fallback for missing utility service. It is not a local fact
   Freight-window modifiers apply to goods.
 - There are no buying quotas, saturation or price decay. Physical delivery, payload, roads,
   labor, inputs, cash and stock limit trade.
-- Only industrial-zone producers and explicit field or extractor businesses export. Stores and
-  services never export inventory.
+- Only industrial-zone producers, explicit field or extractor businesses and placed processors
+  (`ECON-66`) export. Stores and services never export inventory.
 - Local buyers have priority: before exporting, a producer holds stock for reachable local
   buyers that can afford it, using the same batching, supplier index and route checks as inbound
   freight. Open inbound shipments already count toward a buyer's coverage.
@@ -587,9 +675,10 @@ freight_cost = dispatch_fee (4) + round_trip_vehicle_hours × vehicle_hour_cost 
 - Checks run every 6 hours at a stable per-household offset hashed from home and household IDs,
   so households spread evenly over the check slots (`ECON-19`). A household at zero days may skip
   its offset if a store has stock.
-- A sale is claimed only together with an eligible shopper at home. An eligible shopper is an
-  adult or elder, in the home building, idle and not carrying another task. Otherwise the
-  household waits for a shopper without reserving stock or money.
+- A sale is claimed only together with an eligible shopper. An eligible shopper is an adult or
+  elder, in the home building, idle and not carrying another task, or else an adult at work near the
+  end of its shift (`ECON-38` below). Otherwise the household waits for a shopper without reserving
+  stock or money.
 - Candidate stores must pass both directed trips, `Home → Store` and `Store → Home`, under the
   shopper's real trip planner. Walking proofs answer most candidates from cached pedestrian
   components with identical results.
@@ -635,10 +724,45 @@ freight_cost = dispatch_fee (4) + round_trip_vehicle_hours × vehicle_hour_cost 
   O(1) for the estimate, plus at most one more store search (the same bounds as above) while
   the wait could still win. Unsaved counters since load in the `shoppers` query summary
   (`car_wait_work`), and each household row's `car_return_s` (or `car_return_none`, the cause).
-- An unaffordable full refill becomes the largest affordable partial basket.
+- Waiting for the car is not failing (`ECON-37`). A household already in `waiting_for_shopper`
+  whose car is still away with a return estimate, and whose hourly dispatch finds no store selling
+  on foot or by car, stays there while it has supplies: no failure, no cooldown. At zero stock, or
+  without an estimate, such a dispatch counts as a failure, so an empty wait ends with the pantry.
+  The state is read alone: a household that waited for a member to come home counts too.
+- The household decides again at the shopper's paced departure, up to 75 minutes after the
+  reservation. When the car is out with another member then, however the trip was planned, the
+  same comparison is taken to the reserved store. When waiting wins (strict), the stock goes back
+  to the store, the money to the household and the day's spending ledger, the shopper to its own
+  schedule, and the household waits for its car without a failure; otherwise the shopper leaves as
+  before. Cost: O(1), plus at most one walk and one car estimate at a departure with the car away.
+- An adult at work shops on the way home (`ECON-38`). A restock that would otherwise wait, because
+  no member is free at home or for the car (`ECON-37`), goes to the first member in agent order that
+  stands at work in its workplace, may shop, has no trip planned and has its shift ending within 60
+  minutes (`households/worker_shopping.rs`), the period of a waiting household's dispatches. A
+  member free at home goes first and at once, whoever is at work. The stock and the money are
+  reserved as usual; the worker works on, leaves at the very slot the scheduler would have sent it
+  home at (`agent_shift_end_slot`) and goes work, store, home. It leaves whatever the household's
+  car does: the comparison at the departure is a home shopper's.
+  - The store is the claimer when the way work, claimer, home exists, else the quickest by work to
+    store plus store to home, in the worker's mode with the car where it stands
+    (`ResidentMobility::chain_seconds`). A store is skipped when the two straight lines at top speed
+    cannot beat the fourth kept time; the scan stops at a ring `r` when `r + max(0, r - D)` cannot
+    either (`D` the line from work to home). With no store on the way the household waits as it would
+    have, without a failure; a sale refused at the reservation is an ordinary failure.
+  - A purchase cancelled while its worker is held (the store closed or removed, the household
+    evicted) is refunded and the worker works on to its shift end. A job lost or a home moved
+    meanwhile does not end the trip. A worker whose store is its own workplace picks up when its
+    shift ends.
+  - Nothing new is saved: the trip is the household row, the agent's plan and hold, and the
+    departure event, as for a shopper at home. Cost: O(members) at a due phase or dispatch with no
+    member free at home and at a wait for the car, and at most one more store search in the last
+    hour of a shift. Unsaved counts since load in the `shoppers` query summary (`worker_trip_work`),
+    and each household row's `from` (home or work; null for a home shopper on its way).
+- An unaffordable full refill becomes the largest affordable partial basket; it costs at most the
+  budget, also where amount times price rounds above it (`ECON-46`).
 - The reservation moves stock and money; supplies rise only when the shopper returns home.
   Shopping owns both legs and the wait for pickup and delivery acknowledgement; the work
-  scheduler skips it. The shopper waits at home for its departure slot, picks up as soon as
+  scheduler skips it. A shopper at home waits there for its departure slot, picks up as soon as
   it reaches the store (VAT is collected then) and delivers as soon as it is home (`SIM-02-E`).
 - Each leg's deadline is its travel estimate plus the authored allowance. A timeout before pickup
   refunds; one after pickup records a failure. After 3 failures the household enters
@@ -657,12 +781,142 @@ share of the pool the last hour collected, by the capacity it recorded in that h
 its activity for its electricity meter. Money a removed store did not draw carries into the next
 pool. The pool is saved and counted with city cash by the money-conservation checks.
 
+**Services by home level (`ECON-67`, 2026-12-24).** A resident buys a demand sink's service only
+in a home of its `home_level_min` or higher. Shipped: `dining_demand`, `health_care_demand`,
+`car_services_demand` and `home_goods_demand` state 2; no shipped asset is a restaurant, a clinic,
+a service station or a home goods store yet. One comparison, no household state:
+- **Never an essential.** A gated service is paid from what the essentials leave. The income test
+  for a home level (`ECON-40`), the reserve days, admission, job choice and the store labour an
+  arrival is charged read the sinks of level 1 only.
+- **Classes.** Resident counts are kept by home class: class `c` holds the homes of level `c + 1`
+  or higher, so class 0 is the count of all residents. `RuntimeEconomyCatalog::home_class_min`
+  names a resource's class, one for all its sinks.
+- **Pool.** The hour's end prices a resource on the residents of its class and sums the gross per
+  class. A household pays its members' share of each class up to its home's: at most three terms.
+  A family that moves down pays the lower home's share from its next phase. The collections are
+  split between the resources by gross, exact while households pay in full.
+- **Census.** The basket and each category's budget share are per home class, and a family's row
+  carries its class. A category above it gets an empty account, which no ring index holds, so no
+  claim visits it; the last category the class buys takes the remainder.
+- **Planner.** The demand snapshot folds housed residents and affordable baskets by class; a
+  resource's demand and unmet demand read its class. The setup fill of a prepared city knows no
+  home levels and counts its residents for ungated goods only.
+- **Cost.** O(1) more per household in the hourly payment, the budget walk and the snapshot's
+  chunk; O(resources) at the hour's end as before; no allocation.
+- **Saved** (format 144): the pool's class table `service_sales_classes` and the snapshot
+  buffers' class counts.
+
+**The four services in a grown town (`ECON-67`, round L8-T, 2026-12-24).** Scenes of
+`service_town_cases.rs`: full row houses on streets off a main street, factories for their
+residents, a level 2 row house in the pack (a test twin), free land for it and for shops, one test
+building of each service. Families move up as in `ECON-52`. The assets are registered after five
+days, so all waiting families move within a day, or after one, so they move as they come to pass.
+The town of level 1 homes (451 and 682 residents, 218 and 304 families passing level 2's test)
+started no store of the four in 60 days. The others, 60 days:
+
+| Level 2 residents at the end, move | Restaurants: crews of 6 | Clinics: of 12 | Service stations: of 4 | Home goods stores: of 8 |
+| ---: | --- | --- | --- | --- |
+| 119, slow | 2 | none | none | none |
+| 202, in a day | 3, **0** | 2 | 2 | 1 |
+| 333, slow | 4 | 4 | 2 | 2 |
+| 426, in a day | 4, 1 | 5 | 3 | 2 |
+| 962, slow | 6, 4 | 10 | 4, 1 | 4 |
+| 1,075, in a day | 6, 4, 2, **0** | 11 | 4, 2 | 4 |
+
+- **Opening.** A first store opens on far less than half a crew's need: restaurants were started
+  with 36 to 129 level 2 residents, the others with 84 to 267.
+- **Money.** Every store with customers earned more than its costs from its tenth open day (151 to
+  1,728 a day); none went bankrupt. No family left level 2 or failed its stay rule, with the four
+  or without them; level 2 held 426 residents against 414 and 1,075 against 1,082 without.
+- **One store too many, closed by `ECON-70` (2026-12-24).** The two restaurants marked 0 never had
+  a customer and lost 30.9 a day of 3,465 in owner capital. A store in the pipeline is proven again in the
+  [contest rounds](demand.md#contest-rounds-econ-36) and holds what the first round that funds it
+  quotes. A restaurant is funded by one worker's few units from the nearest rings, so while level 2
+  grew it held 8.1 of the 13.2 units a day needed, and today's proof, which had no fill bar, opened
+  a second restaurant on the rest. The next census then gave the first store everything. Beside
+  another store of its good, a new one must now fill half its volume there too
+  ([demand](demand.md#contest-rounds-econ-36)). Run again over 60 days, the town of 202 has one
+  store of each service with crews of 3, 2, 2 and 1, earning 536, 165, 153 and 154 a day after
+  their tenth open day; the town that had 1,075 has 1,051 level 2 residents, two restaurants (crews
+  of 6 and 5), a clinic (11), a service station (4) and a home goods store (4), all of them paying.
+
+Permanent tests: the level 1 town, the town of 333 over its first 12 days with one paying store of
+each service, and a town with 228 residents at level 2 on the day its stores open (`ECON-70`; in the
+town of 202 the restaurant's goods, `ECON-81`, leave no second one to refuse).
+`better_homes_services_report` (ignored) prints a scene day by day.
+
 A service store's active worker slots follow its own funded census activity: the share of output
-its reachable, affordable households reserved. There is no inventory, freight, VAT or
-liquidation for services. Personal services also schedule capped representative visits for
-visible city life (`households/service_visits.rs`); these never change accounting. A visit goes
-to the quickest hosting store in the visitor's mode by the same scan as the restock's (`ECON-22`
-part S step 2, its own eight kept, no claimer).
+its reachable, affordable households reserved. A service itself has no inventory, freight, VAT or
+liquidation.
+
+#### Goods of a service store (`ECON-81`)
+
+A service store may state inputs in kilograms. The restaurant (packaged food), the home goods store
+(furniture and electronics), the service station (machinery, as spare parts) and the small office
+(paper) do; the rule's own tests stand on a test
+catalog (`TestEconomy::GoodsBarber`). Each holds 4 days of its full crew's use, orders below 2 and
+is critical below half a day, and receives by day. The store buys, stocks and pays for them as a factory
+does, with the same code: orders below the reorder line, a local supplier first, else an import,
+delivery at its dock or its kerb stop, inputs priced in its opening proof and in the census.
+- **It opens without goods.** Its owner's equity holds the first buffer at the import price; it
+  sells nothing until the first load is there. A positive `starting_inventory_days` on a service
+  store fails the load.
+- **Less goods, less sale; none of one good, no sale.** The capacity it records for the next hour
+  is its staffed share times the scarcest good's share of an hour's need.
+- **Goods are used for what it sold.** Its draw of the pool uses them for its share of full sale in
+  the hour, not for what its crew, rounded up to whole workers, could have sold. Hourly production
+  leaves a service store's stock alone.
+- **It never sells beyond its stock.** The pool can hold money priced on a larger capacity than
+  the store has left: its own of an hour before, or that of a store that ran out. A store with
+  goods draws at most its recorded capacity and what its stock covers; the rest stays in the pool
+  for the next hour, neither lost nor paid twice. Every share is of the money fixed at the hour's
+  start, so the order of the stores does not matter. A store without goods draws as before.
+- **Stock lines** follow the full crew, not the sales: a store with one worker holds the same stock
+  as a full one and orders less often.
+- **Cost.** O(inputs + outputs) per store-hour, no allocation, nothing more saved.
+
+**Landing record of the shops' goods (`ECON-81`, 2026-12-26).** Unprofiled release builds, the same
+boot, level L on the frozen Kuopio city of 30,000 residents; the control is the landing of the growth
+bars (`UI-21`). Each build made its own city.
+
+| Row | Control | Shops' goods |
+| --- | --- | --- |
+| 1x, worst unpreempted frame (limit 8 ms) | 7.15 ms | 7.25 and 7.09 ms |
+| 1x, mean | 0.952 ms | 0.973 ms |
+| 32x, worst unpreempted frame (limit 8 ms) | 16.98 and 17.01 ms | 18.67 and 18.65 ms, missed (`PERF-48`) |
+| 32x, mean | 3.811 ms | 3.892 ms |
+| 32x, mean slot work | 1.394 ms | 1.464 ms |
+| K22, click to acknowledgement | not timed | 8.43 ms |
+| Economy contract | not timed | passed |
+
+The worst 32x frame is the funding census at 00:31 in every run, 14.7 ms of slot work before and 16.7
+after. The recorded `SIM-02` days all move and were recorded anew: over the 14 days of each city the
+deliveries rise by 0.4, 0.1, 0.9 and 0.9 %; the two ordinary cities have no bankruptcy, as before, and
+the two under heavy taxes 695 and 2,401 against 701 and 2,437. In the test town with the five factories
+the shops buy all of their goods there, 2,200 kg in 25 days, and none closes. The full gate passed with
+only the stale tree impostor test left out (`VEG-43`).
+
+**Visible visits (`households/service_visits.rs`).** Services whose resource states `visits = true`
+also schedule capped representative visits for visible city life; these never change accounting.
+Shipped: `personal_services`, `dining`,
+`health_care`, `car_services` and `home_goods`. A home of level 2 or higher draws over all five, so
+its barber visits fall in other hours than with the barber alone, at the same expected rate, also
+while no store sells the other four.
+- **Draw** (`ECON-67`, 2026-12-24). At its hourly phase a household draws one visit at the summed
+  rate of the visited services its home's level buys, by a stable hash of household, home and
+  hour. Other bits of the same hash pick the service, each in proportion to its rate. With one
+  visited service every draw is as before the flag.
+- **Queue.** At most 64 requests wait and 64 are served an hour, for all visited services
+  together. A request whose service has no store in the hour's front is not queued. A request does
+  not name its service: when served, the slot it was queued in gives the same draw again, among
+  what the home buys by then.
+- **Store.** The hour's destination front has one list of stores per visited service. The visit
+  goes to the quickest hosting store of its service in the visitor's mode by the same scan as the
+  restock's (`ECON-22` part S step 2, its own eight kept, no claimer).
+- **Cost.** O(visited services) a household-hour, no allocation; the rates are compiled with the
+  catalog. The destination sweep tests each building once per visited service.
+- **Saved** (format 144): `household_destinations.kind` is 0 for a grocery store, else the runtime
+  id of the visited service.
 
 ### Household housing affordability, relocation, and eviction
 
@@ -723,17 +977,23 @@ essential_cost(L)    = members × essentials + home electricity + residential pr
 
 The essentials are `HouseholdEssentials`, the figures admission and `ECON-23` price a family with;
 unemployment benefit and savings do not count. The ratios are
-`runtime_tuning.households.residential_income_ratio_min_by_level`, shipped `[0.0, 2.0, 3.5]`: one
-finite, non-negative entry per move-in level, at most three. Level 1 asks for no income.
+`runtime_tuning.households.residential_income_ratio_min_by_level`, shipped `[0.0, 1.9, 3.5]`: one
+finite, non-negative entry per move-in level, at most three. Level 1 asks for no income. Level 2
+asked for 2.0 until 2026-12-23: with household supplies at 27 a single adult on 90 has 1.92 (2.03
+at 25), and the bar of 1.9 gives every household of the test's table the level it had at 25.
 
 | Household | Income / essential cost | Level |
 |---|---:|---:|
-| Single adult, wage 90 | 79.2 / 39.1 = 2.03 | 2 |
-| Couple and two children, both 90 | 198.4 / 145.1 = 1.37 | 1 |
-| Couple, both 180 | 316.8 / 77.0 = 4.11 | 3 |
+| Single adult, wage 90 | 79.2 / 41.2 = 1.92 | 2 |
+| Single pensioner | 35.0 / 41.2 = 0.85 | 1 |
+| Couple and two children, both 90 | 218.4 / 153.7 = 1.42 | 1 |
+| Couple, both 180 | 316.8 / 81.4 = 3.89 | 3 |
 
 - **Staying is unchanged** (reserve days only): the test opens a door and never evicts. It never
   changes a building's level by itself.
+- **Families of shared homes** that pass wait in their home until growth builds a building of the
+  level for them ([demand.md](demand.md#residential), `ECON-52`). Arriving families are offered
+  first-level homes only: their starting reserves are below every other level's threshold.
 - It holds wherever a household may take a home of a level: rehousing, the housing review's moves,
   the residential upgrade's occupant check and the workforce calendar's displaced households.
   Admission offers homes to arriving families by its own rule
@@ -757,10 +1017,10 @@ families on `dev` 180f28bcc (traced at every review, eviction and rehousing) wer
 kind:
 
 - A family of four with one worker earns 79.20 net a day and nets about +61 from its daily
-  settlement (transfers less bills); its essentials cost 129.16 a day, so its income covers
-  them. Its review found 61 in cash, 0.47 days against the level-1 stay reserve of 0.5, two days
-  running, and evicted it with no level-1 home it could move into on 0.47 days. Its next wage
-  lifted it to 1.07 days and the hourly rehousing put it into the lowest-ID level-1 vacancy (in
+  settlement (transfers less bills); its essentials cost 129.16 a day (137.16 since supplies
+  cost 27), so its income covers them. Its review found 61 in cash, 0.47 days against the level-1
+  stay reserve of 0.5, two days running, and evicted it with no level-1 home it could move into
+  on 0.47 days. Its next wage lifted it to 1.07 days and the hourly rehousing put it into the lowest-ID level-1 vacancy (in
   three of ten rehousings the very home it had left). Its next shop emptied the purse again:
   evicted every other day, unhoused one to seven hours each time.
 - In the 30,000 baseline city ten evictions of seven such families (one family three times, one
@@ -784,9 +1044,9 @@ envelope runs, `RAYON_NUM_THREADS=6`, the fix built on `dev` 180f28bcc):
 | 30,000 fiscal stress | 583 → 0 | 2 → 0 | 1 → 0 | from day 4: employed 417 → 425 and out-of-stock households 14,376 → 14,346 at the end |
 
 Most stay failures were new families on days 2 to 5: an immigrant's starting cash (15 a member)
-is under half a day of essentials (about 32 a member), its starting pantry (3 days) is not, so
-a new family now passes its first reviews, and a family whose home goes on its way in
-(`ECON-29`, [`demand.md`](demand.md#household-admission)) is rehoused at its next hourly phase
+is under half a day of essentials (about 32 a member, 34 since supplies cost 27), its starting
+pantry (3 days) is not, so a new family now passes its first reviews, and a family whose home goes
+on its way in (`ECON-29`, [`demand.md`](demand.md#household-admission)) is rehoused at its next hourly phase
 instead of waiting for a wage.
 No reference violations, departures or trip failures in either build. Upgrade moves and the
 residential upgrade's occupant check read the same reserve, so a family with a full pantry now
@@ -851,7 +1111,18 @@ answer to "how much of this operation can run":
   order, for a housed family's adults without a job while `unemployment_days_elapsed` is below
   `unemployment_max_days`, and a short treasury pays less and counts what it pays. It is income
   the family spends at its store every day; when it ends, the claim leaves in the next census.
-  Savings are excluded. O(1) per household in the existing walk, no state. The last round has no
+  Savings count when they last (`ECON-73`, decided 2026-12-24, reversing `ECON-25`'s choice to
+  leave them out): with `gap = members × basket − (income after bills, not clamped at zero)`, a
+  family with a gap whose cash pays it for `customer_savings_days` (7) has the whole basket as its
+  budget, and counts for all its members; with less cash it counts by its income. The cash is the
+  household's money before the transfers the walk pays it, and the gap holds the bills its income
+  leaves open. The reason: such a family buys all it eats at the till, so a census without its
+  savings staffs the stores below what they sell. In the ageing starter town, where a pensioner has
+  35 a day against essentials of about 41, that was 18 units a day, and the shelves ran empty.
+  A family whose income pays its basket is counted as before to the bit. `customer_savings_days`
+  is authored in `[runtime_tuning.households]` of `economy/profiles.toml`. O(1) per household in
+  the existing walk, no state; the demand snapshot folds every household afresh each hour, so a
+  family that crosses the line needs no mark. The last round has no
   cap, so there is no distance limit: a household is claimed by a near store with room, and by
   a far one only when no nearer store had room. Service stores keep their own step.
 - **Business buyers:** business buyers claim inputs from local suppliers in recipe order, with
@@ -973,9 +1244,19 @@ units against about 25.9, refused every second night). A contest store keeps its
 while the sales a census quotes it fall short of the proof's by less than one daily wage at the
 same carrier fee.
 
-One limit is open (`ECON-36`): a proof in round `a` holds only that round's budget, while the census
-gives the open store the later rounds' budget too, so a second store of the same good could be
-proven on that rest and then find no customers. No scene does this with the margin.
+A limit is open (`ECON-36`): the book can hold less for a store than the next census gives it, and
+offer the difference to the next lot. It happens in three ways.
+
+- A proof in round `a` holds only that round's budget, while the census gives the open store the
+  later rounds' budget too. Since the rounds come first for a store in the pipeline
+  ([demand](demand.md#contest-rounds-econ-36)), this also holds for one that today's proof would
+  have funded on more free budget from farther rings. In the starter town's first four days no
+  accepted store had anything left to claim in a later round.
+- A store accepted with a part crew takes only that crew's share of the output, while the census
+  claims the whole output for it: the starter town's second grocery took 53 of 137.6 units with 4
+  workers in the hour it was accepted.
+- A new store on free budget (phase 1) holds only its free quote, without what the census moves to
+  it from later rounds.
 
 Cost of a round: a contested visit is O(1) plus an ordinary claim's reach test; a round walks only
 the rings inside its cap, and the caps double. The book counts contested households visited and
@@ -1008,12 +1289,372 @@ Consumers read capacities in O(1).
 Workplaces expose funded job slots and fixed authored wage ranges. There are no dynamic wages.
 Work schedules come from the profile or zone (`work_profile_by_zone_type`).
 
+### Ages (`ECON-69`)
+
+Residents are born, come of age, move out of their parents' home, retire and die by their age in
+days (rounds AE-A1 to AE-A3b); new families still come from the border.
+
+- **Birth day.** `day − age`, given on the day its household is created, in the four places an
+  arrival becomes a household (at its door, beside its car, at a drop-off, unhoused when its home
+  went), O(members). Vehicles, arrival carriers and agents spawned outside admission have none
+  (`NO_BIRTH_DAY`, `i32::MIN`).
+- **Age.** Drawn evenly from the member's saved `schedule_seed`: an adult 18 to 64, an elder 65 to
+  the day before its death age, a child `max(0, a − 52)` to `min(17, a − 18)`, `a` the age of the
+  household's youngest adult, so that adult was 18 or older at the birth and lives until the child
+  is grown. The death age is 70 to 90, from the same seed (`death_age`), not saved.
+- **Saved** (format 145): the agent columns `birth_day`, `education`, `schooling` and `job_level`,
+  7 bytes a person (`education` and `job_level` are [job levels](#job-levels-econ-35), `schooling`
+  the [school days](#schools-econ-78)); `household_member_requests`, the queues of deaths and of
+  grown children moving out as agent handles, in order; and the day totals' counts of lives.
+- **As built (round AE-A2): the daily phase.** After its wage, a resident with a birth day has its
+  age compared once (`HouseholdSystem::age_resident`), O(1), O(members) on a change:
+  - a child of 18 becomes an adult: its household is recounted and its car's custody republished, so
+    the new adult may drive; its next hourly phase looks for work. Its schooling is what it earned
+    at school; a [university student](#schools-econ-78) stays in the child group until 22;
+  - an adult of 65 has its last wage, loses its job, then becomes an elder, and its household is
+    recounted. The job goes first because the workplace's and the household's counts follow workers
+    of working age only. One inside its workplace goes home as any worker whose job ends there; one
+    held to shop on its way home still shops (`ECON-38`). The pension starts at the household's next
+    daily phase;
+  - an elder at its death age joins the `deaths` queue, once. Its household's children of 18 come of
+    age first, whatever the order of the phases (students go on while another adult stays): an
+    adult who arrived with a child 52 years younger may die on the child's eighteenth birthday, and
+    no household is ever left with children only.
+- **Death.** The queue is served with the departures, in the hour's removal window, two residents a
+  slot (19,968 a day). One in a trip, held for one, shopping, or out with the household car goes back
+  to the tail; one idle at home, or with no home and in no trip, dies: it leaves the city's records,
+  and its household is recounted, O(members). The last member's household leaves as a departing one
+  does: its home is free, its car goes and its money leaves the city (`DepartedHouseholdCash`), at
+  the cost of a departure's index remap.
+- **As built (round AE-A3a): births.** After its age (`HouseholdSystem::bear_child`), an adult of 20
+  to 39 is due a child one day in twenty, by the hash of its `schedule_seed` and the day: one
+  expected child per adult per life, so births replace the dead at most. A due child is born when
+  the household has a home, holds at most two adults and fewer than six members:
+  - the flat's size is not read. A family may outgrow its home, up to six people; the shipped flats
+    hold two, so with the admission rule nine births in ten would fail;
+  - a third adult is a grown child at home, which has no children there, so no parent will be the
+    one to move out from its child;
+  - the child stands inside the home, with `birth_day` the day, the household's car and no access to
+    it, and the household is recounted. Its own daily phase starts the next time its handle's phase
+    comes. It has no cost or gift of its own: child support, upkeep and supplies follow the new
+    member count.
+  - O(1) per resident a day, O(members) on a birth; nothing is allocated but the resident.
+- **Refused births counted** (`BirthTotals`): the day's due births that did not come, each at the
+  first test it failed (no home, a third adult, six members), for the running and the last closed
+  day; `births_day` logs the closed one after the day's births. They are not saved: a loaded city
+  counts from zero.
+- **As built (round AE-A3b): moving out.** A household keeps two adults. After its births, the
+  youngest adult beyond them (the latest birth day, ties to the lower handle; an elder is no adult)
+  asks at its daily phase to move out, if it has a job (`HouseholdSystem::request_move_out`): O(1),
+  O(members) in a household of more than two adults.
+  - **Service** (`serve_move_outs`): the `housing requests` queue's slots, with what its rehousings
+    and reviews leave of the slot's 64, so their order and share are as before. The request is
+    tested again; a refused one is dropped, and the person's next daily phase asks again.
+  - **Home:** the first vacancy an arriving family would be offered
+    (`BuildingAllocator::arrival_vacancy` from the hour's applicant seed): a basic home, never one
+    of a higher level. It is claimed when the person's equal share of the household's money and
+    supplies, alone in it with its own wage, passes the ordinary
+    [move-in test](#income-test-for-a-home-level-econ-40).
+  - **The new household** is a newcomer's in every counter. The share leaves the old household and
+    the two parts add up to the bit; unpaid electricity stays with the parents. A wage already paid
+    in the open 24-hour window goes with the person, so neither home draws a benefit for it. The
+    job, birth day, handle and trip stay. Its car is decided at the parking publication, as every
+    new household's; the parents keep theirs.
+  - **Where it is:** the household's own member move ([`PARK-51`, `PARK-54`](traffic.md#recovery-park-02)):
+    indoors at the old home it stands in the new one, on foot or at work it goes there next.
+  - **Busy:** shopping or visiting, held for such a trip, out with the household car or walking
+    from it, or in a household without a home: it stays until a later day. The daily phase comes at
+    one time of day, so a person who has the car out at that hour each day waits for a day without it.
+  - A due child comes only to at most two adults, so the youngest beyond two has none, and no parent
+    moves away from its child.
+  - Cost: O(members + sizes x log V) a request, O(1) in a slot without one; nothing is allocated but
+    the household's record.
+- **Moves counted** (`MoveOutTotals`): the day's requests, those moved and those refused, each at the
+  first test it failed (no job, busy, no home, too little to take along, no longer the youngest),
+  for the running and the last closed day; `move_outs_day` logs the closed one. Not saved.
+- **Measured** over a hundred days of the starter town (`a_town_ages_for_a_hundred_days_and_its_books_stay_whole`,
+  184 homes, no free residential land): 337 of 487 due births came (0.69; 0.62 before moving out),
+  554 deaths, 404 comings of age. Of 1,561 requests 72 moved, 968 found no home (0.1 homes stand
+  vacant on average), 322 were busy, 199 had no job. 7.9 % of households hold three adults or more;
+  2.1 residents a home. In a full town the freed homes are few and go to arriving families first
+  come, first served.
+- **Closed by `ECON-73`: the groceries of an ageing town ran low.** Over two years of the starter town the two
+  groceries make about 1.5 % less than the town eats (381 of 387 units a day around day 150), their
+  shelves fall from some 650 units to 45 by day 120 and stay there, and 1 to 10 homes a day stand
+  without food although they have money: the store has nothing left when they ask. The same towns
+  with residents who never age hold 1,000 units and make exactly what is eaten. The shortfall came
+  with aging (round AE-A2), and in the producer town the shelves drained before this round too, more
+  slowly behind a third grocery (518 units on day 32 and 115 on day 272, against 561 and 45 now).
+  The cause was the [census](#funding-census-econ-17): it left out what families buy from their
+  savings, on average 11 of some 390 residents, pensioners most of all. With their savings counted
+  (2026-12-24, the same two years, before -> after): the last year's stores make 394.6 of 395.3
+  units eaten a day (382.5 of 389.2), empty pantries with money in the last year 725 -> 0, the
+  lowest shelf after day 20 is 364 units, and the crews are permitted below the need on 431 -> 4 of
+  the days after day 20 on which the stores are not both full. On those four one store is at its
+  15 workers and the residents counted through the day pass the day's end by two or three, 0.1 of a
+  worker at most. On 84 days the town eats more than two stores can make; the shelves carry it. Two
+  further groceries opened on day 632, at 417 residents, and none after (one on day 617 before).
+  A town whose residents never age keeps its homes, residents and jobs on every day.
+- **The long-run towns (round TWN, 2026-12-24, `tests/growth_scenario.rs`).** A town that ages
+  loses some workers once, one working life after it fills, and then keeps the rest. Both town
+  tests compare the two halves of the run from 47 days (65 - 18) after the day the town is full:
+  the second half's mean residents and employed are at most 2 % below the first's.
+
+  | Town | Full on day | Mean of | First 30 full days | First half | Second half |
+  |---|---|---|---|---|---|
+  | Starter, two years | 9 | residents | 392.9 | 389.4 (-0.9 %) | 394.8 (+1.4 %) |
+  | | | employed | 238.3 | 231.7 (-2.8 %) | 234.9 (+1.4 %) |
+  | Producer, one year | 8 | residents | 400.4 | 389.6 (-2.7 %) | 391.7 (+0.5 %) |
+  | | | employed | 244.3 | 233.7 (-4.3 %) | 232.2 (-0.6 %) |
+
+  - The step's cause: the settlers arrive at working age, so the first retirements come in one
+    wave. The full town starts with 74 to 76 elders and has about 94 from its third month on (82
+    to 103 in single months). They keep their homes until they die, no home is free and no land is
+    left, so no worker replaces them. All but 5 or 6 adults have a job, and 15 to 25 jobs in 256
+    to 259 stand open: homes limit the town, not jobs. The tests print the step, with no bar.
+  - Single 30-day means of the employed spread by 7 to 8 (one standard deviation, 3 %), too much
+    for a bar of 2 % between two of them.
+- **Counts.** The day totals count comings of age, retirements and deaths, saved with them;
+  `death_requests_hour` logs the hour's service and the deaths still waiting at its end.
+- A resident without a birth day never ages, so hand-built fixtures keep their people.
+- **As built (round AE-V1a): what the player reads.**
+  - **The day's counts** (`CityDayTotals`, saved for the running and the last closed day): born, died,
+    arrived, departed, came of age and retired, in residents, each posted O(1) by the mutator that
+    does it. Arrived counts a family's members when its household forms, the one way in from outside
+    the city (`admit_carried_household`); departed counts the members a household leaves the city
+    with (`remove_households`). A death is in died only, a move out inside the city in neither. So
+    the residents, those without a home among them, change over a day by
+    born + arrived − died − departed; the hundred-day town test asserts it every day.
+  - **Population page** of the Economy Overview (`get_population_overview`): the residents of housed
+    households by age group with count and share, their mean age, and the six counts of yesterday,
+    the deaths with [where the dead were buried](#cemeteries-econ-74). One parallel pass, O(residents), made once a second and only while the page is the visible one;
+    a household waiting for a home is not in the bars.
+  - **Inspectors:** a person's age in whole years ("none" for a vehicle or a family on its way in);
+    on a home's People page a line a household with its members' ages, oldest first, for the first
+    twelve households.
+
+### Cemeteries (`ECON-74`)
+
+A death takes a grave in the nearest cemetery with a free one, and one of the cemetery's hearses
+fetches the body from the home. As built in rounds CH-C1, CH-H1, CH-X1 and CH-S1.
+
+Two profiles are shipped, both on the `daytime_work` schedule at wages of 80 to 100 a day:
+
+| Profile | Name | Workers | Electricity, idle + operating kWh a day |
+| --- | --- | ---: | ---: |
+| `churchyard_basic` | Church and Churchyard | 5 | 2 + 8 |
+| `cemetery_large` | Large Cemetery | 18 | 4 + 16 |
+
+- **A cemetery** is a city service the player places, with `service_class = "cemetery"` and a profile
+  of the kind `cemetery`, at least one grave bed and a freight loading bay for its hearses. One
+  function (`cemetery_rule`) refuses anything else at export, in `metrum-asset check` and at
+  placement (not at load, and a building already placed is left alone). Its profile gives jobs at
+  its wages and electricity, no inputs, outputs, sales or utility (any
+  of them, or no job, fails the catalog's load). The city pays it as it pays a utility: wages, water,
+  sewage and electricity from the treasury, no property tax, no bankruptcy. Burials do not read its
+  staff. Its jobs rank with those that serve households (`ECON-44`) and have
+  [levels](#job-levels-econ-35) as any workplace's; the two shipped profiles state none, so theirs
+  ask for no schooling.
+- **Yard** (`Graveyards`, `simulation/economy/graveyards.rs`): one row a placed cemetery, in building
+  index order: a ring of 25 counts, the graves taken on each day modulo 25. A cemetery holds the
+  graves its asset's beds lay out (`AssetRegistry::graves`), read when it is placed, after a load and
+  when the asset registry changes. An asset that loses its beds keeps the graves taken and takes no
+  more.
+- **Burial** (`Graveyards::bury`), at the death, inside the `deaths` service: of the yards with a free
+  grave the one nearest the home in a straight line, ties to the lower building index; a resident
+  without a home takes the first yard with room. With no free grave the death counts as buried outside
+  the city, for today and yesterday. No money moves. O(yards) a death, no allocation.
+- **Twenty-five days:** the calendar close frees the graves taken 25 days before, so a grave taken on
+  day `d` is free from the start of day `d` + 25. O(yards) a day.
+- **Hearse** (CH-H1): a cemetery has as many hearses as it has published loading bays, each belonging
+  to one bay (CH-S1); one without a bay buries without a hearse. A burial from a home leaves a
+  **fetch** in its yard: the home's handle, the day of the death, the hearse out for it and its bay
+  (the asset's anchor), or none. No shipment is made: nothing enters the
+  trade books, quotes or goods statistics, no money moves, and staff is not read.
+- **The trip** is a delivery van's ([vehicles](vehicles.md#lane-length-by-body-class-traffic-38)): from
+  its own bay in traffic to the home's kerb stop, a van's stand there (`KERB_STAND_FLOOR_MINUTES`),
+  back into the same bay by the yard's way, and gone: the turn back names it the bay's dock
+  (`name_dock_ahead`), which the gate commit gives it, and docks published anew name it again. Only
+  hearses use these bays, so none is contested. A hearse whose bay an edit took away on its way
+  takes a free one. Its arrivals are noted as a truck's (`PERF-40`) and
+  checked by `TripEvent::HearseCheck` (saved kind 12): at the home it turns back, in its bay the fetch
+  is done. The agent's `freight_shipment_id` names its cemetery (`hearse_trip`), which no shipment
+  id reaches.
+- **Sending:** the oldest waiting fetch goes when a hearse is at home, with that of the first such
+  bay: after a burial, at a hearse's return and after the day close. Nothing polls. O(yards) after a
+  death, O(log yards + bays × hearses out) a check, each plus one route plan a hearse sent or turned
+  back.
+- **Drawn** (CH-S1): each change of a yard marks it, and the next snapshot shows the marked ones
+  (`SimCore::show_changed_yards`, the one place that decides). A cemetery shows the first
+  `ceil((used - open fetches) / 5)` [grave rows](asset_editor.md#grave-rows), so a row appears when
+  its first body is in the ground and goes when its graves are free. Each bay whose hearse is not out
+  shows a [parked hearse](vehicles.md#hearses-at-home-econ-74). O(1) without a mark. Nothing of it is
+  saved; a load, an asset reload, a placement, an undo and docks published anew mark the yard.
+- **Measured** (`hearses_serve_an_ageing_town_for_a_hundred_days`, the starter town, two cemeteries of
+  two bays, 100 days): 120 burials, 120 trips of 2.5 hours in the mean and 3.8 at most, none given up.
+- **Given up:** a fetch still open when the day after the death ends, at the day close; at once with no
+  route there or back; and when the home or the cemetery is removed. The hearse is taken off the
+  road, the grave is free again and the death counts as buried outside, not fetched
+  (`outside_not_fetched`, today and yesterday). O(yards + open fetches) a day and a removal. A
+  removal's undo brings no fetch and no hearse back.
+- **Demolition** drops the row, and the graves with it; its undo returns an empty yard. The rows follow
+  building removals as every household's building references do.
+- **Shown** (CH-V1), all from the ring, the fetches and yesterday's counts, nothing new saved:
+  - *Inspector*, tab Graves (`get_building_info_at`, O(log yards + bays)): "312 of 390 in use (80 %)";
+    "Buried yesterday: 14, free again tomorrow: 13" (yesterday's entry of the ring, and the one the
+    next close clears; a body given up at that close frees one grave more); "Hearses: 1 of 2 out, 2
+    bodies waiting". Staff is the workers tile and the electricity bill the Power tab, as a
+    utility's. Its wages are kept for the city only, not by building, so no wage line.
+  - *Population page*: "Deaths yesterday: 125 (in the city 118, outside 7)": in the city are
+    yesterday's dead who have a grave (O(yards)), outside the others.
+  - *Two warnings* on the HUD's yellow plates (`burial_notice.gd`), standing for the day after:
+    "No free graves: N of yesterday's dead were buried outside the city. Build a churchyard." and
+    "The hearses cannot keep up: N of the dead were not fetched in time yesterday and were buried
+    outside the city." (`Graveyards::warnings`, in the render snapshot, O(1)). A city without a
+    cemetery gets neither, nor the first while no grave was taken before today. The second counts
+    every body given up yesterday: a late one died the day before, and those whose home or cemetery
+    was removed or has no road are in it.
+- **Saved** (format 146): `graveyards` (building, ring), `graveyard_fetches` (the open fetches of each,
+  in order, each hearse out with its bay) and `graveyard_totals` (buried outside for want of a grave and not fetched, today and
+  yesterday). A hearse is a saved agent, its check a saved event. A city without a cemetery runs as
+  before.
+
+### Schools (`ECON-78`)
+
+A school the city builds takes children from their homes' neighbourhood, and its pupils decide its
+jobs. As built in rounds AE-S1a (places, enrolment, jobs and wages), AE-S1b (the school day, the
+schooling earned, the university), AE-S2 (the walk to school) and AE-V1b (what the player sees).
+
+- **The walk to school.** Every pupil and student walks to its school and home every day, however
+  far, whatever car the household has, and every one is shown. The scheduler that sends adults to
+  work sends them (`maybe_schedule_work_trip`): only the destination and the work profile differ,
+  `school_day`: arrive 08:05–08:55, leave 14:00–15:00, each at its own stable minute, 5-minute
+  buffer, so that they are there from 08:00 to 09:00. A pupil leaves by its own walking pace, up to 18 % off the mean one a worker's departure
+  is estimated at (`seconds_at_own_pace`, round AE-S2b). A student of 18 or more is drawn as an
+  adult, though it stays in the child group. A catalog with a school and without that profile fails to load.
+- **What ends the walk or the day.** Coming of age, a move, a household that leaves, a death and a
+  demolished school take the paths a released worker takes (`leave_day_place`): who is inside goes
+  home by the scheduler, who is on the road walks home from the end of its lane.
+- **Schooling does not read the walk**: a pupil that is late has its school day.
+- **Cost of the walk.** O(1) a child at its schedule check, no scan and no new saved column. A city
+  without a school reads one column more (`school_building`) for a child, in the branch that already
+  reads an adult's work; the 84 save tables of the 10,000 city after 14 days are those of round
+  AE-S1b.
+- **Measured** (2026-12-25) in a test town with a school and a university, 30 days: 1,859 walks of
+  178 minutes on average and 356 at most, all home the same day. All 1,721 walks from a place and home
+  held since midnight arrived within 08:00–09:00. In the 10,000 city with a place for every child
+  93.9 % of 1,985 did (about 80 % with a worker's departure, 87.6 % with the window 08:00–09:00 and a
+  1-minute buffer); the aim of 95 % is missed there by 1.1 points, and 36 pupils came after 09:10. The
+  walk estimate counts each street from node to node and not the way over the crossings, 4 to 5
+  minutes of a walk of two hours and more of a longer one, and one walk of twenty stands 7 minutes or
+  more on the way. Who gets a place or moves in the morning leaves at once and is late, as a new
+  worker is.
+
+| Profile | Name | Gives | Places | Workers | Jobs asking higher / secondary / none | Electricity, idle + operating kWh a day |
+| --- | --- | --- | ---: | ---: | --- | ---: |
+| `school_town` | School | `secondary` | 150 | 15 | 50 / 40 / 10 % | 5 + 30 |
+| `university` | University | `higher` | 520 | 52 | 60 / 30 / 10 % | 20 + 100 |
+
+Both work the `daytime_work` schedule at basic wages of 80 to 100 a day, a schooled job at its
+[level's wage](#job-levels-econ-35).
+
+- **A school** is a city service the player places, with `service_class = "education"` and a profile
+  of the kind `school`. One function (`school_rule`) refuses either without the other at export, in
+  `metrum-asset check` and at placement. Its profile states `places`, what it `gives` (`secondary`
+  or `higher`), jobs, wages, `job_shares` and electricity; one without places, a gift or jobs, or
+  with inputs, outputs, sales or a utility, fails the catalog's load, and so do `places` or `gives`
+  on another kind. The city pays it as it pays a utility: wages, water, sewage and electricity from
+  the treasury, no property tax, no bankruptcy.
+- **A child's place** (`households/enrolment.rs`). At its own daily phase, before its age is
+  applied, a child of 7 to 17 without a school asks for one. It gets a place at the school giving
+  `secondary` with a free one that is the quickest on foot from its home, ties to the lower building index,
+  without a distance limit. The schools are one more kind of the hour's destination front, scanned
+  as the shops are (`scan_quickest`, exact stop bound). When every place is taken, the request ends
+  in O(1) and the child asks again the next day. A new school is seen from the next hourly sweep
+  on; a place freed within a slot is given from the next slot on.
+- **The school day** (`attend_school`). At its daily phase, before it may ask for a school, a pupil
+  gains one school day (`schooling`, a byte of its saved record) when its school operates with at
+  least half the workers its enrolment funds: `2 × workers ≥ min(ceil(enrolled / 10), its workers)`.
+  A day at an understaffed school does not count. The days stay with a child whose school goes. A
+  child that moves into the city brings `max(0, age − 7)` of them, at most 11, set where its age is
+  drawn; one born here starts at none.
+- **Leaving school.** On the day it turns 18, that day's school day counted, a child with 9 or more
+  has secondary schooling (`education`), any other none; the days and the place are cleared.
+- **The university.** Who finishes school asks on that day, once, for a place at a university (a
+  profile that gives `higher`), by the scan above. Without a place, or without a home, it is an
+  adult from that day and never asks again; nobody who arrives as an adult studies. With one it is a
+  student: it stays in the child group until 22, so its household feeds it and draws child support
+  for it as for a child, and it does not work, drive, shop, have children or move out. Its days
+  count by the same rule from 0. At 22 it becomes an adult with higher education if it has 3 or
+  more, else with secondary schooling. When its university goes it becomes an adult at its next daily
+  phase with what its days have earned by the same rule.
+- **A student whose last parent dies.** An elder's end makes adults of its household's children of
+  18 and more ([ages](#ages-econ-69)). While another adult, or an elder with days to live, stays,
+  students go on, and a child who may finish school that day waits for its own phase. Without one
+  they are adults at once with what they have, so no home is ever children only.
+- **It keeps the place** until it is 18 (a student 22), leaves the city, dies or the school goes
+  (`AgentSystem::school_building`, kept through building removal as `work_building` is). When its
+  home changes it asks anew (`school_asks`) and keeps its old place meanwhile: it moves to a
+  quicker school with a free place, goes on asking while a quicker one is full, and stops when its
+  own is the quickest. A student does the same among universities.
+- **Its jobs follow its pupils**: `ceil(enrolled / 10)`, at most its workers, split by the job-level
+  rule and read by the hourly census as a water plant's load is (`ServiceFunding::Positions`).
+  Without pupils it has no jobs and costs its idle electricity. It serves households in the order
+  in which adults choose jobs. A school with more staff than funded jobs lets workers go as a
+  service store does.
+- **The enrolled number** (`Building::enrolled`) changes only where an agent's school does, and is
+  counted from the agents after a load and after an undone demolition, since a pupil may have
+  found another school in between; one who came of age in between stays an adult. O(1) a change.
+- **Cost.** O(1) a resident a day; a slot with a request sums the free places once, O(schools), and
+  each request with a free place in the city is one ring scan. No city scan, no allocation in the
+  loop. The loop is serial, as the residents' day is.
+- **What the player sees** (round AE-V1b, 2026-12-25). Rust gives the numbers.
+  - *A school's inspector* (`get_building_info_at`, O(1)), tab People: "Pupils: 132 of 150 places"
+    ("Students" at a university) and "Wages: $1,312 a day", those of its present workers at their
+    levels. The workers tile counts its funded jobs; its electricity is the Power tab, as a
+    utility's. "Too few staff: today does not count" stands above while the half-staff rule fails.
+    No stock, sales or profit.
+  - *A workplace with jobs of more than one level* (`filled_jobs_by_level`), tab People, highest
+    first: "University jobs: 1 of 2 filled", "School jobs: 3 of 4 filled", "Other jobs: 10 of 12
+    filled", of its funded jobs; a level without jobs has no row.
+  - *A person's inspector*: "Schooling: No schooling", "Secondary" or "University", and the name of
+    a pupil's or student's school, a link to it.
+  - *Education page* of the Economy Overview (`get_education_overview`): school places, children of
+    7 to 17 and pupils; university places, students and yesterday's requests that got no place (such
+    a person is an adult from that day, so nobody waits for one); adults of working age, open jobs
+    and adults without a job by schooling. The residents are counted in the population page's own
+    pass, for the visible page only; the places are summed over the hour's schools; jobs and jobless
+    are the latest planning pass's count (`DemandSystem::labour_by_schooling`).
+  - *Two warnings* on the HUD's yellow plates (`schooling_notice.gd`, with the burial notice on
+    `daily_notice.gd`), standing for the day after: "N children have no school place. Build a
+    school.", the children who asked yesterday and got none, only where a school operates or from
+    100 of them on; and "N jobs need schooling that no jobless adult has.", the open jobs above the
+    lowest level left when every adult without a job takes the highest it may hold (`fill_jobs`), at
+    the day's last planning pass. O(1) a request, O(schools) at the day's close
+    (`households/schooling.rs`).
+  - *Not saved*: a load counts the children without a place and the jobs as they stand, which hold
+    until the first whole day closes. The refused university requests start at none.
+- **Saved** (format 147): `school_building` and `school_asks` of each agent, and the schools and
+  universities of the destination front as kind −1 of `household_destinations`. A city without a
+  school builds nothing for them. Its children who came with nine days or more still have secondary
+  schooling at 18: 156 residents after 14 days of the 10,000 city, where `schooling` and `education`
+  of the residents' table are the only cells that differ from round AE-S1a's; the other 83 tables
+  are the same.
+- **Measured** (round AE-S1b), a town of 1,600 residents in 834 homes after 90 days, with one school
+  and one university of the shipped profiles, against the same town without them. Adults by schooling
+  none / secondary / higher: 291 / 68 / 551 against 911 / 47 / 13. The school is full (149 or 150
+  pupils), the university has 59 students. Over the last 30 days the city pays 2,923 a day in
+  wages for the two, child support is 9,683 a day against 8,686, and the treasury gains 2,999 a day
+  against 8,393. Homes without food: 3.5 against 5.3. A university with free places takes nearly
+  everyone who finishes school, so the town ends with few adults of secondary schooling.
+
 ### Agents supply labor
 
 Working-age adults without a job accept any reachable funded offer, regardless of savings. This
 matches the labor pool admission assumes. Employed adults reconsider when their job lock expires
-(5–9 days, spread per agent) or after 2 unpaid days, and switch only for a better score, or to
-[carry their household](#agents-supply-labor):
+(5–9 days, spread per agent) or after 2 unpaid days, and switch only for a better score, to
+[carry their household](#agents-supply-labor), to a job of a [higher level](#job-levels-econ-35) or
+to a workplace that serves households:
 
 ```text
 work_score = 0.35 × income_pressure + 0.35 × supply_pressure + 0.20 − 0.10 × commute_penalty
@@ -1034,10 +1675,10 @@ required = (members × essentials + home electricity + property tax
 
 A job carries the household when its net wage reaches that. Unemployment benefit and savings do not
 count, and transfers are their full rates, not scaled by treasury reliability as in admission. With
-the shipped figures (35.33 a member, 0.25 a home, 2.00 property tax at level 1) a single adult needs
-37.58 net, a parent with one child 52.91 net (gross 60.2), so the 60-wage service job, 52.80 net,
-carries the first and just not the second. Beside a partner's 90 wage a second adult of a family of
-four needs 34.37.
+the shipped figures (37.49 a member, 0.25 a home, 2.00 property tax at level 1) a single adult needs
+39.74 net and 7.49 more for each child, the part of its essentials that child support leaves. The
+60-wage service job, 52.80 net, carries a parent of one and just not a parent of two (54.72 net,
+gross 62.2). Beside a partner's 90 wage a second adult of a family of four needs 13.01.
 
 - An adult without a job takes a carrying job first and otherwise, as before, the best it has: the
   rule never leaves anyone unemployed who had an option. A job that fills first falls through to
@@ -1057,16 +1698,47 @@ that job, it does not swap it with a single adult on a better one.
 The test is O(1) per searcher on top of the O(options) scan: no allocation and no route query.
 `HouseholdEssentials` is built once per search batch, O(profile ports²), allocation-free.
 
-**Job search.** Each searching resident key `(home, eligible household car)` keeps the 24 best options, ranked by
-commute penalty, then higher wage, capacity, vacancy and lower building ID. Two exact lower bounds
-keep searches local:
+**Jobs that serve households come first.** An opening at a workplace whose customers are the
+city's households ranks before any other of its level, after the carrying rule and the
+[job's level](#job-levels-econ-35): the order of choice is
+`(carries, level, serves households, empty for a jobless adult, work score)`. Those workplaces are the stores, the service stores
+that sell to households and the city utilities (`serves_households`); factories, farms, mines and
+offices, which sell to businesses or the `OWA`, are the others. Such a shop's customers stand at
+its door, so it would always pay what it takes to hire; the rank is that outcome without a moving
+wage.
+It decides who goes short when a city has more funded jobs than adults.
+
+- An adult without a job takes such an opening first, wherever it is; there is no distance limit.
+- Among the openings left equal by these, an adult without a job takes a workplace that has no worker
+  before a nearer one that has some (`ECON-76`). Otherwise a lack of workers, which an ageing town
+  has for good, leaves the workplace farthest from the homes, often a farm, with none. An employed
+  adult's order does not read it, so nobody leaves a job for it. One comparison an option.
+- An adult on another job moves to one at its next search after its lock ends, whatever its
+  savings or commute, unless it would trade a carrying wage for one that does not carry.
+- An adult on such a job leaves it only for another such job, by the score, for a job of a higher
+  level, or under the carrying rule. After 2 unpaid days nothing holds it.
+- Moves go one way, so they do not cycle. Nothing is saved.
+- A job opened after the city's adults are all at work waits for the first lock to end, up to 9
+  days.
+
+**Job search.** Each searching resident key `(home, eligible household car, job level sought)` keeps the 24 best options, ranked by
+whether the workplace serves households, then commute penalty, then higher wage, capacity, vacancy
+and lower building ID. The job board's members are indexed in two disjoint groups, those that
+serve households and the others; a search scans the first, then the second. At most 16 of the 24
+options (`JOB_SEARCH_SERVING_CANDIDATES`) serve households while there are others for the rest, so
+a farther job whose wage carries the household stays in the list however many shops have openings;
+with fewer others than places left, serving jobs fill them. Each scan is nearest first, so a
+search visits at most the household-serving members out to the 24th and the others out to the 24th,
+or to the 8th where 16 serve. The groups are derived with the board's network side. Two exact
+lower bounds keep each scan local:
 
 - **Ring stop.** Scanning 512 m chunk rings outward stops once the next ring's bound (the home's
-  door-to-network time plus straight-line travel at the top network speed) cannot beat the 24th
-  option. Resident parking uses the conservative door-to-door straight-line bound, because its
+  door-to-network time plus straight-line travel at the top network speed) cannot beat the
+  option a new one of the scanned group would push out. Resident parking uses the conservative door-to-door straight-line bound, because its
   actual bay may use different network nodes than the door.
-- **Per-pair pruning.** Once 24 options are held, a workplace is routed only if one of its trip
-  candidates can finish within the 24th option's commute; candidates are routed in bound order.
+- **Per-pair pruning.** Once 24 options are held, a workplace that would push out an option of its
+  own group is routed only if one of its trip candidates can finish within that option's commute;
+  candidates are routed in bound order.
 
 Ranked options and commute seconds therefore match an exhaustive search; `commute_bounds.rs`
 checks over 10,000 building-end pairs. Resident quotes use the complete parking itinerary,
@@ -1099,41 +1771,177 @@ job is at home are assigned first; all others apply in agent order against live 
 worker who keeps its job, including one whose better options filled before it applied, is
 locked again.
 
-### Education tier (`ECON-35`)
+### Job levels (`ECON-35`)
 
-A workplace may require a schooling level of its workers. The tier is authored per profile, one
-for all of a workplace's jobs, as the optional key `education` in `economy/profiles.toml`:
+A workplace may have jobs of three levels, and the job decides the pay. A person has a schooling
+tier, `EducationTier`: `None`, `Secondary` or `Higher` (0, 1, 2), and may hold any job at or below
+it. As built (rounds AE-T1a and AE-T1b, 2026-12-25); the shipped workplaces state their shares since
+round AE-M1 (2026-12-25), the utilities' lowered in round AE-M2.
 
-| Value | Tier |
-| --- | --- |
-| `none` (default) | `EducationTier::None` (0) |
-| `secondary` | `EducationTier::Secondary` (1) |
-| `higher` | `EducationTier::Higher` (2) |
+**The shipped shares**, pinned by `shipped_job_shares_and_wage_bands_match_the_table`:
 
-The tiers are ordered. Any other value (for example `"phd"`) fails the catalog load. The value is
-compiled to `EconomyProfileRuntime::education`; nothing is saved, because a building or agent
-stores nothing new.
+| Profile | Jobs asking higher / secondary / none, % | Wage band |
+| --- | --- | --- |
+| food processor, grocery, machinery factory, sawmill, furniture factory, home goods store | 0 / 20 / 80 | 80–100 |
+| restaurant | 0 / 20 / 80 | 70–95 |
+| steel mill, components factory, pulp mill | 10 / 40 / 50 | 80–100 (110–140 before) |
+| electronics plant, paper mill | 30 / 40 / 30 | 80–100 (160–200 before) |
+| power plant, peat power plant | 0 / 20 / 80 (10 / 60 / 30 in AE-M1) | 80–100 (100–130 before) |
+| water plant, wastewater plant | 0 / 20 / 80 (10 / 60 / 30 in AE-M1) | 80–100 (90–110 before) |
+| pharmacy | 40 / 40 / 20 | 70–95 |
+| clinic | 40 / 50 / 10 | 80–100 (160–200 before) |
+| office | 50 / 50 / 0 | 80–100 (160–200 before) |
+| school | 50 / 40 / 10 | 80–100 |
+| university | 60 / 30 / 10 | 80–100 |
+| farm, mine, peat field, barber, kiosk, gas station, service station, churchyard, cemetery | 0 / 0 / 100 | barber 50–70, others 80–100 |
 
-`open_job` copies the workplace's tier into the open job, and where a home key's options are
-collected an open job is an option only if its tier is at most the searcher's. The filter runs
-before the commute is routed and before ranking, so the ring stop and the 24 best options stay
-exact. It is one comparison per option, O(1), with no allocation.
+On the 80–100 band a job pays 90, 117 or 180 a day, at the pharmacy 82.5, 107.25 or 165.
 
-Until the education track exists every searcher is `none` and every shipped profile is `none`
-(a catalog test pins it), so every option passes and job search is unchanged. A profile above
-`none` today would be built and never staffed: the workforce calendar counts adults, not adults
-by tier. The education track fills in:
+**The jobs.** A profile's optional key `job_shares = { higher = 30, secondary = 40 }` gives whole
+percents; their sum is at most 100, absent means none, and an unknown key fails the load. With `F`
+the building's funded jobs (`SchoolingShares::split`, integers, O(1)):
 
-- an agent column for an adult's tier (a save format step) and the applicant stream's tier mix;
-- the tier in `HomeJobOptionsKey`, so the 24 best options are kept per `(home, car, tier)`: at
-  most three times the keys;
-- the workforce calendar and admission counting adults at or above a project's tier
-  (`net_open_jobs`);
-- a preference for a job that uses the adult's tier, beside the carrying rule (`ECON-23`);
-- the intended tiers: `secondary` for the power, water and sewage plants, the pharmacy and the
-  steel mill; `higher` for the electronics plant and the office; `none` for the rest.
+```text
+higher              = F × higher ÷ 100
+higher or secondary = F × (higher + secondary) ÷ 100
+none                = the rest
+```
 
-## Production
+Every fraction falls to the lower level, so a crew of one has the lowest level its shares name.
+None of the three sums falls when `F` rises.
+
+**The pay.** A job without schooling pays the middle of the profile's wage band, a secondary one 1.3
+times and a higher one 2.0 times that (`runtime_tuning.education`; a level's factor is never below
+the one under it). `daily_wage(level)` is a worker's, `daily_payroll(workers)` a crew's by the
+split above, `wages_of` that of the workers there are. The first pays wages and stands in a
+household's income and every job option; the second sizes plans, opening equity and the first
+worker's money; the third is what a business keeps back when it orders inputs.
+
+**The people.** An adult of a family from the border draws its schooling from the offer that
+brought the family, its home's and its own seed and the adult's number: 70 / 25 / 5 % none /
+secondary / higher (`runtime_tuning.education.arrivals`, `arrival_schooling`). So admission and the
+workforce calendar know it before the family sets out; the queued admission and the carrier keep it
+(`AdultSchooling`, one byte) until the household forms. A child has none.
+
+**The holders.** `job_level` is set at hiring and saved with the person. A building counts its
+secondary and higher holders beside `worker_count` (`Building::schooled_workers`), changed by the same
+hires and releases and counted from the residents at a load. Free jobs of a level are its jobs
+less its holders, never more than all the building's free jobs, never below zero. After `F` fell a
+level may hold more than its count: nobody is moved, and nobody is hired there until its holders
+leave. Shedding goes by the total, as before.
+
+**The search.**
+
+- The level sought is part of the key: an adult without a job has one list of 24 options for each
+  level up to its schooling, an employed one from its job's level up. That is one key for everyone
+  without schooling and everyone at its own level, three at most. In one list the only open higher
+  job across town would stand behind the 24 nearest.
+- A workplace is an option when it has a free job of that level, tested before its commute is
+  routed, so the ring stop and the 24 best stay exact; order and the 16 places inside a list are
+  unchanged.
+- A level with no open job in the city makes no key. The three counts are read from the live
+  members once a batch, O(members) like the snapshot's door check before it: counts kept with the
+  board would have to be saved with it.
+- Choices rank by `(carries, level, serves households, empty for a jobless adult, score)`
+  (`ECON-76`). An adult without a job so takes
+  the highest level that carries its household, then the highest that does not.
+- An employed adult takes a job of a higher level without the score threshold when its lock ends, 5 to
+  9 days after hiring, also out of a workplace that serves households, and never gives up a
+  carrying wage for it. Its own workplace is an option at the higher levels: a promotion. Nobody
+  looks below its level, so moves do not cycle.
+
+A key for a level with few open jobs never fills its 24, so it looks at every member in reach
+once, one comparison each and no route for those without such a job: O(members), today's bound in a
+town with fewer than 24 open workplaces.
+
+**What the town plans with** (round AE-T1b). Three numbers stand wherever demand counted jobs or
+adults, lowest level first, and one rule matches them (`fill_jobs`): the highest schooling first,
+each adult takes the highest job left at or below it.
+
+- *Open jobs and adults without a job* by level, the pending arrivals among the adults
+  ([admission](demand.md#household-admission)). A person working below its schooling is employed and
+  not counted. A household keeps its schooled adults without a job
+  (`Household::unemployed_schooled`), changed where `employed_adults` is and counted from the
+  residents at a load.
+- *Admission* claims a job for each adult and sums their wages: a town with only higher jobs open
+  admits families with a higher-schooled adult and refuses the others.
+- *Housing need* walks the arrivals until they fill what is open. Its bound follows the levels:
+  1,392 open jobs at 70 / 25 / 5 give at most 14,060 offers, where the jobs alone gave 5,568. The
+  walk runs in the residential planning slot; its counts with the shipped shares are below.
+- *The workforce calendar* claims a [crew by level](demand.md#workforce-calendar): a private
+  workplace waits until adults who may hold 80 % of its jobs are there or have homes on the way.
+
+The save holds the family's schooling with the queued admission and the carrier, and the held
+planning setup's counts by level; the rest is recounted at a load. The rolling snapshot keeps totals
+only, since no plan reads its jobs.
+
+**Measured with the shipped shares** (round AE-M2, 2026-12-25; in brackets the same code without
+shares; towns settled by the arrivals' 70 / 25 / 5 %, two plants of each utility, no school unless
+named):
+
+- *Fewer adults than jobs, with or without shares.* The bar "utilities, shops, clinic, food,
+  furniture, machinery and home goods at least 80 % staffed from day 20, no building below it for
+  over three days in a row" is missed, and it is missed without shares too: at day 40 the 10k city
+  has 7,083 adults (7,113) for 9,568 funded jobs (9,562).
+
+  | Staffed, % / longest row of days below 80 % | Starter town, days 20–731 | 10k city, days 20–43 |
+  | --- | --- | --- |
+  | power plant | 98 / 0 (99 / 0) | 100 / 0 (100 / 0) |
+  | water, wastewater plant | 99 / 2 (99 / 2) | 100 / 0 (100 / 0) |
+  | food processor | 65 / 205 (58 / 614) | 85 / 24 (73 / 24) |
+  | machinery factory | 86 / 28 (94 / 37) | 87 / 24 (77 / 24) |
+  | furniture factory | – | 86 / 24 (77 / 24) |
+  | pharmacy | 84 / 69 (99 / 1) | 99 / 1 (100 / 1) |
+  | grocery, barber | 100 / 2 (100 / 2) | 100 / 1 (100 / 1) |
+  | clinic, home goods, restaurant, service station | – | 99–101 / 1 (99–101 / 1) |
+  | office | – | 36 / 24 (71 / 24) |
+  | paper mill / electronics plant, staffed | – | 51 (70) / 52 (76) |
+  | components factory / steel mill, staffed | – / 54 (79) | 59 (75) / 64 (82) |
+
+  Without utility plants the starter town keeps every judged kind at 87 % or more on average, with
+  rows of up to 16 days (141).
+- *What want of schooling adds.* Fractions fall to the level below, so a 0 / 20 / 80 crew keeps 80 %
+  without any schooled worker, with nobody to spare: one more job open and it is below. Of the
+  days a building stood below 80 %, its open secondary and higher jobs alone would have lifted it
+  above on 380 of 383 at the starter town's pharmacy, 384 of 861 at its food processors, 764 of 876
+  at its machinery factories, and in the 10k city on 170 of 462 (food), 101 of 296 (furniture) and
+  143 of 262 (machinery). The arrivals' mix does not last without a school: residents age, and their
+  children have no schooling.
+- *Openings under the 80 % rule* are few: with the utility plants one in the starter town (13 of 16;
+  the whole crew after 522 days) and none in the 10k city, without them three in the starter town
+  (the whole crew within three days), and among the first buildings three in the school town and
+  eleven at 30k, whose crews were not followed.
+- *With a school and a university* (a town of about 1,600, days 60–93) the schooled jobs are filled:
+  office 99 (70), electronics 96 (67), paper 86 (64), the school 100. What stands open asks for no
+  schooling, 374 jobs a day against 2.8 secondary and 0.3 higher ones, and falls on the factories:
+  food 41 (46), furniture 48 (73), machinery 64 (64), steel 64 (53), components 77 (78).
+- *Homes, business and the city's money.* Household-days with an empty stock: starter town 412
+  (419), 10k 102 (131), school town 709 (817). Bankruptcies only in the school town, 27 (27). The
+  treasury gains 85,600 a day at 10k (111,700) and 2,200 in the school town (900), and loses 340 in
+  the starter town (320).
+- *Pay* (round AE-M1, 10k at day 17): 99.6 on average (122.9); by schooling 89.5 / 116.7 / 178.7.
+  39.4 % of the homes pass the income test of level 2 (51.8) and 1.0 % that of level 3 (6.7).
+- *The housing need's walk* looks at 12,905 offers in its worst slot at 30k (3,531) and at 8,901 an
+  hour (2,159), as in round AE-M1. No walk ended at its bound.
+
+**Measured before the shares shipped**, on the starter town with a test catalog of mixed workplaces
+(`mixed_jobs_source`), a hundred days
+(`a_town_with_mixed_jobs_keeps_its_counts_for_a_hundred_days`): the counts equal a recount on every
+day, and a reload goes on identically for 30 days. At a day's end 16.5 secondary jobs stand open (33
+before this round), 0.4 higher ones and 1.5 without schooling. The rest is no longer admission's:
+all 184 homes are taken, housing need asked for more on each of 14 sampled days, and none of the
+nine free residential lots takes a home. The housing need looks at 4.1 offers an hour and never ended at its
+bound in the hundred days; on a synthetic stream it staffs 1,392 jobs of a 70 / 25 / 5 mix after
+1,030 offers, six higher ones after 28. Job search: 0.53 keys an hour for jobs without schooling,
+0.28 for secondary and 0.01 for higher ones; a key looks at 7 to 8 of the board's members and asks
+for 2.6, 6.0 and 1.1 commutes. Nobody stood below an open job of a level it may hold for more than 8
+days in a row.
+
+**No product moved** (2026-12-25, against the round's base): 20 days of the starter and of the
+producer town give the same record and the same work counters. The 10k city after 14 days is the
+same save in 78 of 81 tables; in the residents' table only `education` differs, drawn from the offer
+instead of the resident's seed, the queued admissions gained their column, and the held setup its
+counts by level, all zero.
 
 ### Building throughput depends on staffing
 
@@ -1155,6 +1963,11 @@ throughput = base_rate × staffing_factor × input_factor × output_headroom_fac
   `stock_target_days` of funded sales, then produce at their census share, so the crew's whole
   workers create no surplus. Farms and mines staff to the exports and local buyers they can
   finance.
+- **Opening stock (`ECON-43`):** a grocery and a kiosk are placed with a full shelf
+  (`starting_inventory_days` = `stock_target_days`: 3 days, 600 kg; 4 days, 100 kg), once per
+  placed building; a level change keeps the shelf it finds. Without it a new city's households find
+  stores sold out for weeks. Every other profile opens empty; a service store must
+  ([goods](#goods-of-a-service-store-econ-81)).
 
 Hourly production is O(buildings) with Rayon; area production follows the indexed site list.
 Input stock targets hold at least two minimum batches; reorder thresholds keep at least one.
@@ -1192,9 +2005,10 @@ polygons; loading rebuilds the reservations.
 ### Machinery upkeep (`ECON-09`)
 
 Machinery is a recurring input, with no individual machines or wear timers:
-- farms use 0.1 kg/ha and mines 4 kg/ha;
-- food processors use 2 kg, the power plant 4 kg, and water and sewage plants 0.5 kg each;
-- the factory keeps 2 kg of its own output.
+- farms use 0.1 kg/ha, mines 4 kg/ha, peat fields and forest areas 0.05 kg/ha;
+- food processors and steel mills use 6 kg, a power plant 4 kg, and water and sewage plants
+  0.5 kg each;
+- the factory keeps 8 kg of its own output.
 
 Consumption follows actual production. An idle producer consumes nothing. A depleted mine loses
 its productive area, jobs and machinery demand, but keeps its pit and stock. Water and sewage
@@ -1202,11 +2016,204 @@ operation and power generation need machinery stock as well as staff.
 
 Deposits: new full-richness coal deposits hold 480 kg/m², or 500 full-production days; older
 saves keep 6 kg/m². Editing a mine keeps its cumulative extraction and never replenishes it.
+A deposit has a kind, coal or peat, each in its own grid (`ECON-51` round PT-1); the reserve under
+an area reads the grid of its own kind, one O(1) read a cell.
+
+**Peat fields** (`ECON-51` round PT-2). A peat works is an extractor as a mine is, on peat ground.
+New full-richness ground holds 400 kg/m² (`PEAT_UNITS_PER_FULL_RICHNESS_M2`): at 400 kg a hectare a
+day a field lasts 10,000 game days, thinner ground proportionally fewer. The deposit kind of the
+building's resource picks the grid and a new site's density, O(1) a site. A field of 60 ha has 6
+workers and gives 24,000 kg a day from 240,000,000 kg; on paper at the top wage it sells 960, pays
+600 in wages and 60 for machinery and keeps 300, before tax and freight. Its power is small (0.33
+operating kWh a hectare, 20 a day at 60 ha: about 5 a day bought outside). Ditching costs 2,000 a
+hectare.
+No asset binds the profile yet. A peat plant buys the field's peat; the rest is exported.
+
+An area with no deposit of its building's resource under it is refused, for coal and for peat, when
+drawn and when an existing area is moved ("there is no peat deposit under this area"); an area
+partly on a deposit is taken. A saved area with no reserve still loads.
+
+### Forestry (`ECON-82`)
+
+A **log landing** is a field producer whose area is standing forest: `stand = "forest"` in its
+profile (`forestry_basic`). Only a field producer may carry the word, and no field may grow a
+resource that another profile takes from a stand, so an area's resource tells which of the two it
+is and nothing more is saved. Landed 2026-12-26; no asset of a
+pack binds the profile yet.
+
+**The area** is drawn and edited as a field is ([above](#field-placement-and-editing-econ-07)) and
+takes the zoned land under it as a field does. Beyond the field's checks:
+- **It yields from its forest.** The productive area is the drawn area times the share of its 16 m
+  cells whose centre is in a stand and on dry land. It decides output, jobs, buffer, power and
+  machinery; opening is paid for the whole drawn area (200 a hectare). An area without a gap counts
+  exactly its own area. No forest under it is refused, and so is less than 25 ha of forest: four
+  days of 25 ha are exactly the one 40,000 kg load that logs travel in, so less would never leave.
+- **A road is near its forest.** The centre of each of its 64 m compartments with forest is within 400 m
+  (`FORWARDING_REACH_M`) of the centre line of a road cars may drive; the refusal states the
+  hectares of those that are too far. A compartment is one with forest (`ForestGround::holds_forest`) when at
+  least one of its 16 m cells inside the area counts as forest above. Any other gives no logs: it is
+  neither refused nor asked for a road, however far it lies.
+- **Roads may cross it**; lots, zoning, fields, mines and other forest areas may not lie on it. Its
+  polygon is in a third index beside the fields' and the mines' (`forest_clearance`): the road
+  checks and the test that clears plants read only the first two, so its trees stand.
+
+Forest and roads are read when the area is drawn or edited, never afterwards. A road removed later,
+trees felled or planted by brush and water added change nothing until the next edit. So trees planted
+later on far ground that had none give nothing and need no road; an edit then counts them, and is refused
+while they are out of reach. Cost: O(area /
+256 m²) stand and water reads and O(compartments × log edges) road queries at a preview or a commit,
+over the Rayon pool; nothing per tick, per hour or at a load. A site saves its productive area and
+the day it was opened (save format 150); an edit keeps the day.
+
+**Roads for a far area** (round F5, 2026-12-26). An area whose only fault is the reach is shown with the
+gravel roads that would reach it, and the click that closes the area builds them with it. Nothing is laid
+without that click, and the roads end without a turning circle.
+- **Which roads** (`ForestGround::spurs`, pure). While a compartment with forest is out of reach, and at most
+  eight times: the one farthest from any road (ties by the lowest z, then x), and from the nearest point of a
+  road on the ground, earlier offered ones included, a straight road towards its centre in whole metres, 50 m at
+  least, that stops once every compartment it is the nearest road of is in reach. Forest still out of reach
+  after eight: no offer, and the refusal as before.
+- **Each is judged as a drawn road** (`SimCore::judge_road_batch`): the road tool's own planning, terrain, water
+  and junction rules on the live roads, each with those before it laid, then put back. An offered road takes
+  no building, no zoned or built parcel. One refused road refuses the offer: the label gives the road tool's reason,
+  there is no price, and the click builds nothing.
+- **The click** works the offer out again and refuses it if it is no longer what was shown, or if the
+  treasury does not hold the roads and the area. Then the roads commit as one road batch, which is one undo
+  step, and the area after them. Undo takes the roads back and leaves the area.
+
+The offer is asked for when a corner is set, never at a mouse move, and worked out on the simulation thread
+while the tool draws on; an offer of eight roads for 325 ha took 34 ms there (one reading beside other work,
+2026-12-26). Cost: O(roads × compartments of the area) plus the local work of eight strokes at most.
+
+Measured 2026-12-26 on the shipped Kuopio map, 30 fixed places by its roads, 100 ha each: 4 hold too little
+forest; of the other 26, whose old fault was the reach alone, 20 are offered roads that can be built, 2 need
+none and 4 are refused (3 over water, 1 over a placed building's lot). While treeless ground still counted for
+the reach, 17 of the 26 got no offer.
+
+Known limits: a road to forest straight behind the landing crosses the landing's own lot and is refused, and
+editing an existing area offers no roads.
+
+**The numbers.** 400 kg a hectare a day, one worker per 10 ha and at most 12, by day. 100 ha of full
+forest give 40,000 kg a day, one truck and trailer and a sawmill's need, with 10 workers; on paper at
+the top wage they sell 4,000, pay 1,000 in wages and 100 for machinery and keep 2,900, before tax,
+power and freight. The profile owns the 0.10 a kg that was the import reference price, so a mill in
+a city without forestry pays the same 0.125 outside as before. Logs no mill of the city takes are
+exported by full loads.
+
+The area's preview and the landing's inspector show the forest in the drawn area and its yield
+("forest 31.0 of 100.0 ha, 12400 kg a day"), or why the area is refused. The inspector also states the
+logs in stock, in tonnes ("Log pile: 87.5 t"); where the last load went is not kept, so it is not said.
+
+**The pile** (round F2a, 2026-12-26). The landing's stock stands on its asset's
+[pile bed](asset_editor.md#the-log-pile) as stacks, one a truck load: the stock over 40,000 kg, rounded
+up, the last one the low model while it holds under 20,000 kg, no more than the bed's cells (nine at
+most, 360 t). The stock is read to the whole kilogram, so a sum's rounding begins no stack. At 100 ha the
+landing's buffer is four stacks. A building whose profile harvests forest needs a pile bed and no
+other may have one (`landing_rule`: the export, the asset check, placement); it is no home, has no
+dock, and its trucks load on its asset's
+[pull-over](entrance_and_exit.md#the-pull-over-of-a-landing-econ-82) beside the pile, off the driving
+lane (round F2d, 2026-12-26), or at the kerb of a lot without one.
+
+What stands is derived and never saved. What a site makes, a truck loads and a failed trip brings
+back goes through `BuildingAllocator::change_stock` (`allocator/log_piles.rs`), which notes a landing only
+when its stock crosses a half load; the next snapshot takes the notes and rewrites that building's
+rows alone. O(1) a stock change, one asset lookup at a half load crossed, O(1) a snapshot with none
+noted and for each noted; no building is walked. A load, a placement and an asset reload plan the bed
+and note the landing.
+
+**The cut patches** (round F3a, 2026-12-26; `agriculture/felling.rs`). A forest area is cut in 64 m
+compartments, each once in 80 days and then bare for 15. Which ones are bare is a pure function of
+the seed, the day, the polygon and the opening day, so nothing is saved:
+- The compartments count from the world's corner, as the 512 m render patches do: a patch holds 64
+  whole ones. Only those with their centre in the area are cut.
+- A patch is cut, and grows back, on every fifth day only, its own by `(px + 2 pz) mod 5`; patches side by
+  side never share a day. Each block of 4 x 4 compartments draws the rotation's 16 five-day periods
+  once each, in an order hashed from the seed, so three compartments of a whole block are always bare.
+- A cut counts only if it fell on or after the opening day: a new area starts whole, but for the few
+  compartments due on that day itself, and has its full patchwork after 15 days. An edit keeps the day.
+- The patches follow the calendar and not the landing: the yield is flat, and a landing without
+  workers still shows the cuts.
+
+A bare compartment refuses the generator's plants of both layers, rocks included
+(`VegetationWorld::felled`, in `evaluate_cell` beside the test for worked land); a plant of the brush
+stands. The brush plants nothing where a cut tree will grow back, as beside any standing one.
+
+The ground of a bare compartment is slash and soil with strip roads, stumps and brash, darker with the days,
+and grass comes through from the tenth day (round F3b, [the look](terrain.md#cliffs-coal-pits-retaining-walls)).
+It shows where the forest stood: a cell of 16 m whose centre is in a stand, on dry land, and not on
+painted land or a placed building's lot, whose plants are their own. A meadow in a bare compartment stays a meadow.
+
+At the day's close (`SimCore::close_forest_day`) each patch with a cut or a regrowth takes one new vegetation
+revision, and an area drawn, edited, removed or restored advances the patches whose bare compartments
+it changed; no other patch moves. A worked area still restales all it covers.
+
+| Square area, over the 80 days once it is 80 days old, 24 places and seeds | 25 ha | 100 ha | 400 ha |
+| --- | ---: | ---: | ---: |
+| Bare on a day | 10.9 to 26.8 % | 14.7 to 22.5 % | 17.6 to 19.9 % |
+| Patches rebuilt a day, mean | 0.50 | 1.36 | 4.22 |
+| Of the area's patches, mean and worst day | 16.7 %, 100 % | 18.2 %, 33 % | 18.9 %, 25 % |
+| Land covers stale a day, mean | 1.7 | 6.4 | 21.0 |
+
+A long 400 ha (4 x 1 km) rebuilds as many and was 16.9 to 20.0 % bare.
+
+The first design gave every compartment its own hashed day. A patch then changed on four days in five
+and the bare share of 400 ha ran from 14 to 23 %; that rule was dropped before it was built. The limits, held on the square 400 ha:
+17 to 21 % bare on every day, and no more than a quarter of the patches rebuilt a day in the mean.
+
+Cost: a candidate asks nothing where the patch's snapshot holds no forest area, one chunk lookup beside
+one, then a hash, and the polygon only inside a compartment's bare days; no lock and no allocation. The
+day's close is O(areas + compartments / 5) with one key list. A stale land cover also follows from the
+eight patches around it; its bake runs on the background pool, only its texture upload on the main thread.
+
+**The machines** (round F4b, 2026-12-26). A harvester and, 15 m behind it, a forwarder stand in the
+area's newest bare compartment: the fewest days since its cut, then the lowest row and column. They
+are where the day's cuts say, so they move at the day's close and a load finds them again; a road laid over
+them moves them at once. Each stands on dry ground that was forest, inside the area, which holds no lot, and
+off every road. A compartment is tried at six pairs of places, along x and z through its centre and 16 m to
+either side; with none free the next newest is, eight at most, 48 pairs an area. None stand while the area is
+whole. Nothing drives or works them, and the yield does not ask for them
+([how they are drawn](vehicles.md#forest-machines-econ-82)).
+
+**Landing record** (2026-12-26). Level L, unprofiled release builds, the same boot, the frozen Kuopio
+city of 30,000 residents, which has no landing; the control is the landing of turning circles
+(`ROAD-149`). Every measure is level with it: 32x mean 3.919 ms (control 3.918), p99.9 10.88 ms
+(10.63), worst unpreempted frame 11.47 and 12.17 ms (12.10 and 12.45; limit 8, still missed,
+`PERF-48`); 1x mean 0.964 ms (0.981), worst unpreempted frame 6.97 and 7.17 ms (6.62; limit 8, met).
+K22 click to acknowledgement 8.46 ms (9.40), one sample; economy contract passed. All 56 recorded
+`SIM-02` days are the same. The rendered camera moves on the shipped Kuopio world (31 phases, C B B C):
+21 level, 7 better, 3 worse by their same-binary spread, the largest a jump back whose median frame
+is 5.0 ms (4.5); no move has a frame over 33.3 ms more than the control's. The full gate passed with only the
+stale tree impostor test left out (`VEG-43`). Not timed: a city with landings and cut forest.
 
 ### Business services (`ECON-41`)
 
 A business may buy a service from offices, as households buy theirs from service stores
-(round L5b, 2026-12-22). No shipped profile has one yet: the data comes with `ECON-35` round L6.
+(round L5b, 2026-12-22; data with `ECON-35` round L6).
+
+**Shipped data.** `office_small` (service store, 20 workers, half of its jobs higher and half
+secondary ones on wages of 80-100 ([job levels](#job-levels-econ-35)), `daytime_work`, 20 kg of
+[paper](#goods-of-a-service-store-econ-81) a day, electricity 10 idle and 20 operating kWh a day) sells 125
+`business_services` a day at 40. No asset binds it yet, so no city builds one and every buyer
+pays the outside price, 50 (the price times the `OWA` import multiplier). Processors, stores and
+service stores buy 0.25 a worker a day at full authored staffing, 12.5 a worker a day at the
+outside price. Farms, mines, utilities, demand sinks and the office itself buy none.
+
+| Buyer | Need a day | Cost a day at the outside price |
+| --- | ---: | ---: |
+| `food_processor_basic` | 6 | 300 |
+| `grocery_basic` | 3.75 | 187.5 |
+| `grocery_kiosk` | 0.5 | 25 |
+| `fuel_station_small` | 0.75 | 37.5 |
+| `personal_service_small` | 1 | 50 |
+| `health_essentials_small` | 1.5 | 75 |
+| `machinery_factory_basic` | 4 | 200 |
+| `steel_mill_basic` | 4.5 | 225 |
+| `electronics_plant_basic` | 5 | 250 |
+| `sawmill_basic` | 6 | 300 |
+| `pulp_mill_basic` | 9 | 450 |
+| `paper_mill_small` | 4 | 200 |
+| `furniture_factory_basic` | 3.5 | 175 |
+| `components_factory_basic` | 4 | 200 |
 
 - **The input**: an ordinary `inputs` port whose resource has `quantity_unit = "service"`, on a
   processor, store or service store, with `units_per_day` the need at full authored staffing.
@@ -1257,10 +2264,21 @@ Power, water and sewage are networked services resolved independently per servic
 freight.
 
 - **Power** is dispatched hourly against metered kWh demand. Connected plants generate the least
-  of demand, staffed capacity (50 kW per worker) and available coal (0.45 kg/kWh). Unmet demand
-  is imported. Each phase meters with the last finished hour's coverage and each plant generates
-  that hour's dispatch of its current capacity (`SIM-02-I`), so a change in demand or capacity
-  reaches both one hour later. A home's standby load splits equally among its household places.
+  of demand, staffed capacity (50 kW per worker) and its fuel in stock (0.45 kg coal or 1 kg
+  peat a kWh). Unmet demand is imported. Each phase meters with the last finished hour's coverage
+  and each plant generates that hour's dispatch of its current capacity (`SIM-02-I`), so a change
+  in demand or capacity reaches both one hour later. A home's standby load splits equally among its
+  household places.
+- **Fuel** (`ECON-51` round PT-3): a resource with `power_fuel = true` (coal, peat) is a power
+  plant's fuel, and a `power` profile must have exactly one such input with a positive amount, or
+  the load fails with the profile's name. It is compiled onto the profile (`power_fuel`), and a
+  plant's phase reads it there: O(1) a plant an hour, no allocation. Coal and peat plants share one
+  dispatch fraction in proportion to their capacity; the cheaper fuel is not burned first. A plant
+  without its fuel has no capacity, and the others carry the load. Fuel a kWh: coal 0.045 mined and
+  0.056 bought, peat 0.040 from a field and 0.050 bought. On paper a full peat plant at the top
+  wage sells 4,800 a day, burns 960 of peat, pays 80 for machinery and 2,600 in wages, and keeps
+  1,160, before freight and its own power. The report's "Fuel Stock" and "Fuel Burned" are kg over
+  all plants, whatever they burn; their saved columns still say coal (`ECON-61`).
 - **Water and sewage** are local when a staffed connected provider settled operational in the
   last closed calendar day; otherwise they fall back to the `OWA`. Providers share that day's
   local receipts (`SIM-02-G`).
@@ -1274,6 +2292,17 @@ freight.
 - Private businesses pay daily even into a negative budget. Unpaid amounts are recorded as owed,
   never as collected revenue.
 - City-owned providers deposit fees into the treasury, and `OWA` fallback spend leaves the city.
+- **Water and wastewater plants are staffed by load (`ECON-44`).** A plant opens
+  `ceil(worker_capacity × residents served / full_crew_residents)` positions, at least one shift's
+  crew and at most its full crew. `full_crew_residents` is an optional profile key for a water or
+  sewage utility only, above zero; the water plant ships with 1,200 and the wastewater plant with
+  1,400, so one plant of each opens 3 and 4 positions up to about 300 residents, 5 and 6 at 600,
+  9 and 11 at 1,200 and 9 and 12 from 1,400. A profile without the key opens every position. The
+  housed residents are shared equally by the operating plants of the service; a plant that does not
+  operate yet counts itself, so it hires for the part it will take over. The hourly funding census
+  counts both once from its input copy, in one parallel pass over buildings and households, and
+  saves nothing new. A worker over the funded positions goes unpaid and leaves after two days, as at
+  any workplace. One worker still keeps the service.
 - **Electricity funding policy:** the citywide setting sets power-plant staffing; per-plant
   overrides survive citywide changes. Non-finite inputs are rejected.
 
@@ -1287,6 +2316,12 @@ freight.
 - **Reorders:** inputs reorder below `reorder_threshold_days` toward `stock_target_days`, at most
   one open normal request per resource and buyer. Suppliers cap outbound reservations, and hourly
   review is not hourly trucks.
+- **Money for an order (`ECON-57`):** an order is paid at once and takes at most the budget less
+  one day's wages of the workers the business has (`input_purchase_budget`: O(1), no state). A new
+  factory reorders after its first export left and before the border pays it; without the rule that
+  order took the wages of those hours. A smaller order is rounded down to batches; under one batch
+  nothing is ordered, and the business asks again at its next hourly phase. Its exports go on
+  meanwhile (`ECON-58`): they are what fills the till. City services order on the treasury.
 - **Reservations:**
   - creating a shipment reserves source stock and buyer demand;
   - the planning slot loads the stock into the shipment at its end; the carrier leaves near a
@@ -1321,13 +2356,13 @@ freight.
   subsequent building quote refreshes cost O(buildings), evaluating live frontage delay once
   per arrival end. The minimum uses the original table's f32 values and the original order of
   frontage/local additions, so fees remain bit-identical. It does not select a dispatch border.
-- **Retries:** failures enter a cooldown that ends at the building's next hourly phase (one
-  hour for a failure the building's own plan made) and escalate to a visible terminal state
-  after 3 attempts. Terminal states never block recovery after cooldown, budget, supplier or road
-  changes. A route topology change (a building, entrance or CCH revision) clears the failures;
-  a metric change keeps them. A save keeps the failures and whether the freight route cache was
-  current (`scheduler_state.freight_route_validity`, save format 120, `SAVE-08`), so the loaded
-  game keeps them until a real routing change, as the running game does.
+- **Retries:** an input order that fails asks again at the building's next hourly phase and does not
+  hold back its exports; any other failure enters a cooldown that ends at that phase. Failures
+  escalate to a visible terminal state after 3 attempts. Terminal states never block recovery after
+  cooldown, budget, supplier or road changes. A route topology change (a building, entrance or CCH
+  revision) clears the failures; a metric change keeps them. A save keeps the failures and whether
+  the freight route cache was current (`scheduler_state.freight_route_validity`, save format 120,
+  `SAVE-08`), so the loaded game keeps them until a real routing change, as the running game does.
 
 ## Private construction
 
@@ -1371,7 +2406,8 @@ goes unpaid, and wages never push the budget negative.
 
 Desertion is permanent. A deserted building leaves supplier search, hiring, production and demand
 capacity; its workers are ejected at the start of the next workplace pass. Clearing empty deserted
-sites belongs to demand ([`demand.md`](demand.md#failed-site-clearance)).
+sites belongs to demand ([`demand.md`](demand.md#failed-site-clearance)). That clearance reads zoned
+land only, so a deserted farm, mine or placed processor stands until the player removes it.
 
 ## Level-change viability
 
@@ -1446,8 +2482,17 @@ It then runs frame by frame at 32×. `rust/tests/growth_scenario.rs`:
 - `read_only_observer_preserves_growth`: observers do not change outcomes.
 - `starter_town_funds_industry_services_households_and_city_for_two_years`: the two-year
   healthy-growth acceptance, with firms reconciled individually.
-- `producer_town_grows_and_funds_its_firms_households_and_city_for_a_year`: `DEM-02-A`, using
-  `GrowthScenario::producer_town` (the same streets plus a placed farm, coal mine and power plant).
+- `producer_town_grows_and_funds_its_firms_households_and_city_for_two_years`: `DEM-02-A`, using
+  `GrowthScenario::producer_town_with_school` (the same streets plus a placed farm, coal mine and
+  power plant, and a school of 150 places from the founding, since the shipped workplaces ask for
+  schooled workers, `ECON-35`). The full town's population moves in waves of births and deaths of a
+  few percent, and a year is shorter than such a wave can average out. Over two years a real decline
+  still fails the 2 % bar. Measured 2026-12-25, second half against first, residents and employed:
+  -4.9 % and -6.0 % over one year, -0.2 % and -1.0 % over two; the means of three years are 392, 394
+  and 393 residents and 235, 235 and 233 employed. The checks on the last 90 days (every kind of
+  firm earns cash, no empty household, no unpaid transfer, a positive city balance) hold at the end
+  of each year. The mine's 1 ha deposit is worked out on day 518, so its cash is not checked in the
+  second year.
 
 Both two-year and producer-town tests also assert the `DEM-02-C` vacancy bound.
 
@@ -1625,6 +2670,201 @@ for 2.93 ms. More shopping is the likely cause of the misses, not profiled. In t
 hour mean rises from 11.44 to 24.67 ms, which no limit covers: planning takes 517 for 193 ms of the day,
 2,266 residents are employed for 634 and 2,546 shoppers leave for 348. That the busier city explains the
 whole rise is not shown.
+
+#### Landing of `int-4` (`ECON-43`, `ECON-49`, `ECON-50`, `BUILD-09`)
+
+Level L, 2026-12-23, `dev` `220d7fb5b` (test binary `5089cd2ee0dee6a8`) against `cf4047d88`
+(`b135928799177b3b`), eight workers on the P-cores, `./run.sh --timing --level L`, unprofiled release
+builds, C B B C at 32x and C B B at 1x, each side on its own prepared cities; the control's 1x, K22 and
+contract rows are the last landing's, the same binary on the same boot. The parked-car change that landed
+with it (`RENDER-99`) touches only the picture and was timed there.
+
+| 30k city | `dev` | `int-4` | Change |
+| --- | ---: | ---: | --- |
+| 32x mean frame | 3.592 ms | 3.049 ms | -15.1 %, better |
+| 32x hourly slot, mean a frame | 1.402 ms | 1.011 ms | -27.8 %, better |
+| 32x p99 | 7.13 ms | 6.60 ms | -7.4 %, better |
+| 32x p99.9, worst unpreempted frame | 9.44, 10.97 ms | 9.18, 9.85 ms | level, better |
+| 32x frames over 8 ms | 13.5 | 11.5 | reported |
+| 1x mean frame, worst unpreempted frame | 0.990, 7.89 ms | 0.883, 7.32 ms | better, level |
+| 1x p99.9 | 3.40 ms | 2.88 ms | -15.3 %, better |
+| K22 road commit | 8.25 ms | 8.04 ms | -2.5 %, one row a side |
+
+The 32x acceptance (worst frame 8 ms) still fails on both sides (`PERF-38`). In the economy contract only
+the fiscal day's `cch_searches` fails (64,514 to 260,455, 4.04 times against a 3.605x limit; 3.97 on
+`dev`, `PERF-42`); the baseline day passes again. The 30k baseline day has 242,974 point searches for
+412,840 and 8,430 shopper dispatches for 9,448: stores open with stock, so fewer shoppers look for a
+second store. The day takes 10.3 s for 11.8, but its hour mean rises from 2.75 to 3.95 ms, repeated in
+three quiet pairs and not explained; the limit is 120 ms.
+
+#### Landing of `int-5` (`ECON-46`, `PARK-47`, `TRAFFIC-50`, `TOOLS-72`)
+
+Level L, 2026-12-23, `dev` `82183d83b` (test binary `a8f21c4b9b8c60f7`) against `5442efb27`
+(`e8b6f5480bfd222d`), eight workers on the P-cores, `./run.sh --timing --level L`, unprofiled release
+builds, C B B C at 32x and C B B at 1x, each side on its own prepared cities. The first session shared the
+machine with a test suite and is void; every row below but the branch's contract row is its rerun.
+
+| 30k city | `dev` | `int-5` | Change |
+| --- | ---: | ---: | --- |
+| 32x mean frame | 3.119 ms | 3.109 ms | -0.3 %, level |
+| 32x hourly slot, mean a frame | 1.025 ms | 0.993 ms | -3.1 %, level |
+| 32x p99 | 6.76 ms | 6.88 ms | +1.8 %, level |
+| 32x p99.9, worst unpreempted frame | 10.11, 10.20 ms | 9.59, 9.62 ms | level |
+| 32x frames over 8 ms | 14 | 12 | reported |
+| 1x mean frame, worst unpreempted frame | 0.924, 7.23 ms | 0.943, 7.72 ms | level |
+| 1x p99.9 | 3.75 ms | 3.06 ms | level |
+| K22 road commit | 8.67 ms | 8.46 ms | one row a side |
+
+The 32x acceptance (worst frame 8 ms) still fails on both sides (`PERF-38`). In the economy contract only
+the fiscal day's `cch_searches` fails (3.66 times from 10k to 30k against a 3.605x limit; 4.04 on `dev`,
+`PERF-42`). The 30k baseline day makes 227,322 point searches for 242,975 and the fiscal day 207,340 for
+258,157; the cause was not traced. The branch's contract row is from the void session, so its counts stand and its times do not compare (30k hour mean 4.60 ms against a quiet
+3.94 on `dev`; the limit is 120 ms).
+
+#### Landing of `int-6` (`ECON-38`, `RENDER-101`, `PARK-49`, `PARCEL-83`, `PARCEL-86`)
+
+Level L, 2026-12-23, `dev` `5442efb27` (test binary `e8b6f5480bfd222d`) against `88ff151b9`
+(`0cd51e4bcdebb32e`), eight workers on the P-cores, `./run.sh --timing --level L`, unprofiled release
+builds, C B B C at 32x and two passes of C B B at 1x, each side on its own prepared cities. The control
+rows of K22 and the contract were timed with the second pass.
+
+| 30k city | `dev` | `int-6` | Change |
+| --- | ---: | ---: | --- |
+| 32x mean frame | 3.059 ms | 3.118 ms | +1.9 %, over the 1.4 % tolerance |
+| 32x hourly slot, mean a frame | 0.971 ms | 0.995 ms | +2.4 %, level |
+| 32x p99 | 6.60 ms | 6.61 ms | +0.2 %, level |
+| 32x p99.9, worst unpreempted frame | 9.63, 9.99 ms | 9.41, 10.33 ms | level |
+| 32x frames over 8 ms | 12 | 12 | reported |
+| 1x mean frame, two passes | 0.889, 0.889 ms | 0.904, 0.901 ms | +1.7, +1.3 % |
+| 1x p99.9, two passes | 2.67, 2.90 ms | 2.75, 2.72 ms | level |
+| 1x worst unpreempted frame, each run | 7.15, 7.53 ms | 7.76, 8.14, 7.78, 7.81 ms | one run over 8 ms |
+| K22 road commit | 8.56 ms | 8.25 ms | one row a side |
+
+Two misses of the 8 ms frame are `PERF-38`'s. At 32x the worst frame fails on both sides, as before. At
+1x one of four runs of `int-6` reads 8.14 ms where both runs of `dev` pass. In all four runs it is the
+same frame, minute 1331 of the day with 4.7 to 5.0 ms of minute work, which is not among the slowest
+frames of `dev`; what that minute does was not traced. In the economy contract only the fiscal day's
+`cch_searches` fails (55,527 to 200,757, 3.62 times against a 3.605x limit; 57,320 to 209,834, 3.66
+times, on `dev`; `PERF-42`). `RENDER-101`'s frame bar passes: 1,000 drawn trains add 0.054 ms to the
+frame job, limit 0.3 ms.
+
+#### Landing of `int-7` (`ECON-44`, `ECON-41`, `ECON-57`, `PARK-51`, `TOOLS-57`)
+
+Level L, 2026-12-24, `dev` `8719d7d60` (test binary `6a27e103ab31b711`) against `ffa347274`
+(`514bda09ece2441f`), eight workers on the P-cores, `./run.sh --timing --level L`, unprofiled release
+builds, C B B C at 32x and C B B at 1x, each side on its own prepared cities.
+
+**The two cities are not alike, so the relative rows are no like-for-like comparison.** With crews
+that match the buildings the 30,000 city keeps only the factories its homes can staff: 25,299 employed
+instead of 18,912 (+34 %), 32,493 residents instead of 30,000, 8,825 buildings instead of 10,106.
+
+| 30k city | `dev` | `int-7` | Change |
+| --- | ---: | ---: | --- |
+| 32x mean frame | 3.101 ms | 3.696 ms | +19.2 %, over the 1.4 % tolerance |
+| 32x hourly slot, mean a frame | 0.993 ms | 1.004 ms | +1.2 %, level |
+| 32x agents, mean a frame; per employed resident | 1.420 ms; 75 ns | 1.827 ms; 72 ns | +28.7 %; -3.8 % |
+| 32x snapshot, mean a frame; per employed resident | 0.637 ms; 34 ns | 0.809 ms; 32 ns | +27.0 %; -5.1 % |
+| 32x p99 | 6.63 ms | 8.22 ms | +24.0 %, over the tolerance |
+| 32x p99.9, worst unpreempted frame | 9.31, 9.95 ms | 10.46, 10.79 ms | +12.4, +8.5 %, over the tolerances |
+| 32x frames over 8 ms | 14 | 36 | reported |
+| 1x mean frame | 0.910 ms | 1.223 ms | +34.4 % |
+| 1x p99.9 | 2.74 ms | 3.97 ms | +44.9 % |
+| 1x worst unpreempted frame, each run | 8.03 ms | 7.45, 7.30 ms | inside the 8 ms limit, `dev` is not |
+| K22 road commit | 8.14 ms | 8.33 ms | one row a side |
+
+The hourly work is level and the rest follows the number of people who travel to work: the cost of one
+of them did not rise. The user accepted the higher mean frame 2026-12-24. The 32x worst frame fails on both sides, as before (`PERF-38`). In the economy
+contract only `cch_searches` fails: 94,956 to 359,263 from 10k to 30k on the baseline day (3.78 times,
+limit 3.466) and 103,015 to 398,274 on the fiscal day (3.87); `dev` fails the fiscal day alone (55,541
+to 200,861, 3.62 against 3.605; `PERF-42`). The 30k hour mean is 8.2 ms against `dev`'s 3.9; the limit
+is 120 ms. `RENDER-101`'s 1,000 drawn trains add 0.055 ms to the frame job, limit 0.3 ms.
+
+A first session on the same cities, before `PERF-45`, read worst frames of 168 ms at 32x and 124 ms at
+1x: the prepared city has 1,221 free industrial lots and nobody left to hire, and each was priced and
+refused every hour. `dev`'s city has no free lot. [`demand.md`](demand.md#commercial-and-industrial)
+has the rule that removed it; the city's days are the same with and without it.
+
+#### Landing of `int-8` (`ECON-52`, `ECON-66`, `ECON-67`, `ECON-51`, `ECON-47`, `PARCEL-92`, `PARCEL-93`, `PARCEL-87`)
+
+Level L, 2026-12-24, `ffa347274` (`int-7`'s code, test binary `514bda09ece2441f`) against `869e6c456`
+(`067260d2ef4712e3`), the same method. The recorded cities play the same days on both sides, so
+these rows are a like-for-like comparison; `int-7`'s 1x, K22 and contract rows are those of its own
+landing session, the same day and boot.
+
+| 30k city | `int-7` | `int-8` | Change |
+| --- | ---: | ---: | --- |
+| 32x mean frame | 3.628 ms | 3.676 ms | +1.3 %, level (tolerance 1.4 %) |
+| 32x hourly slot, mean a frame | 1.003 ms | 1.016 ms | +1.3 %, level |
+| 32x p99, p99.9 | 8.37, 10.95 ms | 8.43, 10.49 ms | level |
+| 32x worst unpreempted frame, each run | 11.08, 11.06 ms | 11.01, 11.45 ms | over the 8 ms limit on both sides (`PERF-38`) |
+| 1x mean frame | 1.233 ms | 1.215 ms | level |
+| 1x p99.9 | 3.83 ms | 3.41 ms | -11.1 % |
+| 1x worst unpreempted frame, each run | 7.45 ms | 6.95, 7.33 ms | inside the 8 ms limit |
+| K22 road commit | 8.33 ms | 8.70 ms | one row a side |
+
+In the economy contract only `cch_searches` fails, as on `int-7`: 94,925 to 358,580 from 10k to 30k
+on the baseline day (3.78 times, limit 3.466) and 102,820 to 397,019 on the fiscal day (3.86;
+`PERF-42`). The day hashes all moved because the hash covers each building's stock list, which grew
+with the new resources; a build that hashes the old length gives `int-7`'s 56 days exactly.
+
+**Missed bars of `ECON-52` round U2**, day 14 of a city of about 3,000 residents with ample free land,
+where all 695 waiting families moved: 1,428 empty level 1 homes (bar 1,200; 339 without the round),
+842 of them flats of row houses that stood on day 0; 2.4 and 1.4 % of level 2 homes empty at two
+midnights (bar 1 %; at most 0.3 % after); 10 level 2 homes more than families that moved up (bar 6),
+taken by families without a home. The test opens 103 factories in its first hour, and their workers'
+homes are most of what was built. In the 10,000 band scene, where land is short, 63.8 % of the waiting
+families had moved (bar 90 %). The prepared 10,000 city has no free land and plays the same days with
+and without the round. The user accepted the missed bars 2026-12-24.
+
+#### Landing of `int-9` (`ECON-51`, `ECON-67`, `ECON-70`, `PERF-46`, `PARK-54`, `PARCEL-94`, `PARCEL-96`, `TOOLS-74`)
+
+Two sessions, 2026-12-24, one boot. The code against `dev` `869e6c456` (test binary
+`067260d2ef4712e3`) on the same cities, level F, `78ffdc40f` (`d5b5acf6669ab050`); then the final tree
+`a46f3d216` (`2732a048f19ce8de`), whose only game change since is the undo of a displaced building's
+entrance, with its own new cities (`TOOLS-74`), level L.
+
+| 30k city | `dev`, old city | `int-9`, old city | Change | `dev`, old city, second session | `int-9`, new city |
+| --- | ---: | ---: | --- | ---: | ---: |
+| 32x mean frame | 3.651 ms | 3.616 ms | -0.9 %, level | 3.717 ms | 3.737 ms |
+| 32x hourly slot, mean a frame | 1.009 ms | 0.976 ms | -3.2 % | 1.014 ms | 1.152 ms |
+| 32x p99, p99.9 | 8.24, 10.58 ms | 7.22, 9.12 ms | -12.3, -13.8 % | 8.38, 10.82 ms | 7.80, 17.62 ms |
+| 32x worst unpreempted frame, each run | 10.84, 11.09 ms | 10.04, 10.53 ms | -6.2 % | 11.50, 11.37 ms | **19.75, 19.29 ms** |
+| 1x mean frame | 1.218 ms | 1.208 ms | level | | 1.162 ms |
+| 1x worst unpreempted frame, each run | 7.38 ms | 7.05 ms | level | | **14.19, 14.07 ms** (limit 8 ms) |
+| K22 road commit | 8.97 ms | 8.32 ms | one row a side | 8.12 ms | 9.50 ms |
+
+**The economy contract passes on the new cities**, `cch_searches` too (`PERF-42`); `dev` fails it on
+the old ones in the same session (94,925 to 358,612 and 102,811 to 396,964, limit 3.466 times). The
+hour's mean at 30k is 3.7 ms (`dev` 8.5) and its planning 3.7 ms over four passes (`dev` 8.1): growth
+keeps its block scans (`PERF-46`), and the 6 ms step at each hour's second minute is gone.
+
+**Missed bar: the worst frames in the new city.** About ten times a day a slot takes 10 to 13 ms.
+A profile puts them in one step: the hour's first job search prepares a route search backward from
+every workplace with a free job at once (`SharedNetworkQuotes::prepare_targets`, `CchBuckets::build`).
+The old city had 39 free jobs, the new one 1,392, so `dev`'s cities never showed it; the code of this
+step is `dev`'s. `PERF-47` spreads it. The landing was accepted with this miss (2026-12-24), the fix
+to follow it directly.
+
+**Populated-map locality** (the five tests of [roads.md](roads.md) "Commit locality", one process each,
+same pinning): all pass, so the neighbourhood's products are equal at 0, 1,000, 10,000 and 30,000
+background houses (parking to 10,000). At 30,000 the eight-road batch takes 84.7 ms and the lot edges'
+`demolish_ms` 9.0 (89.3 and 10.3 in the record of 2026-12-17), one lot's parking rows 0.26 ms at any size.
+The code is level with `dev` on the old city; the new city's rows differ because other buildings stand
+along the same strokes (the second stroke takes three instead of two):
+
+| At 30,000 background houses (ms) | `dev`, old city | `int-9`, old city | `int-9`, new city |
+| --- | ---: | ---: | ---: |
+| Stroke `commit_ms`, three strokes | 51.0, 48.1, 66.8 | 51.2, 49.3, 65.6 | 52.3, 71.5, 68.0 |
+| Widening, pocket, ring `edit_ms` | 74.8, 9.9, 24.6 | 75.1, 10.0, 25.1 | 67.8, 15.2, 31.9 |
+| Service, farm, mine `placement_ms` | 16.6, 16.9, 18.3 | 16.2, 16.9, 18.0 | 13.0, 13.3, 17.5 |
+
+The flat 30k city of the graded tiles (`city_30k_tiles_lie_in_one_patch_and_keep_their_products`) is
+recorded again on the new city: 6,784 m, 150 patches, 7,549 tiles; the old record was stale on `dev` too.
+
+**The recorded `SIM-02` days** are the new cities': 18,230 households and about 24,970 employed at 30k,
+6,542 and 9,069 at 10k, no failed trip on 56 days. On the old cities every day's households and
+employed equal `dev`'s; the day hashes moved, as they cover each building's stock list and the visits'
+hours.
 
 **Commit breakdown cities (`ROAD-68-K22`).** The same snapshot code saves the cities of the road
 commit breakdown ([`roads.md`](roads.md#method)): the city as `PopulatedCity::build` leaves it, at
@@ -2564,6 +3804,93 @@ workers: identical work counts, the same seven work-count failures, and hour mea
 run-to-run spread (the control's baseline 30k moved 4.09–4.57 ms across two sessions that day).
 The cities hold no footpath and their walking proof holds. Commands and results are in
 [`roads.md`](roads.md#footpath-junctions-and-the-bend-crossing-fallback-pre-d).
+
+### Landing of int-10 (`PERF-47`, `PARK-56`, `TOOLS-75`)
+
+Level L on 2026-12-24, same boot, control `int-9` as landed; each side on its own prepared cities, whose
+contents differ by `PARK-56` (where cars stand, who walks).
+
+| 30k city | before | `int-10` | |
+| --- | --- | --- | --- |
+| 1x worst unpreempted frame, each run | 13.74 ms (one run) | 5.79, 5.68 ms | limit 8 ms: passes |
+| 1x p99.9 | 3.72 ms | 3.30, 3.23 ms | better |
+| 1x mean frame | 1.158 ms | 1.194 ms | 3.2 % slower, tolerance 1.7 % |
+| 32x worst unpreempted frame, each run | 19.42, 19.43 ms | 12.70, 12.18 ms | limit 8 ms: missed, `PERF-38` |
+| 32x p99.9 | 17.10, 17.14 ms | 10.29, 9.72 ms | better, over the limit |
+| 32x mean frame | 3.739 ms | 3.730 ms | level |
+| K22 road commit | 9.50 ms (`int-9`'s landing) | 9.00 ms | one row, no control in this session |
+
+The economy contract passes: the hour's mean at 30k is 3.8 ms. The 1x mean is slower by 0.04 ms, in the
+agents' tick and the snapshot alike (3 % each) and not in the slots; the 32x mean is level. It rests on one
+control run and on cities that differ, and no cause was searched. The frames over 8 ms that are left at 32x
+are midnight and 00:30 to 00:34 (`PERF-48`).
+
+### Landing of the ageing city (`ECON-69`, `ECON-73`, `ECON-75`, `ECON-76`)
+
+With the job levels of `ECON-35`, which no shipped workplace uses yet; save format 145. Level L on
+2026-12-25, control `int-10` as landed; each side on its own prepared cities, whose contents differ, as
+people have ages and families in one of them only.
+
+| 30k city | `int-10` | ageing city | |
+| --- | --- | --- | --- |
+| 1x worst unpreempted frame, each run | 5.79 ms (one run) | 7.97, 8.00 ms | limit 8 ms: met once, missed once by 0.003 ms, `PERF-49` |
+| 1x p99.9 | 3.30 ms | 4.65, 4.54 ms | 39 % slower |
+| 1x mean frame | 1.194 ms | 1.156, 1.152 ms | 3.3 % faster |
+| 32x worst unpreempted frame, each run | 12.43, 11.67 ms | 22.72, 22.29 ms | limit 8 ms: missed, `PERF-38`, `PERF-49` |
+| 32x p99.9 | 10.51, 10.98 ms | 17.94, 19.65 ms | missed |
+| 32x mean frame | 3.721 ms | 4.180 ms | 12.4 % slower |
+| K22 road commit | 9.00 ms | 8.83 ms | level |
+
+The economy contract passes: the hour's mean at 30k is 4.8 ms. The loss is slot work (43 % more at 32x);
+agents and snapshots are level. It sits in single slots at the same minutes of every run, not in the
+whole day (`PERF-49`).
+
+### Landing of the cemeteries (`ECON-74`, `PERF-49`)
+
+Save format 146. Every recorded `SIM-02` day is unchanged: a city without a cemetery runs as before.
+Level L on 2026-12-25, same boot, control the ageing city as landed.
+
+| 30k city | ageing city | with `ECON-74` and `PERF-49` | |
+| --- | --- | --- | --- |
+| 1x worst unpreempted frame, each run | 7.97 ms (one run) | 6.98, 7.50 ms | limit 8 ms: passes |
+| 1x p99.9 | 4.65 ms | 3.89, 3.95 ms | level within its noise |
+| 1x mean frame | 1.156 ms | 1.120, 1.120 ms | level |
+| 32x worst unpreempted frame, each run | 22.77, 22.32 ms | 15.38, 15.45 ms | limit 8 ms: missed, `PERF-38` |
+| 32x p99.9 | 18.75, 18.10 ms | 15.10, 14.89 ms | 19 % better |
+| 32x mean frame | 4.180 ms | 3.982 ms | 4.7 % better |
+| 32x frames over 8 ms a day | 93 | 43 | `int-10` had 15.5 |
+| K22 road commit | 8.83 ms | 9.14 ms | one row each |
+
+The economy contract passes: the hour's mean at 30k is 4.9 ms. What is left at 32x is the funding census
+of 00:30 to 00:33 and midnight (`PERF-48`). The test city has no cemetery, so the hearses and the
+burials are not in these numbers.
+
+### Landing of the schools (`ECON-78`, `ECON-35`, `PARCEL-99`)
+
+Save format 147. The recorded `SIM-02` days all move with the schooled jobs and were recorded anew. Level L
+on 2026-12-25, same boot, control the city with cemeteries as landed; each build made its own 30k city, so
+the two cities differ in who works where.
+
+| 30k city | with cemeteries | with schools and schooled jobs | |
+| --- | --- | --- | --- |
+| 1x worst unpreempted frame, each run | 6.98 ms (one run) | 7.13, 7.30 ms | limit 8 ms: passes |
+| 1x p99.9 | 3.89 ms | 3.35, 3.40 ms | 13 % better |
+| 1x mean frame | 1.120 ms | 0.954, 0.965 ms | 14 % better |
+| 32x worst unpreempted frame, each run | 15.17, 15.46 ms | 16.69, 16.64 ms | limit 8 ms: missed, `PERF-38` |
+| 32x p99.9 | 14.99, 14.50 ms | 12.75, 12.67 ms | 14 % better |
+| 32x mean frame | 4.000 ms | 3.797 ms | 5 % better |
+| 32x frames over 8 ms a day | 39.5 | 27 | |
+| K22 road commit | 9.14 ms | 8.56 ms | one row each |
+
+The worst 32x frame is the funding census at 00:31 (`PERF-48`), 14.6 ms of slot work against 13.3; the
+housing need counted by schooling is not among the worst slots at either speed. The economy contract passes
+(the hour's mean at 30k is 5.0 ms).
+The timed city has no school. With a school place for every child added to it (39 schools and 5 universities,
+5,703 pupils and 6 students among 37,691 residents) and all of them walking, one run each: at 32x a mean frame
+of 3.81 ms against 3.65 with the pupils kept at home, worst unpreempted 11.7 and 11.6 ms; at 1x a mean of
+1.07 ms, p99.9 3.30 ms, and one frame a day over 8 ms, 8.9 ms at 11:16, when nobody walks to or from school: 7.4 ms
+of it is that minute's slot work (`PERF-38`). `load_s` is level.
+The preparation of this session found `PARCEL-99`: the 30k fiscal city lost two food factories at its load.
 
 #### Job-search keys per search batch (`PERF-32`)
 

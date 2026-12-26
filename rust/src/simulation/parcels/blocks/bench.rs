@@ -93,8 +93,8 @@ impl CityRoads {
     /// rules and crossing overrides, each number whole and each coordinate by its bits, so
     /// that [`Self::read`] gives the same records.
     ///
-    /// Panics on a graph that holds what the file has no place for: a merged or retired node,
-    /// or a turn rule without a target. The benchmark city has none. `O(graph)`.
+    /// Panics on a graph that holds what the file has no place for: a merged or retired node, a
+    /// turning circle, or a turn rule without a target. The benchmark city has none. `O(graph)`.
     pub fn write(&self, path: &Path) -> std::io::Result<()> {
         let graph = &self.graph;
         let mut out = String::new();
@@ -109,8 +109,9 @@ impl CityRoads {
         for id in 0..graph.node_count() as u32 {
             let node = graph.node(id);
             assert!(
-                graph.get_valid_node(id) == id && !node.retired,
-                "node {id} is merged or retired: the file of city roads has no place for it"
+                graph.get_valid_node(id) == id && !node.retired && node.turning_circle.is_none(),
+                "node {id} is merged, retired or a turning circle: the file of city roads has no \
+                 place for it"
             );
             let _ = write!(out, "n {}", number_of(&NODE_TYPES, node.node_type));
             bits(&mut out, node.pos);
@@ -195,6 +196,10 @@ impl CityRoads {
                     );
                 }
                 None => out.push_str(" 0"),
+            }
+            // gravel, after a 1, or nothing: the files written before `ROAD-148` hold none
+            if e.gravel {
+                out.push_str(" 1");
             }
             out.push('\n');
         }
@@ -281,6 +286,7 @@ impl CityRoads {
                 deleted: false,
                 no_building_spawn: whole::<u8>(t) != 0,
                 no_street_lights: whole::<u8>(t) != 0,
+                gravel: false,
                 vehicle_frontage_access: FRONTAGE[whole::<usize>(t)],
                 median: None,
                 parking: RoadParking::NONE,
@@ -314,6 +320,7 @@ impl CityRoads {
                     radius_m: real(t),
                 });
             }
+            edge.gravel = t.next().is_some();
             let id = graph.add_edge(edge);
             if deleted {
                 graph.delete_edge_locally(id);
@@ -360,8 +367,8 @@ impl CityRoads {
                     && (e.class, e.fwd_lanes, e.bkw_lanes, e.deleted)
                         == (f.class, f.fwd_lanes, f.bkw_lanes, f.deleted)
                     && reals(e) == reals(f)
-                    && (e.no_building_spawn, e.no_street_lights)
-                        == (f.no_building_spawn, f.no_street_lights)
+                    && (e.no_building_spawn, e.no_street_lights, e.gravel)
+                        == (f.no_building_spawn, f.no_street_lights, f.gravel)
                     && e.vehicle_frontage_access == f.vehicle_frontage_access
                     && (e.median, e.parking, e.pocket) == (f.median, f.parking, f.pocket)
                     && (e.sidewalks, e.sidewalk_widths) == (f.sidewalks, f.sidewalk_widths)

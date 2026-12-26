@@ -428,6 +428,7 @@ fn add_edge(
         deleted: false,
         no_building_spawn: false,
         no_street_lights: false,
+        gravel: false,
         vehicle_frontage_access: VehicleFrontageAccess::BothSides,
         median: None,
         parking: Default::default(),
@@ -460,11 +461,7 @@ fn add_pocket_junction(graph: &mut RegionGraph) -> usize {
     connect(south, center);
     graph.set_edge_pocket(
         pocket,
-        Some(RoadPocket {
-            end: EdgeEnd::End,
-            left: false,
-            right: true,
-        }),
+        RoadPocket::of(EdgeEnd::End, false, true),
     );
     pocket
 }

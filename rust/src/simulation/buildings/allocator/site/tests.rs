@@ -30,6 +30,7 @@ fn site_radius_is_measured_from_the_indexed_lot_center() {
         front_dir: Default::default(),
         ramps: Default::default(),
         yard: Default::default(),
+        placed: false,
         planting_world: Vec::new(),
         footprint_world: vec![
             Vector2::new(18.0, -1.0),
@@ -113,7 +114,8 @@ fn site_radius_tracks_replacement_removal_and_cross_chunk_height_queries() {
             &mut agents,
             &mut households,
             &mut logistics,
-            &mut 0.0
+            &mut 0.0,
+            1,
         ));
         assert_radius(&allocator);
     }
@@ -376,6 +378,7 @@ fn road_test_edge(
         deleted: false,
         no_building_spawn: false,
         no_street_lights: false,
+        gravel: false,
         vehicle_frontage_access:
             crate::simulation::network::types::VehicleFrontageAccess::BothSides,
         median: None,
@@ -391,6 +394,7 @@ fn square_site_with_surface() -> BuildingSiteClient {
         front_dir: Default::default(),
         ramps: Default::default(),
         yard: Default::default(),
+        placed: false,
         planting_world: Vec::new(),
         footprint_world: vec![
             Vector2::new(-5.0, -5.0),
@@ -611,6 +615,11 @@ fn required_support_footprint_keeps_driveway_clear_of_road_boundary() {
             field: None,
             yard_hedge: None,
             yard_planting: Vec::new(),
+            private_business: false,
+            yard_set: None,
+            grave_beds: Vec::new(),
+            pile_bed: None,
+            pull_over: None,
             corner_side: None,
         }),
         prop: None,
@@ -857,13 +866,14 @@ fn yard_site(footprint: Vec<Vec<[f32; 2]>>) -> BuildingSiteClient {
     let mut part = MeshPart::single_lod0("hall", "hall.glb");
     part.imported_bounds = Some([[-5.0, 0.0, -2.0], [5.0, 6.0, 12.0]]);
     part.footprint = footprint;
-    let walls = crate::assets::asset::walls::asset_walls(&[part], [2.0, 4.0]).unwrap();
+    let walls = crate::assets::asset::walls::asset_walls(&[part], [2.0, 4.0, 4.5]).unwrap();
     let square = |h: f32| vec![Vector2::new(-h, -h), Vector2::new(h, -h), Vector2::new(h, h), Vector2::new(-h, h)];
     BuildingSiteClient {
         walls: Some(Box::new(walls.placed(|[x, z]| Vector2::new(x, z)))),
         front_dir: Default::default(),
         ramps: Default::default(),
         yard: Default::default(),
+        placed: false,
         planting_world: Vec::new(),
         footprint_world: square(20.0),
         lot_footprint_world: [Vector2::new(-20.0, -20.0), Vector2::new(20.0, -20.0), Vector2::new(20.0, 20.0), Vector2::new(-20.0, 20.0)],

@@ -6,6 +6,7 @@ use super::SimCore;
 use crate::assets::AnchorType;
 use crate::simulation::core::handles::Handle;
 use crate::simulation::network::types::EdgeClass;
+use crate::simulation::parking::validation::is_combination_class;
 use crate::simulation::parking::kerb::{KerbBlocker, kerb_bays, kerb_blockers};
 use crate::simulation::parking::{
     Bay, DockWay, ParkedPublication, PlaceSource, holds_parking, paint,
@@ -231,6 +232,11 @@ impl SimCore {
             &self.transit_network,
             &self.region_graph,
         );
+        if let Some(building) = self.allocator.building_handles.resolve(Handle::from_bits(handle)) {
+            // A cemetery's hearses have their bays among them (`ECON-74`).
+            (self.households.graveyards).docks_published(building, &mut self.agents, &self.parking);
+        }
+        self.derive_dock_classes(handle);
         let before = self.allocator.freight_gates.get(&handle).map(|g| g.arrive.curb_pos);
         self.rebuild_freight_gate(handle);
         let after = self.allocator.freight_gates.get(&handle).map(|g| g.arrive.curb_pos);
@@ -274,6 +280,17 @@ impl SimCore {
         }
     }
 
+    // The class of each of building `handle`'s dock rows from its loading bay's anchor (`PARK-49`):
+    // no save holds it. O(its dock rows).
+    fn derive_dock_classes(&mut self, handle: u64) {
+        let building = self.allocator.building_handles.resolve(Handle::from_bits(handle));
+        let site = building.and_then(|b| self.allocator.site_of(b));
+        self.parking.set_dock_classes(handle, |anchor| {
+            (site.as_ref().and_then(|site| site.anchors.get(anchor as usize)))
+                .is_some_and(|bay| is_combination_class(bay.vehicle_class.as_deref()))
+        });
+    }
+
     // Building `handle`'s freight gate from its dock rows: the gate its first dock's route
     // starts at, entered at that road connection, and left at its way out's end (`PARK-21`), or
     // at the same connection for docks a truck backs out of; its door the building's. No record
@@ -312,6 +329,8 @@ impl SimCore {
             Some(crate::simulation::buildings::allocator::FreightGate {
                 arrive: access(arrive, road),
                 leave: access(leave, road),
+                combination: (self.parking.building_docks(handle))
+                    .any(|dock| self.parking.dock_takes_combination(dock)),
                 elsewhere,
             })
         });
@@ -366,7 +385,7 @@ impl SimCore {
     }
 
     /// The docks' derived state after a load (`PARK-19`): the save holds its dock rows, whose
-    /// access and freight gates are rebuilt here, O(docks + their buildings' entrance
+    /// access, classes (`PARK-49`) and freight gates are rebuilt here, O(docks + their buildings' entrance
     /// derivations).
     pub(crate) fn restore_loaded_docks(&mut self) {
         for handle in self.parking.dock_buildings() {
@@ -376,6 +395,7 @@ impl SimCore {
                 &self.transit_network,
                 &self.region_graph,
             );
+            self.derive_dock_classes(handle);
             self.rebuild_freight_gate(handle);
         }
     }
@@ -430,27 +450,38 @@ impl SimCore {
 
     /// How each of building `index`'s published docks is driven, one inspector line per dock
     /// in anchor order (`PARK-21`): a drive-through names its exit, a dock backed out of says so,
-    /// and so does one backed into (`PARK-23`).
+    /// and so does one backed into (`PARK-23`). A dock a truck and trailer may use says so
+    /// (`PARK-49`); while one drives in the city, a building none of whose docks takes it says
+    /// where it stops.
     /// Empty for a building without docks. O(its docks).
     pub(crate) fn dock_drive_lines(&self, index: usize) -> Vec<String> {
         let Some(parts) = self.allocator.site_of(index) else {
             return Vec::new();
         };
         let handle = self.allocator.building_handles.handle(index).to_bits();
-        self.parking
+        let mut takes_combination = false;
+        let mut lines: Vec<_> = self
+            .parking
             .building_docks(handle)
             .filter_map(|dock| {
                 let bay = parts.anchors.get(self.parking.dock_anchor(dock)? as usize)?;
                 let name = if bay.name.is_empty() { "loading bay" } else { bay.name.as_str() };
-                Some(match bay.exit.as_deref().filter(|_| self.parking.dock_leaves_forward(dock)) {
+                let drive = match bay.exit.as_deref().filter(|_| self.parking.dock_leaves_forward(dock)) {
                     Some(exit) => format!("{name}: drive-through, leaves forward by '{exit}'"),
                     None if self.parking.dock_backs_in(dock) => {
                         format!("{name}: backs in, leaves forward through its gate")
                     }
                     None => format!("{name}: backs out through its gate"),
-                })
+                };
+                let combination = self.parking.dock_takes_combination(dock);
+                takes_combination |= combination;
+                Some(if combination { format!("{drive}; takes a truck and trailer") } else { drive })
             })
-            .collect()
+            .collect();
+        if self.agents.combinations > 0 && !lines.is_empty() && !takes_combination {
+            lines.push("no loading bay takes a truck and trailer: it stops at the kerb".to_owned());
+        }
+        lines
     }
 
     /// Every rejected lot's reasons as the parking panel lists them, `building <index>: <reason>`
@@ -673,6 +704,68 @@ impl SimCore {
         *parked = self.parking.publication();
     }
 
+    /// Shows the graves (`PARCEL-98`) and the hearses at home (`ECON-74`) of each cemetery marked
+    /// since the last snapshot: its first [`shown_rows`](crate::assets::asset::shown_rows) grave
+    /// rows, and a parked hearse in each of its docks whose hearse is not out. The one place that
+    /// decides either; a count or a dock that stays as it was marks no row. O(1) with none marked,
+    /// else O(log yards) and O(bays × hearses out) a cemetery marked. The log landings' piles go
+    /// with them ([`Self::show_changed_piles`]), and the machines in their forest areas
+    /// ([`Self::show_forest_machines`]).
+    pub(crate) fn show_changed_yards(&mut self) {
+        self.show_changed_piles();
+        self.show_forest_machines();
+        while let Some(cemetery) = self.households.graveyards.take_changed() {
+            let building = self.allocator.building_handles.resolve(cemetery);
+            let Some(yard) = building.and_then(|index| self.households.graveyards.yard(index)) else {
+                continue;
+            };
+            if let Some(key) = self.allocator.yard_key(yard.building) {
+                let shown = crate::assets::asset::shown_rows(
+                    yard.used(),
+                    yard.open_fetches() as u32,
+                    self.lot_fences.graves.get(&key.0).map_or(0, |plot| plot.plan.rows.len()),
+                );
+                self.lot_fences.set_graves_shown(key, shown);
+            }
+            let docks: Vec<_> = self.parking.building_docks(cemetery.to_bits()).collect();
+            for dock in docks {
+                let bay = self.parking.dock_anchor(dock);
+                let at_home = bay.is_some_and(|bay| yard.hearse_at_home(bay));
+                self.parking.set_dock_parked(dock, at_home);
+            }
+        }
+    }
+
+    // Shows the stacks of each log landing noted since the last snapshot (`ECON-82`,
+    // `allocator/log_piles.rs`): as many as its stock of its profile's outputs fills
+    // (`shown_stacks`). O(1) with none noted and for each noted.
+    fn show_changed_piles(&mut self) {
+        while let Some(landing) = self.allocator.changed_piles.pop() {
+            let Some(index) = self.allocator.building_handles.resolve(landing) else {
+                continue;
+            };
+            let Some(key) = self.allocator.yard_key(index) else {
+                continue;
+            };
+            let Some(plot) = self.lot_fences.graves.get(&key.0) else {
+                continue;
+            };
+            let (shown, last_low) =
+                crate::assets::asset::shown_stacks(self.output_stock(index), plot.plan.low.len());
+            if !plot.plan.low.is_empty() {
+                self.lot_fences.set_stacks_shown(key, shown, last_low);
+            }
+        }
+    }
+
+    /// The building's stock of its profile's outputs, in their units. O(outputs).
+    pub(crate) fn output_stock(&self, index: usize) -> f32 {
+        crate::simulation::economy::households::building_total_output_inventory(
+            self.demand.runtime_catalog(),
+            &self.allocator.buildings[index],
+        )
+    }
+
     /// Rebuilds the bay paint (`PARK-30`) of the next marked buildings (a snapshot's share, see
     /// [`ParkingSystem::take_paint_dirty`]; every one after a load or a ground reset), on the
     /// visible surface, in parallel over the buildings, then republishes their chunks. Reads the
@@ -760,24 +853,29 @@ impl SimCore {
     // the stroke may reshape. A kerb bay's car stands on its street and a car on a pad (under a
     // passage) on the pad, which no stroke moves. With its pose, once a solve: O(sites at the
     // bay).
-    pub(super) fn parked_follows_stroke(&self, source: PlaceSource, pos: [f32; 3]) -> bool {
-        !matches!(source, PlaceSource::Kerb { .. })
+    pub(super) fn parked_follows_stroke(
+        &self,
+        source: impl Into<Option<PlaceSource>>,
+        pos: [f32; 3],
+    ) -> bool {
+        !matches!(source.into(), Some(PlaceSource::Kerb { .. }))
             && !self
                 .allocator
                 .any_site_hold_at(godot::prelude::Vector2::new(pos[0], pos[2]))
     }
 
     // A parked car's row-major instance pose, on its own street or lot. A bay on a bridge or in
-    // a tunnel keeps to its own level; every other bay stands on the ground. O(contacts).
+    // a tunnel keeps to its own level; every other bay, and a car on no place, stands on the
+    // ground. O(contacts).
     pub(super) fn parked_ground_pose(
         &self,
         model: u8,
-        source: PlaceSource,
+        source: impl Into<Option<PlaceSource>>,
         pos: [f32; 3],
         heading: f32,
     ) -> [f32; 12] {
         let (s, c) = heading.sin_cos();
-        let on_structure = matches!(source, PlaceSource::Kerb { edge, .. }
+        let on_structure = matches!(source.into(), Some(PlaceSource::Kerb { edge, .. })
             if self.region_graph.get_edge(edge as usize)
                 .is_some_and(|edge| edge.class != EdgeClass::Standard));
         let (y, basis) = self.vehicle_parked_pose(
@@ -1242,6 +1340,7 @@ impl SimCore {
             adult_count: adults,
             elder_count: 0,
             child_count: members - adults,
+            ..Default::default()
         };
         let i = self.agents.spawn_household_arrival_carrier(home, members, composition, border, pos.x, pos.z);
         // Decided now, as no car: the departure keeps a decision once made.

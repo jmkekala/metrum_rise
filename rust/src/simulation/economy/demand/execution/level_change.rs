@@ -4,9 +4,12 @@
 
 use crate::simulation::zoning::ZoningProfileRegistry;
 use super::super::supply::ProjectSupply;
+use super::super::types::DemandUse;
+use super::super::workforce::added_crew;
 use super::*;
 use crate::simulation::core::handles::Handle;
 use crate::simulation::economy::demand::{DemandBuildingActionPlan, DemandLevelChangeAction};
+use crate::simulation::economy::definitions::TierCounts;
 use crate::simulation::economy::households::output_area_scale_for_building;
 use crate::simulation::terrain::TerrainSystem;
 use std::sync::Arc;
@@ -68,7 +71,7 @@ struct LevelChangeGuard<'a> {
 enum LevelChangePermit {
     Unchecked,
     Business {
-        workers: u32,
+        workers: TierCounts,
         previous: u16,
         area: f32,
         target: u16,
@@ -159,9 +162,12 @@ impl DemandLevelChangeGuard for LevelChangeGuard<'_> {
             supply.reject();
             return None;
         }
-        let workers = supply
-            .supported_workers(market.candidate_workers(target))
-            .saturating_sub(reserved);
+        let workers = added_crew(
+            previous,
+            reserved,
+            target,
+            supply.supported_workers(market.candidate_workers(target)),
+        );
         if !execution.workforce.can_claim_ready(workers) {
             supply.reject();
             return None;
@@ -331,6 +337,24 @@ impl DemandSystem {
         Ok(building_idx)
     }
 
+    /// Gives back the pacing credit the hour's plan spent on a level change of `building` that was
+    /// dropped because its lot was in use (`BUILD-09`): the homes behind it get their turn in the
+    /// next hour, as past an economic rejection. O(1).
+    pub(crate) fn return_level_change_credit(&mut self, building: &Building, target_level: u8) {
+        let use_kind = match building.zone_type {
+            ZoneType::Residential => DemandUse::Residential,
+            ZoneType::Commercial => DemandUse::Commercial,
+            ZoneType::Industrial => DemandUse::Industrial,
+            _ => return,
+        };
+        let credit = if target_level > building.level {
+            &mut self.upgrade_action_credit
+        } else {
+            &mut self.downgrade_action_credit
+        };
+        *credit.get_mut(use_kind) += 1.0;
+    }
+
     /// Test driver (`PARCEL-12`, round p12-P1-2c; the cells' form went in round p12-P1-LO):
     /// `plan`'s level changes as `SimCore` runs them on parcels, with the book `parcels` where
     /// the game passes it. The workforce is counted and the construction epoch lent;
@@ -353,7 +377,7 @@ impl DemandSystem {
         logistics: &mut ShipmentSystem,
         treasury: f64,
         (graph, network, terrain): (&RegionGraph, &TransitNetwork, &TerrainSystem),
-        parcels: &crate::simulation::parcels::book::ParcelBook,
+        parcels: &mut crate::simulation::parcels::book::ParcelBook,
         now: u64,
         policy: &CityFiscalPolicy,
     ) {
@@ -412,7 +436,7 @@ impl DemandSystem {
             else {
                 continue;
             };
-            let applied = allocator
+            let change = allocator
                 .apply_level_change_action(
                     building_idx,
                     &request.target_asset_id,
@@ -424,8 +448,11 @@ impl DemandSystem {
                         terrain,
                         parcels: Some(parcels),
                     },
-                )
-                .is_some();
+                );
+            let applied = change.is_some();
+            if let Some((id, site)) = change.flatten() {
+                parcels.move_built_site(id, site);
+            }
             if applied && !parcels.in_job() {
                 // its own attachment, as the game's level change derives it (`PARCEL-65`)
                 allocator.rederive_parcel_attachments(parcels, graph, Some(&[building_idx]), cell_m);

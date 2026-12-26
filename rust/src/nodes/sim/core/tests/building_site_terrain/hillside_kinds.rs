@@ -11,12 +11,14 @@
 //! stands within 12 degrees. Each kind builds on the streets it fits and on none steeper; the
 //! verdict matrix is printed.
 
-use super::ramps::{straight, street_on};
+use super::ramps::{road_on, straight, street_on};
+use crate::nodes::sim::core::tests::road_gravel::{attributes_of, gravel};
+use crate::simulation::network::road_types::RoadAttributes;
 use super::*;
 // The fixture's builders, shared with the `metrum-game` tool (`TOOLS-54`).
 pub(super) use crate::nodes::sim::core::street_scene::{place_kind_at, plane};
 use crate::nodes::sim::core::street_scene::{
-    hillside_entries, register_entries,
+    frozen_entries, hillside_entries, register_entries, town_entries,
 };
 use crate::simulation::buildings::allocator::resolve_ramps_unruled;
 use crate::simulation::parking::PlaceSource;
@@ -173,6 +175,22 @@ pub(super) fn hillside_street(climb: f32, across: f32) -> SimCore {
     street_on(|c| plane(c, Vector2::new(climb, across)), &straight(0.0))
 }
 
+// [`hillside_street`] of a road type's attributes.
+fn hillside_road(climb: f32, across: f32, attributes: RoadAttributes) -> SimCore {
+    road_on(|c| plane(c, Vector2::new(climb, across)), &straight(0.0), attributes)
+}
+
+// Registers every frozen building kind (houses, the row house, shops, the office, the clinic,
+// factories, plants, the farm) and the bundled parking lots; returns the buildings' ids.
+fn register_every_building(core: &mut SimCore) -> Vec<String> {
+    let mut ids = register_entries(core, frozen_entries());
+    ids.extend(register_entries(core, town_entries()));
+    ids.sort();
+    ids.dedup();
+    ids.retain(|id| id.contains(":building."));
+    ids
+}
+
 #[test]
 fn every_kind_meets_its_street_within_one_in_two() {
     let mut matrix: Vec<(String, f32, f32, f32, bool)> = Vec::new();
@@ -237,4 +255,111 @@ fn every_kind_meets_its_street_within_one_in_two() {
             "{asset} climb {climb} across {across} side {side}"
         );
     }
+}
+
+// The hillsides the gravel comparisons stand on: `(climb, across)`.
+const GRAVEL_HILLS: [(f32, f32); 4] = [(0.0, 0.0), (0.04, 0.0), (0.0, 0.1), (0.12, 0.1)];
+
+/// `ROAD-148`: every building kind beside a gravel road, flat and on hillsides, meets it by the
+/// rules it meets a street by ([`judge`]: its ramps within 1:2 and none dropped, no wall face at
+/// the road over 5 cm, parked poses within 12 degrees), and builds where it builds on a street
+/// of the same section, on both sides.
+#[test]
+fn every_building_kind_meets_a_gravel_road_as_its_street() {
+    let ids = register_every_building(&mut test_core());
+    let street = attributes_of("builtin:road_2l");
+    let mut built = 0;
+    for (climb, across) in GRAVEL_HILLS {
+        for asset in &ids {
+            let verdicts = [street, gravel()].map(|attributes| {
+                let mut core = hillside_road(climb, across, attributes);
+                register_every_building(&mut core);
+                let tiles = tiles_about([-60.0, -70.0, 60.0, 70.0]);
+                let mut before = walls(&mut core, &tiles);
+                [1.0, -1.0].map(|side| {
+                    let label = format!(
+                        "gravel {} climb {climb} across {across} side {side:+} {asset}",
+                        attributes.gravel
+                    );
+                    let placed = place_kind(&mut core, asset, side);
+                    judge(&mut core, &label, placed, &tiles, &mut before)
+                })
+            });
+            assert_eq!(verdicts[0], verdicts[1], "{asset} climb {climb} across {across}");
+            built += verdicts[1].iter().filter(|&&built| built).count();
+        }
+    }
+    eprintln!("ROAD-148 kinds: {} kinds, {built} sites built on gravel", ids.len());
+    assert!(built > ids.len(), "{built} sites of {} kinds", ids.len());
+}
+
+// What building `idx` stands on: its place, lot, pad, ramps and doors.
+fn standing(core: &SimCore, idx: usize) -> String {
+    let (building, site) = (&core.allocator.buildings[idx], &core.allocator.building_sites[idx]);
+    format!(
+        "{:?}",
+        (
+            (building.edge_idx, building.side, building.parcel_id),
+            (building.center_x, building.center_y, building.support_height_m),
+            (&site.lot_footprint_world, site.support_height_m, &site.ramps),
+            &core.allocator.entrances[idx],
+        )
+    )
+}
+
+/// `ROAD-148`: a street with a building of every kind turned to gravel and back in place. No lot
+/// moves, each site meets the gravel by the same rules, paved again it stands as it stood, and
+/// each undo is exact.
+#[test]
+fn every_building_kind_stays_when_its_street_turns_to_gravel_and_back() {
+    let ids = register_every_building(&mut test_core());
+    let paved = attributes_of("builtin:road_2l");
+    let turn = |core: &mut SimCore, to: RoadAttributes| {
+        let none = crate::simulation::network::graph::RoadParking::NONE;
+        assert!(
+            core.set_edge_cross_section_internal(0, 1, 1, None, none, to),
+            "{:?}",
+            core.last_road_rejection
+        );
+        core.finalize_network_render_products();
+    };
+    let tiles = tiles_about([-60.0, -70.0, 60.0, 70.0]);
+    let mut built = 0;
+    for (climb, across) in [(0.0, 0.0), (0.04, 0.0), (0.0, 0.1)] {
+        let mut bare = hillside_road(climb, across, paved);
+        turn(&mut bare, gravel());
+        let on_bare_gravel = walls(&mut bare, &tiles);
+        for asset in &ids {
+            let mut core = hillside_road(climb, across, paved);
+            register_every_building(&mut core);
+            let Ok(idx) = place_kind(&mut core, asset, 1.0) else {
+                continue;
+            };
+            built += 1;
+            core.finalize_network_render_products();
+            let label = format!("in place climb {climb} across {across} {asset}");
+            let lot = |core: &SimCore| {
+                let building = &core.allocator.buildings[idx];
+                (
+                    building.parcel_id,
+                    building.center_x.to_bits(),
+                    building.center_y.to_bits(),
+                    core.allocator.building_sites[idx].lot_footprint_world,
+                )
+            };
+            let (street, place) = (standing(&core, idx), lot(&core));
+            turn(&mut core, gravel());
+            assert_eq!(lot(&core), place, "{label}: the lot moved");
+            let on_gravel = standing(&core, idx);
+            let mut before = on_bare_gravel.clone();
+            assert!(judge(&mut core, &label, Ok(idx), &tiles, &mut before));
+            turn(&mut core, paved);
+            assert_eq!(standing(&core, idx), street, "{label}: paved again");
+            assert!(core.undo_action_internal());
+            assert_eq!(standing(&core, idx), on_gravel, "{label}: undone to gravel");
+            assert!(core.undo_action_internal());
+            assert_eq!(standing(&core, idx), street, "{label}: undone to the street");
+        }
+    }
+    assert!(built > ids.len(), "{built} sites of {} kinds", ids.len());
 }

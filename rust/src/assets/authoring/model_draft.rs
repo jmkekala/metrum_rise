@@ -151,6 +151,7 @@ pub(crate) fn derive(inputs: &Inputs, mods: &Path, work: &Path) -> Result<Derive
     // The drafted part as R2 places it: the sidecar doors in the lot frame go through it.
     let mut placed = crate::assets::MeshPart::single_lod0(&facts.lods[0].file, &facts.lods[0].file);
     placed.position = position.map(|v| v as f32);
+    let doors = rules::other_doors(facts, role, position);
     let summary = json!({
         "lot_cells": lot,
         "part_position": position.map(tenth_mm),
@@ -167,12 +168,13 @@ pub(crate) fn derive(inputs: &Inputs, mods: &Path, work: &Path) -> Result<Derive
         "source_commit": inputs.source_commit,
         "doors": report::doors_in_lot(facts, &placed),
         // `PARCEL-13` round P13f: who lays out the site (no draft writes one), and the vehicle
-        // doors too narrow for a truck, which are not drafted as loading doors.
+        // doors not drafted as loading doors: those too narrow for a truck, and a forecourt shop's.
         "site": rules::recipe(role).map_or_else(
             || json!("authored in the editor: its land use has no recipe"),
             |recipe| json!(format!("generated on a parcel by the {recipe:?} recipe")),
         ),
-        "narrow_vehicle_doors": rules::other_doors(facts, role, position).1,
+        "narrow_vehicle_doors": doors.narrow,
+        "kerb_vehicle_doors": doors.at_kerb,
     });
     let document = json!({
         "params": params,

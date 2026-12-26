@@ -31,7 +31,7 @@ func _run() -> void:
 	DirAccess.remove_absolute(directory.path_join("test-pack"))
 	DirAccess.remove_absolute(directory)
 	var types: Dictionary = JSON.parse_string(policy.types_json())
-	_expect(types["types"].size() == 7, "all seven building presets exist")
+	_expect(types["types"].size() == 8, "all eight building presets exist")
 	for item: Dictionary in types["types"]:
 		var result: Dictionary = JSON.parse_string(policy.conversion_json("{}", item["id"], "power"))
 		_expect(not result.has("error"), "preset converts: " + str(item["id"]))

@@ -38,6 +38,7 @@ use super::span::{
 };
 use super::{BandKind, RoadVec2};
 use crate::simulation::network::graph::{Edge, RegionGraph, RoadParking, SidewalkSides};
+use crate::simulation::network::turning_circles::mouth_reserve_m;
 use crate::simulation::network::types::{EdgeClass, NodeType, TransitFlags, TransitType};
 use godot::prelude::Vector3;
 use std::ops::Range;
@@ -61,11 +62,15 @@ struct ArmRecord {
     sides: [(Range<usize>, usize); 2],
     max_station_m: f64,
     crossable: bool,
-    attached: bool,
+    // The level of the sidewalk ring an attached footpath joins (D5, `ring_level`); `None` for
+    // every other arm.
+    attached: Option<Level>,
     // A bridge or tunnel: at a grounded node its mouth is a structure mouth (`TERRAIN-07-C`).
     structure: bool,
     // A bridge: its span hangs the abutment face below that mouth (`TERRAIN-07-C` round 4).
     bridge: bool,
+    // The surface radius of the turning circle this road's end carries (`ROAD-149`).
+    turning_circle_m: Option<f64>,
 }
 
 /// The arms of one node, owning the knot and band buffers their [`ArmInput`]s borrow.
@@ -128,7 +133,7 @@ impl NodeArms {
             position: RoadVec2::new(f64::from(pos.x), f64::from(pos.z)),
             ..Self::default()
         };
-        arms.push_arm(graph, key, false, false);
+        arms.push_arm(graph, key, false, None);
         (arms.knots.len() >= 2 && arms.centreline.len() >= 2).then_some(arms)
     }
 
@@ -182,19 +187,39 @@ impl NodeArms {
         self.buried = incidents
             .iter()
             .all(|(key, _)| graph.edge(key.edge).class == EdgeClass::Tunnel);
-        for (index, &(key, _)) in incidents.iter().enumerate() {
+        for (index, &(key, direction)) in incidents.iter().enumerate() {
             let road = roads.iter().position(|&input| input == index);
             let crossable = road.is_some_and(|road| match &degree_two {
                 Some(crossings) => crossings.crosses[road],
                 None => junction_arm_crosses(graph, node, road_incidents, road),
             });
-            let attached = road.is_none() && !roads.is_empty();
+            let attached = (road.is_none() && !roads.is_empty()).then(|| {
+                let sides = road_incidents
+                    .iter()
+                    .map(|&(road, along)| (along, graph.edge(road.edge).roadside_level()));
+                ring_level(sides, direction)
+            });
             self.push_arm(graph, key, crossable, attached);
+        }
+        // A turning circle closes a road's end: beside a second arm the node has none.
+        if let [arm] = &mut self.arms[..]
+            && let Some(radius_m) = graph.node(node).turning_circle
+        {
+            let radius_m = f64::from(radius_m);
+            let reserve_m = mouth_reserve_m(graph.edge(arm.key.edge), radius_m);
+            arm.turning_circle_m = Some(radius_m);
+            arm.max_station_m = arm.max_station_m.min(reserve_m);
         }
         true
     }
 
-    fn push_arm(&mut self, graph: &RegionGraph, key: ArmKey, crossable: bool, attached: bool) {
+    fn push_arm(
+        &mut self,
+        graph: &RegionGraph,
+        key: ArmKey,
+        crossable: bool,
+        attached: Option<Level>,
+    ) {
         let edge = graph.edge(key.edge);
         let knots_start = self.knots.len();
         let mut station_m = 0.0;
@@ -240,6 +265,7 @@ impl NodeArms {
             attached,
             structure: edge.class != EdgeClass::Standard,
             bridge: edge.class == EdgeClass::Bridge,
+            turning_circle_m: None,
         });
     }
 
@@ -309,7 +335,8 @@ impl NodeArms {
             right,
             max_station_m: arm.max_station_m,
             crossable: arm.crossable,
-            attached: arm.attached,
+            attached: arm.attached.is_some(),
+            turning_circle_m: arm.turning_circle_m,
         }
     }
 
@@ -326,19 +353,15 @@ impl NodeArms {
     }
 
     /// Whether arm `index` is a footpath attached to a road node's sidewalk ring (D5), whose
-    /// node-piece ribbon and mouth stand at sidewalk height.
+    /// node-piece ribbon and mouth stand at the ring's level.
     pub(super) fn is_attached(&self, index: usize) -> bool {
-        self.arms[index].attached
+        self.arms[index].attached.is_some()
     }
 
     /// The level arm `index`'s band of `level` stands at in the node: an attached footpath at
-    /// sidewalk height (D5), any other band at its own.
+    /// its sidewalk ring's ([`ring_level`], D5), any other band at its own.
     pub(super) fn level_at_node(&self, index: usize, level: Level) -> Level {
-        if self.arms[index].attached {
-            Level::Raised
-        } else {
-            level
-        }
+        self.arms[index].attached.unwrap_or(level)
     }
 
     /// Lays the node out; arm `i` of the input is arm `i` here. A bend's default crossing that
@@ -520,6 +543,35 @@ fn node_incidents_into(
     true
 }
 
+/// The level of a road node's sidewalk ring where a footpath attached to it runs out along
+/// `direction` (D5): raised where either of the two road arms its sector lies between is kerbed,
+/// as the sector's own bands stand (`layout::sector_level`), and level between two gravel arms
+/// (`ROAD-148`). `roads`: each road arm's direction and roadside level. The node pieces and the
+/// profile solve's pins both take it. `O(roads)`, allocation-free.
+pub(crate) fn ring_level(
+    roads: impl Iterator<Item = (RoadVec2, Level)>,
+    direction: RoadVec2,
+) -> Level {
+    let angle = |d: RoadVec2| d.y.atan2(d.x);
+    // The arms just clockwise and just counter-clockwise of the footpath, by the angle from each
+    // to it.
+    let (mut before, mut after) = ((f64::INFINITY, Level::Raised), (-1.0, Level::Raised));
+    for (along, level) in roads {
+        let into = (angle(direction) - angle(along)).rem_euclid(std::f64::consts::TAU);
+        if into < before.0 {
+            before = (into, level);
+        }
+        if into > after.0 {
+            after = (into, level);
+        }
+    }
+    if before.1 == Level::Ground && after.1 == Level::Ground {
+        Level::Ground
+    } else {
+        Level::Raised
+    }
+}
+
 /// Whether two arm directions away from one node ([`incident_direction`]) are close enough to
 /// opposite to be one straight line: the straight-pair test of node layouts, span ends and the
 /// profile solve, which [`edges_pass_through`] completes.
@@ -619,6 +671,7 @@ fn one_road((a, a_end): (&Edge, EdgeEnd), (b, b_end): (&Edge, EdgeEnd)) -> bool 
         && a.speed_limit == b.speed_limit
         && a.no_building_spawn == b.no_building_spawn
         && a.no_street_lights == b.no_street_lights
+        && a.gravel == b.gravel
         && a.vehicle_frontage_access == b.vehicle_frontage_access
         && a.median == b.median
         && parking == b.parking
@@ -1096,8 +1149,9 @@ pub(crate) fn joint_reserve_m(edge: &Edge) -> f64 {
 }
 
 /// What arm `key`'s far end reserves of its standard edge (`ROAD-118` round JS1, `ROAD-145`):
-/// a road end its cap's `MIN_MOUTH_STATION_M`, a structure joint [`joint_reserve_m`]; `None`
-/// where the far end takes half the edge. The one input of a layout beyond its own arms
+/// a road end its cap's `MIN_MOUTH_STATION_M` or its turning circle's [`mouth_reserve_m`]
+/// (`ROAD-149`), a structure joint [`joint_reserve_m`]; `None` where the far end takes half the
+/// edge. The one input of a layout beyond its own arms
 /// ([`arm_max_station_m`]). `O(far degree)`, allocation free.
 pub(crate) fn far_end_reserve_m(graph: &RegionGraph, key: ArmKey) -> Option<f64> {
     let edge = graph.edge(key.edge);
@@ -1105,15 +1159,19 @@ pub(crate) fn far_end_reserve_m(graph: &RegionGraph, key: ArmKey) -> Option<f64>
         EdgeEnd::Start => edge.end_node,
         EdgeEnd::End => edge.start_node,
     };
-    far_end_kind(graph, graph.get_valid_node(far), key.edge, None).map(|kind| match kind {
-        FarEnd::RoadEnd => MIN_MOUTH_STATION_M,
+    let far = graph.get_valid_node(far);
+    far_end_kind(graph, far, key.edge, None).map(|kind| match kind {
+        FarEnd::RoadEnd => match graph.node(far).turning_circle {
+            Some(radius_m) => mouth_reserve_m(edge, f64::from(radius_m)),
+            None => MIN_MOUTH_STATION_M,
+        },
         FarEnd::StructureJoint => joint_reserve_m(edge),
     })
 }
 
-// The one live surface edge end at valid node `node`, `ignore` aside, or `None` where none or
-// more than one meet it. `O(degree)`.
-fn sole_edge(graph: &RegionGraph, node: u32, ignore: Option<usize>) -> Option<usize> {
+/// The one live surface edge end at valid node `node`, `ignore` aside, or `None` where none or
+/// more than one meet it. `O(degree)`.
+pub(crate) fn sole_edge(graph: &RegionGraph, node: u32, ignore: Option<usize>) -> Option<usize> {
     if node as usize >= graph.node_adjacency_count() {
         return None;
     }

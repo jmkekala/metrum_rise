@@ -601,7 +601,7 @@ fn settle_building_profit_tax(
 /// One operational hour of production at `building`, run at its hourly phase (`SIM-02-F`):
 /// inputs consumed and outputs stocked up to the output buffer. Power plants generate in their
 /// electricity phase, explicit work areas through their sites and service stores sell through
-/// the service-sales pool (`SIM-02-I`). O(ports).
+/// the service-sales pool, which also uses their goods (`SIM-02-I`, `ECON-81`). O(ports).
 pub(crate) fn produce_building_hour(catalog: &RuntimeEconomyCatalog, building: &mut Building) {
     let zone = building.zone_type;
     if building.broken
@@ -617,20 +617,19 @@ pub(crate) fn produce_building_hour(catalog: &RuntimeEconomyCatalog, building: &
     if crate::simulation::work_area::profile_kind_uses_explicit_work_area(profile.kind) {
         return;
     }
+    if profile.kind == EconomyProfileRuntimeKind::ServiceStore {
+        return;
+    }
     if profile.utility_service.as_deref() == Some(UTILITY_SERVICE_POWER) {
         // Electricity dispatch consumes fuel only for generation demanded this hour.
         return;
     }
     let factors = building_operation_factors(catalog, building, profile);
     let throughput_factor = factors.throughput_factor;
-    if profile.kind != EconomyProfileRuntimeKind::ServiceStore {
-        building.hourly_economy_activity = throughput_factor;
-    }
+    building.hourly_economy_activity = throughput_factor;
 
     consume_hourly_production_inputs(building, profile, throughput_factor);
-    if matches!(zone, ZoneType::Commercial | ZoneType::Industrial)
-        && profile.kind != EconomyProfileRuntimeKind::ServiceStore
-    {
+    if matches!(zone, ZoneType::Commercial | ZoneType::Industrial) || profile.runs_placed(zone) {
         for output_port in &profile.outputs {
             let hourly_output_units =
                 output_port.units_per_day / OPERATIONAL_HOURS_PER_DAY * throughput_factor;
@@ -732,13 +731,7 @@ fn is_profit_tracked_private_business(
         building.zone_type,
         ZoneType::Commercial | ZoneType::Industrial
     );
-    let explicit_area_tracked = profile.is_some_and(|profile| {
-        matches!(
-            profile.kind,
-            EconomyProfileRuntimeKind::FieldProducer | EconomyProfileRuntimeKind::Extractor
-        )
-    });
-    (zone_tracked || explicit_area_tracked)
+    (zone_tracked || is_explicit_private_industry(building.zone_type, profile))
         && !building.is_under_construction()
         && building.edge_idx != usize::MAX
 }
@@ -780,10 +773,20 @@ fn private_nonresidential_property_tax_zone(
     ) {
         return Some(building.zone_type);
     }
-    if is_explicit_private_industry_profile(profile) {
+    if is_explicit_private_industry(building.zone_type, profile) {
         return Some(ZoneType::Industrial);
     }
     None
+}
+
+/// Whether `building` counts as a provider of its utility at its daily settlement. O(ports).
+pub(super) fn utility_plant_operates(
+    catalog: &RuntimeEconomyCatalog,
+    building: &Building,
+    profile: &EconomyProfileRuntime,
+) -> bool {
+    is_active_utility_consumer(building)
+        && is_operational_utility_provider(catalog, building, profile)
 }
 
 fn is_operational_utility_provider(
@@ -824,15 +827,16 @@ fn is_private_utility_consumer(
     profile: Option<&EconomyProfileRuntime>,
 ) -> bool {
     is_private_utility_consumer_zone(building.zone_type)
-        || is_explicit_private_industry_profile(profile)
+        || is_explicit_private_industry(building.zone_type, profile)
 }
 
-fn is_explicit_private_industry_profile(profile: Option<&EconomyProfileRuntime>) -> bool {
+// A farm, a mine or a processor the player placed (`ECON-66`). O(1).
+fn is_explicit_private_industry(zone: ZoneType, profile: Option<&EconomyProfileRuntime>) -> bool {
     profile.is_some_and(|profile| {
         matches!(
             profile.kind,
             EconomyProfileRuntimeKind::FieldProducer | EconomyProfileRuntimeKind::Extractor
-        )
+        ) || profile.runs_placed(zone)
     })
 }
 

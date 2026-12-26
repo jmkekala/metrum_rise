@@ -52,7 +52,6 @@ pub(super) struct DispatchFold<'a> {
     pub(super) catalog: &'a RuntimeEconomyCatalog,
     pub(super) components: &'a ModeComponentIndex,
     pub(super) reservations: &'a ReservationViews,
-    pub(super) truck_payload_kg: f32,
 }
 
 impl DispatchFold<'_> {
@@ -87,11 +86,7 @@ impl DispatchFold<'_> {
                 let available = (saleable_output_stock(self.catalog, building, profile, resource)
                     - self.reservations.reserved_outbound_amount(idx, resource))
                 .max(0.0);
-                let batch = self
-                    .catalog
-                    .resource_measure(resource)
-                    .map_or(0.0, |measure| measure.shipment_batch_kg);
-                if !fills_one_batch(available, batch, self.truck_payload_kg) {
+                if !fills_one_batch(available, output.shipment_batch_kg, output.payload_kg) {
                     continue;
                 }
                 for &component in components.as_slice() {
@@ -172,7 +167,6 @@ impl SupplierCandidateIndex {
         catalog: &RuntimeEconomyCatalog,
         freight_components: &ModeComponentIndex,
         reservations: &ReservationViews,
-        truck_payload_kg: f32,
     ) -> Self {
         let mut entries = DispatchFold {
             allocator,
@@ -180,7 +174,6 @@ impl SupplierCandidateIndex {
             catalog,
             components: freight_components,
             reservations,
-            truck_payload_kg,
         }
         .fold_all();
         Self::from_entry_slice(&mut entries)

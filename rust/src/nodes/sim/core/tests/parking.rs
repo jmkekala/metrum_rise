@@ -8,19 +8,23 @@ use crate::nodes::sim::core::RoadCommitRequest;
 use std::time::Instant;
 
 mod catchments;
+mod combination;
 mod crossing_stills;
 mod docks;
 mod drop_off;
 mod family;
 mod drive_lines;
 mod gate_turn;
+mod grave_rows;
 mod kerb;
 mod lot_edges;
 mod leaving_line;
+mod own_places;
 mod poses;
 mod published;
 mod strand;
 mod taken_trips;
+mod yard_parts;
 
 pub(in crate::nodes::sim::core::tests) fn core() -> SimCore {
     let mut core = SimCore::new(
@@ -676,7 +680,7 @@ fn a_household_moving_in_with_its_car_gets_it_at_publication() {
     // (`PARK-35`): the arrival check has nothing left to make.
     let i = c.agents.resolve_agent(handle).unwrap();
     assert_ne!(c.agents.household_id[i], usize::MAX);
-    assert!(!c.households.materialize_arrival_carrier(i, &mut c.agents, &c.allocator));
+    assert!(!c.households.materialize_arrival_carrier(i, &mut c.agents, &c.allocator, c.time.day_index));
     c.step_frame(1.0 / 60.0);
     let adults: Vec<_> = (0..c.agents.len())
         .filter(|&i| c.agents.parking_trip[i].vehicle == car)

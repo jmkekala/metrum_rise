@@ -4,6 +4,8 @@
 //! These project the existing manifest contract; they are not new runtime asset categories.
 //! Queries run on document/catalog changes, never in a simulation or rendering hot path.
 
+use crate::simulation::economy::graveyards::CEMETERY_SERVICE_CLASS;
+use crate::simulation::economy::schools::EDUCATION_SERVICE_CLASS;
 use crate::simulation::economy::definitions::{
     EconomyProfileRuntime, EconomyProfileRuntimeKind as ProfileKind, RuntimeEconomyCatalog,
 };
@@ -16,6 +18,7 @@ pub(crate) mod edits;
 pub(crate) mod export_issues;
 pub(crate) mod files;
 pub(crate) mod glb_bounds;
+pub(crate) mod graves;
 pub(crate) mod model_draft;
 pub(crate) mod parcel_page;
 pub(crate) mod site_move;
@@ -41,17 +44,18 @@ pub(crate) fn lod_chain_error(lods: &[super::LodEntry]) -> Result<(), String> {
     Ok(())
 }
 
-const TYPES: [(&str, &str); 7] = [
+const TYPES: [(&str, &str); 8] = [
     ("residential", "Residential"),
     ("commercial", "Commercial"),
     ("industrial", "Industrial"),
     ("extractor", "Resource extractor"),
     ("farm", "Farm"),
+    ("placed_industry", "Placed industry"),
     ("service", "Service / utility"),
     ("explicit", "Other explicitly placed building"),
 ];
 
-pub(crate) const SERVICES: [(&str, &str); 10] = [
+pub(crate) const SERVICES: [(&str, &str); 11] = [
     ("power", "Power"),
     ("water", "Water"),
     ("waste", "Wastewater"),
@@ -62,6 +66,7 @@ pub(crate) const SERVICES: [(&str, &str); 10] = [
     ("transit", "Transit"),
     ("parks", "Parks"),
     ("government", "Government"),
+    ("cemetery", "Cemetery"),
 ];
 
 fn text<'a>(data: &'a Value, key: &str) -> &'a str {
@@ -81,7 +86,9 @@ pub(crate) fn kind(data: &Value) -> &'static str {
             _ => "unsupported",
         },
         "explicit" => {
-            if !text(data, "extractor_resource").is_empty()
+            if data["private_business"] == true {
+                "placed_industry"
+            } else if !text(data, "extractor_resource").is_empty()
                 || !text(data, "extractor_area_mode").is_empty()
             {
                 "extractor"
@@ -108,6 +115,14 @@ fn utility_service(data: &Value) -> Option<&'static str> {
     }
 }
 
+fn is_school(data: &Value) -> bool {
+    text(data, "service_class") == EDUCATION_SERVICE_CLASS
+}
+
+fn is_cemetery(data: &Value) -> bool {
+    text(data, "service_class") == CEMETERY_SERVICE_CLASS
+}
+
 /// Test a compiled, executable profile against the asset's current authored purpose.
 pub(crate) fn profile_matches(
     data: &Value,
@@ -131,6 +146,9 @@ pub(crate) fn profile_matches(
                     .resource_runtime_id_for_id(resource)
                     .is_some_and(|id| profile.output_port(id).is_some())
         }
+        "placed_industry" => profile.can_run_placed(),
+        "service" if is_cemetery(data) => profile.kind == ProfileKind::Cemetery,
+        "service" if is_school(data) => profile.kind == ProfileKind::School,
         "service" => utility_service(data).is_some_and(|service| {
             matches!(
                 profile.kind,
@@ -173,9 +191,13 @@ pub(crate) fn inspect(source: &str, catalog: Option<&RuntimeEconomyCatalog>) -> 
 pub(crate) fn describe(data: &Value, catalog: Option<&RuntimeEconomyCatalog>) -> Value {
     let kind = kind(data);
     let zoned = matches!(kind, "residential" | "commercial" | "industrial");
-    let utility = kind == "service" && utility_service(data).is_some();
-    let has_profiles =
-        matches!(kind, "commercial" | "industrial" | "extractor" | "farm") || utility;
+    // A utility, a cemetery (`ECON-74`) or a school (`ECON-78`) runs on an economy profile.
+    let staffed = kind == "service"
+        && (utility_service(data).is_some() || is_cemetery(data) || is_school(data));
+    let has_profiles = matches!(
+        kind,
+        "commercial" | "industrial" | "extractor" | "farm" | "placed_industry"
+    ) || staffed;
     let mut fields = vec![
         "lot_width_cells",
         "lot_depth_cells",
@@ -210,7 +232,7 @@ pub(crate) fn describe(data: &Value, catalog: Option<&RuntimeEconomyCatalog>) ->
     let profile_id = text(data, "economy_profile");
     // A bound profile supplies the workers, and a zoned workplace without one never spawns, so
     // only a building that takes no profile authors its own number (`TOOLS-38`).
-    let direct_workers = kind == "explicit" || (kind == "service" && !utility);
+    let direct_workers = kind == "explicit" || (kind == "service" && !staffed);
     let mut workers = String::new();
     if direct_workers && profile_id.is_empty() {
         fields.push("worker_capacity");
@@ -252,7 +274,7 @@ pub(crate) fn describe(data: &Value, catalog: Option<&RuntimeEconomyCatalog>) ->
         "workers": workers,
         "profile_required": has_profiles,
         "placement": if zoned { "Grows in painted zoning" } else { "Placed explicitly" },
-        "service_note": if kind == "service" && !utility {
+        "service_note": if kind == "service" && !staffed {
             "Authors service classification and placement; no additional service simulation settings are available."
         } else { "" },
     })
@@ -490,6 +512,14 @@ pub(crate) fn issues(
             "service_class",
             "extractor_resource",
         ],
+        "placed_industry" => &[
+            "zone_type",
+            "density",
+            "service_class",
+            "extractor_resource",
+            "field_resource",
+            "asset_set",
+        ],
         "service" | "explicit" => &["zone_type", "density"],
         _ => &[],
     };
@@ -548,6 +578,7 @@ pub(crate) fn conversion(data: &Value, target: &str, subtype: &str) -> Result<Va
         "field_resource",
         "field_area_mode",
         "asset_set",
+        "private_business",
     ] {
         candidate[key] = Value::Null;
     }
@@ -574,7 +605,16 @@ pub(crate) fn conversion(data: &Value, target: &str, subtype: &str) -> Result<Va
             candidate["flat_size_m2"] =
                 json!(super::asset::BuildingData::DEFAULT_FARMHOUSE_AREA_M2);
         }
-        "service" => candidate["service_class"] = json!(subtype),
+        "placed_industry" => candidate["private_business"] = json!(true),
+        "service" => {
+            candidate["service_class"] = json!(subtype);
+            if subtype == CEMETERY_SERVICE_CLASS {
+                candidate["economy_profile"] = json!("churchyard_basic");
+            }
+            if subtype == EDUCATION_SERVICE_CLASS {
+                candidate["economy_profile"] = json!("school_town");
+            }
+        }
         _ => {}
     }
     let changes: Vec<_> = candidate
@@ -670,6 +710,7 @@ mod tests {
             ("industrial", "food_processor_basic"),
             ("extractor", "coal_mine_basic"),
             ("farm", "grain_farm_basic"),
+            ("placed_industry", "food_processor_basic"),
             ("service", "power_plant_basic"),
         ] {
             let mut document = preset(target, "power");
@@ -713,7 +754,12 @@ mod tests {
             (
                 "industrial",
                 "food_processor_basic",
-                "Workers: 10 (from the economy profile food_processor_basic)",
+                "Workers: 24 (from the economy profile food_processor_basic)",
+            ),
+            (
+                "placed_industry",
+                "food_processor_basic",
+                "Workers: 24 (from the economy profile food_processor_basic)",
             ),
             (
                 "farm",

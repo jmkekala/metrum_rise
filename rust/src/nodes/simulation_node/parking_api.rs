@@ -170,12 +170,13 @@ impl SimulationNode {
     /// The registered fence family's pieces as the fence renderer loads them (`PARCEL-13` round
     /// P13w, `lot_fences.gd`): `revision`, the asset registry's; `tiers`, the most a piece has;
     /// `pieces`, by code (0 the post, 1 the bay, 2 the half bay, then the gates; from 16 the
-    /// houses' yard props, round P13x), each with its
+    /// houses' and shops' yard props, round P13x; from 512 the grave rows, `PARCEL-98`), each with its
     /// `code`, `asset`, `dir`, `lods` (its tiers' model files), `starts` (where each tier starts,
     /// metres of camera distance), `end` (the last tier's end: the fence's draw distance, a yard
     /// prop's far cut), `variants`
     /// (the default first) and `cutout` (the chain link's coverage, texels a diamond and alpha
-    /// cutoff; empty for none). No pieces while no family is registered: nothing is drawn. Read at
+    /// cutoff; empty for none) and `lamp` (a lamp's head height, offset and count, `PARCEL-94`;
+    /// empty for none). No pieces while no family is registered: nothing is drawn. Read at
     /// a pack load, never a frame. O(pieces).
     #[func]
     pub fn get_lot_fence_catalogue(&self) -> VarDictionary {
@@ -200,6 +201,8 @@ impl SimulationNode {
             );
             let cutout = piece.cutout.map_or_else(Vec::new, |c| c.to_vec());
             item.set("cutout", PackedFloat32Array::from(cutout.as_slice()));
+            let lamp = (piece.lamp).map_or_else(Vec::new, |l| vec![l.height_m, l.offset_m, f32::from(l.count)]);
+            item.set("lamp", PackedFloat32Array::from(lamp.as_slice()));
             pieces.push(&item.to_variant());
         }
         let mut result = VarDictionary::new();

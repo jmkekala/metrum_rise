@@ -134,8 +134,28 @@ unsafe fn on_a_docks_route(i: usize, slices: &MovementSlices) -> bool {
     }
 }
 
-/// Stops truck `i` in its yard, frozen for the parking phase's ordered commit to plan its way out
-/// of the dock again (`PARK-20`; `yard.rs`). O(1).
+/// Whether agent `i` leaves by its household's car, on foot to it or pulling out (`PARK-53`).
+/// With its access plan lost or stale it waits where it is ([`stand_in_yard`]) for the parking
+/// phase to plan the leg again: indoors on the leg it would keep the car and its bay and never
+/// leave again.
+/// One byte test of a row the step has read.
+///
+/// Safety: `i` must be unique to the current worker for every raw slice in `slices`.
+pub(super) unsafe fn leaves_by_car(i: usize, slices: &MovementSlices) -> bool {
+    unsafe {
+        let trip = slices.parking_trip.get(i);
+        !trip.freight_gate
+            && matches!(
+                trip.phase,
+                crate::simulation::parking::ParkingTripPhase::WalkToCar
+                    | crate::simulation::parking::ParkingTripPhase::PullOut
+            )
+    }
+}
+
+/// Stops agent `i` where it stands off the road, frozen for the parking phase's ordered commit to
+/// plan its way out again: a truck in its yard (`PARK-20`; `yard.rs`), a resident on the way out
+/// to its car or in it (`PARK-53`; `recovery.rs`). O(1).
 ///
 /// Safety: `i` must be unique to the current worker for every raw slice in `slices`.
 pub(super) unsafe fn stand_in_yard(i: usize, slices: &MovementSlices) {

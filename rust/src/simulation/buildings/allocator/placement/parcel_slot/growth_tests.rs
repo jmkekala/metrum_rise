@@ -574,6 +574,8 @@ fn parcel_scan_record_on_the_benchmark_city() {
         .map(|(_, e)| e.cut.free as usize)
         .sum();
     let scan = |book: Option<&ParcelBook>, zone: ZoneType| {
+        // every block scanned, none kept (`PERF-46`)
+        core.allocator.kept_scans.clear();
         let t = Instant::now();
         let found = core.allocator.collect_demand_spawn_candidates_from_assets(
             core.config.zone_cell_m,
@@ -701,6 +703,7 @@ fn generated_row_scan_record_on_the_benchmark_city() {
 // The scan record of rounds P13c, P13e2, P13g2 and P13r2 on `land_use` (zone slot `zone`), the city
 // returned.
 fn scan_record(land_use: LandUse, zone: ZoneType, label: &str) -> SimCore {
+    use std::hash::{DefaultHasher, Hash, Hasher};
     use super::ScanCounts;
     use crate::nodes::sim::core::PopulatedCity;
     use crate::simulation::parcels::book::ParcelBook;
@@ -781,13 +784,20 @@ fn scan_record(land_use: LandUse, zone: ZoneType, label: &str) -> SimCore {
             *by_asset.entry(candidate.action.asset_id.as_str()).or_default() += 1;
         }
     }
+    // every candidate offered, land and asset, in the scan's order: what a change must keep
+    let mut digest = DefaultHasher::new();
+    for candidate in offered {
+        (candidate.action.parcel_id.raw(), candidate.action.asset_id.as_str()).hash(&mut digest);
+    }
+    let digest = digest.finish();
     eprintln!(
         "{label} scan: painted blocks {}, free parcels {free}, candidates offered {} (on \
          parcels {} {by_asset:?}); \
          single parcels scanned {}, assets tried {}, poses placed {} ({:.2} a parcel), \
          ladder rungs beyond the first {}, lots asked {} (posed on the lot {}); \
          assets {}, distinct authored needs {}, distinct generated needs {}, refused {refused:?}; \
-         lots refused by the early test {}, fits run {}, lots cut {}",
+         lots refused by the early test {}, fits run {}, lots cut {}, joined plots walked {}; \
+         candidates' digest {digest:016x}",
         core.parcels.painted_block_count(),
         offered.len(),
         by_asset.values().sum::<usize>(),
@@ -804,6 +814,7 @@ fn scan_record(land_use: LandUse, zone: ZoneType, label: &str) -> SimCore {
         counts.early,
         counts.lots - counts.early,
         counts.cut,
+        counts.joined,
     );
     core
 }
@@ -833,6 +844,8 @@ fn landing_scan_timed_record_on_the_benchmark_city() {
             .allocator
             .collect_spawn_asset_candidates_by_profile(&core.zone_profiles, &catalog);
         let scan = || {
+            // every block scanned, none kept (`PERF-46`)
+            core.allocator.kept_scans.clear();
             let t = Instant::now();
             let found = core.allocator.collect_demand_spawn_candidates_from_assets(
                 core.config.zone_cell_m,

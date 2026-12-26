@@ -7,6 +7,8 @@
 ## on two lanes. Bulldozing a ring piece removes the ring and leaves four road ends, named on
 ## hover, with one undo. A bare ring takes an ordinary crossroads: four compass strokes. The
 ## node markers (`ROAD-112` R2-8) show the crossing's five nodes near it and none 300 m away.
+## At a road's end the tool makes a turning circle (`ROAD-149`): its words, outline and own size,
+## the click, undo, the refusal on a standing disc and the bulldozer.
 ## Ported from Veeti's road-chain snapshot `efd58129` (`road_roundabouts_test.gd`), adapted to
 ## the verdict and outline preview.
 extends SceneTree
@@ -123,6 +125,7 @@ func _run() -> void:
 	await _sizes_and_refusals(tool, road)
 	await _conversion_and_bulldoze(tool)
 	await _crossroads_on_a_bare_ring(tool)
+	await _turning_circle(tool)
 	tool.set_tool_active(false)
 	_finish(scene)
 
@@ -239,6 +242,60 @@ func _crossroads_on_a_bare_ring(tool: Node) -> void:
 	var on_ring := _ground(centre.x + R36_M * sqrt(0.5), centre.y + R36_M * sqrt(0.5))
 	var target: Dictionary = _target_at(on_ring)
 	_expect(target.get("label", "") == "Roundabout, 4 arms", "a crossroads on a bare ring: %s" % target)
+
+# `ROAD-149`: at a road's end the same tool makes a turning circle.
+func _turning_circle(tool: Node) -> void:
+	_expect(simulation.road_tool_set_road_type("builtin:gravel") == "", "the gravel road is picked")
+	await _commit(_ground(-100.0, -400.0), _ground(100.0, -400.0))
+	_expect(simulation.road_tool_set_road_type("builtin:road_2l") == "", "the street is picked")
+	await _commit(_ground(-100.0, -300.0), _ground(100.0, -300.0))
+	_hover(tool, 300.0, 300.0)
+	tool.set_diameter(40.0)
+	# Each road's own starting size while the player has set none.
+	_hover(tool, 100.0, -400.0)
+	_expect(_sizes == [30.0, 18.0, 36.0, 0] and tool.is_valid, "gravel starts at 30 m: %s %s" % [_sizes, tool._preview])
+	_hover(tool, 100.0, -300.0)
+	_expect(_sizes == [18.0, 18.0, 36.0, 0], "a street starts at 18 of 18-36 m, no lanes: %s" % [_sizes])
+	_expect(tool.is_valid, "a street's end takes a circle: %s" % tool._preview)
+	_expect(tool._label.text.begins_with("Turning circle 18 m · ") and tool._label.text.contains("\nClick to place · ")
+		and not tool._label.text.contains("lane"), tool._label.text)
+	for line: String in ["ring", "walk"]:
+		var points: PackedVector3Array = tool._preview.get(line, PackedVector3Array())
+		_expect(points.size() > 16 and points[0] == points[points.size() - 1], "%s closes: %d" % [line, points.size()])
+	var drawn: PackedVector3Array = tool.blueprint_mesh.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	_expect(drawn.size() == 6 * (tool._preview.ring.size() + tool._preview.walk.size() - 2), "both lines are drawn: %d" % drawn.size())
+	tool._update_blueprint_visuals()
+	_expect(tool.blueprint_mat.albedo_color == tool.blue_color, "blue when it would build")
+	# The circles' size is one value of its own.
+	_key(tool, KEY_BRACKETRIGHT)
+	_hover(tool, 300.0, 300.0)
+	_expect(_sizes == [40.0, 30.0, 60.0, 1], "the ring keeps its size: %s" % [_sizes])
+	_hover(tool, 100.0, -300.0)
+	_expect(_sizes[0] == 20.0, "and the circle its own: %s" % [_sizes])
+	await _click(tool, "the circle")
+	# On the disc, past the old end, which is now its mouth.
+	_hover(tool, 110.0, -300.0)
+	var centre: Vector3 = tool._site.center
+	_expect(bool(tool._site.turning_circle) and centre.x > 111.0, "the road grew: %s" % centre)
+	_expect(_target_at(centre).get("label", "") == "Turning circle", "the bulldozer names it: %s" % _target_at(centre))
+	await _undo("the circle")
+	_hover(tool, 100.0, -300.0)
+	_expect(is_equal_approx(tool._site.center.x, 100.0) and tool.is_valid, "undo gives the end back: %s" % tool._preview)
+	await _click(tool, "the circle again")
+	_hover(tool, 110.0, -300.0)
+	_expect(not tool.is_valid and tool._preview.get("invalid_reason", "") == "turning_circle_exists", "on the disc: %s" % tool._preview)
+	_expect(tool._label.text == "Turning circle 20 m\nThis end has a turning circle already", tool._label.text)
+	tool._update_blueprint_visuals()
+	_expect(tool.blueprint_mat.albedo_color == tool.red_color and tool.blueprint_mesh.mesh != null, "a red outline")
+	_expect(tool._text(20.0).begins_with("Turning circle"), "the words keep to the site")
+	tool._preview = {}
+	_expect(tool._text(20.0).ends_with("The turning circle cannot be placed here"), tool._text(20.0))
+	var generation := simulation.get_network_render_generation()
+	var queued: Dictionary = simulation.bulldoze_at(centre.x, centre.z, true)
+	_expect(bool(queued.get("queued", false)) and await _await_generation(generation), "the bulldoze: %s" % queued)
+	await process_frame
+	_hover(tool, centre.x, centre.z)
+	_expect(tool.is_valid and tool._site.center.is_equal_approx(centre), "a plain end where the disc was: %s" % tool._preview)
 
 func _finish(scene: Node) -> void:
 	scene.free()

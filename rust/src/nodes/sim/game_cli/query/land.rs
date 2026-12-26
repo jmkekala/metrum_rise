@@ -14,7 +14,7 @@
 //! Round UN3's level-change count (20.33 point 9): a building on a lot names its level targets
 //! (the assets `next_level` gives it, every selection) that today's level change refuses on its
 //! lot (`level_change_pose`) and whose layout would have stood on the parcel of the cut from
-//! nothing it is cut of (`rect_stands_in` on that parcel, with the saved rectangle's frame);
+//! nothing it is cut of (`level_change_site` on that parcel, with the saved rectangle's frame);
 //! the summary counts them per land use.
 //!
 //! The summary: per land use the counts by kind, the sums and the distribution (least, first
@@ -33,13 +33,14 @@
 
 use super::super::stage::land_use_name;
 use crate::nodes::sim::core::SimCore;
-use crate::simulation::buildings::allocator::{LandKind, parcel_need};
+use crate::simulation::buildings::allocator::{LandKind, parcel_need, placed_need};
 use crate::simulation::parcels::book::ParcelBook;
 use crate::simulation::parcels::check::frontage_flags;
 use crate::simulation::parcels::frontage::{Cut, LineValue};
 use crate::simulation::parcels::geom::twice_area;
 use crate::simulation::parcels::land_use::LandUse;
-use crate::simulation::parcels::plot::{Recipe, rect_stands_in};
+use crate::simulation::parcels::plot::{Recipe, level_change_site};
+use crate::simulation::parcels::rect::RectScratch;
 use crate::simulation::parcels::types::{Block, Point};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -109,7 +110,7 @@ const SELECTIONS: u64 = 64;
 
 // The level targets of building `index` (every selection's `next_level`, each once) that the
 // level change refuses on its lot and whose layout stands on `whole`, the parcel its lot is cut
-// of. `O(S + t (log n + v))` for the `S` selections and the `t` targets.
+// of. `O(S + t (log n + v log v))` for the `S` selections and the `t` targets.
 fn refused_by_lot(core: &SimCore, index: usize, whole: &[Point]) -> (usize, Vec<String>) {
     let allocator = &core.allocator;
     let building = &allocator.buildings[index];
@@ -122,6 +123,8 @@ fn refused_by_lot(core: &SimCore, index: usize, whole: &[Point]) -> (usize, Vec<
         return (targets.len(), Vec::new());
     };
     let saved = core.parcels.built().site(id);
+    let standing = placed_need(building, &allocator.registry);
+    let mut scratch = RectScratch::default();
     let refused = (targets.iter())
         .filter_map(|&t| {
             let entry = allocator.registry.get(t)?;
@@ -129,7 +132,7 @@ fn refused_by_lot(core: &SimCore, index: usize, whole: &[Point]) -> (usize, Vec<
                 return None;
             }
             let need = entry.plots.as_ref()?.as_ref().ok()?.layout_need(building.plot_choice?)?;
-            rect_stands_in(whole, saved?, &need).then(|| t.to_owned())
+            level_change_site(whole, saved?, &standing, &need, &mut scratch).map(|_| t.to_owned())
         })
         .collect();
     (targets.len(), refused)

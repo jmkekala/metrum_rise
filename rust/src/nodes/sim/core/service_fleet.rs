@@ -714,7 +714,7 @@ impl SimCore {
         let mut most = trade.cruise_ms.min(if on_road {
             graph.edge(lane.edge_id).speed_limit
         } else {
-            connector_turn_speed(lane)
+            connector_turn_speed(lane, lanes)
         });
         let agents = &self.agents;
         let player = self.player_before(v, id, d);
@@ -745,7 +745,7 @@ impl SimCore {
             let next = &lanes.lanes[v.next];
             // A lane may lead straight on into another without a junction.
             if on_road && next.edge_id == usize::MAX && front > 0.0 {
-                most = most.min(brake_from(connector_turn_speed(next), front));
+                most = most.min(brake_from(connector_turn_speed(next, lanes), front));
                 if !agents.connector_may_enter(v.next, half, &self.transit_network, graph) {
                     free = free.min(front + STAND_OFF_M - 0.5);
                 }

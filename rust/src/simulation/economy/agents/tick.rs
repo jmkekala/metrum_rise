@@ -40,14 +40,15 @@ pub(crate) use access::CROSSING_GAVE_UP;
 pub(crate) use access::CROSSING_GIVE_UP_S;
 pub(crate) use access::NO_JOIN_HOLD;
 pub(crate) use access::{
-    DROP_OFF_KERB_INSET_M, FREIGHT_KERB_INSET_M, kerb_queue_entrance, kerb_stop_entrance,
+    DROP_OFF_KERB_INSET_M, FREIGHT_KERB_INSET_M, LinePlaces, gate_line_d, heading_on_pull_over,
+    kerb_queue_entrance, kerb_stop_beside, kerb_stop_entrance, pull_over_stand,
 };
-#[cfg(test)]
-pub(crate) use access::{gate_line_d, kerb_stop_beside};
 mod route_preview;
 mod runtime;
 mod schedule;
-pub(crate) use schedule::{NoCarReturn, car_return_minutes};
+pub(crate) use schedule::{
+    NoCarReturn, agent_shift_end_minutes, agent_shift_end_slot, car_return_minutes,
+};
 mod scrub;
 mod slices;
 mod speed;
@@ -81,7 +82,7 @@ pub(crate) use planning::{
     SharedNetworkQuotes, TripEstimate, TripQueryScratch, building_origin_trip_is_feasible,
     estimate_building_origin_trip_seconds, estimate_building_origin_trip_seconds_with_scratch,
     estimate_trip_seconds_with_scratch, plan_building_origin_trip, plan_building_to_border_trip,
-    plan_car_trip_between_entrances, plan_entrance_to_border_trip, plan_immigration_trip, plan_border_arrival,
+    plan_car_trip_between_entrances, plan_entrance_to_border_trip, plan_border_arrival,
 };
 // The agent inspector draws the route the movement rules below would follow.
 pub(crate) use route_preview::{PlannedRoute, RouteEnd, planned_route, yard_walk_path, yard_walk_points};
@@ -91,9 +92,14 @@ pub(crate) use gridlock::{GridlockChecker, GridlockReport, SavedGridlock};
 pub(crate) use stranded::StrandedWalkers;
 pub(crate) use traffic::{connector_turn_speed, idm_acceleration};
 pub(in crate::simulation::economy::agents) use traffic::lane_attach_slot_clear;
-// The lane-entry audit sizes its lane fit with it.
 #[cfg(test)]
 pub(crate) use traffic::lane_half_length;
+pub(crate) use traffic::LaneBody;
+// The lane-entry audit sizes its lane fit with it.
+#[cfg(test)]
+pub(crate) use traffic::lane_body;
+#[cfg(test)]
+pub(in crate::simulation::economy::agents) use traffic::tail_looks;
 #[cfg(test)]
 pub(in crate::simulation::economy::agents) use lane_nav::{
     EntryLanes, lane_hosts_turn_preparation, preferred_entry_lanes,

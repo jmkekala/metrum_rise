@@ -38,7 +38,13 @@ pub(super) fn explain(asset: &Asset, lot: &Value, rejected: &Value, freight: boo
         return Vec::new();
     };
     let params = asset.params();
-    let class = if freight { ProofClass::Freight } else { ProofClass::Car };
+    let me = rejected["anchor"].as_u64().map(|v| v as usize);
+    let anchors = lot["anchors"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let class = if freight {
+        ProofClass::of_dock(me.and_then(|i| anchors.get(i)?["vehicle_class"].as_str()))
+    } else {
+        ProofClass::Car
+    };
     let mut walls = Vec::new();
     for (index, part) in params["mesh_parts"].as_array().into_iter().flatten().enumerate() {
         let bounds = asset.part_bounds.get(index * 6..index * 6 + 6).unwrap_or_default();
@@ -50,8 +56,6 @@ pub(super) fn explain(asset: &Asset, lot: &Value, rejected: &Value, freight: boo
             (name.clone(), wall)
         }));
     }
-    let me = rejected["anchor"].as_u64().map(|v| v as usize);
-    let anchors = lot["anchors"].as_array().map(Vec::as_slice).unwrap_or_default();
     let labels = crate::assets::authoring::export_issues::access_point_labels(anchors);
     let bays: Vec<(String, Vec<[f64; 2]>)> = anchors
         .iter()

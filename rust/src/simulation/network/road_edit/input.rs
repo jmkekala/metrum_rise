@@ -340,8 +340,9 @@ fn snap_road_endpoints_to_structure_spans(
 /// to every visible carriageway: the first pass of [`super::plan_road_edit`], which the commit,
 /// the preview and the editor's checks use (`ROAD-68` open question 16), with the stroke's
 /// `profile` ([`RoadProfile`]): a tunnel keeps its authored profile on the tunnel lattice
-/// (`ROAD-61`). A `walkway` (a stroke with no car lane) lies on the ground where it takes its
-/// height from the ground; a car road lies [`ground_seat_m`] below it (`TERRAIN-77`).
+/// (`ROAD-61`). A `level` road (a stroke with no car lane, or a gravel one, `ROAD-148`) lies on
+/// the ground where it takes its height from the ground; a kerbed road lies [`ground_seat_m`]
+/// below it (`TERRAIN-77`).
 pub(crate) fn prepare_road_input_for_tool(
     raw_points: &[Vector3],
     terrain: &TerrainSystem,
@@ -349,7 +350,7 @@ pub(crate) fn prepare_road_input_for_tool(
     roadbed: &RoadbedSystem,
     snap_to_existing_roads: bool,
     profile: RoadProfile,
-    walkway: bool,
+    level: bool,
 ) -> PreparedRoadInput {
     let excluded = RebuiltPieces::default();
     prepare_road_input_excluding(
@@ -358,7 +359,7 @@ pub(crate) fn prepare_road_input_for_tool(
         graph,
         roadbed,
         snap_to_existing_roads,
-        (profile, walkway),
+        (profile, level),
         &excluded,
     )
     .0
@@ -372,10 +373,10 @@ pub(super) fn prepare_road_input_excluding(
     graph: &RegionGraph,
     roadbed: &RoadbedSystem,
     snap_to_existing_roads: bool,
-    (profile, walkway): (RoadProfile, bool),
+    (profile, level): (RoadProfile, bool),
     excluded: &RebuiltPieces,
 ) -> (PreparedRoadInput, Vec<PieceId>) {
-    let seat_m = ground_seat_m(walkway);
+    let seat_m = ground_seat_m(level);
     if profile == RoadProfile::Tunnel {
         let prepared =
             super::tunnel::prepare_tunnel_input(raw_points, graph, snap_to_existing_roads);

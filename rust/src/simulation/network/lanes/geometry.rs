@@ -3,7 +3,8 @@
 //! Lane geometry construction and authoritative agent position sampling.
 
 use super::super::graph::Edge;
-use super::super::roadbed::{EdgeEnd, RoadVec2};
+use super::super::roadbed::{EdgeEnd, Level, RoadVec2};
+use super::super::types::TransitType;
 use super::{Lane, LaneSuccessors, LaneType};
 use crate::config;
 use godot::prelude::*;
@@ -59,6 +60,9 @@ pub enum LaneEnd {
         station_m: f64,
         /// The end point.
         point: Vector3,
+        /// The arm's mouth station, where the walk between it and the end crosses the face of the
+        /// node's raised corner (`ROAD-148`): the lane gets a point on each side of it.
+        face_m: Option<f64>,
     },
     /// Exactly at `point`, a vehicle lane's point on its arm's mouth frame at `station_m`
     /// (`MouthFrame`, `TRAFFIC-12`). As [`Self::Layout`], but lane points less than
@@ -76,14 +80,28 @@ pub enum LaneEnd {
 // Lane points closer than this beyond a mouth station are replaced by the mouth point.
 const MOUTH_KNOT_MERGE_M: f64 = 1.0e-3;
 
+// How far from the face of a raised corner a walk's points before and after its step lie. Above
+// an `f32` coordinate's rounding ten kilometres from the origin, 1 mm.
+const FACE_STEP_REACH_M: f32 = 0.01;
+
 impl LaneEnd {
     // The station beyond which lane points are kept, and the end point, of a layout or mouth
     // end.
     fn cut(self) -> Option<(f64, Vector3)> {
         match self {
             Self::Inset(_) => None,
-            Self::Layout { station_m, point } => Some((station_m, point)),
+            Self::Layout {
+                station_m, point, ..
+            } => Some((station_m, point)),
             Self::Mouth { station_m, point } => Some((station_m + MOUTH_KNOT_MERGE_M, point)),
+        }
+    }
+
+    // The station before which the mouth's knot of a layout end with a step is not found.
+    fn face(self) -> Option<f64> {
+        match self {
+            Self::Layout { face_m, .. } => face_m.map(|face_m| face_m - MOUTH_KNOT_MERGE_M),
+            _ => None,
         }
     }
 }
@@ -228,6 +246,11 @@ pub fn build_one_lane(
         // The connector builder sets it at the lane's far node.
         solid_zone_m: 0.0,
         ring_entry: None,
+        walk_level: if lane_type == LaneType::Foot && edge.primary_type == TransitType::Road {
+            edge.roadside_level()
+        } else {
+            Level::Ground
+        },
     });
     lane_map.insert((edge_idx, is_fwd, lane_idx), new_lane_id);
     edge_lane_indices.push(new_lane_id);
@@ -285,8 +308,9 @@ fn tapered_knots(edge: &Edge, taper: LaneTaper, own: f32) -> (Vec<Vector3>, Vec<
 }
 
 // Keeps the lane points strictly beyond each layout end's station and puts the layout point in
-// front of them. `geometry` is index-aligned with the centreline `pts`, whose horizontal
-// distance from each end is the layout's station measure. O(points).
+// front of them; a lane point at an end's face becomes one on each side of it. `geometry` is
+// index-aligned with the centreline `pts`, whose horizontal distance from each end is the layout's
+// station measure. O(points).
 fn cut_at_layout_ends(geometry: &[Vector3], pts: &[Vector3], ends: [LaneEnd; 2]) -> Vec<Vector3> {
     // The arms' station measure (`roadbed::NodeArms`).
     let xz = |point: Vector3| RoadVec2::new(f64::from(point.x), f64::from(point.z));
@@ -323,9 +347,25 @@ fn cut_at_layout_ends(geometry: &[Vector3], pts: &[Vector3], ends: [LaneEnd; 2])
         None => (count, None),
     };
     let kept = geometry.get(first..end).unwrap_or_default();
-    let mut cut = Vec::with_capacity(kept.len() + 2);
+    let faces = [
+        (ends[0].face()).and_then(|station_m| beyond(&mut (0..count), station_m)),
+        (ends[1].face()).and_then(|station_m| beyond(&mut (0..count).rev(), station_m)),
+    ];
+    let mut cut = Vec::with_capacity(kept.len() + 2 + faces.iter().flatten().count());
     cut.extend(start_point);
     cut.extend_from_slice(kept);
+    for index in faces.into_iter().rev().flatten() {
+        // The centreline runs on to the node at both ends, so a mouth's knot has both neighbours.
+        if !(first..end).contains(&index) || index == 0 || index + 1 == count {
+            continue;
+        }
+        let mut along = geometry[index + 1] - geometry[index - 1];
+        along.y = 0.0;
+        let along = along.normalized() * FACE_STEP_REACH_M;
+        let at = index - first + usize::from(start_point.is_some());
+        cut[at] = geometry[index] - along;
+        cut.insert(at + 1, geometry[index] + along);
+    }
     cut.extend(end_point);
     cut
 }

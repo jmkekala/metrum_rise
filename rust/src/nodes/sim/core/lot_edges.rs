@@ -9,8 +9,11 @@
 //! when the ground changes under one of its pieces off its pad (a terrain stroke, an undo, a
 //! road's or a site's graded reach); a load or a ground reset marks every building. A snapshot
 //! plans up to `EDGE_SIDES_PER_SNAPSHOT` surface sides of marked buildings in parallel and
-//! republishes the chunks whose rows changed. Render data only: nothing reads it in the
-//! simulation and nothing is saved.
+//! republishes the chunks whose rows changed. With them it reads the ground under the yard prop
+//! parts of an authored lot (`MeshPart::yard`, `PARCEL-92`), for the building layer to stand them
+//! on. Render data only: nothing reads it in the
+//! simulation and nothing is saved. A lot's gravel mouths (`ROAD-148`, `edging::mouths`) are
+//! rows of the same store, planned with its edges at the same marks.
 
 use std::collections::HashMap;
 
@@ -19,6 +22,7 @@ use rayon::prelude::*;
 
 use crate::assets::{AnchorType, SiteSurfaceEdge};
 use crate::nodes::sim::core::state::SimCore;
+use crate::simulation::buildings::allocator::edging::mouths::{self, GravelSeam, MouthPiece};
 use crate::simulation::buildings::allocator::edging::{self, EdgeSite};
 use crate::simulation::buildings::allocator::{
     Building, building_local_xz_pos, site_footprint_contains,
@@ -26,6 +30,7 @@ use crate::simulation::buildings::allocator::{
 use crate::simulation::buildings::lot_rows::{BuiltRows, LotRows, RowsPublication};
 use crate::simulation::core::handles::Handle;
 use crate::simulation::network::graph::RegionGraph;
+use crate::simulation::network::roadbed::PieceId;
 
 // The surface sides of the marked buildings one snapshot plans at most (one building at least);
 // the others wait, in id order, for the next snapshots, still drawn as they were.
@@ -33,6 +38,10 @@ const EDGE_SIDES_PER_SNAPSHOT: usize = 96;
 // How far around a site its neighbours' paving and walls are read, and how far around a change a
 // touching site is marked: beyond the planner's probe.
 const NEIGHBOUR_REACH_M: f32 = 0.1;
+// How far a yard prop part may stand from its site's bounds, metres, for an edit of the ground
+// under it to read it again (`MeshPart::yard`, `PARCEL-92`): the bounds hold the pad and the
+// paving, not the bare ground of the lot. Farther out it is read at the site's next change.
+const YARD_PART_REACH_M: f32 = 32.0;
 
 /// The paving edges' store: the rows by chunk and, per building with pieces off its pad, the
 /// bounds of those pieces, which a ground change there marks.
@@ -122,10 +131,14 @@ impl SimCore {
     }
 
     /// Marks the edges of every building with a piece off its pad within `rect`, whose ground
-    /// changed (world `[min_x, min_z, max_x, max_z]`). O(sites in its cells).
+    /// changed (world `[min_x, min_z, max_x, max_z]`). O(sites in the cells of `rect`, grown by
+    /// `YARD_PART_REACH_M` while a building holds a yard prop part).
     pub(crate) fn mark_lot_edge_ground(&mut self, rect: [f32; 4]) {
         let mut marked = Vec::new();
-        self.visit_sites_meeting(rect, |_, id| {
+        // no farther than the change itself while no building holds a yard prop part
+        let held = !self.allocator.yard_part_ground.is_empty();
+        let reach = if held { YARD_PART_REACH_M } else { 0.0 };
+        self.visit_sites_meeting(grown(rect, reach), |_, id| {
             if self
                 .lot_edges
                 .off_pad
@@ -183,7 +196,14 @@ impl SimCore {
             site.surfaces.iter().map(|s| s.vertices_world.len()).sum()
         };
         let taken = self.lot_edges.rows.take(EDGE_SIDES_PER_SNAPSHOT, sides);
-        let built = self.plan_lot_edges(taken);
+        let mut built = self.plan_lot_edges(taken);
+        for ((id, _, _), off_pad) in &mut built {
+            if let Some(under) = self.stand_yard_parts(*id) {
+                *off_pad = Some(off_pad.map_or(under, |b| {
+                    [b[0].min(under[0]), b[1].min(under[1]), b[2].max(under[2]), b[3].max(under[3])]
+                }));
+            }
+        }
         for ((id, _, _), off_pad) in &built {
             match off_pad {
                 Some(bounds) => self.lot_edges.off_pad.insert(*id, *bounds),
@@ -193,6 +213,43 @@ impl SimCore {
         self.lot_edges
             .rows
             .install(built.into_iter().map(|(rows, _)| rows).collect());
+    }
+
+    // Reads the ground under the yard prop parts of the building with handle bits `id` into the
+    // allocator (a changed height asks the building layer to place them again), and gives their
+    // pivots' bounds, `None` for a building without one. O(parts), one height read a yard part.
+    fn stand_yard_parts(&mut self, id: u64) -> Option<[f32; 4]> {
+        let allocator = &self.allocator;
+        let pivots = (allocator.building_handles.resolve(Handle::from_bits(id)))
+            .and_then(|index| {
+                let building = &allocator.buildings[index];
+                let manifest = &allocator.registry.get(&building.asset_id)?.manifest;
+                let forward = manifest.building_frontage_forward();
+                let yard = manifest.mesh_parts.iter().filter(|part| part.yard);
+                let at = yard.map(|part| {
+                    let p = part.local_transform().translation;
+                    building_local_xz_pos(building, [p.x, 0.0, p.z], forward)
+                });
+                Some(at.collect::<Vec<_>>()).filter(|at| !at.is_empty())
+            });
+        let Some(pivots) = pivots else {
+            self.allocator.yard_part_ground.remove(&id);
+            return None;
+        };
+        let ground: Box<[f32]> = self.with_graded_surface(|surface, scratch| {
+            (pivots.iter())
+                .map(|p| surface.surface_height_at(f64::from(p.x), f64::from(p.y), scratch) as f32)
+                .collect()
+        });
+        let allocator = &mut self.allocator;
+        if allocator.yard_part_ground.get(&id) != Some(&ground) {
+            allocator.yard_part_ground.insert(id, ground);
+            allocator.building_visual_revision = allocator.building_visual_revision.wrapping_add(1);
+        }
+        let first = [pivots[0].x, pivots[0].y, pivots[0].x, pivots[0].y];
+        Some(pivots.iter().fold(first, |b, p| {
+            [b[0].min(p.x), b[1].min(p.y), b[2].max(p.x), b[3].max(p.y)]
+        }))
     }
 
     /// The planned rows of `buildings` and the bounds of their pieces off the pad, in parallel
@@ -296,20 +353,58 @@ impl SimCore {
         })
     }
 
+    /// The gravel laid over the grass fringe of the gravel roads that the paving of the building
+    /// with handle bits `id` reaches (`ROAD-148`); nothing for a removed building, one without
+    /// paving or one beside paved roads only. O(road pieces within reach), plus the planning
+    /// ([`mouths::plan_mouths`]) over the gravel ones' outer segments within reach.
+    pub(crate) fn lot_mouths(&self, id: u64) -> Vec<MouthPiece> {
+        let allocator = &self.allocator;
+        let Some(index) = allocator.building_handles.resolve(Handle::from_bits(id)) else {
+            return Vec::new();
+        };
+        let site = &allocator.building_sites[index];
+        if site.surfaces.is_empty() {
+            return Vec::new();
+        }
+        let (min_x, min_z, max_x, max_z) = site.bounds();
+        let reach = grown([min_x, min_z, max_x, max_z], mouths::FADE_M).map(f64::from);
+        let roadbed = &self.transit_network.roadbed;
+        let mut pieces = Vec::new();
+        roadbed.grounded_pieces_in_bounds(reach, &mut pieces);
+        let graph = &self.region_graph;
+        let mut seams = Vec::new();
+        for piece in pieces {
+            let gravel = match piece {
+                PieceId::Span(edge) => graph.edge(edge).lies_level(),
+                PieceId::Node(node) => graph.level_side_m(node).is_some(),
+            };
+            if gravel {
+                roadbed.for_each_piece_seam(piece, reach, |points, [from_m, to_m]| {
+                    seams.push(GravelSeam {
+                        points: points.map(|p| [p.x as f32, p.y as f32, p.z as f32]),
+                        along: matches!(piece, PieceId::Span(_)).then_some(from_m < to_m),
+                    });
+                });
+            }
+        }
+        mouths::plan_mouths(&site.surfaces, &seams)
+    }
+
     // One building's rows on the visible ground, and the bounds of its pieces off its pad. A
     // stretch deep on the pad stands at the pad's own height, read from no surface; the others
     // read the visible surface through one graded gather over their own points, none when every
     // stretch is deep on the pad.
     fn plan_building_edges(&self, id: u64) -> (BuiltRows, Option<[f32; 4]>) {
         let stretches = self.lot_edge_stretches(id);
-        if stretches.is_empty() {
+        let mouths = self.lot_mouths(id);
+        if stretches.is_empty() && mouths.is_empty() {
             return ((id, None, Vec::new()), None);
         }
         let allocator = &self.allocator;
         let index = allocator
             .building_handles
             .resolve(Handle::from_bits(id))
-            .expect("a building with stretches is live");
+            .expect("a building with stretches or mouths is live");
         let site = &allocator.building_sites[index];
         let (pad, support) = (&site.footprint_world, site.support_height_m);
         let deep: Vec<bool> = stretches
@@ -323,7 +418,7 @@ impl SimCore {
             site_footprint_contains(pad, p) || allocator.any_site_hold_at(p)
         };
         let off = stretches.iter().zip(&deep).filter(|(_, deep)| !**deep);
-        let mut rows = Vec::with_capacity(stretches.len() * edging::STRIDE);
+        let mut rows = Vec::with_capacity((stretches.len() + mouths.len()) * edging::STRIDE);
         let off_pad = match edging::edge_gather_square(off.map(|(s, _)| s)) {
             None => edging::edge_rows(&stretches, |_, _, _| support, on_pad, &mut rows),
             Some(([x, z], reach)) => self.with_graded_surface(|surface, scratch| {
@@ -338,6 +433,7 @@ impl SimCore {
                 edging::edge_rows(&stretches, height, on_pad, &mut rows)
             }),
         };
+        mouths::mouth_rows(&mouths, &mut rows);
         let chunk = building_chunk(&self.allocator.buildings[index]);
         ((id, Some(chunk), rows), off_pad)
     }

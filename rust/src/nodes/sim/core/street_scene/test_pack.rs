@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The frozen test pack `kuopio-test` (`TOOLS-57`), embedded: its sixteen Kuopio assets'
+//! The frozen test pack `kuopio-test` (`TOOLS-57`), embedded: its Kuopio assets'
 //! manifests and every part's LOD0 bounds (`godot/tests/lod0_bounds.txt`, which also holds the
 //! bundled parking pack's), so the tests and `metrum-game` read the pack without its models
 //! (no Git LFS files) and a copied binary needs no source tree. `tools/game.py packs freeze`
@@ -8,8 +8,8 @@
 //! (`godot/tests/frozen_pack.sha256`) a test here checks, so a hand edit fails the gate. The
 //! hillside fixture's kinds (`metrum-game`'s `test` and `test:setback`) are lists of these
 //! assets, with the bundled small parking lot and the setback test versions kept beside their
-//! tests; the growth scenario's starter town registers the frozen assets (but the kiosk) with
-//! the bundled parking lots and vehicles ([`town_entries`], TP2).
+//! tests; the growth scenario's starter town registers named frozen assets with the bundled
+//! parking lots and vehicles ([`town_entries`], TP2).
 
 use super::mirrored_entries;
 use crate::assets::AssetManifest;
@@ -34,7 +34,7 @@ macro_rules! frozen {
 }
 
 // The frozen assets' ids and manifests, `packs freeze`'s list (`FROZEN_ASSETS`) in its order.
-const FROZEN: [(&str, &str); 16] = frozen!(
+const FROZEN: [(&str, &str); 27] = frozen!(
     "building.residential.house_1",
     "building.residential.house_1_level_2",
     "building.residential.house_1_left",
@@ -51,10 +51,21 @@ const FROZEN: [(&str, &str); 16] = frozen!(
     "building.agricultural.grain_farm_1",
     "building.industrial.coal_mine_1",
     "building.power.power_plant_1",
+    "building.industrial.steel_mill_1",
+    "building.industrial.electronics_plant_1",
+    "building.industrial.components_factory_1",
+    "building.industrial.furniture_factory_1",
+    "building.industrial.paper_mill_1",
+    "building.commercial.office_1",
+    "building.commercial.fuel_station_small_1",
+    "building.commercial.restaurant_1",
+    "building.commercial.clinic_1",
+    "building.commercial.service_station_1",
+    "building.commercial.home_goods_store_1",
 );
 
-// The test pack `kuopio-doors` (`PARCEL-13` round P13f): the frozen pack's nine models with
-// facts, drafted in the building's manifest contract of generated plots
+// The test pack `kuopio-doors` (`PARCEL-13` round P13f): the frozen pack's models with facts,
+// drafted in the building's manifest contract of generated plots
 // (`assets/authoring/model_draft/doors_pack.rs`). Not frozen and in no city.
 #[cfg(test)]
 macro_rules! doors {
@@ -73,13 +84,24 @@ macro_rules! doors {
 pub(crate) const DOORS_PACK: &str = "kuopio-doors";
 
 #[cfg(test)]
-const DOORS: [(&str, &str); 9] = doors!(
+const DOORS: [(&str, &str); 20] = doors!(
     "building.commercial.barber_1",
+    "building.commercial.clinic_1",
+    "building.commercial.fuel_station_small_1",
     "building.commercial.grocery_store_1",
+    "building.commercial.home_goods_store_1",
     "building.commercial.kiosk_1",
+    "building.commercial.office_1",
     "building.commercial.pharmacy_1",
+    "building.commercial.restaurant_1",
+    "building.commercial.service_station_1",
+    "building.industrial.components_factory_1",
+    "building.industrial.electronics_plant_1",
     "building.industrial.food_processing_factory_1",
+    "building.industrial.furniture_factory_1",
     "building.industrial.machinery_factory_1",
+    "building.industrial.paper_mill_1",
+    "building.industrial.steel_mill_1",
     "building.residential.house_1",
     "building.residential.house_1_level_2",
     "building.residential.rowhouse_1",
@@ -100,12 +122,24 @@ macro_rules! bundled {
 
 // The bundled packs' assets beside the frozen ones, by pack and id: the parking lots (the hillside
 // fixture places the small one) and the vehicles, which the starter town registers too.
-const BUNDLED: [(&str, &str, &str); 5] = bundled!(
+const BUNDLED: [(&str, &str, &str); 17] = bundled!(
     ("parking", "building.parking.medium_lot"),
     ("parking", "building.parking.small_lot"),
     ("vehicles", "vehicle.civil.estate_compact"),
+    ("vehicles", "vehicle.civil.hatchback_compact"),
+    ("vehicles", "vehicle.civil.hatchback_small"),
+    ("vehicles", "vehicle.civil.sedan_compact"),
+    ("vehicles", "vehicle.civil.suv_compact"),
+    ("vehicles", "vehicle.civil.suv_mid"),
+    ("vehicles", "vehicle.civil.van_small_glazed"),
+    ("vehicles", "vehicle.utility.hearse"),
     ("vehicles", "vehicle.utility.panel_van_large"),
+    ("vehicles", "vehicle.utility.peat_trailer"),
+    ("vehicles", "vehicle.utility.peat_truck"),
     ("vehicles", "vehicle.utility.rigid_box_18t"),
+    ("vehicles", "vehicle.utility.timber_dolly"),
+    ("vehicles", "vehicle.utility.timber_trailer"),
+    ("vehicles", "vehicle.utility.timber_truck"),
 );
 
 // `pack:asset\tpart\tmin x y z\tmax x y z` per part; `#` lines are comments.
@@ -192,7 +226,30 @@ pub(crate) fn test_pack_entries(ids: &[&str], validate: bool) -> Result<Vec<Entr
         .collect()
 }
 
-// The frozen assets the starter town leaves out: the kiosk, whose `grocery_kiosk` store takes
+// The frozen assets of the growth scenarios, in the freeze's order: named, so an asset frozen later
+// for the test cities or a unit test changes no growing town (`TOOLS-74`).
+const TOWN: [&str; 18] = [
+    "building.residential.house_1",
+    "building.residential.house_1_level_2",
+    "building.residential.house_1_left",
+    "building.residential.house_1_left_level_2",
+    "building.residential.house_1_right",
+    "building.residential.house_1_right_level_2",
+    "building.residential.rowhouse_1",
+    "building.commercial.kiosk_1",
+    "building.commercial.barber_1",
+    "building.commercial.pharmacy_1",
+    "building.commercial.grocery_store_1",
+    "building.industrial.food_processing_factory_1",
+    "building.industrial.machinery_factory_1",
+    "building.agricultural.grain_farm_1",
+    "building.industrial.coal_mine_1",
+    "building.power.power_plant_1",
+    "building.industrial.steel_mill_1",
+    "building.industrial.electronics_plant_1",
+];
+
+// The one of them the starter town leaves out: the kiosk, whose `grocery_kiosk` store takes
 // the town's food demand before a grocery opens, so the town keeps the grocery its tests follow.
 const TOWN_LEFT_OUT: [&str; 1] = ["building.commercial.kiosk_1"];
 
@@ -203,8 +260,8 @@ pub(crate) fn frozen_entries() -> Result<Vec<Entry>, String> {
     test_pack_entries(&ids.iter().map(String::as_str).collect::<Vec<_>>(), true)
 }
 
-/// The starter town's stock (`TOOLS-57` TP2), in the registry's pack order: the frozen assets but
-/// the kiosk, then the bundled parking lots and vehicles, each building part given its LOD0
+/// The starter town's stock (`TOOLS-57` TP2), in the registry's pack order: its named frozen
+/// assets but the kiosk, then the bundled parking lots and vehicles, each building part given its LOD0
 /// bounds as the game's import gives them. Embedded, so a copied binary builds the town without a
 /// checkout.
 pub(crate) fn town_entries() -> Result<Vec<Entry>, String> {
@@ -218,12 +275,12 @@ pub(crate) fn town_entries_with_kiosk() -> Result<Vec<Entry>, String> {
     town_stock(&[])
 }
 
-// The frozen assets but `left_out`, then the bundled parking lots and vehicles.
+// The town's frozen assets but `left_out`, then the bundled parking lots and vehicles.
 fn town_stock(left_out: &[&str]) -> Result<Vec<Entry>, String> {
-    let ids: Vec<String> = FROZEN
+    let ids: Vec<String> = TOWN
         .iter()
-        .filter(|(asset, _)| !left_out.contains(asset))
-        .map(|(asset, _)| format!("{TEST_PACK}:{asset}"))
+        .filter(|asset| !left_out.contains(asset))
+        .map(|asset| format!("{TEST_PACK}:{asset}"))
         .chain(BUNDLED.iter().map(|(pack, asset, _)| format!("{pack}:{asset}")))
         .collect();
     test_pack_entries(&ids.iter().map(String::as_str).collect::<Vec<_>>(), true)
@@ -383,7 +440,7 @@ mod tests {
         let mut ids: Vec<String> = FROZEN.iter().map(|(id, _)| format!("{TEST_PACK}:{id}")).collect();
         ids.push("parking:building.parking.small_lot".into());
         let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
-        assert_eq!(test_pack_entries(&ids, false).unwrap().len(), 17);
+        assert_eq!(test_pack_entries(&ids, false).unwrap().len(), FROZEN.len() + 1);
         assert_eq!(hillside_setback_entries().unwrap().len(), 7);
     }
 

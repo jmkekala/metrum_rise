@@ -4,6 +4,7 @@
 //! size admission offers there, so admission finds the home a scan of the whole residential
 //! vacancy list would pick, in O(log V) instead of O(V). Rehousing and housing reviews read the
 //! same vacancies by level, and by level and 512 m chunk for the home nearest a household.
+//! Arrivals are offered first-level homes only (`ECON-52`): better ones are for residents.
 
 use crate::simulation::buildings::allocator::{BuildingAllocator, baseline_private_zone_slot};
 use crate::simulation::economy::accessibility::chunk_for_point;
@@ -27,7 +28,8 @@ type RehousingHome = (u8, (i32, i32), usize);
 /// position. Kept in step with every residential vacancy push, swap-remove and occupancy change.
 #[derive(Clone, Default)]
 pub(crate) struct AdmissionOrder {
-    // Offered size per vacancy position; 0 where admission skips the entry.
+    // Offered size per vacancy position; 0 where admission skips the entry
+    // ([`BuildingAllocator::admission_size`]).
     sizes: Vec<u16>,
     // Positions by offered size; group 0 stays empty.
     by_size: Vec<BTreeSet<u32>>,
@@ -155,6 +157,17 @@ impl AdmissionOrder {
         }
     }
 
+    // The first position admission offers at or after `from`, around the list. O(sizes x log V).
+    fn next_offered(&self, from: usize) -> Option<usize> {
+        let first = |from: u32| {
+            (self.by_size.iter())
+                .filter_map(|group| group.range(from..).next())
+                .min()
+                .copied()
+        };
+        first(from as u32).or_else(|| first(0)).map(|at| at as usize)
+    }
+
     /// Returns `(vacancy position, offered size)` for the smallest `(worker rank, size,
     /// position)`, the order a full scan of the vacancy list applies.
     ///
@@ -261,11 +274,26 @@ impl BuildingAllocator {
         Some((&self.admission_order.by_level_chunk[level], bounds))
     }
 
+    /// The vacancy an arriving family is offered from admission cursor `cursor` on: its position
+    /// in the residential vacancy list and its building. The list is walked in order and around,
+    /// past the entries admission skips ([`Self::admission_size`]); `None` when it skips all.
+    /// Admission and the housing need's walk of its offers share this. The caller rebuilds a
+    /// stale index first. O(sizes x log V).
+    pub(crate) fn arrival_vacancy(&self, cursor: usize) -> Option<(usize, usize)> {
+        debug_assert!(!self.defer_admission_order);
+        let vacancies = &self.vacancy_index[baseline_private_zone_slot(ZoneType::Residential)?];
+        debug_assert!(self.admission_order.covers(vacancies.len()));
+        let position =
+            (self.admission_order).next_offered(cursor.checked_rem(vacancies.len())?)?;
+        Some((position, vacancies[position]))
+    }
+
     /// The starter household size admission offers at `building_idx`, or `None` where it skips
-    /// the building: missing, full, or a flat too small for any household.
+    /// the building: missing, full, a flat too small for any household, or a home above the
+    /// first level, which asks reserves no arrival has (`ECON-52`).
     pub(super) fn admission_size(&self, building_idx: usize) -> Option<u16> {
         let building = self.buildings.get(building_idx)?;
-        if self.household_capacity(building_idx) <= building.occupancy {
+        if building.level > 1 || self.household_capacity(building_idx) <= building.occupancy {
             return None;
         }
         candidate_immigrant_household_size_for_vacancy(

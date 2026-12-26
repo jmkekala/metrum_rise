@@ -170,6 +170,38 @@ fn the_rest_is_held_within_the_seam_along_its_outline() {
     assert!(!rest_in_parcels(&rest, 0));
 }
 
+/// A group of 70 m under the apartments' profile, for a building 50 m wide: with a free parcel
+/// after it the lot stands at the low end and the rest of 20 m is that parcel's, with one
+/// before it the lot stands at the high end, with none there is no lot; at 85 m the rest is a
+/// parcel of its own. Once its buffers have grown the function allocates nothing.
+#[test]
+fn a_groups_narrow_rest_goes_to_the_parcel_beside() {
+    let profile = LandUse::ResidentialHigh.profile_in_force();
+    let mut s = LotScratch::default();
+    let mut lot = |width: i64, beside: [Option<u32>; 2]| {
+        let outline = [[0, 0], [width, 0], [width, 40_000], [0, 40_000]];
+        let (block, front) = parcel(&outline, 1);
+        let ends = GroupEnds { side: 0, beside };
+        let need = (50_000, 30_000);
+        let got = group_lot(&block, &outline, &front, &profile, need, Some(&ends), &mut s);
+        let got = got.map(|high| (high, s.beside, s.lot[0][0], twice_area(&s.lot) / 80_000));
+        (got, s.buffer_marks())
+    };
+    // both ends and both kinds of rest once: the buffers have grown
+    let _ = (lot(85_000, [None, None]), lot(70_000, [Some(4), None]));
+    let grown = lot(70_000, [Some(4), Some(7)]).1;
+    let mut lot = |width, beside| {
+        let (got, marks) = lot(width, beside);
+        assert_eq!(marks, grown, "nothing allocated");
+        got
+    };
+    assert_eq!(lot(70_000, [Some(4), Some(7)]), Ok((false, Some(7), 0, 50_002)));
+    assert_eq!(lot(70_000, [Some(4), None]), Ok((true, Some(4), 19_998, 50_002)));
+    assert_eq!(lot(70_000, [None, None]), Err(LotRefusal::NoRoom));
+    assert_eq!(lot(85_000, [Some(4), Some(7)]), Ok((false, None, 0, 50_002)));
+    assert_eq!(lot(85_000, [None, None]), Ok((false, None, 0, 50_002)));
+}
+
 /// Once its buffers have grown, the function writes the same lot again from the same scratch:
 /// a pure function of its arguments.
 #[test]

@@ -43,6 +43,9 @@ class SimulationStub extends Node3D:
 		if reject_area_quote:
 			return {"ok": false, "error": "field must cover at least 4.0 ha (40000 m²)"}
 		return {"ok": true, "area_hectares": 4.0, "build_cost": 80000.0, "imported_utilities_per_day": 48.125}
+	# No roads are offered with a farm's field.
+	func request_forest_roads_offer(_id: int, _polygon: PackedVector2Array) -> int:
+		return 0
 	func cancel_pending_industry_building(id: int) -> bool:
 		cancelled_buildings.append(id)
 		return true

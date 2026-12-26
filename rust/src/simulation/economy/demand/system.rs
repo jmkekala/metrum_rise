@@ -21,12 +21,14 @@ use super::supply::SiteSupply;
 use super::types::DEMAND_HOURLY_CADENCE_FRACTION;
 use crate::simulation::buildings::allocator::{BuildingAllocator, BuildingSiteEnvironment};
 use crate::simulation::economy::definitions::{
-    RuntimeEconomyCatalog, RuntimeEconomyTuning, load_runtime_economy_catalog,
+    RuntimeEconomyCatalog, RuntimeEconomyTuning, SchoolingShares, load_runtime_economy_catalog,
     load_runtime_economy_tuning,
 };
 use crate::simulation::economy::fiscal::CityFiscalPolicy;
 use crate::simulation::economy::hiring::{CensusKey, JobFunding};
-use crate::simulation::economy::households::{HouseholdExitPolicy, HouseholdSystem};
+use crate::simulation::economy::households::{
+    HouseholdExitPolicy, HouseholdSystem, LabourBySchooling,
+};
 use crate::simulation::economy::logistics::{ShipmentSystem, collect_connected_border_nodes};
 use crate::simulation::network::{TransitNetwork, graph::RegionGraph};
 use std::sync::Arc;
@@ -78,6 +80,9 @@ pub struct DemandSystem {
     pub(super) snapshot_sweep: DemandSnapshotSweep,
     // The live workforce each pass composes its snapshot with; storage only, not saved.
     pub(super) workforce_view: WorkforceView,
+    /// The latest planning pass's jobs and jobless by schooling, for the player only; counted at a
+    /// load, not saved.
+    pub(crate) labour_by_schooling: LabourBySchooling,
     // What a planning slot's setup slot counted and scanned for its plan (`SIM-02-K`); saved
     // between the two.
     pub(super) planning_setup: Option<super::setup::PlanningSetup>,
@@ -98,6 +103,8 @@ pub struct DemandSystem {
         std::collections::VecDeque<super::execution::QueuedLevelChange>,
     // The `level changes` queue's service this hour, logged at its last slot.
     pub(crate) level_change_stats: crate::simulation::core::request_queue::QueueStats,
+    /// The hour's level changes dropped because a vehicle used the lot (`BUILD-09`).
+    pub(crate) level_changes_lot_in_use: u32,
     /// Earlier slots' spawns and upgrades this system's later slots dropped on a failed
     /// re-proof (`SIM-02-I`); [`crate::debug::work::Work::ReproofDrops`] counts them across
     /// the process.
@@ -160,6 +167,7 @@ impl DemandSystem {
             last_building_action_diagnostics: BuildingActionDiagnosticsByUse::default(),
             snapshot_sweep: DemandSnapshotSweep::default(),
             workforce_view: WorkforceView::default(),
+            labour_by_schooling: LabourBySchooling::default(),
             planning_setup: None,
             workforce_reservations: super::workforce::WorkforceReservations::default(),
             construction_execution: super::execution::ConstructionExecution::default(),
@@ -172,6 +180,7 @@ impl DemandSystem {
             admission_candidate_seed: 0,
             level_change_requests: std::collections::VecDeque::new(),
             level_change_stats: Default::default(),
+            level_changes_lot_in_use: 0,
             #[cfg(test)]
             reproof_drops: 0,
             #[cfg(test)]
@@ -193,6 +202,24 @@ impl DemandSystem {
     /// Returns the cached economy runtime tuning used by demand planning and execution.
     pub(crate) fn runtime_tuning(&self) -> &RuntimeEconomyTuning {
         self.runtime_tuning.as_ref()
+    }
+
+    /// Plans with `profile`'s jobs of the levels in `jobs` and arrivals schooled as `arrivals`.
+    #[cfg(test)]
+    pub(crate) fn set_schooling_for_test(
+        &mut self,
+        profile: &str,
+        jobs: SchoolingShares,
+        arrivals: SchoolingShares,
+    ) {
+        let catalog = self.runtime_catalog.as_ref().clone();
+        self.runtime_catalog = Arc::new(catalog.with_job_shares(profile, jobs));
+        Arc::make_mut(&mut self.runtime_tuning).education.arrivals = arrivals;
+    }
+
+    /// Schooling of the adults the applicant stream offers (`ECON-35`).
+    pub(crate) fn arrival_shares(&self) -> SchoolingShares {
+        self.runtime_tuning.education.arrivals
     }
 
     /// Advances the deterministic outside applicant stream even when a household is rejected.
@@ -441,6 +468,7 @@ impl DemandSystem {
                 None
             }
         };
+        self.labour_by_schooling = self.workforce_view.by_schooling();
         let mut snapshot = DailyDemandSnapshot::compose(
             &front.totals,
             &self.workforce_view,
@@ -464,7 +492,7 @@ impl DemandSystem {
                 0
             } else {
                 snapshot
-                    .vacant_household_slots
+                    .arrival_household_slots()
                     .min(snapshot.move_in_job_slots.div_ceil(24).max(1))
             };
             let mut admission_diagnostics = HouseholdAdmissionDiagnostics::from_snapshot(&snapshot);
@@ -515,6 +543,7 @@ impl DemandSystem {
                 || {
                     super::workforce::WorkforceReservations::scan_free_places(
                         allocator,
+                        &catalog,
                         &economy_tuning,
                         &snapshot,
                     )
@@ -671,6 +700,25 @@ impl DemandSystem {
         self.freight_border_nodes = borders;
     }
 
+    /// Counts [`Self::labour_by_schooling`] on a loaded city, apart from the planner's own
+    /// workforce, which a load leaves as it is. O((H + B)/p).
+    pub(crate) fn count_loaded_labour(
+        &mut self,
+        allocator: &BuildingAllocator,
+        households: &HouseholdSystem,
+        fiscal_policy: &CityFiscalPolicy,
+    ) {
+        let mut workforce = WorkforceView::default();
+        workforce.count_live(
+            allocator,
+            households,
+            &self.runtime_catalog,
+            &self.runtime_tuning,
+            fiscal_policy,
+        );
+        self.labour_by_schooling = workforce.by_schooling();
+    }
+
     /// Counts the live workforce as a planning pass does, for epochs opened without one.
     #[cfg(test)]
     pub(crate) fn count_workforce_for_test(
@@ -686,6 +734,59 @@ impl DemandSystem {
             &self.runtime_tuning,
             fiscal_policy,
         );
+    }
+
+    /// The populated test cities' setup fill applies growth's staffing rule (`DEM-02-C`) to one
+    /// round of factory `spawns`: each, in order, claims its profile's whole crew from the
+    /// workforce calendar of the standing city, and one whose crew cannot be claimed whole is
+    /// dropped: the jobs an opening leaves open (`ECON-35`) would stand unreserved in the round.
+    /// The calendar credits the placed homes with their applicants' adults, net of the store
+    /// workers their shopping needs, and reserves the crews of the workplaces already placed.
+    /// The fill completes every building at once, so construction hours do not count. Setup only:
+    /// O(B / p + S log H) for `S` spawns.
+    pub(crate) fn retain_setup_staffed_spawns(
+        &self,
+        allocator: &BuildingAllocator,
+        households: &HouseholdSystem,
+        graph: &RegionGraph,
+        fiscal_policy: &CityFiscalPolicy,
+        treasury_balance: f64,
+        spawns: &mut Vec<DemandSpawnAction>,
+    ) {
+        if spawns.is_empty() {
+            return;
+        }
+        let catalog = &self.runtime_catalog;
+        let snapshot = DailyDemandSnapshot::from_runtime_with_catalog(
+            allocator,
+            households,
+            graph,
+            &self.config,
+            catalog,
+            &self.runtime_tuning,
+            fiscal_policy,
+            treasury_balance,
+        );
+        let mut calendar = super::workforce::WorkforceReservations::default();
+        calendar.reset(
+            allocator,
+            catalog,
+            &self.runtime_tuning,
+            &snapshot,
+            &[],
+            0,
+            None,
+            |_| false,
+        );
+        calendar.reserve_existing();
+        spawns.retain(|spawn| {
+            super::spawn_need::candidate_economy_profile(allocator, catalog, &spawn.asset_id)
+                .is_none_or(|profile| {
+                    let crew = profile.worker_capacity;
+                    calendar.available_by_hour(u64::MAX, profile) >= crew
+                        && calendar.claim_by_hour(u64::MAX, profile.jobs_by_level(crew))
+                })
+        });
     }
 
     // Whether the published census's books are valid for the live city, for a pass or epoch at
@@ -843,6 +944,32 @@ impl DemandSystem {
             policy: fiscal_policy,
             treasury: 0.0,
         })
+    }
+
+    /// The home level counts of the last finished sweep, and those of a sweep over one hour of
+    /// slots of the city as it stands (`ECON-52`).
+    #[cfg(test)]
+    pub(crate) fn home_level_counts_for_test(
+        &self,
+        allocator: &BuildingAllocator,
+        households: &HouseholdSystem,
+        policy: &CityFiscalPolicy,
+    ) -> [super::snapshot::HomeLevelCounts; 2] {
+        let inputs = SweepInputs {
+            allocator,
+            households,
+            config: &self.config,
+            catalog: &self.runtime_catalog,
+            tuning: &self.runtime_tuning,
+            policy,
+            treasury: 0.0,
+        };
+        let mut last = DemandSnapshotSweep::restore(&self.snapshot_sweep.save()).unwrap();
+        let mut now = DemandSnapshotSweep::default();
+        for slot in 0..crate::simulation::core::scheduler::SLOTS_PER_HOUR {
+            now.advance(slot, &inputs);
+        }
+        [&mut last, &mut now].map(|sweep| sweep.take_front(&inputs).totals.home_levels())
     }
 
     /// Drops the snapshot front, so the next planning slot builds one from the current state:

@@ -1,0 +1,121 @@
+asset_id = "building.industrial.paper_mill_1"
+display_name = "Paper Mill"
+thumbnail = "thumbnail.webp"
+
+[building]
+window_brightness = 3
+placement_mode = "zoned_private"
+zone_type = "industrial"
+density = "low"
+lot_width_cells = 6
+lot_depth_cells = 4
+frontage_forward = [0, 0, 1]
+level = 1
+economy_profile = "paper_mill_small"
+
+[[mesh_parts]]
+name = "paperitehdas_tiili_pelti_lod0.glb"
+position = [0, 0, -6.635]
+rotation_degrees = [0, 0, 0]
+scale = 1
+pivot_offset = [0, 0, 0]
+footprint = [
+    [[-29, -12.585], [29, -12.585], [29, 7.015], [13, 7.015], [13, 3.415], [12, 3.415], [12, 9.115], [-8, 9.115], [-8, 3.415], [-9, 3.415], [-9, 10.615], [-19, 10.615], [-19, 3.415], [-20, 3.415], [-20, 12.615], [-29, 12.615]],
+]
+
+[[mesh_parts.lods]]
+file = "paperitehdas_tiili_pelti_lod0.glb"
+distance_min_m = 0
+distance_max_m = 35
+
+[[mesh_parts.lods]]
+file = "paperitehdas_tiili_pelti_lod1.glb"
+distance_min_m = 35
+distance_max_m = 70
+
+[[mesh_parts.lods]]
+file = "paperitehdas_tiili_pelti_lod2.glb"
+distance_min_m = 70
+distance_max_m = 120
+
+[[mesh_parts.lods]]
+file = "paperitehdas_tiili_pelti_lod3.glb"
+distance_min_m = 120
+
+[[anchors]]
+type = "entrance"
+name = "main"
+position = [-4, 0, 2.48]
+forward = [0, 0, 1]
+
+[[anchors]]
+type = "service_door"
+name = "store_door"
+position = [19.9, 0, 0.38]
+forward = [0, 0, 1]
+
+[[anchors]]
+type = "service_door"
+name = "boiler_door"
+position = [-27.1, 0, 5.98]
+forward = [0, 0, 1]
+
+[[anchors]]
+type = "service_door"
+name = "hall_rear"
+position = [-25.5, 0, -19.22]
+forward = [0, 0, -1]
+
+[[anchors]]
+type = "loading_door"
+name = "dock_left"
+position = [17, 0, 0.38]
+forward = [0, 0, 1]
+width_m = 2.6
+
+[[anchors]]
+type = "loading_door"
+name = "dock_right"
+position = [25, 0, 0.38]
+forward = [0, 0, 1]
+width_m = 2.6
+
+[building.appearance]
+default_scheme = "yellow_brick"
+spawn = "random_scheme"
+
+[[building.appearance.schemes]]
+id = "brown_brick"
+name = "Brown Brick"
+
+[[building.appearance.schemes.overrides]]
+part = "paperitehdas_tiili_pelti_lod0.glb"
+materials = ["paperitehdas_tiili_pelti", "paperitehdas_tiili_pelti", "paperitehdas_tiili_pelti", "paperitehdas_tiili_pelti"]
+albedo = "colours/paperitehdas_tiili_pelti_albedo_brown_brick.png"
+
+[[building.appearance.schemes]]
+id = "grey_brick"
+name = "Grey Brick"
+
+[[building.appearance.schemes.overrides]]
+part = "paperitehdas_tiili_pelti_lod0.glb"
+materials = ["paperitehdas_tiili_pelti", "paperitehdas_tiili_pelti", "paperitehdas_tiili_pelti", "paperitehdas_tiili_pelti"]
+albedo = "colours/paperitehdas_tiili_pelti_albedo_grey_brick.png"
+
+[[building.appearance.schemes]]
+id = "red_brick"
+name = "Red Brick"
+
+[[building.appearance.schemes.overrides]]
+part = "paperitehdas_tiili_pelti_lod0.glb"
+materials = ["paperitehdas_tiili_pelti", "paperitehdas_tiili_pelti", "paperitehdas_tiili_pelti", "paperitehdas_tiili_pelti"]
+albedo = "colours/paperitehdas_tiili_pelti_albedo_red_brick.png"
+
+[[building.appearance.schemes]]
+id = "yellow_brick"
+name = "Yellow Brick"
+
+[[building.appearance.schemes.overrides]]
+part = "paperitehdas_tiili_pelti_lod0.glb"
+materials = ["paperitehdas_tiili_pelti", "paperitehdas_tiili_pelti", "paperitehdas_tiili_pelti", "paperitehdas_tiili_pelti"]
+albedo = "colours/paperitehdas_tiili_pelti_albedo_yellow_brick.png"

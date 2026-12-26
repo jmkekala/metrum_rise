@@ -1,0 +1,285 @@
+{
+  "sidecar": {
+    "bounds": {
+      "max": [
+        9.0,
+        5.6,
+        13.25
+      ],
+      "min": [
+        -9.0,
+        0.0,
+        -13.25
+      ]
+    },
+    "default_variant": "brown_cream",
+    "doors": [
+      {
+        "facing": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "floor_y_m": 0.02,
+        "height_m": 2.1,
+        "id": "entrance",
+        "kind": "entrance",
+        "main": true,
+        "position": [
+          0.5,
+          0.0,
+          -3.25
+        ],
+        "storey": 0,
+        "width_m": 1.0
+      },
+      {
+        "facing": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "floor_y_m": 0.02,
+        "height_m": 3.0,
+        "id": "wash",
+        "kind": "vehicle",
+        "main": false,
+        "position": [
+          -6.0,
+          0.0,
+          -3.25
+        ],
+        "storey": 0,
+        "width_m": 3.0
+      },
+      {
+        "facing": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "floor_y_m": 0.02,
+        "height_m": 2.1,
+        "id": "wc",
+        "kind": "service",
+        "main": false,
+        "position": [
+          7.0,
+          0.0,
+          -8.0
+        ],
+        "storey": 0,
+        "width_m": 1.0
+      },
+      {
+        "facing": [
+          0.0,
+          0.0,
+          -1.0
+        ],
+        "floor_y_m": 0.02,
+        "height_m": 2.1,
+        "id": "service",
+        "kind": "service",
+        "main": false,
+        "position": [
+          5.0,
+          0.0,
+          -11.25
+        ],
+        "storey": 0,
+        "width_m": 1.0
+      }
+    ],
+    "dwellings": 0,
+    "footprint": [
+      [
+        -9.0,
+        -13.25
+      ],
+      [
+        -3.0,
+        -13.25
+      ],
+      [
+        -3.0,
+        -11.25
+      ],
+      [
+        7.0,
+        -11.25
+      ],
+      [
+        7.0,
+        -3.25
+      ],
+      [
+        -9.0,
+        -3.25
+      ]
+    ],
+    "hero": false,
+    "license": "CC-BY-4.0",
+    "lods": [
+      {
+        "file": "huoltamo_tasakatto_pesuhalli_lod0.glb",
+        "sha256": "c56f8582a30f928bac0d9149b75703876e4bdb4e0780819430779eefc16eac83",
+        "triangles": 1612
+      },
+      {
+        "file": "huoltamo_tasakatto_pesuhalli_lod1.glb",
+        "sha256": "5e541871fae84368648b622c3a7ae27c0b43c3bbe12d0c5342360abe0ad8ab8a",
+        "triangles": 1328
+      },
+      {
+        "file": "huoltamo_tasakatto_pesuhalli_lod2.glb",
+        "sha256": "86fa1b056f3f21b493f912e9d121a1cbe47e59c36b1d8c258eb41abbc47c943a",
+        "triangles": 898
+      },
+      {
+        "file": "huoltamo_tasakatto_pesuhalli_lod3.glb",
+        "sha256": "91cf5485fabdc1fea495ee169818d3346d1810753b476b41aa1ba9dc9ccd1a17",
+        "triangles": 500
+      }
+    ],
+    "name": "huoltamo_tasakatto_pesuhalli",
+    "passages": [
+      {
+        "clear_height_m": 4.0,
+        "forward": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "id": "lane_shop",
+        "length_m": 18.0,
+        "position": [
+          9.0,
+          0.0,
+          0.5
+        ],
+        "through": true,
+        "width_m": 4.5
+      },
+      {
+        "clear_height_m": 4.0,
+        "forward": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "id": "lane_middle",
+        "length_m": 18.0,
+        "position": [
+          9.0,
+          0.0,
+          6.75
+        ],
+        "through": true,
+        "width_m": 6.0
+      },
+      {
+        "clear_height_m": 4.0,
+        "forward": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "id": "lane_street",
+        "length_m": 18.0,
+        "position": [
+          9.0,
+          0.0,
+          12.0
+        ],
+        "through": true,
+        "width_m": 2.5
+      },
+      {
+        "clear_height_m": 4.0,
+        "forward": [
+          0.0,
+          0.0,
+          -1.0
+        ],
+        "id": "wash_bay",
+        "length_m": 16.5,
+        "position": [
+          -6.0,
+          0.0,
+          13.25
+        ],
+        "through": false,
+        "width_m": 3.0
+      }
+    ],
+    "path": "buildings/commercial/huoltamo_tasakatto_pesuhalli",
+    "preview": {
+      "file": "../preview.png",
+      "sha256": "c3f29ea6ffbcf3030cea689dad4c3a8ccfc5135ec4e20c2db10bf1bce13a6833"
+    },
+    "schema": "metrum-model-facts",
+    "source": {
+      "blender": "5.3.1",
+      "commit": "4e3e0863adec64e74f0bf7732929ef49f76680ef",
+      "dirty": false
+    },
+    "storeys": [
+      {
+        "area_m2": 140.0,
+        "floor_y_m": 0.0
+      }
+    ],
+    "textures": {
+      "emission": {
+        "file": "huoltamo_tasakatto_pesuhalli_emission.png",
+        "sha256": "829b86d806e1443d07dd0b0c7b73bc1ffc639d21d1fb25f311490abcd2277f20"
+      },
+      "normal": {
+        "file": "huoltamo_tasakatto_pesuhalli_normal.png",
+        "sha256": "bfbd46d8c88119856e771e48e07244085f130fd0306feff7f16285888b1cf9e1"
+      },
+      "orm": {
+        "file": "huoltamo_tasakatto_pesuhalli_orm.png",
+        "sha256": "126cf747f59a82efaa7bc1291d9fad18869d7959f4201593e27814dfd1d310ce"
+      }
+    },
+    "variants": [
+      {
+        "albedo": "huoltamo_tasakatto_pesuhalli_albedo_brown_cream.png",
+        "id": "brown_cream",
+        "sha256": "bdca4d78eed2ef03178552d1c6b145c68cb81058a34af2ce842e519152d98c26"
+      },
+      {
+        "albedo": "huoltamo_tasakatto_pesuhalli_albedo_burgundy_grey.png",
+        "id": "burgundy_grey",
+        "sha256": "4a84da41616f94b0f1d87a1f1caacb47c50769012773a3a4d8c6ce9f9f4235fb"
+      },
+      {
+        "albedo": "huoltamo_tasakatto_pesuhalli_albedo_olive_cream.png",
+        "id": "olive_cream",
+        "sha256": "47c32286d574b88035d878605572e5ae438849e2f7beb7375562fca0a7f5425c"
+      },
+      {
+        "albedo": "huoltamo_tasakatto_pesuhalli_albedo_graphite_white.png",
+        "id": "graphite_white",
+        "sha256": "e949b635a227b7a94322f7defcc7861b70dc04a565c860fa2d7f4ee22ad819b0"
+      }
+    ],
+    "version": 4
+  },
+  "role": {
+    "asset_id": "building.commercial.fuel_station_small_1",
+    "density": "low",
+    "display_name": "Fuel Station Small 1",
+    "economy_profile": "fuel_station_small",
+    "level": 1,
+    "lot_cells": [
+      4,
+      4
+    ],
+    "pack_id": "kuopio",
+    "zone_type": "commercial"
+  },
+  "source_commit": "3cb7a00"
+}

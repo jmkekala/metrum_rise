@@ -85,7 +85,7 @@ pub(crate) const STEP_COUNT: usize = Step::Done as usize + 1;
 
 /// Work units a census used in each step, over all its closure passes (`SIM-02-K`); the next
 /// census's slices plan for them. [`Default`] is none.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct StepWork([u64; STEP_COUNT]);
 
 impl Default for StepWork {
@@ -1721,7 +1721,7 @@ impl JobFunding {
                         let prices = OperationPrices {
                             utilities,
                             property_tax: daily_property_tax(
-                                building.zone_type,
+                                profile.property_tax_zone(building.zone_type),
                                 building.level,
                                 fiscal,
                             ),
@@ -1734,7 +1734,6 @@ impl JobFunding {
                             carrier_quote: self.carrier_quotes[index]
                                 .filter(|_| goods_multiplier.is_finite())
                                 .unwrap_or(f32::INFINITY),
-                            truck_payload: tuning.logistics.truck_payload_kg,
                         };
                         if self.service_flags[index] {
                             *service =
@@ -1987,7 +1986,11 @@ impl JobFunding {
                     freight_goods_multiplier(profile, building.zone_type, tuning, minute_of_day);
                 let prices = OperationPrices {
                     utilities,
-                    property_tax: daily_property_tax(building.zone_type, building.level, fiscal),
+                    property_tax: daily_property_tax(
+                        profile.property_tax_zone(building.zone_type),
+                        building.level,
+                        fiscal,
+                    ),
                     imports: tuning.owa_import_price_multiplier
                         * if goods_multiplier.is_finite() {
                             goods_multiplier
@@ -1997,7 +2000,6 @@ impl JobFunding {
                     carrier_quote: self.carrier_quotes[index]
                         .filter(|_| goods_multiplier.is_finite())
                         .unwrap_or(f32::INFINITY),
-                    truck_payload: tuning.logistics.truck_payload_kg,
                 };
                 let exports = building_outputs_can_export_to_owa(building, profile)
                     && self.carrier_quotes[index].is_some()
@@ -2180,7 +2182,11 @@ impl JobFunding {
                 freight_goods_multiplier(profile, building.zone_type, tuning, minute_of_day);
             let prices = OperationPrices {
                 utilities,
-                property_tax: daily_property_tax(building.zone_type, building.level, fiscal),
+                property_tax: daily_property_tax(
+                    profile.property_tax_zone(building.zone_type),
+                    building.level,
+                    fiscal,
+                ),
                 imports: tuning.owa_import_price_multiplier
                     * if goods_multiplier.is_finite() {
                         goods_multiplier
@@ -2190,7 +2196,6 @@ impl JobFunding {
                 carrier_quote: self.carrier_quotes[index]
                     .filter(|_| goods_multiplier.is_finite())
                     .unwrap_or(f32::INFINITY),
-                truck_payload: tuning.logistics.truck_payload_kg,
             };
             let consumer = profile
                 .outputs

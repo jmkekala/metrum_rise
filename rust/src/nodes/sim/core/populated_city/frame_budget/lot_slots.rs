@@ -1,0 +1,155 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! `PARCEL-96`: the lot layer's slots on a saved city. The city at `METRUM_LOT_CITY` (a save of
+//! this build's version, of the benchmark stock) is loaded with the fence, yard prop and lot
+//! prop test packs, every plot's rows are built as a snapshot builds them, and each chunk is
+//! installed into the layer against the recorder, once a split threshold: the slots the city
+//! needs, the chunks the game's own layer refuses, and, over cameras at the factories' gates at
+//! four heights and one over the town, the draw calls and the triangles the engine's ranges
+//! admit. No frustum culling: every direction counts, so the numbers compare thresholds.
+
+use super::super::super::state::SimCore;
+use crate::assets::AssetManifest;
+use crate::nodes::sim::core::lot_fences::{FENCE_STRIDE, YARD_PIECE_BASE};
+use crate::nodes::sim::render::stream::backend::Scenario;
+use crate::nodes::sim::render::stream::backend::recorder::Recorder;
+use crate::nodes::sim::render::stream::layers::parked::fences::tests::{model_facts, register_catalogue};
+use crate::nodes::sim::render::stream::layers::parked::fences::{
+    FENCE_TIERS, FENCE_VARIANTS, FenceGroups, fence_catalogue,
+};
+use crate::nodes::sim::render::stream::layers::parked::{ParkedLayer, SPLIT_ABOVE_CARS};
+use crate::nodes::sim::render::vegetation_product::godot_math::{length3, sub3};
+use crate::simulation::core::config::WorldConfig;
+
+// Camera heights over a gate, metres, and the gates a camera stands by (every n-th).
+const HEIGHTS: [f32; 4] = [2.0, 20.0, 60.0, 200.0];
+const CAMERA_EVERY: usize = 29;
+
+// The saved city at `path` with `packs` of the test mods beside its stock.
+fn load(path: &str, packs: &[&str]) -> SimCore {
+    let mut core = SimCore {
+        benchmark_mode: true,
+        ..SimCore::new(WorldConfig::new(2048.0, 2048.0, 40.0, 10.0))
+    };
+    super::super::install_city_stock(&mut core);
+    let registry = &mut core.allocator.registry;
+    for pack in packs {
+        let dir = format!("{}/../godot/tests/mods/{pack}/assets", env!("CARGO_MANIFEST_DIR"));
+        for folder in std::fs::read_dir(dir).unwrap() {
+            let text = std::fs::read_to_string(folder.unwrap().path().join("asset.toml")).unwrap();
+            registry.register(pack, text.parse::<AssetManifest>().unwrap(), String::new());
+        }
+    }
+    let grocery = registry.get("kuopio-test:building.commercial.grocery_store_1").unwrap();
+    let (mut manifest, dir) = (grocery.manifest.clone(), grocery.asset_dir.clone());
+    manifest.building.as_mut().unwrap().yard_set = Some("grocery".into());
+    registry.register("kuopio-test", manifest, dir);
+    core.load_game_internal(path).unwrap_or_else(|error| panic!("{path}: {error}"));
+    core.adopt_book_and_seal_take();
+    core.publish_pending_building_site_changes();
+    assert_eq!(core.allocator.building_sites.len(), core.allocator.buildings.len());
+    while core.lot_fences.has_dirty() {
+        core.build_lot_fences();
+    }
+    core
+}
+
+#[test]
+#[ignore = "PARCEL-96 lot layer slots on the saved city at METRUM_LOT_CITY"]
+fn lot_layer_slots_on_a_saved_city() {
+    let path = std::env::var("METRUM_LOT_CITY").expect("METRUM_LOT_CITY names a saved city");
+    let today = ["verkkoaita-fence", "yard-props"];
+    let shops = ["verkkoaita-fence", "yard-props", "lot-props"];
+    for packs in [&today[..], &shops[..]] {
+        let core = load(&path, packs);
+        let registry = &core.allocator.registry;
+        let pieces = fence_catalogue(registry);
+        let chunks: Vec<_> = (core.lot_fences.publication().chunks.iter())
+            .map(|(&key, chunk)| (key, chunk.rows()))
+            .collect();
+        let rows = || chunks.iter().flat_map(|(_, rows)| rows.as_chunks::<FENCE_STRIDE>().0);
+        let props = rows().filter(|r| r[12] >= YARD_PIECE_BASE).count();
+        let mut cameras: Vec<[f32; 3]> = rows()
+            .filter(|r| (3.0..YARD_PIECE_BASE).contains(&r[12]))
+            .step_by(CAMERA_EVERY)
+            .enumerate()
+            .map(|(n, r)| [r[3] + 4.0, r[7] + HEIGHTS[n % HEIGHTS.len()], r[11] + 4.0])
+            .collect();
+        cameras.push([0.0, 700.0, 0.0]);
+        eprintln!(
+            "PARCEL-96 {packs:?}: {} chunks, {} fence pieces, {props} props, {} cameras",
+            chunks.len(),
+            rows().count() - props,
+            cameras.len()
+        );
+        let mut split = Vec::new();
+        for above in [0u32, 8, 16, SPLIT_ABOVE_CARS, 64, 128, u32::MAX] {
+            // A chunk's slots do not depend on another's: each in a layer of its own, so the need is
+            // counted past the limit too, and those the old limit refused in the chunks' order.
+            let (mut need, mut old_live, mut old_refused) = (0usize, 0usize, 0usize);
+            let mut seen = vec![[0u64; 3]; cameras.len()];
+            for (key, rows) in &chunks {
+                let mut layer = ParkedLayer::lot_fences().splitting_above(above);
+                register_catalogue(&mut layer, registry, &pieces);
+                let (mut backend, mut groups) = (Recorder::new(), FenceGroups::default());
+                groups.split(rows, |bucket| layer.has_mesh(bucket));
+                assert!(layer.install(&mut backend, *key, groups.buckets()));
+                let live = layer.pool().live();
+                need += live;
+                if old_live + live <= 8_192 { old_live += live } else { old_refused += 1 }
+                for (_, instance) in backend.visible(Scenario::Main) {
+                    let multimesh = &backend.multimeshes[&instance.base];
+                    let bucket = multimesh.mesh.unwrap();
+                    let code = bucket / FENCE_TIERS / FENCE_VARIANTS;
+                    let piece = pieces.iter().find(|p| p.code == code).unwrap();
+                    let (triangles, surfaces) = model_facts(&piece.asset);
+                    let count = u64::from(multimesh.visible_count.unwrap_or(multimesh.capacity));
+                    let centre = multimesh.aabb.center();
+                    for (camera, sums) in cameras.iter().zip(&mut seen) {
+                        let distance = length3(sub3(*camera, centre));
+                        if distance >= instance.range[0] && distance < instance.range[1] {
+                            let submitted = count * triangles[(bucket % FENCE_TIERS) as usize];
+                            for (sum, v) in sums.iter_mut().zip([1, surfaces, submitted]) {
+                                *sum += v;
+                            }
+                        }
+                    }
+                }
+            }
+            if above == 0 {
+                split = seen.clone();
+            }
+            let gates = cameras.len() - 1;
+            let mean = |of: usize| seen[..gates].iter().map(|s| s[of]).sum::<u64>() / gates as u64;
+            let more_calls = seen.iter().zip(&split).filter(|(now, was)| now[1] > was[1]).count();
+            let ratio = (seen[..gates].iter().zip(&split))
+                .map(|(now, was)| now[2] as f64 / was[2].max(1) as f64)
+                .fold(0.0, f64::max);
+            eprintln!(
+                "PARCEL-96 whole up to {above}: slots {need}; of 8,192 {old_refused} chunks refused; at the \
+                 gates a mean of {} batches, {} draw calls, {} triangles submitted (worst camera x \
+                 {ratio:.2}, {more_calls} cameras with more draw calls); 700 m over the town {:?}",
+                mean(0), mean(1), mean(2), seen[gates]
+            );
+            if above == 0 || above == SPLIT_ABOVE_CARS {
+                for (h, height) in HEIGHTS.iter().enumerate() {
+                    let of = |all: &[[u64; 3]]| {
+                        let at: Vec<_> = all[..gates].iter().skip(h).step_by(HEIGHTS.len()).collect();
+                        [1, 2].map(|k| at.iter().map(|s| s[k]).sum::<u64>() / at.len() as u64)
+                    };
+                    eprintln!("PARCEL-96   from {height} m: draw calls, triangles {:?}, split {:?}", of(&seen), of(&split));
+                }
+            }
+        }
+        // The game's own layer takes the whole city.
+        let mut layer = ParkedLayer::lot_fences();
+        register_catalogue(&mut layer, registry, &pieces);
+        let (mut backend, mut groups, mut refused) = (Recorder::new(), FenceGroups::default(), 0);
+        for (key, rows) in &chunks {
+            groups.split(rows, |bucket| layer.has_mesh(bucket));
+            refused += usize::from(!layer.install(&mut backend, *key, groups.buckets()));
+        }
+        eprintln!("PARCEL-96 the game's layer: {} slots live, {refused} chunks refused", layer.pool().live());
+        assert_eq!(refused, 0);
+    }
+}

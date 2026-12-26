@@ -16,9 +16,15 @@ use std::sync::OnceLock;
 use std::time::Instant;
 
 #[cfg(test)]
+mod aging_cases;
+#[cfg(test)]
 mod balance_cases;
 #[cfg(test)]
 pub(super) mod border_cases;
+#[cfg(test)]
+mod better_home_cases;
+#[cfg(test)]
+mod cemetery_cases;
 #[cfg(test)]
 mod census_cases;
 #[cfg(test)]
@@ -28,7 +34,11 @@ mod contest_cases;
 #[cfg(test)]
 mod construction_cases;
 #[cfg(test)]
+mod forestry_cases;
+#[cfg(test)]
 mod freight_yard_cases;
+#[cfg(test)]
+mod job_level_cases;
 #[cfg(test)]
 mod garden_cases;
 #[cfg(test)]
@@ -37,6 +47,8 @@ mod garden_tier_cases;
 mod generated_plot_cases;
 #[cfg(test)]
 mod fence_cases;
+#[cfg(test)]
+mod lot_prop_cases;
 #[cfg(test)]
 mod generated_industry_cases;
 #[cfg(test)]
@@ -52,15 +64,27 @@ mod parcel_save_cases;
 #[cfg(test)]
 mod parcel_life_cases;
 #[cfg(test)]
+mod lot_in_use_cases;
+#[cfg(test)]
 mod parcel_road_cases;
+#[cfg(test)]
+mod placed_business_cases;
 #[cfg(test)]
 mod query_cases;
 #[cfg(test)]
 pub(super) mod save_cases;
 #[cfg(test)]
+pub(super) mod school_cases;
+#[cfg(test)]
+mod service_goods_cases;
+#[cfg(test)]
+mod service_town_cases;
+#[cfg(test)]
 mod site_source_cases;
 #[cfg(test)]
 mod trip_cases;
+#[cfg(test)]
+mod utility_plant_cases;
 #[cfg(test)]
 mod yard_paving_cases;
 #[cfg(test)]
@@ -76,8 +100,11 @@ use super::frame::FRAME_DT_S;
 use super::road_commit::RoadCommitRequest;
 use super::state::SimCore;
 use crate::assets::ZoneClass;
+use crate::assets::asset::AssetManifest;
 use crate::simulation::core::config::WorldConfig;
 use crate::simulation::core::time::SIMULATION_SPEED_STEPS;
+use crate::simulation::economy::agents::ages::{ADULT_AGE, ELDER_AGE};
+use crate::simulation::resources::DepositKind;
 #[cfg(test)]
 use crate::simulation::zoning::ZoneType;
 
@@ -145,6 +172,9 @@ pub struct GrowthScenario {
 }
 
 impl GrowthScenario {
+    /// Days from a resident's first day as an adult to its retirement (`ECON-69`).
+    pub const WORKING_LIFE_DAYS: u32 = (ELDER_AGE - ADULT_AGE) as u32;
+
     /// Builds a flat 2 km world with an `OWA` border road and a main street with three cross
     /// streets, zoned by the parcel system's Street strokes (`PARCEL-12` round p12-F1: round G2's
     /// painted town, `docs/parcels.md` sections 19.21 and 22.3; round F2 of section 20: each
@@ -317,6 +347,24 @@ impl GrowthScenario {
         scenario
     }
 
+    /// [`Self::producer_town`] with a school of the shipped profile `school_town` standing from
+    /// the founding (`ECON-35`), on the main street between the power plant and the homes, placed
+    /// and paid for like the other sites: the shipped workplaces ask for schooled workers, and a
+    /// city run without a school is the player's choice.
+    pub fn producer_town_with_school() -> Self {
+        let mut scenario = Self::producer_town();
+        let core = &mut scenario.core;
+        core.allocator.registry.register(
+            "schools",
+            school("town", "education", Some(("school_town", 15))),
+            String::new(),
+        );
+        core.refresh_after_asset_registry();
+        core.place_service_building_internal("schools:town", -450.0, 8.0)
+            .expect("school placement");
+        scenario
+    }
+
     /// Current operational day.
     pub fn day(&self) -> u32 {
         self.core.time.day_index
@@ -397,14 +445,26 @@ impl GrowthScenario {
     }
 }
 
-/// Places an explicit farm or mine at `(x, 8)` with a square-ish field or extraction area of
-/// `hectares` behind it, painting a coal deposit under a mine. The treasury pays as usual.
+/// Places an explicit farm or mine at `(x, 8)` ([`place_work_area_site`]).
 fn place_producer_site(core: &mut SimCore, mine: bool, hectares: f32, x: f32) -> usize {
-    let asset = if mine {
-        "kuopio-test:building.industrial.coal_mine_1"
+    if mine {
+        let asset = "kuopio-test:building.industrial.coal_mine_1";
+        place_work_area_site(core, asset, Some(DepositKind::Coal), hectares, x)
     } else {
-        "kuopio-test:building.agricultural.grain_farm_1"
-    };
+        let asset = "kuopio-test:building.agricultural.grain_farm_1";
+        place_work_area_site(core, asset, None, hectares, x)
+    }
+}
+
+/// Places `asset` at `(x, 8)` with a square-ish area of `hectares` behind it: an extraction area
+/// on a `deposit` painted under it, else a field. The treasury pays as usual.
+fn place_work_area_site(
+    core: &mut SimCore,
+    asset: &str,
+    deposit: Option<DepositKind>,
+    hectares: f32,
+    x: f32,
+) -> usize {
     let owner = core
         .place_industry_building_internal(asset, x, 8.0)
         .expect("explicit producer placement");
@@ -422,19 +482,64 @@ fn place_producer_site(core: &mut SimCore, mine: bool, hectares: f32, x: f32) ->
         origin + Vector2::new(width, depth),
         origin + Vector2::new(0.0, depth),
     ];
-    if mine {
-        assert!(core.paint_world_coal_deposit_internal(
+    if let Some(kind) = deposit {
+        assert!(core.paint_world_deposit_internal(
+            kind,
             origin + Vector2::new(width, depth) * 0.5,
             Vector2::new(width, depth).length() * 0.5 + 20.0,
             100.0,
         ));
         core.commit_extractor_polygon_internal(owner, polygon)
-            .expect("coal extraction area");
+            .expect("extraction area");
     } else {
         core.commit_field_polygon_internal(owner, polygon)
             .expect("grain field");
     }
     owner
+}
+
+/// A school asset `name` of service class `class` with an economy profile and its workers: the
+/// frozen test pack has no school.
+pub(in crate::nodes::sim::core) fn school(
+    name: &str,
+    class: &str,
+    profile: Option<(&str, u32)>,
+) -> AssetManifest {
+    let profile = profile.map_or(String::new(), |(id, workers)| {
+        format!("economy_profile = \"{id}\"\nworker_capacity = {workers}\n")
+    });
+    let mut manifest: AssetManifest = format!(
+        r#"asset_id = "{name}"
+display_name = "School"
+
+[building]
+placement_mode = "explicit"
+service_class = "{class}"
+{profile}lot_width_cells = 3
+lot_depth_cells = 3
+frontage_forward = [0, 0, 1]
+household_capacity = 0
+window_brightness = 0
+
+[[mesh_parts]]
+name = "school"
+position = [0, 0, 5]
+scale = 1
+[[mesh_parts.lods]]
+file = "school.glb"
+distance_min_m = 0
+
+[[anchors]]
+type = "entrance"
+name = "main"
+position = [0, 0, 7.1]
+forward = [0, 0, 1]
+"#
+    )
+    .parse()
+    .unwrap();
+    manifest.mesh_parts[0].imported_bounds = Some([[-4.0, 0.0, -2.0], [4.0, 5.0, 2.0]]);
+    manifest
 }
 
 /// Replaces the registry with the starter town's stock (`TOOLS-57` TP2): the frozen test pack

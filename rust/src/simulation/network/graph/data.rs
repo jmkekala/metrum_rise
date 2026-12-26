@@ -61,6 +61,10 @@ pub struct Node {
     /// alias: in no index, never snapped to, its other fields read by no one, saved as no row
     /// and loaded as a retired hole. Ids are never reused, so only an undo brings it back.
     pub(crate) retired: bool,
+    /// The surface radius in metres of the turning circle at this road end (`ROAD-149`), `None`
+    /// at every other node. The player places it; the road's one arm ends in an open paved disc
+    /// about the node instead of its round cap ([`super::super::turning_circles`]).
+    pub(crate) turning_circle: Option<f32>,
 }
 
 /// A directed road segment connecting two [`Node`]s.
@@ -91,7 +95,7 @@ pub struct Edge {
     /// Arc length of `physical_geometry` in metres.
     pub physical_length: f32,
     /// Horizontal metres along the roadbed centreline from the start node to this arm's mouth in
-    /// that node's junction layout; zero at terminals and pass-through nodes. Lanes stop here,
+    /// that node's junction layout; zero at plain road ends and pass-through nodes. Lanes stop here,
     /// and the junction profile solve pins the arm to its node plane up to it.
     pub start_clip: f32,
     /// As `start_clip`, from the end node.
@@ -111,6 +115,11 @@ pub struct Edge {
     /// When `true` the road has no street lights (`ROAD-59`): set by a road type with street
     /// lights off (`ROAD-101`). Visual only: no simulation system reads it.
     pub no_street_lights: bool,
+    /// When `true` the road is gravel (`ROAD-148`): a plain road ([`Edge::validate_gravel`])
+    /// without paint or a posted limit, at a fifth of a paved road's cost weight, its walking
+    /// room at the carriageway's level ([`Edge::lies_level`]). Edits, meshes, costs and the
+    /// build of the walking lanes read it; routing, parcels and the tick never do.
+    pub gravel: bool,
     /// Controls whether buildings along this edge may directly use only same-side lanes or both carriageways for car access.
     pub vehicle_frontage_access: VehicleFrontageAccess,
     /// The median between the two lane groups, if any (`ROAD-80`).
@@ -545,6 +554,7 @@ impl RegionGraph {
             lane_connections: HashMap::new(),
             crosswalk_overrides: HashMap::new(),
             retired: false,
+            turning_circle: None,
         };
         self.nodes.resize_with(node_count, placeholder);
         self.adjacency.resize_with(node_count, Vec::new);
@@ -787,6 +797,13 @@ impl RegionGraph {
             .insert(edge_id, enabled);
     }
 
+    /// Sets or clears the turning circle at road end `node_id` (`ROAD-149`), a surface radius in
+    /// metres that [`super::super::turning_circles::validate_turning_circle`] accepts there. The
+    /// node's layout and the one at its road's other end read it; the caller lays both out again.
+    pub(crate) fn set_turning_circle(&mut self, node_id: u32, radius_m: Option<f32>) {
+        self.nodes[node_id as usize].turning_circle = radius_m;
+    }
+
     /// Returns a mutable iterator over all edge slots (including soft-deleted ones).
     pub fn edges_iter_mut(&mut self) -> impl Iterator<Item = &mut Edge> {
         self.edges.iter_mut()
@@ -815,6 +832,7 @@ impl RegionGraph {
             lane_connections: HashMap::new(),
             crosswalk_overrides: HashMap::new(),
             retired: false,
+            turning_circle: None,
         });
         self.adjacency.push(Vec::new());
         id

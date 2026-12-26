@@ -1,0 +1,249 @@
+{
+  "sidecar": {
+    "bounds": {
+      "max": [
+        18.0,
+        8.8,
+        13.84
+      ],
+      "min": [
+        -18.0,
+        0.0,
+        -13.84
+      ]
+    },
+    "default_variant": "sand_terracotta",
+    "doors": [
+      {
+        "facing": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "floor_y_m": 0.02,
+        "height_m": 2.3,
+        "id": "main",
+        "kind": "entrance",
+        "main": true,
+        "position": [
+          -1.2,
+          0.0,
+          12.84
+        ],
+        "storey": 0,
+        "width_m": 2.0
+      },
+      {
+        "facing": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "floor_y_m": 1.2,
+        "height_m": 2.8,
+        "id": "dock",
+        "kind": "vehicle",
+        "main": false,
+        "position": [
+          15.0,
+          1.2,
+          -1.66
+        ],
+        "storey": null,
+        "width_m": 2.6
+      },
+      {
+        "facing": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "floor_y_m": 0.02,
+        "height_m": 2.1,
+        "id": "staff",
+        "kind": "service",
+        "main": false,
+        "position": [
+          18.0,
+          0.0,
+          -4.66
+        ],
+        "storey": 0,
+        "width_m": 1.0
+      },
+      {
+        "facing": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "floor_y_m": 0.02,
+        "height_m": 2.1,
+        "id": "exit_left",
+        "kind": "service",
+        "main": false,
+        "position": [
+          -18.0,
+          0.0,
+          -1.26
+        ],
+        "storey": 0,
+        "width_m": 1.0
+      },
+      {
+        "facing": [
+          0.0,
+          0.0,
+          -1.0
+        ],
+        "floor_y_m": 0.02,
+        "height_m": 2.1,
+        "id": "exit_rear",
+        "kind": "service",
+        "main": false,
+        "position": [
+          6.0,
+          0.0,
+          -13.66
+        ],
+        "storey": 0,
+        "width_m": 1.0
+      }
+    ],
+    "dwellings": 0,
+    "footprint": [
+      [
+        -18.0,
+        -13.66
+      ],
+      [
+        18.0,
+        -13.66
+      ],
+      [
+        18.0,
+        -1.66
+      ],
+      [
+        10.8,
+        -1.66
+      ],
+      [
+        10.8,
+        12.34
+      ],
+      [
+        1.2,
+        12.34
+      ],
+      [
+        1.2,
+        12.84
+      ],
+      [
+        -3.6,
+        12.84
+      ],
+      [
+        -3.6,
+        12.34
+      ],
+      [
+        -18.0,
+        12.34
+      ]
+    ],
+    "hero": false,
+    "license": "CC-BY-4.0",
+    "lods": [
+      {
+        "file": "kodintavaratalo_lasijulkisivu_lod0.glb",
+        "sha256": "bfb2364e94b1fdf6bdd827789eaf06d6efbbe78ad5bc0e919af0cd7eb0cdae4b",
+        "triangles": 1228
+      },
+      {
+        "file": "kodintavaratalo_lasijulkisivu_lod1.glb",
+        "sha256": "0785a4de4156ee082be76f2ac4c4133315a313788fbd54382a2200c38104e960",
+        "triangles": 1022
+      },
+      {
+        "file": "kodintavaratalo_lasijulkisivu_lod2.glb",
+        "sha256": "d646bde0dbc09a404c526499f469a6895136e4d0cd13a276890990925b26076f",
+        "triangles": 870
+      },
+      {
+        "file": "kodintavaratalo_lasijulkisivu_lod3.glb",
+        "sha256": "59c1dd4a72ac292f98b7170231f0c32e2f55ac2612be6e375bbcba546de0e6e1",
+        "triangles": 498
+      }
+    ],
+    "name": "kodintavaratalo_lasijulkisivu",
+    "path": "buildings/commercial/kodintavaratalo_lasijulkisivu",
+    "preview": {
+      "file": "../preview.png",
+      "sha256": "eb66aab1cb2aee8198d20389d266def874ffc80cc2efc4b8bc37e1347bdede8e"
+    },
+    "schema": "metrum-model-facts",
+    "source": {
+      "blender": "5.3.1",
+      "commit": "6b99c4ea3ebd5cd0ce03559d7ec03043d8ba11d3",
+      "dirty": false
+    },
+    "storeys": [
+      {
+        "area_m2": 810.44,
+        "floor_y_m": 0.0
+      },
+      {
+        "area_m2": 221.52,
+        "floor_y_m": 3.9
+      }
+    ],
+    "textures": {
+      "emission": {
+        "file": "kodintavaratalo_lasijulkisivu_emission.png",
+        "sha256": "4da3b03f825374fd8e71907cb591e1f2d1e48108e7ffa307531544e63519d2fc"
+      },
+      "normal": {
+        "file": "kodintavaratalo_lasijulkisivu_normal.png",
+        "sha256": "eaae3f9cc4b5bab3842dbf4a8f84ebf176097ce700ab83bd7d563e8c4663021a"
+      },
+      "orm": {
+        "file": "kodintavaratalo_lasijulkisivu_orm.png",
+        "sha256": "0900ca9fc787130f9bf137d28accc9e9311be5d1bb6743a7c7dccd785861bdf4"
+      }
+    },
+    "variants": [
+      {
+        "albedo": "kodintavaratalo_lasijulkisivu_albedo_sand_terracotta.png",
+        "id": "sand_terracotta",
+        "sha256": "8ee034c48f03bda1dfcc8c60440dd645a23ebc6796f69b85d947b25fc77ffedb"
+      },
+      {
+        "albedo": "kodintavaratalo_lasijulkisivu_albedo_white_petrol.png",
+        "id": "white_petrol",
+        "sha256": "05ee3e9a8bced55134699402090303174c6137a1abb3f0077489d362712bea08"
+      },
+      {
+        "albedo": "kodintavaratalo_lasijulkisivu_albedo_light_grey_ochre.png",
+        "id": "light_grey_ochre",
+        "sha256": "b3c5a9cbb7916dfd400409d529b4b2c84e60070b677dad0949eb3aab65b90b86"
+      }
+    ],
+    "version": 4
+  },
+  "role": {
+    "asset_id": "building.commercial.home_goods_store_1",
+    "density": "low",
+    "display_name": "Home Goods Store",
+    "economy_profile": "home_goods_store",
+    "level": 1,
+    "lot_cells": [
+      4,
+      5
+    ],
+    "pack_id": "kuopio",
+    "zone_type": "commercial"
+  },
+  "source_commit": "105dcca"
+}

@@ -15,15 +15,16 @@ const SIDEWALK_RIGHT := 2
 const SIDEWALKS_BOTH := 3
 
 ## Cross-section attributes for Road Properties. A walkway carries its own width and no sidewalk;
-## the last is Rust's cycling side code (`ROAD-150`).
+## the last two are Rust's cycling side code (`ROAD-150`) and surface code: 1 gravel (`ROAD-148`), 0 paved.
 static func tool_attributes(type: Dictionary, speeds: Dictionary) -> Array:
 	var zoning := bool(type.get("zoning", true))
 	var lights := bool(type.get("street_lights", true))
 	if is_walkway(type):
 		return [int(speeds.get("default_kmh", 50)), 0, zoning, lights, PackedFloat32Array(),
-			PackedFloat32Array([type["footpath_width_m"]]), int(type.get("cycling", 0))]
+			PackedFloat32Array([type["footpath_width_m"]]), int(type.get("cycling", 0)), 0]
 	return [int(type.get("speed_kmh", 0)), int(type.get("sidewalks", SIDEWALKS_BOTH)), zoning, lights,
-		sidewalk_width_pair(type), PackedFloat32Array(), int(type.get("cycling", 0))]
+		sidewalk_width_pair(type), PackedFloat32Array(), int(type.get("cycling", 0)),
+		int(bool(type.get("gravel", false)))]
 
 ## Widths including the kerb, in the Rust bridge's left/right order.
 static func sidewalk_width_pair(section: Dictionary) -> PackedFloat32Array:

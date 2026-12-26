@@ -353,6 +353,7 @@ impl BuildingAllocator {
             front_dir: building.facing_dir,
             ramps: Default::default(),
             yard: Default::default(),
+            placed: building.parcel_id.is_none(),
         }
     }
 
@@ -452,10 +453,10 @@ pub(crate) fn required_flat_support_footprint_local(
     support_footprint_local(manifest, &manifest.anchors, &manifest.site_surfaces, lot)
 }
 
-// The level pad, asset-local: the hull of the building's parts and its entrance landing, kept
-// in `lot`, and its paving kept 2 m inside the lot; `anchors` and `surfaces` are the site's,
-// `manifest` gives the building's parts and frontage. O(parts + anchors + surface vertices +
-// hull).
+// The level pad, asset-local: the hull of the building's parts (not the lot's yard props,
+// `MeshPart::yard`, which stand on the ground beside it) and its entrance landing, kept in `lot`,
+// and its paving kept 2 m inside the lot; `anchors` and `surfaces` are the site's, `manifest`
+// gives the building's parts and frontage. O(parts + anchors + surface vertices + hull).
 fn support_footprint_local(
     manifest: &AssetManifest,
     anchors: &[Anchor],
@@ -467,7 +468,7 @@ fn support_footprint_local(
         frontage_dir: asset_frontage_dir_local(manifest),
     };
     let mut points = Vec::new();
-    for part in &manifest.mesh_parts {
+    for part in manifest.mesh_parts.iter().filter(|part| !part.yard) {
         append_mesh_part_support_points(part, support, &mut points);
     }
     for anchor in anchors {

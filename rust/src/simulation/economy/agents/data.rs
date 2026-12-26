@@ -23,9 +23,9 @@ use std::sync::atomic::{AtomicU32, AtomicUsize};
 /// Stable reference to one agent (`docs/simulation.md#entity-handles`).
 pub(crate) type AgentHandle = Handle<Agent>;
 
-/// One entry of a lane bucket ([`AgentSystem::lane_buckets`]): the agent's lane distance (its
-/// body's centre), its index, and half the length its body takes in the lane (`TRAFFIC-38`,
-/// `lane_half_length`). The half length fills the tuple's padding: an entry stays 16 bytes, and
+/// One entry of a lane bucket ([`AgentSystem::lane_buckets`]): its body's centre (its lane
+/// distance, but for a combination, `TRAFFIC-50`), its index, and half the length its body takes
+/// in the lane (`TRAFFIC-38`, `lane_body`). The half length fills the tuple's padding: an entry stays 16 bytes, and
 /// a gap test reads its neighbour's length from the entry it already loads.
 pub type LaneEntry = (f32, usize, f32);
 const _: () = assert!(std::mem::size_of::<LaneEntry>() == 16);
@@ -40,6 +40,19 @@ pub struct Agent {
     pub household_id: usize,
     /// Resident lifecycle class. One of the `AGE_*` constants in `agents::mod`.
     pub age_group: u8,
+    /// Day the resident was born (negative before day 1); its age is the day less this. Set when
+    /// its household is created; [`NO_BIRTH_DAY`](super::NO_BIRTH_DAY) for a vehicle, an arrival
+    /// carrier and an agent spawned by hand.
+    pub birth_day: i32,
+    /// Highest education finished, an `EducationTier`: the highest job level it may hold. Drawn
+    /// for an adult when its household is created (`ECON-35`), earned at school by a child
+    /// (`ECON-78`).
+    pub education: u8,
+    /// Staffed school days of a child, or days at a university of a student (`ECON-78`); zero
+    /// for an adult.
+    pub schooling: u8,
+    /// Level of the job held, an `EducationTier`, set at hiring; zero without a job.
+    pub job_level: u8,
     /// Pending resident count carried by a border-origin household arrival car; `0` for normal
     /// agents.
     pub pending_household_size: u16,
@@ -47,10 +60,18 @@ pub struct Agent {
     pub pending_household_adults: u16,
     /// Elders approved for this arrival carrier; remaining pending members are children.
     pub pending_household_elders: u16,
+    /// Schooling of this arrival carrier's approved adults (`AdultSchooling`'s byte).
+    pub pending_household_schooling: u8,
     /// Stable freight shipment id carried by this vehicle; `u64::MAX` means ordinary resident.
     pub freight_shipment_id: u64,
     /// Index into `BuildingAllocator::buildings` for the agent's workplace. `usize::MAX` = unemployed.
     pub work_building: usize,
+    /// Index of the school or university a child or student has a place at (`ECON-78`);
+    /// `usize::MAX` for none.
+    pub school_building: usize,
+    /// Whether a child with a place asks for a quicker one, its home having changed; without one,
+    /// whether it asks for a university, on the day it turns 18 only.
+    pub school_asks: bool,
 
     /// World-space X position (metres).
     pub pos_x: f32,
@@ -228,7 +249,7 @@ pub struct AgentSystem {
     /// Running count of pathfinding calls this session, used for benchmark logging.
     pub pathfind_count: AtomicU32,
     /// Retained per-lane traffic occupancy snapshot for IDM gap lookup and lane entry checks.
-    /// Indexed by lane ID; each entry is `(lane_distance, agent_idx, half_length)`
+    /// Indexed by lane ID; each entry is `(body centre, agent_idx, half_length)`
     /// ([`LaneEntry`]) sorted ascending by dist.
     ///
     /// Contains physical current-lane occupancy plus source-lane ghost occupancy for active
@@ -261,6 +282,10 @@ pub struct AgentSystem {
     pub(crate) road_bodies: super::tick::RoadBodies,
     /// Approach decisions shared by braking and movement.
     pub(crate) junctions: super::tick::Junctions,
+    /// Combinations in the city (`TRAFFIC-50`): the gate of the tail rule (`TailRule`), kept by the
+    /// one insert and the one removal of an agent. Derived: counted again on load and after a
+    /// demolition undo.
+    pub(crate) combinations: usize,
     /// Per-tick reservation owner by lane ID; `usize::MAX` means unclaimed.
     /// Fixed lateral moves choose the lowest agent index in parallel before dynamic handoffs.
     pub lane_claim_owner: Vec<AtomicUsize>,
@@ -272,6 +297,9 @@ pub struct AgentSystem {
     /// Test switch: every car egress runs in the serial part, as before `PERF-33`.
     #[cfg(test)]
     pub(crate) serial_egress: bool,
+    /// Test switch: no pupil sets out for its school, as before `ECON-78` round AE-S2.
+    #[cfg(test)]
+    pub(crate) pupils_stay_home: bool,
     /// Scratch buffer: per-lane speed sum for the low-frequency frontage delay cache.
     pub lane_speed_sum: Vec<f32>,
     /// Scratch buffer: per-lane vehicle count for the low-frequency frontage delay cache.
@@ -382,11 +410,14 @@ impl AgentSystem {
             lane_bucket_patched: false,
             junctions: Default::default(),
             road_bodies: Default::default(),
+            combinations: 0,
             lane_claim_owner: Vec::new(),
             movement_claim_modes: Vec::new(),
             movement_deferred: Vec::new(),
             #[cfg(test)]
             serial_egress: false,
+            #[cfg(test)]
+            pupils_stay_home: false,
             lane_speed_sum: Vec::new(),
             lane_vehicle_cnt: Vec::new(),
             frontage_lanes: Vec::new(),
@@ -433,6 +464,16 @@ impl AgentSystem {
         let render_id = self.next_render_id;
         self.next_render_id = self.next_render_id.saturating_add(1);
         render_id
+    }
+
+    /// Counts the combinations again after agents were placed in the store directly. O(agents).
+    pub(crate) fn recount_combinations(&mut self) {
+        self.combinations = self
+            .agents
+            .vehicle_type
+            .iter()
+            .filter(|&&vehicle_type| super::is_combination(vehicle_type))
+            .count();
     }
 
     /// Invalidates the retained lane occupancy snapshot after external lane-state mutation.

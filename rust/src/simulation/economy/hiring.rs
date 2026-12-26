@@ -9,8 +9,8 @@ use super::definitions::{
 };
 use super::fiscal::{CityFiscalPolicy, daily_property_tax};
 use super::households::{
-    Household, local_utility_service_costs, operation_crew, output_area_scale_for_building,
-    physical_worker_capacity_for_profile, service_funded_worker_capacity,
+    Household, ServiceFunding, local_utility_service_costs, operation_crew,
+    output_area_scale_for_building, physical_worker_capacity_for_profile, service_funded_worker_capacity,
     service_need_units_per_day,
 };
 use super::logistics::{
@@ -324,7 +324,7 @@ impl JobFunding {
         catalog: &RuntimeEconomyCatalog,
         tuning: &RuntimeEconomyTuning,
         fiscal: &CityFiscalPolicy,
-        service_funding: &[f32],
+        service_funding: &[ServiceFunding],
         treasury_balance: f64,
         minute_of_day: u16,
         budget: usize,
@@ -340,8 +340,11 @@ impl JobFunding {
             fiscal,
             treasury_balance,
             minute_of_day,
-            service_capacity: |index, physical, profile: &EconomyProfileRuntime| {
-                service_funded_worker_capacity(physical, profile, index, service_funding)
+            service_capacity: |index: usize, physical, _: &EconomyProfileRuntime| {
+                service_funded_worker_capacity(
+                    physical,
+                    service_funding.get(index).copied().unwrap_or_default(),
+                )
             },
             previous: None,
             freight_capital: None,
@@ -568,6 +571,7 @@ impl JobFunding {
             },
             prices: closure::operation_prices(
                 building,
+                profile,
                 self.carrier_quotes[index],
                 freight_goods_multiplier(profile, building.zone_type, tuning, minute),
                 utilities,
@@ -635,15 +639,13 @@ impl JobFunding {
         index: usize,
         building: &Building,
         profile: &EconomyProfileRuntime,
-        funding: f32,
+        funding: ServiceFunding,
     ) {
         self.service_capacities
             .resize(self.service_capacities.len().max(index + 1), 0);
         self.service_capacities[index] = service_funded_worker_capacity(
             physical_worker_capacity_for_profile(building, profile),
-            profile,
-            0,
-            &[funding],
+            funding,
         );
         self.quote_revision = None;
         self.set_published(None);
@@ -875,7 +877,7 @@ impl JobFunding {
         catalog: &RuntimeEconomyCatalog,
         tuning: &RuntimeEconomyTuning,
         fiscal: &CityFiscalPolicy,
-        service_funding: &[f32],
+        service_funding: &[ServiceFunding],
         treasury_balance: f64,
         minute_of_day: u16,
     ) {
@@ -889,8 +891,11 @@ impl JobFunding {
             tuning,
             fiscal,
             treasury_balance,
-            |index, physical, profile| {
-                service_funded_worker_capacity(physical, profile, index, service_funding)
+            |index, physical, _| {
+                service_funded_worker_capacity(
+                    physical,
+                    service_funding.get(index).copied().unwrap_or_default(),
+                )
             },
             None,
             minute_of_day,
@@ -1154,7 +1159,7 @@ fn cannot_fund_one_worker(
         .iter()
         .chain(&profile.outputs)
         .all(|port| building.inventory_units(port.resource_runtime_id) == 0.0)
-        && f64::from(building.operating_budget) + cargo < f64::from(profile.average_daily_wage())
+        && f64::from(building.operating_budget) + cargo < profile.daily_payroll(1)
 }
 
 // Bounds the rounding of the f32 quotes that `cannot_profit_at_best_prices` dominates.
@@ -1327,8 +1332,7 @@ fn funded_private_operation(
                             prices.utilities[2].to_bits(),
                             prices.property_tax.to_bits(),
                             prices.imports.to_bits(),
-                            prices.carrier_quote.to_bits(),
-                            prices.truck_payload.to_bits()
+                            prices.carrier_quote.to_bits()
                         ],
                         export_multiplier.map(f32::to_bits),
                         market_activity.to_bits(),
@@ -1354,7 +1358,6 @@ fn funded_private_operation(
             prices.property_tax.to_bits(),
             prices.imports.to_bits(),
             prices.carrier_quote.to_bits(),
-            prices.truck_payload.to_bits(),
         ],
         exports: export_multiplier.map(f32::to_bits),
         market_activity: market_activity.to_bits(),
@@ -1589,7 +1592,6 @@ mod tests {
             property_tax: 0.0,
             imports: 1.0,
             carrier_quote: 0.0,
-            truck_payload: 20_000.0,
         };
         let mut market = vec![[0.0; 2]; catalog.resource_count() + 1];
         for output in &profile.outputs {

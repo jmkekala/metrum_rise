@@ -19,7 +19,7 @@ fn dockless_truck() -> (SimCore, usize) {
 }
 
 // The kerb stop of building `building`.
-fn kerb_stop(core: &SimCore, building: usize) -> Vector2 {
+pub(super) fn kerb_stop(core: &SimCore, building: usize) -> Vector2 {
     crate::simulation::economy::agents::tick::kerb_stop_entrance(
         &core.allocator.entrances[building],
         &core.region_graph,

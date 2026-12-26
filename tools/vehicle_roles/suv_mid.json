@@ -1,0 +1,9 @@
+{
+  "pack_id": "vehicles",
+  "asset_id": "vehicle.civil.suv_mid",
+  "display_name": "Mid-size SUV",
+  "vehicle_class": "civil",
+  "vehicle_family": "suv",
+  "seats": 5,
+  "spawn_weight": 0.7
+}

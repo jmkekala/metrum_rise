@@ -11,7 +11,9 @@ use crate::simulation::buildings::allocator::{
     zone_class_to_zone_type,
 };
 use crate::simulation::economy::agents::{AgentSystem, HouseholdAgeComposition};
-use crate::simulation::economy::definitions::{RuntimeEconomyCatalog, RuntimeEconomyTuning};
+use crate::simulation::economy::definitions::{
+    RuntimeEconomyCatalog, RuntimeEconomyTuning, SchoolingShares,
+};
 use crate::simulation::economy::demand::{
     DemandBuildingActionKey, DemandBuildingActionPlan, DemandLevelChangeAction,
     DemandLevelChangeGuard, DemandSpawnAction,
@@ -142,8 +144,12 @@ impl BuildingAllocator {
 }
 
 // What a level change that fits gives: the target's level, its economy binding and, for a house
-// on a generated plot, the centre and facing its layout takes in the same rectangle.
-type LevelChangeTarget = (u8, super::EconomyProfileBinding, Option<(Vector2, Vector2)>);
+// on a generated plot, the rectangle its layout stands on and the centre and facing it takes there.
+type LevelChangeTarget = (
+    u8,
+    super::EconomyProfileBinding,
+    Option<(crate::simulation::parcels::place::SavedSite, (Vector2, Vector2))>,
+);
 
 /// A queued building removal: the slot that queued it, the building and why (`SIM-02-J`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -310,6 +316,7 @@ impl BuildingAllocator {
         treasury_balance: &mut f64,
         graph: &RegionGraph,
         lanes: &LaneSystem,
+        day: u32,
     ) {
         let mut removed_any = false;
         let mut i = 0;
@@ -323,6 +330,7 @@ impl BuildingAllocator {
                 logistics,
                 treasury_balance,
                 graph,
+                day,
             ) {
                 removed_any = true;
             } else {
@@ -373,6 +381,7 @@ impl BuildingAllocator {
         logistics: &mut ShipmentSystem,
         treasury_balance: &mut f64,
         graph: &RegionGraph,
+        day: u32,
     ) -> bool {
         // Editing paths hold no book: a building on a built parcel keeps its grace state there,
         // and its building's daily phase reads the paint under it.
@@ -387,6 +396,7 @@ impl BuildingAllocator {
             households,
             logistics,
             treasury_balance,
+            day,
         );
         true
     }
@@ -517,6 +527,7 @@ impl BuildingAllocator {
         households: &mut HouseholdSystem,
         logistics: &mut ShipmentSystem,
         treasury_balance: &mut f64,
+        day: u32,
     ) {
         let b = &self.buildings[i];
         let b_parcel_id = b.parcel_id;
@@ -529,7 +540,8 @@ impl BuildingAllocator {
         self.vacate_land(b_parcel_id);
 
         let referencing = agents.agents_referencing_buildings(i, i);
-        agents.evict_building_unhousing_arrivals(i, &referencing, households, self);
+        agents.evict_building_unhousing_arrivals(i, &referencing, households, self, day);
+        households.graveyards.give_up_building(i, self.building_handles.handle(i), agents);
         households.invalidate_building(i, self);
         logistics.invalidate_building(i, self, agents, treasury_balance);
         let city_owned = self.is_city_service_building(&self.buildings[i]);
@@ -595,6 +607,7 @@ impl BuildingAllocator {
         &mut self,
         households_to_spawn: usize,
         next_household_id: usize,
+        arrivals: SchoolingShares,
         transit_network: &TransitNetwork,
         graph: &RegionGraph,
         mut claim_income: impl FnMut(HouseholdAgeComposition, u16, u8) -> bool,
@@ -603,9 +616,6 @@ impl BuildingAllocator {
         if households_to_spawn == 0 {
             return 0;
         }
-        let Some(residential_slot) = baseline_private_zone_slot(ZoneType::Residential) else {
-            return 0;
-        };
         if self.dirty_index {
             self.rebuild_zone_index();
         }
@@ -620,7 +630,7 @@ impl BuildingAllocator {
         // The kept sweeps, refreshed by the batch's first applicant offer as they were built.
         let mut arrival = std::mem::take(&mut self.border_arrival);
         let mut arrival_current = false;
-        // Each lookup is O(1) over the existing vacancy index; rejection neither
+        // Each lookup is O(log V) over the existing vacancy order; rejection neither
         // reserves income nor prevents another home/family from being considered.
         let attempt_limit = applicant_offer_limit(households_to_spawn);
         let mut cursor = next_household_id;
@@ -630,12 +640,9 @@ impl BuildingAllocator {
             if launched == households_to_spawn {
                 break;
             }
-            let vacancies = &self.vacancy_index[residential_slot];
-            if vacancies.is_empty() {
+            let Some((position, home_idx)) = self.arrival_vacancy(cursor) else {
                 break;
-            }
-            let position = cursor % vacancies.len();
-            let home_idx = vacancies[position];
+            };
             cursor = position + 1;
             // A vacancy is offered first the applicant the workforce calendar credited its
             // first free place with, so the families that arrive bring the adults and members
@@ -651,6 +658,7 @@ impl BuildingAllocator {
                 self.flat_size_m2(home_idx),
                 self.applicant_seed(home_idx),
                 household_seed,
+                arrivals,
             ) else {
                 continue;
             };
@@ -811,6 +819,7 @@ impl BuildingAllocator {
         treasury_balance: &mut f64,
         graph: &RegionGraph,
         network: &TransitNetwork,
+        day: u32,
     ) -> bool {
         if !self.can_demand_despawn(building_idx) {
             return false;
@@ -823,6 +832,7 @@ impl BuildingAllocator {
             treasury_balance,
             graph,
             network,
+            day,
         )
     }
 
@@ -842,13 +852,14 @@ impl BuildingAllocator {
         treasury_balance: &mut f64,
         graph: &RegionGraph,
         network: &TransitNetwork,
+        day: u32,
     ) -> bool {
         if building_idx >= self.buildings.len() {
             return false;
         }
         let candidates =
             agents.agents_referencing_buildings(building_idx, self.buildings.len() - 1);
-        agents.evacuate_building_among(building_idx, &candidates, households, self, network, graph);
+        agents.evacuate_building_among(building_idx, &candidates, households, self, network, graph, day);
         self.remove_building_at_index(
             building_idx,
             agents,
@@ -857,6 +868,7 @@ impl BuildingAllocator {
             treasury_balance,
             Some(&candidates),
             None,
+            day,
         )
     }
 
@@ -1366,6 +1378,36 @@ impl BuildingAllocator {
             b.cell_x = b.cell_x.saturating_sub(dropped_cells);
             let half_cells = b.width_cells as f32 * 0.5;
             b.frontage_t = (b.cell_x as f32 + half_cells) * cell_m / length_m.max(0.001);
+        }
+        if !fronting.is_empty() {
+            self.record_building_changes(fronting);
+        }
+    }
+
+    /// The buildings fronting `edge` after a turning circle lengthened it (`ROAD-149`) from
+    /// `old_length_m` to `length_m`, `head_m` of that at its start: each keeps its place on the
+    /// ground, its frontage's station and its leading cell moved by the head. `undo` receives
+    /// each row's previous edge, cell and frontage. The rows are found as the split's are:
+    /// `O(candidates log candidates)`, `O(B)` while the chunk index is stale.
+    pub(crate) fn migrate_growth_frontages(
+        &mut self,
+        graph: &RegionGraph,
+        edge: usize,
+        (head_m, old_length_m, length_m): (f32, f32, f32),
+        cell_m: f32,
+        undo: &mut Vec<FrontageRow>,
+    ) {
+        let edges = std::collections::HashSet::from([edge]);
+        let mut fronting = self.buildings_fronting("growth", graph, &edges, &edges, cell_m);
+        fronting.retain(|&idx| self.buildings[idx].edge_idx == edge);
+        for &building_idx in &fronting {
+            let b = &mut self.buildings[building_idx];
+            undo.push((building_idx, b.edge_idx, b.cell_x, b.frontage_t));
+            // A lot's building keeps no cell index (`cell_x` 0).
+            if b.cell_x > 0 {
+                b.cell_x += (head_m / cell_m).floor() as usize;
+            }
+            b.frontage_t = (b.frontage_t * old_length_m + head_m) / length_m.max(0.001);
         }
         if !fronting.is_empty() {
             self.record_building_changes(fronting);
@@ -1947,10 +1989,10 @@ impl BuildingAllocator {
         // axis, which would turn the rectangle.
         //
         // A building on a generated plot (`PARCEL-13` rounds P13c and P13e2, rebuild path 4 of
-        // section 21.2) keeps its rectangle's corner and its plot choice (a house's drive side),
-        // and the target must be of its recipe: the target's layout stands in the
-        // same saved rectangle where that lies in the built parcel (`level_change_pose`), else
-        // the target is refused and the building stands as it is.
+        // section 21.2) keeps its rectangle's middle and its plot choice (a house's drive side),
+        // and the target must be of its recipe: the target's layout stands round that middle or
+        // as near to it as the built parcel holds it (`level_change_pose`, `BUILD-09`), else the
+        // target is refused and the building stands as it is.
         let generated = match building.plot_choice {
             Some(_) => Some(self.level_change_pose(
                 building_idx,
@@ -1997,7 +2039,7 @@ impl BuildingAllocator {
             zone_cell_m,
             graph,
             environment,
-            generated,
+            generated.map(|(_, pose)| pose),
         ) {
             return None;
         }
@@ -2010,6 +2052,11 @@ impl BuildingAllocator {
     /// change that restarts no census. A current or kept zone index keeps the change
     /// ([`Self::keep_index_across_in_place_change`], `PERF-38`); the entrance cache is marked
     /// stale, for the caller's repair. O(site check).
+    ///
+    /// Returns the built parcel whose rectangle moved along its street and the rectangle the
+    /// building now stands on (`BUILD-09`), which the caller writes at once
+    /// (`ParcelBook::move_built_site`), before the attachment is derived from it; an inner
+    /// `None` where the rectangle's start stays.
     pub(crate) fn apply_level_change_action(
         &mut self,
         building_idx: usize,
@@ -2018,7 +2065,7 @@ impl BuildingAllocator {
         zone_cell_m: f32,
         graph: &RegionGraph,
         environment: super::BuildingSiteEnvironment<'_>,
-    ) -> Option<()> {
+    ) -> Option<Option<(u64, crate::simulation::parcels::place::SavedSite)>> {
         let (target_level, economy_binding, generated) = self.level_change_target(
             building_idx,
             target_asset_id,
@@ -2056,8 +2103,14 @@ impl BuildingAllocator {
         building.pending_redevelopment = false;
         building.rezone_grace_days_remaining = 0;
         let zone_type = building.zone_type;
-        // a house on a generated plot stands at its new layout's pose in the same rectangle
-        if let Some((center, facing)) = generated {
+        // a house on a generated plot stands at its new layout's pose
+        let mut moved = None;
+        if let Some((site, (center, facing))) = generated {
+            if let LandKind::Built(id) = building.parcel_id.kind()
+                && (environment.parcels).and_then(|book| book.built().site(id)) != Some(&site)
+            {
+                moved = Some((id, site));
+            }
             building.center_x = center.x;
             building.center_y = center.y;
             building.facing_dir = facing;
@@ -2085,14 +2138,14 @@ impl BuildingAllocator {
         if let Some(zone_idx) = baseline_private_zone_slot(zone_type) {
             self.dirty_zones[zone_idx] = true;
         }
-        Some(())
+        Some(moved)
     }
 
     // Removes building `building_idx` and repairs every reference to it and to the last
     // building, which the swap-remove moves into its index. `candidates`, when given, are the
     // agents `AgentSystem::agents_referencing_buildings` found naming either before anything
     // else changed agents' references; eviction and the agent remap then visit them alone,
-    // unless a cancelled shipment removed a carrier meanwhile (the remap then scans every
+    // unless a cancelled shipment or fetch removed a carrier meanwhile (the remap then scans every
     // agent). The households are then `households_among`, found as the agents were, or found
     // here by `HouseholdSystem::households_referencing_buildings`. Its land goes too.
     #[allow(clippy::too_many_arguments)]
@@ -2105,6 +2158,7 @@ impl BuildingAllocator {
         treasury_balance: &mut f64,
         candidates: Option<&[usize]>,
         households_among: Option<&[usize]>,
+        day: u32,
     ) -> bool {
         let Some((parcel_id, zone_type)) = self
             .buildings
@@ -2139,8 +2193,10 @@ impl BuildingAllocator {
                 scanned_agents.as_slice()
             }
         };
-        agents.evict_building_unhousing_arrivals(building_idx, agent_candidates, households, self);
+        agents.evict_building_unhousing_arrivals(building_idx, agent_candidates, households, self, day);
         let agent_count = agents.agents.len();
+        let handle = self.building_handles.handle(building_idx);
+        households.graveyards.give_up_building(building_idx, handle, agents);
         match household_candidates {
             Some(candidates) => {
                 households.invalidate_building_among(building_idx, candidates, self)
@@ -2232,6 +2288,7 @@ impl BuildingAllocator {
         treasury_balance: &mut f64,
         candidates: &[usize],
         households_among: &[usize],
+        day: u32,
     ) -> bool {
         self.remove_building_at_index(
             building_idx,
@@ -2241,6 +2298,7 @@ impl BuildingAllocator {
             treasury_balance,
             Some(candidates),
             Some(households_among),
+            day,
         )
     }
 
@@ -2254,6 +2312,7 @@ impl BuildingAllocator {
         households: &mut HouseholdSystem,
         logistics: &mut ShipmentSystem,
         treasury_balance: &mut f64,
+        day: u32,
     ) -> bool {
         self.remove_building_at_index(
             building_idx,
@@ -2263,6 +2322,7 @@ impl BuildingAllocator {
             treasury_balance,
             None,
             None,
+            day,
         )
     }
 }

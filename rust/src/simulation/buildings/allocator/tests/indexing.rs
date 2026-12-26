@@ -569,7 +569,8 @@ fn a_zone_index_kept_across_removals_equals_a_rebuild() {
             &mut agents,
             &mut households,
             &mut logistics,
-            &mut 0.0
+            &mut 0.0,
+            1,
         ));
         assert!(allocator.zone_index_kept_for_test());
     }
@@ -673,7 +674,8 @@ fn a_removal_spans_repairs_equal_rebuilds_and_its_end_orders_admission_once() {
             &mut agents,
             &mut households,
             &mut logistics,
-            &mut 0.0
+            &mut 0.0,
+            1,
         ));
         assert!(allocator.zone_index_kept_for_test());
         let mut rebuilt = allocator.clone();
@@ -745,7 +747,8 @@ fn a_zone_index_kept_across_level_changes_equals_a_rebuild() {
         &mut AgentSystem::new(),
         &mut HouseholdSystem::new(),
         &mut ShipmentSystem::new(),
-        &mut 0.0
+        &mut 0.0,
+        1,
     ));
     assert!(allocator.zone_index_kept_for_test());
 
@@ -873,7 +876,8 @@ fn a_hovers_site_refresh_leaves_the_order_to_the_next_reader() {
         &mut agents,
         &mut households,
         &mut logistics,
-        &mut 0.0
+        &mut 0.0,
+        1,
     ));
     assert!(
         !allocator.site_chunks_ready(),

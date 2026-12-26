@@ -127,7 +127,7 @@ impl LaneSystem {
         node_id: usize,
     ) {
         let layout = walkways.get(&(node_id as u32));
-        build_vehicle_connections_at_node(
+        let circle_path_m = build_vehicle_connections_at_node(
             &mut self.lanes,
             lane_map,
             graph,
@@ -139,6 +139,10 @@ impl LaneSystem {
                 .and_then(|layout| layout.kerb_corners.as_deref())
                 .unwrap_or_default(),
         );
+        // The node's old lanes are cleared or tombstoned, its circle's path with them.
+        if let Some(path_m) = circle_path_m {
+            self.circle_paths_m.insert(node_id, path_m);
+        }
         build_pedestrian_connections_at_node(
             &mut self.lanes,
             lane_map,
@@ -181,11 +185,12 @@ impl LaneSystem {
             (edge.start_node, EdgeEnd::Start),
             (edge.end_node, EdgeEnd::End),
         ];
-        let layout_end = |walk_end: super::super::roadbed::SidewalkEnd| {
+        let layout_end = |walk_end: super::super::roadbed::SidewalkEnd, face_m: Option<f64>| {
             let point = walk_end.point;
             LaneEnd::Layout {
                 station_m: walk_end.station_m,
                 point: Vector3::new(point.x as f32, point.y as f32, point.z as f32),
+                face_m,
             }
         };
         let node_walkways = |node: u32| {
@@ -216,7 +221,7 @@ impl LaneSystem {
                 };
                 if let Some(walk_end) = node_walkways(node).and_then(|ways| ways.footpath_end(arm))
                 {
-                    *inset = layout_end(walk_end);
+                    *inset = layout_end(walk_end, None);
                 }
             }
             insets
@@ -225,8 +230,22 @@ impl LaneSystem {
         };
         // Road sidewalks end in their nodes' layouts; at a node without one they keep a fixed
         // inset beyond the clip, room for the walk round the node.
+        // A gravel road's walkway steps up at its mouth onto a corner that a kerbed arm raises
+        // (`ROAD-148`). `O(degree)`.
+        let faces_m = [0, 1].map(|index| {
+            let beside_kerbed_arm = || {
+                let arms = graph.node_adjacency(graph.get_valid_node(ends_at[index].0));
+                arms.iter().map(|&arm| graph.edge(arm)).any(|arm| {
+                    !arm.deleted && arm.primary_type == TransitType::Road && !arm.lies_level()
+                })
+            };
+            frames[index]
+                .filter(|_| edge.lies_level() && beside_kerbed_arm())
+                .map(|frame| frame.station_m)
+        });
         let sidewalk_ends = |offset: f32| {
-            ends_at.map(|(node, end)| {
+            [0, 1].map(|index| {
+                let (node, end) = ends_at[index];
                 node_walkways(node)
                     .and_then(|walkways| {
                         let arm = ArmKey {
@@ -235,7 +254,9 @@ impl LaneSystem {
                         };
                         walkways.sidewalk_end(arm, offset > 0.0)
                     })
-                    .map_or(LaneEnd::Inset(config::SIDEWALK_NODE_INSET), layout_end)
+                    .map_or(LaneEnd::Inset(config::SIDEWALK_NODE_INSET), |walk_end| {
+                        layout_end(walk_end, faces_m[index])
+                    })
             })
         };
 
@@ -707,6 +728,7 @@ impl LaneSystem {
     // as a load recreates it, `SAVE-11`), until a local rebuild gives the id to a rebuilt lane
     // with the same identity (`PERF-28`). False if it had none.
     fn tombstone_node_lanes(&mut self, node_id: usize) -> bool {
+        self.circle_paths_m.remove(&node_id);
         let Some(old_ids) = self.node_lanes.remove(&node_id) else {
             return false;
         };

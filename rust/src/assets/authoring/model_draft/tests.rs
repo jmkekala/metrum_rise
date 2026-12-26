@@ -1046,6 +1046,36 @@ fn the_draft_declares_the_models_passages_on_its_part() {
     assert!(plain.document["params"]["mesh_parts"][0].get("passages").is_none());
 }
 
+// `PARCEL-83`: a shop with a lane along the street is served at the kerb, so its wide vehicle
+// door is drafted as no loading door and the report names it; the same shop without the lane, and
+// a factory with it, keep theirs.
+#[test]
+fn a_forecourt_shop_drafts_no_loading_door() {
+    let drafted = |lane: bool, zone: &str| {
+        let facts = facts_with(|s| {
+            let wash = json!({"id": "wash", "kind": "vehicle", "position": [-3.0, 0.0, -5.1],
+                "facing": [0, 0, 1], "width_m": 3.0, "height_m": 3.0, "main": false});
+            s["doors"].as_array_mut().unwrap().push(wash);
+            if lane {
+                s["passages"] = json!([{"id": "lane", "position": [5.35, 0.0, 4.0],
+                    "forward": [-1.0, 0.0, 0.0], "width_m": 3.0, "length_m": 10.7,
+                    "clear_height_m": 4.0, "through": true}]);
+            }
+        })
+        .unwrap();
+        let role = Role::parse(json!({"pack_id": "test-pack", "asset_id": "building.shop",
+            "zone_type": zone, "density": "low", "economy_profile": "grocery_kiosk"}))
+        .unwrap();
+        let doors = rules::other_doors(&facts, &role, [0.0; 3]);
+        let loading = doors.anchors.iter().filter(|a| a["anchor_type"] == "loading_door").count();
+        (loading, doors.at_kerb)
+    };
+    let words = "wash: not a loading door: a forecourt shop is served at the kerb".to_owned();
+    assert_eq!(drafted(true, "commercial"), (0, vec![words]));
+    assert_eq!(drafted(false, "commercial"), (1, Vec::new()));
+    assert_eq!(drafted(true, "industrial"), (1, Vec::new()));
+}
+
 // The stale report compares the model's passages with the part's by name; an absent field
 // leaves the part's as authored with an information line.
 #[test]

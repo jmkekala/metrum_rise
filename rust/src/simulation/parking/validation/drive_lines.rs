@@ -54,7 +54,7 @@ pub(super) fn shortest_route(
     bay: &AnchorBay,
     paths: &[[Vector2; 2]],
     lines: DriveLines,
-    blocked: &impl Fn(&[Vector2]) -> Option<&'static str>,
+    blocked: &impl Fn([&[Vector2]; 3]) -> Option<&'static str>,
 ) -> Result<([Vector2; 4], usize), Option<Rejection>> {
     let mut best: Option<(i64, [Vector2; 4], usize)> = None;
     let mut failed: Option<(i64, Rejection)> = None;
@@ -68,7 +68,7 @@ pub(super) fn shortest_route(
             if best.is_some_and(|(shortest, ..)| length >= shortest) {
                 continue;
             }
-            match prove_way(row, Way::In { derived: true }, &path, bay.forward, blocked) {
+            match prove_way(row, Way::In { derived: true }, &path, bay.forward, None, blocked) {
                 Ok(()) => best = Some((length, path, gate)),
                 Err(rejection) => {
                     if failed

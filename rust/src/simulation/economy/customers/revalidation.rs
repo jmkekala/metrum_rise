@@ -241,6 +241,7 @@ impl ConsumerBudgets {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::simulation::economy::definitions::HOME_LEVELS;
 
     fn assert_chains(book: &ConsumerBudgets) {
         let mut seen = vec![false; book.committed.len()];
@@ -264,10 +265,11 @@ mod tests {
             categories: vec![super::super::Category {
                 resource: 1,
                 units_per_resident: 1.0,
-                budget_share: 1.0,
+                home_class_min: 0,
+                budget_share: [1.0; HOME_LEVELS],
             }],
             category_by_resource: vec![usize::MAX, 0],
-            households: vec![(100, 1_000.0); 3],
+            households: vec![(100, 0, 1_000.0); 3],
             funds: vec![
                 Funds {
                     units: 100.0,
@@ -370,10 +372,11 @@ mod tests {
             categories: vec![super::super::Category {
                 resource: 1,
                 units_per_resident: 1.0,
-                budget_share: 1.0,
+                home_class_min: 0,
+                budget_share: [1.0; HOME_LEVELS],
             }],
             category_by_resource: vec![usize::MAX, 0],
-            households: vec![(100, 1_000.0); 3],
+            households: vec![(100, 0, 1_000.0); 3],
             funds: vec![
                 Funds {
                     units: 100.0,

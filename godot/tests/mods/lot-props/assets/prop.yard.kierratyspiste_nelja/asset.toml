@@ -1,0 +1,33 @@
+asset_id = "prop.yard.kierratyspiste_nelja"
+display_name = "Kierratyspiste Nelja"
+tags = ["yard"]
+
+[[lods]]
+file = "kierratyspiste_nelja_lod0.glb"
+distance_min_m = 0.0
+distance_max_m = 30.0
+
+[[lods]]
+file = "kierratyspiste_nelja_lod1.glb"
+distance_min_m = 30.0
+distance_max_m = 100.0
+
+[[lods]]
+file = "kierratyspiste_nelja_lod2.glb"
+distance_min_m = 100.0
+
+[prop]
+category = "yard"
+bounding_size_m = [5.99, 1.98, 1.6]
+snap_mode = "free"
+terrain_behavior = "conform_to_surface"
+
+[prop.yard]
+footprint = [[-2.825, -0.68], [2.825, -0.68], [2.825, 0.68], [-2.825, 0.68]]
+front = true
+variants = ["grey", "green"]
+
+[[prop.yard.use]]
+set = "grocery"
+slot = "street_corner"
+rank = 0

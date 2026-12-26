@@ -12,6 +12,8 @@ mod budget;
 mod demand_requests;
 mod entity_days;
 mod entity_phases;
+mod forest_patches;
+mod forest_roads;
 mod frame;
 pub(crate) mod garbage;
 pub(crate) mod service_fleet;
@@ -47,6 +49,7 @@ mod yard_paving;
 
 pub(crate) use budget::CityServicePolicy;
 pub use budget::CityTreasury;
+pub use lot_fences::grave_row_build;
 pub use populated_city::{EconomyHourTimes, PopulatedCity, PopulatedCityBuildTimes};
 pub(crate) use frame::FRAME_DT_S;
 pub(crate) use populated_city::day_record;
@@ -99,6 +102,8 @@ pub(crate) use water_preview::{
 pub(crate) use road_batch::{
     BATCH_TOO_LARGE_REASON, BatchPreview, BatchVerdict, RoadBatchRequest, polyline_length_m,
 };
+pub(crate) use forest_patches::WorkAreaPlants;
+pub(crate) use forest_roads::{ForestRoadOffer, ForestRoadsAnswer, ForestRoadsRequest};
 pub(crate) use road_commit::RoadCommitRequest;
 #[cfg(test)]
 pub(crate) use road_preview::road_tool_snapshot_from_core;

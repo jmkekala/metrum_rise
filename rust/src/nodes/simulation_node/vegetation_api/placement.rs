@@ -4,7 +4,6 @@
 
 use super::*;
 use crate::simulation::buildings::allocator::yard::{self, YardEvent};
-use crate::simulation::buildings::allocator::{LandId, LandKind};
 use crate::simulation::vegetation::edits::{CanopyKind, SEED_VARIANT_COUNTS, canopy_model, garden_member};
 use brush::{BrushPreset, DEFAULT_SCALE, HEDGE_PRESET, PlantClass};
 
@@ -51,13 +50,22 @@ fn conflicts_within(
 }
 
 /// Clearance radius for an authored plant, including the reduced tree radius in yard areas.
-pub(super) fn authored_radius(class: PlantClass, in_planting: bool) -> f32 {
+fn authored_radius(class: PlantClass, in_planting: bool) -> f32 {
     match class {
         PlantClass::Tree if in_planting => YARD_TREE_CLEAR_RADIUS_M,
         PlantClass::Landscape => LANDSCAPE_CLEAR_RADIUS_M,
         PlantClass::Tree => CANOPY_CLEAR_RADIUS_M,
         _ => 2.5,
     }
+}
+
+/// Clearance radius of `plant`, in the game and in the editor's preview: the disc of a garden
+/// plant's own stems (its sidecar's `stem`), else its class's ([`authored_radius`]). O(1).
+pub(super) fn plant_clear_radius(plant: &Plant, in_planting: bool) -> f32 {
+    garden_member(plant.species, plant.variant).map_or_else(
+        || authored_radius(PlantClass::of(plant.species, plant.variant), in_planting),
+        |member| member.clear_radius_m,
+    )
 }
 
 const ATTEMPTS: usize = 2;
@@ -117,9 +125,7 @@ pub(super) fn check_authored_site(
         PlantClass::Landscape | PlantClass::Garden => 1.0,
         _ => 1.6,
     };
-    // A garden plant clears the disc of its own stems (its sidecar's `stem`).
-    let radius = garden_member(plant.species, plant.variant)
-        .map_or_else(|| authored_radius(class, in_planting), |member| member.clear_radius_m);
+    let radius = plant_clear_radius(plant, in_planting);
     check_site(
         core,
         plant.x,
@@ -462,7 +468,7 @@ pub(super) fn line_at(
 /// Lays the yard hedges and plants the yard planting areas of the buildings placed since the
 /// last call, the border hedges of houses on generated plots (`yard_border`), and clears the
 /// yards of the buildings removed, in the order the events came. A yard records what
-/// it laid and planted under its parcel and build generation; nothing a player placed is ever
+/// it laid and planted under its key (`YardKey`); nothing a player placed is ever
 /// recorded. Removal takes the hedge away only while every module still stands as laid, so a
 /// yard whose hedge the player cut or rebuilt keeps what is left and nothing joined to it goes;
 /// each planted plant still standing goes with its building. O(row length) per row, O(area /
@@ -520,17 +526,19 @@ pub(crate) fn publish_yards(core: &mut SimCore) {
             // A house on a generated plot: its hedge on its parcel's border (round P13d).
             YardEvent::Border(key) => {
                 super::yard_border::lay_border(core, key, &layout);
-                // a house's yard props with its border (round P13x)
+                // a house's or a shop's yard props with its border (round P13x, `PARCEL-92`)
                 super::yard_props::plan_props(core, key);
                 // then its garden, clear of the props (round P13y)
                 super::yard_planting::plant_garden(core, key, &layout);
             }
-            // A loaded house's yard props (round P13x): props are not saved.
+            // A loaded house's or shop's yard props (round P13x): props are not saved.
             YardEvent::Props(key) => super::yard_props::plan_props(core, key),
             // A loaded industrial plot's fence (round P13v): fences are not saved.
             YardEvent::Fence(key) => {
                 super::yard_border::plan_fence(core, key, false, &layout);
             }
+            // a placed cemetery's rows (`PARCEL-98`): not saved either
+            YardEvent::Graves(key) => super::yard_props::plan_graves(core, key),
             YardEvent::Removed(key) => remove_yard(core, key, &layout),
         }
     }
@@ -552,8 +560,9 @@ pub(super) fn remove_yard(core: &mut SimCore, key: yard::YardKey, layout: &Patch
     };
     // a fenced plot gone takes its fence with it, and the borders beside it close the line
     super::yard_border::drop_fence(core, key, layout);
-    // a house gone takes its yard props (round P13x)
+    // a house or a shop gone takes its yard props (round P13x)
     super::yard_props::drop_props(core, key);
+    super::yard_props::drop_graves(core, key);
     if let Some(laid) = core.vegetation_edits.take_yard_hedge(key) {
         let laid = super::yard_border::hand_over(core, key, laid);
         let laid = super::yard_border::clear_fenced_lines(core, key, laid, layout);
@@ -590,20 +599,8 @@ fn replan_street_sides(
     key: yard::YardKey,
     rows: &mut Vec<yard::YardHedgeRowWorld>,
 ) {
-    // The building of the yard: a built parcel's building by its handle (no building stands on
-    // a zoning lot, `PARCEL-12` round Z2a1). Its street sides are found from its pose and
-    // rectangle.
-    let LandKind::Built(id) = LandId::from_raw(key.0).kind() else {
-        return;
-    };
-    let building = (core.allocator.parcel_buildings.get(&id))
-        .and_then(|&handle| core.allocator.building_handles.resolve(handle));
-    let Some(index) = building.filter(|&index| {
-        core.allocator
-            .buildings
-            .get(index)
-            .is_some_and(|building| building.build_generation == key.1)
-    }) else {
+    // The yard's building; its street sides are found from its pose and rectangle.
+    let Some(index) = core.allocator.yard_building(key) else {
         return;
     };
     let cell_m = core.config.zone_cell_m;

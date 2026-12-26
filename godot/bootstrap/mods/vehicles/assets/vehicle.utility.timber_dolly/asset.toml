@@ -1,0 +1,100 @@
+asset_id = "vehicle.utility.timber_dolly"
+display_name = "Timber Trailer Dolly"
+thumbnail = "thumbnail.webp"
+tags = ["vehicle", "timber_dolly"]
+
+[[lods]]
+file = "puutavara_etuteli_lod0.glb"
+distance_min_m = 0.0
+distance_max_m = 32.0
+
+[[lods]]
+file = "puutavara_etuteli_lod1.glb"
+distance_min_m = 32.0
+distance_max_m = 106.0
+
+[[lods]]
+file = "puutavara_etuteli_lod2.glb"
+distance_min_m = 106.0
+distance_max_m = 425.0
+
+[[lods]]
+file = "puutavara_etuteli_lod3.glb"
+distance_min_m = 425.0
+
+[vehicle]
+vehicle_class = "utility"
+vehicle_family = "truck"
+body_class = "timber_dolly"
+length_m = 4.7801
+width_m = 2.52
+height_m = 1.244
+seats = 0
+orm = "puutavara_etuteli_orm.png"
+emission = "puutavara_etuteli_emission.png"
+normal = "puutavara_etuteli_normal.png"
+tow = [0, 1.25, 0]
+eye = [0, 0.9, 3.6]
+
+[[vehicle.variants]]
+name = "plain"
+albedo = "puutavara_etuteli_albedo_plain.png"
+paint = true
+
+[[vehicle.wheels]]
+part = 1
+side = "left"
+centre = [0.95, 0.5, 0.67]
+radius_m = 0.5
+width_m = 0.6
+steer = false
+twin = true
+
+[[vehicle.wheels]]
+part = 2
+side = "right"
+centre = [-0.95, 0.5, 0.67]
+radius_m = 0.5
+width_m = 0.6
+steer = false
+twin = true
+
+[[vehicle.wheels]]
+part = 3
+side = "left"
+centre = [0.95, 0.5, -0.67]
+radius_m = 0.5
+width_m = 0.6
+steer = false
+twin = true
+
+[[vehicle.wheels]]
+part = 4
+side = "right"
+centre = [-0.95, 0.5, -0.67]
+radius_m = 0.5
+width_m = 0.6
+steer = false
+twin = true
+
+[[vehicle.lamps]]
+group = "marker"
+lamp = 15
+side = "left"
+position = "side"
+colour = "amber"
+centre = [1.25, 0.88, 0]
+facing = [1, 0, 0]
+width_m = 0.12
+height_m = 0.05
+
+[[vehicle.lamps]]
+group = "marker"
+lamp = 15
+side = "right"
+position = "side"
+colour = "amber"
+centre = [-1.25, 0.88, 0]
+facing = [-1, 0, 0]
+width_m = 0.12
+height_m = 0.05

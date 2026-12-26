@@ -6,22 +6,45 @@
 //! The allocator only plans and queues; SimCore lays and removes the plants, because they are
 //! vegetation edits and the allocator does not own vegetation.
 
-use super::{BuildingAllocator, Site};
+use super::{Building, BuildingAllocator, LandId, LandKind, Site};
 use super::entrance::{building_local_xz_basis, building_local_xz_pos};
 use crate::assets::asset::{
     AnchorType, LotEdge, YardHedgeKind, YardLot, YardPlantKind, cut_row, cut_row_least,
     plan_yard_hedge, structure_footprint,
 };
+use crate::simulation::core::handles::Handle;
 use crate::simulation::parcels::plot::Recipe;
 use crate::simulation::parcels::plot::border::BorderStretch;
 use crate::simulation::parcels::plot::fence::{FenceDriveway, FencePiece};
 use crate::simulation::network::roadbed::SIDEWALK_CORNER_RADIUS_M;
 use godot::prelude::Vector2;
 
-/// Stable identity of a zoned building's yard, on a lot or on a built parcel: its land's raw
-/// [`LandId`](super::LandId) and that land's build generation, as the yard tables save them.
-/// Building indices are swap-removed, so they cannot name what a yard hedge belongs to.
+/// Stable identity of a building's yard, as the yard tables save it: the number of its
+/// [`YardOwner`] and the build generation. Building indices are swap-removed, so they cannot
+/// name what a yard hedge belongs to.
 pub(crate) type YardKey = (u64, u32);
+
+/// Whose yard a [`YardKey`] names, read from its number ([`YardOwner::of`]). The two ranges
+/// never meet: a land's raw id has one of [`LandId`]'s two top bits, and a handle's bits, its
+/// slot above bit 32, stay below them for any store of under 2^30 buildings.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum YardOwner {
+    /// The building on this land of its own.
+    Land(LandId),
+    /// A building the player placed, on no land, by its handle (`VEG-44`).
+    Placed(Handle<Building>),
+}
+
+impl YardOwner {
+    /// The owner `key` names. O(1).
+    pub(crate) fn of(key: YardKey) -> Self {
+        let land = LandId::from_raw(key.0);
+        match land.kind() {
+            LandKind::None => Self::Placed(Handle::from_bits(key.0)),
+            LandKind::Built(_) | LandKind::Free(_) => Self::Land(land),
+        }
+    }
+}
 
 /// One planned hedge row in world metres, with whether each end may join a hedge it meets.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -61,10 +84,13 @@ pub(crate) enum YardEvent {
     /// The fence of the industrial plot of the key is planned again, as it stands, with no
     /// neighbour's border laid again: a load (`PARCEL-13` round P13v; fences are not saved).
     Fence(YardKey),
-    /// The yard props of the house on the generated plot of the key are planned again, as it
-    /// stands: a load (`PARCEL-13` round P13x; props are not saved).
+    /// The yard props of the house or shop on the generated plot of the key are planned again, as
+    /// it stands: a load (`PARCEL-13` round P13x, `PARCEL-92`; props are not saved).
     Props(YardKey),
-    /// A zoned building was removed.
+    /// The grave rows or log stacks of the placed building of the key are planned (`PARCEL-98`,
+    /// `ECON-82`): its placement, a load, an asset reload; they are not saved.
+    Graves(YardKey),
+    /// A building was removed.
     Removed(YardKey),
 }
 
@@ -87,11 +113,45 @@ fn yard_shapes(site: &Site<'_>) -> YardShapes {
     (surfaces, structures)
 }
 
+// Whether the site is a placed building's whose asset has grave beds or a pile bed. O(1).
+fn holds_beds(site: &Site<'_>) -> bool {
+    !site.is_generated()
+        && (site.asset.manifest.building.as_ref()).is_some_and(|b| b.beds().next().is_some())
+}
+
 impl BuildingAllocator {
+    /// The key of the yard of the building at `building_idx`: its land's, or its handle's for a
+    /// building the player placed. `None` for a building without a handle. O(1).
+    pub(crate) fn yard_key(&self, building_idx: usize) -> Option<YardKey> {
+        let building = self.buildings.get(building_idx)?;
+        let owner = if building.parcel_id.is_none() {
+            let handle = self.building_handles.handle(building_idx);
+            if handle.is_none() {
+                return None;
+            }
+            handle.to_bits()
+        } else {
+            building.parcel_id.raw()
+        };
+        Some((owner, building.build_generation))
+    }
+
+    /// The standing building of that build whose yard is `key`. O(1).
+    pub(crate) fn yard_building(&self, key: YardKey) -> Option<usize> {
+        let handle = match YardOwner::of(key) {
+            YardOwner::Placed(handle) => handle,
+            YardOwner::Land(land) => match land.kind() {
+                LandKind::Built(id) => *self.parcel_buildings.get(&id)?,
+                LandKind::Free(_) | LandKind::None => return None,
+            },
+        };
+        let index = self.building_handles.resolve(handle)?;
+        (self.buildings.get(index)?.build_generation == key.1).then_some(index)
+    }
+
     /// Queues the yard of the building at `building_idx`, if its asset authors a hedge or
-    /// planting areas and it stands on land of its own, a built parcel, whose yard is laid
-    /// from its placing rectangle and pose as a lot's was (`docs/parcels.md` section
-    /// 18.4). A house on a generated plot queues its border instead (`YardEvent::Border`, 21.3
+    /// planting areas: laid from its placing rectangle and pose (`docs/parcels.md` section
+    /// 18.4), on a built parcel or where the player placed it (`VEG-44`). A house on a generated plot queues its border instead (`YardEvent::Border`, 21.3
     /// step 8), whatever its asset authors. O(rows * samples * surface and wall vertices + area vertices) from the asset's own
     /// geometry.
     pub(crate) fn queue_yard(&mut self, building_idx: usize, zone_cell_m: f32) {
@@ -101,17 +161,19 @@ impl BuildingAllocator {
         let Some(site) = self.sites().site_of(building) else {
             return;
         };
-        if building.parcel_id.is_none() {
+        let Some(key) = self.yard_key(building_idx) else {
             return;
-        }
+        };
         // A generated plot lays no yard of its asset: its hedge stands on its parcel's border
         // (none for a row house, round P13w: `lay_border` lays nothing there).
         if site.is_generated() {
-            let key = (building.parcel_id.raw(), building.build_generation);
             self.pending_yards.push(YardEvent::Border(key));
             return;
         }
+        // before the planting: no plant of the yard stands on a bed (`PARCEL-98`)
+        let graves = holds_beds(&site).then_some(YardEvent::Graves(key));
         if site.yard_hedge.is_none() && site.yard_planting.is_empty() {
+            self.pending_yards.extend(graves);
             return;
         }
         let frontage = site.asset.manifest.building_frontage_forward();
@@ -132,12 +194,12 @@ impl BuildingAllocator {
             })
             .collect();
         let event = YardEvent::Placed {
-            key: (building.parcel_id.raw(), building.build_generation),
+            key,
             hedge: site.yard_hedge.as_ref().map(|yard| yard.hedge),
             rows,
             planting,
         };
-        self.pending_yards.push(event);
+        self.pending_yards.extend(graves.into_iter().chain([event]));
     }
 
     // The building at `building_idx` with its site, if the site has a yard hedge.
@@ -407,13 +469,16 @@ impl BuildingAllocator {
     ///   again, so they take the lines it held (`YardEvent::Removed` of a standing bare plot).
     ///
     /// And the yard props of every house on a generated plot of the house recipe, while a yard
-    /// prop is registered (`PARCEL-13` round P13x, `YardEvent::Props`): props are not saved.
+    /// prop is registered (`PARCEL-13` round P13x, `YardEvent::Props`), and of every shop, while a
+    /// lot prop is (`PARCEL-92`): props are not saved.
+    ///
+    /// And the grave rows of every placed building with beds (`PARCEL-98`): not saved either.
     ///
     /// O(buildings).
     pub(crate) fn queue_loaded_borders(&mut self, has_hedge: impl Fn(YardKey) -> bool) {
         use crate::simulation::parcels::plot::BorderKind;
         let fenced = self.registry.fence_family().is_some();
-        let propped = self.registry.yard_prop_ids().next().is_some();
+        let (house_props, lot_props) = self.registry.holds_yard_props();
         let mut events = Vec::new();
         for building in &self.buildings {
             let Some(site) = self.sites().site_of(building) else {
@@ -424,7 +489,12 @@ impl BuildingAllocator {
                 .filter(|_| site.is_generated());
             let border = plots.map(|plots| plots.recipe().border());
             let key = (building.parcel_id.raw(), building.build_generation);
-            if propped && plots.is_some_and(|plots| plots.recipe() == Recipe::House) {
+            let propped = plots.is_some_and(|plots| match plots.recipe() {
+                Recipe::House => house_props,
+                Recipe::Shop => lot_props,
+                Recipe::Row | Recipe::Industry => false,
+            });
+            if propped {
                 events.push(YardEvent::Props(key));
             }
             match border {
@@ -441,6 +511,20 @@ impl BuildingAllocator {
             }
         }
         self.pending_yards.extend(events);
+        self.queue_graves([]);
+    }
+
+    /// Queues the grave rows of every placed building with beds and of every yard of `held`
+    /// (those a store holds, whose asset may have lost its beds) to be planned again: a load, an
+    /// asset reload. O(buildings).
+    pub(crate) fn queue_graves(&mut self, held: impl IntoIterator<Item = YardKey>) {
+        let mut keys: std::collections::BTreeSet<YardKey> = held.into_iter().collect();
+        for (index, building) in self.buildings.iter().enumerate() {
+            if self.sites().site_of(building).is_some_and(|site| holds_beds(&site)) {
+                keys.extend(self.yard_key(index));
+            }
+        }
+        self.pending_yards.extend(keys.into_iter().map(YardEvent::Graves));
     }
 
     /// Queues the border of the building at `building_idx` on its generated plot to be laid
@@ -454,12 +538,10 @@ impl BuildingAllocator {
         self.queue_yard(building_idx, zone_cell_m);
     }
 
-    // Queues the removal of a zoned building's yard. SimCore ignores a yard it laid no hedge for.
+    // Queues the removal of a building's yard, before its handle is freed. SimCore ignores a
+    // yard it laid nothing for.
     pub(super) fn queue_yard_removal(&mut self, building_idx: usize) {
-        if let Some(building) = self.buildings.get(building_idx)
-            && !building.parcel_id.is_none()
-        {
-            let key = (building.parcel_id.raw(), building.build_generation);
+        if let Some(key) = self.yard_key(building_idx) {
             self.pending_yards.push(YardEvent::Removed(key));
         }
     }

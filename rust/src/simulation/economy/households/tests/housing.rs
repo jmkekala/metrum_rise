@@ -702,6 +702,42 @@ fn upgrade_search_does_not_consume_same_or_lower_level_vacancy() {
     assert_eq!(agents.home_building[unhoused_agent], 1);
 }
 
+// ECON-52: a family that passes the next level's test leaves a shared building for a better home
+// and stays in a one-home building, which rises in place; one that lost its home takes any.
+#[test]
+fn only_a_family_of_a_shared_building_moves_up() {
+    for (homes, moves) in [(1, false), (6, true)] {
+        let mut households = HouseholdSystem::new();
+        households.households.push(make_household(0, 1, 30.0, 5.0));
+        households.households[0].gross_daily_wages = 180.0;
+        let mut allocator = BuildingAllocator::new();
+        for (asset, capacity, level, occupancy) in [("old", homes, 1, 1), ("better", 1, 2, 0)] {
+            let id =
+                register_test_residential_asset_with_capacity(&mut allocator, "test", asset, capacity);
+            let x = 20.0 * f32::from(level);
+            let mut home = make_building(x, ZoneType::Residential, &id, 0.0);
+            home.level = level;
+            home.occupancy = occupancy;
+            allocator.buildings.push(home);
+        }
+        allocator.rebuild_zone_index();
+        let mut agents = AgentSystem::new();
+        let agent = agents.spawn_housed_agent(0, 0.0, 0.0);
+        agents.assign_household_id(agent, 0);
+
+        households.resolve_household_housing(&mut agents, &mut allocator);
+        let home = households.households[0].home_building_id;
+        assert_eq!(home, usize::from(moves), "from a building of {homes}");
+
+        // Without a home, the same family takes the better one whatever it left.
+        allocator.release_vacancy(home);
+        households.households[0].home_building_id = usize::MAX;
+        agents.home_building[agent] = usize::MAX;
+        households.resolve_household_housing(&mut agents, &mut allocator);
+        assert_eq!(households.households[0].home_building_id, 1);
+    }
+}
+
 #[test]
 fn same_day_relocation_frees_home_for_later_household() {
     let mut households = HouseholdSystem::new();
@@ -718,7 +754,9 @@ fn same_day_relocation_frees_home_for_later_household() {
         "same_day_free_res",
         1,
     );
-    let mut old_home = make_building(0.0, ZoneType::Residential, &residential_asset, 0.0);
+    let shared_asset =
+        register_test_residential_asset_with_capacity(&mut allocator, "test", "same_day_old_res", 2);
+    let mut old_home = make_building(0.0, ZoneType::Residential, &shared_asset, 0.0);
     old_home.level = 1;
     old_home.occupancy = 1;
     let mut upgrade_home = make_building(20.0, ZoneType::Residential, &residential_asset, 0.0);
@@ -1182,6 +1220,7 @@ fn an_arrival_whose_home_goes_with_no_vacancy_waits_unhoused_then_is_housed_or_m
                 adult_count: 2,
                 elder_count: 0,
                 child_count: 1,
+                ..Default::default()
             },
             0,
             5.0,
@@ -1194,6 +1233,7 @@ fn an_arrival_whose_home_goes_with_no_vacancy_waits_unhoused_then_is_housed_or_m
             &mut households,
             &mut ShipmentSystem::new(),
             &mut 0.0,
+            1,
         ));
         assert!(allocator.buildings.is_empty(), "no home is left");
         assert_eq!(households.households.len(), 1);
@@ -1257,17 +1297,17 @@ fn the_income_test_puts_each_household_at_its_level() {
     let terms = HomeLevelTerms::new(&catalog, &tuning, &fiscal);
     // Adults, children, gross wages, the level the ratio is priced at, ratio, level reached.
     for (adults, children, gross, priced_at, ratio, reached) in [
-        (1, 0, 90.0, 2, "2.03", 2),
-        (1, 0, 60.0, 2, "1.35", 1),
-        (2, 0, 180.0, 2, "2.13", 2),
-        (2, 0, 90.0, 2, "1.06", 1),
-        (2, 2, 180.0, 2, "1.37", 1),
-        (1, 0, 125.0, 2, "2.81", 2),
-        (2, 2, 250.0, 2, "1.79", 1),
-        (1, 0, 180.0, 3, "3.80", 3),
-        (2, 0, 270.0, 3, "3.08", 2),
-        (2, 0, 360.0, 3, "4.11", 3),
-        (2, 2, 360.0, 3, "2.42", 2),
+        (1, 0, 90.0, 2, "1.92", 2),
+        (1, 0, 60.0, 2, "1.28", 1),
+        (2, 0, 180.0, 2, "2.01", 2),
+        (2, 0, 90.0, 2, "1.01", 1),
+        (2, 2, 180.0, 2, "1.42", 1),
+        (1, 0, 125.0, 2, "2.67", 2),
+        (2, 2, 250.0, 2, "1.82", 1),
+        (1, 0, 180.0, 3, "3.61", 3),
+        (2, 0, 270.0, 3, "2.92", 2),
+        (2, 0, 360.0, 3, "3.89", 3),
+        (2, 2, 360.0, 3, "2.41", 2),
     ] {
         let mut family = make_household(usize::MAX, adults + children, 1_000.0, 3.0);
         family.adult_count = adults;
@@ -1296,13 +1336,19 @@ fn the_income_test_puts_each_household_at_its_level() {
             );
         }
     }
+    // A lone pensioner has 0.85 of its cost at level 2 and stays at level 1.
+    let mut pensioner = make_household(usize::MAX, 1, 1_000.0, 3.0);
+    (pensioner.adult_count, pensioner.elder_count) = (0, 1);
+    let ratio = terms.recurring_net_income(&pensioner) / terms.essential_cost(&pensioner, 2);
+    assert_eq!(format!("{ratio:.2}"), "0.85");
+    assert!(terms.qualifies(&pensioner, 1_000.0, 1) && !terms.qualifies(&pensioner, 1_000.0, 2));
 }
 
 // ECON-40: income opens the door to a higher level and never closes the home already taken.
 #[test]
 fn a_saver_moves_up_only_on_income_and_stays_without_it() {
     let mut allocator = BuildingAllocator::new();
-    let asset = register_test_residential_asset_with_capacity(&mut allocator, "test", "income", 1);
+    let asset = register_test_residential_asset_with_capacity(&mut allocator, "test", "income", 2);
     for level in 1..=2 {
         let mut home = make_building(f32::from(level) * 20.0, ZoneType::Residential, &asset, 0.0);
         home.level = level;
@@ -1326,7 +1372,7 @@ fn a_saver_moves_up_only_on_income_and_stays_without_it() {
         (family.home_building_id, family.stay_failure_days)
     };
     assert_eq!(home_on(60.0, 100.0), (0, 0), "savings alone do not climb");
-    assert_eq!(home_on(90.0, 5.0), (0, 0), "nor income without the reserve");
-    assert_eq!(home_on(90.0, 100.0), (1, 0));
+    assert_eq!(home_on(100.0, 5.0), (0, 0), "nor income without the reserve");
+    assert_eq!(home_on(100.0, 100.0), (1, 0));
     assert_eq!(home_on(0.0, 4.0), (1, 0), "staying reads the reserve only");
 }

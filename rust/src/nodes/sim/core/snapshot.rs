@@ -23,14 +23,16 @@ use crate::simulation::buildings::allocator::{Building, BuildingAllocator, Build
 use crate::simulation::core::sparse_chunk_grid::SparseChunkGrid;
 use crate::simulation::core::weather::{WeatherSample, WeatherState};
 use crate::simulation::economy::agents::tick::GridlockReport;
-use crate::simulation::economy::agents::{Agent, MODE_CAR, is_freight_carrier};
+use crate::simulation::economy::agents::{
+    Agent, MODE_CAR, is_combination, is_freight_carrier,
+};
 use crate::simulation::economy::households::HouseholdBuildingUndo;
 use crate::simulation::economy::logistics::ShipmentBuildingUndo;
 use crate::simulation::extraction::ExtractorSite;
 use crate::simulation::network::graph::RegionGraphUndoDelta;
-use crate::simulation::network::lanes::{Lane, LaneType};
+use crate::simulation::network::lanes::Lane;
 use crate::simulation::network::render::NetworkMeshData;
-use crate::simulation::network::roadbed::{CURB_STEP_HEIGHT_M, SurfaceChunkKey};
+use crate::simulation::network::roadbed::SurfaceChunkKey;
 use crate::simulation::vegetation::edits::{CellEdit, VegetationCell};
 use godot::prelude::{Vector2, Vector3};
 
@@ -274,6 +276,9 @@ pub(crate) fn off_lane_car_drawn(
         });
         return at(world_x, world_z, nose, 0.0);
     }
+    if let Some(drawn) = egress.and_then(|egress| at_pull_over(core, agent_idx, egress, current)) {
+        return drawn;
+    }
     if let Some(drawn) = gate_stand(core, agent_idx, world_x, world_z) {
         return drawn;
     }
@@ -303,6 +308,59 @@ pub(crate) fn off_lane_car_drawn(
 }
 
 type DrawnPose = (Vector2, Vector2, f32);
+
+// A freight carrier on the pull-over of its building (`ECON-82`) or on its swing there or back:
+// drawn where it is, facing along the swing. One leaving the kerb behind the strip is drawn on its
+// straight way, with no gate turn off its lane or on it (`joined_from_pull_over`). `None` for any
+// other car: one flag test in a city without a pull-over, else O(lane points) for a truck off its
+// lane at a building with one.
+fn at_pull_over(core: &SimCore, agent_idx: usize, egress: bool, at: Vector2) -> Option<OffLaneDrawn> {
+    use crate::simulation::economy::agents::tick::{heading_on_pull_over, pull_over_stand};
+    use crate::simulation::parking::ParkingTripPhase::{AtKerb, None as OnTrip};
+    let agents = &core.agents;
+    if !core.allocator.registry.has_pull_over() || !is_freight_carrier(agents.vehicle_type[agent_idx]) {
+        return None;
+    }
+    let trip = &agents.parking_trip[agent_idx];
+    if trip.freight_gate || !matches!(trip.phase, OnTrip | AtKerb) {
+        return None;
+    }
+    let (building, lane, d) = if egress {
+        (
+            agents.current_building[agent_idx],
+            agents.planned_attach_lane_id[agent_idx],
+            agents.planned_attach_lane_d[agent_idx],
+        )
+    } else {
+        (
+            agents.target_building[agent_idx],
+            agents.planned_detach_lane_id[agent_idx],
+            agents.planned_detach_lane_d[agent_idx],
+        )
+    };
+    let network = &core.transit_network;
+    // Its plan dropped by a road edit, it stands on or drives on to the stand without one.
+    if !egress && lane == u32::MAX {
+        let stands = trip.phase == AtKerb;
+        return heading_on_pull_over(building, at, &core.allocator, network, stands).map(|nose| OffLaneDrawn {
+            x: at.x,
+            z: at.y,
+            facing: Some(Vector3::new(nose.x, 0.0, nose.y)),
+            curvature: 0.0,
+        });
+    }
+    let stand = pull_over_stand(building, &core.allocator, network)
+        .filter(|stand| stand.lane == lane as usize)?;
+    let (facing, curvature) = match stand.way(lane as usize, d, egress, network) {
+        Some(way) => {
+            let (nose, curvature) = way.pose(at);
+            (Some(Vector3::new(nose.x, 0.0, nose.y)), curvature)
+        }
+        None if egress => (access_phase_direction(core, agent_idx, at.x, at.y), 0.0),
+        None => return None,
+    };
+    Some(OffLaneDrawn { x: at.x, z: at.y, facing, curvature })
+}
 
 // A car standing off its lane at its lane point: held for a clear attach slot, or a truck at
 // its yard's gate before the parking phase gives it a dock. On the gate turn, at the arc's middle
@@ -341,11 +399,21 @@ fn gate_stand(core: &SimCore, agent_idx: usize, world_x: f32, world_z: f32) -> O
     })
 }
 
+// The radius a truck and trailer is drawn joining or leaving its lane with, metres (`RENDER-101`):
+// wider than a rigid truck's, for the trailer's cut. Drawn only.
+pub(super) const COMBINATION_GATE_RADIUS_M: f32 = 10.0;
+// `GATE_LANE_OFFSET_M` and `GATE_HOP_OFFSET_M` for that radius, for the camera cull:
+// `(√2 - 1) R` and `2.71 R + 18`, rounded up.
+pub(super) const COMBINATION_GATE_LANE_OFFSET_M: f32 = 4.15;
+const COMBINATION_GATE_HOP_OFFSET_M: f32 = 45.1;
+
 // The gate turn's radius for car `agent_idx` by its body class, as both sides of the lane point
 // read it (`PARK-31`).
 fn gate_radius(core: &SimCore, agent_idx: usize) -> f32 {
     use crate::simulation::parking::turns::{CAR_GATE_RADIUS_M, FREIGHT_GATE_RADIUS_M};
-    if is_freight_carrier(core.agents.vehicle_type[agent_idx]) {
+    if is_combination(core.agents.vehicle_type[agent_idx]) {
+        COMBINATION_GATE_RADIUS_M
+    } else if is_freight_carrier(core.agents.vehicle_type[agent_idx]) {
         FREIGHT_GATE_RADIUS_M
     } else {
         CAR_GATE_RADIUS_M
@@ -357,8 +425,8 @@ fn gate_radius(core: &SimCore, agent_idx: usize) -> f32 {
 // after the attach) or off it. Both readings agree for the same car on either side of the switch:
 // a car into or out of any lot place but a kerbside one (`PARK-05`, drawn as walked), a freight
 // carrier into a yard, and a freight carrier out of anywhere, whose trip keeps no record of the
-// dock it left once it is on its lane (`after_freight_pull_out`), so its door egress turns too.
-// O(1).
+// dock it left once it is on its lane (`after_freight_pull_out`), so its door egress turns too;
+// but not out of a pull-over, whose swing is drawn as driven (`ECON-82`, `at_pull_over`). O(1).
 fn turns_at_gate(core: &SimCore, agent_idx: usize, egress: bool, on_lane: bool) -> bool {
     use crate::simulation::parking::ParkingTripPhase::{Drive, None, PullIn, PullOut};
     let trip = &core.agents.parking_trip[agent_idx];
@@ -366,7 +434,7 @@ fn turns_at_gate(core: &SimCore, agent_idx: usize, egress: bool, on_lane: bool) 
         return match (egress, on_lane) {
             (false, true) => trip.phase == None && trip.freight_gate,
             (false, false) => trip.phase == PullIn && trip.freight_gate,
-            (true, true) => trip.phase == None,
+            (true, true) => trip.phase == None && !trip.joined_from_pull_over,
             (true, false) => trip.phase == None || (trip.phase == PullOut && trip.freight_gate),
         };
     }
@@ -527,15 +595,10 @@ fn push_transform(buffer: &mut Vec<f32>, basis: [Vector3; 3], origin: Vector3) {
     buffer.extend_from_slice(&transform_floats(basis, origin));
 }
 
+// Where a walker on `lane` stands at the lane height `lane_y`: on the lane's walkway
+// (`Lane::walk_level`). `O(1)`, no graph read.
 pub(super) fn pedestrian_lane_surface_height(lane: &Lane, lane_y: f32) -> f32 {
-    if lane.lane_type == LaneType::Foot
-        && lane.edge_id != usize::MAX
-        && lane.lane_idx.unsigned_abs() == 100
-    {
-        lane_y + CURB_STEP_HEIGHT_M
-    } else {
-        lane_y
-    }
+    lane_y + lane.walk_level.offset_m()
 }
 
 /// Full water runtime snapshot for undo history.
@@ -743,6 +806,9 @@ pub struct RenderSnapshot {
     /// The wheel radius each car bucket's model rolls its wheels with, metres, by bucket key; 0
     /// for a key without wheels (`RENDER-66`).
     pub(crate) car_wheel_radius_m: Vec<f32>,
+    /// The vehicle catalogue's trains when a truck of one is drawn, else `None` (`RENDER-101`):
+    /// the frame job draws their followers behind it.
+    pub(crate) car_trains: Option<Arc<Vec<crate::nodes::sim::render::train_follow::Train>>>,
     /// Per `pedestrian_type` → flat 12-float `Transform3D` buffer.
     pub pedestrian_transforms: HashMap<u8, Vec<f32>>,
     /// Per car bucket (`look * 4 + tier`, `RENDER-65`) → flat 12-float `Transform3D` buffer.
@@ -825,6 +891,10 @@ pub struct RenderSnapshot {
     pub(crate) stranded_junctions: Vec<(u32, u32, Vector3)>,
     // Walkers waiting on the road for their household's next home (`TRAFFIC-19`), same report.
     pub(crate) waiting_for_home: u32,
+    // Yesterday's dead the city warns of (`Graveyards::warnings`, `ECON-74`), copied likewise.
+    pub(crate) burial_warnings: [u32; 2],
+    // Yesterday's schooling the city warns of (`SchoolingReport::warnings`, `ECON-78`), likewise.
+    pub(crate) schooling_warnings: [u32; 2],
     /// Heightmap width in cells (for CSV logging on the main thread).
     pub heightmap_width: usize,
     /// Heightmap height in cells (for CSV logging on the main thread).
@@ -849,6 +919,9 @@ pub struct RenderSnapshot {
     /// Revision of committed agricultural field visuals, read lock-free by the road tool's hover
     /// checks (`ROAD-55`).
     pub agriculture_field_revision: u64,
+    /// The ground of the forest areas' bare compartments (`ECON-82`), which changes at a day's
+    /// close: from here its upload never waits for the core.
+    pub(crate) felled_ground: Arc<crate::simulation::agriculture::felling::ground::FelledGround>,
     /// What Godot's per-frame queries read (`CODE-26`): land cover revisions, the coal pit
     /// revision, the growth summary and the visible surface, never older than this snapshot.
     pub(crate) queries: FrameQueries,
@@ -865,6 +938,7 @@ impl Default for RenderSnapshot {
             vehicle_ground_key: [0; 3],
             vehicle_catalogue_revision: 0,
             car_wheel_radius_m: Vec::new(),
+            car_trains: None,
             pedestrian_transforms: HashMap::new(),
             car_transforms: HashMap::new(),
             car_custom: HashMap::new(),
@@ -902,6 +976,8 @@ impl Default for RenderSnapshot {
             gridlock_junctions: Vec::new(),
             stranded_junctions: Vec::new(),
             waiting_for_home: 0,
+            burial_warnings: [0; 2],
+            schooling_warnings: [0; 2],
             heightmap_width: 0,
             terrain_world_size: godot::prelude::Vector2::ZERO,
             terrain_patch_cols: 0,
@@ -912,6 +988,7 @@ impl Default for RenderSnapshot {
             terrain_chunk_span_m: 0.0,
             terrain_border_loop: Arc::new(Vec::new()),
             agriculture_field_revision: 0,
+            felled_ground: Default::default(),
             queries: FrameQueries::default(),
             heightmap_height: 0,
         }
@@ -1016,6 +1093,7 @@ impl SimCore {
         self.build_agent_instances(&mut snapshot);
         snapshot.agent_instances_us =
             u32::try_from(agents_started.elapsed().as_micros()).unwrap_or(u32::MAX);
+        self.show_changed_yards();
         self.publish_parked_chunks(&mut snapshot.parked);
         self.build_lot_paint();
         snapshot.lot_paint = self.parking.paint_publication();
@@ -1027,6 +1105,7 @@ impl SimCore {
         snapshot.vehicle_catalogue_revision = self.vehicle_catalogue.revision;
         self.vehicle_catalogue
             .fill_wheel_radii(&mut snapshot.car_wheel_radius_m);
+        snapshot.car_trains = self.vehicle_catalogue.trains_drawn(&snapshot.car_render_ids);
         snapshot.vehicle_ground_key = [
             self.world_epoch,
             self.vehicle_ground_generation,
@@ -1113,6 +1192,8 @@ impl SimCore {
                 .map(|&(node, walkers)| (node, walkers, self.region_graph.node(node).pos)),
         );
         snapshot.waiting_for_home = self.agents.stranded_report().waiting_for_home;
+        snapshot.burial_warnings = self.households.graveyards.warnings(self.time.day_index);
+        snapshot.schooling_warnings = self.households.schooling.warnings();
         snapshot.heightmap_width = self.heightmap.width;
         snapshot.heightmap_height = self.heightmap.height;
         snapshot.terrain_world_size =
@@ -1127,6 +1208,7 @@ impl SimCore {
             snapshot.terrain_border_loop = Arc::new(self.heightmap.border_loop_positions());
         }
         snapshot.agriculture_field_revision = self.agriculture.visual_revision();
+        snapshot.felled_ground = Arc::clone(&self.felled_ground);
         snapshot
     }
 }

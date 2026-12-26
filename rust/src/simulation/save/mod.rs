@@ -762,6 +762,7 @@ pub(crate) fn load_from_sqlite(
     parcels::refuse_retired_lot_land(&allocator)?;
     let vacancy_order = world::load_vacancy_order(&conn, allocator.buildings.len())?;
     let mut households = world::load_households(&conn)?;
+    households.graveyards = world::load_graveyards(&conn, allocator.buildings.len())?;
     let mut logistics = world::load_shipments(&conn)?;
     if scheduler.logistics_next_shipment_id < logistics.first_free_shipment_id() {
         return Err(SaveLoadError::custom(
@@ -904,6 +905,9 @@ pub(crate) fn load_from_sqlite(
     transit_network.cch_graph = CchGraph::build(&graph);
     congestion::load(&conn, &graph, &mut transit_network)?;
     agents::validate_loaded_agents(&mut agents, &graph, &allocator)?;
+    agents::count_schooled_workers(&agents, &mut allocator);
+    allocator.count_pupils(&agents);
+    households.count_unemployed_schooled(&agents);
     agents.clear_routes_with_illegal_turns(&transit_network.lane_system, &graph);
     workplace_quotes::load(
         &conn,
@@ -931,6 +935,7 @@ pub(crate) fn load_from_sqlite(
     let budget_history = load_budget_history(&conn)?;
     // Household member lists are derived, in canonical member order (`SIM-02-I`).
     agents.rebuild_household_members();
+    agents.recount_combinations();
 
     let parking_json: String = conn.query_row(
         "SELECT data FROM parking_state WHERE singleton=1",
@@ -944,7 +949,7 @@ pub(crate) fn load_from_sqlite(
     households.parking_changes = parking_changes;
     // After the member lists and the parking events: the households it creates publish their
     // cars as an arrival's do (`ECON-29`).
-    households.unhouse_homeless_arrival_carriers(&mut agents, &allocator);
+    households.unhouse_homeless_arrival_carriers(&mut agents, &allocator, time.day_index);
     parking.validate_sources(&allocator, &graph)?;
     parking.validate_custody(&agents,&households)?;
     Ok(LoadedSimulation {

@@ -1,0 +1,106 @@
+asset_id = "building.industrial.electronics_plant_1"
+display_name = "Electronics Plant"
+thumbnail = "thumbnail.webp"
+
+[building]
+window_brightness = 3
+placement_mode = "zoned_private"
+zone_type = "industrial"
+density = "low"
+lot_width_cells = 5
+lot_depth_cells = 4
+frontage_forward = [0, 0, 1]
+level = 1
+economy_profile = "electronics_plant_basic"
+
+[[mesh_parts]]
+name = "elektroniikkatehdas_panel_hall_lod0.glb"
+position = [0, 0, -8.535]
+rotation_degrees = [0, 0, 0]
+scale = 1
+pivot_offset = [0, 0, 0]
+footprint = [
+    [[-16.725, -10.635], [13.275, -10.635], [13.275, -9.735], [15.775, -9.735], [15.775, -5.535], [13.275, -5.535], [13.275, 7.365], [-4.725, 7.365], [-4.725, 10.365], [-16.725, 10.365]],
+]
+
+[[mesh_parts.lods]]
+file = "elektroniikkatehdas_panel_hall_lod0.glb"
+distance_min_m = 0
+distance_max_m = 35
+
+[[mesh_parts.lods]]
+file = "elektroniikkatehdas_panel_hall_lod1.glb"
+distance_min_m = 35
+distance_max_m = 70
+
+[[mesh_parts.lods]]
+file = "elektroniikkatehdas_panel_hall_lod2.glb"
+distance_min_m = 70
+distance_max_m = 120
+
+[[mesh_parts.lods]]
+file = "elektroniikkatehdas_panel_hall_lod3.glb"
+distance_min_m = 120
+
+[[anchors]]
+type = "entrance"
+name = "main"
+position = [-8.2406, 0, 1.83]
+forward = [0, 0, 1]
+
+[[anchors]]
+type = "service_door"
+name = "dock_side"
+position = [14.525, 0, -14.07]
+forward = [0, 0, 1]
+
+[[anchors]]
+type = "service_door"
+name = "exit"
+position = [4.275, 0, -19.17]
+forward = [0, 0, -1]
+
+[[anchors]]
+type = "loading_door"
+name = "goods"
+position = [13.275, 0, -8.97]
+forward = [1, 0, 0]
+width_m = 3
+
+[[anchors]]
+type = "loading_door"
+name = "dock"
+position = [15.775, 0, -16.17]
+forward = [1, 0, 0]
+width_m = 2.625
+
+[building.appearance]
+default_scheme = "white_graphite"
+spawn = "random_scheme"
+
+[[building.appearance.schemes]]
+id = "sand_graphite"
+name = "Sand Graphite"
+
+[[building.appearance.schemes.overrides]]
+part = "elektroniikkatehdas_panel_hall_lod0.glb"
+materials = ["elektroniikkatehdas_panel_hall", "elektroniikkatehdas_panel_hall", "elektroniikkatehdas_panel_hall", "elektroniikkatehdas_panel_hall"]
+albedo = "colours/elektroniikkatehdas_panel_hall_albedo_sand_graphite.png"
+
+[[building.appearance.schemes]]
+id = "silver_blue"
+name = "Silver Blue"
+
+[[building.appearance.schemes.overrides]]
+part = "elektroniikkatehdas_panel_hall_lod0.glb"
+materials = ["elektroniikkatehdas_panel_hall", "elektroniikkatehdas_panel_hall", "elektroniikkatehdas_panel_hall", "elektroniikkatehdas_panel_hall"]
+albedo = "colours/elektroniikkatehdas_panel_hall_albedo_silver_blue.png"
+
+[[building.appearance.schemes]]
+id = "white_graphite"
+name = "White Graphite"
+
+[[building.appearance.schemes.overrides]]
+part = "elektroniikkatehdas_panel_hall_lod0.glb"
+materials = ["elektroniikkatehdas_panel_hall", "elektroniikkatehdas_panel_hall", "elektroniikkatehdas_panel_hall", "elektroniikkatehdas_panel_hall"]
+albedo = "colours/elektroniikkatehdas_panel_hall_albedo_white_graphite.png"

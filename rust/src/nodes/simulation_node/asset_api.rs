@@ -4,6 +4,13 @@
 
 use super::*;
 use crate::assets::scanner::PackStamp;
+use crate::nodes::sim::render::agent_inspection::building_name;
+use crate::simulation::economy::households::{
+    filled_jobs_by_level, household_ages, school_has_staff,
+};
+
+// Households a home's inspector lists with their members' ages.
+const INSPECTED_HOUSEHOLDS: usize = 12;
 
 /// What the last [`SimulationNode::load_asset_packs`] read, and the registry it left.
 pub(crate) struct LoadedPacks {
@@ -158,12 +165,15 @@ impl SimulationNode {
     /// Keys: `asset_id`, `zone_type`, `level`, `occupancy`, `worker_count`,
     /// `worker_capacity`, compact business summary fields, `budget_distress`,
     /// `economy_broken`, `broken`, `pending_redevelopment`, `rezone_grace_days`,
+    /// of a school its `school_places`, `pupils`, `is_university`, `school_understaffed` (its day
+    /// does not count) and `daily_wages`, of a workplace with jobs of several levels
+    /// `job_levels` and `job_levels_filled` (none, secondary, higher),
     /// `economy_profile`, `center_x`, `center_z`, residential/farm household aggregates,
     /// extractor reserve fields, `land` (the polygon of its parcel or lot, and that of its field
     /// or pit), and `inventory` (Array of `{name, amount}` Dictionaries).
     #[func]
     pub fn get_building_info_at(&self, world_x: f32, world_z: f32) -> VarDictionary {
-        use crate::simulation::economy::definitions::EconomyProfileRuntimeKind;
+        use crate::simulation::economy::definitions::{EconomyProfileRuntimeKind, EducationTier};
         use crate::simulation::economy::households::{
             REPLENISHMENT_COOLDOWN, REPLENISHMENT_FAILED_TERMINAL, REPLENISHMENT_FULFILLED,
             REPLENISHMENT_NEEDS, REPLENISHMENT_SHOPPING_RETURNING, REPLENISHMENT_SHOPPING_TO_STORE,
@@ -187,7 +197,9 @@ impl SimulationNode {
         let b = &core.allocator.buildings[best_idx];
         let catalog = core.demand.runtime_catalog();
 
+        let profile = catalog.profile_by_runtime_id(b.economy_profile_runtime_id);
         let zone_type_str = match b.zone_type {
+            ZoneType::None if profile.is_some_and(|p| p.runs_placed(ZoneType::None)) => "industry",
             ZoneType::None => "utility",
             ZoneType::Residential => "residential",
             ZoneType::Commercial => "commercial",
@@ -196,7 +208,6 @@ impl SimulationNode {
             ZoneType::Mixed => "mixed",
         };
 
-        let profile = catalog.profile_by_runtime_id(b.economy_profile_runtime_id);
         let profile_id = profile.map(|p| p.id.as_str()).unwrap_or_default();
         let worker_capacity = core
             .allocator
@@ -264,12 +275,7 @@ impl SimulationNode {
                 .to_variant()
             })),
         );
-        let asset_display_name = core
-            .allocator
-            .registry
-            .get(&b.asset_id)
-            .map(|entry| entry.manifest.display_name.as_str())
-            .unwrap_or(b.asset_id.as_str());
+        let asset_display_name = building_name(&core, &b.asset_id);
         dict.set("asset_display_name", GString::from(asset_display_name));
         dict.set("zone_type", GString::from(zone_type_str));
         dict.set("level", b.level as i32);
@@ -342,6 +348,13 @@ impl SimulationNode {
             if let Some(site) = core.agriculture.site_for_building(best_idx) {
                 dict.set("field_has_site", true);
                 dict.set("field_area_m2", f64::from(site.area_m2.max(0.0)));
+                if let Some(forest) =
+                    core.forest_area_summary(best_idx, site.area_m2, site.productive_m2)
+                {
+                    dict.set("forest_summary", GString::from(forest.as_str()));
+                    let tonnes = f64::from(core.output_stock(best_idx)) / 1000.0;
+                    dict.set("log_pile", GString::from(format!("{tonnes:.1} t").as_str()));
+                }
                 dict.set(
                     "field_polygon",
                     PackedVector2Array::from(site.polygon_world.as_slice()),
@@ -369,10 +382,18 @@ impl SimulationNode {
         let mut household_replenishment_active = 0i32;
         let mut first_replenishment_state = None;
         let mut mixed_replenishment_state = false;
+        // A home's first households with their members' ages, for its People page.
+        let mut ages_by_household = VarArray::new();
         if has_household_details {
-            for h in &core.households.households {
+            for (household_id, h) in core.households.households.iter().enumerate() {
                 if h.home_building_id == best_idx {
                     household_count += 1;
+                    if b.zone_type == ZoneType::Residential
+                        && ages_by_household.len() < INSPECTED_HOUSEHOLDS
+                    {
+                        let ages = household_ages(household_id, &core.agents, core.time.day_index);
+                        ages_by_household.push(&PackedInt32Array::from(ages).to_variant());
+                    }
                     total_agents += h.member_count as i32;
                     child_agents += h.child_count as i32;
                     adult_agents += h.adult_count as i32;
@@ -428,6 +449,7 @@ impl SimulationNode {
                 }
             };
             dict.set("household_count", household_count);
+            dict.set("household_ages", ages_by_household);
             dict.set("household_budget_total", household_budget_total as f64);
             dict.set("household_power_arrears", household_power_arrears as f64);
             dict.set(
@@ -456,6 +478,27 @@ impl SimulationNode {
                 GString::from(replenishment_state),
             );
         }
+        // A cemetery's graves and hearses (`ECON-74`): O(log cemeteries + its bays).
+        if let Some(yard) = core.households.graveyards.yard(best_idx) {
+            let day = core.time.day_index;
+            dict.set("graves", yard.graves());
+            dict.set("graves_used", yard.used());
+            dict.set("buried_yesterday", yard.buried_yesterday(day));
+            dict.set("graves_free_tomorrow", yard.free_tomorrow(day));
+            let out = yard.hearses_out();
+            dict.set("hearses", core.parking.building_docks(handle).count() as i64);
+            dict.set("hearses_out", out as i64);
+            dict.set("bodies_waiting", (yard.open_fetches() - out) as i64);
+        }
+        // A school's pupils, staff rule and the daily wages of its present workers (`ECON-78`).
+        let school_staffed = school_has_staff(catalog, b);
+        if let Some((profile, school)) = profile.and_then(|p| Some((p, p.school.as_ref()?))) {
+            dict.set("school_places", i64::from(school.places));
+            dict.set("pupils", i64::from(b.enrolled));
+            dict.set("is_university", school.gives == EducationTier::Higher);
+            dict.set("school_understaffed", school_staffed == Some(false));
+            dict.set("daily_wages", profile.wages_of(b.workers_by_level()));
+        }
         dict.set("worker_count", b.worker_count as i32);
         dict.set("worker_capacity", worker_capacity as i32);
         dict.set("operating_budget", b.operating_budget as f64);
@@ -476,6 +519,8 @@ impl SimulationNode {
                 "Under construction"
             } else if b.budget_distress || b.operating_budget < 0.0 {
                 "Distressed"
+            } else if let Some(staffed) = school_staffed {
+                if staffed { "Open" } else { "Too few staff" }
             } else if factors.active_worker_capacity > 0 && factors.effective_workers == 0 {
                 "No workers"
             } else if factors.input_factor < 0.5 {
@@ -497,10 +542,25 @@ impl SimulationNode {
             dict.set("business_status", GString::from(business_status));
             dict.set("business_profit_today", profit_today as f64);
             dict.set("business_profit_yesterday", b.last_day_profit as f64);
-            dict.set(
-                "business_active_worker_capacity",
-                factors.active_worker_capacity as i32,
-            );
+            // A plant staffed by load, a school and a workplace with jobs of several levels show
+            // the positions the last census funded.
+            let funded = factors.active_worker_capacity.min(b.funded_job_capacity);
+            let job_levels = filled_jobs_by_level(b, profile, funded);
+            let open_positions = if profile.full_crew_residents.is_some()
+                || profile.school.is_some()
+                || job_levels.is_some()
+            {
+                funded
+            } else {
+                factors.active_worker_capacity
+            };
+            // Workers and jobs of each level, lowest first (`ECON-35`).
+            if let Some(levels) = job_levels {
+                let (filled, jobs) = (levels.map(|l| l[0] as i32), levels.map(|l| l[1] as i32));
+                dict.set("job_levels_filled", PackedInt32Array::from(filled));
+                dict.set("job_levels", PackedInt32Array::from(jobs));
+            }
+            dict.set("business_active_worker_capacity", open_positions as i32);
             dict.set(
                 "business_production_ratio",
                 factors.throughput_factor as f64,

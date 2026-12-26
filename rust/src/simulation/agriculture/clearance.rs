@@ -73,6 +73,12 @@ impl<'a> PolygonFootprint<'a> {
         self.overlaps_points(points, min, max)
     }
 
+    /// Whether every point of `other` lies in this polygon. O((V + W) log (V + W)); allocates.
+    pub(crate) fn covers(&self, other: &PolygonFootprint<'_>) -> bool {
+        let (whole, part) = (self.points.as_ref(), other.points.as_ref());
+        part.overlay(&whole, OverlayRule::Difference, FillRule::EvenOdd).is_empty()
+    }
+
     fn bounds_overlap(&self, min: Vector2, max: Vector2) -> bool {
         self.min.x < max.x && self.max.x > min.x && self.min.y < max.y && self.max.y > min.y
     }
@@ -114,6 +120,20 @@ impl<'a> PolygonFootprint<'a> {
             previous = current;
         }
         inside
+    }
+
+    /// Whether the longest side (the first of equals) runs nearer to world z than to world x.
+    /// O(vertices).
+    pub(crate) fn longest_along_z(&self) -> bool {
+        let next = self.points.iter().cycle().skip(1);
+        let sides = self.points.iter().zip(next).map(|(a, b)| [b[0] - a[0], b[1] - a[1]]);
+        let mut longest = [0.0_f64; 2];
+        for side in sides {
+            if side[0].hypot(side[1]) > longest[0].hypot(longest[1]) {
+                longest = side;
+            }
+        }
+        longest[1].abs() > longest[0].abs()
     }
 
     // These bounds as f64 `[min_x, min_z, max_x, max_z]`.
@@ -341,19 +361,29 @@ impl FieldClearanceIndex {
     /// Tests one world position against committed fields, with no work on a field-free map.
     /// One chunk lookup, then O(V) per field indexed in that chunk.
     pub(crate) fn covers_point(&self, point: Vector2) -> bool {
+        (self.near_point(point).iter()).any(|&id| self.area_holds(id, point))
+    }
+
+    /// The owners of the fields indexed in the chunk that holds `point`, ascending: the only ones
+    /// that can hold it. One chunk lookup, none on a field-free map.
+    pub(crate) fn near_point(&self, point: Vector2) -> &[usize] {
         if self.footprints.is_empty() {
-            return false;
+            return &[];
         }
+        #[cfg(test)]
+        super::felling::counts::LOOKUPS.with(|count| count.set(count.get() + 1));
         let cell = (point / self.cell()).floor();
-        self.chunks
-            .get(&(cell.x as i32, cell.y as i32))
-            .is_some_and(|bucket| {
-                bucket.iter().any(|id| {
-                    self.footprints
-                        .get(id)
-                        .is_some_and(|field| field.contains_point(point))
-                })
-            })
+        (self.chunks.get(&(cell.x as i32, cell.y as i32))).map_or(&[], Vec::as_slice)
+    }
+
+    /// Whether building `building_idx`'s field holds `point`. O(V) in its vertices.
+    pub(crate) fn area_holds(&self, building_idx: usize, point: Vector2) -> bool {
+        (self.footprint_of(building_idx)).is_some_and(|field| field.contains_point(point))
+    }
+
+    /// The prepared polygon building `building_idx` holds here. `O(1)`.
+    pub(crate) fn footprint_of(&self, building_idx: usize) -> Option<&PolygonFootprint<'static>> {
+        self.footprints.get(&building_idx)
     }
 
     /// Queries only field references in touched chunks; `ignore` permits replacing one's own field.

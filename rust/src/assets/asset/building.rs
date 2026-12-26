@@ -93,12 +93,35 @@ pub struct BuildingData {
     pub extractor: Option<BuildingExtractorData>,
     /// Renewable field-production contract for explicitly placed agricultural buildings.
     pub field: Option<BuildingFieldData>,
+    /// An explicitly placed processor that a private owner runs as a grown factory is run
+    /// (`ECON-66`). Read where the player places a building; the placed one is known by its zone
+    /// and its profile's kind.
+    #[serde(default)]
+    pub private_business: bool,
     /// Hedge a spawned building lines its yard with; none when omitted.
     #[serde(default)]
     pub yard_hedge: Option<super::YardHedge>,
     /// Lawn areas a spawned building plants with trees or shrubs; none when omitted.
     #[serde(default)]
     pub yard_planting: Vec<super::YardPlanting>,
+    /// The set of lot props the building takes on a generated plot beside its recipe's own
+    /// (`PARCEL-92`, `[[prop.yard.use]]` `set`); only the recipe's when omitted.
+    #[serde(default)]
+    pub yard_set: Option<String>,
+    /// Beds of the lot filled with rows of graves (`[[building.grave_beds]]`, `PARCEL-98`); none
+    /// when omitted. Only a placed building's ([`PlacementMode::Explicit`]).
+    #[serde(default)]
+    pub grave_beds: Vec<super::GraveBed>,
+    /// The bed of a log landing's lot on which its stock stands as stacks of logs
+    /// (`[building.pile_bed]`, `ECON-82`); none when omitted. Only a placed building's whose
+    /// profile harvests forest.
+    #[serde(default)]
+    pub pile_bed: Option<super::PileBed>,
+    /// The strip along the front of a lot with a pile bed on which a truck called to the building
+    /// stands, off its lane (`[building.pull_over]`, `ECON-82`); none when omitted: it stops at
+    /// the kerb.
+    #[serde(default)]
+    pub pull_over: Option<super::PullOver>,
     /// A retired key of the old zoning (`ZONE-15`, retired by `PARCEL-12`): the lot side that
     /// fronted a corner asset's side street. Parsed so older manifests load and read only where
     /// the asset is registered, to keep such an asset out of growth
@@ -184,9 +207,12 @@ impl BuildingData {
                 .is_some_and(|field| !field.resource.trim().is_empty())
     }
 
-    /// Farms provide one family home; other buildings use their authored household slots.
+    /// Farms provide one family home, a log landing, known by its pile bed, none (`ECON-82`);
+    /// other buildings use their authored household slots.
     pub(crate) fn effective_household_capacity(&self) -> u32 {
-        if self.is_field_producer() {
+        if self.pile_bed.is_some() {
+            0
+        } else if self.is_field_producer() {
             1
         } else {
             self.household_capacity.unwrap_or(0)
@@ -213,6 +239,21 @@ impl BuildingData {
     pub fn density_key(&self) -> Option<&str> {
         self.density.as_deref()
     }
+}
+
+/// The plan axis `[x, z]` of a frontage `forward`, each part -1, 0 or 1; `None` for one that is
+/// not cardinal. O(1).
+pub(crate) fn cardinal_axis([x, _, z]: [f32; 3]) -> Option<[f32; 2]> {
+    let cardinal = |v: f32| {
+        if v.abs() >= 1.0 - ANCHOR_FORWARD_UNIT_EPS {
+            Some(v.signum())
+        } else if v.abs() <= ANCHOR_FORWARD_UNIT_EPS {
+            Some(0.0)
+        } else {
+            None
+        }
+    };
+    Some([cardinal(x)?, cardinal(z)?])
 }
 
 impl AssetManifest {
@@ -250,18 +291,7 @@ impl AssetManifest {
     /// for a frontage that is not cardinal. O(1).
     pub(crate) fn front_edge(&self) -> Option<([f32; 2], f32)> {
         let building = self.building.as_ref()?;
-        let [x, _, z] = self.building_frontage_forward();
-        let cardinal = |v: f32| {
-            if v.abs() >= 1.0 - ANCHOR_FORWARD_UNIT_EPS {
-                Some(v.signum())
-            } else if v.abs() <= ANCHOR_FORWARD_UNIT_EPS {
-                Some(0.0)
-            } else {
-                None
-            }
-        };
-        let front = [cardinal(x)?, cardinal(z)?];
-        let outward = front;
+        let outward = cardinal_axis(self.building_frontage_forward())?;
         let half = [
             f32::from(building.lot_width_cells) * 5.0,
             f32::from(building.lot_depth_cells) * 5.0,

@@ -347,7 +347,8 @@ impl AgentSystem {
     }
 
     // The reference the lists replace, full scans: an agent the old passes would have acted on
-    // and the events missed is a bug. Debug test builds only: `PERF-06` times release test code.
+    // and the events missed is a bug, and so is one indoors on a car's leg. Debug test builds
+    // only: `PERF-06` times release test code.
     #[cfg(all(test, debug_assertions))]
     pub(super) fn audit_parking_candidates(&self, candidates: &[usize], parking: &ParkingSystem) {
         for i in 0..self.agents.len() {
@@ -374,6 +375,16 @@ impl AgentSystem {
             assert!(
                 !due || candidates.binary_search(&i).is_ok(),
                 "parking candidate missed: agent {i} {trip:?}"
+            );
+            // Indoors no leg is under way: only a walk that has just ended at its door is left
+            // for this commit to clear. In any other phase the agent would never be offered a
+            // departure again. A truck in a dock or at a kerb stop (`AtDock`, `AtKerb`)
+            // stands on its access path, not indoors.
+            assert!(
+                self.agents.transit[i] != TRANSIT_IN_BUILDING
+                    || matches!(trip.phase, ParkingTripPhase::None | ParkingTripPhase::WalkToDoor),
+                "indoors on a parking leg: agent {i} in building {} {trip:?}",
+                self.agents.current_building[i]
             );
         }
     }

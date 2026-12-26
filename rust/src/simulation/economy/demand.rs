@@ -51,9 +51,7 @@ pub(crate) use system::VERIFY_LIVE_PASSES;
 pub(crate) use types::UseTuningF32;
 
 #[cfg(test)]
-use crate::simulation::economy::definitions::{
-    load_runtime_economy_catalog, load_runtime_economy_tuning,
-};
+use crate::simulation::economy::definitions::load_runtime_economy_tuning;
 #[cfg(test)]
 use crate::simulation::network::types::NodeType;
 #[cfg(test)]

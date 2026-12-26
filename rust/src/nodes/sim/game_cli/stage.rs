@@ -11,20 +11,31 @@
 //! a truck or a resident's car between two buildings and `{"op":"drive"}` ticks vehicle
 //! movement, following each vehicle's drawn pose through its joins with the road (`PARK-41`);
 //! `grow_full` fills the zoned free land with buildings through growth's own execution
-//! (`PARCEL-42`: the land's capacity under today's rules, no demand asked);
+//! (`PARCEL-42`: the land's capacity under today's rules, no demand asked) and `grow_scan`
+//! through growth's own scan, hour after hour (`PARCEL-86`: the mix the land gives);
+//! `{"op":"street"}` commits a street as the road tool does (`ECON-52`: free land beside a city),
+//! plain or of a built-in `type` (`ROAD-148`: gravel), and `{"op":"roundabout"}` clicks the
+//! Roundabout tool at a point (`ROAD-149`: a turning circle at a road's end);
 //! `{"op":"zone"}` zones the parcel system's land by frontage lines (`PARCEL-09` round F2) and
 //! `{"op":"place_parcel"}` puts one building on an exact free parcel (`PARCEL-08` round G3);
 //! `{"op":"drag"}`, `{"op":"hover"}`, `{"op":"undo"}` and `{"op":"redo"}` drive the zoning tool
-//! as a player does (`PARCEL-09` round F4).
+//! as a player does (`PARCEL-09` round F4); `{"op":"work_area"}` draws the field or extraction
+//! area of a farm or a mine (`ECON-51` round PT-4b); `{"op":"place"}` puts an explicit building at a
+//! point through its tool and `{"op":"bury"}` takes a cemetery's graves (`ECON-74`).
 
 mod drive;
 mod parcels;
 mod run;
+mod services;
 mod walk;
 mod walkers;
+mod work_area;
 
 use super::Outcome;
 use crate::nodes::sim::core::SimCore;
+use crate::nodes::sim::road_tool::intent::type_spec;
+use crate::simulation::network::road_types::{BUILTIN_ROAD_TYPES, RoadAttributes, RoadType};
+use crate::simulation::network::roundabouts::RoundaboutRequest;
 use serde_json::{Value, json};
 
 pub(super) use parcels::land_use_name;
@@ -42,20 +53,26 @@ enum Target {
 enum Op {
     FreeLots,
     GrowFull,
+    GrowScan,
     Bulldoze(usize),
     FillParking,
     MoveIn,
     Border([f32; 2]),
+    Street(Vec<[f32; 2]>, RoadAttributes),
+    Roundabout { at: [f32; 2], diameter_m: Option<f32> },
     Run(run::RunTo),
     Walk { seconds: f32 },
     DoorWalkers { target: Target, at: Vec<f32>, leaving: walkers::Leaving },
     YardWalkers { target: Target, at: walkers::Fractions },
-    Truck { from: Target, to: Target },
+    Truck { from: Target, to: Target, load: &'static drive::TruckLoad },
     Commuter { from: Target, to: Target },
     Drive { seconds: f32, trace: bool },
     Zone(parcels::Zoning),
     PlaceParcel(parcels::Placing),
     Gesture(parcels::Gesture),
+    WorkArea { target: Target, polygon: Vec<[f32; 2]>, roads: bool },
+    Bury { target: Target, graves: u32 },
+    Place { asset: String, at: [f32; 2] },
 }
 
 /// A scene's state the operations work on: the core, its lot rows, its clock and the reports.
@@ -116,18 +133,33 @@ fn known(op: &Value, keys: &[&str]) -> Outcome<()> {
     Ok(())
 }
 
+// A street op's `type`: a built-in road type of one lane each way by its id; without one the plain
+// street of a scene (1.5 m sidewalks, 50 km/h).
+fn street_attributes(ty: Option<&Value>) -> Outcome<RoadAttributes> {
+    let Some(ty) = ty else {
+        return Ok(RoadAttributes::DEFAULT);
+    };
+    (BUILTIN_ROAD_TYPES.iter())
+        .find(|builtin| ty.as_str() == Some(builtin.id))
+        .and_then(|builtin| type_spec(&RoadType::from_builtin(builtin)).ok())
+        .filter(|spec| (spec.fwd_lanes, spec.bkw_lanes) == (1, 1))
+        .map(|spec| spec.attributes)
+        .ok_or_else(|| "op street: `type` is builtin:road_2l or builtin:gravel".into())
+}
+
 fn parse(op: &Value) -> Outcome<Op> {
     if let Some(name) = op.as_str() {
         return match name.split_once(':') {
             None if name == "free_lots" => Ok(Op::FreeLots),
             None if name == "grow_full" => Ok(Op::GrowFull),
+            None if name == "grow_scan" => Ok(Op::GrowScan),
             None if name == "fill_parking" => Ok(Op::FillParking),
             None if name == "move_in" => Ok(Op::MoveIn),
             Some(("bulldoze", which)) => which
                 .parse()
                 .map(Op::Bulldoze)
                 .map_err(|_| format!("bulldoze:I expects a building index, not '{which}'").into()),
-            _ => Err(format!("unknown op '{name}' (free_lots, grow_full, bulldoze:I, fill_parking, move_in, or an object)").into()),
+            _ => Err(format!("unknown op '{name}' (free_lots, grow_full, grow_scan, bulldoze:I, fill_parking, move_in, or an object)").into()),
         };
     }
     let kind = op.get("op").and_then(Value::as_str).ok_or("an object op names its `op`")?;
@@ -157,10 +189,14 @@ fn parse(op: &Value) -> Outcome<Op> {
             };
             Ok(Op::YardWalkers { target: target(op)?, at })
         }
-        "truck" | "commuter" => {
+        "truck" => {
+            known(op, &["from", "to", "class"])?;
+            let load = drive::truck_load(op.get("class"))?;
+            Ok(Op::Truck { from: end(op, "from")?, to: end(op, "to")?, load })
+        }
+        "commuter" => {
             known(op, &["from", "to"])?;
-            let (from, to) = (end(op, "from")?, end(op, "to")?);
-            Ok(if kind == "truck" { Op::Truck { from, to } } else { Op::Commuter { from, to } })
+            Ok(Op::Commuter { from: end(op, "from")?, to: end(op, "to")? })
         }
         "drive" => {
             known(op, &["seconds", "trace"])?;
@@ -178,16 +214,60 @@ fn parse(op: &Value) -> Outcome<Op> {
                 .ok_or("border expects \"at\": [X, Z], a road end at the world's edge")?;
             Ok(Op::Border(point))
         }
+        "street" => {
+            known(op, &["points", "type"])?;
+            let attributes = street_attributes(op.get("type"))?;
+            let points: Vec<[f32; 2]> = op
+                .get("points")
+                .and_then(|points| serde_json::from_value(points.clone()).ok())
+                .filter(|points: &Vec<[f32; 2]>| points.len() >= 2)
+                .ok_or("street expects \"points\": [[X, Z], [X, Z], ...], two or more")?;
+            Ok(Op::Street(points, attributes))
+        }
+        "roundabout" => {
+            known(op, &["at", "diameter"])?;
+            let at = (op.get("at").and_then(|at| serde_json::from_value(at.clone()).ok()))
+                .ok_or("op roundabout expects the point clicked, \"at\": [X, Z]")?;
+            Ok(Op::Roundabout { at, diameter_m: number(op, "diameter")?.map(|m| m as f32) })
+        }
+        "work_area" => {
+            known(op, &["lot", "building", "polygon", "roads"])?;
+            let polygon: Vec<[f32; 2]> = op
+                .get("polygon")
+                .and_then(|points| serde_json::from_value(points.clone()).ok())
+                .filter(|points: &Vec<[f32; 2]>| points.len() >= 3)
+                .ok_or("work_area expects \"polygon\": [[X, Z], ...], three corners or more")?;
+            let roads = match op.get("roads") {
+                None => false,
+                Some(roads) => roads.as_bool().ok_or("work_area: `roads` is true or false")?,
+            };
+            Ok(Op::WorkArea { target: target(op)?, polygon, roads })
+        }
+        "bury" => {
+            known(op, &["lot", "building", "graves"])?;
+            let graves = (op.get("graves").and_then(Value::as_u64))
+                .and_then(|graves| u32::try_from(graves).ok())
+                .ok_or("op bury: `graves` is how many graves are taken")?;
+            Ok(Op::Bury { target: target(op)?, graves })
+        }
+        "place" => {
+            known(op, &["asset", "at"])?;
+            let asset = op.get("asset").and_then(Value::as_str).ok_or("op place names its `asset`")?;
+            let at = (op.get("at").and_then(|at| serde_json::from_value(at.clone()).ok()))
+                .ok_or("op place expects its ground point, \"at\": [X, Z]")?;
+            Ok(Op::Place { asset: asset.to_owned(), at })
+        }
         "zone" => Ok(Op::Zone(parcels::parse_zone(op)?)),
         "place_parcel" => Ok(Op::PlaceParcel(parcels::parse_place(op)?)),
         "drag" | "hover" | "undo" | "redo" => Ok(Op::Gesture(parcels::parse_gesture(op)?)),
-        "free_lots" | "fill_parking" | "grow_full" | "move_in" => {
+        "free_lots" | "fill_parking" | "grow_full" | "grow_scan" | "move_in" => {
             known(op, &[])?;
             parse(&Value::from(kind))
         }
         other => Err(format!(
-            "unknown op '{other}' (run, walk, door_walkers, yard_walkers, truck, commuter, drive, zone, \
-             place_parcel, drag, hover, undo, redo, free_lots, grow_full, fill_parking, bulldoze:I)"
+            "unknown op '{other}' (run, walk, door_walkers, yard_walkers, truck, commuter, drive, street, \
+             roundabout, zone, place_parcel, work_area, place, bury, drag, hover, undo, redo, free_lots, grow_full, grow_scan, \
+             fill_parking, bulldoze:I)"
         )
         .into()),
     }
@@ -228,7 +308,7 @@ impl Stage<'_> {
         name: &str,
         from: Target,
         to: Target,
-        send: fn(&mut SimCore, usize, usize) -> Value,
+        send: impl FnOnce(&mut SimCore, usize, usize) -> Value,
     ) -> Outcome<Value> {
         Ok(match (self.building(from)?, self.building(to)?) {
             (Some(a), Some(b)) => send(self.core, a, b),
@@ -268,6 +348,13 @@ impl Stage<'_> {
                     self.report.push(json!({"op": "grow_full", "placed": placed, "passes": passes,
                         "buildings": self.core.allocator.buildings.len()}));
                 }
+                Op::GrowScan => {
+                    let (placed, hours) =
+                        crate::nodes::sim::core::street_scene::grow_scan(self.core);
+                    self.core.build_snapshot();
+                    self.report.push(json!({"op": "grow_scan", "placed": placed, "hours": hours,
+                        "buildings": self.core.allocator.buildings.len()}));
+                }
                 Op::Bulldoze(idx) => {
                     if idx >= self.core.allocator.buildings.len() || !self.core.bulldoze_building(idx) {
                         return Err(format!("building {idx} would not bulldoze").into());
@@ -284,6 +371,29 @@ impl Stage<'_> {
                         self.core.set_border_connection_internal(node as i32);
                     }
                     self.report.push(json!({"op": "border", "node": node}));
+                }
+                Op::Street(points, attributes) => {
+                    let line: Vec<_> = (points.iter())
+                        .map(|p| godot::prelude::Vector2::new(p[0], p[1]))
+                        .collect();
+                    crate::nodes::sim::core::street_scene::add_road(self.core, &line, attributes)
+                        .map_err(|why| format!("street {points:?}: {why}"))?;
+                    self.report.push(json!({"op": "street", "points": points}));
+                }
+                Op::Roundabout { at: [x, z], diameter_m } => {
+                    // The tool's click for a road type of one lane each way.
+                    let ground = godot::prelude::Vector2::new(x, z);
+                    let y = self.core.get_world_surface_height_internal(ground);
+                    let point = godot::prelude::Vector3::new(x, y, z);
+                    let view = self.core.roundabout_site_at(point, 1);
+                    let diameter_m = diameter_m.unwrap_or(view.default_diameter_m);
+                    let request = RoundaboutRequest { site: view.site, diameter_m };
+                    if !self.core.place_roundabout_internal(request) {
+                        let refusal = self.core.last_road_rejection.as_ref();
+                        let why = refusal.map_or("refused", |refusal| refusal.reason.as_str());
+                        return Err(format!("roundabout of {diameter_m} m at {x}, {z}: {why}").into());
+                    }
+                    self.report.push(json!({"op": "roundabout", "at": [x, z], "diameter": diameter_m}));
                 }
                 Op::MoveIn => {
                     let families = crate::nodes::sim::core::street_scene::move_in(self.core);
@@ -314,8 +424,10 @@ impl Stage<'_> {
                     };
                     self.report.push(row);
                 }
-                Op::Truck { from, to } => {
-                    let row = self.between("truck", from, to, drive::truck)?;
+                Op::Truck { from, to, load } => {
+                    let row = self.between("truck", from, to, |core, a, b| {
+                        drive::truck(core, a, b, load)
+                    })?;
                     self.report.push(row);
                 }
                 Op::Commuter { from, to } => {
@@ -333,6 +445,21 @@ impl Stage<'_> {
                 }
                 Op::Gesture(gesture) => {
                     let row = parcels::gesture(self.core, &gesture);
+                    self.report.push(row);
+                }
+                Op::Bury { target, graves } => {
+                    let row = match self.building(target)? {
+                        Some(idx) => services::bury(self.core, idx, graves)?,
+                        None => Self::skipped("bury", target),
+                    };
+                    self.report.push(row);
+                }
+                Op::Place { asset, at } => self.report.push(services::place(self.core, &asset, at)),
+                Op::WorkArea { target, polygon, roads } => {
+                    let row = match self.building(target)? {
+                        Some(idx) => work_area::draw(self.core, idx, &polygon, roads)?,
+                        None => Self::skipped("work_area", target),
+                    };
                     self.report.push(row);
                 }
             }

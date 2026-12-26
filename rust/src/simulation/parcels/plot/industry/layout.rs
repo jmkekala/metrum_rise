@@ -32,8 +32,10 @@ pub struct IndustryLayout {
     door: [i32; 2],
     // the court's left edge `a`
     court: i32,
-    // the loading doors [a, b] on the front, the left and the right face
+    // the loading doors [a, b] on the front, the left and the right face, each at its face
     doors: [Option<[i32; 2]>; 3],
+    // how far behind its point on the face the front door's bay stands (`PARCEL-93`)
+    recess: i32,
     front: [i8; 2],
     places: u8,
     columns: u8,
@@ -60,12 +62,14 @@ pub enum DockFace {
 pub struct IndustryDock {
     /// The face the loading door opens on.
     pub face: DockFace,
-    /// The loading door: the bay's far end, its middle.
+    /// The loading door as the bay meets it: the bay's far end, its middle. In a clear recess
+    /// behind the front face (`PARCEL-93`) the point the wall clearance before the door, else the
+    /// door's point on the face.
     pub door: [i64; 2],
     /// The freight Driveway's point on `b = 0`, pointing in, [`LANE_MM`] wide.
     pub gate: [i64; 2],
-    /// The lane from the curb: [`LANE_MM`] wide centred on the gate, to the door (front) or to
-    /// the yard's street side (a side face).
+    /// The lane from the curb: [`LANE_MM`] wide centred on the gate, to the front face or to the
+    /// yard's street side (a side face).
     pub lane: [i64; 4],
     /// A side face's yard: from the box's face to the envelope's far side along `a`, the
     /// envelope's depth along `b`. `None` on the front face.
@@ -85,8 +89,9 @@ pub struct IndustryDock {
 
 impl IndustryDock {
     // The dock of a loading door `[a, b]` on `face`, the box's face beside it at `face_a` (a
-    // side face's yard reaches back to it). O(1).
-    fn of(face: DockFace, [a, b]: [i64; 2], face_a: i64) -> IndustryDock {
+    // side face's yard reaches back to it). `recess` moves the front face's bay, its anchor and
+    // the aisle point derived from it straight in, and nothing else; 0 on a side face. O(1).
+    fn of(face: DockFace, [a, b]: [i64; 2], face_a: i64, recess: i64) -> IndustryDock {
         let (hl, hw, he) = (LANE_MM / 2, BAY_WIDTH_MM / 2, TURN_ENVELOPE_MM / 2);
         // the bay's direction toward the door, and the gate's `a`
         let (forward, ga) = match face {
@@ -94,10 +99,11 @@ impl IndustryDock {
             DockFace::Left => ([1, 0], a - GATE_OFFSET_MM),
             DockFace::Right => ([-1, 0], a + GATE_OFFSET_MM),
         };
-        let back = |d: i64| [a - forward[0] * d, b - forward[1] * d];
+        let end = b + recess;
+        let back = |d: i64| [a - forward[0] * d, end - forward[1] * d];
         let entry = back(BAY_LENGTH_MM);
         let bay = match face {
-            DockFace::Front => [a - hw, b - BAY_LENGTH_MM, a + hw, b],
+            DockFace::Front => [a - hw, end - BAY_LENGTH_MM, a + hw, end],
             DockFace::Left => [a - BAY_LENGTH_MM, b - hw, a, b + hw],
             DockFace::Right => [a, b - hw, a + BAY_LENGTH_MM, b + hw],
         };
@@ -108,7 +114,7 @@ impl IndustryDock {
         };
         IndustryDock {
             face,
-            door: [a, b],
+            door: [a, end],
             gate: [ga, 0],
             lane: [ga - hl, 0, ga + hl, lane_end],
             yard,
@@ -233,6 +239,7 @@ impl IndustryLayout {
             door: [n(p + shop.door[0]), n(q + shop.door[1])],
             court: n(p0 + court),
             doors: [at(shop.dock), at(left), at(right)],
+            recess: n(shop.recess),
             front: shop.front,
             places: shop.places,
             columns: columns as u8,
@@ -391,7 +398,8 @@ impl IndustryLayout {
         .into_iter()
         .zip(self.doors)
         .filter_map(|((face, face_a), door)| {
-            door.map(|d| IndustryDock::of(face, d.map(i64::from), face_a))
+            let recess = if face == DockFace::Front { i64::from(self.recess) } else { 0 };
+            door.map(|d| IndustryDock::of(face, d.map(i64::from), face_a, recess))
         })
     }
 

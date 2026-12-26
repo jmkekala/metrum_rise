@@ -43,9 +43,10 @@ use serde_json::{Value, json};
 use std::path::Path;
 
 /// The questions this build answers.
-pub(super) const QUERIES: [&str; 19] = [
+pub(super) const QUERIES: [&str; 20] = [
     "summary", "buildings", "lots", "ways", "yards", "tiles", "tiles_gl1", "tiles_gl2", "agents",
     "trips", "day", "plants", "edges", "ground", "parcels", "land", "paving", "stores", "shoppers",
+    "standing",
 ];
 
 // The side file beside a save (`NAME.side.json`), when there is one.
@@ -134,8 +135,29 @@ pub(super) fn run(
         "paving" => Ok(paving::paving(core)),
         "stores" => Ok(stores::stores(core)),
         "shoppers" => Ok(stores::shoppers(core)),
+        "standing" => Ok(standing(core)),
         other => Err(Failure::missing_query(other)),
     }
+}
+
+// One row per vehicle standing in the open (`ECON-82`'s forest machines) with the models of the
+// save's packs: where, its nose's direction, whether its load is hidden and how many days ago the
+// forest under it was cut.
+fn standing(core: &mut SimCore) -> (Vec<Value>, Value) {
+    core.rebuild_vehicle_catalogue();
+    core.show_changed_yards();
+    let rows: Vec<Value> = (core.parking.standing_vehicles().iter())
+        .map(|vehicle| {
+            let [x, z] = vehicle.position;
+            let model = core.vehicle_catalogue.model_type(vehicle.vehicle_type, vehicle.identity);
+            let asset = model.map(|m| core.vehicle_catalogue.models[usize::from(m)].id.as_str());
+            let nose = [-vehicle.heading.sin(), -vehicle.heading.cos()];
+            json!({"asset": asset, "at": [x, z], "nose": nose, "empty": vehicle.empty,
+                "cut_days_ago": core.felled_days_ago(Vector2::new(x, z))})
+        })
+        .collect();
+    let summary = json!({"standing": rows.len(), "day": core.time.day_index});
+    (rows, summary)
 }
 
 fn summary(core: &SimCore) -> Value {

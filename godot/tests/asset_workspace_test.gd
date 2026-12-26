@@ -27,7 +27,7 @@ func _run() -> void:
 	_expect(not view.library.visible and not view.diagnostics.visible, "library and log leave room for the viewport")
 	_expect(view.tasks.keys() == ["overview", "model", "site", "gameplay", "validate"], "five freely navigable tasks")
 	var pack := {"pack_id": "workspace-test", "display_name": "Workspace test"}
-	for kind in ["residential", "commercial", "industrial", "extractor", "farm", "service", "explicit"]:
+	for kind in ["residential", "commercial", "industrial", "extractor", "farm", "placed_industry", "service", "explicit"]:
 		session.create_asset({"type": kind, "subtype": "power", "name": kind, "pack": pack})
 		view.show_task("gameplay")
 		_expect(session.descriptor["kind"] == kind, "creation chooses " + kind)
@@ -39,13 +39,13 @@ func _run() -> void:
 			_expect(view.rows["worker_capacity"].visible and view.derived_workers.text.begins_with("Shown in the game only"), "a building without a profile authors its shown workers")
 		if kind in ["commercial", "industrial"]:
 			_expect(session.params.get("worker_capacity") == null and not view.rows["worker_capacity"].visible, "a zoned workplace is not asked for workers")
-		if kind in ["commercial", "industrial", "extractor", "farm", "service"]:
-			var profile: String = {"commercial": "grocery_basic", "industrial": "machinery_factory_basic", "extractor": "coal_mine_basic", "farm": "grain_farm_basic", "service": "power_plant_basic"}[kind]
+		if kind in ["commercial", "industrial", "extractor", "farm", "placed_industry", "service"]:
+			var profile: String = {"placed_industry": "food_processor_basic", "commercial": "grocery_basic", "industrial": "machinery_factory_basic", "extractor": "coal_mine_basic", "farm": "grain_farm_basic", "service": "power_plant_basic"}[kind]
 			session.set_field("economy_profile", profile)
 			_expect(not view.rows["worker_capacity"].visible and view.derived_workers.visible, "profile employment is derived, not editable")
 			_expect(view.derived_workers.text.ends_with("(from the economy profile %s)" % profile), "the shown workers name their profile: " + view.derived_workers.text)
 		if kind == "industrial":
-			_expect(view.derived_workers.text == "Workers: 4 (from the economy profile machinery_factory_basic)", "the profile's workers are shown read-only")
+			_expect(view.derived_workers.text == "Workers: 16 (from the economy profile machinery_factory_basic)", "the profile's workers are shown read-only")
 			# An older asset's own number stays hidden and is named as unused.
 			session.set_field("worker_capacity", 1)
 			_expect(not view.rows["worker_capacity"].visible and view.derived_workers.text.ends_with("worker_capacity 1 is unused and is not exported"), "a redundant worker_capacity is named, not editable")
@@ -364,7 +364,7 @@ func _test_model_and_publication(editor: Node) -> void:
 	var replacement := ProjectSettings.globalize_path("user://workspace-replacement.glb")
 	_make_model(_model_path, 4)
 	_make_model(replacement, 5)
-	for kind in ["residential", "commercial", "industrial", "extractor", "farm", "service", "explicit"]:
+	for kind in ["residential", "commercial", "industrial", "extractor", "farm", "placed_industry", "service", "explicit"]:
 		session.create_asset({"type": kind, "subtype": "power", "name": kind, "pack": pack, "model": _model_path})
 		editor._menus.actions.create_from_controls("entrance")
 		editor._menus.actions.confirm()
@@ -374,7 +374,7 @@ func _test_model_and_publication(editor: Node) -> void:
 			editor._menus.actions.confirm()
 			session.capture_geometry("Plant trees")
 			_expect(session.params["site_surfaces"].any(func(surface): return surface["material"] == "trees"), "a planting area is created like a yard surface")
-		var profile: String = {"commercial": "grocery_basic", "industrial": "machinery_factory_basic", "extractor": "coal_mine_basic", "farm": "grain_farm_basic", "service": "power_plant_basic"}.get(kind, "")
+		var profile: String = {"commercial": "grocery_basic", "industrial": "machinery_factory_basic", "extractor": "coal_mine_basic", "farm": "grain_farm_basic", "placed_industry": "food_processor_basic", "service": "power_plant_basic"}.get(kind, "")
 		if not profile.is_empty():
 			session.set_field("economy_profile", profile)
 		if kind in ["farm", "extractor"]:
@@ -417,6 +417,22 @@ func _test_model_and_publication(editor: Node) -> void:
 		"the house and its anchors keep their distance to the street")
 	session.undo()
 	_expect(session.document.snapshot() == before_yard, "extending the back yard is one undo step")
+	# A landing's pull-over keeps its distance to the street too, at a lot extended or trimmed.
+	var with_strip: Dictionary = session.document.snapshot()
+	with_strip["params"]["pull_over"] = {"min": [-3.0, 4.0], "max": [3.0, 8.0]}
+	session.document.apply(with_strip, "State a pull-over")
+	for cells: int in [1, -1]:
+		session.extend_lot_at_back(cells)
+		var strip: Dictionary = session.params["pull_over"]
+		var moved := 5.0 * street_sign * float(cells)
+		var axis := 0 if deep_axis == 0 else 1
+		_expect(int(session.params[deep_key]) == depth + cells
+			and is_equal_approx(float(strip["min"][axis]), [-3.0, 4.0][axis] + moved)
+			and is_equal_approx(float(strip["max"][axis]), [3.0, 8.0][axis] + moved),
+			"the pull-over keeps its distance to the street (%d cells)" % cells)
+		session.undo()
+	session.undo()
+	_expect(session.document.snapshot() == before_yard, "the pull-over's edits are undone")
 	editor._select_site_anchor(0)
 	editor._view._site_anchor_y_spin.value = 2
 	_expect(session.params["anchors"][0]["width_m"] == 8.7654, "entrance coordinate edits preserve dormant width metadata")

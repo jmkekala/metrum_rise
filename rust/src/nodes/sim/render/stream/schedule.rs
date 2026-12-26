@@ -222,6 +222,9 @@ pub(crate) struct FrameLedger {
     pub(crate) holes_deferred: bool,
     /// Measured microseconds by [`Owner`] this frame.
     pub(crate) charged: [f64; OWNERS],
+    /// Predicted microseconds by [`Owner`] this frame. Only the streaming node predicts from the
+    /// fixed constants; every other owner charges its measured time here too (`TERRAIN-53`).
+    pub(crate) predicted: [f64; OWNERS],
 }
 
 impl FrameLedger {
@@ -239,6 +242,7 @@ impl FrameLedger {
             self.frame = frame;
             self.budget.begin_frame();
             self.charged = [0.0; OWNERS];
+            self.predicted = [0.0; OWNERS];
         }
     }
 
@@ -257,6 +261,7 @@ impl FrameLedger {
     pub(crate) fn charge(&mut self, owner: Owner, predicted_us: f64, measured_us: f64) {
         self.budget.record(predicted_us, measured_us);
         self.charged[owner as usize] += measured_us;
+        self.predicted[owner as usize] += predicted_us;
     }
 }
 

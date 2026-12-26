@@ -117,7 +117,7 @@ mod tests {
         );
         assert!(refusal.words().contains("each side face"));
         let right = entry(&[([23.0, 0.0], [-1.0, 0.0])]);
-        let plot = IndustryPlot::read(&right, 4).expect("one side door served");
+        let plot = IndustryPlot::read(&right, 6).expect("one side door served");
         assert_eq!(plot.layout().dock_count(), 1);
         let Some(Ok(registered)) = right.plots.as_ref().map(|p| p.as_deref()) else {
             panic!("registered with its plot");

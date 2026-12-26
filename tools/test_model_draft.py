@@ -268,6 +268,32 @@ class CommandTests(unittest.TestCase):
         self.assertEqual(model_draft.label({"asset_id": "a.b"}), "(no pack_id):a.b")
 
 
+class FreshWorktreeTests(unittest.TestCase):
+    def project(self, root):
+        project = Path(root) / "project"
+        (project / "bin").mkdir(parents=True)
+        (project / "bin/metrum_rise.gdextension").write_text("")
+        (project / "bin/metrum_rise.gdextension.uid").write_text("")
+        return project
+
+    def test_a_project_without_godot_folder_gets_the_extension_list(self):
+        with tempfile.TemporaryDirectory() as root:
+            project = self.project(root)
+            model_draft.ensure_extension_list(project)
+            listed = project / ".godot/extension_list.cfg"
+            self.assertEqual(listed.read_text(), "res://bin/metrum_rise.gdextension\n")
+            listed.write_text("kept")
+            model_draft.ensure_extension_list(project)
+            self.assertEqual(listed.read_text(), "kept")
+
+    def test_a_missing_library_is_named(self):
+        with tempfile.TemporaryDirectory() as root:
+            project = self.project(root)
+            self.assertIn("no game library", model_draft.missing_library(project))
+            (project / "bin/libmetrum_rise.so").write_text("")
+            self.assertEqual(model_draft.missing_library(project), "")
+
+
 @unittest.skipUnless(os.environ.get("METRUM_MODEL_DRAFT_GODOT") == "1", "needs Godot and the built library")
 class GodotDraftTests(unittest.TestCase):
     """A generated model drafted through Godot into a temporary packs folder."""

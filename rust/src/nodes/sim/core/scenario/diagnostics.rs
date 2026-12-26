@@ -22,13 +22,13 @@ use crate::simulation::economy::demand::{
     BuildingActionDiagnosticsByUse, HouseholdAdmissionDiagnostics, HouseholdRemovalDiagnostics,
 };
 use crate::simulation::economy::households::{
-    REPLENISHMENT_SHOPPING_TO_STORE, active_worker_capacity_for_profile_with_floor_scale,
+    Household, REPLENISHMENT_SHOPPING_TO_STORE, active_worker_capacity_for_profile_with_floor_scale,
 };
 use crate::simulation::zoning::ZoneType;
 
 // Explicit sites have no parcel. Their fixed position identifies them across swap-removal;
 // ordinary zoned businesses retain their parcel/generation identity through level changes.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum BusinessIdentity {
     Parcel(u64, u32),
     Explicit(u32, u32, u32),
@@ -40,6 +40,17 @@ enum Sample {
     Hourly,
     Interim,
     Boundary,
+}
+
+// Elders by the household they live in: alone, with elders only, with an adult, with children only.
+fn elder_household_kind(household: &Household) -> usize {
+    if household.adult_count > 0 {
+        2
+    } else if household.child_count > 0 {
+        3
+    } else {
+        usize::from(household.elder_count > 1)
+    }
 }
 
 // Supplies reserved at `building_idx` by shoppers on their way. O(households).
@@ -85,6 +96,8 @@ struct BusinessDay {
     export_sales: f64,
     export_units: f64,
     export_deliveries: u32,
+    local_deliveries: u32,
+    largest_revenue: f64,
     import_deliveries: u32,
     imported_inputs: f64,
     local_inputs: f64,
@@ -114,6 +127,14 @@ struct BusinessDay {
     extracted_units: f64,
 }
 
+// One store of household supplies: units sold in the day, and units families claim of it a day
+// in the customer book at the day's close.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+struct GroceryDay {
+    sold: f64,
+    claimed: f64,
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 struct HouseholdDay {
     wages: f64,
@@ -128,6 +149,12 @@ struct HouseholdDay {
     empty_stock: u32,
     empty_by_replenishment_state: [u32; 8],
     empty_with_daily_supply_cash: u32,
+    // Members of housed households, and those the last census counts as whole customers
+    // (`ECON-73`).
+    housed_members: u32,
+    census_residents: f64,
+    // Housed elders by `elder_household_kind`.
+    elders: [u32; 4],
     shortage_stranded_at_old_work: u32,
     zero_cash: u32,
     support_expired: u32,
@@ -147,6 +174,7 @@ impl HouseholdDay {
 #[derive(Clone, Debug, Default, PartialEq)]
 struct DayDiagnostics {
     businesses: BTreeMap<u16, BusinessDay>,
+    groceries: BTreeMap<BusinessIdentity, GroceryDay>,
     household: HouseholdDay,
     payroll: f64,
     launched: u32,
@@ -181,6 +209,8 @@ pub struct GrowthReport {
     previous_build_cost: f64,
     unrecorded_opening_build_cost: f64,
     support_days: u32,
+    // The workers permitted to the queued spawn that starts now, for the firm it places.
+    starting_crew: u32,
     stranded_members: String,
     // Shortage lines of the household windows closed since the last calendar close.
     stranded_today: String,
@@ -200,6 +230,9 @@ pub struct GrowthBusinessOutcome {
     pub generation: u32,
     /// Site centre in world metres, also identifying explicit sites.
     pub centre: [f32; 2],
+    /// Workers its construction permit claimed, a part crew when the town could not house the
+    /// whole one (`ECON-44`); zero for a firm that stood before the observer or had no permit.
+    pub permitted_crew: u32,
     /// Initial cash already present when the observer was attached.
     pub opening_cash: f64,
     /// Owner capital provided after attachment, including replacements.
@@ -244,6 +277,10 @@ pub struct GrowthBusinessCashFlow {
     pub delivered_freight_cost: f64,
     /// Successfully delivered export loads; each owns one physical carrier.
     pub export_deliveries: u32,
+    /// Loads delivered to local buildings.
+    pub local_deliveries: u32,
+    /// Largest lifetime `Building::revenue` of one of the profile's firms in the period.
+    pub largest_revenue: f64,
     /// Successfully delivered imported input loads; excludes local deliveries.
     pub import_deliveries: u32,
     /// Businesses newly marked deserted during this period.
@@ -276,6 +313,7 @@ impl GrowthReport {
             unrecorded_opening_build_cost: core.treasury.lifetime_build_cost
                 - core.treasury.ledger_build_cost,
             support_days: core.demand.runtime_tuning().unemployment_max_days,
+            starting_crew: 0,
             stranded_members: String::new(),
             stranded_today: String::new(),
             unobserved_payroll: core.households.day_totals.private_payroll,
@@ -312,7 +350,7 @@ impl GrowthReport {
             matches!(
                 p.kind,
                 EconomyProfileRuntimeKind::FieldProducer | EconomyProfileRuntimeKind::Extractor
-            )
+            ) || p.runs_placed(building.zone_type)
         });
         if (!matches!(
             building.zone_type,
@@ -341,6 +379,7 @@ impl GrowthReport {
                 .unwrap_or_else(|| "unresolved".into())
         });
         let day = self.current.businesses.entry(now.profile).or_default();
+        day.largest_revenue = day.largest_revenue.max(now.revenue);
         let outcome = self
             .business_outcomes
             .entry(key)
@@ -380,19 +419,24 @@ impl GrowthReport {
                     outcome.capacity_worker_hours += capacity;
                     outcome.operating_hours += 1;
                 }
-                if let Some(profile) = catalog.profile_by_runtime_id(now.profile)
-                    && profile.kind == EconomyProfileRuntimeKind::Store
-                    && profile.output_port(supply_resource).is_some()
-                {
-                    let sold = (now.household_sales - before.household_sales)
-                        / f64::from(profile.unit_price_currency);
-                    day.supplied_units += sold;
-                    day.produced_units += now.supply_stock - before.supply_stock + sold;
-                }
+            }
+            // Pickups happen in every slot, so a sample of either kind counts them: each hour's
+            // residential planning takes a boundary sample one slot after the hourly one, and
+            // left the sales of that slot out of every day.
+            if let Some(profile) = profile
+                && profile.kind == EconomyProfileRuntimeKind::Store
+                && profile.output_port(supply_resource).is_some()
+            {
+                let sold = (now.household_sales - before.household_sales)
+                    / f64::from(profile.unit_price_currency);
+                day.supplied_units += sold;
+                day.produced_units += now.supply_stock - before.supply_stock + sold;
+                self.current.groceries.entry(key).or_default().sold += sold;
             }
             day.closures += u32::from(now.deserted && !before.deserted);
         } else {
             // Placement is observed before the first production/freight tick.
+            outcome.permitted_crew = self.starting_crew;
             day.startup_cash += now.cash;
             outcome.startup_cash += now.cash;
             // Parcel generation advances on demolition. This subset identifies
@@ -503,11 +547,24 @@ impl GrowthReport {
                 total.input_purchases += b.input_purchases;
                 total.delivered_freight_cost += b.delivered_freight_cost;
                 total.export_deliveries += b.export_deliveries;
+                total.local_deliveries += b.local_deliveries;
+                total.largest_revenue = total.largest_revenue.max(b.largest_revenue);
                 total.import_deliveries += b.import_deliveries;
                 total.bankruptcies += b.closures;
             }
         }
         total
+    }
+
+    /// Units left in and taken from the deposits of one profile's sites at the last settlement;
+    /// both zero for a kind that extracts nothing.
+    pub fn deposit_units(&self, profile: &str) -> [f64; 2] {
+        self.details
+            .last()
+            .and_then(|day| {
+                (day.businesses.iter()).find(|(id, _)| self.profile_names[*id] == profile)
+            })
+            .map_or([0.0; 2], |(_, b)| [b.remaining_reserve, b.extracted_units])
     }
 
     /// Counts empty household pantries at daily settlement over the trailing period.
@@ -787,6 +844,19 @@ impl GrowthReport {
             h.empty_with_daily_supply_cash,
             h.shortage_stranded_at_old_work
         )?;
+        let [alone, elders_only, with_adult, with_children] = h.elders;
+        writeln!(
+            out,
+            "  census residents {:.2} of housed members {}; elders alone {alone} elders-only {elders_only} with-adult {with_adult} with-children-only {with_children}",
+            h.census_residents, h.housed_members
+        )?;
+        for (site, store) in &d.groceries {
+            writeln!(
+                out,
+                "    supplies-store {site:?} claimed {:.2} sold {:.2}",
+                store.claimed, store.sold
+            )?;
+        }
         let a = &d.admission;
         let gate = if a.connected_border_count == 0 {
             "no-border"
@@ -878,6 +948,7 @@ impl EconomyObserver for GrowthReport {
                 day.delivered_freight_cost += f64::from(shipment.freight_cost);
             } else {
                 day.local_sales += f64::from(shipment.total_cost - shipment.freight_cost);
+                day.local_deliveries += 1;
             }
         }
         if let ShipmentEndpoint::Building(destination) = shipment.destination {
@@ -900,8 +971,19 @@ impl EconomyObserver for GrowthReport {
         }
     }
 
+    // A spawn on free land is permitted under its proposal's id and stands under its new
+    // parcel's, so the permit is read from the queue entry before the start.
+    fn construction_starting(&mut self, core: &SimCore, id: u64) {
+        self.starting_crew = core
+            .pending_demand_spawns
+            .iter()
+            .find(|pending| pending.id == id)
+            .map_or(0, |pending| core.demand.permitted_crew(pending.action.parcel_id));
+    }
+
     fn buildings_changed(&mut self, core: &SimCore) {
         self.sample_businesses(core, Sample::Boundary);
+        self.starting_crew = 0;
     }
 
     fn hourly_economy(&mut self, core: &SimCore) {
@@ -1067,8 +1149,25 @@ impl EconomyObserver for GrowthReport {
             }
         }
 
+        let customers = &core.households.job_funding.customers;
+        self.current.household.census_residents = customers.affordable_residents();
+        for household in &core.households.households {
+            if household.home_building_id != usize::MAX {
+                let h = &mut self.current.household;
+                h.housed_members += u32::from(household.member_count);
+                h.elders[elder_household_kind(household)] += u32::from(household.elder_count);
+            }
+        }
+        let supplies = core
+            .demand
+            .runtime_catalog()
+            .resource_runtime_id_for_id("household_supplies")
+            .unwrap();
         for (building_idx, building) in core.allocator.buildings.iter().enumerate() {
             let key = business_identity(building);
+            if let Some(store) = self.current.groceries.get_mut(&key) {
+                store.claimed = customers.reserved_units(building_idx, supplies);
+            }
             if let Some(snapshot) = self.businesses.get_mut(&key) {
                 let b = self.current.businesses.entry(snapshot.profile).or_default();
                 b.cash += snapshot.cash;

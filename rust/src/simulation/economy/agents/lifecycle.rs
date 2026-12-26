@@ -5,25 +5,29 @@
 use super::data::{Agent, AgentSystem};
 use super::determinism::{stable_index, stable_unit_f32};
 use super::{
-    ACCESS_FREIGHT_BORDER_DESTINATION, AGE_ADULT, AGE_CHILD, MODE_CAR, MODE_WALK,
-    TRANSIT_ACCESS_EGRESS, TRANSIT_IMMIGRATING, TRANSIT_IN_BUILDING, TRANSIT_NETWORK,
-    age_group_can_work, is_freight_carrier,
+    ACCESS_FREIGHT_BORDER_DESTINATION, ACTIVITY_WORK, AGE_ADULT, AGE_CHILD, MODE_CAR, MODE_WALK,
+    NO_BIRTH_DAY, TRANSIT_ACCESS_EGRESS, TRANSIT_IMMIGRATING, TRANSIT_IN_BUILDING, TRANSIT_NETWORK,
+    age_group_can_work, is_combination, is_freight_carrier,
 };
 use crate::config::DEFAULT_URBAN_ROAD_SPEED_MS;
 use crate::simulation::buildings::allocator::BuildingAllocator;
 use crate::simulation::buildings::allocator::BuildingEntrance;
 use crate::simulation::core::handles::Handle;
 use crate::simulation::economy::agents::tick::{
-    BuiltTripPlan, plan_border_arrival, plan_building_to_border_trip,
-    plan_car_trip_between_entrances, plan_entrance_to_border_trip, plan_immigration_trip,
+    BuiltTripPlan, plan_border_arrival, plan_car_trip_between_entrances,
+    plan_entrance_to_border_trip,
 };
+use crate::simulation::economy::definitions::EducationTier;
 use crate::simulation::parking::{ParkingSystem, ParkingTrip, ParkingTripPhase, Place, route_budget};
 use crate::simulation::network::TransitNetwork;
 use crate::simulation::network::graph::RegionGraph;
+use crate::simulation::network::lanes::LaneSystem;
+use crate::simulation::network::types::VehicleFrontageAccess;
 use godot::prelude::Vector2;
+use std::borrow::Cow;
 
 /// Replan time of an agent held for a paced departure; no simulation time reaches it.
-const DEPARTURE_HOLD: f32 = f32::MAX;
+pub(super) const DEPARTURE_HOLD: f32 = f32::MAX;
 
 impl AgentSystem {
     /// Spawns one agent already housed inside a building.
@@ -93,6 +97,7 @@ impl AgentSystem {
         self.agents.pending_household_size[agent_idx] = household_size.max(1);
         self.agents.pending_household_adults[agent_idx] = composition.adult_count;
         self.agents.pending_household_elders[agent_idx] = composition.elder_count;
+        self.agents.pending_household_schooling[agent_idx] = composition.schooling.bits();
         // The carrier waits at the border for its paced departure (`SIM-02-E`).
         self.hold_departure(agent_idx);
         let handle = self.agent_handle(agent_idx);
@@ -130,14 +135,15 @@ impl AgentSystem {
         self.agents.journey_start_time[i] = self.sim_time;
         if !car.is_none() {
             // The home catchment's first free place, else the nearest free place it reaches
-            // beyond it (`PARK-34`).
+            // beyond it (`PARK-34`), none on another building's lot (`PARK-56`).
             let first = parking.first_free_candidate(home_handle).map(|c| c.place);
             if let Some(place) = first
                 && self.drive_own_car_to(i, car, place, border, home, parking, allocator, network, graph)
             {
                 return true;
             }
-            let (nearest, count) = parking.nearest_free_places([building.center_x, building.center_y]);
+            let (nearest, count) = parking.nearest_free_places([building.center_x, building.center_y],
+                Some(home_handle), allocator);
             for &place in &nearest[..count] {
                 if Some(place) != first
                     && self.drive_own_car_to(i, car, place, border, home, parking, allocator, network, graph)
@@ -155,7 +161,8 @@ impl AgentSystem {
     /// first free place, without reserving it (the car only stops there), else the kerb stop at
     /// the door ([`super::tick::kerb_stop_entrance`]), else, for a door no car reaches, the
     /// nearest free place a car reaches and a walk leads from to the door, as an own car's wider
-    /// search finds one. The carrier keeps its household's car decision; its own car, if any,
+    /// search finds one, on any building's lot: the car stops there and takes no place (`PARK-56`).
+    /// The carrier keeps its household's car decision; its own car, if any,
     /// stays stored. False, with nothing changed, when no road reaches any of them. O(k + 2Q),
     /// or O(local places + 8 × 2Q) for the door no car reaches, at the paced departure.
     #[allow(clippy::too_many_arguments)]
@@ -186,7 +193,8 @@ impl AgentSystem {
         }).or_else(|| {
             let building = allocator.buildings.get(home)?;
             let door = allocator.entrances.get(home)?;
-            let (nearest, count) = parking.nearest_free_places([building.center_x, building.center_y]);
+            let (nearest, count) = parking.nearest_free_places([building.center_x, building.center_y],
+                None, allocator);
             nearest[..count].iter().find_map(|&place| {
                 let entrance = parking.place_entrance(place, allocator, network, graph)?;
                 super::tick::quote_parking_leg(MODE_WALK, &entrance, door, [0.0; 2], network,
@@ -415,6 +423,26 @@ impl AgentSystem {
         held
     }
 
+    /// Whether the agent stands at work held for a shopping trip on its way home (`ECON-38`):
+    /// it works on until its paced departure, its shift end. O(1).
+    pub(crate) fn held_at_work(&self, agent_idx: usize) -> bool {
+        self.departure_held(agent_idx)
+            && self.agents.transit[agent_idx] == TRANSIT_IN_BUILDING
+            && self.agents.activity[agent_idx] == ACTIVITY_WORK
+    }
+
+    /// Takes the shopping trip from an agent held at work for it, which goes on with its own
+    /// schedule from there; false for any other agent, left as it is. O(1).
+    pub(crate) fn drop_trip_held_at_work(&mut self, agent_idx: usize) -> bool {
+        let held = self.held_at_work(agent_idx);
+        if held {
+            self.agents.planned_target_building[agent_idx] = usize::MAX;
+            self.agents.planned_activity[agent_idx] = 0;
+            self.release_departure(agent_idx);
+        }
+        held
+    }
+
     /// Rebuilds [`Self::arrival_carriers`] from the carriers' pending households, in dense
     /// order, after a load replaced the store. O(agents).
     pub(crate) fn rebuild_arrival_carriers(&mut self) {
@@ -441,12 +469,17 @@ impl AgentSystem {
             elder_count,
             child_count: self.agents.pending_household_size[agent_idx]
                 .saturating_sub(adult_count.saturating_add(elder_count)),
+            schooling: super::AdultSchooling::from_bits(
+                self.agents.pending_household_schooling[agent_idx],
+                adult_count,
+            )
+            .unwrap_or_default(),
         }
     }
 
     /// Spawns a physical freight carrier for one building-to-building shipment: standing in the
     /// source's first free dock when it has one, else at its door (`PARK-20`). `vehicle_type` is
-    /// its class's (`CarrierClass::vehicle_type`), here and in the two spawns below.
+    /// its load's (`Shipment::vehicle_type`), here and in the two spawns below.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn spawn_city_freight_carrier(
         &mut self,
@@ -459,7 +492,35 @@ impl AgentSystem {
         transit_network: &TransitNetwork,
         graph: &RegionGraph,
     ) -> Option<usize> {
-        let dock = self.free_source_dock(source_building, parking, allocator);
+        let dock = self.free_source_dock(source_building, vehicle_type, parking, allocator);
+        self.spawn_city_carrier_in_dock(
+            shipment_id,
+            vehicle_type,
+            source_building,
+            dock,
+            destination_building,
+            parking,
+            allocator,
+            transit_network,
+            graph,
+        )
+    }
+
+    /// [`Self::spawn_city_freight_carrier`] from the dock `dock` of the source, which nobody holds,
+    /// or from its door: a hearse leaves the bay it belongs to (`ECON-74`).
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn spawn_city_carrier_in_dock(
+        &mut self,
+        shipment_id: u64,
+        vehicle_type: u8,
+        source_building: usize,
+        dock: Option<Handle<Place>>,
+        destination_building: usize,
+        parking: &mut ParkingSystem,
+        allocator: &BuildingAllocator,
+        transit_network: &TransitNetwork,
+        graph: &RegionGraph,
+    ) -> Option<usize> {
         let ((plan, gate), dock) = self.plan_freight_out_of_dock(
             dock,
             source_building,
@@ -468,6 +529,7 @@ impl AgentSystem {
             graph,
             |agents, exit| {
                 agents.plan_freight_from_building(
+                    vehicle_type,
                     source_building,
                     exit,
                     destination_building,
@@ -481,7 +543,8 @@ impl AgentSystem {
         self.apply_building_origin_freight_plan(agent_idx, source_building, plan, allocator, graph);
         self.start_freight_trip_at_dock(agent_idx, dock, gate, parking);
         if dock.is_none() {
-            self.start_in_line_at_kerb(agent_idx, source_building, allocator, graph);
+            self.leave_by_pull_over(agent_idx, source_building, None, allocator, transit_network);
+            self.start_in_line_at_kerb(agent_idx, source_building, allocator, transit_network, graph);
         }
         Some(agent_idx)
     }
@@ -499,6 +562,7 @@ impl AgentSystem {
         if agent_idx >= self.agents.len() {
             return false;
         }
+        let vehicle_type = self.agents.vehicle_type[agent_idx];
         let dock = self.standing_dock(agent_idx, source_building, allocator);
         if self.back_out_without_a_gate(
             agent_idx,
@@ -519,6 +583,7 @@ impl AgentSystem {
             graph,
             |agents, exit| {
                 agents.plan_freight_from_building(
+                    vehicle_type,
                     source_building,
                     exit,
                     destination_building,
@@ -533,6 +598,9 @@ impl AgentSystem {
         let stop = [self.agents.pos_x[agent_idx], self.agents.pos_y[agent_idx]];
         self.apply_building_origin_freight_plan(agent_idx, source_building, plan, allocator, graph);
         self.agents.freight_target_border_node[agent_idx] = u32::MAX;
+        if dock.is_none() {
+            self.leave_by_pull_over(agent_idx, source_building, Some(stop), allocator, transit_network);
+        }
         self.pull_out_of_dock(agent_idx, dock, stop, gate);
         true
     }
@@ -550,6 +618,7 @@ impl AgentSystem {
         graph: &RegionGraph,
     ) -> Option<usize> {
         let (plan, gate) = self.plan_freight_from_border(
+            vehicle_type,
             border_node,
             destination_building,
             allocator,
@@ -584,7 +653,9 @@ impl AgentSystem {
         if agent_idx >= self.agents.len() {
             return false;
         }
+        let vehicle_type = self.agents.vehicle_type[agent_idx];
         let Some((plan, gate)) = self.plan_freight_from_border(
+            vehicle_type,
             border_node,
             destination_building,
             allocator,
@@ -621,7 +692,7 @@ impl AgentSystem {
         transit_network: &TransitNetwork,
         graph: &RegionGraph,
     ) -> Option<usize> {
-        let dock = self.free_source_dock(source_building, parking, allocator);
+        let dock = self.free_source_dock(source_building, vehicle_type, parking, allocator);
         let (plan, dock) = self.plan_freight_out_of_dock(
             dock,
             source_building,
@@ -630,6 +701,7 @@ impl AgentSystem {
             graph,
             |agents, exit| {
                 agents.plan_freight_to_border(
+                    vehicle_type,
                     source_building,
                     exit,
                     border_node,
@@ -644,7 +716,8 @@ impl AgentSystem {
         self.agents.freight_target_border_node[agent_idx] = border_node;
         self.start_freight_trip_at_dock(agent_idx, dock, None, parking);
         if dock.is_none() {
-            self.start_in_line_at_kerb(agent_idx, source_building, allocator, graph);
+            self.leave_by_pull_over(agent_idx, source_building, None, allocator, transit_network);
+            self.start_in_line_at_kerb(agent_idx, source_building, allocator, transit_network, graph);
         }
         Some(agent_idx)
     }
@@ -662,6 +735,7 @@ impl AgentSystem {
         if agent_idx >= self.agents.len() {
             return false;
         }
+        let vehicle_type = self.agents.vehicle_type[agent_idx];
         let dock = self.standing_dock(agent_idx, source_building, allocator);
         if self.back_out_without_a_gate(
             agent_idx,
@@ -682,6 +756,7 @@ impl AgentSystem {
             graph,
             |agents, exit| {
                 agents.plan_freight_to_border(
+                    vehicle_type,
                     source_building,
                     exit,
                     border_node,
@@ -696,6 +771,9 @@ impl AgentSystem {
         let stop = [self.agents.pos_x[agent_idx], self.agents.pos_y[agent_idx]];
         self.apply_building_origin_freight_plan(agent_idx, source_building, plan, allocator, graph);
         self.agents.freight_target_border_node[agent_idx] = border_node;
+        if dock.is_none() {
+            self.leave_by_pull_over(agent_idx, source_building, Some(stop), allocator, transit_network);
+        }
         self.pull_out_of_dock(agent_idx, dock, stop, None);
         true
     }
@@ -715,13 +793,15 @@ impl AgentSystem {
         graph: &RegionGraph,
     ) -> bool {
         let source = self.agents.current_building[i];
+        let vehicle_type = self.agents.vehicle_type[i];
         let border = self.agents.freight_target_border_node[i];
         let planned = if border != u32::MAX {
-            self.plan_freight_to_border(source, Some(exit), border, allocator, transit_network, graph)
+            self.plan_freight_to_border(vehicle_type, source, Some(exit), border, allocator, transit_network, graph)
                 .map(|plan| (plan, None))
         } else {
             let destination = self.agents.target_building[i];
             self.plan_freight_from_building(
+                vehicle_type,
                 source,
                 Some(exit),
                 destination,
@@ -733,7 +813,7 @@ impl AgentSystem {
         let Some((plan, gate)) = planned else {
             return false;
         };
-        let dock = self.agents.parking_trip[i].source;
+        let ParkingTrip { source: dock, destination, .. } = self.agents.parking_trip[i];
         let a = &self.agents;
         let (x, z, started) = (a.pos_x[i], a.pos_y[i], a.journey_start_time[i]);
         self.apply_building_origin_freight_plan(i, source, plan, allocator, graph);
@@ -741,7 +821,7 @@ impl AgentSystem {
         a.pos_x[i] = x;
         a.pos_y[i] = z;
         a.journey_start_time[i] = started;
-        a.parking_trip[i] = ParkingTrip::freight_pull_out(dock, gate);
+        a.parking_trip[i] = ParkingTrip { destination, ..ParkingTrip::freight_pull_out(dock, gate) };
         true
     }
 
@@ -749,9 +829,12 @@ impl AgentSystem {
     // freight gate, with its building handle, when it has a published dock and a car route
     // reaches the gate; else a car plan to the door (`PARK-20`, `PARK-36`). It starts at `exit`,
     // the source's freight gate, for a truck leaving a dock, else at the source's door. A city
-    // without docks pays one emptiness test. O(the plan).
+    // without docks pays one emptiness test. A truck and trailer keeps to the near side at both
+    // ends ([`near_side`]). O(the plan).
+    #[allow(clippy::too_many_arguments)]
     fn plan_freight_from_building(
         &self,
+        vehicle_type: u8,
         source: usize,
         exit: Option<&BuildingEntrance>,
         destination: usize,
@@ -759,14 +842,16 @@ impl AgentSystem {
         transit_network: &TransitNetwork,
         graph: &RegionGraph,
     ) -> Option<(BuiltTripPlan, Option<u64>)> {
+        let lanes = &transit_network.lane_system;
+        let origin = exit.or_else(|| allocator.entrances.get(source))?;
+        let origin = near_side(vehicle_type, origin, graph, lanes);
         if let Some((handle, gate)) =
-            allocator.freight_gate_arrival(destination, graph, &transit_network.lane_system)
-            && let Some(origin) = exit.or_else(|| allocator.entrances.get(source))
+            allocator.freight_gate_arrival(destination, vehicle_type, graph, lanes)
             && let Some(plan) = plan_car_trip_between_entrances(
-                origin,
+                &origin,
                 destination,
                 2,
-                &gate,
+                &near_side(vehicle_type, &gate, graph, lanes),
                 transit_network,
                 graph,
                 &self.pathfind_count,
@@ -778,10 +863,10 @@ impl AgentSystem {
         // the walk a resident's door-to-door plan chooses for a short trip, which drew a short
         // delivery as a pedestrian on the sidewalk (`PARK-36`).
         plan_car_trip_between_entrances(
-            exit.or_else(|| allocator.entrances.get(source))?,
+            &origin,
             destination,
             2,
-            allocator.entrances.get(destination)?,
+            &near_side(vehicle_type, allocator.entrances.get(destination)?, graph, lanes),
             transit_network,
             graph,
             &self.pathfind_count,
@@ -792,19 +877,21 @@ impl AgentSystem {
     // [`Self::plan_freight_from_building`] for a carrier entering at border node `border`.
     fn plan_freight_from_border(
         &self,
+        vehicle_type: u8,
         border: u32,
         destination: usize,
         allocator: &BuildingAllocator,
         transit_network: &TransitNetwork,
         graph: &RegionGraph,
     ) -> Option<(BuiltTripPlan, Option<u64>)> {
+        let lanes = &transit_network.lane_system;
         if let Some((handle, gate)) =
-            allocator.freight_gate_arrival(destination, graph, &transit_network.lane_system)
+            allocator.freight_gate_arrival(destination, vehicle_type, graph, lanes)
             && let Some(plan) = plan_border_arrival(
                 border,
                 destination,
                 MODE_CAR,
-                &gate,
+                &near_side(vehicle_type, &gate, graph, lanes),
                 transit_network,
                 graph,
                 &self.pathfind_count,
@@ -812,10 +899,11 @@ impl AgentSystem {
         {
             return Some((plan, Some(handle)));
         }
-        plan_immigration_trip(
+        plan_border_arrival(
             border,
             destination,
-            allocator,
+            MODE_CAR,
+            &near_side(vehicle_type, allocator.entrances.get(destination)?, graph, lanes),
             transit_network,
             graph,
             &self.pathfind_count,
@@ -825,8 +913,10 @@ impl AgentSystem {
 
     // A carrier's plan from building `source` to border node `border`: from `exit`, the source's
     // freight gate, for a truck leaving a dock, else from its door (`PARK-20`). O(the plan).
+    #[allow(clippy::too_many_arguments)]
     fn plan_freight_to_border(
         &self,
+        vehicle_type: u8,
         source: usize,
         exit: Option<&BuildingEntrance>,
         border: u32,
@@ -834,19 +924,9 @@ impl AgentSystem {
         transit_network: &TransitNetwork,
         graph: &RegionGraph,
     ) -> Option<BuiltTripPlan> {
-        match exit {
-            Some(exit) => {
-                plan_entrance_to_border_trip(exit, border, transit_network, graph, &self.pathfind_count)
-            }
-            None => plan_building_to_border_trip(
-                source,
-                border,
-                allocator,
-                transit_network,
-                graph,
-                &self.pathfind_count,
-            ),
-        }
+        let origin = exit.or_else(|| allocator.entrances.get(source))?;
+        let origin = near_side(vehicle_type, origin, graph, &transit_network.lane_system);
+        plan_entrance_to_border_trip(&origin, border, transit_network, graph, &self.pathfind_count)
     }
 
     // `plan` from `dock` of building `building` out through its freight gate, with the dock; or,
@@ -871,18 +951,20 @@ impl AgentSystem {
         plan(self, None).map(|planned| (planned, None))
     }
 
-    // The first free dock of building `source` for a carrier dispatched from it (owner decision
+    // The first free dock of building `source` for a carrier of `vehicle_type` dispatched from it (owner decision
     // 10, `PARK-20`). A city without docks pays one emptiness test. O(the building's docks).
     fn free_source_dock(
         &self,
         source: usize,
+        vehicle_type: u8,
         parking: &ParkingSystem,
         allocator: &BuildingAllocator,
     ) -> Option<Handle<Place>> {
         if allocator.freight_gates.is_empty() || source >= allocator.buildings.len() {
             return None;
         }
-        self.first_free_dock(allocator.building_handles.handle(source).to_bits(), parking)
+        let building = allocator.building_handles.handle(source).to_bits();
+        self.first_free_dock(building, vehicle_type, parking)
     }
 
     // A truck standing in `dock` of building `source` whose gate record went under it: an edit
@@ -1026,17 +1108,19 @@ impl AgentSystem {
         transit_network: &TransitNetwork,
         graph: &RegionGraph,
     ) -> bool {
+        let vehicle_type = self.agents.vehicle_type[i];
+        let lanes = &transit_network.lane_system;
         let Some((handle, gate)) =
-            allocator.freight_gate_arrival(building, graph, &transit_network.lane_system)
+            allocator.freight_gate_arrival(building, vehicle_type, graph, lanes)
         else {
             return false;
         };
         let Some(plan) = allocator.entrances.get(building).and_then(|door| {
             plan_car_trip_between_entrances(
-                door,
+                &near_side(vehicle_type, door, graph, lanes),
                 building,
                 2,
-                &gate,
+                &near_side(vehicle_type, &gate, graph, lanes),
                 transit_network,
                 graph,
                 &self.pathfind_count,
@@ -1072,11 +1156,43 @@ impl AgentSystem {
         (a.pos_x[i], a.pos_y[i], a.journey_start_time[i]) = (x, z, started);
     }
 
+    /// Names the dock a carrier bound for a freight gate goes into (a hearse's own bay,
+    /// `ECON-74`): the gate commit gives it that dock while nobody holds it. Nothing for one that
+    /// is at the gate already or whose plan ends at the door. O(1).
+    pub(crate) fn name_dock_ahead(&mut self, i: usize, dock: Handle<Place>) {
+        let trip = &mut self.agents.parking_trip[i];
+        if trip.freight_gate && matches!(trip.phase, ParkingTripPhase::None | ParkingTripPhase::PullOut) {
+            trip.destination = dock;
+        }
+    }
+
     /// Checks that an agent slot still belongs to the expected physical shipment.
     pub(crate) fn freight_carrier_matches(&self, index: usize, shipment_id: u64) -> bool {
         index < self.agents.len()
             && is_freight_carrier(self.agents.vehicle_type[index])
             && self.agents.freight_shipment_id[index] == shipment_id
+    }
+
+    /// Whether carrier `i` stands where a leg to building `building` ends: in one of its docks
+    /// (`PARK-20`) or at its kerb stop (`PARK-36`). One waiting at the kerb for a dock has
+    /// arrived only when `needs_no_dock`. Inside the building is a carrier of a save from before
+    /// `PARK-36`. This is the whole of the yard's and the kerb's reading of arrivals. O(1).
+    pub(crate) fn freight_carrier_stands_at(
+        &self,
+        i: usize,
+        building: usize,
+        needs_no_dock: bool,
+        allocator: &BuildingAllocator,
+    ) -> bool {
+        let trip = &self.agents.parking_trip[i];
+        let here = building < allocator.buildings.len()
+            && trip.target == allocator.building_handles.handle(building).to_bits();
+        (self.agents.transit[i] == TRANSIT_IN_BUILDING
+            && self.agents.current_building[i] == building)
+            || (here && trip.phase == ParkingTripPhase::AtDock && trip.freight_gate)
+            || (here
+                && trip.phase == ParkingTripPhase::AtKerb
+                && (!trip.freight_gate || needs_no_dock))
     }
 
     /// Removes only the expected freight carrier and returns any swap-remap pair.
@@ -1099,6 +1215,21 @@ impl AgentSystem {
         index: usize,
         allocator: &mut BuildingAllocator,
     ) -> Option<(usize, usize)> {
+        self.remove_resident(index, allocator, "left the city with its household")
+    }
+
+    /// [`Self::kill_agent`] for a resident at the end of its life (`ECON-69`): an open
+    /// inspection says so. O(1).
+    pub(crate) fn remove_dead_resident(&mut self, index: usize, allocator: &mut BuildingAllocator) {
+        self.remove_resident(index, allocator, "died");
+    }
+
+    fn remove_resident(
+        &mut self,
+        index: usize,
+        allocator: &mut BuildingAllocator,
+        reason: &'static str,
+    ) -> Option<(usize, usize)> {
         if index >= self.agents.len() {
             return None;
         }
@@ -1110,13 +1241,11 @@ impl AgentSystem {
             && work != usize::MAX
             && work < allocator.buildings.len()
         {
-            allocator.set_worker_count(
-                work,
-                allocator.buildings[work].worker_count.saturating_sub(1),
-            );
+            allocator.remove_worker(work, EducationTier::from_u8(self.agents.job_level[index]));
         }
 
-        self.remove_agent_record(index, "left the city with its household")
+        self.give_up_place(index, allocator);
+        self.remove_agent_record(index, reason)
     }
 
     // `reason` explains the removal when it ends an inspection.
@@ -1129,6 +1258,7 @@ impl AgentSystem {
         let moved_household = self.unlink_for_swap_remove(index);
         self.swap_remove_lane_bucket_agent(index);
         self.handles.swap_remove(index, self.agents.len());
+        self.combinations -= usize::from(is_combination(self.agents.vehicle_type[index]));
         self.agents.swap_remove(index);
         self.relink_after_swap_remove(index, moved_household);
         self.repair_inspection_after_remove(index, last, reason);
@@ -1150,11 +1280,18 @@ impl AgentSystem {
             home_building: home,
             household_id: usize::MAX,
             age_group: AGE_ADULT,
+            birth_day: NO_BIRTH_DAY,
+            education: 0,
+            schooling: 0,
+            job_level: 0,
             pending_household_size: 0,
             pending_household_adults: 0,
             pending_household_elders: 0,
+            pending_household_schooling: 0,
             freight_shipment_id: u64::MAX,
             work_building: usize::MAX,
+            school_building: usize::MAX,
+            school_asks: false,
             pos_x: init_x,
             pos_y: init_y,
             render_id,
@@ -1215,6 +1352,7 @@ impl AgentSystem {
 
     fn insert_agent(&mut self, agent: Agent) -> usize {
         let index = self.agents.len();
+        self.combinations += usize::from(is_combination(agent.vehicle_type));
         self.agents.push(agent);
         if self.parking_retries.capacity() < self.agents.len() { self.parking_retries.reserve(self.agents.len() - self.parking_retries.len()); }
         if self.completed_parking_deliveries.capacity() < self.agents.len() {
@@ -1248,12 +1386,16 @@ impl AgentSystem {
     // one place behind the last of them in the line along the kerb (`kerb_queue_entrance`), so
     // none is drawn over another (`PARK-36`). Each pulls out from where it stands, as a truck
     // granted a dock leaves the line. Its timing is the dispatch's: nothing waits. Nothing is
-    // saved: only this moment's starts count. O(starts at this moment + edge points).
+    // saved: only this moment's starts count. Behind a truck on a pull-over (`ECON-82`) the places
+    // are a truck and trailer's: on the strip while it is long enough, else at the kerb behind.
+    // From there it drives up to the stand and joins its lane by the same swing as the first, so
+    // it never comes level with it. O(starts at this moment + edge points).
     fn start_in_line_at_kerb(
         &mut self,
         i: usize,
         building: usize,
         allocator: &BuildingAllocator,
+        transit_network: &TransitNetwork,
         graph: &RegionGraph,
     ) {
         let now = self.sim_time.to_bits();
@@ -1264,6 +1406,24 @@ impl AgentSystem {
         if place == 0 {
             return;
         }
+        let a = &mut self.agents;
+        if let Some(stand) = super::tick::pull_over_stand(building, allocator, transit_network)
+            && stand.lane == a.planned_attach_lane_id[i] as usize
+            && stand.exit_d == a.planned_attach_lane_d[i]
+        {
+            let places = super::tick::LinePlaces::COMBINATION;
+            let at = stand.line_place(place as f32 * places.spacing).or_else(|| {
+                let lane = transit_network.lane_system.lanes.get(stand.lane)?;
+                let d = super::tick::gate_line_d(stand.stand_d, place - 1, places);
+                let beside = BuildingAllocator::sample_pos_on_lane(lane, d);
+                super::tick::kerb_stop_beside(allocator.entrances.get(building)?, graph, beside)
+                    .map(|kerb| kerb.door_pos)
+            });
+            if let Some(at) = at {
+                (a.pos_x[i], a.pos_y[i]) = (at.x, at.y);
+            }
+            return;
+        }
         if let Some(stop) = allocator
             .entrances
             .get(building)
@@ -1272,6 +1432,40 @@ impl AgentSystem {
             self.agents.pos_x[i] = stop.door_pos.x;
             self.agents.pos_y[i] = stop.door_pos.y;
         }
+    }
+
+    // Truck `i`, just planned out of building `building` from its door: with a pull-over
+    // (`ECON-82`) it leaves from the stand there, by the swing onto the near lane, instead of from
+    // the kerb stop its plan put it at. `stood` is where it was before the plan, for a truck that
+    // may have stood there: one at the kerb leaves from the kerb, one on the strip whose plan takes
+    // another lane, or ends before the swing does, leaves by the kerb stop's way from where it is.
+    // One flag test in a city without a pull-over, else O(lane points).
+    fn leave_by_pull_over(
+        &mut self,
+        i: usize,
+        building: usize,
+        stood: Option<[f32; 2]>,
+        allocator: &BuildingAllocator,
+        transit_network: &TransitNetwork,
+    ) {
+        let Some(stand) = super::tick::pull_over_stand(building, allocator, transit_network) else {
+            return;
+        };
+        let a = &mut self.agents;
+        let on_strip = stood
+            .filter(|_| a.parking_trip[i].phase == ParkingTripPhase::AtKerb)
+            .map(|[x, z]| stand.stand.distance_to(Vector2::new(x, z)) <= 0.05);
+        if on_strip == Some(false) {
+            return;
+        }
+        let ends_beside = a.planned_detach_lane_id[i] == a.planned_attach_lane_id[i]
+            && (a.planned_attach_lane_d[i]..=stand.exit_d).contains(&a.planned_detach_lane_d[i]);
+        if a.planned_attach_lane_id[i] as usize == stand.lane && !ends_beside {
+            a.planned_attach_lane_d[i] = stand.exit_d;
+        } else if on_strip.is_none() {
+            return;
+        }
+        (a.pos_x[i], a.pos_y[i]) = (stand.stand.x, stand.stand.y);
     }
 
     // A truck leaving building `source_building` starts at its kerb stop, standing out of the
@@ -1379,6 +1573,25 @@ impl AgentSystem {
                 0
             };
     }
+}
+
+/// `access` as a carrier of `vehicle_type` may use it (`PARK-49`): for a truck and trailer from its
+/// near lane alone, coming and going, since its trailer would lie across the lane it crosses
+/// (`PARK-32`) long after its truck has left it; as it is for any other. One compare for any
+/// other; O(lanes on the edge) for a truck and trailer.
+fn near_side<'a>(
+    vehicle_type: u8,
+    access: &'a BuildingEntrance,
+    graph: &RegionGraph,
+    lanes: &LaneSystem,
+) -> Cow<'a, BuildingEntrance> {
+    if !is_combination(vehicle_type) {
+        return Cow::Borrowed(access);
+    }
+    let mut near = access.clone();
+    near.vehicle_frontage_access = VehicleFrontageAccess::SameSideOnly;
+    BuildingAllocator::refresh_entrance_lanes(&mut near, graph, lanes);
+    Cow::Owned(near)
 }
 
 fn stable_schedule_seed(home_building: usize, spawn_index: u32) -> u32 {

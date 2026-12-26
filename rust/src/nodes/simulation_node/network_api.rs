@@ -755,9 +755,10 @@ impl SimulationNode {
     /// `sidewalk_left_m` and `sidewalk_right_m` (widths including the kerb),
     /// `footpath_width_m` on a walkway,
     /// `speed_kmh` (the speed limit in whole km/h), `zoning` (lots and buildings along it) and
-    /// `street_lights`, and `road_type` (the id of the first usable road type, built-ins first,
+    /// `street_lights`, `gravel` (`ROAD-148`), and `road_type` (the id of the first usable road
+    /// type, built-ins first,
     /// whose layout builds exactly this cross-section, sidewalks included, at this speed with
-    /// these street lights, else empty; zoning is not matched), and `lanes` (a
+    /// these street lights and this surface, else empty; zoning is not matched), and `lanes` (a
     /// `PackedVector2Array`, one entry per vehicle lane: its centre's lateral offset in metres,
     /// positive to the right looking along the road's drawn direction, and its travel direction,
     /// 1 forward or -1 backward). Empty for an id that is not a live edge.
@@ -804,13 +805,14 @@ impl SimulationNode {
             }
             result.set("zoning", !edge.no_building_spawn);
             result.set("street_lights", !edge.no_street_lights);
+            result.set("gravel", edge.gravel);
             result.set("lanes", lane_rows(edge));
-            (result, (section, speed_kmh, !edge.no_street_lights))
+            (result, (section, speed_kmh, !edge.no_street_lights, edge.gravel))
         };
         // The library is matched without the core lock.
         result.set(
             "road_type",
-            self.road_type_of(section.0, section.1, section.2),
+            self.road_type_of(section.0, section.1, section.2, section.3),
         );
         result
     }
@@ -836,6 +838,7 @@ impl SimulationNode {
     /// A walkway can receive one width in metres in `footpath_width`. Omit it to keep the stored width.
     /// `cycling` (`ROAD-150`) is the sides split between walking and cycling (0 none, 1 left, 2
     /// right, 3 both; a walkway takes one side at most), or -1 to keep the road's own.
+    /// `gravel` 1 makes the road gravel and 0 paves it (`ROAD-148`). Omit it to keep its surface.
     #[func]
     #[allow(clippy::too_many_arguments)]
     pub fn preview_edge_cross_section(
@@ -853,6 +856,7 @@ impl SimulationNode {
         #[opt(default = &PackedFloat32Array::new())] sidewalk_widths: PackedFloat32Array,
         #[opt(default = &PackedFloat32Array::new())] footpath_width: PackedFloat32Array,
         #[opt(default = -1)] cycling: i32,
+        #[opt(default = -1)] gravel: i32,
     ) -> VarDictionary {
         let attributes = (
             speed_kmh,
@@ -873,6 +877,7 @@ impl SimulationNode {
             current,
             footpath_width.as_slice(),
             cycling,
+            gravel,
         )
         .and_then(|(median, parking, attributes)| {
             core.preview_edge_cross_section_internal(
@@ -912,7 +917,8 @@ impl SimulationNode {
     /// zoning off demolished stay demolished, as with the "No buildings" checkbox); its pieces
     /// publish now, as a crossing toggle's do, and the verdict's `cost_delta` is charged.
     /// Returns whether it was applied: a refused edit (see [`Self::preview_edge_cross_section`])
-    /// changes nothing. Pass `footpath_width` to resize a walkway.
+    /// changes nothing. Pass `footpath_width` to resize a walkway and `gravel` (1 or 0) to change
+    /// the road's surface.
     #[func]
     #[allow(clippy::too_many_arguments)]
     pub fn set_edge_cross_section(
@@ -930,6 +936,7 @@ impl SimulationNode {
         #[opt(default = &PackedFloat32Array::new())] sidewalk_widths: PackedFloat32Array,
         #[opt(default = &PackedFloat32Array::new())] footpath_width: PackedFloat32Array,
         #[opt(default = -1)] cycling: i32,
+        #[opt(default = -1)] gravel: i32,
     ) -> bool {
         let attributes = (
             speed_kmh,
@@ -950,6 +957,7 @@ impl SimulationNode {
                 current,
                 footpath_width.as_slice(),
                 cycling,
+                gravel,
             ) else {
                 return false;
             };
@@ -1027,10 +1035,10 @@ impl SimulationNode {
         };
         // The library is matched without the core lock.
         let mut result = VarArray::new();
-        for (mut row, (section, speed_kmh, street_lights)) in rows {
+        for (mut row, (section, speed_kmh, street_lights, gravel)) in rows {
             row.set(
                 "road_type",
-                self.road_type_name_of(section, speed_kmh, street_lights),
+                self.road_type_name_of(section, speed_kmh, street_lights, gravel),
             );
             result.push(&row.to_variant());
         }
@@ -1211,8 +1219,8 @@ fn pocket_end_dictionary(
     };
     if let Some(state) = core.get_road_pocket_internal(edge_id, end) {
         result.set("has_pocket", true);
-        result.set("left", state.pocket.left);
-        result.set("right", state.pocket.right);
+        result.set("left", state.pocket.left());
+        result.set("right", state.pocket.right());
         result.set("length_m", state.body_m);
         result.set("pocket_edge", state.edge as i64);
     }
@@ -1242,7 +1250,8 @@ fn lanes_u8(count: i32) -> u8 {
 }
 
 // An in-place edit's median, kerbside parking code and road-type attributes (speed in km/h,
-// sidewalk sides, zoning, street lights) from Godot's arguments, or the refusal
+// sidewalk sides, zoning, street lights; the surface, the road's own for a negative `gravel`)
+// from Godot's arguments, or the refusal
 // (`unknown_median_style`, `median_width_out_of_range`, `parking_code_out_of_range`,
 // `speed_out_of_range`, `sidewalks_out_of_range`).
 fn cross_section_spec(
@@ -1253,6 +1262,7 @@ fn cross_section_spec(
     current: Option<&Edge>,
     footpath_width: &[f32],
     cycling: i32,
+    gravel: i32,
 ) -> Result<(Option<RoadMedian>, RoadParking, RoadAttributes), RoadRejection> {
     let median = RoadMedian::from_tool(median_style, median_width)
         .map_err(|reason| RoadRejection::new(reason, "the median's style or width"))?;
@@ -1276,6 +1286,11 @@ fn cross_section_spec(
     if let Some(speed) = existing_speed {
         attributes.speed_ms = speed;
     }
+    attributes.gravel = if gravel < 0 {
+        current.is_some_and(|edge| edge.gravel)
+    } else {
+        gravel != 0
+    };
     let widths = match widths {
         [] => current.map_or(SidewalkWidths::DEFAULT, |edge| edge.sidewalk_widths),
         &[left_m, right_m] => SidewalkWidths::new(left_m, right_m).map_err(|reason| {
@@ -1411,6 +1426,7 @@ mod tests {
                     (speed_kmh, 3, true, true, &[3.0, 2.5]),
                     Some(&edge),
                     &[],
+                    -1,
                     -1,
                 )
             };

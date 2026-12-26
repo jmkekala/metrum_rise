@@ -4,9 +4,14 @@
 //! the building box, the main door, the loading door and the places. The recipe's float reads
 //! are here; everything after them is integer.
 
+use super::super::DOOR_RECESS_MM;
 use super::super::inputs::{crosses_open, turn};
-use super::{BAY_WIDTH_MM, LANE_MM, ShopRefusal};
+use super::{
+    BAY_LENGTH_MM, BAY_WIDTH_MM, DOCK_WALL_CLEARANCE_MM, FRONT_ROOM_MM, Forecourt, LANE_MM,
+    ROWS_MAX, ShopRefusal,
+};
 use crate::assets::asset::structure_footprint;
+use crate::assets::asset::walls::AssetWalls;
 use crate::assets::{Anchor, AssetEntry};
 use crate::simulation::buildings::allocator::main_entrance_anchor;
 
@@ -29,14 +34,21 @@ pub struct ShopInputs {
     pub(in crate::simulation::parcels::plot) door: [i64; 2],
     // the places, `m` = the economy profile's worker capacity
     pub(in crate::simulation::parcels::plot) places: u8,
-    // the loading door on the front face, when the asset has one: its position
+    // the loading door on the front face, when the asset has one: its position, a door in a recess
+    // at its point on the face
     pub(in crate::simulation::parcels::plot) dock: Option<[i64; 2]>,
+    // how far behind `dock` the bay stands, the wall clearance short of a stated door in a clear
+    // recess (`dock_recess`); 0 at the face
+    pub(in crate::simulation::parcels::plot) recess: i64,
+    // the forecourt of a shop with lanes along the street through its box; no dock then
+    pub(in crate::simulation::parcels::plot) forecourt: Option<Forecourt>,
     // the main entrance anchor as authored, the building's own (21.2)
     pub(in crate::simulation::parcels::plot) entrance: Anchor,
 }
 
 // The box `[lo, hi]` of an asset's structure parts in `(along, back)` for the frontage `front`,
 // lower ends `floor(1000 x)`, upper ends `ceil(1000 x)`: input 1 of 21.3, read the same way.
+// A yard prop of an authored lot (`MeshPart::yard`, `PARCEL-92`) is no part of the building.
 // `None` without a part over the dressing height. O(parts).
 pub(in crate::simulation::parcels::plot) fn building_box(
     entry: &AssetEntry,
@@ -48,6 +60,7 @@ pub(in crate::simulation::parcels::plot) fn building_box(
         .manifest
         .mesh_parts
         .iter()
+        .filter(|part| !part.yard)
         .filter_map(structure_footprint)
     {
         for p in [[x0, z0], [x0, z1], [x1, z1], [x1, z0]] {
@@ -78,19 +91,54 @@ pub(in crate::simulation::parcels::plot) fn faces_front(front: [i8; 2], forward:
     -fb >= fa.abs()
 }
 
+// Whether an edge of the yard's walls has a point strictly inside `strip`, `[a0, b0, a1, b1]` in
+// the need's frame of the frontage axis `front`. O(wall points), no allocation.
+pub(in crate::simulation::parcels::plot) fn meets_walls(walls: &AssetWalls, front: [i64; 2], strip: [i64; 4]) -> bool {
+    walls.yard().any(|ring| {
+        (0..ring.len()).any(|i| {
+            let ends = [ring[i], ring[(i + 1) % ring.len()]];
+            let [p, q] = ends.map(|v| turn(front, [mm(v[0]), mm(v[1])]));
+            crosses_open(p, q, strip)
+        })
+    })
+}
+
+// The recess rule of a stated front loading door (`PARCEL-93`, both recipes): how far behind the
+// box's face `b0` the bay of the door `[la, lb]` stands. A door behind the face has its bay moved
+// in to `DOCK_WALL_CLEARANCE_MM` before it (one no deeper than that stays at the face) when the
+// truck's bay goes in: no edge of the yard's walls has a point strictly inside the bay's width
+// straight out from the door, from `DOOR_RECESS_MM` before it (the door's own wall is not met) to
+// a bay's length before the face (so a wall round the whole recess is met at its street side).
+// Else, and for an asset without a footprint (its wall is its plan box), 0: at the face.
+// O(wall points), no allocation.
+pub(in crate::simulation::parcels::plot) fn dock_recess(
+    walls: &AssetWalls,
+    front: [i64; 2],
+    b0: i64,
+    [la, lb]: [i64; 2],
+) -> i64 {
+    let (half, end) = (BAY_WIDTH_MM / 2, (lb - DOOR_RECESS_MM).max(b0));
+    let strip = [la - half, b0 - BAY_LENGTH_MM, la + half, end];
+    if lb <= b0 || !walls.has_footprint() || meets_walls(walls, front, strip) {
+        return 0;
+    }
+    (lb - b0 - DOCK_WALL_CLEARANCE_MM).max(0)
+}
+
 impl ShopInputs {
     /// The recipe's inputs of a registered asset (21.4): the frontage axis of its plot need; the
     /// building box as 21.3's input 1; the main door rounded to the millimetre (halves away from
     /// zero), which must open on the front face (`-fb >= |fa|`, else [`ShopRefusal::SideDoor`]);
-    /// the places `m = workers`, `1 ..= 255` (the caller reads the economy profile's
-    /// `worker_capacity`); the loading door.
+    /// the places `m = workers`, `1 ..= 255` (the caller reads
+    /// `BuildingAllocator::staff_places_of`); the loading door.
     ///
     /// **The loading door** (21.5, [`crate::assets::AssetManifest::loading_doors`]): the
     /// asset's `loading_door` anchors when it states any (round P13f); else each `loading_bay`
     /// anchor a truck may stop at (class `freight` or none) read as a door at its far end,
     /// position plus forward times length, facing back along it, at most [`BAY_WIDTH_MM`] wide.
     /// None: no dock. One on the front face, on or in front of the box's face (`b <= B0`; a stated
-    /// door in a recess behind it is served at the face, `b = B0`) and at least half the lane and
+    /// door in a recess behind it is laid from the face, `b = B0`, its bay at the door itself when
+    /// the recess is clear, `dock_recess`) and at least half the lane and
     /// half the walk (2,850) from the main door along `a`: the dock lane. Any other:
     /// [`ShopRefusal::LoadingDoor`] (no shipped shop).
     ///
@@ -98,7 +146,14 @@ impl ShopInputs {
     /// box's face less its first [`super::super::DOOR_RECESS_MM`]: no edge of the yard's walls
     /// may have a point strictly inside it, else [`ShopRefusal::NoWalk`].
     ///
-    /// O(parts + anchors + wall points), once per asset; allocates only the entrance's clone.
+    /// **The forecourt** ([`Forecourt::read`]): a shop with a lane along the street through its
+    /// box. It has no dock (any loading door is [`ShopRefusal::LoadingDoor`]), its places are one
+    /// column before the door's line (at most [`ROWS_MAX`], and no more than stand between the
+    /// box's street edge and that line, else [`ShopRefusal::Forecourt`]), and the walk test reads
+    /// the front path's strip in place of the porch's.
+    ///
+    /// O(parts + anchors + wall points, and lanes × islands with a forecourt), once per asset;
+    /// allocates the entrance's clone and a forecourt's lists.
     pub fn read(entry: &AssetEntry, workers: u32) -> Result<ShopInputs, ShopRefusal> {
         let manifest = &entry.manifest;
         manifest.building.as_ref().ok_or(ShopRefusal::NotAShop)?;
@@ -110,7 +165,11 @@ impl ShopInputs {
             return Err(ShopRefusal::SideDoor);
         }
         let door = turn(fi, [mm(anchor.position[0]), mm(anchor.position[2])]);
-        let mut dock = None;
+        let forecourt = Forecourt::read(entry, front, [box_lo, box_hi], door)?;
+        if forecourt.is_some() && manifest.loading_doors(DEFAULT_BAY_LENGTH_M).next().is_some() {
+            return Err(ShopRefusal::LoadingDoor);
+        }
+        let (mut dock, mut front_door) = (None, None);
         for door in manifest.loading_doors(DEFAULT_BAY_LENGTH_M) {
             // a bay is the dock: no wider than the recipe's; a stated door's width is the door's
             let wide = !door.stated && mm(door.width_m) > BAY_WIDTH_MM;
@@ -118,7 +177,10 @@ impl ShopInputs {
                 return Err(ShopRefusal::LoadingDoor);
             }
             let [la, lb] = turn(fi, door.point.map(mm));
-            // a stated door in a recess behind the box's face is served at the face, straight out
+            if door.stated {
+                front_door = Some([la, lb]);
+            }
+            // a stated door in a recess behind the box's face: its lane from the face, straight out
             dock = Some([la, if door.stated { lb.min(box_lo[1]) } else { lb }]);
         }
         // the lane must stand in front of the box and clear of the main door's porch and path
@@ -132,6 +194,7 @@ impl ShopInputs {
             .chain(&box_hi)
             .chain(&door)
             .chain(dock.iter().flatten())
+            .chain(front_door.iter().flatten())
             .any(|v| v.abs() > LIMIT_MM)
         {
             return Err(ShopRefusal::NoBox);
@@ -140,26 +203,26 @@ impl ShopInputs {
             .ok()
             .filter(|&n| n > 0)
             .ok_or(ShopRefusal::Workers)?;
-        let shop = ShopInputs {
+        let rows = (door[1] - box_lo[1] - FRONT_ROOM_MM) / super::super::PLACE_WIDTH_MM;
+        if forecourt.is_some() && i64::from(places) > rows.min(ROWS_MAX) {
+            return Err(ShopRefusal::Forecourt);
+        }
+        let mut shop = ShopInputs {
             front,
             box_lo,
             box_hi,
             door,
             places,
             dock,
+            recess: 0,
+            forecourt,
             entrance: anchor.clone(),
         };
         let walls = entry.walls.as_ref().ok_or(ShopRefusal::NoBox)?;
-        let strip = shop.walk_test_strip();
-        for ring in walls.yard() {
-            let n = ring.len();
-            for i in 0..n {
-                let [p, q] = [ring[i], ring[(i + 1) % n]].map(|v| turn(fi, [mm(v[0]), mm(v[1])]));
-                if crosses_open(p, q, strip) {
-                    return Err(ShopRefusal::NoWalk);
-                }
-            }
+        if meets_walls(walls, fi, shop.walk_test_strip()) {
+            return Err(ShopRefusal::NoWalk);
         }
+        shop.recess = front_door.map_or(0, |door| dock_recess(walls, fi, box_lo[1], door));
         Ok(shop)
     }
 
@@ -183,9 +246,13 @@ impl ShopInputs {
 
     // The walk test's strip (21.3 step 6 for a front door): from the box's face to the door, less
     // `DOOR_RECESS_MM` at the door's end, `WALK_WIDTH_MM` wide; empty when the door stands on or
-    // outside the face.
+    // outside the face. With a forecourt the front path's strip, from the box's left end past the
+    // door.
     pub(in crate::simulation::parcels::plot) fn walk_test_strip(&self) -> [i64; 4] {
         let ([a, b], h) = (self.door, super::super::WALK_WIDTH_MM / 2);
+        if self.forecourt.is_some() {
+            return [self.box_lo[0], b - super::super::WALK_WIDTH_MM, a + h, b];
+        }
         let b0 = self.box_lo[1].min(b);
         [a - h, b0, a + h, (b - super::super::DOOR_RECESS_MM).max(b0)]
     }
@@ -218,6 +285,8 @@ impl ShopInputs {
             door,
             places,
             dock,
+            recess: 0,
+            forecourt: None,
             entrance,
         }
     }

@@ -102,8 +102,9 @@ pub struct StreamNode {
     budget: FrameBudget,
     ledger_frame: u64,
     frame_spent: [f64; 2],
-    // The frame's whole install ledger as the node's last pass closed it: measured, predicted.
-    frame_ledger: [f64; 2],
+    // The frame's whole install ledger as the node's last pass closed it: measured, predicted,
+    // and the node's own units' share of the predicted.
+    frame_ledger: [f64; 3],
     // The perf channel's ledger at the node's last pass (`TERRAIN-41`): microseconds charged by
     // each owner, in `Owner` order, then the predicted total the admissions compared.
     frame_charged: [f64; OWNERS + 1],
@@ -260,7 +261,7 @@ impl INode for StreamNode {
             budget: FrameBudget::new(STREAM_BUDGET_US),
             ledger_frame: 0,
             frame_spent: [0.0; 2],
-            frame_ledger: [0.0; 2],
+            frame_ledger: [0.0; 3],
             frame_charged: [0.0; OWNERS + 1],
             clock: MonotonicClock::default(),
             perf: false,
@@ -1052,9 +1053,9 @@ impl StreamNode {
     /// Builds the backdrop's product now and uploads it (`TERRAIN-41` D2; `terrain.gd` at a world's
     /// setup, after `set_backdrop_drawing`), so the cells draw from the load's first frame: the
     /// build on the background pool's workers, waited for here (about 1 ms on the shipped map, 4 ms
-    /// at 59,904 m, plus the wait for a core another job holds), the textures made at once (27 on
-    /// the shipped map). Nothing while a job is running (the frame's own check installs its
-    /// product then). Returns whether the product of this world exists.
+    /// at 59,904 m), the textures made at once (27 on the shipped map). Waits for the simulation
+    /// core when it is held (`TERRAIN-99`), so it is for a world's setup only, never for a frame.
+    /// Returns whether the product of this world exists: false only without a simulation.
     #[func]
     pub fn build_backdrop(&mut self) -> bool {
         let Some(spawner) = self.backdrop.as_ref() else {
@@ -1062,8 +1063,7 @@ impl StreamNode {
         };
         let built = async_backdrop::run_now(spawner);
         if let (true, Some(backend)) = (built, self.backdrop_backend.as_mut()) {
-            // A worker noting a land cover holds the backdrop's lock briefly: wait for it, so the
-            // textures are made before the first frame.
+            // A land cover note or a job's install holds the state for a moment, never the core.
             let mut state = spawner.shared.state.lock().unwrap();
             let world = spawner.shared.world();
             let product = state.product.as_mut().filter(|product| product.world == world);
@@ -1168,7 +1168,9 @@ impl StreamNode {
     /// benchmark's): the fields of the perf channel's record (`budget_status`), and `fill_left`
     /// (both layers' patches of their prewarm squares not yet built: the background fill a settled
     /// view does not wait for), `release_rect`, the last frame's install ledger `ledger_us`
-    /// (measured, every owner) and `ledger_predicted_us`, and `ledger_budget_us`. `O(prewarm
+    /// (measured, every owner), `ledger_predicted_us` (the node's units as predicted and every
+    /// other owner's measured time) and `ledger_stream_predicted_us` (the node's units alone: what
+    /// the admissions decide, whatever the clock read), and `ledger_budget_us`. `O(prewarm
     /// square)` for `fill_left`: a status read, not a frame's.
     #[func]
     pub fn get_terrain_budget(&self) -> VarDictionary {
@@ -1180,6 +1182,7 @@ impl StreamNode {
         }
         out.set("ledger_us", self.frame_ledger[0]);
         out.set("ledger_predicted_us", self.frame_ledger[1]);
+        out.set("ledger_stream_predicted_us", self.frame_ledger[2]);
         out.set("ledger_budget_us", STREAM_BUDGET_US);
         out
     }
@@ -2678,10 +2681,11 @@ impl StreamNode {
                 ledger.charged[Owner::Stream as usize],
                 ledger.budget.measured_us,
                 ledger.budget.predicted_us,
+                ledger.predicted[Owner::Stream as usize],
             ]
         });
         self.frame_spent = [spent[0], spent[1]];
-        self.frame_ledger = [spent[1], spent[2]];
+        self.frame_ledger = [spent[1], spent[2], spent[3]];
         self.frame_charged = charged;
     }
 

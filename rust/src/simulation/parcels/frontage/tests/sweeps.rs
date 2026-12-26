@@ -22,7 +22,7 @@ type Run = (usize, i64, i64);
 pub(super) type Pattern = fn(usize, i64) -> Vec<(i64, i64, usize)>;
 
 /// The sweeps: a name and a pattern, each cut index naming [`CUT_USES`]' land use.
-pub(super) const PATTERNS: [(&str, Pattern); 9] = [
+pub(super) const PATTERNS: [(&str, Pattern); 13] = [
     ("houses, the middle half of every side", |_, l| {
         vec![(l / 4, 3 * l / 4, 0)]
     }),
@@ -54,6 +54,21 @@ pub(super) const PATTERNS: [(&str, Pattern); 9] = [
                     [0, 2, 1, 3][(k + s) % 4],
                 )
             })
+            .collect()
+    }),
+    // the two strips cuts (`PARCEL-86`): the apartments' rows after the houses'
+    ("alternate sides, houses and apartments", |s, l| {
+        vec![(0, l, 4 * (s % 2))]
+    }),
+    ("five cuts, side by side", |s, l| vec![(0, l, s % 5)]),
+    ("houses and apartments in turn on the quarters of every side", |s, l| {
+        (0..4usize)
+            .map(|k| (k as i64 * l / 4, (k as i64 + 1) * l / 4, 4 * ((k + s) % 2)))
+            .collect()
+    }),
+    ("ends at every fifth of a side, five cuts in turn", |s, l| {
+        (0..5usize)
+            .map(|k| (k as i64 * l / 5, (k as i64 + 1) * l / 5, [0, 4, 2, 1, 3][(k + s) % 5]))
             .collect()
     }),
 ];
@@ -701,11 +716,74 @@ fn a_sample_of_the_sweeps_is_clean() {
     let tenths = pick("ends at every tenth of a side, cuts in turn");
     let (t, _) = sweep("sample of the test blocks", &blocks, &[tenths], &[]);
     assert_eq!(t.faults(), 0, "{}", t.line());
-    assert!(t.parcels.iter().all(|&p| p > 0), "{}", t.line());
+    assert!(t.parcels[..4].iter().all(|&p| p > 0), "{}", t.line());
     assert!(t.shift_um <= OVERLAY_SHIFT_BOUND_UM, "{}", t.line());
     let (t, b) = sweep("sample of the test blocks", &blocks, &[], &[alternate]);
     assert_eq!(t.faults(), 0, "{}", t.line());
     assert_eq!(b.on_unzoned, 0);
+}
+
+// The zonings of `PARCEL-86`'s sweeps: apartments alone, with houses on alternate sides and on
+// the quarters of every side, and among all five cuts.
+fn apartment_patterns() -> [(&'static str, Pattern); 4] {
+    let pick = |name: &str| PATTERNS.iter().copied().find(|p| p.0 == name).unwrap();
+    [
+        ("apartments on every side", |_, l| vec![(0, l, 4)]),
+        pick("alternate sides, houses and apartments"),
+        pick("houses and apartments in turn on the quarters of every side"),
+        pick("ends at every fifth of a side, five cuts in turn"),
+    ]
+}
+
+/// The sweeps of [`houses_and_apartments_share_a_block`] on the game's own blocks: the block
+/// maker's layouts with the town with bends, and the benchmark city's when `PARCEL_CITY_ROADS`
+/// names the file of its roads.
+#[test]
+#[ignore = "PARCEL-86's sweep of the game's blocks; PARCEL_CITY_ROADS names the benchmark city's roads"]
+fn houses_and_apartments_share_the_games_blocks() {
+    let all = apartment_patterns();
+    for (name, made) in game_blocks() {
+        let (t, b) = sweep(&name, &made.blocks, &all, &all);
+        assert_eq!(t.faults(), 0, "{name}: {}", t.line());
+        assert_eq!(b.on_unzoned, 0, "{name}: {}", b.line());
+    }
+}
+
+/// Two strips cuts in one block (`PARCEL-86`, `docs/parcels.md` section 20.34): on every test
+/// block, houses and apartments on alternate sides, in turn on the quarters of every side and
+/// with the other three cuts, from nothing and with every third house parcel built before the
+/// block is zoned again: both checks clean, no two cuts share area and no free parcel shares
+/// area with a built one (a built parcel in the houses' claim is built land to the apartments'
+/// rows too). Then with a third of the parcels of both cuts built, no other house parcel changes
+/// and few of the apartments' do.
+#[test]
+fn houses_and_apartments_share_a_block() {
+    let blocks = test_blocks();
+    let all = apartment_patterns();
+    let [_, alternate, quarters, _] = all;
+    let (t, b) = sweep("the test blocks", &blocks, &all, &all);
+    assert_eq!(t.faults(), 0, "{}", t.line());
+    assert_eq!(b.on_unzoned, 0, "{}", b.line());
+    assert!(t.parcels.iter().all(|&p| p > 0), "{}", t.line());
+    // a third of the free parcels built: the houses' others stay as they are; the apartments'
+    // stay but for the parcels of a region (section 9: the strips shortened by the houses' land
+    // are cut from the region's own shape, which a building in the region changes)
+    let moved = [alternate, quarters].map(|(_, pattern)| {
+        let mut by = [0usize; CUT_USES.len()];
+        for block in &blocks {
+            let z = zoning_by(block, pattern);
+            let Some(cut) = cut_block(block, &z) else { continue };
+            let free = &cut.parcels[..cut.free as usize];
+            let after = cut_block(&with_a_third_built(block, &cut), &z).unwrap();
+            let kept = &after.parcels[..after.free as usize];
+            for (i, p) in free.iter().enumerate().filter(|(i, _)| i % 3 != 0) {
+                let stands = kept.iter().any(|q| q.polygon == p.polygon);
+                by[cut_index(cut.cut_of(i).unwrap())] += usize::from(!stands);
+            }
+        }
+        (by[0], by[4])
+    });
+    assert_eq!(moved, [(0, 17), (0, 5)], "free parcels of houses and of apartments that changed");
 }
 
 // Bar F1-4 on the block of the worked examples: a stretch inside each side, of each cut; no
@@ -728,7 +806,7 @@ fn only_the_marked_stretch_is_parcelled() {
     let mut t = Tally::default();
     let cut = cut_and_check(&block, &z, &mut t).unwrap();
     assert_eq!(t.faults(), 0, "{}", t.line());
-    assert!(t.parcels.iter().all(|&p| p > 0), "{}", t.line());
+    assert!(t.parcels[..4].iter().all(|&p| p > 0), "{}", t.line());
     let b = beyond(&block, &z, &cut);
     assert_eq!(b.on_unzoned, 0);
     assert!(b.strips_mm <= 2.0 && b.box_mm <= 2.0, "{b:?}");

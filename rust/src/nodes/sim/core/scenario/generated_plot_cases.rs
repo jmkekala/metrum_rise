@@ -14,6 +14,7 @@ use super::border_cases::{assert_hedges_equal, check_borders};
 use super::parcel_save_cases::{continue_alike, saved_and_loaded};
 use super::*;
 use crate::simulation::buildings::allocator::{LandKind, check_generated_plot, street_line_of};
+use crate::simulation::economy::definitions::{stand_on_test_economy, test_economy};
 use crate::simulation::parcels::plot::{Recipe, Walk};
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
@@ -207,9 +208,12 @@ fn run(hours: u32, save_at: u32) -> Run {
     }
 }
 
+// `op` on `threads` workers, which stand on the calling thread's economy catalog.
 pub(super) fn in_pool<T: Send>(threads: usize, op: impl FnOnce() -> T + Send) -> T {
+    let economy = test_economy();
     rayon::ThreadPoolBuilder::new()
         .num_threads(threads)
+        .start_handler(move |_| stand_on_test_economy(economy))
         .build()
         .unwrap()
         .install(op)

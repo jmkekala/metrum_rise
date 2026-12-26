@@ -582,7 +582,7 @@ func _on_parking_toggled(enabled: bool, side_bit: int) -> void:
 		_warning_label.show()
 
 # The in-place arguments for `type`: lanes, median, kerbside parking, then speed, sidewalks, zoning
-# and street lights (`RoadTypeText.tool_attributes`: a walkway sends the built-ins').
+# street lights, widths and gravel (`RoadTypeText.tool_attributes`: a walkway sends the built-ins').
 func _type_arguments(type: Dictionary) -> Array:
 	return [int(type.get("fwd_lanes", 0)), int(type.get("bkw_lanes", 0)), int(type.get("median_style", 0)),
 		float(type.get("median_width", 0.0)), int(type.get("parking", 0))] + RoadTypeText.tool_attributes(type, _speeds)

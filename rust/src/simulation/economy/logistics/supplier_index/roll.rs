@@ -19,9 +19,7 @@ use std::ops::Range;
 use crate::simulation::buildings::allocator::BuildingAllocator;
 use crate::simulation::core::scheduler::SLOTS_PER_HOUR;
 use crate::simulation::economy::accessibility::ReachableBucketEntry;
-use crate::simulation::economy::definitions::{
-    ResourceRuntimeId, load_runtime_economy_catalog, load_runtime_economy_tuning,
-};
+use crate::simulation::economy::definitions::{ResourceRuntimeId, load_runtime_economy_catalog};
 use crate::simulation::network::TransitNetwork;
 use crate::simulation::network::graph::RegionGraph;
 
@@ -340,10 +338,6 @@ impl ShipmentSystem {
     ) {
         let catalog = load_runtime_economy_catalog()
             .unwrap_or_else(|err| panic!("could not load built-in runtime economy catalog: {err}"));
-        let truck_payload_kg = load_runtime_economy_tuning()
-            .unwrap_or_else(|err| panic!("could not load built-in economy runtime tuning: {err}"))
-            .logistics
-            .truck_payload_kg;
         self.freight_topology.refresh(network, graph);
         let reservations = current_views(
             &mut self.reservations,
@@ -356,7 +350,6 @@ impl ShipmentSystem {
             catalog: &catalog,
             components: self.freight_topology.components(),
             reservations,
-            truck_payload_kg,
         };
         step(
             &mut self.supplier_roll,

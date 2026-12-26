@@ -5,7 +5,7 @@
 //! evaluated only while junction connectors are rebuilt; a node with a vehicle lane whitelist
 //! bypasses it entirely.
 
-use super::super::graph::{Edge, RegionGraph};
+use super::super::graph::{Edge, RegionGraph, RoadPocket};
 use crate::config;
 use godot::prelude::*;
 
@@ -187,8 +187,8 @@ impl DefaultLaneUse {
             available,
             count,
             node,
-            pocket_left: pocket.is_some_and(|pocket| pocket.left),
-            pocket_right: pocket.is_some_and(|pocket| pocket.right),
+            pocket_left: pocket.is_some_and(RoadPocket::left),
+            pocket_right: pocket.is_some_and(RoadPocket::right),
             ring: approach.roundabout.is_some(),
         }
     }
@@ -275,7 +275,7 @@ impl DefaultLaneUse {
         let pocket = target.pocket.filter(|pocket| pocket.serves(leaves_fwd))?;
         (graph.is_lane_transition(self.node)
             && target_count == self.count + usize::from(target.pocket_lanes(leaves_fwd)))
-        .then_some((pocket.left, pocket.right))
+        .then_some((pocket.left(), pocket.right()))
     }
 }
 

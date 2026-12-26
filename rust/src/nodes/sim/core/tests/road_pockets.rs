@@ -169,7 +169,7 @@ fn a_right_pocket_splits_the_road_and_undo_restores_it() {
     let state = core
         .get_road_pocket_internal(west as i32, end)
         .expect("the pocket");
-    assert_eq!((state.pocket.left, state.pocket.right), (false, true));
+    assert_eq!((state.pocket.left(), state.pocket.right()), (false, true));
     assert!((state.body_m - 60.0).abs() < 1e-3, "{}", state.body_m);
     assert_eq!(state.junction, node);
     let pocket = core.region_graph.edge(state.edge);
@@ -406,7 +406,7 @@ fn a_left_pocket_on_a_divided_road_narrows_its_median_through_the_edit() {
         );
         assert!(core.undo_action_internal());
         let restored = core.get_road_pocket_internal(west as i32, end).unwrap();
-        assert!(restored.pocket.left && !restored.pocket.right);
+        assert!(restored.pocket.left() && !restored.pocket.right());
         assert!((restored.body_m - 90.0).abs() < 1e-3);
     }
     // The widest grass median (12 m, an 8.5 m remainder) at a crossing of a 4+4 road on 12 m: the
@@ -478,7 +478,7 @@ fn a_right_pocket_on_a_divided_road_carries_the_median_through_its_transition() 
         // A left pocket beside it: the narrowing starts at the transition's mouth.
         assert_eq!(pocket_edit(&mut core, request(west, end, (true, true), 90.0)), "");
         let state = core.get_road_pocket_internal(west as i32, end).unwrap();
-        assert!(state.pocket.left && state.pocket.right);
+        assert!(state.pocket.left() && state.pocket.right());
         assert_eq!(core.region_graph.edge(state.edge).median.unwrap().width_m, 1.5);
         core.precompute_road_mesh_data();
         assert!(body_rows(&core, transition));
@@ -493,7 +493,7 @@ fn a_right_pocket_on_a_divided_road_carries_the_median_through_its_transition() 
         );
         assert!(core.undo_action_internal());
         let restored = core.get_road_pocket_internal(west as i32, end).unwrap();
-        assert!(restored.pocket.left && restored.pocket.right);
+        assert!(restored.pocket.left() && restored.pocket.right());
     }
     let (mut core, node) = crossing(true);
     let (west, end) = arm_end(&core, node, Vector3::new(-150.0, 0.0, 0.0));
@@ -599,7 +599,7 @@ fn pocket_roles_resize_remove_and_preview_cover_both_stored_directions() {
         assert!(core.get_road_pocket_internal(west as i32, end).is_none());
         assert!(core.undo_action_internal());
         let restored = core.get_road_pocket_internal(west as i32, end).unwrap();
-        assert_eq!((restored.pocket.left, restored.pocket.right), (true, true));
+        assert_eq!((restored.pocket.left(), restored.pocket.right()), (true, true));
         assert_eq!(
             core.region_graph.node(transition).node_type,
             NodeType::LaneTransition
@@ -1101,7 +1101,7 @@ fn a_left_pocket_on_an_undivided_road_widens_its_oncoming_side_through_the_edit(
         assert_eq!(left_cost, cost(&mut core, (false, true)));
         assert_eq!(pocket_edit(&mut core, request(west, end, left, 60.0)), "");
         let state = core.get_road_pocket_internal(west as i32, end).unwrap();
-        assert_eq!((state.pocket.left, state.pocket.right), (true, false));
+        assert_eq!((state.pocket.left(), state.pocket.right()), (true, false));
         let pocket = core.region_graph.edge(state.edge).clone();
         let is_fwd = end == EdgeEnd::End;
         assert_eq!(
@@ -1161,10 +1161,10 @@ fn a_left_pocket_on_an_undivided_road_widens_its_oncoming_side_through_the_edit(
         assert!(joined.pocket.is_none());
         assert!(core.undo_action_internal());
         let restored = core.get_road_pocket_internal(west as i32, end).unwrap();
-        assert_eq!((restored.pocket.left, restored.pocket.right), (true, true));
+        assert_eq!((restored.pocket.left(), restored.pocket.right()), (true, true));
         assert!(core.undo_action_internal());
         let restored = core.get_road_pocket_internal(west as i32, end).unwrap();
-        assert_eq!((restored.pocket.left, restored.pocket.right), (true, false));
+        assert_eq!((restored.pocket.left(), restored.pocket.right()), (true, false));
         assert!((restored.body_m - 90.0).abs() < 1e-3);
     }
     for (z, taken) in [(-10.5, true), (10.5, false)] {

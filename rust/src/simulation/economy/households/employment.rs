@@ -9,11 +9,12 @@ use std::sync::atomic::AtomicU32;
 use super::building_economy::liquidate_outputs_until_budget;
 use super::candidate_visits::CandidateVisits;
 use super::data::{Household, HouseholdSystem};
+use super::job_targets::keep_workplace_targets;
 use super::metrics::{
     HouseholdEssentials, UTILITY_SERVICE_POWER,
     demand_sink_cash_cost_per_resident_excluding_resource,
     household_demand_profile, household_supply_resource_runtime_id, household_supply_unit_price,
-    physical_worker_capacity_for_profile, service_funded_worker_capacity,
+    ServiceFunding, physical_worker_capacity_for_profile, service_funded_worker_capacity,
 };
 use crate::simulation::buildings::allocator::{Building, BuildingAllocator, BuildingEntranceKey};
 use crate::simulation::core::handles::Handle;
@@ -31,8 +32,8 @@ use crate::simulation::economy::agents::{
     AgentHandle, AgentSystem, TRANSIT_IN_BUILDING, age_group_can_work,
 };
 use crate::simulation::economy::definitions::{
-    EconomyProfileRuntime, EconomyProfileRuntimeKind, EducationTier, RuntimeEconomyCatalog,
-    RuntimeEconomyTuning, load_runtime_economy_catalog, load_runtime_economy_tuning,
+    EDUCATION_TIERS, EconomyProfileRuntime, EconomyProfileRuntimeKind, EducationTier,
+    RuntimeEconomyCatalog, RuntimeEconomyTuning, load_runtime_economy_catalog, load_runtime_economy_tuning,
 };
 use crate::simulation::economy::fiscal::{CityFiscalPolicy, daily_property_tax, tax_amount};
 #[cfg(test)]
@@ -60,17 +61,24 @@ const JOB_UNPAID_ABANDON_DAYS: u8 = 2;
 /// Workplace passes a complete commute quote stays valid: one per operational hour, a day.
 pub(crate) const WORKPLACE_QUOTE_PASSES: u32 = 24;
 const JOB_SEARCH_CANDIDATES: usize = 24;
+// Most options that workplaces serving households take while other workplaces want the rest, so
+// that a job whose wage carries the household stays in the list (`ECON-23`, `ECON-44`).
+const JOB_SEARCH_SERVING_CANDIDATES: usize = 16;
 const JOB_ROUTE_SCAN_CANDIDATES: usize = JOB_SEARCH_CANDIDATES * 4;
 const COMMUTE_PENALTY_MAX_SECONDS: f32 = 30.0 * 60.0;
 const EMPTY_JOB_CHOICE: JobChoice = JobChoice {
+    serves: false,
     building_idx: usize::MAX,
     carries: false,
+    level: EducationTier::None,
+    empty: false,
     score: 0.0,
 };
 const EMPTY_HOME_JOB_OPTION: HomeJobOption = HomeJobOption {
+    serves: false,
     building_idx: usize::MAX,
     commute_penalty: 1.0,
-    average_daily_wage: 0.0,
+    daily_wage: 0.0,
     effective_capacity: 0,
     open_slots: 0,
 };
@@ -104,6 +112,28 @@ impl WorkplaceCommute {
     }
 }
 
+// Test counts of the job searches by the level sought: keys, board members looked at and
+// commutes asked for, cached ones included.
+#[cfg(test)]
+static SEARCH_WORK: [[std::sync::atomic::AtomicU64; 3]; EDUCATION_TIERS] =
+    [const { [const { std::sync::atomic::AtomicU64::new(0) }; 3] }; EDUCATION_TIERS];
+
+/// Keys, board members looked at and commutes asked for by the job searches since the process
+/// started, for each level sought, lowest first.
+#[cfg(test)]
+pub(crate) fn job_search_work() -> [[u64; 3]; EDUCATION_TIERS] {
+    SEARCH_WORK
+        .each_ref()
+        .map(|level| level.each_ref().map(|count| count.load(std::sync::atomic::Ordering::Relaxed)))
+}
+
+// Adds one to count `_kind` of [`SEARCH_WORK`]. Test builds only; otherwise compiled out.
+#[inline(always)]
+fn count_search_work(_level: EducationTier, _kind: usize) {
+    #[cfg(test)]
+    SEARCH_WORK[_level as usize][_kind].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+}
+
 type CurrentJobOptionKey = (HomeJobOptionsKey, usize);
 
 #[derive(Clone, Copy)]
@@ -111,6 +141,14 @@ struct JobChoice {
     building_idx: usize,
     // Whether its wage carries the household (`ECON-23`); such jobs rank first.
     carries: bool,
+    // The job's level (`ECON-35`); a higher one ranks next, and pays more in every workplace of
+    // one wage band.
+    level: EducationTier,
+    // Whether it serves households (`ECON-44`); such jobs rank next.
+    serves: bool,
+    // Whether the workplace has no worker and the adult no job (`ECON-76`); such jobs rank next,
+    // so that a lack of workers does not leave the workplace farthest from the homes with none.
+    empty: bool,
     score: f32,
 }
 
@@ -155,13 +193,19 @@ struct HomeJobOptionsKey {
     home_idx: usize,
     has_car: bool,
     car: u64,
+    // The level of the jobs sought (`ECON-35`): each has its own list, since in one list the only
+    // open job of a level would be hidden behind the nearer ones of the others.
+    level: EducationTier,
 }
 
 #[derive(Clone, Copy)]
 struct HomeJobOption {
     building_idx: usize,
+    // Whether the workplace serves households (`ECON-44`).
+    serves: bool,
     commute_penalty: f32,
-    average_daily_wage: f32,
+    // Of its job of the key's level.
+    daily_wage: f32,
     effective_capacity: u32,
     open_slots: u32,
 }
@@ -195,6 +239,8 @@ pub(super) struct WorkplaceQueryShard {
 
 struct JobSupplyEntry {
     building: Handle<Building>,
+    // Whether the workplace serves households; decides which buckets hold it.
+    serves: bool,
     // The door the arrival ends were derived from.
     entrance: Option<BuildingEntranceKey>,
     chunk: (i32, i32),
@@ -204,15 +250,22 @@ struct JobSupplyEntry {
     trip_ends: BuildingTripEnds,
 }
 
+// The buckets of one group of a job board's members.
+struct JobSupplyBuckets {
+    foot: ReachableBucketIndex,
+    car: ReachableBucketIndex,
+}
+
 // The road-network side of a job board: each member's buckets and arrival ends, the
-// targets prepared for them and the top commute speeds. A pure function of the members, the
+// targets kept for them and the top commute speeds. A pure function of the members, the
 // road topology and network and the members' doors, so it is rebuilt when its key or one of
 // its members' doors changes and never saved.
 pub(super) struct JobSupplySnapshot {
     key: JobSupplyKey,
     entries: Vec<JobSupplyEntry>,
-    foot_buckets: ReachableBucketIndex,
-    car_buckets: ReachableBucketIndex,
+    // The members split by `JobSupplyEntry::serves` (`ECON-44`): each is in one of the two.
+    serving: JobSupplyBuckets,
+    other: JobSupplyBuckets,
     // Farthest network node any workplace's trips use, measured from its bucketed centre.
     node_slack_m: f32,
     max_walk_commute_speed: f32,
@@ -237,21 +290,18 @@ pub(crate) struct WagePayment {
 }
 
 // Ends `agent_idx`'s assignment to `work` and updates the workplace's count. O(1).
-fn release_worker(
+pub(super) fn release_worker(
     households: &mut [Household],
     agents: &mut AgentSystem,
     allocator: &mut BuildingAllocator,
     agent_idx: usize,
     work: usize,
 ) {
-    allocator.set_worker_count(
-        work,
-        allocator.buildings[work].worker_count.saturating_sub(1),
-    );
-    reassign_worker(households, agents, agent_idx, usize::MAX, 0);
+    allocator.remove_worker(work, EducationTier::from_u8(agents.job_level[agent_idx]));
+    reassign_worker(households, agents, agent_idx, usize::MAX, EducationTier::None, 0);
 }
 
-// Assigns `agent_idx` to `work_building` (`usize::MAX` ends its job) and keeps its household's
+// Assigns `agent_idx` to a job of `level` in `work_building` (`usize::MAX` ends its job) and keeps its household's
 // employed adults with it, as callers keep the workplaces' counts: demand and the census read
 // the count between the household's hourly phases, whose recount also covers assignments that
 // bypass this (`SIM-02-I`). O(1).
@@ -260,6 +310,7 @@ fn reassign_worker(
     agents: &mut AgentSystem,
     agent_idx: usize,
     work_building: usize,
+    level: EducationTier,
     job_lock_days: u8,
 ) {
     let employed = |agents: &AgentSystem| {
@@ -268,19 +319,49 @@ fn reassign_worker(
     };
     let was_employed = employed(agents);
     agents.assign_work_building(agent_idx, work_building, job_lock_days);
+    agents.job_level[agent_idx] = level as u8;
     let is_employed = employed(agents);
-    if was_employed != is_employed
-        && let Some(household) = households.get_mut(agents.household_id[agent_idx])
-    {
-        household.employed_adults = if is_employed {
-            household.employed_adults.saturating_add(1)
+    if was_employed != is_employed {
+        count_employment(households, agents, agent_idx, is_employed);
+    }
+}
+
+// Moves resident `agent_idx`, who has just gained (`employed`) or lost a job, between its
+// household's employed and unemployed adults. O(1).
+fn count_employment(
+    households: &mut [Household],
+    agents: &AgentSystem,
+    agent_idx: usize,
+    employed: bool,
+) {
+    let Some(household) = households.get_mut(agents.household_id[agent_idx]) else {
+        return;
+    };
+    household.employed_adults = if employed {
+        household.employed_adults.saturating_add(1)
+    } else {
+        household.employed_adults.saturating_sub(1)
+    };
+    if let Some(schooled) = usize::from(agents.education[agent_idx]).checked_sub(1) {
+        let unemployed = &mut household.unemployed_schooled[schooled];
+        *unemployed = if employed {
+            unemployed.saturating_sub(1)
         } else {
-            household.employed_adults.saturating_sub(1)
+            unemployed.saturating_add(1)
         };
     }
 }
 
 impl HouseholdSystem {
+    /// Counts `agent_idx`, whose job goes with its workplace, out of its household's employed
+    /// adults (`ECON-79`): the removal takes the workplace's own counts along and clears the
+    /// assignment. Call it once, while the resident still holds the job. O(1).
+    pub(crate) fn count_job_lost(&mut self, agent_idx: usize, agents: &AgentSystem) {
+        if age_group_can_work(agents.age_group[agent_idx]) {
+            count_employment(&mut self.households, agents, agent_idx, false);
+        }
+    }
+
     #[cfg(test)]
     pub(super) fn assign_agent_workplaces(
         &mut self,
@@ -314,7 +395,7 @@ impl HouseholdSystem {
         allocator: &mut BuildingAllocator,
         transit_network: &TransitNetwork,
         graph: &RegionGraph,
-        service_funding_by_building: &[f32],
+        service_funding_by_building: &[ServiceFunding],
         logistics: &mut ShipmentSystem,
         fiscal_policy: &CityFiscalPolicy,
         treasury_balance: f64,
@@ -396,8 +477,7 @@ impl HouseholdSystem {
         );
     }
 
-    /// The ranked option buildings of agent `agent_idx`'s home key for a searcher of tier
-    /// `searcher_education`, on a board and supply built now from `catalog`: the live
+    /// The ranked option buildings of agent `agent_idx`'s home key for jobs of `level`, on a board and supply built now from `catalog`: the live
     /// collection with a synthetic catalog, which the hourly search loads from the shipped
     /// file (`ECON-35`).
     #[cfg(test)]
@@ -410,7 +490,7 @@ impl HouseholdSystem {
         transit_network: &TransitNetwork,
         graph: &RegionGraph,
         catalog: &RuntimeEconomyCatalog,
-        searcher_education: EducationTier,
+        level: EducationTier,
     ) -> Vec<usize> {
         allocator
             .building_handles
@@ -438,13 +518,13 @@ impl HouseholdSystem {
             graph,
             &self.destination_topology,
             speeds,
+            catalog,
             None,
         );
-        supply.prepare_targets(&mut self.workplace_network_quotes, transit_network, None);
-        let key = home_job_key(agents, agent_idx, None);
+        supply.keep_targets(&mut self.workplace_network_quotes, transit_network, None);
+        let key = home_job_key(agents, agent_idx, level, None);
         let (options, _, _) = build_home_job_options(
             &[key],
-            searcher_education,
             &[],
             &supply,
             self.destination_topology.foot(),
@@ -559,13 +639,15 @@ impl HouseholdSystem {
     pub(super) fn close_job_hour(&mut self) {
         let queue = std::mem::take(&mut self.job_queue_stats);
         let (keys, plans, ms) = std::mem::take(&mut self.job_hour);
+        let [_, secondary_keys, higher_keys] = keys;
         if queue.taken > 0 {
             debug_log!(
                 debug::Channel::EconomyPhases,
-                "job_requests_hour {} home_keys={} plans={} search_ms={:.3} board={} \
+                "job_requests_hour {} home_keys={} secondary_keys={secondary_keys} \
+                 higher_keys={higher_keys} plans={} search_ms={:.3} board={} \
                  route_cache_entries={} network_quote_entries={}",
                 queue,
-                keys,
+                keys.iter().sum::<u32>(),
                 plans,
                 ms,
                 self.job_board.members().len(),
@@ -611,6 +693,14 @@ impl HouseholdSystem {
     pub(crate) fn discard_job_search_scratch_for_test(&mut self) {
         self.workplace_network_quotes = Default::default();
         self.workplace_query_shards.clear();
+        self.job_targets = Default::default();
+    }
+
+    /// Route targets of the job boards kept and still to search (`PERF-47`).
+    #[cfg(test)]
+    pub(crate) fn job_target_counts_for_test(&self) -> (usize, usize) {
+        let quotes = &self.workplace_network_quotes;
+        (quotes.targets_for_test(), quotes.unsearched_targets())
     }
 
     // The searches of `batch`, agents in queue order: each eligible agent's best options from
@@ -657,7 +747,7 @@ impl HouseholdSystem {
             );
             return;
         }
-        let (home_option_keys, current_job_keys) = collect_home_job_option_keys(
+        let (mut home_option_keys, current_job_keys) = collect_home_job_option_keys(
             agents,
             batch,
             allocator.buildings.len(),
@@ -679,7 +769,7 @@ impl HouseholdSystem {
         if self
             .job_supply
             .as_ref()
-            .is_none_or(|supply| supply.key != key || !supply.doors_current(allocator))
+            .is_none_or(|supply| supply.key != key || !supply.entries_current(allocator, &catalog))
         {
             let speeds = self
                 .destination_topology
@@ -692,13 +782,10 @@ impl HouseholdSystem {
                 graph,
                 &self.destination_topology,
                 speeds,
+                &catalog,
                 parking,
             );
-            let target_searches =
-                supply.prepare_targets(&mut self.workplace_network_quotes, transit_network, parking);
-            agents
-                .pathfind_count
-                .fetch_add(target_searches as u32, std::sync::atomic::Ordering::Relaxed);
+            supply.keep_targets(&mut self.workplace_network_quotes, transit_network, parking);
             self.job_supply = Some(supply);
         }
         let job_supply = self.job_supply.take().unwrap();
@@ -713,11 +800,15 @@ impl HouseholdSystem {
             );
             return;
         }
+        // A level with no open job in the city makes no key while another level has one; with every
+        // job of the board filled since, the keys without schooling are searched as ever.
+        let mut open = job_supply.open_jobs_by_level(allocator, &catalog);
+        if open == [0; EDUCATION_TIERS] {
+            open[EducationTier::None as usize] = 1;
+        }
+        home_option_keys.retain(|key| open[key.level as usize] > 0);
         let (home_job_options, current_job_options, new_route_entries) = build_home_job_options(
             &home_option_keys,
-            // Every searcher is `none` until the education track keys options by tier
-            // (`ECON-35`), so every open job passes the filter.
-            EducationTier::None,
             &current_job_keys,
             &job_supply,
             self.destination_topology.foot(),
@@ -786,7 +877,9 @@ impl HouseholdSystem {
             &planned_agents,
         );
         let (keys, plan_total, ms) = &mut self.job_hour;
-        *keys += home_option_keys.len() as u32;
+        for key in &home_option_keys {
+            keys[key.level as usize] += 1;
+        }
         *plan_total += plan_count as u32;
         *ms += start.elapsed().as_secs_f64() * 1000.0;
         debug_log!(
@@ -805,7 +898,7 @@ impl HouseholdSystem {
         &mut self,
         agents: &mut AgentSystem,
         allocator: &mut BuildingAllocator,
-        service_funding_by_building: &[f32],
+        service_funding_by_building: &[ServiceFunding],
     ) {
         if service_funding_by_building.is_empty() {
             return;
@@ -829,9 +922,10 @@ impl HouseholdSystem {
                     let capacity = physical_worker_capacity_for_profile(building, profile);
                     Some(service_funded_worker_capacity(
                         capacity,
-                        profile,
-                        building_idx,
-                        service_funding_by_building,
+                        service_funding_by_building
+                            .get(building_idx)
+                            .copied()
+                            .unwrap_or_default(),
                     ))
                 })
                 .collect()
@@ -923,7 +1017,7 @@ impl HouseholdSystem {
 
     /// Settles agent `agent_idx`'s workday at its daily phase (`SIM-02-G`, `ECON-17`). An
     /// assignment to a workplace that no longer operates, or of an agent who cannot work, ends.
-    /// A store or work area above its funded staff releases a worker once its funded jobs have
+    /// A store, school or work area above its funded staff releases a worker once its funded jobs have
     /// been paid in the window. Otherwise the worker is
     /// paid one day's wage while the workplace has paid fewer than its funded jobs in its own
     /// 24-hour window: a short private employer first sells output at distress price, and a
@@ -958,9 +1052,11 @@ impl HouseholdSystem {
             .funded_job_capacity
             .min(physical_worker_capacity_for_profile(building, profile));
         // Like the midnight shedding, the first workers keep the funded jobs: once the window
-        // has paid them, an overstaffed store or work area releases the rest.
-        if (profile.kind == EconomyProfileRuntimeKind::ServiceStore
-            || profile_kind_uses_explicit_work_area(profile.kind))
+        // has paid them, an overstaffed store, school or work area releases the rest.
+        if (matches!(
+            profile.kind,
+            EconomyProfileRuntimeKind::ServiceStore | EconomyProfileRuntimeKind::School
+        ) || profile_kind_uses_explicit_work_area(profile.kind))
             && building.worker_count > capacity
             && building.paid_workers_in_window >= capacity
         {
@@ -969,7 +1065,7 @@ impl HouseholdSystem {
             return None;
         }
         let household_id = agents.household_id[agent_idx];
-        let wage = profile.average_daily_wage();
+        let wage = profile.daily_wage(EducationTier::from_u8(agents.job_level[agent_idx]));
         if household_id >= self.households.len() || wage <= 0.0 {
             return None;
         }
@@ -1121,8 +1217,26 @@ fn plan_agent_workplace(
         return None;
     }
 
-    let home_key = home_job_key(agents, i, parking);
-    let options = home_job_options.get(&home_key)?;
+    // One list of options for each level it may take: from its own job's up to its schooling.
+    let employed = old_job < building_count;
+    let job_level = EducationTier::from_u8(agents.job_level[i]);
+    let home_key = home_job_key(agents, i, job_level, parking);
+    let lists: [&[HomeJobOption]; EDUCATION_TIERS] = EducationTier::ALL.map(|level| {
+        levels_sought(agents, i, building_count)
+            .contains(&level)
+            .then(|| home_job_options.get(&HomeJobOptionsKey { level, ..home_key }))
+            .flatten()
+            .map_or(&[][..], |list| &list.options[..usize::from(list.option_count)])
+    });
+    let options = || {
+        EducationTier::ALL
+            .into_iter()
+            .zip(lists)
+            .flat_map(|(level, list)| list.iter().map(move |option| (level, option)))
+    };
+    options().next()?;
+    let is_current =
+        |level, option: &HomeJobOption| option.building_idx == old_job && level == job_level;
 
     let income_pressure = household_income_pressure(catalog, tuning, household);
     let stock_pressure =
@@ -1132,12 +1246,11 @@ fn plan_agent_workplace(
     // adult on a carrying job never takes one that cannot; an adult on one that cannot moves
     // whatever its savings or commute once a carrying job is open; an adult without a job takes
     // a carrying job first and otherwise, as without this rule, the best it has.
-    let employed = old_job < building_count;
     let unpaid_days = agents.consecutive_unpaid_days[i];
     let own_wage = buildings
         .get(old_job)
         .and_then(|work| active_work_profile(catalog, work))
-        .map(EconomyProfileRuntime::average_daily_wage);
+        .map(|profile| profile.daily_wage(job_level));
     let required_net_wage = carry.required_net_wage(
         household,
         buildings[home_idx].level,
@@ -1148,11 +1261,31 @@ fn plan_agent_workplace(
     let current_carries = unpaid_days < JOB_UNPAID_ABANDON_DAYS && own_wage.is_some_and(carries);
     let must_move = employed
         && !current_carries
-        && options
-            .options
-            .iter()
-            .take(usize::from(options.option_count))
-            .any(|option| option.building_idx != old_job && carries(option.average_daily_wage));
+        && options()
+            .any(|(level, option)| !is_current(level, option) && carries(option.daily_wage));
+    // `ECON-35`, below `ECON-23`: a job of a higher level that its schooling allows, its own
+    // workplace's included, is taken whatever its savings or commute and whether or not it
+    // serves households. Levels only rise, so such moves do not cycle.
+    let must_rise = employed
+        && !must_move
+        && options().any(|(level, option)| {
+            level > job_level && (!current_carries || carries(option.daily_wage))
+        });
+    // `ECON-44`, below both: an adult on a paid job that serves households keeps to such
+    // jobs; any other employed adult moves to one whatever its savings or commute.
+    let current_serves = unpaid_days < JOB_UNPAID_ABANDON_DAYS
+        && buildings
+            .get(old_job)
+            .is_some_and(|work| building_serves_households(catalog, work));
+    let must_serve = employed
+        && !must_move
+        && !must_rise
+        && !current_serves
+        && options().any(|(level, option)| {
+            option.serves
+                && !is_current(level, option)
+                && (!current_carries || carries(option.daily_wage))
+        });
 
     let mut choices = [EMPTY_JOB_CHOICE; JOB_SEARCH_CANDIDATES];
     let mut choice_count = 0usize;
@@ -1166,23 +1299,24 @@ fn plan_agent_workplace(
     } else {
         None
     };
-    for option in options
-        .options
-        .iter()
-        .take(usize::from(options.option_count))
-        .copied()
-    {
+    for (level, option) in options() {
         let candidate = option.building_idx;
         let score = W_INCOME * income_pressure + W_STOCK * stock_pressure + W_JOB * 1.0
             - W_COMMUTE * option.commute_penalty;
-        let option_carries = carries(option.average_daily_wage);
-        if candidate == old_job {
+        let option_carries = carries(option.daily_wage);
+        if is_current(level, option) {
             current_job_score = Some(score);
         } else if !employed
             || (must_move && option_carries)
             || (!must_move
                 && (option_carries || !current_carries)
-                && score >= GO_TO_WORK_THRESHOLD)
+                && if must_rise {
+                    level > job_level
+                } else if must_serve {
+                    option.serves
+                } else {
+                    (option.serves || !current_serves) && score >= GO_TO_WORK_THRESHOLD
+                })
         {
             // Demand counts unemployed adults as the first available labor supply.
             // Savings must not make those adults refuse every funded, reachable offer;
@@ -1193,6 +1327,9 @@ fn plan_agent_workplace(
                 JobChoice {
                     building_idx: candidate,
                     carries: option_carries,
+                    level,
+                    serves: option.serves,
+                    empty: !employed && option.open_slots == option.effective_capacity,
                     score,
                 },
             );
@@ -1202,7 +1339,11 @@ fn plan_agent_workplace(
     if choice_count == 0 {
         return None;
     }
-    if !must_move && current_job_score.is_some_and(|score| score >= choices[0].score) {
+    if !must_move
+        && !must_rise
+        && !must_serve
+        && current_job_score.is_some_and(|score| score >= choices[0].score)
+    {
         return None;
     }
 
@@ -1261,9 +1402,10 @@ fn insert_job_choice(
 ) {
     let len = (*choice_count).min(JOB_SEARCH_CANDIDATES);
     let mut insert_at = 0;
-    while insert_at < len
-        && (choices[insert_at].carries, choices[insert_at].score) >= (choice.carries, choice.score)
-    {
+    let rank = |choice: &JobChoice| {
+        (choice.carries, choice.level, choice.serves, choice.empty, choice.score)
+    };
+    while insert_at < len && rank(&choices[insert_at]) >= rank(&choice) {
         insert_at += 1;
     }
     if len == JOB_SEARCH_CANDIDATES && insert_at == len {
@@ -1333,25 +1475,18 @@ fn apply_workplace_plan(
         }
 
         // Funded jobs from the workplace's own row, which moves with it (`SIM-02-J`).
-        if building
-            .funded_job_capacity
-            .saturating_sub(building.worker_count)
-            == 0
-        {
+        let free = building.free_jobs_by_level(economy_profile, building.funded_job_capacity);
+        if free[choice.level as usize] == 0 {
             continue;
         }
 
         if plan.old_job < allocator.buildings.len() {
-            allocator.set_worker_count(
-                plan.old_job,
-                allocator.buildings[plan.old_job]
-                    .worker_count
-                    .saturating_sub(1),
-            );
+            let old_level = EducationTier::from_u8(agents.job_level[plan.agent_idx]);
+            allocator.remove_worker(plan.old_job, old_level);
         }
-        allocator.set_worker_count(job, allocator.buildings[job].worker_count.saturating_add(1));
+        allocator.add_worker(job, choice.level);
         let lock_days = job_lock_days(plan.agent_idx, job);
-        reassign_worker(households, agents, plan.agent_idx, job, lock_days);
+        reassign_worker(households, agents, plan.agent_idx, job, choice.level, lock_days);
         debug_log!(
             "economy",
             "agent_idx={} accepted job building={} zone={:?} score={:.2} income_pressure={:.2} stock_pressure={:.2}",
@@ -1388,11 +1523,7 @@ fn eject_inactive_work_assignments(
         .collect();
     for i in ejected_agents {
         let work = agents.work_building[i];
-        allocator.set_worker_count(
-            work,
-            allocator.buildings[work].worker_count.saturating_sub(1),
-        );
-        reassign_worker(households, agents, i, usize::MAX, 0);
+        release_worker(households, agents, allocator, i, work);
     }
 }
 
@@ -1424,7 +1555,8 @@ fn enforce_worker_capacities(
             *kept_workers = kept_workers.saturating_add(1);
             continue;
         }
-        reassign_worker(households, agents, agent_idx, usize::MAX, 0);
+        allocator.leave_job_level(work, EducationTier::from_u8(agents.job_level[agent_idx]));
+        reassign_worker(households, agents, agent_idx, usize::MAX, EducationTier::None, 0);
         agents.consecutive_unpaid_days[agent_idx] = 0;
     }
 
@@ -1498,20 +1630,46 @@ fn building_offers_work(building: &Building, profile: &EconomyProfileRuntime) ->
             | EconomyProfileRuntimeKind::Extractor
             | EconomyProfileRuntimeKind::UtilityProducer
             | EconomyProfileRuntimeKind::UtilityProcessor
-    )
+            | EconomyProfileRuntimeKind::Cemetery
+            | EconomyProfileRuntimeKind::School
+    ) || profile.runs_placed(building.zone_type)
+}
+
+// Whether a workplace's customers are the city's households (`ECON-44`): a store, a service store
+// that sells to them rather than to businesses, a city utility, a cemetery or a school. O(1).
+fn serves_households(catalog: &RuntimeEconomyCatalog, profile: &EconomyProfileRuntime) -> bool {
+    match profile.kind {
+        EconomyProfileRuntimeKind::Store => true,
+        EconomyProfileRuntimeKind::ServiceStore => !profile
+            .outputs
+            .iter()
+            .any(|output| catalog.business_service(output.resource_runtime_id)),
+        // City utilities; without this line they rank with the other workplaces.
+        EconomyProfileRuntimeKind::UtilityProducer | EconomyProfileRuntimeKind::UtilityProcessor => true,
+        // Funded by the city as they are, staffed whatever the town's size (`ECON-74`, `ECON-78`).
+        EconomyProfileRuntimeKind::Cemetery | EconomyProfileRuntimeKind::School => true,
+        _ => false,
+    }
+}
+
+fn building_serves_households(catalog: &RuntimeEconomyCatalog, building: &Building) -> bool {
+    catalog
+        .profile_by_runtime_id(building.economy_profile_runtime_id)
+        .is_some_and(|profile| serves_households(catalog, profile))
 }
 
 // A workplace's open funded jobs now, from its own row: the funded jobs the last census
-// copied onto it less its workers, and its profile's wage and education tier (`ECON-35`).
+// copied onto it less its workers, and how many of them each level has free at which wage
+// (`ECON-35`), lowest level first.
 #[derive(Clone, Copy)]
 pub(super) struct OpenJob {
-    average_daily_wage: f32,
-    education: EducationTier,
+    free: [u32; EDUCATION_TIERS],
+    daily_wages: [f32; EDUCATION_TIERS],
     effective_capacity: u32,
     open_slots: u32,
 }
 
-// Building `idx`'s open job, if it is an operational workplace with funded jobs left. Reads only
+// Building `idx`'s open jobs, if it is an operational workplace with funded jobs left. Reads only
 // the building's own row, so a board member's live state is checked by handle. O(1).
 pub(super) fn open_job(
     allocator: &BuildingAllocator,
@@ -1534,8 +1692,8 @@ pub(super) fn open_job(
     let effective_capacity = building.funded_job_capacity;
     let open_slots = effective_capacity.saturating_sub(building.worker_count);
     (open_slots > 0).then(|| OpenJob {
-        average_daily_wage: profile.average_daily_wage(),
-        education: profile.education,
+        free: building.free_jobs_by_level(profile, effective_capacity),
+        daily_wages: EducationTier::ALL.map(|level| profile.daily_wage(level)),
         effective_capacity,
         open_slots,
     })
@@ -1587,6 +1745,7 @@ impl JobSupplySnapshot {
         graph: &RegionGraph,
         topology: &super::destinations::HouseholdTopology,
         [max_walk_commute_speed, max_car_commute_speed]: [f32; 2],
+        catalog: &RuntimeEconomyCatalog,
         parking: Option<&ParkingSystem>,
     ) -> Self {
         let entries: Vec<_> = crate::thread_pools::install(|| {
@@ -1617,6 +1776,7 @@ impl JobSupplySnapshot {
                     let center = &allocator.buildings[idx];
                     Some(JobSupplyEntry {
                         building,
+                        serves: building_serves_households(catalog, center),
                         entrance,
                         chunk: chunk_for_point(center.center_x, center.center_y),
                         foot_components,
@@ -1645,66 +1805,99 @@ impl JobSupplySnapshot {
             })
             .fold(parking_slack, f32::max);
 
-        let mut foot_bucket_entries = Vec::with_capacity(entries.len());
-        let mut car_bucket_entries = Vec::with_capacity(entries.len());
-        for (entry_idx, entry) in entries.iter().enumerate() {
-            entry.foot_components.append_bucket_entries(
-                &mut foot_bucket_entries,
-                entry.chunk,
-                entry_idx,
-            );
-            if let Some(parking) = parking {
-                if let Some(ends) = parking.economy_ends(entry.building.to_bits()) {
-                    for &component in ends.components.iter() {
-                        car_bucket_entries.push(crate::simulation::economy::accessibility::ReachableBucketEntry::new(component, entry.chunk, entry_idx));
-                    }
+        let buckets = |serves: bool| {
+            let mut foot = Vec::new();
+            let mut car = Vec::new();
+            for (entry_idx, entry) in entries.iter().enumerate() {
+                if entry.serves != serves {
+                    continue;
                 }
-            } else {
-                entry.car_components.append_bucket_entries(&mut car_bucket_entries, entry.chunk, entry_idx);
+                entry
+                    .foot_components
+                    .append_bucket_entries(&mut foot, entry.chunk, entry_idx);
+                if let Some(parking) = parking {
+                    if let Some(ends) = parking.economy_ends(entry.building.to_bits()) {
+                        for &component in ends.components.iter() {
+                            car.push(crate::simulation::economy::accessibility::ReachableBucketEntry::new(component, entry.chunk, entry_idx));
+                        }
+                    }
+                } else {
+                    entry.car_components.append_bucket_entries(&mut car, entry.chunk, entry_idx);
+                }
             }
-        }
+            JobSupplyBuckets {
+                foot: ReachableBucketIndex::from_entries(foot),
+                car: ReachableBucketIndex::from_entries(car),
+            }
+        };
+        let (serving, other) = (buckets(true), buckets(false));
 
         Self {
             key,
             entries,
-            foot_buckets: ReachableBucketIndex::from_entries(foot_bucket_entries),
+            serving,
+            other,
             node_slack_m,
-            car_buckets: ReachableBucketIndex::from_entries(car_bucket_entries),
             max_walk_commute_speed,
             max_car_commute_speed,
         }
     }
 
-    // Whether every live entry's door is still the one its arrival ends were derived from:
-    // another building's placement leaves the snapshot valid. O(entries).
-    fn doors_current(&self, allocator: &BuildingAllocator) -> bool {
+    // Whether every live entry's door is still the one its arrival ends were derived from, and
+    // its kind of work the one its buckets were: another building's placement leaves the
+    // snapshot valid. O(entries).
+    fn entries_current(&self, allocator: &BuildingAllocator, catalog: &RuntimeEconomyCatalog) -> bool {
         self.entries.iter().all(|entry| {
             allocator
                 .building_handles
                 .resolve(entry.building)
                 .is_none_or(|idx| {
                     allocator.entrances.get(idx).map(BuildingEntranceKey::new) == entry.entrance
+                        && building_serves_households(catalog, &allocator.buildings[idx])
+                            == entry.serves
                 })
         })
     }
 
-    // Prepares the members' arrival targets in the shared network quotes; returns the backward
-    // target searches it ran.
-    fn prepare_targets(&self, quotes: &mut SharedNetworkQuotes, network: &TransitNetwork, parking: Option<&ParkingSystem>) -> usize {
-        let mut targets: [Vec<(u32, usize)>; 2] = crate::thread_pools::install(|| {
-            std::array::from_fn(|mode| {
-                self.entries.par_iter().flat_map_iter(|entry| entry.trip_ends.network_targets(mode as u8).into_iter().flatten()).collect()
-            })
-        });
-        if let Some(parking) = parking {
-            targets[usize::from(crate::simulation::economy::agents::MODE_CAR)].clear();
-            for entry in &self.entries {
-                if let Some(ends) = parking.economy_ends(entry.building.to_bits()) {
-                    targets[usize::from(crate::simulation::economy::agents::MODE_CAR)].extend_from_slice(&ends.targets);
+    // Keeps the members' arrival targets for this board in the shared network quotes, which have
+    // most of them searched already (`PERF-47`), and lets go of those on no board since. Needs
+    // [`SharedNetworkQuotes::sync`] first. O(targets), without a search.
+    fn keep_targets(
+        &self,
+        quotes: &mut SharedNetworkQuotes,
+        network: &TransitNetwork,
+        parking: Option<&ParkingSystem>,
+    ) {
+        let hour = self.key.0;
+        for entry in &self.entries {
+            keep_workplace_targets(
+                entry.building.to_bits(),
+                &entry.trip_ends,
+                hour,
+                quotes,
+                network,
+                parking,
+            );
+        }
+        quotes.forget_targets_before(hour);
+    }
+
+    // Open jobs of each level at the members now, lowest first. O(entries), over the rows
+    // [`Self::entries_current`] has just read for the batch.
+    fn open_jobs_by_level(
+        &self,
+        allocator: &BuildingAllocator,
+        catalog: &RuntimeEconomyCatalog,
+    ) -> [u32; EDUCATION_TIERS] {
+        let mut open = [0_u32; EDUCATION_TIERS];
+        for entry in &self.entries {
+            if let Some((_, job)) = self.open_job(entry, allocator, catalog) {
+                for (open, free) in open.iter_mut().zip(job.free) {
+                    *open = open.saturating_add(free);
                 }
             }
         }
-        quotes.prepare_targets(targets, network)
+        open
     }
 
     // Entry `entry`'s live building and open job; `None` once it left or filled. O(1).
@@ -1721,17 +1914,38 @@ impl JobSupplySnapshot {
 
 // The actual eligible household car is part of the batch key; never share one household's
 // away car with another household at the same building. O(1) custody lookup.
-fn home_job_key(agents: &AgentSystem, i: usize, parking: Option<&ParkingSystem>) -> HomeJobOptionsKey {
+fn home_job_key(
+    agents: &AgentSystem,
+    i: usize,
+    level: EducationTier,
+    parking: Option<&ParkingSystem>,
+) -> HomeJobOptionsKey {
     let car = agents.parking_trip[i].vehicle;
     let has_car = parking.map_or(agents.has_car[i], |parking| {
         agents.age_group[i] != crate::simulation::economy::agents::AGE_CHILD
             && parking.available_to(car, agents.handles.handle(i))
     });
-    HomeJobOptionsKey { home_idx: agents.home_building[i], has_car, car: if parking.is_some() && has_car { car.to_bits() } else { u64::MAX } }
+    HomeJobOptionsKey { home_idx: agents.home_building[i], has_car, car: if parking.is_some() && has_car { car.to_bits() } else { u64::MAX }, level }
 }
 
-// The distinct homes, and current jobs from them, of the searchers in `batch` who may still
-// look for work, each list sorted. O(batch log batch).
+// The job levels agent `i` looks at (`ECON-35`): from its own job's, or the lowest without one, up
+// to its schooling. One level for an adult without schooling and for one at its own level. O(1).
+fn levels_sought(
+    agents: &AgentSystem,
+    i: usize,
+    building_count: usize,
+) -> std::ops::RangeInclusive<EducationTier> {
+    let lowest = if agents.work_building[i] < building_count {
+        EducationTier::from_u8(agents.job_level[i])
+    } else {
+        EducationTier::None
+    };
+    lowest..=EducationTier::from_u8(agents.education[i]).max(lowest)
+}
+
+// The distinct homes and levels sought from them, and current jobs, of the searchers in `batch`
+// who may still look for work, each list sorted: at most three keys a searcher.
+// O(batch log batch).
 fn collect_home_job_option_keys(
     agents: &AgentSystem,
     batch: &[usize],
@@ -1747,18 +1961,27 @@ fn collect_home_job_option_keys(
                     return None;
                 }
                 let old_job = agents.work_building[i];
-                let key = home_job_key(agents, i, parking);
+                let levels = levels_sought(agents, i, building_count);
+                let key = home_job_key(agents, i, *levels.start(), parking);
                 let current_job_key = (old_job < building_count).then_some((key, old_job));
-                Some((key, current_job_key))
+                Some((key, *levels.end(), current_job_key))
             })
             .collect()
     });
-    let mut keys: Vec<_> = requests.iter().map(|(key, _)| *key).collect();
+    let mut keys: Vec<_> = requests
+        .iter()
+        .flat_map(|&(key, highest, _)| {
+            EducationTier::ALL
+                .into_iter()
+                .filter(move |level| (key.level..=highest).contains(level))
+                .map(move |level| HomeJobOptionsKey { level, ..key })
+        })
+        .collect();
     keys.sort_unstable();
     keys.dedup();
     let mut current_job_keys: Vec<_> = requests
         .into_iter()
-        .filter_map(|(_, current_job_key)| current_job_key)
+        .filter_map(|(_, _, current_job_key)| current_job_key)
         .collect();
     current_job_keys.sort_unstable();
     current_job_keys.dedup();
@@ -1768,7 +1991,6 @@ fn collect_home_job_option_keys(
 #[allow(clippy::too_many_arguments)]
 fn build_home_job_options(
     keys: &[HomeJobOptionsKey],
-    searcher_education: EducationTier,
     current_job_keys: &[CurrentJobOptionKey],
     job_supply: &JobSupplySnapshot,
     foot_components: &ModeComponentIndex,
@@ -1821,7 +2043,6 @@ fn build_home_job_options(
                         let mut route_entry_count = 0usize;
                         let options = build_home_job_options_for_key(
                             key,
-                            searcher_education,
                             job_supply,
                             foot_components,
                             car_components,
@@ -1931,7 +2152,6 @@ fn build_home_job_options(
 #[allow(clippy::too_many_arguments)]
 fn build_home_job_options_for_key(
     key: HomeJobOptionsKey,
-    searcher_education: EducationTier,
     job_supply: &JobSupplySnapshot,
     foot_components: &ModeComponentIndex,
     car_components: &ModeComponentIndex,
@@ -1951,6 +2171,7 @@ fn build_home_job_options_for_key(
     parking: Option<&ParkingSystem>,
 ) -> HomeJobOptions {
     crate::debug::work::add(crate::debug::work::Work::JobSearchKeys, 1);
+    count_search_work(key.level, 0);
     let Some(home) = allocator.buildings.get(key.home_idx) else {
         return empty_home_job_options();
     };
@@ -1972,15 +2193,16 @@ fn build_home_job_options_for_key(
     {
         scratch.mark_seen(entry_idx);
         if let Some(job) = open_job(allocator, catalog, key.home_idx)
-            && job.education <= searcher_education
+            && job.free[key.level as usize] > 0
         {
             insert_home_job_option(
                 &mut options.options,
                 &mut option_count,
                 HomeJobOption {
                     building_idx: key.home_idx,
+                    serves: job_supply.entries[entry_idx].serves,
                     commute_penalty: 0.0,
-                    average_daily_wage: job.average_daily_wage,
+                    daily_wage: job.daily_wages[key.level as usize],
                     effective_capacity: job.effective_capacity,
                     open_slots: job.open_slots,
                 },
@@ -1991,65 +2213,50 @@ fn build_home_job_options_for_key(
     let home_trip_ends = BuildingTripEnds::origin(key.home_idx, allocator, transit_network, graph);
     let home_foot_components =
         foot_components.building_components(allocator, graph, key.home_idx, TransitFlags::FOOT);
-    scan_home_job_bucket(
-        &job_supply.foot_buckets,
-        home_foot_components,
-        key,
-        searcher_education,
-        &home_trip_ends,
-        job_supply,
-        allocator,
-        catalog,
-        transit_network,
-        graph,
-        route_cache,
-        network_quotes,
-        pathfind_count,
-        exact_entrance_cache_available,
-        home.center_x,
-        home.center_y,
-        max_commute_speed,
-        scratch,
-        query,
-        &mut options,
-        &mut option_count,
-        new_route_entries,
-        new_route_entry_count,
-        parking,
-    );
-
-    if key.has_car {
-        let home_car_components = if let Some(parking) = parking {
+    let home_car_components = key.has_car.then(|| {
+        if let Some(parking) = parking {
             parking.vehicle_place(Handle::from_bits(key.car))
                 .and_then(|place| parking.place_entrance(place, allocator, transit_network, graph))
                 .map_or_default(|entrance| car_components.entrance_components(&entrance, graph, TransitFlags::CAR))
-        } else { car_components.building_components(allocator, graph, key.home_idx, TransitFlags::CAR) };
-        scan_home_job_bucket(
-            &job_supply.car_buckets,
-            home_car_components,
-            key,
-            searcher_education,
-            &home_trip_ends,
-            job_supply,
-            allocator,
-            catalog,
-            transit_network,
-            graph,
-            route_cache,
-            network_quotes,
-            pathfind_count,
-            exact_entrance_cache_available,
-            home.center_x,
-            home.center_y,
-            max_commute_speed,
-            scratch,
-            query,
-            &mut options,
-            &mut option_count,
-            new_route_entries,
-            new_route_entry_count,
-            parking,
-        );
+        } else { car_components.building_components(allocator, graph, key.home_idx, TransitFlags::CAR) }
+    });
+    // Workplaces that serve households first, then the others, which take the options past
+    // `JOB_SEARCH_SERVING_CANDIDATES` back (`ECON-44`).
+    for (buckets, serves) in [(&job_supply.serving, true), (&job_supply.other, false)] {
+        for (bucket_index, components) in [
+            (&buckets.foot, Some(home_foot_components)),
+            (&buckets.car, home_car_components),
+        ] {
+            let Some(components) = components else {
+                continue;
+            };
+            scan_home_job_bucket(
+                bucket_index,
+                components,
+                key,
+                &home_trip_ends,
+                job_supply,
+                allocator,
+                catalog,
+                transit_network,
+                graph,
+                route_cache,
+                network_quotes,
+                pathfind_count,
+                exact_entrance_cache_available,
+                home.center_x,
+                home.center_y,
+                max_commute_speed,
+                scratch,
+                query,
+                &mut options,
+                &mut option_count,
+                new_route_entries,
+                new_route_entry_count,
+                parking,
+                serves,
+            );
+        }
     }
 
     options.option_count = option_count as u8;
@@ -2061,7 +2268,6 @@ fn scan_home_job_bucket(
     bucket_index: &ReachableBucketIndex,
     components: BuildingModeComponents,
     key: HomeJobOptionsKey,
-    searcher_education: EducationTier,
     home_trip_ends: &BuildingTripEnds,
     job_supply: &JobSupplySnapshot,
     allocator: &BuildingAllocator,
@@ -2082,6 +2288,8 @@ fn scan_home_job_bucket(
     new_route_entries: &mut [WorkplaceRouteCacheEntry; JOB_ROUTE_SCAN_CANDIDATES],
     new_route_entry_count: &mut usize,
     parking: Option<&ParkingSystem>,
+    // Whether the members of `bucket_index` serve households.
+    serves: bool,
 ) {
     bucket_index.scan_nearest(components, origin_x, origin_y, |event| match event {
         ReachableBucketScanEvent::Item { item_idx } => {
@@ -2091,15 +2299,17 @@ fn scan_home_job_bucket(
             let Some(entry) = job_supply.entries.get(item_idx) else {
                 return true;
             };
+            count_search_work(key.level, 1);
             // A workplace that left or filled since the board was built is no option.
             let Some((work_idx, job)) = job_supply.open_job(entry, allocator, catalog) else {
                 return true;
             };
-            // A job above the searcher's schooling is no option (`ECON-35`); checked before the
+            // Only a free job of the level sought is an option (`ECON-35`); checked before the
             // commute is routed or ranked, so the ring stop and the kept options stay exact.
-            if job.education > searcher_education {
+            if job.free[key.level as usize] == 0 {
                 return true;
             }
+            count_search_work(key.level, 2);
             let Some(commute_seconds) = cached_commute_seconds_within(
                 key.home_idx,
                 work_idx,
@@ -2113,7 +2323,7 @@ fn scan_home_job_bucket(
                 pathfind_count,
                 exact_entrance_cache_available,
                 max_commute_speed,
-                commute_budget_seconds(options, *option_count),
+                commute_budget_seconds(options, *option_count, serves),
                 query,
                 new_route_entries,
                 new_route_entry_count,
@@ -2125,8 +2335,9 @@ fn scan_home_job_bucket(
                 option_count,
                 HomeJobOption {
                     building_idx: work_idx,
+                    serves,
                     commute_penalty: normalized_commute_penalty_seconds(commute_seconds as f32),
-                    average_daily_wage: job.average_daily_wage,
+                    daily_wage: job.daily_wages[key.level as usize],
                     effective_capacity: job.effective_capacity,
                     open_slots: job.open_slots,
                 },
@@ -2151,6 +2362,7 @@ fn scan_home_job_bucket(
                     next_min_distance_sq,
                     max_commute_speed,
                 )),
+            serves,
         ),
     });
 }
@@ -2166,35 +2378,57 @@ fn home_job_search_can_stop(
         options,
         option_count,
         lower_bound_travel_seconds(next_min_distance_sq, max_commute_speed),
+        false,
     )
 }
 
-// Stops once every unscanned job takes at least `lower_bound_s` and so cannot displace the ranked
-// options.
+// The option of a full list that a new one (`serves`: of a workplace that serves households)
+// would push out: the last serving one while the serving ones hold more than their share, or
+// exactly it and the new one serves too; else the last of the others. The new option of the same
+// group must rank before it; one of the other group enters whatever its commute. O(log options).
+fn displaced_home_job_option(
+    options: &[HomeJobOption; JOB_SEARCH_CANDIDATES],
+    serves: bool,
+) -> usize {
+    let serving = options.partition_point(|option| option.serves);
+    if serving > JOB_SEARCH_SERVING_CANDIDATES
+        || (serves && serving == JOB_SEARCH_SERVING_CANDIDATES)
+    {
+        serving - 1
+    } else {
+        JOB_SEARCH_CANDIDATES - 1
+    }
+}
+
+// Stops once every unscanned job takes at least `lower_bound_s` and so cannot displace a ranked
+// option. `serves`: the unscanned jobs serve households.
 fn home_job_search_can_stop_after(
     options: &HomeJobOptions,
     option_count: usize,
     lower_bound_s: f32,
+    serves: bool,
 ) -> bool {
     if option_count < JOB_SEARCH_CANDIDATES {
         return false;
     }
+    let displaced = options.options[displaced_home_job_option(&options.options, serves)];
     // Equal capped penalties can still be beaten by wage, capacity, or building ID.
-    normalized_commute_penalty_seconds(lower_bound_s)
-        > options.options[option_count - 1].commute_penalty
+    displaced.serves == serves
+        && normalized_commute_penalty_seconds(lower_bound_s) > displaced.commute_penalty
 }
 
-// Longest commute that could still displace the last ranked option, with one second of slack for
-// rounding; unbounded until the options are full or once their penalty is capped.
-fn commute_budget_seconds(options: &HomeJobOptions, option_count: usize) -> f32 {
+// Longest commute with which a job (`serves`: of households) could still displace a ranked
+// option, with one second of slack for rounding; unbounded until the options are full, while it
+// would displace one of the other group, or once that one's penalty is capped.
+fn commute_budget_seconds(options: &HomeJobOptions, option_count: usize, serves: bool) -> f32 {
     if option_count < JOB_SEARCH_CANDIDATES {
         return f32::INFINITY;
     }
-    let last_penalty = options.options[option_count - 1].commute_penalty;
-    if last_penalty >= 1.0 {
+    let displaced = options.options[displaced_home_job_option(&options.options, serves)];
+    if displaced.commute_penalty >= 1.0 || displaced.serves != serves {
         return f32::INFINITY;
     }
-    last_penalty * COMMUTE_PENALTY_MAX_SECONDS + 1.0
+    displaced.commute_penalty * COMMUTE_PENALTY_MAX_SECONDS + 1.0
 }
 
 fn empty_home_job_options() -> HomeJobOptions {
@@ -2238,13 +2472,13 @@ fn build_current_job_option_for_key(
         new_route_entries,
         new_route_entry_count,
      parking, Handle::from_bits(home_key.car))?;
-    let average_daily_wage = profile.average_daily_wage();
     // Funded jobs from the workplace's own row, which moves with it (`SIM-02-J`).
     let effective_capacity = work.funded_job_capacity;
     Some(HomeJobOption {
         building_idx: work_idx,
+        serves: serves_households(catalog, profile),
         commute_penalty: normalized_commute_penalty_seconds(commute_seconds as f32),
-        average_daily_wage,
+        daily_wage: profile.daily_wage(home_key.level),
         effective_capacity,
         open_slots: effective_capacity.saturating_sub(work.worker_count),
     })
@@ -2260,20 +2494,21 @@ fn insert_home_job_option(
     while insert_at < len && home_job_option_precedes(options[insert_at], option) {
         insert_at += 1;
     }
-    if len == JOB_SEARCH_CANDIDATES && insert_at == len {
+    if len < JOB_SEARCH_CANDIDATES {
+        options.copy_within(insert_at..len, insert_at + 1);
+        options[insert_at] = option;
+        *option_count = len + 1;
         return;
     }
-
-    let new_len = if len < JOB_SEARCH_CANDIDATES {
-        *option_count = len + 1;
-        len + 1
-    } else {
-        len
-    };
-    for idx in (insert_at + 1..new_len).rev() {
-        options[idx] = options[idx - 1];
+    let displaced = displaced_home_job_option(options, option.serves);
+    if insert_at <= displaced {
+        options.copy_within(insert_at..displaced, insert_at + 1);
+        options[insert_at] = option;
+    } else if options[displaced].serves != option.serves {
+        // One of the others takes the last serving option's place, further down the list.
+        options.copy_within(displaced + 1..insert_at, displaced);
+        options[insert_at - 1] = option;
     }
-    options[insert_at] = option;
 }
 
 fn home_job_option_precedes(left: HomeJobOption, right: HomeJobOption) -> bool {
@@ -2281,9 +2516,11 @@ fn home_job_option_precedes(left: HomeJobOption, right: HomeJobOption) -> bool {
 }
 
 fn home_job_option_order(left: HomeJobOption, right: HomeJobOption) -> CmpOrdering {
-    left.commute_penalty
-        .total_cmp(&right.commute_penalty)
-        .then_with(|| right.average_daily_wage.total_cmp(&left.average_daily_wage))
+    right
+        .serves
+        .cmp(&left.serves)
+        .then_with(|| left.commute_penalty.total_cmp(&right.commute_penalty))
+        .then_with(|| right.daily_wage.total_cmp(&left.daily_wage))
         .then_with(|| right.effective_capacity.cmp(&left.effective_capacity))
         .then_with(|| right.open_slots.cmp(&left.open_slots))
         .then_with(|| left.building_idx.cmp(&right.building_idx))
@@ -2458,6 +2695,47 @@ mod tests {
     }
 
     #[test]
+    fn stores_household_services_and_utilities_serve_households() {
+        use crate::simulation::economy::definitions::{
+            business_service_town_source, compile_test_catalog,
+        };
+        let catalog = compile_test_catalog(&business_service_town_source()).unwrap();
+        let serving: Vec<_> = catalog
+            .all_profiles()
+            .iter()
+            .filter(|profile| serves_households(&catalog, profile))
+            .map(|profile| profile.id.as_str())
+            .collect();
+        assert_eq!(
+            serving,
+            [
+                "grocery_basic",
+                "personal_service_small",
+                "health_essentials_small",
+                "power_plant_basic",
+                "water_plant_basic",
+                "wastewater_treatment_basic",
+                "grocery_kiosk",
+                "fuel_station_small",
+                "peat_power_plant_basic",
+                "restaurant_small",
+                "clinic_small",
+                "service_station",
+                "home_goods_store",
+                "churchyard_basic",
+                "cemetery_large",
+                "school_town",
+                "university",
+            ],
+            "an office sells to businesses, not to households"
+        );
+        // An office job ranks with the factories, not with the shops.
+        let shipped = crate::simulation::economy::definitions::load_runtime_economy_catalog().unwrap();
+        let office = shipped.profile_for_id("office_small").unwrap();
+        assert!(!serves_households(&shipped, office));
+    }
+
+    #[test]
     fn job_search_keeps_farther_candidates_that_can_win_a_capped_commute_tie() {
         let mut options = empty_home_job_options();
         let mut count = 0;
@@ -2467,8 +2745,9 @@ mod tests {
                 &mut count,
                 HomeJobOption {
                     building_idx,
+                    serves: false,
                     commute_penalty: 1.0,
-                    average_daily_wage: 100.0,
+                    daily_wage: 100.0,
                     effective_capacity: 4,
                     open_slots: 4,
                 },
@@ -2476,8 +2755,9 @@ mod tests {
         }
         let farther = HomeJobOption {
             building_idx: 100,
+            serves: false,
             commute_penalty: 1.0,
-            average_daily_wage: 200.0,
+            daily_wage: 200.0,
             effective_capacity: 4,
             open_slots: 4,
         };
@@ -2595,7 +2875,7 @@ mod tests {
                         &graph,
                         &counter,
                         15.0,
-                        commute_budget_seconds(&options, count),
+                        commute_budget_seconds(&options, count, false),
                         batched.then_some(&shared),
                     );
                     if batched {
@@ -2609,8 +2889,9 @@ mod tests {
                             &mut count,
                             HomeJobOption {
                                 building_idx: job,
+                                serves: false,
                                 commute_penalty: normalized_commute_penalty_seconds(seconds as f32),
-                                average_daily_wage: 100.0 + (job % 3) as f32 * 10.0,
+                                daily_wage: 100.0 + (job % 3) as f32 * 10.0,
                                 effective_capacity: 2 + job as u32 % 5,
                                 open_slots: 1 + job as u32 % 4,
                             },
@@ -2622,7 +2903,7 @@ mod tests {
                     (
                         option.building_idx,
                         option.commute_penalty.to_bits(),
-                        option.average_daily_wage.to_bits(),
+                        option.daily_wage.to_bits(),
                         option.effective_capacity,
                         option.open_slots,
                     )

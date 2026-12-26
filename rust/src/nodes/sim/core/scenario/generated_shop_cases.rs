@@ -19,7 +19,7 @@ use crate::simulation::parcels::land_use::LandUse;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Every shop of the frozen pack and its kiosk (the pack has no hair salon).
-const SHOPS: [&str; 4] = [
+pub(super) const SHOPS: [&str; 4] = [
     "kuopio-test:building.commercial.kiosk_1",
     "kuopio-test:building.commercial.barber_1",
     "kuopio-test:building.commercial.pharmacy_1",
@@ -53,7 +53,7 @@ impl EconomyObserver for Deliveries {
 // Sets `asset` on the first block of commercial-low land (in the book's order) whose free land
 // takes it: the plot the book gives its recipe rectangle there, through the allocator's slot and
 // placement, as a queued spawn would stand it. The building's index.
-fn force_shop(core: &mut SimCore, asset: &str) -> usize {
+pub(super) fn force_shop(core: &mut SimCore, asset: &str) -> usize {
     force_on(core, asset, LandUse::CommercialLow)
 }
 

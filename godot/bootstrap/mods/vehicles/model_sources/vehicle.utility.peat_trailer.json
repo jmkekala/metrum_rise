@@ -1,0 +1,609 @@
+{
+  "sidecar": {
+    "attributes": {
+      "b": "paint",
+      "g": "surface",
+      "r": "part",
+      "set": "COLOR_0",
+      "version": 1
+    },
+    "axles": [
+      {
+        "steer": false,
+        "track_m": 1.9,
+        "twin": true,
+        "z": 1.34
+      },
+      {
+        "steer": false,
+        "track_m": 1.9,
+        "twin": true,
+        "z": 0.0
+      },
+      {
+        "steer": false,
+        "track_m": 1.9,
+        "twin": true,
+        "z": -1.34
+      }
+    ],
+    "body": {
+      "class": "peat_trailer",
+      "front_overhang_m": 8.46,
+      "ground_clearance_m": 0.14,
+      "height_m": 4.18,
+      "length_m": 12.73,
+      "rear_overhang_m": 1.59,
+      "wheelbase_m": 2.68,
+      "width_m": 2.54,
+      "width_mirrors_m": 2.54
+    },
+    "bounds": {
+      "max": [
+        1.27,
+        4.18,
+        9.8
+      ],
+      "min": [
+        -1.27,
+        0.0,
+        -2.93
+      ]
+    },
+    "cargo": {
+      "door": "rear",
+      "max": [
+        1.22,
+        4.11,
+        9.75
+      ],
+      "min": [
+        -1.22,
+        1.36,
+        -2.85
+      ]
+    },
+    "coupling": {
+      "eye": [
+        0.0,
+        1.25,
+        8.7
+      ]
+    },
+    "default_variant": "plain",
+    "doors": [
+      {
+        "centre": [
+          0.0,
+          0.0,
+          -2.9
+        ],
+        "row": "cargo",
+        "side": "rear",
+        "width_m": 2.38
+      }
+    ],
+    "glass": [],
+    "interior": null,
+    "kind": "vehicle",
+    "lamps": [
+      {
+        "centre": [
+          0.87,
+          1.05,
+          -2.9
+        ],
+        "colour": "red",
+        "facing": [
+          0.0,
+          0.0,
+          -1.0
+        ],
+        "group": "tail_brake",
+        "height_m": 0.1,
+        "lamp": 3,
+        "position": "rear",
+        "side": "left",
+        "width_m": 0.18
+      },
+      {
+        "centre": [
+          -0.87,
+          1.05,
+          -2.9
+        ],
+        "colour": "red",
+        "facing": [
+          0.0,
+          0.0,
+          -1.0
+        ],
+        "group": "tail_brake",
+        "height_m": 0.1,
+        "lamp": 3,
+        "position": "rear",
+        "side": "right",
+        "width_m": 0.18
+      },
+      {
+        "centre": [
+          1.04,
+          1.05,
+          -2.9
+        ],
+        "colour": "amber",
+        "facing": [
+          0.0,
+          0.0,
+          -1.0
+        ],
+        "group": "indicator_left",
+        "height_m": 0.1,
+        "lamp": 4,
+        "position": "rear",
+        "side": "left",
+        "width_m": 0.16
+      },
+      {
+        "centre": [
+          -1.04,
+          1.05,
+          -2.9
+        ],
+        "colour": "amber",
+        "facing": [
+          0.0,
+          0.0,
+          -1.0
+        ],
+        "group": "indicator_right",
+        "height_m": 0.1,
+        "lamp": 5,
+        "position": "rear",
+        "side": "right",
+        "width_m": 0.16
+      },
+      {
+        "centre": [
+          0.71,
+          1.05,
+          -2.9
+        ],
+        "colour": "white",
+        "facing": [
+          0.0,
+          0.0,
+          -1.0
+        ],
+        "group": "reverse",
+        "height_m": 0.1,
+        "lamp": 6,
+        "position": "rear",
+        "side": "left",
+        "width_m": 0.14
+      },
+      {
+        "centre": [
+          -0.71,
+          1.05,
+          -2.9
+        ],
+        "colour": "white",
+        "facing": [
+          0.0,
+          0.0,
+          -1.0
+        ],
+        "group": "reverse",
+        "height_m": 0.1,
+        "lamp": 6,
+        "position": "rear",
+        "side": "right",
+        "width_m": 0.14
+      },
+      {
+        "centre": [
+          1.16,
+          1.05,
+          -2.9
+        ],
+        "colour": "red",
+        "facing": [
+          0.0,
+          0.0,
+          -1.0
+        ],
+        "group": "marker",
+        "height_m": 0.1,
+        "lamp": 15,
+        "position": "rear",
+        "side": "left",
+        "width_m": 0.08
+      },
+      {
+        "centre": [
+          -1.16,
+          1.05,
+          -2.9
+        ],
+        "colour": "red",
+        "facing": [
+          0.0,
+          0.0,
+          -1.0
+        ],
+        "group": "marker",
+        "height_m": 0.1,
+        "lamp": 15,
+        "position": "rear",
+        "side": "right",
+        "width_m": 0.08
+      },
+      {
+        "centre": [
+          1.262,
+          1.24,
+          9.6
+        ],
+        "colour": "amber",
+        "facing": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "group": "marker",
+        "height_m": 0.05,
+        "lamp": 15,
+        "position": "side",
+        "side": "left",
+        "width_m": 0.12
+      },
+      {
+        "centre": [
+          1.262,
+          1.24,
+          6.65
+        ],
+        "colour": "amber",
+        "facing": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "group": "marker",
+        "height_m": 0.05,
+        "lamp": 15,
+        "position": "side",
+        "side": "left",
+        "width_m": 0.12
+      },
+      {
+        "centre": [
+          1.262,
+          1.24,
+          3.7
+        ],
+        "colour": "amber",
+        "facing": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "group": "marker",
+        "height_m": 0.05,
+        "lamp": 15,
+        "position": "side",
+        "side": "left",
+        "width_m": 0.12
+      },
+      {
+        "centre": [
+          1.262,
+          1.24,
+          0.75
+        ],
+        "colour": "amber",
+        "facing": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "group": "marker",
+        "height_m": 0.05,
+        "lamp": 15,
+        "position": "side",
+        "side": "left",
+        "width_m": 0.12
+      },
+      {
+        "centre": [
+          1.262,
+          1.24,
+          -2.2
+        ],
+        "colour": "amber",
+        "facing": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "group": "marker",
+        "height_m": 0.05,
+        "lamp": 15,
+        "position": "side",
+        "side": "left",
+        "width_m": 0.12
+      },
+      {
+        "centre": [
+          -1.262,
+          1.24,
+          9.6
+        ],
+        "colour": "amber",
+        "facing": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "group": "marker",
+        "height_m": 0.05,
+        "lamp": 15,
+        "position": "side",
+        "side": "right",
+        "width_m": 0.12
+      },
+      {
+        "centre": [
+          -1.262,
+          1.24,
+          6.65
+        ],
+        "colour": "amber",
+        "facing": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "group": "marker",
+        "height_m": 0.05,
+        "lamp": 15,
+        "position": "side",
+        "side": "right",
+        "width_m": 0.12
+      },
+      {
+        "centre": [
+          -1.262,
+          1.24,
+          3.7
+        ],
+        "colour": "amber",
+        "facing": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "group": "marker",
+        "height_m": 0.05,
+        "lamp": 15,
+        "position": "side",
+        "side": "right",
+        "width_m": 0.12
+      },
+      {
+        "centre": [
+          -1.262,
+          1.24,
+          0.75
+        ],
+        "colour": "amber",
+        "facing": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "group": "marker",
+        "height_m": 0.05,
+        "lamp": 15,
+        "position": "side",
+        "side": "right",
+        "width_m": 0.12
+      },
+      {
+        "centre": [
+          -1.262,
+          1.24,
+          -2.2
+        ],
+        "colour": "amber",
+        "facing": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "group": "marker",
+        "height_m": 0.05,
+        "lamp": 15,
+        "position": "side",
+        "side": "right",
+        "width_m": 0.12
+      }
+    ],
+    "license": "CC-BY-4.0",
+    "lods": [
+      {
+        "file": "turverekka_lod0.glb",
+        "glass_ids": false,
+        "lamp_ids": true,
+        "sha256": "fdf4545f96b7c4994a1e47499fe203c4ad028ff909047f526d9720ec2bd2313a",
+        "triangles": 2608,
+        "wheel_parts": true
+      },
+      {
+        "file": "turverekka_lod1.glb",
+        "glass_ids": false,
+        "lamp_ids": true,
+        "sha256": "5b1a0be4a9827f819e38a56512f9b4d9520785956ad409c809e053757906685e",
+        "triangles": 892,
+        "wheel_parts": true
+      },
+      {
+        "file": "turverekka_lod2.glb",
+        "glass_ids": false,
+        "lamp_ids": true,
+        "sha256": "f38ae4e55c90b0cfa1ae041af2f2dd2f5afa23598ba5262410c4e7fe2f25f6bb",
+        "triangles": 208,
+        "wheel_parts": false
+      },
+      {
+        "file": "turverekka_lod3.glb",
+        "glass_ids": false,
+        "lamp_ids": false,
+        "sha256": "2eea89377d14992b3721ab14cc355b52a1bceea6620b4beedbfaedd8edbc8579",
+        "triangles": 40,
+        "wheel_parts": false
+      }
+    ],
+    "name": "turverekka",
+    "path": "vehicles/peat_trailer/turverekka",
+    "preview": {
+      "file": "preview.png",
+      "sha256": "acee1e5a7114f6897ecba51ffc0c2700535c8fcfd9bab4a82d5acdc15337df8b"
+    },
+    "schema": "metrum-model-facts",
+    "source": {
+      "blender": "5.3.1",
+      "commit": "cae14c56c21d280447e2ed3078fc657d05536f50",
+      "dirty": false
+    },
+    "textures": {
+      "emission": {
+        "file": "turverekka_emission.png",
+        "sha256": "5d955d83929dd7a00da40f74c4bb7b371dadb591fef85a1e0e1598f20bf40934"
+      },
+      "normal": {
+        "file": "turverekka_normal.png",
+        "sha256": "b899d7bfc33576efdc9c5827e82c5f9d9ecf1bde8577ec93340dfa2170117b31"
+      },
+      "orm": {
+        "file": "turverekka_orm.png",
+        "sha256": "1ad4a76a2200414fc2a913641088a2f1017f599c8d930850319e7279fbecbf0a"
+      }
+    },
+    "variants": [
+      {
+        "albedo": {
+          "file": "turverekka_albedo_plain.png",
+          "sha256": "c1272280a21d0ad65b9e217fb54200cda1566acbfc3234bcfef820a0264c48d7"
+        },
+        "name": "plain",
+        "paint": true
+      },
+      {
+        "albedo": {
+          "file": "turverekka_albedo_helma_vihrea.png",
+          "sha256": "f2fd16beebefaa979bf125fd8bffc9a13b7e6867dc72456464b0b1df80396480"
+        },
+        "name": "helma_vihrea",
+        "paint": true
+      }
+    ],
+    "version": 3,
+    "wheels": [
+      {
+        "axle": 0,
+        "centre": [
+          0.95,
+          0.5,
+          1.34
+        ],
+        "id": "front_left",
+        "part": 1,
+        "radius_m": 0.5,
+        "side": "left",
+        "steer": false,
+        "width_m": 0.6
+      },
+      {
+        "axle": 0,
+        "centre": [
+          -0.95,
+          0.5,
+          1.34
+        ],
+        "id": "front_right",
+        "part": 2,
+        "radius_m": 0.5,
+        "side": "right",
+        "steer": false,
+        "width_m": 0.6
+      },
+      {
+        "axle": 1,
+        "centre": [
+          0.95,
+          0.5,
+          0.0
+        ],
+        "id": "axle1_left",
+        "part": 3,
+        "radius_m": 0.5,
+        "side": "left",
+        "steer": false,
+        "width_m": 0.6
+      },
+      {
+        "axle": 1,
+        "centre": [
+          -0.95,
+          0.5,
+          0.0
+        ],
+        "id": "axle1_right",
+        "part": 4,
+        "radius_m": 0.5,
+        "side": "right",
+        "steer": false,
+        "width_m": 0.6
+      },
+      {
+        "axle": 2,
+        "centre": [
+          0.95,
+          0.5,
+          -1.34
+        ],
+        "id": "rear_left",
+        "part": 5,
+        "radius_m": 0.5,
+        "side": "left",
+        "steer": false,
+        "width_m": 0.6
+      },
+      {
+        "axle": 2,
+        "centre": [
+          -0.95,
+          0.5,
+          -1.34
+        ],
+        "id": "rear_right",
+        "part": 6,
+        "radius_m": 0.5,
+        "side": "right",
+        "steer": false,
+        "width_m": 0.6
+      }
+    ]
+  },
+  "role": {
+    "asset_id": "vehicle.utility.peat_trailer",
+    "display_name": "Peat Trailer",
+    "pack_id": "vehicles",
+    "seats": 0,
+    "vehicle_class": "utility",
+    "vehicle_family": "truck"
+  },
+  "source_commit": "c544ce499d48923575a786fd22be01beb4de2b4d"
+}

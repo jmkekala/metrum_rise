@@ -4,11 +4,11 @@
 //! `DEM-02`).
 //!
 //! Set `METRUM_GROWTH_REPORT`, `METRUM_GROWTH_LONG_REPORT` and `METRUM_PRODUCER_TOWN_REPORT` to
-//! text-file paths for the starter town's one- and two-year and the producer town's one-year
+//! text-file paths for the starter town's one- and two-year and the producer town's two-year
 //! daily accounting. See `docs/economy.md#econ-12-growth-scenario` and
 //! `docs/demand.md#exit-criteria`.
 
-use metrum_rise::nodes::sim::core::{GrowthDayRecord, GrowthReport, GrowthScenario};
+use metrum_rise::nodes::sim::core::{GrowthBusinessCashFlow, GrowthDayRecord, GrowthReport, GrowthScenario};
 
 const DAYS_PER_YEAR: u32 = 365;
 
@@ -74,6 +74,45 @@ fn monthly_trajectory(year: &[GrowthDayRecord]) -> String {
         })
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+/// The town keeps its residents and its workers: over the second half of the measured days the
+/// mean of each is at most 2 % below the first half's.
+///
+/// The measured days start one working life after the town is full, the day its households first
+/// reach their greatest count. The settlers all arrive at working age, so the first retirements
+/// come in one wave: the elders keep their homes, no worker can move in, and employment steps down
+/// once (`ECON-69`). That step, from the first 30 full days to the first half, is printed, not held
+/// to a bar. An odd day out, in the middle, is in neither half.
+fn assert_town_does_not_shrink(town: &str, days: &[GrowthDayRecord]) {
+    let mean = |days: &[GrowthDayRecord]| {
+        [|day: &GrowthDayRecord| day.residents, |day: &GrowthDayRecord| day.employed]
+            .map(|count| days.iter().map(|day| f64::from(count(day))).sum::<f64>() / days.len() as f64)
+    };
+    let change = |from: [f64; 2], to: [f64; 2]| [0, 1].map(|i| 100.0 * (to[i] / from[i] - 1.0));
+    let most = days.iter().map(|day| day.households).max().unwrap();
+    let full = days.iter().position(|day| day.households == most).unwrap();
+    let start = full + GrowthScenario::WORKING_LIFE_DAYS as usize;
+    assert!(start + 60 <= days.len(), "the town filled on day {} only", days[full].day);
+    let half = (days.len() - start) / 2;
+    let filling = mean(&days[full..full + 30]);
+    let first = mean(&days[start..start + half]);
+    let second = mean(&days[days.len() - half..]);
+    let line = format!(
+        "{town}: full on day {}, measured from day {}, halves of {half} days; mean [residents, \
+         employed]: first 30 full days {filling:.1?}, first half {first:.1?} ({:+.1?} %), second \
+         half {second:.1?} ({:+.1?} %)",
+        days[full].day,
+        days[start].day,
+        change(filling, first),
+        change(first, second)
+    );
+    eprintln!("{line}");
+    assert!(
+        second[0] >= 0.98 * first[0] && second[1] >= 0.98 * first[1],
+        "the town shrank by over 2 %: {line}\n{}",
+        monthly_trajectory(days)
+    );
 }
 
 /// `DEM-02-C`: while nothing has left and arrivals have no open job or homeless household to
@@ -158,6 +197,16 @@ fn read_only_observer_preserves_growth() {
     assert_eq!(plain, diagnosed);
 }
 
+/// The most that receipts read from the firms' lifetime `Building::revenue`, an `f32`, can differ
+/// from the sum of the same deliveries in `f64`. Each delivery is one addition, rounded to the
+/// nearest `f32`: at most half the step between two values at the sum. Steps grow with the
+/// value, so none is larger than at the firms' largest revenue. The daily differences are exact.
+fn receipts_rounding(flow: &GrowthBusinessCashFlow) -> f64 {
+    let largest = flow.largest_revenue as f32;
+    let half_step = f64::from(largest.next_up() - largest) / 2.0;
+    f64::from(flow.export_deliveries + flow.local_deliveries) * half_step
+}
+
 #[test]
 fn starter_town_funds_industry_services_households_and_city_for_two_years() {
     let report = GrowthScenario::starter_town().run_diagnosed_days(2 * DAYS_PER_YEAR);
@@ -198,9 +247,12 @@ fn starter_town_funds_industry_services_households_and_city_for_two_years() {
                 last_year.export_sales > 0.0 && last_year.input_purchases > 0.0,
                 "{profile}: {report}"
             );
+            let gap = last_year.sales - last_year.local_sales - last_year.export_sales;
+            let limit = receipts_rounding(&last_year);
             assert!(
-                (last_year.sales - last_year.local_sales - last_year.export_sales).abs() < 0.1,
-                "industrial receipts must come from delivered sales: {profile}: {report}"
+                gap.abs() <= limit,
+                "industrial receipts must come from delivered sales: {profile}: \
+                 {gap} beyond the rounding {limit}: {report}"
             );
         }
     }
@@ -219,32 +271,30 @@ fn starter_town_funds_industry_services_households_and_city_for_two_years() {
     assert!(report.recurring_city_balance(90) > 0.0, "{report}");
     assert!(report.days.iter().all(|day| day.treasury > 0.0), "{report}");
     let established = &report.days[year_days - 1];
-    let end = report.days.last().unwrap();
     // Paid employment must sustain the established population while export-led growth continues.
     assert!(
         established.residents > report.days[0].residents && established.employed > 0,
         "{report}"
     );
-    assert!(
-        end.residents >= established.residents && end.employed >= established.employed,
-        "{report}"
-    );
+    assert_town_does_not_shrink("starter town", &report.days);
 }
 
-fn run_producer_year() -> (GrowthReport, u32) {
-    let mut scenario = GrowthScenario::producer_town();
+fn run_producer_years() -> (GrowthReport, u32) {
+    let mut scenario = GrowthScenario::producer_town_with_school();
     let largest_home = scenario.largest_home_capacity();
-    (scenario.run_diagnosed_days(DAYS_PER_YEAR), largest_home)
+    (scenario.run_diagnosed_days(2 * DAYS_PER_YEAR), largest_home)
 }
 
 #[test]
-fn producer_town_grows_and_funds_its_firms_households_and_city_for_a_year() {
-    // DEM-02-A: a pre-zoned town led by a placed farm, coal mine and power plant.
-    let ((report, largest_home), (second, _)) = rayon::join(run_producer_year, run_producer_year);
+fn producer_town_grows_and_funds_its_firms_households_and_city_for_two_years() {
+    // DEM-02-A: a pre-zoned town led by a placed farm, coal mine and power plant, with a school:
+    // the shipped workplaces ask for schooled workers (ECON-35). Two years, because the full
+    // town's population moves in waves of births and deaths that one year does not average out.
+    let ((report, largest_home), (second, _)) = rayon::join(run_producer_years, run_producer_years);
     if let Ok(path) = std::env::var("METRUM_PRODUCER_TOWN_REPORT") {
         std::fs::write(path, report.daily_report()).expect("write requested producer report");
     }
-    assert_eq!(report.days.len(), DAYS_PER_YEAR as usize);
+    assert_eq!(report.days.len(), 2 * DAYS_PER_YEAR as usize);
     if let Some(day) = report
         .days
         .iter()
@@ -263,15 +313,9 @@ fn producer_town_grows_and_funds_its_firms_households_and_city_for_a_year() {
     assert_individual_firms_reconcile(&report);
 
     let first = &report.days[0];
-    let late = &report.days[DAYS_PER_YEAR as usize - 91];
     let end = report.days.last().unwrap();
     assert!(
         end.residents > first.residents && end.employed > first.employed,
-        "{}\n{report}",
-        monthly_trajectory(&report.days)
-    );
-    assert!(
-        end.residents >= late.residents && end.employed >= late.employed,
         "{}\n{report}",
         monthly_trajectory(&report.days)
     );
@@ -281,18 +325,40 @@ fn producer_town_grows_and_funds_its_firms_households_and_city_for_a_year() {
         .map(|firm| firm.profile_id.as_str())
         .collect();
     assert!(!profiles.is_empty(), "{report}");
-    for profile in profiles {
-        let all = report.business_cash_flow(profile, usize::MAX);
-        let last_quarter = report.business_cash_flow(profile, 90);
-        assert_eq!(all.bankruptcies, 0, "{profile}: {report}");
-        assert_eq!(all.replacement_startup_cash, 0.0, "{profile}: {report}");
+    // The last 90 days of each year; `later` is the number of days after that year.
+    for later in [DAYS_PER_YEAR as usize, 0] {
+        let quarter = later + 90;
+        for &profile in &profiles {
+            let all = report.business_cash_flow(profile, usize::MAX);
+            assert_eq!(all.bankruptcies, 0, "{profile}: {report}");
+            assert_eq!(all.replacement_startup_cash, 0.0, "{profile}: {report}");
+            // A mine whose deposit is worked out by the run's end has nothing left to sell.
+            let [left, taken] = report.deposit_units(profile);
+            if later == 0 && taken > 0.0 && left == 0.0 {
+                continue;
+            }
+            let earned = report.business_cash_flow(profile, quarter).operating_cash_change
+                - report.business_cash_flow(profile, later).operating_cash_change;
+            assert!(
+                earned > 0.0,
+                "{profile}: {earned} in the 90 days up to {later} days before the end: {report}"
+            );
+        }
+        assert_eq!(
+            report.empty_household_days(quarter),
+            report.empty_household_days(later),
+            "{report}"
+        );
+        assert_eq!(
+            report.unpaid_household_transfers(quarter),
+            report.unpaid_household_transfers(later),
+            "{report}"
+        );
         assert!(
-            last_quarter.operating_cash_change > 0.0,
-            "{profile}: {report}"
+            report.recurring_city_balance(quarter) > report.recurring_city_balance(later),
+            "{report}"
         );
     }
-    assert_eq!(report.empty_household_days(90), 0, "{report}");
-    assert_eq!(report.unpaid_household_transfers(90), 0.0, "{report}");
-    assert!(report.recurring_city_balance(90) > 0.0, "{report}");
     assert_no_housing_overbuild(&report.days, largest_home);
+    assert_town_does_not_shrink("producer town", &report.days);
 }

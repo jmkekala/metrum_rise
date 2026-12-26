@@ -3,7 +3,8 @@ render_mode cull_back, depth_draw_opaque;
 
 // Carriageway asphalt (`ROAD-56`). Road stretches carry road-space UVs and a packed road
 // description in COLOR (road_space_color in rust/src/simulation/network/render/road/mod.rs);
-// junction asphalt carries world UVs and the condition alone (no lanes).
+// junction asphalt carries world UVs and the condition alone (no lanes). Blue's bit 7 marks a gravel
+// road, carriageway and walking room alike, and a junction where only gravel meets (`ROAD-148`).
 
 #include "res://scripts/shaders/ground_paving.gdshaderinc"
 #include "res://scripts/shaders/weather_clouds.gdshaderinc"
@@ -12,6 +13,7 @@ render_mode cull_back, depth_draw_opaque;
 #include "res://scripts/shaders/weather_rain.gdshaderinc"
 
 uniform sampler2D grain_texture : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D detail_texture : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform float wetness : hint_range(0.0, 1.0) = 0.0;
 uniform float lane_width_m = 3.5;
 // PARKING_LANE_WIDTH_M in rust/src/simulation/network/graph/cross_section.rs (`PARK-05`).
@@ -20,7 +22,8 @@ const float PARKING_LANE_WIDTH_M = 2.5;
 varying vec3 world_pos;
 // Sample cloud transmission once per fragment for both direct-light terms.
 varying float cloud_sun;
-// CUSTOM0 is zero on ordinary asphalt; crossings carry metres across/along, age+1, kerb distance.
+// CUSTOM0 is zero on ordinary asphalt; crossings carry metres across/along, age+1, kerb distance;
+// gravel, never painted, its surface's own metres (fr_gravel).
 varying vec4 crossing;
 // The stones' colour in this district, -1 warm to 1 cool.
 varying float stone_hue;
@@ -47,6 +50,9 @@ void fragment() {
 	float park_right = mod(floor(red / 16.0), 2.0);
 	float median_m = floor(green / 8.0) * 0.5;
 	float lanes = fwd + bkw;
+	// Blue: the speed limit in km/h (bits 0-6) and gravel (bit 7).
+	float blue = round(road.b);
+	bool gravel = blue > 127.5;
 	bool lane_space = road.a >= 127.5 && lanes > 0.5;
 	// Lanes, median and parking lanes fill the carriageway, centred on the road-space centreline.
 	float half_width = lane_space
@@ -62,7 +68,7 @@ void fragment() {
 	float bare_right = floor(red / 128.0);
 	float bare = UV.y < 0.0 ? bare_left : bare_right;
 	// Studded tyres wear tracks into multi-lane and fast roads; a small street wears evenly.
-	float speed = round(road.b);
+	float speed = mod(blue, 128.0);
 	float traffic = max(clamp((lanes - 2.0) * 0.5, 0.0, 1.0), smoothstep(40.0, 80.0, speed));
 	// Streets have pipes under them; a fast road or one without a single kerb has none.
 	float town = (1.0 - smoothstep(50.0, 60.0, speed)) * (1.0 - bare_left * bare_right);
@@ -72,16 +78,22 @@ void fragment() {
 	float height_m;
 	vec2 micro_slope;
 	float water;
-	// Bristles leave a ragged edge.
-	vec2 swept = street_swept(world_pos.xz + 0.16 * (vec2(fr_noise2(world_pos.xz * 9.0), fr_noise2(world_pos.zx * 9.0 + 7.0)) - 0.5));
-	float sand = street_sand(world_pos.xz);
-	fr_asphalt(grain_texture, world_pos.xz, road_m, lane_space, half_width,
-		lane_space ? lane_l : 0.0, lanes, lane_width_m, traffic, town, bare, condition,
-		stone_hue, max(max(wetness, swept.y), clamp(weather_rain.y, 0.0, 1.0)), street_dirt + sand, swept.x, fwidth(road_m), crossing, albedo, roughness, height_m, micro_slope, water);
-	// Building sand is yellower than the winter's, and darker wet.
-	albedo = mix(albedo, vec3(0.36, 0.27, 0.16) * (1.0 - 0.45 * clamp(weather_rain.y, 0.0, 1.0)), 0.55 * min(sand, 1.0) * (1.0 - swept.x) * (1.0 - water));
-	// Washed asphalt is dark and neutral.
-	albedo = mix(albedo, dot(albedo, vec3(0.3, 0.6, 0.1)) * vec3(1.03, 1.0, 0.95), 0.85 * swept.y);
+	if (gravel) {
+		fr_gravel_surface(detail_texture, world_pos.xz, road_m, lane_space, lane_width_m,
+			max(wetness, clamp(weather_rain.y, 0.0, 1.0)), length(fwidth(road_m)), crossing,
+			albedo, roughness, height_m, micro_slope, water);
+	} else {
+		// Bristles leave a ragged edge.
+		vec2 swept = street_swept(world_pos.xz + 0.16 * (vec2(fr_noise2(world_pos.xz * 9.0), fr_noise2(world_pos.zx * 9.0 + 7.0)) - 0.5));
+		float sand = street_sand(world_pos.xz);
+		fr_asphalt(grain_texture, world_pos.xz, road_m, lane_space, half_width,
+			lane_space ? lane_l : 0.0, lanes, lane_width_m, traffic, town, bare, condition,
+			stone_hue, max(max(wetness, swept.y), clamp(weather_rain.y, 0.0, 1.0)), street_dirt + sand, swept.x, fwidth(road_m), crossing, albedo, roughness, height_m, micro_slope, water);
+		// Building sand is yellower than the winter's, and darker wet.
+		albedo = mix(albedo, vec3(0.36, 0.27, 0.16) * (1.0 - 0.45 * clamp(weather_rain.y, 0.0, 1.0)), 0.55 * min(sand, 1.0) * (1.0 - swept.x) * (1.0 - water));
+		// Washed asphalt is dark and neutral.
+		albedo = mix(albedo, dot(albedo, vec3(0.3, 0.6, 0.1)) * vec3(1.03, 1.0, 0.95), 0.85 * swept.y);
+	}
 	vec3 relief = fr_relief_normal(road_m, height_m, micro_slope, water);
 	if (weather_rain.x > 0.0) {
 		float rings_keep = 1.0 - smoothstep(0.012, 0.05, length(fwidth(road_m)));

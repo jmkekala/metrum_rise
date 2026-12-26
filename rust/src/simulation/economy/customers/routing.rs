@@ -205,6 +205,11 @@ impl ConsumerMarket {
         self.last_claim_direct
     }
 
+    /// Residents whose whole basket the refreshed budgets pay for. O(1).
+    pub(crate) fn affordable_residents(&self) -> f64 {
+        self.budgets.affordable_residents()
+    }
+
     /// Residents of housed families with an adult whose wage the refreshed budgets do not count
     /// (no job yet, or hired since the family last counted its wages) whose basket they do not
     /// pay for: the shopping that wage will fund, which no store is staffed for yet

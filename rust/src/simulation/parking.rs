@@ -17,6 +17,7 @@ pub(crate) mod lots;
 mod query;
 mod render;
 mod retired;
+mod standing;
 pub(crate) mod stats;
 mod trips;
 pub(crate) mod turns;
@@ -35,6 +36,7 @@ pub(crate) use validation::{KERB_CUT_IN_JUNCTION, kerb_cut_clear_of_junctions};
 use data::{Chunk, chunk_at};
 pub(crate) use paint::PaintPublication;
 pub(crate) use render::{ParkedLooks, ParkedPublication};
+pub(crate) use standing::StandingVehicle;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -62,6 +64,8 @@ pub(crate) struct ParkingSystem {
     place_handles: HandleTable<Place>,
     vehicle_handles: HandleTable<Vehicle>,
     chunks: HashMap<(i32, i32), Chunk>,
+    // The chunk of each vehicle standing on no place, by its identity: derived, never saved.
+    standing: std::collections::BTreeMap<u64, (i32, i32)>,
     sources: HashMap<PlaceSource, Vec<Handle<Place>>>,
     // At most one dirty entry per prepared chunk. Capacity grows only with supply edits/load.
     dirty: Vec<(i32, i32)>,
@@ -112,6 +116,9 @@ pub(crate) struct ParkingSystem {
     // removed with it, kept with a retired row its truck still uses. Empty in a city without one,
     // so a yard truck's pose pays one emptiness test for it.
     dock_tail_in: std::collections::HashSet<Handle<Place>>,
+    // The dock rows a truck and trailer may use (`PARK-49`), by the row's handle: read from each
+    // dock's anchor at every publication and load, never saved. Empty in a city without one.
+    dock_combination: std::collections::HashSet<Handle<Place>>,
     // The access of each dock row with a way out at its exit gate's road connection (`PARK-21`),
     // where its truck joins the road: derived with the row's access, never saved.
     dock_exits: HashMap<Handle<Place>, crate::simulation::buildings::allocator::BuildingEntrance>,
@@ -208,11 +215,14 @@ impl ParkingSystem {
     /// The free places nearest `point` in a straight line, nearest first (ties by handle), at
     /// most [`WIDER_ARRIVAL_CANDIDATES`] of them within [`WIDER_ARRIVAL_SEARCH_M`], for a moving-in
     /// household whose car finds no free place in its home catchment (`PARK-34`): the caller
-    /// proves each by road and on foot. Searches the nine place chunks around `point`, as
+    /// proves each by road and on foot. With `home`, a building's handle bits, only the places a
+    /// trip to that building may take (`PARK-56`), for a car that is to stay in one. Searches the nine place chunks around `point`, as
     /// [`Self::nearest_with`] does. O(local places), on the stack, no allocation.
     pub(crate) fn nearest_free_places(
         &self,
         point: [f32; 2],
+        home: Option<u64>,
+        allocator: &crate::simulation::buildings::allocator::BuildingAllocator,
     ) -> ([Handle<Place>; WIDER_ARRIVAL_CANDIDATES], usize) {
         let mut best = [(f32::INFINITY, Handle::NONE); WIDER_ARRIVAL_CANDIDATES];
         let mut count = 0;
@@ -249,6 +259,10 @@ impl ParkingSystem {
                     ) else {
                         continue;
                     };
+                    let owner = Self::place_owner(self.places.source[p], allocator);
+                    if home.is_some() && owner.is_some() && owner != home {
+                        continue;
+                    }
                     count = (count + 1).min(WIDER_ARRIVAL_CANDIDATES);
                     best[at..count].rotate_right(1);
                     best[at] = entry;

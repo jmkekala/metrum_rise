@@ -2,6 +2,7 @@
 
 //! Agent simulation: data layout, activity states, and lifecycle management.
 
+pub(crate) mod ages;
 mod building_refs;
 pub(crate) mod cycling;
 mod daily;
@@ -20,12 +21,16 @@ pub(crate) mod walker_crowd;
 pub(crate) mod walker_gait;
 
 pub(crate) use data::AgentHandle;
+pub use ages::NO_BIRTH_DAY;
 pub use data::{Agent, AgentSystem, AgentVec, LaneEntry};
 pub use tick::{BodySource, RoadBody};
 pub(crate) use household_members::NO_MEMBER;
 
 pub use crate::simulation::parking::ParkingTrip;
+use crate::simulation::buildings::allocator::Building;
+use crate::simulation::core::handles::Handle;
 
+use crate::simulation::economy::definitions::{EDUCATION_TIERS, EducationTier, TierCounts};
 use determinism::stable_index;
 
 /// Child resident: consumes household resources but does not work or shop.
@@ -41,14 +46,60 @@ const SECOND_ADULT_PERCENT: usize = 55;
 const ONE_ELDER_PERCENT: usize = 17;
 const TWO_ELDER_PERCENT: usize = 8;
 
+/// The schooling an arriving family's adults bring, in member order (`ECON-35`), two bits an
+/// adult: the one byte an admission and its carrier keep until the family forms.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) struct AdultSchooling(u8);
+
+impl AdultSchooling {
+    /// No adult has a schooling.
+    #[cfg(test)]
+    pub(crate) const NONE: Self = Self(0);
+
+    /// The schooling of at most [`MAX_ADULTS_PER_HOUSEHOLD`] adults.
+    pub(crate) fn new(tiers: impl Iterator<Item = EducationTier>) -> Self {
+        Self(tiers.enumerate().fold(0, |bits, (adult, tier)| bits | (tier as u8) << (2 * adult)))
+    }
+
+    /// The byte saved, and kept in a carrier's column.
+    pub(crate) fn bits(self) -> u8 {
+        self.0
+    }
+
+    /// [`Self::bits`] back; `None` for a byte no `adults` adults have.
+    pub(crate) fn from_bits(bits: u8, adults: u16) -> Option<Self> {
+        let held = (0..4).all(|adult| {
+            let tier = usize::from(bits >> (2 * adult) & 3);
+            tier < EDUCATION_TIERS && (tier == 0 || adult < adults)
+        });
+        held.then_some(Self(bits))
+    }
+
+    /// Adult `adult`'s; none past the adults it was made of.
+    pub(crate) fn tier(self, adult: u16) -> EducationTier {
+        EducationTier::from_u8(self.0.checked_shr(2 * u32::from(adult)).unwrap_or(0) & 3)
+    }
+}
+
+/// Members of a household by age group, and its adults' schooling as it arrives.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(crate) struct HouseholdAgeComposition {
     pub(crate) child_count: u16,
     pub(crate) adult_count: u16,
     pub(crate) elder_count: u16,
+    pub(crate) schooling: AdultSchooling,
 }
 
 impl HouseholdAgeComposition {
+    /// Its adults by schooling. O(adults).
+    pub(crate) fn adults_by_tier(self) -> TierCounts {
+        let mut adults = [0; EDUCATION_TIERS];
+        for adult in 0..self.adult_count {
+            adults[self.schooling.tier(adult) as usize] += 1;
+        }
+        adults
+    }
+
     /// Returns the stable adult/elder/child ordering within this approved household.
     pub(crate) fn member_age_group(self, member_index: u16) -> u8 {
         if member_index < self.adult_count {
@@ -67,6 +118,8 @@ pub const ACTIVITY_HOME: u8 = 0;
 pub const ACTIVITY_WORK: u8 = 1;
 /// Agent owns a shopping trip (through home delivery acknowledgement) or another visit.
 pub const ACTIVITY_SHOPPING: u8 = 2;
+/// Pupil or student is at its school or travelling there (`ECON-78`).
+pub const ACTIVITY_SCHOOL: u8 = 3;
 
 /// Agent is inside a building and hidden until the next trip trigger fires.
 pub const TRANSIT_IN_BUILDING: u8 = 0;
@@ -149,12 +202,57 @@ pub const MODE_SHIP_PASSENGER: u8 = 6;
 pub const VEHICLE_FREIGHT_DELIVERY: u8 = 4;
 /// Delivery van: the carrier of a shipment light enough for one (`CarrierClass::for_load`).
 pub const VEHICLE_FREIGHT_VAN: u8 = 5;
+/// Truck and trailer: the carrier of a resource whose economy entry names it
+/// (`CarrierClass::Combination`, `TRAFFIC-50`). Its lane distance is the truck's centre.
+pub const VEHICLE_FREIGHT_COMBINATION: u8 = 6;
+/// The same truck and trailer drawn with closed bulk bodies, for a resource whose economy entry
+/// says `carrier = "bulk_combination"` (`ECON-51`). Every rule asks [`is_combination`], so the
+/// two differ in the picture alone.
+pub const VEHICLE_FREIGHT_BULK_COMBINATION: u8 = 7;
+/// A cemetery's hearse (`ECON-74`): a delivery van in every rule and in its lane length, on a
+/// fetch of the graveyards ([`hearse_trip`]) instead of a shipment.
+pub const VEHICLE_HEARSE: u8 = 8;
+/// A forest harvester standing in a cut (`ECON-82`): only drawn, never an agent's type.
+pub const VEHICLE_HARVESTER: u8 = 9;
+/// A forwarder standing in a cut (`ECON-82`): only drawn, never an agent's type.
+pub const VEHICLE_FORWARDER: u8 = 10;
 
-/// Whether a vehicle type is a shipment's carrier, truck or van. Both use the same docks, gates,
-/// kerb stops, waiting places and timeouts; only the lane length and the drawn model differ.
+// The bit of a carrier's `freight_shipment_id` that marks a hearse: shipment ids count up from
+// zero and never reach it, and with it set the id still fits a save's signed column.
+const HEARSE_TRIP: u64 = 1 << 62;
+
+/// The `freight_shipment_id` of a hearse of `cemetery` (`ECON-74`): every rule that asks only
+/// whether a vehicle is a carrier reads it as one, and no shipment has it.
+pub(crate) fn hearse_trip(cemetery: Handle<Building>) -> u64 {
+    debug_assert!(cemetery.to_bits() < HEARSE_TRIP, "a billion building slots");
+    HEARSE_TRIP | cemetery.to_bits()
+}
+
+/// The cemetery whose hearse has the `freight_shipment_id` `trip`, or none for a shipment's
+/// carrier and for any other agent. O(1).
+pub(crate) fn hearse_cemetery(trip: u64) -> Option<Handle<Building>> {
+    (trip >> 62 == 1).then(|| Handle::from_bits(trip & !HEARSE_TRIP))
+}
+
+/// The identity the hearse of the loading bay `anchor` of the cemetery `cemetery` (handle bits)
+/// is drawn by (`ECON-74`), driving and standing in its bay alike; bit 62, a parking car's, is
+/// clear. O(1).
+pub(crate) fn hearse_identity(cemetery: u64, anchor: u32) -> u64 {
+    (cemetery ^ (u64::from(anchor) << 40)) & !(1 << 62)
+}
+
+/// Whether a vehicle type is a carrier: a shipment's truck or van, or a hearse. All use the same
+/// docks, gates, kerb stops and waiting places; only the lane length and the drawn model differ.
 #[inline(always)]
 pub(crate) fn is_freight_carrier(vehicle_type: u8) -> bool {
     vehicle_type >= VEHICLE_FREIGHT_DELIVERY
+}
+
+/// Whether a vehicle type is a 25 m truck and trailer (`TRAFFIC-50`), whatever it carries. One
+/// range test.
+#[inline(always)]
+pub(crate) fn is_combination(vehicle_type: u8) -> bool {
+    matches!(vehicle_type, VEHICLE_FREIGHT_COMBINATION | VEHICLE_FREIGHT_BULK_COMBINATION)
 }
 
 /// Returns whether an age group may hold a workplace.
@@ -179,6 +277,8 @@ pub(crate) fn household_member_age_group(
         .member_age_group(member_index)
 }
 
+/// The deterministic ages of the applicant household `household_id` at home `home_building`; its
+/// adults have no schooling here (`applicant_offer` draws it).
 pub(crate) fn household_age_composition(
     home_building: usize,
     household_id: usize,
@@ -193,15 +293,13 @@ pub(crate) fn household_age_composition(
     if size == 1 {
         return if stable_index(seed, 5) == 0 {
             HouseholdAgeComposition {
-                child_count: 0,
-                adult_count: 0,
                 elder_count: 1,
+                ..Default::default()
             }
         } else {
             HouseholdAgeComposition {
-                child_count: 0,
                 adult_count: 1,
-                elder_count: 0,
+                ..Default::default()
             }
         };
     }
@@ -230,6 +328,7 @@ pub(crate) fn household_age_composition(
         child_count: size.saturating_sub(adult_count).saturating_sub(elder_count),
         adult_count,
         elder_count,
+        ..Default::default()
     }
 }
 

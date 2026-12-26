@@ -108,6 +108,19 @@ impl AssetManifest {
                 validate_building_frontage_forward(&self.asset_id, frontage_forward)?;
             }
             let frontage_forward = self.building_frontage_forward();
+            if b.private_business
+                && (b.placement_mode != PlacementMode::Explicit
+                    || b.economy_profile.is_none()
+                    || b.extractor.is_some()
+                    || b.field.is_some()
+                    || b.service_class.is_some()
+                    || self.asset_set.is_some())
+            {
+                return Err(ManifestError::Validation(format!(
+                    "asset_id '{}': private_business requires placement_mode = \"explicit\" and economy_profile, without extractor, field, service_class or asset_set",
+                    self.asset_id
+                )));
+            }
             match b.placement_mode {
                 PlacementMode::ZonedPrivate => {
                     if b.extractor.is_some() || b.field.is_some() {
@@ -294,6 +307,15 @@ impl AssetManifest {
             for surface in &self.site_surfaces {
                 validate_building_site_surface(self, b, surface)?;
             }
+            if b.yard_set.as_deref().is_some_and(|set| !super::id_ok(set)) {
+                return Err(ManifestError::Validation(format!(
+                    "asset_id '{}': yard_set must be an id of lowercase letters, digits and underscores",
+                    self.asset_id
+                )));
+            }
+            b.validate_grave_beds(self)?;
+            b.validate_pile_bed(self)?;
+            b.validate_pull_over(self)?;
             for area in &b.yard_planting {
                 validate_lot_polygon(
                     &self.asset_id,
@@ -346,6 +368,28 @@ impl AssetManifest {
                 )));
             }
             yard.validate(&self.asset_id, prop.bounding_size_m)?;
+        }
+        if let Some(prop) = &self.prop
+            && let Some(row) = &prop.grave_row
+        {
+            if prop.line.is_some() || prop.yard.is_some() {
+                return Err(ManifestError::Validation(format!(
+                    "asset_id '{}': a grave row is no line piece and no yard prop",
+                    self.asset_id
+                )));
+            }
+            row.validate(&self.asset_id, prop.bounding_size_m)?;
+        }
+        if let Some(prop) = &self.prop
+            && let Some(stack) = &prop.log_stack
+        {
+            if prop.line.is_some() || prop.yard.is_some() || prop.grave_row.is_some() {
+                return Err(ManifestError::Validation(format!(
+                    "asset_id '{}': a log stack is no line piece, no yard prop and no grave row",
+                    self.asset_id
+                )));
+            }
+            stack.validate(&self.asset_id, prop.bounding_size_m)?;
         }
 
         Ok(())
@@ -633,8 +677,14 @@ fn validate_anchor_vehicle_class(
 ) -> Result<(), ManifestError> {
     match vehicle_class.trim() {
         "car" | "freight" | "service" => Ok(()),
+        // A dock a truck and trailer drives through (`PARK-49`); its gates are `freight`.
+        "combination" if anchor.anchor_type == AnchorType::LoadingBay => Ok(()),
+        "combination" => Err(ManifestError::Validation(format!(
+            "asset_id '{}': anchor '{}' has vehicle_class 'combination', which only a loading_bay may carry",
+            asset_id, anchor.name
+        ))),
         other => Err(ManifestError::Validation(format!(
-            "asset_id '{}': anchor '{}' has invalid vehicle_class '{}'; expected car, freight, or service",
+            "asset_id '{}': anchor '{}' has invalid vehicle_class '{}'; expected car, freight, service, or combination for a loading_bay",
             asset_id, anchor.name, other
         ))),
     }

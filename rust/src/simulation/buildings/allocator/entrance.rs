@@ -180,7 +180,7 @@ pub(crate) struct DemandSiteEntranceKey {
 
 /// Exact entrance inputs for derived geometry/proofs, including every floating-point bit.
 /// Unrelated allocator revisions may retain work only when this key is unchanged.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize)]
 pub(crate) struct BuildingEntranceKey {
     edge: usize,
     side: i8,
@@ -624,6 +624,34 @@ impl BuildingAllocator {
         )
     }
 
+    /// The entrance an explicit building would have at `preview`'s pose, as the placed one's is
+    /// derived; for `near_side` from its near lane alone, as a truck and trailer uses it
+    /// (`PARK-49`). `None` for an asset not registered. O(anchors + lanes at the frontage).
+    pub(crate) fn explicit_site_entrance(
+        &self,
+        asset_id: &str,
+        preview: &super::placement::ExplicitServicePlacementPreview,
+        near_side: bool,
+        graph: &RegionGraph,
+        lanes: &LaneSystem,
+    ) -> Option<BuildingEntrance> {
+        let site = Site::of_asset(self.registry.get(asset_id)?);
+        let mut entrance = Self::derive_site_entrance(
+            preview.center_2d,
+            preview.facing_dir,
+            preview.edge_idx,
+            preview.side,
+            Some(&site),
+            graph,
+            lanes,
+        );
+        if near_side {
+            entrance.vehicle_frontage_access = VehicleFrontageAccess::SameSideOnly;
+            Self::refresh_entrance_lanes(&mut entrance, graph, lanes);
+        }
+        Some(entrance)
+    }
+
     /// Uses the placement transform and actual asset door without allocating a temporary building.
     /// Work is bounded by the candidate asset's anchors and its frontage lane geometry.
     pub(crate) fn demand_site_entrance(
@@ -641,7 +669,8 @@ impl BuildingAllocator {
     }
 
     /// Reuses a prepared entrance only when its complete geometry inputs still match.
-    /// Lookup and key construction allocate nothing; a miss projects onto frontage geometry.
+    /// Lookup and key construction allocate nothing, but for a larger variant of a building on a
+    /// generated plot ([`Self::level_change_pose`]); a miss projects onto frontage geometry.
     /// `_zoning` no longer acts (`PARCEL-12` round Z2a2); callers outside this module still
     /// pass it.
     #[allow(clippy::too_many_arguments)]
@@ -670,8 +699,8 @@ impl BuildingAllocator {
                 let building = self.buildings.get(index)?;
                 let mut center = Vector2::new(building.center_x, building.center_y);
                 // A building on a generated plot: the asked asset's generated site for the
-                // building's plot choice, its pose its layout's on the saved rectangle (a level
-                // change lays the new layout there, `docs/parcels.md` section 21.12).
+                // building's plot choice, its pose the one a level change gives it (`BUILD-09`),
+                // on the saved rectangle where a level change is refused.
                 let generated = (building.plot_choice)
                     .and_then(|choice| Some((choice, Site::generated(asset, choice)?)));
                 let candidate = match generated {
@@ -681,8 +710,13 @@ impl BuildingAllocator {
                             && let Some(need) = (asset.plots.as_ref())
                                 .and_then(|p| p.as_ref().ok()?.layout_need(choice))
                         {
-                            let pose = saved.pose(&need).to_engine();
-                            center = Vector2::new(pose.center_x, pose.center_y);
+                            center = match self.level_change_pose(index, asset, parcels) {
+                                Some((_, (center, _))) => center,
+                                None => {
+                                    let pose = saved.pose(&need).to_engine();
+                                    Vector2::new(pose.center_x, pose.center_y)
+                                }
+                            };
                         }
                         site
                     }

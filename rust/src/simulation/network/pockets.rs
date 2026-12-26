@@ -10,7 +10,7 @@
 //! occupancy) move by their own call ([`migrate_pocket_dependents`]), journaled for undo.
 //! `prepare` is `O(edge points + degree)`, `apply_to_graph` `O(points + the far node's rules)`.
 
-use super::graph::{Edge, RegionGraph, RoadPocket};
+use super::graph::{Edge, PocketLanes, RegionGraph, RoadPocket};
 use super::lanes::approach_offers_turns;
 use super::lanes::vehicle_junctions::node_whitelists_vehicle_turns;
 use super::roundabouts::ArmTrim;
@@ -281,7 +281,7 @@ impl PocketEndView {
             }
             None => (selected.clone(), end, selected.width),
         };
-        let role = |left, right| pocket_piece(&base, RoadPocket { end, left, right }).map(|_| ());
+        let role = |lanes| pocket_piece(&base, RoadPocket { end, lanes }).map(|_| ());
         let mut road = base.physical_geometry.clone();
         if end == EdgeEnd::End {
             road.reverse();
@@ -290,8 +290,8 @@ impl PocketEndView {
             junction: graph.get_valid_node(node_at(&base, end)),
             road,
             width_m,
-            left: role(true, false),
-            right: role(false, true),
+            left: role(PocketLanes::Left),
+            right: role(PocketLanes::Right),
         })
     }
 }
@@ -374,13 +374,12 @@ impl PocketPlan {
         if node_whitelists_vehicle_turns(graph, junction as usize) {
             return Err("pocket_junction_whitelisted");
         }
-        if !left && !right {
+        let Some(pocket) = RoadPocket::of(end, left, right) else {
             return match pair {
                 Some(_) => plan(None),
                 None => Err("pocket_unchanged"),
             };
-        }
-        let pocket = RoadPocket { end, left, right };
+        };
         let piece = pocket_piece(&base, pocket)?;
         if !body_m.is_finite()
             || !(POCKET_BODY_MIN_M..=POCKET_BODY_MAX_M).contains(&body_m)
@@ -700,6 +699,8 @@ pub(crate) fn migrate_pocket_dependents(
 /// every building takes its frontage along the shorter arm. The edit took the land under the
 /// ring and its island first (`ZONE-10`, decision D-ring), demolishing the buildings on it, so a
 /// cell dropped holds no building.
+/// A road a turning circle lengthened (`ROAD-149`) drops nothing: its buildings keep their
+/// distance from its other end, their stations and its columns shifted by a growth at its start.
 /// `O(the arms' buildings + occupancy cells)`, plus the chunk candidates' test.
 pub(crate) fn migrate_arm_trims(
     graph: &RegionGraph,
@@ -709,6 +710,9 @@ pub(crate) fn migrate_arm_trims(
 ) -> PocketDependentsUndo {
     let cell_m = zone_cell_m;
     let entries = trims.iter().map(|trim| {
+        if trim.new_length_m > trim.old_length_m {
+            return migrate_arm_growth(graph, trim, cell_m, allocator);
+        }
         let dropped_m = trim.old_length_m - trim.new_length_m;
         let dropped = if trim.at_start {
             (dropped_m / cell_m).floor() as usize
@@ -756,6 +760,39 @@ pub(crate) fn migrate_arm_trims(
     });
     PocketDependentsUndo {
         entries: entries.collect(),
+    }
+}
+
+// [`migrate_arm_trims`] on a road that grew by its end: the stub migration with a stub added
+// instead of taken, which keeps each frontage's station from the road's other end. The columns gain
+// a growth at the start's whole cells, free.
+fn migrate_arm_growth(
+    graph: &RegionGraph,
+    trim: &ArmTrim,
+    cell_m: f32,
+    allocator: &mut BuildingAllocator,
+) -> DependentsEntry {
+    let grown_m = trim.new_length_m - trim.old_length_m;
+    let head_m = if trim.at_start { grown_m } else { 0.0 };
+    let mut rows = Vec::new();
+    allocator.migrate_growth_frontages(
+        graph,
+        trim.edge,
+        (head_m, trim.old_length_m, trim.new_length_m),
+        cell_m,
+        &mut rows,
+    );
+    let occupancy = allocator.edge_occupancy.get(&trim.edge).cloned();
+    if let Some(cells) = allocator.edge_occupancy.get_mut(&trim.edge) {
+        let added = (head_m / cell_m).floor() as usize;
+        cells.left.splice(0..0, std::iter::repeat_n(false, added));
+        cells.right.splice(0..0, std::iter::repeat_n(false, added));
+        cells.cells_long += added;
+    }
+    DependentsEntry::Trim {
+        rows,
+        edge: trim.edge,
+        occupancy,
     }
 }
 

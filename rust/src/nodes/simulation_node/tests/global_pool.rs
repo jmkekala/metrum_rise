@@ -15,6 +15,7 @@ use crate::nodes::sim::render::car_visual::CarVisualSmoother;
 use crate::simulation::economy::fiscal::POLICY_COMMERCIAL_PROPERTY_TAX;
 use crate::simulation::network::graph::RoadParking;
 use crate::simulation::network::road_types::RoadAttributes;
+use crate::simulation::resources::DepositKind;
 use crate::simulation::zoning::ZoneType;
 use crate::simulation::zoning::profiles::ZoneDensity;
 use glam::DVec2;
@@ -363,7 +364,7 @@ fn editing_a_town(e: &mut Entries, core: &mut SimCore) {
     });
     e.run("world tools", || {
         let at = Vector2::new(600.0, -600.0);
-        core.paint_world_coal_deposit_internal(at, 40.0, 80.0);
+        core.paint_world_deposit_internal(DepositKind::Coal, at, 40.0, 80.0);
         let _ = core.begin_world_lake_fill_preview_internal(at, 3.0);
         let _ = core.update_world_lake_fill_preview_internal(4.0);
         let _ = core.commit_world_lake_fill_preview_internal();

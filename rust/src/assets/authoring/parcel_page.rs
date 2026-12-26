@@ -280,7 +280,8 @@ fn bay_door(bay: &Value) -> ([f64; 2], [f64; 2]) {
 }
 
 fn freight(anchor: &Value) -> bool {
-    matches!(text(anchor, "vehicle_class"), "" | "freight")
+    let class = Some(text(anchor, "vehicle_class")).filter(|class| !class.is_empty());
+    crate::simulation::parking::validation::is_dock_class(class)
 }
 
 // The doors list: each entrance, service door and loading door (or, with none stated, each freight
@@ -430,7 +431,7 @@ pub(crate) fn doors_from_facts(params: &Value, facts: &Facts) -> Vec<Value> {
         .map(|door| rules::entrance([0.0; 3], door))
         .into_iter()
         .collect();
-    drafted.extend(rules::other_doors(facts, &role, [0.0; 3]).0);
+    drafted.extend(rules::other_doors(facts, &role, [0.0; 3]).anchors);
     let parts = params["mesh_parts"]
         .as_array()
         .map(Vec::as_slice)
@@ -798,7 +799,7 @@ pub(crate) fn new_door(params: &Value, kind: &str) -> Option<Value> {
 // each part's footprint ring 0, else its plan box, each wound positively, so the outward normal
 // of an edge `a b` is `(dz, -dx)`. O(parts × wall points).
 fn nearest_wall(parts: &[MeshPart], point: [f64; 2]) -> Option<([f64; 2], [f64; 2])> {
-    let walls = asset_walls(parts, [0.0; 2])?;
+    let walls = asset_walls(parts, [0.0; 3])?;
     let rings: Vec<&[[f32; 2]]> = if walls.has_footprint() {
         walls.outer_rings().collect()
     } else {

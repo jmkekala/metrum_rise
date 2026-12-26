@@ -104,9 +104,14 @@ pub(crate) struct MovementSlices<'a> {
     pub(super) parking_trip: RawSlice<crate::simulation::parking::ParkingTrip>,
     pub(super) home: RawSlice<usize>,
     pub(super) work: RawSlice<usize>,
+    // Read only, by the schedule of a resident who holds no job (`ECON-78`).
+    pub(super) school: RawSlice<usize>,
+    #[cfg(test)]
+    pub(super) pupils_stay_home: bool,
     pub(super) age_group: RawSlice<u8>,
     // Read only, for a walker's drawn stride (`walker_gait::walker_is_child`).
     pub(super) household_id: RawSlice<usize>,
+    pub(super) birth_day: RawSlice<i32>,
     pub(super) pos_x: RawSlice<f32>,
     pub(super) pos_y: RawSlice<f32>,
     pub(super) activity: RawSlice<u8>,
@@ -151,7 +156,7 @@ pub(crate) struct MovementSlices<'a> {
     pub(super) crossing_wait: RawSlice<f32>,
     pub(super) overtake_cooldown: RawSlice<f32>,
     pub(super) tmode: RawSlice<u8>,
-    // Read only: with `tmode`, the body's half length in a lane (`lane_half_length`).
+    // Read only: with `tmode`, the body in a lane (`lane_body`).
     pub(super) vehicle_type: RawSlice<u8>,
     pub(super) planned_activity: RawSlice<u8>,
     pub(super) path: RawSlice<Vec<u32>>,
@@ -180,8 +185,12 @@ impl<'a> MovementSlices<'a> {
             parking_trip: RawSlice::new(&mut agents.parking_trip),
             home: RawSlice::new(&mut agents.home_building),
             work: RawSlice::new(&mut agents.work_building),
+            school: RawSlice::new(&mut agents.school_building),
+            #[cfg(test)]
+            pupils_stay_home: false,
             age_group: RawSlice::new(&mut agents.age_group),
             household_id: RawSlice::new(&mut agents.household_id),
+            birth_day: RawSlice::new(&mut agents.birth_day),
             pos_x: RawSlice::new(&mut agents.pos_x),
             pos_y: RawSlice::new(&mut agents.pos_y),
             activity: RawSlice::new(&mut agents.activity),

@@ -7,14 +7,16 @@
 
 use crate::nodes::sim::core::SimCore;
 use crate::nodes::sim::render::lane_pose::sample_lane_pose;
+use crate::simulation::economy::agents::ages::age_on;
 use crate::simulation::economy::agents::AgentSystem;
 use crate::simulation::economy::agents::tick::{
     PlannedRoute, RouteEnd, planned_route, yard_walk_points,
 };
 use crate::simulation::economy::agents::{
-    ACTIVITY_HOME, ACTIVITY_SHOPPING, ACTIVITY_WORK, MODE_BIKE, MODE_BUS_PASSENGER, MODE_CAR,
-    MODE_TRAIN_PASSENGER, MODE_WALK, TRANSIT_ACCESS_EGRESS, TRANSIT_ACCESS_INGRESS,
-    TRANSIT_IMMIGRATING, TRANSIT_IN_BUILDING, TRANSIT_INTERSECTION, TRANSIT_NETWORK,
+    ACTIVITY_HOME, ACTIVITY_SCHOOL, ACTIVITY_SHOPPING, ACTIVITY_WORK, MODE_BIKE,
+    MODE_BUS_PASSENGER, MODE_CAR, MODE_TRAIN_PASSENGER, MODE_WALK, TRANSIT_ACCESS_EGRESS,
+    TRANSIT_ACCESS_INGRESS, TRANSIT_IMMIGRATING, TRANSIT_IN_BUILDING, TRANSIT_INTERSECTION,
+    TRANSIT_NETWORK, VEHICLE_HEARSE,
 };
 use crate::simulation::network::graph::RegionGraph;
 use crate::simulation::network::lanes::{Lane, LaneSystem};
@@ -97,6 +99,15 @@ pub(crate) fn pick_agent(
     best.map(|(_, _, idx)| idx)
 }
 
+// What the carrier of shipment or hearse trip `trip` is called, empty for any other agent.
+fn carrier_label(vehicle_type: u8, trip: u64) -> &'static str {
+    match vehicle_type {
+        _ if trip == u64::MAX => "",
+        VEHICLE_HEARSE => "hearse",
+        _ => "freight",
+    }
+}
+
 /// The inspector panel's fields for agent `idx`. O(1) apart from the building names.
 pub(crate) fn inspection_details(core: &SimCore, idx: usize) -> VarDictionary {
     let agents = &core.agents;
@@ -112,6 +123,12 @@ pub(crate) fn inspection_details(core: &SimCore, idx: usize) -> VarDictionary {
         "activity": activity_label(agents.activity[idx]),
         "freight": agents.freight_shipment_id[idx] != u64::MAX,
         "figure": i64::from(agents.pedestrian_type[idx] & 3),
+        "age": age_on(agents.birth_day[idx], core.time.day_index).map_or(-1, i64::from),
+        // Schooling by tier; -1 for a vehicle, which has no age either.
+        "education": age_on(agents.birth_day[idx], core.time.day_index)
+            .map_or(-1, |_| i64::from(agents.education[idx])),
+        "school": building_details(core, agents.school_building[idx]),
+        "carrier": carrier_label(agents.vehicle_type[idx], agents.freight_shipment_id[idx]),
         "home": building_details(core, agents.home_building[idx]),
         "work": building_details(core, agents.work_building[idx]),
         "destination": building_details(core, agents.target_building[idx]),
@@ -308,12 +325,23 @@ fn on_ground(core: &SimCore, point: Vector2, lift: f32) -> Vector3 {
     )
 }
 
-/// A building as a card links to it: `id`, `kind`, `profile`, `name` and `position`.
+/// The name the player reads for a building of asset `asset_id`. O(1).
+pub(crate) fn building_name<'a>(core: &'a SimCore, asset_id: &'a str) -> &'a str {
+    (core.allocator.registry.get(asset_id))
+        .map_or(asset_id, |entry| entry.manifest.display_name.as_str())
+}
+
+/// A building as a card links to it: `id`, `name`, `kind`, `profile` and `position`.
 pub(crate) fn building_details(core: &SimCore, building_id: usize) -> VarDictionary {
     let Some(building) = core.allocator.buildings.get(building_id) else {
         return VarDictionary::new();
     };
+    let profile = core
+        .demand
+        .runtime_catalog()
+        .profile_by_runtime_id(building.economy_profile_runtime_id);
     let kind = match building.zone_type {
+        ZoneType::None if profile.is_some_and(|p| p.runs_placed(ZoneType::None)) => "industry",
         ZoneType::None => "utility",
         ZoneType::Residential => "residential",
         ZoneType::Commercial => "commercial",
@@ -321,17 +349,11 @@ pub(crate) fn building_details(core: &SimCore, building_id: usize) -> VarDiction
         ZoneType::Office => "office",
         ZoneType::Mixed => "mixed",
     };
-    let profile = core
-        .demand
-        .runtime_catalog()
-        .profile_by_runtime_id(building.economy_profile_runtime_id)
-        .map(|profile| profile.id.as_str())
-        .unwrap_or_default();
     vdict! {
         "id": building_id as i64,
+        "name": building_name(core, &building.asset_id),
         "kind": kind,
-        "profile": profile,
-        "name": core.allocator.registry.display_name(&building.asset_id),
+        "profile": profile.map(|profile| profile.id.as_str()).unwrap_or_default(),
         "position": on_ground(core, Vector2::new(building.center_x, building.center_y), 0.0),
     }
 }
@@ -374,6 +396,7 @@ pub(crate) fn activity_label(activity: u8) -> &'static str {
     match activity {
         ACTIVITY_HOME => "home",
         ACTIVITY_WORK => "work",
+        ACTIVITY_SCHOOL => "school",
         ACTIVITY_SHOPPING => "shopping or visit",
         _ => "unknown",
     }
@@ -463,6 +486,7 @@ mod tests {
             deleted: false,
             no_building_spawn: false,
             no_street_lights: false,
+            gravel: false,
             vehicle_frontage_access: VehicleFrontageAccess::BothSides,
             median: None,
             pocket: None,

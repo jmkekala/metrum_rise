@@ -114,7 +114,9 @@ class LockOrderTests(Temp):
                     self.assertEqual(order.count(".timing.lock"), 1, label)
         self.assertEqual(seen["gate"], [".gate.lock", ".timing.lock"])
         self.assertEqual(seen["sim02"], [".run.lock", ".timing.lock"])
-        self.assertEqual(seen["clippy"], [".timing.lock"])
+        # The build slot takes the timing lock after its slot: a waiting build holds nothing (`TOOLS-75`).
+        self.assertEqual(seen["clippy"], [])
+        self.assertEqual(game.slot(self.machine, ["build"]), [str(self.machine.build_slot), "cargo", "build"])
         gate = game.Chain(file, self.machine).steps[2].plan()
         self.assertEqual([label for label, *_ in gate], ["import", "gate"])
         self.assertIn("-x", gate[1][1])
@@ -732,7 +734,8 @@ class BuildTests(Temp):
         # A fake cargo that writes where the profile it is given puts its files.
         bin_dir = self.temp / "path"
         script(bin_dir / "cargo", """\
-            profile=debug; for a in "$@"; do [ "$a" = --release ] && profile=release; done
+            profile=debug; last=
+            for a in "$@"; do [ "$a" = --release ] && profile=release; [ "$last" = --profile ] && profile=$a; last=$a; done
             mkdir -p target/$profile
             echo "game $profile" > target/$profile/metrum-game; echo "lib $profile" > target/$profile/libmetrum_rise.so
             """)
@@ -741,6 +744,9 @@ class BuildTests(Temp):
         try:
             status, out, err = run_main(["build", "--round", str(self.round), "--wt", str(wt), "--tag", "dbg",
                                          "--what", "bins,so", "--debug"], self.machine)
+            quick = [run_main(["build", "--round", str(self.round), "--wt", str(wt), "--tag", "city", "--what", what,
+                               "--profile", profile], self.machine)[0]
+                     for what, profile in (("bins,so", "quick"), ("bins", "release"), ("bins", "fast"))]
         finally:
             os.environ["PATH"] = path
         self.assertEqual(status, game.OK, err)
@@ -748,6 +754,12 @@ class BuildTests(Temp):
         self.assertEqual(record["profile"], "debug")
         self.assertEqual((self.round / "bin/dbg/metrum-game").read_text(), "game debug\n")
         self.assertEqual((self.round / "bin/dbg/libmetrum_rise.so").read_text(), "lib debug\n")
+        # `TOOLS-75`: a quick build's tag built again in release lists no quick file as its own.
+        self.assertEqual(quick[:2], [game.OK, game.OK])
+        self.assertNotEqual(quick[2], game.OK)
+        record = json.loads((self.round / "bin/city/build.json").read_text())
+        self.assertEqual((record["profile"], sorted(record["files"])), ("release", ["metrum-game"]))
+        self.assertEqual((self.round / "bin/city/metrum-game").read_text(), "game release\n")
 
 
 class CleanTests(Temp):
@@ -846,7 +858,7 @@ class PacksTests(Temp):
         record = game.tomllib.loads((pack / "freeze.toml").read_text())
         self.assertEqual((record["source_commit"], record["source_version"], record["source_uncommitted_paths"]),
                          ("ab" * 20, "0.3.0", 3))
-        self.assertEqual(len(record["assets"]), 16)
+        self.assertEqual(record["assets"], list(game.FROZEN_ASSETS))
         bounds = (godot / "tests/lod0_bounds.txt").read_text().splitlines()
         self.assertEqual([line for line in bounds if not line.startswith("#")],
                          ["kuopio-test:building.residential.house_1\tm_lod0.glb\t-1.5 0 -2.0e-5\t1 3.25 2",
@@ -865,6 +877,55 @@ class PacksTests(Temp):
                                    "--round", str(self.round)], self.machine)
         self.assertEqual(status, game.FAIL)
         self.assertIn("packs copy kuopio", err)
+
+    def test_freeze_add_leaves_the_frozen_assets_and_refuses_a_held_or_missing_one(self):
+        copy, godot = self.live_copy()
+        freeze = lambda *more, tag="br": run_main(["packs", "freeze", "--from", str(copy), "--tag", tag, "--to", str(godot),
+                                         "--round", str(self.round), *more], self.machine)
+        extra = "building.residential.house_9"
+        self.assertEqual(freeze("--add", extra)[0], game.FAIL)  # not in the copy
+        game.shutil.copytree(copy / "assets/building.residential.house_1", copy / "assets" / extra)
+        status, _, err = freeze("--add", extra)  # no frozen pack to add to
+        self.assertEqual((status, (godot / "tests").exists()), (game.FAIL, False), err)
+        self.assertEqual(freeze()[0], game.OK)
+        pack = godot / "tests/mods/kuopio-test"
+        hashes = lambda: {p.relative_to(godot).as_posix(): game.sha256(p) for p in (godot / "tests").rglob("*") if p.is_file()}
+        before = hashes()
+        lines = (godot / "tests/lod0_bounds.txt").read_text().splitlines()
+        for refused in (game.FROZEN_ASSETS[0], f"{extra},{game.FROZEN_ASSETS[0]}", f"{extra},building.none_1", ""):
+            self.assertEqual(freeze("--add", refused)[0], game.FAIL, refused)
+        self.assertEqual(hashes(), before)
+        (copy / "model_sources" / f"{extra}.json").write_text("{}")
+        # The copy's other assets may have moved on: an add never reads them.
+        (copy / "assets" / game.FROZEN_ASSETS[0] / "asset.toml").write_text("changed")
+        # The staged pack holds the added asset alone, so that is all the bounds tool may name.
+        self.fake_build("add", {"metrum-game": f"""\
+            while [ "$1" != "--out" ]; do shift; done
+            printf '%s\\n' '{{"max":[1,2,3],"min":[0,0,0],"part":"kuopio-test:{extra}|m_lod0.glb"}}' \\
+              '{{"model_warnings":0,"parts":1}}' > $2
+            """})
+        status, out, err = freeze("--add", extra, tag="add")
+        self.assertEqual(status, game.OK, out + err)
+        after = hashes()
+        written = {"tests/mods/kuopio-test/pack.toml", "tests/mods/kuopio-test/freeze.toml",
+                   "tests/lod0_bounds.txt", "tests/frozen_pack.sha256"}
+        self.assertEqual({p for p in before if after.get(p) != before[p]}, written)
+        folder = f"tests/mods/kuopio-test/assets/{extra}"
+        self.assertEqual(set(after) - set(before),
+                         {f"{folder}/{name}" for name in ("asset.toml", "m_lod0.glb", "m_lod0.glb.import",
+                                                          "colours/m_albedo.png", "colours/m_albedo.png.import")}
+                         | {f"tests/mods/kuopio-test/model_sources/{extra}.json"})
+        self.assertEqual(game.tomllib.loads((pack / "pack.toml").read_text())["version"], "1.1.0")
+        record = game.tomllib.loads((pack / "freeze.toml").read_text())
+        self.assertEqual((record["version"], record["assets"]), ("1.0.0", [*game.FROZEN_ASSETS, extra]))
+        (added,) = record["added"]
+        self.assertEqual((added["assets"], added["source_commit"], added["source_commit_date"], added["source_version"],
+                          added["version"]), ([extra], "ab" * 20, "2026-12-02T17:26:26+02:00", "0.3.0", "1.1.0"))
+        now = (godot / "tests/lod0_bounds.txt").read_text().splitlines()
+        self.assertEqual([line for line in now if extra not in line], lines)
+        self.assertEqual(len(now), len(lines) + 1)
+        self.assertEqual((godot / "tests/frozen_pack.sha256").read_text(), game.frozen_pack_digests(godot))
+        self.assertEqual(freeze("--add", extra)[0], game.FAIL)  # frozen now
 
     def test_freeze_refuses_the_players_pack(self):
         mods = Path.home() / ".local/share/godot/app_userdata/Metrum Rise/mods/kuopio"
@@ -1224,6 +1285,66 @@ class StillsTests(StillsBase):
                     {"name": "p", "eye": [0, 1, 0], "target": [0, 0, 0], "pointer": {"hover": [0, 0], "value": 11}},
                     {"name": "p", "eye": [0, 1, 0], "target": [0, 0, 0], "tooltip": "value:12"},
                     {"name": "p", "eye": [0, 1, 0], "target": [0, 0, 0], "pointer": {"hover": [0, 0], "release": True}}):
+            with self.assertRaises(game.Failure, msg=bad):
+                game_stills().load_job(self.job(views=[bad]))
+
+    def test_a_view_holds_the_roundabout_tool(self):
+        # ROAD-149: a named view's `roundabout` point reaches the capture; a malformed one is refused.
+        view = {"name": "d", "eye": [0, 80, 60], "target": [0, 0, 0], "roundabout": [3, 4.5]}
+        views = game_stills().load_job(self.job(views=[view]))["scenes"][0]["views"]
+        self.assertEqual(views[0]["roundabout"], [3, 4.5])
+        for bad in (dict(view, roundabout=[3]), dict(view, ui=True), dict(view, window={"economy": "Budget"}),
+                    {"name": "d", "preset": "street", "roundabout": [0, 0]}):
+            with self.assertRaises(game.Failure, msg=bad):
+                game_stills().load_job(self.job(views=[bad]))
+
+    def test_a_view_holds_a_drawn_area(self):
+        # ECON-82 F5: a named view's `area` reaches the capture; a malformed one is refused.
+        area = {"building": 2, "polygon": [[0, 0], [9, 0], [9, 9.5]]}
+        view = {"name": "d", "eye": [0, 80, 60], "target": [0, 0, 0], "area": area}
+        views = game_stills().load_job(self.job(views=[view]))["scenes"][0]["views"]
+        self.assertEqual(views[0]["area"], area)
+        for bad in (dict(view, area=[0, 0]), dict(view, area=dict(area, polygon=[[0, 0], [9, 0]])),
+                    dict(view, area=dict(area, building="2")), dict(view, roundabout=[0, 0]),
+                    {"name": "d", "preset": "street", "area": area}):
+            with self.assertRaises(game.Failure, msg=bad):
+                game_stills().load_job(self.job(views=[bad]))
+
+    def test_a_view_plays_the_save_on(self):
+        # ROAD-149: a named view's `play` seconds reach the capture; a malformed one is refused.
+        view = {"name": "d", "eye": [0, 80, 60], "target": [0, 0, 0], "play": 2.5}
+        views = game_stills().load_job(self.job(views=[view]))["scenes"][0]["views"]
+        self.assertEqual(views[0]["play"], 2.5)
+        for bad in (dict(view, play=0), dict(view, play="2"), dict(view, play=True), dict(view, play=601),
+                    {"name": "d", "preset": "street", "play": 1}):
+            with self.assertRaises(game.Failure, msg=bad):
+                game_stills().load_job(self.job(views=[bad]))
+
+    def test_a_view_opens_a_window(self):
+        # Round CH-V1: a named view's open window reaches the capture; a malformed one is refused.
+        view = {"name": "d", "eye": [0, 80, 60], "target": [0, 0, 0]}
+        good = [dict(view, window={"building": [3, 4.5]}), dict(view, name="e", window={"economy": "Population"}),
+                dict(view, name="f", window={"economy": "Education"})]
+        views = game_stills().load_job(self.job(views=good))["scenes"][0]["views"]
+        self.assertEqual([v["window"] for v in views], [v["window"] for v in good])
+        for bad in (dict(view, window={"building": 3}), dict(view, window={"economy": "Weather"}),
+                    dict(view, window={}), dict(view, window={"building": [0, 0], "economy": "Budget"}),
+                    dict(view, window={"economy": "Budget"}, ui=True),
+                    {"name": "d", "preset": "street", "window": {"economy": "Budget"}}):
+            with self.assertRaises(game.Failure, msg=bad):
+                game_stills().load_job(self.job(views=[bad]))
+
+    def test_a_view_stands_vehicles(self):
+        # `ECON-82` round F4a: models no trip draws, stood for a shot; a malformed one is refused.
+        view = {"name": "d", "eye": [0, 80, 60], "target": [0, 0, 0]}
+        stood = {"asset": "vehicles:vehicle.utility.forwarder", "at": [3, 4.5]}
+        good = [dict(view, vehicles=[stood, dict(stood, turn=90, empty=True, paint=2)])]
+        views = game_stills().load_job(self.job(views=good))["scenes"][0]["views"]
+        self.assertEqual(views[0]["vehicles"], good[0]["vehicles"])
+        for bad in (dict(view, vehicles=[]), dict(view, vehicles=[dict(stood, at=3)]),
+                    dict(view, vehicles=[dict(stood, asset="forwarder")]),
+                    dict(view, vehicles=[dict(stood, load=False)]), dict(view, vehicles=[dict(stood, paint=64)]),
+                    {"name": "d", "preset": "street", "vehicles": [stood]}):
             with self.assertRaises(game.Failure, msg=bad):
                 game_stills().load_job(self.job(views=[bad]))
 

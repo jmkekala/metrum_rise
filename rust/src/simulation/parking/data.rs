@@ -24,7 +24,7 @@ pub(crate) enum PlaceSource {
     Dock { building: u64, anchor: u32 },
 }
 
-/// One public bay. Membership offsets make chunk/source removal O(1).
+/// One bay, for its building's trips or open to all (`PARK-56`). Membership offsets make chunk/source removal O(1).
 #[derive(StructOfArray)]
 #[soa_derive(Debug, Clone)]
 pub(crate) struct Place {
@@ -95,6 +95,8 @@ pub(super) struct Chunk {
     // Derived, never saved: the bays a parked car stands on, in no order. Its capacity follows
     // `places`, so a custody event never allocates.
     pub parked: Vec<Handle<Place>>,
+    // Derived, never saved: the vehicles standing here on no place, by identity (`standing.rs`).
+    pub standing: Vec<standing::Standing>,
     // The publication this chunk's last one replaced, whose buffers the next rebuild reuses.
     pub spare: Option<Arc<render::ParkedChunk>>,
     pub dirty: bool,

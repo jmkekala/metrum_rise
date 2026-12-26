@@ -2,10 +2,12 @@
 
 //! Network-lane detach into local access ingress movement.
 
-use super::super::super::super::{ACCESS_PLAN_VALID, MODE_CAR, TRANSIT_ACCESS_INGRESS};
+use super::super::super::super::{
+    ACCESS_PLAN_VALID, MODE_CAR, MODE_WALK, TRANSIT_ACCESS_INGRESS, is_combination,
+};
 use super::super::super::access::{
-    CROSSING_GAVE_UP, CROSSING_GIVE_UP_S, crossing_at, crossing_clear, gate_line_d,
-    local_access_point, local_access_side_label,
+    CROSSING_GAVE_UP, CROSSING_GIVE_UP_S, LinePlaces, crossing_at, crossing_clear, gate_line_d,
+    local_access_point, local_access_side_label, entrance_moved_along, pull_over_stand,
 };
 use super::super::super::claims::LaneClaimContext;
 use super::super::super::lane_nav::{
@@ -13,7 +15,7 @@ use super::super::super::lane_nav::{
 };
 use super::super::super::planning::plan_network_replan;
 use super::super::super::slices::MovementSlices;
-use super::super::super::traffic::{claim_lane_entry, lane_half_length};
+use super::super::super::traffic::{claim_lane_entry, lane_body};
 use super::apply_network_replan;
 use crate::simulation::buildings::allocator::{BuildingAllocator, BuildingEntrance};
 use crate::simulation::economy::agents::LaneEntry;
@@ -22,6 +24,7 @@ use crate::simulation::network::graph::RegionGraph;
 use crate::simulation::network::types::VehicleFrontageAccess;
 use crate::simulation::parking::ParkingTripPhase;
 use crate::traffic_log;
+use godot::prelude::Vector2;
 use std::sync::atomic::AtomicU32;
 
 /// Attempts to detach from the current network lane into the target building's access path.
@@ -95,7 +98,8 @@ pub(super) unsafe fn try_network_detach(
             let lines = slices.kerb_lines;
             let waiting = lines.partition_point(|&(b, _)| b <= trip.target)
                 - lines.partition_point(|&(b, _)| b < trip.target);
-            gate_line_d(planned_d, waiting)
+            let places = LinePlaces::of(allocator.freight_gate_takes_combination(trip.target));
+            gate_line_d(planned_d, waiting, places)
         });
         if reached_d < line_end.unwrap_or(planned_d)
             || route_continues_past_lane(
@@ -131,11 +135,17 @@ pub(super) unsafe fn try_network_detach(
             None
         };
         if let Some((crossed, crossed_d)) = crossing {
-            let half = lane_half_length(MODE_CAR, *slices.vehicle_type.get(i));
+            let half = lane_body(MODE_CAR, *slices.vehicle_type.get(i)).half;
+            // A truck and trailer never crosses (`PARK-49`): 20 m of it would still lie across the
+            // lane as its point leaves it. It asks for its way round at once and, should no road
+            // lead back, again each `CROSSING_GIVE_UP_S`, standing in its lane meanwhile.
+            let near_only = is_combination(*slices.vehicle_type.get(i));
+            let asks = near_only && *slices.crossing_wait.get(i) == 0.0;
             // A car that gave up a crossing on this leg never waits for one again: should a later
             // replan bring it back to the far side, it gives up at once (no loop of waits).
             let gave_up = *slices.crossing_wait.get(i) == CROSSING_GAVE_UP;
             if gave_up
+                || near_only
                 // Entering runs in the parallel pass, where other cars' speeds are being
                 // written: the margin takes the lane's speed limit.
                 || !crossing_clear(crossed, crossed_d, half, transit_network, graph, lane_buckets, |_| None)
@@ -145,7 +155,7 @@ pub(super) unsafe fn try_network_detach(
                 if !gave_up {
                     *slices.crossing_wait.get_mut(i) += delta;
                 }
-                if gave_up || *slices.crossing_wait.get(i) >= CROSSING_GIVE_UP_S {
+                if gave_up || asks || *slices.crossing_wait.get(i) >= CROSSING_GIVE_UP_S {
                     if give_up_crossing(
                         i,
                         lane_id,
@@ -161,7 +171,7 @@ pub(super) unsafe fn try_network_detach(
                         return false;
                     }
                     // No way round: it waits on for a gap, counting afresh.
-                    *slices.crossing_wait.get_mut(i) = 0.0;
+                    *slices.crossing_wait.get_mut(i) = if near_only { delta } else { 0.0 };
                 }
                 *s_lane_d.get_mut(i) = detach_d.min(transit_network.lane_system.lanes[lane_id].length);
                 *s_speed.get_mut(i) = 0.0;
@@ -186,6 +196,19 @@ pub(super) unsafe fn try_network_detach(
             {
                 let ingress_origin = if trip.phase == crate::simulation::parking::ParkingTripPhase::WalkToCar {
                     slices.parking.and_then(|p| p.place_curb(trip.source)).unwrap_or(ingress_origin)
+                } else if *s_tmode.get(i) == MODE_WALK
+                    && entrance_moved_along(
+                        &allocator.entrances[t_bldg_idx],
+                        planned_detach_lane_id,
+                        detach_d,
+                        transit_network,
+                        graph,
+                    )
+                {
+                    // The door moved since the walk was planned (`BUILD-09`): the walker leaves
+                    // the sidewalk where it stands and crosses from there to the door's new way
+                    // (`advance_along_local_access_path`).
+                    Vector2::new(*s_pos_x.get(i), *s_pos_y.get(i))
                 } else { ingress_origin };
                 if trip.phase == crate::simulation::parking::ParkingTripPhase::Drive {
                     slices.parking_trip.get_mut(i).phase = crate::simulation::parking::ParkingTripPhase::PullIn;
@@ -247,6 +270,47 @@ pub(super) unsafe fn try_network_detach(
         *s_lane_d.get_mut(i) = detach_d.min(transit_network.lane_system.lanes[lane_id].length);
         *s_speed.get_mut(i) = 0.0;
         true
+    }
+}
+
+/// Moves the lane point at which freight carrier `i`, on lane `lane_id`, leaves the road for a
+/// building with a pull-over (`ECON-82`) from beside the door to where its swing onto the strip
+/// starts, once it is on the road it ends on and not past that point yet. A plan or replan names
+/// the door's lane point again and is moved again here; its lane, node and route stand. One that
+/// starts past the swing keeps the kerb stop. Every other agent pays the first tests; O(lane
+/// points) for a truck on its last road, no allocation.
+///
+/// Safety: `i` must be unique to the current worker for every raw slice in `slices`.
+#[inline(never)]
+pub(super) unsafe fn aim_at_pull_over(
+    i: usize,
+    lane_id: usize,
+    allocator: &BuildingAllocator,
+    transit_network: &TransitNetwork,
+    slices: &MovementSlices,
+) {
+    unsafe {
+        let trip = slices.parking_trip.get(i);
+        if *slices.freight_shipment_id.get(i) == u64::MAX
+            || trip.freight_gate
+            || trip.phase != ParkingTripPhase::None
+            || (*slices.access_flags.get(i) & ACCESS_PLAN_VALID) == 0
+        {
+            return;
+        }
+        let lanes = &transit_network.lane_system.lanes;
+        let detach_lane = *slices.planned_detach_lane.get(i) as usize;
+        let on_last_road = lanes.get(detach_lane).is_some_and(|last| {
+            let lane = &lanes[lane_id];
+            lane.edge_id == last.edge_id && lane.is_fwd == last.is_fwd
+        });
+        if on_last_road
+            && let Some(stand) = pull_over_stand(*slices.tgt_b.get(i), allocator, transit_network)
+            && stand.lane == detach_lane
+            && *slices.lane_d.get(i) <= stand.enter_d
+        {
+            *slices.planned_detach_lane_d.get_mut(i) = stand.enter_d;
+        }
     }
 }
 

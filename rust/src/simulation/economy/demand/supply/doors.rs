@@ -8,13 +8,15 @@
 //! topology and the lanes: the inputs whose revisions rebuild every prepared site row
 //! (`supply/site_rows.rs`), and the book's free parcels. The table is kept under those and
 //! dropped whole when one moves; any other land's door (a replacement's) is derived each time.
-//! Nothing here is saved: a game derives it again after a load. The zoning lots' table and its
-//! load warm-up went with the lots (`PARCEL-12` round Z2a1).
+//! Nothing here is saved: a load derives the doors of the assets its first plans propose
+//! ([`DemandSystem::warm_free_land_doors`](crate::simulation::economy::demand::DemandSystem),
+//! `PERF-45`). The zoning lots' table went with the lots (`PARCEL-12` round Z2a1).
 
 use super::site_rows::{FULL_FIELDS, site_rows_key};
 use crate::simulation::buildings::allocator::{
     BuildingAllocator, BuildingEntrance, FreightEntranceAccess, LandId, free_land_available,
 };
+use crate::simulation::economy::demand::actions::DemandSpawnCandidatesByUse;
 use crate::simulation::network::{TransitNetwork, graph::RegionGraph};
 use crate::simulation::parcels::book::ParcelBook;
 use std::collections::HashMap;
@@ -92,6 +94,26 @@ impl SiteDoors {
 }
 
 impl crate::simulation::economy::demand::DemandSystem {
+    /// Derives and keeps the door of each free business lot's preferred asset, as the first
+    /// commercial and industrial plans after a load will ask for them (`PERF-45`). Load only:
+    /// O(candidates), each one derivation and its lane projection.
+    pub(crate) fn warm_free_land_doors(
+        &mut self,
+        candidates: &DemandSpawnCandidatesByUse,
+        allocator: &BuildingAllocator,
+        parcels: Option<&ParcelBook>,
+        network: &TransitNetwork,
+        graph: &RegionGraph,
+    ) {
+        let doors = &mut self.construction_execution.reservations.doors;
+        for candidate in candidates.commercial.iter().chain(&candidates.industrial) {
+            let action = &candidate.action;
+            doors.door(
+                action.parcel_id, &action.asset_id, allocator, parcels, network, graph,
+            );
+        }
+    }
+
     /// How many free parcels of the parcel system have a kept door now.
     #[cfg(test)]
     pub(crate) fn kept_free_land_doors_for_test(&self) -> usize {

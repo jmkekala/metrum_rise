@@ -9,6 +9,8 @@ use rayon::prelude::*;
 // Covers the f32 rounding of contact offsets around a pose's position, with a wide margin; a
 // contact outside the gather is still answered exactly, by its own query.
 const CONTACT_SLACK_M: f64 = 0.01;
+// The most wheel contacts a model may have: nine a wheel, eight wheels (a forest machine).
+const MAX_WHEEL_CONTACTS: usize = 72;
 
 /// Default horizontal camera distance for the exact off-lane vehicle support solve.
 pub(crate) const VEHICLE_GROUND_FULL_DETAIL_M: f32 = 250.0;
@@ -259,7 +261,7 @@ impl VehicleGroundSupport {
         if bounds.iter().any(|v| !v.is_finite())
             || bounds[2] - bounds[0] <= 0.01
             || bounds[3] - bounds[1] <= 0.01
-            || mesh_contacts.len() > 64
+            || mesh_contacts.len() > MAX_WHEEL_CONTACTS
             || mesh_contacts.iter().any(|p| {
                 !p.is_finite()
                     || p.y < -0.0001

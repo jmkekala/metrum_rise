@@ -23,6 +23,11 @@
 //! Planning one site is O(S x (N + W + D + R)) for its S polygon sides and the N paving sides,
 //! W walls, D Driveways and R road seam segments within reach, plus O(S^2) for the corner
 //! matching; laying it is O(pieces) height reads after one graded gather.
+//!
+//! Where the paving meets a gravel road instead, [`mouths`] lays the road's gravel over the grass
+//! its outer edge thins into (`ROAD-148`), in rows of the same store and draw.
+
+pub(crate) mod mouths;
 
 use super::model::BuildingSiteSurfaceClient;
 use crate::assets::SiteSurfaceEdge;
@@ -50,6 +55,8 @@ pub(crate) const FLAG_ON_PAD: u32 = 4;
 pub(crate) const KIND_KERB: f32 = 0.0;
 /// Custom-data kind code of a flush row's piece.
 pub(crate) const KIND_FLUSH: f32 = 1.0;
+/// Custom-data kind code of a gravel mouth's piece ([`mouths`]).
+pub(crate) const KIND_GRAVEL: f32 = 2.0;
 
 // How far beyond a side the planner looks for what lies there. Paving, a road or a wall within
 // it counts as touching: authored paving stops a centimetre or two short of a line by hand, and

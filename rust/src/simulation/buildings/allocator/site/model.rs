@@ -56,6 +56,9 @@ pub(crate) struct BuildingSiteClient {
     /// from the land, the pad and the ground, never saved; none until resolved, held like the
     /// ramps between a mutator and its publication.
     pub(crate) yard: SiteYard,
+    /// Whether the player placed the building, on no land of its own: its lot then reads as
+    /// zoned land does to the wild vegetation (`VEG-44`, [`Self::holds_placed_lot`]).
+    pub(crate) placed: bool,
 }
 
 /// What a site's yard resolve laid (`site/paving.rs`): the paved sides' bits

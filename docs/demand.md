@@ -56,7 +56,9 @@ costs.
    test does:
    - two concurrent runs record identical days and accounting;
    - city, business and household cash residuals stay below 0.1;
-   - residents and employment rise above day 1, and day 365 is not below day 275 on either;
+   - residents and employment rise above day 1, and from one working life after the town is full,
+     the second half's means of both are at most 2 % below the first half's
+     ([why](economy.md#ages-econ-69); day 365 against day 275 before people aged);
    - no business that opens goes bankrupt or needs replacement capital, and every opened profile
      has positive operating cash over the last 90 days;
    - over the last 90 days: no empty-household days, no unpaid household transfers and a
@@ -101,7 +103,8 @@ Fresh results; release build.
   pharmacy all stay open with no bankruptcy or replacement capital and positive operating cash
   over the last 90 days. The last 90 days have no empty-household day, no unpaid transfer and a
   positive recurring balance. Residential land fills by day 4, so the year tests stability
-  rather than continued growth.
+  rather than continued growth. Since 2026-12-25 (`ECON-35`) the test runs two years of the town
+  with a school ([scenario](economy.md#econ-12-growth-scenario)).
 - **`DEM-02-B`: passes.** The `ECON-13` recipe, run as four alternating unprofiled runs of each
   build (`RAYON_NUM_THREADS=8`, `taskset -c 0,2,4,6,8,10,12,14`, `$BENCH_BINARY --bench /10k`),
   measures **34.32 ms per mean hour and 8.71 ms per mean day** on the final build (per-run hours
@@ -162,6 +165,20 @@ Fresh results; release build.
   83 households with a profitable grocery. Tried and reverted: keeping later industrial
   proposals off a waiting store's crew held industry at 110 jobs and still left the grocery
   2 workers short.
+
+**The two towns with `ECON-44`'s crews (2026-12-23, test build, `rust/tests/growth_scenario.rs`).** The
+figures above are of their dates; with four food factories of 24 and eight machinery factories of 16
+the same land now holds about three times the people:
+
+| | Starter town, day 731 | Producer town, day 365 |
+| --- | ---: | ---: |
+| Households / residents | 175 / 323 | 182 / 336 |
+| Employed / jobs | 254 / 264 | 264 / 271 |
+| Food / machinery factories, all open since the first days | 4 / 8 | 4 / 8 |
+| Groceries | 2 | 2 |
+| Bankruptcies | 0 | 0 |
+
+The starter town stands so from day 365 on, so its second year shows stability, not growth.
 
 ## Growth loop
 
@@ -272,21 +289,38 @@ each daily budget to a credit, and acts on the whole number of actions accumulat
 **Execution capacity.** With at least one connected border:
 
 ```text
-households_to_admit = min(vacant_homes, max(1, ceil(net_open_jobs / 24)))
-net_open_jobs = funded open jobs − existing unemployed adults (including pending arrivals)
+households_to_admit = min(vacant first-level homes, max(1, ceil(net_open_jobs / 24)))
+net_open_jobs = funded jobs not yet filled − workers held over funding elsewhere
+                − existing unemployed adults (including pending arrivals)
 ```
+
+Both subtractions go by [job level](economy.md#job-levels-econ-35) (`ECON-35`): an adult takes the
+highest open job its schooling allows, a worker held over funding one up to the level of the job
+it holds. A job nobody in town may hold so stays open for arrivals beside any number of adults
+without schooling. The rate reads the sum of the levels.
+
+**Workers held over funding (`ECON-44`).** A census can cut a store's funded jobs below its staff,
+for example when a second store opens beside it. The store keeps the workers until its own daily
+wages release them, a day or two later, and they then need the open jobs of other workplaces. So the
+town's open jobs are its funded jobs not yet filled, less those workers; admission, housing need and
+the workforce calendar all read this one count. Counted per workplace without it, a producer town
+admitted 270 adults for 265 funded jobs. The count is one subtraction per workplace in the existing
+scan and one in the snapshot (`JobTotals::over_funded_workers`), saved with the sweep.
 
 This is execution capacity, not approval. Without a border, nobody is admitted.
 
 **Admission budget.** The pass reserves existing residents' and pending arrivals' transfer claims
 first, then keeps one finite budget for the batch:
-- remaining job-equivalents and their average net wage;
+- the jobs left for arrivals and their mean net wage, by [job level](economy.md#job-levels-econ-35);
 - per-member essential cost, including VAT and imported utilities;
 - one home electricity allowance per household;
 - the treasury coverage of transfers.
 
 **Offers.** The batch tries at most `max(16, 4 × capacity)` deterministic offers, walking the
-vacancies from an applicant seed that advances with simulation hours. A vacancy is offered first
+vacancies from an applicant seed that advances with simulation hours. Only first-level homes are
+offered (`ECON-52`, `BuildingAllocator::arrival_vacancy`): a better home asks reserves no arriving
+family has, and is for the [residents who wait for one](#level-changes). The walk passes over the
+others in O(log V) without spending an offer on them. A vacancy is offered first
 the family the [workforce calendar](#workforce-calendar) credited its first free place with: the
 applicant of the place's ordinal in its home (`households::applicant_offer`). Only if that family is
 refused is the same vacancy's next offer the hour's applicant, at the seed plus the offer's
@@ -297,16 +331,17 @@ families that arrive therefore bring the adults and members projects claimed fro
 of 35 warm-ups). Housing need samples the hour's applicants of the same vacancies for its count
 of homes (`DEM-02-C`). For each physically launchable offer:
 
-- Employed adults are `min(adults, remaining job-equivalents)`.
-- Recurring income is employed adults × net wage, plus pension and child support scaled by
+- Each adult, the highest schooling first, claims the highest job left at or below its schooling
+  (`ECON-35`).
+- Recurring income is the sum of those jobs' net wages, plus pension and child support scaled by
   transfer reliability. Unemployment benefit and savings never count as recurring income.
 - The family is accepted only if recurring income covers its members' essentials, the home
   electricity allowance and property tax at the home's level.
-- Acceptance consumes all of the family's adults from the job budget and adds its transfer claims.
+- Acceptance takes those jobs from the budget and adds its transfer claims.
   A refusal changes nothing.
 
-The offer prices a family on the average open wage. Job choice then keeps the promise: it holds each
-wage to the same essentials, so a family takes a job that carries it while one is open
+The offer prices a family on the average open wage of each level. Job choice then keeps the promise:
+it holds each wage to the same essentials, so a family takes a job that carries it while one is open
 ([`ECON-23`](economy.md#agents-supply-labor)).
 
 **Worker homes.** Ready homes claimed by workplace planning stay available only to families with
@@ -403,7 +438,7 @@ Homes are built to cover a concrete household need:
 
 ```text
 missing_slots = unhoused households + incoming need + vacancy reserve
-              − (vacant homes + homes under construction)
+              − (vacant + in building + about to be freed homes of the first level)
 incoming need  = arriving households whose adults staff the net open jobs (below),
                  at least 1 for an empty connected town
 vacancy reserve = ceil(10% of households)
@@ -411,17 +446,52 @@ vacancy reserve = ceil(10% of households)
 
 **Incoming need (`DEM-02-C`).** Admission charges every adult of an arriving family against the
 open jobs, so one home per job overbuilt housing. The planner instead walks the applicant stream
-admission examines this hour: offer `k` goes to vacancy position `(seed + k) mod vacancies` with
-household seed `seed + k`, where `seed = day × 24 + hour`. It runs each offer through a copy of
+admission examines this hour: offer `k` goes to the next first-level vacancy admission's cursor
+reaches from position `seed` on, around the list, with household seed `seed + k`, where `seed = day × 24 + hour`. It runs each offer through a copy of
 admission's income budget, skips the refused ones, and stops once the accepted families' adults
 cover the net open jobs. The accepted offers are the incoming need. Homes do not limit the walk;
-it is bounded by admission's own `max(16, 4 × net open jobs)` offers. Before any home is vacant,
-this pass's legal home sites, in attachment order, stand in for the homes the offers would
-reach (keyed by parcel ID). The walk skips admission's border-route check. Cost:
-O(offers walked) per pass, with no allocation (`spawn_need.rs::incoming_household_need`,
+it is bounded by `max(16, 4 × arrivals)` offers, admission's own rule for the arrivals the jobs ask
+for: the sum over the job levels of net open jobs over the share of arriving adults who may hold
+one (`ECON-35`; with jobs without schooling only, the net open jobs). A level no arrival may hold
+asks for none. Before any such home is
+vacant, this pass's legal first-level home sites, in attachment order, stand in for the homes the offers would
+reach (keyed by parcel ID). With no site either, a city whose residential land is full, the first-level
+homes the zoning profiles hold stand in, in their selection order, offer `k` keyed by `seed + k`
+(`UI-21`): the need stays while the player has yet to zone, and nothing is built for it, as there
+is no site. Without a home asset the need is 0. The walk skips admission's border-route check. Cost:
+O(offers walked × log V) per pass, with no allocation (`spawn_need.rs::incoming_household_need`,
 `HouseholdAdmissionBudget::households_to_staff`).
 
-Legal home sites are selected in attachment order until their actual household capacity covers
+**Homes for waiting families first (`ECON-52`).** The families that
+[wait for a better home](#level-changes) are growth's demand for homes of levels 2 and 3. Per level,
+level 3 first:
+
+```text
+need[L] = waiting[L] − free[L] − building[L], not below 0
+```
+
+While `need[L]` is above 0 the residential slot's scan reads the free lots once more with the
+homes of level `L` their zoning profiles hold, by the same selection key, legality and site cache
+(`collect_home_candidates_by_profile`). The slot takes such a site, in attachment order, when the
+building's homes are at most `need[L]`, which falls by them (`select_waiting_home_spawns`): a new
+building stands only for families that fill it, and a remainder smaller than the smallest building
+on offer waits for more families. The zoning of the free land decides between houses, row houses
+and blocks. The lots not taken go on to `missing_slots`, the first level's need, which is lowered by
+the first-level homes the moving families are about to free
+(`HomeLevelCounts::first_level_homes_freed`):
+
+```text
+freed = min(ordered this hour[2] + building[2] + free[2], waiting[2])
+```
+
+A family that moves from level 2 to level 3 frees no first-level home, and a home above the first
+level counts in `missing_slots` only through `freed`. The
+[workforce calendar](#workforce-calendar) counts the same homes. There is no pace of its own
+beyond the queue's one start a minute. With no free lot nothing is built and the families wait.
+Cost: the scan of the free lots once more for each level with a need, and O(U log U) for the `U`
+sites found; nothing when no family lacks a home.
+
+Legal home sites of the first level are selected in attachment order until their actual household capacity covers
 the need. The remaining legal sites become optional homes. An optional home is built only if
 workforce planning pairs it with a workplace that needs its future residents.
 
@@ -441,12 +511,32 @@ before any claim is committed:
    separately from owner equity.
 3. **Inputs.** The proposal's inputs are reserved from residual local supply in recipe order,
    with local-first sourcing.
-4. **Workforce.** The calendar must supply the supported workers by construction completion.
-   A store (`Store` or `ServiceStore`) that passes every other check but cannot get its full
-   crew is assessed again with the crew the calendar can supply. It claims only that crew's
+4. **Workforce.** The calendar must find adults for 80 % of the supported workers by
+   construction completion ([the opening rule](#workforce-calendar)).
+   A store (`Store` or `ServiceStore`) that passes every other check but cannot get that much of
+   its crew is assessed again with the crew the calendar can supply. It claims only that crew's
    share of its output from the customer book, so the remaining customers stay available to
    another store. Queued revalidation applies the same rule, so no extra queue state is saved
    (`DEM-02-C`). The retry costs one more probe of the same site.
+
+   **A factory opens with one shift's crew (`ECON-44`).** The same retry holds for a factory, with
+   a least crew: one shift's, `ceil(crew / shifts)` (`least_opening_crew`; machinery and steel 6,
+   food processing 8). With fewer workers than that it does not open; with more, but under 80 % of
+   its whole crew, it opens with the largest crew the calendar can house whole, makes their share of
+   its output and receives its ordinary opening equity. Such a factory claims every worker left at
+   its completion, and while it is queued or under construction every later pass reserves its whole
+   crew before any new project: another opens only once standing, constructing or planned homes hold
+   the first one's whole crew. In a growing town that can be the next hour, so its first factories
+   open one an hour on part crews and all fill as the homes do. The hour's check of the queue lets
+   one factory through with a part crew.
+
+   **Workers before inputs, for a factory (`PERF-45`).** When the calendar holds fewer workers than
+   that least crew, a factory whose customers ask for a crew the calendar cannot find 80 % of is
+   refused as short of workers as soon as its crew is known, before a supplier is searched; with
+   nobody left at all it is refused at once. It would be refused in any case, so the plan is the
+   same; only the diagnostics change, which count such a lot as short of workers where its customers
+   or its income failed before. A store is always priced: the reason of its refusal chooses the lots
+   of the contest rounds.
 
 If the preferred asset fails, other legal assets on the same lot are tried, for example a smaller
 factory or another service category. Cheat mode bypasses these economic checks but keeps site and
@@ -457,7 +547,9 @@ asset legality.
 A pack may have stores of more than one size for one good: the grocery and the kiosk both sell
 household supplies. The store sizes are the `store` profiles with a legal level-one asset in the
 pass, grouped by the good they sell; a good with one size (every pack without a kiosk) changes
-nothing. With several sizes, one comparison runs before a store's proof:
+nothing here (its fill counts only beside another store that is not sold out and in the
+[contest rounds](#contest-rounds-econ-36), `ECON-70`, `ECON-75`, `ECON-49`).
+With several sizes, one comparison runs before a store's proof:
 
 - A size is **filled** when the unmet demand for its good is at least `STORE_FILL_SHARE` (0.5) of
   its daily volume: 100 kg for the grocery, 12.5 kg for the kiosk. The unmet demand for this test
@@ -478,6 +570,11 @@ before a grocery is filled, however large the city grows. Kiosks beside a grocer
 customers they claim first in the census (stores claim in building order); one that loses them
 closes through the ordinary failure and removal rules. No other rule, state or saved data was
 added.
+
+The gas station (`fuel_station_small`, `ECON-48`) is a third size for household supplies, 45 kg a
+day, filled at 22.5 kg. Its profile exists; the shipped pack's asset line, which puts the station
+where the kiosk stands, follows at the pack step. The kiosk and `grocery_kiosk` stay for the
+tests.
 
 **Measured (2026-11-22, release test binary of branch `kiosk`).** The packs shipped no kiosk, so
 the measurements added a synthetic one-cell kiosk to the test building pack (`METRUM_TEST_KIOSK=1`,
@@ -508,8 +605,8 @@ records equal `dev`'s. Since `TOOLS-57` TP3 the benchmark cities' frozen stock h
 asset before any household lives there, so at placement the setup has no census and no unmet
 demand; what it has is the population it will admit, `residents`. Its stand-in for the demand is
 that population times the households' consumption rates (the planner's own
-`demand_sink_rates_by_resource`; household supplies 1 kg a resident a day), with no business
-input need. Each fill round keeps the stores of the largest size of their good and counts them
+`demand_sink_rates_by_resource`; household supplies 1 kg a resident a day; since `ECON-67`
+only of what every home buys, as the setup knows no home levels), with no business input need. Each fill round keeps the stores of the largest size of their good and counts them
 first, as the fixture always placed them (no proof, so a pack with one store per good fills as
 before); then each smaller size in turn, a store kept only where `StoreSizes::defers`, the
 live rule, lets it open against that demand less the stores counted so far
@@ -555,32 +652,137 @@ than the proof still funds it by day and by night. "Served from far" is not a di
 far when a store there would reach it in an earlier round than its claimer did. A household with no
 such lot keeps its far store and still shops.
 
-- **Commercial slot.** Phase 1 is today's loop, unchanged. A lot it refuses for customers or
+- **Commercial slot.** Phase 1 is today's loop, with the fill bar beside another store
+  (`ECON-70`, below). A lot it refuses for customers or
   operating income (a size deferral included) is kept. Phase 2: for each round `a` below the
   census's pass count, for each kept lot in candidate order (rounds outside, lots inside, so the
   lot that funds from the smallest ring opens): skip when no component of the door of any of the
   lot's store assets holds a class above `a` for its good (the class masks, O(log components));
   else the lot's store assets in the selection order, the goods with unmet demand ranked by the snapshot's
   whole consumer demand in currency (supplies before pharmacy before barber), the largest size of each
-  good only. A quote of zero units is refused before the operating proof; with several sizes the
-  quote must fill `STORE_FILL_SHARE` of the size's volume (so kiosks never open on contested
-  demand); then today's proof, the crew retry included, with the gate rule, and today's commit. An
-  office (`ECON-41`) is never a contest store: it holds no household budget. A lot that opens, or
-  is refused for workforce, leaves the rounds. The slot's selection is phase 1's, then phase 2's
-  by (round, candidate order). Cheat mode skips phase 2 as it skips the proofs.
-- **Planned, queued and constructing stores** are proven again the same way: the hour's planned
-  store spawns in each later slot's replay, and every pass's queued and constructing stores in
-  queue order: today's proof, then rounds 0, 1, ... until one funds it (no fill share: its size
-  was chosen when it was selected). No queue state is saved: the queue order is the commit order,
-  so a project meets the book it was proven on, after a reload as before it.
+  good only. The quote must fill `STORE_FILL_SHARE` (0.5) of the store's full-crew daily volume,
+  read from its output port, whatever its kind and however many sizes its good has (`ECON-49`,
+  below); a lower quote is refused before the operating proof; then today's proof, the crew retry
+  included, with the gate rule, and today's commit. An office (`ECON-41`) is never a contest store:
+  it holds no household budget. A lot that opens, or is refused for workforce, leaves the rounds.
+  The slot's selection is phase 1's, then phase 2's by (round, candidate order). Cheat mode skips
+  phase 2 as it skips the proofs.
+- **Planned, queued and constructing stores** are proven again in the contest rounds first: the
+  hour's planned store spawns in each later slot's replay, and every pass's queued and constructing
+  stores in queue order: rounds 0, 1, ... until one funds it, then, when none does or its workers
+  are short, today's proof (no fill share: the store was judged when it was selected). No queue
+  state is saved: the queue order is the commit order, so a project meets the book it was proven
+  on, after a reload as before it.
 - **Not changed:** the order of today's proof (the first free store lot in attachment order takes
   new unreserved demand), replacements, business buyers and every other kind; without commercial
   land near a far district nothing is proposed there.
 
-Cost per commercial slot: O(passes × kept lots × store assets) mask checks; a round that scans
+**Why the rounds come before today's proof (2026-12-23).** The next census claims a store's
+households in those rounds, so the first round that funds the store gives the book what that census
+will, in units and in crew. Until then today's proof came first, and it passes on any small free
+budget. In the starter town, with supplies at 27, the second grocery opened in hour 38 in round 0
+on 137.6 units; while it was built the growing town's free budget alone funded it, on 17.8 units
+and 2 workers (56.0 and 5 at the end), and the book offered the rest, 124.4 units, to the lot beside
+it, which opened a third grocery in hour 40. The census of hour 47 gave the second grocery 150.8
+units and 12 workers, and the third had no customer from hour 49 on, never a worker, and was
+bankrupt on day 709. With the rounds first the book holds 149.0 units and 12 workers for the second
+in its last hours of construction, and no third opens
+(`a_store_under_construction_holds_what_the_next_census_gives_it`).
+
+**Why every contest store fills half its volume (`ECON-49`).** A service store has no freight and
+earns its wages from few customers, and a good with one store size had no fill bar here: a lot
+opened a pharmacy on any contested quote that paid one worker and one wage more, about 12 of its
+120 units a day, the health need of some 75 residents. Every 512 m chunk with a free shop lot would
+so get its own one-worker pharmacy and barber. With the bar a contest pharmacy needs 60 units a day
+(375 residents in the round's rings) and a barber 40 (400 residents); a smaller far district opens
+its grocery (100 kg, 100 residents) and is served by the farther pharmacy and barber, which costs
+it nothing: a service sale makes no trip. The scenes (`contest_cases.rs`): a far district of 80
+homes opens its grocery alone; one of 564 residents (47 row houses) opens two groceries, one
+pharmacy on 66 units with a crew of 4 and one barber on 41 with a crew of 3, all four standing as
+such seven days later. Without the bar the same district opened two groceries, no pharmacy and two
+barbers, one of them without a funded job after two days.
+
+**Why today's proof has the bar beside another store (`ECON-70`, 2026-12-24).** A store in the
+pipeline holds only what the first round that funds it quotes, and the next census may give it all
+the rest: while better homes filled in a day, a restaurant under construction held 8.1 of the 13.2
+units a day needed, today's proof opened a second one on what was left, and that one never had a
+customer. A new store of a good that already has one (standing and not deserted, under
+construction, queued or planned this pass) must therefore fill `STORE_FILL_SHARE` of its full-crew
+volume in today's proof too; else its lot goes on to the contest rounds. A good's first store, a
+planned, queued or constructing store proven again and an office are not judged. Smaller stores of the
+good do not count as one that stands: they hold a grocery's customers and, by the
+[size rule](#store-sizes-econ-32), open no more once its case is filled. If they counted, neither
+would open: a town of 128 residents stayed with three kiosks, no grocery and 25 households out of
+stock. The test reads the pass's capacity of the good and the stores counted by size: O(sizes) a
+proof, no scan and no state.
+
+**A sold-out good has no fill bar and waits for no workers (`ECON-75`, 2026-12-25).** Two groceries at
+full crew sold 400 units a day while the producer town ate up to 433; the unmet 33 never filled
+half of a third, and once the shelves were empty households with money had no food. A good is **sold
+out** when every store of it that counts as beside (its size or larger) has its whole crew hired
+and funded by the census and holds less than one day of that crew's sales on its shelf, and none
+is under construction, queued or planned. Then neither today's proof nor a contest round asks for
+`STORE_FILL_SHARE`; the store must still have customers and pay by its own quote (in a contest
+round by the gate rule too), and the lot and the [size rule](#store-sizes-econ-32)
+hold: beside kiosks, a demand too small for a grocery still opens a kiosk by today's proof. The
+first new store in the pipeline brings the bar back, and so does one shelf that fills again, so one
+store opens at a time. A service keeps no goods, so it has no shelf to empty and keeps its bar.
+
+Such a store also claims no crew from the [workforce calendar](#workforce-calendar). There the open
+posts of standing workplaces come first, and in a town that ages they exceed the jobless adults for
+good, so a store with customers that paid its costs was refused for workers at every hour while
+households with money had no food. The claim held it back for posts it would win anyway: jobless
+adults take a job that serves households first, and employed adults of firms move to one
+([job choice](economy.md#agents-supply-labor)). The claim is left out where the store is selected,
+where a later slot proves it again, and at its permit. The permit judges the good on the standing stores
+alone, before the queue is counted: the store's own queue entry would end the state it was selected
+in. Any other store claims its crew as before, a good's first one included.
+
+Built on a branch, not landed. Measured without its part on the workers, over a year of the ageing
+producer town: household-days without food fall from 252 to 0; a third grocery opens on day 53, but
+the census fills the two standing stores to 200 units first and leaves the new one the overflow, 14
+units a day on average and none on 130 of its 314 days. With the kiosk in the town's stock, four
+kiosks and one grocery were sold out from day 18: the second grocery opens on day 59 instead of day
+192, sells 92 units a day, and household-days without food fall from 6,534 to 1,751; before that its
+lot was refused on most days for want of free workers. The starter town's two years did not change
+then.
+
+With the job rule `ECON-76` beside it that build fed the producer town but not a town whose better
+homes fill in a week: 1,223 homes stood without food at the close of days 10 to 66 and 1,612 on days
+67 to 126, because its second fuel station was refused for 2 workers on day 7 and every grocery
+after it. Without the claim the same town has 1 and 0; the producer town's year keeps 0
+household-days without food, its third grocery opens on day 33, and the starter town's two years
+pass. In the two towns that report crews by day, the five stores opened so had a worker 5 and 10
+days later. The overflow stays: the producer town's third grocery sells 18 units a day and stood
+without a worker on 85 of its 334 days, and the fifth store of the other town has no customer once
+the town shrinks (days 65 to 126).
+
+The state is the whole city's: one grocery anywhere with a day's sales on its shelf, or short of its
+crew, ends it, so the rule is mostly a town's. The 10,000 city has no free commercial lot and 90
+groceries, of which 16 have no funded job; it opens no store and keeps every day record and claim
+count. With every second grocery bulldozed at the start it opened 23 groceries one after another on
+days 7 to 20, none of which the calendar could staff; each had 14 or 15 of its 15 workers 5 days later. On day
+27, 53 of its 6,542 homes stood without food instead of 2,091 with the claim, no firm lost its last
+worker to them and none went bankrupt; 141 of their 416 hires left a firm.
+
+The test reads each store once in the pass over the buildings that every planning slot already
+makes for the free homes (`WorkforceReservations::scan_free_places`), live and not from the
+rolling snapshot, whose buffers are saved: O(1) more a store, two volumes a good, O(goods) a
+proof, no scan and no saved state.
+
+The prepared populated cities are not changed: they have no free commercial lot. Their generator
+places a store on every lot without a proof (272 pharmacies at 10,000 residents), and the census's
+first claim pass gives each chunk's households to its first store in building order, so one
+pharmacy is funded in each chunk that holds one: 40 at 10,000 and 120 at 30,000, for a need of 13
+and 40 full ones. That count is an effect of the fixture and stays.
+
+Cost per commercial slot: O(passes × kept lots × store assets) mask checks, the fill bar one
+comparison a proof; a round that scans
 walks only the rings inside its cap (the caps double, so a lot's rounds together walk at most
 about three times the uncapped walk today's proof makes) and visits contested households only
 until the output is covered, each O(1) plus a claim's reach test; no allocation in the visits.
+A store in the pipeline costs up to one contest proof a census pass before today's proof, in every
+pass until it stands, O(passes) proofs a store.
 The 10,000 and 30,000 populated cities have no free commercial lot, so no lot reaches a round.
 
 ### Workforce calendar
@@ -597,7 +799,29 @@ hour**:
 Claims are made in this order:
 1. Incumbent workplaces claim first, including their unmet hiring after completion.
 2. Constructing and queued projects claim next.
-3. New proposals claim last.
+3. New proposals claim last. A store of a sold-out good claims nobody, as a proposal and in the
+   queue ([contest rounds](#contest-rounds-econ-36), `ECON-75`); once built it is an incumbent.
+
+A claim is a crew, its jobs by [level](economy.md#job-levels-econ-35) (`ECON-35`). **A new private
+workplace opens when adults who may hold them are found for at least 80 % of its jobs**, rounded up
+and counted over the whole crew (`OPENING_CREW_PERCENT`, round AE-M2, 2026-12-25; the whole crew
+before): 4 of 5, 12 of 15, 20 of 24; a crew under five needs everybody. The claim takes the adults
+it finds, up to the whole crew, and never one twice. The jobs it finds nobody for are open jobs. The
+project is planned, financed and built for its whole crew, and from the next pass on it reserves all
+of its jobs before any new proposal: from the adults there by its completion, then from later homes,
+optional ones among them, which are built for it. So no second workplace is planned on the same
+people. Once it stands they are open jobs like any other: the housing need and admission count them,
+and families come for them. Nothing about it is saved. One rule holds for every shop, factory and
+office. Three claims stay whole: a part crew (it is by its definition the largest that can be
+filled), the jobs an upgrade or another level change adds to a running workplace, and the crews of the
+test cities' setup. Public buildings are the player's and claim nothing before they are placed.
+
+Within a claim, higher jobs draw on higher-schooled adults; secondary jobs from secondary ones,
+then spare higher ones; jobs without schooling from anyone. The homes' adults stand in a sum tree
+over the hours, by schooling; the latest hour before the deadline is drawn on first and in it the
+lowest schooling first. At most eight takes a claim, each O(log hours) per hour drawn on. A part
+crew is the largest whose jobs, split by level, all fit (O(log crew)). Store labor counts as jobs
+without schooling: which stores will sell to a shopper is not known.
 
 A future place supplies the adults of its applicant (`households::applicant_offer`), keyed by
 the home's stable applicant seed and by place ordinal: a demand home's parcel ID, which its
@@ -607,7 +831,14 @@ counter's value for a building placed outside the queue; an elder applicant supp
 ([offers](#household-admission), `ECON-28`). Arrivals also shop: each
 hour's arrival adults are reduced by `ceil(members × store labor per resident)`. Store labor per
 resident is the authored consumption rate of each resource households buy from stores, times the
-fewest workers per daily unit among the stores selling it (`workforce::resident_store_labor`).
+workers per daily unit of the largest store selling it (`ECON-32`;
+`workforce::resident_store_labor`).
+A home above the first level is offered to no arrival, so ready, in building or queued it supplies
+no arriving worker (`ECON-52`); unhoused residents still claim it by its level's test.
+The first-level homes about to be [freed](#residential) supply one worker each, at an hour of their
+own after every deadline, since the better home must be finished and its family reviewed first.
+They meet jobs that stay open that long, so no home is ordered for those; a new workplace, with its
+deadline 8 or 12 hours away, is promised none of them and still has its own homes built.
 Individual future homes take whole store workers from a running total in matching order. Ready places are also counted
 by those adults.
 
@@ -625,8 +856,9 @@ claim workers first. The unfunded shoppers (`snapshot::unfunded_shoppers`) are:
   counted no wage since a hire (its members and employed adults change at once, its wages at
   its hourly phase). Each counts `members - min(members, budget / basket)` from the census's
   own consumer budget walk (`customers::ConsumerBudgets`, `hiring::UnfundedShoppers`). The budget
-  counts the unemployment benefit the walk pays (`ECON-25`), so a jobless adult's family is
-  charged only for the part of its basket its benefit does not reach.
+  counts the unemployment benefit the walk pays (`ECON-25`) and savings that fill it up for a
+  week (`ECON-73`), so a jobless adult's family is charged only for the part of its basket
+  neither reaches.
 
 The census, not a household flag, decides when a family is funded, so no state is saved: the
 record is derived with every census, including the one a load recomputes. Without per-family
@@ -653,10 +885,10 @@ A store's [refill crew](economy.md#funding-census-econ-17) (`ECON-24`) is one of
 jobs: it follows the store's sales, so the snapshot reads it in the store's active crew
 (`sales_store_crew`) and a new store's plan counts it, and the calendar charges it like any other
 job. It never opens with the shelf, so no job appears that the calendar did not see.
-"Unreserved ready homes", which non-worker arrivals and residential
-downgrades may use, are the places left after claimed workers fill single-adult places first.
-That keeps as many homes reserved as the claims could need. A downgrade retires the
-calendar workers of the places it removes. Counting adults costs O(free places) in a parallel
+"Unreserved ready homes", which non-worker arrivals may use, are the places left after claimed
+workers fill single-adult places first. That keeps as many homes reserved as the claims could
+need. A residential downgrade removes places above the first level alone, none of them the
+calendar's. Counting adults costs O(free places) in a parallel
 pass over the buildings, which a planning slot runs beside its site preparation (`SIM-02-K`), and
 O(1) per claim.
 
@@ -733,7 +965,11 @@ the `level changes` queue (quota 8, slots 65–959 but the census book's prepara
 and 953, each skipped share
 served in the next slot) under a permit (`SIM-02-J`); a change whose
 building no longer has the asset, level, profile or (for a business) door it was proved for is
-rejected. Level is a wealth tier; a target may hold more
+rejected. A change whose lot is in use, a vehicle standing in, booked into or holding a car place
+or a dock of the building (`ParkingSystem::lot_in_use`, O(its places and docks); `BUILD-09`), is
+dropped and counted (`lot_in_use` in the hour's `level_change_requests_hour` line), and a later
+hour's plan asks again, so an upgrade tows no car of its own lot. It gives its pacing credit back,
+so the homes behind it in the order are not held up. Level is a wealth tier; a target may hold more
 households or workers but need not. The target comes from the asset registry
 (`BuildingAllocator::{upgrade,downgrade}_target`):
 
@@ -761,9 +997,41 @@ Candidates must pass the economic viability gates in
   and the knock-on financing of affected buyers and suppliers. A rejected proof restores
   everything.
 - **Residential downgrades** run after all growth claims. They may retire only ready homes left
-  after workplace claims, the 10% vacancy reserve and homes for unhoused households.
+  after workplace claims, the 10% vacancy reserve and homes for unhoused households. A home
+  building does not fall while a family waits for a home of its level (`ECON-52`): a new one stands
+  empty until the waiting families' reviews, up to a day.
 - **Conflicts:** when one building offers both directions, a selected upgrade wins the pass.
 - **Cheat mode** disables downgrades.
+
+**Families waiting for a better home (`ECON-52`).** A shared home building rises only when every
+family in it passes the next level's test, so a family that passes waits in it, for a new building
+of that level that [growth builds for it](#residential). It moves at its daily housing review, to
+the nearest vacant home of the highest level it passes; the poorer families stay, and the freed
+homes are the next arrivals'. The family of a one-home building does not move up: its house
+[rises in place](#level-changes), so the new homes go to the families they were built for, and
+where the house has no model of the next level (a farm) the family stays at its level. The review
+and the `waiting` count below ask one condition (`BuildingAllocator::families_move_up_from`). A
+family that has lost its home or failed its stay test takes a home as before. Nobody leaves a home without a better
+one, and no building is emptied or replaced by the rule. The
+hourly snapshot counts, for levels 2 and 3 (`HomeLevelCounts`):
+
+- `waiting`: housed households whose building is one level lower, has more than one home, and which
+  may take a home of the level by the housing review's own test (`HomeLevelTerms::qualifies`,
+  reserves and [income](economy.md#income-test-for-a-home-level-econ-40)). A family counts once, for
+  the level just above its home's;
+- `free`: vacant homes of ready buildings of the level;
+- `building`: homes of the level under construction or queued, an entry counted once until the
+  queue consumes it.
+
+They are folded in the rolling snapshot's household and building chunks and in the construction
+epoch's whole-city fold: O(1) more per household and per building, no pass of their own and no
+allocation. The sweep reuses the reserve days it folds for the home; the whole-city fold reads
+them only for a family that passes the income half. Growth
+and the residential downgrades read them. The
+`building action diagnostics` line of the residential slot ends with them:
+`homes_l2l3 waiting=[2, 3] free=[2, 3] building=[2, 3]`, level 2 first.
+The city panel's residential entry shows the player the same `waiting` counts by level, with the
+advice to zone residential land, and nothing while no family waits (`demand/display.rs`).
 
 ## Failed-site clearance
 
@@ -787,12 +1055,49 @@ capacity, and are ineligible for level changes.
 `demand/diagnostics.rs` and `demand/display.rs`. Each hourly pass records, per use:
 - spawn candidates and free lots, lots missing an eligible asset, and unusable lots;
 - selected, queued and constructing projects;
-- homes needed;
+- homes needed, and the homes, shops or jobs the city lacks for the bars;
 - rejections for customers, operating income and workforce;
 - level-change and clearance candidates, credits and selections.
 
 Admission records vacancies, live funded jobs, income rejections and worker-housing deferrals.
 The growth HUD presents these recorded decisions in O(1); it never reruns economic checks.
+Each use has a bar from 0 to 1 (`display.rs`, `UI-21`): what the city lacks, less what is queued or
+being built, over a tenth of what it has, capped at 1. The bars stand when no land is free, and nothing
+is planned by them. The figure beside the projects is the lack, rounded up.
+
+| Bar | Lack | Tenth of | At least |
+| --- | --- | --- | --- |
+| Residential (`housing_needed`) | unhoused + incoming − (vacant + in building + about to be freed) first-level homes: the planner's need without its vacancy reserve | ready homes | 10 homes |
+| Commercial (`shops_needed`) | for each good households buy, the daily demand growth plans new stores by, which no standing, constructing or queued store serves, over the volume of the store that would open for it, summed | open shops, offices left out | 1 shop |
+| Industrial (`jobs_needed`) | adults without a job that no open funded job and no crew of a private workplace queued or being built can take | funded jobs | 10 jobs |
+
+- Shops: the store is the largest size the lack fills to `STORE_FILL_SHARE`, chosen as the planner
+  chooses a size (`StoreSizes::shops_lacking`, O(goods × sizes)). A lack that fills no store counts
+  nothing beside another store of the good. While none sells it, standing, in building or queued
+  (`ECON-70`), it counts as its share of the smallest store, so a small town's missing first pharmacy
+  shows. The demand is what residents can pay for a day, without the refill of their pantries, read
+  before the hour's own selections.
+- Jobs: each adult takes the highest job it may hold, as in the snapshot's matching, so an open higher
+  job serves no adult without schooling (`WorkforceReservations::jobs_lacking`, O(hours)). Adults of
+  unhoused families count for the homes bar only.
+- The open shops are counted in the slot's one pass over the buildings.
+
+**Landing record of the bars (`UI-21`, 2026-12-25/26).** Unprofiled release builds, the same boot,
+the frozen Kuopio city of 30,000 residents; the control is the schools' landing (`ECON-78`).
+
+| Row | Control | Bars |
+| --- | --- | --- |
+| 30k 1x, worst unpreempted frame (limit 8 ms) | 7.27 ms | 7.44 and 7.21 ms |
+| 30k 1x, mean | 0.959 ms | 0.953 ms |
+| 30k 32x, worst unpreempted frame (limit 8 ms) | 12.23 and 16.90 ms | 16.51 and 16.49 ms, missed (`PERF-48`) |
+| 30k 32x, mean | 3.821 ms | 3.811 ms |
+| K22 30k, click to acknowledgement | not timed | 8.85 ms |
+| Economy contract | not timed | passed |
+
+The runner calls the 32x worst frames 13 % worse against a tolerance of 12 %; the control's own two
+passes lie 4.7 ms apart and hold the slowest of the four. The recorded growth days are the same on
+all 56 days, and the full gate passed with only the stale tree impostor test left out (`VEG-43`).
+
 Debug filters `economy` and `spawn` log the per-pass details.
 
 ## Saved state
@@ -811,8 +1116,12 @@ The save stores:
   spawns by parcel and building key); a key whose road edge the save drops is skipped;
 - the last admission and removal diagnostics (`demand_diagnostics`, save format 104), because a
   load cannot recount what the actions slot saw;
+- the snapshot sweep's front and, within an hour, its back and next chunk (`demand_snapshot_*`,
+  `SIM-02-I`), with the counts of families waiting for a better home per level (save format 144,
+  `ECON-52`) and the residents by home class (`ECON-67`);
 - the setup a planning slot holds between its two halves (`demand_planning_setup`, save format
-  106): the workforce, the spawn sites and the building candidates, so a load between a setup and
+  106): the workforce, with its open jobs, wages and adults without a job by schooling (`ECON-35`),
+  the spawn sites and the building candidates, so a load between a setup and
   its plan plans as the unloaded game does.
 
 Reservation books, the workforce calendar, execution proofs and the other diagnostics are derived.
@@ -832,6 +1141,37 @@ feasibility cache: loading derives both, so the first setup and plan after a loa
   minute. Free parcels take supply owners after the lots' (a slot per free parcel key, with a
   change log), and their proposed doors are kept until the book's free parcels change. With
   nothing painted the scan costs one count a slot.
+- **Kept block scans** (`PERF-46`): what the scan finds in a painted block is kept between hours,
+  per scan (its zone and its assets), and the block is scanned again only when what its scan
+  reads moves. Kept and fresh blocks merge by the candidates' own sort keys, a total order, so
+  the scans, plans and saves are those of a scan of every block. Kept scans are derived and never
+  saved.
+  - *Every block again:* a road edit or its undo (the road surface's generation), a road's
+    no-build flag set, a terrain edit, an asset pack loaded or changed, a farm field written or
+    its farm's row removed or moved, the undo of a building's removal. Of what the simulation does by itself only a removal that takes
+    or moves a farm's row does this.
+  - *One zone's shops again:* the order of the shops' priorities by unmet demand moved. A demand
+    that moves without changing the order drops nothing.
+  - *One block again:* its entry in the parcel book was made again (its zoning or land changed, a
+    building landed or was released in it, land was taken in it), a free parcel's key came to be
+    held twice or no longer is, or its release count moved
+    (`ParcelBook::painted_blocks_stamped`).
+  - *The blocks near a changed building:* the change log names building rows, so the pads and
+    heights are kept by row, and the old and the new pad are compared. A pad that touches the
+    block drops it; one within 64 m only when its height could narrow a neighbour band
+    (`TERRAIN-83`) of a solve of that block. On level ground a landing or an upgrade across the
+    street drops nothing.
+  - *Bound:* O(A + B log B + C) an hour with nothing moved, for A assets, B painted blocks and C
+    candidates, allocating the merged list and its ids only; plus the scan of the blocks that
+    moved.
+  - *Memory:* about 220 bytes a block, 8 a free parcel and 130 a candidate, once for each scan that
+    reads the block (homes: one a level asked for); 32 bytes and 8 a pad corner for each building.
+    1,000 painted blocks of 20 free parcels with a candidate each hold 3 MB a scan, and at most
+    8 scans are kept.
+  - *Proof:* in test builds every kept block is compared with its scan made at that moment, on
+    every scan of every fixture (`city_checks`).
+  - A load runs the three zones' scans, so the first hour finds the homes' and factories' blocks
+    kept; the shops' stand if their priorities rank as with no unmet demand.
 - **Costs:**
   - snapshots and candidate collection are O(B) parallel passes (the actions slot collects every
     zone's downgrade candidates in one O(B/p) pass, `SIM-02-K` part 5);

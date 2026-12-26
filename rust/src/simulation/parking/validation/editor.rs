@@ -18,7 +18,7 @@ use super::{
     AnchorBay, DockWayInput, DriveLines, ProofClass, Rejection,
     STREET_APPROACH_M, dock_ways,
     driveway_points_inward, is_dock_class, is_freight_class, opens_onto_street, validate_bay,
-    validate_car_route, validate_dock,
+    lot_passages, validate_car_route, validate_dock,
 };
 use crate::assets::asset::passage::{check_passages_in_bounds, lot_axis_forward, passage_rectangle};
 use crate::assets::asset::walls::{
@@ -64,7 +64,7 @@ struct EditorLot<'a> {
     parts: Vec<MeshPart>,
     // The walls each class meets, by `ProofClass` index (`BUILD-06`): the parts' footprints or
     // boxes less the passages high enough for it.
-    walls: [Vec<Vec<Vector2>>; 2],
+    walls: [Vec<Vec<Vector2>>; 3],
     // Parts whose passages did not parse: (part index, error).
     passage_errors: Vec<(usize, String)>,
     // Parts whose footprint did not parse: (part index, error).
@@ -156,6 +156,7 @@ pub(crate) fn document_mesh_parts(
                 position: triple(&part["position"], [0.0; 3]),
                 rotation_degrees: triple(&part["rotation_degrees"], [0.0; 3]),
                 scale: part["scale"].as_f64().unwrap_or(1.0) as f32,
+                yard: part["yard"].as_bool().unwrap_or(false),
                 pivot_offset: part
                     .get("pivot_offset")
                     .filter(|v| v.is_array())
@@ -266,14 +267,14 @@ impl<'a> EditorLot<'a> {
             .collect()
     }
 
-    // The name, road connection and approach, and unit inward heading of every Driveway passing
+    // The name, road connection and approach, unit inward heading and width of every Driveway passing
     // `admits` that is at least the class's gate width and points into the lot from the street
     // edge. Without a street the approach stands for the connection, as before `PARK-18`.
     fn driveway_paths(
         &self,
         class: ProofClass,
         admits: impl Fn(&Value) -> bool,
-    ) -> Vec<(&'a str, [Vector2; 2], Vector2)> {
+    ) -> Vec<(&'a str, [Vector2; 2], Vector2, f32)> {
         let row = class.proof();
         self.anchors
             .iter()
@@ -298,7 +299,8 @@ impl<'a> EditorLot<'a> {
                     },
                 );
                 let name = a["name"].as_str().unwrap_or_default().trim();
-                (name, [connection, approach], inward)
+                let width = number(a, "width_m", DEFAULT_DRIVEWAY_WIDTH_M);
+                (name, [connection, approach], inward, width)
             })
             .collect()
     }
@@ -402,7 +404,7 @@ impl<'a> EditorLot<'a> {
         let (paths, inward): (Vec<_>, Vec<_>) = self
             .driveway_paths(ProofClass::Car, |_| true)
             .into_iter()
-            .map(|(_, path, inward)| (path, inward))
+            .map(|(_, path, inward, _)| (path, inward))
             .unzip();
         // The editor proves in the lot's own frame, whose axes are x and z.
         let lines = Some(DriveLines {
@@ -548,14 +550,22 @@ impl<'a> EditorLot<'a> {
                 .iter()
                 .map(|(_, b)| rectangle(b.pos, b.forward, b.width, b.length))
                 .collect();
-            let (names, gates): (Vec<_>, Vec<_>) = self
+            let ((names, widths), gates): ((Vec<_>, Vec<_>), Vec<_>) = self
                 .driveway_paths(freight, |a| is_freight_class(a["vehicle_class"].as_str()))
                 .into_iter()
-                .map(|(name, path, _)| (name, path))
+                .map(|(name, path, _, width)| ((name, width), path))
                 .unzip();
             let ways: Vec<_> = docks
                 .iter()
-                .map(|&(index, _)| way_input(&self.anchors[index], &names))
+                .map(|&(index, _)| {
+                    let mut way = way_input(&self.anchors[index], &names);
+                    if way.class == ProofClass::Combination {
+                        way.passages = lot_passages(&self.parts, way.class)
+                            .map(|rect| rect.map(|[x, z]| Vector2::new(x, z)))
+                            .collect();
+                    }
+                    way
+                })
                 .collect();
             let prove = |slot: usize, only: Option<usize>| {
                 validate_dock(
@@ -566,9 +576,10 @@ impl<'a> EditorLot<'a> {
                     &self.support,
                     has_gate,
                     &gates,
+                    &widths,
                     only,
                     &ways[slot],
-                    self.collision(freight),
+                    self.collision(ways[slot].class),
                 )
             };
             for (slot, (&(index, _), route)) in
@@ -578,6 +589,10 @@ impl<'a> EditorLot<'a> {
                     Ok(dock) => {
                         paint.push(paint_place(&bays[slot], true));
                         let mut entry = json!({"anchor":index, "route":dock.path.map(point)});
+                        // Written for a truck and trailer's dock alone (`PARK-49`).
+                        if ways[slot].class == ProofClass::Combination {
+                            entry["class"] = json!("combination");
+                        }
                         // A drive-through's whole ways (`PARK-21`), for drawing and inspection,
                         // with the truck's envelope at each bend the proof checked.
                         if !dock.route_in.is_empty() {
@@ -720,11 +735,13 @@ impl EditorLot<'_> {
 // asset-local metres. O(waypoints + gates).
 fn way_input(anchor: &Value, names: &[&str]) -> DockWayInput {
     DockWayInput {
+        class: ProofClass::of_dock(anchor["vehicle_class"].as_str()),
         route_in: waypoints(anchor, "route_in"),
         route_out: waypoints(anchor, "route_out"),
         exit: anchor["exit"].as_str().map(str::trim).map(|exit| {
             names.iter().position(|&name| name == exit).ok_or_else(|| exit.to_owned())
         }),
+        passages: Vec::new(),
     }
 }
 
@@ -788,9 +805,9 @@ pub(crate) fn route_arc(
             return Err("Choose Edit this route first: an arc continues a parking spot's own way in".into());
         }
         let gates = lot.driveway_paths(ProofClass::Car, |_| true);
-        let (_, [connection, _], _) = gates
+        let (_, [connection, _], ..) = gates
             .iter()
-            .find(|&&(_, path, inward)| starts_at(path, inward, waypoints[0]))
+            .find(|&&(_, path, inward, _)| starts_at(path, inward, waypoints[0]))
             .or(gates.first())
             .ok_or("Add a car Driveway at the street edge first: a spot's route starts at one")?;
         vec![*connection]
@@ -800,7 +817,7 @@ pub(crate) fn route_arc(
         let gates = lot.driveway_paths(freight, |d| is_freight_class(d["vehicle_class"].as_str()));
         // The proof arrives through any usable gate, the exit included: a gate other than the
         // exit when the asset has one, else the exit itself (one gate both ways).
-        let (_, [connection, approach], _) = gates
+        let (_, [connection, approach], ..) = gates
             .iter()
             .find(|(name, ..)| exit.is_empty() || *name != exit)
             .or(gates.first())
@@ -862,7 +879,7 @@ pub(crate) fn car_route_to_pin(
         }) => route,
         Err(_) => {
             let row = ProofClass::Car.proof();
-            let (_, [connection, approach], _) = *lot
+            let (_, [connection, approach], ..) = *lot
                 .driveway_paths(ProofClass::Car, |_| true)
                 .first()
                 .ok_or("Add a car Driveway at the street edge first: a spot's route starts at one")?;
@@ -1055,5 +1072,7 @@ fn paint_place(bay: &AnchorBay, dock: bool) -> PaintPlace {
     )
 }
 
+#[cfg(test)]
+pub(crate) mod hall;
 #[cfg(test)]
 mod tests;

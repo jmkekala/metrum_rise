@@ -1,0 +1,9 @@
+{
+  "pack_id": "vehicles",
+  "asset_id": "vehicle.civil.sedan_compact",
+  "display_name": "Compact Sedan",
+  "vehicle_class": "civil",
+  "vehicle_family": "sedan",
+  "seats": 5,
+  "spawn_weight": 0.8
+}

@@ -27,6 +27,8 @@ pub(crate) mod paint_mask;
 pub mod network;
 /// Authored resource overlay rendering.
 pub mod resources;
+/// The dolly and trailer that follow a drawn truck (`RENDER-101`).
+pub(crate) mod train_follow;
 pub(crate) mod vehicle_catalogue;
 pub(crate) mod vehicle_ground;
 /// Brake lamps, indicators, the reverse lamp and the steered wheels (`RENDER-66`).

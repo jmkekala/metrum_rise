@@ -1,0 +1,261 @@
+{
+  "sidecar": {
+    "bounds": {
+      "max": [
+        23.14,
+        11.5,
+        13.74
+      ],
+      "min": [
+        -23.14,
+        0.0,
+        -13.74
+      ]
+    },
+    "default_variant": "straw_yellow",
+    "doors": [
+      {
+        "facing": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "floor_y_m": 0.24,
+        "height_m": 2.1,
+        "id": "office",
+        "kind": "entrance",
+        "main": true,
+        "position": [
+          -17.24,
+          0.24,
+          12.84
+        ],
+        "storey": 0,
+        "width_m": 1.0
+      },
+      {
+        "facing": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "floor_y_m": 1.2,
+        "height_m": 2.6,
+        "id": "dock",
+        "kind": "vehicle",
+        "main": false,
+        "position": [
+          -6.74,
+          1.2,
+          3.44
+        ],
+        "storey": null,
+        "width_m": 2.6
+      },
+      {
+        "facing": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "floor_y_m": 1.2,
+        "height_m": 2.1,
+        "id": "dock_side",
+        "kind": "service",
+        "main": false,
+        "position": [
+          -8.84,
+          1.2,
+          2.59
+        ],
+        "storey": null,
+        "width_m": 0.96
+      },
+      {
+        "facing": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "floor_y_m": 0.02,
+        "height_m": 3.6,
+        "id": "boards",
+        "kind": "vehicle",
+        "main": false,
+        "position": [
+          13.26,
+          0.0,
+          -5.26
+        ],
+        "storey": 0,
+        "width_m": 3.6
+      },
+      {
+        "facing": [
+          0.0,
+          0.0,
+          -1.0
+        ],
+        "floor_y_m": 0.02,
+        "height_m": 2.1,
+        "id": "rear",
+        "kind": "service",
+        "main": false,
+        "position": [
+          -8.74,
+          0.0,
+          -13.16
+        ],
+        "storey": 0,
+        "width_m": 0.96
+      }
+    ],
+    "dwellings": 0,
+    "footprint": [
+      [
+        -22.74,
+        -13.16
+      ],
+      [
+        19.26,
+        -13.16
+      ],
+      [
+        19.26,
+        -3.16
+      ],
+      [
+        19.11,
+        -3.16
+      ],
+      [
+        19.11,
+        -13.01
+      ],
+      [
+        13.26,
+        -13.01
+      ],
+      [
+        13.26,
+        1.84
+      ],
+      [
+        -4.64,
+        1.84
+      ],
+      [
+        -4.64,
+        3.44
+      ],
+      [
+        -8.84,
+        3.44
+      ],
+      [
+        -8.84,
+        1.84
+      ],
+      [
+        -11.74,
+        1.84
+      ],
+      [
+        -11.74,
+        12.84
+      ],
+      [
+        -22.74,
+        12.84
+      ]
+    ],
+    "hero": false,
+    "license": "CC-BY-4.0",
+    "lods": [
+      {
+        "file": "huonekalutehdas_lautaverhous_lod0.glb",
+        "sha256": "583b69cca9371451bba3c15603a90ddc522c65ac91830ddd76f0528081d16997",
+        "triangles": 5784
+      },
+      {
+        "file": "huonekalutehdas_lautaverhous_lod1.glb",
+        "sha256": "d11012a5fbd7d7bda9e117fc883f7c5a8cc3f490032019b88f9673f4115ab98f",
+        "triangles": 3732
+      },
+      {
+        "file": "huonekalutehdas_lautaverhous_lod2.glb",
+        "sha256": "801e4b18d0fa756db3cf900b45be1ccdc2798b3e27feeed29bf0573c7380217b",
+        "triangles": 1492
+      },
+      {
+        "file": "huonekalutehdas_lautaverhous_lod3.glb",
+        "sha256": "92e05c68bf478da2427419b035d2b602d87aa5216605838ade31fb8ca8ba0b4f",
+        "triangles": 494
+      }
+    ],
+    "name": "huonekalutehdas_lautaverhous",
+    "path": "buildings/industrial/huonekalutehdas_lautaverhous",
+    "preview": {
+      "file": "../preview.png",
+      "sha256": "0c5524a314a76a1cd6ff986c0d3f284610e3053eb76d491e16e4df8673d31d59"
+    },
+    "schema": "metrum-model-facts",
+    "source": {
+      "blender": "5.3.1",
+      "commit": "ea8db024d2bc133e69a4012899a10ca4a53489a5",
+      "dirty": false
+    },
+    "storeys": [
+      {
+        "area_m2": 634.24,
+        "floor_y_m": 0.0
+      }
+    ],
+    "textures": {
+      "emission": {
+        "file": "huonekalutehdas_lautaverhous_emission.png",
+        "sha256": "8c577e4f44d7b37f7e54e052c572adf332ee9f083e8d79a420641cc74428c6f5"
+      },
+      "normal": {
+        "file": "huonekalutehdas_lautaverhous_normal.png",
+        "sha256": "c7b342cb4ca7e850dcd2ab8426da7c068d768d2d21ee136d2f4ac5b5babd38c6"
+      },
+      "orm": {
+        "file": "huonekalutehdas_lautaverhous_orm.png",
+        "sha256": "993e5a02d7c635a25c17b804b0ace17b264dd9ed8d5f4fa0cfc7ec0b5846a45a"
+      }
+    },
+    "variants": [
+      {
+        "albedo": "huonekalutehdas_lautaverhous_albedo_straw_yellow.png",
+        "id": "straw_yellow",
+        "sha256": "472d0792fc461b5e0d7ea77636c1325270d701e813d19278063bce2cc6b85b83"
+      },
+      {
+        "albedo": "huonekalutehdas_lautaverhous_albedo_light_grey_boards.png",
+        "id": "light_grey_boards",
+        "sha256": "b4507abaa6a4005c2b78a62be083f4e7542259cc389f602e61906db348794b3d"
+      },
+      {
+        "albedo": "huonekalutehdas_lautaverhous_albedo_dark_brown_boards.png",
+        "id": "dark_brown_boards",
+        "sha256": "46c39503ab93ff62b9162211d36e02a0782f2c2d46f5ef787e01b16fcf824cbd"
+      }
+    ],
+    "version": 4
+  },
+  "role": {
+    "asset_id": "building.industrial.furniture_factory_1",
+    "density": "low",
+    "display_name": "Furniture Factory",
+    "economy_profile": "furniture_factory_basic",
+    "level": 1,
+    "lot_cells": [
+      5,
+      4
+    ],
+    "pack_id": "kuopio",
+    "zone_type": "industrial"
+  },
+  "source_commit": "105dcca0d5948eb1e2353192c2ed8e60c9d195b3"
+}

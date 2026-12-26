@@ -108,7 +108,8 @@ pub enum YardRefusal {
 /// A prop that stands: which, in which colour, where and turned how.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct YardProp {
-    /// The kind's index in the registry's yard props.
+    /// The prop's index in the registry's yard props: a house's own come first, a lot prop's
+    /// ([`super::lot_props`]) after them.
     pub kind: u8,
     /// The colour variant's index.
     pub variant: u8,
@@ -227,7 +228,7 @@ pub(super) fn at_least(p: Point, a: Point, b: Point, d: i64) -> bool {
 // Whether `quad` lies inside `land` at least `d` from its boundary: inside by the exact test,
 // and every vertex of either at least `d` from every edge of the other (the least distance
 // between two boundaries that do not cross is a vertex's to an edge). O(4 n).
-fn inside_by(land: &[Point], quad: &[Point; 4], d: i64) -> bool {
+pub(super) fn inside_by(land: &[Point], quad: &[Point; 4], d: i64) -> bool {
     if !inside_land(land, quad) {
         return false;
     }
@@ -519,9 +520,20 @@ pub fn yard_frame(
     form: super::PlotForm,
     scratch: &mut YardScratch,
 ) -> PlotFrame {
-    let layout = plots.layout(form);
-    let need = layout.need();
-    let frame = PlotFrame::new(saved, &need);
+    let need = plots.layout(form).need();
+    plot_frame(polygon, saved, &need, &plots.site(form).surfaces, scratch)
+}
+
+/// [`yard_frame`] of any generated plot: by its layout's need and its expanded site's surfaces.
+/// `O(n + s)`; no allocation once `scratch` has grown.
+pub fn plot_frame(
+    polygon: &[Point],
+    saved: &super::super::place::SavedSite,
+    need: &crate::assets::asset::PlotNeed,
+    surfaces: &[crate::assets::SiteSurface],
+    scratch: &mut YardScratch,
+) -> PlotFrame {
+    let frame = PlotFrame::new(saved, need);
     scratch.polygon.clear();
     scratch
         .polygon
@@ -534,7 +546,7 @@ pub fn yard_frame(
     scratch.front.clear();
     let [fx, fz] = need.front.map(i64::from);
     scratch.paving.clear();
-    for surface in &plots.site(form).surfaces {
+    for surface in surfaces {
         let mut b = [i64::MAX, i64::MAX, i64::MIN, i64::MIN];
         for v in &surface.vertices {
             // the asset-local point back in the frame, `PlotLayout::local_mm` inverted

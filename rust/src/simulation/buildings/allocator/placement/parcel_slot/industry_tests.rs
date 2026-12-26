@@ -65,8 +65,8 @@ fn every_factory_stands_on_a_generated_plot_flat() {
     for (asset, verdict) in found {
         let (places, docks) = verdict.unwrap_or_else(|why| panic!("{asset}: {why}"));
         let want = match asset {
-            MACHINERY => (4, 1),
-            FOOD => (10, 1),
+            MACHINERY => (6, 1),
+            FOOD => (8, 1),
             _ => unreachable!(),
         };
         assert_eq!((places, docks), want, "{asset}");
@@ -78,12 +78,13 @@ fn every_factory_stands_on_a_generated_plot_flat() {
 // over the front, the box and the back); round P13t's ladder before it gave machinery 25 and 29,
 // food 16 and 28; before the ladder (round P13g2) machinery 2 and 29, food 1 and 28; the
 // authored lots' (18.3, `tests.rs`) machinery 15 and 30, food 11 and 30. Along the street both
-// take one gate, the truck's, the food factory at a run of 7.75 m (its 9.75 m rung is deeper
-// than the fixture's parcel); the yard's front edge across the whole width behind the cross
+// take one gate, the truck's, at a run of 9.75 m (the food factory 12 % at 7.75 m until
+// `ECON-44`'s places by shift made its plot 2.5 m shallower, so the fixture's parcel holds its
+// last rung); the yard's front edge across the whole width behind the cross
 // aisle is what the climbing street meets first.
 const LIMITS: [CourtLimits; 2] = [
     (MACHINERY, (16, Walk::Joined, 3, RAMP), (28, RAMP)),
-    (FOOD, (12, Walk::Joined, 2, RAMP), (27, RAMP)),
+    (FOOD, (14, Walk::Joined, 3, RAMP), (27, RAMP)),
 ];
 const RAMP: &str = "SetbackRampTooSteep";
 
@@ -97,14 +98,12 @@ fn every_factory_stands_on_its_slopes_and_is_refused_steeper() {
 }
 
 /// Bars P13t-2 and P13t-3 for the factories (`shop_tests::check_rungs_flat`): every rung of
-/// each ladder stands flat, proven, as wide as the first and deeper or as deep as the one before;
-/// the food factory's last rung (60.75 m deep) is deeper than the fixture's parcel holds, and
-/// its layout is proven by the lot proof's geometry in the pure recipe's tests
-/// (`plot/industry/tests.rs` `every_form_of_every_factory_is_laid_and_proven`).
+/// each ladder stands flat, proven, as wide as the first and deeper or as deep as the one before.
+/// The fixture's parcel holds them all since the places are one shift's crew (`ECON-44`): the
+/// food factory's last rung is 59.25 m deep, was 61.75 m and refused `NoFit`.
 #[test]
 fn every_rung_of_every_factory_stands_flat() {
-    let unheld = [(FOOD, Walk::Joined, 3)];
-    super::shop_tests::check_rungs_flat(&FACTORIES, LandUse::IndustrialLow, &unheld);
+    super::shop_tests::check_rungs_flat(&FACTORIES, LandUse::IndustrialLow);
 }
 
 /// The record of round P13t for the factories (`shop_tests::court_form_record`).
@@ -169,7 +168,7 @@ fn first_need(core: &SimCore, asset: &str) -> crate::assets::asset::PlotNeed {
 
 /// Item 5 of round P13n: a factory built before the yard (its recipe rectangle round P13t's, the
 /// first rung) is posed at a load from its saved rectangle by the new recipe where the larger
-/// rectangle still lies in its built parcel (`rect_stands_in`, the exact test
+/// rectangle still lies in its built parcel (`rect_stands_in`, the test
 /// `generated_plot_stands` makes; 21.3, "A recipe's change and standing plots"), else broken and
 /// cleared by the missing-asset path. On the fixture's industrial land the plot the book gave the
 /// old rectangle holds the machinery factory's new one (it changes in place) and not the food
@@ -180,8 +179,10 @@ fn a_factory_built_before_the_yard_stands_where_its_larger_plot_fits() {
     use crate::simulation::parcels::book::tests::block_at;
     use crate::simulation::parcels::joined::PlotRequest;
     use crate::simulation::parcels::place::SavedSite;
+    use crate::simulation::parcels::lot::REST_REACH_MM;
     use crate::simulation::parcels::plot::rect_stands_in;
     use crate::simulation::parcels::rect::{RectScratch, rect_fit_room};
+    let reach = REST_REACH_MM as i64;
     // round P13t's first rungs, `W x D`; since round U2b (`PARCEL-39`, 20.32) the fixture's
     // industrial land is a zoned block of open land, whose plot for the food factory's old
     // rectangle holds its new one too: it changes in place
@@ -211,7 +212,7 @@ fn a_factory_built_before_the_yard_stands_where_its_larger_plot_fits() {
         };
         let site = saved(&plot.polygon, &plot.front);
         assert_eq!(
-            rect_stands_in(&world(&plot.polygon), &site, &need),
+            rect_stands_in(&world(&plot.polygon), &site, &need, reach),
             stands,
             "{asset}: the larger plot in the old one's joined plot"
         );
@@ -223,8 +224,8 @@ fn a_factory_built_before_the_yard_stands_where_its_larger_plot_fits() {
             depth: d,
             ..need
         };
-        assert!(rect_stands_in(&exact, &site, &old));
-        assert!(!rect_stands_in(&exact, &site, &need), "{asset}: cleared");
+        assert!(rect_stands_in(&exact, &site, &old, reach));
+        assert!(!rect_stands_in(&exact, &site, &need, reach), "{asset}: cleared");
     }
 }
 
@@ -352,4 +353,76 @@ fn a_factory_whose_aisle_falls_in_a_t_mouth_takes_one_gate() {
         place_on_free_land(&mut core, MACHINERY, key, true).err().as_deref(),
         Some("Site(DrivewayAtJunction)")
     );
+}
+
+/// `PARCEL-93`: a factory whose loading door stands in a clear recess of its front face, placed
+/// on flat industrial land at every rung of its ladder (own gates and one gate): the game's dock
+/// proof accepts the bay the recipe moved in to the door, with every place and way as on any
+/// generated plot (`check_generated_plot`).
+#[test]
+fn a_recessed_front_docks_bay_is_proven_at_every_rung() {
+    use crate::assets::AnchorType;
+    use crate::simulation::parcels::plot::court_ladder;
+    use crate::simulation::parcels::plot::industry::tests::{RECESSED, recessed_manifest};
+    const FACTORY: &str = "test:factory_test";
+    for form in court_ladder(true).into_iter().flatten() {
+        let mut core = slope_street(Vector2::ZERO, MACHINERY);
+        let manifest = recessed_manifest(vec![RECESSED.to_vec()]);
+        core.allocator.registry.register("test", manifest, String::new());
+        let force = super::Forced {
+            only: Some((form.walk(), form.step())),
+            ..Default::default()
+        };
+        let index = place_generated(&mut core, FACTORY, LandUse::IndustrialLow, force)
+            .unwrap_or_else(|why| panic!("{form:?}: {why}"));
+        check_generated_plot(&core, index, &format!("{form:?}"));
+        let site = core.allocator.site_of(index).unwrap();
+        let bays: Vec<_> = (site.anchors.iter())
+            .filter(|a| a.anchor_type == AnchorType::LoadingBay)
+            .collect();
+        assert_eq!(bays.len(), 1, "{form:?}");
+        // its far end 5 cm before the door, which stands 6 m behind the face
+        let far = bays[0].position[2] + bays[0].forward[2] * 8.0;
+        assert!((far - 4.05).abs() < 1e-4, "{form:?}: {far}");
+    }
+}
+
+/// `PARCEL-93`: the recessed dock is proven wherever the factory stands, not by the luck of the
+/// `f32` rounding that lays the bay over the wall it is flush with: on both sides of a straight
+/// and of a turned street, five places along each, at the origin and 8.6 km out along both axes
+/// (a world of 18 km, where a coordinate's step is 1 mm): 40 poses, of which 20 lost the dock with
+/// no clearance.
+#[test]
+fn a_recessed_front_dock_is_proven_at_every_pose() {
+    use crate::nodes::sim::core::street_scene::{add_street, blank_world_of, place_kind_at};
+    use crate::simulation::parcels::plot::industry::tests::{RECESSED, recessed_manifest};
+    let mut refused = Vec::new();
+    for (world_m, far) in [(1_024.0, 0.0), (18_176.0, 8_600.0)] {
+        for angle in [0.0f32, 0.3] {
+            for side in [1.0f32, -1.0] {
+                for k in 0..5 {
+                    let mut core = blank_world_of(world_m, |_| {});
+                    let manifest = recessed_manifest(vec![RECESSED.to_vec()]);
+                    core.allocator.registry.register("test", manifest, String::new());
+                    let (centre, dir) = (Vector2::new(far, far), Vector2::from_angle(angle));
+                    add_street(&mut core, &[centre - dir * 80.0, centre + dir * 80.0])
+                        .expect("the street");
+                    let along = 3.37 * k as f32;
+                    let name = format!("{far} m, {angle} rad, side {side}, {along} m along");
+                    let index = place_kind_at(&mut core, "test:factory_test", 0, along, side, None)
+                        .unwrap_or_else(|why| panic!("{name}: {why}"));
+                    let proof = crate::simulation::parking::lots::lot_proof(
+                        &core.allocator,
+                        index,
+                        &core.region_graph,
+                        &core.transit_network.roadbed,
+                    );
+                    if proof.docks.len() != 1 || !proof.dock_issues.is_empty() {
+                        refused.push((name, proof.dock_issues));
+                    }
+                }
+            }
+        }
+    }
+    assert!(refused.is_empty(), "{} poses: {refused:#?}", refused.len());
 }

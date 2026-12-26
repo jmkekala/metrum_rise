@@ -45,7 +45,7 @@ pub(super) const TUNNEL_COVER_M: f32 = roadbed::TUNNEL_COVER_M as f32;
 /// How far a grounded road's deck stands at least above the deck of a tunnel it crosses
 /// (`ROAD-61` round R8h, the user's rule): the cover rule and the road's own depth below its
 /// deck (its skirt), so no road geometry reaches the tunnel's shell.
-pub(super) const ROAD_OVER_TUNNEL_M: f32 = (roadbed::TUNNEL_COVER_M + SKIRT_DEPTH_M) as f32;
+pub(crate) const ROAD_OVER_TUNNEL_M: f32 = (roadbed::TUNNEL_COVER_M + SKIRT_DEPTH_M) as f32;
 /// The shortest open approach before a portal, metres: two lattice steps, so the portal node
 /// stands clear of the stroke's end.
 pub(super) const TUNNEL_MIN_APPROACH_M: f32 = 2.0 * TUNNEL_LATTICE_M;

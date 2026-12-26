@@ -1,0 +1,337 @@
+asset_id = "vehicle.civil.hatchback_compact"
+display_name = "Compact Hatchback"
+thumbnail = "thumbnail.webp"
+tags = ["vehicle", "car"]
+
+[[lods]]
+file = "hatchback_compact_lod0.glb"
+distance_min_m = 0.0
+distance_max_m = 29.0
+
+[[lods]]
+file = "hatchback_compact_lod1.glb"
+distance_min_m = 29.0
+distance_max_m = 96.0
+
+[[lods]]
+file = "hatchback_compact_lod2.glb"
+distance_min_m = 96.0
+distance_max_m = 382.0
+
+[[lods]]
+file = "hatchback_compact_lod3.glb"
+distance_min_m = 382.0
+
+[vehicle]
+vehicle_class = "civil"
+vehicle_family = "hatchback"
+body_class = "car"
+length_m = 4.3
+width_m = 1.79
+height_m = 1.455
+seats = 5
+orm = "hatchback_compact_orm.png"
+emission = "hatchback_compact_emission.png"
+normal = "hatchback_compact_normal.png"
+
+[[vehicle.variants]]
+name = "plain"
+albedo = "hatchback_compact_albedo_plain.png"
+paint = true
+
+[[vehicle.wheels]]
+part = 1
+side = "left"
+centre = [0.77, 0.32, 1.27]
+radius_m = 0.32
+width_m = 0.207
+steer = true
+twin = false
+
+[[vehicle.wheels]]
+part = 2
+side = "right"
+centre = [-0.77, 0.32, 1.27]
+radius_m = 0.32
+width_m = 0.207
+steer = true
+twin = false
+
+[[vehicle.wheels]]
+part = 3
+side = "left"
+centre = [0.77, 0.32, -1.35]
+radius_m = 0.32
+width_m = 0.207
+steer = false
+twin = false
+
+[[vehicle.wheels]]
+part = 4
+side = "right"
+centre = [-0.77, 0.32, -1.35]
+radius_m = 0.32
+width_m = 0.207
+steer = false
+twin = false
+
+[[vehicle.lamps]]
+group = "tail"
+lamp = 1
+side = "left"
+position = "side"
+colour = "red"
+centre = [0.8526, 0.8869, -1.8083]
+facing = [0.9497, 0.1906, -0.2483]
+width_m = 0.266
+height_m = 0.1811
+
+[[vehicle.lamps]]
+group = "tail"
+lamp = 1
+side = "right"
+position = "side"
+colour = "red"
+centre = [-0.8526, 0.8869, -1.8083]
+facing = [-0.9497, 0.1906, -0.2483]
+width_m = 0.266
+height_m = 0.1811
+
+[[vehicle.lamps]]
+group = "brake"
+lamp = 2
+side = "centre"
+position = "rear"
+colour = "red"
+centre = [0, 1.3503, -1.7557]
+facing = [0, 0.1229, -0.9924]
+width_m = 0.3
+height_m = 0.0264
+
+[[vehicle.lamps]]
+group = "tail_brake"
+lamp = 3
+side = "left"
+position = "rear"
+colour = "red"
+centre = [0.7274, 0.9194, -1.9449]
+facing = [0.3839, 0.3246, -0.8645]
+width_m = 0.1888
+height_m = 0.1129
+
+[[vehicle.lamps]]
+group = "tail_brake"
+lamp = 3
+side = "right"
+position = "rear"
+colour = "red"
+centre = [-0.7274, 0.9194, -1.9449]
+facing = [-0.3839, 0.3246, -0.8645]
+width_m = 0.1888
+height_m = 0.1129
+
+[[vehicle.lamps]]
+group = "indicator_left"
+lamp = 4
+side = "left"
+position = "front"
+colour = "amber"
+centre = [0.6431, 0.6776, 1.994]
+facing = [0.2644, 0.5675, 0.7798]
+width_m = 0.4024
+height_m = 0.1076
+
+[[vehicle.lamps]]
+group = "indicator_left"
+lamp = 4
+side = "left"
+position = "rear"
+colour = "amber"
+centre = [0.7349, 0.8329, -1.9738]
+facing = [0.3983, 0.3232, -0.8584]
+width_m = 0.1957
+height_m = 0.0771
+
+[[vehicle.lamps]]
+group = "indicator_left"
+lamp = 4
+side = "left"
+position = "side"
+colour = "amber"
+centre = [1.005, 1.0282, 0.669]
+facing = [1, 0, 0]
+width_m = 0.0286
+height_m = 0.0546
+
+[[vehicle.lamps]]
+group = "indicator_right"
+lamp = 5
+side = "right"
+position = "front"
+colour = "amber"
+centre = [-0.6431, 0.6776, 1.994]
+facing = [-0.2644, 0.5675, 0.7798]
+width_m = 0.4024
+height_m = 0.1076
+
+[[vehicle.lamps]]
+group = "indicator_right"
+lamp = 5
+side = "right"
+position = "rear"
+colour = "amber"
+centre = [-0.7349, 0.8329, -1.9738]
+facing = [-0.3983, 0.3232, -0.8584]
+width_m = 0.1957
+height_m = 0.0771
+
+[[vehicle.lamps]]
+group = "indicator_right"
+lamp = 5
+side = "right"
+position = "side"
+colour = "amber"
+centre = [-1.005, 1.0282, 0.669]
+facing = [-1, 0, 0]
+width_m = 0.0286
+height_m = 0.0546
+
+[[vehicle.lamps]]
+group = "reverse"
+lamp = 6
+side = "left"
+position = "rear"
+colour = "white"
+centre = [0.5736, 0.8298, -2.0259]
+facing = [0.1851, 0.3551, -0.9163]
+width_m = 0.1555
+height_m = 0.0775
+
+[[vehicle.lamps]]
+group = "reverse"
+lamp = 6
+side = "right"
+position = "rear"
+colour = "white"
+centre = [-0.5736, 0.8298, -2.0259]
+facing = [-0.1851, 0.3551, -0.9163]
+width_m = 0.1555
+height_m = 0.0775
+
+[[vehicle.lamps]]
+group = "low_beam"
+lamp = 7
+side = "left"
+position = "front"
+colour = "white"
+centre = [0.5561, 0.7352, 1.9863]
+facing = [0.205, 0.5345, 0.8199]
+width_m = 0.264
+height_m = 0.1634
+
+[[vehicle.lamps]]
+group = "low_beam"
+lamp = 7
+side = "right"
+position = "front"
+colour = "white"
+centre = [-0.5561, 0.7352, 1.9863]
+facing = [-0.205, 0.5345, 0.8199]
+width_m = 0.264
+height_m = 0.1634
+
+[[vehicle.lamps]]
+group = "high_beam"
+lamp = 8
+side = "left"
+position = "front"
+colour = "white"
+centre = [0.7349, 0.753, 1.9028]
+facing = [0.4483, 0.6127, 0.6509]
+width_m = 0.163
+height_m = 0.1536
+
+[[vehicle.lamps]]
+group = "high_beam"
+lamp = 8
+side = "right"
+position = "front"
+colour = "white"
+centre = [-0.7349, 0.753, 1.9028]
+facing = [-0.4483, 0.6127, 0.6509]
+width_m = 0.163
+height_m = 0.1536
+
+[[vehicle.lamps]]
+group = "daytime"
+lamp = 9
+side = "left"
+position = "side"
+colour = "white"
+centre = [0.82, 0.752, 1.7499]
+facing = [0.8747, 0.4646, 0.138]
+width_m = 0.3098
+height_m = 0.1624
+
+[[vehicle.lamps]]
+group = "daytime"
+lamp = 9
+side = "right"
+position = "side"
+colour = "white"
+centre = [-0.82, 0.752, 1.7499]
+facing = [-0.8747, 0.4646, 0.138]
+width_m = 0.3098
+height_m = 0.1624
+
+[[vehicle.lamps]]
+group = "fog_rear"
+lamp = 11
+side = "left"
+position = "rear"
+colour = "red"
+centre = [0.5727, 0.9179, -1.992]
+facing = [0.1776, 0.3556, -0.9176]
+width_m = 0.1517
+height_m = 0.1143
+
+[[vehicle.lamps]]
+group = "fog_rear"
+lamp = 11
+side = "right"
+position = "rear"
+colour = "red"
+centre = [-0.5727, 0.9179, -1.992]
+facing = [-0.1776, 0.3556, -0.9176]
+width_m = 0.1517
+height_m = 0.1143
+
+[[vehicle.doors]]
+side = "left"
+row = "front"
+centre = [0.895, 0, 0.29]
+width_m = 1.12
+
+[[vehicle.doors]]
+side = "right"
+row = "front"
+centre = [-0.895, 0, 0.29]
+width_m = 1.12
+
+[[vehicle.doors]]
+side = "left"
+row = "rear"
+centre = [0.895, 0, -0.7275]
+width_m = 0.915
+
+[[vehicle.doors]]
+side = "right"
+row = "rear"
+centre = [-0.895, 0, -0.7275]
+width_m = 0.915
+
+[[vehicle.doors]]
+side = "rear"
+row = "cargo"
+centre = [0, 0, -2.15]
+width_m = 1.31

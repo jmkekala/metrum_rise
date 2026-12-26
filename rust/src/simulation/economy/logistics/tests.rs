@@ -11,9 +11,8 @@ use crate::simulation::buildings::allocator::{
     Building, BuildingAllocator, resolve_building_economy_profile_binding,
 };
 use crate::simulation::economy::agents::{AgentSystem, TRANSIT_IN_BUILDING};
-use crate::simulation::economy::definitions::{
-    load_runtime_economy_catalog, load_runtime_economy_tuning,
-};
+use crate::simulation::economy::definitions::load_runtime_economy_tuning;
+use crate::simulation::economy::definitions::fixture_economy_catalog as load_runtime_economy_catalog;
 use crate::simulation::network::TransitNetwork;
 use crate::simulation::network::graph::{Edge, RegionGraph};
 use crate::simulation::network::types::{EdgeClass, NodeType, TransitFlags, TransitType};
@@ -32,10 +31,6 @@ fn benchmark_supplier_index() {
     let resource = catalog.resource_runtime_id_for_id("packaged_food").unwrap();
     let components = ModeComponentIndex::build(&graph, TransitFlags::CAR);
     let reservations = ShipmentSystem::new().build_reservation_views(catalog.resource_count());
-    let truck_payload_kg = load_runtime_economy_tuning()
-        .unwrap()
-        .logistics
-        .truck_payload_kg;
     for count in [1_024, 8_192, 65_536] {
         let mut allocator = BuildingAllocator::new();
         let asset = register_test_asset(
@@ -75,7 +70,6 @@ fn benchmark_supplier_index() {
                 &catalog,
                 &components,
                 &reservations,
-                truck_payload_kg,
             );
             *sample = start.elapsed().as_secs_f64() * 1_000.0;
             let mut found = 0;
@@ -486,6 +480,7 @@ fn register_test_asset(
     asset_id: &str,
     zone: ZoneClass,
 ) -> String {
+    crate::simulation::economy::definitions::fixture_economy_catalog().unwrap();
     let economy_profile = match zone {
         ZoneClass::Commercial => Some("grocery_basic"),
         ZoneClass::Industrial => Some("food_processor_basic"),
@@ -552,6 +547,11 @@ fn register_test_asset_with_profile(
             field: None,
             yard_hedge: None,
             yard_planting: Vec::new(),
+            private_business: false,
+            yard_set: None,
+            grave_beds: Vec::new(),
+            pile_bed: None,
+            pull_over: None,
             corner_side: None,
         }),
         prop: None,
@@ -616,6 +616,11 @@ fn register_test_city_service_asset(
             field: None,
             yard_hedge: None,
             yard_planting: Vec::new(),
+            private_business: false,
+            yard_set: None,
+            grave_beds: Vec::new(),
+            pile_bed: None,
+            pull_over: None,
             corner_side: None,
         }),
         prop: None,
@@ -681,6 +686,11 @@ fn register_test_field_asset(
             }),
             yard_hedge: None,
             yard_planting: Vec::new(),
+            private_business: false,
+            yard_set: None,
+            grave_beds: Vec::new(),
+            pile_bed: None,
+            pull_over: None,
             corner_side: None,
         }),
         prop: None,
@@ -735,6 +745,8 @@ fn make_building(
         cell_y: 0,
         occupancy: 0,
         worker_count: 0,
+        schooled_workers: [0; 2],
+        enrolled: 0,
         service_funding_override: -1.0,
         asset_id: asset_id.to_owned(),
         level: 1,
@@ -957,7 +969,6 @@ fn recurring_receiving_windows_price_local_and_imported_goods_without_markup_on_
         &catalog,
         &components,
         &reservations,
-        tuning.logistics.truck_payload_kg,
     );
     let mut routes = super::route_cache::FreightRouteCache::default();
     let mut supply = RecurringSupply::default();
@@ -1124,7 +1135,7 @@ fn recurring_equal_route_quotes_match_dispatch_price_order_after_cached_search_a
     use crate::simulation::economy::accessibility::{ModeComponentIndex, max_speed_for_modes};
     use crate::simulation::economy::definitions::compile_test_catalog;
     use crate::simulation::economy::operation::InputRequirement;
-    let authored = include_str!("../../../../../economy/profiles.toml");
+    let authored = &crate::simulation::economy::definitions::fixture_profiles_source();
     let first = authored
         .find("[[profiles]]\nid = \"food_processor_basic\"")
         .unwrap();
@@ -1181,7 +1192,6 @@ fn recurring_equal_route_quotes_match_dispatch_price_order_after_cached_search_a
         &catalog,
         &components,
         &reservations,
-        tuning.logistics.truck_payload_kg,
     );
     let mut routes = super::route_cache::FreightRouteCache::default();
     let physical = super::local_supplier::find_local_supplier(
@@ -1271,7 +1281,7 @@ fn projected_supplier_uses_its_recipe_door_and_price_and_restores_all_commitment
     use crate::simulation::buildings::allocator::BuildingEntrance;
     use crate::simulation::economy::definitions::compile_test_catalog;
     use crate::simulation::economy::operation::InputRequirement;
-    let authored = include_str!("../../../../../economy/profiles.toml");
+    let authored = &crate::simulation::economy::definitions::fixture_profiles_source();
     let first = authored
         .find("[[profiles]]\nid = \"food_processor_basic\"")
         .unwrap();
@@ -4102,6 +4112,7 @@ fn graph_with_border_to(end_x: f32) -> (RegionGraph, TransitNetwork, usize, usiz
         deleted: false,
         no_building_spawn: false,
         no_street_lights: false,
+        gravel: false,
         vehicle_frontage_access:
             crate::simulation::network::types::VehicleFrontageAccess::BothSides,
         median: None,
@@ -4130,6 +4141,7 @@ fn graph_with_border_to(end_x: f32) -> (RegionGraph, TransitNetwork, usize, usiz
         deleted: false,
         no_building_spawn: false,
         no_street_lights: false,
+        gravel: false,
         vehicle_frontage_access:
             crate::simulation::network::types::VehicleFrontageAccess::BothSides,
         median: None,
@@ -4197,13 +4209,11 @@ fn payload_limits_local_import_and_export_cargo_without_losing_stock_or_money() 
             &network,
             &graph,
         );
-        std::sync::Arc::make_mut(&mut planning.tuning)
-            .logistics
-            .truck_payload_kg = 100.0;
         let food = planning
             .catalog
             .resource_runtime_id_for_id("packaged_food")
             .unwrap();
+        std::sync::Arc::make_mut(&mut planning.catalog).set_payload_kg(food, 100.0);
         let price = planning.catalog.unit_price_for_resource(food).unwrap();
         let expected_payment = 100.0
             * price
@@ -4309,6 +4319,20 @@ fn payload_limits_local_import_and_export_cargo_without_losing_stock_or_money() 
     }
 }
 
+/// Every carrier class reads back from its saved code and drives its own vehicle.
+#[test]
+fn a_carrier_class_reads_back_from_its_code() {
+    for (class, code, vehicle_type) in [
+        (CarrierClass::Truck, 0, 4),
+        (CarrierClass::Van, 1, 5),
+        (CarrierClass::Combination, 2, 6),
+    ] {
+        assert_eq!((class.code(), class.vehicle_type()), (code, vehicle_type));
+        assert_eq!(CarrierClass::from_code(code), Some(class));
+    }
+    assert_eq!(CarrierClass::from_code(3), None);
+}
+
 /// A shipment of at most `van_payload_kg` goes by van and one batch more by truck, whichever of the
 /// three planners creates it, and its carrier is spawned as that vehicle.
 #[test]
@@ -4322,7 +4346,13 @@ fn a_load_up_to_the_van_payload_goes_by_van_at_all_three_creation_sites() {
         (1200.0_f32.next_up(), CarrierClass::Truck),
         (logistics.truck_payload_kg, CarrierClass::Truck),
     ] {
-        assert_eq!(CarrierClass::for_load(amount, &logistics), class, "{amount} kg");
+        assert_eq!(CarrierClass::for_load(false, amount, &logistics), class, "{amount} kg");
+        // A resource that names the combination goes by it whatever the amount.
+        assert_eq!(
+            CarrierClass::for_load(true, amount, &logistics),
+            CarrierClass::Combination,
+            "{amount} kg"
+        );
     }
     // `packaged_food` ships in 50 kg batches.
     for (amount, class, vehicle) in [
@@ -4373,9 +4403,7 @@ fn a_load_up_to_the_van_payload_goes_by_van_at_all_three_creation_sites() {
             let mut treasury = 0.0;
             if site == "export" {
                 // The surplus fills the payload, so the payload sets the load.
-                std::sync::Arc::make_mut(&mut planning.tuning)
-                    .logistics
-                    .truck_payload_kg = amount;
+                std::sync::Arc::make_mut(&mut planning.catalog).set_payload_kg(food, amount);
                 shipments.create_profile_output_exports(
                     &mut allocator,
                     &network,
@@ -4455,6 +4483,68 @@ fn a_load_up_to_the_van_payload_goes_by_van_at_all_three_creation_sites() {
             );
             assert_eq!(agents.agents.vehicle_type, [vehicle], "{site} {amount}");
             assert!(agents.freight_carrier_matches(0, shipments.shipments[0].id));
+        }
+    }
+}
+
+/// Logs ship as one full truck and trailer (`ECON-47`): a mill orders 40,000 kg in one shipment,
+/// though it wants four days' stock, and orders none while it cannot pay the load and its freight.
+#[test]
+fn a_mill_orders_logs_by_the_full_combination_or_not_at_all() {
+    use crate::simulation::economy::agents::VEHICLE_FREIGHT_COMBINATION;
+    let catalog = load_runtime_economy_catalog().unwrap();
+    let logs = catalog.resource_runtime_id_for_id("logs").unwrap();
+    for mill in ["sawmill_basic", "pulp_mill_basic"] {
+        for (budget, orders) in [(5_000.0, false), (400_000.0, true)] {
+            let (graph, network, _, mill_edge, _) = simple_graph_with_border();
+            let mut allocator = BuildingAllocator::new();
+            let asset = register_test_asset_with_profile(
+                &mut allocator,
+                "test",
+                mill,
+                ZoneClass::Industrial,
+                Some(mill),
+            );
+            allocator.buildings.push(make_building(
+                &allocator,
+                50.0,
+                ZoneType::Industrial,
+                mill_edge,
+                &asset,
+                0.0,
+                budget,
+            ));
+            allocator.rebuild_entrance_cache(&graph, &network.lane_system);
+            let mut shipments = ShipmentSystem::new();
+            create_profile_input_shipments_for_test(
+                &mut shipments,
+                &mut allocator,
+                &network,
+                &graph,
+                480,
+            );
+            let loads: Vec<_> = (shipments.shipments.iter())
+                .filter(|s| s.resource_runtime_id == logs)
+                .map(|s| (s.amount, s.carrier_class))
+                .collect();
+            if !orders {
+                assert!(loads.is_empty(), "{mill}: {loads:?}");
+                continue;
+            }
+            assert_eq!(loads, [(40_000.0, CarrierClass::Combination)], "{mill}");
+            let mut agents = AgentSystem::new();
+            progress_shipments_for_test(
+                &mut shipments,
+                &mut allocator,
+                &mut agents,
+                &network,
+                &graph,
+            );
+            // The machinery order beside it goes by van.
+            let trains = (agents.agents.vehicle_type.iter())
+                .filter(|&&kind| kind == VEHICLE_FREIGHT_COMBINATION)
+                .count();
+            assert_eq!(trains, 1, "{mill}");
         }
     }
 }
@@ -4988,6 +5078,150 @@ fn owa_border_fallback_scales_import_to_affordable_amount() {
     assert!(shipments.shipments[0].amount < grocery.inventory_target_units_for(grocery_input));
     assert!(allocator.buildings[0].operating_budget >= 0.0);
     assert!(allocator.buildings[0].operating_budget < 1_500.0);
+}
+
+// `ECON-57`: an input order leaves one day's wages of the workers a private business has. A city
+// service orders on the treasury
+// (`city_service_owa_fuel_import_debits_treasury_not_building_budget`).
+#[test]
+fn a_private_input_order_leaves_a_days_wages_in_the_till() {
+    let (graph, network, industrial_edge, commercial_edge, _) = simple_graph_with_border();
+    let catalog = load_runtime_economy_catalog().unwrap();
+    // The first order of a building of `profile` with `workers` and `cash`, `stock` of its first
+    // input and full of machinery: its source and amount, and the cash left. With `supplier`, a
+    // food factory full of packaged food stands beside it.
+    let order = |profile_id: &str, workers: u32, cash: f32, stock: f32, supplier: bool| {
+        let profile = catalog.profile_for_id(profile_id).unwrap();
+        let (zone, class, edge) = if profile_id == "grocery_basic" {
+            (ZoneType::Commercial, ZoneClass::Commercial, commercial_edge)
+        } else {
+            (ZoneType::Industrial, ZoneClass::Industrial, industrial_edge)
+        };
+        let mut allocator = BuildingAllocator::new();
+        let asset = register_test_asset_with_profile(
+            &mut allocator,
+            "test",
+            "wages_kept_buyer",
+            class,
+            Some(profile_id),
+        );
+        let mut buyer = make_building(&allocator, 50.0, zone, edge, &asset, 0.0, cash);
+        buyer.worker_count = workers;
+        buyer.set_inventory_units(profile.inputs[0].resource_runtime_id, stock);
+        let machinery = catalog.resource_runtime_id_for_id("machinery").unwrap();
+        if profile.input_port(machinery).is_some() {
+            buyer.set_inventory_units(machinery, 80.0);
+        }
+        allocator.buildings.push(buyer);
+        if supplier {
+            let asset =
+                register_test_asset(&mut allocator, "test", "supplier", ZoneClass::Industrial);
+            let zone = ZoneType::Industrial;
+            let supplier =
+                make_building(&allocator, -50.0, zone, industrial_edge, &asset, 800.0, 0.0);
+            allocator.buildings.push(supplier);
+        }
+        allocator.rebuild_entrance_cache(&graph, &network.lane_system);
+        allocator.rebuild_zone_index();
+        let mut shipments = ShipmentSystem::new();
+        create_profile_input_shipments_for_test(
+            &mut shipments,
+            &mut allocator,
+            &network,
+            &graph,
+            480,
+        );
+        let first = shipments.shipments.iter().find(|shipment| {
+            shipment.destination == ShipmentEndpoint::Building(0)
+        });
+        (
+            first.map(|shipment| (shipment.source, shipment.amount)),
+            allocator.buildings[0].operating_budget,
+        )
+    };
+
+    for (profile_id, stock, supplier) in [
+        ("food_processor_basic", 0.0, false),
+        ("grocery_basic", 0.0, true),
+    ] {
+        let profile = catalog.profile_for_id(profile_id).unwrap();
+        let batch = profile.inputs[0].shipment_batch_kg;
+        let (full, left) = order(profile_id, 0, 100_000.0, stock, supplier);
+        let (source, full_amount) = full.expect("a funded order");
+        assert_eq!(supplier, source == ShipmentEndpoint::Building(1));
+        let cost = 100_000.0 - left;
+        let batch_cost = cost / full_amount * batch;
+        let wages = 6.0 * profile.average_daily_wage();
+
+        let cash = cost + wages * 0.5;
+        let (short, left) = order(profile_id, 6, cash, stock, supplier);
+        let (_, amount) = short.expect("a smaller order");
+        assert!(amount < full_amount && amount % batch == 0.0, "{amount}");
+        assert!(left >= wages && left < wages + 2.0 * batch_cost, "{left}");
+        // Without workers there are no wages to keep.
+        assert_eq!(order(profile_id, 0, cash, stock, supplier).0, full);
+
+        // Money for a batch or for the wages, not for both: no order, and the money stays.
+        let cash = wages + batch_cost * 0.5;
+        assert!(cash > batch_cost);
+        assert_eq!(order(profile_id, 6, cash, stock, supplier), (None, cash));
+    }
+
+    // The paper mill's first pulp reorder, after three and a half days' wages of its opening
+    // money: the order was 10,375 of 10,080 and left the till empty.
+    let mill = catalog.profile_for_id("paper_mill_small").unwrap();
+    let wages = mill.worker_capacity as f32 * mill.average_daily_wage();
+    let (pulp, left) = order("paper_mill_small", mill.worker_capacity, wages * 3.5, 9_900.0, false);
+    let (_, amount) = pulp.expect("a pulp order");
+    assert!(amount >= mill.inputs[0].units_per_day, "{amount} kg is less than a day");
+    assert!(left >= wages, "{left} of {wages} left");
+    assert!(order("paper_mill_small", 0, wages * 3.5, 9_900.0, false).1 < wages);
+
+    // A sawmill's load is a whole combination: with a crew it waits until the till holds the
+    // load and the wages (`ECON-47`).
+    let mill = catalog.profile_for_id("sawmill_basic").unwrap();
+    let wages = mill.worker_capacity as f32 * mill.average_daily_wage();
+    let (load, left) = order("sawmill_basic", 0, 100_000.0, 0.0, false);
+    let (_, amount) = load.expect("a load of logs");
+    let loads = amount / 40_000.0;
+    let cost = (100_000.0 - left) / loads;
+    let crewed = |cash| order("sawmill_basic", mill.worker_capacity, cash, 0.0, false);
+    let short = cost + wages * 0.9;
+    assert_eq!(crewed(short), (None, short));
+    let (load, left) = crewed(cost + wages * 1.1);
+    assert_eq!(load.expect("one load").1, 40_000.0);
+    assert!(left >= wages, "{left} of {wages} left");
+}
+
+// The one way out of an empty till is a sale (`ECON-58`): a factory that cannot pay for its
+// grain beside a day's wages still sends its finished goods to the border, in the same phase.
+#[test]
+fn a_factory_that_cannot_pay_for_its_inputs_still_exports() {
+    let (graph, network, industrial_edge, _, _) = simple_graph_with_border();
+    let catalog = load_runtime_economy_catalog().unwrap();
+    let tuning = load_runtime_economy_tuning().unwrap();
+    let resource = |id: &str| catalog.resource_runtime_id_for_id(id).unwrap();
+    let mut allocator = BuildingAllocator::new();
+    let asset = register_test_asset(&mut allocator, "test", "poor", ZoneClass::Industrial);
+    let zone = ZoneType::Industrial;
+    let mut factory = make_building(&allocator, 50.0, zone, industrial_edge, &asset, 1_300.0, 2_200.0);
+    factory.worker_count = 24;
+    factory.set_inventory_units(resource("machinery"), 80.0);
+    allocator.buildings.push(factory);
+    allocator.rebuild_entrance_cache(&graph, &network.lane_system);
+    allocator.rebuild_zone_index();
+    allocator.building_handles.register_appended(1);
+
+    let mut shipments = ShipmentSystem::new();
+    let mut treasury = 0.0;
+    shipments.request_freight_at_phase(5, 0, &allocator, &catalog, &tuning);
+    assert_eq!(shipments.freight_requests.len(), 2, "grain and an export");
+    shipments.serve_freight_requests(8, &mut allocator, &network, &graph, 480, &mut treasury);
+    let planned: Vec<_> = (shipments.shipments.iter())
+        .map(|shipment| (shipment.source, shipment.resource_runtime_id))
+        .collect();
+    assert_eq!(planned, [(ShipmentEndpoint::Building(0), resource("packaged_food"))]);
+    assert_eq!(allocator.buildings[0].operating_budget, 2_200.0);
 }
 
 #[test]
@@ -6841,14 +7075,9 @@ fn rolling_supplier_sweep_equals_a_fresh_index_and_the_dense_build() {
         .expect("the sweep finished the next hour's index");
 
     let catalog = load_runtime_economy_catalog().unwrap();
-    let payload = load_runtime_economy_tuning()
-        .unwrap()
-        .logistics
-        .truck_payload_kg;
     let views = shipments.build_reservation_views(catalog.resource_count());
     let components = shipments.freight_topology.components();
-    let fresh =
-        SupplierCandidateIndex::build(&allocator, &graph, &catalog, components, &views, payload);
+    let fresh = SupplierCandidateIndex::build(&allocator, &graph, &catalog, components, &views);
     assert_eq!(front.entries(), fresh.entries());
 
     // The same members as the dense index built before `SIM-02-I`, once handles resolve.
@@ -6866,10 +7095,12 @@ fn rolling_supplier_sweep_equals_a_fresh_index_and_the_dense_build() {
             let available = (saleable_output_stock(&catalog, building, profile, resource)
                 - views.reserved_outbound_amount(idx, resource))
             .max(0.0);
-            let batch = catalog
-                .resource_measure(resource)
-                .map_or(0.0, |measure| measure.shipment_batch_kg);
-            super::quantization::fills_one_batch(available, batch, payload)
+            let measure = catalog.resource_measure(resource).unwrap();
+            super::quantization::fills_one_batch(
+                available,
+                measure.shipment_batch_kg,
+                measure.payload_kg,
+            )
         },
     );
     let mut resolved: Vec<_> = front
@@ -7280,9 +7511,9 @@ fn an_hour_of_freight_requests_plans_what_the_hourly_pass_planned() {
     }
 }
 
-// Cooldowns are slot deadlines (`SIM-02-J`): a failure planned for a request waits for the
-// same phase an hour on, so the phase's own export stays blocked; a failure at any other time
-// lets the building retry at its next hourly phase, as the hourly pass retried at the next pass.
+// Cooldowns are slot deadlines (`SIM-02-J`): an export planned for a request waits for the
+// same phase an hour on; a failure at any other time lets the building retry at its next hourly
+// phase, as the hourly pass retried at the next pass.
 #[test]
 fn freight_cooldowns_end_at_the_buildings_next_phase() {
     use super::requests::{event_cooldown_until, freight_ready, planned_cooldown_until};
@@ -7315,4 +7546,80 @@ fn freight_cooldowns_end_at_the_buildings_next_phase() {
         &allocator.buildings[1],
         phase_slot + SLOTS_PER_HOUR
     ));
+}
+
+// `ECON-81`: a service store that needs goods orders them as a factory does: nothing at its
+// reorder line, whole batches below it, and its first order, from no stock, out of its owner's
+// equity. A van brings them, from the city's factory when it has some, else from outside.
+#[test]
+fn a_service_store_orders_its_goods_by_van_from_below_its_reorder_line() {
+    use crate::simulation::economy::definitions::{
+        TestEconomy, load_runtime_economy_catalog as standing_catalog, stand_on_test_economy,
+    };
+    let (graph, network, industrial_edge, commercial_edge, _) = simple_graph_with_border();
+    for (stock, supplier, ordered) in
+        [(80.0, false, None), (79.0, false, Some(50.0)), (79.0, true, Some(50.0)), (0.0, false, Some(150.0))]
+    {
+        // The fixtures' own catalog knows the barber without goods.
+        let mut allocator = BuildingAllocator::new();
+        let asset = register_test_asset_with_profile(
+            &mut allocator,
+            "test",
+            "goods_barber",
+            ZoneClass::Commercial,
+            Some("personal_service_small"),
+        );
+        let zone = ZoneType::Commercial;
+        let barber = make_building(&allocator, 50.0, zone, commercial_edge, &asset, 0.0, 0.0);
+        allocator.buildings.push(barber);
+        if supplier {
+            let asset =
+                register_test_asset(&mut allocator, "test", "supplier", ZoneClass::Industrial);
+            let zone = ZoneType::Industrial;
+            let supplier =
+                make_building(&allocator, -50.0, zone, industrial_edge, &asset, 800.0, 0.0);
+            allocator.buildings.push(supplier);
+        }
+        stand_on_test_economy(TestEconomy::GoodsBarber);
+        let catalog = standing_catalog().unwrap();
+        let tuning = load_runtime_economy_tuning().unwrap();
+        let food = catalog.resource_runtime_id_for_id("packaged_food").unwrap();
+        let profile = catalog.profile_for_id("personal_service_small").unwrap();
+        let equity = profile.zoned_startup_budget(&catalog, tuning.owa_import_price_multiplier);
+        let barber = &mut allocator.buildings[0];
+        assert_eq!(barber.economy_profile_runtime_id, profile.runtime_id);
+        barber.set_inventory_units(food, stock);
+        barber.operating_budget = equity;
+        barber.worker_count = profile.worker_capacity;
+        allocator.rebuild_entrance_cache(&graph, &network.lane_system);
+        allocator.rebuild_zone_index();
+
+        let mut shipments = ShipmentSystem::new();
+        let mut agents = AgentSystem::new();
+        create_profile_input_shipments_for_test(&mut shipments, &mut allocator, &network, &graph, 480);
+        let case = format!("{stock} kg, a factory: {supplier}");
+        let orders: Vec<_> = shipments.shipments.iter().map(|shipment| shipment.amount).collect();
+        assert_eq!(orders, ordered.into_iter().collect::<Vec<_>>(), "{case}");
+        let Some(amount) = ordered else {
+            continue;
+        };
+        let shipment = &shipments.shipments[0];
+        assert_eq!(shipment.carrier_class, CarrierClass::Van, "{case}");
+        assert_eq!(shipment.source.building_id(), supplier.then_some(1), "{case}");
+        let paid = equity - allocator.buildings[0].operating_budget;
+        assert!((paid - shipment.total_cost).abs() < 0.01 && paid < equity, "{case}: {paid}");
+        for arrived in [false, true] {
+            if arrived {
+                mark_carrier_arrived(&shipments, &mut agents, 0);
+            }
+            progress_shipments_for_test(
+                &mut shipments,
+                &mut allocator,
+                &mut agents,
+                &network,
+                &graph,
+            );
+        }
+        assert_eq!(allocator.buildings[0].inventory_units(food), stock + amount, "{case}");
+    }
 }

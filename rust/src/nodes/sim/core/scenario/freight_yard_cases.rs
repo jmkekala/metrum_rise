@@ -10,12 +10,15 @@
 //! asset editor's dock proof passes. Nothing is written to a pack. The drive-through run
 //! (`PARK-21`) first tries each asset as a drive-through: a second gate 14 m across the street
 //! edge as the bay's exit, and a way out straight on past the bay and round a half circle of 7 m
-//! in 13 chords to it; an asset where no such drive proves keeps its stage A dock.
+//! in 13 chords to it; an asset where no such drive proves keeps its stage A dock. The truck and
+//! trailer run (`PARK-49`) gives the coal mine and the power plant a yard for one and sends the
+//! coal by it.
 
 use super::{FRAME_DT_S, GrowthScenario};
 use crate::assets::{AnchorType, AssetManifest};
 use crate::nodes::sim::core::state::SimCore;
-use crate::simulation::economy::logistics::{ShipmentEndpoint, ShipmentStatus};
+use crate::simulation::economy::agents::VEHICLE_FREIGHT_COMBINATION;
+use crate::simulation::economy::logistics::{CarrierClass, ShipmentEndpoint, ShipmentStatus};
 use crate::simulation::parking::ParkingTripPhase;
 use std::collections::BTreeMap;
 
@@ -235,11 +238,126 @@ fn drive_through(
     None
 }
 
+// The assets of the truck and trailer run (`PARK-49`): coal goes from the one to the other.
+const LONG_YARDS: [&str; 2] = ["coal_mine_1", "power_plant_1"];
+
+// `manifest`'s lot cleared and paved whole, with two 16 m freight gates, one 10 m loading bay of
+// class `combination` between them and turns of 12 m (`PARK-49`): the log yard module on a lot at
+// least 80 m wide, else a bay in line with the gate in and a half circle back to the gate out, on
+// one at least 50 m square. Both lots face +z.
+fn with_long_yard(manifest: &AssetManifest) -> AssetManifest {
+    use crate::simulation::parking::validation::{ProofClass, arc_waypoints};
+    use godot::prelude::Vector2;
+    let building = manifest.building.as_ref().unwrap();
+    let half_width = f32::from(building.lot_width_cells) * 5.0;
+    let half_depth = f32::from(building.lot_depth_cells) * 5.0;
+    let limit = ProofClass::Combination.proof().bend_limit_deg;
+    // A left turn of `angle` degrees on 12 m from `start`, `start` included.
+    let turn = |start: Vector2, heading: Vector2, angle: f32| -> Vec<[f32; 2]> {
+        let round = |v: f32| (v * 10_000.0).round() / 10_000.0;
+        std::iter::once(start)
+            .chain(arc_waypoints(start, heading, 12.0, angle, true, limit).unwrap())
+            .map(|p| [round(p.x), round(p.y)])
+            .collect()
+    };
+    let (inward, across) = (Vector2::new(0.0, -1.0), Vector2::new(-1.0, 0.0));
+    let (gate_x, stop, forward, route_in, route_out) = if half_width >= 40.0 {
+        let lane = half_depth - 24.0;
+        (
+            30.0,
+            [-9.0, 0.0, lane],
+            [-1.0, 0.0, 0.0],
+            turn(Vector2::new(30.0, lane + 12.0), inward, 90.0),
+            turn(Vector2::new(-18.0, lane), across, 90.0),
+        )
+    } else {
+        let out = turn(Vector2::new(12.0, -5.0), inward, 180.0);
+        (12.0, [12.0, 0.0, 3.0], [0.0, 0.0, -1.0], Vec::new(), out)
+    };
+    let mut yard = manifest.clone();
+    yard.mesh_parts.clear();
+    let find = |kind: AnchorType| manifest.anchors.iter().find(|a| a.anchor_type == kind).unwrap();
+    let gate = |name: &str, x: f32| {
+        let mut gate = find(AnchorType::Driveway).clone();
+        gate.name = name.to_owned();
+        gate.position = [x, 0.0, half_depth];
+        gate.forward = [0.0, 0.0, -1.0];
+        gate.width_m = Some(16.0);
+        gate.vehicle_class = Some("freight".to_owned());
+        gate
+    };
+    let mut bay = find(AnchorType::LoadingBay).clone();
+    (bay.position, bay.forward) = (stop, forward);
+    (bay.width_m, bay.length_m) = (Some(3.5), Some(10.0));
+    bay.vehicle_class = Some("combination".to_owned());
+    bay.exit = Some("long_out".to_owned());
+    (bay.route_in, bay.route_out) = (route_in, route_out);
+    yard.anchors.retain(|a| {
+        !matches!(
+            a.anchor_type,
+            AnchorType::Driveway | AnchorType::Parking | AnchorType::LoadingBay
+        )
+    });
+    yard.anchors.extend([gate("long_in", gate_x), gate("long_out", -gate_x), bay]);
+    let (w, d) = (half_width, half_depth);
+    let mut paving = manifest.site_surfaces.iter().find(|s| !s.setback).unwrap().clone();
+    paving.vertices = vec![[-w, -d], [w, -d], [w, d], [-w, d]];
+    yard.site_surfaces = vec![paving];
+    yard
+}
+
+// Both yards of the truck and trailer run pass the asset editor's proof, on the frozen pack's lots.
+#[test]
+fn the_long_yards_of_the_liveness_run_prove() {
+    let scenario = GrowthScenario::producer_town();
+    let registry = &scenario.core().allocator.registry;
+    for name in LONG_YARDS {
+        let id = registry.qualified_ids().find(|id| id.ends_with(name)).unwrap();
+        let yard = with_long_yard(&registry.get(id).unwrap().manifest);
+        let (docks, rejected) = proven_docks(&yard);
+        assert_eq!((docks, rejected.as_str()), (1, "[]"), "{id}");
+    }
+}
+
+// The placed yards' docks take a truck and trailer, the town's other docks none, and the inspector
+// says which; a load derives the same from the anchors, for the save holds no class.
+#[test]
+fn a_long_yards_dock_class_comes_back_from_a_load() {
+    let mut scenario = GrowthScenario::producer_town();
+    let core = &mut scenario.core;
+    install_docks(core, "freight", false, true);
+    core.publish_road_tool_view();
+    core.step_frame(FRAME_DT_S);
+    let classes = |core: &SimCore| -> Vec<_> {
+        (0..core.allocator.buildings.len())
+            .filter_map(|index| {
+                let handle = core.allocator.building_handles.handle(index).to_bits();
+                let docks: Vec<_> = (core.parking.building_docks(handle))
+                    .map(|dock| core.parking.dock_takes_combination(dock))
+                    .collect();
+                let gate = core.allocator.freight_gate_takes_combination(handle);
+                (!docks.is_empty()).then(|| (index, docks, gate, core.dock_drive_lines(index)))
+            })
+            .collect()
+    };
+    let placed = classes(core);
+    let long: Vec<_> = placed.iter().filter(|(_, _, gate, _)| *gate).collect();
+    assert_eq!(long.len(), LONG_YARDS.len(), "{placed:?}");
+    for (_, docks, gate, lines) in &placed {
+        assert_eq!(docks.iter().any(|&takes| takes), *gate);
+        assert_eq!(lines[0].ends_with("; takes a truck and trailer"), *gate, "{lines:?}");
+    }
+    let path = std::env::temp_dir().join(format!("metrum-park49-{}.sqlite", std::process::id()));
+    let loaded = super::save_cases::save_and_load(core, &path);
+    std::fs::remove_file(&path).unwrap();
+    assert_eq!(classes(&loaded), placed);
+}
+
 // The registry with every loading-bay asset given its gate of `class`, with `through` a
 // drive-through where one proves; the ids changed. A yard with its own freight gate (the frozen
 // pack's, `TOOLS-57` TP2) keeps it as authored, its Driveways made car gates for the `car`
-// control.
-fn install_docks(core: &mut SimCore, class: &str, through: bool) -> Vec<String> {
+// control. With `long` the coal mine and the power plant get a truck and trailer's yard.
+fn install_docks(core: &mut SimCore, class: &str, through: bool, long: bool) -> Vec<String> {
     let mut changed = Vec::new();
     let mut entries = Vec::new();
     let mut ids: Vec<String> = core
@@ -258,7 +376,9 @@ fn install_docks(core: &mut SimCore, class: &str, through: bool) -> Vec<String> 
             .iter()
             .any(|a| a.anchor_type == AnchorType::LoadingBay)
         {
-            if crate::simulation::parking::lots::has_freight_anchors(&manifest.anchors) {
+            if long && LONG_YARDS.iter().any(|name| id.ends_with(name)) {
+                manifest = with_long_yard(&manifest);
+            } else if crate::simulation::parking::lots::has_freight_anchors(&manifest.anchors) {
                 for gate in manifest.anchors.iter_mut().filter(|a| {
                     class == "car" && a.anchor_type == AnchorType::Driveway
                 }) {
@@ -293,6 +413,9 @@ struct YardRun {
     // Deliveries to a building without a dock, and to the border.
     delivered_at_door: u32,
     delivered_at_border: u32,
+    // Trucks and trailers dispatched (`PARK-49`), and those of them that stood in a dock.
+    combinations: u32,
+    combinations_docked: u32,
     // Carriers that started standing in their source's dock.
     loaded_in_dock: u32,
     // Shipments that failed, expired, or vanished while in transit.
@@ -333,13 +456,14 @@ struct YardRun {
 
 // Runs the producer town with gates of `class` for `DAYS` days.
 fn run(class: &str) -> YardRun {
-    run_with(class, false)
+    run_with(class, false, false)
 }
 
-// [`run`], with `through` drive-through docks where one proves.
-fn run_with(class: &str, through: bool) -> YardRun {
+// [`run`], with `through` drive-through docks where one proves, with `long` the coal sent by truck
+// and trailer between two yards for one ([`with_long_yard`]).
+fn run_with(class: &str, through: bool, long: bool) -> YardRun {
     let mut scenario = GrowthScenario::producer_town();
-    let changed = install_docks(&mut scenario.core, class, through);
+    let changed = install_docks(&mut scenario.core, class, through, long);
     if through {
         let registry = &scenario.core.allocator.registry;
         let drives: Vec<_> = changed
@@ -369,10 +493,22 @@ fn run_with(class: &str, through: bool) -> YardRun {
     // Per shipment: the distinct (phase, yard flag, transit, ready) states its carrier was seen
     // in while in transit, printed for a delivery to a dock building that did not stand in a dock.
     let mut history: BTreeMap<u64, Vec<String>> = BTreeMap::new();
+    let coal = crate::simulation::economy::definitions::load_runtime_economy_catalog()
+        .unwrap()
+        .resource_runtime_id_for_id("coal")
+        .unwrap();
+    let mut combinations = std::collections::BTreeSet::new();
     let mut days = 0;
     while days < DAYS {
         if core.step_frame(FRAME_DT_S).daily_ticks > 0 {
             days += 1;
+        }
+        // No shipped resource goes by truck and trailer yet, so the run names one: each load of
+        // coal whose carrier has not started changes to it.
+        for shipment in core.logistics.shipments.iter_mut().filter(|s| {
+            long && s.resource_runtime_id == coal && s.carrier.is_none()
+        }) {
+            shipment.carrier_class = CarrierClass::Combination;
         }
         let handles = &core.allocator.building_handles;
         let mut live = BTreeMap::new();
@@ -384,6 +520,9 @@ fn run_with(class: &str, through: bool) -> YardRun {
                 && shipment.status == ShipmentStatus::InTransit
             {
                 let trip = core.agents.parking_trip[i];
+                if core.agents.vehicle_type[i] == VEHICLE_FREIGHT_COMBINATION {
+                    result.combinations += u32::from(combinations.insert(shipment.id));
+                }
                 let seen = history.entry(shipment.id).or_default();
                 let state = format!(
                     "{:?}/{}/{}/{}",
@@ -465,6 +604,8 @@ fn run_with(class: &str, through: bool) -> YardRun {
                                 let handle = handles.handle(b).to_bits();
                                 let docked = core.parking.building_docks(handle).next().is_some();
                                 if entry.1 {
+                                    result.combinations_docked +=
+                                        u32::from(combinations.contains(&shipment.id));
                                     result.delivered_in_yard += 1;
                                     let forward = core
                                         .parking
@@ -604,8 +745,8 @@ fn freight_yards_keep_deliveries_alive_for_14_days() {
 #[test]
 #[ignore = "manual 14-day drive-through freight yard liveness run (PARK-21); prints delivery counts"]
 fn drive_through_yards_keep_deliveries_alive_for_14_days() {
-    let yards = run_with("freight", true);
-    let control = run_with("car", true);
+    let yards = run_with("freight", true, false);
+    let control = run_with("car", true, false);
     eprintln!("with drive-through docks: {yards:#?}");
     eprintln!("control, car gates: {control:#?}");
     assert!(yards.drive_through_buildings > 0, "{yards:#?}");
@@ -617,6 +758,26 @@ fn drive_through_yards_keep_deliveries_alive_for_14_days() {
         yards.yard_failure_lines
     );
     assert_eq!(yards.vanished, 0);
+}
+
+// `PARK-49`'s liveness run: the drive-through run with the coal mine's and the power plant's lots
+// made yards for a truck and trailer and every load of coal sent by one. Its bar: trucks and
+// trailers dock, nothing fails, and nothing is delivered at a dock building outside its docks.
+// Manual: run with `--ignored --nocapture`.
+#[test]
+#[ignore = "manual 14-day truck and trailer yard liveness run (PARK-49); prints delivery counts"]
+fn long_yards_keep_deliveries_alive_for_14_days() {
+    let yards = run_with("freight", true, true);
+    eprintln!("coal by truck and trailer: {yards:#?}");
+    assert!(yards.combinations > 0, "{yards:#?}");
+    assert!(yards.combinations_docked > 0, "trucks and trailers dock");
+    assert!(
+        yards.yard_failure_lines.is_empty(),
+        "{:#?}",
+        yards.yard_failure_lines
+    );
+    assert_eq!((yards.failed, yards.vanished), (0, 0));
+    assert_eq!(yards.delivered_at_door_from_gate + yards.delivered_at_door_planned, 0);
 }
 
 // `SAVE-17`: a dock's recorded holder stays on it after its truck has left (`PARK-20`: it counts

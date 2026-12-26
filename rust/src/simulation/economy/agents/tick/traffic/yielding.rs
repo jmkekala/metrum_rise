@@ -2,7 +2,7 @@
 
 //! One immutable set of approach decisions for the speed and handoff passes.
 
-use super::{connector_turn_speed, lane_entry_slot_clear};
+use super::{connector_turn_speed, lane_entry_slot_clear, occupancy::LaneBody, tail::TailRule};
 use crate::simulation::economy::agents::{AgentSystem, LaneEntry, TRANSIT_NETWORK, MODE_CAR};
 use crate::simulation::network::{TransitNetwork, graph::RegionGraph, lanes::LaneSystem};
 use rayon::prelude::*;
@@ -68,7 +68,7 @@ struct Bid {
     car: usize,
     from: usize,
     turn: usize,
-    half: f32,
+    body: LaneBody,
     wait: f32,
     eta: f32,
     speed: f32,
@@ -88,8 +88,8 @@ impl Bid {
         if self.presses && other.presses {
             return false;
         }
-        let enter = |b: Self, s: f32| b.eta + (s - b.half).max(0.) / b.speed;
-        let leave = |b: Self, s: f32| b.eta + (s + b.half) / b.speed;
+        let enter = |b: Self, s: f32| b.eta + (s - b.body.front()).max(0.) / b.speed;
+        let leave = |b: Self, s: f32| b.eta + (s + b.body.rear()) / b.speed;
         enter(self, here[0]) <= leave(other, there[1])
             && enter(other, there[0]) <= leave(self, here[1])
     }
@@ -113,7 +113,7 @@ impl Contest {
                 (j != NONE).then_some((j, z))
             })
         };
-        let aged = |x: Bid| x.wait >= (ls.lanes[x.turn].length + 2. * x.half) / x.speed;
+        let aged = |x: Bid| x.wait >= (ls.lanes[x.turn].length + 2. * x.body.half) / x.speed;
         for i in 0..bids.len() {
             let a = bids[i];
             if !a.pending {
@@ -238,9 +238,9 @@ impl AgentSystem {
         // to exactly one node and has a single place in that node's contest.
         let agents = &self.agents;
         for &from in &self.dirty_lanes {
-            let Some(&(d, car, half)) = self.lane_buckets[from].last() else { continue };
+            let Some(&(_, car, _)) = self.lane_buckets[from].last() else { continue };
             let lane = &ls.lanes[from];
-            let dist = lane.length - d;
+            let dist = lane.length - agents.lane_distance[car];
             if dist > 80. || agents.current_lane_id[car] != from
                 || agents.transit[car] != TRANSIT_NETWORK || agents.transit_mode[car] != MODE_CAR
                 || lane.next_lanes.first().and_then(|&id| ls.movement(id)).is_none()
@@ -258,20 +258,21 @@ impl AgentSystem {
             let bids = &mut work.contests[work.by_node[node]].bids;
             work.slots[from] = bids.len();
             bids.push(Bid {
-                car, from, turn: NONE, half, speed: 0., eta: 0., wait: 0.,
+                car, from, turn: NONE, body: self.lane_body_of(car), speed: 0., eta: 0., wait: 0.,
                 blocker: NONE, following: false, presses: false, pending: false, owed: 0,
             });
         }
         let buckets = &self.lane_buckets;
+        let tails = TailRule::new(self.combinations, ls);
         let decide = |contest: &mut Contest| {
             for b in &mut contest.bids {
                 let Some(turn) = self.planned_connector(b.car, network, graph) else { continue };
                 let Some(movement) = ls.movement(turn) else { continue };
                 let dist = ls.lanes[b.from].length - agents.lane_distance[b.car];
                 b.turn = turn;
-                b.speed = connector_turn_speed(&ls.lanes[turn]);
+                b.speed = connector_turn_speed(&ls.lanes[turn], ls);
                 b.eta = dist.max(0.) / agents.speed[b.car].max(b.speed);
-                if dist <= b.half + 0.1 {
+                if dist <= b.body.front() + 0.1 {
                     b.wait = agents.overtake_blocked_time_s[b.car];
                 }
                 let queue = &buckets[b.from];
@@ -285,16 +286,16 @@ impl AgentSystem {
                 } else if let Some(other) = if b.presses {
                     walked(turn, ls, buckets)
                 } else {
-                    occupied(turn, b.half, ls, buckets)
+                    occupied(turn, b.body.front(), ls, buckets)
                 } {
                     other
-                } else if !lane_entry_slot_clear(turn, b.half, buckets) {
+                } else if !lane_entry_slot_clear(turn, b.body, tails, buckets) {
                     b.following = true;
                     turn
                 } else if !b.presses && buckets[exit].first().is_some_and(|&(d, i, h)| {
-                    agents.speed[i] == 0. && d < h + b.half + crate::config::IDM_S_MIN
+                    agents.speed[i] == 0. && d < h + b.body.front() + crate::config::IDM_S_MIN
                 }) && movement.conflicts.iter().any(|z| {
-                    z.here[1] + b.half >= ls.lanes[turn].length
+                    z.here[1] + b.body.rear() >= ls.lanes[turn].length
                 }) {
                     // A standing exit would leave our rear on a shared stretch.
                     // A moving queue never reserves the box.

@@ -124,6 +124,88 @@ fn electricity_dispatch_tracks_delivered_demand_and_fixed_staffed_upkeep() {
     }
 }
 
+// `town`'s coal plant with `coal_workers`, and a peat plant with `peat_workers` and a day's
+// inputs beside it. Returns both plants with their fuels.
+fn two_fuel_town(
+    coal_workers: u32,
+    peat_workers: u32,
+) -> (HouseholdSystem, BuildingAllocator, [(usize, u16); 2]) {
+    let catalog = load_runtime_economy_catalog().unwrap();
+    let (households, mut allocator, coal_plant) = town(coal_workers, 100.0);
+    let asset = register_test_utility_asset(
+        &mut allocator,
+        "electricity",
+        "peat_plant",
+        "peat_power_plant_basic",
+    );
+    let profile = catalog.profile_for_id("peat_power_plant_basic").unwrap();
+    let mut plant = make_building(1100.0, ZoneType::None, &asset, 0.0);
+    plant.economy_profile_runtime_id = profile.runtime_id;
+    plant.worker_count = peat_workers;
+    for port in &profile.inputs {
+        plant.set_inventory_units(port.resource_runtime_id, port.units_per_day);
+    }
+    allocator.buildings.push(plant);
+    let fuel = |id| catalog.resource_runtime_id_for_id(id).unwrap();
+    let plants = [(coal_plant, fuel("coal")), (coal_plant + 1, fuel("peat"))];
+    (households, allocator, plants)
+}
+
+/// `ECON-51` round PT-3: one dispatch fraction for both plants, each burning its own fuel.
+#[test]
+fn a_coal_and_a_peat_plant_share_one_dispatch_and_burn_their_own_fuel() {
+    let (mut households, mut allocator, plants) = two_fuel_town(4, 12);
+    warm_up(&mut households, &mut allocator);
+    let stocks = |allocator: &BuildingAllocator| {
+        plants.map(|(plant, fuel)| allocator.buildings[plant].inventory_units(fuel))
+    };
+    let before = stocks(&allocator);
+    households.run_electricity_hour(&mut allocator);
+    let after = stocks(&allocator);
+    let burned = [0, 1].map(|at| before[at] - after[at]);
+    let generated =
+        plants.map(|(plant, _)| allocator.buildings[plant].daily_power_service_units);
+    // 935 kWh of homes, 10 standby a plant and 400 at full staffing: 1,275 kWh a day.
+    let demand = 1_275.0 / 24.0;
+    assert!((generated[0] + generated[1] - demand).abs() < 0.001, "{generated:?}");
+    // Capacities of 200 and 600 kW at the same fraction.
+    assert!((generated[1] - 3.0 * generated[0]).abs() < 0.001, "{generated:?}");
+    for (at, kg_per_kwh) in [0.45, 1.0].into_iter().enumerate() {
+        assert!((burned[at] - generated[at] * kg_per_kwh).abs() < 0.01, "{at}: {burned:?}");
+    }
+    let total = f64::from(burned[0] + burned[1]);
+    assert!((households.day_totals.coal_consumed_kg - total).abs() < 0.01);
+    assert_eq!(
+        households.coal_inventory_kg,
+        f64::from(after[0]) + f64::from(after[1])
+    );
+    // Neither plant holds the other's fuel.
+    assert_eq!(allocator.buildings[plants[0].0].inventory_units(plants[1].1), 0.0);
+    assert_eq!(allocator.buildings[plants[1].0].inventory_units(plants[0].1), 0.0);
+}
+
+/// `ECON-51` round PT-3: a peat plant out of peat offers nothing, whatever coal lies about.
+#[test]
+fn a_peat_plant_without_peat_leaves_the_load_to_the_coal_plant() {
+    let (mut households, mut allocator, [(coal_plant, coal), (peat_plant, peat)]) =
+        two_fuel_town(4, 12);
+    allocator.buildings[peat_plant].set_inventory_units(peat, 0.0);
+    allocator.buildings[peat_plant].set_inventory_units(coal, 1_000.0);
+    warm_up(&mut households, &mut allocator);
+    let before = allocator.buildings[coal_plant].inventory_units(coal);
+    households.run_electricity_hour(&mut allocator);
+    let demand = 1_275.0 / 24.0;
+    let [coal_kwh, peat_kwh] = [coal_plant, peat_plant]
+        .map(|plant| allocator.buildings[plant].daily_power_service_units);
+    assert_eq!(peat_kwh, 0.0);
+    assert!((coal_kwh - demand).abs() < 0.001, "{coal_kwh}");
+    let burned = before - allocator.buildings[coal_plant].inventory_units(coal);
+    assert!((burned - demand * 0.45).abs() < 0.01, "{burned}");
+    assert!((households.day_totals.coal_consumed_kg - f64::from(burned)).abs() < 0.01);
+    assert_eq!(allocator.buildings[peat_plant].inventory_units(coal), 1_000.0);
+    assert_eq!(households.electricity_hour.coverage, 1.0);
+}
+
 #[test]
 fn electricity_delivery_survives_empty_wallets_and_unpaid_bills_remain_visible() {
     let (mut households, mut allocator, _) = town(1, 0.0);

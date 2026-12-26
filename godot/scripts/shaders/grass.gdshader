@@ -39,6 +39,8 @@ uniform sampler2D field_overlay_texture : repeat_disable, filter_linear;
 uniform vec4 field_overlay_world_bounds;
 uniform sampler2D coal_pit_texture : repeat_disable, filter_linear;
 uniform vec4 coal_pit_overlay_world_bounds;
+uniform sampler2D peat_field_texture : hint_default_black, repeat_disable, filter_linear;
+uniform vec4 peat_field_world_bounds;
 uniform sampler2D surface_mask : repeat_disable, filter_linear;
 // The modelled forest floor's cover over its bounds (debug: understory_tiles.gd); the grass
 // thins out where it stands. Zero bounds: none.
@@ -60,6 +62,7 @@ uniform float ground_shadow_min_visibility = 0.02;
 uniform float canopy_floor_sky_transmission = 0.4;
 // The ground's ambient floor for growing ground (terrain_surface.gdshaderinc).
 global uniform vec4 scene_floor_ambient_light : source_color;
+global uniform int peat_game_day;
 
 #define GRASS_BAKED_WORLD_NOISE
 #include "res://scripts/shaders/biome_class.gdshaderinc"
@@ -68,6 +71,7 @@ global uniform vec4 scene_floor_ambient_light : source_color;
 #include "res://scripts/shaders/beach_edge.gdshaderinc"
 #include "res://scripts/shaders/terrain_grain.gdshaderinc"
 #include "res://scripts/shaders/water_contour.gdshaderinc"
+#include "res://scripts/shaders/terrain_felled_mask.gdshaderinc"
 #include "res://scripts/shaders/weather_wind.gdshaderinc"
 #include "res://scripts/shaders/grass_wind.gdshaderinc"
 #include "res://scripts/shaders/driven_press.gdshaderinc"
@@ -168,6 +172,17 @@ bool card_in_view(vec3 root, mat4 view, mat4 projection) {
 		}
 	}
 	return true;
+}
+
+// Whether a blade may stand at `world_xz` of a forest area: on ground that is not cut, and on a cut
+// patch where the terrain draws the grass come back.
+bool uncut_or_regrown(vec2 world_xz) {
+#if CURRENT_RENDERER != RENDERER_COMPATIBILITY
+	FelledCut cut = felled_cut(world_xz, 0.0);
+	return cut.share < 0.5 || felled_grass_share(world_xz, cut.age, 0.0) > 0.5;
+#else
+	return true;
+#endif
 }
 
 void vertex() {
@@ -324,6 +339,8 @@ void vertex() {
 			&& terrain_bed_depth(water_uv, surface.x) < 0.0
 			&& dot(surface.yz, surface.yz) < 0.36
 			&& overlay_at(coal_pit_texture, coal_pit_overlay_world_bounds, xz) < 0.01
+			&& overlay_at(peat_field_texture, peat_field_world_bounds, xz) < 0.01
+			&& (field_cover > 0.5 || uncut_or_regrown(xz))
 			&& cell_random(cell, 197u + part_salt) < root_share
 			// The sparse far tufts are rough grass; mown turf is the terrain's own (ground_grass).
 			&& !(sparse && mown > 0.25)

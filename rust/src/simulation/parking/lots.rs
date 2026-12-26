@@ -8,7 +8,7 @@ use super::{
     validation::{
         AnchorBay, DockWayInput, DriveLines, KERB_CUT_IN_JUNCTION, ProofClass, car_row_path,
         dock_ways, driveway_points_inward, is_dock_class, is_freight_class,
-        kerb_cut_clear_of_junctions, opens_onto_street, validate_bay, validate_car_route,
+        kerb_cut_clear_of_junctions, lot_passages, opens_onto_street, validate_bay, validate_car_route,
         validate_dock,
     },
 };
@@ -81,7 +81,7 @@ fn is_freight_driveway(anchor: &Anchor) -> bool {
     anchor.anchor_type == AnchorType::Driveway && is_freight_class(anchor.vehicle_class.as_deref())
 }
 
-// A loading bay a truck may stop at: its class is `freight` or absent. O(1).
+// A loading bay a truck may stop at: its class is `freight` or absent, or `combination`. O(1).
 fn is_dock_anchor(anchor: &Anchor) -> bool {
     anchor.anchor_type == AnchorType::LoadingBay && is_dock_class(anchor.vehicle_class.as_deref())
 }
@@ -369,11 +369,15 @@ pub(crate) fn lot_proof(
             .map(|(_, p, f, w, l)| rectangle(*p, *f, *w, *l))
             .collect();
         let freight = ProofClass::Freight;
-        // The usable gates with their names, for the exits that name them (`PARK-21`).
-        let (names, gates): (Vec<_>, Vec<_>) = anchors
+        // The usable gates with their names, for the exits that name them (`PARK-21`), and their
+        // widths, for the docks of a truck and trailer (`PARK-49`).
+        let ((names, widths), gates): ((Vec<_>, Vec<_>), Vec<_>) = anchors
             .iter()
             .filter(|a| is_freight_driveway(a))
-            .filter_map(|gate| Some((gate.name.trim(), driveway_path(gate, freight)?)))
+            .filter_map(|gate| {
+                let named = (gate.name.trim(), gate.width_m.unwrap_or(3.0));
+                Some((named, driveway_path(gate, freight)?))
+            })
             .unzip();
         let has_gate = anchors.iter().any(|a| {
             is_freight_driveway(a) && a.width_m.unwrap_or(3.0) >= freight.proof().min_gate
@@ -383,7 +387,17 @@ pub(crate) fn lot_proof(
             .iter()
             .map(|&(anchor, ..)| {
                 let anchor = &anchors[anchor as usize];
+                let class = ProofClass::of_dock(anchor.vehicle_class.as_deref());
+                let passages = if class == ProofClass::Combination {
+                    lot_passages(&parts.asset.manifest.mesh_parts, class)
+                        .map(|rect| rect.map(lot_point))
+                        .collect()
+                } else {
+                    Vec::new()
+                };
                 DockWayInput {
+                    class,
+                    passages,
                     route_in: anchor.route_in.iter().copied().map(lot_point).collect(),
                     route_out: anchor.route_out.iter().copied().map(lot_point).collect(),
                     exit: anchor.exit.as_deref().map(|exit| {
@@ -403,9 +417,10 @@ pub(crate) fn lot_proof(
                 &support,
                 has_gate,
                 &gates,
+                &widths,
                 only,
                 &ways[slot],
-                |foot| structure_collision(allocator, freight, foot),
+                |foot| structure_collision(allocator, ways[slot].class, foot),
             )
         };
         let routes = dock_ways(docks.len(), prove);

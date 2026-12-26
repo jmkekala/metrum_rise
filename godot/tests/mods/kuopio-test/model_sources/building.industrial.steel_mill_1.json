@@ -1,0 +1,238 @@
+{
+  "sidecar": {
+    "bounds": {
+      "max": [
+        21.0,
+        22.0,
+        13.0
+      ],
+      "min": [
+        -21.0,
+        0.0,
+        -13.0
+      ]
+    },
+    "default_variant": "dark_brown",
+    "doors": [
+      {
+        "facing": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "floor_y_m": 0.02,
+        "height_m": 2.1,
+        "id": "office",
+        "kind": "entrance",
+        "main": true,
+        "position": [
+          -10.95,
+          0.0,
+          12.5
+        ],
+        "storey": 0,
+        "width_m": 1.0
+      },
+      {
+        "facing": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "floor_y_m": 0.02,
+        "height_m": 4.5,
+        "id": "loading",
+        "kind": "vehicle",
+        "main": false,
+        "position": [
+          20.7,
+          0.0,
+          7.4
+        ],
+        "storey": 0,
+        "width_m": 4.0
+      },
+      {
+        "facing": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "floor_y_m": 0.02,
+        "height_m": 2.08,
+        "id": "loading_man",
+        "kind": "service",
+        "main": false,
+        "position": [
+          20.7,
+          0.0,
+          3.5
+        ],
+        "storey": 0,
+        "width_m": 0.86
+      },
+      {
+        "facing": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "floor_y_m": 0.02,
+        "height_m": 5.0,
+        "id": "scrap",
+        "kind": "vehicle",
+        "main": false,
+        "position": [
+          9.0,
+          0.0,
+          -2.5
+        ],
+        "storey": 0,
+        "width_m": 4.5
+      }
+    ],
+    "dwellings": 0,
+    "footprint": [
+      [
+        -21.0,
+        6.0
+      ],
+      [
+        -9.0,
+        6.0
+      ],
+      [
+        -9.0,
+        1.0
+      ],
+      [
+        -15.0,
+        1.0
+      ],
+      [
+        -15.0,
+        -12.6
+      ],
+      [
+        9.0,
+        -12.6
+      ],
+      [
+        9.0,
+        1.0
+      ],
+      [
+        20.7,
+        1.0
+      ],
+      [
+        20.7,
+        11.0
+      ],
+      [
+        -9.0,
+        11.0
+      ],
+      [
+        -9.0,
+        12.5
+      ],
+      [
+        -21.0,
+        12.5
+      ]
+    ],
+    "hero": false,
+    "license": "CC-BY-4.0",
+    "lods": [
+      {
+        "file": "terassulatto_sheet_hall_lod0.glb",
+        "sha256": "78c2318e624edab5332c2a43d92f6d29cd92f8c7024c1c1de837b60feb4778a3",
+        "triangles": 7094
+      },
+      {
+        "file": "terassulatto_sheet_hall_lod1.glb",
+        "sha256": "f7fa2320831cce03db0275611eb6c644cf4e72805b0ca033b9ce831f80bb452a",
+        "triangles": 3596
+      },
+      {
+        "file": "terassulatto_sheet_hall_lod2.glb",
+        "sha256": "775317e8b50fdab519975096549280d514f9c3a13f75d04cb9becb125ec27195",
+        "triangles": 1492
+      },
+      {
+        "file": "terassulatto_sheet_hall_lod3.glb",
+        "sha256": "b8370d87a737547b77c357271e77e098d105ebea780b8dcaabfa613a0dc3715d",
+        "triangles": 498
+      }
+    ],
+    "name": "terassulatto_sheet_hall",
+    "path": "buildings/industrial/terassulatto_sheet_hall",
+    "preview": {
+      "file": "../preview.png",
+      "sha256": "91627b77bcc68b9d3684e5e117dcad15927c1b13c58f7f374ec042832c3cccf3"
+    },
+    "schema": "metrum-model-facts",
+    "source": {
+      "blender": "5.3.1",
+      "commit": "fa3e0bb2b7abf5a0d5c060de2d0feeb774614089",
+      "dirty": false
+    },
+    "storeys": [
+      {
+        "area_m2": 663.56,
+        "floor_y_m": 0.0
+      },
+      {
+        "area_m2": 70.76,
+        "floor_y_m": 3.2
+      }
+    ],
+    "textures": {
+      "emission": {
+        "file": "terassulatto_sheet_hall_emission.png",
+        "sha256": "5ddfcfe29f70328ae2f74693c112f620353d07899794135ed8502a6b260192af"
+      },
+      "normal": {
+        "file": "terassulatto_sheet_hall_normal.png",
+        "sha256": "3e8eccdbf970ae7f752e96c0a406d7b0523033a60f86157e9970e6371f0f97aa"
+      },
+      "orm": {
+        "file": "terassulatto_sheet_hall_orm.png",
+        "sha256": "62c83cba7aefd74de306ffa54fdc44812fcb3408f20db12f1c2add33be30c3b7"
+      }
+    },
+    "variants": [
+      {
+        "albedo": "terassulatto_sheet_hall_albedo_dark_brown.png",
+        "id": "dark_brown",
+        "sha256": "c5665f1055dab1b3061f3b7655ce139b4f8c91cb3b5b41e9914388652c7074d8"
+      },
+      {
+        "albedo": "terassulatto_sheet_hall_albedo_brick_red.png",
+        "id": "brick_red",
+        "sha256": "4f5286eecc733f050bf208918b1e7ee2060502d0c2843fef4ba66a13da34ff99"
+      },
+      {
+        "albedo": "terassulatto_sheet_hall_albedo_light_grey.png",
+        "id": "light_grey",
+        "sha256": "3abbeeb8aafb6ef95749a7d4e86dc5c885176681c6f7ddd58dc84382612000c8"
+      }
+    ],
+    "version": 4
+  },
+  "role": {
+    "asset_id": "building.industrial.steel_mill_1",
+    "density": "low",
+    "display_name": "Steel Mill",
+    "economy_profile": "steel_mill_basic",
+    "level": 1,
+    "lot_cells": [
+      6,
+      4
+    ],
+    "pack_id": "kuopio",
+    "zone_type": "industrial"
+  },
+  "source_commit": "5abebaeb52f7fb296b87158ebced6ff076ba66fd"
+}

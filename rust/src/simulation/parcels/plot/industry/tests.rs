@@ -12,7 +12,9 @@ use super::super::border::{BorderScratch, border_stretches};
 use super::super::shops::tests::{
     corridor, covered, overlaps, plot, rectangle, square, street_first,
 };
-use super::super::shops::{BAY_LENGTH_MM, BAY_WIDTH_MM, SETBACK_RUN_MM, ShopInputs, ShopLayout};
+use super::super::shops::{
+    BAY_LENGTH_MM, BAY_WIDTH_MM, DOCK_WALL_CLEARANCE_MM, SETBACK_RUN_MM, ShopInputs, ShopLayout,
+};
 use super::*;
 use crate::assets::asset::validation::SETBACK_MIN_RUN_M;
 use crate::assets::asset::{BayStand, PlotNeed};
@@ -32,7 +34,7 @@ type PackRow = (
 );
 
 /// The Kuopio pack's factories (0.3.1, read on 2026-12-08): id, building box `[A0, B0]`, `[A1,
-/// B1]`, the main door, the places (the economy profile's workers) and the loading doors on the
+/// B1]`, the main door, the places (one shift's crew) and the loading doors on the
 /// front, left and right faces, in the need's frame from the asset's origin, millimetres. Both
 /// front `+Z`; their main doors open on the front face.
 pub(super) const PACK: [PackRow; 2] = [
@@ -41,7 +43,7 @@ pub(super) const PACK: [PackRow; 2] = [
         [-14_300, -8_825],
         [28_300, 19_425],
         [13_500, -3_700],
-        10,
+        8,
         [None, Some([-14_400, 3_800]), None],
     ),
     (
@@ -49,7 +51,7 @@ pub(super) const PACK: [PackRow; 2] = [
         [-24_984, -5_594],
         [7_984, 20_000],
         [-12_600, -4_094],
-        4,
+        6,
         [None, None, Some([8_000, 6_600])],
     ),
 ];
@@ -157,10 +159,20 @@ fn assert_proof_geometry(layout: &IndustryLayout) {
     let docks: Vec<IndustryDock> = layout.docks().collect();
     let clip = |r: [i64; 4]| [r[0], r[1].max(0), r[2], r[3]];
     // `others` the bays a shape may not meet besides the building
+    // a front bay behind the box's face stands in a recess (`PARCEL-93`): the box less it
+    let structure: Vec<[i64; 4]> = match docks.iter().find(|d| d.face == DockFace::Front) {
+        Some(d) if d.bay[3] > building[1] => {
+            let ([x0, y0, x1, y1], [b0, _, b1, end]) = (building, d.bay);
+            vec![[x0, y0, b0, y1], [b1, y0, x1, y1], [b0, end, b1, y1]]
+        }
+        _ => vec![building],
+    };
     let clear = |r: [i64; 4], others: &[[i64; 4]], what: &str| {
         let r = clip(r);
         assert!(covered(r, &paving), "{what} {r:?} leaves the paving");
-        assert!(!overlaps(r, building), "{what} {r:?} meets the building");
+        for wall in &structure {
+            assert!(!overlaps(r, *wall), "{what} {r:?} meets the building");
+        }
         for (k, p) in others.iter().enumerate() {
             assert!(!overlaps(r, *p), "{what} {r:?} meets bay {k} {p:?}");
         }
@@ -364,19 +376,19 @@ fn both_factories_of_the_pack_take_a_plain_parcel() {
     let expected: [Row; 2] = [
         (
             "food_processing_factory_1",
-            (65_175, 52_250),
-            17_500,
-            (2, 5),
+            (65_175, 49_750),
+            15_000,
+            (2, 4),
             31_875,
             DockFace::Left,
             6_225,
         ),
         (
             "machinery_factory_1",
-            (55_459, 47_094),
-            15_000,
-            (1, 4),
-            14_984,
+            (55_459, 44_594),
+            12_500,
+            (2, 3),
+            12_484,
             DockFace::Right,
             49_234,
         ),
@@ -420,34 +432,36 @@ fn both_factories_of_the_pack_take_a_plain_parcel() {
 #[test]
 fn the_machinery_factory_by_coordinates() {
     let layout = IndustryLayout::make(&factory("machinery_factory_1"));
-    // the box's left end 4 m in (its 2 m apron and 2 m of land), the court centred on it: one
-    // column and its aisle
-    assert_eq!(layout.building(), [4_000, 15_000, 36_968, 40_594]);
-    assert_eq!(layout.court(), [14_984, 3_750, 25_984, 15_000]);
-    assert_eq!(layout.aisle(0), [19_984, 0, 25_984, 15_000]);
-    assert_eq!(layout.place(0), ([14_984, 11_250, 19_984, 13_750], 0));
-    assert_eq!(layout.place_anchor(0), ([19_984, 12_500], -1));
-    assert_eq!(layout.place(3), ([14_984, 3_750, 19_984, 6_250], 0));
-    assert_eq!(layout.driveway(0), ([22_984, 0], 6_000));
+    // the box's left end 4 m in (its 2 m apron and 2 m of land), the court centred on it: two
+    // columns of three rows and the aisle between them
+    assert_eq!(layout.building(), [4_000, 12_500, 36_968, 38_094]);
+    assert_eq!(layout.court(), [12_484, 3_750, 28_484, 12_500]);
+    assert_eq!(layout.aisle(0), [17_484, 0, 23_484, 12_500]);
+    assert_eq!(layout.place(0), ([12_484, 8_750, 17_484, 11_250], 0));
+    assert_eq!(layout.place_anchor(0), ([17_484, 10_000], -1));
+    assert_eq!(layout.place(2), ([12_484, 3_750, 17_484, 6_250], 0));
+    assert_eq!(layout.place(3), ([23_484, 8_750, 28_484, 11_250], 0));
+    assert_eq!(layout.place_anchor(3), ([23_484, 10_000], 1));
+    assert_eq!(layout.driveway(0), ([20_484, 0], 6_000));
     // the main door 1.5 m behind the face, its walk along the face to the aisle
-    assert_eq!(layout.door(), [16_384, 16_500]);
+    assert_eq!(layout.door(), [16_384, 14_000]);
     assert_eq!(
         layout.door_way(),
         [
-            [16_384, 16_500],
-            [16_384, 14_400],
-            [22_984, 14_400],
-            [22_984, 0]
+            [16_384, 14_000],
+            [16_384, 11_900],
+            [20_484, 11_900],
+            [20_484, 0]
         ]
     );
     assert_eq!(
         layout.stop_way(0),
         [
-            [17_484, 12_500],
-            [22_984, 12_500],
-            [22_984, 14_400],
-            [16_384, 14_400],
-            [16_384, 16_500]
+            [14_984, 10_000],
+            [20_484, 10_000],
+            [20_484, 11_900],
+            [16_384, 11_900],
+            [16_384, 14_000]
         ]
     );
     // the right side yard: the loading door 16 mm outside the box's face; the bay square to the
@@ -457,22 +471,22 @@ fn the_machinery_factory_by_coordinates() {
         docks,
         [IndustryDock {
             face: DockFace::Right,
-            door: [36_984, 27_194],
+            door: [36_984, 24_694],
             gate: [49_234, 0],
-            lane: [46_984, 0, 51_484, 22_969],
-            yard: Some([36_968, 22_969, 53_459, 31_419]),
-            bay: [36_984, 25_444, 44_984, 28_944],
-            entry: [44_984, 27_194],
+            lane: [46_984, 0, 51_484, 20_469],
+            yard: Some([36_968, 20_469, 53_459, 28_919]),
+            bay: [36_984, 22_944, 44_984, 26_444],
+            entry: [44_984, 24_694],
             forward: [-1, 0],
             approach: [49_234, 4_250],
-            aisle_point: [49_234, 27_194],
+            aisle_point: [49_234, 24_694],
         }]
     );
     // the side yard's far side 2 m inside R; the yard from the court's rows (at the run) over
     // the box and its left apron to the back yard, 4.5 m behind the box
     assert_eq!(layout.need().width - 2_000, 53_459);
-    assert_eq!(layout.yard(), [2_000, 3_750, 53_459, 45_094]);
-    assert_eq!(layout.need().depth - 2_000, 45_094);
+    assert_eq!(layout.yard(), [2_000, 3_750, 53_459, 42_594]);
+    assert_eq!(layout.need().depth - 2_000, 42_594);
     let mut rects = Vec::new();
     layout.surfaces(&mut rects);
     let named: Vec<(&str, [i64; 4], bool)> =
@@ -480,16 +494,16 @@ fn the_machinery_factory_by_coordinates() {
     assert_eq!(
         named,
         [
-            ("aisle", [19_984, 0, 25_984, 3_750], true),
+            ("aisle", [17_484, 0, 23_484, 3_750], true),
             ("lane", [46_984, 0, 51_484, 3_750], true),
-            ("yard", [2_000, 3_750, 53_459, 13_800], false),
-            ("yard", [2_000, 13_800, 14_984, 15_000], false),
-            ("yard", [25_984, 13_800, 53_459, 15_000], false),
-            ("yard", [2_000, 15_000, 15_784, 16_500], false),
-            ("yard", [16_984, 15_000, 53_459, 16_500], false),
-            ("yard", [2_000, 16_500, 53_459, 45_094], false),
-            ("front path", [14_984, 13_800, 25_984, 15_000], false),
-            ("porch", [15_784, 15_000, 16_984, 16_500], false),
+            ("yard", [2_000, 3_750, 53_459, 11_300], false),
+            ("yard", [2_000, 11_300, 12_484, 12_500], false),
+            ("yard", [28_484, 11_300, 53_459, 12_500], false),
+            ("yard", [2_000, 12_500, 15_784, 14_000], false),
+            ("yard", [16_984, 12_500, 53_459, 14_000], false),
+            ("yard", [2_000, 14_000, 53_459, 42_594], false),
+            ("front path", [12_484, 11_300, 28_484, 12_500], false),
+            ("porch", [15_784, 12_500, 16_984, 14_000], false),
         ]
     );
     assert_layout(&layout);
@@ -499,31 +513,31 @@ fn the_machinery_factory_by_coordinates() {
 fn the_food_factory_by_coordinates() {
     let layout = IndustryLayout::make(&factory("food_processing_factory_1"));
     // the left side yard 16.575 m wide from the box's face sets R's left side
-    assert_eq!(layout.building(), [18_575, 17_500, 61_175, 45_750]);
-    assert_eq!(layout.court(), [31_875, 3_750, 47_875, 17_500]);
-    assert_eq!(layout.door(), [46_375, 22_625]);
+    assert_eq!(layout.building(), [18_575, 15_000, 61_175, 43_250]);
+    assert_eq!(layout.court(), [31_875, 3_750, 47_875, 15_000]);
+    assert_eq!(layout.door(), [46_375, 20_125]);
     let docks: Vec<IndustryDock> = layout.docks().collect();
     assert_eq!(
         docks,
         [IndustryDock {
             face: DockFace::Left,
-            door: [18_475, 30_125],
+            door: [18_475, 27_625],
             gate: [6_225, 0],
-            lane: [3_975, 0, 8_475, 25_900],
-            yard: Some([2_000, 25_900, 18_575, 34_350]),
-            bay: [10_475, 28_375, 18_475, 31_875],
-            entry: [10_475, 30_125],
+            lane: [3_975, 0, 8_475, 23_400],
+            yard: Some([2_000, 23_400, 18_575, 31_850]),
+            bay: [10_475, 25_875, 18_475, 29_375],
+            entry: [10_475, 27_625],
             forward: [1, 0],
             approach: [6_225, 4_250],
-            aisle_point: [6_225, 30_125],
+            aisle_point: [6_225, 27_625],
         }]
     );
     // the yard from the court's rows (at the run) over the box and its right apron to the back
     // yard, 4.5 m behind the box
-    assert_eq!(layout.yard(), [2_000, 3_750, 63_175, 50_250]);
+    assert_eq!(layout.yard(), [2_000, 3_750, 63_175, 47_750]);
     assert_eq!(
         (layout.need().width, layout.need().depth),
-        (65_175, 52_250)
+        (65_175, 49_750)
     );
     let mut rects = Vec::new();
     layout.surfaces(&mut rects);
@@ -534,22 +548,22 @@ fn the_food_factory_by_coordinates() {
         [
             ("aisle", [36_875, 0, 42_875, 3_750], true),
             ("lane", [3_975, 0, 8_475, 3_750], true),
-            ("yard", [2_000, 3_750, 63_175, 16_300], false),
-            ("yard", [2_000, 16_300, 31_875, 17_500], false),
-            ("yard", [47_875, 16_300, 63_175, 17_500], false),
-            ("yard", [2_000, 17_500, 45_775, 22_625], false),
-            ("yard", [46_975, 17_500, 63_175, 22_625], false),
-            ("yard", [2_000, 22_625, 63_175, 50_250], false),
-            ("front path", [31_875, 16_300, 47_875, 17_500], false),
-            ("porch", [45_775, 17_500, 46_975, 22_625], false),
+            ("yard", [2_000, 3_750, 63_175, 13_800], false),
+            ("yard", [2_000, 13_800, 31_875, 15_000], false),
+            ("yard", [47_875, 13_800, 63_175, 15_000], false),
+            ("yard", [2_000, 15_000, 45_775, 20_125], false),
+            ("yard", [46_975, 15_000, 63_175, 20_125], false),
+            ("yard", [2_000, 20_125, 63_175, 47_750], false),
+            ("front path", [31_875, 13_800, 47_875, 15_000], false),
+            ("porch", [45_775, 15_000, 46_975, 20_125], false),
         ]
     );
     assert_eq!(
         layout.door_way(),
         [
-            [46_375, 22_625],
-            [46_375, 16_900],
-            [39_875, 16_900],
+            [46_375, 20_125],
+            [46_375, 14_400],
+            [39_875, 14_400],
             [39_875, 0]
         ]
     );
@@ -743,7 +757,30 @@ fn loading_doors_the_recipe_does_not_serve_are_refused() {
 // A factory's manifest of one box 30 x 20 m, its main door on the front face and loading bays
 // as given (`position`, `forward`), registered so its walls are made.
 pub(super) fn factory_entry(bays: &[([f32; 2], [f32; 2])]) -> crate::assets::AssetEntry {
-    let mut text = String::from(
+    let mut text = String::new();
+    for (k, (p, f)) in bays.iter().enumerate() {
+        text += &format!(
+            "\n[[anchors]]\ntype = \"loading_bay\"\nname = \"door {k}\"\nposition = [{}, 0, {}]\n\
+             forward = [{}, 0, {}]\nwidth_m = 3.5\nlength_m = 8\nvehicle_class = \"freight\"\n",
+            p[0], p[1], f[0], f[1]
+        );
+    }
+    registered(factory_manifest(&text))
+}
+
+// `manifest` as the game registers it.
+pub(crate) fn registered(manifest: AssetManifest) -> crate::assets::AssetEntry {
+    let mut registry = AssetRegistry::new();
+    registry.register("test", manifest, String::new());
+    registry
+        .get("test:factory_test")
+        .expect("registered")
+        .clone()
+}
+
+// The box's manifest with the anchors `loading` (TOML) after its main door.
+fn factory_manifest(loading: &str) -> AssetManifest {
+    let text = String::from(
         r#"asset_id = "factory_test"
 display_name = "Factory"
 
@@ -770,22 +807,123 @@ name = "main"
 position = [0, 0, 10]
 forward = [0, 0, 1]
 "#,
-    );
-    for (k, (p, f)) in bays.iter().enumerate() {
-        text += &format!(
-            "\n[[anchors]]\ntype = \"loading_bay\"\nname = \"door {k}\"\nposition = [{}, 0, {}]\n\
-             forward = [{}, 0, {}]\nwidth_m = 3.5\nlength_m = 8\nvehicle_class = \"freight\"\n",
-            p[0], p[1], f[0], f[1]
-        );
-    }
+    ) + loading;
     let mut manifest: AssetManifest = text.parse().expect("a manifest");
     manifest.mesh_parts[0].imported_bounds = Some([[-15.0, 0.0, -10.0], [15.0, 8.0, 10.0]]);
-    let mut registry = AssetRegistry::new();
-    registry.register("test", manifest, String::new());
-    registry
-        .get("test:factory_test")
-        .expect("registered")
-        .clone()
+    manifest
+}
+
+/// The box's outer wall with a recess 4 m wide and 6 m deep in its front face about `x = -9`.
+pub(crate) const RECESSED: [[f32; 2]; 8] = [
+    [-15.0, -10.0],
+    [15.0, -10.0],
+    [15.0, 10.0],
+    [-7.0, 10.0],
+    [-7.0, 4.0],
+    [-11.0, 4.0],
+    [-11.0, 10.0],
+    [-15.0, 10.0],
+];
+
+/// The factory of one box with a stated loading door at `(-9, 4)`, 6 m behind its front face, and
+/// the footprint `rings`: `test:factory_test` once registered.
+pub(crate) fn recessed_manifest(rings: Vec<Vec<[f32; 2]>>) -> AssetManifest {
+    let mut manifest = factory_manifest(
+        "\n[[anchors]]\ntype = \"loading_door\"\nname = \"dock\"\nposition = [-9, 0, 4]\n\
+         forward = [0, 0, 1]\nwidth_m = 2.6\n",
+    );
+    manifest.mesh_parts[0].footprint = rings;
+    manifest
+}
+
+/// `PARCEL-93`: a front door in a clear recess has its bay against the door at every rung, own
+/// gates and one gate, on the lot proof's geometry; and with the recess forced to 0 every form's
+/// layout is the same in all but the bay.
+#[test]
+fn a_front_door_in_a_clear_recess_has_its_bay_at_the_door() {
+    use super::super::court_ladder;
+    let read = |rings| IndustryInputs::read(&registered(recessed_manifest(rings)), 6).unwrap();
+    let f = read(vec![RECESSED.to_vec()]);
+    // served from the point on the face, 6 m in less the clearance to the door's wall
+    let recess = 6_000 - DOCK_WALL_CLEARANCE_MM;
+    assert_eq!((f.main.dock, f.main.recess), (Some([-9_000, -10_000]), recess));
+    let mut at_face = f.clone();
+    at_face.main.recess = 0;
+    let mut walks = [0, 0];
+    for form in court_ladder(true).into_iter().flatten() {
+        let [layout, before] =
+            [&f, &at_face].map(|f| IndustryLayout::of_form(f, form).expect("one dock"));
+        walks[usize::from(layout.joined())] += 1;
+        assert_layout(&layout);
+        let [dock, old] = [&layout, &before].map(|l| l.docks().next().expect("a dock"));
+        let end = [-9_000, 4_000 + DOCK_WALL_CLEARANCE_MM];
+        assert_eq!(layout.local_mm(dock.door), end, "{form:?}: at the door");
+        assert_eq!(dock.bay[3], dock.door[1], "{form:?}");
+        let moved = |[a, b]: [i64; 2]| [a, b + recess];
+        let [a0, b0, a1, b1] = old.bay;
+        let want = IndustryDock {
+            door: moved(old.door),
+            bay: [a0, b0 + recess, a1, b1 + recess],
+            entry: moved(old.entry),
+            aisle_point: moved(old.aisle_point),
+            ..old
+        };
+        assert_eq!(dock, want, "{form:?}: the bay and its way's end alone");
+        assert_eq!((layout.need(), layout.yard()), (before.need(), before.yard()));
+        let [mut site, mut was] = [layout.to_site(&f), before.to_site(&at_face)];
+        let [bay, bay_was] = [&mut site, &mut was].map(|s| s.anchors.pop().expect("the bay"));
+        assert_eq!(bay.anchor_type, AnchorType::LoadingBay);
+        assert!((bay_was.position[2] - bay.position[2] - 5.95).abs() < 1e-5, "{form:?}");
+        assert_eq!(format!("{site:?}"), format!("{was:?}"), "{form:?}: the rest of the site");
+    }
+    assert!(walks[0] > 0 && walks[1] > 0, "{walks:?}");
+    placed(&rectangle(60_000, 60_000), &street_first(4), &f);
+}
+
+/// `PARCEL-93`: what the truck's bay cannot go into stays served at the face, the layout and the
+/// site as before to the bit: a wall edge in the bay's strip, a wall round the whole strip that
+/// has no edge in it, no footprint; an edge beside the bay's 3.5 m does not hold it back. A side
+/// door in a recess is served at its face.
+#[test]
+fn a_front_door_behind_a_wall_is_served_at_the_face() {
+    let rect = |x0: f32, z0: f32, x1: f32, z1: f32| vec![[x0, z0], [x1, z0], [x1, z1], [x0, z1]];
+    let read = |rings| IndustryInputs::read(&registered(recessed_manifest(rings)), 6).unwrap();
+    let open = read(vec![RECESSED.to_vec()]);
+    let mut at_face = open.clone();
+    at_face.main.recess = 0;
+    let before = IndustryLayout::make(&at_face);
+    for (name, rings) in [
+        ("a step in the bay", vec![RECESSED.to_vec(), rect(-7.5, 6.0, -7.0, 7.0)]),
+        ("a wall round it all", vec![rect(-15.0, -10.0, 15.0, 10.0)]),
+        ("no footprint", vec![]),
+    ] {
+        let f = read(rings);
+        assert_eq!(f.main.recess, 0, "{name}");
+        let layout = IndustryLayout::make(&f);
+        assert_eq!(layout, before, "{name}");
+        let [site, was] = [layout.to_site(&f), before.to_site(&at_face)];
+        assert_eq!(format!("{site:?}"), format!("{was:?}"), "{name}");
+    }
+    let beside = read(vec![RECESSED.to_vec(), rect(-7.2, 6.0, -7.0, 7.0)]);
+    assert_eq!(beside.main.recess, 6_000 - DOCK_WALL_CLEARANCE_MM, "a step beside the bay");
+    // a door no further behind the face than the clearance keeps its bay at the face
+    for (z, recess) in [(9.95, 0), (9.94, 10)] {
+        let mut manifest = recessed_manifest(vec![vec![
+            [-15.0, -10.0], [15.0, -10.0], [15.0, 10.0], [-7.0, 10.0],
+            [-7.0, z], [-11.0, z], [-11.0, 10.0], [-15.0, 10.0],
+        ]]);
+        let door = (manifest.anchors.iter_mut()).find(|a| a.anchor_type == AnchorType::LoadingDoor);
+        door.expect("the door").position[2] = z;
+        let f = IndustryInputs::read(&registered(manifest), 6).unwrap();
+        assert_eq!(f.main.recess, recess, "a door at {z}");
+    }
+    let mut side = factory_manifest(
+        "\n[[anchors]]\ntype = \"loading_door\"\nname = \"dock\"\nposition = [14.6, 0, 0]\n\
+         forward = [1, 0, 0]\nwidth_m = 2.6\n",
+    );
+    side.mesh_parts[0].footprint = vec![rect(-15.0, -10.0, 14.6, 10.0)];
+    let f = IndustryInputs::read(&registered(side), 6).unwrap();
+    assert_eq!((f.sides, f.main.recess), ([None, Some([15_000, 0])], 0));
 }
 
 #[test]
@@ -976,7 +1114,7 @@ fn the_layout_is_made_again_from_its_saved_form_to_the_bit() {
             Err(super::super::Refusal::BadSaved)
         );
     }
-    assert_eq!(std::mem::size_of::<IndustryLayout>(), 88);
+    assert_eq!(std::mem::size_of::<IndustryLayout>(), 92);
     let land = placed(
         &rectangle(70_000, 60_000),
         &street_first(4),

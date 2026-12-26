@@ -61,6 +61,9 @@ var _panel_elapsed_s := 0.0
 var _following := true
 # True once the camera follows this inspection, so a camera that stopped was panned away.
 var _camera_engaged := false
+# False from a pick until the inspection's start line is on `events`: its details come with the
+# first refresh the core answers, which a busy core puts after the click (`UI-17`).
+var _start_logged := false
 
 func _ready() -> void:
 	simulation_node = get_node_or_null("../SimulationNode")
@@ -100,15 +103,13 @@ func try_inspect_at(world_pos: Vector3) -> bool:
 		picked = simulation_node.pick_debug_agent(world_pos, _pick_radius())
 	render_id = picked
 	last_route = {}
+	_start_logged = false
 	_route_key = ""
 	_route_elapsed_s = ROUTE_REFRESH_S
 	_panel_elapsed_s = PANEL_REFRESH_S
 	set_process(true)
 	_set_following(true)
 	_refresh(0.0)
-	var details: Dictionary = simulation_node.get_agent_inspection(render_id)
-	if details.get("active", false):
-		MetrumDebug.log("events", _debug_line(details))
 	return true
 
 ## Ends the inspection; `reason` is logged on `events` when given. Returns `true` if an agent
@@ -171,6 +172,9 @@ func _refresh(delta: float) -> void:
 	if not details["active"]:
 		end_inspection(String(details.get("reason", "")))
 		return
+	if not _start_logged:
+		_start_logged = true
+		_log_start(details)
 	_follow(details.get("drawn_position", details["position"]))
 	_route_elapsed_s += delta
 	_panel_elapsed_s += delta
@@ -180,6 +184,10 @@ func _refresh(delta: float) -> void:
 	if _panel_elapsed_s >= PANEL_REFRESH_S:
 		_panel_elapsed_s = 0.0
 		_panel.show_agent(details, last_route)
+
+# One line on `events` naming the inspected agent and its trip.
+func _log_start(details: Dictionary) -> void:
+	MetrumDebug.log("events", _debug_line(details))
 
 func _rebuild_route(key: String) -> void:
 	var data: Dictionary = simulation_node.get_agent_route_lines(render_id)
@@ -249,7 +257,7 @@ func _show_building(building: Dictionary) -> void:
 # What the card leaves out: ids, state, lane and route, for whoever is after a fault.
 func _debug_line(details: Dictionary) -> String:
 	return "agent inspection: agent %d [row %d], %s%s, %s, %.1f m/s, home %s, work %s, destination %s, inside %s, lane %d on edge %d at %.1f of %.1f m, node %d of %d, %s, last failure: %s" % [
-		render_id, details["row"], details["mode"], " (freight)" if details["freight"] else "", details["state"],
+		render_id, details["row"], details["mode"], " (%s)" % details["carrier"] if not String(details["carrier"]).is_empty() else "", details["state"],
 		details["speed_mps"], _building_text(details["home"]), _building_text(details["work"]),
 		_building_text(details["destination"]), _building_text(details["inside"]), details["lane"],
 		details["lane_edge"], details["lane_distance_m"], details["lane_length_m"], details["path_index"],

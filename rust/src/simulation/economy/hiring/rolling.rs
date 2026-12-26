@@ -23,7 +23,9 @@
 //! max(S − [`SLACK_SLOTS`], S / 4, 1), S the window slots left: the census plans to finish
 //! [`SLACK_SLOTS`] slots before the window ends, and from S = 128 on, work it did not plan for
 //! spreads over the slots left instead of landing in one. The window's last slot gets all that
-//! remains, as the whole-census fallback at publication does.
+//! remains, as the whole-census fallback at publication does. A census recomputed at load ran on
+//! an empty route cache, which costs several times an hourly census's work, so the load plans the
+//! next one from a second pass on the filled cache (`PERF-48`).
 //! A step that is not sliced (the starts of the route quotes and the input-source reset and
 //! the reset's supplier index entries, the consumer-market refresh's first phase and its
 //! finish's decision and end, setup's two joins, repair, business seeding's start, its
@@ -166,7 +168,7 @@ pub(crate) struct RollingCensus {
     // slicing never changes a census's result.
     expected_passes: usize,
     // Work units the last finished census used in each step, which the next one's slices plan
-    // for (`SIM-02-K`).
+    // for (`SIM-02-K`); after a load that recomputed one, its warm pass's (`PERF-48`).
     expected_work: StepWork,
     /// Census restarts so far, for tests.
     #[cfg(test)]
@@ -388,10 +390,39 @@ impl RollingCensus {
             tuning,
             u64::MAX,
         );
-        // As the uninterrupted game records when the same census finishes (`Self::step`, which
-        // the whole run at publication goes through too).
-        self.expected_passes = self.progress.passes();
-        self.expected_work = self.progress.step_work();
+        // A copy: the uninterrupted game holds this finished book until it publishes it.
+        let book = self.funding.clone();
+        self.plan_from_warm_pass(book, inputs, network, graph, catalog, tuning);
+    }
+
+    // Plans the next census's slices at load, after a census ran whole on the front `inputs`
+    // still holds; `book` is a copy of its finished book (`PERF-48`). That run began on an empty
+    // freight route cache and empty storage, so its work is several times an hourly census's, and
+    // a plan that large squeezes the next census into a few slots. The same census again, on the
+    // filled cache and the copy, counts less than an hourly one (unchanged inputs replay), which
+    // the plan's row estimate and slack slots cover. Only the plan is kept: slicing never changes
+    // a result, and the cache holds exact entries. O(census) once, at load.
+    fn plan_from_warm_pass(
+        &mut self,
+        mut book: JobFunding,
+        inputs: &mut CensusInputs,
+        network: &TransitNetwork,
+        graph: &RegionGraph,
+        catalog: &RuntimeEconomyCatalog,
+        tuning: &RuntimeEconomyTuning,
+    ) {
+        let mut progress = CensusProgress::default();
+        book.step_from_inputs(
+            inputs,
+            &mut progress,
+            network,
+            graph,
+            catalog,
+            tuning,
+            u64::MAX,
+        );
+        self.expected_passes = progress.passes();
+        self.expected_work = progress.step_work();
     }
 
     /// Recomputes, at load, the census the hour's first slot published into `live`, from the
@@ -430,13 +461,12 @@ impl RollingCensus {
             tuning,
             u64::MAX,
         );
+        self.plan_from_warm_pass(funding.clone(), inputs, network, graph, catalog, tuning);
         inputs.consume();
         inputs.keep_published_front();
         funding.service_capacities.extend_from_slice(adopted);
         funding.set_published(Some(key));
         *live = funding;
-        self.expected_passes = progress.passes();
-        self.expected_work = progress.step_work();
     }
 }
 
@@ -451,6 +481,11 @@ impl RollingCensus {
 
 #[cfg(test)]
 impl RollingCensus {
+    /// The work the last finished census used in each step, or a load's warm pass (`PERF-48`).
+    pub(crate) fn planned_steps_for_test(&self) -> StepWork {
+        self.expected_work
+    }
+
     /// The census being built.
     pub(crate) fn funding(&self) -> &JobFunding {
         &self.funding

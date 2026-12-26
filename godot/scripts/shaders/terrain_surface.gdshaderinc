@@ -5,6 +5,10 @@
 // and terrain_graded.gdshader (TERRAIN_GRADED: graded cells with height, normal, exact seam mask
 // and material class). Both share the grass and paving includes, the baked world noise, the
 // patch masks, the overlays, the shoreline sampling and the cloud shadow in light().
+// Samplers: the graded variants hold 30 on the Compatibility renderer, global ones counted, and that
+// is the limit: a driver of 32 texture units links no more, the engine taking the rest (16 units
+// never link, `TERRAIN-16`). `graded_cells_shader_test` fails on one more. Forward+ has no such
+// limit; a sampler for it alone is compiled out of Compatibility, as in terrain_peat.gdshaderinc.
 uniform sampler2D heightmap; // Heights in metres.
 uniform bool terrain_brush_live_height = false;
 // Debug view 3 shades terrain height in grey over a ramp of this many metres.
@@ -232,6 +236,8 @@ vec2 watermap_centered_uv(vec2 patch_uv) {
 
 #include "res://scripts/shaders/terrain_grain.gdshaderinc"
 #include "res://scripts/shaders/water_contour.gdshaderinc"
+#include "res://scripts/shaders/terrain_peat.gdshaderinc"
+#include "res://scripts/shaders/terrain_felled.gdshaderinc"
 
 float sample_world_height(vec2 uv) {
 	vec2 clamped_uv = clamp(uv, vec2(0.0), vec2(1.0));
@@ -1248,6 +1254,17 @@ void fragment() {
 				sand_specular = mix(0.08, sand.specular, beach);
 				sand_roughness = mix(0.96, sand.roughness, beach);
 			}
+			// Taken before every branch on a fragment's own values: a quad on such a branch's edge has
+			// lanes outside it.
+			vec2 across = dFdx(var_world_pos.xz);
+			vec2 along = dFdy(var_world_pos.xz);
+			// A forest area's cut patches: a bounds test outside the areas' rectangle, one mask read
+			// inside it. Under the crowns' shade and haze below, which the stand beside a patch throws.
+			FelledGround felled = FelledGround(vec3(0.0), 0.0, vec2(0.0), 1.0);
+#if CURRENT_RENDERER != RENDERER_COMPATIBILITY
+			felled = felled_ground(var_world_pos.xz, across, along);
+			color = mix(color, felled.albedo, felled.share);
+#endif
 			// Past the cascades there are no tree shadows left to supply it, and the floor of a
 			// closed stand returned to open-meadow brightness while the crowns standing on it kept
 			// their own replacement term. That is the pale far field: lit field with dark specks,
@@ -1306,9 +1323,6 @@ void fragment() {
 			// of the ground from above hides most of it. O(1): one pow, on a fetch already made.
 			float far_ramp = smoothstep(canopy_far_begin_m, canopy_far_end_m, var_view_distance_m);
 			float crowns_seen = 0.0;
-			// Taken before the ramp's branch: a quad on the ramp's start has lanes outside it.
-			vec2 across = dFdx(var_world_pos.xz);
-			vec2 along = dFdy(var_world_pos.xz);
 			if (far_ramp > 0.0) {
 				vec3 to_camera = CAMERA_POSITION_WORLD - var_world_pos;
 				float cot_elevation = length(to_camera.xz) / max(to_camera.y, 0.001);
@@ -1388,10 +1402,14 @@ void fragment() {
 					color = mix(color, grain_albedo, field_mask * terrain_field_strength);
 				}
 			}
+			// A bounds test outside the peat fields' rectangle, one mask read inside it. The peat's
+			// own reads take the gradients formed above, so no other lane of the quad needs it.
+			PeatGround peat = peat_ground(var_world_pos.xz, across, along);
+			color = mix(color, peat.albedo, peat.share);
 			// Wind waves rolling over the grass and grain; the forest floor is sheltered and the
-			// coal pit bare.
+			// coal pit, the peat field and the cut forest's ground bare.
 			color *= mix(grass_wind_sheen(var_world_pos.xz, length(fwidth(var_world_pos.xz)),
-				field_mask, floor_cover), 1.0, max(max(coal_pit_mask, granite), beach));
+				field_mask, floor_cover), 1.0, max(max(max(coal_pit_mask, granite), beach), max(peat.share, felled.share)));
 			float hillshade = hillshade_mask(normal);
 			color = mix(color, cliff_face_color, cliff_face * cliff_face_strength * (1.0 - granite));
 			vec3 hillshade_tint = mix(hillshade_shadow_tint, hillshade_light_tint, hillshade);
@@ -1404,7 +1422,10 @@ void fragment() {
 					if (overlay_mode == 4) {
 						float richness = clamp(heatmap_col.a, 0.0, 1.0);
 						vec3 coal_color = mix(vec3(0.16, 0.135, 0.105), vec3(0.025, 0.023, 0.021), richness);
-						color = mix(color, coal_color, richness * 0.78);
+						// Alpha is the shown deposit's richness, red the coal's: red below alpha is peat.
+						vec3 peat_color = mix(vec3(0.36, 0.22, 0.12), vec3(0.20, 0.105, 0.045), richness);
+						float peat_share = clamp((heatmap_col.a - heatmap_col.r) / heatmap_col.a, 0.0, 1.0);
+						color = mix(color, mix(coal_color, peat_color, peat_share), richness * 0.78);
 					} else {
 						color = mix(color, heatmap_col.rgb, heatmap_col.a * 0.6);
 					}
@@ -1457,6 +1478,10 @@ void fragment() {
 			// Wet before the ambient floor is emitted from it, so rain darkens both.
 			float ground_roughness = mix(mix(mix(sand_roughness, 0.76, rock_mask), 0.90, cliff_face * 0.70),
 				GRANITE_DRY_ROUGHNESS, granite);
+			// A drawn field or pit beside the forest lies over the cut ground.
+			felled.share *= (1.0 - field_mask) * (1.0 - coal_pit_mask);
+			ground_roughness = mix(ground_roughness, felled.roughness, felled.share);
+			ground_roughness = mix(ground_roughness, peat.roughness, peat.share);
 			weather_wet_surface(weather_wetness((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).y), 1.0 - sand_film,
 				color, ground_roughness);
 			// The strip the waves reach mirrors the sky a little.
@@ -1470,6 +1495,8 @@ void fragment() {
 			var_sand = vec3(sand_tilt, beach);
 			ROUGHNESS = ground_roughness;
 			SPECULAR = sand_specular;
+			turf_tilt = mix(turf_tilt, felled.tilt, felled.share);
+			turf_tilt = mix(turf_tilt, peat.tilt, peat.share);
 			// light() reads the turf's lean, so the sun rakes it.
 			NORMAL = normalize(NORMAL + (VIEW_MATRIX * vec4(turf_tilt.x, 0.0, turf_tilt.y, 0.0)).xyz);
 #ifdef TERRAIN_BACKDROP

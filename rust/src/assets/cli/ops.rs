@@ -93,6 +93,17 @@ pub(super) fn move_site(asset: &mut Asset, dx: f64, dz: f64) -> Op {
     for (surface, vertices) in list(params, "site_surfaces").iter_mut().zip(&moved.surfaces) {
         surface["vertices"] = json!(vertices);
     }
+    if !moved.beds.is_empty() {
+        for (bed, [min, max]) in list(params, "grave_beds").iter_mut().zip(&moved.beds) {
+            (bed["min"], bed["max"]) = (json!(min), json!(max));
+        }
+    }
+    for (key, moved) in [("pile_bed", moved.pile), ("pull_over", moved.pull_over)] {
+        if let Some([min, max]) = moved {
+            let bed = &mut params[key];
+            (bed["min"], bed["max"]) = (json!(min), json!(max));
+        }
+    }
     Ok(format!("moved the whole site by {dx} m, {dz} m"))
 }
 
@@ -140,6 +151,36 @@ pub(super) fn set_yard_hedge(asset: &mut Asset, kind: &str, edges: &[String]) ->
     })
 }
 
+/// The bed a log landing's stock stands on (`[building.pile_bed]`, `ECON-82`): the rectangle and
+/// the full and the low stack's props, or none.
+pub(super) fn set_pile_bed(asset: &mut Asset, bed: Option<([f64; 4], [&str; 2])>) -> Op {
+    let params = asset.params_mut();
+    let Some(([x0, z0, x1, z1], [stack, low])) = bed else {
+        if let Some(object) = params.as_object_mut() {
+            object.remove("pile_bed");
+        }
+        return Ok("removed the pile bed".into());
+    };
+    let (min, max) = ([x0.min(x1), z0.min(z1)], [x0.max(x1), z0.max(z1)]);
+    params["pile_bed"] = json!({"min": min, "max": max, "stack": stack, "low": low});
+    Ok(format!("set the pile bed to {min:?} .. {max:?}"))
+}
+
+/// The strip a truck called to a log landing stands on (`[building.pull_over]`, `ECON-82`), or
+/// none.
+pub(super) fn set_pull_over(asset: &mut Asset, strip: Option<[f64; 4]>) -> Op {
+    let params = asset.params_mut();
+    let Some([x0, z0, x1, z1]) = strip else {
+        if let Some(object) = params.as_object_mut() {
+            object.remove("pull_over");
+        }
+        return Ok("removed the pull-over".into());
+    };
+    let (min, max) = ([x0.min(x1), z0.min(z1)], [x0.max(x1), z0.max(z1)]);
+    params["pull_over"] = json!({"min": min, "max": max});
+    Ok(format!("set the pull-over to {min:?} .. {max:?}"))
+}
+
 /// The inspector's upgrade family field (`asset_set`, `DEM-02`): the levels of one family
 /// replace each other; an empty name leaves the asset without a family.
 pub(super) fn set_asset_set(asset: &mut Asset, family: &str) -> Op {
@@ -150,6 +191,18 @@ pub(super) fn set_asset_set(asset: &mut Asset, family: &str) -> Op {
     } else {
         format!("set the upgrade family to {family}")
     })
+}
+
+/// The inspector's type change (`authoring::conversion`): the fields of other types are cleared.
+/// `profile` binds the economy profile in the same edit, since a type that needs one is refused
+/// without it.
+pub(super) fn set_type(asset: &mut Asset, target: &str, service: &str, profile: Option<&str>) -> Op {
+    let mut converted = crate::assets::authoring::conversion(asset.params(), target, service)?;
+    *asset.params_mut() = converted["document"].take();
+    if let Some(profile) = profile {
+        asset.params_mut()["economy_profile"] = json!(profile.trim());
+    }
+    Ok(format!("set the type to {target}"))
 }
 
 /// Mark or unmark surface `name` as a setback drive or walk (`BUILD-05`): the checkbox writes
@@ -459,8 +512,9 @@ pub(super) fn set_anchor(
         anchor["length_m"] = json!(length);
     }
     if let Some(class) = &fields.class {
-        if !matches!(class.as_str(), "car" | "freight" | "service") {
-            return Err("A vehicle class is car, freight or service".into());
+        let bay = kind == "loading_bay";
+        if !matches!(class.as_str(), "car" | "freight" | "service") && !(bay && class == "combination") {
+            return Err("A vehicle class is car, freight or service, or combination for a loading bay".into());
         }
         anchor["vehicle_class"] = json!(class);
     }
