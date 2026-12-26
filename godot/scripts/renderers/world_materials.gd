@@ -281,6 +281,9 @@ static func flat_terrain_material() -> ShaderMaterial:
 		var flat_texture := ImageTexture.create_from_image(flat_image)
 		_flat_terrain_material.set_shader_parameter("heightmap", flat_texture)
 		_flat_terrain_material.set_shader_parameter("watermap", flat_texture)
+		# Open soil: the sampler's own black has full alpha, which is bare rock (VEG-48).
+		var open_ground := ImageTexture.create_from_image(Image.create(2, 2, false, Image.FORMAT_RGBA8))
+		_flat_terrain_material.set_shader_parameter("land_cover_texture", open_ground)
 		_flat_terrain_material.set_shader_parameter("heightmap_texture_size", Vector2(2.0, 2.0))
 		_flat_terrain_material.set_shader_parameter("inner_sample_offset_texels", Vector2.ZERO)
 		_flat_terrain_material.set_shader_parameter("terrain_grass_albedo", load_texture(GRASS_ALBEDO))

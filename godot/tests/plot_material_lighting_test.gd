@@ -188,6 +188,8 @@ func run() -> void:
 		sun.light_energy = energy
 		world.environment.ambient_light_energy = energy * 0.2
 		RenderingServer.global_shader_parameter_set("scene_ambient_light", Color(energy, energy, energy))
+		# The growing ground has an ambient of its own (RENDER-88).
+		RenderingServer.global_shader_parameter_set("scene_floor_ambient_light", Color(energy, energy, energy))
 		RenderingServer.global_shader_parameter_set("scene_ambient_desaturation", 0.0 if energy == 1.0 else 0.65)
 		var ground := await capture(terrain)
 		var grass := await capture(Materials.site_ground_material())
@@ -239,6 +241,7 @@ func run() -> void:
 	# A production-strength headlight must illuminate only its cone, with terrain/road falloff.
 	sun.light_energy = 0.0
 	RenderingServer.global_shader_parameter_set("scene_ambient_light", Color.BLACK)
+	RenderingServer.global_shader_parameter_set("scene_floor_ambient_light", Color.BLACK)
 	var headlight := SpotLight3D.new()
 	var headlights_script := preload("res://scripts/renderers/vehicle_headlights.gd")
 	headlight.position = Vector3(0, 0.65, 8)
