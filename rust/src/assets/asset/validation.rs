@@ -300,6 +300,7 @@ impl AssetManifest {
             }
             b.validate_grave_beds(self)?;
             b.validate_pile_bed(self)?;
+            b.validate_pull_over(self)?;
             for area in &b.yard_planting {
                 validate_lot_polygon(
                     &self.asset_id,

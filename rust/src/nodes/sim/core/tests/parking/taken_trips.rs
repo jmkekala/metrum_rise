@@ -41,13 +41,22 @@ impl Commute {
     // `on_roads` with a public lot of its own `x` metres short of the workplace for each `x` in
     // `near_work`, on the way from home.
     fn with_lots_near_work(roads: &[Road], near_work: &[f32]) -> Self {
+        Self::beside_kerbs(roads, near_work, crate::simulation::network::graph::RoadParking::NONE)
+    }
+
+    // `with_lots_near_work` on roads with parking lanes `parking`.
+    fn beside_kerbs(
+        roads: &[Road],
+        near_work: &[f32],
+        parking: crate::simulation::network::graph::RoadParking,
+    ) -> Self {
         let mut c = SimCore::new(
             WorldConfig::new(2048.0, 1024.0, 16.0, 10.0)
                 .with_terrain_resolution(2.0),
         );
         c.treasury.balance = 1_000_000.0;
         for &(a, b) in roads {
-            commit(&mut c, a, b);
+            commit_with(&mut c, a, b, parking);
         }
         let id = register_lot(&mut c);
         let mut manifest = c.allocator.registry.get(&id).unwrap().manifest.clone();
@@ -630,6 +639,36 @@ fn a_road_edit_under_a_pull_in_ends_it_in_its_bay() {
     let work = t.work;
     t.inside(work);
     assert_eq!(t.c.agents.transit_mode[agent], MODE_WALK);
+    assert!(t.c.parking.vehicle_place(t.car()).is_some(), "it parked");
+}
+
+// The same edit under a car that leaves its lane for a bay at the kerb, which lies on the edited
+// road itself (`PARK-57`'s check): it parks and the driver walks in, where a truck without a plan
+// has to join its lane again.
+#[test]
+fn a_road_edit_under_a_car_leaving_its_lane_for_the_kerb_still_parks_it() {
+    use crate::simulation::network::graph::RoadParking;
+    use crate::simulation::parking::PlaceSource;
+    let both = RoadParking { left: true, right: true };
+    let mut t = Commute::beside_kerbs(&[((-600.0, 0.0), (600.0, 0.0))], &[], both);
+    let edge = t.c.allocator.entrances[t.work].edge_idx as u32;
+    let sides = [true, false].map(|right| PlaceSource::Kerb { edge, right });
+    let kerb: Vec<_> =
+        sides.into_iter().flat_map(|side| t.c.parking.source_bays(side)).map(|(bay, _)| bay).collect();
+    let work = t.building_handle(t.work);
+    while !kerb.contains(&t.c.parking.first_free_candidate(work).unwrap().place.to_bits()) {
+        t.c.debug_add_parking_commuter(t.work, t.home).unwrap();
+    }
+    t.tick_until("left its lane", |c, i| {
+        c.agents.parking_trip[i].phase == ParkingTripPhase::PullIn
+            && c.agents.transit[i] == TRANSIT_ACCESS_INGRESS
+    });
+    let agent = t.agent;
+    let bay = t.c.agents.parking_trip[agent].destination.to_bits();
+    assert!(kerb.contains(&bay), "it is bound for the kerb");
+    commit(&mut t.c, (300.0, 0.0), (300.0, 300.0));
+    assert_eq!(t.c.agents.access_flags[agent] & ACCESS_PLAN_VALID, 0, "the edit drops the plan");
+    t.inside(t.work);
     assert!(t.c.parking.vehicle_place(t.car()).is_some(), "it parked");
 }
 

@@ -132,6 +132,7 @@ fn register_test_asset(
                 yard_set: None,
                 grave_beds: Vec::new(),
                 pile_bed: None,
+                pull_over: None,
                 corner_side: None,
             }),
             prop: None,

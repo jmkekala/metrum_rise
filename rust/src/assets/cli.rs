@@ -60,6 +60,8 @@ metrum-asset <command> <asset folder> [arguments] [--json] [--dry-run] [--check]
   pile-bed X0 Z0 X1 Z1 STACK LOW | pile-bed none
                                           the bed a log landing's stock stands on and its full
                                           and low stack props
+  pull-over X0 Z0 X1 Z1 | pull-over none  the strip in front of that bed a truck stands on, off
+                                          its lane
   add-surface MATERIAL X0 Z0 X1 Z1 [--name N] [--setback]
   set-rect SURFACE X0 Z0 X1 Z1            Set rectangle
   set-vertex SURFACE I X Z | insert-vertex SURFACE AFTER X Z | delete-vertex SURFACE I
@@ -609,6 +611,14 @@ fn edit(asset: &mut Asset, command: &str, rest: &[String], args: &Args) -> Resul
             r.exactly(6)?;
             let rect = [r.number(0)?, r.number(1)?, r.number(2)?, r.number(3)?];
             ops::set_pile_bed(asset, Some((rect, [r.text(4)?, r.text(5)?])))
+        }
+        "pull-over" => {
+            let r = Rest(rest, "pull-over <asset> X0 Z0 X1 Z1 | pull-over <asset> none");
+            if rest.len() == 1 && rest[0] == "none" {
+                return ops::set_pull_over(asset, None);
+            }
+            r.exactly(4)?;
+            ops::set_pull_over(asset, Some([r.number(0)?, r.number(1)?, r.number(2)?, r.number(3)?]))
         }
         "add-surface" => {
             args.known(&["--name"])?;

@@ -205,6 +205,13 @@ fn end_part_text(part: EndPart) -> &'static str {
     }
 }
 
+/// [`push_money`] as a new string.
+pub(crate) fn money(value: f64) -> String {
+    let mut out = String::new();
+    push_money(value, &mut out);
+    out
+}
+
 // Money in whole units with thousands separators: "$1,234", "-$56".
 fn push_money(value: f64, out: &mut String) {
     // The digits least significant first into a stack buffer (a `u64` has at most 20), so a
@@ -336,6 +343,9 @@ pub fn reason_text(reason: &str, facts: &ReasonFacts) -> Option<String> {
         "field_overlap" => "Road overlaps a farm field".into(),
         "extraction_area_overlap" => "Road overlaps a mine's extraction area".into(),
         "plotted_building_overlap" => "Road overlaps a placed building's lot".into(),
+        // A road offered with a forest area (`ECON-82`) takes nothing.
+        "offered_road_takes_building" => "Road overlaps a building's lot".into(),
+        "offered_road_takes_zoned_land" => "Road overlaps zoned land".into(),
         "surface_geometry_invalid" => "Road surface compilation failed".into(),
         "terrain_clip_missing_outer_boundary_owner" => "Road terrain boundary could not be built".into(),
         "road_grade_change" => "Road bends too sharply up or down".into(),

@@ -185,6 +185,7 @@ fn test_rebuild_entrance_cache_uses_authored_anchor_meters_without_preview_scale
             yard_set: None,
             grave_beds: Vec::new(),
             pile_bed: None,
+            pull_over: None,
             corner_side: None,
         }),
         prop: None,

@@ -17,6 +17,7 @@ mod model;
 pub(crate) mod pile_bed;
 pub(crate) mod passage;
 mod plot_need;
+mod pull_over;
 pub(crate) mod validation;
 mod vehicle;
 pub(crate) mod walls;
@@ -43,6 +44,7 @@ pub use model::{
 pub(crate) use pile_bed::{landing_rule, plan_pile, pile_fault, shown_stacks};
 pub use pile_bed::{LOG_STACK_KG, LOG_STACKS_MAX, PileBed, PropLogStack, StackFill};
 pub use plot_need::{PlotNeed, ZONE_CELL_MM};
+pub use pull_over::{PULL_OVER_WIDTH_M, PullOver};
 pub use vehicle::{
     BodyClass, DoorRow, DoorSide, LampColour, LampGroup, LampPosition, MAX_PAINTS, MAX_WHEELS,
     Side, VEHICLE_TIERS, VehicleClass, VehicleData, VehicleDoor, VehicleFamily, VehicleLamp,

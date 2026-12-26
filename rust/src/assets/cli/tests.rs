@@ -867,6 +867,38 @@ fn check_counts_and_refuses_a_pile_bed() {
     set(["-30", "8", "4.5", "13.5"], props[0], props[1]);
     stack("low", stack_toml("low").replace("[6.5, 5.5]", "[6.5, 5.2]"));
     assert!(said(&check(), "takes another cell"));
+    stack("low", stack_toml("low"));
+    // the pull-over in front of the bed: set, written back, moved along, and refused over the
+    // walls, a bay, a Driveway's mouth or a walked way, or where it is none
+    set(["-30", "5.4", "4.5", "10.9"], props[0], props[1]);
+    let strip = |rect: [&str; 4]| fixture.run(&["pull-over", rect[0], rect[1], rect[2], rect[3]]);
+    let laid = |report: &Value, words: &str| {
+        (report["issues"].as_array().unwrap().iter())
+            .any(|i| i["field"] == "pull_over" && i["message"].as_str().unwrap().contains(words))
+    };
+    strip(["-30", "11", "-1", "14.5"]).unwrap();
+    let report = check();
+    assert_eq!(report["verdict"], "ready", "{report}");
+    assert_eq!(fixture.run(&["round-trip"]).unwrap().1, 0);
+    fixture.run(&["move-site", "1", "0"]).unwrap();
+    let manifest = fixture.manifest();
+    assert!(manifest.contains("[building.pull_over]\nmin = [-29, 11]\nmax = [0, 14.5]"), "{manifest}");
+    fixture.run(&["move-site", "-1", "0"]).unwrap();
+    for (rect, words) in [
+        (["-30", "11", "-6", "14.5"], "too short for a truck and trailer's 25 m"),
+        (["-30", "11", "-1", "14"], "a truck needs 3.2 m"),
+        (["-30", "10", "-1", "14.5"], "in front of the pile bed"),
+        (["-30", "12", "-1", "15.5"], "inside the lot"),
+    ] {
+        let refused = strip(rect).unwrap_err();
+        assert!(refused.contains(words), "{words}: {refused}");
+    }
+    strip(["-34", "11", "34", "15"]).unwrap();
+    let report = check();
+    assert!(laid(&report, "a Driveway opens onto") || laid(&report, "a walked way crosses"), "{report}");
+    assert_eq!(report["verdict"], "blocked");
+    fixture.run(&["pull-over", "none"]).unwrap();
+    assert!(!fixture.manifest().contains("pull_over"));
     // the rule of the profile, both ways
     let refused = fixture.run(&["pile-bed", "none"]).unwrap_err();
     assert!(refused.contains("a log landing needs a pile bed"), "{refused}");

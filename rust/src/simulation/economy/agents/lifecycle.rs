@@ -543,7 +543,8 @@ impl AgentSystem {
         self.apply_building_origin_freight_plan(agent_idx, source_building, plan, allocator, graph);
         self.start_freight_trip_at_dock(agent_idx, dock, gate, parking);
         if dock.is_none() {
-            self.start_in_line_at_kerb(agent_idx, source_building, allocator, graph);
+            self.leave_by_pull_over(agent_idx, source_building, None, allocator, transit_network);
+            self.start_in_line_at_kerb(agent_idx, source_building, allocator, transit_network, graph);
         }
         Some(agent_idx)
     }
@@ -597,6 +598,9 @@ impl AgentSystem {
         let stop = [self.agents.pos_x[agent_idx], self.agents.pos_y[agent_idx]];
         self.apply_building_origin_freight_plan(agent_idx, source_building, plan, allocator, graph);
         self.agents.freight_target_border_node[agent_idx] = u32::MAX;
+        if dock.is_none() {
+            self.leave_by_pull_over(agent_idx, source_building, Some(stop), allocator, transit_network);
+        }
         self.pull_out_of_dock(agent_idx, dock, stop, gate);
         true
     }
@@ -712,7 +716,8 @@ impl AgentSystem {
         self.agents.freight_target_border_node[agent_idx] = border_node;
         self.start_freight_trip_at_dock(agent_idx, dock, None, parking);
         if dock.is_none() {
-            self.start_in_line_at_kerb(agent_idx, source_building, allocator, graph);
+            self.leave_by_pull_over(agent_idx, source_building, None, allocator, transit_network);
+            self.start_in_line_at_kerb(agent_idx, source_building, allocator, transit_network, graph);
         }
         Some(agent_idx)
     }
@@ -766,6 +771,9 @@ impl AgentSystem {
         let stop = [self.agents.pos_x[agent_idx], self.agents.pos_y[agent_idx]];
         self.apply_building_origin_freight_plan(agent_idx, source_building, plan, allocator, graph);
         self.agents.freight_target_border_node[agent_idx] = border_node;
+        if dock.is_none() {
+            self.leave_by_pull_over(agent_idx, source_building, Some(stop), allocator, transit_network);
+        }
         self.pull_out_of_dock(agent_idx, dock, stop, None);
         true
     }
@@ -1377,12 +1385,16 @@ impl AgentSystem {
     // one place behind the last of them in the line along the kerb (`kerb_queue_entrance`), so
     // none is drawn over another (`PARK-36`). Each pulls out from where it stands, as a truck
     // granted a dock leaves the line. Its timing is the dispatch's: nothing waits. Nothing is
-    // saved: only this moment's starts count. O(starts at this moment + edge points).
+    // saved: only this moment's starts count. Behind a truck on a pull-over (`ECON-82`) the places
+    // are a truck and trailer's: on the strip while it is long enough, else at the kerb behind.
+    // From there it drives up to the stand and joins its lane by the same swing as the first, so
+    // it never comes level with it. O(starts at this moment + edge points).
     fn start_in_line_at_kerb(
         &mut self,
         i: usize,
         building: usize,
         allocator: &BuildingAllocator,
+        transit_network: &TransitNetwork,
         graph: &RegionGraph,
     ) {
         let now = self.sim_time.to_bits();
@@ -1393,6 +1405,24 @@ impl AgentSystem {
         if place == 0 {
             return;
         }
+        let a = &mut self.agents;
+        if let Some(stand) = super::tick::pull_over_stand(building, allocator, transit_network)
+            && stand.lane == a.planned_attach_lane_id[i] as usize
+            && stand.exit_d == a.planned_attach_lane_d[i]
+        {
+            let places = super::tick::LinePlaces::COMBINATION;
+            let at = stand.line_place(place as f32 * places.spacing).or_else(|| {
+                let lane = transit_network.lane_system.lanes.get(stand.lane)?;
+                let d = super::tick::gate_line_d(stand.stand_d, place - 1, places);
+                let beside = BuildingAllocator::sample_pos_on_lane(lane, d);
+                super::tick::kerb_stop_beside(allocator.entrances.get(building)?, graph, beside)
+                    .map(|kerb| kerb.door_pos)
+            });
+            if let Some(at) = at {
+                (a.pos_x[i], a.pos_y[i]) = (at.x, at.y);
+            }
+            return;
+        }
         if let Some(stop) = allocator
             .entrances
             .get(building)
@@ -1401,6 +1431,40 @@ impl AgentSystem {
             self.agents.pos_x[i] = stop.door_pos.x;
             self.agents.pos_y[i] = stop.door_pos.y;
         }
+    }
+
+    // Truck `i`, just planned out of building `building` from its door: with a pull-over
+    // (`ECON-82`) it leaves from the stand there, by the swing onto the near lane, instead of from
+    // the kerb stop its plan put it at. `stood` is where it was before the plan, for a truck that
+    // may have stood there: one at the kerb leaves from the kerb, one on the strip whose plan takes
+    // another lane, or ends before the swing does, leaves by the kerb stop's way from where it is.
+    // One flag test in a city without a pull-over, else O(lane points).
+    fn leave_by_pull_over(
+        &mut self,
+        i: usize,
+        building: usize,
+        stood: Option<[f32; 2]>,
+        allocator: &BuildingAllocator,
+        transit_network: &TransitNetwork,
+    ) {
+        let Some(stand) = super::tick::pull_over_stand(building, allocator, transit_network) else {
+            return;
+        };
+        let a = &mut self.agents;
+        let on_strip = stood
+            .filter(|_| a.parking_trip[i].phase == ParkingTripPhase::AtKerb)
+            .map(|[x, z]| stand.stand.distance_to(Vector2::new(x, z)) <= 0.05);
+        if on_strip == Some(false) {
+            return;
+        }
+        let ends_beside = a.planned_detach_lane_id[i] == a.planned_attach_lane_id[i]
+            && (a.planned_attach_lane_d[i]..=stand.exit_d).contains(&a.planned_detach_lane_d[i]);
+        if a.planned_attach_lane_id[i] as usize == stand.lane && !ends_beside {
+            a.planned_attach_lane_d[i] = stand.exit_d;
+        } else if on_strip.is_none() {
+            return;
+        }
+        (a.pos_x[i], a.pos_y[i]) = (stand.stand.x, stand.stand.y);
     }
 
     // A truck leaving building `source_building` starts at its kerb stop, standing out of the

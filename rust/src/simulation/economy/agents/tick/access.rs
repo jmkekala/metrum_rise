@@ -6,13 +6,14 @@ mod crossing;
 mod geometry;
 mod legality;
 mod path;
+mod pull_over;
 mod timing;
 
 pub(crate) use crossing::{CROSSING_GAVE_UP, CROSSING_GIVE_UP_S, NO_JOIN_HOLD};
 pub(super) use crossing::{crossing_at, crossing_clear};
 pub(super) use geometry::{
     access_left_of_lane, local_access_point, local_access_side_label, entrance_moved_along,
-    projected_lane_distance_for_entrance, same_side_car_lane,
+    opposite_side_car_lane, projected_lane_distance_for_entrance, same_side_car_lane,
 };
 pub(crate) use geometry::{
     DROP_OFF_KERB_INSET_M, FREIGHT_KERB_INSET_M, LinePlaces, gate_line_d,
@@ -28,6 +29,8 @@ pub(super) use path::{
     advance_along_local_access_path, left_along, local_access_should_log_step,
     point_back_along, step_out_along_local_access_path,
 };
+pub(super) use pull_over::{pull_over_swing_in, pull_over_way_on};
+pub(crate) use pull_over::{heading_on_pull_over, pull_over_stand};
 pub(super) use timing::{
     direct_frontage_segment_time_s, frontage_time_s, local_access_distance, local_access_time_s,
 };

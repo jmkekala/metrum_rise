@@ -32,6 +32,8 @@ pub(crate) struct MovedSite {
     pub(crate) beds: Vec<[[f64; 2]; 2]>,
     /// The pile bed's new `min` and `max` (`ECON-82`).
     pub(crate) pile: Option<[[f64; 2]; 2]>,
+    /// The pull-over's new `min` and `max` (`ECON-82`).
+    pub(crate) pull_over: Option<[[f64; 2]; 2]>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -166,16 +168,21 @@ pub(crate) fn move_site(
     let beds = (list(&params["grave_beds"]).iter().enumerate())
         .map(|(index, bed)| moved_bed(bed, format!("grave bed {}", index + 1)))
         .collect::<Result<_, _>>()?;
-    let pile = Some(&params["pile_bed"])
-        .filter(|bed| bed.is_object())
-        .map(|bed| moved_bed(bed, "the pile bed".into()))
-        .transpose()?;
+    let one = |key: &str, what: &str| {
+        Some(&params[key])
+            .filter(|bed| bed.is_object())
+            .map(|bed| moved_bed(bed, what.into()))
+            .transpose()
+    };
+    let pile = one("pile_bed", "the pile bed")?;
+    let pull_over = one("pull_over", "the pull-over")?;
     Ok(MovedSite {
         parts,
         anchors,
         surfaces,
         beds,
         pile,
+        pull_over,
     })
 }
 

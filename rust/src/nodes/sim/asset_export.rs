@@ -218,6 +218,9 @@ pub struct ExportParams {
     /// The bed a log landing's stock stands on (`ECON-82`), as the manifest states it.
     #[serde(default)]
     pub pile_bed: Option<crate::assets::asset::PileBed>,
+    /// The strip a truck called to a log landing stands on (`ECON-82`), as the manifest states it.
+    #[serde(default)]
+    pub pull_over: Option<crate::assets::asset::PullOver>,
     /// Development level (1 = lowest density / newest; higher = denser / upgraded).
     #[serde(default = "default_level", deserialize_with = "whole_number")]
     pub level: u8,
@@ -463,6 +466,12 @@ fn build_asset_toml(p: &ExportParams) -> Result<String, String> {
                     "\n[building.pile_bed]\nmin = [{x0}, {z0}]\nmax = [{x1}, {z1}]\nstack = {}\nlow = {}\n",
                     toml_string(&bed.stack),
                     toml_string(&bed.low)
+                ));
+            }
+            if let Some(strip) = &p.pull_over {
+                let ([x0, z0], [x1, z1]) = (strip.min, strip.max);
+                out.push_str(&format!(
+                    "\n[building.pull_over]\nmin = [{x0}, {z0}]\nmax = [{x1}, {z1}]\n"
                 ));
             }
         }
@@ -1173,6 +1182,9 @@ pub(crate) fn manifest_document(pack_id: &str, m: &AssetManifest) -> serde_json:
         // only a log landing carries the key (`ECON-82`)
         if let Some(bed) = &b.pile_bed {
             obj["pile_bed"] = serde_json::json!(bed);
+        }
+        if let Some(strip) = &b.pull_over {
+            obj["pull_over"] = serde_json::json!(strip);
         }
         // Only a placed business carries the key, so other documents stay as they were.
         if b.private_business {

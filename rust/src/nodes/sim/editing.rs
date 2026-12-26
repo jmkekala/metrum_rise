@@ -19,7 +19,7 @@ use crate::nodes::sim::benchmark::road_edit::RoadEditMetrics;
 use crate::nodes::sim::road_tool::validate_road_candidate_against_water;
 use crate::nodes::simulation_node::vegetation_api::{self, CANOPY_CLEAR_RADIUS_M};
 use crate::simulation::agriculture::{
-    FieldArea, FieldGround, ForestGround, PolygonFootprint, is_forest,
+    FieldArea, FieldGround, ForestGround, PolygonFootprint, Spur, is_forest,
 };
 use crate::simulation::buildings::allocator::{
     ExplicitPlacementKind, ExplicitServicePlacementPreview, ExplicitServicePlacementRejection,
@@ -101,6 +101,7 @@ pub(crate) struct ExplicitPlacementHover {
 
 /// A field's or extraction area's hover (`ZONE-11`): its area and the zoned land it would take,
 /// as its commit takes it.
+#[derive(Debug)]
 pub(crate) struct WorkAreaPreview {
     /// The polygon's area in square metres.
     pub(crate) area_m2: f32,
@@ -108,6 +109,18 @@ pub(crate) struct WorkAreaPreview {
     pub(crate) productive_m2: f32,
     /// The built parcels and buildings the polygon takes.
     pub(crate) take: RoadLandTake,
+}
+
+/// The metres a stroke along `points` is charged for. O(points).
+pub(super) fn charged_length_m(points: &[Vector3]) -> f64 {
+    (points.windows(2))
+        .map(|w| {
+            let dx = (w[1].x - w[0].x) as f64;
+            let dy = (w[1].y - w[0].y) as f64;
+            let dz = (w[1].z - w[0].z) as f64;
+            (dx * dx + dy * dy + dz * dz).sqrt()
+        })
+        .sum()
 }
 
 /// Axis-aligned world bounds of one player polygon, or `None` for fewer than three points.
@@ -2102,15 +2115,7 @@ impl SimCore {
         let dt_undo_ms = t_undo.elapsed().as_micros();
 
         // Compute polyline length before fixed_points is moved into add_road.
-        let build_length_m: f64 = fixed_points
-            .windows(2)
-            .map(|w| {
-                let dx = (w[1].x - w[0].x) as f64;
-                let dy = (w[1].y - w[0].y) as f64;
-                let dz = (w[1].z - w[0].z) as f64;
-                (dx * dx + dy * dy + dz * dz).sqrt()
-            })
-            .sum();
+        let build_length_m = charged_length_m(&fixed_points);
         // The road type's cost weight on the stroke's prepared class (`ROAD-101`): exactly 1.0,
         // so 15 / m, for the 2-Lane Road at 50 km/h on the ground.
         let build_weight = road_cost::stroke_weight(
@@ -2608,7 +2613,8 @@ impl SimCore {
     }
 
     // What a drawn field is validated against ([`FieldGround`]).
-    fn field_ground(&self) -> FieldGround<'_> {
+    // `laid` as [`ForestGround::laid`].
+    pub(super) fn field_ground<'a>(&'a self, laid: Option<&'a [Spur]>) -> FieldGround<'a> {
         FieldGround {
             config: &self.config,
             roads: &self.transit_network.roadbed,
@@ -2616,13 +2622,14 @@ impl SimCore {
                 vegetation: &self.vegetation,
                 water: &self.watermap,
                 graph: &self.region_graph,
+                laid,
             },
         }
     }
 
     // What building `building_idx` draws: a field or a forest area by its resource, else an
     // extraction area.
-    fn work_area_kind(&self, building_idx: usize) -> WorkAreaKind {
+    pub(super) fn work_area_kind(&self, building_idx: usize) -> WorkAreaKind {
         let resource = (self.allocator.buildings.get(building_idx))
             .and_then(|building| self.allocator.registry.field_resource(&building.asset_id));
         match resource {
@@ -2679,6 +2686,17 @@ impl SimCore {
         building_idx: usize,
         polygon_world: &[Vector2],
     ) -> Result<WorkAreaPreview, String> {
+        self.preview_work_area_with(building_idx, polygon_world, Some(&[]))
+    }
+
+    /// [`Self::preview_work_area_internal`] with a forest area's reach judged on `laid`
+    /// ([`ForestGround::laid`]).
+    pub(super) fn preview_work_area_with(
+        &mut self,
+        building_idx: usize,
+        polygon_world: &[Vector2],
+        laid: Option<&[Spur]>,
+    ) -> Result<WorkAreaPreview, String> {
         self.prepare_field_polygon_validation(true)?;
         let kind = self.work_area_kind(building_idx);
         let land = CoreLand::of(self);
@@ -2697,7 +2715,7 @@ impl SimCore {
                 building_idx,
                 polygon_world,
                 &self.allocator,
-                self.field_ground(),
+                self.field_ground(laid),
                 land_test,
             )?
         } else {
@@ -2781,7 +2799,7 @@ impl SimCore {
             building_idx,
             &polygon_world,
             &self.allocator,
-            self.field_ground(),
+            self.field_ground(Some(&[])),
             |footprint| {
                 let take = work_area_take(&land, footprint, building_idx, kind)?;
                 let buildings = take.buildings.clone();
@@ -2807,6 +2825,7 @@ impl SimCore {
                 vegetation: &self.vegetation,
                 water: &self.watermap,
                 graph: &self.region_graph,
+                laid: Some(&[]),
             },
         };
         let summary = self

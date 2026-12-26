@@ -167,6 +167,7 @@ mod variant_export;
 pub(crate) mod vegetation_api;
 mod water_api;
 mod world_api;
+mod forest_roads_api;
 mod zoning_api;
 
 use async_terrain::{
@@ -204,6 +205,8 @@ pub struct SimulationNode {
     /// One bounded completion receiver; replacing it abandons feedback, never the queued edit.
     pub(crate) road_commit_result:
         Option<std::sync::mpsc::Receiver<crate::nodes::sim::core::RoadCommitAck>>,
+    /// The industry tool's roads offered with a forest area (`ECON-82`).
+    pub(crate) forest_roads: forest_roads_api::ForestRoadsBridge,
     /// The answer to the last undo or redo queued, and whether it was a redo (round X1): read
     /// once by `take_undo_answer`, replaced by the next one.
     pub(crate) undo_answer: Option<(
@@ -581,6 +584,7 @@ impl INode3D for SimulationNode {
             cmd_rx: Some(cmd_rx),
             road_commit_request_id: 0,
             road_commit_result: None,
+            forest_roads: Default::default(),
             undo_answer: None,
             road_tool,
             road_tool_session: Default::default(),

@@ -132,6 +132,13 @@ pub(crate) fn export_issues(
     // The walk plan's warnings (`PARK-40`): never blocking.
     out.foot_ways = crate::simulation::buildings::walk_plan::document_payload(lot_params, part_bounds);
     out.warnings.extend(crate::simulation::buildings::walk_plan::foot_way_warnings(&out.foot_ways));
+    if params["pull_over"].is_object() {
+        let (walls, _, _) =
+            crate::simulation::parking::validation::document_mesh_parts(params, part_bounds);
+        for message in super::graves::pull_over_over_site(params, &walls, &out.foot_ways) {
+            out.issues.push(issue("site", "pull_over", message));
+        }
+    }
     out
 }
 

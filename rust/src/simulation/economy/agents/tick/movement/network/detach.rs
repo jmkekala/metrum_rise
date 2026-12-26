@@ -7,7 +7,7 @@ use super::super::super::super::{
 };
 use super::super::super::access::{
     CROSSING_GAVE_UP, CROSSING_GIVE_UP_S, LinePlaces, crossing_at, crossing_clear, gate_line_d,
-    local_access_point, local_access_side_label, entrance_moved_along,
+    local_access_point, local_access_side_label, entrance_moved_along, pull_over_stand,
 };
 use super::super::super::claims::LaneClaimContext;
 use super::super::super::lane_nav::{
@@ -269,6 +269,47 @@ pub(super) unsafe fn try_network_detach(
         *s_lane_d.get_mut(i) = detach_d.min(transit_network.lane_system.lanes[lane_id].length);
         *s_speed.get_mut(i) = 0.0;
         true
+    }
+}
+
+/// Moves the lane point at which freight carrier `i`, on lane `lane_id`, leaves the road for a
+/// building with a pull-over (`ECON-82`) from beside the door to where its swing onto the strip
+/// starts, once it is on the road it ends on and not past that point yet. A plan or replan names
+/// the door's lane point again and is moved again here; its lane, node and route stand. One that
+/// starts past the swing keeps the kerb stop. Every other agent pays the first tests; O(lane
+/// points) for a truck on its last road, no allocation.
+///
+/// Safety: `i` must be unique to the current worker for every raw slice in `slices`.
+#[inline(never)]
+pub(super) unsafe fn aim_at_pull_over(
+    i: usize,
+    lane_id: usize,
+    allocator: &BuildingAllocator,
+    transit_network: &TransitNetwork,
+    slices: &MovementSlices,
+) {
+    unsafe {
+        let trip = slices.parking_trip.get(i);
+        if *slices.freight_shipment_id.get(i) == u64::MAX
+            || trip.freight_gate
+            || trip.phase != ParkingTripPhase::None
+            || (*slices.access_flags.get(i) & ACCESS_PLAN_VALID) == 0
+        {
+            return;
+        }
+        let lanes = &transit_network.lane_system.lanes;
+        let detach_lane = *slices.planned_detach_lane.get(i) as usize;
+        let on_last_road = lanes.get(detach_lane).is_some_and(|last| {
+            let lane = &lanes[lane_id];
+            lane.edge_id == last.edge_id && lane.is_fwd == last.is_fwd
+        });
+        if on_last_road
+            && let Some(stand) = pull_over_stand(*slices.tgt_b.get(i), allocator, transit_network)
+            && stand.lane == detach_lane
+            && *slices.lane_d.get(i) <= stand.enter_d
+        {
+            *slices.planned_detach_lane_d.get_mut(i) = stand.enter_d;
+        }
     }
 }
 

@@ -1679,7 +1679,7 @@ parked copy: each loading bay of a cemetery whose hearse is not out draws a hear
 
 ## Forest machines (`ECON-82`)
 
-**As built (round F4b, 2026-12-26, on a branch, not landed).** Each forest area shows a harvester and
+**As built (landed 2026-12-26).** Each forest area shows a harvester and
 a forwarder standing still in its [newest cut](economy.md#forestry-econ-82). Decoration: no agent, no
 trip, no yield, nothing in a save.
 

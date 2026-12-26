@@ -124,6 +124,7 @@ def load_job(path):
             check_tool_view(path, view)
             check_window_view(path, view)
             check_roundabout_view(path, view)
+            check_area_view(path, view)
             check_play_view(path, view)
             check_stood_vehicles(path, view)
     if not names:
@@ -144,6 +145,25 @@ def check_roundabout_view(path, view):
     point = view["roundabout"]
     if not (isinstance(point, list) and len(point) == 2 and all(isinstance(v, (int, float)) for v in point)):
         raise Failure(f"{where}: roundabout is a ground point [x, z]")
+
+
+def check_area_view(path, view):
+    """A view with a work area drawn and not yet closed (`area`: {"building": I, "polygon": [[X, Z], ...]}):
+    a named camera, without another tool or a window."""
+    if "area" not in view:
+        return
+    where = f"{path}: view {view.get('name', view)}"
+    if "preset" in view or not view.get("name") or not ("eye" in view or "h" in view):
+        raise Failure(f"{where}: a view with area is a named camera (eye and target, or h)")
+    if any(key in view for key in ("pointer", "ui", "tooltip", "window", "roundabout")):
+        raise Failure(f"{where}: area goes without pointer, ui, tooltip, window and roundabout")
+    area = view["area"]
+    if not isinstance(area, dict) or set(area) != {"building", "polygon"} or type(area["building"]) is not int:
+        raise Failure(f"{where}: area is {{\"building\": I, \"polygon\": [[x, z], ...]}}")
+    polygon = area["polygon"]
+    if not (isinstance(polygon, list) and len(polygon) >= 3 and all(
+            isinstance(p, list) and len(p) == 2 and all(isinstance(v, (int, float)) for v in p) for p in polygon)):
+        raise Failure(f"{where}: area's polygon is three ground points [x, z] or more")
 
 
 def check_play_view(path, view):

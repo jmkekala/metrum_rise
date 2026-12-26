@@ -201,6 +201,37 @@ parking/gate_turn.rs`, the same scene without truck 3), which fails on `dev` at 
 (1.4 m inside the kerb, `PARK-36`) to its lane point is 0.35 m (`metrum-game query trips`), so it
 has no room for the off-lane half of the 6 m arc, and the lane half starts at the arc's middle.
 
+#### The pull-over of a landing (`ECON-82`)
+
+A building without a dock may carry one paved strip along its lot's front
+([`asset_editor.md`](asset_editor.md)). A freight truck loads there, off the driving lane, instead
+of at its kerb stop (`PARK-36`). Code: `simulation/economy/agents/tick/access/pull_over.rs`.
+
+- **Nothing is planned or stored for it.** The stand, the lane point where a truck leaves the lane
+  and the one where it joins it again follow from the strip, the entrance and the near lane
+  (`pull_over_stand`). A truck uses the strip when its planned lane distance is exactly the
+  swing's own. The one stored value is `joined_from_pull_over` on its parking trip, written to a
+  save only when set: it keeps the gate turn (`PARK-41`) from being drawn after a swing.
+- **The swing** is one cubic curve each way, tangent to the lane and to the strip, of 12.5 m
+  radius and at least 12 m long. Truck and trailer are drawn along it as driven.
+- **Who uses it.** Every truck that comes or leaves by the near lane, which a truck with a trailer
+  always does (`PARK-49`). A rigid truck that leaves across the road by the far lane keeps the
+  kerb stop. So does every truck at a strip with no room for the swings.
+- **The next truck** waits at the kerb behind the first one's trailer. It leaves by the strip as
+  well: joining the lane from its own kerb place, it would drive through the first truck while
+  that one still swings out.
+- **A road edit** while a truck stands there changes nothing for it. One swinging out goes into
+  the lot's books and is sent again. One swinging in loses its plan and gets the same one again
+  when it stands on the swing the edited road still allows; it then drives as if nothing had been
+  edited. Where the edit leaves no such swing (a junction beside the strip), it drives on without a
+  lane point: straight to where the swing would have ended and along the strip to the stand, since
+  only there is its trailer off the lane too. It loads there and leaves as from a kerb stop. Where
+  the near lane itself is gone, it ends where it stands.
+- **Cost.** A city without a pull-over pays one flag test of the asset registry at each point that
+  asks. With one, a truck on its last road solves the swing in O(1), without an allocation.
+
+Tests: `nodes/sim/core/tests/parking/docks/pull_over.rs`.
+
 #### Lanes to cross (`PARK-32`), as built
 
 Built 2026-11-23 on branch `park-32` (not landed). A simulation change: routes, positions and

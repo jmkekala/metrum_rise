@@ -276,3 +276,31 @@ fn a_pile_is_the_same_after_a_load() {
         assert_eq!(standing(&loaded.core, landing), stands);
     }
 }
+
+// Round F5: the roads offered with an area are planned on the live roads and put back, so a town
+// asked for offers runs on as its twin that was not.
+#[test]
+fn an_offer_of_roads_leaves_no_trace_in_the_run() {
+    let path = |name: &str| {
+        std::env::temp_dir().join(format!("metrum-offer-{name}-{}.sqlite", std::process::id()))
+    };
+    let run = |asked: bool| {
+        let (mut town, landing) = forestry_town();
+        for _ in 0..2 {
+            let own = &town.core.agriculture.site_for_building(landing).unwrap().polygon_world;
+            let back = own.iter().map(|corner| corner.y).fold(f32::MAX, f32::min);
+            // West of the forest roads and down to 1.7 km, both out of their reach.
+            let far = [(-2000.0, back), (-1000.0, back), (-1000.0, 1700.0), (-2000.0, 1700.0)]
+                .map(|(x, z)| Vector2::new(x, z));
+            if asked {
+                let offer = town.core.offer_forest_roads(landing, &far).expect("an offer");
+                assert!(!offer.roads.is_empty());
+            }
+            town.run_diagnosed_days(1);
+        }
+        let file = path(if asked { "asked" } else { "quiet" });
+        save(&mut town.core, &file);
+        file
+    };
+    assert_same_bytes(&run(true), &run(false), "the save of the town asked for roads");
+}

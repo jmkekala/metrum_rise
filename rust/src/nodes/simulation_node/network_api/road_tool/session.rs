@@ -71,7 +71,7 @@ pub(crate) struct RoadToolBridge {
     batch_ghost: bool,
     pub(super) ghost: Ghost,
     // The tool's drawing (round R2-3, `nodes::sim::road_tool::draw`), once its setup attached.
-    draw: Option<ToolDraw<GodotBackend>>,
+    pub(in crate::nodes::simulation_node) draw: Option<ToolDraw<GodotBackend>>,
     // What the tick keeps between frames (round R2-2, `tick.rs`).
     tick: TickState,
     // The draft's footprint hue (round HU), built with each preview of a new pose, off the
