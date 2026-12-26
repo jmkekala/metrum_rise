@@ -81,8 +81,8 @@ fn heads(core: &mut SimCore) -> Vec<Head> {
 }
 
 // The lenses the building layer draws lit: every lamp part's instance not of a deserted building
-// and with a window schedule (none while the building is built), its transform on the model's
-// lens; and how many lamp parts it draws dark.
+// and with a window schedule, its transform on the model's lens; and how many lamp parts it draws
+// dark. It draws no building under construction.
 fn lenses(core: &SimCore) -> (Vec<Head>, usize) {
     let registry = &core.allocator.registry;
     let mut layer = SpatialBatches::default();
@@ -213,17 +213,28 @@ fn a_yards_lamps_light_the_ground_under_their_lenses_on_every_path() {
     assert!(lit(core, "the houses gone").is_empty());
 }
 
-/// A house being built draws its lamp dark and lights nothing; finished, both light.
+/// A house being built has no head, and the building layer leaves its lamp to the construction
+/// site's draw, whose lens is dark (`SITE_WALL` in building_windows.gdshader); finished, both light.
 #[test]
 fn a_house_being_built_lights_nothing() {
     let (mut town, _) = town(1, true);
     let core = &mut town.core;
+    // the lamp heads of the houses being built, or of the others
+    let lamps = |core: &SimCore, being_built: bool| -> usize {
+        (core.allocator.buildings.iter())
+            .filter(|b| b.is_under_construction() == being_built && !b.is_deserted)
+            .filter_map(|b| core.allocator.registry.get(&b.asset_id))
+            .flat_map(|entry| entry.manifest.mesh_parts.iter().filter_map(MeshPart::yard_lamp))
+            .map(|lamp| lamp.heads().count())
+            .sum()
+    };
     let mut dark_hours = 0;
     for _ in 0..12 {
         run_hours_on(core);
         settle(core);
-        dark_hours += usize::from(lenses(core).1 > 0);
-        lit(core, "an hour of growth");
+        dark_hours += usize::from(lamps(core, true) > 0);
+        let heads = lit(core, "an hour of growth");
+        assert_eq!(heads.len(), lamps(core, false), "the finished houses' heads alone");
     }
     assert!(dark_hours > 0, "no house was seen being built");
     core.allocator.complete_all_construction();
