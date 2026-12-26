@@ -285,6 +285,30 @@ func _show_parcels(on: bool) -> void:
 
 # --- The zoning tool's pointer states and the interface (round V1) ---
 
+func _industry_tool() -> Node3D:
+	return _scene.get_node("InputManager").industry_building_tool
+
+# The industry tool with the area's corners set (`ECON-82` round F5), once Rust answered with the
+# roads it offers.
+func _hold_area(area: Dictionary) -> Dictionary:
+	var tool: Node3D = _industry_tool()
+	tool.active = true
+	tool._pending_building_id = int(area["building"])
+	tool._pending_area_kind = "field"
+	tool._mode = tool.Mode.DRAW_POLYGON
+	tool._polygon_points.clear()
+	for corner: Array in area["polygon"]:
+		tool._polygon_points.append(Vector2(float(corner[0]), float(corner[1])))
+	tool._scripted_pointer = tool._polygon_points[0]
+	tool._ask_for_roads()
+	for frame in 600:
+		await process_frame
+		if tool._roads_request == 0 and tool._price_label.visible:
+			break
+	for frame in 3:
+		await process_frame
+	return {"label": tool._price_label.text, "can_build": bool(tool._roads_offer.get("can_build", false))}
+
 # Sets the view's pointer state and interface; returns what the tool says (its status line, the
 # hover's and the drag's answers), empty for a view without either.
 func _pose(view: Dictionary) -> Dictionary:
@@ -298,6 +322,8 @@ func _pose(view: Dictionary) -> Dictionary:
 		for frame in 3:
 			await process_frame
 		return {"label": tool._label.text, "valid": tool.is_valid}
+	if view.has("area"):
+		return await _hold_area(view["area"])
 	var pointer: Dictionary = view.get("pointer", {})
 	var ui := bool(view.get("ui", false)) or view.has("tooltip")
 	if pointer.is_empty() and not ui:
@@ -406,6 +432,14 @@ func _unpose(view: Dictionary) -> void:
 		var tool: Node3D = _scene.get_node("InputManager").roundabout_tool
 		tool.set_scripted_pointer(false)
 		tool.set_tool_active(false)
+		await process_frame
+		return
+	if view.has("area"):
+		# The building stands in the save: leaving the tool must not take it as a placement given up.
+		var tool: Node3D = _industry_tool()
+		tool._pending_building_id = -1
+		tool._scripted_pointer = null
+		tool.active = false
 		await process_frame
 		return
 	if not (view.has("pointer") or view.has("ui") or view.has("tooltip")) or _tool == null:

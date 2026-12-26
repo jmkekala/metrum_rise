@@ -8,6 +8,7 @@
 
 use super::PolygonFootprint;
 use super::felling::COMPARTMENT_M;
+use super::spurs::Spur;
 use crate::simulation::network::graph::RegionGraph;
 use crate::simulation::network::types::TransitFlags;
 use crate::simulation::vegetation::VegetationGenerator;
@@ -30,6 +31,9 @@ pub(crate) struct ForestGround<'a> {
     pub(crate) water: &'a WaterSystem,
     /// The roads the logs are carried to.
     pub(crate) graph: &'a RegionGraph,
+    /// Roads that count beside the graph's: none, or those an offer would build
+    /// ([`super::spurs`]). `None` asks for no road at all.
+    pub(crate) laid: Option<&'a [Spur]>,
 }
 
 impl ForestGround<'_> {
@@ -60,7 +64,10 @@ impl ForestGround<'_> {
     /// [`FORWARDING_REACH_M`] from every road vehicles drive. O(compartments in the bounds *
     /// (vertices + log edges + the points of the edges near each)), over the Rayon pool; the first
     /// edge in reach ends a compartment's search.
-    pub(super) fn hectares_out_of_reach(&self, footprint: &PolygonFootprint) -> f32 {
+    pub(crate) fn hectares_out_of_reach(&self, footprint: &PolygonFootprint) -> f32 {
+        if self.laid.is_none() {
+            return 0.0;
+        }
         let in_row = |row| {
             centres(footprint, COMPARTMENT_M, row)
                 .filter(|&at| !self.road_in_reach(at))
@@ -72,7 +79,10 @@ impl ForestGround<'_> {
         far as f32 * COMPARTMENT_M * COMPARTMENT_M / 10_000.0
     }
 
-    fn road_in_reach(&self, at: Vector2) -> bool {
+    pub(super) fn road_in_reach(&self, at: Vector2) -> bool {
+        if self.laid.is_some_and(|laid| laid.iter().any(|spur| spur.in_reach(at))) {
+            return true;
+        }
         let reach = Vector3::new(FORWARDING_REACH_M, 0.0, FORWARDING_REACH_M);
         let centre = Vector3::new(at.x, 0.0, at.y);
         self.graph.any_edge_near_aabb(centre - reach, centre + reach, |idx| {
@@ -99,13 +109,13 @@ pub(crate) fn forest_stands_at(
 }
 
 // The rows of the world grid of `side`-metre cells whose centres may lie in `footprint`.
-fn rows(footprint: &PolygonFootprint, side: f32) -> std::ops::Range<i32> {
+pub(super) fn rows(footprint: &PolygonFootprint, side: f32) -> std::ops::Range<i32> {
     let (first, last) = (footprint.min.y / side, footprint.max.y / side);
     first.floor() as i32..last.ceil() as i32
 }
 
 // The centres of row `row`'s cells of the same grid that lie in `footprint`.
-fn centres<'a>(
+pub(super) fn centres<'a>(
     footprint: &'a PolygonFootprint,
     side: f32,
     row: i32,

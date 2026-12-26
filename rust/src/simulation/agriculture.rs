@@ -13,8 +13,10 @@
 mod clearance;
 pub(crate) mod felling;
 pub(crate) mod forest;
+mod spurs;
 pub(crate) use clearance::{FieldClearanceIndex, PolygonFootprint};
 pub(crate) use forest::ForestGround;
+pub(crate) use spurs::Spur;
 
 use crate::simulation::core::config::WorldConfig;
 use crate::simulation::buildings::allocator::BuildingAllocator;

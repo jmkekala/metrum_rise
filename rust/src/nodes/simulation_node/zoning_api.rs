@@ -3,6 +3,7 @@
 //! Zoning and service-building Godot API methods.
 
 use super::network_api::road_tool;
+use crate::nodes::sim::editing::WorkAreaPreview;
 use crate::simulation::agriculture::FIELD_POLYGON_LINK_DISTANCE_M;
 use crate::simulation::buildings::allocator::ExplicitPlacementKind;
 use crate::simulation::extraction::EXTRACTOR_POLYGON_LINK_DISTANCE_M;
@@ -660,28 +661,40 @@ impl SimulationNode {
                 let preview = core.preview_work_area_internal(idx, polygon_points.as_slice())?;
                 let (area, productive) = (preview.area_m2, preview.productive_m2);
                 let (cost, utilities) = core.industry_area_quote_internal(idx, area, productive)?;
-                let forest = core.forest_area_summary(idx, area, productive).unwrap_or_default();
-                Ok((preview, cost, utilities, forest))
+                Ok((idx, preview, cost, utilities))
             });
         match preview {
-            Ok((preview, cost, utilities, forest)) => {
-                let (parcels, lines) = road_tool::core_parcel_highlight(core, &preview.take);
-                vdict! {
-                    "ok": true,
-                    "area_m2": f64::from(preview.area_m2),
-                    "area_hectares": f64::from(preview.area_m2) / 10_000.0,
-                    "build_cost": cost,
-                    "imported_utilities_per_day": f64::from(utilities),
-                    "forest_summary": GString::from(forest.as_str()),
-                    "demolish_count": preview.take.buildings.len() as i64,
-                    "demolish_parcels": parcels,
-                    "demolish_parcel_lines": lines,
-                }
+            Ok((idx, preview, cost, utilities)) => {
+                Self::work_area_quote_dict(core, idx, &preview, cost, utilities)
             }
             Err(error) => vdict! {
                 "ok": false,
                 "error": GString::from(error.as_str()),
             },
+        }
+    }
+
+    // An accepted area's quote, `ok` ([`Self::work_area_preview_dict`]).
+    pub(super) fn work_area_quote_dict(
+        core: &SimCore,
+        building_idx: usize,
+        preview: &WorkAreaPreview,
+        cost: f64,
+        utilities: f32,
+    ) -> VarDictionary {
+        let (area, productive) = (preview.area_m2, preview.productive_m2);
+        let forest = core.forest_area_summary(building_idx, area, productive).unwrap_or_default();
+        let (parcels, lines) = road_tool::core_parcel_highlight(core, &preview.take);
+        vdict! {
+            "ok": true,
+            "area_m2": f64::from(area),
+            "area_hectares": f64::from(area) / 10_000.0,
+            "build_cost": cost,
+            "imported_utilities_per_day": f64::from(utilities),
+            "forest_summary": GString::from(forest.as_str()),
+            "demolish_count": preview.take.buildings.len() as i64,
+            "demolish_parcels": parcels,
+            "demolish_parcel_lines": lines,
         }
     }
 

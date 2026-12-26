@@ -2040,7 +2040,8 @@ profile (`forestry_basic`). Only a field producer may carry the word, and no fie
 resource that another profile takes from a stand, so an area's resource tells which of the two it
 is and nothing more is saved. Built so far: the area and its yield (round F1), what a landing's
 asset states, with its pile (F2a), the cut patches' trees (F3a) and ground (F3b), and the machines in
-them (F4b). No asset binds the profile yet; the lot itself and laid roads are later rounds.
+them (F4b), and the roads offered with a far area (F5). No asset binds the profile yet; the lot itself
+is a later round.
 
 **The area** is drawn and edited as a field is ([above](#field-placement-and-editing-econ-07)) and
 takes the zoned land under it as a field does. Beyond the field's checks:
@@ -2061,6 +2062,31 @@ trees felled or planted by brush and water added change nothing until the next e
 256 m²) stand and water reads and O(compartments × log edges) road queries at a preview or a commit,
 over the Rayon pool; nothing per tick, per hour or at a load. A site saves its productive area and
 the day it was opened (save format 150); an edit keeps the day.
+
+**Roads for a far area** (round F5, 2026-12-26). An area whose only fault is the reach is shown with the
+gravel roads that would reach it, and the click that closes the area builds them with it. Nothing is laid
+without that click, and the roads end without a turning circle.
+- **Which roads** (`ForestGround::spurs`, pure). While a compartment with forest is out of reach, and at most
+  eight times: the one farthest from any road (ties by the lowest z, then x), and from the nearest point of a
+  road on the ground, earlier offered ones included, a straight road towards its centre in whole metres, 50 m at
+  least, that stops once every compartment it is the nearest road of is in reach. Forest still out of reach
+  after eight, or treeless ground, which gets no road but counts for the reach: no offer, and the refusal as before.
+- **Each is judged as a drawn road** (`SimCore::judge_road_batch`): the road tool's own planning, terrain, water
+  and junction rules on the live roads, each with those before it laid, then put back. An offered road takes
+  no building, no zoned or built parcel. One refused road refuses the offer: the label gives the road tool's reason,
+  there is no price, and the click builds nothing.
+- **The click** works the offer out again and refuses it if it is no longer what was shown, or if the
+  treasury does not hold the roads and the area. Then the roads commit as one road batch, which is one undo
+  step, and the area after them. Undo takes the roads back and leaves the area.
+
+The offer is asked for when a corner is set, never at a mouse move, and worked out on the simulation thread
+while the tool draws on: 2 to 23 ms for the up to three roads of the places below. Cost: O(roads × compartments of the area) plus the local work of eight strokes at most.
+
+**Open: treeless ground** (measured 2026-12-26 on the shipped Kuopio map, 30 fixed places by its roads, 100 ha
+each). Of the 26 areas whose only fault is the reach, 8 get roads that can be built, one is refused over water and
+17 get no offer, because ground without forest stays out of reach. Were the reach asked of forest alone, 19 would
+get buildable roads, 2 need none and 5 be refused (4 over water, 1 over a lot); with roads to treeless ground too, 15
+would be buildable. A road straight behind the landing crosses the landing's own lot and is refused.
 
 **The numbers.** 400 kg a hectare a day, one worker per 10 ha and at most 12, by day. 100 ha of full
 forest give 40,000 kg a day, one truck and trailer and a sawmill's need, with 10 workers; on paper at

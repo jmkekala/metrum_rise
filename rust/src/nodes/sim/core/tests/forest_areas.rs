@@ -21,14 +21,14 @@ use std::collections::{BTreeMap, BTreeSet};
 
 const HECTARE_M2: f32 = 10_000.0;
 
-fn rectangle(x: f32, z: f32, width: f32, depth: f32) -> Vec<Vector2> {
+pub(super) fn rectangle(x: f32, z: f32, width: f32, depth: f32) -> Vec<Vector2> {
     let corner = Vector2::new(x, z);
     [(0.0, 0.0), (width, 0.0), (width, depth), (0.0, depth)]
         .map(|(x, z)| corner + Vector2::new(x, z))
         .to_vec()
 }
 
-fn grow_forest(core: &mut SimCore, coverage: f32) {
+pub(super) fn grow_forest(core: &mut SimCore, coverage: f32) {
     let config = VegetationConfig {
         coverage,
         ..VegetationConfig::default()
@@ -36,7 +36,7 @@ fn grow_forest(core: &mut SimCore, coverage: f32) {
     core.vegetation = VegetationGenerator::resolve(config, &core.config);
 }
 
-fn lay_road(core: &mut SimCore, from: (f32, f32), to: (f32, f32), class: EdgeClass) {
+pub(super) fn lay_road(core: &mut SimCore, from: (f32, f32), to: (f32, f32), class: EdgeClass) {
     let points = [from, to].map(|(x, z)| Vector3::new(x, 0.0, z)).to_vec();
     let cell = core.config.zone_cell_m;
     core.transit_network.add_road(
@@ -53,7 +53,7 @@ fn lay_road(core: &mut SimCore, from: (f32, f32), to: (f32, f32), class: EdgeCla
 
 // The farm's fixture under forest everywhere, its farm at x 0 and a landing at x -300 on the
 // same street, which runs from x -500 to 500 at z 0; with the z just behind their lots.
-fn landing_fixture() -> (SimCore, usize, usize, f32) {
+pub(super) fn landing_fixture() -> (SimCore, usize, usize, f32) {
     let (mut core, farm, _) = farm_fixture();
     grow_forest(&mut core, 1.0);
     let farm_id = core.allocator.buildings[farm].asset_id.clone();

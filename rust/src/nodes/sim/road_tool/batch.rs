@@ -64,11 +64,11 @@ pub(crate) fn section_half_width_m(section: &DraftSection) -> f32 {
 /// mitred normal in the XZ plane at each joint (the plain normal at the ends). A segment
 /// without horizontal length adds nothing. `O(points)`, no allocation beyond `out`.
 pub(crate) fn push_ghost_ribbon(prepared: &PreparedRoadInput, half_width_m: f32, out: &mut Vec<Vector3>) {
-    push_ribbon(&prepared.points, half_width_m, out);
+    push_ghost_ribbon_of(&prepared.points, half_width_m, out);
 }
 
-// [`push_ghost_ribbon`] of `points`.
-fn push_ribbon(points: &[Vector3], half_width_m: f32, out: &mut Vec<Vector3>) {
+/// [`push_ghost_ribbon`] of `points`, a prepared stroke's.
+pub(crate) fn push_ghost_ribbon_of(points: &[Vector3], half_width_m: f32, out: &mut Vec<Vector3>) {
     for i in 1..points.len() {
         if plan_normal(points[i - 1], points[i]).is_none() {
             continue;
@@ -146,7 +146,7 @@ mod tests {
             Vector3::new(20.0, 2.0, 10.0),
         ];
         let (mut ribbon, mut edges, mut starts) = (Vec::new(), Vec::new(), Vec::new());
-        push_ribbon(&stroke, 4.0, &mut ribbon);
+        push_ghost_ribbon_of(&stroke, 4.0, &mut ribbon);
         push_ghost_edges(&stroke, 4.0, &mut edges, &mut starts);
         assert_eq!(starts, vec![0, 3]);
         // Left side: each segment's left_a, left_b; right side: right_a, right_b.
