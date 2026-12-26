@@ -155,6 +155,7 @@ mod road_paint_api;
 mod bins_api;
 mod near_buildings_api;
 mod road_bodies_api;
+mod hearse_api;
 mod service_api;
 mod taxi_api;
 mod asset_api;

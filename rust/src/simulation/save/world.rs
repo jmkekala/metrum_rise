@@ -2014,7 +2014,7 @@ fn save_graveyards(tx: &Transaction, graveyards: &Graveyards) -> SaveLoadResult<
     let mut fetch_stmt = tx.prepare("INSERT INTO graveyard_fetches(building_id, sequence, home_slot, home_generation, death_day, hearse_slot, hearse_generation, bay) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)")?;
     for yard in graveyards.yards() {
         stmt.execute(params![usize_to_i64(yard.building)?, pack_u16_slice(&yard.ring)])?;
-        for (sequence, fetch) in yard.fetches().iter().enumerate() {
+        for (sequence, fetch) in yard.fetches_to_save().iter().enumerate() {
             let (home, hearse) = (handle_to_db(fetch.home), handle_to_db(fetch.hearse));
             fetch_stmt.execute(params![
                 usize_to_i64(yard.building)?,

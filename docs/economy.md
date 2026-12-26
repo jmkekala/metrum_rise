@@ -1492,6 +1492,10 @@ Two profiles are shipped, both on the `daytime_work` schedule at wages of 80 to 
   saved; a load, an asset reload, a placement, an undo and docks published anew mark the yard.
 - **Measured** (`hearses_serve_an_ageing_town_for_a_hundred_days`, the starter town, two cemeteries of
   two bays, 100 days): 120 burials, 120 trips of 2.5 hours in the mean and 3.8 at most, none given up.
+- **The player's hearse** ([drive mode](vehicles.md#the-hearse)): while they drive one, each cemetery
+  leaves its latest waiting body of the day to them, and one they took is no hearse's and does not run
+  out of time before its grave is free (`graveyards/player.rs`). O(yards + open fetches) a call, none a tick;
+  nothing changes while nobody drives one.
 - **Given up:** a fetch still open when the day after the death ends, at the day close; at once with no
   route there or back; and when the home or the cemetery is removed. The hearse is taken off the
   road, the grave is free again and the death counts as buried outside, not fetched

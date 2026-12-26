@@ -464,6 +464,73 @@ fn a_fetch_that_cannot_end_is_given_up() {
     on_the_road(&mut core, 2);
 }
 
+// While the player drives a hearse the cemetery's own leave the day's latest body to them, and never
+// set out for the one they have: it does not run out of time, waits again once given back, and
+// fills the one grave it took at the death. A save has it waiting.
+#[test]
+fn the_player_and_a_hearse_never_fetch_the_same_body() {
+    let mut core = first_day();
+    let day = core.time.day_index;
+    let handle = |core: &SimCore, index: usize| core.allocator.building_handles.handle(index);
+    let (cemetery, home) = (handle(&core, 0), handle(&core, 2));
+    let waiting = |core: &SimCore| core.households.graveyards.waiting().count();
+    assert_eq!((waiting(&core), core.households.graveyards.take(cemetery, home)), (0, false));
+
+    core.households.graveyards.set_player_drives(Some(day));
+    assert_eq!(die_at(&mut core, 2), Some(0));
+    assert_eq!((hearses(&core).len(), waiting(&core)), (0, 1), "left for the player");
+    assert_eq!(die_at(&mut core, 3), Some(0));
+    assert_eq!((hearses(&core).len(), waiting(&core)), (1, 1), "only the latest is");
+    let home = handle(&core, 3);
+    assert!(!core.households.graveyards.take(home, home), "no cemetery");
+    assert!(core.households.graveyards.take(cemetery, home));
+    assert!(!core.households.graveyards.take(cemetery, home), "one at a time");
+    core.send_hearses();
+    let yard = &core.households.graveyards.yards()[0];
+    assert_eq!((hearses(&core).len(), yard.open_fetches(), yard.used()), (1, 2, 2));
+    let saved = yard.fetches_to_save();
+    assert_eq!((saved.len(), saved[1].home, saved[1].hearse.is_none()), (2, home, true));
+
+    // Days later it is still theirs, while the city's own fetch ran out of time.
+    core.households.graveyards.close_day(day + 3, &mut core.agents);
+    let yard = &core.households.graveyards.yards()[0];
+    assert_eq!((yard.open_fetches(), yard.used()), (1, 1));
+    assert_eq!(core.households.graveyards.outside_not_fetched, [0, 1]);
+    // Given back it waits, too old to be left for them any more, and a hearse sets out for it.
+    core.households.graveyards.give_back();
+    assert_eq!(waiting(&core), 1);
+    assert!(core.households.graveyards.take(cemetery, home));
+    core.households.graveyards.give_back();
+    core.send_hearses();
+    assert_eq!((waiting(&core), hearses(&core).len()), (0, 1));
+    core.households.graveyards.close_day(day + 4, &mut core.agents);
+
+    // Brought to the cemetery it lies in the grave it has had from the first.
+    core.households.graveyards.set_player_drives(Some(core.time.day_index));
+    assert_eq!(die_at(&mut core, 2), Some(0));
+    let home = handle(&core, 2);
+    assert!(core.households.graveyards.take(cemetery, home));
+    assert!(core.households.graveyards.bury_carried());
+    assert!(!core.households.graveyards.bury_carried());
+    core.households.graveyards.outside_not_fetched = [0; 2];
+    assert_quiet(&core, 1, 0);
+
+    // The player drives something else: the city fetches the body that they had.
+    assert_eq!(die_at(&mut core, 2), Some(0));
+    assert!(core.households.graveyards.take(cemetery, home));
+    core.households.graveyards.set_player_drives(None);
+    core.send_hearses();
+    assert_eq!((waiting(&core), hearses(&core).len()), (0, 1));
+    // A cemetery that is removed takes the player's body with it.
+    core.households.graveyards.set_player_drives(Some(core.time.day_index));
+    assert_eq!(die_at(&mut core, 3), Some(0));
+    let home = handle(&core, 3);
+    assert!(core.households.graveyards.take(cemetery, home));
+    assert!(core.bulldoze_building(0));
+    assert_eq!(core.households.graveyards.outside_not_fetched, [2, 0]);
+    assert!(!core.households.graveyards.bury_carried());
+}
+
 // A road through two houses while a hearse is out for each: both fetches are given up before the
 // first house's journal, so the undo gives both houses back, without the hearses. The houses are
 // new and empty: a household without another home leaves the town, which no undo brings back.
