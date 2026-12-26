@@ -20551,8 +20551,9 @@ meet without a change of colour. The unpaved kinds draw as Finnish light-traffic
     passed with only the stale tree impostor test left out (`VEG-43`). Left out by agreement: K22's
     acceptance and the economy contract. Not timed: a rendered city full of gravel yards.
 - Footpath span quads carry road-space UVs and COLOR = (half-width in steps of 5 cm, 255
-  footpath marker, surface kind 0 for paved with the high bit where no bank lies beside it,
-  128 + 127 × age).
+  footpath marker, surface kind 0 for paved with bit 6 set where no bank lies beside it,
+  128 + 127 × age). A path split between walking and cycling (`ROAD-150`) has bit 7 instead, with
+  the cycling half's width below it and the walking half's in red.
 - Footpath bands in node pieces carry the same marker with zero half-width and age.
   This selects world space through bends, end caps and the ribbons that reach sidewalks.
   Roadside sidewalk bands use the shared paving material.

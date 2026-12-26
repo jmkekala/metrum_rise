@@ -820,7 +820,7 @@ pub(super) fn road_space_color(edge: &crate::simulation::network::graph::Edge) -
 
 // Per-vertex footpath description for road_path.gdshader: half-width in steps of 5 cm (exact on the
 // walkways' width grid), a full green channel marking the vertex as footpath (roadside sidewalks keep
-// `sidewalk_color`'s zero), the surface kind (0 asphalt) with its high bit set where no bank lies
+// `sidewalk_color`'s zero), the surface kind (0 asphalt) with bit 6 set where no bank lies
 // beside the stretch (`RENDER-106`), and the wear, `road_condition` turned round.
 pub(super) fn footpath_color(
     edge: Option<&crate::simulation::network::graph::Edge>,
@@ -831,7 +831,7 @@ pub(super) fn footpath_color(
         // A zero width is the world-space marker for joints and attached ribbons.
         edge.map_or(0.0, |edge| channel(edge.width * 0.5 * 20.0)),
         1.0,
-        if bank { 0.0 } else { 128.0 / 255.0 },
+        if bank { 0.0 } else { 64.0 / 255.0 },
         edge.map_or(128.0 / 255.0, |edge| {
             channel(128.0 + 127.0 * (1.0 - road_condition(edge)))
         }),
@@ -908,7 +908,7 @@ fn cosmetic_road_age(edge: &crate::simulation::network::graph::Edge) -> f32 {
     (hash >> 40) as f32 / (1u64 << 24) as f32
 }
 
-// `color` of a sidewalk split between walking and cycling (`ROAD-150`): blue is 128 plus the
+// `color` of a path split between walking and cycling (`ROAD-150`): blue is 128 plus the
 // cycling half's width in decimetres, which tells road_path.gdshader that the UVs are metres from
 // the line between the halves, and red the walking half's width (`walking_m`) in steps of 5 cm,
 // zero where no bank lies beside it, from which the shader has the metres in from the outer edge

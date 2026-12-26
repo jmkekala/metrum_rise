@@ -148,6 +148,12 @@ pub(in crate::simulation::network::render::road) fn emit_piece_surfaces(
                 continue;
             }
             let (uvs, color) = match kind {
+                BandKind::Footpath if let Some(half) = edge.cycle_half(true) => {
+                    let bank = has_bank(piece);
+                    let walking_m = bank.then_some(edge.width - half.width_m);
+                    let color = footpath_color(Some(edge), bank);
+                    (Uvs::Split(half), split_color(color, half, walking_m))
+                }
                 BandKind::Footpath => (
                     Uvs::RoadSpace {
                         centre_m: 0.0,
