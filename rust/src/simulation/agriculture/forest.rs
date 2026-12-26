@@ -38,15 +38,19 @@ impl ForestGround<'_> {
     /// 16 m cells centred in it whose centre is in a stand and on dry land. An area without a
     /// gap gives `area_m2` exactly. O(cells in the bounds * vertices), over the Rayon pool.
     pub(super) fn productive_m2(&self, footprint: &PolygonFootprint, area_m2: f32) -> f32 {
-        let (cells, forest) = cell_rows(footprint, FOREST_CELL_M)
-            .map(|row| {
-                centres(footprint, FOREST_CELL_M, row).fold((0_u32, 0_u32), |(cells, forest), at| {
-                    let stands = self.vegetation.in_stand(at.x, at.y)
-                        && !self.water.visible_water_at(at.x, at.y);
-                    (cells + 1, forest + u32::from(stands))
-                })
+        let in_row = |row| {
+            centres(footprint, FOREST_CELL_M, row).fold((0_u32, 0_u32), |(cells, forest), at| {
+                let stands = self.vegetation.in_stand(at.x, at.y)
+                    && !self.water.visible_water_at(at.x, at.y);
+                (cells + 1, forest + u32::from(stands))
             })
-            .reduce(|| (0, 0), |a, b| (a.0 + b.0, a.1 + b.1));
+        };
+        // The preview asks on Godot's main thread (`CODE-17`).
+        let (cells, forest) = crate::thread_pools::install(|| {
+            (rows(footprint, FOREST_CELL_M).into_par_iter())
+                .map(in_row)
+                .reduce(|| (0, 0), |a, b| (a.0 + b.0, a.1 + b.1))
+        });
         if forest == cells {
             // Every cell is forest; an area too small to hold a cell's centre has none.
             return if cells > 0 { area_m2 } else { 0.0 };
@@ -59,13 +63,14 @@ impl ForestGround<'_> {
     /// (vertices + log edges + the points of the edges near each)), over the Rayon pool; the first
     /// edge in reach ends a compartment's search.
     pub(super) fn hectares_out_of_reach(&self, footprint: &PolygonFootprint) -> f32 {
-        let far: u32 = cell_rows(footprint, COMPARTMENT_M)
-            .map(|row| {
-                centres(footprint, COMPARTMENT_M, row)
-                    .filter(|&at| !self.road_in_reach(at))
-                    .count() as u32
-            })
-            .sum();
+        let in_row = |row| {
+            centres(footprint, COMPARTMENT_M, row)
+                .filter(|&at| !self.road_in_reach(at))
+                .count() as u32
+        };
+        let far: u32 = crate::thread_pools::install(|| {
+            (rows(footprint, COMPARTMENT_M).into_par_iter()).map(in_row).sum()
+        });
         far as f32 * COMPARTMENT_M * COMPARTMENT_M / 10_000.0
     }
 
@@ -87,12 +92,9 @@ impl ForestGround<'_> {
 }
 
 // The rows of the world grid of `side`-metre cells whose centres may lie in `footprint`.
-fn cell_rows(
-    footprint: &PolygonFootprint,
-    side: f32,
-) -> impl ParallelIterator<Item = i32> + use<> {
+fn rows(footprint: &PolygonFootprint, side: f32) -> std::ops::Range<i32> {
     let (first, last) = (footprint.min.y / side, footprint.max.y / side);
-    (first.floor() as i32..last.ceil() as i32).into_par_iter()
+    first.floor() as i32..last.ceil() as i32
 }
 
 // The centres of row `row`'s cells of the same grid that lie in `footprint`.
