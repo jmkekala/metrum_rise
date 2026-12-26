@@ -474,7 +474,7 @@ fn a_car_corner_over_the_walk_at_an_ordinary_house() {
         let agent = core.debug_add_parking_commuter(b, target).expect("a home");
         let half_road_m = 0.5 * core.region_graph.edge(core.allocator.buildings[b].edge_idx).width;
         let paving = setback_paving(&core, b);
-        let yard = core.allocator.building_sites[b].lot_footprint_world.clone();
+        let yard = core.allocator.building_sites[b].lot_footprint_world;
         let facing = core.allocator.buildings[b].facing_dir;
         let clear = |p: Vector2, slack_m: f32| {
             let off = |p: Vector2| paving.iter().map(|q| polygon_distance(p, q)).fold(f32::MAX, f32::min);

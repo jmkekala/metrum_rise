@@ -82,6 +82,20 @@ impl StreetSide {
     }
 }
 
+/// What an edge of a cut's copy of a block is of the curb the cut does not zone (`docs/parcels.md`
+/// section 20.3, step 2.1). Derived with the copy and never saved.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum UnzonedCurb {
+    /// None of it: a street edge the cut zones, a curb return or the block's own land edge.
+    #[default]
+    No,
+    /// A land edge that is a street edge of the block not zoned with the cut.
+    Street,
+    /// The same on the rim of a turning circle with the wide mouth (`ROAD-149`): the corner
+    /// beside it is never open, however far the mouth's fillet turns.
+    WideRim,
+}
+
 /// A parcel that carries a building: saved state that the split keeps exactly.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct BuiltParcel {

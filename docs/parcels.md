@@ -1284,13 +1284,15 @@ figures. The lots as built, with their counts, stand in section 7.3.
 | 30 m | 263.8°, 76.0 m | 4 | 19.0 m | 21.4 m | 1,128 m² |
 | 36 m | 271.5°, 92.4 m | 5 | 18.5 m | 20.0 m | 977 m² |
 
-**The street zoned and the rim not** (measured in round CL1b, houses in a closed block; nothing
-changed, nor in round CL2). Below 30 m the last lot takes the fillet's pocket (1,095 to 1,411 m²).
-At 30, 32 and 34 m it does not: the lot ends where the fillet begins (1,398, 1,339 and 1,281 m²)
-and the pocket is in no lot. At 36 m it takes it again (1,997 m²). The wide mouth's fillets turn by
-42 degrees at 30 m and 46 at 36 m, and the corner is open past 45 degrees in two places: a run's
-corner in the strips (7.3, step 2) and the land of a zoned stretch (`ring_shapes` in
-`blocks/reach.rs`). Neither knows that the unzoned curb beyond the fillet is a rim.
+**The street zoned and the rim not** (round CL3b-4, 2026-12-26). Below 30 m the street's last lot
+takes the fillet's pocket: for houses 1,095 to 1,411 m² in a closed block and 1,693 to 1,822 m² on
+open land. From 30 m on, the wide mouth, it ends where the fillet begins and the pocket is in no lot:
+1,398 m² at 30 m to 1,225 m² at 36 m in the block, 932 and 1,039 m² on open land. The wide fillets turn
+by 42 degrees at 30 m and 46 at 36 m, and a run's corner is open past 45 degrees; so a corner beside
+an unzoned wide rim is closed at any turn, in the strips (7.3, step 2) and in the box split's land
+(`ring_shapes` in `blocks/reach.rs`). Before, the last lot at 36 m was 1,997 m². The copy marks such
+curb (`UnzonedCurb::WideRim`, `frontage/cut.rs`): a rim is wide when its fillet is flatter than the rim
+itself, read exactly from the disc's centre and the curb, `O(returns)` a rim and never saved.
 
 **The rim's vertices in zoned open land** (round CL1b). The curb produced through a street corner
 (20.32, rule 4: `corner` in `zoned/land.rs`) is cut at the next street's first edge, and the cut's
@@ -3981,7 +3983,8 @@ Integers only.
      that is when the two streets meet at under 135 degrees. At an open corner no standing wall
      is put between a moving edge and one of these returns where the outline turns left: the
      street edge's end slides round the returns and then along the unzoned curb by the rule
-     above (it slides there under 135 degrees). At a closed corner the rule above puts the wall
+     above (it slides there under 135 degrees). A corner beside a turning circle's unzoned wide rim
+     is closed at any turn (3.9, `ROAD-149`). At a closed corner the rule above puts the wall
      at the street edge's own end, square to it. So the corner parcel takes the land along the
      side street up to its curb and its outline follows the back of the sidewalk round the
      return. Nothing else changes, and a block with no unzoned curb (every block the old zoning
@@ -10983,7 +10986,8 @@ commercial medium and high; now that recolouring cuts the land again ([20.34](#2
       through the corner by its depth, is cut at that edge's line, a crossing rounded to the
       road's side so the land reaches the curb once the block cuts it (`reach.rs`,
       `produced_to_line`);
-      otherwise the land ends square at the street edge's end. The claim of 2.3 is unchanged.
+      otherwise, and always beside a turning circle's wide rim (3.9), the land ends square at the
+      street edge's end. The claim of 2.3 is unchanged.
       Rule 5 (`matching.rs`, `match_block` step 5): a zoned piece that ends within 1 mm of its
       side's end ends there, so a corner zoned on both sides by one cut is never a run's corner.
    3. *Less the earlier cuts.* The strips take no land out: to a later strips cut (the apartments

@@ -11,7 +11,7 @@ use super::super::super::frontage::{
 use super::super::super::geom::{Place, point_in_polygon};
 use super::super::super::land_use::LandUse;
 use super::super::super::split_block;
-use super::super::super::types::{Parcel, ParcelKind, Profile, StreetSide};
+use super::super::super::types::{Parcel, ParcelKind, Profile, StreetSide, UnzonedCurb};
 use super::super::store::BlockStore;
 use super::super::zoned::ZonedBlocks;
 use super::super::{OpenSide, lattice};
@@ -305,50 +305,147 @@ fn each_fillet_of_a_zoned_circle_lies_on_one_lot() {
     }
 }
 
-// The street zoned and the rim not, in a closed block: what the pocket of the mouth's fillet comes
-// to, for the record (`docs/parcels.md` 3.9). The cut passes the checker at every size.
-#[test]
-fn the_pocket_beside_an_unzoned_rim_is_recorded() {
-    let areas = |lots: &[Vec<Point>]| -> Vec<f64> {
-        lots.iter().map(|lot| twice_area(lot) as f64 / 2.0e6).collect()
-    };
-    let plain = in_a_block(None).blocks();
-    let block = closed_blocks(&plain)[0];
-    let largest = |lots: &[Vec<Point>]| areas(lots).into_iter().fold(0.0, f64::max);
-    let cut = zoned_whole(block, HOUSES);
-    let free = |cut: &FrontageCut| -> Vec<Vec<Point>> {
-        (cut.parcels[..cut.free as usize].iter()).map(|p| p.polygon.clone()).collect()
-    };
-    let lots = free(&cut);
-    eprintln!("CL1B_POCKET plain end: {} lots, the largest {:.0} m2", lots.len(), largest(&lots));
-    for diameter_m in [18.0, 24.0, 29.0, 30.0, 32.0, 34.0, 36.0] {
-        let blocks = in_a_block(Some((diameter_m, false))).blocks();
-        let block = closed_blocks(&blocks)[0];
+// The lots at the two fillets of the circle `END` of `l` with its street zoned for `land_use` and its
+// rim as `rim_zoned` says, in each of `blocks`: the area in square metres of the lot that holds each
+// fillet's street end, and how many of the fillet's points it holds; and the largest lot's area.
+// Every part passes the checker.
+fn last_lots(
+    name: &str,
+    l: &Layout,
+    blocks: &[RoadBlock],
+    land_use: LandUse,
+    rim_zoned: bool,
+) -> (Vec<(f64, usize)>, f64) {
+    let pos = l.graph.node(END).pos;
+    let node = [pos.x, pos.z].map(|m| lattice(f64::from(m)));
+    let (mut found, mut largest) = (Vec::new(), 0.0);
+    for block in blocks {
         let normal = Block::new(&block.input).unwrap();
-        let (index, _, _) = rim_side(block);
-        for rim_zoned in [true, false] {
-            let mut zoning = BlockZoning::whole(&side_lengths(&normal), HOUSES);
-            if !rim_zoned {
-                zoning.sides[index].clear();
+        let mut zoning = BlockZoning::whole(&side_lengths(&normal), land_use);
+        for (side, pieces) in normal.sides().iter().zip(&mut zoning.sides) {
+            if side.rim.is_some() && !rim_zoned {
+                pieces.clear();
             }
-            let cut = cut_block(block, &zoning).expect("zoned");
-            checked(&format!("{diameter_m} m"), block, &cut);
-            let lots = free(&cut);
-            for (k, fillet) in fillets(&normal, index).iter().enumerate() {
-                let held = |lot: &[Point]| {
-                    fillet.iter().filter(|&&p| point_in_polygon(lot, p) != Place::Outside).count()
+        }
+        let cut = cut_block(block, &zoning).expect("zoned");
+        for (i, part) in cut.parts.iter().enumerate() {
+            let end = cut.parts.get(i + 1).map_or(cut.free, |p| p.first) as usize;
+            let mine = &cut.parcels[part.first as usize..end];
+            let profile = part.cut.profile();
+            assert_eq!(check_parcels(&part.block, &profile, mine).total(), 0, "{name}");
+            let areas = mine.iter().map(|lot| twice_area(&lot.polygon) as f64 / 2.0e6);
+            largest = areas.fold(largest, f64::max);
+        }
+        // the fillets: the runs of curb returns near the disc, each with its street's edge
+        let (n, kinds) = (normal.outline().len(), normal.edge_kinds());
+        let returns = |e: usize| kinds[e % n] == EdgeKind::CurbReturn;
+        for first in (0..n).filter(|&e| returns(e) && !returns(e + n - 1)) {
+            let count = (0..n).take_while(|k| returns(first + k)).count();
+            let points: Vec<Point> =
+                (first..=first + count).map(|e| normal.outline()[e % n]).collect();
+            let near = |p: &Point| {
+                let at = [p[0] + block.origin[0] - node[0], p[1] + block.origin[1] - node[1]];
+                (at[0] as f64).hypot(at[1] as f64) < 45_000.0
+            };
+            let on_street = |e: usize| {
+                let side = normal.sides().get(normal.edge_sides()[e % n] as usize);
+                side.is_some_and(|s| s.rim.is_none())
+            };
+            if !points.iter().all(near) {
+                continue;
+            }
+            let end = if on_street(first + n - 1) { points[0] } else { points[count] };
+            let free = &cut.parcels[..cut.free as usize];
+            let on = |lot: &Parcel, p: Point| point_in_polygon(&lot.polygon, p) != Place::Outside;
+            let last = free.iter().find(|lot| on(lot, end)).expect("the street's last lot");
+            let held = points.iter().filter(|&&p| on(last, p)).count();
+            found.push((twice_area(&last.polygon) as f64 / 2.0e6, held));
+        }
+    }
+    (found, largest)
+}
+
+// The street zoned and the rim not, and both, in a closed block and on open land: with the wide
+// mouth the street's last lot ends where the fillet begins, however far the fillet turns, and no
+// house lot is over the re-cut limit; with the narrow one it takes the fillet's pocket. The sizes
+// stand in `docs/parcels.md` 3.9.
+#[test]
+fn the_last_lot_beside_an_unzoned_wide_rim_ends_at_the_fillet() {
+    let mut wrong = Vec::new();
+    for land_use in [HOUSES, LandUse::CommercialLow, LandUse::IndustrialLow] {
+        for diameter_m in [18.0, 24.0, 29.0, 30.0, 32.0, 34.0, 35.0, 36.0] {
+            for (open, rim_zoned) in [(false, false), (false, true), (true, false), (true, true)] {
+                let case = Some((diameter_m, false));
+                let name = format!("{land_use:?} {diameter_m} m, open {open}, rim zoned {rim_zoned}");
+                let (l, blocks) = if open {
+                    let mut l = on_open_land(case);
+                    let zoned = Parts { stem: true, rim: rim_zoned };
+                    let (made, _) = zoned_in_parts(&mut l, &zoned, land_use);
+                    assert_eq!(made.defects, [], "{name}");
+                    (l, made.blocks)
+                } else {
+                    let mut l = in_a_block(case);
+                    let block = closed_blocks(&l.blocks())[0].clone();
+                    (l, vec![block])
                 };
-                let last = lots.iter().max_by_key(|lot| held(lot)).expect("a lot");
-                eprintln!(
-                    "CL1B_POCKET {diameter_m} m, rim zoned {rim_zoned}, fillet {k}: a last lot of \
-                     {:.0} m2 on {} of its {} points; {} lots, the largest {:.0} m2",
-                    twice_area(last) as f64 / 2.0e6,
-                    held(last),
-                    fillet.len(),
-                    lots.len(),
-                    largest(&lots)
-                );
+                let (lots, largest) = last_lots(&name, &l, &blocks, land_use, rim_zoned);
+                eprintln!("LAST_LOT {name}: {lots:.0?}, the largest {largest:.0} m2");
+                let wide = diameter_m >= 30.0;
+                if wide && land_use == HOUSES && largest > 1_600.0 {
+                    wrong.push(format!("{name}: a lot of {largest:.0} m2"));
+                }
+                if lots.len() != 2 {
+                    wrong.push(format!("{name}: {} fillets", lots.len()));
+                }
+                // shops and industry have no lot on a rim: zoned or not it is unzoned curb
+                let beside_unzoned = !rim_zoned || land_use != HOUSES;
+                for (area, held) in lots {
+                    if wide && land_use == HOUSES && !rim_zoned && area >= 1_450.0 {
+                        wrong.push(format!("{name}: {area:.0} m2"));
+                    }
+                    if (held == 1) != (wide && beside_unzoned) {
+                        wrong.push(format!("{name}: {held} points of the fillet"));
+                    }
+                }
             }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+// The mark of an unzoned rim is the wide mouth's exactly from 30 m on, whatever the walks' widths,
+// on a street and on gravel; the unzoned curb of a block without a circle never has it.
+#[test]
+fn an_unzoned_rim_is_marked_wide_from_30_m_on() {
+    use crate::simulation::network::graph::SidewalkWidths;
+    let marks = |l: &mut Layout| {
+        let block = closed_blocks(&l.blocks())[0].clone();
+        let normal = Block::new(&block.input).unwrap();
+        let mut zoning = BlockZoning::whole(&side_lengths(&normal), HOUSES);
+        // the first side is left unzoned too: a street's
+        for (k, side) in normal.sides().iter().enumerate() {
+            if k == 0 || side.rim.is_some() {
+                zoning.sides[k].clear();
+            }
+        }
+        let cut = cut_block(&block, &zoning).expect("zoned");
+        let count = |mark| cut.cuts[0].unzoned.iter().filter(|&&u| u == mark).count();
+        (count(UnzonedCurb::Street), count(UnzonedCurb::WideRim))
+    };
+    let (street, wide) = marks(&mut in_a_block(None));
+    assert!(street > 0 && wide == 0, "a plain end: {street} {wide}");
+    for walks in [(1.5, 1.5), (4.0, 4.0), (1.5, 4.0)] {
+        for (diameter_m, gravel) in (18..=36).flat_map(|d| [(d, false), (d, true)]) {
+            let mut l = in_a_block(Some((diameter_m as f32, gravel)));
+            let stem = (0..l.graph.edges().len())
+                .find(|&e| l.graph.edge(e).end_node == END)
+                .expect("the stem");
+            l.graph.edge_mut(stem).sidewalk_widths = SidewalkWidths::new(walks.0, walks.1).unwrap();
+            let (street, wide) = marks(&mut l);
+            let name = format!("{diameter_m} m, gravel {gravel}, walks {walks:?}: {street} {wide}");
+            assert!(street > 0, "{name}");
+            assert_eq!(wide > 10, diameter_m >= 30, "{name}");
+            assert!(diameter_m >= 30 || wide == 0, "{name}");
         }
     }
 }

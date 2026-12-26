@@ -18,7 +18,8 @@ Cul-de-sacs: an open turning circle at a road's end (save format 149) that
 vehicles drive round, placed, undone and bulldozed with the Roundabout tool. Landed 2026-12-26; a
 truck and trailer turns between the kerbs from 30 m on. The rim is a street side for the block
 maker and takes a zoning drag with the street's sides; zoned, it is cut into 3 to 5 wedge lots, each
-of which takes a house with its door and drive on the rim.
+of which takes a house with its door and drive on the rim. The houses go with their circle and come
+back with its undo.
 [Turning circles (`ROAD-149`)](roads.md#turning-circles-road-149).
 
 Veeti's icon UI (`UI-12`: HUD, menus, save browser, card inspectors, select-tool pick and highlights), with road

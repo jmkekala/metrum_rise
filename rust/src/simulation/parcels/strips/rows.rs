@@ -29,7 +29,7 @@ use crate::simulation::parcels::geom::{
     sub, twice_area,
 };
 use crate::simulation::parcels::rect::RectScratch;
-use crate::simulation::parcels::types::{EdgeKind, Parcel, Point};
+use crate::simulation::parcels::types::{EdgeKind, Parcel, Point, UnzonedCurb};
 use std::collections::BTreeMap;
 
 const INF: f64 = f64::INFINITY;
@@ -761,10 +761,13 @@ fn tidy(v: &Prep, si: usize, c: &mut Vec<i64>, x: i64, y: i64) {
     }
 }
 
-// Whether outline edge `e` is unzoned curb of a cut's copy: a land edge flagged in `unzoned`.
+// What outline edge `e` is of the unzoned curb of a cut's copy: a land edge flagged in `unzoned`.
 // `O(1)`.
-fn unzoned_curb(unzoned: &[bool], kind: &[EdgeKind], e: usize) -> bool {
-    kind[e] == EdgeKind::Land && unzoned.get(e).copied().unwrap_or(false)
+fn unzoned_curb(unzoned: &[UnzonedCurb], kind: &[EdgeKind], e: usize) -> UnzonedCurb {
+    match kind[e] {
+        EdgeKind::Land => unzoned.get(e).copied().unwrap_or_default(),
+        _ => UnzonedCurb::No,
+    }
 }
 
 /// Cuts one block into strips parcels, working round `v.built`: free parcels only, in side
@@ -776,9 +779,10 @@ fn unzoned_curb(unzoned: &[bool], kind: &[EdgeKind], e: usize) -> bool {
 /// edge is a *run's corner* (section 7.3, step 2): its returns stand still, and where the
 /// outline turns left through them by more than 45 degrees (the streets meet at under 135
 /// degrees) the skeleton puts no standing wall at them, so the street edge's end slides round
-/// the return and on along the unzoned curb. A block without unzoned curb is cut as before,
+/// the return and on along the unzoned curb. Beside a turning circle's wide rim
+/// ([`UnzonedCurb::WideRim`]) no corner is open. A block without unzoned curb is cut as before,
 /// byte for byte.
-pub(super) fn cut_rows(v: &Prep, unzoned: &[bool], st: &mut StripsStats) -> Vec<Parcel> {
+pub(super) fn cut_rows(v: &Prep, unzoned: &[UnzonedCurb], st: &mut StripsStats) -> Vec<Parcel> {
     let n = v.pts.len();
     let ns = v.sides.len();
     let pr = v.prof;
@@ -835,11 +839,11 @@ pub(super) fn cut_rows(v: &Prep, unzoned: &[bool], st: &mut StripsStats) -> Vec<
             // from the one to the other by more than 45 degrees, in integers): no standing
             // wall is put at them, the street edge's end slides round them and then along the
             // unzoned curb by the rule as it stands. Closed: that rule puts the wall at the
-            // street edge's own end, square to it.
-            let beyond = if live[pe] { ne } else { pe };
-            let own = if live[pe] != live[ne] && unzoned_curb(unzoned, kind, beyond) {
+            // street edge's own end, square to it. A wide rim's corner is closed at any turn.
+            let beyond = unzoned_curb(unzoned, kind, if live[pe] { ne } else { pe });
+            let own = if live[pe] != live[ne] && beyond != UnzonedCurb::No {
                 let (c, d) = (cross(dirs[pe], dirs[ne]), dot(dirs[pe], dirs[ne]));
-                if c > 0 && (d <= 0 || c > d) {
+                if beyond != UnzonedCurb::WideRim && c > 0 && (d <= 0 || c > d) {
                     slides.resize(n, false);
                     for i in 0..len {
                         slides[(j + i) % n] = true;

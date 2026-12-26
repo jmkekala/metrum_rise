@@ -12904,6 +12904,11 @@ and never by the game. Without one a road ends in its plain cap.
   goes in the edit that ended it and comes back with that edit's undo: a second road or walkway at the
   node, the road one way, a bridge or tunnel, a border connection, widened past the size, or gone.
   `PlannedNode` carries the attribute through a stroke's local plan.
+  The buildings attached on its rim go in the same edit and come back with its undo, homes, cars and
+  money as they were (`EndedCircle`, `RoadLandTake::with_rims`): `O(1)` for an edit that ends no circle,
+  else the disc's box in the built parcels' cell index. The Roundabout tool, the road tool and the
+  bulldozer count and mark them before the click. A house on the street's last lot is not on the rim
+  and stays by the ordinary rules. The undo of a placed circle removes what was built on its rim since.
 - **Strokes at a disc.** An end on the disc or on the stem inside the mouth joins the node (the circle
   goes). A stroke that covers part of a disc it does not join is refused (`roads_overlap`); it is
   not stretched to meet the node. A walkway has no lead-in: it joins only when drawn to the middle.

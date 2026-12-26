@@ -45,6 +45,7 @@ use super::super::geom::{
 use super::super::split_block;
 use super::super::types::{
     Block, BlockInput, BuiltParcel, EdgeKind, NO_SIDE, Parcel, Point, Profile, SplitMethod,
+    UnzonedCurb,
 };
 use super::super::geom::is_simple;
 use super::super::hash::point_key;
@@ -264,13 +265,18 @@ pub(in crate::simulation::parcels) struct FrontageLand {
 /// against the outline's and the taken shapes' edges in their 8 m lookup cells.
 pub(in crate::simulation::parcels) fn frontage_land(
     block: &RoadBlock,
-    unzoned: &[bool],
+    unzoned: &[UnzonedCurb],
     taken: &Taken,
     thin: i64,
 ) -> FrontageLand {
     let counters = &mut ReachCounters::default();
-    let any_unzoned = unzoned.contains(&true);
-    if !any_unzoned && taken.is_empty() {
+    let lay = Lay {
+        depth: APRON_DEPTH_MM,
+        unzoned,
+        thin,
+        corners: true,
+    };
+    if !lay.any_unzoned() && taken.is_empty() {
         if block.land != BlockLand::Closed || surely_covered(&block.input) {
             return FrontageLand {
                 given: Given::Whole,
@@ -279,12 +285,6 @@ pub(in crate::simulation::parcels) fn frontage_land(
         }
         return reach_land(block, Lay::reach(thin), taken, counters);
     }
-    let lay = Lay {
-        depth: APRON_DEPTH_MM,
-        unzoned,
-        thin,
-        corners: true,
-    };
     reach_land(block, lay, taken, counters)
 }
 
@@ -296,7 +296,7 @@ pub(in crate::simulation::parcels) fn frontage_land(
 /// frame. `O(n)` shapes, besides one overlay per curb return beside a land edge.
 pub(in crate::simulation::parcels) fn claim_shapes(
     input: &BlockInput,
-    unzoned: &[bool],
+    unzoned: &[UnzonedCurb],
     depth: i64,
     out: &mut Vec<Vec<Point>>,
 ) {
@@ -339,7 +339,7 @@ pub(in crate::simulation::parcels) fn claim_shapes(
 #[derive(Clone, Copy)]
 struct Lay<'a> {
     depth: i64,
-    unzoned: &'a [bool],
+    unzoned: &'a [UnzonedCurb],
     thin: i64,
     corners: bool,
 }
@@ -355,8 +355,12 @@ impl Lay<'_> {
         }
     }
 
-    fn unzoned(&self, edge: usize) -> bool {
-        self.unzoned.get(edge).copied().unwrap_or(false)
+    fn unzoned(&self, edge: usize) -> UnzonedCurb {
+        self.unzoned.get(edge).copied().unwrap_or_default()
+    }
+
+    fn any_unzoned(&self) -> bool {
+        self.unzoned.iter().any(|&u| u != UnzonedCurb::No)
     }
 }
 
@@ -372,7 +376,7 @@ fn reach_land(
     let taking = !taken.is_empty();
     // a copy with unzoned curb is never given whole for a failure (round F1c): its whole land
     // would put parcels along curb no line of its cut zones
-    let strict = taking || lay.unzoned.contains(&true);
+    let strict = taking || lay.any_unzoned();
     let fail = |counters: &mut ReachCounters, cause: DefectCause| {
         counters.failed += 1;
         FrontageLand {
@@ -661,7 +665,8 @@ fn has_apron(kind: EdgeKind) -> bool {
 // own. Where the outline turns left from the street edge to the unzoned curb's first edge past
 // the returns by more than 45 degrees (the streets meet at under 135 degrees; integers), the
 // street edge's apron is produced through the corner and cut at that edge's line
-// (`produced_to_line`); otherwise the land ends square at the street edge's end. One more
+// (`produced_to_line`); otherwise, and always beside a turning circle's wide rim (`ROAD-149`),
+// the land ends square at the street edge's end. One more
 // shape per open corner, one overlay fewer per such return.
 fn ring_shapes(
     input: &BlockInput,
@@ -687,7 +692,8 @@ fn ring_shapes(
     };
     // unzoned curb of a run's corner, under rule 3 only
     let corner_curb = |j: Option<usize>| {
-        lay.corners && j.is_some_and(|j| kind(j) == EdgeKind::Land && lay.unzoned(j))
+        let curb = |j| kind(j) == EdgeKind::Land && lay.unzoned(j) != UnzonedCurb::No;
+        lay.corners && j.is_some_and(curb)
     };
     for i in 0..n {
         let k = kind(i);
@@ -701,8 +707,11 @@ fn ring_shapes(
             // The frontage stops where the curb goes on in a land edge, directly or after a
             // curb return: at the chain's start `a` when the outline after the edge does, at
             // its end `b` when the outline before it does.
-            let land =
-                |j: Option<usize>| j.is_some_and(|j| kind(j) == EdgeKind::Land && !lay.unzoned(j));
+            let land = |j: Option<usize>| {
+                j.is_some_and(|j| {
+                    kind(j) == EdgeKind::Land && lay.unzoned(j) == UnzonedCurb::No
+                })
+            };
             let (starts, ends) = (land(past(i, true)), land(past(i, false)));
             street_shapes(a, b, next, starts, ends, lay.depth, out);
             // rule 3: the apron produced through a run's open corner, after the edge along the
@@ -722,7 +731,8 @@ fn ring_shapes(
                 } else {
                     (cross(d_j, d_i), dot(d_j, d_i))
                 };
-                if c > 0 && (d <= 0 || c > d) {
+                let closed = lay.unzoned(j) == UnzonedCurb::WideRim;
+                if !closed && c > 0 && (d <= 0 || c > d) {
                     let shape = produced_to_line(
                         p[i],
                         p[(i + 1) % n],

@@ -24,7 +24,7 @@ use super::super::land_use::LandUse;
 use super::super::strips::strips_beside_unzoned;
 use super::super::types::{
     Block, BlockInput, BlockSide, BuiltParcel, EdgeKind, NO_SIDE, Parcel, Point, Profile,
-    SplitMethod, StreetSide,
+    SplitMethod, StreetSide, UnzonedCurb,
 };
 use super::matching::{BlockZoning, edge_length, edge_starts, side_lengths};
 
@@ -94,8 +94,8 @@ pub struct CutRecord {
     /// Its copy of the block (step 2.1), in normal form, with the built parcels it keeps.
     pub copy: Block,
     /// For each edge of [`Self::copy`]'s outline: a land edge that is a street edge of the
-    /// block not zoned with this cut (unzoned curb).
-    pub unzoned: Vec<bool>,
+    /// block not zoned with this cut (unzoned curb), and whether it is a wide rim's.
+    pub unzoned: Vec<UnzonedCurb>,
     /// The frontage zoned with the cut's land uses, in millimetres.
     pub zoned_mm: i64,
     /// Its land, once the earlier cuts' were taken out, could not be made: no parcels.
@@ -584,7 +584,7 @@ fn copy_of(
     lengths: &[i64],
     cut: Cut,
     built: Vec<BuiltParcel>,
-) -> Option<(Block, Vec<bool>)> {
+) -> Option<(Block, Vec<UnzonedCurb>)> {
     let m = pieces.len();
     let zoned: Vec<bool> = (pieces.iter())
         .map(|p| {
@@ -675,13 +675,48 @@ fn copy_of(
     // the flags
     let first = copy.outline()[0];
     let turn = input.outline.iter().position(|&p| p == first)?;
+    let wide: Vec<bool> = whole.sides().iter().map(|s| is_wide_rim(whole, s)).collect();
     let unzoned = (0..m)
         .map(|i| {
             let j = (i + turn) % m;
-            pieces[j].side != NO_SIDE && !zoned[j]
+            match pieces[j].side {
+                NO_SIDE => UnzonedCurb::No,
+                _ if zoned[j] => UnzonedCurb::No,
+                s if wide[s as usize] => UnzonedCurb::WideRim,
+                _ => UnzonedCurb::Street,
+            }
         })
         .collect();
     Some((copy, unzoned))
+}
+
+// Whether `side` is the rim of a turning circle with the wide mouth (`ROAD-149`). Its fillets are
+// flatter than the rim, a narrow mouth's rounder (`fillet_radius_m`: 30 m against 3 m less than
+// the disc's radius, each at the walk's outer edge). The disc's centre `c`, the rim's end `t` and
+// the fillet's centre lie on one line, so a fillet through `q` has the greater radius when
+// `|q - t|^2 > 2 (q - t).(t - c)`: exact, and whatever the walk's width. `O(1)` for a side that is
+// no rim, else `O(r)` for the `r` curb returns beside it.
+fn is_wide_rim(block: &Block, side: &BlockSide) -> bool {
+    let Some(c) = side.rim else {
+        return false;
+    };
+    let n = block.outline().len();
+    let is_return = |e: usize| block.edge_kinds()[e] == EdgeKind::CurbReturn;
+    let first = side.first_edge as usize;
+    let last = (first + side.edge_count as usize) % n;
+    // the fillets' far ends, before the rim and after it; the rim's own where it has none there
+    let (mut before, mut after) = (first, last);
+    while is_return((before + n - 1) % n) {
+        before = (before + n - 1) % n;
+    }
+    while is_return(after) {
+        after = (after + 1) % n;
+    }
+    [(first, before), (last, after)].into_iter().any(|(t, q)| {
+        let (t, q) = (block.outline()[t], block.outline()[q]);
+        let d = sub(q, t);
+        dot(d, d) > 2 * dot(d, sub(t, c))
+    })
 }
 
 /// The input a normalised block was made from, in its normal form.

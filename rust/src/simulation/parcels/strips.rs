@@ -45,7 +45,7 @@ use super::hash::{mix, point_key};
 use super::rect::{RectScratch, rect_fit};
 use super::types::{
     Block, BlockInput, BuiltParcel, EdgeKind, NO_SIDE, Parcel, ParcelKind, Point, Profile,
-    StreetSide,
+    StreetSide, UnzonedCurb,
 };
 use prep::Prep;
 
@@ -109,7 +109,7 @@ pub fn strips_with_stats(block: &Block, profile: &Profile) -> (Vec<Parcel>, Stri
 pub(in crate::simulation::parcels) fn strips_beside_unzoned(
     block: &Block,
     profile: &Profile,
-    unzoned: &[bool],
+    unzoned: &[UnzonedCurb],
 ) -> (Vec<Parcel>, StripsStats) {
     let mut st = StripsStats::default();
     let mut scratch = Scratch::default();
@@ -172,7 +172,7 @@ fn cut(
     block: &Block,
     profile: &Profile,
     built: &[BuiltParcel],
-    unzoned: &[bool],
+    unzoned: &[UnzonedCurb],
     st: &mut StripsStats,
     scratch: &mut Scratch,
 ) -> Vec<Parcel> {
@@ -347,7 +347,7 @@ fn region_block(block: &Block, ring: &Ring, holes: &[Ring]) -> Option<Block> {
 // The flags of `unzoned` (per edge of the block's outline) carried to the region `sub` made
 // from `ring` (`region_block`): each edge of the region in its normal form takes the flag of the
 // outline edge it is a part of. Empty when `unzoned` is. `O(m)` for the ring's `m` edges.
-fn region_unzoned(unzoned: &[bool], ring: &Ring, sub: &Block) -> Vec<bool> {
+fn region_unzoned(unzoned: &[UnzonedCurb], ring: &Ring, sub: &Block) -> Vec<UnzonedCurb> {
     let m = ring.points.len();
     if unzoned.is_empty() || sub.outline().len() != m {
         return Vec::new();
@@ -357,7 +357,8 @@ fn region_unzoned(unzoned: &[bool], ring: &Ring, sub: &Block) -> Vec<bool> {
     };
     let flag = |i: usize| {
         let t = ring.tags[i];
-        t < TAG_BLOCKED && unzoned.get(t as usize).copied().unwrap_or(false)
+        let flag = unzoned.get(t as usize).filter(|_| t < TAG_BLOCKED);
+        flag.copied().unwrap_or_default()
     };
     // the normal form starts at its smallest vertex and runs counter-clockwise: a clockwise
     // ring's edge `j` is the ring's edge before vertex `i0 - j`
@@ -472,7 +473,7 @@ fn keep_round_built(
     block: &Block,
     profile: &Profile,
     free: Vec<Parcel>,
-    unzoned: &[bool],
+    unzoned: &[UnzonedCurb],
     st: &mut StripsStats,
     scratch: &mut Scratch,
 ) -> Vec<Parcel> {
