@@ -45,7 +45,7 @@ const HALF_WIDTH_M: f32 = 1.3;
 
 // A landing with a strip on side `side` (1 or -1 along z) of a road along x that climbs `climb`,
 // on gravel or not, and at its east end a second lot without one, on the same side.
-fn landing(gravel: bool, side: f32, climb: f32) -> SimCore {
+pub(super) fn landing(gravel: bool, side: f32, climb: f32) -> SimCore {
     let mut core = blank_world(|c| plane(c, Vector2::new(climb, 0.0)));
     let ends = [Vector2::new(-250.0, 0.0), Vector2::new(250.0, 0.0)];
     add_road(&mut core, &ends, RoadAttributes::DEFAULT.on_gravel(gravel)).unwrap();
