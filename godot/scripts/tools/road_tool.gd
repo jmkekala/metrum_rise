@@ -384,6 +384,10 @@ func set_option(option: String, value: Variant) -> String:
 func is_drawing() -> bool:
 	return _has_session() and simulation_node.road_tool_phase() != PHASE_IDLE
 
+## Makes the drawing another tool shows a road draft on (the industry tool's offered roads).
+func ensure_gizmos() -> void:
+	_gizmos()
+
 # The tool's drawing setup, made (and attached to Rust) on first use.
 func _gizmos():
 	if gizmos == null:

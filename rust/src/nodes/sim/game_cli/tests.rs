@@ -601,6 +601,21 @@ fn a_scene_draws_the_work_areas_of_a_farm_and_a_mine() {
     assert!(SceneSpec::parse(line).is_err());
 }
 
+// `ECON-82` round F5: `roads` is true or false; a field, which needs no road, is drawn with it as
+// without. The roads of a forest area are the core's tests' (`core/tests/forest_roads.rs`).
+#[test]
+fn a_scenes_work_area_takes_the_roads_offered() {
+    let line = |roads: &str| {
+        let line = format!(
+            r#"{{"v": 1, "ops": [{{"op": "work_area", "lot": 0, "roads": {roads},
+            "polygon": [[0, 0], [9, 0], [9, 9]]}}]}}"#
+        );
+        SceneSpec::parse(&line)
+    };
+    assert!(line("true").is_ok() && line("false").is_ok());
+    assert!(line("1").is_err() && line(r#""yes""#).is_err());
+}
+
 // `PARCEL-08` round G3 (bar G3-7), `PARCEL-09` round F2 (bar F2-6): a scene zones the land beside
 // its street by frontage lines through the game's line step (a stretch on each side of the world
 // cell's line at x = 0), puts one building on a named free parcel (by a point in it, then another

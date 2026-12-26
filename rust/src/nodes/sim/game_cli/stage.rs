@@ -70,7 +70,7 @@ enum Op {
     Zone(parcels::Zoning),
     PlaceParcel(parcels::Placing),
     Gesture(parcels::Gesture),
-    WorkArea { target: Target, polygon: Vec<[f32; 2]> },
+    WorkArea { target: Target, polygon: Vec<[f32; 2]>, roads: bool },
     Bury { target: Target, graves: u32 },
     Place { asset: String, at: [f32; 2] },
 }
@@ -231,13 +231,17 @@ fn parse(op: &Value) -> Outcome<Op> {
             Ok(Op::Roundabout { at, diameter_m: number(op, "diameter")?.map(|m| m as f32) })
         }
         "work_area" => {
-            known(op, &["lot", "building", "polygon"])?;
+            known(op, &["lot", "building", "polygon", "roads"])?;
             let polygon: Vec<[f32; 2]> = op
                 .get("polygon")
                 .and_then(|points| serde_json::from_value(points.clone()).ok())
                 .filter(|points: &Vec<[f32; 2]>| points.len() >= 3)
                 .ok_or("work_area expects \"polygon\": [[X, Z], ...], three corners or more")?;
-            Ok(Op::WorkArea { target: target(op)?, polygon })
+            let roads = match op.get("roads") {
+                None => false,
+                Some(roads) => roads.as_bool().ok_or("work_area: `roads` is true or false")?,
+            };
+            Ok(Op::WorkArea { target: target(op)?, polygon, roads })
         }
         "bury" => {
             known(op, &["lot", "building", "graves"])?;
@@ -451,9 +455,9 @@ impl Stage<'_> {
                     self.report.push(row);
                 }
                 Op::Place { asset, at } => self.report.push(services::place(self.core, &asset, at)),
-                Op::WorkArea { target, polygon } => {
+                Op::WorkArea { target, polygon, roads } => {
                     let row = match self.building(target)? {
-                        Some(idx) => work_area::draw(self.core, idx, &polygon)?,
+                        Some(idx) => work_area::draw(self.core, idx, &polygon, roads)?,
                         None => Self::skipped("work_area", target),
                     };
                     self.report.push(row);

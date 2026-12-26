@@ -673,6 +673,11 @@ godot_main_chain() {
     run_rust_fixture_generator record_placement_demolition_fixture || return 1
     run_guarded_godot_test godot --headless --path "$asset_test_project" \
         --script res://tests/placement_demolition_test.gd || return 1
+    # The street under forest the forest road offer test places a landing on (`ECON-82` round F5).
+    export METRUM_FOREST_ROADS_FIXTURE="$asset_test_profile/forest-roads.sqlite"
+    run_rust_fixture_generator record_forest_roads_fixture || return 1
+    run_guarded_godot_test godot --headless --path "$asset_test_project" \
+        --script res://tests/forest_roads_tool_test.gd || return 1
     export METRUM_BUILDING_LOD_FIXTURE_DIR="$asset_test_profile/building-lod-saves"
     run_rust_fixture_generator generate_building_lod_fixtures || return 1
     # Intentional bad-tier import exercises fallback and emits an expected importer error.

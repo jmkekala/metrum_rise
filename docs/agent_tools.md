@@ -90,7 +90,7 @@ a `stage` row:
 | `{"op":"border","at":[X,Z]}` | `ECON-36` round B: the game's border connection of the road end at the point (`check_border_candidate_internal`, then `set_border_connection_internal`: within 3 m of the world's edge); the row's `node` is the border node, -1 when no road end is there |
 | `{"op":"street","points":[[X,Z],...]}` | `ECON-52`: a two-lane street through the points, committed as the road tool commits it (`street_scene::add_street`, joining the roads it meets); `"type":"builtin:gravel"` (or `builtin:road_2l`, with that type's 2.0 m sidewalks) lays that built-in type (`ROAD-148`); a refusal ends the scene with its reason. With `zone` it gives a `city` or a `save` free land |
 | `{"op":"roundabout","at":[X,Z],"diameter":D}` | `ROAD-149`: the Roundabout tool's click at the point: a ring, or a turning circle at a road's end; without `diameter` the site's own starting size; a refusal ends the scene with its key |
-| `{"op":"work_area","lot":I,"polygon":[[X,Z],...]}` (or `"building"`) | `ECON-51` round PT-4b: a farm's field, a log landing's forest area or a mine's extraction area through the player's polygon commit; a mine's deposit (coal or peat, by its asset) is painted under it first at full richness. The row: `asset`, `resource`, `area_m2`; a refusal ends the scene with its reason |
+| `{"op":"work_area","lot":I,"polygon":[[X,Z],...]}` (or `"building"`) | `ECON-51` round PT-4b: a farm's field, a log landing's forest area or a mine's extraction area through the player's polygon commit; a mine's deposit (coal or peat, by its asset) is painted under it first at full richness; `"roads":true` takes the gravel roads the game offers with a forest area too far from one (`ECON-82` round F5), built with it as by the click. The row: `asset`, `resource`, `area_m2`, with roads built also `roads` (their lengths) and `offer` (the price line); a refusal ends the scene with its reason |
 | `{"op":"place","asset":ID,"at":[X,Z]}` | `ECON-74` round CH-V1: an explicit building (a service or an industry one, a fully qualified id of the scene's packs) put at the ground point by the nearest street through its tool and built at once (`street_scene::place_explicit`), in a `city`, a `save` or a street scene; the row: `verdict` `built` with its `building`, or `refused` with the `reason` |
 | `{"op":"bury","lot":I,"graves":N}` (or `"building"`) | `ECON-74` round CH-V1: `N` more graves of a cemetery in use, in equal numbers for each of the 24 days before, as if their bodies were fetched long ago (`Graveyards::fill`); nobody dies. The row: `used` of `graves`; more than are free ends the scene |
 | `"move_in"` | `ECON-36` round B: a family of two adults into every free household place of every home (`street_scene::move_in`, admitted as an immigrant family is, its members housed at the door at once); a street scene has no border, so the game's admission brings nobody. The row gives `families` and `households` |
@@ -502,6 +502,11 @@ script is written by hand. A job file names the builds, the pack copy, the light
 - **The Roundabout tool** (`ROAD-149`). A named view's `"roundabout": [X, Z]` holds the tool over that
   ground point: its outline, node markers and label, nothing placed. `capture.json` records the label
   and whether it would build (`tool.label`, `tool.valid`).
+- **A forest area before its click** (`ECON-82` round F5). A named view's `"area": {"building": I,
+  "polygon": [[X, Z], ...]}` holds the industry tool with that area drawn for building `I`, the pointer on its
+  first corner: the area, the gravel roads offered and the price label, nothing built. `capture.json` records
+  the label, whether the click would build, how many roads are offered and how long the offer took
+  (`tool.label`, `tool.can_build`, `tool.road_count`, `tool.took_ms`).
 - **Playing on** (`ROAD-149`). A named view's `"play": SECONDS` (at most 600) runs the save on at normal
   speed before the shot, after the views before it, and stops it again: a drawn trailer follows the
   way it was drawn along, which no save holds, so a loaded one stands straight behind its truck.
