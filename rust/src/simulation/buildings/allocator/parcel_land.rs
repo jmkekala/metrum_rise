@@ -263,7 +263,7 @@ impl BuildingAllocator {
     // for a building on a built parcel (its land is the built parcel), else its lot's rectangle
     // (the site's lot, `placement_site_corners`' reading of the pose) and the polygon of its
     // field, forest or extraction area. `O(v)` for the areas' `v` vertices.
-    fn land_of(&self, idx: usize, zone_cell_m: f32) -> Vec<Vec<Point>> {
+    pub(crate) fn land_of(&self, idx: usize, zone_cell_m: f32) -> Vec<Vec<Point>> {
         let building = &self.buildings[idx];
         if matches!(building.parcel_id.kind(), LandKind::Built(_) | LandKind::Free(_)) {
             return Vec::new();

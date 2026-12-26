@@ -23,6 +23,7 @@
 
 pub(crate) mod backend;
 pub(crate) mod cache;
+pub(crate) mod horizon;
 pub(crate) mod layers;
 pub(crate) mod levels;
 pub(crate) mod prepare;

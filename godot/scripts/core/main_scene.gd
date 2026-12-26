@@ -10,6 +10,9 @@ const TopMenu = preload("res://scripts/ui/top_menu.gd")
 const NewGameDialog = preload("res://scripts/ui/new_game_dialog.gd")
 const SaveBrowser = preload("res://scripts/ui/save_browser.gd")
 const GameplayRoadBenchmark = preload("res://scripts/benchmarks/gameplay_road_benchmark.gd")
+const KioskPeople = preload("res://scripts/renderers/kiosk_people.gd")
+const GymPeople = preload("res://scripts/renderers/gym_people.gd")
+const SitePeople = preload("res://scripts/renderers/site_people.gd")
 const WORLDS_DIR := "user://worlds"
 
 var _new_game_dialog: Window = null
@@ -17,6 +20,17 @@ var _new_game_dialog: Window = null
 @onready var input_manager = $InputManager
 
 func _ready() -> void:
+	# The forest floor's 3D ground cover around the camera, in every launch path;
+	# METRUM_NO_UNDERSTORY_FLOOR leaves it out, for comparisons. It needs a vegetation pack.
+	if has_node("SimulationNode") and OS.get_environment("METRUM_NO_UNDERSTORY_FLOOR").is_empty() \
+			and preload("res://scripts/renderers/vegetation_pack.gd").available():
+		var understory := preload("res://scripts/renderers/understory_floor.gd").new()
+		understory.name = "UnderstoryFloor"
+		add_child(understory)
+	if has_node("SimulationNode"):
+		add_child(GymPeople.new($SimulationNode))
+		add_child(SitePeople.new($SimulationNode))
+		add_child(KioskPeople.new($SimulationNode))
 	if _handle_pending_launch_request():
 		return
 	_attach_top_menu()
@@ -25,6 +39,45 @@ func _ready() -> void:
 		benchmark.name = "GameplayRoadBenchmark"
 		add_child(benchmark)
 		benchmark.call_deferred("run")
+
+# Debug only (understory study): with METRUM_UNDERSTORY_PATCH naming the exported study patch
+# (tools/model_understory.py placements as JSON), F9 drops it where the centre of the view meets
+# the ground and hides the grass; F9 again takes it away.
+var _understory_patch: Node3D = null
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	var key := event as InputEventKey
+	var path := OS.get_environment("METRUM_UNDERSTORY_PATCH")
+	if path.is_empty() or key == null or not key.pressed or key.echo or key.keycode != KEY_F9:
+		return
+	get_viewport().set_input_as_handled()
+	var grass := get_node_or_null("Grass") as Node3D
+	if _understory_patch != null:
+		_understory_patch.queue_free()
+		_understory_patch = null
+		if grass != null:
+			grass.visible = true
+			grass.set_process(true)
+		return
+	var camera := get_viewport().get_camera_3d()
+	if camera == null:
+		return
+	# Where the centre of the view meets the ground, marched in 1 m steps; 14 m ahead otherwise.
+	var ahead := -camera.global_basis.z
+	var from := camera.global_position
+	var at := Vector2(from.x, from.z) + Vector2(ahead.x, ahead.z).normalized() * 14.0
+	for step in 3000:
+		var p := from + ahead * float(step)
+		if p.y <= float($SimulationNode.get_world_surface_height(Vector2(p.x, p.z))):
+			at = Vector2(p.x, p.z)
+			break
+	_understory_patch = preload("res://scripts/benchmarks/understory_patch.gd").create(path, at,
+		$SimulationNode, false)
+	add_child(_understory_patch)
+	if grass != null:
+		grass.visible = false
+		grass.set_process(false)
+	print("Understory patch at %s: %s" % [at, _understory_patch.counts])
 
 func _attach_top_menu() -> void:
 	if has_node("TopMenu"):
@@ -61,14 +114,23 @@ func menu_toggle_zoning_overlay() -> void:
 	if input_manager:
 		input_manager.menu_toggle_zoning_overlay()
 
+func menu_drive() -> void:
+	input_manager.menu_drive()
+
+func menu_walk() -> void:
+	input_manager.menu_walk()
+
+func menu_fly() -> void:
+	input_manager.menu_fly()
+
 ## Holds the rendered daylight at one hour of day, or follows the simulation clock again when
 ## `hour` is negative. The clock itself never stops: only the lighting is pinned.
-func menu_set_time_of_day(hour: float) -> void:
+func menu_set_time_of_day(hour: float, day_choice := "") -> void:
 	var lighting := get_node_or_null("SceneLighting")
 	if lighting:
-		lighting.pin_hour_of_day(hour)
+		lighting.pin_hour_of_day(hour, day_choice)
 
-## Sets the weather to scenario `index` of [constant TopMenu.WEATHER_SCENARIOS] at once and
+## Sets the weather to scenario `index` of [constant ConditionsWheel.WEATHER_SCENARIOS] at once and
 ## holds it there: the weather schedule stops.
 func menu_set_weather(index: int) -> void:
 	var simulation := get_node_or_null("SimulationNode")

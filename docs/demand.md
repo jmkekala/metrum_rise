@@ -987,9 +987,7 @@ A target must also:
 Neither path checks a zoning profile's `required_asset_tags`; no shipped profile requires tags.
 When the current or target asset authors a yard hedge or planting, the replacement clears the old
 yard and lays the target's (same parcel and generation key).
-The renderer presents each level change with a short real-time rise of the new model
-([gameplay building LODs](asset_editor.md#gameplay-building-lods--render-07)); the simulation
-swap itself stays instant, and households and workers stay in place.
+The replacement appears immediately at its support height. Households and workers stay in place.
 
 Candidates must pass the economic viability gates in
 [`economy.md`](economy.md#level-change-viability). Selection then works as follows:

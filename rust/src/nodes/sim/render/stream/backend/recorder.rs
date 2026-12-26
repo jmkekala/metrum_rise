@@ -29,6 +29,7 @@ pub(crate) enum Command {
     MaterialCreate(Handle, Handle),
     MaterialTexture(Handle, u32, Option<Handle>),
     InstanceMaterialHandle(Handle, Option<Handle>),
+    InstanceOverlayHandle(Handle, Option<Handle>),
     InstanceVector(Handle, u32, Vector),
     TextureLayer(Handle, u32, [u32; 2], u64),
     TextureCopy(Handle, Handle, u32),
@@ -76,6 +77,7 @@ pub(crate) struct RecordedInstance {
     pub(crate) parameters: Vec<(u32, f32)>,
     // A material handle override (`instance_set_material_handle`) and vector parameters.
     pub(crate) material_handle: Option<Handle>,
+    pub(crate) overlay_handle: Option<Handle>,
     pub(crate) vectors: BTreeMap<u32, Vector>,
     // The building batches' settings (`RENDER-32-L`).
     pub(crate) extra_margin: f32,
@@ -269,6 +271,7 @@ impl RenderBackend for Recorder {
                 material: None,
                 parameters: Vec::new(),
                 material_handle: None,
+                overlay_handle: None,
                 vectors: BTreeMap::new(),
                 extra_margin: 0.0,
                 dynamic_gi: false,
@@ -394,6 +397,12 @@ impl RenderBackend for Recorder {
         self.commands
             .push(Command::InstanceMaterialHandle(instance, material));
         self.instance(instance).material_handle = material;
+    }
+
+    fn instance_set_overlay_handle(&mut self, instance: Handle, material: Option<Handle>) {
+        self.commands
+            .push(Command::InstanceOverlayHandle(instance, material));
+        self.instance(instance).overlay_handle = material;
     }
 
     fn instance_set_vector(&mut self, instance: Handle, parameter: u32, value: Vector) {

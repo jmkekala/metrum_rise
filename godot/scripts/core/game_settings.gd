@@ -13,6 +13,18 @@ const SECTION_OPTIONS_WINDOW := "options_window"
 const SECTION_GRAPHICS := "graphics"
 const SECTION_ACCESSIBILITY := "accessibility"
 const SECTION_LAYOUT_PREFIX := "layout/"
+## The sound workshop folder (`SOUND-01`), a native path; see scripts/audio/sound.gd.
+const SECTION_SOUND := "sound"
+const KEY_SOUND_WORKSHOP := "workshop_dir"
+const KEY_SIREN := "siren"
+## Audio bus -> the `sound` key holding its volume in percent (SOUND-01).
+const SOUND_VOLUME_KEYS := {
+	"Master": "volume_master",
+	"UI": "volume_ui",
+	"Ambience": "volume_ambience",
+	"World": "volume_world",
+}
+const DEFAULT_SOUND_VOLUME := 100
 
 const KEY_ACTIVE_CATEGORY := "active_category"
 const KEY_WINDOW_WIDTH := "window_width"
@@ -20,6 +32,8 @@ const KEY_WINDOW_HEIGHT := "window_height"
 const KEY_WINDOW_X := "window_x"
 const KEY_WINDOW_Y := "window_y"
 const KEY_FULLSCREEN := "fullscreen"
+const KEY_SCREEN := "screen"
+const KEY_HDR := "hdr"
 const KEY_BUILDING_LOD_QUALITY := "building_lod_quality"
 const KEY_VSYNC := "vsync"
 const KEY_MAX_FPS := "max_fps"
@@ -29,6 +43,7 @@ const KEY_SHADOW_QUALITY := "shadow_quality"
 const KEY_VIEW_DISTANCE := "view_distance"
 const KEY_TERRAIN_RELIEF := "terrain_relief"
 const KEY_TERRAIN_MEMORY := "terrain_memory"
+const KEY_VEGETATION_QUALITY := "vegetation_quality"
 const KEY_UI_SCALE := "ui_scale"
 const KEY_HAS_POSITION := "has_position"
 
@@ -36,6 +51,7 @@ const DEFAULT_OPTIONS_CATEGORY := "display"
 const DEFAULT_OPTIONS_WINDOW_WIDTH := 820
 const DEFAULT_OPTIONS_WINDOW_HEIGHT := 540
 const DEFAULT_FULLSCREEN := false
+const DEFAULT_HDR := true
 const DEFAULT_BUILDING_LOD_QUALITY := 1
 const DEFAULT_VSYNC := true
 ## 0 is unlimited.
@@ -67,6 +83,9 @@ const REDUCED_VIEW_DISTANCE_M := 3000.0
 ## Strengths of the ground's relief light (`RENDER-78`, add form): Off, Low, Normal, High.
 const TERRAIN_RELIEF_CHOICES := [0.0, 0.5, 1.0, 1.5]
 const DEFAULT_TERRAIN_RELIEF := 1.0
+## Which installed vegetation pack draws (`VEG-54`), as its vegetation.toml spells the quality.
+const VEGETATION_QUALITY_CHOICES := ["high", "standard"]
+const DEFAULT_VEGETATION_QUALITY := "high"
 ## The shader global the relief light reads (terrain_relief_light.gdshaderinc).
 const TERRAIN_RELIEF_GLOBAL := "terrain_relief_light"
 ## Terrain memory (`TERRAIN-41`): a target, in megabytes of 10^6 bytes, for the base terrain the
@@ -85,6 +104,8 @@ const MIN_UI_SCALE := 0.8
 const MAX_UI_SCALE := 2.0
 const UI_SCALE_STEP := 0.05
 
+# Whether apply_screen() is at work.
+static var _moving_screen := false
 static var _menu_frame_cap := false
 ## A session override of the relief light from the debug console or METRUM_TERRAIN_RELIEF
 ## (any strength and form, never saved); null leaves the stored setting in charge.
@@ -129,6 +150,22 @@ static func get_fullscreen_enabled() -> bool:
 static func save_fullscreen_enabled(enabled: bool) -> Error:
 	return set_value(SECTION_GRAPHICS, KEY_FULLSCREEN, enabled)
 
+## The screen the game opens on; the main one when the saved one is not connected.
+static func get_screen() -> int:
+	var primary := DisplayServer.get_primary_screen()
+	var screen := int(_graphics_value(KEY_SCREEN, primary))
+	return screen if screen >= 0 and screen < DisplayServer.get_screen_count() else primary
+
+## Whether to draw brighter than white on a screen that can; one that cannot draws as before.
+## METRUM_HDR=0 turns it off for a tool whose pictures must match other screens.
+static func get_hdr() -> bool:
+	return has_hdr() and OS.get_environment("METRUM_HDR") != "0" and bool(_graphics_value(KEY_HDR, DEFAULT_HDR))
+
+## Only macOS is tried so far.
+static func has_hdr() -> bool:
+	return OS.get_name() == "macOS" and DisplayServer.has_feature(DisplayServer.FEATURE_HDR_OUTPUT) \
+		and not _is_benchmark_run()
+
 static func get_building_lod_quality() -> int:
 	var value := int(_graphics_value(KEY_BUILDING_LOD_QUALITY, DEFAULT_BUILDING_LOD_QUALITY))
 	return value if value >= 0 and value <= 2 else DEFAULT_BUILDING_LOD_QUALITY
@@ -157,6 +194,10 @@ static func get_shadow_quality() -> int:
 static func get_view_distance() -> int:
 	var value := int(_graphics_value(KEY_VIEW_DISTANCE, DEFAULT_VIEW_DISTANCE))
 	return value if value in [VIEW_DISTANCE_FULL, VIEW_DISTANCE_REDUCED] else DEFAULT_VIEW_DISTANCE
+
+static func get_vegetation_quality() -> String:
+	var value := str(_graphics_value(KEY_VEGETATION_QUALITY, DEFAULT_VEGETATION_QUALITY))
+	return value if value in VEGETATION_QUALITY_CHOICES else DEFAULT_VEGETATION_QUALITY
 
 static func get_terrain_relief() -> float:
 	var value := float(_graphics_value(KEY_TERRAIN_RELIEF, DEFAULT_TERRAIN_RELIEF))
@@ -217,7 +258,11 @@ static func set_menu_frame_cap(enabled: bool) -> void:
 	apply_max_fps()
 
 static func apply_display_settings() -> void:
-	apply_fullscreen_enabled(get_fullscreen_enabled())
+	if not _moving_screen:
+		if not _can_move_screens() or DisplayServer.window_get_current_screen() == get_screen():
+			apply_fullscreen_enabled(get_fullscreen_enabled())
+		else:
+			apply_screen()
 	apply_frame_settings()
 	var root := (Engine.get_main_loop() as SceneTree).root
 	apply_display_scale()
@@ -244,13 +289,20 @@ static func fit_launch_window() -> void:
 	var wanted := Vector2(
 		ProjectSettings.get_setting("display/window/size/viewport_width"),
 		ProjectSettings.get_setting("display/window/size/viewport_height")
-	) * maxf(1.0, DisplayServer.screen_get_scale(screen))
+	) * pixel_scale(screen)
 	var fit := minf(1.0, LAUNCH_WINDOW_SCREEN_COVERAGE * minf(usable.size.x / wanted.x, usable.size.y / wanted.y))
 	var size := Vector2i((wanted * fit).round())
 	DisplayServer.window_set_size(size)
 	DisplayServer.window_set_position(usable.position + (usable.size - size) / 2)
 
-## Scales all 2D content by the backing scale of the main window's screen (2 on a Retina Mac,
+## Pixels of `screen` for each point of the system's own interface. macOS counts every screen, and
+## the windows on it, in the pixels of the finest one connected: beside a Retina screen a 1080p
+## monitor measures 3840 x 2160, though its own scale is 1.
+static func pixel_scale(screen: int) -> float:
+	return maxf(1.0, DisplayServer.screen_get_max_scale() if OS.get_name() == "macOS"
+		else DisplayServer.screen_get_scale(screen))
+
+## Scales all 2D content by the main window's `pixel_scale` (2 on a Mac with a Retina screen,
 ## 1 elsewhere), so 100% UI scale is the size the OS draws its own interface. The 3D view keeps
 ## rendering at the window's full pixel size. Follows the window onto screens with a different
 ## scale. Benchmark runs keep 1, so the HUD covers the same share of the frame on every machine.
@@ -259,8 +311,8 @@ static func fit_launch_window() -> void:
 ## pending).
 static func apply_display_scale() -> void:
 	var root := (Engine.get_main_loop() as SceneTree).root
-	root.content_scale_factor = 1.0 if _is_benchmark_run() or _is_wayland() else maxf(
-		1.0, DisplayServer.screen_get_scale(DisplayServer.SCREEN_OF_MAIN_WINDOW))
+	root.content_scale_factor = 1.0 if _is_benchmark_run() or _is_wayland() else pixel_scale(
+		DisplayServer.SCREEN_OF_MAIN_WINDOW)
 
 static func _is_wayland() -> bool:
 	return DisplayServer.get_name() == "Wayland"
@@ -278,11 +330,85 @@ static func apply_frame_settings() -> void:
 		root.scaling_3d_scale = 1.0
 		root.screen_space_aa = ProjectSettings.get_setting("rendering/anti_aliasing/quality/screen_space_aa")
 	else:
-		root.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR2
+		root.scaling_3d_mode = temporal_upscaler()
 		root.scaling_3d_scale = render_scale
-		# FSR 2 resolves its own edges from temporal samples. Blurring its output again with a
+		# The upscaler resolves its own edges from temporal samples. Blurring its output again with a
 		# post-process filter costs a pass and softens what the upscaler just reconstructed.
 		root.screen_space_aa = Viewport.SCREEN_SPACE_AA_DISABLED
+
+## The upscaler for a render scale below native: Apple's MetalFX where the GPU has it, else FSR 2.
+## At half scale on an M2 Pro MetalFX costs 0.8 ms less, draws no bright outlines around foliage and
+## leaves no dither noise behind a moving camera.
+static func temporal_upscaler() -> Viewport.Scaling3DMode:
+	var device := RenderingServer.get_rendering_device()
+	if device != null and device.has_feature(RenderingDevice.SUPPORTS_METALFX_TEMPORAL):
+		return Viewport.SCALING_3D_MODE_METALFX_TEMPORAL
+	return Viewport.SCALING_3D_MODE_FSR2
+
+## Whether `viewport` draws motion vectors (TAA or a temporal upscaler). They keep a buffer's previous
+## upload, so instance buffers then give reused slots fresh storage.
+static func draws_motion_vectors(viewport: Viewport) -> bool:
+	return viewport.use_taa or viewport.scaling_3d_mode in [
+		Viewport.SCALING_3D_MODE_FSR2, Viewport.SCALING_3D_MODE_METALFX_TEMPORAL]
+
+## The screen the window is on, or is on its way to.
+static func current_screen() -> int:
+	return get_screen() if _moving_screen else DisplayServer.window_get_current_screen()
+
+## Whether the window is fullscreen, or will be once it reaches its screen.
+static func current_fullscreen() -> bool:
+	return get_fullscreen_enabled() if _moving_screen else is_window_fullscreen()
+
+## Moves the window to the saved screen and gives it the saved fullscreen state there. macOS keeps a
+## fullscreen window on its own screen and ignores a request made while it animates one, so each
+## step waits until the window rests, and the result is checked. Wayland places windows itself.
+static func apply_screen() -> void:
+	if _moving_screen or not _can_move_screens():
+		return
+	_moving_screen = true
+	for attempt in 3:
+		var screen := get_screen()
+		if DisplayServer.window_get_current_screen() == screen and is_window_fullscreen() == get_fullscreen_enabled() \
+				and _fills_screen_as_told():
+			break
+		if is_window_fullscreen():
+			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
+			await _window_rests()
+			if is_window_fullscreen():
+				continue
+		if DisplayServer.window_get_current_screen() != screen:
+			DisplayServer.window_set_current_screen(screen)
+			fit_launch_window()
+			await _window_rests()
+		apply_fullscreen_enabled(get_fullscreen_enabled())
+		await _window_rests()
+	_moving_screen = false
+	if DisplayServer.window_get_current_screen() != get_screen():
+		push_warning("The window did not move to display %d." % (get_screen() + 1))
+
+static func _can_move_screens() -> bool:
+	return DisplayServer.get_screen_count() > 1 and not _is_benchmark_run() and not _is_wayland()
+
+# Whether a window that says it is fullscreen really covers its screen (bar a notch).
+static func _fills_screen_as_told() -> bool:
+	return not is_window_fullscreen() or DisplayServer.window_get_size().y \
+		>= DisplayServer.screen_get_size(DisplayServer.window_get_current_screen()).y * 0.9
+
+# Returns once the window has kept its place, size and mode for half a second, at least a second
+# after the request; after six seconds in any case.
+static func _window_rests() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var begun := Time.get_ticks_msec()
+	var still_since := begun
+	var last := []
+	while Time.get_ticks_msec() - begun < 6000:
+		await tree.process_frame
+		var now := [DisplayServer.window_get_mode(), DisplayServer.window_get_position(), DisplayServer.window_get_size()]
+		if now != last:
+			last = now
+			still_since = Time.get_ticks_msec()
+		if Time.get_ticks_msec() - begun > 1000 and Time.get_ticks_msec() - still_since > 500:
+			return
 
 static func apply_fullscreen_enabled(enabled: bool) -> void:
 	if enabled != is_window_fullscreen():
@@ -310,6 +436,27 @@ static func normalized_ui_scale(ui_scale: float) -> float:
 		return DEFAULT_UI_SCALE
 	var clamped := clampf(ui_scale, MIN_UI_SCALE, MAX_UI_SCALE)
 	return snappedf(clamped, UI_SCALE_STEP)
+
+## A bus's saved volume in percent, 0 to 100.
+static func get_sound_volume(bus: String) -> int:
+	return clampi(int(get_value(SECTION_SOUND, SOUND_VOLUME_KEYS[bus], DEFAULT_SOUND_VOLUME)), 0, 100)
+
+static func save_sound_volume(bus: String, percent: int) -> Error:
+	return set_value(SECTION_SOUND, SOUND_VOLUME_KEYS[bus], clampi(percent, 0, 100))
+
+## Sets the bus `bus` to `percent` of full level; the square curve makes the slider's halfway
+## point sound about half as loud. 0 mutes it.
+static func apply_sound_volume(bus: String, percent: int) -> void:
+	var index := AudioServer.get_bus_index(bus)
+	if index < 0:
+		return
+	var amount := clampf(percent / 100.0, 0.0, 1.0)
+	AudioServer.set_bus_mute(index, amount <= 0.0)
+	AudioServer.set_bus_volume_db(index, linear_to_db(amount * amount) if amount > 0.0 else -80.0)
+
+static func apply_sound_volumes() -> void:
+	for bus: String in SOUND_VOLUME_KEYS:
+		apply_sound_volume(bus, get_sound_volume(bus))
 
 static func load_options_window_state() -> Dictionary:
 	var cfg := load_config()
@@ -408,6 +555,7 @@ static func _write_defaults(cfg: ConfigFile) -> void:
 	cfg.set_value(SECTION_OPTIONS_WINDOW, KEY_WINDOW_HEIGHT, DEFAULT_OPTIONS_WINDOW_HEIGHT)
 	cfg.set_value(SECTION_GRAPHICS, KEY_FULLSCREEN, DEFAULT_FULLSCREEN)
 	cfg.set_value(SECTION_GRAPHICS, KEY_BUILDING_LOD_QUALITY, DEFAULT_BUILDING_LOD_QUALITY)
+	cfg.set_value(SECTION_GRAPHICS, KEY_HDR, DEFAULT_HDR)
 	cfg.set_value(SECTION_GRAPHICS, KEY_VSYNC, DEFAULT_VSYNC)
 	cfg.set_value(SECTION_GRAPHICS, KEY_MAX_FPS, DEFAULT_MAX_FPS)
 	cfg.set_value(SECTION_GRAPHICS, KEY_SHOW_FPS, DEFAULT_SHOW_FPS)

@@ -7,6 +7,7 @@ use crate::nodes::sim::core::RoadCommitRequest;
 use crate::simulation::buildings::allocator::yard::YardEvent;
 use super::placement::plan_add;
 use crate::simulation::vegetation::edits::{CanopyKind, canopy_model};
+use crate::simulation::vegetation::site::CanopyMix;
 use crate::simulation::vegetation::{VegetationConfig, VegetationGenerator};
 use std::collections::HashSet;
 use std::time::Instant;
@@ -445,7 +446,7 @@ fn vegetation_held_pick_is_pure_across_positions_and_size_steps() {
             assert_eq!(held.yaw.to_bits(), smallest.yaw.to_bits());
             assert_ne!(held.variant & !FIXED_LOOK, VARIANT_FROM_SEED);
             let model = held_canopy_model(&held);
-            if !matches!(model, Some((CanopyKind::Pine, _))) {
+            if !matches!(model, Some((CanopyKind::Pine | CanopyKind::Spruce, _))) {
                 assert_eq!(held.variant, smallest.variant);
             }
             let drawn_height = f64::from(held.scale) * model.map_or(1.0, |(_, height)| height);
@@ -486,6 +487,8 @@ fn vegetation_held_pick_canopy_bands_cover_every_preset_variant() {
         (8, 21),
         (9, 21),
         (10, 13),
+        (31, 3),
+        (32, 3),
     ] {
         let mut seen = HashSet::new();
         let plan = |pick, step| {
@@ -497,6 +500,10 @@ fn vegetation_held_pick_canopy_bands_cover_every_preset_variant() {
             let conifer = plants[0].species == SPECIES_CONIFER as u8;
             let band: [f64; 5] = if conifer {
                 [4.0, 10.0, 16.0, 22.0, 28.0]
+            } else if option == 31 {
+                [4.0, 7.0, 10.0, 13.0, 16.0]
+            } else if option == 32 {
+                [4.0, 6.0, 8.0, 10.0, 12.0]
             } else {
                 [4.0, 9.0, 14.0, 19.0, 24.0]
             };
@@ -526,6 +533,11 @@ fn vegetation_held_pick_canopy_bands_cover_every_preset_variant() {
                     };
                     assert_eq!(plant.variant, expected.variant);
                     assert_eq!(model_height < 10.0, nominal <= 12.5);
+                } else if kind == CanopyKind::Spruce
+                    && nominal > 1.3 * held_canopy_model(&plants[0]).unwrap().1
+                {
+                    // A smaller spruce cannot stretch this far: the tall one stands in.
+                    assert!(model_height > 21.0);
                 } else {
                     assert_eq!(plant.variant, plants[0].variant);
                 }
@@ -705,7 +717,11 @@ fn vegetation_authored_boundary_plant_belongs_to_exactly_one_patch_even_when_dis
     let records = query(right);
     assert_eq!(records.len(), 6);
     assert_eq!(records[0], 3.25);
-    assert_eq!(records[5], 2.0);
+    // Preset 2 names the scattered juniper or sapling: the record carries that pin.
+    assert_eq!(authored(&core).len(), 1);
+    let plant = authored(&core)[0];
+    assert!(plant.species == SPECIES_BUSH as u8 && [5, 6].contains(&plant.variant));
+    assert_eq!(records[5], pack_species_variant(plant.species, plant.variant));
 }
 
 #[test]
@@ -1472,10 +1488,11 @@ fn undo_restores_the_scatter_a_brush_stroke_replaced() {
 #[test]
 fn a_dragged_stroke_costs_one_undo_entry() {
     let mut core = core();
-    let before = scatter(&core, true);
+    let before = [true, false].map(|canopy| scatter(&core, canopy));
     let depth = core.undo_stack.len();
+    // Cover enough of the sparse middle layer for every stamp to remove plants.
     for offset in [-32.0, -16.0, 0.0, 16.0, 32.0] {
-        assert!(remove_at(&mut core, Vector2::new(offset, 0.0), 24.0, 7) > 0);
+        assert!(remove_at(&mut core, Vector2::new(offset, 0.0), 48.0, 7) > 0);
     }
     assert_eq!(
         core.undo_stack.len(),
@@ -1484,7 +1501,7 @@ fn a_dragged_stroke_costs_one_undo_entry() {
     );
     assert!(core.undo_action_internal());
     assert_eq!(
-        scatter(&core, true),
+        [true, false].map(|canopy| scatter(&core, canopy)),
         before,
         "one undo must reverse the whole drag"
     );
@@ -1808,7 +1825,7 @@ fn a_hedge_row_ends_flush_and_joins_the_hedge_it_is_drawn_onto() {
     let a = row(&core);
     assert!(a.iter().any(|&(x, _)| (x - 0.5).abs() < 1e-4));
     assert!(a.iter().any(|&(x, _)| (x - 9.0).abs() < 1e-4));
-    // A corner drawn 0.5 m off the row's end moves onto it and runs on by half the low hedge's
+    // A corner drawn 0.5 m off the row's end moves onto it and runs on by half the hedge's
     // 0.6 m width, so its first module's back face is flush with the first row's outer side.
     assert_eq!(
         hedge_end_at(&core, Vector2::new(9.8, 0.4)),
@@ -1859,7 +1876,7 @@ fn hedge_rows_merge_into_runs_that_stop_at_their_ends_and_at_sixteen_metres() {
         5
     );
     let runs = hedge_runs::hedge_runs(&core, Vector2::new(-64.0, -64.0), 128.0);
-    let mut runs: Vec<_> = runs.as_chunks::<7>().0.iter().map(|r| r.to_vec()).collect();
+    let mut runs: Vec<_> = runs.as_chunks::<6>().0.iter().map(|r| r.to_vec()).collect();
     runs.sort_by(|a, b| a[0].total_cmp(&b[0]));
     // The long row splits at 16 m and the two pieces cover exactly the drawn 20 m.
     assert_eq!(runs.len(), 3, "{runs:?}");
@@ -1871,7 +1888,6 @@ fn hedge_rows_merge_into_runs_that_stop_at_their_ends_and_at_sixteen_metres() {
         (runs[1][4] - 4.0).abs() < 1e-4 && (runs[1][0] - 18.0).abs() < 1e-4,
         "{runs:?}"
     );
-    assert_eq!((runs[0][6], runs[2][6]), (0.0, 1.0));
     assert!(
         (runs[2][4] - 5.0).abs() < 1e-4 && (runs[2][2] - 4.5).abs() < 1e-4,
         "{runs:?}"
@@ -1879,7 +1895,7 @@ fn hedge_rows_merge_into_runs_that_stop_at_their_ends_and_at_sixteen_metres() {
     // A patch only draws the modules whose centres it contains.
     let left = hedge_runs::hedge_runs(&core, Vector2::new(-64.0, -64.0), 74.0);
     assert_eq!(
-        left.as_chunks::<7>().0.iter().map(|r| r[4]).sum::<f32>(),
+        left.as_chunks::<6>().0.iter().map(|r| r[4]).sum::<f32>(),
         10.0
     );
 }
@@ -1890,7 +1906,7 @@ fn hedge_modules(core: &SimCore) -> Vec<Plant> {
         .sorted_cells()
         .into_iter()
         .flat_map(|cell| core.vegetation_edits.cell(cell).1.to_vec())
-        .filter(|plant| brush::hedge_index(plant.species, plant.variant).is_some())
+        .filter(|plant| brush::is_hedge(plant.species, plant.variant))
         .collect()
 }
 
@@ -1905,7 +1921,7 @@ pub(super) fn square_yard(key: (u64, u32), min: Vector2, max: Vector2) -> YardEv
     ];
     YardEvent::Placed {
         key,
-        hedge: Some(crate::assets::asset::YardHedgeKind::Medium),
+        hedge: Some(crate::assets::asset::YardHedgeKind::Clipped),
         rows: (0..4)
             .map(|i| YardHedgeRowWorld {
                 from: corners[i],
@@ -1987,7 +2003,7 @@ fn a_yard_row_stays_on_its_line_where_a_neighbours_corner_juts_past_it() {
     let before = hedge_modules(&core).len();
     core.allocator.pending_yards.push(YardEvent::Placed {
         key: (2, 0),
-        hedge: Some(crate::assets::asset::YardHedgeKind::Medium),
+        hedge: Some(crate::assets::asset::YardHedgeKind::Clipped),
         rows: vec![YardHedgeRowWorld {
             from: Vector2::new(20.0, 29.25),
             to: Vector2::new(30.0, 29.25),
@@ -2011,7 +2027,7 @@ fn a_yard_row_stays_on_its_line_where_a_neighbours_corner_juts_past_it() {
         .iter()
         .map(|plant| plant.x)
         .fold(f32::INFINITY, f32::min);
-    assert!((first - (20.0 - 0.4 + 0.5)).abs() < 1e-4, "{row:?}");
+    assert!((first - (20.0 - 0.3 + 0.5)).abs() < 1e-4, "{row:?}");
 }
 
 #[test]
@@ -2096,12 +2112,12 @@ fn preset_samples_show_what_each_preset_plants() {
     assert_eq!(pine.len(), 1);
     assert_eq!(pine[0].species, 0);
     assert!(brush_variant_is_pine(pine[0].variant));
-    let hedge = preset(brush::HEDGE_LOW_PRESET).unwrap().sample();
+    let hedge = preset(brush::HEDGE_PRESET).unwrap().sample();
     assert_eq!(hedge.len(), 4);
     assert!(
         hedge
             .iter()
-            .all(|p| brush::hedge_index(p.species, p.variant) == Some(0) && p.z == 0.0)
+            .all(|p| brush::is_hedge(p.species, p.variant) && p.z == 0.0)
     );
     let forest = preset(8).unwrap().sample();
     assert_eq!(forest.len(), 7);
@@ -2113,4 +2129,668 @@ fn preset_samples_show_what_each_preset_plants() {
 // Pine is the conifer variants the brush's pine set pins, biased by one.
 fn brush_variant_is_pine(variant: u8) -> bool {
     variant > 0 && [0, 1, 3, 4, 6, 7, 9, 10].contains(&(variant - 1))
+}
+
+// `VEG-03`: a named mix pins the tree it names, of the species it names; the generic mix pins
+// nothing.
+#[test]
+fn canopy_mixes_pin_the_trees_they_name() {
+    let named = |conifer, spruce, aspen, alder, rowan| CanopyMix::Named {
+        conifer,
+        spruce,
+        aspen,
+        alder,
+        rowan,
+    };
+    let cases = [
+        (named(1.0, 1.0, 0.0, 1.0, 1.0), CanopyKind::Spruce, 4),
+        (named(1.0, 0.0, 0.0, 1.0, 1.0), CanopyKind::Pine, 8),
+        (named(0.0, 0.0, 1.0, 0.0, 0.0), CanopyKind::Aspen, 4),
+        (named(0.0, 0.0, 0.0, 0.0, 0.0), CanopyKind::Birch, 8),
+        (named(0.0, 0.0, 1.0, 1.0, 1.0), CanopyKind::Alder, 3),
+    ];
+    for (mix, kind, models) in cases {
+        let mut variants = HashSet::new();
+        for cell in 0..400 {
+            let (species, pin) = canopy_tree(mix, cell % 20, cell / 20, 77);
+            assert!(pin != VARIANT_FROM_SEED, "{mix:?}");
+            let (drawn, _) = canopy_model(species as usize, usize::from(pin) - 1).unwrap();
+            assert_eq!(drawn, kind, "{mix:?} pin {pin}");
+            variants.insert(pin);
+        }
+        // Every model of the kind is drawn, not one repeated tree.
+        assert_eq!(variants.len(), models);
+    }
+    // The rowan gathers in groups: every model of it is drawn, between the birches and aspens.
+    let mut rowans = HashSet::new();
+    for cell in 0..400 {
+        let (_, pin) = canopy_tree(named(0.0, 0.0, 1.0, 0.0, 1.0), cell % 20, cell / 20, 77);
+        match canopy_model(1, usize::from(pin) - 1).unwrap().0 {
+            CanopyKind::Rowan => drop(rowans.insert(pin)),
+            kind => assert_eq!(kind, CanopyKind::Aspen),
+        }
+    }
+    assert_eq!(rowans.len(), 3);
+    for cell in 0..100 {
+        let (species, pin) = canopy_tree(CanopyMix::Generic, cell, 3, 77);
+        assert_eq!(pin, VARIANT_FROM_SEED);
+        assert!(species == SPECIES_CONIFER || species == SPECIES_BROADLEAF);
+    }
+}
+
+// The tree pick as it was before the grey alder and the rowan, kept here word for word.
+fn canopy_tree_before_named(
+    [conifer, spruce, aspen]: [f32; 3],
+    cx: i32,
+    cz: i32,
+    salt: u32,
+) -> (f32, u8) {
+    let is_conifer = unit(cx, cz, salt.wrapping_add(5)) < conifer;
+    let (species, second_share) = if is_conifer {
+        (SPECIES_CONIFER, spruce)
+    } else {
+        (SPECIES_BROADLEAF, aspen)
+    };
+    let slot = if unit(cx, cz, salt.wrapping_add(11)) < second_share {
+        2
+    } else {
+        hash(cx, cz, salt.wrapping_add(13)) % 2
+    };
+    let variant = (hash(cx, cz, salt.wrapping_add(12)) % 4) * 3 + slot;
+    (species, variant as u8 + 1)
+}
+
+// The grey alder and the rowan change no other seeded tree (`VEG-59`, `VEG-60`): on every biome a
+// candidate is the tree it was, or a broadleaf that turned alder or rowan at about its share; the
+// rowan takes none of the alders.
+#[test]
+fn alder_and_rowan_leave_every_other_seeded_tree_as_it_was() {
+    use crate::simulation::biome::{Biome, BiomeSample, LandCover};
+    let generator = VegetationGenerator::default();
+    let open = generator.stand_profile(Biome::Meadow, LandCover::Surveyed, false);
+    let fringe = open.meadow_fringe(BiomeSample {
+        primary: Biome::Meadow,
+        secondary: Biome::MesicForest,
+        blend: 0.4,
+    });
+    let forests = Biome::ALL.map(|b| generator.stand_profile(b, LandCover::Surveyed, true).mix);
+    let (mut with_alder, mut with_rowan) = (0, 0);
+    for mix in forests.into_iter().chain([fringe.mix]) {
+        let CanopyMix::Named {
+            conifer,
+            spruce,
+            aspen,
+            alder,
+            rowan,
+        } = mix
+        else {
+            continue;
+        };
+        let alder_only = CanopyMix::Named {
+            conifer,
+            spruce,
+            aspen,
+            alder,
+            rowan: 0.0,
+        };
+        let (mut alders, mut rowans, mut broadleaves) = (0, 0, 0);
+        for cell in 0..40_000 {
+            let (cx, cz) = (cell % 200 - 100, cell / 200 - 100);
+            let before = canopy_tree_before_named([conifer, spruce, aspen], cx, cz, 0x51);
+            let without = canopy_tree(alder_only, cx, cz, 0x51);
+            let now = canopy_tree(mix, cx, cz, 0x51);
+            broadleaves += u32::from(before.0 == SPECIES_BROADLEAF);
+            if now.1 > ROWAN_FIRST_VARIANT {
+                assert_eq!((before.0, now.0), (SPECIES_BROADLEAF, SPECIES_BROADLEAF));
+                assert_eq!(without, before, "{mix:?} at {cx}, {cz}: a rowan for an alder");
+                rowans += 1;
+                continue;
+            }
+            assert_eq!(now, without, "{mix:?} at {cx}, {cz}");
+            if now.1 > ALDER_FIRST_VARIANT {
+                assert_eq!((before.0, now.0), (SPECIES_BROADLEAF, SPECIES_BROADLEAF));
+                alders += 1;
+            } else {
+                assert_eq!(now, before, "{mix:?} at {cx}, {cz}");
+            }
+        }
+        assert_eq!((alders == 0, rowans == 0), (alder == 0.0, rowan == 0.0), "{mix:?}");
+        with_alder += u32::from(alders > 0);
+        with_rowan += u32::from(rowans > 0);
+        // Eskers and heaths grow no broadleaf at all.
+        let share = alders as f32 / broadleaves.max(1) as f32;
+        assert!((share - alder).abs() < 0.02, "{mix:?}: {share}");
+        let share = rowans as f32 / (broadleaves - alders).max(1) as f32;
+        assert!((share - rowan).abs() < 0.02, "{mix:?}: {share}");
+    }
+    assert_eq!(with_alder, 6, "five biomes and the meadow edge");
+    assert_eq!(with_rowan, 5, "four dry biomes and the meadow edge");
+}
+
+// `VEG-03`: on a surveyed world the map decides forest and open land, whatever the stand field
+// says; on a stand-field world the stand field does, and an all-mesic map grows what it grew
+// before biomes.
+#[test]
+fn surveyed_land_cover_puts_forest_where_the_map_has_it() {
+    use crate::simulation::biome::{Biome, BiomeMap, LandCover};
+    let mut core = super::super::tests::vegetation_test_core(Default::default());
+    // Canopy records of one 510 m patch away from the world edge, six floats each.
+    let canopy = |core: &SimCore| {
+        let cell_m = core.vegetation.canopy_cell_m;
+        scatter_layer(core, Vector2::new(-255.0, -255.0), 510.0, cell_m, 0, true).len() / 6
+    };
+    let control = canopy(&core);
+    let mut counts = Vec::new();
+    for (biome, land_cover) in [
+        (Biome::MesicForest, LandCover::StandField),
+        (Biome::MesicForest, LandCover::Surveyed),
+        (Biome::Meadow, LandCover::Surveyed),
+        (Biome::OpenMire, LandCover::StandField),
+    ] {
+        let mut map = BiomeMap::from_world_config(&core.config).with_land_cover(land_cover);
+        let (w, h) = map.grid_dimensions();
+        map.replace_from_dense(&vec![biome as u8; w * h]).unwrap();
+        core.biome_map = std::sync::Arc::new(map);
+        counts.push(canopy(&core));
+    }
+    let cells = (510.0f32 / core.vegetation.canopy_cell_m).powi(2);
+    let share = |count: usize| count as f32 / cells;
+    assert_eq!(counts[0], control, "an all-mesic stand-field map grows the generic forest");
+    assert!(share(counts[1]) > 0.7, "surveyed mesic is closed forest: {}", share(counts[1]));
+    assert!(share(counts[2]) < 0.1, "a surveyed meadow is open: {}", share(counts[2]));
+    assert!(share(counts[3]) < 0.05, "open mire is open in a stand: {}", share(counts[3]));
+}
+
+// `VEG-61`: beside a road most of the empty slots grow a tree of the forest's edge, broadleaves
+// among them; inside, a mesic stand grows more young spruce than another forest.
+#[test]
+fn a_forest_closes_its_edge_toward_a_road() {
+    use crate::simulation::biome::{Biome, LandCover};
+    let generator = VegetationGenerator::default();
+    let grown = |biome: Biome, edge: bool| {
+        let mix = generator
+            .stand_profile(biome, LandCover::Surveyed, true)
+            .mix;
+        (0..10_000)
+            .filter_map(|c| undergrowth_tree(biome, mix, 0.5, || edge, c % 100, c / 100, 0x51))
+            .collect::<Vec<_>>()
+    };
+    let inside = grown(Biome::MesicForest, false);
+    let edge = grown(Biome::MesicForest, true);
+    assert!((6_800..7_200).contains(&edge.len()), "{}", edge.len());
+    assert!(inside.len() * 3 < edge.len(), "{}", inside.len());
+    assert!(inside.len() > 2 * grown(Biome::HerbRichForest, false).len());
+    let broadleaf = |trees: &[(u8, u8, f32)]| {
+        let count = trees
+            .iter()
+            .filter(|t| f32::from(t.0) == SPECIES_BROADLEAF)
+            .count();
+        count as f32 / trees.len() as f32
+    };
+    assert!(broadleaf(&edge) > broadleaf(&inside) + 0.2);
+    // Where pine leads, the edge keeps the mix of the undergrowth inside.
+    assert!(broadleaf(&grown(Biome::Esker, true)) < 0.4);
+}
+
+// A surveyed forest has trees of every size: some canopy stems stand under the others, undergrowth
+// trees fill the 2-8 m the canopy leaves empty, and a stand-field world keeps its one storey.
+#[test]
+fn surveyed_forest_grows_a_lower_storey_and_undergrowth() {
+    use crate::simulation::biome::{Biome, BiomeMap, LandCover};
+    let mut core = super::super::tests::vegetation_test_core(Default::default());
+    // Unjittered model heights of every tree candidate, by layer.
+    let trees = |core: &SimCore, layer: VegetationLayer| {
+        let (cell_m, salt) = grid(core, layer);
+        let reach = (400.0 / cell_m) as i32;
+        let mut heights = Vec::new();
+        for x in -reach..reach {
+            for z in -reach..reach {
+                let cell = VegetationCell { layer, x, z };
+                if let Some(plant) = generated_candidate(core, cell, cell_m, salt)
+                    && f32::from(plant.species) < SPECIES_BUSH
+                {
+                    let model = usize::from(plant.variant).checked_sub(1).and_then(|variant| {
+                        canopy_model_height_m(usize::from(plant.species), variant)
+                    });
+                    heights.push(model.unwrap_or(20.0) * plant.scale);
+                }
+            }
+        }
+        heights
+    };
+    let paint = |core: &mut SimCore, land_cover| {
+        let mut map = BiomeMap::from_world_config(&core.config).with_land_cover(land_cover);
+        let (w, h) = map.grid_dimensions();
+        map.replace_from_dense(&vec![Biome::MesicForest as u8; w * h]).unwrap();
+        core.biome_map = std::sync::Arc::new(map);
+    };
+    paint(&mut core, LandCover::StandField);
+    assert!(trees(&core, VegetationLayer::Understory).is_empty());
+
+    paint(&mut core, LandCover::Surveyed);
+    let canopy = trees(&core, VegetationLayer::Canopy);
+    let low = canopy.iter().filter(|&&h| h < 11.0).count() as f32 / canopy.len() as f32;
+    assert!((0.2..0.45).contains(&low), "share of the canopy under 11 m: {low}");
+    let undergrowth = trees(&core, VegetationLayer::Understory);
+    // The groves' slender stems stand over the undergrowth.
+    assert!(undergrowth.iter().all(|h| (2.1..14.1).contains(h)));
+    let slender = undergrowth.iter().filter(|&&h| h > 6.6).count() as f32;
+    let share = slender / canopy.len() as f32;
+    assert!((0.3..1.8).contains(&share), "slender stems a canopy stem: {share}");
+    let share = undergrowth.len() as f32 / canopy.len() as f32;
+    assert!((0.1..2.2).contains(&share), "undergrowth trees a canopy stem: {share}");
+}
+
+// `VEG-53`: a patch's biome texture lies on its land cover's texels, and each byte is the primary
+// class `BiomeMap::sample_grid` gives at that texel's centre.
+#[test]
+fn a_patch_biome_texture_matches_sample_grid_on_the_land_cover_texels() {
+    use crate::simulation::biome::{BIOME_COUNT, BiomeMap, BiomeSample, Biome};
+    let mut core = super::super::tests::vegetation_test_core(Default::default());
+    let mut map = BiomeMap::from_world_config(&core.config);
+    let (w, h) = map.grid_dimensions();
+    // Stripes of every class a few samples wide, so texels straddle class edges.
+    let dense: Vec<u8> = (0..w * h)
+        .map(|i| (((i % w) / 3 + (i / w) / 5) % BIOME_COUNT) as u8)
+        .collect();
+    map.replace_from_dense(&dense).unwrap();
+    core.biome_map = std::sync::Arc::new(map);
+    let key = Vector2i::new(2, 1);
+    let layout = PatchLayout::new(&core);
+    let world_size = Vector2::new(layout.half_w * 2.0, layout.half_h * 2.0);
+    let (bounds, width, height) = patch_texel_grid(world_size, layout.span, key).unwrap();
+    let (_, cover_width, cover_height, cover_bounds) =
+        land_cover::Coverage::build(&core, layout.origin(key).unwrap(), layout.span)
+            .stand_parts(STAND_RADIUS_TEXELS);
+    assert_eq!((width, height), (cover_width, cover_height));
+    assert_eq!([bounds.x, bounds.y, bounds.z, bounds.w], cover_bounds);
+    let bytes = biome_texels(&core.biome_map, bounds, width, height);
+    let texel = bounds.z / width as f32;
+    let mut expected = vec![BiomeSample::pure(Biome::MesicForest); width * height];
+    core.biome_map.sample_grid(
+        bounds.x + 0.5 * texel,
+        bounds.y + 0.5 * texel,
+        texel,
+        width,
+        height,
+        &mut expected,
+    );
+    assert_eq!(bytes.len(), width * height);
+    for (i, (byte, sample)) in bytes.iter().zip(&expected).enumerate() {
+        assert_eq!(*byte, sample.primary as u8, "texel {i}");
+    }
+    // The stripes reach the patch: more than one class.
+    assert!(bytes.iter().any(|&b| b != bytes[0]));
+}
+
+// `VEG-58`: a painted beach takes the reeds and lilies off the water beside it and no others.
+#[test]
+fn a_beach_clears_the_water_plants_beside_it_only() {
+    use crate::simulation::biome::{Biome, BiomeMap};
+    let core = super::super::tests::vegetation_test_core(Default::default());
+    let mut map = BiomeMap::from_world_config(&core.config);
+    let bounds = Vector4::new(-64.0, -64.0, 128.0, 128.0);
+    let full = || (vec![200u8; 256], vec![90u8; 256]);
+    let (mut reed, mut lily) = full();
+    let sand = beach_water(&map, bounds, 16, &mut reed, &mut lily);
+    assert_eq!((reed, lily), full(), "no beach");
+    assert_eq!(sand, [0; 256]);
+    let (w, h) = map.grid_dimensions();
+    // Water everywhere but a beach west of x = -48.
+    let dense: Vec<u8> = (0..w * h)
+        .map(|i| match map.sample_position(i % w, i / w).0 < -48.0 {
+            true => Biome::Beach as u8,
+            false => Biome::Water as u8,
+        })
+        .collect();
+    map.replace_from_dense(&dense).unwrap();
+    let (mut reed, mut lily) = full();
+    let sand = beach_water(&map, bounds, 16, &mut reed, &mut lily);
+    assert!(sand.chunks(16).all(|row| row[0] > 200 && row[8..] == [0; 8]));
+    for row in reed.chunks(16).chain(lily.chunks(16)) {
+        assert_eq!(row[..3], [0, 0, 0], "beside the beach");
+        assert_eq!(row[8..], [row[15]; 8], "open water keeps its beds");
+        assert!(row[15] > 0);
+    }
+}
+
+// `VEG-53`: the CPU biome grid on a world without imported biomes gives the rules' classes (an
+// independent `resolve_biome_map` with no authored layer), each byte `sample_grid`'s primary at
+// its texel's centre; over a patch's texture it is that texture, texel for texel.
+#[test]
+fn the_cpu_biome_grid_gives_the_rules_classes_on_the_textures_texels() {
+    use crate::simulation::biome::derive::resolve_biome_map;
+    use crate::simulation::biome::{AuthoredBiomes, Biome, BiomeSample, LandCover};
+    let mut core = super::super::tests::vegetation_test_core(Default::default());
+    core.authored_biomes = AuthoredBiomes::from_world_config(&core.config);
+    core.resolve_biome_map_internal();
+    let rules = resolve_biome_map(
+        &core.config,
+        &core.heightmap,
+        &core.watermap,
+        &core.vegetation,
+        &AuthoredBiomes::from_world_config(&core.config),
+    );
+    assert_eq!(core.biome_map.land_cover(), LandCover::StandField);
+
+    // A rect off the lattice on every side.
+    let rect = Rect2::new(Vector2::new(-301.5, -97.0), Vector2::new(610.0, 395.25));
+    let (bounds, width, height) = rect_texel_grid(rect).unwrap();
+    assert_eq!([bounds.x, bounds.y], [-304.0, -104.0]);
+    assert_eq!((width, height), (77, 51));
+    assert!(bounds.x + bounds.z >= rect.position.x + rect.size.x);
+    assert!(bounds.y + bounds.w >= rect.position.y + rect.size.y);
+    let bytes = biome_texels(&core.biome_map, bounds, width, height);
+    let mut expected = vec![BiomeSample::pure(Biome::MesicForest); width * height];
+    rules.sample_grid(bounds.x + 4.0, bounds.y + 4.0, 8.0, width, height, &mut expected);
+    for (i, (byte, sample)) in bytes.iter().zip(&expected).enumerate() {
+        assert_eq!(*byte, sample.primary as u8, "texel {i}");
+    }
+    // The stand field leaves meadow between the forest.
+    assert!(bytes.contains(&(Biome::Meadow as u8)));
+    assert!(bytes.contains(&(Biome::MesicForest as u8)));
+
+    // A rect just inside a patch's texture takes exactly its texels.
+    let layout = PatchLayout::new(&core);
+    let world_size = Vector2::new(layout.half_w * 2.0, layout.half_h * 2.0);
+    let key = Vector2i::new(2, 1);
+    let (patch_bounds, patch_w, patch_h) = patch_texel_grid(world_size, layout.span, key).unwrap();
+    let inside = Rect2::new(
+        Vector2::new(patch_bounds.x + 0.5, patch_bounds.y + 0.5),
+        Vector2::new(patch_bounds.z - 1.0, patch_bounds.w - 1.0),
+    );
+    assert_eq!(rect_texel_grid(inside), Some((patch_bounds, patch_w, patch_h)));
+    // Nothing for an empty, inverted, unbounded or over-large rect.
+    for bad in [
+        Rect2::new(Vector2::ZERO, Vector2::ZERO),
+        Rect2::new(Vector2::ZERO, Vector2::new(-8.0, 8.0)),
+        Rect2::new(Vector2::ZERO, Vector2::new(f32::INFINITY, 8.0)),
+        Rect2::new(Vector2::ZERO, Vector2::new(8.0 * 4097.0, 8.0)),
+    ] {
+        assert_eq!(rect_texel_grid(bad), None, "{bad:?}");
+    }
+}
+
+// A floor chunk wholly past the map's far edge (a zoomed-out camera over a small map) asked for a
+// start past the clamped end, and the sample count wrapped to a capacity overflow.
+#[test]
+fn the_floor_keeps_a_verge_off_roads() {
+    // A 9-point lattice at 1 m widened by the widest verge's 6 points a side, a road with the
+    // default 4 m verge along the widened lattice's third row, 4 m outside the square, and a
+    // pond inside it.
+    let (n, step) = (9, 1.0);
+    let k = 6;
+    let side = n + 2 * k;
+    let mut verge = vec![0.0; side * side];
+    verge[2 * side..3 * side].fill(super::FLOOR_VERGE_M);
+    let mut blocked: Vec<bool> = verge.iter().map(|&v| v > 0.0).collect();
+    blocked[(k + 6) * side + k + 6] = true;
+    let (open, margin) = super::floor_open(&blocked, &verge, n, k, step);
+    assert_eq!(margin[0], 0);
+    assert!(margin[n] > 0 && margin[n] < margin[2 * n]);
+    // The road lies 4 m off the square's first row: within the verge.
+    assert!(open[..n].iter().all(|&o| o == 0));
+    assert!(
+        open[n..]
+            .iter()
+            .enumerate()
+            .all(|(at, &o)| (o == 0) == (at + n == 6 * n + 6))
+    );
+    // Without the road only the pond is closed.
+    blocked[2 * side..3 * side].fill(false);
+    let (open, _) = super::floor_open(&blocked, &vec![0.0; side * side], n, k, step);
+    assert_eq!(open.iter().filter(|&&o| o == 0).count(), 1);
+}
+
+// A wide road clears a wider verge than a street, and a footpath the narrowest (`VEG-45`).
+#[test]
+fn the_floor_verge_grows_with_the_road() {
+    let (footpath, street, trunk) = (
+        super::floor_verge_m(2.0),
+        super::floor_verge_m(7.0),
+        super::floor_verge_m(14.0),
+    );
+    assert!(
+        footpath < street && street < trunk,
+        "{footpath} {street} {trunk}"
+    );
+    assert!(
+        (1.5..=2.0).contains(&footpath) && trunk <= 6.0,
+        "{footpath} {trunk}"
+    );
+    // On the lattice: a road one row outside the square closes as many rows as its verge.
+    let (n, step, k) = (9, 1.0, 6);
+    let side = n + 2 * k;
+    let closed_rows = |metres: f32| {
+        let mut verge = vec![0.0; side * side];
+        verge[(k - 1) * side..k * side].fill(metres);
+        let (open, _) = super::floor_open(&vec![false; side * side], &verge, n, k, step);
+        (0..n)
+            .filter(|row| open[row * n..(row + 1) * n].iter().all(|&o| o == 0))
+            .count()
+    };
+    assert_eq!(closed_rows(street), (street.floor() as usize));
+    assert_eq!(closed_rows(trunk), (trunk.floor() as usize).min(n));
+    assert!(closed_rows(street) < closed_rows(trunk));
+}
+
+// The floor lattice reads its points in blocks over the pool; each answers as a query of its own
+// does, across the blocks' edges and a road's graded banks.
+#[test]
+fn the_floor_lattice_equals_single_point_queries() {
+    let mut core = core();
+    let y = core.heightmap.sample_height_world(0.0, 0.0);
+    commit_vegetation_test_road(
+        &mut core,
+        [Vector3::new(-40.0, y, -31.0), Vector3::new(40.0, y, 23.0)],
+    );
+    core.prepare_site_queries();
+    let origin = Vector2::splat(-48.0);
+    let mut closed = 0;
+    for (span, step) in [(96.0, 1.5), (24.0, 1.0)] {
+        let lattice = super::floor_lattice(&core, origin, span, step);
+        for at in 0..lattice.n * lattice.n {
+            let p = origin + Vector2::new((at % lattice.n) as f32, (at / lattice.n) as f32) * step;
+            let (x, z) = (f64::from(p.x), f64::from(p.y));
+            let (height, class) = core.with_graded_surface(|surface, scratch| {
+                (surface.ground_height_at(x, z, scratch) as f32, surface.mask_at(x, z, scratch))
+            });
+            assert_eq!(lattice.heights[at].to_bits(), height.to_bits(), "{p}");
+            if matches!(class, GroundClass::Road) {
+                closed += 1;
+                assert_eq!(lattice.open[at], 0, "{p}");
+            }
+        }
+    }
+    assert!(closed > 0, "the road crosses the lattice");
+}
+
+// The floor lattice reports the visible water's depth and surface over a pond, for the shore's
+// water plants, and leaves every land point's ground and open flag as it was.
+#[test]
+fn the_floor_lattice_reports_shallow_water_and_keeps_the_land() {
+    let mut core = core();
+    core.prepare_site_queries();
+    let (origin, span, step) = (Vector2::new(-24.0, -24.0), 48.0, 1.0);
+    let dry = super::floor_lattice(&core, origin, span, step);
+    assert!(dry.water_depth.iter().chain(&dry.water_level).all(|&d| d == 0.0));
+
+    let (last_x, last_z) = core.watermap.world_to_grid_cell_clamped(1.0e6, 1.0e6);
+    let (gx, gz) = core.watermap.world_to_grid_cell_clamped(0.0, 0.0);
+    let mut flooded = core.watermap.clone_baseline_depth_dense();
+    for z in gz.saturating_sub(1)..=(gz + 1).min(last_z) {
+        for x in gx.saturating_sub(1)..=(gx + 1).min(last_x) {
+            flooded[z * (last_x + 1) + x] = 0.6;
+        }
+    }
+    core.watermap
+        .replace_baseline_depth_from_dense(&flooded)
+        .unwrap();
+    core.prepare_site_queries();
+    let wet = super::floor_lattice(&core, origin, span, step);
+    assert_eq!(wet.n, dry.n);
+    let centre = (dry.n / 2) * dry.n + dry.n / 2;
+    assert!(wet.water_depth[centre] > 0.5, "{}", wet.water_depth[centre]);
+    let mut water = 0;
+    for at in 0..wet.n * wet.n {
+        let depth = wet.water_depth[at];
+        assert_eq!(wet.heights[at].to_bits(), dry.heights[at].to_bits(), "point {at}");
+        if depth > 0.0 {
+            water += 1;
+            assert_eq!(wet.open[at], 0, "water is closed to land plants at {at}");
+            assert_eq!(wet.water_level[at], wet.heights[at] + depth);
+        } else {
+            assert_eq!(wet.open[at], dry.open[at], "land point {at}");
+            assert_eq!(wet.water_level[at], 0.0);
+        }
+    }
+    // The pond covers part of the square, not all of it.
+    assert!(water > 0 && water < wet.n * wet.n, "{water}");
+}
+
+// A shore cell's bank: the bilinear depth stays positive across the cell to its dry corner, but
+// the drawn water stands only where its wet sample's level is above the ground, so the bank above
+// the waterline stays open to land plants (`VEG-47`).
+#[test]
+fn the_floor_lattice_opens_the_bank_above_the_drawn_waterline() {
+    let mut core = core();
+    // World (0, 0) is a sample of the 8 m grid; its neighbour at x = 8 becomes a 2 m bank.
+    let (gx, gz) = core.watermap.world_to_grid_cell_clamped(0.0, 0.0);
+    let ground = core.heightmap.get_height(gx, gz);
+    for z in gz - 1..=gz + 1 {
+        core.heightmap.set_height(gx + 1, z, ground + 2.0);
+    }
+    let (last_x, _) = core.watermap.world_to_grid_cell_clamped(1.0e6, 1.0e6);
+    let mut depth = core.watermap.clone_baseline_depth_dense();
+    depth[gz * (last_x + 1) + gx] = 0.6;
+    core.watermap.replace_baseline_depth_from_dense(&depth).unwrap();
+    core.prepare_site_queries();
+    // A row of points along z = 0 from the wet sample to the bank's sample, 1 m apart.
+    let lattice = super::floor_lattice(&core, Vector2::new(0.0, -4.0), 8.0, 1.0);
+    let row = 4 * lattice.n;
+    assert!(core.watermap.visible_depth_world(6.0, 0.0) > 0.1, "the bilinear depth reaches the bank");
+    assert!(lattice.water_depth[row + 1] > 0.3, "{}", lattice.water_depth[row + 1]);
+    assert_eq!(lattice.open[row + 1], 0, "the shallows stay closed");
+    // At x = 6 the ground has risen 1.5 m, above the 0.6 m water level.
+    assert_eq!(lattice.water_depth[row + 6], 0.0);
+    assert_eq!(lattice.open[row + 6], 1, "the bank above the waterline is open");
+}
+
+#[test]
+fn floor_ceiling_includes_an_interior_ridge_but_excludes_distant_peaks() {
+    let mut terrain = crate::simulation::terrain::TerrainSystem::new(129, 129);
+    terrain.set_height(72, 75, 35.0);
+    terrain.set_height(110, 110, 99.0);
+    assert_eq!(floor_ceiling(&terrain, Vector2::ZERO, 24.0), 35.0);
+    assert_eq!(floor_ceiling(&terrain, Vector2::ZERO, 96.0), 99.0);
+    terrain.set_height(72, 75, 1.0);
+    assert_eq!(floor_ceiling(&terrain, Vector2::ZERO, 24.0), 1.0);
+}
+
+#[test]
+fn floor_base_range_stays_on_the_map() {
+    // 16 samples a tile, a 101-sample axis: inside, straddling the edge, wholly past it, before it.
+    assert_eq!(super::floor_base_range(20.0, 40.0, 16, 101), (16, 48));
+    assert_eq!(super::floor_base_range(90.0, 130.0, 16, 101), (80, 100));
+    assert_eq!(super::floor_base_range(150.0, 190.0, 16, 101), (100, 100));
+    assert_eq!(super::floor_base_range(-60.0, -20.0, 16, 101), (0, 16));
+}
+
+// Rocks are geology: their rate is per area, so a forest density dial that coarsens the
+// understory grid four times in area keeps the rocks per hectare (it had cut them to a quarter).
+#[test]
+fn vegetation_rocks_per_area_do_not_follow_the_density_dial() {
+    let rocks = |stems_per_ha: f32| {
+        let core = super::super::tests::vegetation_test_core(VegetationConfig {
+            canopy_stems_per_ha: stems_per_ha,
+            ..VegetationConfig::default()
+        });
+        let (cell_m, _) = grid(&core, VegetationLayer::Understory);
+        let count = scatter(&core, false)
+            .as_chunks::<6>()
+            .0
+            .iter()
+            .filter(|record| record[5] as u16 & ((1 << SPECIES_BITS) - 1) == SPECIES_ROCK as u16)
+            .count();
+        (cell_m, count as f32)
+    };
+    let (fine_cell, fine) = rocks(VegetationConfig::DEFAULT_CANOPY_STEMS_PER_HA);
+    let (coarse_cell, coarse) = rocks(VegetationConfig::DEFAULT_CANOPY_STEMS_PER_HA / 4.0);
+    assert!(
+        (coarse_cell / fine_cell - 2.0).abs() < 0.01,
+        "{fine_cell} {coarse_cell}"
+    );
+    assert!(fine >= 15.0, "enough rocks to compare: {fine}");
+    let ratio = coarse / fine;
+    assert!((0.6..1.6).contains(&ratio), "{coarse} rocks against {fine}");
+}
+
+// A rock on a slope beds on the downhill side of its footprint, wherever its yaw points.
+#[test]
+fn rock_seat_takes_the_lowest_ground_under_the_footprint() {
+    let slope = |x: f32, z: f32| 0.3 * x + 0.1 * z;
+    for yaw in [0.0, 0.7, 2.0] {
+        let seat = super::rock_seat(&slope, 0.0, 0.0, yaw, 2.0);
+        // On a plane the four points at radius r reach at least r * |gradient| / sqrt 2 below
+        // the centre, and never further than the circle's lowest point, r * |gradient|.
+        let drop = super::ROCK_SEAT_RADIUS_M * 2.0 * 0.3f32.hypot(0.1);
+        assert!(
+            seat <= -drop * std::f32::consts::FRAC_1_SQRT_2 + 1e-4,
+            "{yaw} {seat}"
+        );
+        assert!(seat >= -drop - 1e-4, "{yaw} {seat}");
+    }
+    assert_eq!(super::rock_seat(&|_, _| 5.0, 1.0, 2.0, 0.3, 1.0), 5.0);
+}
+
+// The preview and the render product share one root height: a rock seats on its footprint's
+// lowest ground, any other plant on its centre, both then sunk by their class.
+#[test]
+fn root_height_seats_rocks_on_the_footprint_and_plants_on_their_centre() {
+    let slope = |x: f32, _z: f32| 0.4 * x;
+    let plant = |species: f32| Plant {
+        x: 0.0,
+        z: 0.0,
+        yaw: 0.0,
+        scale: 1.0,
+        species: species as u8,
+        variant: 1,
+    };
+    let rock = plant(SPECIES_ROCK);
+    let expected =
+        super::rock_seat(&slope, 0.0, 0.0, 0.0, 1.0) - super::plant_sink(rock.species, 1);
+    assert_eq!(super::root_height(&slope, &rock), expected);
+    assert!(expected < -super::plant_sink(rock.species, 1));
+    let bush = plant(SPECIES_BUSH);
+    assert_eq!(
+        super::root_height(&slope, &bush),
+        -super::plant_sink(bush.species, 1)
+    );
+}
+
+#[test]
+fn wild_bush_candidates_only_pin_juniper_and_spruce() {
+    let mut core = core();
+    let mut specimen = None;
+    let layer = VegetationLayer::Understory;
+    let (size, salt) = grid(&core, layer);
+    let mut pins = HashSet::new();
+    for x in -64..64 {
+        for z in -64..64 {
+            let cell = VegetationCell { layer, x, z };
+            if let Some(plant) = generated_candidate(&core, cell, size, salt)
+                && plant.species == SPECIES_BUSH as u8
+            {
+                pins.insert(plant.variant);
+                specimen = Some((cell, Vector2::new(plant.x, plant.z)));
+            }
+        }
+    }
+    assert_eq!(pins, HashSet::from([5, 6]));
+    let (cell, pos) = specimen.unwrap();
+    let lawn = crate::simulation::biome::Biome::Lawn;
+    core.paint_biome_internal(pos, 16.0, lawn as u8, 0).unwrap();
+    assert!(generated_candidate(&core, cell, size, salt).is_none());
+    assert!(core.undo_action_internal());
+    assert!(generated_candidate(&core, cell, size, salt).is_some());
 }

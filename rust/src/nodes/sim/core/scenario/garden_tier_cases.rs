@@ -14,7 +14,8 @@ use super::generated_plot_cases::in_pool;
 use super::yard_prop_cases::{houses, town};
 use super::*;
 use crate::nodes::sim::render::vegetation_product::{
-    LOD_GARDEN_FAR, ProductCatalogue, ProductSettings, VARIANT_COUNTS, VegetationProduct,
+    GARDEN_END_VARIANT, LOD_GARDEN_FAR, ProductCatalogue, ProductSettings, VARIANT_COUNTS,
+    VegetationProduct,
 };
 use crate::nodes::simulation_node::vegetation_api::jobs::{PatchRequest, prepare_patch};
 use crate::nodes::simulation_node::vegetation_api::{add_plant_at, plant_at, remove_target};
@@ -47,15 +48,23 @@ const OLD_APPLE_PRESET: i64 = 27;
 // `0xb2a1583d4b58ff75`), and by round p12-F1 (`PARCEL-12`: the starter town on parcels has cross
 // streets of 400 m half length, so it grows otherwise; it was `0xd53c1605e840e1c0`), and by round
 // P76 (`PARCEL-76`: four factories' yards whose lines the land crosses deeper than their strip pave
-// the land beyond those lines that the half-plane cut left bare; it was `0xa3ced15c24fca0ac`), and
+// the land beyond those lines that the half-plane cut left bare; it was `0xa3ced15c24fca0ac`), and by
+// the merge with the biome map (`VEG-03`: what grows follows the biome, a scattered bush is its
+// position's own; hedge models from variant 26; it was `0x0eece4e301a8d329`), and by the one hedge
+// (`VEG-50`: a module names one of three models and says which of its ends are free; it was
+// `0x231c4bc71f4423b3`), and by the canopy height table that follows the rebuilt tree models (it
+// was `0xf9571fc952f999fa`), and by the small trees' shorter near reach (`VEG-62`; it was
+// `0xd26313b36a922bad`), and by the free ends of hedge rows whose last module lies over the one
+// before it (it was `0x9f1a400a2cea4f7c`), and
 // for `ECON-44` and `ECON-41` (the larger crews house more families, a workplace's car places count
 // one shift, and with business services to pay the first grocery is not there after the day; without
 // the three the old value returns; it was `0x0eece4e301a8d329`), and for the price of 27 for
 // household supplies (`ECON-41`: a grocery stands in construction after the day again; it was
 // `0x9370c6b4bc3e5742`), and for the steel mill and the electronics plant in the frozen pack
 // (`TOOLS-57` L4b: some of the town's factories are of the two new kinds; it was
-// `0x53c88f3ac5394c9b`).
-const TOWN_WITHOUT_GARDENS: u64 = 0x41bbfe7ef8c6de3a;
+// `0x53c88f3ac5394c9b`), and for the merge with the fork's roads and traffic (it was
+// `0xc25d5bd94b8d89d1`).
+const TOWN_WITHOUT_GARDENS: u64 = 0x21f5_f499_882c_f077;
 
 // The game's catalogue for the garden members as `vegetation.gd` packs it: a unit box per canopy
 // variant and no impostor layer (the forest's own lanes are the product goldens' business), then
@@ -242,7 +251,7 @@ fn gardens(products: &Products) -> Vec<Vec<String>> {
                             .split("variant: ")
                             .nth(1)
                             .and_then(|v| v.split(',').next()?.parse::<u8>().ok())
-                            .is_some_and(|v| v >= 21)
+                            .is_some_and(|v| (21..GARDEN_END_VARIANT as u8).contains(&v))
                 })
                 .map(|line| without_places(line))
                 .collect()

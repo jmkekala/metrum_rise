@@ -74,6 +74,8 @@ use crate::nodes::sim::render::vegetation_product::godot_math::Aabb;
 use crate::nodes::sim::render::vegetation_product::{Batch, VegetationProduct};
 use crate::nodes::simulation_node::SimulationNode;
 use crate::nodes::simulation_node::async_backdrop::{self, BackdropSpawner};
+use crate::nodes::sim::render::stream::horizon::{Horizon, MOVE_M, Occluders, SETTLE_M};
+use crate::nodes::simulation_node::async_horizon::HorizonSpawner;
 use crate::nodes::simulation_node::vegetation_api::jobs::{self, Spawner};
 use godot::classes::{
     DirectionalLight3D, Engine, INode, Node, RenderingServer, ResourceLoader, Script,
@@ -188,6 +190,17 @@ pub struct StreamNode {
     // and its textures.
     backdrop: Option<BackdropSpawner>,
     backdrop_layer: BackdropLayer,
+    // What the terrain hides from the camera (`RENDER-112`): the blockers' spawner, the horizon and
+    // what it was looked from (none: nothing is hidden).
+    horizon_spawner: Option<HorizonSpawner>,
+    horizon: Horizon,
+    horizon_from: Option<(std::sync::Arc<Occluders>, [f32; 3])>,
+    horizon_on: bool,
+    horizon_us: f64,
+    // The whole map draws from the backdrop's cells (`RENDER-101`).
+    far_map: bool,
+    far_heights: [f32; 2],
+    built_patches: Vec<[i32; 2]>,
     // The backdrop's own backend (`TERRAIN-41` D2): its textures, its cells and the one-mesh,
     // three-parameter catalogue they draw with, apart from the vegetation's catalogue (which
     // `set_vegetation_catalogue` replaces whole). Made by `set_backdrop_drawing`.
@@ -302,7 +315,15 @@ impl INode for StreamNode {
             zoning: None,
             graded: None,
             backdrop: None,
+            horizon_spawner: None,
+            horizon: Horizon::default(),
+            horizon_from: None,
+            horizon_on: true,
+            horizon_us: 0.0,
             backdrop_layer: BackdropLayer::default(),
+            far_map: false,
+            far_heights: [FAR_MAP_ON_M, FAR_MAP_OFF_M],
+            built_patches: Vec::new(),
             backdrop_backend: None,
         }
     }
@@ -364,11 +385,48 @@ impl StreamNode {
     pub fn attach_simulation(&mut self, simulation: Gd<SimulationNode>) {
         self.spawner = Some(simulation.bind().vegetation_spawner());
         self.backdrop = Some(simulation.bind().backdrop_spawner());
+        self.horizon_spawner = Some(simulation.bind().horizon_spawner());
+    }
+
+    /// Hides what the terrain hides from the camera (on from the start; off for a comparison).
+    #[func]
+    pub fn set_horizon_culling(&mut self, on: bool) {
+        self.horizon_on = on;
+    }
+
+    /// The last look's time, microseconds.
+    #[func]
+    pub fn get_horizon_us(&self) -> f64 {
+        self.horizon_us
+    }
+
+    /// The scattered juniper's and spruce sapling's and then the hedge's detail distances: past the
+    /// first of a pair a patch draws the plant's last level alone, past the second its two last
+    /// levels. Zeros: one mesh at every distance, the cards drawn without a pack's models.
+    /// After `set_vegetation_catalogue`, which clears them.
+    #[func]
+    pub fn set_vegetation_scatter_detail(&mut self, distances: PackedFloat64Array) {
+        let &[
+            juniper,
+            juniper_middle,
+            sapling,
+            sapling_middle,
+            hedge,
+            hedge_middle,
+        ] = distances.as_slice()
+        else {
+            godot_error!("set_vegetation_scatter_detail: six distances expected");
+            return;
+        };
+        self.vegetation.set_scatter_detail(
+            [(juniper, juniper_middle), (sapling, sapling_middle)],
+            (hedge, hedge_middle),
+        );
     }
 
     /// Registers the vegetation's catalogue: the main scenario; `meshes`, near meshes per species
     /// and variant (three levels each: full, reduced, both; one-level species repeat theirs),
-    /// then the impostor quad and the three distant hedge boxes; `materials`, the impostor
+    /// then the impostor quad and the distant hedge run; `materials`, the impostor
     /// material per canopy species then their shadow casters; and `rules` (near detail, detail
     /// fade, shadow handover, first landscape variant, first hedge variant; then, with garden
     /// plants, their first variant and each one's detail distance, `VEG-41`). Returns false,
@@ -735,7 +793,7 @@ impl StreamNode {
                         for x in 0..grid.cols {
                             let [left, top, width, depth] = grid.rect([x, z]);
                             let flags = if self.backdrop_layer.patch_draws([x, z]) { probe::DRAWN } else { 0 }
-                                | if self.backdrop_layer.cell_shown([x, z]) { probe::COVERED } else { 0 };
+                                | if self.backdrop_layer.cell_shown([x, z]) || self.backdrop_layer.is_hidden([x, z]) { probe::COVERED } else { 0 };
                             probe::push_chunk(&mut out, [x, z, 0], flags, [left, top, left + width, top + depth]);
                         }
                     }
@@ -961,6 +1019,7 @@ impl StreamNode {
         };
         let mut counts = [0i64; 3];
         let mut held = 0i64;
+        let mut hidden = 0i64;
         for z in 0..grid.rows {
             for x in 0..grid.cols {
                 let [left, top, width, depth] = grid.rect([x, z]);
@@ -970,7 +1029,10 @@ impl StreamNode {
                     continue;
                 }
                 held += i64::from(self.backdrop_layer.is_held([x, z]));
-                let at = if self.backdrop_layer.patch_draws([x, z]) {
+                let at = if self.backdrop_layer.is_hidden([x, z]) {
+                    hidden += 1;
+                    continue;
+                } else if self.backdrop_layer.patch_draws([x, z]) {
                     0
                 } else if self.backdrop_layer.cell_shown([x, z]) {
                     1
@@ -983,6 +1045,8 @@ impl StreamNode {
         out.set("in_view_patches", counts[0]);
         out.set("in_view_cells", counts[1]);
         out.set("in_view_bare", counts[2]);
+        // In the frustum behind the terrain (`RENDER-112`): nothing drawn, and nothing missing.
+        out.set("in_view_hidden", hidden);
         out.set("in_view_held", held);
     }
 
@@ -1365,6 +1429,12 @@ impl StreamNode {
         self.terrain.has_pending_work()
     }
 
+    /// The camera heights at which the far map (`RENDER-101`) turns on and off, for its checks.
+    #[func]
+    pub fn set_far_map_heights(&mut self, on_m: f64, off_m: f64) {
+        self.far_heights = [on_m as f32, off_m as f32];
+    }
+
     /// Whether the water patches have such work.
     #[func]
     pub fn has_water_pending_work(&self) -> bool {
@@ -1552,8 +1622,8 @@ impl StreamNode {
         }
     }
 
-    /// Registers an agent bucket's twin: `kind` 0 walkers (by type), 1 moving cars (by bucket
-    /// key), the bucket node's mesh, its material override (an invalid RID: the mesh's own) and
+    /// Registers an agent bucket's twin: `kind` 0 walkers (by bucket), 1 moving cars (by bucket
+    /// key), 2 the bicycles of a walker bucket, the bucket node's mesh, its material override (an invalid RID: the mesh's own) and
     /// its extra cull margin. Returns whether the twin will cast for the bucket; the bucket's
     /// node then casts nothing. A bucket registered again keeps its first registration.
     #[func]
@@ -1611,7 +1681,7 @@ impl StreamNode {
     pub fn get_agent_casters(&self) -> VarArray {
         let mut out = VarArray::new();
         for (kind, key, rows) in self.agents.iter().flat_map(|draw| draw.layer.drawn()) {
-            let stride = if kind == AgentKind::Walkers { 16 } else { 12 };
+            let stride = if kind == AgentKind::Cars { 12 } else { 16 };
             let mut item = VarDictionary::new();
             item.set("kind", kind as i64);
             item.set("key", i64::from(key));
@@ -2470,6 +2540,23 @@ impl StreamNode {
                 );
             }
         }
+        // High above the map every patch draws its cell (`RENDER-101`): the switch is one height
+        // for the whole map, so no ring of coarser ground shows in a view. The cells draw their
+        // own flat water, so the water's patches are hidden with the ground's.
+        let height = self.view.map_or(0.0, |view| view.eye[1]);
+        let limit = if self.far_map { self.far_heights[1] } else { self.far_heights[0] };
+        let far = self.backdrop_layer.set_far(height > limit);
+        if far != self.far_map {
+            self.far_map = far;
+        }
+        if far && let Some(book) = self.graded.as_ref() {
+            book.bind().built_patches(&mut self.built_patches);
+            self.backdrop_layer.set_built(&self.built_patches);
+        }
+        self.look_behind_hills();
+        let Some(backend) = self.backdrop_backend.as_mut() else {
+            return;
+        };
         self.backdrop_layer
             .flush(backend, [PATCH_LOW_M, PATCH_HIGH_M]);
         // The holds that changed (`TERRAIN-58`): a patch held for its water draws nothing of its
@@ -2480,6 +2567,13 @@ impl StreamNode {
             if let Some(book) = book.as_mut() {
                 book.hold_draw(key, held);
             }
+            // The cell draws its own flat water, so the patch's is held with its ground.
+            if let Some(water) = self.water_scripts.as_mut() {
+                water.call(
+                    "stream_hold_draw",
+                    &[Vector2i::new(key[0], key[1]).to_variant(), held.to_variant()],
+                );
+            }
         }
         drop(book);
         // A world change frees the old textures: their frees narrow the installs' room.
@@ -2488,6 +2582,63 @@ impl StreamNode {
         self.frame_free_pass_us += free_us;
         self.frame_free_us += free_us;
         self.frame_us += start.elapsed().as_secs_f64() * 1e6;
+    }
+
+    // Hides the patches of ground, water and vegetation the terrain hides from the camera
+    // (`RENDER-112`), when the camera moved `MOVE_M` or the blockers were built again. `O(1)`
+    // otherwise. A patch installed in between shows until the next look.
+    fn look_behind_hills(&mut self) {
+        let eye = self.view.map(|view| view.eye);
+        let blockers = self
+            .horizon_spawner
+            .as_ref()
+            .filter(|_| self.horizon_on)
+            .and_then(HorizonSpawner::current);
+        let next = blockers.zip(eye);
+        let stays = match (&self.horizon_from, &next) {
+            (None, None) => true,
+            (Some((old, from)), Some((new, eye))) => {
+                std::sync::Arc::ptr_eq(old, new)
+                    && (0..3)
+                        .map(|axis| (eye[axis] - from[axis]).powi(2))
+                        .sum::<f32>()
+                        < MOVE_M * MOVE_M
+                    && (eye[1] - from[1]).abs() < MOVE_M * 0.25
+            }
+            _ => false,
+        };
+        if stays {
+            return;
+        }
+        let start = std::time::Instant::now();
+        let looks = next.as_ref().is_some_and(|(ground, eye)| {
+            self.horizon
+                .look(ground, *eye, self.camera_far.min(HORIZON_FAR_M))
+        });
+        let horizon = &self.horizon;
+        let hides = |low: [f32; 3], high: [f32; 3], hidden: bool| {
+            let settle = if hidden { 0.0 } else { SETTLE_M };
+            looks && horizon.hides(low, [high[0], high[1] + settle, high[2]])
+        };
+        if let (Some(grid), Some((ground, _))) = (self.terrain.grid(), next.as_ref()) {
+            self.backdrop_layer.set_hidden(|index, key, hidden| {
+                let [x, z, width, depth] = grid.rect(key);
+                ground.tops.get(index).is_some_and(|&top| {
+                    hides(
+                        [x, PATCH_LOW_M, z],
+                        [x + width, top + PATCH_TOP_M, z + depth],
+                        hidden,
+                    )
+                })
+            });
+        } else {
+            self.backdrop_layer.set_hidden(|_, _, _| false);
+        }
+        if let Some(backend) = self.backend.as_mut() {
+            self.vegetation.set_hidden(backend, hides);
+        }
+        self.horizon_from = next;
+        self.horizon_us = start.elapsed().as_secs_f64() * 1e6;
     }
 
     // This pass's account: the frame's ledger as the owners before it left it, with the node's
@@ -3056,6 +3207,10 @@ fn product_from_dictionary(data: &VarDictionary) -> Option<VegetationProduct> {
     ))
 }
 
+// Camera height, metres, above which the whole map draws from the backdrop's cells, and below which
+// it draws its patches again (`RENDER-101`).
+const FAR_MAP_ON_M: f32 = 2_000.0;
+const FAR_MAP_OFF_M: f32 = 1_800.0;
 // The post-load window's longest life outside the load's hold, seconds (AUDIT-stream-2 finding
 // 5): a load settles its patches in 0.6-8.5 s (Kuopio, 100k); a camera that never lets them
 // settle no longer keeps their own budget for the session.
@@ -3064,6 +3219,10 @@ const POST_LOAD_WINDOW_S: f64 = 30.0;
 // The lowest and highest ground a patch's view test assumes, metres: the box only orders work.
 const PATCH_LOW_M: f32 = -500.0;
 const PATCH_HIGH_M: f32 = 2500.0;
+// How far above its samples a patch's ground may be drawn, metres (a graded fill's shoulder), and
+// how far ground is read for the horizon (`RENDER-112`).
+const PATCH_TOP_M: f32 = 3.0;
+const HORIZON_FAR_M: f32 = 8000.0;
 
 // Runs a patch layer's units on `terrain.gd` / `water.gd`: their `stream_request`,
 // `stream_activate`, `stream_deactivate`, `stream_build` and `stream_set_lod`, one call a unit.
@@ -3246,6 +3405,7 @@ fn agent_kind(kind: i64) -> Option<AgentKind> {
     match kind {
         0 => Some(AgentKind::Walkers),
         1 => Some(AgentKind::Cars),
+        2 => Some(AgentKind::Bicycles),
         _ => None,
     }
 }

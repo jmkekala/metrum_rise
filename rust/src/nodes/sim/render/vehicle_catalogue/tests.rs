@@ -55,9 +55,15 @@ const TRUCK: u8 = 13;
 const TRUCK_ALONE: u8 = 11;
 const TIMBER: [&str; 3] = ["timber_dolly", "timber_trailer", "timber_truck"];
 const TIMBER_TRUCK: u8 = TRUCK + 3;
+// The ambulance, the garbage truck and the street sweeper: never in ordinary traffic, so last.
+const ON_DUTY: [&str; 3] = [
+    "healthcare:vehicle.ambulance.ambulanssi_ela",
+    "upkeep:vehicle.utility.garbage_truck_18t",
+    "upkeep:vehicle.utility.katuharja",
+];
 
 #[test]
-fn the_bundled_pack_gives_seven_cars_the_machines_the_hearse_the_van_the_truck_and_the_train_units_in_twenty_looks() {
+fn the_bundled_packs_give_the_ordinary_vehicles_then_those_with_a_duty() {
     let catalogue = bundled();
     let ids: Vec<_> = catalogue.models.iter().map(|m| m.id.clone()).collect();
     let mut expected: Vec<_> = CARS.map(|(name, _)| format!("vehicles:vehicle.civil.{name}")).into();
@@ -67,11 +73,12 @@ fn the_bundled_pack_gives_seven_cars_the_machines_the_hearse_the_van_the_truck_a
     expected.extend(PEAT.map(|name| format!("vehicles:vehicle.utility.{name}")));
     expected.push("vehicles:vehicle.utility.rigid_box_18t".to_owned());
     expected.extend(TIMBER.map(|name| format!("vehicles:vehicle.utility.{name}")));
+    expected.extend(ON_DUTY.map(str::to_owned));
     assert_eq!(ids, expected);
     let looks: Vec<_> = catalogue.looks.iter().map(|l| (l.model, l.variant)).collect();
     // One look a model, two for the peat units (plain, green) and the truck.
     let two = [PEAT_TRUCK - 1, PEAT_TRUCK, TRUCK];
-    let one_each: Vec<_> = (0..=TIMBER_TRUCK)
+    let one_each: Vec<_> = (0..=TIMBER_TRUCK + ON_DUTY.len() as u8)
         .flat_map(|model| (0..=u8::from(two.contains(&model))).map(move |variant| (model, variant)))
         .collect();
     assert_eq!(looks, one_each);
@@ -79,6 +86,13 @@ fn the_bundled_pack_gives_seven_cars_the_machines_the_hearse_the_van_the_truck_a
     assert_eq!(truck.variants[1].name, "haulier");
     assert!(!truck.variants[1].paint);
     assert_eq!(catalogue.models[0].tier_starts_m, [0.0, 30.0, 100.0, 398.0]);
+    // No ordinary trip is drawn as a vehicle with a duty.
+    let on_duty = usize::from(TIMBER_TRUCK) + 1;
+    assert!(catalogue.models[on_duty..].iter().all(|model| model.data.spawn_weight == 0.0));
+    let ordinary = |class: &ClassModels| class.models.iter().all(|&model| usize::from(model) < on_duty);
+    assert!(catalogue.classes.iter().all(ordinary) && ordinary(&catalogue.hearses));
+    // The car menu offers the garbage truck and the street sweeper by their close-ups.
+    assert!(catalogue.models[on_duty + 1..].iter().all(|model| model.data.closeup.is_some()));
 }
 
 #[test]
@@ -350,7 +364,7 @@ fn tiers_switch_at_the_asset_starts_and_lamps_sit_in_the_turned_frame() {
     assert_eq!(tail, Vector3::from_array(turned(lens(LampGroup::TailBrake))));
     assert!(tail.x > 0.0 && tail.z > 1.5, "{tail:?}");
     let supports = catalogue.ground_supports();
-    assert_eq!(supports.len(), 17);
+    assert_eq!(supports.len(), usize::from(TIMBER_TRUCK) + 1 + ON_DUTY.len());
     // The nine plan-box samples and nine contact-patch points a wheel.
     // A refused set would fall back to the default car's footprint: the forest machines' eight
     // wheels give the most.

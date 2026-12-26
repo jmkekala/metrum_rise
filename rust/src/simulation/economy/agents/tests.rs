@@ -16,6 +16,7 @@ use godot::prelude::{Vector2, Vector3};
 
 mod combination;
 mod crossing;
+mod cycling;
 mod joining;
 mod departure;
 mod freight_yards;

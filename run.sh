@@ -122,6 +122,9 @@
 # Godot import cache:
 #   Missing/stale imported resources are repaired once per asset-source state.
 #   METRUM_SKIP_GODOT_IMPORT_REPAIR=1 skips the repair pass.
+#   METRUM_VEGETATION_PACK names the vegetation pack folder the game and the tests draw (VEG-54);
+#   unset, a built ../metrum_vegetation/packs/vegetation-high is used when there is one, else the
+#   game's installed pack, and the tests that read the art fail naming the missing pack.
 #   METRUM_FORCE_GODOT_IMPORT_REPAIR=1 retries even after a previous attempt.
 #
 # Git LFS assets:
@@ -148,6 +151,12 @@ for arg in "$@"; do
     fi
 done
 GODOT_DIR="$PROJECT_ROOT/godot"
+# The vegetation art is a pack built in its own repository (VEG-54, docs/terrain.md).
+if [ -z "${METRUM_VEGETATION_PACK:-}" ] \
+        && [ -f "$PROJECT_ROOT/../metrum_vegetation/packs/vegetation-high/vegetation.toml" ]; then
+    export METRUM_VEGETATION_PACK
+    METRUM_VEGETATION_PACK="$(cd "$PROJECT_ROOT/../metrum_vegetation/packs/vegetation-high" && pwd)"
+fi
 case "$(uname -s)" in
     Linux)
         METRUM_PLATFORM="linux"
@@ -552,7 +561,7 @@ godot_vehicle_chain() {
         vehicle_ground_support_test road_turn_lanes_test road_walkway_preset_test road_types_test \
         road_builder_test road_junction_preview_test road_preview_stream_test \
         road_tunnels_test road_batch_preview_test road_height_handles_test agent_inspector_test \
-        core_busy_input_test; do
+        core_busy_input_test biome_map_api_test bicycle_test build_menu_test; do
         run_godot_bridge_test "$script" || return 1
     done
     # Record and replay (`RENDER-32-I`): the zoning reference test's graded renderers record their
@@ -629,7 +638,7 @@ godot_main_chain() {
         stream_benchmark_report_test \
         vegetation_edit_test vegetation_appearance_test vegetation_land_cover_test terrain_brush_tool_test \
         new_game_dialog_test user_data_bootstrap_test menu_back_button_test save_browser_refusal_test asset_menu_icon_test day_cycle_test weather_menu_test camera_save_load_test camera_motion_test wayland_input_test \
-        zoning_stock_test debug_console_test \
+        zoning_stock_test debug_console_test sound_bank_test \
         paint_tool_test parcel_paint_palette_test parcel_paint_rest_test parcel_zoning_face_test \
         junction_debug_overlay_test road_rejection_report_test water_reflection_math_test \
         street_lights_test graded_tile_renderer_test graded_page_publication_test road_render_publication_test parking_test lot_fence_test yard_props_test \
@@ -758,6 +767,9 @@ build_gate_targets() {
         return 1
     fi
     if ! python3 -m unittest discover -s "$PROJECT_ROOT/tools" -p test_import_dem_world_definition.py; then
+        return 1
+    fi
+    if ! python3 -m unittest discover -s "$PROJECT_ROOT/tools" -p test_import_biome_map.py; then
         return 1
     fi
     if ! python3 -m unittest discover -s "$PROJECT_ROOT/tools" -p test_road_benchmark_report.py; then

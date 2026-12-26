@@ -236,7 +236,7 @@ def enable_packs(user, mods):
     ids = sorted(p.name for p in Path(mods).iterdir() if (p / "pack.toml").is_file())
     quoted = ", ".join(f'"{pack}"' for pack in ids)
     (Path(user) / "active_packs.cfg").write_text(
-        f'[packs]\n\nenabled=[{quoted}]\nbundled_offered=["parking", "vehicles"]\n')
+        f'[packs]\n\nenabled=[{quoted}]\nbundled_offered=["aviation", "healthcare", "leisure", "parking", "upkeep", "vehicles"]\n')
     return ids
 
 

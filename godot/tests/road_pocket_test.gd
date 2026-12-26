@@ -296,6 +296,14 @@ func _run() -> void:
 	_expect(window._node == node and window.row_count() == 4, "the window stays on the junction")
 	west = _row(window, "west")
 	_expect(_state(west) == "Right, 60 m", "the row shows it: %s" % _state(west))
+	var properties = RoadPropertiesWindow.new()
+	properties.setup(simulation, tool)
+	scene.add_child(properties)
+	properties.show_for_edges([int(state.pocket_edge)])
+	var plan: Dictionary = properties._plan.section
+	_expect(plan.get("start_turns", {}).get("right", false) or plan.get("end_turns", {}).get("right", false),
+		"The plan shows the built right pocket")
+	properties.close_window()
 	var north = _row(window, "north")
 	_expect(north.request() == [false, true, 40.0] and _verdict(north) == "Right pocket, 40 m from the junction",
 		"the north row keeps its request: %s / %s" % [north.request(), _verdict(north)])
@@ -415,13 +423,12 @@ func _run() -> void:
 	for s in tool.lane_spheres:
 		_expect(not s.no_movement, "no handle is flagged after clearing")
 
-	# Road Properties has no pocket section any more.
-	var properties = RoadPropertiesWindow.new()
-	properties.setup(simulation, tool)
-	scene.add_child(properties)
+	# Pockets are shown in the drawing and edited only at the junction.
 	var selection: Array[int] = [simulation.get_hovered_edge(-30.0, 0.0)]
 	properties.show_for_edges(selection)
 	await process_frame
+	_expect(properties._class_buttons[0].text == "Road" and properties._class_buttons[0].button_pressed,
+		"Built as shows Road before the bridge edit")
 	var texts := []
 	var stack: Array[Node] = [properties._window]
 	while not stack.is_empty():

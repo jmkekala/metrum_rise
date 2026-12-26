@@ -95,13 +95,14 @@ impl FlatYard {
 pub(crate) fn records(plants: &[Plant]) -> Vec<f32> {
     let mut packed = Vec::with_capacity(plants.len() * 6);
     for plant in plants {
-        let hedge = brush::hedge_index(plant.species, plant.variant).is_some();
+        let hedge = brush::is_hedge(plant.species, plant.variant);
+        let trunk = is_fallen_trunk(plant.species, plant.variant);
         packed.extend_from_slice(&[
             plant.x,
             0.0,
             plant.z,
             plant.yaw,
-            if hedge { 0.0 } else { plant.scale },
+            if hedge || trunk { 0.0 } else { plant.scale },
             pack_species_variant(plant.species, plant.variant),
         ]);
     }
@@ -187,7 +188,7 @@ pub(crate) fn plan(data: &Value, parts: &[MeshPart], salt: u64) -> Vec<Plant> {
     };
     let mut result = Vec::new();
     if let Some(preset) = YardHedgeKind::from_name(data["yard_hedge"].as_str().unwrap_or_default())
-        .and_then(|hedge| preset(brush::HEDGE_LOW_PRESET + hedge.index() as i64))
+        .and_then(|_| preset(brush::HEDGE_PRESET))
     {
         let rows = crate::assets::authoring::yard_hedge_rows(data, parts);
         for row in rows.as_array().into_iter().flatten() {
@@ -251,16 +252,12 @@ mod tests {
         let first = plan(&data, &walls, 1);
         assert_eq!(first, plan(&data, &walls, 1));
         assert_ne!(first, plan(&data, &walls, 2));
-        assert!(
-            first
-                .iter()
-                .any(|p| brush::hedge_index(p.species, p.variant).is_some())
-        );
+        assert!(first.iter().any(|p| brush::is_hedge(p.species, p.variant)));
         assert!(first.iter().any(|p| p.species < 2));
         assert!(
             first
                 .iter()
-                .any(|p| p.species == 2 && brush::hedge_index(p.species, p.variant).is_none())
+                .any(|p| p.species == 2 && !brush::is_hedge(p.species, p.variant))
         );
         assert!(first.iter().all(|p| !(p.x.abs() < 3.0 && p.z.abs() < 3.0)));
         assert!(

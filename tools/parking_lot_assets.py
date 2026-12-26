@@ -8,12 +8,13 @@ AISLE_HALF, BAY_LEN, PITCH = 3.5, 5.0, 2.5
 KERB = 0.15
 
 
-def lot(asset_id, name, depth_cells, z_rear, bays):
+def lot(asset_id, name, icon, depth_cells, z_rear, bays):
     half = depth_cells * 5.0
     front, rear = half, -half
     head = AISLE_HALF + BAY_LEN
     out = [f'''asset_id = "{asset_id}"
 display_name = "{name}"
+icon = "{icon}"
 
 [building]
 placement_mode = "explicit"
@@ -37,13 +38,17 @@ distance_min_m = 0
     for side, sign in (("left", -1), ("right", 1)):
         for k in range(bays // 2):
             z = z_rear + PITCH * (2 * k + 1)
+            # Nobody set them quite straight, and here and there a driver left the lead hanging.
+            turn = (3, -5, 1, 6, -2)[(k + (sign > 0) * 2) % 5]
+            model = "heating_post_cable" if (2 * k + (sign > 0) * 3) % 5 == 2 else "heating_post"
             out.append(f'''
 [[mesh_parts]]
 name = "heater_post_{side}_{k + 1}"
 position = [{sign * (head + 0.6)}, 0, {z}]
+rotation_degrees = [0, {turn}, 0]
 scale = 1
 [[mesh_parts.lods]]
-file = "heating_post.glb"
+file = "{model}.glb"
 distance_min_m = 0
 ''')
     out.append(f'''
@@ -62,7 +67,6 @@ vehicle_class = "car"
 
 [[site_surfaces]]
 material = "asphalt"
-y_m = 0.01
 vertices = [[{-(head + KERB)}, {rear}], [{head + KERB}, {rear}], [{head + KERB}, {front}], [{-(head + KERB)}, {front}]]
 ''')
     for side, sign in (("left", -1), ("right", 1)):
@@ -82,9 +86,9 @@ vehicle_class = "car"
 
 
 root = sys.argv[1]
-for asset_id, name, depth, z_rear, bays in (
-    ("building.parking.small_lot", "Small parking lot (12 bays)", 2, -8.5, 6),
-    ("building.parking.medium_lot", "Parking lot (20 bays)", 3, -13.5, 10),
+for asset_id, name, icon, depth, z_rear, bays in (
+    ("building.parking.small_lot", "Small parking lot (12 bays)", "parking_lot_small", 2, -8.5, 6),
+    ("building.parking.medium_lot", "Parking lot (20 bays)", "parking_lot", 3, -13.5, 10),
 ):
     with open(f"{root}/{asset_id}/asset.toml", "w") as f:
-        f.write(lot(asset_id, name, depth, z_rear, bays))
+        f.write(lot(asset_id, name, icon, depth, z_rear, bays))

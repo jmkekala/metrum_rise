@@ -621,6 +621,10 @@ columns, then `record_kuopio_reference_save` with `KUOPIO_RESAVE`; a second run 
 bytes; against the format-149 file only `save_meta` and that table's schema differ;
 `placements.json` re-pinned.
 
+Save format 151 (2026-12-26) is the merge of two branches that had both used 143: the biome map
+(`biome_state`, `biome_chunks`, `VEG-53`) and formats 143 to 150 above. No older save loads. The
+Kuopio reference save is the format-150 file with the two biome tables, empty.
+
 ## Scheduler
 
 Every system registers a declaration. The dispatcher runs declarations in one fixed order per

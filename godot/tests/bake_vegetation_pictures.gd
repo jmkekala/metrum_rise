@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-## Bakes the Terrain menu's planting pictures (`terrain_panel.gd`) into
+## Bakes the Terrain menu's planting pictures (`build_menu/terrain_page.gd`) into
 ## `assets/ui/vegetation/<name>.png`, one per brush option of `vegetation_tool.gd`. Rust says
 ## what each preset plants (`get_vegetation_preset_sample`: one plant, a stand of seven for a mix,
 ## a four-module hedge row); `vegetation_placements.gd` draws it with the game's meshes in a
@@ -12,7 +12,7 @@
 extends SceneTree
 
 const VegetationTool = preload("res://scripts/tools/vegetation_tool.gd")
-const TerrainPanel = preload("res://scripts/ui/terrain_panel.gd")
+const TerrainPage = preload("res://scripts/ui/build_menu/terrain_page.gd")
 const VegetationPlacements = preload("res://scripts/renderers/vegetation_placements.gd")
 const TreeSpecies = preload("res://scripts/renderers/tree_species.gd")
 
@@ -35,7 +35,7 @@ func _run() -> void:
 	var viewport := _stage()
 	root.add_child(viewport)
 	var camera: Camera3D = viewport.get_node("Camera")
-	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(TerrainPanel.PICTURE_DIR))
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(TerrainPage.PICTURE_DIR))
 	var failures := 0
 	for index in VegetationTool.BRUSH_OPTIONS.size():
 		var option: Dictionary = VegetationTool.BRUSH_OPTIONS[index]
@@ -51,7 +51,7 @@ func _run() -> void:
 		await RenderingServer.frame_post_draw
 		var image := viewport.get_texture().get_image()
 		plants.free()
-		var path := ProjectSettings.globalize_path(TerrainPanel.picture_path(index))
+		var path := ProjectSettings.globalize_path(TerrainPage.picture_path(index))
 		if image == null or image.is_empty() or image.save_png(path) != OK:
 			push_error("%s: the picture did not save to %s" % [option.label, path])
 			failures += 1

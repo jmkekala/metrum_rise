@@ -98,7 +98,7 @@ pub(super) fn save_network(
                 i64::from(edge.no_street_lights),
                 pocket_end,
                 pocket_roles,
-                i64::from(edge.sidewalks.bits()),
+                i64::from(edge.sidewalks.bits() | edge.sidewalk_widths.cycling().bits() << 2),
                 edge.parking.code(),
                 edge.sidewalk_widths.on_lateral(false),
                 edge.sidewalk_widths.on_lateral(true),
@@ -337,9 +337,15 @@ pub(super) fn load_graph(conn: &Connection) -> SaveLoadResult<RegionGraph> {
             let pocket = RoadPocket::from_codes(row.get(19)?, row.get(20)?).map_err(|reason| {
                 SaveLoadError::custom(format!("edge {eid} has an invalid pocket ({reason})"))
             })?;
-            let sidewalks = SidewalkSides::from_bits(row.get(21)?).ok_or_else(|| {
-                SaveLoadError::custom(format!("edge {eid} has an invalid sidewalk code"))
-            })?;
+            // Bits 0-1 the sides with a sidewalk, bits 2-3 the sides with cycling (`ROAD-150`):
+            // a save from before cycling has them clear and loads as walking only.
+            let sides_code = row.get::<_, i64>(21)?;
+            let side_bits = |bits| {
+                SidewalkSides::from_bits(bits).ok_or_else(|| {
+                    SaveLoadError::custom(format!("edge {eid} has an invalid sidewalk code"))
+                })
+            };
+            let (sidewalks, cycling) = (side_bits(sides_code & 3)?, side_bits(sides_code >> 2)?);
             let parking = RoadParking::from_code(row.get(22)?)
                 .ok_or("parking_code_out_of_range")
                 .and_then(|parking| {
@@ -387,7 +393,8 @@ pub(super) fn load_graph(conn: &Connection) -> SaveLoadResult<RegionGraph> {
                             "edge {eid} has invalid sidewalk widths ({reason})"
                         ))
                     })?
-                    .for_sides(sidewalks),
+                    .for_sides(sidewalks)
+                    .with_cycling(cycling),
                 roundabout: None,
             };
             // A median loads only as a stroke or an edit could have built it (`ROAD-80`), a

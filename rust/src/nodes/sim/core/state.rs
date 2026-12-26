@@ -45,11 +45,12 @@ use crate::simulation::network::TransitNetwork;
 use crate::simulation::network::render::NetworkMeshData;
 use crate::simulation::network::road_edit::FinalizedRoadGeometry;
 use crate::simulation::network::roadbed::SurfaceChunkKey;
+use crate::simulation::biome::{AuthoredBiomes, BiomeMap};
 use crate::simulation::resources::ResourceDepositSystem;
 use crate::simulation::terrain::{TerrainSystem, terrain_local_sample_margin_m};
 use crate::simulation::vegetation::{VegetationConfig, VegetationGenerator};
 use crate::simulation::water::WaterSystem;
-use crate::simulation::world_definition::{AuthoredLakeFill, AuthoredOpenWaterFill};
+use crate::simulation::world_definition::{AuthoredLakeFill, AuthoredOpenWaterFill, StartingRoad};
 use crate::simulation::zoning::{
     ZoneType, ZoningProfileRegistry, load_builtin_profile_registry,
 };
@@ -187,10 +188,10 @@ pub struct SimCore {
     /// water and terrain generations, which restart with each world, still changes.
     pub(crate) world_epoch: u64,
     /// Where morning mist can lie, derived from the water and terrain; see `refresh_mist_map`.
-    pub(crate) mist_map: std::sync::Arc<crate::nodes::sim::render::mist::MistMap>,
-    /// World epoch and water/terrain generations `mist_map` was built from.
+    pub(crate) mist_map: std::sync::Arc<crate::nodes::sim::render::mist::MistSlot>,
+    /// World epoch and water/terrain generations the last build of `mist_map` started from.
     pub(crate) mist_map_key: [u64; 4],
-    /// When `mist_map` was last rebuilt, to bound rebuilds during continuous edits.
+    /// When that build started, to bound rebuilds during continuous edits.
     pub(crate) mist_map_built_at: Option<std::time::Instant>,
     /// Terrain heightmap.
     pub heightmap: TerrainSystem,
@@ -292,8 +293,20 @@ pub struct SimCore {
     pub(crate) world_lake_fills: Vec<AuthoredLakeFill>,
     /// Authored-world edge-connected open-water fills when editing or playing from a `WorldDefinition`.
     pub(crate) world_open_water_fills: Vec<AuthoredOpenWaterFill>,
+    /// The loaded world definition's starting roads (`TERRAIN-99`), which a new game lays and the
+    /// world editor writes back; not saved in a game.
+    pub(crate) world_starting_roads: Vec<StartingRoad>,
+    /// Plants a new game on the loaded world starts with.
+    pub(crate) world_starting_plants: Vec<crate::simulation::vegetation::edits::AuthoredPlant>,
     /// Authored natural-resource deposit layers when editing or playing from a `WorldDefinition`.
     pub(crate) resource_deposits: ResourceDepositSystem,
+    /// Authored biome classes from the world definition (`VEG-53`); what a world-definition
+    /// save writes back. Empty in a game loaded from a save.
+    pub(crate) authored_biomes: AuthoredBiomes,
+    /// The resolved biome map every reader queries; replaced whole, never mutated in place.
+    pub(crate) biome_map: Arc<BiomeMap>,
+    /// The biome brush's stroke whose changes have not moved the map's revision yet (`VEG-53`).
+    pub(crate) open_biome_stroke: Option<u64>,
     /// Live resource-extractor polygons and depletion counters.
     pub(crate) resource_extraction: ResourceExtractionSystem,
     /// Live agricultural field polygons for renewable farm production.
@@ -419,6 +432,13 @@ pub struct SimCore {
     /// distances measure from it (`RENDER-28`). Render-consumer state; the simulation never
     /// reads it.
     pub(crate) agent_draw_eye: Option<Vector3>,
+    /// Render IDs of the walkers drive mode's taxi draws itself (`taxi_api`), left out of the
+    /// snapshot. Presentation only: never saved, and the simulation never reads it.
+    pub(crate) taxi_riders: Vec<i64>,
+    /// Where the garbage bins stand, which is never saved, and how full they are.
+    pub(crate) garbage: super::garbage::GarbageBook,
+    /// The street sweepers and garbage trucks out in the city. Never saved.
+    pub(crate) services: super::service_fleet::ServiceFleet,
     /// Horizontal radius in which off-lane vehicle rendering uses the exact support solve.
     pub(crate) vehicle_ground_full_detail_m: f32,
     /// Counts the changes of the ground a vehicle stands on (`RENDER-28`): every record of the
@@ -427,6 +447,8 @@ pub struct SimCore {
     pub(crate) vehicle_ground_generation: u64,
     /// Per-chunk posed-agent buffers the render snapshot reuses; render scratch, not state.
     pub(crate) snapshot_agent_scratch: super::snapshot::AgentPoseScratch,
+    /// Where the gyms are, for the bodies of the walkers living near one.
+    pub(crate) gyms: super::snapshot::Gyms,
     /// Route scratch of the slots' serial trip pricing and planning, installed as the frame
     /// thread's scratch while slots run, so it is prepared once (at load) rather than on each
     /// pool worker that first runs a slot (`SIM-02-K`); scratch, not state.
@@ -508,7 +530,12 @@ impl SimCore {
             undo_batch_group: None,
             world_lake_fills: Vec::new(),
             world_open_water_fills: Vec::new(),
+            world_starting_roads: Vec::new(),
+            world_starting_plants: Vec::new(),
             resource_deposits: ResourceDepositSystem::from_world_config(&config),
+            authored_biomes: AuthoredBiomes::from_world_config(&config),
+            biome_map: Arc::new(BiomeMap::from_world_config(&config)),
+            open_biome_stroke: None,
             resource_extraction: ResourceExtractionSystem::new(),
             agriculture: AgricultureSystem::new(),
             world_lake_fill_preview: None,
@@ -558,10 +585,14 @@ impl SimCore {
             camera_aabb: (0.0, 0.0, 0.0, 0.0), // 0.0 == 0.0 → cull disabled by default
             render_camera_position: None,
             agent_draw_eye: None,
+            taxi_riders: Vec::new(),
+            garbage: Default::default(),
+            services: Default::default(),
             vehicle_ground_full_detail_m:
                 crate::nodes::sim::render::vehicle_ground::VEHICLE_GROUND_FULL_DETAIL_M,
             vehicle_ground_generation: 0,
             snapshot_agent_scratch: Default::default(),
+            gyms: Default::default(),
             slot_route_scratch: Default::default(),
             frame_end_slot: u64::MAX,
             vehicle_ground_support: vec![Default::default()],

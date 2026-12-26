@@ -148,6 +148,19 @@ func _click(control: Control) -> void:
 	_button(at, false)
 	await process_frame
 
+# A land use of the open Zoning panel, or Street and Block where they are now: on the strip once a
+# land use is picked, else in the panel.
+func _pick(key: String) -> void:
+	var menu: Node = _ui.build_menu
+	if menu.strip.visible and key.begins_with("control:"):
+		await _click(menu.zoning.controls.button(int(key.get_slice(":", 1))))
+	else:
+		if menu.strip.visible:
+			await _click(menu.strip.show_all)
+			await process_frame
+		await _click(menu.panel.tile(key))
+	await process_frame
+
 # The screen point of a world point of the town, over no control.
 func _screen(world: Vector2) -> Vector2:
 	var at := _camera.unproject_position(Vector3(world.x, _simulation.get_height_at(world), world.y))
@@ -239,21 +252,23 @@ func _test_idle_unchosen() -> void:
 	_expect(_outlines.preview_shows == 0 and _outlines.preview_uploads == 0 and _simulation.get_zone_previews() == 0, "no drag preview without the zoning tool: %d, %d, %d" % [_outlines.preview_shows, _outlines.preview_uploads, _simulation.get_zone_previews()])
 
 func _test_paint() -> void:
-	var view: Node = _ui.zoning_combined_hbox
-	_expect(not view.visible and not _input.is_land_paint(), "the Zoning palette starts closed")
+	var menu: Node = _ui.build_menu
+	_expect(menu.open == "" and not _input.is_land_paint(), "Zoning starts closed")
 	await _key(KEY_Z)
-	_expect(_input.current_tool == _input.Tool.ZONING and _input.is_land_paint() and _ui.zoning_combined_hbox.visible, "Z opens Zoning with the paint tool")
+	await process_frame
+	_expect(menu.open == "zoning" and menu.panel.visible and not _input.is_land_paint(), "Z opens Zoning with nothing picked")
+	_expect(_outlines.shown, "the parcels' drawing is shown")
+	await _pick("control:0")
+	await _pick("value:4")
+	_expect(_input.current_tool == _input.Tool.ZONING and _input.is_land_paint() and menu.strip.visible, "a land use starts the paint tool")
 	# The cells' overlay is no longer asked for.
 	_expect(_tool.active and _input.zoning_overlay._tool_active_target == 0.0, "the paint tool is the Zoning tool and the cells' overlay stays off")
 	_expect(_outlines.shown, "the parcels' drawing is shown")
-	_expect(view.paint_controls.is_visible_in_tree() and view.paint_controls.number_tiles().size() == 2, "the palette shows the paint's controls and nothing else")
 	await _frames(3)
 	_expect(not _outlines._ring.is_empty(), "the parcels' drawing follows the zoning ring")
 	var unpainted := await _paint_states()
 
 	# A drag with shops along the south curb of block SW (z = -95), pressed on the street.
-	await _click(view.paint_controls._controls.button(0))
-	await _click(view.paint_controls.value_tile(4))
 	_expect(_tool.control == 0 and _tool.value == 4, "tiles of the controls pick Street and shops: %d, %d" % [_tool.control, _tool.value])
 	var counts := _counters()
 	var previewed := await _drag([Vector2(-100, -97), Vector2(-80, -97), Vector2(-60, -97), Vector2(-40, -97)], false)
@@ -273,14 +288,14 @@ func _test_paint() -> void:
 	_expect(not _tool.is_processing(), "the zoning tool has no frame work with the pointer still")
 
 	# A Block click with industry.
-	await _click(view.paint_controls._controls.button(1))
-	await _click(view.paint_controls.value_tile(7))
+	await _pick("control:1")
+	await _pick("value:7")
 	await _drag([Vector2(60, 50)])
 	_expect(_committed.size() == 2 and int(_committed[-1].get("written", 0)) > 0, "the Block click zones the block's sides: %s" % [_committed])
 
 	# A drag along the south curb of block SE, residential, pressed 7 m inside the block.
-	await _click(view.paint_controls._controls.button(0))
-	await _click(view.paint_controls.value_tile(1))
+	await _pick("control:0")
+	await _pick("value:1")
 	var before_stroke := await _paint_states()
 	previewed = await _drag([Vector2(20, -88), Vector2(50, -88), Vector2(80, -88), Vector2(100, -88)])
 	_expect(previewed > 50.0 and _committed.size() == 3 and int(_committed[-1].get("written", 0)) == 1, "the drag zones houses along the street: %.1f m, %s" % [previewed, _committed])
@@ -297,8 +312,8 @@ func _test_paint() -> void:
 
 # X0-1: another tool chosen in the middle of a drag cancels the gesture and hides the drawings.
 func _test_cancel_on_tool_change() -> void:
-	var view: Node = _ui.zoning_combined_hbox
-	await _click(view.paint_controls._controls.button(0))
+	var menu: Node = _ui.build_menu
+	await _pick("control:0")
 	var before := await _paint_states()
 	var commits := _committed.size()
 	var previewed := await _drag([Vector2(-100, 7), Vector2(-60, 7), Vector2(-30, 7)], false)
@@ -307,7 +322,7 @@ func _test_cancel_on_tool_change() -> void:
 	_expect(_input.current_tool == _input.Tool.ROAD and not _input.is_land_paint(), "R picks the road tool and ends the zoning tool")
 	_expect(not _tool.active and _tool.preview.is_empty() and _outlines.preview_chunks().is_empty(), "the drag is cancelled and its preview cleared")
 	_expect(not _outlines.shown, "the parcels' drawing is hidden")
-	_expect(not view.visible, "the palette closes with the tool")
+	_expect(menu.open == "roads", "the menu follows to Roads")
 	_button(_screen(Vector2(-30, 7)), false)
 	await _frames(2)
 	_expect(_committed.size() == commits and await _paint_states() == before, "the release after it writes nothing")
@@ -318,22 +333,22 @@ func _test_cancel_on_tool_change() -> void:
 	await _key(KEY_ESCAPE)
 	_expect(_input.current_tool == _input.Tool.NONE, "Esc ends the road tool")
 
-# The number keys of Zoning (decision 5 of `PARCEL-12`): 1 Street, 2 Block, with the palette open
-# and, as the global bindings, with it shut; 3 chooses nothing; the value stays as it was.
+# Zoning's number keys: with the panel open they pick the land uses in order; with the menu shut 1
+# and 2 open Zoning on Street and Block.
 func _test_number_keys() -> void:
-	var view: Node = _ui.zoning_combined_hbox
+	var menu: Node = _ui.build_menu
 	await _key(KEY_Z)
-	_expect(_input.is_land_paint() and view.visible, "Z opens Zoning with the paint tool")
-	var value: int = _tool.value
+	await process_frame
+	var control: int = _tool.control
 	await _key(KEY_2)
-	_expect(_tool.control == 1 and _tool.value == value, "2 chooses Block with the palette open")
-	await _key(KEY_1)
-	_expect(_tool.control == 0, "1 chooses Street")
-	await _key(KEY_3)
-	_expect(_tool.control == 0 and _tool.value == value, "3 chooses nothing")
+	_expect(_input.is_land_paint() and _tool.value == 2 and _tool.control == control, "2 picks the second land use")
 	await _key(KEY_ESCAPE)
-	_expect(_input.current_tool == _input.Tool.NONE and not _tool.active, "Esc ends the zoning tool")
+	_expect(_input.current_tool == _input.Tool.NONE and not _tool.active and menu.open == "zoning", "Esc ends the zoning tool and keeps its panel")
 	await _key(KEY_ESCAPE)
-	_expect(not view.visible, "a second Esc closes the palette")
-	await _key(KEY_2)
-	_expect(_input.is_land_paint() and _tool.control == 1, "2 with the palette shut opens Zoning on Block")
+	_expect(menu.open == "" and not _outlines.shown, "a second Esc closes Zoning")
+	for code in [1, 0]:
+		await _key(KEY_1 + code)
+		_expect(menu.open == "zoning" and _tool.control == code, "%d with the menu shut opens Zoning on control %d" % [code + 1, code])
+		# down with the tool, then the panel
+		await _key(KEY_ESCAPE)
+		await _key(KEY_ESCAPE)

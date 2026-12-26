@@ -7,7 +7,7 @@ use crate::simulation::network::types::{EdgeClass, NodeType, TransitType, Vehicl
 
 /// Current save format version. A save loads only at this format: every format change breaks
 /// older saves, with no load branch for them (`SAVE-14`).
-pub const SAVE_VERSION: i64 = 150;
+pub const SAVE_VERSION: i64 = 151;
 
 /// Sentinel for an absent reference column.
 pub const NONE_REF: i64 = -1;
@@ -16,6 +16,8 @@ pub const NONE_REF: i64 = -1;
 pub const SCHEMA: &str = r#"
 CREATE TABLE building_detached_poses(building_id INTEGER PRIMARY KEY, center_x REAL NOT NULL, center_z REAL NOT NULL, facing_x REAL NOT NULL, facing_z REAL NOT NULL, side_offset REAL NOT NULL, gap_left REAL NOT NULL, gap_center REAL NOT NULL, gap_right REAL NOT NULL);
 CREATE TABLE parking_state(singleton INTEGER PRIMARY KEY CHECK(singleton = 1), data TEXT NOT NULL);
+CREATE TABLE garbage_sweep(buildings INTEGER NOT NULL, households INTEGER NOT NULL);
+CREATE TABLE garbage_bins(building_id INTEGER PRIMARY KEY, household INTEGER NOT NULL, bins BLOB NOT NULL, falls BLOB);
 CREATE TABLE save_meta(
     version INTEGER NOT NULL,
     saved_at_unix INTEGER NOT NULL,
@@ -135,6 +137,17 @@ CREATE TABLE resource_deposit_chunks(
     height_samples INTEGER NOT NULL,
     richness_blob_u16_le BLOB NOT NULL,
     PRIMARY KEY(resource_id, chunk_x, chunk_z)
+);
+CREATE TABLE biome_chunks(
+    chunk_x INTEGER NOT NULL,
+    chunk_z INTEGER NOT NULL,
+    width_samples INTEGER NOT NULL,
+    height_samples INTEGER NOT NULL,
+    class_blob_u8 BLOB NOT NULL,
+    PRIMARY KEY(chunk_x, chunk_z)
+);
+CREATE TABLE biome_state(
+    land_cover INTEGER NOT NULL
 );
 CREATE TABLE demand_state(
     households_to_admit_today INTEGER NOT NULL,

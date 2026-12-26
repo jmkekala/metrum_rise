@@ -14,6 +14,7 @@ use super::*;
 use crate::nodes::sim::render::vegetation_product::{
     ProductCatalogue, ProductSettings, VegetationProduct,
 };
+use crate::simulation::biome::Biome;
 use std::collections::{BTreeMap, BTreeSet};
 
 const SETTINGS: ProductSettings = ProductSettings {
@@ -25,9 +26,9 @@ const SETTINGS: ProductSettings = ProductSettings {
     rock_range_m: 420.0,
 };
 
-// The renderer's catalogue as the golden writer packed it.
+// The renderer's mesh catalogue as the bridge packs it, captured once from a rendered Godot.
 fn catalogue() -> ProductCatalogue {
-    let line = include_str!("product_golden.txt").lines().next().unwrap();
+    let line = include_str!("product_catalogue.txt").lines().next().unwrap();
     let hex = line.strip_prefix("C ").unwrap();
     let lanes: Vec<f32> = (0..hex.len() / 8)
         .map(|i| {
@@ -593,17 +594,129 @@ fn vegetation_snapshot_on_a_saved_city() {
     );
 }
 
+// The forest floor channels (`VEG-52`) against references built here: R the crown cover; G the
+// stand mean of a build four texels wider still, so a patch's border texels average real
+// neighbours and not the clamped grid edge, from its exact sums; B the open-canopy share of the
+// nine jittered taps; A the exposed bedrock at the texel centre (`VEG-48`).
+// Returns how many texels lie on an open-canopy border (B strictly between 0 and 1).
+fn assert_floor_channels(
+    core: &SimCore,
+    origin: Vector2,
+    span: f32,
+    crowns: &[u8],
+    floor: &[u8],
+) -> usize {
+    assert_eq!(floor.len(), crowns.len() * land_cover::FLOOR_CHANNELS);
+    let wide = land_cover::FLOOR_BORDER_TEXELS + 4;
+    let coverage = Coverage::build_bordered(core, origin, span, wide);
+    let (_, width, _, _) = coverage.stand_parts(STAND_RADIUS_TEXELS);
+    let stand = coverage.stand_sums(STAND_RADIUS_TEXELS);
+    let side = width - 2 * (wide - 1);
+    let biomes = core.biome_map();
+    let (texels, _) = floor.as_chunks::<{ land_cover::FLOOR_CHANNELS }>();
+    for (i, texel) in texels.iter().enumerate() {
+        let (x, z) = (i % side, i / side);
+        assert_eq!(texel[0], crowns[i]);
+        let (filled, capacity) = stand[(z + wide - 1) * width + x + wide - 1];
+        assert_eq!(capacity, 25 * 64, "a full square at {x},{z}");
+        assert_eq!(
+            texel[1],
+            ((filled as f32 / 1600.0).sqrt() * 255.0).round() as u8,
+            "stand at {x},{z}"
+        );
+        let centre =
+            origin + (Vector2::new(x as f32, z as f32) - Vector2::splat(0.5)) * land_cover::TEXEL_M;
+        assert_eq!(
+            texel[3],
+            (biomes.exposure_at(centre.x, centre.y) * 255.0).round() as u8,
+            "the exposed bedrock at {x},{z}"
+        );
+        let open = (0..9)
+            .filter(|&tap| {
+                let at =
+                    centre + Vector2::new((tap % 3) as f32 - 1.0, (tap / 3) as f32 - 1.0) * 12.0;
+                let jitter = Vector2::new(
+                    (at.x * 0.31 + (at.y * 0.23).sin() * 2.0).sin(),
+                    (at.y * 0.29 + (at.x * 0.19).sin() * 2.0).cos(),
+                );
+                // Round relative to the native sample origin, independently of class_at.
+                let (ox, oz) = biomes.origin();
+                let first = Vector2::new(ox, oz);
+                let cell = biomes.cell_m();
+                let sample = first + ((at + jitter * 3.5 - first) / cell).round() * cell;
+                matches!(
+                    biomes.biome_at(sample.x, sample.y).primary,
+                    Biome::DryHeathForest | Biome::Lakeshore | Biome::Esker | Biome::Water
+                )
+            })
+            .count() as u32;
+        assert_eq!(
+            u32::from(texel[2]),
+            (open * 255 + 4) / 9,
+            "open share at {x},{z}"
+        );
+    }
+    texels
+        .iter()
+        .filter(|texel| texel[2] > 0 && texel[2] < 255)
+        .count()
+}
+
+// The 3D floor's chunk field (`get_vegetation_floor_field`) holds the patch's land cover bytes at
+// every texel the two share, so the floor's plants and the terrain's floor colour read one field:
+// a 24 m chunk at the patch's corner and one straddling its far edge.
+fn assert_chunk_field_matches(core: &SimCore, origin: Vector2, span: f32, patch: &[u8]) {
+    let texel = land_cover::TEXEL_M;
+    let side = (span / texel).round() as usize + 2;
+    let biomes = core.biome_map();
+    for chunk in [origin, origin + Vector2::splat(span - 16.0)] {
+        let field = Coverage::build_bordered(core, chunk, 24.0, land_cover::FLOOR_BORDER_TEXELS)
+            .floor_bytes(biomes);
+        // Both grids start one texel before their square's world-aligned corner.
+        let first = ((chunk - origin) / texel).round();
+        let width = (24.0 / texel) as usize + 2;
+        let channels = land_cover::FLOOR_CHANNELS;
+        for (i, values) in field
+            .as_chunks::<{ land_cover::FLOOR_CHANNELS }>()
+            .0
+            .iter()
+            .enumerate()
+        {
+            let x = first.x as i64 + (i % width) as i64;
+            let z = first.y as i64 + (i / width) as i64;
+            if x < 0 || z < 0 || x as usize >= side || z as usize >= side {
+                continue;
+            }
+            let at = (z as usize * side + x as usize) * channels;
+            assert_eq!(
+                values,
+                &patch[at..at + channels],
+                "chunk {chunk:?} texel {x},{z}"
+            );
+        }
+    }
+}
+
 // A terrain patch's land cover built on the payload worker (`RENDER-32-M`) is the main-thread
 // query's, texel for texel, on every patch of the populated fixture.
 #[test]
 fn terrain_land_cover_from_the_payload_snapshot_equals_the_live_query() {
     let mut core = populated();
+    // A dry heath stand on the mesic fixture, so the open-canopy share has a border to measure.
+    core.paint_biome_internal(
+        Vector2::new(40.0, 40.0),
+        60.0,
+        Biome::DryHeathForest as u8,
+        1,
+    )
+    .unwrap();
+    core.end_biome_stroke_internal();
     let layout = super::PatchLayout::new(&core);
     let (cols, rows) = (
         (layout.half_w * 2.0 / layout.span).ceil() as i32,
         (layout.half_h * 2.0 / layout.span).ceil() as i32,
     );
-    let mut covered = 0;
+    let (mut covered, mut borders) = (0, 0);
     for z in 0..rows {
         for x in 0..cols {
             let key = Vector2i::new(x, z);
@@ -617,9 +730,13 @@ fn terrain_land_cover_from_the_payload_snapshot_equals_the_live_query() {
             let live = Coverage::build(&core, origin, layout.span).bytes();
             assert_eq!(prepared.coverage_bytes(), live, "land cover of {key:?}");
             covered += live.iter().filter(|&&byte| byte > 0).count();
+            borders +=
+                assert_floor_channels(&core, origin, layout.span, &live, prepared.floor_bytes());
+            assert_chunk_field_matches(&core, origin, layout.span, prepared.floor_bytes());
         }
     }
     assert!(covered > 100, "{covered} covered texels");
+    assert!(borders > 20, "{borders} texels on the heath stand's border");
     assert!(super::PatchLandCover::take(&mut core, Vector2i::new(cols, 0)).is_none());
 }
 

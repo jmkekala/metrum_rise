@@ -508,6 +508,12 @@ impl AssetRegistry {
         self.entries.get(qualified_id)
     }
 
+    /// The name the player reads for a qualified ID; empty if not registered.
+    pub fn display_name(&self, qualified_id: &str) -> &str {
+        self.get(qualified_id)
+            .map_or("", |entry| entry.manifest.display_name.as_str())
+    }
+
     /// Returns all qualified IDs for building assets of the given zone type.
     ///
     /// `zone_class` is the [`ZoneClass`] discriminant (0 = Residential … 4 = Mixed).

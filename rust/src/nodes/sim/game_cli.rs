@@ -9,6 +9,7 @@
 //! reads or writes the player's profile. Authoring and testing only: nothing in the game calls
 //! it.
 
+mod biomes;
 mod city;
 mod output;
 mod packs;
@@ -59,6 +60,10 @@ metrum-game <command> [arguments] [--json] [--out FILE] [--quiet]
   product FILE --out DIR                  a product file's steps to DIR/product.jsonl
   bounds --packs LIST [--against FILE]    model bounds through glb_bounds, against the
                                           game's (a bounds dump or a manifest mirror)
+  biomes WORLD [--png FILE] [--step N]    a world definition's biome map as a new game
+                                          resolves it: samples per class, the map drawn;
+        [--layer plants] [--crop X0,Z0,X1,Z1]  the shore's water plants instead; a window
+                                          in world metres
 
 Packs: `test` (the hillside fixture's kinds from the frozen test pack kuopio-test, embedded),
 `test:setback` (its setback versions), `fixture:REPO` (a checkout's city packs,
@@ -218,6 +223,7 @@ fn execute(args: &Args) -> Outcome<(String, i32)> {
         "views" => views::command(args),
         "product" => product::command(args),
         "bounds" => packs::bounds_command(args),
+        "biomes" => biomes::command(args),
         other => Err(format!("Unknown command '{other}'; see metrum-game help").into()),
     }
 }

@@ -2,6 +2,7 @@
 
 //! Ordered private-car departures and parking phase boundaries; movement uses the existing FSM.
 
+use super::super::cycling::takes_bicycle;
 use super::super::{
     AGE_CHILD, AgentHandle, AgentSystem, MODE_CAR, MODE_WALK, TRANSIT_ACCESS_EGRESS,
     TRANSIT_ACCESS_INGRESS, TRANSIT_IN_BUILDING,
@@ -487,7 +488,7 @@ impl AgentSystem {
                     joined_from_left: false,
                     joined_from_pull_over: false,
                 };
-                self.set_off_on_parking_leg(i, plan, origin);
+                self.set_off_on_parking_leg(i, plan, origin, graph);
                 return;
             }
             self.agents.current_path[i] = plan.current_path;
@@ -510,7 +511,7 @@ impl AgentSystem {
                 graph,
             )
         {
-            self.set_off_on_parking_leg(i, plan, origin);
+            self.set_off_on_parking_leg(i, plan, origin, graph);
         } else if !self.agents.parking_trip[i].retry_pending {
             self.queue_parking_retry(i, 30);
         }
@@ -518,11 +519,26 @@ impl AgentSystem {
 
     // The trip starts: the plan it was made from is spent. A later leg keeps what a move to a new
     // home planned meanwhile for after the trip.
-    fn set_off_on_parking_leg(&mut self, i: usize, plan: BuiltTripPlan, origin: &BuildingEntrance) {
+    fn set_off_on_parking_leg(
+        &mut self,
+        i: usize,
+        plan: BuiltTripPlan,
+        origin: &BuildingEntrance,
+        graph: &RegionGraph,
+    ) {
         self.agents.journey_start_time[i] = self.sim_time;
         self.agents.planned_target_building[i] = usize::MAX;
         self.agents.planned_activity[i] = 0;
+        let cycling = plan.mode != MODE_CAR
+            && self.agents.parking_trip[i].phase == ParkingTripPhase::None
+            && takes_bicycle(
+                self.agents.schedule_seed[i],
+                self.agents.age_group[i],
+                &plan.current_path,
+                graph,
+            );
         self.apply_parking_leg(i, plan, origin);
+        self.agents.cycling[i] = cycling;
     }
 
     fn queue_parking_retry(&mut self, i: usize, seconds: u16) {
@@ -550,6 +566,8 @@ impl AgentSystem {
     fn apply_parking_leg(&mut self, i: usize, plan: BuiltTripPlan, origin: &BuildingEntrance) {
         let yard = plan.is_yard_walk();
         let a = &mut self.agents;
+        // To and from a car it is a walk; only a trip setting off on foot may take the bicycle.
+        a.cycling[i] = false;
         a.transit_mode[i] = plan.mode;
         a.target_building[i] = plan.target_building;
         a.activity[i] = plan.activity;

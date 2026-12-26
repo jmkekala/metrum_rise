@@ -7,41 +7,26 @@
 
 use serde::Deserialize;
 
-/// Which clipped hedge a building's yard is lined with.
+/// The hedge a building's yard is lined with. There is one: a clipped hedge, 1.3 m tall. Packs
+/// made while there were three name a `low`, `medium` or `tall` one, which all mean this.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum YardHedgeKind {
-    /// Cotoneaster, 0.9 m tall.
-    Low,
-    /// Currant, 1.4 m tall.
-    Medium,
-    /// Spruce, 1.9 m tall.
-    Tall,
+    /// Alpine currant, clipped at 1.3 m.
+    #[serde(alias = "low", alias = "medium", alias = "tall")]
+    Clipped,
 }
 
 impl YardHedgeKind {
-    /// Parses the manifest and editor spelling; `None` for anything else, including `"none"`.
+    /// Parses the manifest and editor spelling, the three old sizes included; `None` for anything
+    /// else, including `"none"`.
     pub fn from_name(name: &str) -> Option<Self> {
-        match name {
-            "low" => Some(Self::Low),
-            "medium" => Some(Self::Medium),
-            "tall" => Some(Self::Tall),
-            _ => None,
-        }
+        matches!(name, "clipped" | "low" | "medium" | "tall").then_some(Self::Clipped)
     }
 
     /// Manifest and editor spelling.
     pub fn name(self) -> &'static str {
-        match self {
-            Self::Low => "low",
-            Self::Medium => "medium",
-            Self::Tall => "tall",
-        }
-    }
-
-    /// Index of this hedge among the low, medium and tall modules.
-    pub fn index(self) -> usize {
-        self as usize
+        "clipped"
     }
 }
 

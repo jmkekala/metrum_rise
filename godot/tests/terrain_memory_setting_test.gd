@@ -17,7 +17,9 @@ const Settings = preload("res://scripts/core/game_settings.gd")
 const SETTLE_TIMEOUT_MS := 90000
 # Below the built set of the 20 km world, above its wanted square and release ring at EYE (near
 # a corner) with the 256 pooled sets counted as places: about 800 of the 1,600 patches released.
-const SMALL_BUDGET_MB := 45.0
+# 55 MB since the land cover is charged as the RGBA8 it is (`VEG-52`): about 714 places, where
+# 45 MB held 699 at its R8 count and now holds fewer than the release ring's 552.
+const SMALL_BUDGET_MB := 55.0
 const EYE := Vector2(-9000, -9000)
 # The sum of a frame's predictions goes through the ledger in two parts (the node's two passes), so
 # it may round past the budget it was admitted within: a nanosecond, far below any unit's cost.
@@ -145,7 +147,7 @@ func _test_run_time_change() -> void:
 		console._run_command("terrain")
 		var text: String = console._view._status.text
 		print("[terrain_memory_setting] console:\n%s" % text)
-		_expect(text.contains("target 45 MB") and text.contains("Places %d" % places)
+		_expect(text.contains("target %.0f MB" % SMALL_BUDGET_MB) and text.contains("Places %d" % places)
 			and text.contains("water depth"), "the console's terrain command shows the budget: %s" % text)
 	stream.set_terrain_budget_mb(0.0)
 	var again: Dictionary = await _settle(camera, stream, "every patch fits again")

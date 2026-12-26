@@ -4,6 +4,7 @@
 
 pub(crate) mod ages;
 mod building_refs;
+pub(crate) mod cycling;
 mod daily;
 pub mod data;
 mod determinism;
@@ -22,6 +23,7 @@ pub(crate) mod walker_gait;
 pub(crate) use data::AgentHandle;
 pub use ages::NO_BIRTH_DAY;
 pub use data::{Agent, AgentSystem, AgentVec, LaneEntry};
+pub use tick::{BodySource, RoadBody};
 pub(crate) use household_members::NO_MEMBER;
 
 pub use crate::simulation::parking::ParkingTrip;

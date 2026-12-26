@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 ## Options, drawn in the game's own UI over a dimmed screen (main menu and gameplay): a Display
-## tab (graphics and interface scale) and a Mods tab (installed packs), as one centred column of
-## setting rows with no card around it. The panels own their pending values and persistence;
+## tab (graphics and interface scale), a Sound tab (volumes) and a Mods tab (installed packs),
+## as one centred column of setting rows with no card around it. The panels own their pending values and persistence;
 ## this shell owns the tabs, the hovered row's hint and the Reset / Cancel / Apply footer. Esc
 ## and Cancel discard pending edits; it takes the keyboard while open.
 extends CanvasLayer
@@ -13,6 +13,7 @@ const GraphicsOptions = preload("res://scripts/ui/graphics_options.gd")
 const OptionsRows = preload("res://scripts/ui/options_rows.gd")
 const PackManager = preload("res://scripts/ui/pack_manager.gd")
 const UIStyle = preload("res://scripts/ui/ui_style.gd")
+const SoundOptions = preload("res://scripts/ui/sound_options.gd")
 
 ## Opened from the main menu.
 const CONTEXT_MAIN_MENU := "main_menu"
@@ -20,6 +21,7 @@ const CONTEXT_MAIN_MENU := "main_menu"
 const CONTEXT_GAMEPLAY := "gameplay"
 const TAB_DISPLAY := "display"
 const TAB_MODS := "mods"
+const TAB_SOUND := "sound"
 # The column's design width; it shrinks to 92 % of a narrower screen.
 const COLUMN_WIDTH := 760.0
 
@@ -46,7 +48,7 @@ func _ready() -> void:
 	visible = false
 	_build_ui()
 	var saved := str(GameSettings.load_options_window_state().get("active_category", TAB_DISPLAY))
-	_select_tab(TAB_MODS if saved == TAB_MODS else TAB_DISPLAY)
+	_select_tab(saved if saved in [TAB_MODS, TAB_SOUND] else TAB_DISPLAY)
 
 ## Shows the menu with every panel re-read from the saved settings.
 func popup_options(next_context: String) -> void:
@@ -118,6 +120,7 @@ func _build_ui() -> void:
 	pages.add_theme_constant_override("margin_top", 6)
 	_column.add_child(pages)
 	_add_tab(tabs, pages, TAB_DISPLAY, "Display", [GraphicsOptions.new(), AccessibilityOptions.new()])
+	_add_tab(tabs, pages, TAB_SOUND, "Sound", [SoundOptions.new()])
 	_add_tab(tabs, pages, TAB_MODS, "Mods", [PackManager.new()])
 
 	_hint = Label.new()

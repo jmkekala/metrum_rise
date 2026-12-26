@@ -44,6 +44,12 @@ name = "haulier"
 albedo = "rigid_box_18t_albedo_haulier.png"
 paint = false
 
+[vehicle.closeup]
+file = "rigid_box_18t_closeup.glb"
+albedo = "rigid_box_18t_closeup_albedo.png"
+orm = "rigid_box_18t_closeup_orm.png"
+emission = "rigid_box_18t_closeup_emission.png"
+
 [[vehicle.wheels]]
 part = 1
 side = "left"

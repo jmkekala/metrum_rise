@@ -301,7 +301,15 @@ func correctness(pack_dir: String) -> void:
 		expect(simulation.load_game(fixture_dir.path_join(variant + ".sqlite")), "lifecycle save loads: " + variant)
 		simulation.set_simulation_speed(0.0)
 		refresh()
-		var expected := 2729 if variant == "removed" else 2731
+		var expected := 2731 if variant == "complete" else 2729
+		if variant == "lifecycle":
+			var until := Time.get_ticks_msec() + 10000
+			while _site_walls() != 2 and Time.get_ticks_msec() < until:
+				await process_frame
+				refresh()
+			expect(_site_walls() == 2, "both site parts draw separately at the cut")
+		else:
+			expect(_site_walls() == 0, "site walls retire on world replacement")
 		expect(counts().instances == expected, "world replacement clears old batches: " + variant)
 		expect(counts().deserted == (0 if variant == "complete" else 1), "deserted state survives load: " + variant)
 		expect(lods.resources.imports == imports, "world replacement retains cached resources")
@@ -440,7 +448,7 @@ func benchmark() -> void:
 					uploads += renderer.lod_renderer.uploaded_bytes
 					evaluations += renderer.lod_renderer.evaluated_parts
 				elif frame % 30 == 0:
-					for groups: Dictionary in [renderer.multimeshes, renderer.deserted_multimeshes, renderer.construction_site_multimeshes, renderer.construction_foundation_multimeshes, renderer.construction_scaffold_multimeshes]:
+					for groups: Dictionary in [renderer.multimeshes, renderer.deserted_multimeshes]:
 						for node: MultiMeshInstance3D in groups.values():
 							uploads += node.multimesh.instance_count * 12 * 4
 		var row := {"trial": trial, "update_us": summarize(samples), "render_cpu_ms": summarize(cpu), "gpu_ms": summarize(gpu), "uploaded_bytes": uploads, "evaluated_parts": evaluations,
@@ -471,3 +479,13 @@ func summarize(values: Array) -> Dictionary:
 	for value: float in values:
 		total += value
 	return {"mean": total / values.size(), "p50": values[values.size() / 2], "p95": values[int(values.size() * 0.95)]}
+
+func _site_walls() -> int:
+	var count := 0
+	for key: Vector3i in renderer.site_multimeshes:
+		if key.x > 0:
+			var mm: MultiMesh = renderer.site_multimeshes[key].multimesh
+			count += mm.instance_count
+			var mat := mm.mesh.surface_get_material(0) as ShaderMaterial
+			expect(mat.shader.code.contains("#define SITE_WALL"), "site shader cuts walls and shadows")
+	return count

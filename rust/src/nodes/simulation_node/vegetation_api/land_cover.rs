@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::nodes::sim::render::vegetation_product::canopy_cover_scale;
+use crate::simulation::biome::{Biome, BiomeMap};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 // Independent of the saved candidate spacing. One world-aligned 1 m sample per bit produces
@@ -15,6 +16,15 @@ const SAMPLES: usize = 8;
 const CROWN_RADII_M: [f32; 2] = [3.0, 3.5];
 const MAX_CROWN_M: f32 = 3.5 * 1.35;
 
+/// The texel grid of a square of `span` metres at `origin`, in texels of [`TEXEL_M`]: its first
+/// texel and the texel past its last, one texel beyond the square on every side. The land cover
+/// and the biome texture (`VEG-53`) of a patch share it.
+pub(super) fn texel_span(origin: Vector2, span: f32) -> (Vector2, Vector2) {
+    let first = (origin / TEXEL_M).floor() - Vector2::ONE;
+    let end = ((origin + Vector2::splat(span)) / TEXEL_M).ceil() + Vector2::ONE;
+    (first, end)
+}
+
 /// Visible crown radius for terrain coverage and the bulldoze preview marker.
 pub(super) fn crown_radius(plant: &Plant) -> f32 {
     CROWN_RADII_M
@@ -22,11 +32,34 @@ pub(super) fn crown_radius(plant: &Plant) -> f32 {
         .map_or(plant.scale, |radius| radius * canopy_cover_scale(plant))
 }
 
+/// Bytes a texel of the floor field ([`Coverage::floor_bytes`]): an RGBA8 texture, uploaded as it
+/// is stored; A is the exposed bedrock at the texel's centre (`VEG-48`).
+pub(super) const FLOOR_CHANNELS: usize = 4;
+
+/// Texels a terrain patch's land cover is built past its published one-texel border: the floor
+/// channels' stand mean reaches [`super::STAND_RADIUS_TEXELS`] texels around each published
+/// texel, and must find real crowns there rather than the clamped grid edge.
+pub(super) const FLOOR_BORDER_TEXELS: usize = 1 + super::STAND_RADIUS_TEXELS;
+
+/// The biome classes the forest floor grows without the stand ramp: dry heath, lakeshore, esker
+/// and water (a water texel's dry rim is shore): the classes whose floor set (`understory_set` in
+/// `understory_share.gdshaderinc`, `BIOME_SETS` in `understory_floor.gd`) is dry heath or
+/// lakeshore. Rocky forest grows the mesic floor under its stand; its rock is the exposed bedrock
+/// (`VEG-48`).
+const OPEN_CANOPY_CLASSES: [Biome; 4] = [
+    Biome::DryHeathForest,
+    Biome::Lakeshore,
+    Biome::Esker,
+    Biome::Water,
+];
+
 /// A single patch allocation shared by the parallel candidate walk.
 pub(super) struct Coverage {
     origin: Vector2,
     width: usize,
     height: usize,
+    // Texels built beyond the published one-texel border on every side (0 for most readers).
+    extra: usize,
     samples: Vec<AtomicU64>,
 }
 
@@ -34,14 +67,30 @@ impl Coverage {
     /// Evaluates O(K + A) local candidates/additions with indexed footprint queries.
     /// Each accepted crown touches at most nine texels and 64 fixed samples per texel.
     pub(super) fn build(core: &impl VegetationWorld, origin: Vector2, span: f32) -> Self {
-        let first = (origin / TEXEL_M).floor() - Vector2::ONE;
-        let end = ((origin + Vector2::splat(span)) / TEXEL_M).ceil() + Vector2::ONE;
+        Self::build_bordered(core, origin, span, 1)
+    }
+
+    /// [`Self::build`] with `border` texels past the square on every side (at least one); the
+    /// published grid ([`Self::floor_bytes`], [`Self::coarse_means`]) keeps one.
+    pub(super) fn build_bordered(
+        core: &impl VegetationWorld,
+        origin: Vector2,
+        span: f32,
+        border: usize,
+    ) -> Self {
+        let extra = border.max(1) - 1;
+        let (first, end) = texel_span(origin, span);
+        let (first, end) = (
+            first - Vector2::splat(extra as f32),
+            end + Vector2::splat(extra as f32),
+        );
         let width = (end.x - first.x) as usize;
         let height = (end.y - first.y) as usize;
         let coverage = Self {
             origin: first * TEXEL_M,
             width,
             height,
+            extra,
             samples: (0..width * height).map(|_| AtomicU64::new(0)).collect(),
         };
         let (cell_m, salt) = grid(core, VegetationLayer::Canopy);
@@ -131,10 +180,15 @@ impl Coverage {
     /// (`TERRAIN-41` D1). `O(texels)`.
     pub(super) fn coarse_means(&self, span: f32, step: usize) -> Option<Vec<u8>> {
         let own = (span / TEXEL_M).round() as usize;
-        if step == 0 || !own.is_multiple_of(step) || self.width < own + 2 || self.height < own + 2 {
+        let border = 1 + self.extra;
+        if step == 0
+            || !own.is_multiple_of(step)
+            || self.width < own + 2 * border
+            || self.height < own + 2 * border
+        {
             return None;
         }
-        // `build` starts the grid one texel before the patch's world-aligned origin.
+        // `build` starts the grid `border` texels before the patch's world-aligned origin.
         let per_side = own / step;
         let full = (step * step * SAMPLES * SAMPLES) as u32;
         let mut means = Vec::with_capacity(per_side * per_side);
@@ -142,7 +196,8 @@ impl Coverage {
             for coarse_x in 0..per_side {
                 let mut filled = 0u32;
                 for z in 0..step {
-                    let row = (1 + coarse_z * step + z) * self.width + 1 + coarse_x * step;
+                    let row =
+                        (border + coarse_z * step + z) * self.width + border + coarse_x * step;
                     filled += self.samples[row..row + step]
                         .iter()
                         .map(|sample| sample.load(Ordering::Relaxed).count_ones())
@@ -154,9 +209,64 @@ impl Coverage {
         Some(means)
     }
 
-    /// Converts the completed patch to the existing dictionary/packed-array bridge format.
-    pub(super) fn payload(&self, generations: [i64; 18]) -> VarDictionary {
-        let mut data = self.grid();
+    // The published texels' indices into `samples`, row-major: all but the `extra` ring.
+    fn published(&self) -> impl Iterator<Item = usize> + '_ {
+        let (e, w) = (self.extra, self.width);
+        (e..self.height - e).flat_map(move |z| (e..w - e).map(move |x| z * w + x))
+    }
+
+    /// The published texels' bytes, as the bridge's crown cover (tests).
+    #[cfg(test)]
+    pub(super) fn bytes(&self) -> Vec<u8> {
+        self.published().map(|i| self.byte(i)).collect()
+    }
+
+    /// The terrain's and the grass's forest floor inputs per published texel,
+    /// [`FLOOR_CHANNELS`] bytes each (an RGBA8 texture, `VEG-52`): R the crown cover
+    /// ([`Self::byte`]); G the stand, the cover averaged over the 5 x 5 texels around it
+    /// ([`Self::stand_sums`]' square), stored as `sqrt(stand)` of the exact mean so the floor's
+    /// narrow ramp near 0.015-0.07 spans about 35 levels; B the share of open-canopy classes
+    /// among nine taps 12 m apart, each through the floor's border jitter, the class of the 8 m
+    /// texel a tap lands in (the biome texture's); A the exposed bedrock at the texel centre
+    /// ([`BiomeMap::exposure_at`], `VEG-48`). The shaders took both with 9 taps each per pixel. Needs a build of [`FLOOR_BORDER_TEXELS`].
+    /// O(texels * 34), no core reads.
+    pub(super) fn floor_bytes(&self, biomes: &BiomeMap) -> Vec<u8> {
+        let radius = super::STAND_RADIUS_TEXELS;
+        debug_assert!(self.extra >= radius, "the stand mean needs the wider build");
+        let stand = self.stand_sums(radius);
+        let mut out = Vec::with_capacity(self.samples.len() * FLOOR_CHANNELS);
+        for i in self.published() {
+            let (x, z) = (i % self.width, i / self.width);
+            let centre =
+                self.origin + (Vector2::new(x as f32, z as f32) + Vector2::splat(0.5)) * TEXEL_M;
+            let mut open = 0u32;
+            for j in -1..=1 {
+                for k in -1..=1 {
+                    let tap = centre + Vector2::new(k as f32, j as f32) * 12.0;
+                    open += u32::from(OPEN_CANOPY_CLASSES.contains(&floor_class(biomes, tap)));
+                }
+            }
+            let (filled, capacity) = stand[i];
+            out.push(self.byte(i));
+            out.push(((filled as f32 / capacity as f32).sqrt() * 255.0).round() as u8);
+            out.push(((open * 255 + 4) / 9) as u8);
+            out.push((biomes.exposure_at(centre.x, centre.y) * 255.0).round() as u8);
+        }
+        out
+    }
+
+    /// The floor channels ([`Self::floor_bytes`]) in the bridge format, without revisions: the
+    /// 3D floor's chunk builds read the field the terrain and the grass draw by.
+    pub(super) fn floor_grid(&self, biomes: &BiomeMap) -> VarDictionary {
+        self.dictionary(
+            PackedByteArray::from(self.floor_bytes(biomes).as_slice()),
+            FLOOR_CHANNELS as i32,
+        )
+    }
+
+    /// The floor channels ([`Self::floor_bytes`]) in the bridge format, with `generations`.
+    pub(super) fn floor_payload(&self, bytes: &[u8], generations: [i64; 18]) -> VarDictionary {
+        let mut data = self.dictionary(PackedByteArray::from(bytes), FLOOR_CHANNELS as i32);
         data.set(
             "generations",
             PackedInt64Array::from(generations.as_slice()),
@@ -164,32 +274,43 @@ impl Coverage {
         data
     }
 
-    /// The texels' bytes, as the bridge's (tests).
-    #[cfg(test)]
-    pub(super) fn bytes(&self) -> Vec<u8> {
-        (0..self.samples.len()).map(|i| self.byte(i)).collect()
-    }
-
-    /// Dimensions, bytes and world bounds alone, for a reader that tracks no revisions.
-    pub(super) fn grid(&self) -> VarDictionary {
-        let mut bytes = PackedByteArray::new();
-        bytes.resize(self.samples.len());
-        for (i, byte) in bytes.as_mut_slice().iter_mut().enumerate() {
-            *byte = self.byte(i);
+    /// The covered share of the whole grid, border texels included, in `[0, 1]` (the sound
+    /// ambience's forest level, `SOUND-01`). `O(texels)`.
+    pub(super) fn mean(&self) -> f32 {
+        if self.samples.is_empty() {
+            return 0.0;
         }
-        self.dictionary(bytes)
+        let filled: u64 = self
+            .samples
+            .iter()
+            .map(|sample| u64::from(sample.load(Ordering::Relaxed).count_ones()))
+            .sum();
+        filled as f32 / (self.samples.len() * SAMPLES * SAMPLES) as f32
     }
 
     /// Coverage averaged over the `(2 * radius + 1)` texel square around each texel, in the
     /// bridge format. See `stand_bytes`.
     pub(super) fn stand_grid(&self, radius: usize) -> VarDictionary {
-        self.dictionary(PackedByteArray::from(self.stand_bytes(radius).as_slice()))
+        debug_assert_eq!(self.extra, 0);
+        self.dictionary(
+            PackedByteArray::from(self.stand_bytes(radius).as_slice()),
+            1,
+        )
     }
 
     /// Coverage averaged over the `(2 * radius + 1)` texel square around each texel, clamped at
     /// the grid edge. A lone crown fills most of one texel and little of the square; a closed
     /// stand fills both. O(texels * (2 * radius + 1)^2).
     fn stand_bytes(&self, radius: usize) -> Vec<u8> {
+        self.stand_sums(radius)
+            .into_iter()
+            .map(|(filled, capacity)| ((filled * 255 + capacity / 2) / capacity) as u8)
+            .collect()
+    }
+
+    /// The stand mean's exact parts per texel: the filled cells of the square
+    /// ([`Self::stand_bytes`]) and the square's capacity, 64 cells a texel.
+    pub(super) fn stand_sums(&self, radius: usize) -> Vec<(u32, u32)> {
         let fill: Vec<u32> = self
             .samples
             .iter()
@@ -205,7 +326,7 @@ impl Coverage {
                     .flat_map(|zz| xs.clone().map(move |xx| zz * self.width + xx))
                     .map(|j| fill[j])
                     .sum();
-                ((filled * 255 + texels * 32) / (texels * 64)) as u8
+                (filled, texels * 64)
             })
             .collect()
     }
@@ -217,22 +338,31 @@ impl Coverage {
         (self.stand_bytes(radius), self.width, self.height, bounds)
     }
 
-    fn dictionary(&self, bytes: PackedByteArray) -> VarDictionary {
+    // The published grid's dictionary: `channels` bytes a texel.
+    fn dictionary(&self, bytes: PackedByteArray, channels: i32) -> VarDictionary {
+        let (w, h) = (self.width - 2 * self.extra, self.height - 2 * self.extra);
+        let origin = self.origin + Vector2::splat(self.extra as f32 * TEXEL_M);
         let mut data = VarDictionary::new();
-        data.set("width", self.width as i32);
-        data.set("height", self.height as i32);
+        data.set("width", w as i32);
+        data.set("height", h as i32);
+        data.set("channels", channels);
         data.set("bytes", bytes);
         data.set(
             "world_bounds",
-            Vector4::new(
-                self.origin.x,
-                self.origin.y,
-                self.width as f32 * TEXEL_M,
-                self.height as f32 * TEXEL_M,
-            ),
+            Vector4::new(origin.x, origin.y, w as f32 * TEXEL_M, h as f32 * TEXEL_M),
         );
         data
     }
+}
+
+// Open-canopy taps follow the native samples through the floor's warp.
+fn floor_class(biomes: &BiomeMap, at: Vector2) -> Biome {
+    let jitter = Vector2::new(
+        (at.x * 0.31 + (at.y * 0.23).sin() * 2.0).sin(),
+        (at.y * 0.29 + (at.x * 0.19).sin() * 2.0).cos(),
+    );
+    let p = at + jitter * 3.5;
+    biomes.class_at(p.x, p.y)
 }
 
 /// A terrain patch's land cover prepared off the main thread (`RENDER-32-M`): the inputs and the
@@ -247,6 +377,10 @@ pub(crate) struct PatchLandCover {
     span: f32,
     generations: [i64; 18],
     coverage: Option<Coverage>,
+    // The floor channels, four bytes a published texel ([`Coverage::floor_bytes`]).
+    floor: Vec<u8>,
+    grass: Vec<u8>,
+    slabs: bedrock::Slabs,
 }
 
 impl PatchLandCover {
@@ -263,6 +397,9 @@ impl PatchLandCover {
             span: layout.span,
             generations: generations(core, key),
             coverage: None,
+            floor: Vec::new(),
+            grass: Vec::new(),
+            slabs: bedrock::Slabs::default(),
         })
     }
 
@@ -280,7 +417,14 @@ impl PatchLandCover {
     /// Builds the coverage from the taken inputs and drops them. Off the main thread.
     pub(crate) fn bake(&mut self) {
         if let Some(inputs) = self.inputs.take() {
-            self.coverage = Some(Coverage::build(&inputs, self.origin, self.span));
+            let coverage =
+                Coverage::build_bordered(&inputs, self.origin, self.span, FLOOR_BORDER_TEXELS);
+            self.floor = coverage.floor_bytes(inputs.biome_map());
+            self.grass = grass::bake(&inputs, self.origin, self.span);
+            self.slabs = crate::thread_pools::install(|| {
+                bedrock::Slabs::build(&inputs, self.origin, self.span)
+            });
+            self.coverage = Some(coverage);
         }
     }
 
@@ -290,17 +434,30 @@ impl PatchLandCover {
         self.coverage.as_ref()?.coarse_means(self.span, step)
     }
 
-    /// The baked texels' bytes (tests).
+    /// The baked texels' crown cover bytes (tests).
     #[cfg(test)]
     pub(super) fn coverage_bytes(&self) -> Vec<u8> {
         self.coverage.as_ref().map(Coverage::bytes).unwrap_or_default()
     }
 
-    /// The bridge dictionary (dimensions, bytes, world bounds, revisions), once baked.
+    /// The baked floor channels (tests).
+    #[cfg(test)]
+    pub(super) fn floor_bytes(&self) -> &[u8] {
+        &self.floor
+    }
+
+    /// The bridge dictionary (dimensions, the floor channels' `bytes`, four a texel, world
+    /// bounds, revisions), once baked.
     pub(crate) fn payload(&self) -> Option<VarDictionary> {
-        self.coverage
-            .as_ref()
-            .map(|coverage| coverage.payload(self.generations))
+        let mut data = self
+            .coverage
+            .as_ref()?
+            .floor_payload(&self.floor, self.generations);
+        if !self.grass.is_empty() {
+            data.set("grass", PackedByteArray::from(self.grass.as_slice()));
+        }
+        self.slabs.publish(&mut data);
+        Some(data)
     }
 }
 
@@ -327,6 +484,7 @@ mod tests {
             origin: Vector2::ZERO,
             width,
             height,
+            extra: 0,
             samples: (0..width * height).map(|_| AtomicU64::new(0)).collect(),
         };
         for &i in full {

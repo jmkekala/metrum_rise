@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Godot's `hash()` against vectors from the engine, the product's buffer layouts, and the cost
-//! of a dense patch. The full-patch draw golden is in `vegetation_api`'s
-//! `product_parity` tests, which need a world.
+//! of a dense patch.
 
 use super::godot_math::{hash_int, hash_vector2};
 use super::*;
+use crate::simulation::vegetation::edits::GARDEN_FIRST_VARIANT;
 
 // `hash_golden.txt`: Godot 4.7.2's `hash()` of `Vector2` (`v <x bits> <y bits> <hash>`: both
 // zeros, extremes, a subnormal, random world positions and quarter-metre grid points) and of
@@ -65,6 +65,7 @@ fn inputs(placements: &[f32], near_band: bool) -> ProductInputs<'_> {
         cover: None,
         runs: &[],
         origin: [0.0, 0.0],
+        span: f32::INFINITY,
         near_band,
         caster: true,
         settings: SETTINGS,
@@ -240,6 +241,9 @@ fn height_band(kind: CanopyKind) -> (f64, f64) {
         CanopyKind::Birch | CanopyKind::Aspen => (24.0, 28.0),
         CanopyKind::Pine => (28.0, 32.0),
         CanopyKind::Spruce => (28.0, 35.0),
+        CanopyKind::Alder => (16.0, 20.0),
+        CanopyKind::Rowan => (12.0, 15.0),
+        CanopyKind::Snag => (20.0, 24.0),
     }
 }
 
@@ -255,8 +259,10 @@ fn canopy_soft_cap_preserves_the_knee_and_rises_toward_the_limit() {
             for h in [0.0, knee - 0.1, knee] {
                 assert_eq!(cap(h).to_bits(), h.to_bits());
             }
+            // The curve leaves the knee at slope one; its bend over the step is step / band.
             let epsilon = 0.000_01;
-            assert!(((cap(knee + epsilon) - knee) / epsilon - 1.0).abs() < 0.000_003);
+            let bend = epsilon / (max - knee);
+            assert!(((cap(knee + epsilon) - knee) / epsilon - 1.0).abs() < 1.1 * bend);
             let mut previous = knee;
             for excess in 1..=1000 {
                 let h = knee + f64::from(excess) * 0.1;
@@ -339,7 +345,7 @@ fn canopy_products_share_calibrated_proportions_at_every_distance() {
     }
     assert!(capped_count > 100);
     for (species, seen) in generated_variants.into_iter().enumerate() {
-        assert_eq!(seen, (1 << VARIANT_COUNTS[species]) - 1);
+        assert_eq!(seen, (1 << SEED_VARIANT_COUNTS[species]) - 1);
     }
 
     // Seed-picked (unbiased pin), tall broadleaf. One placement makes batch order immaterial.
@@ -402,4 +408,135 @@ fn fixed_look_uses_the_stored_scale_and_yaw_independently_of_position() {
         planted_basis[0][1],
         "yaw also changes the lean"
     );
+}
+
+// Hedge modules in rows along +X, `spots` their centres, all pinned as `pin` (biased) names.
+fn hedge_records(pin: usize, spots: &[(f32, f32, f32)]) -> Vec<f32> {
+    let packed = (BUSH + (pin << SPECIES_BITS)) as f32;
+    spots
+        .iter()
+        .flat_map(|&(x, z, yaw)| [x, 2.0, z, yaw, 0.0, packed])
+        .collect()
+}
+
+// A row draws every hedge model, each module's by its position alone: the same in a re-streamed
+// patch with the modules in another order and another origin, whichever of the three hedges a
+// save pinned.
+#[test]
+fn hedge_modules_pick_their_models_by_position() {
+    let row: Vec<_> = (0..24).map(|i| (100.5 + i as f32, 40.0, 0.0)).collect();
+    let models = |pin: usize| {
+        let mut placed = Vec::new();
+        place(
+            &inputs(&hedge_records(pin, &row), true),
+            GARDEN_FIRST_VARIANT as usize,
+            &mut placed,
+        );
+        placed.iter().map(|p| p.variant).collect::<Vec<_>>()
+    };
+    let drawn = models(HEDGE_VARIANTS.start + 1);
+    assert_eq!(drawn.len(), row.len());
+    assert!(drawn.iter().all(|&v| is_hedge(BUSH, v.into())));
+    for model in HEDGE_VARIANTS {
+        assert!(drawn.contains(&(model as u8)));
+        assert_eq!(models(model + 1), drawn);
+    }
+
+    let reversed: Vec<_> = row.iter().rev().copied().collect();
+    let records = hedge_records(HEDGE_VARIANTS.start + 1, &reversed);
+    let mut moved = inputs(&records, true);
+    moved.origin = [64.0, 0.0];
+    let mut again = Vec::new();
+    place(&moved, GARDEN_FIRST_VARIANT as usize, &mut again);
+    assert!(again.iter().rev().map(|p| p.variant).eq(drawn));
+}
+
+// Only an end nothing takes over is free: the row's two outer ends, not its joints, not the end
+// that runs into another row's side, and not one that may go on in the next patch.
+#[test]
+fn hedge_ends_are_free_where_no_module_takes_over() {
+    let quarter = std::f32::consts::FRAC_PI_2;
+    let free = |spots: &[(f32, f32, f32)]| {
+        let records = hedge_records(HEDGE_VARIANTS.start + 1, spots);
+        let mut patch = inputs(&records, true);
+        patch.span = 64.0;
+        let (mut placed, mut segments) = (Vec::new(), Vec::new());
+        place(&patch, GARDEN_FIRST_VARIANT as usize, &mut placed);
+        free_hedge_ends(&patch, &mut placed, &mut segments);
+        // In world order, whichever way the module was turned about.
+        placed
+            .iter()
+            .map(|p| {
+                let [start, end] = p.free_ends;
+                if p.rows[0] + p.rows[8] < -0.5 {
+                    [end, start]
+                } else {
+                    [start, end]
+                }
+            })
+            .collect::<Vec<_>>()
+    };
+    let row = [(10.5, 20.0, 0.0), (11.5, 20.0, 0.0), (12.5, 20.0, 0.0)];
+    assert_eq!(free(&row), [[1.0, 0.0], [0.0, 0.0], [0.0, 1.0]]);
+    // A row across whose first module starts on this one's line, off its middle: a T.
+    let mut joined = row.to_vec();
+    joined.push((11.6, 20.5, -quarter));
+    assert_eq!(
+        free(&joined),
+        [[1.0, 0.0], [0.0, 0.0], [0.0, 1.0], [0.0, 1.0]]
+    );
+    // The last module laid back over the one before it, to end on the line: its end is free and
+    // the covered one's is not.
+    let short = [(10.5, 20.0, 0.0), (11.5, 20.0, 0.0), (11.8, 20.0, 0.0)];
+    assert_eq!(free(&short), [[1.0, 0.0], [0.0, 0.0], [0.0, 1.0]]);
+    // Half a module from the patch's border the next patch may go on.
+    assert_eq!(free(&[(63.5, 20.0, 0.0)]), [[1.0, 0.0]]);
+}
+
+#[test]
+fn scattered_bush_preserves_every_original_middle_layer_pick() {
+    let mut seen = [false; 6];
+    for i in -512..512 {
+        let (x, z) = (i as f32 * 0.75, i as f32 * -1.25);
+        let seed = hash_vector2(x, z);
+        let old = ((seed >> 11) & 0xffff) % 6;
+        seen[old as usize] = true;
+        assert_eq!(scattered_bush_pin(x, z), (old >= 4).then_some(old as u8 + 1));
+        for pinned in 0..6 {
+            assert_eq!(appearance_variant(BUSH, pinned, seed.into()), pinned);
+        }
+    }
+    assert!(seen.into_iter().all(|v| v));
+}
+
+#[test]
+fn saplings_and_junipers_carry_the_mean_crown_cover_around_them() {
+    // One plant under a closed stand and one in the open, per variant; the floor's own bushes
+    // take no lane.
+    let mut data = Vec::new();
+    for pin in [1.0f32, 5.0, 6.0] {
+        for x in [10.0, 90.0] {
+            data.extend_from_slice(&[x, 0.0, 10.0, 0.0, 1.0, BUSH as f32 + pin * 4.0]);
+        }
+    }
+    let bytes = [51u8, 51, 0, 0, 51, 51, 0, 0];
+    let mut input = inputs(&data, true);
+    input.cover = Some(StandCover {
+        bytes: &bytes,
+        width: 4,
+        height: 2,
+        bounds: [0.0, 0.0, 100.0, 50.0],
+    });
+    with_product(&input, &catalogue(), |product| {
+        for batch in product.batches.iter().filter(|b| b.species == BUSH as u8) {
+            let buffer = product.buffer(batch.buffer);
+            let scattered = SCATTER_VARIANTS.contains(&usize::from(batch.variant));
+            assert_eq!(batch.custom, scattered);
+            assert_eq!(buffer.len(), 2 * if scattered { 20 } else { 16 });
+            if scattered {
+                assert!((buffer[16] - 0.2).abs() < 1e-4 && buffer[36] == 0.0, "{} {}", buffer[16], buffer[36]);
+            }
+        }
+        assert_eq!(product.batches.iter().filter(|b| b.custom && b.species == BUSH as u8).count(), 2);
+    });
 }

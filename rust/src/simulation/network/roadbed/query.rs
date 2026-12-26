@@ -320,14 +320,14 @@ impl RoadbedSystem {
     /// [`Self::height_at`], bitwise. One walk of the point's query cell, as [`Self::height_at`];
     /// allocation-free.
     pub fn exposed_height_at(&self, x: f32, z: f32) -> Option<f32> {
-        self.exposed_top_at(x, z).map(|(height_m, _)| height_m)
+        self.exposed_top_at(x, z).map(|(height_m, _, _)| height_m)
     }
 
     /// [`Self::exposed_height_at`] with the triangle's upward face normal, as
     /// [`Self::height_and_normal_at`] gives it.
     pub fn exposed_height_and_normal_at(&self, x: f32, z: f32) -> Option<(f32, Vector3)> {
         self.exposed_top_at(x, z)
-            .map(|(height_m, triangle)| (height_m, upward_normal(triangle)))
+            .map(|(height_m, triangle, _)| (height_m, upward_normal(triangle)))
     }
 
     /// The highest top triangle's height at a world XZ point over the grounded pieces (those a
@@ -375,17 +375,24 @@ impl RoadbedSystem {
         best
     }
 
-    // The highest top triangle at the point over the exposed pieces; ties keep the first in
-    // piece order, as `top_at`.
-    fn exposed_top_at(&self, x: f32, z: f32) -> Option<(f32, [RoadVec3; 3])> {
+    /// The exposed piece whose top triangle at a world XZ point is highest: the piece
+    /// [`Self::exposed_height_at`] reads its height from, `Some` exactly where that is. One walk
+    /// of the point's query cell; allocation-free.
+    pub fn exposed_piece_at(&self, x: f32, z: f32) -> Option<PieceId> {
+        self.exposed_top_at(x, z).map(|(_, _, id)| id)
+    }
+
+    // The highest top triangle at the point over the exposed pieces, with its piece; ties keep
+    // the first in piece order, as `top_at`.
+    fn exposed_top_at(&self, x: f32, z: f32) -> Option<(f32, [RoadVec3; 3], PieceId)> {
         let point = RoadVec2::new(f64::from(x), f64::from(z));
-        let mut best: Option<(f32, [RoadVec3; 3])> = None;
+        let mut best: Option<(f32, [RoadVec3; 3], PieceId)> = None;
         for indexed in self.index.cell(query_cell_at(point.x, point.y)) {
             if !indexed.buried
                 && let Some((height_m, _, triangle)) = surface_at(&indexed.mesh, point, |_| true)
-                && best.is_none_or(|(best_m, _)| height_m > best_m)
+                && best.is_none_or(|(best_m, _, _)| height_m > best_m)
             {
-                best = Some((height_m, triangle));
+                best = Some((height_m, triangle, indexed.id));
             }
         }
         best
@@ -449,6 +456,37 @@ impl RoadbedSystem {
             }
         }
         best
+    }
+
+    /// Offset to the nearest exposed road band within reach, for bedrock cut profiles.
+    /// Visits only the road index cells and triangles in the local window.
+    pub(crate) fn cut_offset(&self, p: RoadVec2, reach: f64) -> Option<RoadVec2> {
+        let bounds = [p.x - reach, p.y - reach, p.x + reach, p.y + reach];
+        let mut best = reach * reach;
+        let mut offset = None;
+        self.any_top_triangle_of_pieces_in_bounds(bounds, true, |mesh, index| {
+            if mesh.triangle_band(index).is_none() {
+                return false;
+            }
+            let triangle = mesh.triangle_points(index);
+            if triangle_height_at_xz(&triangle, p).is_some() {
+                offset = Some(RoadVec2::ZERO);
+                return true;
+            }
+            let v = triangle.map(|q| RoadVec2::new(q.x, q.z));
+            for i in 0..3 {
+                let a = v[i] - p;
+                let edge = v[(i + 1) % 3] - v[i];
+                let t = -a.dot(edge) / edge.length_squared().max(f64::EPSILON);
+                let delta = a + edge * t.clamp(0.0, 1.0);
+                if delta.length_squared() < best {
+                    best = delta.length_squared();
+                    offset = Some(delta);
+                }
+            }
+            false
+        });
+        offset
     }
 
     /// True when a visible triangle of an accepted band kind lies within `radius_m` of `center`.

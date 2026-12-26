@@ -1,0 +1,7 @@
+pack_id = "upkeep"
+schema_version = 1
+display_name = "Upkeep"
+version = "0.3.3"
+author = "Metrum Rise"
+license = "CC-BY-4.0"
+description = "A street sweeper, the depot it works from, a car wash, a garbage truck and the waste station it empties at."

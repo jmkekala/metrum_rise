@@ -1,0 +1,55 @@
+asset_id = "building.transit.helipad"
+display_name = "Helipad"
+thumbnail = "thumbnail.webp"
+icon = "helipad"
+
+[building]
+placement_mode = "explicit"
+service_class = "transit"
+lot_width_cells = 3
+lot_depth_cells = 3
+frontage_forward = [0, 0, 1]
+worker_capacity = 0
+household_capacity = 0
+window_brightness = 8
+
+[[mesh_parts]]
+name = "deck"
+position = [0, 0, -2.5]
+scale = 1
+[[mesh_parts.lods]]
+file = "helipad_deck.glb"
+distance_min_m = 0
+distance_max_m = 120
+[[mesh_parts.lods]]
+file = "helipad_deck_far.glb"
+distance_min_m = 120
+
+[[mesh_parts]]
+name = "windsock"
+position = [11.5, 0, 9.5]
+scale = 1
+[[mesh_parts.lods]]
+file = "helipad_windsock.glb"
+distance_min_m = 0
+distance_max_m = 80
+[[mesh_parts.lods]]
+file = "helipad_windsock_far.glb"
+distance_min_m = 80
+
+[[anchors]]
+type = "entrance"
+name = "main"
+position = [0, 0, 15.0]
+forward = [0, 0, 1]
+
+[[anchors]]
+type = "helipad"
+name = "deck"
+position = [0, 0.1, -2.5]
+forward = [0, 0, 1]
+length_m = 17
+
+[[site_surfaces]]
+material = "asphalt"
+vertices = [[1.75, 15.0], [-1.75, 15.0], [-1.75, 6.23], [-3.32, 5.76], [-4.77, 5.01], [-6.07, 4.01], [-7.15, 2.79], [-8.0, 1.4], [-8.58, -0.13], [-8.87, -1.74], [-8.86, -3.38], [-8.55, -4.98], [-7.95, -6.51], [-7.08, -7.89], [-5.97, -9.1], [-4.67, -10.08], [-3.2, -10.8], [-1.63, -11.25], [-0.0, -11.4], [1.63, -11.25], [3.2, -10.8], [4.67, -10.08], [5.97, -9.1], [7.08, -7.89], [7.95, -6.51], [8.55, -4.98], [8.86, -3.38], [8.87, -1.74], [8.58, -0.13], [8.0, 1.4], [7.15, 2.79], [6.07, 4.01], [4.77, 5.01], [3.32, 5.76], [1.75, 6.23]]

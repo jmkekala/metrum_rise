@@ -44,7 +44,7 @@ const WINDOW_PAD_M: f64 = 1.0;
 // tile's dear samples lie in a few rows near the road, and finer bands spread them (round 5:
 // the worst Kuopio tile alone on four workers 2.67 -> 2.30 ms, bitwise).
 const BAND_ROWS: usize = 4;
-// The material word's pad bit (`TilePayload::texels`): bit 3, above the class's values 0-2 and
+// The material word's pad bit (`TilePayload::texels`): bit 3, above the class's values 0-3 and
 // below the edge's multiples of 16. The shader reads the class as `word & 7`.
 const PAD_BIT: f32 = 8.0;
 // The edge rule's pass (`TERRAIN-79`): the margin past a step that the boxes of the triangles a

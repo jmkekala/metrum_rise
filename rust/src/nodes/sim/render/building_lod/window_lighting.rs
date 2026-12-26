@@ -11,13 +11,16 @@ fn mix(mut value: u64) -> u64 {
 }
 
 /// O(1) schedule for GPU custom data; independent of clock, LOD and simulation RNG.
-pub(super) fn parameters(key: u64, residential: bool, dark: bool) -> [f32; 4] {
+pub(in crate::nodes::sim::render) fn parameters(key: u64, residential: bool, dark: bool) -> [f32; 4] {
     let bits = mix(key ^ 0x77696e646f777321);
     let unit = |shift| ((bits >> shift) & 0xffff_u64) as f32 / 65535.0;
-    // Profile 0 is dark, 1 sleeps, 2 stays on while dark. Eight percent of homes stay up.
+    // Profile 0 is dark, 1 a home that sleeps, 2 a home awake all night (eight percent), 3 a
+    // business, lit while it is dark.
     let profile = if dark {
         0.0
-    } else if !residential || unit(48) < 0.08 {
+    } else if !residential {
+        3.0
+    } else if unit(48) < 0.08 {
         2.0
     } else {
         1.0
@@ -47,7 +50,7 @@ mod tests {
             let dark = parameters(key, true, true);
             assert_eq!(&dark[..3], &home[..3]);
             assert_eq!(dark[3], 0.0);
-            assert_eq!(parameters(key, false, false)[3], 2.0);
+            assert_eq!(parameters(key, false, false)[3], 3.0);
         }
         assert!((650..950).contains(&overnight));
         assert_ne!(parameters(1, true, false), parameters(2, true, false));

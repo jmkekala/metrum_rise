@@ -7,6 +7,7 @@ use super::super::{
     MeshLayer, NetworkMeshData, concrete_color, lining_color, push_triangle,
     push_triangle_preserving_winding_with_exact_normal, render_point, world_point,
 };
+use super::shoulder::ShoulderSlope;
 use crate::simulation::network::roadbed::{LiningPart, PieceMesh, RoadSection, RoadVec3};
 use godot::prelude::{Color, Vector2, Vector3};
 
@@ -103,14 +104,29 @@ pub(super) fn emit_surface_triangle(
 // Emits the piece's strips (`TERRAIN-07-B`: skirts, or a bridge's fascias) into `layer` as the
 // piece wound them, facing away from the road, with UV `y` 1 on bottom vertices and 0 on the
 // chain's: the skirt shader's bottom-vertex attribute. Only exactly degenerate triangles are
-// dropped (by the chunk router), so every strip edge meets its neighbour's.
+// dropped (by the chunk router), so every strip edge meets its neighbour's. Under a lowered shoulder
+// edge (`slope`) the strip goes down with it.
 pub(super) fn emit_chain_strips(
     mesh: &mut NetworkMeshData,
     piece: &PieceMesh,
     layer: MeshLayer,
     color: Color,
+    slope: Option<&ShoulderSlope>,
 ) {
-    piece.for_each_strip_triangle(|world, bottoms| {
+    let kinds = [piece.strip_kind(), piece.cap_kind()];
+    piece.for_each_strip_triangle(|mut world, bottoms| {
+        if let Some(slope) = slope {
+            for (point, bottom) in world.iter_mut().zip(bottoms) {
+                *point = if bottom {
+                    kinds
+                        .iter()
+                        .flatten()
+                        .fold(*point, |at, &kind| slope.bottom(at, kind))
+                } else {
+                    slope.top(*point)
+                };
+            }
+        }
         emit_strip_triangle(mesh, layer, color, world, bottoms);
     });
 }

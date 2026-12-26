@@ -27,6 +27,7 @@ signal patch_parameters_changed(key: Vector2i, names: Array[StringName])
 signal patch_visibility_changed(key: Vector2i)
 signal patches_will_reset
 
+const BEDROCK_SHADER := preload("res://assets/materials/bedrock.gdshader")
 const TERRAIN_SHADER := preload("res://assets/materials/terrain.gdshader")
 # What patch_parameters_changed names for a level of detail step, a water map and a land cover.
 const LOD_STEP_PARAMETERS: Array[StringName] = [&"terrain_debug_lod_step"]
@@ -38,7 +39,9 @@ const WATERMAP_PARAMETERS: Array[StringName] = [
 	&"watermap_inner_sample_offset_texels",
 	&"watermap_inner_sample_size_texels",
 ]
-const LAND_COVER_PARAMETERS: Array[StringName] = [&"land_cover_texture", &"land_cover_world_bounds"]
+const LAND_COVER_PARAMETERS: Array[StringName] = [&"land_cover_texture", &"land_cover_world_bounds", &"grass_care"]
+# The patch's biome classes (`VEG-53`, `biome_class.gdshaderinc`) on its land cover's texels.
+const BIOME_PARAMETERS: Array[StringName] = [&"biome_texture", &"biome_world_bounds"]
 const SceneLightingConfig := preload("res://scripts/core/scene_lighting.gd")
 const TreeSpecies := preload("res://scripts/renderers/tree_species.gd")
 const PerfDebug := preload("res://scripts/core/perf_debug.gd")
@@ -52,6 +55,7 @@ const RenderDebug := preload("res://scripts/renderers/render_debug.gd")
 const WorldMaterials := preload("res://scripts/renderers/world_materials.gd")
 const TerrainGradedTiles := preload("res://scripts/renderers/terrain_graded_tiles.gd")
 const PipelineTemplate := preload("res://scripts/renderers/pipeline_template.gd")
+const TerrainBiomeDebug := preload("res://scripts/renderers/terrain_biome_debug.gd")
 const TerrainBackdrop := preload("res://scripts/renderers/terrain_backdrop.gd")
 const BORDER_SKIRT_SHADER := preload("res://scripts/renderers/terrain_border.gdshader")
 const TERRAIN_COAL_ALBEDO_PATH := "res://assets/textures/general/coal/dark_rock_diff_2k.jpg"
@@ -229,6 +233,9 @@ var _surface_commit_revision := 0
 # Land cover epoch at which every built patch whose land cover was stale was last asked for, or
 # -1 for none.
 var _land_cover_clean_epoch := -1
+# The biome map's edit generation the built patches' biome textures were last checked at
+# (`VEG-53`), or -1 for none.
+var _biome_clean_generation := -1
 # Land covers asked of the land cover jobs (`RENDER-40`, built on the background pool): key ->
 # true until handed over or cancelled, so a stale patch is asked once while its job is out.
 var _land_cover_asked := {}
@@ -289,10 +296,28 @@ var _game_brush_keys: Dictionary[Vector2i, bool] = {}
 # patch still draws its live heights: the patches that do, and the change's image and texture.
 var _stroke_change_live: Dictionary[Vector2i, bool] = {}
 var _stroke_change_image: Image
-var _stroke_change_texture: ImageTexture
+var _stroke_change_texture: Texture2DArray
 var _stroke_change_shown := false
+# The last strokes' changes, a texture layer and a column each: first sample XZ, spacing and the
+# stroke's number, 0 for a free layer (`TERRAIN-105`).
+var _stroke_change_strokes := NO_STROKES
+## The last stroke's number, counted from 1.
+var stroke_number := 0
+var _stroke_held := false
+var _stroke_released_ms := 0
+## The world XZ a held stroke has changed; empty while none is held.
+var held_stroke_rect := Rect2()
 const STROKE_CHANGE := &"terrain_stroke_change"
 const STROKE_CHANGE_GRID := &"terrain_stroke_change_grid"
+const STROKE_CHANGE_STROKES := &"terrain_stroke_change_strokes"
+const STROKE_CHANGE_LAYERS := 4
+const NO_STROKES := Projection(Vector4.ZERO, Vector4.ZERO, Vector4.ZERO, Vector4.ZERO)
+# Samples a side of a layer of the change's texture: 1 km at 2 m cells. It is installed once, with the world:
+# giving a global another texture rebuilds every material that reads one and tells every instance
+# drawn with them (150 ms of a stroke frame in a large forest, `TERRAIN-100`).
+const STROKE_CHANGE_SIDE := 512
+# How long after a release the floor's rebuilds are surely asked for.
+const STROKE_SETTLE_MS := 1000
 var _terrain_debug_patch_creates: int = 0
 var _terrain_debug_patch_removes: int = 0
 var _terrain_debug_patch_uploads: int = 0
@@ -301,6 +326,7 @@ var _terrain_debug_dirty_patch_total: int = 0
 
 # Per-world bake of the position-only ground noise that terrain.gdshader reads.
 var _world_noise := TerrainWorldNoise.new()
+var _biome_debug := TerrainBiomeDebug.new()
 
 # The graded cells are the stream backend's `RenderingServer` instances, not nodes under this
 # one: they follow its visibility here (`RENDER-32-K`).
@@ -310,6 +336,7 @@ func _notification(what: int) -> void:
 
 func _ready() -> void:
 	add_child(_world_noise)
+	_install_stroke_change(STROKE_CHANGE_SIDE)
 	var console := get_node_or_null("/root/DebugConsole")
 	if console != null:
 		console.visual_mode_changed.connect(_on_visual_mode_changed)
@@ -374,6 +401,7 @@ func rebuild_from_simulation_state() -> void:
 	)
 	apply_terrain_memory()
 	_push_debug_modes()
+	_biome_debug.sync(simulation_node)
 	if graded_tiles != null:
 		_stream.attach_graded_book(null)
 		graded_tiles.dispose()
@@ -426,6 +454,9 @@ func _push_debug_modes() -> void:
 	_stream.set_terrain_modes(_terrain_force_full_world, _terrain_force_lod1)
 
 func _on_visual_mode_changed(mode: String) -> void:
+	if mode == "terrain_visual":
+		_biome_debug.sync(simulation_node)
+		return
 	if mode != "terrain_force_full_world" and mode != "terrain_force_lod1":
 		return
 	_push_debug_modes()
@@ -469,6 +500,7 @@ func _process(delta: float) -> void:
 
 	if not network_refresh_pending and not simulation_node.is_terrain_dirty():
 		_sync_land_cover()
+	_sync_biome_edits()
 
 	var water_sync_start_us := Time.get_ticks_usec()
 	water_sync_perf_stats = _process_water_patch_texture_sync_queue(
@@ -703,6 +735,23 @@ func get_visibility_cull_far_m(camera: Camera3D) -> float:
 
 func get_render_patch_span_m() -> float:
 	return patch_span_m
+
+## The patch key under a world point, counted from the world's low corner as Rust counts it.
+func patch_key_at(world_xz: Vector2) -> Vector2i:
+	var from_edge := world_xz + terrain_world_size * 0.5
+	return Vector2i(floori(from_edge.x / patch_span_m), floori(from_edge.y / patch_span_m))
+
+## How patch `key` draws its ungraded ground, for ground cover standing on it (understory_floor.gd):
+## `step`, the drawn cell in source samples; `cells`, true when its graded cells draw it (each
+## source cell split on its (0, 0)-(1, 1) diagonal) rather than its PlaneMesh (split on (1, 0)-(0, 1));
+## `graded`, the tiles (Vector2i, TILE_M from the world edge) its graded levels draw instead, where
+## the graded ground query is the drawn ground. A patch not resident answers its finest PlaneMesh.
+func drawn_ground(key: Vector2i) -> Dictionary:
+	var patch: Dictionary = patches.get(key, {})
+	var cells: Dictionary = graded_tiles.drawn_cells(key) if graded_tiles != null else {}
+	if not cells.is_empty():
+		return {"step": int(cells["step"]), "cells": true, "graded": cells["tiles"]}
+	return {"step": int(patch.get("lod_step", 1)), "cells": false, "graded": []}
 
 ## Advances whenever any patch commits a payload, so a consumer of get_patch_surface_generation
 ## can skip its per-patch comparison while this is unchanged. Never reset: an old value can
@@ -1068,6 +1117,7 @@ func _create_patch(key: Vector2i, initial_lod_step: int, allow_async: bool = tru
 		patches[key],
 		_stage_patch_land_cover(key, patches[key], true, patch_data.get("land_cover", {}) as Dictionary)
 	)
+	_commit_patch_biome(key, patches[key])
 	# A build draws its payload's land cover even when a revision moved since; the current one
 	# is asked for here, as the epoch's walk may have passed before the build (`RENDER-40`).
 	if not _land_cover_current(key, patches[key]["land_cover"]):
@@ -1145,21 +1195,57 @@ func apply_game_terrain_heights(updates: Array) -> void:
 ## Installs a held stroke's live change (`game_terrain_stroke_frame`'s "change": the first
 ## sample's world XZ, the spacing, the size and the R32F rows), which the graded pads, the
 ## vegetation, the parked cars and the bay paint read until the last live patch commits.
-## O(the change's samples): one upload.
+## The rows go into one corner of the stroke's layer, zeros around them. O(a layer's texels): one
+## upload.
 func apply_game_terrain_change(change: Dictionary) -> void:
 	var size: Vector2i = change["size"]
-	if _stroke_change_image == null:
-		_stroke_change_image = Image.new()
-	_stroke_change_image.set_data(size.x, size.y, false, Image.FORMAT_RF, change["bytes"])
-	if _stroke_change_texture == null or _stroke_change_texture.get_size() != Vector2(size):
-		_stroke_change_texture = ImageTexture.create_from_image(_stroke_change_image)
-		RenderingServer.global_shader_parameter_set(STROKE_CHANGE, _stroke_change_texture)
+	var side := _stroke_change_image.get_width()
+	if not _stroke_held:
+		_stroke_held = true
+		stroke_number += 1
+	var layer := stroke_number % STROKE_CHANGE_LAYERS
+	if maxi(size.x, size.y) > side:
+		_install_stroke_change(nearest_po2(maxi(size.x, size.y)))
 	else:
-		_stroke_change_texture.update(_stroke_change_image)
+		_stroke_change_image.fill(Color(0.0, 0.0, 0.0))
+	_stroke_change_image.blit_rect(
+		Image.create_from_data(size.x, size.y, false, Image.FORMAT_RF, change["bytes"]),
+		Rect2i(Vector2i.ZERO, size), Vector2i.ZERO)
+	_stroke_change_texture.update_layer(_stroke_change_image, layer)
 	var origin: Vector2 = change["origin"]
+	var cell_m := float(change["cell_m"])
 	RenderingServer.global_shader_parameter_set(STROKE_CHANGE_GRID,
-		Vector4(origin.x, origin.y, float(change["cell_m"]), 1.0))
+		Vector4(origin.x, origin.y, cell_m, layer + 1.0))
+	_stroke_change_strokes[layer] = Vector4(origin.x, origin.y, cell_m, stroke_number)
+	RenderingServer.global_shader_parameter_set(STROKE_CHANGE_STROKES, _stroke_change_strokes)
+	held_stroke_rect = Rect2(origin, Vector2(size - Vector2i.ONE) * cell_m)
 	_stroke_change_shown = true
+
+## The strokes released so far: ground read now has them, and none of one still held outside
+## held_stroke_rect.
+func released_strokes() -> int:
+	return stroke_number - int(_stroke_held)
+
+## Lets the released strokes' changes go, once every floor draw stands on ground that has them.
+## False while a stroke is held, or one was released so lately that its rebuilds may not be asked
+## for yet. O(1).
+func drop_released_strokes() -> bool:
+	if _stroke_held or Time.get_ticks_msec() - _stroke_released_ms < STROKE_SETTLE_MS:
+		return false
+	if _stroke_change_strokes != NO_STROKES:
+		_stroke_change_strokes = NO_STROKES
+		RenderingServer.global_shader_parameter_set(STROKE_CHANGE_STROKES, NO_STROKES)
+	return true
+
+func _install_stroke_change(side: int) -> void:
+	_stroke_change_image = Image.create_empty(side, side, false, Image.FORMAT_RF)
+	var layers: Array[Image] = []
+	layers.resize(STROKE_CHANGE_LAYERS)
+	layers.fill(_stroke_change_image)
+	_stroke_change_texture = Texture2DArray.new()
+	_stroke_change_texture.create_from_images(layers)
+	_stroke_change_strokes = NO_STROKES
+	RenderingServer.global_shader_parameter_set(STROKE_CHANGE, _stroke_change_texture)
 
 # The live patch `key` committed or left: the change stops once no patch draws live heights.
 func _stroke_change_patch_done(key: Vector2i) -> void:
@@ -1174,6 +1260,9 @@ func finish_game_terrain_heights() -> void:
 		if patches.has(key):
 			patches[key]["live_brush_generation"] = simulation_node.game_terrain_patch_generation(key)
 	_game_brush_keys.clear()
+	_stroke_held = false
+	_stroke_released_ms = Time.get_ticks_msec()
+	held_stroke_rect = Rect2()
 
 ## `land_cover`: the patch's land cover stage when the caller staged it already; else it is
 ## staged here, and is `{}` while the land cover jobs build it (`RENDER-40`).
@@ -1302,6 +1391,7 @@ func _commit_staged_patch_data(
 	_surface_commit_revision += 1
 	_push_surface_generation(key)
 	_commit_patch_land_cover(patch, stage["land_cover"])
+	_commit_patch_biome(key, patch)
 
 	var material: ShaderMaterial = patch["material"] as ShaderMaterial
 	var live_generation: int = patch.get("live_brush_generation", 0)
@@ -1558,6 +1648,7 @@ func _clear_patches() -> void:
 	_prewarm_requests.clear()
 	# A load restarts both epoch counters, so an old value could match a new world.
 	_land_cover_clean_epoch = -1
+	_biome_clean_generation = -1
 	_land_cover_asked.clear()
 	_land_cover_landed.clear()
 	simulation_node.clear_vegetation_land_covers()
@@ -1746,7 +1837,7 @@ static func _patch_spare_bytes(patch: Dictionary) -> int:
 		bytes += int(patch.get("spare_height_texture_width", 0)) * int(patch.get("spare_height_texture_height", 0)) * 4
 	var image: Image = (patch.get("spare_land_cover", {}) as Dictionary).get("image", null) as Image
 	if image != null:
-		bytes += image.get_width() * image.get_height()
+		bytes += image.get_data_size()
 	return bytes
 
 # Keeps the running sum of spare bytes after `patch`'s spares may have changed. O(1).
@@ -1802,14 +1893,28 @@ func _stage_patch_land_cover(
 	var owned := image != null
 	if not owned:
 		image = Image.new()
-	image.set_data(int(data["width"]), int(data["height"]), false, Image.FORMAT_R8, data["bytes"])
+	# R crown cover, G and B the forest floor's stand and open-ground shares (understory_share), A
+	# reserved: RGBA8 as the device stores it, so nothing converts it on upload.
+	image.set_data(int(data["width"]), int(data["height"]), false, Image.FORMAT_RGBA8, data["bytes"])
 	# The empty land cover's texture is shared: only a spare with its own image is written.
 	var texture: ImageTexture = spare.get("texture", null) as ImageTexture if owned else null
 	if texture != null and texture.get_width() == image.get_width() and texture.get_height() == image.get_height():
 		texture.update(image)
 	else:
 		texture = ImageTexture.create_from_image(image)
-	spare = {"image": image, "texture": texture,
+	# RGBA8: maintenance, height (cm), forest exclusion and what is not beach sand, four samples
+	# per land-cover axis.
+	var care: ImageTexture
+	if data.has("grass"):
+		var field := Image.create_from_data(image.get_width() * 4, image.get_height() * 4,
+			false, Image.FORMAT_RGBA8, data["grass"])
+		care = spare.get("grass")
+		if care != null and care.get_width() == field.get_width() and care.get_height() == field.get_height():
+			care.update(field)
+		else:
+			care = ImageTexture.create_from_image(field)
+	spare = {"image": image, "texture": texture, "grass": care, "slabs": _slab_mesh(data),
+		"heath": _shelf_plants(data),
 		"world_bounds": data["world_bounds"], "generations": data["generations"]}
 	patch["spare_land_cover"] = spare
 	_note_spares(patch)
@@ -1840,16 +1945,94 @@ func _poll_land_covers() -> void:
 			_land_cover_landed[key] = data
 
 # A patch built without any land cover draws none (a 1x1 black texture shared by every such
-# patch, never written) until its own lands; its empty revisions are never current.
+# patch, never written) until its own lands; its empty revisions are never current. Its empty
+# bounds mark the cover as pending: the forest floor's classes draw a closed stand meanwhile
+# (understory_share.gdshaderinc understory_stand), not a meadow with grass on it.
 func _empty_land_cover_stage() -> Dictionary:
 	if _empty_land_cover.is_empty():
-		var image := Image.create_from_data(1, 1, false, Image.FORMAT_R8, PackedByteArray([0]))
+		var image := Image.create_from_data(1, 1, false, Image.FORMAT_RGBA8, PackedByteArray([0, 0, 0, 0]))
 		_empty_land_cover = {"texture": ImageTexture.create_from_image(image),
-			"world_bounds": Vector4(0.0, 0.0, 1.0, 1.0), "generations": PackedInt64Array()}
+			"world_bounds": Vector4.ZERO, "generations": PackedInt64Array()}
 	return _empty_land_cover
+
+# Mesh data arrives with the same revision as the floor. Keep the node with its pooled patch.
+func _slab_mesh(data: Dictionary) -> ArrayMesh:
+	if not data.has("slabs"):
+		return null
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = data["slabs"]
+	arrays[Mesh.ARRAY_NORMAL] = data["slab_normals"]
+	arrays[Mesh.ARRAY_TEX_UV] = data["slab_heights"]
+	arrays[Mesh.ARRAY_INDEX] = data["slab_near"]
+	var mesh := ArrayMesh.new()
+	var far: PackedInt32Array = data["slab_far"]
+	var lods := {}
+	if not far.is_empty() and far.size() < (data["slab_near"] as PackedInt32Array).size():
+		lods[0.55] = far
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], lods)
+	return mesh
+
+# The reduced heath normally fades out at close range. Cut shelves keep
+# that model throughout, without changing the forest floor's materials.
+var _shelf_heath: ArrayMesh
+
+func _shelf_heath_mesh() -> ArrayMesh:
+	if _shelf_heath == null:
+		var source := TreeSpecies._authored_mesh(TreeSpecies.UNDERSTORY_MODEL_DIR,
+			"understory.json", "crowberry_0_lod1", TreeSpecies.SHRUB_SWAY_PER_M)
+		_shelf_heath = source.duplicate() as ArrayMesh
+		for surface in _shelf_heath.get_surface_count():
+			var material := source.surface_get_material(surface) as ShaderMaterial
+			if material != null:
+				var own := material.duplicate() as ShaderMaterial
+				own.set_shader_parameter("floor_fade_in_m", Vector2(-2, -1))
+				own.set_shader_parameter("floor_fade_m", Vector2(90, 150))
+				_shelf_heath.surface_set_material(surface, own)
+	return _shelf_heath
+
+# One optional batch per cut patch. Rust seats the transforms on the
+# shelf triangles, so replacing the mesh also replaces every rooted plant.
+func _shelf_plants(data: Dictionary) -> MultiMesh:
+	if not data.has("heath"):
+		return null
+	var transforms: PackedFloat32Array = data["heath"]
+	var batch := MultiMesh.new()
+	batch.transform_format = MultiMesh.TRANSFORM_3D
+	batch.mesh = _shelf_heath_mesh()
+	batch.instance_count = transforms.size() / 12
+	batch.buffer = transforms
+	return batch
+
+func _commit_slabs(parent: MeshInstance3D, stage: Dictionary) -> void:
+	var mesh: ArrayMesh = stage.get("slabs")
+	var slabs := parent.get_node_or_null(^"Bedrock") as MeshInstance3D
+	if slabs == null:
+		if mesh == null:
+			return
+		slabs = MeshInstance3D.new()
+		slabs.name = "Bedrock"
+		var material := ShaderMaterial.new()
+		material.shader = BEDROCK_SHADER
+		slabs.material_override = material
+		parent.add_child(slabs)
+	slabs.position = -parent.position
+	if slabs.mesh == mesh:
+		return
+	slabs.mesh = mesh
+	var plants := slabs.get_node_or_null(^"Heath") as MultiMeshInstance3D
+	var batch: MultiMesh = stage.get("heath")
+	if plants == null:
+		if batch == null:
+			return
+		plants = MultiMeshInstance3D.new()
+		plants.name = "Heath"
+		slabs.add_child(plants)
+	plants.multimesh = batch
 
 func _commit_patch_land_cover(patch: Dictionary, stage: Dictionary) -> void:
 	_graded_material_changed(patch.get("key"))
+	_commit_slabs(patch["node"], stage)
 	if stage == patch.get("land_cover", {}):
 		return
 	patch["spare_land_cover"] = patch.get("land_cover", {})
@@ -1857,8 +2040,47 @@ func _commit_patch_land_cover(patch: Dictionary, stage: Dictionary) -> void:
 	_note_spares(patch)
 	var material: ShaderMaterial = patch["material"] as ShaderMaterial
 	material.set_shader_parameter("land_cover_texture", stage["texture"])
+	material.set_shader_parameter("grass_care", stage.get("grass"))
 	material.set_shader_parameter("land_cover_world_bounds", stage["world_bounds"])
 	_patch_parameters_changed(patch, LAND_COVER_PARAMETERS)
+
+# The patch's biome texture (`VEG-53`): native floor weights from the render snapshot, rebuilt at a
+# build only when the map's revision moved since the patch took it (a world was replaced or a
+# brush stroke ended), so a payload that only changed the ground costs one revision read; the
+# brush's own stamps reach built patches through `_sync_biome_edits`. A patch without one reads
+# zero cover. `force` rebuilds it whatever the revision.
+func _commit_patch_biome(key: Vector2i, patch: Dictionary, force := false) -> void:
+	var revision: int = simulation_node.get_biome_map_revision()
+	if not force and int(patch.get("biome_revision", -1)) == revision:
+		return
+	var data: Dictionary = simulation_node.get_biome_patch(key)
+	if data.is_empty():
+		return
+	var image := Image.create_from_data(int(data["width"]), int(data["height"]), false,
+		Image.FORMAT_RGBA8, data["bytes"])
+	var material: ShaderMaterial = patch["material"] as ShaderMaterial
+	material.set_shader_parameter("biome_texture", ImageTexture.create_from_image(image))
+	material.set_shader_parameter("biome_world_bounds", data["world_bounds"])
+	patch["biome_revision"] = int(data["revision"])
+	patch["biome_generation"] = int(data["generation"])
+	_graded_material_changed(key)
+	_patch_parameters_changed(patch, BIOME_PARAMETERS)
+
+# The biome brush's stamps and their undo (`VEG-53`): O(1) while the map's edit generation stands;
+# when it moved, one walk over the built patches rebuilds the textures of those whose samples a
+# stamp changed (`get_biome_patch_generation`, a few chunk reads each), and the debug view follows.
+func _sync_biome_edits() -> void:
+	var generation: int = simulation_node.get_biome_edit_generation()
+	if generation != _biome_clean_generation:
+		_biome_clean_generation = generation
+		for key: Vector2i in patches:
+			var patch: Dictionary = patches[key]
+			if not patch.has("biome_generation"):
+				continue
+			if simulation_node.get_biome_patch_generation(key) != int(patch["biome_generation"]):
+				_commit_patch_biome(key, patch, true)
+	_backdrop.sync_floor(simulation_node)
+	_biome_debug.follow(simulation_node)
 
 func _sync_land_cover() -> void:
 	# O(1) while no revision moved: the epoch advances with either stream. When it moved, one walk
@@ -1873,21 +2095,31 @@ func _sync_land_cover() -> void:
 		_land_cover_clean_epoch = epoch
 	# The handed-over land covers upload under the frame's install ledger, the first always.
 	# O(handed over) a frame.
+	if _land_cover_landed.is_empty():
+		return
+	# A replacement for a visible cover precedes the first upload to a
+	# placeholder. Keep the same install ledger across both passes.
 	var uploaded := 0
-	for key: Vector2i in _land_cover_landed.keys():
-		if uploaded > 0 and _stream != null and _stream.get_install_room_us() < LAND_COVER_STAGE_US:
-			return
-		var start_us := Time.get_ticks_usec()
-		var patch: Dictionary = patches.get(key, {})
-		if not patch.is_empty():
-			# A stale one is asked for again and nothing changes.
-			var stage := _stage_patch_land_cover(key, patch)
-			if not stage.is_empty():
-				_commit_patch_land_cover(patch, stage)
-		_land_cover_landed.erase(key)
-		uploaded += 1
-		if _stream != null:
-			_stream.charge_install(0, float(Time.get_ticks_usec() - start_us))
+	var keys := _land_cover_landed.keys()
+	for pass_index in 2:
+		for key: Vector2i in keys:
+			if not _land_cover_landed.has(key):
+				continue
+			var patch: Dictionary = patches.get(key, {})
+			if pass_index == 0 and (patch.is_empty() or patch.land_cover.world_bounds == Vector4.ZERO):
+				continue
+			if uploaded > 0 and _stream != null and _stream.get_install_room_us() < LAND_COVER_STAGE_US:
+				return
+			var start_us := Time.get_ticks_usec()
+			if not patch.is_empty():
+				# A stale one is asked for again and nothing changes.
+				var stage := _stage_patch_land_cover(key, patch)
+				if not stage.is_empty():
+					_commit_patch_land_cover(patch, stage)
+			_land_cover_landed.erase(key)
+			uploaded += 1
+			if _stream != null:
+				_stream.charge_install(0, float(Time.get_ticks_usec() - start_us))
 
 func _upload_terrain_patch_height_texture(
 	resources: Dictionary,

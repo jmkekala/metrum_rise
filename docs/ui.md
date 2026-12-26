@@ -151,7 +151,7 @@ that hands the game over, and nothing of the screen after it.
 | File   | New Game, Save `[Ctrl+S]`, Load `[Ctrl+L]`, —, Options, —, Quit |
 | View   | Overlays submenu (None `[7]`, Pollution `[8]`, Noise `[9]`, Desirability `[0]`, Deposits `[-]`), — , Toggle Zoning Overlay |
 | City   | City Statistics *(window)*, Economy Overview *(window)*, Demand Overview *(window)* |
-| Tools  | Time of Day submenu, Weather submenu (Automatic, Clear, Fair Cumulus, Overcast, Storm), Looks submenu (an hour and a weather in one click), —, Open Asset Editor |
+| Tools  | Open Asset Editor |
 | Help   | Keyboard Shortcuts *(window)*, About |
 
 The menu bar owns global save/load/quit actions. These are currently handled as keyboard
@@ -166,6 +166,12 @@ orbit, clears the previous city's save filename, and pauses after rebuilding the
 Normal play and debug inspection use the same terrain-anchored focus, initial framing, movement,
 and zoom. Debug only extends the orbit pitch to look upward from beneath terrain; the focus
 continues to follow the ground while the camera may pass below it in that upward view.
+
+The focus follows the broad shape of the land, not the exact ground under it (`TERRAIN-102`): the
+mean of the middle heights of 32 points around it, out to 1.2 times the zoom distance (6 to
+160 m), eased over a quarter of a second. A pit, a mound or a stroke of the terrain brush smaller
+than that neither dips nor jumps the camera. The ground near the eye still lifts it, so it never
+goes under. Following a vehicle, restoring a saved view and jumping to a place use the exact ground.
 Gameplay `Save` and `Load` (also Ctrl+S, Ctrl+L and the pause menu) open the save browser on
 `user://saves/`.
 
@@ -239,6 +245,31 @@ nothing.
 
 It is not owned by `main_ui.gd`, because the editor scenes do not use the gameplay HUD.
 
+### Conditions wheel (`UI-20`)
+
+**Script:** `scripts/ui/conditions_wheel.gd`, a child of the top menu in gameplay only.
+
+C opens a ring of slices around the screen centre, in the manner of a buy menu, and closes it
+again; Esc also closes it. The outer ring holds Looks, Time and Weather, which open a ring of
+their items, and Live, which hands the light back to the clock and the weather back to the
+schedule in one pick. Live is drawn shorter and teal, as an action rather than a category. The
+pointer picks a slice by its direction from the centre alone, at any distance outside the hub; a
+number key picks a slice directly, a click or number on an item applies it and closes the wheel,
+and right click or Backspace goes back to the outer ring.
+
+- **Looks** are the seven summer looks (`RENDER-93`), each an hour, a weather and a preview day.
+- **Time** is Follow clock, then the `DayCycleConfig.PRESET_HOURS` in clock order from midnight.
+- **Weather** is Automatic, then every scenario.
+
+Each slice shows its name, the time for looks and hours, and a three-colour sky swatch; the hub
+is empty. A dim outline marks the current choice in each ring, and the outline on Live shows
+that both the clock and the schedule are in charge. The wheel holds no state of its own beyond
+those marks: choices go to the scene root's `menu_set_time_of_day`, `menu_set_weather` and
+`menu_set_weather_automatic`, and opening it reads `menu_weather_automatic`. While open it takes
+every key and mouse event before the city, except the polled WASD camera; it does not open
+while the pause menu is open, a text field has focus or the top menu is hidden, as in drive mode,
+where C is the car menu; starting a drive closes an open wheel. `weather_menu_test` drives it.
+
 ### Options
 
 **Node:** `CanvasLayer` overlay (layer 120) drawn in the game's own UI over a dimmed screen.
@@ -275,7 +306,10 @@ hang off its edges with its footer out of reach. The refit keeps the player's si
 holds it to 92% of the viewport and moves it back inside. `Graphics` owns Apply-based `Fullscreen`, `V-Sync` (default on), `Show FPS`
 (a frame rate and frame time readout at the right end of the gameplay menu bar, `scripts/core/fps_overlay.gd`), `Max FPS`
 (Unlimited/30/60/120/144; the main menu always holds `120` or the lower player cap, and nothing else sets the cap outside benchmarks: a world starting up once reset it to 60, `UI-06`), `Render scale` (Native, or 77/67/50% upscaled with FSR 2, which
-also turns off the screen-space AA pass), `Shadows` (High, the default; Medium: High's soft
+also turns off the screen-space AA pass), `HDR` (macOS only so far, default on: the sun, lamps and
+reflections draw brighter than white on a screen that can, and a cloud before the sun glows round it
+instead of letting its disk through; other screens draw as before),
+`Shadows` (High, the default; Medium: High's soft
 filter and penumbra over two unblended cascades instead of four, `RENDER-15`; or Low: plain PCF, two
 cascades, no cascade blending; stored as High 0, Low 1, Medium 2, so a settings file from before
 Medium keeps its choice), `View distance` (Full, or Reduced: the far plane floors at 3 km instead of
@@ -361,24 +395,32 @@ collision calculation lifts the bottom toolbar.
 
 The toolbar is the primary tool-selection surface. It is always visible during gameplay.
 
-The category row's tiles are 50 px (`HudIcons.dock_button`), their icons filling 74 % of the
-face: painted full-colour pictures for Roads, Zoning, Services (a wrench), Industry (a mine
-cart) and Terrain (`assets/ui/icons/dock/`, never tinted, so selection shows in the tile fill
-and underline only), and Bulldoze as the line bulldozer in the alert red the road builder's
-remove button uses. The `u01` demo slice uses hand-authored white SVG tool icons elsewhere, one
-`UIStyle.HUD_ACCENT`, 72 px road tiles and names on hover. `hud_icons.gd` owns the icon/tile factories and 0.12 s
-ease-out hover/press feedback; `hud_tooltip.gd` shows wrapped name/detail/cost cards after
-150 ms. `hud_road_thumbnail.gd` paints Rust's `parts` and `part_widths_m` through the existing
-road-part glyphs. Built-ins occupy a six-column grid; a `+` tile opens the builder and the
-fixed-width custom menu tile previews the selected custom layout. Round `u02` extends the same
-helpers to zoning family/profile tiles, segmented workflow/shape choices and the parcel gear,
-plus service class and asset tiles (`zoning_panel.gd`, `asset_panel.gd`). Unknown pack classes
-use a generic building glyph. Tooltips show available asset metadata; the asset bridge does
-not currently expose cost/upkeep. `road_options_view.gd` owns the road toggle layout. InputManager emits
-tool transitions for persistent marks; no new per-frame callback is added. Accessibility
-refreshes the fonts and icon ink size; tile footprints remain bounded at 1280×720.
-Godot parse-only checks passed for the changed scripts and affected tests; runtime regressions
-and in-game visual review remain pending. Zoning control sync uses signals instead of polling.
+It is the bottom menu, `scripts/ui/build_menu/` (`UI-21`):
+
+- `build_menu.gd` is the controller. It follows the tools (`InputManager.tool_changed` and each
+  tool's own signals), so a key, the wheel and a click end in the same place, and it draws once
+  after everything a tool change does.
+- `build_bar.gd` is the bar: Roads, Zoning, Buildings and Terrain, then Bulldoze.
+- `build_panel.gd` is the open category: its lists at the left, the open list's tiles beside them.
+- `build_strip.gd` takes the panel's place while something is picked, so the city stays in view:
+  the picked item, its options, "Show all" and a cross.
+- `build_page.gd` is a category's base; `roads_page.gd`, `zoning_page.gd`, `buildings_page.gd` and
+  `terrain_page.gd` list the items and pick them. `road_options.gd` is the strip's road options.
+- `build_look.gd` has the colours (light by day, dark when the sun is under 2 degrees), the sizes
+  at the player's UI scale and the drawing helpers; the buttons and tiles draw themselves.
+
+A category opens on its panel with nothing picked. Picking leaves the strip; "Show all" or the
+category again brings the panel back with the pick still in hand; the category once more, or the
+cross, closes the menu and puts the tool away. Esc and a right click put the pick down and bring
+the panel back; Esc again closes it. R and Y start on the last road type or terrain tool at once.
+Digits 1 to 9 pick the open list's tiles; with the menu closed, 1 and 2 open Zoning on Street and
+Block. The menu steps aside while the road builder is open. A price the city cannot pay is red.
+
+Nothing in the menu needs art or text for one asset: a building's tile is its pack's thumbnail,
+name, price and lot, a class no list names gets its id as its title and a plain icon, and an asset
+without a thumbnail shows its manifest `icon` or its class's. The menu's icons are
+`assets/ui/icons/menu/`. `hud_icons.gd` still makes the icon buttons of the windows and the
+status bar, and `hud_tooltip.gd` every hover card.
 
 Road guiding lines and the G shortcut are removed. The road-options icon toggle controls
 zoning-grid snapping; road-connection snapping remains available. Distance and angle
@@ -387,14 +429,13 @@ measurements appear only during a placement. See [road interaction](roads.md).
 
 | Button  | Activates |
 |---------|-----------|
-| Roads   | Road sub-menu: the usable road types from Rust (`ROAD-101`, `scripts/ui/road_type_menu.gd`: built-ins Walkway, 2-Lane Road, 4-Lane Road, One-Way 1L, One-Way 2L, Gravel Road (`ROAD-148`), then one "Custom roads" drop-down listing the player's custom types, a separator and "Road builder..." (opens the Road Builder window); the active type marked; a tile's hover card (`scripts/ui/road_type_card.gd`) gives the name beside its speed limit sign, symbol chips for the lanes (arrows), width, median swatch, parking sign, turn pockets (arrows and length, accented) and only the unusual sidewalk, street light and zoning cases, then Rust's cost with the money sign; key 7 cycling the custom types flashes the card of the type it lands on; a type with turn pockets shows a turn-arrow badge at its tile's top right; the drop-down items keep a text tooltip with the layout, speed, sidewalk side, street lights, zoning, pockets and Rust's cost), then the Roundabout tile (key O, `ROAD-62`) and Edit roads (`SelectTool`, V: click a built road for Road Properties, a junction for the Junction window; a building opens the Building Inspector); with a left-side icon options panel (`scripts/ui/road_options_view.gd`): Tool mode (Straight / Curve, the simple curve's three clicks / S-curve, four clicks / Freeform, clicked nodes then an edit phase: drag nodes and handles, Ctrl breaks a joint, Enter or a click elsewhere builds, `ROAD-112` round N; then Continuous: each road starts in the direction the last one ended, round CT), Snapping (roads, guide lines, zoning grid), Structure (Straight grade, T: bridges and tunnels where the grade leaves the ground), Steps (angle lock and length step, Shift draws free) and, while the roundabout tool is on, Diameter (a slider in 1 m steps over the range Rust gives for the site, with the size and lanes read-only, "36 m, 1 lane"; the two keys right of P, `[` `]` on a US layout and Å ¨ on a Nordic one, step 2 m, held at the ends). O opens the Roads menu when it is closed. The tool's outline is blue when it would build, red with the reason when not; see [`roads.md`](roads.md#roundabouts-road-62) |
-| Zoning  | Zoning sub-menu in one row: the cell/parcel tool options on the left, then Residential / Commercial / Industrial family tiles; a family's profiles (low, medium and high density each with its own silhouette) open to their right after clicking the family, which also selects its first profile |
-| Services | Service-building asset palette for explicit civic / utility placement (class tiles, then the open class's asset tiles, each with the asset's manifest `icon` or else the class icon; see [`asset_editor.md`](asset_editor.md#v1-common-assettoml-fields)); beside a road side without a sidewalk the preview turns red and the click is refused with "buildings need a sidewalk on their side of the road" (`ROAD-109`), as in Industry |
-| Industry | Farm, mine and placed-business asset palette; a placed business (`ECON-66`) has no area to draw, so its click places it and leaves the tool ready for the next one; selecting an extractor temporarily shows the Deposits overlay through building placement and extraction-polygon drawing; placing a mine switches to extraction-polygon drawing with a pale-blue cursor sphere under the mouse and a live filled preview of the current polygon; the first vertex must start within 10 m of the building footprint and becomes a stronger light-blue close marker, edges may not cross, closing only happens by clicking that first vertex again, the committed polygon is still validated against the building link distance, and committed coal pits render as a terrain-shader coal-texture mask |
-| Terrain | `scripts/ui/terrain_panel.gd`, laid out like Services: one row of category tiles, Raise and lower (the sculpt tool), Trees, Shrubs, Flowers, Hedges and Rocks, then Remove (E, in red, an uprooted sapling so it does not read as the bulldozer), and beside them the open category's planting options as picture tiles. Each picture is a file, `assets/ui/vegetation/<name>.png`, baked offline by `tests/bake_vegetation_pictures.gd` (run headful: `godot --path godot --script res://tests/bake_vegetation_pictures.gd`) from Rust's `get_vegetation_preset_sample` (one plant, a stand of seven for a mix, or a four-module hedge row) drawn with the game's meshes in a private world with fixed light, so weather and wind never show in it; re-bake when a preset or a plant mesh changes, and `vegetation_edit_test` fails on a missing file. A category tile shows one of its options' pictures. Names, and what a mix plants, are in the tooltips. Opening a category plants its first option (or the current one if it is in it); Shift + wheel steps through every option and opens the category it lands in. See [`terrain.md`](terrain.md) |
+| Roads   | The usable road types from Rust (`ROAD-101`; the Gravel Road, `ROAD-148`, is the last built-in), all together or the player's own with "New road type" and "New walking and cycling path" (both open the road builder, the second on a 3.5 m path with cycling on), and "Junctions and edits": Roundabout (O, `ROAD-62`), Zebra crossing and Edit roads (`SelectTool`, V: click a built road for Road Properties, a junction for the Junction window; a building opens the Building Inspector). A type's tile has its cross-section, width and price; its hover card (`road_type_card.gd`) gives the speed limit sign, symbol chips for the lanes, median, parking and turn pockets, the unusual sidewalk, street light and zoning cases, and Rust's cost. The strip has the drawing options: Straight, Curve (three clicks), S-curve (four) or Freeform (clicked nodes, then an edit phase, `ROAD-112` round N), Continuous, Bridges and tunnels (T), Snap to roads, Guide lines, the angle step and the length step (Shift draws free); for a roundabout its diameter over the range Rust gives for the site (the two keys right of P step 2 m). The tool's outline is blue when it would build, red with the reason when not; see [`roads.md`](roads.md#roundabouts-road-62) |
+| Zoning  | Street or Block, the seven land uses by group, Keep empty and Erase. The parcels show while the category is open; nothing is zoned until a land use is picked. The strip has Street and Block again and Rust's line on what is under the pointer. A land use no enabled pack has a building for is grey, and the strip says so once picked |
+| Buildings | Every service building, farm, mine, forestry site and placed business (`ECON-66`, no area to draw) of the enabled packs, all together and by class (only classes with buildings). Beside a road side without a sidewalk the preview turns red and the click is refused with "buildings need a sidewalk on their side of the road" (`ROAD-109`). A mine temporarily shows the Deposits overlay through building placement and extraction-polygon drawing; placing it switches to that drawing with a pale-blue cursor sphere under the mouse and a live filled preview of the current polygon; the first vertex must start within 10 m of the building footprint and becomes a stronger light-blue close marker, edges may not cross, closing only happens by clicking that first vertex again, the committed polygon is still validated against the building link distance, and committed coal pits render as a terrain-shader coal-texture mask |
+| Terrain | Ground (Raise, Lower, Flatten, Smooth and Ramp, bedrock, land types), Trees, Shrubs, Flowers, Hedges, Rocks and dead wood, and Remove plants (E). A plant's picture is a file, `assets/ui/vegetation/<name>.png`, baked offline by `tests/bake_vegetation_pictures.gd` (run headful: `godot --path godot --script res://tests/bake_vegetation_pictures.gd`) from Rust's `get_vegetation_preset_sample` (one plant, a stand of seven for a mix, or a four-module hedge row) drawn with the game's meshes in a private world with fixed light, so weather and wind never show in it; re-bake when a preset or a plant mesh changes, and `vegetation_edit_test` fails on a missing file. Shift + wheel steps through every plant, and the strip follows. See [`terrain.md`](terrain.md) |
 
-Bulldoze sits after a separator at the right end of the category row. Its icon button
-activates `BulldozeTool`. Hover asks Rust for exactly one target, prioritizing building
+Bulldoze sits after a separator at the right end of the bar and activates `BulldozeTool`; again
+puts it away. Hover asks Rust for exactly one target, prioritizing building
 footprints before road edges; left click deletes one target; right click or Esc exits the tool.
 A ring is one target (`ROAD-62`): the hover shows the whole ring and names it beside the pointer,
 "Roundabout, 4 arms".
@@ -620,7 +661,8 @@ side instead.
 | Road edge selected (`SelectTool`) | Road Properties window |
 | Building clicked with no active tool | Building Inspector window |
 | Building clicked while `SelectTool` is active | Building Inspector window |
-| Car, bike or pedestrian on a road clicked with no active tool | Agent Inspector window, and the camera follows the agent |
+| Car, bike or pedestrian on a road clicked with no active tool | Agent Inspector card at the left edge, and the camera follows the agent |
+| Garbage truck or street sweeper of the city clicked with no active tool | The same card: what it does, its next stop and how far that is, and a garbage truck's load; the camera follows it |
 
 While the `junction_connectors` debug view is on, a click with no active tool within 12 m of a
 junction focuses that junction in the overlay instead of opening the inspector. A click elsewhere,
@@ -628,7 +670,7 @@ or Esc, clears the focus ([`debug.md`](debug.md#junction-connectors)).
 
 A click with no active tool that hits an agent opens the Agent Inspector instead of the
 Building Inspector. A click that misses every agent ends the inspection and then inspects as
-usual; Esc and the window's close button also end it. Its home, work and destination links
+usual; Esc and the card's close button also end it. Its home, work and destination links
 frame that building and open its Building Inspector. Panning with WASD also stops the follow
 without ending the inspection; Follow returns the camera to the agent
 ([`debug.md`](debug.md#agent-inspector)).
@@ -647,8 +689,11 @@ update resolves the terrain hit once, sharing it across control picking.
 outline at both edges and, on each vehicle lane, chevrons drifting the way that lane's traffic
 goes (Rust's `get_edge_ribbon`: the road's polyline, width and `lanes`, each lane's offset and
 direction, in one core lock), so a two-way
-road shows both directions. Hovering the Road Properties window's parking Left or Right toggle
-lights that half of the road, which names the sides the toggles mean. While `SelectTool` is on, the one road under the cursor (not already selected, no button
+road shows both directions. Hovering either sidewalk, cycling or parking control lights that half of the road.
+The card maps the road's right at the clicked segment to screen right using the camera's right
+axis. It rotates the drawing and swaps both controls together when the axes' dot product
+crosses the opposite 0.15 threshold. A held mouse button defers the flip until release.
+Group parking and highlights account for opposite drawing directions. While `SelectTool` is on, the one road under the cursor (not already selected, no button
 down, no junction selected, the GUI not hovered) gets the same outline without chevrons and the
 cursor turns to a pointing hand, which shows that a click inspects roads. The hover costs one
 non-blocking Rust call per frame (`pick_road_piece`: the roadbed's ray walk and the surface probe
@@ -713,19 +758,19 @@ for each inspected building and frees it on close. Only one inspector is open at
 inspecting another building closes the previous window. With Inspect active, Esc clears the
 selection and closes either inspector; a second Esc exits Inspect. V toggles Inspect off,
 empty ground clears the selection, and Road Properties' close button clears its highlight.
-Both inspectors use `UIStyle.keep_keyboard_with_game` and shared title/section/action styles.
+Both inspectors are cards of `building_card.gd` and use `UIStyle.keep_keyboard_with_game`.
 
 | Window | Launcher | Script / status | Content |
 |--------|----------|-----------------|---------|
 | Options | MainMenu `Options`, gameplay `File -> Options...` or the pause menu | `scripts/ui/options_menu.gd` *(implemented)* | In-UI overlay with Display and Mods tabs, footer-level apply/reset/cancel actions, and the last tab persisted through `user://settings.cfg`. |
 | Graphics | Options → Display | `scripts/ui/graphics_options.gd` *(implemented)* | Fullscreen, V-Sync, Show FPS, Max FPS, render scale (FSR 2), shadows, view distance, building detail and terrain memory, persisted through `user://settings.cfg` and applied through the Options footer. |
 | Interface (UI Scale) | Options → Display | `scripts/ui/accessibility_options.gd` *(implemented)* | Embedded UI Scale control, persisted through `user://settings.cfg` and applied immediately to scale-aware procedural UI fonts and eligible floating-window sizes. |
-| Building Inspector | Click a building's footprint with no active tool or while `SelectTool` is active (a direct hit through Rust's `pick_building_at`; a click on a road or open ground opens nothing, however near a building) | `scripts/ui/building_inspector.gd` *(implemented)*, card chrome in `scripts/ui/inspector_card.gd` | A borderless card (no OS title bar) with a 3 px top stripe in the building's accent (residential green, commercial blue, industrial amber, a utility the HUD accent). Header: the icon well (its utility service, a farm's field, an extractor's pit, else its zone), an uppercase eyebrow (zone, "Power utility", "Farm"), the name, then a chip row: level pips, the business status pill and a business's "Budget $X" (a home's households are a KPI). Then alerts as tinted banners (broken in red; deserted, rezoning and construction in yellow), then KPI tiles with meters: a business's Workers, Output, Stock (or Used power for a plant) and Today's profit (green or red, yesterday in the tooltip); a home's Households, Residents (an age-stacked meter with a children / adults / elders legend), Supplies and Money. Then pill tabs over dense key-value grids (four columns when every value is short, else two): People (a line a household with its members' ages for a home's first twelve, a farm's residents, job slots when some are inactive, utility state and plant funding), Money (only what the header and KPIs leave out: profit yesterday, utility revenue, a home's money in all and lowest supplies, a farm household's money and supplies), Site (extraction-pit reserve/depletion or the farm field with Edit Field), Power (a plant's output and staffed capacity, its own use under an "Own use" heading; for any building "Used yesterday", local supply, imports and cost), Stock (inventory with daily input rates) and Parking (valid places and rejected ones; the tab carries a warning icon when any are rejected). Empty tabs are left out, the last tab picked stays picked for the next building in the session, and the window fits its height to the open tab. The header drags the card and × closes it; it is fitted to its content before it is placed beside the cursor (header labels clip with an ellipsis rather than wrap, so the placement sees the real height). One inspector is open at a time: clicking another building replaces it, clicking the same building again closes it, and the open window refreshes on each in-game hour boundary. While its card is open the building is ringed on the map in the card's accent (`scripts/renderers/footprint_halo.gd`: the road selection's band around Rust's `footprint`, depth-tested so the building hides the far side). It holds the keyboard focus only while a mouse button is down in it, so WASD, zoom and Esc keep moving the camera while it is open. |
-| Agent Inspector | Click a car, bike or pedestrian on a road with no active tool | `scripts/ui/agent_inspector_panel.gd` *(implemented)*, controlled by `scripts/renderers/agent_inspector.gd` | The agent's mode, state, speed, activity, age, buildings, lane, route and latest trip failure (`DEBUG-06`). Home, work and destination link to their buildings. Opens beside the cursor; draggable and resizable `Window` chrome with its size persisted. Like the Building Inspector it holds the keyboard focus only while a mouse button is down in it (`UIStyle.keep_keyboard_with_game`), so camera controls keep working. |
+| Building Inspector | Click a building's footprint with no active tool or while `SelectTool` is active (a direct hit through Rust's `pick_building_at`; a click on a road or open ground opens nothing, however near a building) | `scripts/ui/building_inspector.gd` *(implemented)*, its sheet in `scripts/ui/building_card.gd` | A borderless concrete sheet, light by day and dark once the sun is as low as when the street lamps come on, with its labels in the zone's colour (green, blue, ochre, a utility teal) and set in Open Sans SemiCondensed. Top to bottom: the name over its level (a utility's service, "Farm" or a pit's resource before it); notices for the whole building (missing asset pack or economy profile in sign red; deserted, rezoned, out of money, storage full, not running in sign yellow; under construction as a row with a meter, alone while nobody is in the building); rows of what can be counted, a label over a value beside its marks: residents (children smaller, elders with a stick) and workers (empty jobs as outlines) as one figure each up to 12 people, above that only the number, then each stock a home or business uses by the days it lasts (amount over daily use at full operation), one mark a day up to seven, and what a business only holds as one line; a plant's use of its output, staffed capacity and funding slider; a pit's reserve; a farm's field with Edit field; last money, power, parking and loading bays as small cells. A row turns sign yellow when a home's food is under two days, an input under one day (or the first to run out while Rust reports "Needs inputs"), or fewer than half the open jobs are filled. Tooltips carry the rarer figures: yesterday's power cost, local supply and imports, an input's daily use, how each bay is driven, and Rust's reasons for unusable parking places and bays, whose count is a line of its own. A home's shelf shows the whole week faintly; a business's only the days it has, because the info has no stock target. Marks are one white SVG per resource type in `assets/ui/icons/marks/` named by resource id (a type without one gets `box.svg`), never per building. The header drags the card and × closes it; it is fitted to its content before it is placed beside the cursor (a long name clips with an ellipsis and nothing wraps, so the placement sees the real height). One inspector is open at a time: clicking another building replaces it, clicking the same building again closes it, and the open window refreshes on each in-game hour boundary. While its card is open the building and the land it holds (its parcel, lot, field or pit) keep their light and all around them darkens; by night the land is lit up too (`scripts/renderers/land_light.gd`, from Rust's `land`). A line or a colour wash was tried first: a thin line gets lost by day and shimmers, a wash paints over the yard. It holds the keyboard focus only while a mouse button is down in it, so WASD, zoom and Esc keep moving the camera while it is open. |
+| Agent Inspector | Click a car, bike or pedestrian on a road with no active tool | `scripts/ui/agent_inspector_panel.gd` *(implemented)*, controlled by `scripts/renderers/agent_inspector.gd` | A card like the building's (`building_card.gd`): first name, or `Lorry`; how they travel or where they are; where to, how far and a line with them on it; one yellow row when something keeps them from it (`DEBUG-06`); home and work, linked like the destination. Opens at the left edge, draggable, one size; debug data goes to `events`. Like the Building Inspector it holds the keyboard focus only while a mouse button is down in it (`UIStyle.keep_keyboard_with_game`), so camera controls keep working. |
 | Road Builder | "Road builder..." in the Roads row's "Custom roads" drop-down | `scripts/ui/road_builder/road_builder_window.gd` *(implemented)* | Builds, edits, duplicates and deletes custom road types (`ROAD-101`) in the game's card chrome: the header is one row, the type's name as an editable field (Rust's suggestion until the player types one, Rust's description as its tooltip) with the first reason the type cannot be created beside it. Below it the library column (built-ins, the player's types, unusable entries with reasons, the library error), the layout strip to scale on a stage that takes the spare height (the road centred between grass verges, a total-width dimension under it and Rust's cost line under that with the money sign before each amount, "15 / m" and "0.10 / m / day" apart, the units telling build cost from upkeep; click a + then a tile, or drag and drop), six part tiles on one row with wrapping names (the sixth a kerbside Parking lane, `PARK-05`), a part popup on one row without a title (a median's style as surface swatches and its width, then move-left and move-right arrows and remove as the bulldozer in red, named by tooltips; a second click on the part closes it; Backspace or Delete removes the part whose popup is open); a part's tooltip on the strip is its name and width; the tiles and the speed signs have none, and the speed signs no label, a check box over each end of the strip: clicking the end turns its sidewalk (left or right as the road is drawn) on or off, a 0.75 m shoulder band drawn at an end without one; the type's attributes on one wrapping row ( Speed as Finnish speed limit signs on Rust's posted limits, 20, 30, 40, 50, 60, 70, 80, 100 or 120 km/h (80 steps to 100; `scripts/ui/speed_sign_picker.gd`: the chosen sign in the middle on a recessed track whose ends, half signs included, fade into the panel; the wheel steps one limit, a click on a side sign picks it; the strip slides and the chosen sign swells by 1.5 % for a moment, and the strip leans a little and eases back when scrolled past 20 or 120), hidden for a footpath; Zoning as an icon toggle, off once by default when a new type reaches 80 km/h and disabled with no sidewalk on either side, `ROAD-109`; Street lights as an icon toggle, on by default) with Cancel and Create road / Save at its right end, the warning with zoning for no sidewalks ("No sidewalks: nothing is built along this road") or per side ("No sidewalk on the right: nothing is built on that side"), `ROAD-109`. Persistent, resizable, non-exclusive `Window` (980 x 600, min 780 x 590); Esc closes, Enter creates. See [`roads.md`](roads.md#the-road-builder-road-101-round-rb2). |
 | Road Builder turn pockets (`ROAD-128`) | Roads menu → Road builder | `scripts/ui/road_builder/pocket_controls.gd` | Styled independent Left/Right arrows, a metre stepper using Rust's pocket limits, and a junction-length annotation on the cross-section stage. The controls share the speed sign row; Save stays disabled with Rust's reason while the layout cannot take its pockets. Rust owns the drawn type's pockets: `road_tool_set_road_type` takes them from the library with the rest of the type (GDScript holds no copy and has no setter). The road tool shows each refused junction's `RoadReasonText` reason in a short fading label over it (`road_pocket_notice.gd`, from the commit answer's `pocket_refusals`); the road remains built, and a refusal at a T whose approach lacks that turn is normal. Undo removes the stroke and its pockets and refunds both. See [`roads.md`](roads.md#turn-pockets-road-95). |
-| Road Properties | Select one or more road edges with `SelectTool` | `scripts/ui/road_properties_window.gd` *(implemented)* | Edge class (Standard / Bridge / Tunnel), the road type (a picker of the usable types with their speed and Rust's cost per metre, or "Custom layout", matched by sidewalk sides too, left and right as the road was drawn; `ROAD-101`, `ROAD-107`) with Rust's in-place verdict and Apply (`ROAD-80`; "Apply (+1,230)" with the cost difference, and a `ConfirmationDialog` "Apply removes N buildings. This cannot be undone." when the change demolishes: the type's zoning off, or the lots a widening takes, which are outlined (`ZONE-10`); a type that would take a sidewalk from under a building's door is refused with that reason, `ROAD-109`), a Parking lane row with Left and Right switches, each switching one kerb in place (`PARK-05`; a side without a sidewalk refuses, with the reason in the warning line), a Speed limit row with the road's limit as its sign (the road builder's `speed_sign_picker.gd`, one whole sign; hidden when only walkways are selected) that changes only the speed of every selected car road, in place, once the picker rests 0.4 s, so a run of wheel steps is one edit and one undo (a refusal shows in the warning line), No Buildings flag (disabled on roads with no sidewalk on either side, `ROAD-109`) and slope warnings for the current selection (turn pockets are edited from the Junction window). Uses the Building Inspector's card chrome (`inspector_card.gd`: borderless, the header drags it, × closes it), content-sized beside the selection: a "Road properties" eyebrow over the selected road (thumbnail in the icon well, name, lanes; the speed is the sign's), segmented class icons with the No buildings toggle, the Parking lane and Speed limit rows, then "▸ Change road type" unfolds a bounded scrollable road-thumbnail grid, the verdict and accent Apply. The native picker remains its selection/metadata model for existing test drivers. |
-| Junction | Click a junction's paved area with `SelectTool` (a dot marks it, above) | `scripts/ui/junction_window.gd` *(implemented)*, rows in `scripts/ui/junction_pocket_row.gd` | The Building Inspector's card chrome (`inspector_card.gd`: borderless, the header drags it, × closes it): a "Junction" eyebrow over "Turn pockets" with the junction icon. Opens beside the click (never over the junction; a moved window stays unless it would cover the click); keeps the game's keyboard so Ctrl+Z undoes with it open; the lane spheres and crosswalk toggles stay in the world. Under "Roads coming in" (`ROAD-95`), one card per incoming car road from Rust's `get_junction_pockets`, clockwise from north: "From west" over the road's type, what its end has as a pill ("No pocket", "Left, 60 m"), Left and Right turn-arrow toggles (a side the road cannot carry disabled with Rust's reason), the length from the junction as a − 60 m + stepper (20-300 m by 10; the wheel steps it, a click on the number types it, Enter), then Rust's verdict and accent "Apply (+N)" only once a request differs; the hovered (else last changed) row's road highlighted cyan from the junction over the length and the row outlined (every control in a row passes the mouse on, so the hover holds across the row). After an Apply or an undo the rows are read again, keeping unapplied requests. Above the rows, a warning when the junction's lane rules leave approach lanes without a turn (Rust's `no_movement`, `ROAD-119`): their count and the fix, read again with the rows on each new render generation (`ROAD-120`). No pocket section at a pocket's lane transition or a node without incoming car roads. The card fits its rows, up to four, more scroll; see [`roads.md`](roads.md#the-turn-pocket-tool-round-r5b2). |
+| Road Properties | Select one or more road edges with `SelectTool` | `scripts/ui/road_properties_window.gd`, `road_card_controls.gd`, `road_card_plan.gd` | A 340 px utility sheet using the Building Inspector's day and night colours. The title names the type, “Custom road” or “Walking and cycling path”. The 112 px plan shows the cross-section to scale. A group shows the road count, with a plan only for a common layout. Sidewalk widths and Cycling are single-road controls. A walkway has one Width and at most one cycling side. Car roads offer Parking per kerb (`PARK-05`) and the first road's Speed limit sign. After 0.4 s at rest the picker commits one speed edit per car road. Built as selects Road, Bridge or Tunnel. Buildings along it inverts the no-build flag and is disabled on roads without sidewalks (`ROAD-109`). Change road type replaces settings with a scrollable four-column grid of usable types (`ROAD-101`). Selecting a tile previews the plan, name, width and speed. Refusals disable Apply and use the same yellow band as terrain warnings. Cancel restores settings. Apply shows the cost difference and keeps the demolition outlines, confirmation and undo rules above (`ROAD-80`, `ZONE-10`). The Junction window edits turn pockets. |
+| Junction | Click a junction's paved area with `SelectTool` (a dot marks it, above) | `scripts/ui/junction_window.gd` *(implemented)*, rows in `scripts/ui/junction_pocket_row.gd` | The game's card chrome (`inspector_card.gd`: borderless, the header drags it, × closes it): a "Junction" eyebrow over "Turn pockets" with the junction icon. Opens beside the click (never over the junction; a moved window stays unless it would cover the click); keeps the game's keyboard so Ctrl+Z undoes with it open; the lane spheres and crosswalk toggles stay in the world. Under "Roads coming in" (`ROAD-95`), one card per incoming car road from Rust's `get_junction_pockets`, clockwise from north: "From west" over the road's type, what its end has as a pill ("No pocket", "Left, 60 m"), Left and Right turn-arrow toggles (a side the road cannot carry disabled with Rust's reason), the length from the junction as a − 60 m + stepper (20-300 m by 10; the wheel steps it, a click on the number types it, Enter), then Rust's verdict and accent "Apply (+N)" only once a request differs; the hovered (else last changed) row's road highlighted cyan from the junction over the length and the row outlined (every control in a row passes the mouse on, so the hover holds across the row). After an Apply or an undo the rows are read again, keeping unapplied requests. Above the rows, a warning when the junction's lane rules leave approach lanes without a turn (Rust's `no_movement`, `ROAD-119`): their count and the fix, read again with the rows on each new render generation (`ROAD-120`). No pocket section at a pocket's lane transition or a node without incoming car roads. The card fits its rows, up to four, more scroll; see [`roads.md`](roads.md#the-turn-pocket-tool-round-r5b2). |
 | Mods | Options → Mods | `scripts/ui/pack_manager.gd` *(implemented)* | Embedded content-pack browser / manager panel. |
 | City Statistics | City → City Statistics | inline placeholder in `scripts/ui/top_menu.gd` | Placeholder window for future population, housed/unhoused counts, budget summary, and utility status. |
 | Economy Overview | City → Economy Overview | `scripts/ui/economy_overview.gd` *(implemented)* | Live fiscal budget, services, policy, population and education overview with persisted window layout and split-panel offsets. |
@@ -763,7 +808,9 @@ Settings recovery and scaling (`AUDIT-01-F8`) use the default UI scale for NaN/i
 Finite values retain the 0.8–2.0 clamp and 0.05 steps. On top of this setting, the root
 window's `content_scale_factor` follows the screen's backing scale
 (`GameSettings.apply_display_scale()`, re-applied on `dpi_changed`), so 100% is the size the
-OS draws its own interface: 2x on a Retina Mac, 1x where the OS reports no scale. The 3D view
+OS draws its own interface: 2x on a Retina Mac, 1x where the OS reports no scale. macOS counts every
+screen in the finest one's pixels, so a 1080p monitor beside a Retina screen also takes 2x
+(`GameSettings.pixel_scale()`). The 3D view
 keeps rendering at the window's full pixel size, and `Camera3D.unproject_position` and mouse
 positions both use the scaled coordinates. A windowed launch is sized the same way
 (`GameSettings.fit_launch_window()`): the project's 1920x1080 grows by the backing scale and is
@@ -828,6 +875,24 @@ selects mode `4` while the coal-resource tools are active.
 Zoning overlay is a separate mesh toggled with the Zoning tool or `View → Toggle Zoning Overlay`.
 Traffic overlay is not currently implemented in the terrain renderer; do not expose it in the
 menu until a real renderer path exists.
+
+### Signs over buildings
+
+`building_signs.gd` puts a yellow symbol over a building with a trouble that lasts. The only one so far
+is garbage that has lain beside its bins for two days
+([vehicles.md](vehicles.md#garbage-collection)), an overfull bin; `get_building_signs` gives each row its
+kind of trouble. A city whose garbage is collected has next to none.
+
+- **Near and far.** One over each building where the signs of a street have room on the screen, else one
+  for the street with the number of its buildings, and further out one for several streets. What has
+  split up joins again only when it is clearly closer together, so nothing flickers at the edge.
+- **Look.** 32 px at any distance, scaled with the interface, faded in and out in 0.3 s, dimmer at night,
+  drawn over everything in the city and under every window. It never moves or blinks.
+- **Clicking**, with no tool in use: a building's opens its card, a group's moves the camera there. The
+  symbol is no control, so the wheel and gestures over it stay the camera's.
+- **Hidden** while anything is built, while the player drives, walks or flies, and under the pause menu.
+- **Cost.** One call a second, skipped while the simulation is busy, grouping five times a second, and
+  O(signs) a frame.
 
 ### 6. Debug Console
 
@@ -1018,6 +1083,7 @@ godot/
       pack_manager.gd             Embedded Options -> Mods content-pack panel
       road_properties_window.gd   Floating road-properties editor window
       building_inspector.gd       Floating building stats window manager
+      building_card.gd            The building inspector's sheet: rows, marks, cells
   project.godot
 ```
 
@@ -1348,8 +1414,8 @@ They are tracked in the roadmap under `CODE-02` scope.
 
 3. **Migrate selection-driven properties to `Window`s** — completed for the Building
    Inspector (`scripts/ui/building_inspector.gd`) and Road Properties
-   (`scripts/ui/road_properties_window.gd`). Both now use Godot's built-in title bar, drag
-   behavior, and close button while preserving the existing selection/edit APIs underneath.
+   (`scripts/ui/road_properties_window.gd`). Both use the draggable header and close button
+   from `building_card.gd`.
 
 4. **Add City / Economy / Demand windows** — still pending. The top menu currently opens
    inline placeholder windows from `scripts/ui/top_menu.gd`; replace those one at a time

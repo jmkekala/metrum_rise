@@ -1228,6 +1228,8 @@ impl SimulationNode {
             number("sidewalk_left_m", default_width) as f32,
             number("sidewalk_right_m", default_width) as f32,
         )?;
+        let cycling = crate::simulation::network::graph::SidewalkSides::from_bits(number("cycling", 0.0) as i64)
+            .ok_or("cycling_side_invalid")?;
         let width_m = number("footpath_width_m", f64::from(FOOTPATH_DEFAULT_WIDTH_M)) as f32;
         validate_footpath_width(width_m)?;
         let attributes = RoadAttributes {
@@ -1240,7 +1242,11 @@ impl SimulationNode {
             )?
             .on_gravel(flag("gravel", false))
             .with_sidewalk_widths(sidewalk_widths)
+            .with_cycling(cycling)
         };
+        attributes
+            .sidewalk_widths
+            .validate_cycling((lanes == (0, 0)).then_some(width_m), attributes.sidewalks)?;
         let stroke = (
             RoadMedian::from_tool(
                 number("median_style", 0.0) as i32,

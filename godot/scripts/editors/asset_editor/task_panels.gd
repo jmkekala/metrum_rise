@@ -79,6 +79,8 @@ func _model() -> void:
 	var brightness: SpinBox = v.number_field(box, "window_brightness", "Window brightness", 10.0, 0.1)
 	brightness.allow_greater = false
 	brightness.tooltip_text = "Saved for this asset. 3 is the default; 0 turns window emission off. Preview at night to judge the result."
+	var interior: OptionButton = v.choice_field(box, "interior", "Behind the windows")
+	interior.tooltip_text = "What is seen through the glass. Automatic shows homes a home and businesses a shop. Preview at night to judge the result."
 	e._session.colours.build(box)
 
 func _site() -> void:

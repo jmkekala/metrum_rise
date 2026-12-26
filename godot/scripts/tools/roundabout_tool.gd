@@ -28,6 +28,7 @@ signal active_changed(enabled: bool)
 signal size_changed(diameter_m: float, min_m: float, max_m: float, lanes: int)
 
 const RoadReasonText := preload("res://scripts/ui/road_reason_text.gd")
+const SoundEvents := preload("res://scripts/audio/sound_events.gd")
 const HighlightMesh := preload("res://scripts/renderers/highlight_mesh.gd")
 const KeyLabels := preload("res://scripts/ui/key_labels.gd")
 ## What the size keys move the diameter by (D12).
@@ -187,8 +188,10 @@ func _place() -> void:
 	_key = []
 	_update_preview()
 	if not is_valid:
+		SoundEvents.play("ui.error")
 		return
 	if simulation_node.place_roundabout(_point, current_diameter(), _type_lanes()):
+		SoundEvents.play_at_pointer("world.road_place")
 		var road: Node = get_node_or_null("../RoadTool")
 		if road != null:
 			road.mark_network_topology_dirty()

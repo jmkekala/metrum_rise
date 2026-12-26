@@ -18,6 +18,7 @@ const PAVING := 3
 
 const ASPHALT := Color(0.22, 0.22, 0.24)
 const SIDEWALK := Color(0.58, 0.56, 0.52)
+const CYCLING := Color(0.43, 0.33, 0.31)
 const GRASS_FILL := Color(0.29, 0.47, 0.22)
 const PAVING_FILL := Color(0.63, 0.59, 0.52)
 const SHOULDER_FILL := Color(0.42, 0.40, 0.36)
@@ -31,11 +32,11 @@ const SIGN_BLUE := Color8(0, 94, 184)  # Väylä sign blue #005EB8
 static func part_name(part: Dictionary) -> String:
 	match String(part.get("kind", "")):
 		"sidewalk":
-			return "Sidewalk"
+			return "Sidewalk with cycling" if bool(part.get("cycling", false)) else "Sidewalk"
 		"shoulder":
 			return "Shoulder"
 		"footpath":
-			return "Footpath"
+			return "Walking and cycling path" if bool(part.get("cycling", false)) else "Footpath"
 		"parking":
 			return "Parking lane"
 		"car_lane":
@@ -65,8 +66,10 @@ static func surface_color(part: Dictionary) -> Color:
 					return PAVING_FILL
 	return ASPHALT
 
-## Fills `rect` with the part's surface and its pattern (hatching, grass, paving, kerbs).
-static func draw_surface(canvas: CanvasItem, rect: Rect2, part: Dictionary) -> void:
+## Fills `rect` with the part's surface and its pattern (hatching, grass, paving, kerbs). A split
+## path's cycling half (`ROAD-150`) is on the right; `right_end` puts a road's right-hand sidewalk's
+## on the left, by the carriageway.
+static func draw_surface(canvas: CanvasItem, rect: Rect2, part: Dictionary, right_end := false) -> void:
 	canvas.draw_rect(rect, surface_color(part))
 	var kind := String(part.get("kind", ""))
 	var style := int(part.get("style", 0))
@@ -82,6 +85,11 @@ static func draw_surface(canvas: CanvasItem, rect: Rect2, part: Dictionary) -> v
 		_bay_lines(canvas, rect)
 	elif kind == "shoulder":
 		_gravel(canvas, rect)
+	if bool(part.get("cycling", false)):
+		var half := rect.size.x * 0.5
+		var line_x := rect.position.x + half
+		canvas.draw_rect(Rect2(rect.position.x if right_end else line_x, rect.position.y, half, rect.size.y), CYCLING)
+		canvas.draw_line(Vector2(line_x, rect.position.y), Vector2(line_x, rect.end.y), MARKING, 1.5)
 	# Kerbed medians and sidewalks show their kerb as a light edge.
 	if kind == "sidewalk" or (kind == "median" and style != PAINTED):
 		canvas.draw_rect(Rect2(rect.position, Vector2(2.0, rect.size.y)), KERB)
@@ -94,7 +102,10 @@ static func draw_glyph(canvas: CanvasItem, rect: Rect2, part: Dictionary) -> voi
 	var box := Rect2(rect.get_center() - Vector2(side, side) * 0.5, Vector2(side, side))
 	match kind:
 		"sidewalk", "footpath":
-			_pedestrian(canvas, box)
+			if bool(part.get("cycling", false)):
+				_split_path(canvas, box)
+			else:
+				_pedestrian(canvas, box)
 		"car_lane":
 			canvas.draw_rect(box, ASPHALT)
 			draw_arrow(canvas, box.grow(-side * 0.18), bool(part.get("forward", true)))
@@ -182,14 +193,34 @@ static func draw_arrow(canvas: CanvasItem, box: Rect2, forward: bool) -> void:
 # A walking figure on a paving band.
 static func _pedestrian(canvas: CanvasItem, box: Rect2) -> void:
 	canvas.draw_rect(box, SIDEWALK)
-	var s := box.size.x / 24.0
-	var c := box.position
+	_pedestrian_figure(canvas, box.position, box.size.x / 24.0)
+
+# The figure alone in a 24-unit square at `c`, `s` px per unit.
+static func _pedestrian_figure(canvas: CanvasItem, c: Vector2, s: float) -> void:
 	canvas.draw_circle(c + Vector2(12.5, 4.5) * s, 2.2 * s, INK)
 	canvas.draw_line(c + Vector2(12.0, 7.5) * s, c + Vector2(11.0, 14.0) * s, INK, 2.0 * s, true)
 	canvas.draw_line(c + Vector2(11.0, 14.0) * s, c + Vector2(8.0, 20.5) * s, INK, 1.8 * s, true)
 	canvas.draw_line(c + Vector2(11.0, 14.0) * s, c + Vector2(14.5, 20.5) * s, INK, 1.8 * s, true)
 	canvas.draw_line(c + Vector2(12.0, 9.0) * s, c + Vector2(8.5, 12.5) * s, INK, 1.6 * s, true)
 	canvas.draw_line(c + Vector2(12.0, 9.0) * s, c + Vector2(15.5, 11.5) * s, INK, 1.6 * s, true)
+
+# A split path: a walking figure over a bicycle, the line between them.
+static func _split_path(canvas: CanvasItem, box: Rect2) -> void:
+	var s := box.size.x / 24.0
+	var c := box.position
+	canvas.draw_rect(Rect2(c + Vector2(0.0, 12.0) * s, Vector2(24.0, 12.0) * s), CYCLING)
+	canvas.draw_rect(Rect2(c, Vector2(24.0, 12.0) * s), SIDEWALK)
+	_pedestrian_figure(canvas, c + Vector2(6.0, 0.6) * s, s * 0.5)
+	canvas.draw_line(c + Vector2(0.0, 12.0) * s, c + Vector2(24.0, 12.0) * s, MARKING, 1.0)
+	var rear := c + Vector2(7.5, 19.0) * s
+	var front := c + Vector2(16.5, 19.0) * s
+	var crank := c + Vector2(11.5, 19.0) * s
+	var seat := c + Vector2(10.0, 15.0) * s
+	var head := c + Vector2(15.3, 15.0) * s
+	for hub: Vector2 in [rear, front]:
+		canvas.draw_arc(hub, 3.0 * s, 0.0, TAU, 16, INK, maxf(s, 1.0), true)
+	for tube: Array in [[rear, crank], [rear, seat], [seat, crank], [seat, head], [crank, head], [head, front]]:
+		canvas.draw_line(tube[0], tube[1], INK, maxf(s, 1.0), true)
 
 # Short painted ticks across the lane every 12 px: the ends of parallel bays.
 static func _bay_lines(canvas: CanvasItem, rect: Rect2) -> void:

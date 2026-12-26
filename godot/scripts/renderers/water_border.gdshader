@@ -1,7 +1,7 @@
 shader_type spatial;
 render_mode blend_mix, depth_prepass_alpha, cull_disabled;
 
-uniform vec4 shallow_water_color : source_color = vec4(0.10, 0.28, 0.40, 0.62);
+uniform vec4 shallow_water_color : source_color = vec4(0.135, 0.125, 0.085, 0.40);
 uniform vec4 deep_water_color : source_color = vec4(0.018, 0.09, 0.18, 0.90);
 
 varying float local_depth_factor;

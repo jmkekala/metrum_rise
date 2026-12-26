@@ -6,9 +6,9 @@
 //! layer with road-space UVs, curb or shoulder to the curb layer, every other band to the
 //! sidewalk layer (the band kind marks footpath asphalt), and curb faces to the
 //! raised-step layer. The sidewalk layer's paving lies in world space and its UVs carry the metres
-//! in from the outer edge (`outer_edge.rs`), but on a footpath's stretches the road's own. Node
-//! pieces' other layers use world UVs, and their carriageway keeps
-//! `road_color`'s zero alpha: junction asphalt has no road space. The triangles are the pieces'
+//! in from the outer edge (`outer_edge.rs`), but on a footpath's stretches the road's own and on a
+//! split sidewalk its cycling half's. Node pieces' other layers use world UVs, and their
+//! carriageway keeps `road_color`'s zero lanes: junction asphalt has no road space. The triangles are the pieces'
 //! own, so queries answer from what renders. A kerbed grass median's top goes to the median
 //! grass layer (`ROAD-80`), a paved one's to the sidewalk layer. Grounded pieces' skirts
 //! (`TERRAIN-07-B`) go to the skirt layer in the curb's colour, and so do a bridge span's
@@ -20,20 +20,25 @@
 //! roads meet are one surface: carriageway, curb and sidewalk all go to the road layer in the
 //! road's coordinates, with [`gravel_surface`]'s metres in the vertex slot zebra paint uses
 //! elsewhere. At a junction with a paved arm the node piece stays asphalt and paving.
+//!
+//! A side without a sidewalk is drawn as a gravel strip rising from the asphalt to the ground
+//! (`shoulder.rs`), not as the raised band the piece holds.
 
 use super::super::{
-    MeshLayer, NetworkMeshData, NetworkMeshOwner, curb_color, footpath_color,
+    MeshLayer, NetworkMeshData, NetworkMeshOwner, cosmetic_road_age, curb_color, footpath_color,
     gravel_junction_color, push_gravel_triangle, push_triangle,
-    push_triangle_preserving_winding_with_exact_normal, render_point, road_color,
-    road_space_color, sidewalk_color,
+    push_triangle_preserving_winding_with_exact_normal, render_point, road_color, road_space_color,
+    shoulder_color, sidewalk_color, split_color,
 };
 use super::coverage::CompiledSurfaceCoverage;
 use super::geometry::{emit_abutment_faces, emit_chain_strips, emit_lining, triangle_is_too_small};
 use super::outer_edge::{NO_EDGE, OuterLinks, has_bank, span_edges};
-use crate::simulation::network::graph::{Edge, MedianStyle, RegionGraph, RoadMedian};
+use super::shoulder::ShoulderSlope;
+use crate::simulation::network::graph::{CycleHalf, Edge, MedianStyle, RegionGraph, RoadMedian};
 use crate::simulation::network::roadbed::{
     BandKind, CURB_BAND_WIDTH_M, PieceMesh, RoadbedSystem, StripKind,
 };
+use crate::simulation::network::types::TransitType;
 use godot::prelude::{Color, Vector2, Vector4};
 
 // Bands other than carriageway and curb draw on the sidewalk layer.
@@ -61,6 +66,18 @@ fn is_grass(median: RoadMedian) -> bool {
     median.style == MedianStyle::KerbedGrass
 }
 
+// Whether a side of `edge` ends in a shoulder instead of a sidewalk.
+fn has_shoulder(edge: &Edge) -> bool {
+    let sides = edge.sidewalk_sides();
+    edge.primary_type == TransitType::Road && !(sides.left() && sides.right())
+}
+
+// A shoulder is gravel on the ground, and a sloped stone edge on a bridge, in a tunnel and round a
+// roundabout's island.
+fn is_gravel(piece: &PieceMesh, on_ring: bool) -> bool {
+    piece.strip_kind() == Some(StripKind::Skirt) && !on_ring
+}
+
 #[derive(Clone, Copy)]
 enum Uvs<'a> {
     // World XZ metres.
@@ -68,12 +85,37 @@ enum Uvs<'a> {
     // Station along the edge and the signed lateral offset from `centre_m`. The road shader
     // draws a carriageway centred on lateral 0, so a carriageway passes its own centre: a pocket
     // edge's lies `Edge::kerb_shift_m` off the centreline (`ROAD-95`), every other road's on it.
-    RoadSpace { centre_m: f32 },
+    // `start_m` shifts the station, so that the damage the shader lays out along it falls in other
+    // places on every road; whole metres, exact beside any station.
+    RoadSpace { centre_m: f32, start_m: f32 },
     // Metres in from the outer edge, on the sidewalk layer (`outer_edge.rs`): from a span's two
     // edges, by their laterals; from a node piece's outer chains; or none near.
     SpanInset([f32; 2]),
-    NodeInset(&'a OuterLinks),
+    NodeInset { outer: &'a OuterLinks, walkway: bool },
     NoEdge,
+    // The road space of a split path (`ROAD-150`): metres along and into the cycling half from
+    // the line beside it, so the shader draws every split path in one frame, riders keeping
+    // right. Where cycling lies to the left both axes turn round, which keeps the handedness.
+    Split(CycleHalf),
+}
+
+// Emits a car road's sidewalks when one is split between walking and cycling: a split side in
+// its cycling half's road space, the other as every sidewalk. The outer edge lies the walking
+// half's width behind the split's line, which `split_color` carries. `O(triangles)`.
+fn emit_split_sidewalks(mesh: &mut NetworkMeshData, piece: &PieceMesh, edge: &Edge) {
+    let edges = span_edges(piece);
+    let halves = [false, true].map(|positive| edge.cycle_half(positive));
+    for &triangle in piece.band_triangles(BandKind::Sidewalk) {
+        // A sidewalk lies wholly on one side of the centreline.
+        let positive = piece.road_space()[triangle[0] as usize][1] > 0.0;
+        let (uvs, color) = halves[usize::from(positive)]
+            .map_or((Uvs::SpanInset(edges), sidewalk_color()), |half| {
+                let outer_m = edges[usize::from(positive)];
+                let walking_m = has_bank(piece).then(|| (outer_m - half.line_m).abs());
+                (Uvs::Split(half), split_color(sidewalk_color(), half, walking_m))
+            });
+        emit_triangle(mesh, piece, triangle, MeshLayer::Sidewalk, uvs, color);
+    }
 }
 
 pub(in crate::simulation::network::render::road) fn emit_piece_surfaces(
@@ -91,23 +133,26 @@ pub(in crate::simulation::network::render::road) fn emit_piece_surfaces(
         let piece = span.mesh();
         if edge.lies_level() {
             emit_gravel_span(mesh, graph, roadbed, edge, piece);
-            emit_skirts(mesh, piece);
+            emit_skirts(mesh, piece, None);
             emit_abutment_faces(mesh, piece, curb_color());
             continue;
         }
-        emit_band(
-            mesh,
-            piece,
-            BandKind::CurbOrShoulder,
-            MeshLayer::Curb,
-            Uvs::World,
-            curb_color(),
-        );
-        emit_curb_faces(mesh, piece);
+        let slope = has_shoulder(edge)
+            .then(|| ShoulderSlope::of(piece))
+            .flatten();
+        let gravel = is_gravel(piece, edge.roundabout.is_some());
+        emit_kerbs(mesh, piece, slope.as_ref(), gravel);
         for kind in NON_ROAD_KINDS {
+            if kind == BandKind::Sidewalk && edge.sidewalk_widths.cycling().any() {
+                emit_split_sidewalks(mesh, piece, edge);
+                continue;
+            }
             let (uvs, color) = match kind {
                 BandKind::Footpath => (
-                    Uvs::RoadSpace { centre_m: 0.0 },
+                    Uvs::RoadSpace {
+                        centre_m: 0.0,
+                        start_m: 0.0,
+                    },
                     footpath_color(Some(edge), has_bank(piece)),
                 ),
                 BandKind::Sidewalk => (Uvs::SpanInset(span_edges(piece)), sidewalk_color()),
@@ -129,10 +174,11 @@ pub(in crate::simulation::network::render::road) fn emit_piece_surfaces(
             MeshLayer::Road,
             Uvs::RoadSpace {
                 centre_m: edge.kerb_shift_m(),
+                start_m: (cosmetic_road_age(edge) * 4000.0).floor(),
             },
             road_space_color(edge),
         );
-        emit_skirts(mesh, piece);
+        emit_skirts(mesh, piece, slope.as_ref());
         // A bridge span's faces below its slab end at a grounded mouth; none elsewhere.
         emit_abutment_faces(mesh, piece, curb_color());
         emit_lining(mesh, piece);
@@ -151,22 +197,26 @@ pub(in crate::simulation::network::render::road) fn emit_piece_surfaces(
                 piece,
                 BandKind::Footpath,
                 MeshLayer::Sidewalk,
-                Uvs::NodeInset(&OuterLinks::of(piece)),
+                Uvs::NodeInset { outer: &OuterLinks::of(piece), walkway: true },
                 footpath_color(None, true),
             );
-            emit_skirts(mesh, piece);
+            emit_skirts(mesh, piece, None);
             continue;
         }
         let outer = OuterLinks::of(piece);
-        emit_band(
-            mesh,
-            piece,
-            BandKind::CurbOrShoulder,
-            MeshLayer::Curb,
-            Uvs::World,
-            curb_color(),
-        );
-        emit_curb_faces(mesh, piece);
+        let arms = || {
+            graph
+                .node_adjacency(node)
+                .iter()
+                .filter_map(|&edge| graph.get_edge(edge))
+                .filter(|edge| !edge.deleted)
+        };
+        let slope = arms()
+            .any(has_shoulder)
+            .then(|| ShoulderSlope::of(piece))
+            .flatten();
+        let gravel = is_gravel(piece, arms().any(|edge| edge.roundabout.is_some()));
+        emit_kerbs(mesh, piece, slope.as_ref(), gravel);
         for kind in NON_ROAD_KINDS {
             // A lane transition's piece carries a raised median through (`ROAD-95`): a grass
             // one's top draws on the grass layer, as on its spans. Asked only of a piece with a
@@ -180,9 +230,10 @@ pub(in crate::simulation::network::render::road) fn emit_piece_surfaces(
                 });
             let (layer, uvs) = match kind {
                 _ if grass => (MeshLayer::MedianGrass, Uvs::World),
-                BandKind::Sidewalk | BandKind::Footpath => {
-                    (MeshLayer::Sidewalk, Uvs::NodeInset(&outer))
-                }
+                BandKind::Sidewalk | BandKind::Footpath => (
+                    MeshLayer::Sidewalk,
+                    Uvs::NodeInset { outer: &outer, walkway: kind == BandKind::Footpath },
+                ),
                 _ => (MeshLayer::Sidewalk, Uvs::NoEdge),
             };
             let color = if kind == BandKind::Footpath {
@@ -198,9 +249,9 @@ pub(in crate::simulation::network::render::road) fn emit_piece_surfaces(
             BandKind::Carriageway,
             MeshLayer::Road,
             Uvs::World,
-            road_color(),
+            road_color(graph, node),
         );
-        emit_skirts(mesh, piece);
+        emit_skirts(mesh, piece, slope.as_ref());
         emit_lining(mesh, piece);
     }
 }
@@ -286,9 +337,9 @@ fn emit_gravel_band(
 
 // Skirts, and a tunnel's free-end cap at the skirt depth (`TERRAIN-07-C`; a bridge's cap goes
 // with its fascias). A piece has one or the other.
-fn emit_skirts(mesh: &mut NetworkMeshData, piece: &PieceMesh) {
+fn emit_skirts(mesh: &mut NetworkMeshData, piece: &PieceMesh, slope: Option<&ShoulderSlope>) {
     if piece.strip_kind() == Some(StripKind::Skirt) || piece.cap_kind() == Some(StripKind::Skirt) {
-        emit_chain_strips(mesh, piece, MeshLayer::Skirt, curb_color());
+        emit_chain_strips(mesh, piece, MeshLayer::Skirt, curb_color(), slope);
     }
 }
 
@@ -300,31 +351,83 @@ fn emit_band(
     uvs: Uvs<'_>,
     color: Color,
 ) {
-    for triangle in piece.band_triangles(kind) {
-        let vertices = triangle.map(|vertex| piece.positions()[vertex as usize]);
-        let uvs = match uvs {
-            Uvs::World => vertices.map(|vertex| Vector2::new(vertex.x as f32, vertex.z as f32)),
-            Uvs::RoadSpace { centre_m } => triangle.map(|vertex| {
-                let [s_m, lateral_m] = piece.road_space()[vertex as usize];
-                Vector2::new(s_m, lateral_m - centre_m)
-            }),
-            Uvs::SpanInset([low_m, high_m]) => triangle.map(|vertex| {
-                let lateral_m = piece.road_space()[vertex as usize][1];
-                Vector2::new(lateral_m - low_m, high_m - lateral_m)
-            }),
-            Uvs::NodeInset(outer) => {
-                outer.insets(piece.positions(), *triangle, kind == BandKind::Footpath)
-            }
-            Uvs::NoEdge => [NO_EDGE; 3],
-        };
-        push_triangle(mesh, layer, vertices, uvs, color);
+    for &triangle in piece.band_triangles(kind) {
+        emit_triangle(mesh, piece, triangle, layer, uvs, color);
     }
 }
 
-// Vertical faces keep their winding; `-(b - a) x (c - a)` faces the carriageway.
-fn emit_curb_faces(mesh: &mut NetworkMeshData, piece: &PieceMesh) {
+fn emit_triangle(
+    mesh: &mut NetworkMeshData,
+    piece: &PieceMesh,
+    triangle: [u32; 3],
+    layer: MeshLayer,
+    uvs: Uvs<'_>,
+    color: Color,
+) {
+    let vertices = triangle.map(|vertex| piece.positions()[vertex as usize]);
+    let uvs = match uvs {
+        Uvs::World => vertices.map(|vertex| Vector2::new(vertex.x as f32, vertex.z as f32)),
+        Uvs::RoadSpace { centre_m, start_m } => triangle.map(|vertex| {
+            let [s_m, lateral_m] = piece.road_space()[vertex as usize];
+            Vector2::new(s_m + start_m, lateral_m - centre_m)
+        }),
+        Uvs::Split(half) => triangle.map(|vertex| {
+            let [s_m, lateral_m] = piece.road_space()[vertex as usize];
+            Vector2::new(s_m, lateral_m - half.line_m) * half.towards
+        }),
+        Uvs::SpanInset([low_m, high_m]) => triangle.map(|vertex| {
+            let lateral_m = piece.road_space()[vertex as usize][1];
+            Vector2::new(lateral_m - low_m, high_m - lateral_m)
+        }),
+        Uvs::NodeInset { outer, walkway } => outer.insets(piece.positions(), triangle, walkway),
+        Uvs::NoEdge => [NO_EDGE; 3],
+    };
+    push_triangle(mesh, layer, vertices, uvs, color);
+}
+
+// The kerbs' tops and faces, and the shoulders in their place on a side without a sidewalk.
+fn emit_kerbs(
+    mesh: &mut NetworkMeshData,
+    piece: &PieceMesh,
+    slope: Option<&ShoulderSlope>,
+    gravel: bool,
+) {
+    let kind = BandKind::CurbOrShoulder;
+    let Some(slope) = slope else {
+        emit_band(mesh, piece, kind, MeshLayer::Curb, Uvs::World, curb_color());
+        emit_curb_faces(mesh, piece, None);
+        return;
+    };
+    for triangle in piece.band_triangles(kind) {
+        let vertices = triangle.map(|vertex| piece.positions()[vertex as usize]);
+        let uvs = vertices.map(|vertex| slope.gravel_uv(vertex));
+        let (uvs, color) = if gravel && uvs.iter().any(|uv| uv.x > 0.0) {
+            (uvs, shoulder_color())
+        } else {
+            (
+                vertices.map(|vertex| Vector2::new(vertex.x as f32, vertex.z as f32)),
+                curb_color(),
+            )
+        };
+        push_triangle(
+            mesh,
+            MeshLayer::Curb,
+            vertices.map(|vertex| slope.top(vertex)),
+            uvs,
+            color,
+        );
+    }
+    emit_curb_faces(mesh, piece, Some(slope));
+}
+
+// Vertical faces keep their winding; `-(b - a) x (c - a)` faces the carriageway. A face below a
+// shoulder's lowered edge has no height left and is dropped.
+fn emit_curb_faces(mesh: &mut NetworkMeshData, piece: &PieceMesh, slope: Option<&ShoulderSlope>) {
     for triangle in piece.curb_face_triangles() {
-        let world = triangle.map(|vertex| piece.positions()[vertex as usize]);
+        let world = triangle.map(|vertex| {
+            let point = piece.positions()[vertex as usize];
+            slope.map_or(point, |slope| slope.top(point))
+        });
         let [a, b, c] = world.map(render_point);
         if triangle_is_too_small(a, b, c) {
             continue;
@@ -347,6 +450,7 @@ fn emit_curb_faces(mesh: &mut NetworkMeshData, piece: &PieceMesh) {
 #[cfg(test)]
 mod tests {
     use super::super::super::RoadRenderer;
+    use super::ShoulderSlope;
     use crate::simulation::network::lanes::LaneSystem;
     use crate::simulation::network::roadbed::fixtures::{mixed_profiles, t_right_pocket};
     use crate::simulation::network::roadbed::{RoadbedSystem, SurfaceChunkKey};
@@ -364,7 +468,8 @@ mod tests {
     }
 
     // Every piece triangle inside one chunk comes out whole in that chunk's frame, bitwise; one
-    // crossing chunk lines comes out clipped at them, covering the same plan area.
+    // crossing chunk lines comes out clipped at them, covering the same plan area. Shoulders come out
+    // sloped, without the faces that closes.
     #[test]
     fn chunk_partition_keeps_whole_triangles_and_clips_at_chunk_lines() {
         let graph = mixed_profiles(true);
@@ -399,8 +504,20 @@ mod tests {
         let nodes = (0..graph.node_count() as u32)
             .filter_map(|node| roadbed.node_piece(node).map(|piece| piece.mesh()));
         for piece in spans.chain(nodes) {
+            let slope = ShoulderSlope::of(piece);
             for triangle in piece.triangles() {
-                let world = triangle.map(|vertex| piece.positions()[vertex as usize]);
+                let world = triangle.map(|vertex| {
+                    let point = piece.positions()[vertex as usize];
+                    slope.as_ref().map_or(point, |slope| slope.top(point))
+                });
+                let area = plan_area(world.map(|p| [p.x, p.z]));
+                if area == 0.0
+                    && world
+                        .iter()
+                        .any(|a| world.iter().filter(|b| *b == a).count() > 1)
+                {
+                    continue;
+                }
                 piece_area += plan_area(world.map(|p| [p.x, p.z]));
                 let keys = world.map(|p| roadbed.chunk_key_at(p.x, p.z));
                 if keys.iter().any(|&key| key != keys[0]) {
@@ -460,8 +577,60 @@ mod tests {
         );
     }
 
+    // A road without sidewalks: its gravel meets the asphalt's edge bitwise and rises to the ground
+    // a kerb's height above, on its span and round its ends, and no kerb face is left. A road with
+    // sidewalks has no gravel.
+    #[test]
+    fn a_shoulder_slopes_from_the_asphalt_to_the_ground() {
+        use crate::simulation::network::graph::SidewalkSides;
+        use crate::simulation::network::render::NetworkMeshData;
+        use crate::simulation::network::roadbed::fixtures::{finalize, t_junction};
+        for sides in [
+            SidewalkSides::NONE,
+            SidewalkSides::RIGHT,
+            SidewalkSides::BOTH,
+        ] {
+            let mut graph = t_junction(false);
+            for edge in 0..graph.edge_count() {
+                graph.edge_mut(edge).set_sidewalks(sides);
+            }
+            finalize(&mut graph);
+            let mut roadbed = RoadbedSystem::new_with_chunk_grid(512.0, -256.0, -256.0);
+            roadbed.compile_dirty(&graph);
+            let mut mesh = NetworkMeshData::default();
+            let coverage = super::super::build_compiled_surface_coverage(&graph, &roadbed);
+            super::emit_piece_surfaces(&mut mesh, &graph, &roadbed, &coverage);
+            let bits = |v: &Vector3| [v.x, v.y, v.z].map(f32::to_bits);
+            let asphalt: BTreeSet<_> = mesh.road_vertices.iter().map(bits).collect();
+            let (mut inner, mut outer) = (0, 0);
+            let curb = mesh.curb_vertices.iter().zip(&mesh.curb_uvs);
+            for ((vertex, uv), colour) in curb.zip(&mesh.curb_colors) {
+                if colour.a != 0.0 || uv.x < 1.0 {
+                    continue;
+                }
+                if uv.y == 0.0 {
+                    assert!(asphalt.contains(&bits(vertex)), "{sides:?}: {vertex:?}");
+                    inner += 1;
+                } else {
+                    assert_eq!(uv.y, 1.0);
+                    outer += 1;
+                }
+            }
+            assert_eq!(
+                inner > 100 && outer > 100,
+                sides != SidewalkSides::BOTH,
+                "{sides:?}"
+            );
+            assert_eq!(
+                mesh.raised_step_vertices.is_empty(),
+                sides == SidewalkSides::NONE,
+                "{sides:?}"
+            );
+        }
+    }
+
     // `ROAD-148`: a gravel T is one surface on the road layer, seen by the shader as gravel by its
-    // red channel, with the metres to the junction and to the outer edge in the paint's slot and
+    // blue channel, with the metres to the junction and to the outer edge in the paint's slot and
     // no paint mark. With one paved arm the junction is asphalt again and only the gravel spans
     // carry the flag. A gravel road's turning circle (`ROAD-149`) is one surface with it too.
     #[test]
@@ -499,7 +668,7 @@ mod tests {
                 .zip(&mesh.road_crossings)
                 .enumerate()
             {
-                let gravel = (color.r * 255.0).round() as u8 & super::super::super::GRAVEL_BIT != 0;
+                let gravel = (color.b * 255.0).round() as u8 & super::super::super::GRAVEL_BIT != 0;
                 if !gravel {
                     assert!(!all_gravel);
                     continue;
@@ -592,6 +761,49 @@ mod tests {
         );
     }
 
+    // `ROAD-150`: a split sidewalk passes metres from the line between its halves, the cycling
+    // half's to 1.85 m at the kerb and the walking half's negative; the other side stays plain.
+    #[test]
+    fn a_split_sidewalk_passes_its_cycling_half() {
+        use crate::simulation::network::graph::{SidewalkSides, SidewalkWidths};
+        let mut graph = crate::simulation::network::roadbed::fixtures::t_junction(false);
+        for id in 0..graph.edge_count() {
+            graph.edge_mut(id).sidewalk_widths = SidewalkWidths::new(2.0, 4.0)
+                .unwrap()
+                .with_cycling(SidewalkSides::RIGHT);
+        }
+        crate::simulation::network::roadbed::fixtures::finalize(&mut graph);
+        let mut roadbed = RoadbedSystem::new_with_chunk_grid(512.0, -256.0, -256.0);
+        roadbed.compile_dirty(&graph);
+        let targets: BTreeSet<SurfaceChunkKey> = roadbed.occupied_chunks().collect();
+        let chunks = RoadRenderer.generate_mesh_chunks_with_surface(
+            &graph,
+            &mut LaneSystem::new(),
+            &TerrainSystem::new(4, 4),
+            &crate::simulation::terrain::graded::NoSites,
+            &roadbed,
+            &targets,
+            None,
+            &Default::default(),
+        );
+        let (mut low, mut high, mut plain) = (f32::MAX, f32::MIN, 0);
+        for mesh in chunks.values() {
+            for (uv, colour) in mesh.sidewalk_uvs.iter().zip(&mesh.sidewalk_colors) {
+                if colour.b > 0.5 {
+                    assert_eq!((colour.b * 255.0).round(), 128.0 + 19.0);
+                    (low, high) = (low.min(uv.y), high.max(uv.y));
+                } else {
+                    plain += 1;
+                }
+            }
+        }
+        assert!(
+            (low + 2.0).abs() < 1e-3 && (high - 1.85).abs() < 1e-3,
+            "{low}..{high}"
+        );
+        assert!(plain > 0);
+    }
+
     // `ROAD-95`: the road shader draws `fwd + bkw` lanes centred on road-space lateral 0, so a
     // pocket edge's carriageway, `kerb_shift_m` off its centreline, passes laterals from its own
     // centre: the 1+2 pocket edge's asphalt spans -5.25..5.25, not -3.5..7.0 (whose last 1.75 m
@@ -613,11 +825,11 @@ mod tests {
             &Default::default(),
         );
         // The pocket edge (2 forward, 1 backward lanes) and the 1+1 roads, by their road-space
-        // colour's lane counts; node pieces carry no road space (zero alpha).
+        // colour's lane counts; node pieces carry no road space (zero lanes).
         let (mut pocket, mut plain) = ((f32::MAX, f32::MIN), (f32::MAX, f32::MIN));
         for mesh in chunks.values() {
             for (uv, colour) in mesh.road_uvs.iter().zip(&mesh.road_colors) {
-                if colour.a == 0.0 {
+                if colour.r == 0.0 && colour.g == 0.0 {
                     continue;
                 }
                 let range = if (colour.r * 255.0).round() == 2.0 {

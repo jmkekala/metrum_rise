@@ -15,6 +15,7 @@
 //! is only touched when something fails, apart from one minute check per tick.
 
 use super::super::super::data::AgentSystem;
+use super::super::super::inspection::TripTrouble;
 use super::text::{CAUSE_LABELS, cause_at_building, cause_index, failure_line};
 use super::{FailureCause, TripFailure};
 use crate::debug_log;
@@ -213,6 +214,14 @@ impl AgentSystem {
                 .is_some_and(|last| sim_time - last < MINUTE_S);
             if inspected {
                 self.inspected_failure = Some(failure_line(failure, render_id, allocator));
+                self.inspected_trouble = Some(TripTrouble {
+                    reason: failure.trouble(),
+                    place: allocator
+                        .buildings
+                        .get(failure.destination)
+                        .map_or("", |building| allocator.registry.display_name(&building.asset_id))
+                        .to_owned(),
+                });
             }
             if repeat {
                 continue;

@@ -161,6 +161,7 @@ impl RoadRejection {
             sidewalk_left_m: attempt.attributes.sidewalk_widths.on_lateral(false),
             sidewalk_right_m: attempt.attributes.sidewalk_widths.on_lateral(true),
             footpath_width_m: attempt.attributes.footpath_width_m,
+            cycling: attempt.attributes.sidewalk_widths.cycling().bits(),
             zoning: attempt.attributes.zoning,
             street_lights: attempt.attributes.street_lights,
             gravel: attempt.attributes.gravel,
@@ -200,6 +201,8 @@ struct AttemptRecord<'a> {
     sidewalk_left_m: f32,
     sidewalk_right_m: f32,
     footpath_width_m: f32,
+    // `ROAD-150`: the sides split between walking and cycling, coded as `sidewalks`.
+    cycling: u8,
     zoning: bool,
     street_lights: bool,
     gravel: bool,

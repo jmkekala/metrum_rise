@@ -20,7 +20,7 @@ fn debug_hash(value: &impl std::fmt::Debug) -> u64 {
 // Every product a site reader feeds, by name: the site clients (lot, pad, surfaces, walls,
 // planting, ramps), the buildings' poses and front verges, the entrance cache and walked ways,
 // the freight gates, the parking places, docks and rejections, the paving edges, the yards,
-// and the construction site's transforms. O(buildings x their products).
+// and the construction site's inputs. O(buildings x their products).
 pub(crate) fn site_products(core: &SimCore) -> Vec<(&'static str, u64)> {
     let allocator = &core.allocator;
     let mut parts = Vec::new();
@@ -70,14 +70,9 @@ pub(crate) fn site_products(core: &SimCore) -> Vec<(&'static str, u64)> {
         })
         .collect();
     parts.push(("yards", debug_hash(&yards)));
-    let construction: Vec<_> = (0..4u8)
-        .map(|zone| {
-            (
-                core.get_construction_site_transforms_internal(zone),
-                core.get_construction_foundation_transforms_internal(zone),
-                core.get_construction_scaffold_transforms_internal(zone),
-            )
-        })
+    let construction: Vec<_> = allocator.buildings.iter()
+        .filter(|b| b.is_under_construction())
+        .map(|b| (b.appearance_key(), allocator.sites().lot_of(b, core.config.zone_cell_m)))
         .collect();
     parts.push(("construction", debug_hash(&construction)));
     parts

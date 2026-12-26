@@ -109,7 +109,21 @@ impl AgentSystem {
                 } else {
                     f32::MAX
                 };
+                let body_gap = if self.road_bodies.active() {
+                    self.road_bodies.agent_gap(
+                        lid, self.agents.render_id[i], body.centre(my_d), body.half,
+                    )
+                } else {
+                    f32::MAX
+                };
+                let gap = gap.min(body_gap.max(crate::config::IDM_S_MIN));
                 let mut target_speed = idm_new_speed(cur_spd, v_max, gap, delta);
+                if self.road_bodies.active() {
+                    target_speed = target_speed.min(self.road_bodies.siren_speed(self.agents.render_id[i], lid, v_max));
+                }
+                if body_gap < f32::MAX {
+                    target_speed = target_speed.min(braking_speed_for_distance(0., body_gap));
+                }
                 let route = || {
                     let planned_detach_lane_id = *s_plan_detach_lane_idm.get(i) as usize;
                     planned_next_connector(
@@ -151,12 +165,21 @@ impl AgentSystem {
                     target_speed = target_speed.min(cap);
                 }
 
+                let yielding = transit == TRANSIT_NETWORK && gap >= body_gap
+                    && self.junctions.yields(lid, i, &transit_network.lane_system);
+                let front = body.centre(my_d) + body.half;
+                let stop = (transit_network.lane_system.lanes[lid].length - front).max(0.);
+                if yielding {
+                    target_speed = target_speed.min(braking_speed_for_distance(0., stop));
+                }
                 let traffic_blocked = transit == TRANSIT_NETWORK
                     && *s_lane_change_from_idm.get(i) == u32::MAX
                     && cooldown <= 0.0
                     && gap < overtake_follow_gap(cur_spd, body.half)
                     && cur_spd + OVERTAKE_MIN_SPEED_GAIN_MS < v_max;
-                if traffic_blocked {
+                // Inside the end buffer no overtake can start. Keep the saved
+                // blocked timer running for a head waiting at the line.
+                if traffic_blocked || (yielding && stop <= 0.1) {
                     *s_overtake_blocked_idm.get_mut(i) += delta;
                 } else {
                     *s_overtake_blocked_idm.get_mut(i) = 0.0;
@@ -172,6 +195,10 @@ impl AgentSystem {
                     )
                 {
                     speed = speed_behind_tail(cur_spd, speed, stop_m, delta);
+                }
+                let available = if yielding { stop.min(body_gap) } else { body_gap };
+                if available < f32::MAX && delta > 0. {
+                    speed = speed.min(available / delta);
                 }
                 *s_speed_idm.get_mut(i) = speed;
             });
@@ -236,6 +263,8 @@ impl AgentSystem {
         let gap = buckets
             .get(lid)
             .map_or(f32::MAX, |bucket| idm_gap_bucket(bucket, body.centre(my_d), body.half));
+        let gap = gap.min(self.road_bodies.agent_gap(lid, agents.render_id[i], body.centre(my_d), body.half)
+            .max(crate::config::IDM_S_MIN));
         let route = || self.planned_connector(i, transit_network, graph);
         let lane_change = || {
             (agents.lane_change_from_lane_id[i] == u32::MAX
@@ -268,6 +297,12 @@ impl AgentSystem {
             )
         {
             cap = cap.min(braking_speed_for_distance(0.0, stop_m));
+        }
+        let v_max = self.road_bodies.siren_speed(agents.render_id[i], lid, v_max);
+        if self.junctions.yields(lid, i, &transit_network.lane_system) {
+            let front = body.centre(my_d) + body.half;
+            let stop = (transit_network.lane_system.lanes[lid].length - front).max(0.);
+            cap = cap.min(braking_speed_for_distance(0., stop));
         }
         Some(SpeedOutlook { v_max, gap, cap })
     }

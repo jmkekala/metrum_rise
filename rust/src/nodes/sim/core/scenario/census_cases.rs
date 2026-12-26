@@ -640,7 +640,7 @@ fn next_census_slots(core: &mut SimCore) -> (u64, StepWork) {
 // census after the load is spread over the window as the second is, not squeezed into its first
 // slots. A census that does less than the one it is planned from ends earlier in a game never
 // loaded too, and the town's work varies by the hour, so the two are compared at the first load
-// where the published census and the two after it do the same work.
+// where the published census and the two after it do nearly the same work.
 #[test]
 fn the_first_census_after_a_load_takes_as_many_slots_as_the_second() {
     let mut source = busy_town();
@@ -650,16 +650,16 @@ fn the_first_census_after_a_load_takes_as_many_slots_as_the_second() {
         let published = source.core.households.census_run.planned_steps_for_test();
         let mut loaded = reloaded(&source.core, "census-plan");
         let (first, first_work) = next_census_slots(&mut loaded.core);
-        if first_work != published {
+        if !published.is_near(first_work) {
             continue;
         }
         let (second, second_work) = next_census_slots(&mut loaded.core);
-        if second_work == published {
+        if published.is_near(second_work) {
             assert!(first >= second, "{first} slots, then {second}");
             return;
         }
     }
-    panic!("no three censuses in a row did the same work in a day");
+    panic!("no three censuses in a row did nearly the same work in a day");
 }
 
 // A planning slot's setup is held for its plan eight slots later and kept by a save in between

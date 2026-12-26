@@ -6,7 +6,7 @@ use super::*;
 
 // ── Building ────────────────────────────────────────────────────────────
 
-const BUILDING_TOML: &str = r#"
+pub(super) const BUILDING_TOML: &str = r#"
 asset_id = "building.residential.lowrise_corner"
 display_name = "Low-rise Corner Building"
 tags = ["residential", "corner"]
@@ -799,7 +799,7 @@ vehicle_class = "freight"
 
 // ── Prop ────────────────────────────────────────────────────────────────
 
-const PROP_TOML: &str = r#"
+pub(super) const PROP_TOML: &str = r#"
 asset_id = "prop.street.bench_01"
 display_name = "Street Bench"
 tags = ["street_furniture"]

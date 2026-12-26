@@ -184,23 +184,3 @@ fn test_commercial_demand_spawn_startup_budget_includes_first_import_cost() {
             .max(500.0);
     assert!((building.operating_budget - expected_startup_budget).abs() <= 0.01);
 }
-
-#[test]
-fn level_change_log_is_bounded_and_never_replays_after_clear() {
-    let mut log = LevelChangeLog::default();
-    for parcel in 1..=4100 {
-        log.record((parcel, 0));
-    }
-    let (total, keys) = log.since(0);
-    let keys: Vec<_> = keys.collect();
-    assert_eq!(total, 4100);
-    assert_eq!(keys.len(), 4096, "only the newest keys are retained");
-    assert_eq!(*keys[0], (5, 0));
-    let (_, newest) = log.since(4098);
-    assert_eq!(newest.collect::<Vec<_>>(), [&(4099, 0), &(4100, 0)]);
-    log.clear();
-    assert_eq!(log.since(4100).1.count(), 0);
-    log.record((7, 1));
-    let (total, keys) = log.since(4100);
-    assert_eq!((total, keys.collect::<Vec<_>>()), (4101, vec![&(7, 1)]));
-}

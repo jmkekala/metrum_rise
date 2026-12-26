@@ -3,10 +3,12 @@
 //! Zoning and service-building Godot API methods.
 
 use super::network_api::road_tool;
+use crate::assets::registry::AssetEntry;
 use crate::nodes::sim::editing::WorkAreaPreview;
 use crate::simulation::agriculture::FIELD_POLYGON_LINK_DISTANCE_M;
 use crate::simulation::buildings::allocator::ExplicitPlacementKind;
 use crate::simulation::extraction::EXTRACTOR_POLYGON_LINK_DISTANCE_M;
+use std::path::Path;
 
 use super::*;
 
@@ -305,8 +307,26 @@ impl SimulationNode {
         dict
     }
 
-    /// Returns explicit service-building assets available for the Services toolbar, each with
-    /// its manifest `icon` when it names one.
+    // What a build menu tile shows of an asset beside its name: `build_cost` (the placement
+    // preview's) and, when the asset has a picture, `thumbnail`, its file's path.
+    fn set_menu_tile_fields(
+        core: &SimCore,
+        dict: &mut VarDictionary,
+        asset_id: &str,
+        entry: &AssetEntry,
+    ) {
+        dict.set(
+            "build_cost",
+            core.explicit_building_build_cost(asset_id),
+        );
+        if let Some(thumbnail) = &entry.manifest.thumbnail {
+            let path = Path::new(&entry.asset_dir).join(thumbnail);
+            dict.set("thumbnail", GString::from(path.to_string_lossy().as_ref()));
+        }
+    }
+
+    /// Returns the service buildings of the build menu, each with its price, its picture's path
+    /// (`thumbnail`) when it has one and its manifest `icon` when it names one.
     #[func]
     pub fn get_service_building_assets(&self) -> VarArray {
         let core = self.lock_core();
@@ -348,14 +368,16 @@ impl SimulationNode {
             dict.set("lot_width_cells", i64::from(building.lot_width_cells));
             dict.set("lot_depth_cells", i64::from(building.lot_depth_cells));
             dict.set("worker_capacity", i64::from(worker_capacity));
+            Self::set_menu_tile_fields(&core, &mut dict, asset_id, entry);
             arr.push(&dict.to_variant());
         }
         arr
     }
 
-    /// Returns the assets of the Industry toolbar: the farms and mines, whose `area_kind` names
-    /// the area drawn after placing, and the placed businesses (`ECON-66`), whose `area_kind` is
-    /// `"none"` and which carry no `resource_id`.
+    /// Returns the farms, mines and placed businesses of the build menu, each with the building's own price (its
+    /// field or pit is paid by area) and its picture's path (`thumbnail`) when it has one.
+    /// `area_kind` names the area drawn after placing; the placed businesses' (`ECON-66`) is `"none"`
+    /// and they carry no `resource_id`.
     #[func]
     pub fn get_industry_building_assets(&self) -> VarArray {
         let core = self.lock_core();
@@ -398,6 +420,7 @@ impl SimulationNode {
             dict.set("lot_width_cells", i64::from(building.lot_width_cells));
             dict.set("lot_depth_cells", i64::from(building.lot_depth_cells));
             dict.set("worker_capacity", i64::from(worker_capacity));
+            Self::set_menu_tile_fields(&core, &mut dict, asset_id, entry);
             arr.push(&dict.to_variant());
         }
         arr

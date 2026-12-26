@@ -9,6 +9,7 @@
 //! `METRUM_STRAND_SAVE` (a copy of the dump), `METRUM_STRAND_MODS` (a copy of the packs) and
 //! `METRUM_STRAND_FRAMES` (default 120,000 at the saved 4x: about two game hours).
 
+use crate::assets::authoring::glb_bounds::glb_bounds;
 use super::super::frame::FRAME_DT_S;
 use super::super::state::SimCore;
 use crate::assets::scan_pack_dir;
@@ -17,18 +18,28 @@ use crate::simulation::core::config::WorldConfig;
 use crate::simulation::economy::agents::{ACCESS_WALK_STRANDED, AgentHandle, TRANSIT_IN_BUILDING};
 use std::path::Path;
 
-fn load(source: &str, mods: &str) -> SimCore {
+pub(super) fn load(source: &str, mods: &str) -> SimCore {
     let mut core = SimCore::new(WorldConfig::new(2048.0, 2048.0, 40.0, 10.0));
+    use_packs(&mut core, mods);
+    core.load_game_internal(source).unwrap();
+    core
+}
+
+pub(super) fn use_packs(core: &mut SimCore, mods: &str) {
     let scan = scan_pack_dir(Path::new(mods));
     assert!(!scan.packs.is_empty(), "{:?}", scan.warnings);
     core.replace_asset_registry(scan.packs.into_iter().flat_map(|pack| {
         let pack_id = pack.pack.pack_id;
         pack.assets
             .into_iter()
-            .map(move |(manifest, dir)| (pack_id.clone(), manifest, dir))
+            .map(move |(mut manifest, dir)| {
+                for part in &mut manifest.mesh_parts {
+                    let model = part.lods.first().map(|lod| Path::new(&dir).join(&lod.file));
+                    part.imported_bounds = model.and_then(|model| glb_bounds(&model).ok());
+                }
+                (pack_id.clone(), manifest, dir)
+            })
     }));
-    core.load_game_internal(source).unwrap();
-    core
 }
 
 fn describe(core: &SimCore, i: usize) -> String {

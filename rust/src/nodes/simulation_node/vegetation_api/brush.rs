@@ -25,17 +25,26 @@ const SAMPLE_SALT: u32 = 0x5A3;
 const PINE_OR_BIRCH: &[u8] = &[0, 1, 3, 4, 6, 7, 9, 10];
 const SPRUCE_OR_ASPEN: &[u8] = &[2, 5, 8, 11];
 
-// Landscape plants are bush variants past the six the generator scatters; tree_species.gd
-// lists them in LANDSCAPE_FORMS in this order. They are only ever planted by name.
+// The grey alder's models, `edits::ALDER_FIRST_VARIANT` on.
+const GREY_ALDER: &[u8] = &[12, 13, 14];
+// The rowan's, `edits::ROWAN_FIRST_VARIANT` on.
+const ROWAN: &[u8] = &[15, 16, 17];
+// The standing dead tree's, `edits::SNAG_FIRST_VARIANT` on.
+const DEAD_TREE: &[u8] = &[18, 19, 20];
+// Stumps and fallen trunks, `edits::STUMP_FIRST_VARIANT` and `TRUNK_FIRST_VARIANT` on.
+const STUMP: &[u8] = &[6, 7, 8];
+const FALLEN_TRUNK: &[u8] = &[9, 10, 11];
+// The wild juniper and the spruce sapling (`vegetation_product::SCATTER_VARIANTS`).
+const SCATTERED: &[u8] = &[4, 5];
+// Landscape plants are the bush variants past those; tree_species.gd lists them in
+// LANDSCAPE_FORMS in this order. They are only ever planted by name.
 const LILAC: &[u8] = &[6];
 const SPIREA: &[u8] = &[7];
 const ROSE: &[u8] = &[8];
 const COTONEASTER: &[u8] = &[9];
 const MUGO: &[u8] = &[10];
 const JUNIPER: &[u8] = &[11];
-const HEDGE_LOW: &[u8] = &[12];
-const HEDGE_MID: &[u8] = &[13];
-const HEDGE_TALL: &[u8] = &[14];
+const HEDGE: &[u8] = &[12];
 const PEONY: &[u8] = &[15];
 const LUPINE: &[u8] = &[16];
 const PHLOX: &[u8] = &[17];
@@ -44,19 +53,20 @@ const RHODODENDRON: &[u8] = &[19];
 const SUMMER_FLOWERS: &[u8] = &[20];
 /// First bush variant that is a landscape plant rather than generated ground cover.
 pub(crate) const LANDSCAPE_FIRST_VARIANT: u8 = 6;
-/// Preset of the low hedge; the medium and tall hedges follow it in the table.
-pub(crate) const HEDGE_LOW_PRESET: i64 = 17;
+/// Preset of the clipped hedge.
+pub(crate) const HEDGE_PRESET: i64 = 17;
 /// First bush variant that is a clipped hedge module, planted along a line.
 pub(crate) const HEDGE_FIRST_VARIANT: u8 = 12;
-/// Clipped hedge modules: low, medium and tall, from [`HEDGE_FIRST_VARIANT`] on.
+/// Variants that plant the hedge, from [`HEDGE_FIRST_VARIANT`] on: new modules pin the first, and
+/// saves from before the hedges became one pin a low, a medium or a tall one.
 const HEDGE_VARIANTS: u8 = 3;
 
-/// Which hedge module a biased bush variant pin names: 0 low, 1 medium and 2 tall. Flowers
-/// follow the hedges in the variant table, so a pin past them is not a hedge.
-pub(crate) fn hedge_index(species: u8, variant: u8) -> Option<u8> {
+/// Whether a biased bush variant pin names a hedge module. Flowers follow the hedge in the
+/// variant table, so a pin past it is not a hedge.
+pub(crate) fn is_hedge(species: u8, variant: u8) -> bool {
     // Stored variants are one past the model's, which keeps zero for "from the seed".
-    let index = (variant & !FIXED_LOOK).checked_sub(HEDGE_FIRST_VARIANT + 1)?;
-    (species == 2 && index < HEDGE_VARIANTS).then_some(index)
+    let first = HEDGE_FIRST_VARIANT + 1;
+    species == 2 && (first..first + HEDGE_VARIANTS).contains(&(variant & !FIXED_LOOK))
 }
 // A yard shrub is planted near its authored size; the generator's band would span a lilac
 // from 2.6 m to 4.7 m tall before the renderer's own spread.
@@ -94,11 +104,12 @@ pub(super) struct BrushPreset {
 // so the dropdown is free to list them in whatever order reads best. The first four are the
 // species the brush offered before presets existed and keep their old numbers.
 pub(super) const PRESETS: &[BrushPreset] = &[
-    // 0 Conifer, 1 Broadleaf, 2 Bush, 3 Rock: one species, and the mesh inside it still left
-    // to the appearance seed. The brush does not offer the first two, because a conifer whose
-    // mesh the seed picks is only an unnamed two-to-one mix of pine and spruce and the mixes
-    // below write their ratios down. They stay here because they are what the generator plants
-    // and therefore what a repaint of a cleared cell has to match to collapse back to no edit.
+    // 0 Conifer, 1 Broadleaf, 3 Rock: one species, and the mesh inside it still left to the
+    // appearance seed. 2 is the juniper and sapling the forest scatters, which the brush does not
+    // offer. Nor does it offer the first two, because a conifer whose mesh the seed picks is
+    // only an unnamed two-to-one mix of pine and spruce and the mixes below write their ratios
+    // down. They stay here because they are what the generator plants and therefore what a
+    // repaint of a cleared cell has to match to collapse back to no edit.
     BrushPreset {
         accept: 0.36,
         scale: DEFAULT_SCALE,
@@ -123,7 +134,7 @@ pub(super) const PRESETS: &[BrushPreset] = &[
         mix: &[MixEntry {
             weight: 1,
             species: 2,
-            variants: &[],
+            variants: SCATTERED,
         }],
     },
     BrushPreset {
@@ -307,14 +318,15 @@ pub(super) const PRESETS: &[BrushPreset] = &[
             variants: JUNIPER,
         }],
     },
-    // 17, 18 and 19 are hedge modules, which plant_vegetation_line lays end to end at full size.
+    // 17 is the hedge, whose modules plant_vegetation_line lays end to end at full size. 18 and 19
+    // were a medium and a tall hedge; they plant the same one, which keeps the numbers after them.
     BrushPreset {
         accept: 0.0,
         scale: (1.0, 1.0),
         mix: &[MixEntry {
             weight: 1,
             species: 2,
-            variants: HEDGE_LOW,
+            variants: HEDGE,
         }],
     },
     BrushPreset {
@@ -323,7 +335,7 @@ pub(super) const PRESETS: &[BrushPreset] = &[
         mix: &[MixEntry {
             weight: 1,
             species: 2,
-            variants: HEDGE_MID,
+            variants: HEDGE,
         }],
     },
     BrushPreset {
@@ -332,7 +344,7 @@ pub(super) const PRESETS: &[BrushPreset] = &[
         mix: &[MixEntry {
             weight: 1,
             species: 2,
-            variants: HEDGE_TALL,
+            variants: HEDGE,
         }],
     },
     // 20 to 25 are yard flowers: peony, lupine, phlox, hydrangea, rhododendron and a clump of
@@ -439,6 +451,56 @@ pub(super) const PRESETS: &[BrushPreset] = &[
             variants: YOUNG_APPLE_TREE,
         }],
     },
+    // 31 Grey alder, a named tree like 4 to 7.
+    BrushPreset {
+        accept: 0.36,
+        scale: DEFAULT_SCALE,
+        mix: &[MixEntry {
+            weight: 1,
+            species: 1,
+            variants: GREY_ALDER,
+        }],
+    },
+    // 32 Rowan.
+    BrushPreset {
+        accept: 0.36,
+        scale: DEFAULT_SCALE,
+        mix: &[MixEntry {
+            weight: 1,
+            species: 1,
+            variants: ROWAN,
+        }],
+    },
+    // 33 Dead tree.
+    BrushPreset {
+        accept: 0.36,
+        scale: DEFAULT_SCALE,
+        mix: &[MixEntry {
+            weight: 1,
+            species: 1,
+            variants: DEAD_TREE,
+        }],
+    },
+    // 34 Stump.
+    BrushPreset {
+        accept: 0.36,
+        scale: DEFAULT_SCALE,
+        mix: &[MixEntry {
+            weight: 1,
+            species: 3,
+            variants: STUMP,
+        }],
+    },
+    // 35 Fallen trunk, one size a model.
+    BrushPreset {
+        accept: 0.36,
+        scale: DEFAULT_SCALE,
+        mix: &[MixEntry {
+            weight: 1,
+            species: 3,
+            variants: FALLEN_TRUNK,
+        }],
+    },
 ];
 
 /// Borrows one preset, or `None` when the ordinal names none.
@@ -467,7 +529,7 @@ impl BrushPreset {
         self.mix[0]
             .variants
             .first()
-            .is_some_and(|&v| hedge_index(self.mix[0].species, v + 1).is_some())
+            .is_some_and(|&v| is_hedge(self.mix[0].species, v + 1))
     }
 
     /// Picks the species and the biased variant pin for one proposal.

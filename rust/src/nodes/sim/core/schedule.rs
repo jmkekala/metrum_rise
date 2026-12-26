@@ -11,7 +11,7 @@
 //! restock, visit and job request queues, the level-change, building-removal, departure and
 //! admission queues (`SIM-02-J`; removals and departures only in the hour's removal window, and
 //! no queue but the building removals in the hour's queue-free slots, [`QUEUE_FREE_SLOTS`]), one
-//! chunk each of the rolling road upkeep, environment sweep, freight supplier index, demand
+//! chunk each of the rolling road upkeep, garbage, environment sweep, freight supplier index, demand
 //! snapshot, household destinations and job board, at an hour's last slot the hour's city totals,
 //! one chunk of the funding census's input copy over the hour's first half and the census's share
 //! of its steps over the second half.
@@ -195,6 +195,8 @@ pub(crate) enum SimSystem {
     Admissions,
     /// One chunk of the rolling cost-weighted road length that daily upkeep reads.
     RoadUpkeep,
+    /// One chunk of the day-long sweep that puts everybody's garbage into the bins.
+    Garbage,
     /// One chunk of the day-long sweep of pollution, noise and desirability (`SIM-02-H`).
     EnvironmentGrids,
     /// One chunk of the hour-long sweep of the freight supplier index (`SIM-02-I`).
@@ -661,6 +663,18 @@ pub(crate) fn simulation_schedule() -> Schedule<SimSystem> {
             cost: Cost::Chunk,
             tier: Tier::Full,
         },
+        // Writes only the bins, which no other system reads.
+        Declaration {
+            system: SimSystem::Garbage,
+            name: "garbage",
+            kind: SystemKind::Rolling {
+                period: Period::Day,
+            },
+            reads: state::BUILDINGS | state::HOUSEHOLDS,
+            writes: state::BUILDINGS,
+            cost: Cost::Chunk,
+            tier: Tier::Full,
+        },
         Declaration {
             system: SimSystem::EnvironmentGrids,
             name: "environment grids",
@@ -957,6 +971,7 @@ impl SimCore {
                     }
                 }
                 SimSystem::RoadUpkeep => self.road_upkeep.advance(slot, &self.region_graph),
+                SimSystem::Garbage => self.throw_garbage_away(slot),
                 SimSystem::EnvironmentGrids => self.advance_environment_sweep(slot),
                 SimSystem::FreightSuppliers => self.advance_freight_supplier_sweep(slot),
                 SimSystem::DemandSnapshot => self.advance_demand_snapshot(slot),

@@ -785,6 +785,14 @@ use them.
   editor's "Move whole site" keeps it there); bays that face the street need an aisle behind them
   once set back.
 
+### Parking lot paving
+
+A building of service class `parking` that says `asphalt` in its site surfaces gets the lot's own
+asphalt (`SiteSurfaceMaterial::LotAsphalt`, material class 4) in the game: the carriageway's stones
+with frost cracks, sealed cracks, patches, oil and blown sand (`lot_asphalt.gdshaderinc`). Other
+yards keep the asphalt of the sidewalks. The manifest is unchanged, and the asset editor's preview
+still shows the plain asphalt.
+
 ## Setback parking (`BUILD-07`)
 
 **The rule (the user, 2026-12-02, after play).** No parking place, dock or paving of a Kuopio asset
@@ -1022,6 +1030,23 @@ test pack `kuopio-test`, frozen from the live pack after A3 ([agent
 tools](agent_tools.md#frozen-test-pack-tools-57)), with the `BUILD-06` footprints the mirrors
 lacked. An asset round no longer touches repository fixtures; a live change reaches the tests
 only through a refresh, its own round on the user's word.
+
+## Life inside
+
+What moves inside a building is only seen, never simulated: nobody of the city is meant. It is drawn
+from near alone, by a script that asks `get_buildings_near` twice a second for the finished buildings of
+its assets round the camera, with the drawn pose of their first mesh.
+
+- **Gym** (`gym_people.gd`): people walk on the three treadmills, up to three after work and none in the
+  small hours. Who and where goes by the building's key and the shown hour, so they are the same on
+  coming back within the hour. They are the people from near (`walker_figure.gd`), gone from 90 m on.
+
+- **Kiosk** (`kiosk_people.gd`) opens at 07:00 on weekdays, 08:00 Saturday and 09:00 Sunday
+  (Day 1 is Monday). At 21:00 the blind comes down, the boards come in and the room goes dark.
+  Within 70 m the keeper and up to two customers use the same figures as the gym. The key and
+  shown hour choose the customers. Teletext turns every 15 seconds. The usual building batches
+  draw the glazed tiers from `tools/kiosk.py` with the lot's wall colour. The bench and bin
+  belong to the outside set alone.
 
 ## Catalogue
 

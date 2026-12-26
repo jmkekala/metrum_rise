@@ -2129,9 +2129,6 @@ impl BuildingAllocator {
                 self.note_land_for_yards(id);
             }
         }
-        let building = &self.buildings[building_idx];
-        self.level_changes
-            .record((building.parcel_id.raw(), building.build_generation));
         self.record_building_site_change(building_idx, old_site);
         self.record_building_site_change(building_idx, self.site_change(building_idx));
         self.record_building_changes([building_idx]);

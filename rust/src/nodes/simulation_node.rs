@@ -45,6 +45,14 @@
 //! | | `get_agriculture_field_overlay_size` | `terrain_work_area_mask.gd` |
 //! | | `get_agriculture_field_overlay_world_bounds` | `terrain_work_area_mask.gd` |
 //! | | `get_agriculture_field_overlay_revision` | `terrain.gd` |
+//! | | `get_biome_at` | debug probes |
+//! | | `get_biome_debug_map` | `terrain.gd` (debug view `biome`) |
+//! | | `get_biome_patch` | `terrain.gd` (patch materials, grass) |
+//! | | `get_biome_grid` | none yet (the forest floor's CPU stamping) |
+//! | | `get_biome_map_revision` | `terrain.gd`, `terrain_biome_debug.gd` |
+//! | | `get_biome_edit_generation`, `get_biome_patch_generation` | `terrain.gd`, `terrain_biome_debug.gd` (live painting) |
+//! | | `paint_biome`, `end_biome_stroke`, `get_biome_brush_max_radius` | `biome_brush_tool.gd` |
+//! | | `get_biome_debug_colors` | `biome_brush_tool.gd` |
 //! | | `get_peat_field_overlay_data` | `terrain_work_area_mask.gd` |
 //! | | `get_peat_field_overlay_size` | `terrain_work_area_mask.gd` |
 //! | | `get_peat_field_overlay_world_bounds` | `terrain_work_area_mask.gd` |
@@ -101,7 +109,7 @@
 //! | | `place_service_building` | `service_building_tool.gd` |
 //! | **Zoning** | `get_zone_profiles` | `zoning_tool.gd`, `asset_editor.gd` |
 //! | **Parcel paint** | `paint_begin`, `paint_move`, `paint_commit`, `paint_cancel` | `paint_tool.gd` |
-//! | | `paint_values` | `paint_controls.gd` |
+//! | | `paint_values` | `build_menu/zoning_page.gd` |
 //! | **Agents** | `advance_agent_frame` | `agents.gd` (installs the frame a background job prepared, starts the next; `RENDER-47`) |
 //! | | `get_agent_draw_distances` | `agents.gd` (the fade bands of the agents' shaders) |
 //! | | `get_car_render_data` | `agents.gd` |
@@ -143,10 +151,20 @@ use std::time::Instant;
 
 mod agent_frame_api;
 mod agent_inspection_api;
+mod road_paint_api;
+mod bins_api;
+mod near_buildings_api;
+mod road_bodies_api;
+mod hearse_api;
+mod service_api;
+mod taxi_api;
 mod asset_api;
 pub(crate) mod async_backdrop;
+mod async_clear_poles;
+pub(crate) mod async_horizon;
 mod async_jobs;
 mod async_terrain;
+mod biome_api;
 mod building_lod_api;
 mod cell_zoning_api;
 mod core_lock_stats;
@@ -190,6 +208,7 @@ const CHEAT_MONEY_GRANT_AMOUNT: f64 = 1_000_000.0;
 pub struct SimulationNode {
     /// All simulation state — ticked by the background thread.
     pub(crate) core: Arc<Mutex<SimCore>>,
+    player_vehicle: Arc<Mutex<Option<crate::simulation::economy::agents::RoadBody>>>,
     /// Puts a call that waits for the core ahead of the sim thread's next frame (`CODE-25`).
     pub(crate) core_turnstile: Arc<CoreTurnstile>,
     /// Latest pre-computed rendering data from the sim thread.
@@ -274,6 +293,8 @@ pub struct SimulationNode {
     vegetation_jobs: Arc<Mutex<vegetation_api::VegetationJobs>>,
     /// Stale terrain land covers rebuilt on the background pool (`RENDER-40`).
     land_cover_jobs: Arc<Mutex<vegetation_api::LandCoverJobs>>,
+    /// The shore's water plant field, built in blocks as read (`VEG-47`).
+    water_plants: Mutex<crate::simulation::water::plants::WaterPlantCache>,
     /// The backdrop's product and its sampling job's memory (`TERRAIN-41` D1).
     backdrop: Arc<crate::nodes::sim::render::stream::layers::backdrop::BackdropShared>,
     /// The graded edit journal's latest serial (`T61 (2)`), read without the core lock.
@@ -299,6 +320,7 @@ pub struct SimulationNode {
     /// Why the last world replacement (load, new game, blank world) was refused, as the
     /// player reads it; empty after one that succeeded.
     world_load_error: String,
+    world_load_notice: String,
     base: Base<Node3D>,
 }
 
@@ -391,6 +413,7 @@ impl SimulationNode {
     /// Spawns the background simulation thread.
     fn start_sim_thread(&mut self) {
         if let Some(rx) = self.cmd_rx.take() {
+            let _ = self.cmd_tx.send(SimCommand::PlayerVehicle(Arc::clone(&self.player_vehicle)));
             let core = Arc::clone(&self.core);
             let turnstile = Arc::clone(&self.core_turnstile);
             let snap = Arc::clone(&self.snapshot);
@@ -577,6 +600,7 @@ impl INode3D for SimulationNode {
 
         Self {
             core: core_arc,
+            player_vehicle: Default::default(),
             core_turnstile: Default::default(),
             snapshot,
             sim_thread: None,
@@ -613,6 +637,7 @@ impl INode3D for SimulationNode {
             graded_jobs: Default::default(),
             vegetation_jobs: Default::default(),
             land_cover_jobs: Default::default(),
+            water_plants: Default::default(),
             backdrop: Default::default(),
             graded_edit_serial,
             water_patch_payload_jobs,
@@ -624,6 +649,7 @@ impl INode3D for SimulationNode {
             last_logged_day: 0,
             time_passed: 0.0,
             world_load_error: String::new(),
+            world_load_notice: String::new(),
             base,
         }
     }

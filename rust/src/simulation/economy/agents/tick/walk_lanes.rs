@@ -10,8 +10,10 @@
 //! planned exit lane, by connector length (both sidewalks of a road cost the same to walk), ties
 //! within 1 mm broken by the agent's schedule seed. The choice at a node depends only on the lane
 //! the walker arrives on and the rest of its route, so a witness built from any later lane of
-//! the chain repeats it: a loaded save, which rebuilds it, continues the same walk.
+//! the chain repeats it (a cyclist also weighs which sidewalks have cycling, `ROAD-150`): a loaded
+//! save, which rebuilds it, continues the same walk.
 
+use super::super::cycling::{PLAIN_SIDEWALK_COST_M, has_cycle_half};
 use super::super::determinism::stable_index;
 use super::lane_nav::lane_origin_node;
 use crate::simulation::network::TransitNetwork;
@@ -60,6 +62,7 @@ pub(super) fn fill_walk_lanes(
     from: WalkFrom,
     detach: usize,
     seed: u32,
+    cycling: bool,
     network: &TransitNetwork,
     graph: &RegionGraph,
     out: &mut Vec<i8>,
@@ -70,7 +73,7 @@ pub(super) fn fill_walk_lanes(
     let found = rest.len() >= 2
         && SCRATCH.with_borrow_mut(|scratch| {
             scratch.collect(rest, network, graph)
-                && scratch.choose(rest, from, detach, seed, network, out)
+                && scratch.choose(rest, from, detach, seed, cycling, network, graph, out)
         });
     if !found {
         out.clear();
@@ -117,15 +120,28 @@ impl Scratch {
     // Backward pass, then the forward choice. Each lane's cost to go is its cheapest connector
     // length to the exit lane along the rest of the path, infinite where no chain finishes it;
     // each step takes the cheapest connector plus cost to go from the lane it stands on.
+    #[allow(clippy::too_many_arguments)]
     fn choose(
         &mut self,
         path: &[u32],
         from: WalkFrom,
         detach: usize,
         seed: u32,
+        cycling: bool,
         network: &TransitNetwork,
+        graph: &RegionGraph,
         out: &mut Vec<i8>,
     ) -> bool {
+        // A cyclist takes the side with cycling where a road has it on one side.
+        let extra = |lane: usize| {
+            if cycling && !has_cycle_half(&network.lane_system.lanes[lane], graph) {
+                PLAIN_SIDEWALK_COST_M
+            } else {
+                0.0
+            }
+        };
+        let walk_to =
+            |from: usize, to: usize| connector_length(from, to, network).map(|m| m + extra(to));
         let roads = self.offsets.len() - 1;
         for entry in &mut self.lanes[self.offsets[roads - 1]..] {
             entry.1 = if detach == usize::MAX || entry.0 == detach {
@@ -139,8 +155,7 @@ impl Scratch {
             let next = &next[..self.offsets[k + 2] - self.offsets[k + 1]];
             for entry in &mut here[self.offsets[k]..] {
                 let from = entry.0;
-                entry.1 = cheapest(next, |to| connector_length(from, to, network))
-                    .unwrap_or(f32::INFINITY);
+                entry.1 = cheapest(next, |to| walk_to(from, to)).unwrap_or(f32::INFINITY);
             }
         }
         let lanes = &network.lane_system.lanes;
@@ -148,8 +163,8 @@ impl Scratch {
         for k in 0..roads {
             let road = &self.lanes[self.offsets[k]..self.offsets[k + 1]];
             let step = |to: usize| match at {
-                WalkFrom::Node => Some(0.0),
-                WalkFrom::Lane(lane) => connector_length(lane, to, network),
+                WalkFrom::Node => Some(extra(to)),
+                WalkFrom::Lane(lane) => walk_to(lane, to),
             };
             let Some(best) = cheapest(road, step) else {
                 return false;

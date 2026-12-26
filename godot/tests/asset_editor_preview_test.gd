@@ -175,6 +175,15 @@ func _run() -> void:
 	editor._session.undo()
 	_expect(is_equal_approx(panel._asset_window_brightness, 3.0), "brightness undo restores default")
 	editor._session.redo()
+	var interior_field: OptionButton = editor._view.fields["interior"]
+	_expect(interior_field.item_count == 6 and interior_field.get_item_text(0) == "Automatic" and interior_field.selected == 0,
+		"what is behind the windows is automatic until chosen")
+	interior_field.select(3)
+	interior_field.item_selected.emit(3)
+	_expect(editor._session.params.interior == "office" and _preview_interior(editor) == 3, "the choice behind the windows is edited and previewed")
+	editor._session.undo()
+	_expect(editor._session.params.get("interior") == null and _preview_interior(editor) == 0, "undo returns it to automatic")
+	editor._session.redo()
 	editor._export_asset(false)
 	_expect(editor._session._issues.is_empty(), "export validation: " + JSON.stringify(editor._session._issues))
 	var asset_dir := _output.path_join("assets/building.residential.preview_test")
@@ -189,6 +198,7 @@ func _run() -> void:
 	editor._session.load_manifest(JSON.parse_string(editor.sim.get_asset_manifest_json(_pack + ":building.residential.preview_test")))
 	_expect(editor._parts.size() == 1 and editor._parts[0].lods.size() == 4, "editor reload preserves the whole chain")
 	_expect(is_equal_approx(editor._session.params.window_brightness, 4.2) and is_equal_approx(panel._asset_window_brightness, 4.2), "saved brightness survives export/reopen and drives preview")
+	_expect(editor._session.params.interior == "office" and _preview_interior(editor) == 3, "the choice behind the windows survives export and reopening")
 	editor._export_asset(false)
 	var before := FileAccess.get_file_as_bytes(manifest_path)
 	_write(asset_dir.path_join("unreferenced.png"), "stale file from an earlier publication")
@@ -590,7 +600,7 @@ func _test_thumbnail_capture(editor: Node3D, directory: String) -> void:
 
 func _test_automatic_emission(editor: Node3D) -> void:
 	var panel = editor._view._preview_panel
-	_expect(panel._asset_window_profile == (1.0 if editor._session.params.get("zone_type") == "residential" else 2.0),
+	_expect(panel._asset_window_profile == (1.0 if editor._session.params.get("zone_type") == "residential" else 3.0),
 		"loaded asset metadata selects its automatic window profile")
 	var document: String = JSON.stringify(editor._session.document.snapshot())
 	var imports: int = editor._preview.lod_import_count
@@ -636,7 +646,7 @@ func _test_automatic_emission(editor: Node3D) -> void:
 		panel.set_asset_window_profile(residential)
 		for entry in materials._surfaces:
 			var automatic: ShaderMaterial = entry.instance.get_active_material(entry.surface)
-			_expect(automatic.get_shader_parameter("window_preview_schedule").w == (1.0 if residential else 2.0),
+			_expect(automatic.get_shader_parameter("window_preview_schedule").w == (1.0 if residential else 3.0),
 				"automatic profile follows the current asset type")
 	_expect(JSON.stringify(editor._session.document.snapshot()) == document, "lighting controls never edit the authored document")
 	_expect(editor._preview.lod_import_count == imports, "lighting controls never reimport meshes")
@@ -975,3 +985,7 @@ func _test_framing_click(editor: Node3D) -> void:
 	_expect(str(state.params.thumbnail) == thumbs.FILE_NAME, "click capture writes the compressed thumbnail")
 	editor._session.undo()
 	await process_frame
+
+func _preview_interior(editor: Node) -> int:
+	var materials: PreviewMaterials = editor._preview.mesh_part_materials(0)
+	return materials._surfaces[0]["automatic"].get_shader_parameter("window_interior")

@@ -118,11 +118,11 @@ pub(super) fn set_lot(asset: &mut Asset, width: u16, depth: u16) -> Op {
     Ok(format!("set the lot to {width} x {depth} cells"))
 }
 
-/// The Yard hedge field and its edges (`[building.yard_hedge]`): `kind` `low`, `medium`, `tall`
-/// or `none` (no hedge), `edges` the lot edges it lines (all four when empty).
+/// The Yard hedge field and its edges (`[building.yard_hedge]`): `kind` `clipped`
+/// (or an old size: `low`, `medium`, `tall`) or `none` (no hedge), `edges` the lot edges it lines (all four when empty).
 pub(super) fn set_yard_hedge(asset: &mut Asset, kind: &str, edges: &[String]) -> Op {
     if kind != "none" && crate::assets::asset::YardHedgeKind::from_name(kind).is_none() {
-        return Err(format!("Unknown yard hedge '{kind}': low, medium, tall or none"));
+        return Err(format!("Unknown yard hedge '{kind}': clipped or none"));
     }
     if let Some(edge) = edges
         .iter()

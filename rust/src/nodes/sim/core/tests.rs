@@ -2,6 +2,7 @@
 
 //! Regression tests for simulation state, snapshots, demand cadence, and budget behavior.
 
+mod biome_paint;
 mod border_connection;
 mod building_lod_fixture;
 mod stream_pond_fixture;
@@ -39,9 +40,12 @@ mod road_over_tunnels;
 mod road_over_zoning;
 mod surface_over_tunnels;
 mod road_tunnels;
+mod garbage;
+mod service_fleet;
 mod road_turning_circles;
 mod strand_dump;
 mod stranded_fixture;
+mod starting_roads;
 mod terrain_edit_bounds;
 mod routing_adoption;
 
@@ -3653,4 +3657,71 @@ fn a_saved_building_whose_asset_changed_its_lot_is_cleared_by_the_days_cleanup()
         free_parcel_at(&mut core, grown_lot).is_some(),
         "its land is free land again"
     );
+}
+
+// The forest floor's revision over a square (`VEG-43`) moves when a terrain patch it touches is
+// bumped, as a road, pad or grading edit bumps it, and not for a patch it does not touch.
+#[test]
+fn floor_revision_follows_the_patches_under_it() {
+    let mut core = test_core();
+    core.refresh_frame_queries();
+    let (min_x, min_z, max_x, max_z) = core
+        .heightmap
+        .render_patch_world_bounds(0, 0)
+        .expect("patch (0, 0) exists");
+    // Well inside patch (0, 0), clear of its neighbours' shared edges.
+    let inset = (max_x - min_x) * 0.25;
+    let min = godot::prelude::Vector2::new(min_x + inset, min_z + inset);
+    let max = godot::prelude::Vector2::new(max_x - inset, max_z - inset);
+    let before = core.frame_queries().floor_revision(min, max);
+
+    core.bump_terrain_payload_patch_generations(&[(2, 2)]);
+    core.refresh_frame_queries();
+    assert_eq!(
+        core.frame_queries().floor_revision(min, max),
+        before,
+        "a patch away"
+    );
+
+    core.bump_terrain_payload_patch_generations(&[(0, 0)]);
+    core.refresh_frame_queries();
+    assert_ne!(
+        core.frame_queries().floor_revision(min, max),
+        before,
+        "the patch under it"
+    );
+}
+
+// A water fill edit replaces the water whole (`VEG-43`): each replacement moves the floor
+// revision over the water and the epoch the floor polls, never back to an earlier value.
+#[test]
+fn floor_revision_follows_water_replacements() {
+    let mut core = test_core();
+    core.refresh_frame_queries();
+    let (min_x, min_z, max_x, max_z) = core
+        .heightmap
+        .render_patch_world_bounds(0, 0)
+        .expect("patch (0, 0) exists");
+    let min = godot::prelude::Vector2::new(min_x, min_z);
+    let max = godot::prelude::Vector2::new(max_x, max_z);
+    let read = |core: &SimCore| {
+        let queries = core.frame_queries();
+        (queries.floor_revision(min, max), queries.land_cover_epoch)
+    };
+    let mut seen = vec![read(&core)];
+    for _ in 0..3 {
+        core.rebuild_authored_water_preview_internal()
+            .expect("the water rebuilds");
+        core.refresh_frame_queries();
+        let now = read(&core);
+        assert!(
+            seen.iter().all(|s| s.0 != now.0),
+            "floor revision repeated: {seen:?} {now:?}"
+        );
+        assert!(
+            seen.iter().all(|s| s.1 != now.1),
+            "epoch repeated: {seen:?} {now:?}"
+        );
+        seen.push(now);
+    }
 }

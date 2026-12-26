@@ -30,7 +30,7 @@ pub fn get_car_render_data(snapshot: &RenderSnapshot) -> VarDictionary {
 pub(crate) fn vehicle_catalogue(
     catalogue: &crate::nodes::sim::render::vehicle_catalogue::VehicleCatalogue,
 ) -> VarDictionary {
-    use crate::assets::LampGroup;
+    use crate::assets::{BodyClass, LampGroup, VehicleClass};
     use crate::nodes::sim::render::vehicle_catalogue::turned;
     let mut looks = VarArray::new();
     for look in &catalogue.looks {
@@ -40,6 +40,7 @@ pub(crate) fn vehicle_catalogue(
         let mut entry = VarDictionary::new();
         entry.set("id", model.id.as_str());
         entry.set("model", i64::from(look.model));
+        entry.set("is_truck", data.body_class == BodyClass::Truck);
         entry.set(
             "tiers",
             model.tiers.iter().map(|tier| GString::from(model.file(tier).as_str())).collect::<PackedStringArray>(),
@@ -75,6 +76,15 @@ pub(crate) fn vehicle_catalogue(
         entry.set("head_lamp", head.unwrap_or(Vector3::new(width * 0.35, height * 0.45, -length * 0.5)));
         entry.set("tail_lamp", tail.unwrap_or(Vector3::new(width * 0.35, height * 0.45, length * 0.5)));
         entry.set("size", Vector3::new(length, width, height));
+        entry.set("beacon", data.vehicle_class == VehicleClass::Ambulance);
+        if let Some(closeup) = &data.closeup {
+            let mut files = VarDictionary::new();
+            files.set("mesh", model.file(&closeup.file).as_str());
+            files.set("albedo", model.file(&closeup.albedo).as_str());
+            files.set("orm", model.file(&closeup.orm).as_str());
+            files.set("emission", model.file(&closeup.emission).as_str());
+            entry.set("closeup", files);
+        }
         looks.push(&entry.to_variant());
     }
     let mut result = VarDictionary::new();

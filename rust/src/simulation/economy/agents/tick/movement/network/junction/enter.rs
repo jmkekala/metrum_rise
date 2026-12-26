@@ -12,7 +12,7 @@ use super::super::super::super::lane_nav::{
 use super::super::super::super::slices::{MovementSlices, enter_lane};
 use super::super::super::super::traffic::{
     ConnectorEntry, claim_connector_entry, claim_lane_entry, junction_car_speed,
-    junction_entry_speed, LaneBody, lane_body, lane_entry_slot_clear,
+    junction_entry_speed, LaneBody, lane_body,
 };
 use super::super::super::super::trip_failures::{FailureCause, FailureOutcome, record_failure};
 use super::{LaneEndAction, WalkerStranded};
@@ -548,10 +548,9 @@ unsafe fn enter_direct_vehicle_lane(
     slices: &MovementSlices,
 ) -> LaneEndAction {
     unsafe {
-        if !lane_entry_slot_clear(
+        if !lane_claims.entry_clear(
             target_lane_id,
             lane_body(*slices.tmode.get(i), *slices.vehicle_type.get(i)),
-            lane_claims.tails(),
             lane_buckets,
         ) {
             *slices.path_idx.get_mut(i) = path_idx_before_lane_end;

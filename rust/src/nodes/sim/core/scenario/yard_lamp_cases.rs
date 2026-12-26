@@ -19,7 +19,6 @@ use crate::nodes::sim::editing::TerrainBrushMode;
 use crate::nodes::sim::render::building_lod::{View, spatial::SpatialBatches};
 use crate::nodes::sim::render::street_lights::census::census;
 use glam::{Mat4, Vec2, Vec3, Vec4};
-use std::time::Instant;
 
 const LOW: YardLamp = YardLamp { height_m: 3.3, offset_m: 0.0, count: 1 };
 const TALL: YardLamp = YardLamp { height_m: 6.0, offset_m: 0.75, count: 2 };
@@ -95,7 +94,7 @@ fn lenses(core: &SimCore) -> (Vec<Head>, usize) {
         render_size: Vec2::splat(65_536.0),
         quality: LodQuality::Balanced,
     };
-    layer.update(&core.allocator, [-8, -8, 8, 8], view, None, 0.0, Instant::now());
+    layer.update(&core.allocator, [-8, -8, 8, 8], view, None);
     let (mut lit, mut dark) = (Vec::new(), 0);
     for key in &layer.ordered_chunks {
         let chunk = &layer.chunks[key].batches;

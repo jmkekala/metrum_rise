@@ -123,7 +123,7 @@ pub(super) fn prepare_crosswalks(
     for node_id in nodes {
         for_each_marking(graph, roadbed, node_id, |marking| {
             let Some(crossing) =
-                Crossing::new(marking, cosmetic_road_age(graph.edge(marking.edge_id)))
+                Crossing::new(marking, 1.0 - road_condition(graph.edge(marking.edge_id)))
             else {
                 return;
             };

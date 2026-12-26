@@ -6,13 +6,15 @@
 ## right as arrows and remove as the bulldozer in red (a cross would read as closing the popup),
 ## named by their tooltips. A view: it reports the player's
 ## choice through its signals and the builder edits the layout. Sidewalks and walkways show their width
-## stepper in the same popup.
+## stepper and cycling switch in the same popup.
 extends PopupPanel
 
 ## The player changed the median's style or width.
 signal median_changed(style: int, width_m: float)
 ## The player changed the clicked part's width.
 signal width_changed(width_m: float)
+## The player turned the clicked part's cycling half on or off (`ROAD-150`).
+signal cycling_changed(on: bool)
 ## The player asked to move the part one place left (-1) or right (+1).
 signal move_requested(step: int)
 ## The player asked to remove the part.
@@ -52,6 +54,8 @@ var median_controls: MedianControls
 ## The width stepper shown for a sidewalk or walkway part.
 var width_control: RoadWidthStepper
 var width_grids: Dictionary = {}
+## The cycling switch shown for a sidewalk or walkway part.
+var cycling_check: CheckButton
 var move_left_button: Button
 var move_right_button: Button
 var remove_button: Button
@@ -74,6 +78,12 @@ func _init() -> void:
 	width_control = RoadWidthStepper.new()
 	width_control.changed.connect(func(width_m: float): width_changed.emit(width_m))
 	row.add_child(width_control)
+	cycling_check = CheckButton.new()
+	cycling_check.text = "Cycling"
+	cycling_check.focus_mode = Control.FOCUS_NONE
+	UIStyle.set_font_size(cycling_check, 13)
+	cycling_check.toggled.connect(func(on: bool): cycling_changed.emit(on))
+	row.add_child(cycling_check)
 	_median_gap = VSeparator.new()
 	row.add_child(_median_gap)
 	move_left_button = _action(row, Glyph.LEFT, "Move left", func(): move_requested.emit(-1))
@@ -116,6 +126,8 @@ func show_part(part: Dictionary, can_left: bool, can_right: bool, median_styles:
 	var median := kind == "median"
 	var stepped := width_grids.has(kind)
 	width_control.visible = stepped
+	cycling_check.visible = stepped
+	cycling_check.set_pressed_no_signal(bool(part.get("cycling", false)))
 	if stepped:
 		width_control.grid = width_grids[kind]
 		width_control.set_width_no_signal(float(part.get("width_m", width_control.grid.default_m)))

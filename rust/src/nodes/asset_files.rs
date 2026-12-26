@@ -8,6 +8,7 @@ use crate::assets::archive;
 use crate::assets::authoring::{colours, files};
 use crate::assets::bundled::{self, Action, Operation};
 use crate::assets::pack::{PackSettings, bump_version, compare_versions};
+use crate::assets::vegetation_pack::{self, VegetationPack};
 use crate::nodes::sim::asset_export::{ExportParams, validated_tomls};
 use godot::builtin::vdict;
 use godot::classes::{Image, Json, ProjectSettings};
@@ -418,6 +419,28 @@ impl AssetAuthoringFiles {
         bundled_plan_dictionary(&manifest.to_string(), profile)
     }
 
+    /// Every vegetation pack under the mods folder `mods` (`VEG-54`), in name order: `path`,
+    /// then either the pack's fields (`pack.toml`'s and `quality`) or `error` with the reason it
+    /// cannot be read. Reads the manifests and stats the metadata files only.
+    #[func]
+    pub fn vegetation_packs(mods: GString) -> Array<VarDictionary> {
+        vegetation_pack::vegetation_packs(&native_path(mods))
+            .into_iter()
+            .map(|(dir, pack)| vegetation_dictionary(&dir, pack.map(Some)))
+            .collect()
+    }
+
+    /// The vegetation pack in the folder `dir`, as one entry of `vegetation_packs`; `error`
+    /// also when the folder holds no `vegetation.toml`. For a pack named outside the mods
+    /// folder (`METRUM_VEGETATION_PACK`).
+    #[func]
+    pub fn vegetation_pack_at(dir: GString) -> VarDictionary {
+        let dir = native_path(dir);
+        let pack = vegetation_pack::read_vegetation_pack(&dir)
+            .and_then(|pack| pack.ok_or_else(|| "no vegetation.toml".to_owned()).map(Some));
+        vegetation_dictionary(&dir, pack)
+    }
+
     /// The bundled packs in the profile at `profile` whose installed copy the receipt holds as
     /// the player's (`TOOLS-17`), which Options > Mods offers to restore. Reads the receipt and
     /// stats each bundled pack; hashes nothing.
@@ -689,6 +712,20 @@ fn pack_dictionary(manifest: &PackManifest) -> VarDictionary {
         "license": manifest.license.as_str(),
         "description": manifest.description.as_deref().unwrap_or_default(),
     }
+}
+
+fn vegetation_dictionary(dir: &Path, pack: Result<Option<VegetationPack>, String>) -> VarDictionary {
+    let mut entry = match pack {
+        Ok(Some(pack)) => {
+            let mut entry = pack_dictionary(&pack.pack);
+            entry.set("quality", pack.manifest.quality.as_str());
+            entry
+        }
+        Ok(None) => vdict! { "error": "no vegetation.toml" },
+        Err(error) => vdict! { "error": error },
+    };
+    entry.set("path", dir.to_string_lossy().as_ref());
+    entry
 }
 
 fn bundled_plan_dictionary(manifest: &str, profile: GString) -> VarDictionary {

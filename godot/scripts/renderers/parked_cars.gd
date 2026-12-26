@@ -20,6 +20,7 @@
 ## only while a fence family is registered: without one there is no node and no call a frame.
 extends Node3D
 
+const GameSettings := preload("res://scripts/core/game_settings.gd")
 const VehicleResources := preload("res://scripts/renderers/vehicle_resources.gd")
 const LotFences := preload("res://scripts/renderers/lot_fences.gd")
 @onready var simulation_node: Node = $"../SimulationNode"
@@ -28,6 +29,8 @@ var _resources := VehicleResources.new()
 # Look → its tier meshes (kept, so their RIDs stay valid).
 var _meshes := {}
 var _versions := {}
+## Each drawn chunk's cars by look, 16 floats a car: what the driven car can hit.
+var parked_rows := {}
 var _epoch := -1
 var _full := true
 var _fresh := false
@@ -78,6 +81,7 @@ func follow_vehicle_catalogue(wanted: int) -> void:
 		_stream.clear_parked_meshes()
 	_meshes.clear()
 	_versions.clear()
+	parked_rows.clear()
 	_full = true
 	_follow_fences()
 
@@ -100,6 +104,11 @@ func _follow_fences() -> void:
 	add_child(_fences)
 	_fences.configure(simulation_node, _stream, catalogue)
 
+## A standing vehicle's mesh by bucket, for others that draw some (`buildings.gd`).
+func mesh_of(bucket: int) -> Mesh:
+	follow_vehicle_catalogue(simulation_node.get_vehicle_catalogue()["revision"])
+	return _resources.mesh_for_bucket(bucket)
+
 ## The fence renderer, or null while no fence family is registered (tests).
 func fences() -> Node3D:
 	return _fences
@@ -117,6 +126,7 @@ func apply_publication(payload: Dictionary) -> void:
 		# Clears the paint and the edges too: they are asked for whole again.
 		_stream.clear_parked_chunks()
 		_versions.clear()
+		parked_rows.clear()
 		_epoch = epoch
 		_paint_epoch = -1
 		_edge_epoch = -1
@@ -124,9 +134,9 @@ func apply_publication(payload: Dictionary) -> void:
 			_fences.reset_epoch()
 	if payload["full"]:
 		_full = false
-	# Motion vectors (TAA, FSR 2) keep a buffer's previous upload: reused slots take fresh storage.
+	# Motion vectors keep a buffer's previous upload: reused slots take fresh storage.
 	var viewport := get_viewport()
-	var fresh := viewport.use_taa or viewport.scaling_3d_mode == Viewport.SCALING_3D_MODE_FSR2
+	var fresh := GameSettings.draws_motion_vectors(viewport)
 	if fresh != _fresh:
 		_fresh = fresh
 		_stream.set_parked_fresh_buffers(fresh)
@@ -142,6 +152,7 @@ func apply_publication(payload: Dictionary) -> void:
 				_register_look(look)
 		if _stream.set_parked_chunk(key, buckets):
 			_versions[key] = version
+			parked_rows[key] = buckets
 		else:
 			complete = false
 	if complete:

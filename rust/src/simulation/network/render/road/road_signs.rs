@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Deterministic cosmetic crossing, ring entry, changed-limit and geometry warning signs.
+//! Deterministic cosmetic crossing, ring entry, changed-limit and geometry warning signs, and
+//! country roads' marker posts (`marker_posts`).
 //!
 //! Only degree-two streets touching coverage are visited. Each chain is measured with the road
 //! validator and spaced in three priority passes. Work is O(E + P W + C S + L + N),
@@ -91,6 +92,17 @@ pub(crate) enum RoadSignKind {
     Speed100,
     /// C32-120.
     Speed120,
+    /// A country road's marker post, no sign but placed and drawn with them (`marker_posts`).
+    MarkerPost,
+}
+
+/// How far along its kerb the sign of model index `kind` may stand from its place, metres, to keep
+/// out of a yard's entrance: a speed limit or marker post says the same a little further on, the
+/// others belong to what they stand before.
+pub(crate) fn sign_slide_m(kind: u8) -> f32 {
+    let free = (RoadSignKind::Speed30 as u8..=RoadSignKind::Speed80 as u8).contains(&kind)
+        || kind >= RoadSignKind::Speed20 as u8;
+    if free { 30.0 } else { 3.0 }
 }
 
 /// Pole-base pose, with yaw rotating the model's +Z front toward approaching traffic.
@@ -124,6 +136,8 @@ const SPEED_REPEAT_WIDE_STREET_M: f32 = 120.0;
 const UNEVEN_GRADE_CHANGE_PER_M: f32 = 0.07;
 const WARNING_LEAD_M: f32 = 20.0;
 const SIGN_KERB_OFFSET_M: f32 = 0.5;
+// Without a sidewalk a sign stands this far beyond the kerb or shoulder.
+const SIGN_VERGE_OFFSET_M: f32 = 0.75;
 // A junction already requires slowing: its mouth and the following 30 m are not surprises.
 const CURVE_JUNCTION_CLEARANCE_M: f32 = 30.0;
 const CURVE_DESIGN_RADIUS_FRACTION: f32 = 0.25;
@@ -844,7 +858,7 @@ fn offset(section: &RoadSection, side: f32) -> Option<(f32, Option<f32>)> {
         .filter_map(band_on_side)
         .map(|b| b.1)
         .max_by(f32::total_cmp)?;
-    Some((far + 0.75, None))
+    Some((far + SIGN_VERGE_OFFSET_M, None))
 }
 
 fn pose(
@@ -1100,10 +1114,40 @@ impl SignSpacing {
         self.stations.push((Self::station(span, s), next));
     }
 
+    // Whether no sign on `side`, facing either way, stands within `gap` (at most `SIGN_GAP_M`)
+    // along the street.
+    fn is_clear(&self, span: &ChainSpan, s: f32, side: f32, gap: f32) -> bool {
+        let mut clear = true;
+        for direction in [1.0, -1.0] {
+            self.visit_near(span, s, side, direction, |distance| {
+                clear &= distance.abs() >= gap;
+            });
+        }
+        clear
+    }
+
     fn advance(&self, span: &ChainSpan, s: f32, side: f32, direction: f32) -> f32 {
+        let mut progress = 0.0f32;
+        self.visit_near(span, s, side, direction, |distance| {
+            if distance.abs() < SIGN_GAP_M {
+                progress = progress.max(distance + SIGN_GAP_M);
+            }
+        });
+        progress
+    }
+
+    // The signs on `side` facing `direction` in the station buckets around `s`: each one's
+    // distance ahead along the direction faced.
+    fn visit_near(
+        &self,
+        span: &ChainSpan,
+        s: f32,
+        side: f32,
+        direction: f32,
+        mut visit: impl FnMut(f32),
+    ) {
         let (chain, side, face, bucket) = Self::key(span, s, side, direction);
         let station = Self::station(span, s);
-        let mut progress = 0.0f32;
         let mut buckets = [bucket - 1, bucket, bucket + 1, -1, -1];
         if let Some(length) = span.loop_length {
             if station < SIGN_GAP_M {
@@ -1130,13 +1174,10 @@ impl SignSpacing {
                 if let Some(length) = span.loop_length {
                     distance = (distance + 0.5 * length).rem_euclid(length) - 0.5 * length;
                 }
-                if distance.abs() < SIGN_GAP_M {
-                    progress = progress.max(distance + SIGN_GAP_M);
-                }
+                visit(distance);
                 index = next;
             }
         }
-        progress
     }
 }
 
@@ -1472,9 +1513,23 @@ pub(super) fn place_road_signs(
             }
         }
     }
+    marker_posts::place_marker_posts(
+        graph,
+        roadbed,
+        ground,
+        &coverage.edge_indices,
+        &lengths,
+        &stations,
+        &poles,
+        &spacing,
+        &mut degrees,
+        &mut signs,
+    );
     order_signs(&mut signs);
     signs
 }
+
+mod marker_posts;
 
 #[cfg(test)]
 mod tests;

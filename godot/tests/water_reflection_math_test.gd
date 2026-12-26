@@ -89,7 +89,27 @@ func _sample_ramp(uv: float, lod: float) -> float:
 func _clip_coverage(distance_m: float, pixel_span_m: float) -> float:
 	return clampf(0.5 + distance_m / maxf(pixel_span_m, 0.0001), 0.0, 1.0)
 
+# A lake's mirror must not come and go with single rays (`RENDER-116`).
+func _test_held_mirror() -> void:
+	var mirrors := Reflection.new()
+	_expect(mirrors._held_level(0, 80.0, NAN, 0.02) == 80.0 and mirrors._shown[0] == 1.0,
+		"a lake just found must have its whole mirror")
+	for i in 40:
+		_expect(mirrors._held_level(0, NAN, NAN, 0.1) == 80.0 and mirrors._shown[0] == 1.0,
+			"a lake missed for moments must keep its mirror")
+	mirrors._held_level(0, 80.0, NAN, 0.1)
+	for i in 49:
+		mirrors._held_level(0, NAN, NAN, 0.1)
+	mirrors._held_level(0, NAN, NAN, 0.5)
+	_expect(mirrors._shown[0] > 0.0 and mirrors._shown[0] < 1.0, "a lost lake's mirror must fade")
+	mirrors._held_level(0, NAN, NAN, 1.0)
+	_expect(is_nan(mirrors._held_level(0, NAN, NAN, 0.1)), "a lost lake's mirror must go")
+	mirrors._held_level(0, 80.0, NAN, 0.02)
+	_expect(is_nan(mirrors._held_level(0, NAN, 80.0, 0.02)), "two mirrors must not share a lake")
+	mirrors.free()
+
 func _run() -> void:
+	_test_held_mirror()
 	_test_vote_cache()
 	_test_fixed_target()
 	_test_proxy_events()
@@ -464,6 +484,11 @@ func _test_fixed_target() -> void:
 	var target := Vector2i((screen * (1.0 + 2.0 * Reflection.CROP_MARGIN) * Reflection.RESOLUTION_SCALE).round())
 	var height := 2.0 * main_camera.near * tan(deg_to_rad(main_camera.fov) * 0.5)
 	var width := height * screen.x / screen.y
+	# The mirror follows the size the scene renders at, not the window's (`RENDER-122`).
+	main.scaling_3d_scale = 0.5
+	renderer._place_camera([mirror, camera, 1.0, true], 0, main_camera, main, Rect2(0.1, 0.4, 0.5, 0.35))
+	_expect(absi(mirror.size.x * 2 - target.x) <= 1 and absi(mirror.size.y * 2 - target.y) <= 1, "the mirror must follow the 3D scale")
+	main.scaling_3d_scale = 1.0
 	for crop: Rect2 in [Rect2(0.1, 0.4, 0.5, 0.35), Rect2(0.62, 0.55, 0.31, 0.21),
 			Rect2(-0.03, -0.03, 1.06, 1.06), Rect2(0.3, 0.97, 0.001, 0.002)]:
 		renderer._place_camera([mirror, camera, 1.0, true], 0, main_camera, main, crop)

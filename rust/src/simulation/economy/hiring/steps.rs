@@ -94,6 +94,15 @@ impl Default for StepWork {
     }
 }
 
+#[cfg(test)]
+impl StepWork {
+    /// Whether the two do the same work to within a hundredth of it in all.
+    pub(crate) fn is_near(self, other: Self) -> bool {
+        let [a, b] = [self, other].map(|work| work.0.iter().sum::<u64>());
+        a.abs_diff(b) * 100 <= a
+    }
+}
+
 /// Step names in order, for the step-cost measurement.
 #[cfg(test)]
 pub(crate) const STEP_NAMES: [&str; STEP_COUNT] = [

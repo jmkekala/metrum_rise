@@ -36,7 +36,6 @@ const RULES: VegetationRules = VegetationRules {
     detail_fade_m: 10.0,
     shadow_handover_m: 60.0,
     landscape_first_variant: 6,
-    hedge_first_variant: 12,
 };
 
 fn settings() -> ResidencySettings {
@@ -78,6 +77,7 @@ fn product(order: &PatchOrder) -> VegetationProduct {
         cover: None,
         runs: &[],
         origin: order.origin,
+        span: f32::INFINITY,
         near_band: order.bands.near_band,
         caster: order.bands.caster,
         settings: settings().product,
@@ -670,6 +670,21 @@ fn a_tier_change_draws_one_tier_and_no_hole() {
     // And back: the coarse patch replaces the fine ones in one frame.
     world.settle(far);
     assert!(world.drawn().contains(&coarse));
+}
+
+#[test]
+fn edited_draw_precedes_a_missing_patch() {
+    let block = [20, 20];
+    let mut world = World::new([block]);
+    let centre = TERRAIN_SPAN as f32 * 20.5 - WORLD[0] * 0.5;
+    world.settle(eye(centre, centre));
+    let r = &mut world.residency;
+    let key = *r.patches.keys().next().unwrap();
+    r.set_surface_generation(block, 99);
+    r.queue(key);
+    r.queue([21, 20, 1]);
+    r.sort_queue(&r.settings.unwrap(), [centre, centre]);
+    assert_eq!(r.queue.back(), Some(&key));
 }
 
 #[test]

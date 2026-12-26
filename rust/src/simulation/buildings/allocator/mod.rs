@@ -96,7 +96,7 @@ use crate::simulation::network::types::VehicleFrontageAccess;
 use crate::simulation::work_area::profile_kind_uses_explicit_work_area;
 use crate::simulation::zoning::{ZoneType};
 use godot::prelude::Vector2;
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 
 /// Shipped baseline private-use families supported by the live zoning-driven runtime.
 pub(crate) const BASELINE_PRIVATE_ZONES: [ZoneType; 3] = [
@@ -744,8 +744,6 @@ pub struct BuildingAllocator {
     /// Log landings whose pile may look different since the last snapshot (`ECON-82`,
     /// `log_piles.rs`). Derived, never saved.
     pub(crate) changed_piles: Vec<Handle<Building>>,
-    /// Recent in-place level changes, read by the renderer to animate the replacement.
-    pub(crate) level_changes: LevelChangeLog,
     /// Maximum half-diagonal of placed lots in zoning cells, rebuilt with [`Self::building_chunks`].
     pub(crate) max_lot_radius_cells: f32,
     /// Indexed buildings whose lot radius equals [`Self::max_lot_radius_cells`] (`SIM-02-K`).
@@ -865,41 +863,6 @@ pub(crate) struct EconomyProfileBinding {
     pub runtime_id: u16,
     /// True when the asset referenced an economy profile that the live runtime cannot execute.
     pub economy_broken: bool,
-}
-
-/// Bounded record of in-place level changes for presentation only.
-///
-/// Keys are `(parcel_id, build_generation)`, which a level change keeps. Readers remember the
-/// running total they last saw; only the newest [`Self::CAPACITY`] keys are retained, so a
-/// headless run without a reader stays bounded and a reader that falls far behind merely skips
-/// animations. Never saved.
-#[derive(Debug, Clone, Default)]
-pub(crate) struct LevelChangeLog {
-    keys: VecDeque<(u64, u32)>,
-    total: u64,
-}
-
-impl LevelChangeLog {
-    const CAPACITY: usize = 4096;
-
-    pub(crate) fn record(&mut self, key: (u64, u32)) {
-        if self.keys.len() == Self::CAPACITY {
-            self.keys.pop_front();
-        }
-        self.keys.push_back(key);
-        self.total += 1;
-    }
-
-    /// Returns the running total and the retained keys recorded after `seen`. O(new keys).
-    pub(crate) fn since(&self, seen: u64) -> (u64, impl Iterator<Item = &(u64, u32)>) {
-        let new = self.total.saturating_sub(seen).min(self.keys.len() as u64) as usize;
-        (self.total, self.keys.iter().skip(self.keys.len() - new))
-    }
-
-    // The total stays monotonic so a reader never mistakes later changes for seen ones.
-    fn clear(&mut self) {
-        self.keys.clear();
-    }
 }
 
 impl Building {
@@ -1279,7 +1242,6 @@ impl BuildingAllocator {
             last_city_input_day: CityInputDay::default(),
             pending_yards: Vec::new(),
             changed_piles: Vec::new(),
-            level_changes: LevelChangeLog::default(),
             max_lot_radius_cells: 0.0,
             max_lot_radius_count: 0,
             explicit_cell_sites: Vec::new(),
@@ -1584,7 +1546,6 @@ impl BuildingAllocator {
         self.pending_yards.clear();
         self.changed_piles.clear();
         self.yard_lamp_changes.clear();
-        self.level_changes.clear();
         self.building_sites.clear();
         self.freight_gates.clear();
         self.site_cells.clear();

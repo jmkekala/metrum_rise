@@ -6,6 +6,10 @@ mod idm;
 mod junction;
 mod lane_change;
 mod occupancy;
+pub(super) mod road_bodies;
+pub(crate) use road_bodies::RoadBodies;
+mod yielding;
+pub(crate) use yielding::{Junctions, occupied, walked};
 mod tail;
 
 pub(crate) use idm::idm_acceleration;

@@ -7,7 +7,7 @@ use crate::nodes::sim::core::RoadRejection;
 use crate::nodes::sim::road_tool::batch::draft_requests;
 use crate::nodes::sim::road_tool::height::{DraftSection, draft_batch, segment_draft};
 use crate::nodes::sim::zebra::ZebraPreview;
-use crate::simulation::network::graph::{Edge, RoadMedian, RoadParking, SidewalkWidths};
+use crate::simulation::network::graph::{Edge, RoadMedian, RoadParking, SidewalkSides, SidewalkWidths};
 use crate::simulation::network::road_edit::RoadProfile;
 use crate::simulation::network::road_types::{RoadAttributes, validate_footpath_width};
 use crate::simulation::network::types::TransitType;
@@ -798,6 +798,7 @@ impl SimulationNode {
             result.set("sidewalks", i64::from(section.sidewalks.bits()));
             result.set("sidewalk_left_m", section.sidewalk_widths.on_lateral(false));
             result.set("sidewalk_right_m", section.sidewalk_widths.on_lateral(true));
+            result.set("cycling", i64::from(section.sidewalk_widths.cycling().bits()));
             result.set("speed_kmh", i64::from(speed_kmh));
             if edge.primary_type == TransitType::Foot {
                 result.set("footpath_width_m", edge.width);
@@ -835,6 +836,8 @@ impl SimulationNode {
     /// The same check as [`Self::set_edge_cross_section`]. `sidewalk_widths` is
     /// a two-element array in metres, left then right. Omit it to keep both widths.
     /// A walkway can receive one width in metres in `footpath_width`. Omit it to keep the stored width.
+    /// `cycling` (`ROAD-150`) is the sides split between walking and cycling (0 none, 1 left, 2
+    /// right, 3 both; a walkway takes one side at most), or -1 to keep the road's own.
     /// `gravel` 1 makes the road gravel and 0 paves it (`ROAD-148`). Omit it to keep its surface.
     #[func]
     #[allow(clippy::too_many_arguments)]
@@ -852,6 +855,7 @@ impl SimulationNode {
         street_lights: bool,
         #[opt(default = &PackedFloat32Array::new())] sidewalk_widths: PackedFloat32Array,
         #[opt(default = &PackedFloat32Array::new())] footpath_width: PackedFloat32Array,
+        #[opt(default = -1)] cycling: i32,
         #[opt(default = -1)] gravel: i32,
     ) -> VarDictionary {
         let attributes = (
@@ -872,6 +876,7 @@ impl SimulationNode {
             attributes,
             current,
             footpath_width.as_slice(),
+            cycling,
             gravel,
         )
         .and_then(|(median, parking, attributes)| {
@@ -930,6 +935,7 @@ impl SimulationNode {
         street_lights: bool,
         #[opt(default = &PackedFloat32Array::new())] sidewalk_widths: PackedFloat32Array,
         #[opt(default = &PackedFloat32Array::new())] footpath_width: PackedFloat32Array,
+        #[opt(default = -1)] cycling: i32,
         #[opt(default = -1)] gravel: i32,
     ) -> bool {
         let attributes = (
@@ -950,6 +956,7 @@ impl SimulationNode {
                 attributes,
                 current,
                 footpath_width.as_slice(),
+                cycling,
                 gravel,
             ) else {
                 return false;
@@ -1254,6 +1261,7 @@ fn cross_section_spec(
     (speed_kmh, sidewalks, zoning, street_lights, widths): (i32, i32, bool, bool, &[f32]),
     current: Option<&Edge>,
     footpath_width: &[f32],
+    cycling: i32,
     gravel: i32,
 ) -> Result<(Option<RoadMedian>, RoadParking, RoadAttributes), RoadRejection> {
     let median = RoadMedian::from_tool(median_style, median_width)
@@ -1306,10 +1314,28 @@ fn cross_section_spec(
             _ => return Err(refusal("footpath_width_out_of_range")),
         };
         // A walkway has its own pedestrian lanes, independent of the sidewalk mask.
-        attributes.sidewalks = crate::simulation::network::graph::SidewalkSides::NONE;
+        attributes.sidewalks = SidewalkSides::NONE;
         attributes.speed_ms = edge.speed_limit;
     }
-    Ok((median, parking, attributes.with_sidewalk_widths(widths)))
+    let walkway_m = current
+        .filter(|edge| edge.primary_type == TransitType::Foot)
+        .map(|_| attributes.footpath_width_m);
+    let cycling = match cycling {
+        -1 => current.map_or(SidewalkSides::NONE, |edge| edge.sidewalk_widths.cycling()),
+        code => SidewalkSides::from_bits(code.into()).ok_or_else(|| {
+            RoadRejection::new("cycling_side_invalid", format!("cycling code {code}"))
+        })?,
+    };
+    let attributes = attributes
+        .with_sidewalk_widths(widths)
+        .with_cycling(cycling);
+    attributes
+        .sidewalk_widths
+        .validate_cycling(walkway_m, attributes.sidewalks)
+        .map_err(|reason| {
+            RoadRejection::new(reason, format!("cycling {cycling:?}, {attributes:?}"))
+        })?;
+    Ok((median, parking, attributes))
 }
 
 fn zebra_verdict(rejection: Option<RoadRejection>) -> VarDictionary {
@@ -1400,6 +1426,7 @@ mod tests {
                     (speed_kmh, 3, true, true, &[3.0, 2.5]),
                     Some(&edge),
                     &[],
+                    -1,
                     -1,
                 )
             };

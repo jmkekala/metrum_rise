@@ -1492,6 +1492,10 @@ Two profiles are shipped, both on the `daytime_work` schedule at wages of 80 to 
   saved; a load, an asset reload, a placement, an undo and docks published anew mark the yard.
 - **Measured** (`hearses_serve_an_ageing_town_for_a_hundred_days`, the starter town, two cemeteries of
   two bays, 100 days): 120 burials, 120 trips of 2.5 hours in the mean and 3.8 at most, none given up.
+- **The player's hearse** ([drive mode](vehicles.md#the-hearse)): while they drive one, each cemetery
+  leaves its latest waiting body of the day to them, and one they took is no hearse's and does not run
+  out of time before its grave is free (`graveyards/player.rs`). O(yards + open fetches) a call, none a tick;
+  nothing changes while nobody drives one.
 - **Given up:** a fetch still open when the day after the death ends, at the day close; at once with no
   route there or back; and when the home or the cemetery is removed. The hearse is taken off the
   road, the grave is free again and the death counts as buried outside, not fetched
@@ -1507,7 +1511,8 @@ Two profiles are shipped, both on the `daytime_work` schedule at wages of 80 to 
     utility's. Its wages are kept for the city only, not by building, so no wage line.
   - *Population page*: "Deaths yesterday: 125 (in the city 118, outside 7)": in the city are
     yesterday's dead who have a grave (O(yards)), outside the others.
-  - *Two warnings* on the HUD's yellow plates (`burial_notice.gd`), standing for the day after:
+  - *Two warnings* on the HUD's yellow plates (`burial_notice.gd`), shown for 8 s when a new day
+    changes them and never while the player drives (`daily_notice.gd`):
     "No free graves: N of yesterday's dead were buried outside the city. Build a churchyard." and
     "The hearses cannot keep up: N of the dead were not fetched in time yesterday and were buried
     outside the city." (`Graveyards::warnings`, in the render snapshot, O(1)). A city without a
@@ -1625,13 +1630,12 @@ Both work the `daytime_work` schedule at basic wages of 80 to 100 a day, a schoo
     and adults without a job by schooling. The residents are counted in the population page's own
     pass, for the visible page only; the places are summed over the hour's schools; jobs and jobless
     are the latest planning pass's count (`DemandSystem::labour_by_schooling`).
-  - *Two warnings* on the HUD's yellow plates (`schooling_notice.gd`, with the burial notice on
-    `daily_notice.gd`), standing for the day after: "N children have no school place. Build a
-    school.", the children who asked yesterday and got none, only where a school operates or from
-    100 of them on; and "N jobs need schooling that no jobless adult has.", the open jobs above the
-    lowest level left when every adult without a job takes the highest it may hold (`fill_jobs`), at
-    the day's last planning pass. O(1) a request, O(schools) at the day's close
-    (`households/schooling.rs`).
+  - *A warning* on the HUD's yellow plate (`schooling_notice.gd`, shown as the burial notice is):
+    "N children have no school place. Build a school.", the children who asked yesterday and got none,
+    only where a school operates or from 100 of them on. `get_schooling_warnings` also counts the open
+    jobs above the lowest level left when every adult without a job takes the highest it may hold
+    (`fill_jobs`), at the day's last planning pass; no notice shows them. O(1) a request, O(schools)
+    at the day's close (`households/schooling.rs`).
   - *Not saved*: a load counts the children without a place and the jobs as they stand, which hold
     until the first whole day closes. The refused university requests start at none.
 - **Saved** (format 147): `school_building` and `school_asks` of each agent, and the schools and
@@ -2380,8 +2384,10 @@ published then, [`traffic.md`](traffic.md#construction-sites-perf-25)).
 - **Committed capacity:** demand counts constructing and queued projects as committed, so no
   duplicate is started.
 - **Instant changes:** upgrades and downgrades are instant replacements; only fresh spawns build.
-- **Visuals:** MultiMesh site pad, foundation and scaffold, with the full-scale final asset rising
-  continuously with construction progress. It never scales, flattens or recolors.
+- **Visuals** follow the same continuous construction clock in every private zone.
+  A slab and starter bars precede the walls. From 12% to 72% the model is cut in place.
+  Netting starts coming down at 75%, scaffold lifts at 80% and yard sand clears in patches
+  over the last tenth. [Rendering details](terrain.md#private-construction-rendering).
 
 ## Building Bankruptcy
 

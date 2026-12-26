@@ -13,6 +13,7 @@ use crate::simulation::network::roadbed::{
 };
 
 mod bounds;
+mod conflicts;
 /// Lane geometry generation and offset calculations.
 pub mod geometry;
 mod identity;
@@ -196,6 +197,7 @@ pub struct LaneSystem {
     // What each ring entry gives way to (`Lane::ring_entry`). Retired connectors leave theirs until
     // the next whole rebuild, as their lanes stay as tombstones.
     ring_entries: Vec<RingEntry>,
+    movements: Vec<Option<Box<conflicts::Movement>>>,
     // Radius of the path round each driven turning circle (`ROAD-149`), by node id: every vehicle
     // connector there is a loop of it. Few nodes have one, so it is kept out of `Lane`.
     circle_paths_m: HashMap<usize, f32>,
@@ -255,6 +257,7 @@ impl LaneSystem {
             node_lanes: HashMap::new(),
             crosswalks: HashMap::new(),
             ring_entries: Vec::new(),
+            movements: Vec::new(),
             circle_paths_m: HashMap::new(),
             revision: 0,
             planar_bounds: Default::default(),
@@ -288,6 +291,7 @@ impl LaneSystem {
         self.node_lanes.clear();
         self.crosswalks.clear();
         self.ring_entries.clear();
+        self.movements.clear();
         self.circle_paths_m.clear();
         self.forget_lifts();
     }
