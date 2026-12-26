@@ -754,7 +754,7 @@ func stream_activate(key: Vector2i, step: int) -> Vector2i:
 	_refresh_terrain_patch_binding(key)
 	return Vector2i(0, _water_state(patch))
 
-## Holds `key`'s own draw while its ground's backdrop cell draws flat water (`RENDER-101`), or lets
+## Holds `key`'s own draw while its ground's backdrop cell draws flat water (`RENDER-128`), or lets
 ## it go. The node's visibility stays the streaming core's. O(1).
 func stream_hold_draw(key: Vector2i, held: bool) -> void:
 	if held:

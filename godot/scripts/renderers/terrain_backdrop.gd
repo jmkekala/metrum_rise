@@ -16,7 +16,7 @@ const WaterRenderer := preload("res://scripts/renderers/water.gd")
 var materials: Array[ShaderMaterial] = []
 # The error in metres of the cell drawn at every second lattice point. The engine changes to it
 # where that is small on screen, between 6 and 7 km up at 3456 pixels across, where a triangle
-# of the full lattice is only a few pixels wide and costs more than it shows (`RENDER-105`).
+# of the full lattice is only a few pixels wide and costs more than it shows (`RENDER-132`).
 const COARSE_ERROR_M := 2.9
 var _mesh: ArrayMesh
 var _lattice := 0

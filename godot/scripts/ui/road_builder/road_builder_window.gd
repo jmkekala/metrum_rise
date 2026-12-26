@@ -606,7 +606,7 @@ func set_part_width(index: int, width_m: float) -> void:
 	part["width_m"] = width_m
 	_layout_changed()
 
-## Turns the cycling half of a sidewalk or walkway part on or off (`ROAD-150`); Rust refuses a
+## Turns the cycling half of a sidewalk or walkway part on or off (`ROAD-153`); Rust refuses a
 ## part too narrow for it and the status line says so.
 func set_part_cycling(index: int, on: bool) -> void:
 	if index < 0 or index >= parts.size() or not part_popup.width_grids.has(parts[index].get("kind", "")):

@@ -89,7 +89,7 @@ pub(super) struct LoadedAgentRecord {
     pub walk_phase: f32,
 }
 
-// Set in the saved transit mode of a trip on foot taken by bicycle (`ROAD-150`). Saves from
+// Set in the saved transit mode of a trip on foot taken by bicycle (`ROAD-153`). Saves from
 // before cycling never have it: everyone in them walks.
 const CYCLING_MODE_BIT: u8 = 2;
 

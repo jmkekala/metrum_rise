@@ -414,10 +414,10 @@ the conflict instead of teleporting or stopping only at the exact handoff point.
   sides, smoothness, pace range), `tests/walker_crowds.rs` (a sidewalk pass, a held pass while
   someone comes the other way), `walkers_queue_behind_one_standing_and_walk_through_moving_ones`.
 
-### Cycling (`ROAD-150`)
+### Cycling (`ROAD-153`)
 
 A cyclist is a walker with a bicycle: its trip is planned, routed, charged and saved as a walk, on the
-same foot lanes ([split paths](roads.md#walking-and-cycling-paths-road-150)). Code: `agents/cycling.rs`.
+same foot lanes ([split paths](roads.md#walking-and-cycling-paths-road-153)). Code: `agents/cycling.rs`.
 
 - **Who.** Of those without an e-scooter two adults in three, half of the children and a third of the
   elders cycle at all, by their seed. One of them takes the bicycle as it sets off on foot when the trip is 200 to 3,500 m

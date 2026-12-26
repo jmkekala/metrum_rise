@@ -67,7 +67,7 @@ static func surface_color(part: Dictionary) -> Color:
 	return ASPHALT
 
 ## Fills `rect` with the part's surface and its pattern (hatching, grass, paving, kerbs). A split
-## path's cycling half (`ROAD-150`) is on the right; `right_end` puts a road's right-hand sidewalk's
+## path's cycling half (`ROAD-153`) is on the right; `right_end` puts a road's right-hand sidewalk's
 ## on the left, by the carriageway.
 static func draw_surface(canvas: CanvasItem, rect: Rect2, part: Dictionary, right_end := false) -> void:
 	canvas.draw_rect(rect, surface_color(part))

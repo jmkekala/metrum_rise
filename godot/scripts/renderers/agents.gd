@@ -36,7 +36,7 @@ const WALK_SHADER := preload("res://scripts/shaders/pedestrian_walk.gdshader")
 
 # Key: walker bucket (int), Value: MultiMeshInstance3D. A bucket is the figure (0 to 3) on foot, 4
 # more on a bicycle and 8 more on one near the camera, 12 and 16 more likewise on an e-scooter
-# (`ROAD-150`, Rust's `walker_bucket`).
+# (`ROAD-153`, Rust's `walker_bucket`).
 var walker_mmis: Dictionary = {}
 # Key: a cyclists' walker bucket, Value: the MultiMeshInstance3D of their bicycles or scooters, drawn from the
 # same rows as the riders.

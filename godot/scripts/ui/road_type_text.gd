@@ -15,7 +15,7 @@ const SIDEWALK_RIGHT := 2
 const SIDEWALKS_BOTH := 3
 
 ## Cross-section attributes for Road Properties. A walkway carries its own width and no sidewalk;
-## the last two are Rust's cycling side code (`ROAD-150`) and surface code: 1 gravel (`ROAD-148`), 0 paved.
+## the last two are Rust's cycling side code (`ROAD-153`) and surface code: 1 gravel (`ROAD-148`), 0 paved.
 static func tool_attributes(type: Dictionary, speeds: Dictionary) -> Array:
 	var zoning := bool(type.get("zoning", true))
 	var lights := bool(type.get("street_lights", true))
@@ -36,7 +36,7 @@ static func is_walkway(type: Dictionary) -> bool:
 
 # Kerbside parking (`PARK-05`) by Rust's code: bit 0 the left kerb, bit 1 the right.
 const PARKING_TEXT: Array[String] = ["", ", parking left", ", parking right", ", parking both sides"]
-# Sidewalks with a cycling half (`ROAD-150`), by the same bits.
+# Sidewalks with a cycling half (`ROAD-153`), by the same bits.
 const CYCLING_TEXT: Array[String] = ["", ", cycling left", ", cycling right", ", cycling both sides"]
 
 ## "2 + 2 lanes, Grass 3.0 m, parking both sides, 100 km/h, no sidewalks, no street lights,

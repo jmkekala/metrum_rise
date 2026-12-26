@@ -93,7 +93,7 @@ enum Uvs<'a> {
     SpanInset([f32; 2]),
     NodeInset { outer: &'a OuterLinks, walkway: bool },
     NoEdge,
-    // The road space of a split path (`ROAD-150`): metres along and into the cycling half from
+    // The road space of a split path (`ROAD-153`): metres along and into the cycling half from
     // the line beside it, so the shader draws every split path in one frame, riders keeping
     // right. Where cycling lies to the left both axes turn round, which keeps the handedness.
     Split(CycleHalf),
@@ -767,7 +767,7 @@ mod tests {
         );
     }
 
-    // `ROAD-150`: a split sidewalk passes metres from the line between its halves, the cycling
+    // `ROAD-153`: a split sidewalk passes metres from the line between its halves, the cycling
     // half's to 1.85 m at the kerb and the walking half's negative; the other side stays plain.
     #[test]
     fn a_split_sidewalk_passes_its_cycling_half() {

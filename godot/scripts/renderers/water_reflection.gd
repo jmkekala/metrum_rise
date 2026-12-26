@@ -51,7 +51,7 @@ const VOTE_COLUMNS := 14
 const VOTE_ROWS := 12
 const VOTE_MAX_DISTANCE_M := 3000.0
 ## Camera heights above a lake between which its mirror fades out, and past which it is not drawn
-## (`RENDER-102`). From high up a mirror repeats most of the map's terrain, for a shore's reflection
+## (`RENDER-129`). From high up a mirror repeats most of the map's terrain, for a shore's reflection
 ## a few pixels deep.
 const FADE_BEGIN_HEIGHT_M := 700.0
 const FADE_END_HEIGHT_M := 1000.0

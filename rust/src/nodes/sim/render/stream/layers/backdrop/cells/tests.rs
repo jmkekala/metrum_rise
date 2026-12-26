@@ -379,7 +379,7 @@ fn the_ground_waits_for_its_water_and_exactly_one_of_patch_and_cell_draws() {
     }
     check(&mut layer, &mut recorder, &facts, &mut book, true, "all dry");
     assert_eq!(layer.held_count(), 0);
-    // The far map (`RENDER-101`): every resident patch is held and draws its cell, a held patch's
+    // The far map (`RENDER-128`): every resident patch is held and draws its cell, a held patch's
     // water reports count as waiting without changing its draw, and the patches come back.
     let resident: BTreeSet<PatchKey> = facts
         .iter()

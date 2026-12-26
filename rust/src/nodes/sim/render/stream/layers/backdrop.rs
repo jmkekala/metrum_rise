@@ -47,7 +47,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 pub(crate) const BLOCK_PATCHES: usize = 16;
 /// Terrain cells between two lattice points: the patches' detail step 4 (32 m at 8 m cells), so
 /// a backdrop vertex is a step-4 vertex: from a few kilometres up the whole map draws from it and a
-/// 64 m shore showed (`RENDER-103`).
+/// 64 m shore showed (`RENDER-130`).
 pub(crate) const HEIGHT_STEP_CELLS: usize = 4;
 /// Coverage texels (8 m) along each side of one land cover value (32 m). For round D2.
 pub(crate) const COVER_STEP_CELLS: usize = 4;
@@ -787,7 +787,7 @@ impl BackdropLayer {
         self.cells.set_holds_on(on);
     }
 
-    /// Draws the whole map from its cells, when it can; returns whether it does (`RENDER-101`).
+    /// Draws the whole map from its cells, when it can; returns whether it does (`RENDER-128`).
     /// `O(patches)` on a change.
     pub(crate) fn set_far(&mut self, far: bool) -> bool {
         self.cells.set_far(far)
@@ -804,7 +804,7 @@ impl BackdropLayer {
         self.cells.is_hidden(key)
     }
 
-    /// The patches something is built on, which the far map leaves drawn (`RENDER-101`).
+    /// The patches something is built on, which the far map leaves drawn (`RENDER-128`).
     /// `O(patches)`.
     pub(crate) fn set_built(&mut self, built: &[PatchKey]) {
         self.cells.set_built(built);

@@ -553,7 +553,7 @@ impl SimCore {
         })
     }
 
-    /// Lays the loaded world's starting roads (`TERRAIN-99`) as the road tool would, joins each
+    /// Lays the loaded world's starting roads (`TERRAIN-106`) as the road tool would, joins each
     /// end at the world's edge to the outside, and leaves the city's money and its empty undo
     /// history as a new game has them. A road the tool would refuse is left out; returns the
     /// number left out. The world editor and the

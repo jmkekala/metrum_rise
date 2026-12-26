@@ -152,7 +152,7 @@ impl SimulationNode {
     }
 
     /// Starts a game on a world definition with player-chosen vegetation parameters and the
-    /// world's starting roads (`TERRAIN-99`).
+    /// world's starting roads (`TERRAIN-106`).
     ///
     /// `vegetation_seed` is taken as a 64-bit integer because that is what GDScript has, and
     /// wrapped into the generator's 32-bit seed. The remaining values are sanitised in Rust, so

@@ -293,7 +293,7 @@ pub struct SimCore {
     pub(crate) world_lake_fills: Vec<AuthoredLakeFill>,
     /// Authored-world edge-connected open-water fills when editing or playing from a `WorldDefinition`.
     pub(crate) world_open_water_fills: Vec<AuthoredOpenWaterFill>,
-    /// The loaded world definition's starting roads (`TERRAIN-99`), which a new game lays and the
+    /// The loaded world definition's starting roads (`TERRAIN-106`), which a new game lays and the
     /// world editor writes back; not saved in a game.
     pub(crate) world_starting_roads: Vec<StartingRoad>,
     /// Plants a new game on the loaded world starts with.

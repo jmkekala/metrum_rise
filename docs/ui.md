@@ -245,7 +245,7 @@ nothing.
 
 It is not owned by `main_ui.gd`, because the editor scenes do not use the gameplay HUD.
 
-### Conditions wheel (`UI-20`)
+### Conditions wheel (`UI-23`)
 
 **Script:** `scripts/ui/conditions_wheel.gd`, a child of the top menu in gameplay only.
 
@@ -395,7 +395,7 @@ collision calculation lifts the bottom toolbar.
 
 The toolbar is the primary tool-selection surface. It is always visible during gameplay.
 
-It is the bottom menu, `scripts/ui/build_menu/` (`UI-21`):
+It is the bottom menu, `scripts/ui/build_menu/` (`UI-24`):
 
 - `build_menu.gd` is the controller. It follows the tools (`InputManager.tool_changed` and each
   tool's own signals), so a key, the wheel and a click end in the same place, and it draws once

@@ -341,7 +341,7 @@ fn walker_side_m(
     let d = agents.lane_distance[i];
     let d_ahead = d + speed_of(i) * ahead_s;
     let cycling = agents.cycling[i];
-    // On a split path it keeps to the middle of its own half (`ROAD-150`).
+    // On a split path it keeps to the middle of its own half (`ROAD-153`).
     let shift = split_shift_m(lanes, graph, lane_id, d_ahead, cycling);
     let ease_m = WALKER_SIDE_EASE_M + 2.0 * shift.abs();
     let mut ease = 1.0_f32;

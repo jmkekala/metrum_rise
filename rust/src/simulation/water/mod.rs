@@ -193,7 +193,7 @@ impl WaterSystem {
 
     /// Takes over `previous`'s render generations, as a whole replacement of it, and marks every
     /// render patch dirty under a newer one: a patch generation never repeats across a fill
-    /// edit's replacement, so a reader holding one (the forest floor, `VEG-43`) sees the change.
+    /// edit's replacement, so a reader holding one (the forest floor, `VEG-64`) sees the change.
     /// O(render patches).
     pub(crate) fn succeed(&mut self, previous: &WaterSystem) {
         self.render_generation_counter = previous.render_generation_counter;

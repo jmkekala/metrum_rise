@@ -2542,7 +2542,7 @@ fn the_floor_keeps_a_verge_off_roads() {
     assert_eq!(open.iter().filter(|&&o| o == 0).count(), 1);
 }
 
-// A wide road clears a wider verge than a street, and a footpath the narrowest (`VEG-45`).
+// A wide road clears a wider verge than a street, and a footpath the narrowest (`VEG-66`).
 #[test]
 fn the_floor_verge_grows_with_the_road() {
     let (footpath, street, trunk) = (

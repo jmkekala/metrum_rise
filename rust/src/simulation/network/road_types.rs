@@ -110,7 +110,7 @@ pub enum RoadPart {
     Sidewalk {
         /// Width including the kerb, on the shared half-metre grid.
         width_m: f32,
-        /// Whether its half by the kerb is for cycling (`ROAD-150`).
+        /// Whether its half by the kerb is for cycling (`ROAD-153`).
         cycling: bool,
     },
     /// A car lane, `config::LANE_WIDTH` wide.
@@ -124,7 +124,7 @@ pub enum RoadPart {
     Footpath {
         /// The whole path width, on the half-metre grid.
         width_m: f32,
-        /// Whether its right half is for cycling (`ROAD-150`).
+        /// Whether its right half is for cycling (`ROAD-153`).
         cycling: bool,
     },
     /// A kerbside parking lane (`PARK-05`), [`PARKING_LANE_WIDTH_M`] wide: valid only at a kerb
@@ -145,7 +145,7 @@ impl RoadPart {
     }
 }
 
-/// What the game calls a walkway split between walking and cycling (`ROAD-150`).
+/// What the game calls a walkway split between walking and cycling (`ROAD-153`).
 pub const CYCLE_PATH_NAME: &str = "Walking and cycling path";
 
 /// The default width of a new walkway or a library part without an authored width.
@@ -364,7 +364,7 @@ fn cycles(part: Option<&RoadPart>) -> bool {
 /// - a footpath anywhere but as the whole layout: `layout_footpath_alone`;
 /// - a footpath off the width grid: `footpath_width_out_of_range`;
 /// - a sidewalk off the width grid: `sidewalk_width_out_of_range`;
-/// - cycling on a footpath or sidewalk under 3.5 m (`ROAD-150`): `cycling_needs_width`;
+/// - cycling on a footpath or sidewalk under 3.5 m (`ROAD-153`): `cycling_needs_width`;
 /// - a sidewalk inside the road: `layout_sidewalks` (a car road has a sidewalk at either end, at
 ///   both or at none, `ROAD-107`);
 /// - a parking lane not at a kerb (next to a sidewalk or the road's shoulder end):
@@ -621,7 +621,7 @@ impl RoadAttributes {
         }
     }
 
-    /// These attributes with cycling on `sides` (`ROAD-150`): a car road's sidewalks, or the
+    /// These attributes with cycling on `sides` (`ROAD-153`): a car road's sidewalks, or the
     /// side of a walkway its cycling half lies on. Set after the widths; not checked here
     /// ([`SidewalkWidths::validate_cycling`]). O(1).
     pub(crate) fn with_cycling(self, sides: SidewalkSides) -> Self {

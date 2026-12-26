@@ -908,7 +908,7 @@ fn cosmetic_road_age(edge: &crate::simulation::network::graph::Edge) -> f32 {
     (hash >> 40) as f32 / (1u64 << 24) as f32
 }
 
-// `color` of a path split between walking and cycling (`ROAD-150`): blue is 128 plus the
+// `color` of a path split between walking and cycling (`ROAD-153`): blue is 128 plus the
 // cycling half's width in decimetres, which tells road_path.gdshader that the UVs are metres from
 // the line between the halves, and red the walking half's width (`walking_m`) in steps of 5 cm,
 // zero where no bank lies beside it, from which the shader has the metres in from the outer edge

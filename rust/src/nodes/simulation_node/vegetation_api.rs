@@ -330,7 +330,7 @@ impl SimulationNode {
     /// The forest floor's revision over the `span` metre square at `origin`, from the per-frame
     /// publication (never the core lock): it moves when a road, pad, field, grading or
     /// vegetation edit lands in a terrain render patch the square touches, the revisions the
-    /// land cover already rebuilds by (`VEG-43`). The floor rebuilds a chunk whose revision
+    /// land cover already rebuilds by (`VEG-64`). The floor rebuilds a chunk whose revision
     /// moved. O(patches touched); 0 for a bad rect.
     #[func]
     pub fn get_floor_revision(&self, origin: Vector2, span: f32) -> i64 {
@@ -1524,7 +1524,7 @@ fn plant_sink(species: u8, variant: u8) -> f32 {
     }
 }
 
-/// Plants the loaded world's starting plants (`TERRAIN-99`) and leaves out the lone trees the
+/// Plants the loaded world's starting plants (`TERRAIN-106`) and leaves out the lone trees the
 /// generator would dot over its meadows, which such a world places itself; the young growth of a
 /// forest's edge stays, and a generated plant in a starting plant's way gives way to it. A plant
 /// whose site is built over or not level is left out; returns the number left out. Nothing to
@@ -2310,7 +2310,7 @@ fn check_site(
 
 /// How far the forest floor keeps from a road's surface where the road's size is unknown (a
 /// surface classed road with no roadbed piece over it): the cleared verge Finnish roads run
-/// between (`VEG-45`), where the grass shows. A roadbed piece sets its own ([`floor_verge_m`]).
+/// between (`VEG-66`), where the grass shows. A roadbed piece sets its own ([`floor_verge_m`]).
 pub(crate) const FLOOR_VERGE_M: f32 = 4.0;
 // The verge a road clears by its carriageway width (`Edge::width`, the median included): a
 // footpath about 1.7 m, a two-lane road about 3.5 m, a four-lane road about 6 m, never past
