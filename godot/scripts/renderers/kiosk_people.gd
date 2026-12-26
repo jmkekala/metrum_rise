@@ -7,7 +7,8 @@ const Gym := preload("res://scripts/renderers/gym_people.gd")
 const Figure := preload("res://scripts/tools/walker_figure.gd")
 const Windows := preload("res://scripts/renderers/window_materials.gd")
 const Lighting := preload("res://scripts/core/scene_lighting.gd")
-const ASSETS: PackedStringArray = ["kuopio:building.commercial.kiosk_1"]
+# The kiosk is in the Kuopio pack up to 0.3.6, and in one of its own beside a later one.
+const ASSETS: PackedStringArray = ["kuopio:building.commercial.kiosk_1", "kioski:building.commercial.kiosk_1"]
 const REACH := 70.0
 const OUTSIDE := preload("res://assets/models/kiosk/kiosk_outside.glb")
 const INSIDE := preload("res://assets/models/kiosk/kiosk_inside.glb")
@@ -57,7 +58,7 @@ var _page := -1
 
 # Tiers switch by projected size. Every tier needs glass and must leave the bench and bin out.
 static func shell_path(asset: String, path: String, tier: int) -> String:
-	if asset == ASSETS[0] and tier < 4 and path.get_file() == "lippakioski_corner_glazed_lod%d.glb" % tier:
+	if asset in ASSETS and tier < 4 and path.get_file() == "lippakioski_corner_glazed_lod%d.glb" % tier:
 		return "res://assets/models/kiosk/kiosk_lod%d.glb" % tier
 	return path
 
