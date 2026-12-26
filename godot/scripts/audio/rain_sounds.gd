@@ -43,6 +43,19 @@ func is_heard() -> bool:
 	return _levels != Vector4.ZERO
 
 
+## Cut the last shower short when the player jumps straight to its aftermath.
+func stop_shower() -> void:
+	if not is_heard():
+		return
+	_levels = Vector4.ZERO
+	_until_drop = 0.0
+	for player in _players:
+		player.stop()
+	_sound.stop("weather.rain.ground_drop")
+	_sound.stop("weather.rain.leaves_drop")
+	_sound.stop("weather.rain.roof_drop")
+
+
 ## Amount and tree cover range from zero to one. Only the distant bed reaches shelter.
 func rain(delta: float, amount: float, place: String, trees: float) -> void:
 	if _sound == null or (amount <= 0.0 and _levels == Vector4.ZERO):

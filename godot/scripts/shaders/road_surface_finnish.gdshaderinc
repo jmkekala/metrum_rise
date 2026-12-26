@@ -55,7 +55,8 @@ vec3 fr_sun_specular(vec3 n, vec3 l, vec3 v, float roughness, vec3 light_color, 
 // Manhole covers in the lanes and drain grates in the gutters of road stretches, one candidate
 // of each per cell along the road.
 void fr_street_fittings(bool road_space, float s, float l, float half_width, float lane_width,
-		float aa, inout vec3 albedo, inout float roughness, inout float height_m) {
+		float aa, inout vec3 albedo, inout float roughness, inout float height_m, out vec4 drain) {
+	drain = vec4(0.0, 0.0, 1.0, 0.0);
 	if (!road_space) {
 		return;
 	}
@@ -79,10 +80,13 @@ void fr_street_fittings(bool road_space, float s, float l, float half_width, flo
 	height_m += -0.008 * (cover + frame) + 0.002 * boss * cover;
 	// Drain grates: 0.5 m x 0.4 m in the gutter, bars across the flow.
 	float gc = floor(s / 37.0);
-	float g0 = fr_hash(gc * 9.1 + 11.0);
-	float g1 = fr_hash(gc * 9.1 + 83.0);
+	// Road stations are nonnegative. Round the product before either add, as on the CPU.
+	float key = max(0.0, gc * 9.1);
+	float g0 = fr_hash(key + 11.0);
+	float g1 = fr_hash(key + 83.0);
 	float gl = (g1 > 0.5 ? 1.0 : -1.0) * (half_width - 0.24);
 	vec2 gq = vec2(s - (gc * 37.0 + 3.0 + g0 * 31.0), l - gl);
+	drain = vec4(gq, g0, g1);
 	float grate_box = max(abs(gq.x) - 0.25, abs(gq.y) - 0.20);
 	float grate = (1.0 - smoothstep(-aa, aa, grate_box)) * step(g0, 0.65) * step(2.5, half_width);
 	float slot = (1.0 - smoothstep(-aa, aa, max(abs(gq.x) - 0.21, abs(gq.y) - 0.16)))
@@ -172,7 +176,7 @@ void fr_asphalt(sampler2D grain_map, vec2 world_xz, vec2 road_m, bool road_space
 		float half_width, float lane_l, float lanes, float lane_width, float traffic, float town,
 		float bare, float condition, float stone_hue, float wetness, float dirt, float swept, vec2 footprint_m, vec4 crossing,
 		out vec3 albedo, out float roughness, out float height_m, out vec2 micro_slope,
-		out float water) {
+		out float water, out vec4 drain) {
 	float s = road_m.x;
 	float l = road_m.y;
 	float a = 1.0 - clamp(condition, 0.0, 1.0);
@@ -277,7 +281,7 @@ void fr_asphalt(sampler2D grain_map, vec2 world_xz, vec2 road_m, bool road_space
 	micro_slope = (grain.gb - 0.5) * mix(0.55, 0.95, a) * (1.0 - 0.6 * max(seal, grit));
 	water = 0.0;
 	fr_street_fittings(road_space && town > 0.5, s, l, half_width, lane_width,
-		max(0.002, min(max(px.x, px.y) * 0.5, 0.10)), albedo, roughness, height_m);
+		max(0.002, min(max(px.x, px.y) * 0.5, 0.10)), albedo, roughness, height_m, drain);
 	// Ordinary asphalt takes one cheap branch, with no extra texture samples or paint noise.
 	if (crossing.z > 0.5) {
 		// The paint was tuned on a stone map of mean 0.37 and lower contrast.

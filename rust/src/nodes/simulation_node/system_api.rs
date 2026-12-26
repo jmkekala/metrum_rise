@@ -269,13 +269,20 @@ impl SimulationNode {
         i64::from(self.snapshot.read().unwrap().weather.sunset_day())
     }
 
-    /// Rain intensity, aerosol loading and high sheet potential for the rendered day.
+    /// Rain, haze, high sheet potential and mode (-1 automatic, 0 manual, 1 after rain).
     #[func]
-    pub fn get_weather_air(&self, preview_day: i64) -> Vector3 {
+    pub fn get_weather_air(&self, preview_day: i64) -> Vector4 {
         let snapshot = self.snapshot.read().unwrap();
         let day = u32::try_from(preview_day).unwrap_or(snapshot.current_day);
         let [haze, ice] = snapshot.weather.sky_conditions(day);
-        Vector3::new(snapshot.weather.rain, haze, ice)
+        let mode = if snapshot.weather.automatic {
+            -1.0
+        } else if snapshot.weather.after_rain {
+            1.0
+        } else {
+            0.0
+        };
+        Vector4::new(snapshot.weather.rain, haze, ice, mode)
     }
 
     /// Returns the unit X/Z direction the wind blows towards this frame, from the same snapshot
@@ -301,7 +308,8 @@ impl SimulationNode {
             .is_ok()
     }
 
-    /// Moves the weather to scenario `index` (0 clear, 1 fair cumulus, 2 overcast, 3 storm) over
+    /// Moves the weather to scenario `index` (0 clear, 1 fair cumulus, 2 overcast, 3 storm,
+    /// 4 rain, 5 after rain) over
     /// `duration_s` speed-scaled seconds and holds it there: the schedule stops. Zero switches at
     /// once. Returns false for an unknown index or a closed simulation command channel.
     #[func]

@@ -26514,7 +26514,7 @@ the light, so the difference does not isolate the cost of the sky shader.
 Weather, clouds and the night sky (`RENDER-16`, `RENDER-17`, `RENDER-20`, `RENDER-25`):
 
 - **Ownership.** Weather is Rust state beside the clock (`simulation/core/weather.rs`): a seed, a
-  scenario (clear, fair cumulus, overcast, storm, rain), the transition from the previous profile and
+  scenario (clear, fair cumulus, overcast, storm, rain, after rain), the transition from the previous profile and
   the accumulated cloud drift. It advances on the clock's speed-scaled seconds, so a paused game
   holds the sky still and a replay reproduces it; the drift is an integrated offset, not
   speed x time, so a wind change never makes the clouds jump. Left automatic, a seeded schedule
@@ -26534,8 +26534,20 @@ Weather, clouds and the night sky (`RENDER-16`, `RENDER-17`, `RENDER-20`, `RENDE
   move to their target scenario's authored wind and high cover, and older saves load settled,
   automatic fair weather with seed `0`.
   `set_weather_scenario` chooses a scenario and stops the schedule, `set_weather_automatic`
-  restarts it; Tools > Weather (Automatic and the four scenarios) and Tools > Looks (an hour plus
-  a weather) call them.
+  restarts it. The conditions wheel calls both from Weather and Looks.
+- **After rain** is saved scenario 5. It holds wetness and gutter fill at 1 with no falling rain,
+  0.53 cloud cover and 1.35 optical depth. Automatic resumes from the fair schedule. The five
+  scheduled profiles, draws and rain thresholds are unchanged. When scheduled rain reaches zero,
+  the ground and pools dry from where it left them. The rendered deck opens for 180 wind seconds,
+  then returns to the scheduled cover and depth. Both the view and cloud panorama thin around
+  the solar disk. The clearing and drying clocks are local to the scene and stop on pause.
+- **Rainbow**. During that clearing or the manual hold, a 20 s fade on the wind clock controls
+  the visible sky shader. The sun must be above the horizon and below 42°. Overlapping colour
+  profiles place red at 42° from the antisolar point and violet inside. The fainter second bow
+  reverses the colours from 51° outwards. Uneven droplet density breaks up both arcs, the
+  brighter interior and the dark band between them. The cloud compositor and terrain occlude
+  the bow. It skips the radiance cubemap and the separate water sky. The inactive path costs
+  one branch, with no extra pass, texture or loop.
 - **Publication.** One snapshot read per frame feeds the `weather_clouds` global (field offset,
   coverage, optical depth), `weather_wind_direction` (where the wind blows), the high layer's
   offset and cover for the cloud pass, and `weather_sun` (true sun direction; `w` is the shadow share: 0 by

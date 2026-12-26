@@ -103,6 +103,17 @@ mod tests {
     use crate::simulation::core::weather::WeatherScenario;
 
     #[test]
+    fn after_rain_weather_round_trips() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(crate::simulation::save::schema::SCHEMA)
+            .unwrap();
+        let mut state = WeatherState::new(1);
+        state.choose(WeatherScenario::AfterRain, 0.0);
+        save_weather_state(&conn, &state).unwrap();
+        assert_eq!(load_weather_state(&conn).unwrap(), state);
+    }
+
+    #[test]
     fn weather_state_round_trips_and_rejects_corruption() {
         let conn = Connection::open_in_memory().unwrap();
         conn.execute_batch(crate::simulation::save::schema::SCHEMA)
@@ -115,7 +126,7 @@ mod tests {
         save_weather_state(&conn, &state).unwrap();
         assert_eq!(load_weather_state(&conn).unwrap(), state);
         for corruption in [
-            "UPDATE weather_state SET target = 5",
+            "UPDATE weather_state SET target = 255",
             "UPDATE weather_state SET seed = -1",
             "UPDATE weather_state SET transition_elapsed_s = 601.0",
             "UPDATE weather_state SET cloud_offset_x = 65536.0",

@@ -36,6 +36,40 @@ void vertex() {
 
 #include "res://scripts/shaders/street_lamp_light.gdshaderinc"
 
+// drain.xy is relative to the bars. Keep the shoreline in sync with puddles.gd.
+void gutter_water(vec4 drain, float inset, float pixel, inout vec3 base,
+		inout float rough, inout float film, inout vec3 relief) {
+	vec2 q = drain.xy;
+	float along = abs(q.x);
+	float fill = weather_rain.z;
+	float bars = 1.0 - smoothstep(-0.02, 0.04, max(along - 0.25, abs(q.y) - 0.20));
+	float pool = 0.0;
+	if (drain.z <= 0.31 && fill > 0.0) {
+		float span = (1.1 + 1.3 * drain.w) * (0.6 + 0.4 * fill);
+		float u = q.x / span;
+		float bank = (1.28 - 1.85 * drain.z) * (0.4 + 0.6 * fill)
+			* (1.0 - u*u + 0.065 * sin(q.x * 6.3 + drain.w * 20.0) + 0.032 * sin(q.x * 15.7));
+		pool = fill * smoothstep(0.0, 0.12, bank - inset);
+	}
+	float run = weather_rain.w * (1.0 - smoothstep(1.0, 2.95, along))
+		* (1.0 - smoothstep(0.14, 0.46, abs(q.y)));
+	float cover = max(smoothstep(0.0, 0.35, pool), run * 0.8);
+	base = mix(base, vec3(0.016, 0.023, 0.029), cover * (1.0 - bars));
+	rough = mix(rough, 0.055, cover);
+	film = max(film, cover);
+	relief = mix(relief, vec3(0.0, 0.0, 1.0), cover);
+	// Constant phase travels inward. Turn the current where it meets the slots.
+	float clock = weather_wind.x;
+	float wave = sin(24.0 * along + 7.0 * clock + 4.0 * q.y)
+		+ 0.45 * sin(39.0 * along + 10.0 * clock - 7.0 * q.y);
+	float radius = length(q);
+	float turn = 19.0 * radius + 4.0 * clock;
+	vec2 curl = vec2(-q.y, q.x) * (1.0 - smoothstep(0.24, 0.61, radius))
+		* dot(q, vec2(cos(turn), sin(turn))) / max(0.12, radius);
+	relief.xy -= (vec2(sign(q.x), 0.12) * wave + 4.0 * curl) * run * 0.045
+		* (1.0 - smoothstep(0.035, 0.14, pixel));
+}
+
 void fragment() {
 	cloud_sun = weather_cloud_sun(world_pos);
 	// 8-bit channels arrive as exact integers; alpha is 128 + 127 x the condition. Red: forward lanes
@@ -78,9 +112,11 @@ void fragment() {
 	float height_m;
 	vec2 micro_slope;
 	float water;
+	vec4 drain = vec4(0.0, 0.0, 1.0, 0.0);
+	vec2 footprint = fwidth(road_m);
 	if (gravel) {
 		fr_gravel_surface(detail_texture, world_pos.xz, road_m, lane_space, lane_width_m,
-			max(wetness, clamp(weather_rain.y, 0.0, 1.0)), length(fwidth(road_m)), crossing,
+			max(wetness, clamp(weather_rain.y, 0.0, 1.0)), length(footprint), crossing,
 			albedo, roughness, height_m, micro_slope, water);
 	} else {
 		// Bristles leave a ragged edge.
@@ -88,15 +124,21 @@ void fragment() {
 		float sand = street_sand(world_pos.xz);
 		fr_asphalt(grain_texture, world_pos.xz, road_m, lane_space, half_width,
 			lane_space ? lane_l : 0.0, lanes, lane_width_m, traffic, town, bare, condition,
-			stone_hue, max(max(wetness, swept.y), clamp(weather_rain.y, 0.0, 1.0)), street_dirt + sand, swept.x, fwidth(road_m), crossing, albedo, roughness, height_m, micro_slope, water);
+			stone_hue, max(max(wetness, swept.y), clamp(weather_rain.y, 0.0, 1.0)), street_dirt + sand, swept.x, footprint, crossing, albedo, roughness, height_m, micro_slope, water, drain);
 		// Building sand is yellower than the winter's, and darker wet.
 		albedo = mix(albedo, vec3(0.36, 0.27, 0.16) * (1.0 - 0.45 * clamp(weather_rain.y, 0.0, 1.0)), 0.55 * min(sand, 1.0) * (1.0 - swept.x) * (1.0 - water));
 		// Washed asphalt is dark and neutral.
 		albedo = mix(albedo, dot(albedo, vec3(0.3, 0.6, 0.1)) * vec3(1.03, 1.0, 0.95), 0.85 * swept.y);
 	}
 	vec3 relief = fr_relief_normal(road_m, height_m, micro_slope, water);
+	if (weather_rain.z + weather_rain.x > 0.0 && drain.z <= 0.65 && half_width >= 2.5
+			&& bare < 0.5 && crossing.z < 0.5 && abs(drain.x) < 3.0 && abs(drain.y) < 1.4
+			&& abs(road_m.y) <= half_width) {
+		gutter_water(drain, half_width - abs(road_m.y), length(footprint),
+			albedo, roughness, water, relief);
+	}
 	if (weather_rain.x > 0.0) {
-		float rings_keep = 1.0 - smoothstep(0.012, 0.05, length(fwidth(road_m)));
+		float rings_keep = 1.0 - smoothstep(0.012, 0.05, length(footprint));
 		if (rings_keep > 0.0) {
 			// Whole rings on the puddles, their beginnings on the wet film elsewhere.
 			float splash;

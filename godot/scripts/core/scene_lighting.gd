@@ -93,6 +93,8 @@ const RAIN_FADE_CURVE := 0.42
 ## Seconds of rain that soak the ground, and those a soaked ground takes to dry.
 const SOAK_S := 30.0
 const DRY_S := 240.0
+const CLEARING_S := 180.0
+const BOW_FADE_S := 20.0
 ## Rain from which the ground ends up wholly wet.
 const SOAKING_RAIN := 0.35
 # The sun subtends about 0.53 degrees. 1.15 doubled the penumbra, which read as noise on
@@ -158,6 +160,8 @@ static var current_sun_elevation_deg := 90.0
 static var current_hour := 12.0
 ## The clock the shaders' wind and lamps run on, seconds.
 static var current_wind_clock_s := 0.0
+static var gutter_fill := 0.0
+static var gutter_rain := 0.0
 ## Whether lit windows spill light around them (SSIL). Drive mode clears it: from a car the spill
 ## does not show, and it takes about 3 ms of each frame from sunset to sunrise.
 static var window_spill := true
@@ -186,8 +190,15 @@ var _mist_effect: WeatherMistEffect
 var _rain_fall: RainFall
 ## The rain of this frame, from 0 to 1.
 var rain := 0.0
+## The manual shower has ended, including the tail of the rain mix.
+var after_rain := false
+var _scheduled_rain := false
+var _clearing_age := INF
+var _opening := 0.0
+var _bow_phase := 0.0
 # How wet it has left the ground, and the wind clock that was reckoned at.
 var _wet := -1.0
+var _pool := 0.0
 var _rain_clock_s := 0.0
 var _mist_map_generation := -1
 # The shadow window the cloud effect baked last frame, as the receivers' global reads it.
@@ -332,6 +343,10 @@ func _ready() -> void:
 	_simulation = scene_root.get_node_or_null("SimulationNode")
 	_configure_sun(scene_root)
 	_configure_environment(scene_root)
+	# Build the drop meshes once, before the weather wheel is available.
+	if _simulation != null and _cloud_effect != null:
+		_rain_fall = RainFall.new()
+		add_child(_rain_fall)
 	var cloud_shape := WeatherCloudShape.new()
 	cloud_shape.name = "WeatherCloudShape"
 	add_child(cloud_shape)
@@ -376,21 +391,24 @@ func _process(delta: float) -> void:
 # Every write here is a single RenderingServer call that covers the whole world, so the cost
 # is a constant handful of calls per frame regardless of how many patches are resident.
 func _apply_day_cycle() -> void:
-	var air := Vector3.ZERO
+	var air := Vector4.ZERO
 	if _simulation != null and _simulation.has_method("get_weather_air"):
 		air = _simulation.get_weather_air(_preview_day)
 	DayCycleConfig.sample_into(_current_day_fraction(), _day_sample, _current_day(),
 		DayCycleConfig.MIDSUMMER, air.y)
 	var clouds := FALLBACK_WEATHER_CLOUDS
+	var wind := Vector4(_local_wind_clock_s, 1.0, 0.0, 0.0)
 	if _simulation != null and _simulation.has_method("get_weather_clouds"):
 		clouds = _simulation.get_weather_clouds()
+		wind = _simulation.get_weather_wind()
+	clouds = _clear_shower(air, clouds, wind.x)
 	var deck := smoothstep(0.8, 1.0, clouds.z)
 	if deck > 0.0:
 		_apply_deck_light(_day_sample, deck, air.x)
 	_apply_key_light(_day_sample)
 	_apply_environment_palette(_day_sample)
 	_apply_shader_globals(_day_sample)
-	_apply_weather_globals(_day_sample, air, clouds, deck)
+	_apply_weather_globals(_day_sample, air, clouds, deck, wind)
 	_apply_sky_palette(_day_sample, clouds.z, air.x, deck)
 
 # A continuous roof screens distant air independently of the light on the ground.
@@ -546,15 +564,12 @@ func _apply_shader_globals(sample: DayCycleConfig.Sample) -> void:
 
 # Numeric globals only: writing them never dirties the sky's radiance map, so the clouds can
 # drift every frame for the cost of a few calls.
-func _apply_weather_globals(sample: DayCycleConfig.Sample, air: Vector3, clouds: Vector4, deck: float) -> void:
+func _apply_weather_globals(sample: DayCycleConfig.Sample, air: Vector4, clouds: Vector4, deck: float, wind: Vector4) -> void:
 	var simulated := _simulation != null and _simulation.has_method("get_weather_clouds")
 	var fill := 1.0 - 0.18 * deck * smoothstep(0.0, 14.0, sample.sun_elevation_deg)
 	sample.cloud_shadow *= fill
 	sample.cloud_light *= fill
 	RenderingServer.global_shader_parameter_set("weather_clouds", clouds)
-	var wind := Vector4(_local_wind_clock_s, 1.0, 0.0, 0.0)
-	if simulated:
-		wind = _simulation.get_weather_wind()
 	RenderingServer.global_shader_parameter_set("weather_wind", wind)
 	current_wind_clock_s = wind.x
 	var wind_direction := FALLBACK_WIND_DIRECTION
@@ -576,6 +591,7 @@ func _apply_weather_globals(sample: DayCycleConfig.Sample, air: Vector3, clouds:
 		"weather_sun",
 		Vector4(sun.x, sun.y, sun.z, sun_lit if simulated and cloud_shadows_allowed else 0.0)
 	)
+	RenderingServer.global_shader_parameter_set("weather_rainbow", _bow_strength(sample.sun_elevation_deg))
 	_apply_cloud_shadow_window(clouds, sun, simulated)
 	_apply_water_sky(sample, maxf(sample.afterglow, WATER_LOW_SUN_SHARE * sample.golden) * (1.0 - deck),
 		smoothstep(WATER_SKY_GREY_DEG.x, WATER_SKY_GREY_DEG.y,
@@ -586,6 +602,7 @@ func _apply_weather_globals(sample: DayCycleConfig.Sample, air: Vector3, clouds:
 		_cloud_effect.high_clouds = high_clouds
 		_cloud_effect.afterglow = sample.afterglow * (1.0 - deck)
 		_cloud_effect.rain = rain
+		_cloud_effect.opening = _opening
 		_cloud_effect.sun = Vector4(sun.x, sun.y, sun.z, sun_lit)
 		# The palette is sRGB, as the sky's source_color uniforms and the lights take it; the
 		# compute passes blend into the linear frame, so they get it converted.
@@ -641,29 +658,73 @@ func _apply_cloud_shadow_window(clouds: Vector4, sun: Vector3, simulated: bool) 
 			window = Vector4(corner.x, corner.y, 1.0 / side, 1.0)
 	_baked_shadow_window = window
 
+# The wind clock wraps during long sessions. Other jumps reset transient weather.
+func _rain_elapsed(clock_s: float) -> float:
+	var elapsed := clock_s - _rain_clock_s
+	return elapsed + WIND_PERIOD_S if elapsed < -WIND_PERIOD_S + 5.0 else elapsed
+
+# Only the rendered deck opens. The next shower still comes from the scheduled profile.
+func _clear_shower(air: Vector4, clouds: Vector4, clock_s: float) -> Vector4:
+	var elapsed := _rain_elapsed(clock_s)
+	after_rain = air.w > 0.0
+	var automatic := air.w < 0.0
+	if not automatic or air.x > 0.0 or elapsed < 0.0 or elapsed > 5.0:
+		_clearing_age = INF
+	elif _scheduled_rain:
+		_clearing_age = 0.0
+	else:
+		_clearing_age += elapsed
+	_scheduled_rain = automatic and air.x > 0.0
+	_opening = 1.0 if after_rain else 0.0
+	var fade_start := CLEARING_S - BOW_FADE_S
+	if _clearing_age < CLEARING_S:
+		_opening = smoothstep(0.0, BOW_FADE_S, _clearing_age) * (1.0 - smoothstep(fade_start, CLEARING_S, _clearing_age))
+		clouds.z = lerpf(clouds.z, minf(clouds.z, 0.53), _opening)
+		clouds.w = lerpf(clouds.w, minf(clouds.w, 1.35), _opening)
+	if elapsed < 0.0 or elapsed > 5.0:
+		_bow_phase = 0.0
+	else:
+		var in_shower_air := after_rain or _clearing_age < fade_start
+		_bow_phase = move_toward(_bow_phase, 1.0 if in_shower_air else 0.0, elapsed / BOW_FADE_S)
+	return clouds
+
+func _bow_strength(elevation: float) -> float:
+	var daylight := smoothstep(0.0, 3.0, elevation) * (1.0 - smoothstep(38.0, 42.0, elevation))
+	return daylight * smoothstep(0.0, 1.0, _bow_phase)
+
 # The falling drops and the wet ground. The clock runs only while the game does, and jumps with a load
 # or a skipped hour, after which the ground is as wet as the rain that falls then.
 func _apply_rain(falling: float, clock_s: float, wind: Vector2, light: Color) -> void:
-	var passed_s := clock_s - _rain_clock_s
+	var passed_s := _rain_elapsed(clock_s)
 	_rain_clock_s = clock_s
 	rain = falling
 	var soaked := smoothstep(0.0, SOAKING_RAIN, rain)
-	if _wet < 0.0 or passed_s < 0.0 or passed_s > 5.0:
+	if after_rain:
+		_wet = 1.0
+		_pool = 1.0
+		passed_s = 0.0
+	elif _wet < 0.0 or passed_s < 0.0 or passed_s > 5.0:
 		_wet = soaked
+		_pool = soaked
 		passed_s = 0.0
 	elif soaked > _wet:
 		_wet = minf(_wet + passed_s / SOAK_S, soaked)
 	else:
 		_wet = maxf(_wet - passed_s / DRY_S, soaked)
-	RenderingServer.global_shader_parameter_set("weather_rain", Vector4(rain, _wet, 0.0, 0.0))
-	var camera := get_viewport().get_camera_3d() if is_inside_tree() else null
-	if camera == null or _cloud_effect == null:
-		return
+	if passed_s > 0.0 and passed_s <= 5.0:
+		_pool = move_toward(_pool, soaked, passed_s / (150.0 if soaked > _pool else 480.0))
+	gutter_fill = _pool
+	var runoff := 1.0 if after_rain else 1.0 - smoothstep(CLEARING_S - BOW_FADE_S, CLEARING_S, _clearing_age)
+	gutter_rain = maxf(rain, 0.6 * runoff * _pool)
+	RenderingServer.global_shader_parameter_set("weather_rain", Vector4(rain, _wet, _pool, gutter_rain))
 	if _rain_fall == null:
-		if rain <= 0.0:
-			return
-		_rain_fall = RainFall.new()
-		add_child(_rain_fall)
+		return
+	if rain <= 0.0:
+		_rain_fall.visible = false
+		return
+	var camera := get_viewport().get_camera_3d()
+	if camera == null:
+		return
 	var eye := camera.global_position
 	var height_m := eye.y
 	if _simulation != null and _simulation.has_method("get_world_surface_height"):

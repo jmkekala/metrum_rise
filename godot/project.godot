@@ -218,6 +218,10 @@ street_sand_d={
 "type": "vec4",
 "value": Vector4(0, 0, 0, 0)
 }
+weather_rainbow={
+"type": "float",
+"value": 0.0
+}
 weather_rain={
 "type": "vec4",
 "value": Vector4(0, 0, 0, 0)

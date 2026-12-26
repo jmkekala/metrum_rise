@@ -31,6 +31,7 @@ weather.rain.leaves
 weather.rain.leaves_drop
 weather.rain.roof
 weather.rain.roof_drop
+weather.rain.storm_drain
 world.building_complete
 world.building_place
 world.bulldoze
@@ -77,6 +78,8 @@ world.drive.hub
 world.drive.kerb_firm
 world.drive.kerb_soft
 world.drive.paint
+world.drive.puddle_car
+world.drive.puddle_scooter
 world.drive.regen
 world.drive.roll
 world.drive.scrape

@@ -331,6 +331,8 @@ var _front_axle := 1.3
 var _rear_axle := 1.3
 var _wheel_base := 2.6
 var _crossings := DriveCrossings.new()
+var _splash := preload("res://scripts/tools/puddle_splash.gd").new()
+var _scooter_wheels := PackedVector3Array([Vector3.ZERO, Vector3.ZERO])
 var _top_speed := CAR_TOP_SPEED_MPS
 var _acceleration := CAR_ACCELERATION
 var _brake_rate := CAR_BRAKING
@@ -427,6 +429,7 @@ var _hedge_time := 0.0
 
 
 func _ready() -> void:
+	add_child(_splash)
 	process_priority = PROCESS_PRIORITY
 	Input.add_joy_mapping(PS3_PC_PAD, true)
 	_siren_on = GameSettings.get_value(GameSettings.SECTION_SOUND, GameSettings.KEY_SIREN, true)
@@ -528,6 +531,7 @@ func stop() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	SceneLighting.window_spill = true
 	_sounds.end()
+	_sounds.stop_gutter()
 	_grass.lift()
 	_taxi.rest(false)
 	_taxi.end()
@@ -1260,6 +1264,12 @@ func _ride(delta: float, pedal: float, turn: float, look := Vector2.ZERO, leanin
 			return
 	var before := _scooter.heading
 	_scooter.advance(delta, pedal, turn, leaning, handbrake, boost and pedal > 0.0, hop)
+	if SceneLighting.gutter_fill > 0.0 and not _scooter.is_down() and not _scooter.is_airborne():
+		var axle := Vector3(-sin(_scooter.heading), 0, -cos(_scooter.heading)) * Scooter.AXLE_M
+		_scooter_wheels[0] = _scooter.at + axle
+		_scooter_wheels[1] = _scooter.at - axle
+		var way := _scooter.heading - _scooter.slide
+		_splash.pass_through(delta, _scooter_wheels, Vector3(-sin(way), 0, -cos(way)) * _scooter.speed, false)
 	# In the air the wheels are not heard rolling, and a scooter on its side is silent.
 	_sounds.ride(delta, 0.0 if _scooter.is_down() or _scooter.is_airborne() else _scooter.speed, pedal, _scooter.slide,
 		_horn_held())
@@ -1461,6 +1471,8 @@ func _process(delta: float) -> void:
 		return
 	_tend_door(minf(delta, 0.1))
 	_go_on(delta)
+	if state == State.DRIVING:
+		_sounds.gutter(delta, _splash.water, _here(), 0.0 if by == By.AIR else SceneLighting.gutter_rain, by == By.CAR)
 	_ease_view(delta)
 
 
@@ -2054,6 +2066,8 @@ func _settle(delta: float, ahead: Vector2) -> void:
 				Vector3(-rear.x - side.x, bl, -rear.y - side.y), Vector3(-rear.x + side.x, br, -rear.y + side.y)]:
 			places.append(wheel + Vector3(at.x, 0.0, at.y))
 		_crossings.roll(delta, simulation_node, places, ahead, tan(_pitch))
+		if SceneLighting.gutter_fill > 0.0:
+			_splash.pass_through(delta, places, Vector3(-sin(travel), 0, -cos(travel)) * speed, _is_truck())
 	var weight := 1.0 if delta <= 0.0 else 1.0 - exp(-SETTLE_RATE * delta)
 	var ground := lerpf((bl + br) * 0.5, (fl + fr) * 0.5, _rear_axle / _wheel_base)
 	# Over a hump between the wheels the floor rides on it.
@@ -2249,6 +2263,7 @@ func _build() -> void:
 		add_child(_marks)
 		_grooves = TyreMarks.new(TyreMarks.SAND, 4, 8192, 120.0)
 		add_child(_grooves)
+		_splash.water.simulation = simulation_node
 		_sounds = DriveSounds.new()
 		_waiting = ImpatientDrivers.new(simulation_node)
 		add_child(_waiting)
@@ -2259,6 +2274,8 @@ func _build() -> void:
 		_gears.shifted.connect(_sounds.shifted)
 		_crossings.kerb.connect(_sounds.kerb)
 		_crossings.paint.connect(_sounds.paint)
+		_splash.splashed.connect(func(_at: Vector3, _side: Vector3, strength: float) -> void:
+			_sounds.splash(strength, _rides))
 		_wash = CarWash.new(_obstacles)
 		add_child(_wash)
 		_foot = OnFoot.new(simulation_node, _obstacles)
