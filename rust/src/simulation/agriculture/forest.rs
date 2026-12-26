@@ -7,6 +7,7 @@
 //! or road edit reads this module.
 
 use super::PolygonFootprint;
+use super::felling::COMPARTMENT_M;
 use crate::simulation::network::graph::RegionGraph;
 use crate::simulation::network::types::TransitFlags;
 use crate::simulation::vegetation::VegetationGenerator;
@@ -16,8 +17,6 @@ use rayon::prelude::*;
 
 // The side of the cells the forest is counted in, metres: the default canopy grid's.
 const FOREST_CELL_M: f32 = 16.0;
-// The side of a compartment, metres: the piece of a forest area one road must reach.
-const COMPARTMENT_M: f32 = 64.0;
 /// How far a forwarder carries logs to a road: the greatest distance from a compartment's centre
 /// to the centre line of a road vehicles drive.
 pub(crate) const FORWARDING_REACH_M: f32 = 400.0;

@@ -8,10 +8,13 @@ use super::*;
 use crate::assets::asset::pile_bed::tests::register_landing;
 use crate::assets::asset::{BuildingExtractorData, BuildingFieldData, shown_stacks};
 use crate::nodes::sim::core::lot_fences::{FENCE_STRIDE, GRAVE_PIECE_BASE};
-use crate::nodes::simulation_node::vegetation_api::publish_yards;
+use crate::nodes::simulation_node::vegetation_api::{CANOPY_SALT, publish_yards, scatter_layer};
+use crate::simulation::agriculture::felling::{Compartment, FellingCalendar};
 use crate::simulation::buildings::allocator::ExplicitServicePlacementRejection;
 use crate::simulation::vegetation::{VegetationConfig, VegetationGenerator};
+use crate::simulation::vegetation::edits::pack_patch_key;
 use godot::prelude::Vector2;
+use std::collections::{BTreeMap, BTreeSet};
 
 const HECTARE_M2: f32 = 10_000.0;
 
@@ -287,6 +290,94 @@ fn a_forest_area_follows_its_landing_through_removals_undo_and_load() {
     restored.apply_work_area_scales(&mut core.allocator);
     assert!(core.allocator.forest_clearance.overlaps_polygon(&probe));
     assert!(core.allocator.field_clearance.is_empty());
+}
+
+// The vegetation revisions, and the bare compartments round the landing.
+type ForestState = (BTreeMap<i64, u64>, BTreeSet<Compartment>);
+
+fn forest_state(core: &SimCore) -> ForestState {
+    let calendar = core.felling_calendar();
+    let bare = (-32..32)
+        .flat_map(|z| (-32..32).map(move |x| Vector2::new(x as f32, z as f32)))
+        .map(|at| (at + Vector2::splat(0.5)) * 64.0)
+        .filter(|&at| core.felled_days_ago(at).is_some())
+        .map(|at| calendar.compartment_at(at));
+    (core.vegetation_edits.patch_generations().collect(), bare.collect())
+}
+
+// Asserts that since `before` the patches whose compartments changed advanced once, and no other.
+// The number of them.
+fn patches_restaled(core: &SimCore, before: &ForestState, step: &str) -> usize {
+    let after = forest_state(core);
+    let changed: BTreeSet<i64> = (before.1.symmetric_difference(&after.1))
+        .map(|&compartment| FellingCalendar::patch_of(compartment))
+        .map(|[x, z]| pack_patch_key(x, z))
+        .collect();
+    let mut expected = before.0.clone();
+    for &key in &changed {
+        *expected.entry(key).or_default() += 1;
+    }
+    assert_eq!(after.0, expected, "{step}");
+    changed.len()
+}
+
+// The patches the renderer builds again are the ones whose bare compartments changed: at a day's
+// close, and when the area is drawn, edited, removed and brought back.
+#[test]
+fn a_forest_areas_cuts_restale_their_own_patches_alone() {
+    let (mut core, _, landing, back) = landing_fixture();
+    lay_road(&mut core, (-400.0, 300.0), (400.0, 300.0), EdgeClass::Standard);
+    let area = |depth: f32| rectangle(-480.0, back, 960.0, depth);
+    let mut state = forest_state(&core);
+    core.commit_field_polygon_internal(landing, area(500.0)).unwrap();
+    patches_restaled(&core, &state, "drawn");
+    let mut restaled = 0;
+    for _ in 0..100 {
+        state = forest_state(&core);
+        core.time.day_index += 1;
+        core.close_forest_day(core.time.day_index);
+        restaled += patches_restaled(&core, &state, "a day's close");
+    }
+    assert!(restaled > 20, "{restaled} patches in 100 days");
+
+    // Drawn again as it is, nothing changes; a moved edge changes the patches it swept.
+    state = forest_state(&core);
+    assert!(state.1.len() > 10);
+    core.commit_field_polygon_internal(landing, area(500.0)).unwrap();
+    assert_eq!(patches_restaled(&core, &state, "drawn again"), 0);
+    core.commit_field_polygon_internal(landing, area(330.0)).unwrap();
+    assert!(patches_restaled(&core, &state, "edited") > 0);
+
+    state = forest_state(&core);
+    let whole = |core: &mut SimCore| {
+        let cell = core.vegetation.canopy_cell_m;
+        scatter_layer(core, Vector2::new(-512.0, 0.0), 1024.0, cell, CANOPY_SALT, true)
+    };
+    let cut = whole(&mut core);
+    assert!(core.bulldoze_building(landing));
+    assert!(core.felled_days_ago(Vector2::new(0.0, 200.0)).is_none());
+    assert!(whole(&mut core).len() > cut.len(), "the trees return at once");
+    assert!(forest_state(&core).1.is_empty());
+    assert!(core.undo_action_internal());
+    assert_eq!(forest_state(&core).1, state.1);
+    assert_eq!(whole(&mut core), cut);
+    // Removed and restored: the bare patches alone advanced, twice, but for the two on which the
+    // landing's own lot lies, whose yard comes and goes with it.
+    let bare: BTreeSet<i64> = (state.1.iter())
+        .map(|&compartment| FellingCalendar::patch_of(compartment))
+        .map(|[x, z]| pack_patch_key(x, z))
+        .collect();
+    let lot = core.allocator.building_sites[landing].lot_footprint_world;
+    let of_lot: BTreeSet<i64> = (lot.iter().flat_map(|&at| [-8.0, 8.0].map(|z| at + Vector2::new(0.0, z))))
+        .map(|at| FellingCalendar::patch_of(core.felling_calendar().compartment_at(at)))
+        .map(|[x, z]| pack_patch_key(x, z))
+        .collect();
+    assert!(of_lot.len() == 2 && bare.difference(&of_lot).count() > 0, "{of_lot:x?} {bare:x?}");
+    let others = (core.vegetation_edits.patch_generations()).filter(|(key, _)| !of_lot.contains(key));
+    for (key, generation) in others {
+        let was = state.0.get(&key).copied().unwrap_or(0);
+        assert_eq!(generation, was + 2 * u64::from(bare.contains(&key)), "patch {key:x}");
+    }
 }
 
 // The stacks the lot layer draws, full and low, after the marked piles and rows are built.

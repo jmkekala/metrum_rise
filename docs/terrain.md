@@ -3007,7 +3007,8 @@ funnels through `bump_terrain_payload_patch_generations`, which `_is_patch_stale
 A farm's committed field and a mine's committed extraction area hide every plant on them by the
 same test (`VegetationWorld::work_area_covers`) and, moving no ground, advance the vegetation
 revision of their patches when they are drawn, redrawn, removed or restored by an undo
-(`invalidate_vegetation_over`; extraction areas since `ECON-51` round PT-4c).
+(`invalidate_vegetation_over`; extraction areas since `ECON-51` round PT-4c). A forest area hides
+only the generated plants of its cut compartments, by the day ([forestry](economy.md#forestry-econ-82)).
 Clearing a radius still finds and counts an authored plant hidden under a surface, which prunes
 it from the store.
 
@@ -13952,8 +13953,8 @@ the street lights set trees back), the water's visible depth (its `Arc` grid,
 `WaterSystem::visible_depth`) and the generator. Copied for the patch's window (the patch grown
 by 64 m, which holds every read of the scatter, the stand cover's 16 m margin and texel, the
 largest crown, the clearance and lamp setbacks): the edited vegetation cells and their blocks
-(`VegetationEdits::window`), the committed fields' and
-extraction areas' chunks (`FieldClearanceIndex::window`), the
+(`VegetationEdits::window`), the committed fields',
+extraction and forest areas' chunks (`FieldClearanceIndex::window`), the
 terrain query index's tiles one tile further out (`TerrainQueryIndex::window`; a query that
 reaches a tile outside it takes the index-free gather, whose answers equal the index's bitwise,
 `ready_for`), and every building site whose lot centre lies within the largest site radius of

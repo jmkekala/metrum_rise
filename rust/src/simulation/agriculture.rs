@@ -11,6 +11,7 @@
 //! plants stay, roads may cross its area and only the forested share of it yields.
 
 mod clearance;
+pub(crate) mod felling;
 mod forest;
 pub(crate) use clearance::{FieldClearanceIndex, PolygonFootprint};
 pub(crate) use forest::ForestGround;

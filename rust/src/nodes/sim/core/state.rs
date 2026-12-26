@@ -1683,8 +1683,8 @@ impl SimCore {
     /// (`SIM-02-G`): every entity has settled once since the last close, and the city's day
     /// totals become the day's budget report. Road upkeep reads the rolling upkeep sum. O(1)
     /// apart from the schools' places, summed for the player (`ECON-78`), the cemeteries' yards,
-    /// which free their oldest graves and give up their late fetches (`ECON-74`), and debug
-    /// reports.
+    /// which free their oldest graves and give up their late fetches (`ECON-74`), the forest
+    /// areas' cuts (`ECON-82`, [`Self::close_forest_day`]) and debug reports.
     pub(super) fn close_calendar_day(
         &mut self,
         day_index: u32,
@@ -1702,6 +1702,7 @@ impl SimCore {
         self.households.graveyards.close_day(day_index, &mut self.agents);
         self.send_hearses();
         self.allocator.close_city_input_day();
+        self.close_forest_day(day_index);
         let equivalent_m = self.road_upkeep.equivalent_m(&self.region_graph);
         self.treasury.settle_daily_upkeep(
             equivalent_m * crate::simulation::network::road_types::cost::UPKEEP_PER_M_DAY,
