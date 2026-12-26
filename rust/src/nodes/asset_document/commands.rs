@@ -744,13 +744,15 @@ fn move_site(params: &mut VarDictionary, args: &VarDictionary) -> Result<(), Str
             }
         });
     }
-    if let (Some(moved), Some(mut bed)) =
-        (moved.pile, params.get("pile_bed").and_then(|bed| bed.try_to::<VarDictionary>().ok()))
-    {
-        for (key, [x, z]) in ["min", "max"].into_iter().zip(moved) {
-            bed.set(key, varray![x, z]);
+    for (name, moved) in [("pile_bed", moved.pile), ("pull_over", moved.pull_over)] {
+        if let (Some(moved), Some(mut bed)) =
+            (moved, params.get(name).and_then(|bed| bed.try_to::<VarDictionary>().ok()))
+        {
+            for (key, [x, z]) in ["min", "max"].into_iter().zip(moved) {
+                bed.set(key, varray![x, z]);
+            }
+            params.set(name, bed);
         }
-        params.set("pile_bed", bed);
     }
     Ok(())
 }

@@ -1420,6 +1420,7 @@ fn write_the_freight_yard_still_save() {
 
 mod backs_in;
 mod kerb_freight;
+mod pull_over;
 mod drive_through;
 
 // `PARK-37`: a truck entering a yard whose gate lies between one and two truck lengths from a
