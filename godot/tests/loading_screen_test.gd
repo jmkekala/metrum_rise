@@ -45,6 +45,9 @@ func _expect(condition: bool, message: String) -> void:
 
 func _run() -> void:
 	await _write_saves()
+	# The first click makes the interface's click voice, which the Sound autoload keeps for the next
+	# ones (`sound.gd` `_free_voice`): make it before counting, so that a click under the screen adds none.
+	root.get_node("Sound").play("ui.click")
 	var baseline := await _menu_nodes_outside()
 	# A load from the main menu, watched; input probed under the screen and after it.
 	await _load_from_menu(_save_path)
