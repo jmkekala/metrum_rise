@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // What moves in a driven close-up beside its wheels: the rear doors and the stretcher in its bay
 // (docs/vehicles.md "The medics"), a car's back doors or a lorry's right one for the passenger, the driver's door, a lorry's
-// shutter, a garbage truck's tailgate with its lifter, and the driver, who can leave the seat.
+// shutter, a tailgate, a garbage truck's with its lifter, and the driver, who can leave the seat.
 // Parts as tools/driven_closeup.py numbers them.
 const int DOOR_LEFT = 9;
 const int DOOR_RIGHT = 10;
@@ -37,9 +37,9 @@ uniform bool seat_is_empty = false;
 uniform vec2 shutter_edges = vec2(0.0);
 uniform float shutter_open = 0.0;
 
-// A garbage truck's axles across the car, y and z: the tailgate's hinge, and the lifter's, which goes with
-// the tailgate. How far each is turned up, radians.
-const vec2 TAILGATE_AXLE = vec2(3.46, 2.36);
+// The axles across the car, y and z: the tailgate's hinge, a garbage truck's unless told, and the
+// lifter's, which goes with its tailgate. How far each is turned up, radians.
+uniform vec2 tailgate_axle = vec2(3.46, 2.36);
 const vec2 LIFTER_AXLE = vec2(1.38, 3.80);
 uniform float tailgate_turn = 0.0;
 uniform float lifter_turn = 0.0;
@@ -71,7 +71,7 @@ void open_rear(int part, inout vec3 vertex, inout vec3 normal) {
 		if (part == LIFTER) {
 			swing_up(LIFTER_AXLE, lifter_turn, vertex, normal);
 		}
-		swing_up(TAILGATE_AXLE, tailgate_turn, vertex, normal);
+		swing_up(tailgate_axle, tailgate_turn, vertex, normal);
 	} else if (part == BACK_DOOR_LEFT) {
 		swing_door(back_hinges.xy, back_open.x * BACK_DOOR_SWING, vertex, normal);
 	} else if (part == BACK_DOOR_RIGHT) {

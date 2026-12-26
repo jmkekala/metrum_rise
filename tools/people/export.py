@@ -11,7 +11,7 @@ import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bpy, bmesh; import numpy as np; from mathutils import Matrix, Quaternion
 import people as PP; from people import SI, BONES; from body import PARENT, joints; from clips import clips
 OUT = sys.argv[sys.argv.index("--")+1]
-WHO = dict(man=("man", "jacket", "short", 1.5), woman=("woman", "coat", "tail", 1.41), officer=("man", "police", "short", 1.5), medic_man=("man", "work", "short", 1.5), medic_woman=("woman", "work", "tail", 1.41)); RUN, FPS = 3.1, 60
+WHO = dict(man=("man", "jacket", "short", 1.5), woman=("woman", "coat", "tail", 1.41), officer=("man", "police", "short", 1.5), medic_man=("man", "work", "short", 1.5), medic_woman=("woman", "work", "tail", 1.41), bearer=("man", "suit", "short", 1.5)); RUN, FPS = 3.1, 60
 
 
 def loose(at, hem, piece, v):

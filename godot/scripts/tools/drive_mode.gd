@@ -65,6 +65,7 @@ const ImpatientDrivers := preload("res://scripts/audio/impatient_drivers.gd")
 const DriveCrossings := preload("res://scripts/tools/drive_crossings.gd")
 const CityGarbage := preload("res://scripts/tools/city_garbage.gd")
 const GarbageBins := preload("res://scripts/renderers/garbage_bins.gd")
+const HearseFacts := preload("res://scripts/tools/hearse_facts.gd")
 const GarbageFacts := preload("res://scripts/tools/garbage_facts.gd")
 const DriveTaxi := preload("res://scripts/tools/drive_taxi.gd")
 const DriverSeat := preload("res://scripts/tools/driver_seat.gd")
@@ -79,6 +80,7 @@ enum By { CAR, FOOT, AIR }
 const PROCESS_PRIORITY := -250
 # What the traffic leaves free behind the garbage truck (`rear_room` in service_fleet.rs).
 const GARBAGE_ROOM_M := 2.5
+const HEARSE_ROOM_M := 4.0
 
 # Cars up to CAR_LENGTH_M; a longer vehicle is a truck: slower, lazier, seen from farther back.
 const CAR_LENGTH_M := 6.0
@@ -305,6 +307,7 @@ var _has_brushes := false
 var _sweeper: StreetSweeper
 # The garbage truck is driven; and the bins of the city, drawn whether anyone drives or not.
 var _has_lifter := false
+var _is_hearse := false
 # What the simulation was last told: the player collects the garbage.
 var _collects := false
 var _waiting: ImpatientDrivers
@@ -459,6 +462,8 @@ func forget_city() -> void:
 		_city_garbage.clear()
 	if _taxi != null and _taxi.garbage != null:
 		_taxi.garbage.clear()
+	if _taxi != null:
+		_taxi.hearse.forget_city()
 
 
 ## The dirt and leaves on the streets the city view looks at, while nobody drives.
@@ -798,6 +803,7 @@ func _serve() -> void:
 	_taxi.serve(DriveTaxi.Work.HELICOPTER if by == By.AIR
 		else DriveTaxi.Work.YARDS if _has_brushes
 		else DriveTaxi.Work.GARBAGE if _has_lifter
+		else DriveTaxi.Work.HEARSE if _is_hearse
 		else DriveTaxi.Work.AMBULANCE if _has_beacon else DriveTaxi.Work.TAXI)
 
 
@@ -977,7 +983,7 @@ func _face_door(flies: bool) -> void:
 func _car_door() -> Dictionary:
 	if not _car.multimesh.mesh.get_meta(VehicleResources.HAS_DRIVER_DOOR, false):
 		return DriverSeat.PLAIN
-	return DriverSeat.SWEEPER if _has_brushes else DriverSeat.VAN if _has_beacon \
+	return HearseFacts.DRIVER if _is_hearse else DriverSeat.SWEEPER if _has_brushes else DriverSeat.VAN if _has_beacon \
 		else DriverSeat.LORRY if _is_truck() else DriverSeat.CAR
 
 
@@ -1489,14 +1495,19 @@ func _meet_traffic(delta: float) -> void:
 		simulation_node.set_player_vehicle(_scooter.at, _scooter.heading, Scooter.SIZE_M.y * 0.5, Scooter.SIZE_M.x * 0.5,
 			_scooter.speed, false)
 	elif driven or _car_waits:
-		# Behind a garbage truck the helper tips the bins: its footprint reaches back over that.
-		var room := GARBAGE_ROOM_M * 0.5 if driven and _has_lifter else 0.0
+		# Behind a garbage truck the helper tips the bins, and behind a hearse the coffin is carried: its
+		# footprint reaches back over that.
+		var room := 0.0
+		if driven and _has_lifter:
+			room = GARBAGE_ROOM_M * 0.5
+		elif driven and _is_hearse and (_taxi.holds_still() or _taxi.hearse.room_behind_m() > 0.0):
+			room = (HEARSE_ROOM_M + _taxi.hearse.room_behind_m()) * 0.5
 		var middle := car_position + Vector3(sin(heading), 0.0, cos(heading)) * room
 		simulation_node.set_player_vehicle(middle, heading, _size.x * 0.5 + room, _size.y * 0.5, speed,
 			driven and _has_beacon and _siren_on and _taxi.on_the_way())
 	else:
 		simulation_node.clear_player_vehicle()
-	_waiting.advance(delta, driven and (_has_lifter or _has_brushes or _has_beacon))
+	_waiting.advance(delta, driven and (_has_lifter or _has_brushes or _has_beacon or (_is_hearse and _taxi.holds_still())))
 
 
 # Tells the city's garbage trucks whether the bins are the player's.
@@ -1694,6 +1705,7 @@ func advance(delta: float, pedal: float, turn: float, handbrake := false) -> voi
 			break
 	_soil(delta)
 	_settle(delta, Vector2(-sin(heading), -cos(heading)))
+	_taxi.swayed(delta, 0.0 if delta <= 0.0 else (speed - speed_before) / delta, sideways)
 	_swing_body(delta, 0.0 if delta <= 0.0 else (speed - speed_before) / delta, sideways)
 	_draw_car()
 	_mark_road()
@@ -2072,7 +2084,7 @@ func _draw_car() -> void:
 	if _has_beacon:
 		VehicleResources.open_rear(_car.multimesh.mesh, _taxi.rear_open, _taxi.bay_is_empty)
 		_sounds.door("rear", "door_rear", _taxi.rear_open)
-	VehicleResources.leave_seat(_car.multimesh.mesh, _car_waits)
+	VehicleResources.leave_seat(_car.multimesh.mesh, _car_waits or (_is_hearse and _taxi.hearse.driver_is_out()))
 	if _has_lifter:
 		VehicleResources.turn_loader(_car.multimesh.mesh, _taxi.garbage.tailgate, _taxi.garbage.lifter)
 	if _taxi.has_shutter:
@@ -2080,11 +2092,14 @@ func _draw_car() -> void:
 		_sounds.door("shutter", "shutter", _taxi.shutter_open)
 	var body := _springs()
 	RenderingServer.global_shader_parameter_set("driven_body", body)
-	if _taxi.seat.has_doors():
+	# The hearse's bearers have its doors: two owners of one door would restart its sound every frame.
+	if _taxi.seat.has_doors() and not _is_hearse:
 		VehicleResources.open_back(_car.multimesh.mesh, _taxi.seat.open)
 		_sounds.door("left", "door_car", _taxi.seat.open.x)
 		_sounds.door("right", "door_car", _taxi.seat.open.y)
 		_taxi.seat.draw(_car.global_transform * _on_springs(body))
+	if _is_hearse:
+		_draw_hearse(_car.global_transform * _on_springs(body))
 	var lamps := DRIVEN | _indicators | (0 if _car_waits else LIGHTS_ON)
 	var flashing := _has_beacon and _taxi.on_job()
 	if flashing or (_has_brushes and _sweeper.is_down and not _car_waits):
@@ -2146,6 +2161,21 @@ func _follow(delta: float) -> void:
 		distance = lerpf(distance, back.length(), ease)
 		camera.fov = lerpf(camera.fov, WATCH_DEG, ease)
 	camera.set_view_state(PackedFloat32Array([pivot.x, pivot.y, pivot.z, yaw, pitch, distance, 0.0]))
+
+
+# The hearse's doors, and its bearers and coffin in it.
+func _draw_hearse(body: Transform3D) -> void:
+	var mesh := _car.multimesh.mesh
+	var round_: Node3D = _taxi.hearse
+	VehicleResources.turn_tailgate(mesh, HearseFacts.TAILGATE_AXLE, smoothstep(0.0, 1.0, round_.gate) * HearseFacts.TAILGATE_TURN)
+	_sounds.door("rear", "door_rear", round_.gate)
+	var doors: Vector2 = round_.doors()
+	VehicleResources.open_back(mesh, Vector2(0.0, doors.y))
+	_sounds.door("right", "door_car", doors.y)
+	if not _driver.is_busy() and _driver.open <= 0.0:
+		VehicleResources.open_driver(mesh, HearseFacts.DRIVER["hinge"], doors.x)
+		_sounds.door("driver", "door_car", doors.x)
+	round_.ride(body)
 
 
 func _camera() -> CameraNode:
@@ -2311,6 +2341,7 @@ func _measure(entry: Dictionary) -> void:
 	_size = entry["size"]
 	_has_brushes = entry["id"] == StreetSweeper.SweeperFacts.LOOK_ID
 	_has_lifter = entry["id"] == GarbageFacts.LOOK_ID
+	_is_hearse = entry["id"] == HearseFacts.LOOK_ID
 	_has_beacon = entry["beacon"] and not _has_brushes and not _has_lifter
 	_serve()
 	for side in _beacons.size():

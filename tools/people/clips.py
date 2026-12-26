@@ -171,9 +171,9 @@ def clips(b, stride, run, civilian=False):
     C["stand"] = (L, 5.); w = full(P["wave"][0]); L = []
     for i in range(16): a = 2*np.pi*i/16; r = dict(w); r["fore.R"] = rot(Y, 12*np.sin(a))@w["fore.R"]; r["arm.R"] = rot(Y, 4*np.sin(a))@w["arm.R"]; L.append((r, A([0, 0, 0])))
     C["wave"] = (L, .45)
-    for nm, deg in (("push", 41), ("pull", -24)):
+    for nm, deg in (("push", 41), ("pull", -24), ("carry", 25)):
         r = dict(st)
-        for s, g in ((".L", 1), (".R", -1)): r["clav"+s] = rot(Y, 5*g); r["arm"+s] = rot(X, -deg)@rot(Y, 21*g); r["fore"+s] = rot(X, -8 if deg > 0 else 0); r["hand"+s] = rot(X, 10 if deg > 0 else 0); r["fing"+s] = rot(Y, 40*g)
+        for s, g in ((".L", 1), (".R", -1)): r["clav"+s] = rot(Y, 5*g); r["arm"+s] = rot(X, -deg)@rot(Y, 21*g); r["fore"+s] = rot(X, 0 if nm == "carry" else -8 if deg > 0 else 0); r["hand"+s] = rot(X, 0 if nm == "carry" else 10 if deg > 0 else 0); r["fing"+s] = rot(Y, 40*g)
         C[nm] = ([(r, A([0, 0, 0]))], None)
     B, D, U = board(b), lie(b), climb(b); C |= {"board": (B, 1.9, True), "board_left": (mirrored(B), 1.9, True), "climb": (U, 2.6, True), "climb_left": (mirrored(U), 2.6, True), "lie": (D, 2.8, True), "lie_left": (mirrored(D), 2.8, True)}
     C |= {"van_left": (mirrored(step_in(b, .85, .53, .93)), 2.0, True), "sweeper_left": (mirrored(step_in(b, 1.05, .47, .87)), 2.0, True), "helicopter": (step_in(b, .87, .79, 1.17), 2.0, True)}

@@ -43,6 +43,19 @@ static func ambulance(where: Transform3D) -> RefCounted:
 	return bay
 
 
+## Straight out behind; the bearers stay on the ground (bearer_crew.gd).
+static func hearse(where: Transform3D) -> RefCounted:
+	var bay := new()
+	bay.at = where
+	bay.deck_m = 0.66
+	bay.lip_z = 2.80
+	bay.middle = Vector3(0.0, 0.0, 1.45)
+	bay.out = PackedVector3Array([Vector3(0.0, 0.0, 6.8)])
+	bay.corner = Vector2(2.1, 5.6)
+	bay.nose = Vector2(2.0, -3.6)
+	return bay
+
+
 ## Under the boom, then out to the side before the tail rotor.
 static func helicopter(where: Transform3D) -> RefCounted:
 	var bay := new()

@@ -15,6 +15,29 @@ def jacket(b):
     sleevefolds(b, m, .0100, 1); edge_in(m, .0055, .045, SI["top"])
     sp = lambda a, i: (1+.25*sst(1.4, .5, a)*(i > 1), np.where(np.arange(len(a)) >= 0, 1+.9*sst(1.6, .5, a)*(i > 4), 1))
     collar(m, [(-.002, .016), (-.003, .030), (.002, .036), (.008, .031), (.014, .010), (.021, -.018), (.017, -.020), (.006, -.004)], SI["top"], spread=sp, tone=[.8, .9, 1, 1, 1, .95, .7, .5]); lining(b, m, SI["top"]); return m
+def suit(b):
+    """A dark suit jacket, buttoned, over a white shirt and a black tie."""
+    T = [(.72, 0, .010, .192, .134, .146), (.80, 0, .008, .192, .133, .146), (.92, 0, .008, .189, .130, .144), (1.00, 0, .006, .180, .126, .133), (1.09, 0, .004, .172, .124, .120), (1.18, 0, .004, .175, .127, .117), (1.28, 0, .008, .186, .132, .124), (1.36, 0, .012, .186, .127, .131), (1.42, 0, .018, .160, .106, .119), (1.47, 0, .020, .108, .078, .090), (1.52, 0, .016, .075, .068, .067), (1.62, 0, .008, .072, .066, .066)]
+    m = top(b, name="suit", G=dict(T=T, ra=[.063, .058, .053, .049, .040], hem=.80, open=[(.78, .20), (.92, .055), (1.02, .012), (1.09, .012), (1.16, .10), (1.28, .27), (1.38, .42), (1.46, .56), (1.5, .62)], neck=(.069, .064, .055, 1.462, 1.512), rows=16), slot=SI["top"])
+    sleevefolds(b, m, .0060, 3); edge_in(m, .0055, .045, SI["top"])
+    lapels(b, m)
+    collar(m, [(-.002, .010), (-.002, .017), (.003, .020), (.009, .014), (.014, -.002), (.016, -.012), (.011, -.012), (.004, -.002)], SI["top"], tone=[.8, .95, 1.1, 1.15, 1.15, 1, .7, .5]); lining(b, m, SI["top"]); return m
+def lapels(b, m):
+    """The fronts folded back: a leaf along each edge from the button up to the notch under the collar, and the button."""
+    H = b.SH[2]/1.404; P = m.P(); L = Part("lapel", "torso")
+    for col in (0, -1):
+        e = A([P[r[col]] for r in m.grid]); e = e[np.argsort(e[:, 2])]; rows = []; g = np.sign(e[len(e)//2, 0])
+        for t in np.linspace(0, 1, 12):
+            z = (1.10+.345*t)*H; x = np.interp(z, e[:, 2], e[:, 0]); w = .058*sst(0, .62, t)*(1 if t < .80 else .72)*H; q = np.stack([x+g*w*A([-.06, .5, 1.]), np.full(3, -.3), z+w*A([0, .05, .16])], 1); rows.append(L.v(project_dir(m, q, A([.0045, .0085, .0040])), 1.3))
+        for x, y in zip(rows, rows[1:]): L.strip(x, y, SI["top"], False)
+    L.orient(m.shape); q = project_dir(m, A([[.012, -.3, 1.075*H]]), .003)[0]; join(m, L); join(m, PO.lump(q, A([0, -1., 0]), A([0, 0, 1.]), .016, .016, .005, SI["trim"]))
+def shirt(b):
+    """What shows of the shirt, its collar's two points and the tie on it."""
+    m = innertop(b, .0135, crew=False) if 0 else innertop(b, .0135); H = b.SH[2]/1.404
+    for z0, z1, w, o in ((1.02, 1.425, .019, .0065), (1.418, 1.452, .015, .0125)): zipline(m, z0, z1, H, w=w, off=o, n=16)
+    for g in (1, -1):
+        p = Part("point", "torso"); q = project_dir(m, A([[g*.010, -.3, 1.462], [g*.050, -.3, 1.480], [g*.060, -.3, 1.440], [g*.034, -.3, 1.420]])*A([H, 1, H]), .0145); r = p.v(q); p.f(tuple(r) if g < 0 else tuple(r[::-1]), SI["layer"]); p.orient(m.shape) if hasattr(m, "shape") else None; join(m, p)
+    return m
 def lining(b, m, slot):
     """A collar that folds over shows its inside at the neck and that same side again on the fall: turn it, and add the other side as a copy."""
     fs = m.collar; P = m.P()
@@ -32,7 +55,7 @@ def innertop(b, d=.0145, slot=SI["layer"], crew=True, open_=.62, lo=.912):
     top_ = grid[-1]; k = m.v(project(f, A([m.V[i]*0+A([np.sin(t)*.085*H, .010-np.cos(t)*.082*H, 1.440*H]) for i, t in zip(top_, an)]), 6)); grid.append(k)
     for r in range(len(grid)-1): m.strip(grid[r], grid[r+1], slot, False)
     P = m.P(); N_ = grad(f, P); N_ /= np.linalg.norm(N_, axis=1)[:, None]; z = P[:, 2]/H; body = (z < 1.42)
-    d_ = .0045*value(np.stack([P[:, 0]*10, P[:, 1]*10, P[:, 2]*8], 1), 4)+.003*np.exp(-((z-1.02)/.07)**2)*ridge((z+.2*P[:, 0])/.05*2*np.pi*.7+value(P*14, 2)); m.put(P+N_*(d_*body-.030*sst(.048, .085, np.abs(P[:, 0]))*(z < 1.41))[:, None]); m.orient(f); return m
+    d_ = .0045*value(np.stack([P[:, 0]*10, P[:, 1]*10, P[:, 2]*8], 1), 4)+.003*np.exp(-((z-1.02)/.07)**2)*ridge((z+.2*P[:, 0])/.05*2*np.pi*.7+value(P*14, 2)); m.put(P+N_*(d_*body-.030*sst(.048, .085, np.abs(P[:, 0]))*(z < 1.41))[:, None]); m.orient(f); m.shape = f; return m
 def hoodie(b):
     T = [(.80, 0, .008, .184, .124, .138), (.90, 0, .008, .186, .126, .140), (.96, 0, .006, .194, .136, .142), (1.04, 0, .004, .190, .136, .130), (1.12, 0, .002, .180, .132, .118), (1.20, 0, .003, .178, .132, .116), (1.28, 0, .008, .183, .134, .124), (1.36, 0, .012, .182, .127, .130), (1.42, 0, .018, .156, .106, .118), (1.47, 0, .020, .108, .078, .090), (1.52, 0, .016, .076, .070, .068), (1.62, 0, .008, .074, .068, .068)]
     m = top(b, name="hoodie", G=dict(T=T, ra=[.063, .061, .057, .053, .040], hem=.895, neck=(.073, .066, .062, 1.452, 1.515), rows=12)); sleevefolds(b, m, .0100, 11, .9); rib(b, m, 1.0); edge_in(m, .005, .04, SI["top"])
@@ -169,6 +192,7 @@ build_hair = build
 def man_outfit(b, o):
     h = hands(b, b.hand)
     if o == "jacket": return [jacket(b), innertop(b), trousers(b, name="jeans", G=dict(JEANS, T=trT(b, .006), waist=.952, up=5, under=(.90, .010, True))), h, shoes(b)]
+    if o == "suit": return [suit(b), shirt(b), trousers(b, name="chinos", G=dict(CHINO, T=trT(b, .006), waist=.95, up=5, under=(.84, .014, False))), h, shoes(b, dict(toe=.055, high=.084, sole=.020, wide=.95, laces=False), .290)]
     if o == "hoodie": return [hoodie(b), trousers(b, name="chinos", G=dict(CHINO, T=trT(b, .006), waist=.95, up=5, under=(.895, .016, False))), h, shoes(b)]
     if o in ("work", "police"): return [workjacket(b, o == "police"), trousers(b, name="worktrousers", G=dict(JEANS, rl=[.102, .092, .078, .076, .068], T=trT(b, .008), waist=.95, up=5, under=(.885, .018, False))), h, shoes(b, dict(toe=.062, high=.092, sole=.028, wide=1.06, laces=o == "work"), .295)]
 def hangs(b, d, straight=.6, hem=.8, flare=0., front=0.):

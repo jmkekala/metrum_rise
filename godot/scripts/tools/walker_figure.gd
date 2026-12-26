@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-## A person seen from near (docs/vehicles.md "People from near"): the player on foot and the medics.
+## A person seen from near (docs/vehicles.md "People from near"): the player on foot, the medics and the bearers.
 ## One skinned mesh whose bones `pose` sets from the model's own clips, mixed by how they move. The
 ## clips: `stand`, `walk` and `run`, which begin as the left foot lands, `wave`, and the arms that
 ## `push` or `pull` a stretcher. `act` plays the ones that lead somewhere: `board` into a car's back seat
@@ -30,7 +30,8 @@ const FIGURES: Dictionary[String, Dictionary] = {
 		"trousers": Color(0.10, 0.12, 0.17), "shoes": Color(0.09, 0.09, 0.09), "sole": Color(0.08, 0.08, 0.08),
 		"band": Color(0.90, 0.91, 0.88), "trim": Color(0.09, 0.10, 0.13)}},
 	"medic_man": {"walk_m": 1.5, "run_m": 3.1, "wears": {"top": RED, "trousers": NAVY, "hair": BROWN}},
-	"medic_woman": {"walk_m": 1.41, "run_m": 2.9, "wears": {"top": RED, "trousers": NAVY}}}
+	"medic_woman": {"walk_m": 1.41, "run_m": 2.9, "wears": {"top": RED, "trousers": NAVY}},
+	"bearer": {"walk_m": 1.5, "run_m": 3.1, "wears": {"hair": BROWN}}}
 const ARM_R: Array[String] = ["clav_R", "arm_R", "fore_R", "hand_R", "fing_R"]
 const ARM_L: Array[String] = ["clav_L", "arm_L", "fore_L", "hand_L", "fing_L"]
 # A bent back's share in the loins; the rest is in the chest.
@@ -113,7 +114,7 @@ var _loins := -1
 var _chest := -1
 var _hips := -1
 var _grip := 0.0
-var _pushes := true
+var _held := "push"
 var _rested := 0.0
 var _held_turns: Array[Quaternion] = []
 var _held_hips := Vector3.ZERO
@@ -173,7 +174,8 @@ func stride_m(walking: float, running: float) -> float:
 
 ## The pose after `delta` seconds: `phase` of the legs' cycle, the share of the whole walk in it
 ## (0 stands) and of the run, and how far the right arm is up and the mouth open, each 0 to 1.
-## `hold` is 1 for hands that push a stretcher, -1 for hands that pull it behind and 0 for free ones;
+## `hold` is 1 for hands that push a stretcher, 2 for hands that carry a coffin's end before them (only `bearer`),
+## -1 for hands that pull or carry behind, and 0 for free ones;
 ## `bow` how far the back is bent, radians; `ache` how far the hands are on the stomach. O(bones).
 func pose(delta: float, phase: float, walking: float, running: float, arm := 0.0, mouth := 0.0,
 		hold := 0, bow := 0.0, ache := 0.0) -> void:
@@ -198,10 +200,10 @@ func pose(delta: float, phase: float, walking: float, running: float, arm := 0.0
 	if ache > 0.0:
 		_mix(_arms, _clips["ache"], 0.0, ache)
 	if hold != 0:
-		_pushes = hold > 0
+		_held = "carry" if hold == 2 else "push" if hold > 0 else "pull"
 	_grip = move_toward(_grip, float(hold != 0), GRIP_RATE * delta)
 	if _grip > 0.0:
-		_mix(_arms, _clips["push" if _pushes else "pull"], 0.0, smoothstep(0.0, 1.0, _grip))
+		_mix(_arms, _clips[_held], 0.0, smoothstep(0.0, 1.0, _grip))
 	if bow != 0.0:
 		_bend(_loins, bow * LOINS)
 		_bend(_chest, bow * (1.0 - LOINS))

@@ -45,6 +45,8 @@ A successful service or industry placement plays [`world.building_place`](sound.
 The city's bins fill by who lives and works there, waste station trucks empty those full longest, and garbage left
 lying gets sacks, a card row and the first [sign over buildings](ui.md#signs-over-buildings)
 ([garbage collection](vehicles.md#garbage-collection)).
+The player can drive [the hearse](vehicles.md#the-hearse): two bearers fetch someone who died in the city and carry the
+coffin in at the cemetery (`TOOLS-76`).
 [World sounds](sound.md#where-sounds-are-heard) use the active camera for stereo and distance.
 Clock controls have dedicated cues. [Building hums](sound.md#ambience) fade out by 36 m.
 

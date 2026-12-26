@@ -2448,6 +2448,34 @@ fetch whoever is ill on a stretcher, and the machine takes them to the hospital'
 of the [close-up](#close-up-of-the-driven-vehicle), and the stretcher standing in it part 11; the vertex shader turns the doors about
 hinges read from the mesh (`driven_doors.gdshaderinc`). The helicopter's are nodes of its model.
 
+#### The hearse
+
+In the hearse the phone lists the dead of the city's [cemeteries](economy.md#cemeteries-econ-74) who
+wait to be fetched, and nothing else: a job exists only when someone really died. `hearse_round.gd` has
+the job, `bearer_crew.gd` the two bearers, who are the driver and the one beside them.
+
+- **At the home** both get out by the front doors, walk in by the building's way, and carry the coffin
+  out and onto the deck; the tailgate and the doors shut and they sit again. The coffin's end rises to
+  the deck's height as it comes near, and the one before it steps aside at the edge. The way is searched
+  as [the medics'](#the-medics); without one a line says so, and the hearse can be moved. It stands
+  still while they are out, and its footprint for the traffic reaches back over them.
+- **At the cemetery** they carry it in by the door. Once the coffin is clear of the shut tailgate the
+  body is buried, the job is paid and the hearse may drive on; the next pair sits in it then.
+- **A calm drive** pays, by the length of both ways. Turning, braking and speeding up beyond 7.5 m/s²,
+  driving over 100 km/h, knocks over 2 m/s and open ground add up while the coffin is aboard
+  (`_shake`); once it is too much a line says so and nothing is paid. The dead are buried all the same.
+- **A bad crash**, from 9 m/s on, throws the tailgate open and the coffin out (`loose_coffin.gd`): it slides
+  off the deck, drops, and slides on down the street until friction or a wall stops it. The lid stays shut.
+  Once the hearse has stood for a second within 45 m the two go back, lift it and load it again. The hearse's
+  footprint for the traffic reaches back over it, and the drive is not paid.
+- **The simulation** (`hearse_api.rs`, `graveyards/player.rs`): while the player has the hearse each
+  cemetery leaves the latest body of the day to them, and from the next day on its own hearses fetch it.
+  A body the player took is theirs until it is buried, given up or left behind; then it waits again. The
+  grave was taken at the death, so a delivery only ends the fetch. A save has it waiting at the home.
+
+The close-up's tailgate is part 22, turned up about `tailgate_axle`; its front doors are 25 and 19.
+`hearse_facts.gd` has the measures.
+
 #### On the hospital's roof
 
 `godot/scripts/tools/standing_helicopter.gd`. While the player does not fly, the medical helicopter stands

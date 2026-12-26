@@ -212,6 +212,12 @@ static func turn_loader(mesh: Mesh, tailgate: float, lifter: float) -> void:
 	_set_on(mesh, &"lifter_turn", lifter)
 
 
+## Turns the tailgate of `mesh`, from driven_mesh(), up about `axle`, its y and z, radians.
+static func turn_tailgate(mesh: Mesh, axle: Vector2, up: float) -> void:
+	_set_on(mesh, &"tailgate_axle", axle)
+	_set_on(mesh, &"tailgate_turn", up)
+
+
 ## Whether nobody sits at the wheel of `mesh`, from driven_mesh().
 static func leave_seat(mesh: Mesh, is_empty: bool) -> void:
 	_set_on(mesh, &"seat_is_empty", is_empty)

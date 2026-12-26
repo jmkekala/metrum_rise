@@ -25,6 +25,7 @@ const LoadingBay := preload("res://scripts/tools/loading_bay.gd")
 const CargoCrew := preload("res://scripts/tools/cargo_crew.gd")
 const GarbageRound := preload("res://scripts/tools/garbage_round.gd")
 const GameSettings := preload("res://scripts/core/game_settings.gd")
+const HearseRound := preload("res://scripts/tools/hearse_round.gd")
 const UIStyle := preload("res://scripts/ui/ui_style.gd")
 
 ## A job was done and paid.
@@ -35,8 +36,9 @@ signal told(line: String)
 signal said(line: String)
 
 enum State { OFF, LOOKING, FETCHING, BOARDING, RIDING }
-## What the vehicle takes: fares and deliveries, emergency calls by road or by air, or yards to sweep.
-enum Work { TAXI, AMBULANCE, HELICOPTER, YARDS, GARBAGE }
+## What the vehicle takes: fares and deliveries, emergency calls by road or by air, yards to sweep,
+## garbage, or the dead to be fetched.
+enum Work { TAXI, AMBULANCE, HELICOPTER, YARDS, GARBAGE, HEARSE }
 
 # People are looked for this often and this near, with a trip at least this long.
 const LOOK_S := 0.5
@@ -106,6 +108,12 @@ const STATION_YARD_M := 75.0
 const STATION_S := 4.0
 # For each small bin's worth.
 const GARBAGE_FARE := 1.0
+# The hearse: how its steps look to the rest, how often the phone looks for the dead, and how long the
+# simulation is asked for one.
+const HEARSE_STATES: Array[State] = [State.LOOKING, State.FETCHING, State.BOARDING, State.RIDING, State.BOARDING,
+	State.FETCHING, State.BOARDING]
+const DEAD_AGE_S := 5.0
+const ASK_DEAD_S := 3.0
 const ASK_S := 1.0
 const FARE := 5
 # The fare is paid three times for a drive that averages the first share of the vehicle's top speed
@@ -305,6 +313,12 @@ var shutter_open := 0.0
 var _loader: CargoCrew
 # The garbage truck's helper, marks and load, the nearest waste station, and when it is looked for again.
 var garbage: GarbageRound
+## The hearse's bearers and its job.
+var hearse: HearseRound
+# The job just chosen on the phone, until the simulation has given it.
+var _dead_due := {}
+var _dead_s := 0.0
+var _hearse_step := HearseRound.Step.FREE
 var _station := {}
 var _station_s := 0.0
 var _has_warned := false
@@ -336,6 +350,10 @@ func _ready() -> void:
 	_goal_bay.visible = false
 	_flight = MedicalFlight.new()
 	add_child(_flight)
+	hearse = HearseRound.new(simulation_node)
+	hearse.told.connect(told.emit)
+	hearse.delivered.connect(_pay_hearse)
+	add_child(hearse)
 
 
 ## Opens for business; `hud` is the layer its figures are shown on.
@@ -364,6 +382,7 @@ func _start() -> void:
 	state = State.LOOKING
 	_look_wait = 0.0
 	_peek_due = true
+	hearse.drives = _work == Work.HEARSE
 	set_process(true)
 
 
@@ -387,6 +406,8 @@ func serve(work: Work) -> void:
 		if state == State.BOARDING and was != Work.HELICOPTER:
 			state = State.RIDING
 		let_out()
+	hearse.rest()
+	hearse.drives = work == Work.HEARSE and state != State.OFF
 	_work = work
 	_flight.stop_looking()
 	if garbage != null:
@@ -413,7 +434,8 @@ func serve(work: Work) -> void:
 
 
 func _set_work() -> void:
-	_phone.work = "Taxi and deliveries" if _work == Work.TAXI else "Yard cleaning" if _work == Work.YARDS else "Emergency calls"
+	_phone.work = "Taxi and deliveries" if _work == Work.TAXI else "Yard cleaning" if _work == Work.YARDS \
+		else "Funeral home" if _work == Work.HEARSE else "Emergency calls"
 	_phone.when_empty = "Nothing nearby right now"
 	_phone.show_offers([] as Array[Dictionary])
 	_offers_s = INF
@@ -493,6 +515,9 @@ func _stop_work() -> void:
 	_leaving.clear()
 	_dismiss_crew()
 	_drop_loader()
+	hearse.rest()
+	_hearse_step = hearse.step
+	_dead_due = {}
 	if garbage != null:
 		garbage.rest()
 	for crew in _crews:
@@ -528,6 +553,12 @@ func let_out() -> bool:
 
 
 func _give_job_up() -> bool:
+	if _work == Work.HEARSE:
+		var had := hearse.give_up()
+		if had:
+			_hearse_step = hearse.step
+			_finish()
+		return had
 	if state == State.BOARDING and rider == null:
 		_send_loader_home()
 		_dismiss_crew()
@@ -601,6 +632,9 @@ func advance(delta: float, car: Vector3, speed: float) -> void:
 	_speed = absf(speed)
 	if _work == Work.GARBAGE:
 		_collect(delta)
+		return
+	if _work == Work.HEARSE:
+		_drive_hearse(delta)
 		return
 	if seat.has_doors():
 		_move_seat(delta)
@@ -1018,6 +1052,9 @@ func _make_offers() -> void:
 	if _work == Work.YARDS:
 		_offer_yards()
 		return
+	if _work == Work.HEARSE:
+		_offer_dead()
+		return
 	if _work != Work.TAXI:
 		_make_calls()
 		return
@@ -1217,6 +1254,11 @@ func _take(offer: Dictionary) -> void:
 		return
 	if state != State.LOOKING:
 		let_out()
+	if offer["kind"] == "hearse":
+		_fare = offer["fare"]
+		# Asked until the simulation answers.
+		_dead_due = offer
+		return
 	for person in _waving:
 		_forget(person)
 		_hidden.erase(person.id)
@@ -1461,6 +1503,97 @@ func _pay_load(load_size: int) -> void:
 	_hud.show_total(earned)
 
 
+# --- The hearse ------------------------------------------------------------------------------
+
+func _drive_hearse(delta: float) -> void:
+	hearse.obstacles = obstacles
+	hearse.advance(delta, van, _speed)
+	_offers_s += delta
+	if not _dead_due.is_empty():
+		_dead_s += delta
+		if hearse.take(_dead_due) or _dead_s > ASK_DEAD_S:
+			_dead_due = {}
+			_dead_s = 0.0
+			_offers_s = INF
+	if hearse.step != _hearse_step:
+		_hearse_step = hearse.step
+		_clear_path()
+		_ask_wait = 0.0
+		_stopped_s = 0.0
+		state = HEARSE_STATES[_hearse_step]
+		if state in [State.FETCHING, State.RIDING]:
+			_goal = hearse.goal()
+	if hearse.step == HearseRound.Step.FREE:
+		_hud.show_ride("", "")
+		_make_offers()
+		return
+	if hearse.step == HearseRound.Step.SPILT:
+		# The way follows it until it lies still.
+		_goal = hearse.goal()
+		if hearse.spilt_m() < HearseRound.FETCH_BACK_M:
+			# The two walk from here: no arrows lead to it.
+			_clear_path()
+			_hud.show_ride(hearse.job["name"], "The coffin")
+		else:
+			_hud.show_ride(hearse.job["name"], "The coffin", _follow(delta), 0)
+		if hearse.can_fetch_back():
+			hearse.arrive()
+		return
+	var pay := _fare if hearse.is_calm() else 0
+	if state == State.BOARDING:
+		_hud.show_ride(hearse.job["title"], hearse.job["detail"] if hearse.step == HearseRound.Step.LOADING else "Cemetery" if hearse.step == HearseRound.Step.UNLOADING else "The coffin")
+		return
+	var fetches := state == State.FETCHING
+	_hud.show_ride(hearse.job["title"] if fetches else hearse.job["name"], hearse.job["detail"] if fetches else "Cemetery",
+		_follow(delta), 0 if fetches else pay)
+	var goal := _path[-1] if _path.size() > 1 else _goal
+	var there := Vector2(_car.x - goal.x, _car.z - goal.z).length() < STOP_M and _speed < STOP_MPS
+	_stopped_s = _stopped_s + delta if there and not hearse.has_tried_here() else 0.0
+	if _stopped_s >= STOP_S:
+		_stopped_s = 0.0
+		hearse.arrive()
+
+
+# Those who died and wait to be fetched.
+func _offer_dead() -> void:
+	var answer: Variant = hearse.waiting(_car, CALLS)
+	if answer is bool:
+		return
+	# Somebody may die at any time: looked for more often than other jobs.
+	_offers_s = maxf(OFFER_AGE_S - DEAD_AGE_S, 0.0)
+	_offers_at = _car
+	_phone.when_empty = "Nobody is waiting right now" if answer["has_cemetery"] else "The city has no cemetery"
+	var list: Array[Dictionary] = []
+	for dead: Dictionary in answer["dead"]:
+		var home: Dictionary = dead["home"]
+		var who := name_of(home["id"], int(home["id"]) % 4)
+		var there: float = home["stop"].distance_to(_car) * 1.3
+		var on: float = home["stop"].distance_to(dead["cemetery"]["stop"]) * 1.3
+		list.append({"kind": "hearse", "title": "The deceased", "detail": who + "'s home", "name": who,
+			"way": distance_text(there), "fare": _job_fare(there + on), "from": home["stop"], "dead": dead})
+	var had_none := _phone.offers.is_empty()
+	_phone.show_offers(list)
+	if not list.is_empty() and (_peek_due or had_none):
+		_peek_due = false
+		_phone.peek()
+
+
+func _pay_hearse(calm: bool) -> void:
+	_offers_s = INF
+	if not calm:
+		return
+	earned += _fare
+	paid.emit()
+	_hud.show_money(_fare, "")
+	_hud.show_total(earned)
+
+
+## It speeds up and turns so hard for `delta` s, m/s2.
+func swayed(delta: float, ahead: float, sideways: float) -> void:
+	if _work == Work.HEARSE:
+		hearse.swayed(delta, ahead, sideways)
+
+
 # The second of the ride at which the multiplier drops for the `step`th time.
 func _drop_s(step: int) -> float:
 	if _work == Work.HELICOPTER:
@@ -1508,7 +1641,9 @@ func _has_patient() -> bool:
 
 ## The vehicle was knocked at `mps`, or came down so fast.
 func knocked(mps: float) -> void:
-	if _has_patient():
+	if _work == Work.HEARSE:
+		hearse.knocked(mps)
+	elif _has_patient():
 		_worsen(minf(maxf(mps - KNOCK_FROM_MPS, 0.0) * KNOCK_HARM, KNOCK_MOST))
 	elif _has_fare():
 		_bumps += clampf(mps - BUMP_FROM_MPS, 0.0, BUMP_MOST_MPS)
@@ -1516,7 +1651,9 @@ func knocked(mps: float) -> void:
 
 ## It goes off the road for `delta` s, between trees or in the open.
 func shaken(delta: float, in_woods: bool) -> void:
-	if _has_patient():
+	if _work == Work.HEARSE:
+		hearse.shaken(delta)
+	elif _has_patient():
 		_worsen((WOODS_HARM if in_woods else ROUGH_HARM) * minf(_speed / ROUGH_FULL_MPS, 1.0) * delta)
 
 
@@ -1881,6 +2018,8 @@ func _all_crews() -> Array[MedicCrew]:
 func holds_still() -> bool:
 	if _work == Work.GARBAGE:
 		return garbage != null and garbage.holds_still()
+	if _work == Work.HEARSE:
+		return hearse.holds_still()
 	return seat.phase in [TaxiSeat.Phase.ENTERING, TaxiSeat.Phase.LEAVING] or (_loader != null and _loader.holds_lorry()) or _all_crews().any(func(crew: MedicCrew) -> bool: return crew.in_doorway())
 
 
