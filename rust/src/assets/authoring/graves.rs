@@ -7,7 +7,7 @@
 
 use crate::assets::AssetManifest;
 use crate::assets::asset::{
-    GRAVES_A_ROW, GRAVES_MAX, GraveBed, MeshPart, PileBed, bed_cell, building::cardinal_axis,
+    GRAVES_A_ROW, GRAVES_MAX, GraveBed, MeshPart, PileBed, PullOver, bed_cell, building::cardinal_axis,
     geometry::intersection_area, grave_count, grave_props, pile_fault, plan_grave_rows, plan_pile,
     validation::anchor_rectangle,
 };
@@ -145,13 +145,44 @@ pub(crate) fn document_pile(params: &Value, assets: &Path) -> Option<DocumentPil
 /// [`beds_over_building`]) and its parking and loading bays' rectangles, a bay without a size
 /// 2.5 by 5 m. O(wall vertices + anchors).
 pub(crate) fn pile_over_site(params: &Value, parts: &[MeshPart]) -> Vec<String> {
-    let Some(bed) = pile_of(params) else {
+    pile_of(params).map_or_else(Vec::new, |bed| rect_over_site("the pile bed", bed.corners(), params, parts))
+}
+
+/// What the pull-over of the document `params` lies over, as [`pile_over_site`], and the walked
+/// ways that cross it, from the walk plan's payload `foot_ways` (`PARK-40`): a way it could not
+/// lay is not known. O(wall vertices + anchors + way points).
+pub(crate) fn pull_over_over_site(params: &Value, parts: &[MeshPart], foot_ways: &Value) -> Vec<String> {
+    let Ok(strip) = serde_json::from_value::<PullOver>(params["pull_over"].clone()) else {
         return Vec::new();
     };
-    let over = |shape: &[[f32; 2]]| intersection_area(&bed.corners(), shape) > TOUCH_M2;
+    let mut issues = rect_over_site("the pull-over", strip.corners(), params, parts);
+    // a Driveway on the lot's front: the drive behind it crosses the strip
+    for gate in params["anchors"].as_array().into_iter().flatten() {
+        let width = gate["width_m"].as_f64().unwrap_or(3.0) as f32;
+        let mouth = (gate["anchor_type"] == "driveway")
+            .then(|| anchor_rectangle(triple(&gate["position"]), triple(&gate["forward"]), width, 1.0))
+            .flatten();
+        if mouth.is_some_and(|mouth| intersection_area(&strip.corners(), &mouth) > TOUCH_M2) {
+            issues.push("a Driveway opens onto the pull-over".to_owned());
+        }
+    }
+    for entry in foot_ways["entry_points"].as_array().into_iter().flatten() {
+        let points: Vec<[f32; 2]> =
+            serde_json::from_value(entry["way"]["points"].clone()).unwrap_or_default();
+        if points.windows(2).any(|leg| strip.crossed_by(leg[0], leg[1])) {
+            issues.push("a walked way crosses the pull-over".to_owned());
+        }
+    }
+    issues.dedup();
+    issues
+}
+
+// What the rectangle `corners`, named `what`, lies over on the document's lot.
+fn rect_over_site(what: &str, corners: [[f32; 2]; 4], params: &Value, parts: &[MeshPart]) -> Vec<String> {
+    let over = |shape: &[[f32; 2]]| intersection_area(&corners, shape) > TOUCH_M2;
     let mut issues = Vec::new();
     if wall_shapes(parts).iter().any(|shape| over(shape)) {
-        issues.push("the pile bed lies over the building".to_owned());
+        issues.push(format!("{what} lies over the building"));
     }
     for (index, anchor) in params["anchors"].as_array().into_iter().flatten().enumerate() {
         if anchor["anchor_type"] != "parking" && anchor["anchor_type"] != "loading_bay" {
@@ -167,7 +198,7 @@ pub(crate) fn pile_over_site(params: &Value, parts: &[MeshPart]) -> Vec<String> 
         if bay.is_some_and(|bay| over(&bay)) {
             let name = anchor["name"].as_str().filter(|name| !name.is_empty());
             let name = name.map_or_else(|| format!("access point {}", index + 1), |name| format!("'{name}'"));
-            issues.push(format!("the pile bed lies over the bay {name}"));
+            issues.push(format!("{what} lies over the bay {name}"));
         }
     }
     issues

@@ -313,7 +313,7 @@ impl AgricultureSystem {
             let far = ground.forest.hectares_out_of_reach(&footprint);
             if far > 0.0 {
                 return Err(format!(
-                    "{far:.1} ha of this area is more than {:.0} m from a road",
+                    "{far:.1} ha of this area's forest is more than {:.0} m from a road",
                     forest::FORWARDING_REACH_M
                 ));
             }

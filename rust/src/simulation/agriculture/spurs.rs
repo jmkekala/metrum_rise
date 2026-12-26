@@ -11,7 +11,7 @@
 
 use super::PolygonFootprint;
 use super::felling::COMPARTMENT_M;
-use super::forest::{FOREST_CELL_M, FORWARDING_REACH_M, ForestGround, centres, forest_stands_at, rows};
+use super::forest::{FORWARDING_REACH_M, ForestGround, centres, rows};
 use crate::simulation::network::graph::RegionGraph;
 use crate::simulation::network::types::{EdgeClass, TransitFlags};
 use godot::prelude::{Vector2, Vector3};
@@ -48,12 +48,10 @@ impl Spur {
     }
 }
 
-// A compartment out of reach: its centre, whether forest stands in its part of the area, and the
-// nearest point of a road.
+// A compartment with forest out of reach: its centre and the nearest point of a road.
 #[derive(Clone, Copy)]
 struct Far {
     centre: Vector2,
-    forest: bool,
     road: Vector2,
     distance_m: f32,
 }
@@ -66,11 +64,10 @@ impl ForestGround<'_> {
     pub(crate) fn spurs(&self, footprint: &PolygonFootprint) -> Option<Vec<Spur>> {
         let in_row = |row| -> Vec<Option<Far>> {
             centres(footprint, COMPARTMENT_M, row)
-                .filter(|&at| !self.road_in_reach(at))
+                .filter(|&at| !self.road_in_reach(at) && self.holds_forest(footprint, at))
                 .map(|centre| {
                     let (distance_m, road) = nearest_road(self.graph, centre)?;
-                    let forest = self.holds_forest(footprint, centre);
-                    Some(Far { centre, forest, road, distance_m })
+                    Some(Far { centre, road, distance_m })
                 })
                 .collect()
         };
@@ -96,23 +93,11 @@ impl ForestGround<'_> {
         }
         Some(spurs)
     }
-
-    // Whether forest stands in the part of the compartment centred at `centre` that lies in the
-    // area: one of its 16 m cells' centres, as the productive area counts them.
-    fn holds_forest(&self, footprint: &PolygonFootprint, centre: Vector2) -> bool {
-        let side = (COMPARTMENT_M / FOREST_CELL_M) as i32;
-        let corner = centre - Vector2::splat(COMPARTMENT_M * 0.5);
-        (0..side * side).any(|cell| {
-            let step = Vector2::new((cell % side) as f32 + 0.5, (cell / side) as f32 + 0.5);
-            let at = corner + step * FOREST_CELL_M;
-            footprint.contains_point(at) && forest_stands_at(self.vegetation, self.water, at)
-        })
-    }
 }
 
-// The compartment with forest farthest from its road, the first of equals.
+// The compartment farthest from its road, the first of equals.
 fn farthest(far: &[Far]) -> Option<Far> {
-    (far.iter().filter(|at| at.forest))
+    far.iter()
         .fold(None, |best: Option<&Far>, at| match best {
             Some(best) if best.distance_m >= at.distance_m => Some(best),
             _ => Some(at),

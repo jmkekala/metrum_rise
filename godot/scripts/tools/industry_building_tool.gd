@@ -606,7 +606,9 @@ func _project_preview_price_label() -> void:
 	var camera := get_viewport().get_camera_3d()
 	if camera:
 		var screen_pos: Vector2 = camera.unproject_position(_label_world_pos)
-		_price_label.position = screen_pos + Vector2(8.0, -24.0)
+		# Inside the window, as the terrain brush's panel.
+		var limit := get_viewport().get_visible_rect().end - _price_label.get_combined_minimum_size() - Vector2(6, 6)
+		_price_label.position = (screen_pos + Vector2(8.0, -24.0)).clamp(Vector2(6, 6), limit.max(Vector2(6, 6)))
 
 func _preview_label_world_pos(
 	payload: Dictionary,

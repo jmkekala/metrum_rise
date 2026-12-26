@@ -307,7 +307,8 @@ func _hold_area(area: Dictionary) -> Dictionary:
 			break
 	for frame in 3:
 		await process_frame
-	return {"label": tool._price_label.text, "can_build": bool(tool._roads_offer.get("can_build", false))}
+	return {"label": tool._price_label.text, "can_build": bool(tool._roads_offer.get("can_build", false)),
+		"road_count": int(tool._roads_offer.get("road_count", 0)), "took_ms": float(tool._roads_offer.get("took_ms", 0.0))}
 
 # Sets the view's pointer state and interface; returns what the tool says (its status line, the
 # hover's and the drag's answers), empty for a view without either.

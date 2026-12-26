@@ -2050,15 +2050,19 @@ takes the zoned land under it as a field does. Beyond the field's checks:
   machinery; opening is paid for the whole drawn area (200 a hectare). An area without a gap counts
   exactly its own area. No forest under it is refused, and so is less than 25 ha of forest: four
   days of 25 ha are exactly the one 40,000 kg load that logs travel in, so less would never leave.
-- **A road is near.** The centre of each of its 64 m compartments is within 400 m
+- **A road is near its forest.** The centre of each of its 64 m compartments with forest is within 400 m
   (`FORWARDING_REACH_M`) of the centre line of a road cars may drive; the refusal states the
-  hectares that are too far.
+  hectares of those that are too far. A compartment is one with forest (`ForestGround::holds_forest`) when at
+  least one of its 16 m cells inside the area counts as forest above. Any other gives no logs: it is
+  neither refused nor asked for a road, however far it lies.
 - **Roads may cross it**; lots, zoning, fields, mines and other forest areas may not lie on it. Its
   polygon is in a third index beside the fields' and the mines' (`forest_clearance`): the road
   checks and the test that clears plants read only the first two, so its trees stand.
 
 Forest and roads are read when the area is drawn or edited, never afterwards. A road removed later,
-trees felled or planted by brush and water added change nothing until the next edit. Cost: O(area /
+trees felled or planted by brush and water added change nothing until the next edit. So trees planted
+later on far ground that had none give nothing and need no road; an edit then counts them, and is refused
+while they are out of reach. Cost: O(area /
 256 m²) stand and water reads and O(compartments × log edges) road queries at a preview or a commit,
 over the Rayon pool; nothing per tick, per hour or at a load. A site saves its productive area and
 the day it was opened (save format 150); an edit keeps the day.
@@ -2070,7 +2074,7 @@ without that click, and the roads end without a turning circle.
   eight times: the one farthest from any road (ties by the lowest z, then x), and from the nearest point of a
   road on the ground, earlier offered ones included, a straight road towards its centre in whole metres, 50 m at
   least, that stops once every compartment it is the nearest road of is in reach. Forest still out of reach
-  after eight, or treeless ground, which gets no road but counts for the reach: no offer, and the refusal as before.
+  after eight: no offer, and the refusal as before.
 - **Each is judged as a drawn road** (`SimCore::judge_road_batch`): the road tool's own planning, terrain, water
   and junction rules on the live roads, each with those before it laid, then put back. An offered road takes
   no building, no zoned or built parcel. One refused road refuses the offer: the label gives the road tool's reason,
@@ -2080,13 +2084,15 @@ without that click, and the roads end without a turning circle.
   step, and the area after them. Undo takes the roads back and leaves the area.
 
 The offer is asked for when a corner is set, never at a mouse move, and worked out on the simulation thread
-while the tool draws on: 2 to 23 ms for the up to three roads of the places below. Cost: O(roads × compartments of the area) plus the local work of eight strokes at most.
+while the tool draws on. Cost: O(roads × compartments of the area) plus the local work of eight strokes at most.
 
-**Open: treeless ground** (measured 2026-12-26 on the shipped Kuopio map, 30 fixed places by its roads, 100 ha
-each). Of the 26 areas whose only fault is the reach, 8 get roads that can be built, one is refused over water and
-17 get no offer, because ground without forest stays out of reach. Were the reach asked of forest alone, 19 would
-get buildable roads, 2 need none and 5 be refused (4 over water, 1 over a lot); with roads to treeless ground too, 15
-would be buildable. A road straight behind the landing crosses the landing's own lot and is refused.
+Measured 2026-12-26 on the shipped Kuopio map, 30 fixed places by its roads, 100 ha each: 4 hold too little
+forest; of the other 26, whose old fault was the reach alone, 20 are offered roads that can be built, 2 need
+none and 4 are refused (3 over water, 1 over a placed building's lot). While treeless ground still counted for
+the reach, 17 of the 26 got no offer.
+
+Known limits: a road to forest straight behind the landing crosses the landing's own lot and is refused, and
+editing an existing area offers no roads.
 
 **The numbers.** 400 kg a hectare a day, one worker per 10 ha and at most 12, by day. 100 ha of full
 forest give 40,000 kg a day, one truck and trailer and a sawmill's need, with 10 workers; on paper at
@@ -2105,7 +2111,9 @@ up, the last one the low model while it holds under 20,000 kg, no more than the 
 most, 360 t). The stock is read to the whole kilogram, so a sum's rounding begins no stack. At 100 ha the
 landing's buffer is four stacks. A building whose profile harvests forest needs a pile bed and no
 other may have one (`landing_rule`: the export, the asset check, placement); it is no home, has no
-dock, and its trucks load at the kerb.
+dock, and its trucks load on its asset's
+[pull-over](entrance_and_exit.md#the-pull-over-of-a-landing-econ-82) beside the pile, off the driving
+lane (round F2d, 2026-12-26), or at the kerb of a lot without one.
 
 What stands is derived and never saved. What a site makes, a truck loads and a failed trip brings
 back goes through `BuildingAllocator::change_stock` (`allocator/log_piles.rs`), which notes a landing only

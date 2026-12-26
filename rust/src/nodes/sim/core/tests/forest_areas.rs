@@ -165,6 +165,41 @@ fn a_hundred_hectares_of_forest_give_forty_tonnes_a_day_and_half_the_forest_half
     );
 }
 
+// The reach asks for a road to forest alone (the user's decision of 2026-12-26): far ground under a
+// lake neither refuses the area nor is offered a road. Forest that comes there later counts at the
+// next edit, and the standing area keeps what it was drawn with.
+#[test]
+fn far_ground_without_forest_needs_no_road() {
+    let (mut core, _, landing, back) = landing_fixture();
+    let deep = rectangle(-480.0, back, 960.0, 600.0);
+    assert!(core.commit_field_polygon_internal(landing, deep.clone()).is_err());
+    let (west, north) = core.watermap.world_to_grid_cell_clamped(-600.0, 380.0);
+    let (east, south) = core.watermap.world_to_grid_cell_clamped(600.0, 800.0);
+    let width = core.watermap.width;
+    let lake = |depth_m: f32| -> Vec<_> {
+        (north..=south)
+            .flat_map(|z| (west..=east).map(move |x| (z * width + x, depth_m)))
+            .collect()
+    };
+    core.watermap.write_baseline_depth_samples(&lake(2.0));
+    assert!(core.offer_forest_roads(landing, &deep).is_none(), "no road is asked for");
+    let site = core.commit_field_polygon_internal(landing, deep.clone()).unwrap();
+    let stored = |core: &SimCore| {
+        let site = core.agriculture.site_for_building(landing).unwrap();
+        (site.area_m2, site.productive_m2)
+    };
+    let drawn = stored(&core);
+    assert_eq!(drawn.0, site.area_m2);
+    assert!(drawn.1 < 0.7 * drawn.0, "the lake yields nothing: {drawn:?}");
+
+    core.watermap.write_baseline_depth_samples(&lake(0.0));
+    assert_eq!(stored(&core), drawn);
+    let error = core.commit_field_polygon_internal(landing, deep.clone()).unwrap_err();
+    assert!(error.contains("ha of this area's forest is more than 400 m from a road"), "{error}");
+    assert_eq!(stored(&core), drawn, "a refused edit changes nothing");
+    assert!(core.offer_forest_roads(landing, &deep).is_some());
+}
+
 #[test]
 fn an_area_without_enough_forest_or_too_far_from_a_road_is_refused() {
     let (mut core, farm, landing, back) = landing_fixture();
@@ -177,7 +212,7 @@ fn an_area_without_enough_forest_or_too_far_from_a_road_is_refused() {
     // 960 m of compartment rows centred at z 416 to 608 lie past the street's 400 m.
     let deep = rectangle(-480.0, back, 960.0, 600.0);
     let error = refusal(&mut core, &deep);
-    assert!(error.contains("ha of this area is more than 400 m from a road"), "{error}");
+    assert!(error.contains("ha of this area's forest is more than 400 m from a road"), "{error}");
     let far: f32 = error.split(' ').next().unwrap().parse().unwrap();
     assert!((far - 4.0 * 15.0 * 0.4096).abs() < 3.0, "{error}");
     // A second road brings the rows within reach.

@@ -117,6 +117,11 @@ pub struct BuildingData {
     /// profile harvests forest.
     #[serde(default)]
     pub pile_bed: Option<super::PileBed>,
+    /// The strip along the front of a lot with a pile bed on which a truck called to the building
+    /// stands, off its lane (`[building.pull_over]`, `ECON-82`); none when omitted: it stops at
+    /// the kerb.
+    #[serde(default)]
+    pub pull_over: Option<super::PullOver>,
     /// A retired key of the old zoning (`ZONE-15`, retired by `PARCEL-12`): the lot side that
     /// fronted a corner asset's side street. Parsed so older manifests load and read only where
     /// the asset is registered, to keep such an asset out of growth

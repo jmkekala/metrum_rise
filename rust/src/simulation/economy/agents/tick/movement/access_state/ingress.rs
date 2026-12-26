@@ -7,8 +7,10 @@ use super::super::super::access::{
     AccessPath, FREIGHT_KERB_INSET_M, ManeuverPath, kerb_stop_beside, kerb_stop_entrance,
     local_access_path, local_access_point,
     local_access_should_log_step, local_access_side_label, local_access_target_segment,
-    planned_detach_is_legal,
+    opposite_side_car_lane, planned_detach_is_legal, pull_over_stand, pull_over_swing_in,
+    pull_over_way_on, same_side_car_lane,
 };
+use super::super::super::lane_nav::lane_origin_node;
 use super::super::super::planning::plan_network_replan;
 use super::super::super::slices::{MovementSlices, enter_lane, hold_for_lane_attach};
 use super::super::super::trip_failures::FailureCause;
@@ -16,7 +18,7 @@ use super::super::network::apply_network_replan;
 use super::super::replan_watchdog::delay_or_recover_after_network_replan_failure;
 use super::super::{NETWORK_REPLAN_DELAY_S, transit_mode_label};
 use super::{arrive_in_building, point, reset_invalid_access_plan, step_along_access_path};
-use crate::simulation::buildings::allocator::BuildingAllocator;
+use crate::simulation::buildings::allocator::{BuildingAllocator, BuildingEntrance};
 use crate::simulation::network::TransitNetwork;
 use crate::simulation::network::graph::RegionGraph;
 use crate::simulation::parking::{ParkingTrip, ParkingTripPhase};
@@ -79,15 +81,36 @@ pub(in crate::simulation::economy::agents::tick::movement) unsafe fn handle_acce
             reset_invalid_access_plan(i, usize::MAX, pos, 0.0, slices);
             return;
         }
-        let plan_valid =
+        let mut plan_valid =
             (*s_access_flags.get(i) & ACCESS_PLAN_VALID) != 0 && b_id < allocator.entrances.len();
+        let freight = *slices.freight_shipment_id.get(i) != u64::MAX;
+        // A road edit dropped the plan of a truck that swings onto a pull-over (`ECON-82`): it has
+        // left its lane and does not go back. It swings on where its swing still stands; else it
+        // drives on without a lane point, the same step every tick, and stands there.
+        if !plan_valid
+            && freight
+            && !trip.freight_gate
+            && trip.phase == ParkingTripPhase::None
+            && allocator.registry.has_pull_over()
+            && b_id < allocator.entrances.len()
+        {
+            plan_valid = regain_swing_in(i, b_id, allocator, transit_network, graph, slices);
+            let at = Vector2::new(*s_pos_x.get(i), *s_pos_y.get(i));
+            if !plan_valid
+                && let Some(way) = pull_over_way_on(b_id, at, allocator, transit_network)
+            {
+                if step_along_access_path(i, &way, delta, false, slices).2 {
+                    stand_at_kerb(i, b_id, sim_time, allocator, slices);
+                }
+                return;
+            }
+        }
         // A freight carrier never enters a building (`PARK-36`): one whose plan a road edit
         // dropped, or one the gate commit sent on to the kerb stop (`ToKerb`, its plan dropped
         // there), goes back onto the lane at its lane point and plans again. A truck pulling
         // into its dock is in its yard, off the road: it ends in its bay below (`PARK-20`), as
         // one whose way in went stale does; its lane point may be gone with the edit, which
         // left it on the road with no place to plan from.
-        let freight = *slices.freight_shipment_id.get(i) != u64::MAX;
         let pulling_in = trip.freight_gate && trip.phase == ParkingTripPhase::PullIn;
         if !plan_valid && freight && !pulling_in && b_id < allocator.entrances.len() {
             return_to_lane(
@@ -156,9 +179,16 @@ pub(in crate::simulation::economy::agents::tick::movement) unsafe fn handle_acce
         // stop, at its place in the line there, beside where it leaves the lane.
         let at_kerb = freight && !trip.freight_gate && trip.phase == ParkingTripPhase::None;
         let door = &allocator.entrances[b_id];
-        let kerb_entrance = if at_kerb {
+        // A building with a pull-over (`ECON-82`): its swing for a truck that left the lane there,
+        // the kerb beside its lane point for any other.
+        let pull_over = at_kerb
+            .then(|| pull_over_stand(b_id, allocator, transit_network))
+            .flatten();
+        let swing = pull_over
+            .and_then(|stand| stand.way(detach_lane_id, detach_lane_d, false, transit_network));
+        let kerb_entrance = if at_kerb && pull_over.is_none() {
             kerb_stop_entrance(door, graph, FREIGHT_KERB_INSET_M)
-        } else if trip.freight_gate && trip.phase == ParkingTripPhase::ToKerb {
+        } else if at_kerb || (trip.freight_gate && trip.phase == ParkingTripPhase::ToKerb) {
             transit_network.lane_system.lanes.get(detach_lane_id).and_then(|lane| {
                 let point = BuildingAllocator::sample_pos_on_lane(lane, detach_lane_d);
                 kerb_stop_beside(door, graph, point)
@@ -193,6 +223,8 @@ pub(in crate::simulation::economy::agents::tick::movement) unsafe fn handle_acce
         let exact_path = if trip.phase == crate::simulation::parking::ParkingTripPhase::PullIn && !kerb_stop {
             maneuver = slices.parking.and_then(|p| p.maneuver_path(trip.destination, detach_lane_id, detach_lane_d, transit_network, true, trip.freight_gate));
             maneuver.as_ref().map(ManeuverPath::as_slice)
+        } else if let Some(swing) = &swing {
+            Some(swing.as_slice())
         } else if legal_detach {
             access = local_access_path(
                 *s_tmode.get(i),
@@ -348,10 +380,74 @@ unsafe fn walk_the_yard(
     }
 }
 
+/// Gives freight carrier `i`, off its lane without a plan, the plan of the swing onto building
+/// `b_id`'s pull-over (`ECON-82`) again, when it stands on that swing as the roads now are; false,
+/// with nothing changed, when it does not. A road edit that leaves the lane beside the strip as it
+/// was changes nothing for the truck. O(lane points), no allocation.
+///
+/// Safety: `i` must be unique to the current worker for every raw slice in `slices`.
+unsafe fn regain_swing_in(
+    i: usize,
+    b_id: usize,
+    allocator: &BuildingAllocator,
+    transit_network: &TransitNetwork,
+    graph: &RegionGraph,
+    slices: &MovementSlices,
+) -> bool {
+    unsafe {
+        let at = Vector2::new(*slices.pos_x.get(i), *slices.pos_y.get(i));
+        let Some((stand, _)) = pull_over_swing_in(b_id, at, allocator, transit_network) else {
+            return false;
+        };
+        let Some(node) = lane_origin_node(stand.lane, transit_network, graph) else {
+            return false;
+        };
+        *slices.planned_detach_n.get_mut(i) = node;
+        *slices.planned_detach_lane.get_mut(i) = stand.lane as u32;
+        *slices.planned_detach_lane_d.get_mut(i) = stand.enter_d;
+        *slices.access_flags.get_mut(i) |= ACCESS_PLAN_VALID;
+        true
+    }
+}
+
+/// The near lane of the entrance vehicle `i` heads for (its freight gate's, else `door`), the
+/// point on it beside where the vehicle stands and the node the lane starts at (`PARK-57`): where
+/// one that lost its lane point joins the road again. Beside the left kerb of a one-way road the
+/// near lane is the entrance's one lane. `None` where the road is gone. O(lane points), no
+/// allocation.
+///
+/// Safety: `i` must be unique to the current worker for every raw slice in `slices`.
+unsafe fn near_lane_beside(
+    i: usize,
+    door: &BuildingEntrance,
+    allocator: &BuildingAllocator,
+    transit_network: &TransitNetwork,
+    graph: &RegionGraph,
+    slices: &MovementSlices,
+) -> Option<(usize, f32, u32)> {
+    unsafe {
+        let trip = *slices.parking_trip.get(i);
+        let gate = slices
+            .parking
+            .and_then(|p| p.replan_entrance(trip, allocator, transit_network, graph));
+        let entrance = gate.as_ref().unwrap_or(door);
+        let lanes = &transit_network.lane_system.lanes;
+        let (lane_id, lane) = [same_side_car_lane(entrance), opposite_side_car_lane(entrance)]
+            .into_iter()
+            .find_map(|id| lanes.get(id).map(|lane| (id, lane)))?;
+        let node = lane_origin_node(lane_id, transit_network, graph)?;
+        let at = Vector2::new(*slices.pos_x.get(i), *slices.pos_y.get(i));
+        let d = BuildingAllocator::project_point_to_polyline_s(&lane.geometry, at);
+        Some((lane_id, d.min(lane.length), node))
+    }
+}
+
 /// Puts agent `i`, on its access path towards building `b_id`, back on its detach lane at its
 /// lane point (a car through an attach gap, `TRAFFIC-11`) and plans it again to its entrance:
 /// for an invalid ingress plan, and for a freight carrier that never enters a building
-/// (`PARK-36`). Without a lane point it waits at its detach node for a replan.
+/// (`PARK-36`). A vehicle whose lane point a road edit dropped with its plan takes the near lane
+/// beside where it stands (`PARK-57`, [`near_lane_beside`]). Without that lane either it is left
+/// without a place on the road, and the replan watchdog moves it to a border node.
 ///
 /// Safety: `i` must be unique to the current worker for every raw slice in `slices`.
 #[allow(clippy::too_many_arguments)]
@@ -383,6 +479,17 @@ unsafe fn return_to_lane(
         let s_path_idx = &slices.path_idx;
         let s_speed = &slices.speed;
         let entrance = &allocator.entrances[b_id];
+        let lane_gone = transit_network.lane_system.lanes.get(detach_lane_id).is_none();
+        let (detach_lane_id, detach_lane_d) = if lane_gone
+            && *s_tmode.get(i) != MODE_WALK
+            && let Some((lane, d, node)) =
+                near_lane_beside(i, entrance, allocator, transit_network, graph, slices)
+        {
+            *s_plan_detach_n.get_mut(i) = node;
+            (lane, d)
+        } else {
+            (detach_lane_id, detach_lane_d)
+        };
         if let Some(ingress_origin) = local_access_point(
             *s_tmode.get(i),
             entrance,
@@ -430,9 +537,12 @@ unsafe fn return_to_lane(
             *s_path_idx.get_mut(i) = 0;
             *s_transit.get_mut(i) = TRANSIT_NETWORK;
             if sim_time >= *s_next_replan_time.get(i) {
+                // One on the near lane beside it is past the lane's start and turned in there from
+                // no road: its plan must not ask for the turn from its own road back onto it.
+                let came_by = if lane_gone { usize::MAX } else { *s_cur_e.get(i) };
                 match plan_network_replan(
                     *s_plan_detach_n.get(i),
-                    *s_cur_e.get(i),
+                    came_by,
                     None,
                     b_id,
                     *s_tmode.get(i),

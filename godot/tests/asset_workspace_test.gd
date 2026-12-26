@@ -417,6 +417,22 @@ func _test_model_and_publication(editor: Node) -> void:
 		"the house and its anchors keep their distance to the street")
 	session.undo()
 	_expect(session.document.snapshot() == before_yard, "extending the back yard is one undo step")
+	# A landing's pull-over keeps its distance to the street too, at a lot extended or trimmed.
+	var with_strip: Dictionary = session.document.snapshot()
+	with_strip["params"]["pull_over"] = {"min": [-3.0, 4.0], "max": [3.0, 8.0]}
+	session.document.apply(with_strip, "State a pull-over")
+	for cells: int in [1, -1]:
+		session.extend_lot_at_back(cells)
+		var strip: Dictionary = session.params["pull_over"]
+		var moved := 5.0 * street_sign * float(cells)
+		var axis := 0 if deep_axis == 0 else 1
+		_expect(int(session.params[deep_key]) == depth + cells
+			and is_equal_approx(float(strip["min"][axis]), [-3.0, 4.0][axis] + moved)
+			and is_equal_approx(float(strip["max"][axis]), [3.0, 8.0][axis] + moved),
+			"the pull-over keeps its distance to the street (%d cells)" % cells)
+		session.undo()
+	session.undo()
+	_expect(session.document.snapshot() == before_yard, "the pull-over's edits are undone")
 	editor._select_site_anchor(0)
 	editor._view._site_anchor_y_spin.value = 2
 	_expect(session.params["anchors"][0]["width_m"] == 8.7654, "entrance coordinate edits preserve dormant width metadata")

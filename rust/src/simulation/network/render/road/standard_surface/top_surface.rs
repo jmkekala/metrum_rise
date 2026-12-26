@@ -448,7 +448,8 @@ mod tests {
         for (paved_arms, sloped, circle_m) in [
             (0, false, None),
             (0, true, None),
-            (0, true, Some(15.0)),
+            // The largest circle half of a 60 m arm holds.
+            (0, true, Some(14.5)),
             (1, false, None),
         ] {
             let mut graph = t_junction(sloped);

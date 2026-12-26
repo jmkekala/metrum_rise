@@ -132,10 +132,7 @@ impl SimCore {
             .ok()?;
         let footprint = PolygonFootprint::new(polygon);
         let strokes = self.field_ground(Some(&[])).forest.spurs(&footprint)?;
-        // The rule of the reach counts treeless ground as well, for which no road is laid.
-        let left_ha =
-            self.field_ground(Some(&strokes)).forest.hectares_out_of_reach(&footprint);
-        if strokes.is_empty() || left_ha > 0.0 {
+        if strokes.is_empty() {
             return None;
         }
         let requests = self.spur_requests(&strokes);

@@ -60,23 +60,39 @@ impl ForestGround<'_> {
         (f64::from(area_m2) * f64::from(forest) / f64::from(cells)) as f32
     }
 
-    /// The hectares of `footprint`'s 64 m compartments, by their centres, that lie farther than
-    /// [`FORWARDING_REACH_M`] from every road vehicles drive. O(compartments in the bounds *
-    /// (vertices + log edges + the points of the edges near each)), over the Rayon pool; the first
-    /// edge in reach ends a compartment's search.
+    /// The hectares of `footprint`'s 64 m compartments with forest ([`Self::holds_forest`]), by
+    /// their centres, that lie farther than [`FORWARDING_REACH_M`] from every road vehicles drive.
+    /// Ground without forest gives no logs to carry and needs no road. O(compartments in the
+    /// bounds * (vertices + log edges + the points of the edges near each)), over the Rayon pool;
+    /// the first edge in reach ends a compartment's search, and only one out of reach is asked for
+    /// its forest.
     pub(crate) fn hectares_out_of_reach(&self, footprint: &PolygonFootprint) -> f32 {
         if self.laid.is_none() {
             return 0.0;
         }
         let in_row = |row| {
             centres(footprint, COMPARTMENT_M, row)
-                .filter(|&at| !self.road_in_reach(at))
+                .filter(|&at| !self.road_in_reach(at) && self.holds_forest(footprint, at))
                 .count() as u32
         };
         let far: u32 = crate::thread_pools::install(|| {
             (rows(footprint, COMPARTMENT_M).into_par_iter()).map(in_row).sum()
         });
         far as f32 * COMPARTMENT_M * COMPARTMENT_M / 10_000.0
+    }
+
+    /// Whether the compartment centred at `centre` is one with forest: a stand grows on dry land at
+    /// the centre of one of its 16 m cells inside the area, the cells the productive area counts.
+    /// Read as the area is drawn or edited; trees that come later count at the next edit. O(16
+    /// cells * vertices).
+    pub(super) fn holds_forest(&self, footprint: &PolygonFootprint, centre: Vector2) -> bool {
+        let side = (COMPARTMENT_M / FOREST_CELL_M) as i32;
+        let corner = centre - Vector2::splat(COMPARTMENT_M * 0.5);
+        (0..side * side).any(|cell| {
+            let step = Vector2::new((cell % side) as f32 + 0.5, (cell / side) as f32 + 0.5);
+            let at = corner + step * FOREST_CELL_M;
+            footprint.contains_point(at) && forest_stands_at(self.vegetation, self.water, at)
+        })
     }
 
     pub(super) fn road_in_reach(&self, at: Vector2) -> bool {
