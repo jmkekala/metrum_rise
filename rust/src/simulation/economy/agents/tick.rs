@@ -38,8 +38,8 @@ pub(crate) use access::CROSSING_GAVE_UP;
 pub(crate) use access::CROSSING_GIVE_UP_S;
 pub(crate) use access::NO_JOIN_HOLD;
 pub(crate) use access::{
-    DROP_OFF_KERB_INSET_M, FREIGHT_KERB_INSET_M, LinePlaces, gate_line_d, kerb_queue_entrance,
-    kerb_stop_beside, kerb_stop_entrance, pull_over_stand,
+    DROP_OFF_KERB_INSET_M, FREIGHT_KERB_INSET_M, LinePlaces, gate_line_d, heading_on_pull_over,
+    kerb_queue_entrance, kerb_stop_beside, kerb_stop_entrance, pull_over_stand,
 };
 mod route_preview;
 mod runtime;

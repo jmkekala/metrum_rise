@@ -221,8 +221,12 @@ of at its kerb stop (`PARK-36`). Code: `simulation/economy/agents/tick/access/pu
   well: joining the lane from its own kerb place, it would drive through the first truck while
   that one still swings out.
 - **A road edit** while a truck stands there changes nothing for it. One swinging out goes into
-  the lot's books and is sent again. **Open:** one swinging in loses its lane point with its plan
-  and stays where it is, off the lane (`return_to_lane` has no lane to return it to).
+  the lot's books and is sent again. One swinging in loses its plan and gets the same one again
+  when it stands on the swing the edited road still allows; it then drives as if nothing had been
+  edited. Where the edit leaves no such swing (a junction beside the strip), it drives on without a
+  lane point: straight to where the swing would have ended and along the strip to the stand, since
+  only there is its trailer off the lane too. It loads there and leaves as from a kerb stop. Where
+  the near lane itself is gone, it ends where it stands.
 - **Cost.** A city without a pull-over pays one flag test of the asset registry at each point that
   asks. With one, a truck on its last road solves the swing in O(1), without an allocation.
 

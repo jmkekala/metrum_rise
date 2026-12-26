@@ -312,6 +312,7 @@ type DrawnPose = (Vector2, Vector2, f32);
 // other car: one flag test in a city without a pull-over, else O(lane points) for a truck off its
 // lane at a building with one.
 fn at_pull_over(core: &SimCore, agent_idx: usize, egress: bool, at: Vector2) -> Option<OffLaneDrawn> {
+    use crate::simulation::economy::agents::tick::{heading_on_pull_over, pull_over_stand};
     use crate::simulation::parking::ParkingTripPhase::{AtKerb, None as OnTrip};
     let agents = &core.agents;
     if !core.allocator.registry.has_pull_over() || !is_freight_carrier(agents.vehicle_type[agent_idx]) {
@@ -335,7 +336,17 @@ fn at_pull_over(core: &SimCore, agent_idx: usize, egress: bool, at: Vector2) -> 
         )
     };
     let network = &core.transit_network;
-    let stand = crate::simulation::economy::agents::tick::pull_over_stand(building, &core.allocator, network)
+    // Its plan dropped by a road edit, it stands on or drives on to the stand without one.
+    if !egress && lane == u32::MAX {
+        let stands = trip.phase == AtKerb;
+        return heading_on_pull_over(building, at, &core.allocator, network, stands).map(|nose| OffLaneDrawn {
+            x: at.x,
+            z: at.y,
+            facing: Some(Vector3::new(nose.x, 0.0, nose.y)),
+            curvature: 0.0,
+        });
+    }
+    let stand = pull_over_stand(building, &core.allocator, network)
         .filter(|stand| stand.lane == lane as usize)?;
     let (facing, curvature) = match stand.way(lane as usize, d, egress, network) {
         Some(way) => {

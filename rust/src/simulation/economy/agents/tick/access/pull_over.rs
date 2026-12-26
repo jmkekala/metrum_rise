@@ -14,7 +14,9 @@
 //! swing's own lane point ([`PullOverStand::way`]), so a save needs nothing new. The plan is still
 //! made to the building's door; the leaving point is set when it is made
 //! (`AgentSystem::leave_by_pull_over`) and the arriving one on the lane
-//! (`movement/network/detach.rs`, `aim_at_pull_over`).
+//! (`movement/network/detach.rs`, `aim_at_pull_over`). A road edit drops the plan of a truck that
+//! swings in: it gets the same plan again where the swing still stands, and drives on without one
+//! where it does not ([`pull_over_way_on`]; `movement/access_state/ingress.rs`).
 
 use super::geometry::same_side_car_lane;
 use super::path::{MANEUVER_POINTS, local_access_target_segment};
@@ -68,6 +70,50 @@ pub(crate) struct PullOverWay {
     along: Vector2,
 }
 
+// A building's strip in its near lane's direction of travel, whether the swings have room or not.
+struct Strip {
+    lane: usize,
+    // The lane's heading beside the strip, and the strip's own.
+    travel: Vector2,
+    along: Vector2,
+    start: Vector2,
+    swung_in: Vector2,
+    stand: Vector2,
+}
+
+// The ends of building `building`'s strip on its centre line, as placed; `None` without one. One
+// flag test where no registered asset has a pull-over, else one asset lookup.
+fn strip_ends(building: usize, allocator: &BuildingAllocator) -> Option<[Vector2; 2]> {
+    if !allocator.registry.has_pull_over() {
+        return None;
+    }
+    let placed = allocator.buildings.get(building)?;
+    let manifest = &allocator.registry.get(&placed.asset_id)?.manifest;
+    let strip = manifest.building.as_ref()?.pull_over?;
+    let (front, _) = manifest.front_edge()?;
+    let frontage = manifest.building_frontage_forward();
+    let placed_at = |[x, z]: [f32; 2]| building_local_xz_pos(placed, [x, 0.0, z], frontage);
+    Some(strip.centre_line(front).map(placed_at))
+}
+
+// The strip of building `building`; `None` also without a near lane. [`strip_ends`] and O(lane
+// points).
+fn strip(building: usize, allocator: &BuildingAllocator, network: &TransitNetwork) -> Option<Strip> {
+    let [mut start, mut end] = strip_ends(building, allocator)?;
+    let lane_id = same_side_car_lane(allocator.entrances.get(building)?);
+    let lane = network.lane_system.lanes.get(lane_id)?;
+    let travel = tangent(lane, project(lane, (start + end) * 0.5));
+    if travel.dot(end - start) < 0.0 {
+        std::mem::swap(&mut start, &mut end);
+    }
+    let length = start.distance_to(end);
+    let along = (end - start) / length;
+    let before = ((length - COMBINATION_BODY_LENGTH_M) * 0.5).max(0.0);
+    let swung_in = start + along * before;
+    let stand = swung_in + along * (COMBINATION_BODY_LENGTH_M - COMBINATION_LEAD_M);
+    Some(Strip { lane: lane_id, travel, along, start, swung_in, stand })
+}
+
 /// The pull-over stand of building `building`; `None` for a building without one, or where the
 /// near lane has no room for the swings: every truck there keeps the kerb stop. One flag test
 /// where no registered asset has a pull-over, else one asset lookup and O(lane points); no
@@ -77,31 +123,12 @@ pub(crate) fn pull_over_stand(
     allocator: &BuildingAllocator,
     network: &TransitNetwork,
 ) -> Option<PullOverStand> {
-    if !allocator.registry.has_pull_over() {
-        return None;
-    }
-    let placed = allocator.buildings.get(building)?;
-    let manifest = &allocator.registry.get(&placed.asset_id)?.manifest;
-    let strip = manifest.building.as_ref()?.pull_over?;
-    let (front, _) = manifest.front_edge()?;
-    let frontage = manifest.building_frontage_forward();
-    let [mut start, mut end] = strip
-        .centre_line(front)
-        .map(|[x, z]| building_local_xz_pos(placed, [x, 0.0, z], frontage));
-    let lane_id = same_side_car_lane(allocator.entrances.get(building)?);
-    let lane = network.lane_system.lanes.get(lane_id)?;
-    let travel = tangent(lane, project(lane, (start + end) * 0.5));
-    if travel.dot(end - start) < 0.0 {
-        std::mem::swap(&mut start, &mut end);
-    }
-    let length = start.distance_to(end);
-    let along = (end - start) / length;
+    let Strip { lane: lane_id, travel, along, start, swung_in, stand } =
+        strip(building, allocator, network)?;
     if travel.dot(along) < ALONG_COS {
         return None;
     }
-    let before = ((length - COMBINATION_BODY_LENGTH_M) * 0.5).max(0.0);
-    let swung_in = start + along * before;
-    let stand = swung_in + along * (COMBINATION_BODY_LENGTH_M - COMBINATION_LEAD_M);
+    let lane = &network.lane_system.lanes[lane_id];
     let stand_d = project(lane, stand);
     let enter_d = project(lane, swung_in) - swing_m(lane, swung_in);
     let exit_d = stand_d + swing_m(lane, stand);
@@ -115,6 +142,64 @@ pub(crate) fn pull_over_stand(
         start,
         swung_in,
     })
+}
+
+/// The stand of building `building`'s pull-over and the swing onto it, when `at` lies on that
+/// swing as the roads now are: what a truck there whose plan a road edit dropped goes on by. The
+/// cost of [`pull_over_stand`] and O(swing points).
+pub(crate) fn pull_over_swing_in(
+    building: usize,
+    at: Vector2,
+    allocator: &BuildingAllocator,
+    network: &TransitNetwork,
+) -> Option<(PullOverStand, PullOverWay)> {
+    let stand = pull_over_stand(building, allocator, network)?;
+    let way = stand.way(stand.lane, stand.enter_d, false, network)?;
+    local_access_target_segment(at, way.as_slice()).map(|_| (stand, way))
+}
+
+/// The way on for a truck at `at` whose plan a road edit dropped while it swung in, and which has
+/// no exact swing from there any more: straight to where the swing would have ended, then along
+/// the strip to the stand. It needs no lane point, and only at the stand is the trailer off the
+/// driving lane too. Where the near lane itself is gone it ends at `at`. `None` for a building
+/// without a pull-over and for a truck past the stand, which did not come by the swing. The cost
+/// of [`pull_over_stand`].
+pub(crate) fn pull_over_way_on(
+    building: usize,
+    at: Vector2,
+    allocator: &BuildingAllocator,
+    network: &TransitNetwork,
+) -> Option<[Vector2; 3]> {
+    let Some(strip) = strip(building, allocator, network) else {
+        return strip_ends(building, allocator).map(|_| [at; 3]);
+    };
+    let ahead = |point: Vector2| (point - at).dot(strip.along);
+    let bend = if ahead(strip.swung_in) > 0.0 { strip.swung_in } else { at };
+    (ahead(strip.stand) >= -0.05).then_some([at, bend, strip.stand])
+}
+
+/// The drawn heading, unit, of a truck at `at` whose plan a road edit dropped, at building
+/// `building`'s pull-over: along the strip at the stand, and for one still under way (`stands`
+/// false) the swing's own on it ([`pull_over_swing_in`]), else towards the next point of its way
+/// on ([`pull_over_way_on`]); `None` anywhere else, and without a strip or its near lane. The cost
+/// of [`pull_over_stand`].
+pub(crate) fn heading_on_pull_over(
+    building: usize,
+    at: Vector2,
+    allocator: &BuildingAllocator,
+    network: &TransitNetwork,
+    stands: bool,
+) -> Option<Vector2> {
+    let strip = strip(building, allocator, network)?;
+    if strip.stand.distance_to(at) <= 0.05 {
+        return Some(strip.along);
+    }
+    if let Some((_, way)) = pull_over_swing_in(building, at, allocator, network).filter(|_| !stands) {
+        return Some(way.pose(at).0);
+    }
+    let ahead = |point: Vector2| (point - at).dot(strip.along);
+    let next = if ahead(strip.swung_in) > 0.05 { strip.swung_in } else { strip.stand };
+    (!stands && ahead(next) > 0.0).then(|| (next - at).normalized())
 }
 
 impl PullOverStand {

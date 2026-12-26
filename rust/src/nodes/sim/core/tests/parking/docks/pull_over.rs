@@ -112,6 +112,18 @@ fn inside(core: &SimCore, at: Vector2, side: f32) -> f32 {
     at.y * side - (core.allocator.buildings[0].center_y * side - 10.0)
 }
 
+// How far off the driving lane the whole of `bodies` is, metres: the road's centre line is z = 0
+// and its lanes end at the kerb, so the side nearest the road, past the kerb.
+fn off_the_lane(core: &SimCore, bodies: [Body; 2], side: f32) -> f32 {
+    let kerb = core.region_graph.edge(core.allocator.entrances[0].edge_idx).width * 0.5;
+    [corners(bodies[0], TRUCK), corners(bodies[1], TRAILER)]
+        .iter()
+        .flatten()
+        .map(|c| c.y * side)
+        .fold(f32::INFINITY, f32::min)
+        - kerb
+}
+
 // Drives truck `i` until `done`, drawing it every tick: no step longer than its speed's, forwards
 // always, and no turn sharper than the swing's; over the lot's front line only between the lot's
 // ends. Returns the most the truck turned in a tick, degrees.
@@ -176,17 +188,8 @@ fn a_truck_and_trailer_swings_onto_the_pull_over_and_back() {
         tick_agents(&mut core);
         let turn_in = drive_smoothly(&mut core, truck, side, stands);
         assert_eq!(at(&core, truck), stand(&core));
-        let lane = pull_over_stand(0, &core.allocator, &core.transit_network).unwrap().lane;
-        let edge = core.transit_network.lane_system.lanes[lane].edge_id;
-        let kerb = core.region_graph.edge(edge).width * 0.5;
         let bodies = drawn(&mut core, &mut AgentFrame::default());
-        // The road's centre line is z = 0, its lanes end at the kerb: the body's near side past it.
-        let off = [corners(bodies[0], TRUCK), corners(bodies[1], TRAILER)]
-            .iter()
-            .flatten()
-            .map(|c| c.y * side)
-            .fold(f32::INFINITY, f32::min)
-            - kerb;
+        let off = off_the_lane(&core, bodies, side);
         assert!(check_truck(&mut core));
         assert_eq!(at(&core, truck), stand(&core), "it leaves from where it stands");
         let turn_out = drive_smoothly(&mut core, truck, side, |core, i| {
@@ -268,9 +271,7 @@ fn a_truck_at_the_pull_over_round_trips_a_save() {
 #[test]
 fn a_road_edit_leaves_no_truck_stuck_at_the_pull_over() {
     let mut stuck = Vec::new();
-    // Open (`ECON-82`): moment 0, the edit while the truck swings in, is left out because it fails
-    // at both roads. The truck loses its lane point with its plan and stays where it is.
-    for (moment, x) in [(1, 75.0), (2, 75.0), (1, -20.0), (2, -20.0)] {
+    for (moment, x) in [(0, 75.0), (1, 75.0), (2, 75.0), (0, -20.0), (1, -20.0), (2, -20.0)] {
         let mut core = landing(true, 1.0, 0.0);
         let truck = dispatch_truck(&mut core, 1, 0, CarrierClass::Combination).unwrap();
         let near = |core: &SimCore, i: usize| {
@@ -327,4 +328,72 @@ fn a_road_edit_leaves_no_truck_stuck_at_the_pull_over() {
         }
     }
     assert!(stuck.is_empty(), "stuck by the edit at {stuck:?}");
+}
+
+// The same edit at six places of the way in. A side road past the strip (75) leaves the swing as
+// it was: the truck drives on tick for tick as one whose road nobody edited, and is drawn so. One
+// beside the strip (-20) cuts the lane, and no swing is left: the truck drives on to the stand
+// without a step back or a jump, the trailer too comes off the driving lane, also from a save on
+// the way. A truck that stands there already keeps its heading through either edit.
+#[test]
+fn a_truck_whose_road_is_edited_in_its_swing_in_stands_on_the_pull_over() {
+    // Ticks to where the truck is off its lane within `left` metres of its stand, or stands.
+    let swinging_in = |left: f32| {
+        let mut core = landing(true, 1.0, 0.0);
+        let truck = dispatch_truck(&mut core, 1, 0, CarrierClass::Combination).unwrap();
+        // On the near lane, east of the road's end where it turned round.
+        tick_truck_until(&mut core, truck, |core, i| at(core, i).y > 1.0 && at(core, i).x.abs() < 100.0);
+        let mut frame = AgentFrame::default();
+        for _ in 0..6_000 {
+            drawn(&mut core, &mut frame);
+            let off = core.agents.current_lane_id[truck] == usize::MAX;
+            if stands(&core, truck) || off && at(&core, truck).distance_to(stand(&core)) < left {
+                return (core, truck, frame);
+            }
+            tick_agents(&mut core);
+        }
+        panic!("it never swings in");
+    };
+    for x in [75.0, -20.0] {
+        let edit = |core: &mut SimCore| {
+            let side_road = [Vector2::new(x, 0.0), Vector2::new(x, -120.0)];
+            add_road(core, &side_road, RoadAttributes::DEFAULT.on_gravel(true)).unwrap();
+            core.publish_road_tool_view();
+        };
+        for left in [99.0, 36.0, 28.0, 20.0, 8.0, 0.0] {
+            let (mut core, truck, mut frame) = swinging_in(left);
+            let (mut unedited, same, _) = swinging_in(left);
+            let (from, stand) = (at(&core, truck), stand(&core));
+            let nose = drawn(&mut core, &mut frame)[0].1;
+            edit(&mut core);
+            assert_eq!(pull_over_stand(0, &core.allocator, &core.transit_network).is_some(), x > 0.0);
+            let turned = drawn(&mut core, &mut frame)[0].1.angle_to(nose).abs().to_degrees();
+            let mut ticks = 0;
+            while !stands(&core, truck) {
+                let was = at(&core, truck);
+                tick_agents(&mut core);
+                tick_agents(&mut unedited);
+                drawn(&mut core, &mut frame);
+                let step = at(&core, truck) - was;
+                assert!(step.length() <= 0.51 && step.x >= 0.0, "a step of {step:?} at {was:?}");
+                if x > 0.0 {
+                    assert_eq!(at(&core, truck), at(&unedited, same), "tick {ticks}");
+                }
+                ticks += 1;
+                assert!(ticks < 200, "it stands off its lane at {:?}", at(&core, truck));
+            }
+            assert_eq!(at(&core, truck), stand);
+            let bodies = drawn(&mut core, &mut frame);
+            let off = off_the_lane(&core, bodies, 1.0);
+            eprintln!(
+                "EDIT in the swing at {x}, from {from:?}: stands after {ticks} ticks, {off:.2} m off the lane, turned {turned:.1} degrees by the edit"
+            );
+            assert!(off >= 0.5, "the body stands {off} m off the lane");
+            assert!((left > 0.0 && x < 0.0) || turned < 0.1, "the edit turns the truck {turned} degrees");
+        }
+        let (mut core, ..) = swinging_in(28.0);
+        edit(&mut core);
+        let live = save_and_continue(&mut core, "swing_in_edited", 100, 0, |_| {});
+        assert!(live.last().unwrap().3.contains("AtKerb"), "it stands: {:?}", live.last());
+    }
 }

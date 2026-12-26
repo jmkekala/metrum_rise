@@ -29,7 +29,8 @@ pub(super) use path::{
     advance_along_local_access_path, left_along, local_access_should_log_step,
     point_back_along, step_out_along_local_access_path,
 };
-pub(crate) use pull_over::pull_over_stand;
+pub(super) use pull_over::{pull_over_swing_in, pull_over_way_on};
+pub(crate) use pull_over::{heading_on_pull_over, pull_over_stand};
 pub(super) use timing::{
     direct_frontage_segment_time_s, frontage_time_s, local_access_distance, local_access_time_s,
 };
