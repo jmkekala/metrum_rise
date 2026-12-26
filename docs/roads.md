@@ -12695,8 +12695,8 @@ fork's base, kept as dated history.
 #### Gravel roads (ROAD-148)
 
 Status: rounds G1 (the rule and the save, format 148), G2 (the road lies level), G3 (the look
-and the Roads menu's button) and G4 (the outer edge as chosen, and the lots' mouths) are built on
-their branch, not landed.
+and the Roads menu's button) and G4 (the outer edge as chosen, and the lots' mouths) landed on
+2026-12-26.
 
 - **One built-in type**, `builtin:gravel` "Gravel Road": one lane each way, sidewalks of 2.0 m on
   both sides (11 m, as the 2-Lane Road, so paving it later moves no lot line), 40 km/h, no street
@@ -12797,9 +12797,8 @@ their branch, not landed.
 
 #### Turning circles (ROAD-149)
 
-Status: rounds CD1 (the shape, the save, format 149), CD2 (the loop a vehicle drives), CD2b (the
-loop's late shift and its speed), CD3a (placing, undo, bulldoze and the circle's life under other
-edits, in Rust) and CD3b (the player's side of the tool) are built on their branch, not landed. Open:
+Status: landed 2026-12-26: the shape, the save (format 149), the loop a vehicle drives and its speed,
+placing, undo and bulldoze, and the circle's life under other edits. Open:
 the trailer of a truck and trailer still leaves the surface (**Bodies** below).
 
 A cul-de-sac: an open paved disc at the end of any two-way road on the ground, placed by the player
@@ -12930,6 +12929,15 @@ and never by the game. Without one a road ends in its plain cap.
   case; houses and lots kept at both ends of a road; each refusal; every edit of **Life** saved, loaded
   and undone; no lot on the rim). `godot/tests/road_roundabouts_test.gd` (the tool: words, outline,
   sizes, click, undo, refusal, bulldozer).
+- **Landing record** (2026-12-26). Level L, unprofiled release builds, the same boot, the frozen Kuopio
+  city of 30,000 residents, which has no turning circle; the control is the landing of gravel roads
+  (`ROAD-148`). The branch also carries the funding census planned from a warm pass (`PERF-48`), which
+  is the one measure that moved: 32x worst unpreempted frame 12.28 and 11.59 ms (control 18.98 and
+  18.91; limit 8, still missed), p99.9 10.61 and 11.09 ms (12.39 and 12.54), mean 3.885 ms (3.902).
+  1x worst unpreempted frame 6.62 and 7.37 ms (6.85; limit 8, met), mean 0.972 ms (0.970). K22 click to
+  acknowledgement 9.40 ms (8.72), one sample, inside the 8.2 to 9.5 ms of the landings before it;
+  economy contract passed. All 56 recorded `SIM-02` days are the same. The full gate passed with only
+  the stale tree impostor test left out (`VEG-43`). Not timed: a city with turning circles.
 
 #### The road builder (ROAD-101, round RB2)
 

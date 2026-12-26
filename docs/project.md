@@ -14,9 +14,9 @@ Gravel roads: the rule, cost and save flag (save format 148), the level section 
 the gravel look and the Roads menu's button, and an outer edge that thins into the grass but runs
 full up to a lot's paving. Landed 2026-12-26. [Gravel roads (`ROAD-148`)](roads.md#gravel-roads-road-148).
 
-Cul-de-sacs: an open turning circle at a road's end has its shape and its save (round CD1, save format 149) and the
-loop vehicles drive round it (rounds CD2, CD2b), and is placed, undone and bulldozed with the Roundabout tool (CD3a, CD3b),
-built on its branch, not landed; a long trailer still cuts the kerb on the way in.
+Cul-de-sacs: an open turning circle at a road's end (save format 149) that
+vehicles drive round, placed, undone and bulldozed with the Roundabout tool. Landed 2026-12-26; a long
+trailer still cuts the kerb on the way in, and no lot fronts the rim yet.
 [Turning circles (`ROAD-149`)](roads.md#turning-circles-road-149).
 
 Veeti's icon UI (`UI-12`: HUD, menus, save browser, card inspectors, select-tool pick and highlights), with road
