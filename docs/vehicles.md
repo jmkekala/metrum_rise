@@ -1878,7 +1878,8 @@ Esc or the gamepad's Start puts it away and gives the camera and the interface b
   water and the map's edge stop the car. The forest floor's loose stones are solid from 0.4 m up
   (`solid_stones_at`).
 - **Other cars** are solid where they are drawn, driving and parked, read once a frame from the
-  renderers' own rows. A knock counts the speed between the two; the other car keeps its lane.
+  renderers' own rows. A knock counts the speed between the two and
+  [pushes the other](#cars-give-way-to-a-knock-traffic-53).
 - **Ground.** Off the road the car keeps less speed (`get_drive_ground`, `GROUND_SPEED_MPS`): about
   95 km/h on a lawn, a yard's grass or a verge, 35 in a meadow, 30 on a beach, 10 among a forest's
   trees and 8 in a mire; a truck 0.7 of that. Roads and paving slow nothing.
@@ -2020,6 +2021,25 @@ annoyed at most: nobody is hurt, no job or money changes, and the simulation kno
   `blender -b --factory-startup -P tools/people/export_crowd.py -- react`.
 - **Cost.** One read of the drawn rows a frame and the people met, whatever the city's size; nothing
   outside drive mode. `godot/tests/city_people_test.gd` covers who does what and the way back.
+
+### Cars give way to a knock (`TRAFFIC-53`)
+
+A car the player's vehicle runs into slides and turns, by the speed between the two and their weights
+(`city_cars.gd`; the weight is 125 kg for each m³ of the box round it, so an estate is 1.5 t and a lorry some
+15 t and hardly moves). The player loses as much less speed. Nothing is damaged and nobody is hurt.
+
+- **The driver** brakes in the lane as the car slides on (6 m from its place at most), honks half a second later, waits 1.8 s and until the player is off the way back (9 s
+  more at most), then steers back into the lane over the next metres and drives on.
+- **A parked car** stays where it was pushed, up to 1.5 m from its place, until it leaves
+  (`parked_cars.gd shove`). It leaves from its own place. Another city or a reload puts it back.
+- **Nothing is passed on.** A sliding car stops at walls, poles and other cars. A scooter or a walker moves none.
+- **How.** The simulation keeps the car in its lane. `shove_cars` gives the drawn frame each car's
+  distance from there and its turn, applied to its row before the trailers follow (`car_shoves.rs`), so shadows, lamps
+  and sounds go with it. A small body ahead of its place holds the driver, and one where it is drawn holds
+  the others (`set_player_scene`).
+- **Cost.** At most eight cars at once. While the player drives, the frame's job reads the drawn cars
+  once more to know those within 30 m. Nothing outside drive mode. Tests: `godot/tests/city_cars_test.gd`
+  and `a_shoved_car_stands_off_its_place_and_goes_back_to_the_same_bits`.
 
 ### Bicycles
 

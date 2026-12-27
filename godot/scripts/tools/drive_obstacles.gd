@@ -85,6 +85,10 @@ class Shape:
 	var is_car := false
 	var velocity := Vector2.ZERO
 	var kind := -1
+	# As its row has it: the origin and yaw, and the look's length, width and height.
+	var place := Vector3.ZERO
+	var yaw := 0.0
+	var size := Vector3.ZERO
 
 
 ## A building part waiting for the car to come near.
@@ -101,6 +105,8 @@ class Part:
 var left_behind: Array[Shape] = []
 ## The city's people near the player on foot or on the scooter (city_people.gd); none for a car.
 var people: Array[Shape] = []
+## The car standing here is not solid for the moment: it is the one that asks.
+var leave_out := Vector2.INF
 
 var simulation_node: Node
 var _buildings: Node
@@ -317,6 +323,8 @@ func hit(at: Vector2, radius: float, y: float) -> Dictionary:
 			if not contact.is_empty():
 				return contact
 	for car in _cars:
+		if car.centre.distance_to(leave_out) < 0.6:
+			continue
 		var contact := _touch(car, at, radius, y)
 		if not contact.is_empty():
 			return contact
@@ -456,6 +464,11 @@ func _touch(shape: Shape, at: Vector2, radius: float, y: float) -> Dictionary:
 	return {"shape": shape, "normal": out.normalized(), "depth": radius + best if inside else radius - best}
 
 
+## The renderer of the parked cars, or null.
+func parked_cars() -> Node:
+	return _parked if is_instance_valid(_parked) else null
+
+
 ## Reads the cars near `at` as they are drawn, driving and parked, once a frame.
 func see_cars(at: Vector3, delta: float) -> void:
 	var before := _cars
@@ -471,7 +484,12 @@ func see_cars(at: Vector3, delta: float) -> void:
 				var step := old.centre.distance_to(car.centre)
 				if old.kind == car.kind and step < nearest:
 					nearest = step
-					car.velocity = (car.centre - old.centre) / delta if delta > 0.0 else old.velocity
+					car.velocity = old.velocity
+					if delta > 0.0:
+						# Some frames draw the traffic where the last one did and the next makes up for
+						# it: the mean of a few is its speed.
+						var now := (car.centre - old.centre) / delta
+						car.velocity = now if old.velocity == Vector2.ZERO else old.velocity.lerp(now, 0.25)
 	if is_instance_valid(_parked):
 		var from := Vector2i(((Vector2(at.x, at.z) - Vector2.ONE * CARS_M) / PARKED_CHUNK_M).floor())
 		var to := Vector2i(((Vector2(at.x, at.z) + Vector2.ONE * CARS_M) / PARKED_CHUNK_M).floor())
@@ -496,6 +514,9 @@ func _add_cars(rows: PackedFloat32Array, parked := false) -> void:
 			Vector2(rows[i], rows[i + 8]).normalized() * size.y * 0.5, rows[i + 7])
 		car.is_car = true
 		car.kind = -1 if parked else look
+		car.place = Vector3(rows[i + 3], rows[i + 7], rows[i + 11])
+		car.yaw = atan2(rows[i + 2], rows[i + 10])
+		car.size = size
 		_cars.append(car)
 
 

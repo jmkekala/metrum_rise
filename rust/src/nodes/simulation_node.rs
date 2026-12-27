@@ -265,6 +265,8 @@ pub struct SimulationNode {
     /// between the main thread and its background job (`RENDER-47`); presentation state, never
     /// serialized or read by the simulation.
     agent_lane: crate::nodes::sim::render::agent_frame::AgentFrameLane,
+    // The cars the player shoved, for the next frame, and what the installed one said of them.
+    car_shoves: crate::nodes::sim::render::car_shoves::CarShoves,
     /// The installed frame's outputs: the drawn car buffers by bucket and the buckets it
     /// changed, the drawn walker buffers by type and the types it changed (`RENDER-28`), its
     /// split, and where the watched car was drawn.
@@ -622,6 +624,7 @@ impl INode3D for SimulationNode {
             building_draw: None,
             road_hydration: None,
             agent_lane: Default::default(),
+            car_shoves: Default::default(),
             car_buffers: VarDictionary::new(),
             changed_car_buckets: PackedInt64Array::new(),
             vehicle_revision: 0,

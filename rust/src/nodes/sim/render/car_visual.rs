@@ -23,6 +23,7 @@
 //! car first drawn starts it at zero, as a parked car's row has it. A car is at rest only once
 //! its steer has settled.
 
+use super::car_shoves::Shove;
 use glam::{Mat3, Quat, Vec2, Vec3};
 use godot::prelude::Vector2;
 use rayon::prelude::*;
@@ -184,6 +185,8 @@ pub(crate) struct CarVisualSmoother {
     changed: Vec<u8>,
     left: Vec<u8>,
     parts: CarFrameParts,
+    // The buckets whose rows hold a car off its place (`car_shoves`).
+    shoved: Vec<u8>,
     // Each bucket key's wheel radius, metres (`RENDER-66`); none or 0: the wheels do not roll.
     wheel_radius_m: Vec<f32>,
 }
@@ -408,6 +411,66 @@ impl CarVisualSmoother {
                 .retain(|_, car| is_drawn(car, &buckets[usize::from(car.bucket)], frame));
         }
         self.parts[2] += started.elapsed().as_micros() as i64;
+    }
+
+    /// Draws `shoves` off their places, after the cars are recorded, and pushes the ID, own place and
+    /// forward of each one drawn to `places`. The recorded poses stay the cars' own, so the next frame
+    /// smooths from them. O(shoves), plus the rows of the buckets shoved in now or last frame.
+    pub(crate) fn shove(&mut self, shoves: &[Shove], places: &mut Vec<(i64, Vec3, Vec3)>) {
+        if shoves.is_empty() && self.shoved.is_empty() {
+            return;
+        }
+        let mut touched = std::mem::take(&mut self.shoved);
+        let drawn = |cars: &Self, id| {
+            cars.cars.get(&id)
+                .filter(|car| is_drawn(car, &cars.buckets[usize::from(car.bucket)], cars.frame))
+                .map(|car| (car.bucket, car.pose))
+        };
+        let held = touched.len();
+        for shove in shoves {
+            if let Some((key, _)) = drawn(self, shove.id) && !touched.contains(&key) {
+                touched.push(key);
+            }
+        }
+        // Everybody in their place first.
+        for (nth, &key) in touched.iter().enumerate() {
+            let shown = self.draws(key);
+            let bucket = &mut self.buckets[usize::from(key)];
+            if !shown || bucket.towed {
+                continue;
+            }
+            if nth < held {
+                fill_rows(&mut bucket.rows, &bucket.drawn, &bucket.custom, &bucket.drawn_shown);
+            }
+            if !self.changed.contains(&key) {
+                self.changed.push(key);
+            }
+        }
+        for shove in shoves {
+            let Some((key, pose)) = drawn(self, shove.id) else { continue };
+            let bucket = &mut self.buckets[usize::from(key)];
+            let Some(index) = bucket.ids.iter().position(|&id| id == shove.id) else { continue };
+            let basis = Mat3::from_quat(pose.rotation);
+            write_pose(
+                &mut bucket.rows[index * ROW..index * ROW + STRIDE],
+                pose.origin + shove.offset,
+                Mat3::from_rotation_y(shove.yaw) * basis,
+            );
+            if !self.shoved.contains(&key) {
+                self.shoved.push(key);
+            }
+            places.push((shove.id, pose.origin, -basis.z_axis));
+        }
+    }
+
+    /// Lists the cars drawn within `radius` of `at` with their render IDs. O(drawn cars).
+    pub(crate) fn list_near(&self, at: Vec3, radius: f32, out: &mut Vec<(Vec3, i64)>) {
+        for bucket in self.buckets.iter().filter(|b| b.present == self.frame && !b.towed) {
+            let rows = bucket.rows.as_chunks::<ROW>().0;
+            out.extend(rows.iter().zip(&bucket.ids)
+                .map(|(row, &id)| (Vec3::new(row[3], row[7], row[11]), id))
+                .filter(|(place, _)| place.distance_squared(at) <= radius * radius));
+        }
     }
 
     /// The floats its rows have storage for, over every bucket.

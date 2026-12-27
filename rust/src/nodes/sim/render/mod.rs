@@ -15,6 +15,7 @@ pub(crate) mod building_lod;
 pub(crate) mod building_sites;
 /// Building-specific rendering (asset transforms, construction sites).
 pub mod buildings;
+pub(crate) mod car_shoves;
 pub(crate) mod car_visual;
 pub(crate) mod junctions;
 /// Shared lane pose sampling for render transforms.

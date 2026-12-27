@@ -12,6 +12,7 @@ use super::*;
 use crate::nodes::sim::render::agent_frame::{
     AgentFrame, FrameView, SharedCasterFeed, Taken, candidate_radius_m,
 };
+use crate::nodes::sim::render::car_shoves::Shove;
 use crate::nodes::sim::render::car_visual::{CarFrameParts, CarVisualSmoother};
 
 /// The installed frame's split for the perf channel: the cars' parts
@@ -136,6 +137,36 @@ impl SimulationNode {
         self.changed_car_buckets.clone()
     }
 
+    /// Draws the cars `ids` (render IDs, [`Self::drawn_car_at`]) off their places from the next
+    /// frame on, in place of those before: four numbers each in `shoves`, metres along x, y and z and
+    /// a yaw. `player` is where the cars that `drawn_car_at` knows are listed round; not finite lists
+    /// none. Returns five numbers for each of `ids`: the place the simulation has it at in the
+    /// frame on screen, and the x and z of its forward; NaN while that frame did not move it (the first
+    /// two or three calls) or no longer draws it. `O(ids²)`, a handful; the frame's job reads the drawn cars once more while there is a player.
+    #[func]
+    pub fn shove_cars(
+        &mut self, ids: PackedInt64Array, shoves: PackedFloat32Array, player: Vector3,
+    ) -> PackedFloat32Array {
+        let state = &mut self.car_shoves;
+        state.shoves.clear();
+        state.shoves.extend(ids.as_slice().iter().zip(shoves.as_slice().as_chunks::<4>().0).map(
+            |(&id, &[x, y, z, yaw])| Shove { id, offset: glam::Vec3::new(x, y, z), yaw },
+        ));
+        state.player = player.is_finite().then(|| glam::Vec3::new(player.x, player.y, player.z));
+        ids.as_slice().iter().flat_map(|id| {
+            state.places.iter().find(|place| place.0 == *id).map_or([f32::NAN; 5], |(_, at, forward)| {
+                [at.x, at.y, at.z, forward.x, forward.z]
+            })
+        }).collect()
+    }
+
+    /// The render ID of the car drawn at `at` near the player of [`Self::shove_cars`], or -1.
+    /// `O(cars near the player)`.
+    #[func]
+    pub fn drawn_car_at(&self, at: Vector3) -> i64 {
+        self.car_shoves.car_at(glam::Vec3::new(at.x, at.y, at.z)).unwrap_or(-1)
+    }
+
     /// The installed frame's car split (`RENDER-28`), for the perf channel: microseconds
     /// smoothing (with the copy of the snapshot poses), in the off-lane ground solve (with its
     /// core attempt) and recording, all on the job's thread; then cars, off-lane cars, off-lane
@@ -193,6 +224,7 @@ impl SimulationNode {
         parked: Option<(&mut VarDictionary, bool)>,
     ) {
         self.install_cars(&frame.smoother);
+        self.car_shoves.take_answers(&frame.shoves);
         self.vehicle_revision = frame.vehicle_revision;
         for &key in frame.walkers.changed() {
             let drawn = frame.walkers.drawn(key);
@@ -238,6 +270,7 @@ impl SimulationNode {
     // view the agents last reported. `O(1)` here.
     fn start_agent_frame(&mut self, mut frame: Box<AgentFrame>, delta: f64) {
         let range = self.agent_caster_feed.lock().unwrap().range_m;
+        frame.shoves.ask(&self.car_shoves);
         frame.view = FrameView {
             alpha: CarVisualSmoother::alpha(delta),
             camera: self

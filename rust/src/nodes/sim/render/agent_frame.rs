@@ -25,6 +25,7 @@
 //! travel before the frame draws. The twins' exact test ([`within_reach`]) then runs on the
 //! main thread over the candidates only.
 
+use super::car_shoves::CarShoves;
 use super::car_visual::{CarVisualSmoother, GroundView};
 use super::train_follow::TrainFollow;
 use super::walker_visual::DrawnWalkers;
@@ -210,6 +211,8 @@ pub(crate) struct AgentFrame {
     pub(crate) smoother: CarVisualSmoother,
     /// The followers of the drawn trucks (`RENDER-101`).
     pub(crate) trains: TrainFollow,
+    /// The cars the player shoved (`TRAFFIC-53`).
+    pub(crate) shoves: CarShoves,
     /// The walkers' drawn buffers.
     pub(crate) walkers: DrawnWalkers,
     /// The cars to smooth this frame.
@@ -274,7 +277,10 @@ impl AgentFrame {
     /// then the watched car's origin and the caster candidates. `O(cars)` for the recording; the
     /// candidates `O(drawn agents)` when an agent, the eye or the radius changed, else nothing.
     pub(crate) fn finish(&mut self) {
-        self.smoother.finish_frame_with(|cars| self.trains.follow(cars));
+        self.smoother.finish_frame_with(|cars| {
+            self.shoves.apply(cars);
+            self.trains.follow(cars);
+        });
         self.watched = (self.view.watch >= 0)
             .then(|| self.smoother.drawn_origin(self.view.watch))
             .flatten();

@@ -52,6 +52,7 @@ const HelicopterBody := preload("res://scripts/tools/helicopter_body.gd")
 const HelicopterModel := preload("res://scripts/tools/helicopter_model.gd")
 const Scooter := preload("res://scripts/tools/scooter.gd")
 const CityPeople := preload("res://scripts/tools/city_people.gd")
+const CityCars := preload("res://scripts/tools/city_cars.gd")
 const OnFoot := preload("res://scripts/tools/on_foot.gd")
 const WalkerBody := preload("res://scripts/tools/walker_body.gd")
 const TyreMarks := preload("res://scripts/tools/tyre_marks.gd")
@@ -390,6 +391,7 @@ var _told_scene := PackedFloat32Array()
 var _obstacles := DriveObstacles.new()
 # The city's people as they react to the player.
 var _people: CityPeople
+var _hit_cars: CityCars
 # What the car rolls on, and the speed it allows.
 var _ground_kind := "road"
 var _ground_speed := INF
@@ -486,6 +488,7 @@ func forget_city() -> void:
 	_obstacles.discard_cuts()
 	if _people != null:
 		_people.let_go()
+		_hit_cars.forget()
 	_read_again()
 	_loading = true
 	if _wash != null:
@@ -546,6 +549,7 @@ func stop() -> void:
 	_light.visible = false
 	_hud.visible = false
 	_people.let_go()
+	_hit_cars.let_go()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	SceneLighting.window_spill = true
 	_sounds.end()
@@ -1576,6 +1580,8 @@ func _meet_traffic(delta: float) -> void:
 	if heli and (_rides or driven or _car_waits):
 		_scene.append_array(_helicopter_place())
 	_scene.append_array(_people.off_way(PERSON_M))
+	_hit_cars.watch(car_position if driven else Vector3.INF, Vector2(_size.x, _size.y) * 0.5, _obstacles.parked_cars())
+	_scene.append_array(_hit_cars.in_the_way())
 	for at in _taxi.people_about():
 		_scene.append_array([at.x, at.y, at.z, 0.0, PERSON_M, PERSON_M])
 	var from := _air.body.at if by == By.AIR else car_position
@@ -2034,10 +2040,16 @@ func _collide(delta: float) -> bool:
 			continue
 		car_position.x += normal.x * contact.depth
 		car_position.z += normal.y * contact.depth
+		if contact.shape.is_car:
+			_hit_cars.correct(contact.shape)
 		var into: float = (velocity - contact.shape.velocity).dot(normal)
 		if into >= 0.0:
 			continue
 		struck = true
+		# What of the speed is lost: all of it to a wall, less to a lighter car.
+		var lost := 1.0
+		if contact.shape.is_car:
+			lost = _hit_cars.knock(contact.shape, at - normal * radius, normal, -into, _size.x * _size.y * _size.z * CityCars.KG_M3)
 		if contact.shape.is_hedge:
 			_sounds.hedge_hit(-into)
 			_shake(-into * 0.5)
@@ -2056,7 +2068,7 @@ func _collide(delta: float) -> bool:
 			if -into > SPOILING_MPS:
 				_drift.spoil()
 			_sounds.scrape((velocity - normal * into).length())
-		velocity -= normal * into * (1.0 + (HEDGE_BOUNCE if contact.shape.is_hedge else BOUNCE))
+		velocity -= normal * into * (1.0 + (HEDGE_BOUNCE if contact.shape.is_hedge else BOUNCE)) * lost
 		velocity *= exp(-SCRAPE_DRAG * delta)
 		speed = velocity.length()
 		if speed < 0.1:
@@ -2440,6 +2452,9 @@ func _build_foot() -> void:
 	_people = CityPeople.new(simulation_node, _obstacles)
 	_people.struck.connect(_run_into_somebody)
 	add_child(_people)
+	_hit_cars = CityCars.new(simulation_node, _obstacles)
+	_hit_cars.honked.connect(func(at: Vector3, heavy: bool) -> void: _waiting.protest(at, heavy))
+	add_child(_hit_cars)
 
 
 # The clips of one figure a call.
