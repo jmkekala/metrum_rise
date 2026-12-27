@@ -416,20 +416,30 @@ the conflict instead of teleporting or stopping only at the exact handoff point.
 
 ### Cycling (`ROAD-153`)
 
-A cyclist is a walker with a bicycle: its trip is planned, routed, charged and saved as a walk, on the
-same foot lanes ([split paths](roads.md#walking-and-cycling-paths-road-153)). Code: `agents/cycling.rs`.
+A cyclist is a walker with a bicycle or an e-scooter: its trip is planned, routed, charged and saved
+as a walk, on the same foot lanes ([split paths](roads.md#walking-and-cycling-paths-road-153)). One
+rule holds for both vehicles. Code: `agents/cycling.rs`.
 
-- **Who.** Of those without an e-scooter two adults in three, half of the children and a third of the
-  elders cycle at all, by their seed. One of them takes the bicycle as it sets off on foot when the trip is 200 to 3,500 m
-  and at least a third of it runs along cycling halves. Without such paths nobody rides a bicycle. The check
-  reads the planned path once a departure.
-- **Speed.** 4.8 m/s (17.3 km/h) within 4.5 % on a cycling half; elsewhere, among the walkers, the
-  resident's walking speed.
-- **E-scooters.** Some 22 % of the adults (`rides_scooter`, by their seed) have an e-scooter and never a bicycle.
-  They are cyclists in everything but where they ride: any trip of 200 to 3,500 m on foot will do, with
-  or without cycling halves. They ride at 5.8 m/s (21 km/h) on cycling halves and plain sidewalks,
-  past the walkers by the walkers' own rules for overtaking, and at walking pace over crossings and
-  junctions. The drawn sides use the same paces as the step.
+- **When.** A trip on foot under 500 m is walked. From 500 m on, whoever has a bicycle or an e-scooter
+  rides it, however far and with or without cycling halves. The length is the planned walk's, door
+  to door, and the choice is made once, as the resident sets off, in constant time (`takes_bicycle`).
+  The walks to and from a car are walked. Who gives up a trip on the way goes home as it set out, and
+  someone who shops rides too, bag or no bag.
+- **Who.** By their seed 22 % of the residents have an e-scooter as adults and nothing before or after; of
+  the others two adults in three, half of the children and a third of the elders have a bicycle.
+- **Speed.** 1.5 times the walking speed on a plain sidewalk (6 m/s) and 2 times on a cycling half
+  (8 m/s), each resident within 4.5 % of it; walking pace over crossings, round junction corners and
+  between the lane and a door. On a plain sidewalk they pass the walkers by the walkers' own rules
+  for overtaking. The drawn sides use the same paces as the step.
+- **The plan.** The schedule times a rider's way to work or school by its own ride: the metres at the
+  doors at walking pace, the rest as plain sidewalk (`ride_seconds`). It knows the length, not the
+  way: along cycling halves the rider is early, and crossings and junction corners, at walking pace,
+  make it late. In the populated 10,000 city a ride to work or school takes a median of 14 game
+  minutes longer than its plan, against 8 to 9 for a walk of 500 m or more, so riders use up the
+  schedule's buffer of 5 or 10 minutes more often than walkers. Every other price stays the walk's:
+  the choice between car and foot, the job, school, shop and service searches, shopping's leg
+  deadline, the parking walks and the land's accessibility. So the lower bounds of the searches,
+  which use the walking speed, still bound them.
 - **Place.** On a cycling half cyclists are drawn on it, to the right of its middle, and walkers on the
   other half. Each minds only its own kind there. The shift eases in and out over the ends of
   the lane. A cyclist counts a sidewalk without cycling as 30 m longer when it picks the side of a road.

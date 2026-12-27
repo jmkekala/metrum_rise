@@ -2,13 +2,14 @@
 
 //! Work schedule timing helpers for building-origin agent trips.
 
-use super::planning::estimate_building_origin_trip_seconds;
+use super::planning::{estimate_building_origin_trip, estimate_parking_trip};
 use crate::simulation::buildings::allocator::BuildingAllocator;
 use crate::simulation::core::scheduler::{SLOTS_PER_MINUTE, slot_in_minute_for_key};
 use crate::simulation::core::time::{MINUTES_PER_DAY, TimeSystem};
 use crate::simulation::economy::agents::{
     ACTIVITY_HOME, ACTIVITY_SCHOOL, ACTIVITY_SHOPPING, ACTIVITY_WORK,
 };
+use crate::simulation::economy::agents::cycling::{ride_seconds, takes_bicycle};
 use crate::simulation::economy::agents::walker_gait::walker_pace;
 use crate::simulation::economy::definitions::{
     MinuteWindow, OperationalClockRuntimeTuning, RuntimeEconomyCatalog, SCHOOL_DAY_WORK_PROFILE,
@@ -89,6 +90,7 @@ pub(super) fn maybe_schedule_work_trip(
     work_activity: u8,
     has_car: bool,
     schedule_seed: u32,
+    age_group: u8,
     cache: &mut ScheduleCacheMut<'_>,
     sim_time: f32,
     time: &TimeSystem,
@@ -181,17 +183,22 @@ pub(super) fn maybe_schedule_work_trip(
     }
 
     if (*cache.cached_commute_minutes == 0 || sim_time >= *cache.next_commute_refresh_time)
-        && let Some(estimate) = if let Some((parking, car, quotes)) = parking {
-            super::planning::estimate_parking_trip_seconds(home_building, work_building, car, has_car, parking, allocator, transit_network, graph, pathfind_count, quotes)
+        && let Some(trip) = if let Some((parking, car, quotes)) = parking {
+            estimate_parking_trip(home_building, work_building, car, has_car, parking, allocator, transit_network, graph, pathfind_count, quotes)
         } else {
-            estimate_building_origin_trip_seconds(home_building, work_building, has_car, allocator, transit_network, graph, pathfind_count, None)
+            estimate_building_origin_trip(home_building, work_building, has_car, allocator, transit_network, graph, pathfind_count)
         }
     {
-        // The estimate walks at the mean pace. A pupil, who always walks, leaves by its own.
-        let estimate = if work_activity == ACTIVITY_SCHOOL {
-            seconds_at_own_pace(estimate, schedule_seed)
+        // The estimate walks at the mean pace. A rider leaves by its own ride (`ROAD-153`), a
+        // pupil who walks by its own pace.
+        let estimate = if trip.on_foot && takes_bicycle(schedule_seed, age_group, trip.seconds) {
+            let doors_m = [home_building, work_building]
+                .map(|building| allocator.entrances[building].walked_m());
+            ride_seconds(schedule_seed, trip.seconds, doors_m[0] + doors_m[1]).ceil() as u16
+        } else if work_activity == ACTIVITY_SCHOOL {
+            seconds_at_own_pace(trip.whole_seconds(), schedule_seed)
         } else {
-            estimate
+            trip.whole_seconds()
         };
         cache.record_commute_estimate(estimate, sim_time, time, operational_clock);
     }
@@ -411,6 +418,29 @@ pub(crate) fn agent_shift_end_minutes(
     )
 }
 
+/// The minute of the day `agent` is due at its job, a pupil or a student at its school; `None`
+/// without one that keeps hours. O(work profiles), pure.
+#[cfg(test)]
+pub(crate) fn agent_arrival_minute(
+    agents: &crate::simulation::economy::agents::AgentSystem,
+    agent: usize,
+    allocator: &BuildingAllocator,
+    operational_clock: &OperationalClockRuntimeTuning,
+    economy_catalog: &RuntimeEconomyCatalog,
+) -> Option<u16> {
+    let works = crate::simulation::economy::agents::age_group_can_work(agents.age_group[agent]);
+    let (place, activity) = if works {
+        (agents.work_building[agent], ACTIVITY_WORK)
+    } else {
+        (agents.school_building[agent], ACTIVITY_SCHOOL)
+    };
+    let index = resolve_work_profile_index(
+        place, activity, allocator, operational_clock, economy_catalog,
+    )?;
+    let profile = operational_clock.work_profiles.get(index)?;
+    Some(shift_minutes(profile, agents.schedule_seed[agent])?.0)
+}
+
 /// The slot at which commuter `agent`, on shift at `slot`, leaves work at its shift end
 /// (`ECON-38`): the slot of the shift's last minute the scheduler sends it home at
 /// (`departure_slot_reached`). `None` as `agent_shift_end_minutes`, and at its cost; pure.
@@ -605,6 +635,7 @@ fn stable_minute_in_window(
 mod tests {
     use super::*;
     use crate::simulation::core::time::test_clock;
+    use crate::simulation::economy::agents::AGE_ADULT;
 
     fn with_schedule_cache(run: impl FnOnce(&mut ScheduleCacheMut<'_>)) {
         let mut agents = crate::simulation::economy::agents::AgentSystem::new();
@@ -648,6 +679,7 @@ mod tests {
                     ACTIVITY_WORK,
                     false,
                     0,
+                    AGE_ADULT,
                     cache,
                     0.0,
                     &test_clock(1, 0),
@@ -670,6 +702,7 @@ mod tests {
                     ACTIVITY_WORK,
                     false,
                     0,
+                    AGE_ADULT,
                     cache,
                     0.0,
                     &test_clock(1, 0),
@@ -716,6 +749,7 @@ mod tests {
                         ACTIVITY_WORK,
                         false,
                         0,
+                        AGE_ADULT,
                         cache,
                         0.0,
                         &test_clock(1, 480),
@@ -781,6 +815,7 @@ mod tests {
                         ACTIVITY_WORK,
                         false,
                         0,
+                        AGE_ADULT,
                         cache,
                         100.0,
                         &time,
@@ -805,6 +840,7 @@ mod tests {
                         ACTIVITY_WORK,
                         false,
                         0,
+                        AGE_ADULT,
                         cache,
                         100.0,
                         &time,
@@ -863,6 +899,7 @@ mod tests {
             ACTIVITY_WORK,
             false,
             0,
+            AGE_ADULT,
             cache,
             0.0,
             &time,
@@ -1087,6 +1124,7 @@ mod tests {
                     ACTIVITY_WORK,
                     false,
                     seed,
+                    AGE_ADULT,
                     cache,
                     0.0,
                     &time,

@@ -108,6 +108,7 @@ pub(super) unsafe fn handle_in_building(
                 work_activity,
                 *s_has_car.get(i),
                 *s_schedule_seed.get(i),
+                *s_age_group.get(i),
                 &mut schedule_cache,
                 sim_time,
                 time,
@@ -180,8 +181,7 @@ pub(super) unsafe fn handle_in_building(
                 && takes_bicycle(
                     *s_schedule_seed.get(i),
                     *s_age_group.get(i),
-                    &plan.current_path,
-                    graph,
+                    plan.seconds,
                 );
             *s_path.get_mut(i) = plan.current_path;
             slices.walk_lanes.get_mut(i).clear();

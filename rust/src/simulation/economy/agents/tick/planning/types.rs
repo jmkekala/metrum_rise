@@ -11,6 +11,8 @@ pub(crate) struct BuiltTripPlan {
     pub(crate) target_building: usize,
     /// Activity to start after the trip completes.
     pub(crate) activity: u8,
+    /// Planned seconds, door to door; a trip on foot at the mean walking speed.
+    pub(crate) seconds: f32,
     /// Road node where the access-egress leg attaches to the network.
     pub(crate) planned_attach_node: u32,
     /// Road node where the network leg detaches toward the destination.
@@ -38,6 +40,22 @@ impl BuiltTripPlan {
             self.planned_attach_lane_id as u32,
             self.planned_detach_lane_id as u32,
         )
+    }
+}
+
+/// The planned time of a resident's trip between two buildings, by the way it will take.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct ResidentTrip {
+    /// Physical seconds, door to door; on foot at the mean walking speed.
+    pub(crate) seconds: f32,
+    /// Whether the resident goes on foot, or by bicycle or e-scooter, all the way.
+    pub(crate) on_foot: bool,
+}
+
+impl ResidentTrip {
+    /// The seconds rounded up and saturated to the commute cache's range.
+    pub(crate) fn whole_seconds(&self) -> u16 {
+        self.seconds.ceil().min(f32::from(u16::MAX)) as u16
     }
 }
 

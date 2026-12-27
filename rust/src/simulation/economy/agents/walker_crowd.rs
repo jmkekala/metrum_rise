@@ -22,7 +22,8 @@
 //! [`LaneSystem::opposing_foot_lane`]: crate::simulation::network::lanes::LaneSystem::opposing_foot_lane
 
 use super::LaneEntry;
-use super::walker_gait::SIDE_OFFSET_MAX_M;
+use super::cycling::FOOT_SPEED_MAX_MS;
+use super::walker_gait::{PACE_SPREAD, SIDE_OFFSET_MAX_M};
 use crate::config::{AGENT_WALK_SPEED_MS, DRIVE_ON_LEFT};
 
 /// A walker standing still moves slower than this, m/s.
@@ -50,6 +51,8 @@ const ONCOMING_FAR_M: f32 = 10.0;
 const ONCOMING_NEAR_M: f32 = 4.0;
 const ONCOMING_HOLD_M: f32 = 1.0;
 const ONCOMING_BEHIND_M: f32 = 6.0;
+// Whoever moves faster than this rides (`cycling`), m/s: no walker's pace is above it.
+const WALKER_FASTEST_MS: f32 = AGENT_WALK_SPEED_MS * (1.0 + PACE_SPREAD);
 // Neighbours read on each side: more cannot change the offset in a walkway's width.
 const SIDE_NEIGHBOURS: usize = 3;
 
@@ -174,14 +177,19 @@ pub(crate) fn walker_lateral_m(
         }
     }
     if let Some(opposing) = opposing {
-        // Window widened by how far a walker at the mean speed goes in `ahead_s`.
+        // Window widened by how far a walker at the mean speed goes in `ahead_s`, and for a
+        // meeting with a cyclist by how far two of the fastest close in on each other.
         let reach = AGENT_WALK_SPEED_MS * ahead_s;
+        let walkers_to = d + ONCOMING_FAR_M + reach;
+        let rides = |who: usize| speed_of(who) > WALKER_FASTEST_MS;
+        let own_rides = rides(agent);
         let near = opposing
             .within(
                 length,
                 d - ONCOMING_BEHIND_M - reach,
-                d + ONCOMING_FAR_M + reach,
+                d + ONCOMING_FAR_M + 2.0 * FOOT_SPEED_MAX_MS * ahead_s,
             )
+            .filter(|&(other_d, other)| other_d <= walkers_to || own_rides || rides(other))
             .take(SIDE_NEIGHBOURS);
         for (other_d, other) in near {
             let ahead_m = other_d - speed_of(other) * ahead_s - own_d;

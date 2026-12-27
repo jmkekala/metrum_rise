@@ -6,7 +6,7 @@ use super::super::super::{ACCESS_PLAN_VALID, ACCESS_ZERO_HOP_NODE_PATH, MODE_CAR
 use super::candidate::{
     PlannedTripCandidate, RouteStart, SharedNetworkQuotes, TripQueryScratch, parking_candidate, walk_is_over,
 };
-use super::types::BuiltTripPlan;
+use super::types::{BuiltTripPlan, ResidentTrip};
 use crate::simulation::buildings::allocator::BuildingEntrance;
 use crate::simulation::network::{TransitNetwork, graph::RegionGraph};
 use std::sync::atomic::AtomicU32;
@@ -190,6 +190,7 @@ impl ParkingLegQuote {
             mode: c.mode,
             target_building: target,
             activity,
+            seconds: c.total_cost_s,
             planned_attach_node: c.planned_attach_node,
             planned_detach_node: c.planned_detach_node,
             planned_attach_lane_id: c.planned_attach_lane_id,
@@ -472,10 +473,10 @@ fn quote_between_places_within(
     })
 }
 
-/// Estimates the same complete itinerary offered at departure, without claiming supply.
+/// The time and way of the same complete itinerary offered at departure, without claiming supply.
 /// O(k + Q), with walking winning a mode-cost tie; physical seconds exclude preference overhead.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn estimate_parking_trip_seconds(
+pub(crate) fn estimate_parking_trip(
     origin: usize,
     destination: usize,
     car: crate::simulation::core::handles::Handle<crate::simulation::parking::Vehicle>,
@@ -486,23 +487,17 @@ pub(crate) fn estimate_parking_trip_seconds(
     graph: &RegionGraph,
     count: &AtomicU32,
     shared: Option<&SharedNetworkQuotes>,
-) -> Option<u16> {
-    match estimate_parking_trip_seconds_within(
-        origin,
-        destination,
-        car,
-        eligible,
-        parking,
-        allocator,
-        network,
-        graph,
-        count,
-        f32::INFINITY,
-        shared,
-    ) {
-        super::trip::TripEstimate::Seconds(seconds) => seconds,
-        super::trip::TripEstimate::OverBudget => None,
-    }
+) -> Option<ResidentTrip> {
+    let borrower = parking
+        .borrowed_by(car)
+        .unwrap_or(crate::simulation::core::handles::Handle::NONE);
+    trip_with(origin, destination, allocator, network, graph, count, f32::INFINITY, shared, |_| {
+        quote_parking_trip(
+            car, borrower, eligible, origin, destination, parking, allocator, network, graph,
+            count, shared,
+        )
+    })
+    .ok()?
 }
 
 /// Exact resident mode choice, bounded by physical travel time; O(k + Q), no claims or allocation.
@@ -554,11 +549,35 @@ fn estimate_with(
     car: impl Fn(f32) -> Option<ParkingQuote>,
 ) -> super::trip::TripEstimate {
     use super::trip::TripEstimate;
-    let Some(from) = allocator.entrances.get(origin) else {
-        return TripEstimate::Seconds(None);
-    };
-    let Some(to) = allocator.entrances.get(destination) else {
-        return TripEstimate::Seconds(None);
+    match trip_with(
+        origin, destination, allocator, network, graph, count, budget_s, shared, car,
+    ) {
+        Ok(trip) => TripEstimate::Seconds(trip.map(|trip| trip.whole_seconds())),
+        Err(OverBudget) => TripEstimate::OverBudget,
+    }
+}
+
+// The trip takes longer than the budget whichever way it goes.
+struct OverBudget;
+
+// `estimate_with`, with the way the trip goes and its seconds unrounded.
+#[allow(clippy::too_many_arguments)]
+fn trip_with(
+    origin: usize,
+    destination: usize,
+    allocator: &crate::simulation::buildings::allocator::BuildingAllocator,
+    network: &TransitNetwork,
+    graph: &RegionGraph,
+    count: &AtomicU32,
+    budget_s: f32,
+    shared: Option<&SharedNetworkQuotes>,
+    car: impl Fn(f32) -> Option<ParkingQuote>,
+) -> Result<Option<ResidentTrip>, OverBudget> {
+    let (Some(from), Some(to)) = (
+        allocator.entrances.get(origin),
+        allocator.entrances.get(destination),
+    ) else {
+        return Ok(None);
     };
     let mut within = None;
     if let Some(shared) = shared
@@ -575,7 +594,7 @@ fn estimate_with(
         );
         within = car(budget_s).filter(|car| car.seconds <= budget_s);
         if within.is_none() {
-            return TripEstimate::OverBudget;
+            return Err(OverBudget);
         }
     }
     let walk = quote_parking_leg(
@@ -592,21 +611,16 @@ fn estimate_with(
         Some(walk) if walk.seconds() > budget_s => budget_s,
         _ => f32::INFINITY,
     };
-    let seconds = match (walk, within.or_else(|| car(limit_s))) {
-        (Some(walk), Some(car)) if walk.seconds() > car.mode_choice_seconds => car.seconds,
-        (Some(walk), _) => walk.seconds(),
-        (None, Some(car)) => car.seconds,
-        _ => return TripEstimate::Seconds(None),
+    let (seconds, on_foot) = match (walk, within.or_else(|| car(limit_s))) {
+        (Some(walk), Some(car)) if walk.seconds() > car.mode_choice_seconds => (car.seconds, false),
+        (Some(walk), _) => (walk.seconds(), true),
+        (None, Some(car)) => (car.seconds, false),
+        _ => return Ok(None),
     };
     if seconds > budget_s {
-        return TripEstimate::OverBudget;
+        return Err(OverBudget);
     }
-    TripEstimate::Seconds(Some(whole_seconds(seconds)))
-}
-
-// A trip estimate's seconds rounded up and saturated.
-fn whole_seconds(seconds: f32) -> u16 {
-    seconds.ceil().min(f32::from(u16::MAX)) as u16
+    Ok(Some(ResidentTrip { seconds, on_foot }))
 }
 
 /// Immutable actor context for resident economy quotes. O(1) construction; no custody mutation.
@@ -887,7 +901,7 @@ impl<'a> ResidentMobility<'a> {
                     .is_none_or(|walk| walk.seconds() > car.mode_choice_seconds)
             });
         let Some(car) = driving else {
-            let first = whole_seconds(walk?.seconds());
+            let first = ResidentTrip { seconds: walk?.seconds(), on_foot: true }.whole_seconds();
             let second = self.seconds(via, end, allocator, network, graph, count)?;
             return Some(first.saturating_add(second));
         };
@@ -896,7 +910,8 @@ impl<'a> ResidentMobility<'a> {
             via, end, allocator, network, graph, count, f32::INFINITY, shared, onward,
         ) {
             super::trip::TripEstimate::Seconds(second) => {
-                Some(whole_seconds(car.seconds).saturating_add(second?))
+                let first = ResidentTrip { seconds: car.seconds, on_foot: false }.whole_seconds();
+                Some(first.saturating_add(second?))
             }
             super::trip::TripEstimate::OverBudget => None,
         }

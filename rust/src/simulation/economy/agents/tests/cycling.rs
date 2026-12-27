@@ -1,14 +1,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Residents on bicycles (`cycling`, `ROAD-153`).
+//! Residents on bicycles and e-scooters (`cycling`, `ROAD-153`).
 
 use super::support::*;
 use super::*;
+use crate::simulation::core::config::WorldConfig;
 use crate::simulation::economy::agents::cycling::{
-    FootWay, OWN_KIND_MAX, foot_speed, foot_way, has_cycle_half, own_kind, rides_scooter,
-    split_shift_m, takes_bicycle,
+    FOOT_SPEED_MAX_MS, FootWay, OWN_KIND_MAX, foot_speed, foot_way, has_cycle_half, own_kind,
+    ride_seconds, rides_scooter, split_shift_m, takes_bicycle,
 };
+use crate::simulation::economy::agents::tick::agent_arrival_minute;
 use crate::simulation::economy::agents::walker_gait::walker_speed;
+use crate::simulation::economy::definitions::{
+    load_runtime_economy_catalog, load_runtime_economy_tuning,
+};
+use crate::simulation::parking::ParkingSystem;
 use crate::simulation::network::graph::{SidewalkSides, SidewalkWidths};
 use crate::simulation::network::lanes::LaneType;
 
@@ -30,68 +36,91 @@ fn split_road(cycling: bool) -> (TransitNetwork, RegionGraph, Vec<usize>) {
     (network, graph, foot)
 }
 
-fn seed_that_cycles(graph: &RegionGraph) -> u32 {
+// The planned seconds of a trip on foot of `metres`.
+fn walk_s(metres: f32) -> f32 {
+    metres / crate::config::AGENT_WALK_SPEED_MS
+}
+
+fn seed_of_a_rider(scooter: bool) -> u32 {
     (0..)
-        .find(|&seed| !rides_scooter(seed) && takes_bicycle(seed, AGE_ADULT, &[0, 1], graph))
+        .find(|&seed| rides_scooter(seed) == scooter && takes_bicycle(seed, AGE_ADULT, walk_s(1e3)))
         .unwrap()
 }
 
 #[test]
-fn residents_cycle_only_where_there_is_cycling_and_the_same_ones_every_time() {
-    let (_, plain, _) = split_road(false);
-    let (_, split, _) = split_road(true);
-    let riders = |graph: &RegionGraph, age: u8| {
-        (0..2_000)
-            .filter(|&seed| !rides_scooter(seed) && takes_bicycle(seed, age, &[0, 1], graph))
-            .count()
-    };
-    assert_eq!(riders(&plain, AGE_ADULT), 0, "no cycling half, no cyclists");
-    let (adults, elders) = (riders(&split, AGE_ADULT), riders(&split, AGE_ELDER));
-    assert!((930..1_130).contains(&adults), "{adults} of 2000 adults");
-    assert!((430..600).contains(&elders), "{elders} of 2000 elders");
-    let seed = seed_that_cycles(&split);
-    assert!(
-        takes_bicycle(seed, AGE_ADULT, &[1, 0], &split),
-        "and back again"
-    );
-    assert!(
-        !takes_bicycle(seed, AGE_ADULT, &[0], &split),
-        "a trip without a road"
-    );
+fn whoever_has_a_bicycle_or_a_scooter_rides_from_500_m_on() {
+    for scooter in [false, true] {
+        let seed = seed_of_a_rider(scooter);
+        for (metres, rides) in [
+            (30.0, false),
+            (499.0, false),
+            (501.0, true),
+            (6_000.0, true),
+            (40_000.0, true),
+        ] {
+            assert_eq!(
+                takes_bicycle(seed, AGE_ADULT, walk_s(metres)),
+                rides,
+                "scooter {scooter}, {metres} m"
+            );
+        }
+    }
 }
 
 #[test]
-fn some_adults_go_by_scooter_with_or_without_cycling_and_ride_past_the_walkers() {
-    for cycling in [false, true] {
-        let (network, graph, foot) = split_road(cycling);
-        let riders = |age: u8| {
-            (0..2_000)
-                .filter(|&seed| rides_scooter(seed) && takes_bicycle(seed, age, &[0, 1], &graph))
-                .count()
-        };
-        assert!((380..500).contains(&riders(AGE_ADULT)));
-        assert_eq!(riders(AGE_CHILD) + riders(AGE_ELDER), 0);
-        let way = foot_way(&network.lane_system.lanes[foot[0]], &graph);
-        assert!(way == if cycling { FootWay::Cycling } else { FootWay::Plain });
+fn the_same_residents_ride_every_time_and_the_others_never() {
+    let riders = |scooter: bool, age: u8, metres: f32| -> Vec<u32> {
+        (0..2_000)
+            .filter(|&seed| {
+                rides_scooter(seed) == scooter && takes_bicycle(seed, age, walk_s(metres))
+            })
+            .collect()
+    };
+    for scooter in [false, true] {
+        let adults = riders(scooter, AGE_ADULT, 501.0);
+        assert_eq!(adults, riders(scooter, AGE_ADULT, 501.0));
+        assert_eq!(adults, riders(scooter, AGE_ADULT, 6_000.0), "whatever the length");
+        assert!(riders(scooter, AGE_ADULT, 499.0).is_empty());
     }
-    for seed in (0..500).filter(|&seed| rides_scooter(seed)) {
-        let kmh = |way| foot_speed(seed, true, way) * 3.6;
-        for way in [FootWay::Plain, FootWay::Cycling] {
-            assert!((19.9..22.0).contains(&kmh(way)), "{} km/h", kmh(way));
+    let count = |scooter, age| riders(scooter, age, 1_000.0).len();
+    let [adults, children, elders] =
+        [AGE_ADULT, AGE_CHILD, AGE_ELDER].map(|age| count(false, age));
+    assert!((930..1_130).contains(&adults), "{adults} of 2000 adults");
+    assert!((680..880).contains(&children), "{children} of 2000 children");
+    assert!((430..600).contains(&elders), "{elders} of 2000 elders");
+    assert!((380..500).contains(&count(true, AGE_ADULT)));
+    assert_eq!(count(true, AGE_CHILD) + count(true, AGE_ELDER), 0);
+}
+
+#[test]
+fn both_ride_at_one_and_a_half_or_twice_the_walking_speed() {
+    let (mut sums, n) = ([[0.0_f32; 2]; 2], 4_000);
+    let mut kinds = [0.0_f32; 2];
+    for seed in 0..n {
+        let kind = usize::from(rides_scooter(seed));
+        kinds[kind] += 1.0;
+        for (k, (way, mean)) in
+            [(FootWay::Plain, 6.0), (FootWay::Cycling, 8.0)].into_iter().enumerate()
+        {
+            let speed = foot_speed(seed, true, way);
+            assert!((speed / mean - 1.0).abs() <= 0.0451 && speed <= FOOT_SPEED_MAX_MS);
+            assert_eq!(foot_speed(seed, false, way), walker_speed(seed));
+            sums[kind][k] += speed;
         }
         assert_eq!(foot_speed(seed, true, FootWay::Crossing), walker_speed(seed));
-        assert_eq!(foot_speed(seed, false, FootWay::Plain), walker_speed(seed));
     }
-}
-
-#[test]
-fn a_short_trip_is_walked() {
-    let (_, mut graph, _) = split_road(true);
-    let seed = seed_that_cycles(&graph);
-    graph.edge_mut(0).physical_length = 150.0;
-    assert!(!takes_bicycle(seed, AGE_ADULT, &[0, 1], &graph));
-    graph.edge_mut(0).physical_length = 5_000.0;
-    assert!(!takes_bicycle(seed, AGE_ADULT, &[0, 1], &graph));
+    for (sums, count) in sums.into_iter().zip(kinds) {
+        assert!((sums[0] / count - 6.0).abs() < 0.02 && (sums[1] / count - 8.0).abs() < 0.02);
+    }
+    for (cycling, on) in [(false, FootWay::Plain), (true, FootWay::Cycling)] {
+        let (network, graph, foot) = split_road(cycling);
+        assert!(foot_way(&network.lane_system.lanes[foot[0]], &graph) == on);
+    }
+    // 1,200 m, 80 of them to and from the doors.
+    let seed = seed_of_a_rider(false);
+    let expected =
+        80.0 / walker_speed(seed) + 1_120.0 / foot_speed(seed, true, FootWay::Plain);
+    assert!((ride_seconds(seed, walk_s(1_200.0), 80.0) - expected).abs() < 1e-3);
 }
 
 #[test]
@@ -128,14 +157,85 @@ fn cyclists_and_walkers_keep_to_their_own_halves() {
     }
 }
 
+// A worker and a pupil who ride and two who walk leave a home by the schedule for a place 1,100 m
+// down a plain road, and all are there within the walkers' margin of the minute they are due.
 #[test]
-fn a_cyclist_rides_at_15_to_18_kmh_on_a_cycling_half_and_at_walking_pace_elsewhere() {
-    for seed in (0..500).filter(|&seed| !rides_scooter(seed)) {
-        let kmh = foot_speed(seed, true, FootWay::Cycling) * 3.6;
-        assert!((15.0..=18.1).contains(&kmh), "{kmh} km/h");
-        assert_eq!(foot_speed(seed, true, FootWay::Crossing), walker_speed(seed));
-        assert_eq!(foot_speed(seed, false, FootWay::Cycling), walker_speed(seed));
-        assert_eq!(foot_speed(seed, true, FootWay::Plain), walker_speed(seed));
+fn riders_reach_work_and_school_by_the_plan() {
+    let (mut network, mut graph) = (TransitNetwork::new(), RegionGraph::new());
+    let mut allocator = BuildingAllocator::new();
+    network.add_road(
+        &mut graph,
+        vec![Vector3::new(0.0, 0.0, 0.0), Vector3::new(1_200.0, 0.0, 0.0)],
+        1,
+        1,
+        EdgeClass::Standard,
+        WorldConfig::default().zone_cell_m,
+        &mut allocator,
+    );
+    network.cch_graph = CchGraph::build(&graph);
+    let mut allocator = BuildingAllocator::new();
+    for (name, x, zone, class) in [
+        ("home", 50.0, ZoneType::Residential, ZoneClass::Residential),
+        ("work", 1_150.0, ZoneType::Commercial, ZoneClass::Commercial),
+    ] {
+        let mut building = create_test_building(0, -1);
+        (building.center_x, building.center_y) = (x, -12.0);
+        building.facing_dir = Vector2::new(0.0, -1.0);
+        building.zone_type = zone;
+        building.asset_id = register_test_asset(&mut allocator, "ride", name, class);
+        allocator.buildings.push(building);
+    }
+    allocator.building_handles.register_appended(2);
+    allocator.rebuild_entrance_cache(&graph, &network.lane_system);
+    let mut parking = ParkingSystem::default();
+    parking.rebuild_candidates(&[0, 1], &allocator, &network, &graph, None);
+    let mut agents = AgentSystem::new();
+    let commuters: Vec<_> = [(AGE_ADULT, true), (AGE_ADULT, false), (AGE_CHILD, true), (AGE_CHILD, false)]
+        .into_iter()
+        .map(|(age, rides)| {
+            let seed = (0..)
+                .find(|&seed| takes_bicycle(seed, age, walk_s(1_100.0)) == rides)
+                .unwrap();
+            let i = agents.spawn_housed_agent(0, 50.0, -12.0);
+            agents.age_group[i] = age;
+            agents.schedule_seed[i] = seed;
+            if age == AGE_ADULT {
+                agents.work_building[i] = 1;
+            } else {
+                agents.school_building[i] = 1;
+            }
+            (i, rides)
+        })
+        .collect();
+    let tuning = load_runtime_economy_tuning().unwrap();
+    let catalog = load_runtime_economy_catalog().unwrap();
+    let mut arrived = [None; 4];
+    // Half a second a tick, a half minute of the day.
+    for tick in 0..2 * 24 * 60_u32 {
+        let clock = test_clock(1, (tick / 2) as u16);
+        agents.tick_with_parking(&allocator, &mut network, &mut graph, 0.5, &clock, &mut parking);
+        for &(i, rides) in &commuters {
+            if agents.transit[i] != TRANSIT_IN_BUILDING {
+                assert_eq!(agents.cycling[i], rides, "commuter {i}");
+            } else if agents.current_building[i] == 1 {
+                arrived[i].get_or_insert(tick as f32 / 2.0);
+            }
+        }
+    }
+    let early: Vec<f32> = commuters
+        .iter()
+        .map(|&(i, _)| {
+            let clock = &tuning.operational_clock;
+            let due = agent_arrival_minute(&agents, i, &allocator, clock, &catalog).unwrap();
+            f32::from(due) - arrived[i].expect("everyone arrives")
+        })
+        .collect();
+    // Each keeps the profile's buffer but for its pace against the plan's and the slot it leaves in.
+    for (k, early) in early.iter().enumerate() {
+        assert!((0.0..=30.0).contains(early), "commuter {k}: {early} minutes early");
+    }
+    for pair in early.chunks(2) {
+        assert!((pair[0] - pair[1]).abs() <= 20.0, "ridden and walked: {pair:?} minutes early");
     }
 }
 
@@ -148,7 +248,7 @@ fn a_cyclist_rides_past_a_walker_and_keeps_its_own_speed() {
             .find(|&id| network.lane_system.lanes[id].is_fwd)
             .unwrap();
         let mut agents = AgentSystem::new();
-        let seed = seed_that_cycles(&graph);
+        let seed = seed_of_a_rider(false);
         // Two slow walkers abreast fill the walking half ahead.
         let slow = (0..)
             .find(|&s| walker_speed(s) < 0.88 * walker_speed(seed))

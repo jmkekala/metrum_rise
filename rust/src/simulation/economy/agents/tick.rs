@@ -33,7 +33,7 @@ pub(crate) use planning::quote_bay_walk;
 pub(crate) use planning::quote_parking_trip;
 pub(crate) use planning::{ResidentMobility, estimate_parking_trip_seconds_within};
 #[cfg(test)]
-pub(crate) use planning::estimate_parking_trip_seconds;
+pub(crate) use planning::estimate_parking_trip;
 pub(crate) use access::local_access_target_segment as parking_path_target_segment;
 pub(crate) use access::local_access_path;
 pub(crate) use access::CROSSING_GAVE_UP;
@@ -46,6 +46,8 @@ pub(crate) use access::{
 mod route_preview;
 mod runtime;
 mod schedule;
+#[cfg(test)]
+pub(crate) use schedule::agent_arrival_minute;
 pub(crate) use schedule::{
     NoCarReturn, agent_shift_end_minutes, agent_shift_end_slot, car_return_minutes,
 };

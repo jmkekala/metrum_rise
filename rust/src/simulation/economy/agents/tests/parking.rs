@@ -564,7 +564,7 @@ fn children_cannot_borrow_a_free_household_car() {
 #[test]
 fn resident_estimate_uses_the_complete_departure_quote_without_claiming() {
     use crate::simulation::economy::agents::tick::{
-        estimate_parking_trip_seconds, quote_parking_trip,
+        estimate_parking_trip, quote_parking_trip,
     };
     let (mut agents, mut parking, allocator, network, graph) = fixture();
     let car = agents.parking_trip[0].vehicle;
@@ -582,7 +582,7 @@ fn resident_estimate_uses_the_complete_departure_quote_without_claiming() {
         None,
     )
     .unwrap();
-    let estimate = estimate_parking_trip_seconds(
+    let estimate = estimate_parking_trip(
         0,
         1,
         car,
@@ -595,7 +595,8 @@ fn resident_estimate_uses_the_complete_departure_quote_without_claiming() {
         None,
     )
     .unwrap();
-    assert_eq!(estimate, quote.seconds.ceil() as u16);
+    assert_eq!(estimate.whole_seconds(), quote.seconds.ceil() as u16);
+    assert!(!estimate.on_foot);
     assert!(parking.borrowed_by(car).is_none());
     assert!(
         parking
@@ -619,7 +620,7 @@ fn resident_estimate_uses_the_complete_departure_quote_without_claiming() {
         )
         .is_none()
     );
-    let walk = estimate_parking_trip_seconds(
+    let walk = estimate_parking_trip(
         0,
         1,
         car,
@@ -633,7 +634,7 @@ fn resident_estimate_uses_the_complete_departure_quote_without_claiming() {
     )
     .unwrap();
     assert_eq!(
-        estimate_parking_trip_seconds(
+        estimate_parking_trip(
             0,
             1,
             car,
@@ -644,8 +645,9 @@ fn resident_estimate_uses_the_complete_departure_quote_without_claiming() {
             &graph,
             &agents.pathfind_count,
             None,
-        ),
-        Some(walk)
+        )
+        .map(|trip| (trip.whole_seconds(), trip.on_foot)),
+        Some((walk.whole_seconds(), true))
     );
 }
 

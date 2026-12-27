@@ -279,8 +279,9 @@ const WALKER_SIDE_EASE_M: f32 = 3.0;
 // walkway.
 const SPLIT_SHIFT_MAX_M: f32 = 6.0;
 // How far along a split path a walker's or cyclist's drawn side heeds its own kind, metres: past
-// every distance `walker_lateral_m` heeds, a second's cycling included.
-const OWN_KIND_M: f32 = 18.0;
+// every distance `walker_lateral_m` heeds, 10 m and what two cyclists close in on each other in
+// `WALKER_TURN_AHEAD_S` at `FOOT_SPEED_MAX_MS`.
+const OWN_KIND_M: f32 = 19.0;
 // Within this distance of the eye a cyclist's bicycle is the detailed one, metres.
 const NEAR_BICYCLE_M: f32 = 25.0;
 // A walker faces where its drawn side takes it this far ahead, seconds: it turns into a

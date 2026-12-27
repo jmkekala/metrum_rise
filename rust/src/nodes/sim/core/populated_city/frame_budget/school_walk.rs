@@ -4,6 +4,7 @@
 //! (`ECON-78`, `docs/economy.md#schools-econ-78`): the scene in which pupils walk to school and,
 //! as its control, the same city with every pupil kept at home. `METRUM_PERF07_SCHOOLS=walk` or
 //! `home` runs [`super::perf07_frame_budget`] in it; unset, that benchmark is as it was.
+//! [`foot_trip_counters`] counts a day's trips on foot, walked and ridden (`ROAD-153`).
 
 use super::super::super::frame::FRAME_DT_S;
 use super::super::super::scenario::school;
@@ -13,10 +14,16 @@ use super::super::snapshot;
 use crate::config::AGENT_WALK_SPEED_MS;
 use crate::debug::work::{WORK_NAMES, snapshot as work_snapshot};
 use crate::simulation::economy::agents::ages::age_on;
+use crate::simulation::economy::agents::cycling::{FootWay, foot_pace, foot_speed, foot_way};
+use crate::simulation::economy::agents::tick::agent_arrival_minute;
 use crate::simulation::economy::agents::walker_gait::walker_pace;
 use crate::simulation::economy::agents::{
-    ACTIVITY_SCHOOL, AGE_CHILD, MODE_WALK, TRANSIT_IN_BUILDING,
+    ACTIVITY_SCHOOL, ACTIVITY_WORK, AGE_CHILD, MODE_CAR, MODE_WALK, TRANSIT_IN_BUILDING,
 };
+use crate::simulation::economy::definitions::{
+    load_runtime_economy_catalog, load_runtime_economy_tuning,
+};
+use crate::simulation::parking::ParkingTripPhase;
 use std::collections::BTreeMap;
 use std::sync::atomic::Ordering;
 
@@ -26,7 +33,7 @@ struct Way {
     // midnight.
     due: u32,
     settled: bool,
-    // The minutes the schedule takes the walk to last.
+    // The minutes the schedule takes the walk to last, and its pace, a ride's on a plain sidewalk.
     estimate: u16,
     pace: f32,
     left: Option<u32>,
@@ -231,6 +238,7 @@ fn school_walk_counters() {
             let now = u32::from(core.time.minute_of_day);
             if way.left.is_none() && !inside && a.activity[i] == ACTIVITY_SCHOOL {
                 (way.left, way.estimate) = (Some(now), a.cached_commute_minutes[i]);
+                way.pace = foot_pace(a.schedule_seed[i], a.cycling[i], FootWay::Plain);
             } else if way.left.is_some() && way.arrived.is_none() && !inside {
                 let moved = (at.0 - way.at.0).hypot(at.1 - way.at.1);
                 way.metres += moved;
@@ -297,4 +305,161 @@ fn school_walk_counters() {
         walker_frames as f64 / frames as f64,
         core.agents.pathfind_count.load(Ordering::Relaxed) - searches,
     );
+}
+
+// One resident's trip on foot under way, to or from anywhere.
+struct FootTrip {
+    rides: bool,
+    // The minute it is due, for a trip to a job (`false`) or a school (`true`) from a home without
+    // a car, which left in time by its plan, and the seconds of that plan.
+    due: Option<(bool, u16, f32)>,
+    metres: f32,
+    seconds: f32,
+    // Metres over crossings and junction corners, and seconds behind a slower walker.
+    crossed: f32,
+    held: f32,
+    at: (f32, f32),
+}
+
+// Minutes from `due` of the day to now, the nearer way round the clock.
+fn past_due(core: &SimCore, due: u16) -> f32 {
+    let minutes = i32::from(core.time.minute_of_day) - i32::from(due);
+    ((minutes + 720).rem_euclid(1_440) - 720) as f32
+}
+
+// Prints the count, the shares of `values` above 0 and 15, and their spread.
+fn print_spread(what: &str, mut values: Vec<f32>) {
+    if values.is_empty() {
+        return eprintln!("FOOT_TRIPS {what} none");
+    }
+    values.sort_unstable_by(f32::total_cmp);
+    let over = |limit: f32| values.iter().filter(|&&value| value > limit).count();
+    let at = |share: f32| values[(share * (values.len() - 1) as f32) as usize];
+    eprintln!(
+        "FOOT_TRIPS {what} count {} mean {:.1} over 0 {} over 15 {} spread {:?}",
+        values.len(),
+        values.iter().sum::<f32>() / values.len() as f32,
+        over(0.0),
+        over(15.0),
+        [0.0, 0.05, 0.5, 0.95, 0.99, 1.0].map(at),
+    );
+}
+
+#[test]
+#[ignore = "ROAD-153 trips on foot, walked and ridden, and commuters' arrivals over a day of the save METRUM_FOOT_TRIPS_SAVE; release or quick"]
+fn foot_trip_counters() {
+    timing_mode();
+    let save = std::env::var("METRUM_FOOT_TRIPS_SAVE").expect("METRUM_FOOT_TRIPS_SAVE is a save");
+    let mut core = snapshot::load_city_save(&save);
+    let core = &mut core;
+    stage_from_env(core);
+    // A day for every resident to plan by this build's own estimates.
+    run_to(core, core.time.day_index + 1, 0);
+    let tuning = load_runtime_economy_tuning().unwrap();
+    let catalog = load_runtime_economy_catalog().unwrap();
+    let day = core.time.day_index;
+    let frame_s = FRAME_DT_S as f32 * core.time.speed_multiplier;
+    let on_foot = |core: &SimCore, i: usize| {
+        let a = &core.agents;
+        a.household_id[i] != usize::MAX
+            && a.transit[i] != TRANSIT_IN_BUILDING
+            && a.transit_mode[i] != MODE_CAR
+            && a.parking_trip[i].phase == ParkingTripPhase::None
+    };
+    let mut under_way: BTreeMap<u64, FootTrip> = BTreeMap::new();
+    // Those out at midnight started the day before.
+    let mut early: std::collections::BTreeSet<u64> = (0..core.agents.len())
+        .filter(|&i| core.agents.transit[i] != TRANSIT_IN_BUILDING)
+        .map(|i| core.agents.handles.handle(i).to_bits())
+        .collect();
+    let (mut lengths, mut times) = ([Vec::new(), Vec::new()], [Vec::new(), Vec::new()]);
+    let mut late = [const { [const { Vec::new() }; 5] }; 8];
+    loop {
+        core.step_frame(FRAME_DT_S);
+        if core.time.day_index != day {
+            break;
+        }
+        let a = &core.agents;
+        for i in 0..a.len() {
+            let handle = a.handles.handle(i).to_bits();
+            let at = (a.pos_x[i], a.pos_y[i]);
+            if on_foot(core, i) && !early.contains(&handle) {
+                let trip = under_way.entry(handle).or_insert_with(|| {
+                    let commutes = matches!(a.activity[i], ACTIVITY_WORK | ACTIVITY_SCHOOL)
+                        && a.parking_trip[i].vehicle.is_none();
+                    let clock = &tuning.operational_clock;
+                    let due = commutes
+                        .then(|| agent_arrival_minute(a, i, &core.allocator, clock, &catalog))
+                        .flatten();
+                    let planned = a.cached_commute_minutes[i];
+                    let in_time = |due: &u16| past_due(core, *due) + f32::from(planned) <= 0.0;
+                    let seconds = (f64::from(planned) * core.time.seconds_per_minute()) as f32;
+                    FootTrip {
+                        rides: a.cycling[i],
+                        due: due
+                            .filter(in_time)
+                            .map(|due| (a.activity[i] == ACTIVITY_SCHOOL, due, seconds)),
+                        metres: 0.0,
+                        seconds: 0.0,
+                        crossed: 0.0,
+                        held: 0.0,
+                        at,
+                    }
+                });
+                let moved = (at.0 - trip.at.0).hypot(at.1 - trip.at.1);
+                if let Some(lane) = core.transit_network.lane_system.lanes.get(a.current_lane_id[i]) {
+                    let way = foot_way(lane, &core.region_graph);
+                    let own = foot_speed(a.schedule_seed[i], trip.rides, way);
+                    trip.crossed += if way == FootWay::Crossing { moved } else { 0.0 };
+                    trip.held += if a.speed[i] < 0.99 * own { frame_s } else { 0.0 };
+                }
+                trip.metres += moved;
+                trip.seconds += frame_s;
+                trip.at = at;
+            } else if a.transit[i] == TRANSIT_IN_BUILDING {
+                early.remove(&handle);
+                let Some(trip) = under_way.remove(&handle) else {
+                    continue;
+                };
+                let ride = usize::from(trip.rides);
+                lengths[ride].push(trip.metres);
+                times[ride].push(trip.seconds);
+                if let Some((school, due, planned)) = trip.due {
+                    let long = trip.metres >= 500.0;
+                    let row = &mut late[4 * usize::from(school) + 2 * usize::from(long) + ride];
+                    row[0].push(past_due(core, due));
+                    row[1].push(trip.seconds - planned);
+                    row[2].push(trip.metres);
+                    row[3].push(trip.crossed);
+                    row[4].push(trip.held);
+                }
+            }
+        }
+    }
+    let (walked, ridden) = (lengths[0].len(), lengths[1].len());
+    eprintln!(
+        "FOOT_TRIPS day {day} residents {} trips on foot {} ridden {ridden} ({:.1} %)",
+        core.agents.len(),
+        walked + ridden,
+        100.0 * ridden as f64 / (walked + ridden).max(1) as f64,
+    );
+    print_spread("walked, m", std::mem::take(&mut lengths[0]));
+    print_spread("ridden, m", std::mem::take(&mut lengths[1]));
+    print_spread("walked, s", std::mem::take(&mut times[0]));
+    print_spread("ridden, s", std::mem::take(&mut times[1]));
+    let whats = [
+        "minutes past the due one",
+        "seconds beyond the plan",
+        "metres",
+        "metres over crossings",
+        "seconds behind a slower walker",
+    ];
+    for (row, spreads) in late.into_iter().enumerate() {
+        let who = ["workers", "pupils"][row / 4];
+        let length = ["under 500 m", "from 500 m"][row / 2 % 2];
+        let way = ["walking", "riding"][row % 2];
+        for (what, values) in whats.into_iter().zip(spreads) {
+            print_spread(&format!("{who} {way} {length}, {what}"), values);
+        }
+    }
 }

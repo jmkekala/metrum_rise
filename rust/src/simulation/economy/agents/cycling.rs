@@ -1,18 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Residents on bicycles (`ROAD-153`). A cyclist is a walker with a bicycle: its trip is planned,
-//! routed and saved as a walk, on the same foot lanes, and only how it moves differs. Whether a
-//! resident takes the bicycle is decided once, as it sets off on foot from a building
-//! ([`takes_bicycle`]): a trip of middling length, enough of it along cycling halves, and a
-//! resident who cycles. Without a cycling half on the way nobody cycles.
+//! Residents on bicycles and e-scooters (`ROAD-153`). A cyclist is a walker with one of the two:
+//! its trip is planned, routed and saved as a walk, on the same foot lanes, and only how it moves
+//! differs. One rule holds for both: a resident who has one rides every trip on foot of
+//! [`RIDE_FROM_M`] or more and walks a shorter one ([`takes_bicycle`]), decided once, as it sets
+//! off from a building.
 //!
-//! On a cycling half a cyclist rides at its own cycling speed, minds only other cyclists and is
-//! drawn on that half, while the walkers there keep to the other; elsewhere it rides at walking
-//! pace among the walkers ([`foot_speed`], [`split_shift_m`]).
-//!
-//! Some adults have an e-scooter instead ([`rides_scooter`]). They are cyclists in everything but
-//! where they ride: any trip of that length will do, with or without cycling halves, and on a
-//! plain sidewalk they ride past the walkers.
+//! A cyclist rides at [`PLAIN_RIDE`] times the walking speed on a plain sidewalk, past the
+//! walkers, and at [`SPLIT_RIDE`] times on a cycling half, where it minds only other cyclists and
+//! is drawn on that half, while the walkers there keep to the other. Over crossings and round
+//! junction corners it keeps walking pace ([`foot_speed`], [`split_shift_m`]). Its departure for
+//! work or school is timed by the ride ([`ride_seconds`]).
 
 use super::determinism::stable_unit_f32;
 use super::walker_gait::walker_speed;
@@ -23,18 +21,18 @@ use crate::simulation::network::lanes::rebuild::sidewalk_offset;
 use crate::simulation::network::lanes::{Lane, LaneSystem, LaneType};
 use crate::simulation::network::types::TransitType;
 
-/// A mean cyclist's speed on a cycling half, m/s (17.3 km/h).
-pub(crate) const CYCLIST_SPEED_MS: f32 = 4.8;
-/// The widest cycling speed difference from the mean, as a fraction (16.5 to 18 km/h).
-const CYCLIST_SPREAD: f32 = 0.045;
-/// An e-scooter's mean speed on a cycling half and on a sidewalk, m/s (20.9 km/h).
-const SCOOTER_SPEED_MS: f32 = 5.8;
+/// The least planned length of a trip on foot that is ridden, door to door, metres.
+const RIDE_FROM_M: f32 = 500.0;
+/// The mean speed of a ride on a plain sidewalk, in walking speeds (6 m/s).
+const PLAIN_RIDE: f32 = 1.5;
+/// The mean speed of a ride on a cycling half, in walking speeds (8 m/s).
+const SPLIT_RIDE: f32 = 2.0;
+/// The widest riding speed difference from the mean, as a fraction.
+const RIDE_SPREAD: f32 = 0.045;
+/// The fastest anyone goes on a foot lane, m/s: the fastest cyclist on a cycling half.
+pub(crate) const FOOT_SPEED_MAX_MS: f32 = AGENT_WALK_SPEED_MS * SPLIT_RIDE * (1.0 + RIDE_SPREAD);
 /// The part of the residents who go by e-scooter once they are of age.
 const SCOOTER_SHARE: f32 = 0.22;
-/// Trips cycled, metres of road: shorter ones are quicker on foot than fetching the bicycle.
-const TRIP_M: [f32; 2] = [200.0, 3_500.0];
-/// The least part of a cycled trip on roads and paths with a cycling half.
-const CYCLE_SHARE_MIN: f32 = 1.0 / 3.0;
 /// Extra metres a cyclist counts a road's sidewalk without cycling as, against one with it.
 pub(crate) const PLAIN_SIDEWALK_COST_M: f32 = 30.0;
 /// Metres ridden for one turn of the cranks.
@@ -54,9 +52,9 @@ pub(crate) fn rides_scooter(schedule_seed: u32) -> bool {
     stable_unit_f32(u64::from(schedule_seed) ^ SCOOTER_SALT) < SCOOTER_SHARE
 }
 
-/// Whether this resident cycles at all: two adults in three, half of the children, a third of
-/// the elders. Those with an e-scooter's seed ride it as adults and nothing before or after. Pure
-/// in the seed, so the same people cycle every day.
+/// Whether this resident has something to ride: an e-scooter's seed one as an adult and nothing
+/// before or after; of the others two adults in three a bicycle, half of the children and a third
+/// of the elders. Pure in the seed, so the same people cycle every day.
 fn cycles(schedule_seed: u32, age_group: u8) -> bool {
     if rides_scooter(schedule_seed) {
         return age_group == AGE_ADULT;
@@ -69,35 +67,21 @@ fn cycles(schedule_seed: u32, age_group: u8) -> bool {
     stable_unit_f32(u64::from(schedule_seed) ^ CYCLES_SALT) < share
 }
 
-/// Whether a resident setting off on foot along node path `path` takes the bicycle (module
-/// docs). `O(path)`, once a departure; `O(1)` for a resident who does not cycle.
-pub(crate) fn takes_bicycle(
-    schedule_seed: u32,
-    age_group: u8,
-    path: &[u32],
-    graph: &RegionGraph,
-) -> bool {
-    if path.len() < 2 || !cycles(schedule_seed, age_group) {
-        return false;
-    }
-    let (mut total, mut cycled) = (0.0_f32, 0.0_f32);
-    for pair in path.windows(2) {
-        let Some(edge) = graph
-            .get_edge_between_nodes(pair[0], pair[1])
-            .and_then(|edge| graph.get_edge(edge))
-        else {
-            return false;
-        };
-        total += edge.physical_length;
-        if edge.cycle_half(true).is_some() || edge.cycle_half(false).is_some() {
-            cycled += edge.physical_length;
-        }
-        if total > TRIP_M[1] {
-            return false;
-        }
-    }
-    total >= TRIP_M[0]
-        && (rides_scooter(schedule_seed) || cycled >= total * CYCLE_SHARE_MIN)
+/// Whether a resident setting off on a trip on foot planned to last `walk_s` seconds at the mean
+/// walking speed, door to door, rides it (module docs). The schedule asks the same of the same
+/// plan, so a commuter leaves in time for how it will go. O(1), pure.
+pub(crate) fn takes_bicycle(schedule_seed: u32, age_group: u8, walk_s: f32) -> bool {
+    walk_s * AGENT_WALK_SPEED_MS >= RIDE_FROM_M && cycles(schedule_seed, age_group)
+}
+
+/// The seconds a cyclist takes for a trip planned as `walk_s` seconds of walking at the mean
+/// speed, `doors_m` metres of it off the lanes at its two ends, where it walks. The plan does not
+/// say what the trip runs along, so the rest counts as plain sidewalk: along cycling halves the
+/// cyclist is early. O(1), pure.
+pub(crate) fn ride_seconds(schedule_seed: u32, walk_s: f32, doors_m: f32) -> f32 {
+    let ridden_m = (walk_s * AGENT_WALK_SPEED_MS - doors_m).max(0.0);
+    doors_m / walker_speed(schedule_seed)
+        + ridden_m / foot_speed(schedule_seed, true, FootWay::Plain)
 }
 
 /// What a cyclist rides on.
@@ -134,20 +118,18 @@ pub(crate) fn has_cycle_half(lane: &Lane, graph: &RegionGraph) -> bool {
         })
 }
 
-/// The own speed of a person on foot, bicycle or e-scooter, m/s: a cyclist's on a cycling half, an
-/// e-scooter's there and on a plain sidewalk, else the walking pace. The movement step and the
-/// lane claims both take it from here.
+/// The own speed of a person on foot, bicycle or e-scooter, m/s: a cyclist's on a plain sidewalk
+/// and on a cycling half (module docs), else the walking pace. At most [`FOOT_SPEED_MAX_MS`]. The
+/// movement step and the lane claims both take it from here.
 #[inline(always)]
 pub(crate) fn foot_speed(schedule_seed: u32, cycling: bool, way: FootWay) -> f32 {
-    let mean = match way {
-        FootWay::Cycling | FootWay::Plain if cycling && rides_scooter(schedule_seed) => {
-            SCOOTER_SPEED_MS
-        }
-        FootWay::Cycling if cycling => CYCLIST_SPEED_MS,
+    let ride = match way {
+        FootWay::Plain if cycling => PLAIN_RIDE,
+        FootWay::Cycling if cycling => SPLIT_RIDE,
         _ => return walker_speed(schedule_seed),
     };
     let unit = stable_unit_f32(u64::from(schedule_seed) ^ SPEED_SALT);
-    mean * (1.0 + CYCLIST_SPREAD * (2.0 * unit - 1.0))
+    AGENT_WALK_SPEED_MS * ride * (1.0 + RIDE_SPREAD * (2.0 * unit - 1.0))
 }
 
 /// The same as a share of the mean walking speed, as the crowd's rules count a pace.
