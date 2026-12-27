@@ -29,7 +29,7 @@ its roadmap row.
 | Topic | State | Row |
 | --- | --- | --- |
 | Model contract (frame, bounds, tiers, materials, textures) | as built; the reference set is built to it | `TOOLS-33` |
-| Facts sidecar version 1 and version 4, read by the draft command | as built | `TOOLS-33` |
+| Facts sidecar versions 1, 4 and 7, read by the draft command | as built | `TOOLS-33` |
 | Door floors and storeys used by the game | planned | `BUILD-02` |
 | Floor slabs in door recesses at grade | as built in the models; the pack holds them where swapped in | none |
 | Corner lots | planned | `ZONE-15` |
@@ -144,8 +144,8 @@ schema migration, not a reinterpretation of metres as pixels.
 
 ## Facts sidecar
 
-**As built: the models build writes one per building; the draft command reads versions 1 and 4
-(`model_draft/sidecar.rs`).** One JSON file per model, `export/<name>.model.json`, beside the
+**As built: the models build writes one per building; the draft command reads versions 1, 4
+and 7 (`model_draft/sidecar.rs`).** One JSON file per model, `export/<name>.model.json`, beside the
 `.glb` tiers. UTF-8, no comments; unknown keys are refused (`deny_unknown_fields`, as the game's
 manifests are). It states geometry and files only: no zone, lot, capacity, anchor or other game
 term.
@@ -166,23 +166,26 @@ One version sequence for the one schema, whatever the kind: a number names one d
 | 2 | vehicles (`"kind": "vehicle"`) | [`vehicles.md`](vehicles.md#facts-sidecar) | yes |
 | 3 | vehicles | version 2 plus `doors` ([`TOOLS-43`](vehicles.md#doors-sidecar-version-3-tools-43)) | yes |
 | 4 | buildings and boundary props | version 1 with `floor_y_m` and `storey` on every door | yes |
+| 5 | vehicles | version 3 plus `joints` | yes |
+| 7 | buildings with marked balconies | version 4 plus `balconies` ([Balconies](#balconies)) | yes |
 
 The models build writes version 4 for buildings and boundary props since models commit
 `0f48233` (2026-11-23); the sidecars in the reference pack's ledger are still version 1 until the
-regenerated models are swapped in. A building sidecar without a `kind` key is read as version 1
-or 4; any other version is refused by name ("sidecar version 5 is not supported; building
-sidecars are versions 1 and 4"), before any field is read, so a newer file is refused for its
+regenerated models are swapped in. A building sidecar without a `kind` key is read as version 1,
+4 or 7; any other version is refused by name ("sidecar version 5 is not supported; building
+sidecars are versions 1, 4 and 7"), before any field is read, so a newer file is refused for its
 version and not for the keys it adds. A version 1 door with either new key is refused; a version 4
-door without either is refused, naming the door.
+or 7 door without either is refused, naming the door. `balconies` is required in version 7 and
+refused in the others.
 
 ### Top-level fields
 
-Keys in this order in both building versions.
+Keys in this order in every building version.
 
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `schema` | string | `"metrum-model-facts"` |
-| `version` | integer | `1` or `4` ([Versions](#versions)) |
+| `version` | integer | `1`, `4` or `7` ([Versions](#versions)) |
 | `name` | string | the asset folder name, e.g. `rintamamiestalo_porch` |
 | `path` | string | repository path of the asset folder, e.g. `buildings/residential/rintamamiestalo_porch` |
 | `source.commit` | string | 40-hex commit of the models repository whose build scripts reproduce the files |
@@ -201,6 +204,7 @@ Keys in this order in both building versions.
 | `preview` | `{file, sha256}` | `../preview.png`, the catalog render |
 | `hero` | boolean | whether the hero or landmark triangle ceilings apply |
 | `passages` | array, optional | every lane a vehicle drives into or through the model ([Passages](#passages-and-vehicle-lanes)) |
+| `balconies` | array, version 7 | every balcony a person can stand on ([Balconies](#balconies)) |
 
 The rule for the file (the models validator checks the same rule; the game's reader refuses a
 sidecar that breaks it):
@@ -265,9 +269,30 @@ The reader refuses, naming the door: a missing `floor_y_m` or `storey` in versio
 `floor_y_m` that is not a finite number of 0 or more, a `storey` that is neither `null` nor a whole
 number below the count of `storeys`, and either key in version 1.
 
+### Balconies
+
+`balconies` (version 7): one entry per balcony a person can stand on.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `name` | string | unique in the model and stable across rebuilds |
+| `centre` | `[x, z]` | centre of the clear floor |
+| `floor_y_m` | number | metres above grade of the floor, `>= 0` |
+| `width_m`, `depth_m` | number | the clear floor along the wall and out from it: the largest rectangle inside railing, wall and glazing |
+| `facing` | `[x, z]` | unit direction out of the building |
+| `storey` | integer or `null` | as a door's `storey` |
+| `door_x_m` | number, optional | the door's place from the balcony's centre, positive to the right for a viewer outside; absent without a door |
+| `glazed` | boolean | whether the balcony has glazing |
+
+The reader refuses, naming the balcony: an empty or repeated `name`, a centre that is not finite, a
+facing that is not a unit vector (within 0.01), a negative floor, a size of 0 or less, a `storey`
+outside `storeys`, a `door_x_m` outside the width, and an unknown key. As with door floors, the
+list is kept in the pack's ledger and compared by the stale report only when both sidecars have
+it; no asset field holds a balcony and nothing in the game reads them yet.
+
 ### Passages and vehicle lanes
 
-`passages` (`PARK-21`, added 2026-11-21; optional in both building versions): every lane a
+`passages` (`PARK-21`, added 2026-11-21; optional in every building version): every lane a
 vehicle drives into or through the model.
 
 | Field | Type | Meaning |

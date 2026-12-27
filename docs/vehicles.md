@@ -317,7 +317,7 @@ These replace the [earlier provisional tier numbers](#earlier-provisional-tier-n
 "vehicle"`. Version 3 adds door positions ([Doors](#doors-sidecar-version-3-tools-43)); the game
 reads both. Version 5 is version 3 plus `joints` (below, `TOOLS-72`), for the classes with moving parts
 (a wheel loader, a harvester, a forwarder). Building
-sidecars are versions 1 and 4, in the same version sequence (see
+sidecars are versions 1, 4 and 7, in the same version sequence (see
 [`buildings.md`](buildings.md#versions)). Metres, in the exported
 frame. Geometry and files only.
 
