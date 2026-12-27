@@ -156,8 +156,10 @@ An exported game has neither the repository nor raw `res://` files (`TOOLS-15`):
 - Runtime Rust embeds shipped data with `include_str!`; `env!("CARGO_MANIFEST_DIR")` paths are for
   tests and benchmarks only.
 - A file that scripts read raw (`GLTFDocument.append_from_file`, `Image.load_from_file`,
-  `FileAccess`) imports as `keep`; a non-resource file it needs (the walker `.bin` buffers) goes
-  in the presets' include filter.
+  `FileAccess`) imports as `keep`; a non-resource file it needs (the walker and bicycle `.bin`
+  buffers, the sounds' `event.cfg`) goes in the presets' include filter. The gate's
+  `files_read_raw_reach_an_exported_game` checks bundled packs, keep-imported glTF models and
+  the sound settings.
 - Start-up setup installs `res://bootstrap/` without `.import` sidecars and brings a changed
   bundled pack or world to a profile holding the game's untouched older copy; a copy the player
   changed stays theirs (`TOOLS-17`,

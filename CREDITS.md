@@ -24,9 +24,10 @@ under `GPL-3.0-or-later`. Each asset folder has a `credits.txt` with the exact t
 - [Road signs](godot/assets/models/road_signs/credits.txt): sign faces are public domain
   (Republic of Finland, via Wikimedia Commons); the geometry is original.
 - [Street lights](godot/assets/models/street_lights/credits.txt)
-- [Trees](godot/assets/models/vegetation/trees/credits.txt)
-- [Shrubs, hedges and flowers](godot/assets/models/vegetation/landscape/credits.txt)
-- [Rocks](godot/assets/models/vegetation/rocks/credits.txt)
+- Trees, shrubs, hedges, flowers, rocks and tree impostor atlases come in the vegetation pack
+  (`packs/vegetation-high/` beside the game), whose terms are in its
+  `vegetation/trees/credits.txt`, `vegetation/landscape/credits.txt`,
+  `vegetation/rocks/credits.txt` and `vegetation/impostors/credits.txt`.
 - [Garden and yard plants](godot/assets/models/vegetation/garden/credits.txt): the red currant
   and the apple tree from the Metrum Rise models repository.
 - [Road textures](godot/assets/textures/road/finnish/credits.txt)
@@ -44,7 +45,6 @@ under `GPL-3.0-or-later`. Each asset folder has a `credits.txt` with the exact t
 - Kuopio building pack (`kuopio`, the `.metrum.zip` attached beside each release, pinned in
   [`tools/ci/content_packs.txt`](tools/ci/content_packs.txt)): buildings from the Metrum Rise
   models repository; CC BY 4.0, as its `pack.toml` states.
-- [Tree impostor atlases](godot/assets/textures/vegetation/credits.txt)
 
 ## Third-party assets
 
