@@ -17,24 +17,39 @@ const REACH_M: f32 = 700.0;
 pub(crate) struct Gyms {
     seen: Option<(u64, usize)>,
     centres: Vec<[f32; 2]>,
+    // Their rows, and scratch for the rows that changed.
+    rows: Vec<usize>,
+    changed: Vec<usize>,
 }
 
 impl Gyms {
-    /// O(buildings) after a change of the buildings, else one compare.
+    /// O(buildings) after a change that touched a gym or could not name its buildings, O(changed
+    /// buildings) after any other, else one compare.
     pub(super) fn refresh(&mut self, allocator: &BuildingAllocator) {
         let now = (allocator.building_ref_revision(), allocator.buildings.len());
         if self.seen == Some(now) {
             return;
         }
-        self.seen = Some(now);
+        let is_gym = |i: usize| {
+            (allocator.buildings.get(i)).is_some_and(|b| b.asset_id == GYM_ASSET_ID && !b.broken)
+        };
+        let before = self.seen.replace(now);
+        if let Some((revision, count)) = before
+            && count <= now.1
+            && allocator.building_changes_since(revision, &mut self.changed)
+            && !(self.changed.iter().copied())
+                .chain(count..now.1)
+                .any(|i| is_gym(i) || self.rows.contains(&i))
+        {
+            return;
+        }
+        self.rows.clear();
+        self.rows.extend((0..allocator.buildings.len()).filter(|&i| is_gym(i)));
         self.centres.clear();
-        self.centres.extend(
-            allocator
-                .buildings
-                .iter()
-                .filter(|building| building.asset_id == GYM_ASSET_ID && !building.broken)
-                .map(|building| [building.center_x, building.center_y]),
-        );
+        self.centres.extend(self.rows.iter().map(|&i| {
+            let building = &allocator.buildings[i];
+            [building.center_x, building.center_y]
+        }));
     }
 
     /// How much of a gym the residents of building `home` have, 0 to 1. O(gyms).

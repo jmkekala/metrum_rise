@@ -188,6 +188,11 @@ pub(crate) struct ServiceFleet {
     // What the bases and the lanes were last read at.
     buildings: Option<(u64, u64)>,
     lanes: u64,
+    // The revision up to which it is known that no other base came or went, `None` while a base may
+    // still have to send its vehicles out, and the bases that are not finished: neither is saved.
+    read: Option<(u64, u64)>,
+    unfinished: Vec<i64>,
+    changed: Vec<usize>,
     // When a street was last served by duty and [`street_key`], as a count of choices.
     served: HashMap<(u8, u64), u64>,
     choices: u64,
@@ -401,23 +406,58 @@ impl SimCore {
         (self.world_epoch, self.allocator.building_ref_revision)
     }
 
+    // The trade of the base that building `i` is, if it is one.
+    fn base_duty(&self, i: usize) -> Option<Duty> {
+        let asset = &self.allocator.buildings.get(i)?.asset_id;
+        [Duty::Sweep, Duty::Collect]
+            .into_iter()
+            .find(|&duty| asset.ends_with(TRADES[duty as usize].base))
+    }
+
+    // Whether no base came, went or was finished since they were last read. O(buildings changed
+    // since, service vehicles and unfinished bases).
+    fn bases_stand(&self, fleet: &mut ServiceFleet, buildings: (u64, u64)) -> bool {
+        let Some(read) = fleet.read.filter(|read| read.0 == buildings.0) else {
+            return false;
+        };
+        let waits = |&key: &i64| {
+            self.building_of(key)
+                .is_some_and(|i| self.allocator.buildings[i].is_under_construction())
+        };
+        if !fleet.unfinished.iter().all(waits) {
+            return false;
+        }
+        if read != buildings
+            && (!self.allocator.building_changes_since(read.1, &mut fleet.changed)
+                || fleet.changed.iter().any(|&i| self.base_duty(i).is_some())
+                || !(fleet.vehicles.iter())
+                    .all(|v| self.building_of(v.base).and_then(|i| self.base_duty(i)).is_some()))
+        {
+            return false;
+        }
+        fleet.read = Some(buildings);
+        if fleet.unfinished.is_empty() {
+            fleet.buildings = Some(buildings);
+        }
+        true
+    }
+
     // Sends out vehicles for new bases, takes in those of bases that are gone, and finds each its
     // lane again when the lanes were rebuilt.
     fn staff(&self, fleet: &mut ServiceFleet) {
         let buildings = self.buildings_revision();
-        if fleet.buildings != Some(buildings) {
+        if fleet.buildings != Some(buildings) && !self.bases_stand(fleet, buildings) {
             if fleet.buildings.is_some_and(|(epoch, _)| epoch != self.world_epoch) {
                 fleet.vehicles.clear();
                 fleet.served.clear();
                 fleet.sought.clear();
             }
             fleet.buildings = Some(buildings);
+            fleet.read = Some(buildings);
+            fleet.unfinished.clear();
             let mut bases = Vec::new();
             for (i, building) in self.allocator.buildings.iter().enumerate() {
-                let duty = [Duty::Sweep, Duty::Collect]
-                    .into_iter()
-                    .find(|&duty| building.asset_id.ends_with(TRADES[duty as usize].base));
-                if let Some(duty) = duty {
+                if let Some(duty) = self.base_duty(i) {
                     bases.push((self.building_key(i), i, duty, building.is_under_construction()));
                 }
             }
@@ -429,10 +469,17 @@ impl SimCore {
                 if unfinished || key < 0 {
                     // Asked again until it is built and has its number.
                     fleet.buildings = None;
+                    if key < 0 {
+                        fleet.read = None;
+                    } else {
+                        fleet.unfinished.push(key);
+                    }
                     continue;
                 }
                 for n in 0..TRADES[duty as usize].count {
                     let Some(legs) = self.way_out(i, duty) else {
+                        // No street at its gate: asked again whenever any building changes.
+                        fleet.read = None;
                         break;
                     };
                     let (at, dir) = along(&legs[0].line, 0.0);
@@ -497,6 +544,8 @@ impl SimCore {
 
     // Puts a vehicle whose road is gone back into its base.
     fn start_again(&self, fleet: &mut ServiceFleet, id: u32) {
+        // Its base sends another when a building changes and a street is there again.
+        fleet.read = None;
         fleet.vehicles.retain_mut(|v| {
             if v.id != id {
                 return true;
