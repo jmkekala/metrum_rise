@@ -31,6 +31,9 @@ uniform float water_ripple_strength = 1.0;
 uniform float water_sun_glitter_strength = 0.38;
 uniform float water_refraction_strength = 0.010;
 uniform float water_refraction_mix = 0.13;
+// How strongly the sun shines through the waves, 0 none.
+uniform float water_crest_light = 0.0;
+const vec3 WATER_CREST_COLOR = vec3(0.05, 0.22, 0.15);
 uniform float water_surface_smoothing = 0.94;
 uniform float water_surface_blend_radius_texels = 1.0;
 // Shares the terrain view selector; the console switches both with one global.
@@ -201,6 +204,7 @@ const float WATER_LONG_SCALE = 0.71;
 // alias into shimmer past it.
 const vec2 WATER_LONG_FADE_M = vec2(0.8, 4.0);
 const vec2 WATER_SHORT_FADE_M = vec2(0.10, 0.55);
+const vec2 WATER_FINE_FADE_M = vec2(0.015, 0.09);
 // Shares of the slope variance: the long tile, the short one, and ripples finer than either, which
 // are always roughness.
 const vec3 WATER_VARIANCE_SHARES = vec3(0.34, 0.42, 0.24);
@@ -211,6 +215,39 @@ float water_exposure(vec2 world_xz) {
 	}
 	return texture(water_exposure_map,
 		(world_xz - water_exposure_bounds.xy) / water_exposure_bounds.zw).r;
+}
+
+// The water scooter's waves (water_wake.gd): RG their slope, B beaten-in air. The map repeats
+// over the world; it holds what lies in water_wake_bounds (x, z corner, size, 1), a size of zero none.
+global uniform sampler2D water_wake_map : filter_linear, repeat_enable;
+global uniform vec4 water_wake_bounds;
+
+// The waves' slope at a point, and in `air` how much of it the jet has beaten into the water there. No foam
+// is drawn: the waves are what a wake is.
+vec2 water_wake(vec2 world_xz, out float air) {
+	air = 0.0;
+	vec2 uv = (world_xz - water_wake_bounds.xy) / water_wake_bounds.z;
+	vec2 inside = min(uv, 1.0 - uv);
+	if (min(inside.x, inside.y) <= 0.0) {
+		return vec2(0.0);
+	}
+	// A cubic between the half-metre cells, in four reads: straight lines between them showed as facets
+	// and rings in what the waves mirror.
+	vec2 size = vec2(textureSize(water_wake_map, 0));
+	vec2 at = world_xz / water_wake_bounds.z * size - 0.5;
+	vec2 cell = floor(at);
+	vec2 f = at - cell;
+	vec2 w0 = (1.0 - f) * (1.0 - f) * (1.0 - f) / 6.0;
+	vec2 w1 = (4.0 - 6.0 * f * f + 3.0 * f * f * f) / 6.0;
+	vec2 w3 = f * f * f / 6.0;
+	vec2 near = w0 + w1;
+	vec2 far = 1.0 - near;
+	vec2 a = (cell - 0.5 + w1 / near) / size;
+	vec2 b = (cell + 1.5 + w3 / far) / size;
+	vec4 wake = near.y * (near.x * textureLod(water_wake_map, a, 0.0) + far.x * textureLod(water_wake_map, vec2(b.x, a.y), 0.0))
+		+ far.y * (near.x * textureLod(water_wake_map, vec2(a.x, b.y), 0.0) + far.x * textureLod(water_wake_map, b, 0.0));
+	air = wake.b * 0.4;
+	return wake.rg * smoothstep(0.0, 0.05, min(inside.x, inside.y));
 }
 
 // Slope of the ripples a helicopter's rotor drives outward (rotor_wind.gdshaderinc), and in `rough`
@@ -267,9 +304,20 @@ vec2 water_wave_slope(vec2 world_xz, float footprint_m, float sigma, float long_
 		slope += textureLod(water_wave_map, world_xz / WATER_SHORT_TILE_M, 0.0).ba
 			* sqrt(share.y) * short_keep;
 	}
+	// Close to the eye the finest ripples show one by one: two readings of the short waves, smaller,
+	// across each other.
+	float fine_keep = 1.0 - smoothstep(WATER_FINE_FADE_M.x, WATER_FINE_FADE_M.y, footprint_m);
+	if (fine_keep > 0.0) {
+		vec2 t = WATER_LONG_TURN;
+		vec2 turned = vec2(t.x * world_xz.x - t.y * world_xz.y, t.x * world_xz.y + t.y * world_xz.x);
+		vec2 a = textureLod(water_wave_map, world_xz / (WATER_SHORT_TILE_M * 0.29) + 0.19, 0.0).ba;
+		vec2 b = textureLod(water_wave_map, turned / (WATER_SHORT_TILE_M * 0.137) + 0.53, 0.0).ba;
+		b = vec2(t.x * b.x + t.y * b.y, t.x * b.y - t.y * b.x);
+		slope += (a + b) * 0.7071 * sqrt(share.z) * fine_keep;
+	}
 	total = share.x + share.y + share.z;
 	unresolved = share.x * (1.0 - long_keep * long_keep)
-		+ share.y * (1.0 - short_keep * short_keep) + share.z;
+		+ share.y * (1.0 - short_keep * short_keep) + share.z * (1.0 - 0.85 * fine_keep * fine_keep);
 	return slope;
 }
 
@@ -739,9 +787,13 @@ const float WATER_LAP_PER_SIGMA = 0.45;
 const float WATER_LAP_MAX_M = 0.10;
 // Share of the resolved waves' slope that bends the reflected ray. The mirror has no depth to
 // march, and the full bend chopped the reflected trees into columns.
+// How much of the sky the far side of a boat's wave takes, looked down on.
+const float WATER_WAKE_LIGHT = 0.025;
 const float WATER_BEND_SHARE = 0.6;
 // Slope deviation of a pond in the lee of its trees, of the open lake's.
 const float WATER_SHELTERED_SHARE = 0.3;
+// Water beaten full of air behind a boat, and its foam where thin and where thick.
+const vec3 WATER_AERATED_COLOR = vec3(0.09, 0.16, 0.18);
 // Share of the sky a raindrop's ring glints with, per unit of its slope.
 const float WATER_RING_LIGHT = 0.4;
 // How much darker a wave's face turned to the eye reflects, and its back lighter, per unit of
@@ -814,6 +866,12 @@ void fragment() {
 		chop_variance += rotor_rough * rotor_rough;
 		ripple_variance += rotor_rough * rotor_rough;
 	}
+	float wake_air = 0.0;
+	vec2 wake_slope = vec2(0.0);
+	if (water_wake_bounds.z > 0.0) {
+		wake_slope = water_wake(world_xz, wake_air) * shoaling;
+		ripple_slope += wake_slope;
+	}
 	float chop_sigma = sqrt(chop_variance);
 	// A ripple a pixel still resolves for shading bends the reflection ray, but once the pixel
 	// spans a good part of its wavelength that bend lands on a different hit every few pixels
@@ -821,8 +879,12 @@ void fragment() {
 	// as far trees once boiled with sway. Past a 0.25 m footprint the bend hands over to blur
 	// of the same slope variance, which is how many ripples inside one pixel look.
 	float bend_keep = 1.0 - smoothstep(0.25, 1.2, footprint_m);
+	// A boat's waves are metres long: they bend what the lake mirrors in full, and much further off.
+	float wake_keep = 1.0 - smoothstep(1.0, 4.0, footprint_m);
 	float reflection_sigma = sqrt(chop_variance
 		+ max(ripple_variance - chop_variance, 0.0) * (1.0 - bend_keep * bend_keep));
+	// Stirred water and steep fresh waves carry small ripples of their own.
+	reflection_sigma += 0.03 * wake_air + 0.012 * min(length(wake_slope), 0.5);
 	vec3 world_normal = normalize(vec3(-ripple_slope.x, 1.0, -ripple_slope.y));
 	float normal_debug_strength = clamp(length(ripple_slope) * 5.0, 0.0, 1.0);
 	float beach = water_beach_share(world_xz, contour_depth_m);
@@ -839,9 +901,11 @@ void fragment() {
 	float absorbed = 1.0 - exp(-thickness / max(mix(water_visibility_m, BEACH_VISIBILITY_M, beach), 0.01));
 	float tint_alpha = mix(mix(shallow_water_color.a, deep_water_color.a, depth_factor),
 		BEACH_WATER_ALPHA, beach);
-	float contact = smoothstep(0.0, max(0.55, shore_softness_m), thickness);
+	// A shore fades in over half a metre. What stands in open water, a hull or a swimmer, meets it at a line.
+	float contact = smoothstep(0.0, mix(max(0.55, shore_softness_m), 0.10,
+		smoothstep(0.6, 1.4, contour_depth_m)), thickness);
 	float final_alpha = max(tint_alpha * contact, absorbed) * shore_mask;
-	final_alpha = clamp(final_alpha, 0.0, WATER_MAX_ALPHA);
+	final_alpha = clamp(max(final_alpha, 0.7 * wake_air * shore_mask), 0.0, WATER_MAX_ALPHA);
 
 	// The level surface's normal is world up. NORMAL is not: the patch triangles face away from a
 	// camera above them, and with culling disabled Godot flips NORMAL on back faces, so the lake
@@ -897,7 +961,9 @@ void fragment() {
 			discard;
 		}
 
-		vec3 final_color = mix(depth_tint, foam_color.rgb, foam_amount);
+		// Air beaten into the water turns it pale green.
+		vec3 body = mix(depth_tint, WATER_AERATED_COLOR, 0.75 * wake_air);
+		vec3 final_color = mix(body, foam_color.rgb, foam_amount);
 		float shallow_refraction = (1.0 - depth_factor) * shore_mask * (1.0 - absorbed);
 		vec2 refraction_offset = ripple_slope * water_refraction_strength * shallow_refraction;
 		vec3 refracted_scene = texture(screen_texture, clamp(SCREEN_UV + refraction_offset, vec2(0.001), vec2(0.999))).rgb;
@@ -912,7 +978,7 @@ void fragment() {
 		float reflection_weight = 0.0;
 		vec3 reflected_scene = vec3(0.0);
 		vec4 reflected_cloud = vec4(0.0);
-		vec3 ripple_normal = water_view_normal(ripple_slope * bend_keep * WATER_BEND_SHARE, VIEW_MATRIX);
+		vec3 ripple_normal = water_view_normal((ripple_slope - wake_slope) * bend_keep * WATER_BEND_SHARE + wake_slope * wake_keep, VIEW_MATRIX);
 		// Steep views skip the scene march, fading it out rather than cutting it: a hard cut drew
 		// a circle around the camera inside which nothing was reflected.
 		float scene_reflection_fade = smoothstep(0.03, 0.06, fresnel_mix);
@@ -1001,6 +1067,21 @@ void fragment() {
 		// The far side of a ring glints; its slope alone vanished looking down.
 		EMISSION += sky_reflection * scene_ambient_light.rgb * shore_mask
 			* max(dot(rings, eye_flat), 0.0) * WATER_RING_LIGHT;
+		// So do a boat's waves, and the side towards the eye is darker for it.
+		float wake_face = dot(wake_slope, eye_flat) * wake_keep;
+		EMISSION += sky_reflection * scene_ambient_light.rgb * shore_mask * (1.0 - fresnel_mix)
+			* WATER_WAKE_LIGHT * smoothstep(0.0, 0.35, wake_face);
+		final_color *= 1.0 - 0.12 * smoothstep(0.0, 0.35, -wake_face);
+		// Low sun shines through a wave between it and the eye: the face turned to the eye glows in the
+		// water's own green.
+		if (water_crest_light > 0.0) {
+			float through = max(-dot(weather_sun.xz, eye_flat), 0.0) * smoothstep(0.02, 0.15, weather_sun.y)
+				* (1.0 - smoothstep(0.35, 0.8, weather_sun.y));
+			float face = max(dot(ripple_slope, -eye_flat), 0.0);
+			EMISSION += WATER_CREST_COLOR * scene_sun_color.rgb * water_crest_light * through
+				* smoothstep(0.03, 0.30, face) * (1.0 - fresnel_mix) * shore_mask
+				* weather_cloud_sun(var_world_pos);
+		}
 		ALBEDO = final_color;
 		// A reflection is light leaving the surface, not the lake bed seen through it.
 		ALPHA = min(mix(final_alpha, 1.0, fresnel_mix * shore_mask), WATER_MAX_ALPHA);
