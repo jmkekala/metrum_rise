@@ -69,10 +69,11 @@ godot/assets/sounds/world/police_shout` the officer's shouts. A new event needs 
 `credits.txt`. `tools/sounds/drive_preview.py` mixes a short drive without the
 game.
 
-Some sounds are generated with OpenAI's Sound model from written descriptions, then cut, faded and, in
-the world, mixed to mono: the gasps of people the player startles (`world.startled_man`,
+Some sounds are generated with OpenAI's Sound model from written descriptions, then cut, levelled, faded
+or looped and, in the world, mixed to mono: the gasps of people the player startles (`world.startled_man`,
 `world.startled_woman`), the footsteps, a car's bump, crash and road sign (`world.drive.bump`, `crash`,
-`sign`) and the Terrain menu's `ui.hover_tree`, `ui.hover_shrub` and `ui.hover_rock`. They have no
+`sign`) and the Terrain menu's `ui.hover_tree`, `ui.hover_shrub` and `ui.hover_rock`, and the loops of the shore, open
+water, forest birds, shops and industry (`ambience.*`). They have no
 script to render them again. `credits.txt` lists generated sounds under their own heading; they
 are never described as recordings or as made by hand, and the watermark they carry is left alone.
 
@@ -130,8 +131,8 @@ from 100 m to 1.5 km, `far` layers come in from 250 m to 1.5 km, and `sky` layer
 at half level at most, from 400 m to 2 km. Far and sky layers fade out again from 3.5 km to
 15 km, so far enough out the world goes quiet. Levels ease over 1.5 s. `shore` is loudest where the
 square is half water and silent where it is all water or all land; `water` comes in from 55% to 95%
-water. A `birds` layer falls silent as the sun sets and in the rain. The forest, shore, water and sky
-layers have no sounds yet and stay silent. The console's
+water. A `birds` layer falls silent as the sun sets and in the rain. The sky
+layer and the forest's own air have no sounds yet and stay silent. The console's
 `sound ambience` shows the sample, the zoom and every layer's level.
 
 ## Rain

@@ -8,8 +8,6 @@ never added here.
 
 Synthesized with tools/sounds/workshop and the scripts in tools/sounds:
 ambience.homes.near
-ambience.industry.near
-ambience.shops.near
 ui.click
 ui.error
 ui.hover
@@ -113,6 +111,11 @@ world.zone_paint
 
 AI-generated with OpenAI's Sound model from written descriptions, then cut and levelled; as far as
 any rights exist in them, under CC BY 4.0:
+ambience.forest.birds
+ambience.industry.near
+ambience.shops.near
+ambience.shore.near
+ambience.water.near
 ui.hover_rock
 ui.hover_shrub
 ui.hover_tree

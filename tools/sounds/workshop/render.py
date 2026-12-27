@@ -14,8 +14,7 @@ import wave
 ROOT = Path(__file__).resolve().parent
 LOOP_SECONDS = {
     Path('world/car'): 12, Path('world/truck'): 12,
-    Path('ambience/homes/near'): 17, Path('ambience/shops/near'): 19,
-    Path('ambience/industry/near'): 23,
+    Path('ambience/homes/near'): 17,
 }
 EVENTS = [p.parent.relative_to(ROOT) for p in sorted(ROOT.rglob('*.csd'))
           if p.stem == p.parent.name]
