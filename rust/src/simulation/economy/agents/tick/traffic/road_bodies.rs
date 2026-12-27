@@ -487,6 +487,11 @@ impl Pass {
 }
 
 impl RoadBodies {
+    // Nothing is or was lately on the road that a car heeds. O(1).
+    fn idle(&self) -> bool {
+        !self.active() && self.guards.is_empty() && self.sirens.idle()
+    }
+
     pub(crate) fn active(&self) -> bool {
         !self.spans.is_empty() || !self.passes.is_empty()
     }
@@ -751,6 +756,9 @@ impl AgentSystem {
 
     /// Signed offset in metres to the right of the simulated travel direction.
     pub(crate) fn road_offset(&self, i: usize) -> f32 {
+        if self.road_bodies.idle() {
+            return 0.;
+        }
         let (lane, render) = (self.current_lane_id[i], self.render_id[i]);
         self.road_bodies.passing(lane, render)
             .map_or_else(|| self.road_bodies.sirens.offset(render, lane), Pass::offset)

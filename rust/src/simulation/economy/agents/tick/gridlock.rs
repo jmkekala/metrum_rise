@@ -406,7 +406,7 @@ impl AgentSystem {
                         let lane = chunk * SCAN_CHUNK + offset;
                         out[offset] = buckets[lane].last().and_then(|&(d, car, half)| {
                             (d + half + AT_END_M >= network.lane_system.lanes[lane].length)
-                                .then(|| self.junctions.blocker(lane, car, &network.lane_system))
+                                .then(|| self.junctions.blocker(lane, car))
                                 .flatten()
                         }).map_or_else(
                             || waited_for(agents, lane, network, graph, tails, buckets),

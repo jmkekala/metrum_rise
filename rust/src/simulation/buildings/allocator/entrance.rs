@@ -15,6 +15,7 @@ use crate::simulation::buildings::allocator::{
 };
 use crate::simulation::network::TransitNetwork;
 use crate::simulation::network::graph::RegionGraph;
+use crate::simulation::network::lanes::frontage::{FrontageLanes, vehicle_lane_better};
 use crate::simulation::network::lanes::{LaneSystem, LaneType};
 use crate::simulation::network::types::{TransitFlags, TransitType, VehicleFrontageAccess};
 use crate::simulation::pathing::cch::CchCostsFrom;
@@ -930,7 +931,7 @@ impl BuildingAllocator {
             entrance.curb_pos = curb;
             entrance.vehicle_frontage_access =
                 Self::vehicle_access_at(graph, edge_idx, side, entrance.entrance_s_m, lanes);
-            derive_car_lanes(&mut entrance,edge,side,&frontage_lanes(lanes,edge_idx,edge,side));
+            derive_car_lanes(&mut entrance,edge,side,&lanes.frontage_lanes(edge_idx, edge, side));
             derive_flags(&mut entrance);
             // a kerb point within a turning circle's walk is its rim's (`ROAD-149`)
             let rim = RimEnd::ends(graph, edge).find(|end| end.gap_m(curb) <= 0.0);
@@ -982,7 +983,7 @@ impl BuildingAllocator {
         entrance.car_lane_bkw = INVALID_LANE_ID;
         if let Some(edge) = graph.get_edge(entrance.edge_idx) {
             let side = entrance.side;
-            let found = frontage_lanes(lanes, entrance.edge_idx, edge, side);
+            let found = lanes.frontage_lanes(entrance.edge_idx, edge, side);
             derive_foot_lanes(entrance, edge, &found);
             derive_car_lanes(entrance, edge, side, &found);
         }
@@ -1023,7 +1024,7 @@ impl BuildingAllocator {
         );
         let entrance_t = entrance.entrance_s_m / edge.physical_length;
         let edge_pos = Self::sample_pos_on_edge(graph, edge_idx, entrance_t);
-        let found = frontage_lanes(lanes, edge_idx, edge, side);
+        let found = lanes.frontage_lanes(edge_idx, edge, side);
         derive_foot_lanes(&mut entrance, edge, &found);
         derive_car_lanes(&mut entrance, edge, side, &found);
         derive_flags(&mut entrance);
@@ -1909,85 +1910,6 @@ fn freight_candidate_from_border(
     })
 }
 
-// The frontage lane ids of one edge, `[forward, backward]`, from one pass over its lanes
-// ([`frontage_lanes`]).
-struct FrontageLanes {
-    // Each direction's foot lane at the scanned index, where it is the only one there.
-    foot: [usize; 2],
-    // Each direction's vehicle lane [`best_vehicle_lane`] picks.
-    car: [usize; 2],
-}
-
-// The lanes `derive_foot_lanes` and `derive_car_lanes` read for a frontage on side `side` of
-// `edge`, numbered `edge_idx`, in one lookup and one pass over its lanes (`PERF-33`: every car
-// and walker on a parking leg refreshes its entrance's lanes each tick, which took four
-// lookups and four passes). Exactly the per-lane rules of the four passes: a foot lane where
-// it is the only one of its direction at the sidewalk index (0 on a footpath, `side x 100`
-// beside a road), a vehicle lane by [`best_vehicle_lane`]'s order. O(lanes on the edge),
-// allocation-free.
-fn frontage_lanes(
-    lanes: &LaneSystem,
-    edge_idx: usize,
-    edge: &crate::simulation::network::graph::Edge,
-    side: i8,
-) -> FrontageLanes {
-    let mut found = FrontageLanes {
-        foot: [INVALID_LANE_ID; 2],
-        car: [INVALID_LANE_ID; 2],
-    };
-    let Some(edge_lanes) = lanes.edge_lanes.get(&edge_idx) else {
-        return found;
-    };
-    let foot_idx = if edge.primary_type == TransitType::Foot {
-        0
-    } else {
-        side.wrapping_mul(100)
-    };
-    let mut foot_count = [0u32; 2];
-    let mut best_idx = [i8::MIN, i8::MAX];
-    for &lane_id in edge_lanes {
-        let lane = &lanes.lanes[lane_id];
-        let dir = usize::from(!lane.is_fwd);
-        if lane.lane_type == LaneType::Foot && lane.lane_idx == foot_idx {
-            foot_count[dir] += 1;
-            found.foot[dir] = lane_id;
-        } else if lane.lane_type == LaneType::Vehicle
-            && vehicle_lane_better(
-                lane.is_fwd,
-                lane.lane_idx,
-                lane_id,
-                best_idx[dir],
-                found.car[dir],
-            )
-        {
-            best_idx[dir] = lane.lane_idx;
-            found.car[dir] = lane_id;
-        }
-    }
-    for (foot, count) in found.foot.iter_mut().zip(foot_count) {
-        if count != 1 {
-            *foot = INVALID_LANE_ID;
-        }
-    }
-    found
-}
-
-// Whether vehicle lane `lane_id` at index `lane_idx` beats the best so far (`best_idx`,
-// `best_lane`) in its direction: the outermost index, then the lowest id.
-fn vehicle_lane_better(
-    is_fwd: bool,
-    lane_idx: i8,
-    lane_id: usize,
-    best_idx: i8,
-    best_lane: usize,
-) -> bool {
-    if is_fwd {
-        lane_idx > best_idx || (lane_idx == best_idx && lane_id < best_lane)
-    } else {
-        lane_idx < best_idx || (lane_idx == best_idx && lane_id < best_lane)
-    }
-}
-
 fn best_vehicle_lane(lanes: &LaneSystem, edge_idx: usize, is_fwd: bool) -> usize {
     let Some(edge_lanes) = lanes.edge_lanes.get(&edge_idx) else {
         return INVALID_LANE_ID;
@@ -2261,7 +2183,7 @@ mod tests {
                 let edge = graph.edge(id);
                 for side in [-1i8, 0, 1] {
                     let idx = if edge.primary_type == TransitType::Foot { 0 } else { side * 100 };
-                    let found = frontage_lanes(lanes, id, edge, side);
+                    let found = lanes.frontage_lanes(id, edge, side);
                     assert_eq!(found.foot, [unique(lanes, id, true, idx), unique(lanes, id, false, idx)]);
                     assert_eq!(
                         found.car,
@@ -2271,7 +2193,7 @@ mod tests {
             }
         };
         check(&lanes, &graph);
-        assert!(ids.iter().any(|id| frontage_lanes(&lanes, *id, graph.edge(*id), 1).foot[0] != INVALID_LANE_ID));
+        assert!(ids.iter().any(|id| lanes.frontage_lanes(*id, graph.edge(*id), 1).foot[0] != INVALID_LANE_ID));
         // A foot lane listed twice is no longer the only one.
         let foot = lanes.edge_lanes[&ids[0]]
             .iter()

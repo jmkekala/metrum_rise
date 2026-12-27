@@ -512,9 +512,9 @@ fn junction_presses_on_only_from_a_standing_queue() {
         }
         hub.step();
         let from = hub.cars.agents.current_lane_id[head + 1];
-        hub.cars.prepare_junctions(&hub.network, &hub.graph);
+        hub.cars.prepare_junctions(&hub.network, &hub.graph, 0.);
         let front = hub.cars.lane_buckets[from].last().unwrap().1;
-        hub.cars.junctions.presses(from, front, &hub.network.lane_system)
+        hub.cars.junctions.presses(from, front)
     };
     assert!(!presses(5), "right of way holds with a short queue");
     assert!(presses(9), "a jammed approach goes on");

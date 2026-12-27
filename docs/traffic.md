@@ -844,9 +844,12 @@ at its end (`traffic07_lane_entry_audit`, 2026-12-26):
 With the chosen values 3 % of the entries at 30k meet a vehicle on the shared stretch and drive
 through it, all of them out of jams.
 
-Grouping costs O(occupied lanes). Per approaching head the work is linear in local
-successors and conflicts, with binary search per zebra bucket. Breaking a cycle scans
-the remaining heads at that node. Scratch retains capacity across ticks.
+Grouping costs O(occupied lanes): the shared pool looks each lane's junction up in a table made
+anew when the lanes are rebuilt, and the heads found are grouped in the order of the lanes. A
+junction is judged only while one of its heads must brake for the line in this tick or the next:
+no verdict acts on a head further off, and the next tick judges again (`PERF-51`). There the work
+per head is linear in local successors and conflicts, with binary search per zebra bucket.
+Breaking a cycle scans the remaining heads at that node. Scratch retains capacity across ticks.
 
 **Tried and rejected: don't block the box (`TRAFFIC-14`, round R14C, 2026-10-31).** A rule that
 let a car onto a connector only while the connector's exit lane had room, from its start to its
@@ -2097,6 +2100,9 @@ clamped to `CAR_JUNCTION_MIN_SPEED_MS..CAR_JUNCTION_SPEED_MS`.
 
 `CAR_JUNCTION_MIN_SPEED_MS` is the lower bound for the curvature-derived cap. It is not a rule that
 boosts a stopped or slow car up to crawl speed when entering a connector.
+
+The traffic reads the cap from a table by lane (`LaneSystem::turn_speed`), made anew by the first
+tick after the lanes or their heights change (`PERF-51`).
 
 Road-lane speed prediction looks ahead to the next connector and brakes early if the connector is
 tight or blocked. Once in `TRANSIT_INTERSECTION`, the car remains capped by the connector's

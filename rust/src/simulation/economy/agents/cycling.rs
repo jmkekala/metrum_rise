@@ -101,9 +101,11 @@ pub(crate) fn foot_way(lane: &Lane, graph: &RegionGraph) -> FootWay {
 pub(crate) fn has_cycle_half(lane: &Lane, graph: &RegionGraph) -> bool {
     lane.lane_type == LaneType::Foot
         && graph.get_edge(lane.edge_id).is_some_and(|edge| {
-            // A walkway's own half ignores the side.
-            edge.cycle_half(sidewalk_offset(edge, lane.lane_idx) > 0.0)
-                .is_some()
+            // Few roads have one: only theirs work out the side, which a walkway's own half ignores.
+            edge.sidewalk_widths.cycling().any()
+                && edge
+                    .cycle_half(sidewalk_offset(edge, lane.lane_idx) > 0.0)
+                    .is_some()
         })
 }
 

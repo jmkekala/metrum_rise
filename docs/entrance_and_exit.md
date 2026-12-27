@@ -697,7 +697,8 @@ arrival ticks move.
       times (each direction's sidewalk lane and each direction's outermost vehicle lane); one
       lookup and one pass (`frontage_lanes`) now pick the same lanes by the same per-lane rules,
       for every caller (door entrances and parking access too). O(lanes on the edge), no
-      allocation. Tested against the per-lane passes on roads, a one-way road, a car-only road
+      allocation. Since `PERF-51` the first tick after a lane rebuild keeps every edge's result in
+      a table, so the lookup is one row. Tested against the per-lane passes on roads, a one-way road, a car-only road
       and a footpath, on every side, and with a foot lane listed twice.
 
     The probe (C B B C, 30k day at 32×): frame 4.214 to 4.107 ms a day (peak 5.933 to 5.802),
