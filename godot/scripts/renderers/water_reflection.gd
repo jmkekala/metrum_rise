@@ -60,6 +60,10 @@ const FADE_END_HEIGHT_M := 1000.0
 ## as one drove (`RENDER-116`).
 const HOLD_S := 5.0
 const FADE_S := 1.0
+## The camera's speed up to which that is so, about a car's: past it the hold and the fade count the
+## metres a car makes in them. A camera sweeping over the map finds other water at every glance, and
+## held for its whole sweep the mirrors behind it were a third of its frame's draws (`RENDER-135`).
+const HOLD_SPEED_M_S := 40.0
 # Water levels this near a mirror's plane are its lake's, as Rust's vote has it.
 const PLANE_TOLERANCE_M := 0.5
 # Screen share added around the water's rectangle for rays the ripples bend out of it.
@@ -88,6 +92,7 @@ var _shown := PackedFloat32Array([0.0, 0.0])
 var _missed_s := PackedFloat32Array([0.0, 0.0])
 var _held_levels := PackedFloat32Array([NAN, NAN])
 var _shown_usec := 0
+var _shown_from := Vector3.ZERO
 # The reflection's own world: only the proxies below, never the scene's agents, grass, props or
 # water. Every mirror draws it.
 var _world: World3D
@@ -311,9 +316,12 @@ func _update_mirrors() -> void:
 	var now := Time.get_ticks_usec()
 	var elapsed_s := float(now - _shown_usec) * 1.0e-6
 	_shown_usec = now
+	var held_s := maxf(elapsed_s,
+		main_camera.global_position.distance_to(_shown_from) / HOLD_SPEED_M_S)
+	_shown_from = main_camera.global_position
 	for index in MIRROR_COUNT:
 		var mirror: Array = _mirrors[index]
-		var level := _held_level(index, levels[index], levels[1 - index], elapsed_s)
+		var level := _held_level(index, levels[index], levels[1 - index], elapsed_s, held_s)
 		var height := main_camera.global_position.y - level
 		if is_nan(level) or height <= 0.0 or height >= FADE_END_HEIGHT_M:
 			_shown[index] = 0.0
@@ -339,8 +347,9 @@ func _update_mirrors() -> void:
 	_publish_planes()
 
 # The level of mirror `index`: the vote's, or while its mirror lasts without that the last one,
-# unless the other mirror has that lake now. Sets the mirror's strength.
-func _held_level(index: int, voted: float, other: float, elapsed_s: float) -> float:
+# unless the other mirror has that lake now; `held_s` of the hold and the fade go by. Sets the
+# mirror's strength.
+func _held_level(index: int, voted: float, other: float, elapsed_s: float, held_s: float) -> float:
 	if not is_nan(voted):
 		# Another lake has its whole mirror at once: it must not turn dark while watched.
 		_shown[index] = shown_after(_shown[index], 0.0, elapsed_s) \
@@ -348,8 +357,8 @@ func _held_level(index: int, voted: float, other: float, elapsed_s: float) -> fl
 		_missed_s[index] = 0.0
 		_held_levels[index] = voted
 		return voted
-	_missed_s[index] += elapsed_s
-	_shown[index] = shown_after(_shown[index], _missed_s[index], elapsed_s)
+	_missed_s[index] += held_s
+	_shown[index] = shown_after(_shown[index], _missed_s[index], held_s)
 	if _shown[index] <= 0.0 or absf(other - _held_levels[index]) < PLANE_TOLERANCE_M:
 		_held_levels[index] = NAN
 	return _held_levels[index]

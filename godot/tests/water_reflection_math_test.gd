@@ -92,20 +92,26 @@ func _clip_coverage(distance_m: float, pixel_span_m: float) -> float:
 # A lake's mirror must not come and go with single rays (`RENDER-116`).
 func _test_held_mirror() -> void:
 	var mirrors := Reflection.new()
-	_expect(mirrors._held_level(0, 80.0, NAN, 0.02) == 80.0 and mirrors._shown[0] == 1.0,
+	_expect(mirrors._held_level(0, 80.0, NAN, 0.02, 0.02) == 80.0 and mirrors._shown[0] == 1.0,
 		"a lake just found must have its whole mirror")
 	for i in 40:
-		_expect(mirrors._held_level(0, NAN, NAN, 0.1) == 80.0 and mirrors._shown[0] == 1.0,
+		_expect(mirrors._held_level(0, NAN, NAN, 0.1, 0.1) == 80.0 and mirrors._shown[0] == 1.0,
 			"a lake missed for moments must keep its mirror")
-	mirrors._held_level(0, 80.0, NAN, 0.1)
+	mirrors._held_level(0, 80.0, NAN, 0.1, 0.1)
 	for i in 49:
-		mirrors._held_level(0, NAN, NAN, 0.1)
-	mirrors._held_level(0, NAN, NAN, 0.5)
+		mirrors._held_level(0, NAN, NAN, 0.1, 0.1)
+	mirrors._held_level(0, NAN, NAN, 0.5, 0.5)
 	_expect(mirrors._shown[0] > 0.0 and mirrors._shown[0] < 1.0, "a lost lake's mirror must fade")
-	mirrors._held_level(0, NAN, NAN, 1.0)
-	_expect(is_nan(mirrors._held_level(0, NAN, NAN, 0.1)), "a lost lake's mirror must go")
-	mirrors._held_level(0, 80.0, NAN, 0.02)
-	_expect(is_nan(mirrors._held_level(0, NAN, 80.0, 0.02)), "two mirrors must not share a lake")
+	mirrors._held_level(0, NAN, NAN, 1.0, 1.0)
+	_expect(is_nan(mirrors._held_level(0, NAN, NAN, 0.1, 0.1)), "a lost lake's mirror must go")
+	mirrors._held_level(0, 80.0, NAN, 0.02, 0.02)
+	_expect(is_nan(mirrors._held_level(0, NAN, 80.0, 0.02, 0.02)), "two mirrors must not share a lake")
+	# A frame of a sweep over the map counts for the seconds a car takes over it.
+	mirrors._held_level(0, 80.0, NAN, 0.02, 1.0)
+	_expect(mirrors._shown[0] == 1.0, "a lake in view keeps its mirror however fast the camera goes")
+	for frame in 6:
+		mirrors._held_level(0, NAN, NAN, 0.02, 1.0)
+	_expect(is_nan(mirrors._held_levels[0]), "a sweep past a lake must not draw its mirror for seconds")
 	mirrors.free()
 
 func _run() -> void:
