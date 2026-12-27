@@ -362,16 +362,26 @@ func update_water_visuals(allow_async: bool = false) -> bool:
 	if dirty_keys.is_empty():
 		return not simulation_node.is_water_dirty()
 	else:
-		for key in dirty_keys:
-			if patches.has(key):
+		for index in dirty_keys.size():
+			var key := dirty_keys[index]
+			# A patch already drawn from this revision's payload is not asked for again while others
+			# wait (`RENDER-140`): the payload jobs hand out the newest first, so asking again for
+			# the drawn ones could keep the last ones waiting for good.
+			if patches.has(key) and _drawn_source_generation(key) < dirty_states[index * 3 + 2]:
 				if _upload_patch(key, allow_async):
 					_refresh_terrain_patch_binding(key)
-				else:
+				# A payload held since before the revision is drawn, and the patch still waits.
+				if _drawn_source_generation(key) < dirty_states[index * 3 + 2]:
 					dirty_upload_pending = true
 	if dirty_upload_pending:
 		return false
 	_rebuild_water_border()
 	return _acknowledge_water_batch(dirty_states)
+
+# The water source revision of the payload a built patch draws; -1 for none.
+func _drawn_source_generation(key: Vector2i) -> int:
+	var drawn: Dictionary = (patches[key] as Dictionary).get("last_patch_data", {})
+	return int(drawn.get("source_generation", -1))
 
 func get_resident_patch_keys() -> Array[Vector2i]:
 	var keys: Array[Vector2i] = []

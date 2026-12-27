@@ -18110,6 +18110,15 @@ a world load under a budget of their own (below). The rules and constants are th
   the terrain's residency and built nodes' surface generations inside the same pass. A dirty edit
   keeps the patch's installed step (the core owns it; the control re-evaluated the step at the
   commit). The world editor scene gains a `StreamNode`.
+- **A water edit's dirty patches (`RENDER-140`, 2026-12-27).** `water.gd` `update_water_visuals`
+  draws each dirty patch once an edit: a patch whose payload is of the edit's revision or a later
+  one is not asked for again while the others wait, and a payload held since before the edit does
+  not count. The edit is acknowledged when all its built patches are drawn. Before, every frame
+  asked again for the patches it had drawn already until all were ready in one frame. A lake edit
+  dirties every patch of the map, 64 payloads arrive a frame, and the jobs hand out the newest
+  first, so the repeated ones could keep the rest waiting for good: a filled or drained lake that
+  never changed on screen. `O(dirty patches)` a frame while an edit is pending, as before.
+  Guard: `water_kept_mesh_test.gd` `_test_dirty_patches_all_drawn`.
 - **A payload request's life (`TERRAIN-35`, 2026-11-25).** Three books hold a request: the core
   marks the patch requested (`REQUESTED`, until news), the script tracks it with the generation the
   payload jobs took it at (`patch_payload_requested`; the water's a set), and the payload jobs

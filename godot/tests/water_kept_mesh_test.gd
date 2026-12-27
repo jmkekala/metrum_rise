@@ -58,6 +58,31 @@ class RecordingSimulation extends Node:
 			requested.erase(key)
 			forgotten.append(key)
 
+# A water edit's dirty patches as the renderer sees them: at most `per_frame` payloads a poll, the
+# last asked first, as the payload jobs hand them out.
+class DirtySimulation extends RecordingSimulation:
+	var generation := 1
+	var dirty: Array[Vector2i] = []
+	var asked: Array[Vector2i] = []
+	var asked_total := 0
+	var acknowledged := false
+
+	func get_dirty_water_patch_payload_states() -> PackedInt64Array:
+		var flat := PackedInt64Array()
+		for key in dirty:
+			flat.append_array([key.x, key.y, generation])
+		return flat
+	func is_water_dirty() -> bool:
+		return not acknowledged
+	func acknowledge_water_patches(_flat: PackedInt64Array) -> bool:
+		acknowledged = true
+		return true
+	func request_water_patch_payloads(flat: PackedInt32Array) -> Dictionary:
+		for at in range(0, flat.size(), 2):
+			asked.append(Vector2i(flat[at], flat[at + 1]))
+			asked_total += 1
+		return {}
+
 # The stream node as the water renderer calls it: reports recorded, the ledger always has room.
 class RecordingStream extends Node:
 	var reports: Array[Vector3i] = []
@@ -90,6 +115,7 @@ func _expect(condition: bool, message: String) -> void:
 
 func _run() -> void:
 	_test_books()
+	_test_dirty_patches_all_drawn()
 	await _test_world()
 	await _test_preload()
 	print("Water kept mesh tests: %d failures" % _failures)
@@ -254,6 +280,47 @@ func _test_books() -> void:
 	_expect(water.stream_request_meshes(PackedInt32Array([key.x, key.y, 9, 9])) == PackedInt32Array([key.x, key.y, 2, 9, 9, -1]),
 		"a shown or unbuilt patch's request is refused with its state")
 	_free_books(parts)
+
+# Every patch an edit left dirty is drawn from the edit's payloads, each asked for once, however few
+# payloads a frame brings and in whatever order (`RENDER-140`). A payload held from before the edit
+# does not count as the edit's.
+func _test_dirty_patches_all_drawn() -> void:
+	var water: Node = WaterRenderer.new()
+	var sim := DirtySimulation.new()
+	var stream := RecordingStream.new()
+	water.simulation_node = sim
+	water._stream = stream
+	for x in 6:
+		var key := Vector2i(x, 0)
+		sim.dirty.append(key)
+		_hidden_wet(water, key, 8, 7)
+		water.patches[key]["depth_image"] = Image.create(4, 4, false, Image.FORMAT_RF)
+		water.patches[key]["depth_texture"] = ImageTexture.create_from_image(water.patches[key]["depth_image"])
+	sim.generation = 5
+	water.patch_payload_ready[Vector2i(3, 0)] = _payload(Vector2i(3, 0), 4, 8)
+	var frames := 0
+	while not sim.acknowledged and frames < 20:
+		frames += 1
+		water.update_water_visuals(true)
+		if not sim.asked.is_empty():
+			var key: Vector2i = sim.asked.pop_back()
+			water.patch_payload_ready[key] = _payload(key, sim.generation, 9)
+			water._forget_payload_request(key)
+	_expect(sim.acknowledged, "the edit's patches are all drawn and acknowledged within 20 frames")
+	_expect(sim.asked_total == 6, "each dirty patch is asked for once (%d requests)" % sim.asked_total)
+	for key: Vector2i in sim.dirty:
+		_expect(int(water.patches[key]["depth_signature"]) == 9, "patch %s draws the edit's depth" % key)
+	_free_books([water, sim, stream])
+
+func _payload(key: Vector2i, generation: int, depth: int) -> Dictionary:
+	var texels := PackedFloat32Array()
+	texels.resize(16)
+	texels.fill(1.0)
+	return {"patch_x": key.x, "patch_z": key.y, "texture_width": 4, "texture_height": 4,
+		"sample_width": 2, "sample_height": 2, "inner_offset_x": 1, "inner_offset_z": 1,
+		"world_size_x": 512.0, "world_size_z": 512.0, "world_origin_x": 0.0, "world_origin_z": 0.0,
+		"cover_generation": 2, "depth_signature": depth, "depth_nonzero_count": 10,
+		"source_generation": generation, "depth_bytes": texels.to_byte_array()}
 
 func _free_books(parts: Array) -> void:
 	(parts[0] as Node).free()
