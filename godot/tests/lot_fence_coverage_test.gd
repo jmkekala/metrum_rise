@@ -14,7 +14,6 @@ extends SceneTree
 const BuildingMeshes := preload("res://scripts/renderers/building_meshes.gd")
 const WindowMaterials := preload("res://scripts/renderers/window_materials.gd")
 const FenceTest := preload("res://tests/lot_fence_test.gd")
-const LotFences := preload("res://scripts/renderers/lot_fences.gd")
 const PANEL := "verkkoaita-fence/assets/prop.boundary.verkkoaita_panel/verkkoaita_panel_lod0.glb"
 const BACKGROUND := Color(1.0, 0.0, 1.0)
 const SIZE := Vector2i(1440, 1080)
@@ -88,11 +87,10 @@ func run() -> void:
 		high = high.max(v)
 	var step := Vector2(high.x - low.x, high.y - low.y)
 	# Unshaded, so a covered pixel is the wire's colour whatever the light.
-	var loaded := source.surface_get_material(cut) as BaseMaterial3D
-	var raw := (loaded.albedo_texture as Texture2D).get_image()
+	var authored := source.surface_get_material(cut) as BaseMaterial3D
+	var raw := (authored.albedo_texture as Texture2D).get_image()
 	print("FENCE_COVERAGE loaded albedo %dx%d mipmaps=%s" % [raw.get_width(), raw.get_height(), raw.has_mipmaps()])
-	# As the fence renderer draws it: the maps mipmapped.
-	var authored := LotFences.mipmapped(loaded)
+	expect(raw.has_mipmaps(), "the imported cutout carries filtered alpha")
 	var flat := authored.duplicate() as BaseMaterial3D
 	flat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	var hashed := flat.duplicate() as BaseMaterial3D
