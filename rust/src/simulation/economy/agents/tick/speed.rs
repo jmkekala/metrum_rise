@@ -9,7 +9,7 @@ use super::runtime::dispatch_agents;
 use super::slices::RawSlice;
 use super::traffic::{
     LANE_CHANGE_MIN_LENGTH_M, LaneBody, OVERTAKE_MIN_SPEED_GAIN_MS, TailRule,
-    braking_speed_for_distance, connector_turn_speed, idm_gap_bucket, idm_new_speed, lane_body,
+    braking_speed_for_distance, idm_gap_bucket, idm_new_speed, lane_body,
     lane_change_gap_clear, lane_entry_slot_clear, limit_speed_change, live_lane_bucket_transit,
     overtake_follow_gap, planned_lane_change_target, stopping_speed,
 };
@@ -348,12 +348,7 @@ fn lane_speed_limit(
     graph: &RegionGraph,
 ) -> f32 {
     if transit == TRANSIT_INTERSECTION {
-        transit_network
-            .lane_system
-            .lanes
-            .get(lid)
-            .map(|lane| connector_turn_speed(lane, &transit_network.lane_system))
-            .unwrap_or(CAR_JUNCTION_SPEED_MS)
+        transit_network.lane_system.turn_speed(lid)
     } else if eid != usize::MAX && eid < graph.edge_count() {
         graph.edge(eid).speed_limit
     } else {
@@ -463,7 +458,7 @@ fn braking_cap(
                     lane_entry_slot_clear(connector_id, body, tails, buckets)
                 };
                 if open {
-                    connector_turn_speed(connector, &transit_network.lane_system)
+                    transit_network.lane_system.turn_speed(connector_id)
                 } else {
                     0.0
                 }

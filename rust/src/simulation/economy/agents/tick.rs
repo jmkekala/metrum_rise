@@ -152,6 +152,7 @@ impl AgentSystem {
         self.scrub_building_refs_if_revised(allocator, n);
         let (lane_count, live_lane_agent_count) =
             self.prepare_lane_buckets_for_tick(transit_network, n);
+        transit_network.lane_system.refresh_turn_speeds();
         self.prepare_road_bodies(transit_network, graph, delta);
         self.prepare_junctions(transit_network, graph);
         self.update_idm_speeds(delta, transit_network, graph, n, live_lane_agent_count);

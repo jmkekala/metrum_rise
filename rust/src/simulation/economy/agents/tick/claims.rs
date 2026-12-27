@@ -12,11 +12,10 @@ use super::lane_nav::{
     route_lane_group,
 };
 use super::traffic::{
-    LaneBody, LaneChangeParams, TailRule, choose_lane_change, connector_turn_speed, junction_car_speed,
+    LaneBody, LaneChangeParams, TailRule, choose_lane_change, junction_car_speed,
     lane_attach_slot_clear, lane_body, lane_change_finished, lane_entry_slot_clear,
     planned_lane_change_target,
 };
-use crate::config::CAR_JUNCTION_SPEED_MS;
 use crate::simulation::buildings::allocator::BuildingAllocator;
 use crate::simulation::economy::agents::LaneEntry;
 use crate::simulation::economy::agents::cycling::{FootWay, foot_speed, foot_way};
@@ -505,12 +504,7 @@ fn agent_network_claim_distance(
     }
     if agents.transit[i] == TRANSIT_INTERSECTION {
         let lane_id = agents.current_lane_id[i];
-        let turn_speed = transit_network
-            .lane_system
-            .lanes
-            .get(lane_id)
-            .map(|lane| connector_turn_speed(lane, &transit_network.lane_system))
-            .unwrap_or(CAR_JUNCTION_SPEED_MS);
+        let turn_speed = transit_network.lane_system.turn_speed(lane_id);
         junction_car_speed(agents.speed[i]).min(turn_speed)
     } else {
         agents.speed[i]
