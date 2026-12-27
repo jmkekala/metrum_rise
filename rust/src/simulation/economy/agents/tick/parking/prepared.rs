@@ -383,16 +383,11 @@ impl AgentSystem {
         let count = &self.pathfind_count;
         let key = LegKey::on_foot(LegEnd::Door(current), LegEnd::Door(target));
         let shared = Some(quotes);
-        let walk = quote_parking_leg(
-            MODE_WALK,
-            origin,
-            destination,
-            [0.0; 2],
-            network,
-            graph,
-            count,
-            shared,
-        );
+        let walk = if self.visit_requires_car(i, allocator, parking) {
+            None
+        } else {
+            quote_parking_leg(MODE_WALK, origin, destination, [0.0; 2], network, graph, count, shared)
+        };
         let (car, driver) = (self.agents.parking_trip[i].vehicle, self.handles.handle(i));
         let origin_handle = allocator.building_handles.handle(current).to_bits();
         let bays = parking_trip_bays(

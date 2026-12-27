@@ -85,6 +85,12 @@ pub(super) fn compile_runtime_catalog(
                 resource.id
             ));
         }
+        if resource.visits_by_car && !resource.visits {
+            return Err(format!(
+                "resource '{}'.visits_by_car requires visits = true",
+                resource.id
+            ));
+        }
         catalog.resource_measures.push(ResourceMeasure {
             unit: resource.quantity_unit,
             shipment_batch_kg: batch,
@@ -202,7 +208,7 @@ pub(super) fn compile_runtime_catalog(
     }
     bind_service_needs(&mut catalog, runtime_tuning.owa_import_price_multiplier)?;
     bind_home_levels(&mut catalog)?;
-    bind_visited_services(&mut catalog, authored_resources);
+    bind_visited_services(&mut catalog, authored_resources)?;
     Ok(catalog)
 }
 
@@ -248,14 +254,14 @@ fn bind_home_levels(catalog: &mut RuntimeEconomyCatalog) -> Result<(), String> {
 fn bind_visited_services(
     catalog: &mut RuntimeEconomyCatalog,
     authored_resources: &[EconomyResource],
-) {
-    let mut resources: Vec<ResourceRuntimeId> = authored_resources
+) -> Result<(), String> {
+    let mut resources: Vec<_> = authored_resources
         .iter()
         .filter(|resource| resource.visits)
-        .map(|resource| resource.runtime_id)
+        .map(|resource| (resource.runtime_id, resource.visits_by_car))
         .collect();
     resources.sort_unstable();
-    for resource in resources {
+    for (resource, by_car) in resources {
         let rate_per_resident: f32 = catalog
             .profiles
             .iter()
@@ -274,10 +280,29 @@ fn bind_visited_services(
         }
         catalog.visited_services.push(VisitedService {
             resource,
+            by_car,
             home_class_min,
             rate_per_resident,
         });
     }
+    // At departure the plan names the store, not the drawn service.
+    for profile in &mut catalog.profiles {
+        if profile.kind != EconomyProfileRuntimeKind::ServiceStore {
+            continue;
+        }
+        let mut modes = catalog.visited_services.iter()
+            .filter(|service| profile.output_port(service.resource).is_some())
+            .map(|service| service.by_car);
+        let Some(by_car) = modes.next() else { continue };
+        if modes.any(|other| other != by_car) {
+            return Err(format!(
+                "profile '{}' mixes visited services with different visits_by_car rules",
+                profile.id
+            ));
+        }
+        profile.visits_by_car = by_car;
+    }
+    Ok(())
 }
 
 // The one fuel among a power profile's inputs (`ECON-51`).
@@ -667,6 +692,7 @@ fn compile_runtime_profile(
         runtime_id,
         id: profile.id.clone(),
         kind,
+        visits_by_car: false,
         work_schedule_profile: profile.work_schedule_profile.clone(),
         // Both the work schedule's, set by catalog compilation.
         shifts: 1,

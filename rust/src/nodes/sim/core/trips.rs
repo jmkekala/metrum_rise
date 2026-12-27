@@ -636,7 +636,7 @@ impl SimCore {
             }
             TripEvent::VisitDeparture { visitor } => {
                 if let Some(agent_idx) = self.agents.resolve_agent(visitor)
-                    && self.agents.release_departure(agent_idx)
+                    && self.agents.release_visitor(agent_idx, &self.allocator, &self.parking)
                 {
                     // A visit lasts until the hour after the visitor set out, as visits that
                     // all left on the hour ended at the next one.

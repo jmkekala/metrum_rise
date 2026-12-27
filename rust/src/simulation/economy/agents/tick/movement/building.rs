@@ -6,14 +6,16 @@ use super::super::super::cycling::takes_bicycle;
 use super::super::super::{MODE_CAR, TRANSIT_ACCESS_EGRESS};
 use super::super::super::lifecycle::DEPARTURE_HOLD;
 use super::super::access::local_access_side_label;
-use super::super::planning::plan_building_origin_trip;
+use super::super::planning::{plan_building_origin_trip, plan_car_trip_between_entrances};
 use super::super::schedule::{ScheduleCacheMut, maybe_schedule_work_trip};
 use super::super::slices::MovementSlices;
 use super::super::trip_failures::{FailureCause, FailureOutcome, TripFailure};
 use super::{BUILDING_REPLAN_DELAY_S, transit_mode_label};
 use crate::simulation::buildings::allocator::BuildingAllocator;
 use crate::simulation::core::time::TimeSystem;
-use crate::simulation::economy::agents::{ACTIVITY_SCHOOL, ACTIVITY_WORK, age_group_can_work};
+use crate::simulation::economy::agents::{
+    ACTIVITY_HOME, ACTIVITY_SCHOOL, ACTIVITY_SHOPPING, ACTIVITY_WORK, age_group_can_work,
+};
 use crate::simulation::economy::definitions::{
     OperationalClockRuntimeTuning, RuntimeEconomyCatalog,
 };
@@ -132,6 +134,7 @@ pub(super) unsafe fn handle_in_building(
             || curr_bldg >= allocator.buildings.len()
         {
             // No actionable next trip.
+            return;
         } else if next_bldg == curr_bldg && *s_next_replan_time.get(i) != DEPARTURE_HOLD {
             // Home and work may share a farm: change activity without entering the road network.
             // A worker held to shop at its own workplace works on until its departure (`ECON-38`).
@@ -139,20 +142,38 @@ pub(super) unsafe fn handle_in_building(
             *s_plan_b.get_mut(i) = usize::MAX;
             *s_plan_act.get_mut(i) = 0;
             *s_next_replan_time.get_mut(i) = 0.0;
+            return;
         } else if sim_time < *s_next_replan_time.get(i) {
             // Cooldown gate blocks replanning this tick.
-        } else if slices.parking.is_some() && *slices.freight_shipment_id.get(i) == u64::MAX && *slices.pending_household_size.get(i) == 0 {
+            return;
+        } else if slices.parking.is_some()
+            && *slices.freight_shipment_id.get(i) == u64::MAX
+            && *slices.pending_household_size.get(i) == 0
+        {
             // Private departures reserve in the ordered parking transition phase.
-        } else if let Some(plan) = plan_building_origin_trip(
-            curr_bldg,
-            next_bldg,
-            next_act,
-            *s_has_car.get(i),
-            allocator,
-            transit_network,
-            graph,
-            pathfind_count,
-        ) {
+            return;
+        }
+
+        let by_car = *slices.freight_shipment_id.get(i) == u64::MAX
+            && super::super::visit_requires_car(curr_bldg, *s_activity.get(i), next_bldg, next_act, allocator);
+        let plan = if by_car {
+            if *s_has_car.get(i)
+                && let Some(origin) = allocator.entrances.get(curr_bldg)
+                && let Some(destination) = allocator.entrances.get(next_bldg)
+            {
+                plan_car_trip_between_entrances(
+                    origin, next_bldg, next_act, destination, transit_network, graph, pathfind_count,
+                )
+            } else {
+                None
+            }
+        } else {
+            plan_building_origin_trip(
+                curr_bldg, next_bldg, next_act, *s_has_car.get(i),
+                allocator, transit_network, graph, pathfind_count,
+            )
+        };
+        if let Some(plan) = plan {
             let origin_entrance = &allocator.entrances[curr_bldg];
             *s_tgt_b.get_mut(i) = plan.target_building;
             *s_activity.get_mut(i) = plan.activity;
@@ -222,6 +243,10 @@ pub(super) unsafe fn handle_in_building(
                     s_path.get(i),
                 );
             }
+        } else if by_car && next_act == ACTIVITY_SHOPPING {
+            *s_plan_b.get_mut(i) = usize::MAX;
+            *s_plan_act.get_mut(i) = ACTIVITY_HOME;
+            *s_next_replan_time.get_mut(i) = 0.0;
         } else {
             record_departure_failure(i, next_bldg, slices);
             *s_access_flags.get_mut(i) = 0;

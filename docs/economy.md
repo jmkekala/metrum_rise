@@ -907,18 +907,23 @@ industrial land's property tax. No shipped asset is one yet.
 - **One market with the station:** one demand, one capacity sum and one pool. Beside a store of car
   services a second of either kind needs 40 unheld units a day (`ECON-70`), 400 residents of level 2
   homes.
+- **Visitors drive** to both shops and home again, even next door. Families with and without a
+  car still pay for car services on the same terms. Neither the draw nor a missed visit moves money.
 - **An asset** on industrial land may name a producer, a processor or a service store that sells to
   households; a store of goods and an office stay on commercial land.
 - **Cost.** One comparison more in each reader. A store's proof is always priced (`PERF-45` spares
   factories alone), so an industrial lot that comes to a repair, as its first asset or after a
   factory's proposal there failed, costs one priced proof a planning pass while the city lacks no car
   service.
-- **Fresh town test** (`repair_and_station_share_the_towns_car_services`, 2026-12-27): 60 days, about
-  1,150 residents of level 2 homes, station land zoned once a repair is being built. One repair and one
-  station open and stay open 60 and 59 days, at a peak of 2 stores for 105 units a day; neither closes
-  or stands without customers after its tenth day, and 36 residents visit the repair, 128 the station.
-  A visit goes to the quickest store, so a repair at the far end of town keeps its share of the pool
-  and is hardly seen visited. Without the rule for industrial land the test fails.
+- **Town test** (`repair_and_station_share_the_towns_car_services`, 2026-12-27). Over 60 days,
+  the station opens for 59 days and the repair shop for 60. The peak is two stores at 105 units
+  of demand a day, with no excess stores, closures or days without customers after day ten.
+  Distinct visitors fall from 128 to 20 at the station and from 36 to 3 at the repair shop.
+- **Commercial town without repairs** (`commercial_town_keeps_its_growth_record_without_repairs`).
+  Its station receives 32 visits instead of 56. Days 3–6 match and days 7–14 change, moving the
+  digest from `77355901b052ce6f` to `e047e0e929b57f9d`. Both runs deliver 82 local, 277 import
+  and 289 export loads with no bankruptcies. The manual `repair_town_report` prints the daily
+  records with `METRUM_TOWN_REPAIRS=0 METRUM_TOWN_WARM=1 METRUM_TOWN_DAYS=12 METRUM_TOWN_DIGEST=1`.
 
 **Landing record of the shops' goods (`ECON-81`, 2026-12-26).** Unprofiled release builds, the same
 boot, level L on the frozen Kuopio city of 30,000 residents; the control is the landing of the growth
@@ -958,8 +963,16 @@ while no store sells the other four.
 - **Store.** The hour's destination front has one list of stores per visited service. The visit
   goes to the quickest hosting store of its service in the visitor's mode by the same scan as the
   restock's (`ECON-22` part S step 2, its own eight kept, no claimer).
-- **Cost.** O(visited services) a household-hour, no allocation; the rates are compiled with the
-  catalog. The destination sweep tests each building once per visited service.
+- **Car-only visits** (`ECON-85`). Only `car_services` sets `visits_by_car = true`. Loading requires
+  `visits = true` and agreement among a store's visited outputs, since the trip names only the
+  store. When served, the visitor must be eligible to take the household car under the shopping
+  rule. Otherwise the request counts as `no_car` and ends without a retry or another draw.
+  The search reads only car lists and ranks the outward drive after proving both directions,
+  including the walks between doors and bays. If the car goes before departure, the visitor
+  stays free at home; if the drive home is impossible, it walks home as any driver. Store profile and activity determine the mode without new saved state.
+- **Cost.** O(visited services) a household-hour. The catalog compiles the rates and driving rule.
+  The rule adds O(1) per request or departure and no allocation. Each car candidate uses at most
+  two drive quotes within the existing scan cap. The sweep tests each building once per visited service.
 - **Saved** (format 144): `household_destinations.kind` is 0 for a grocery store, else the runtime
   id of the visited service.
 

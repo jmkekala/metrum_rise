@@ -887,6 +887,30 @@ fn the_visits_flag_compiles_onto_the_services_and_the_home_classes_rates() {
     assert!(error.contains("resource 'household_supplies'.visits requires a service"), "{error}");
 }
 
+#[test]
+fn visits_by_car_requires_visits_and_an_unambiguous_store() {
+    let source = include_str!("../../../../../economy/profiles.toml");
+    let catalog = super::compile_test_catalog(source).unwrap();
+    for service in catalog.visited_services() {
+        let id = catalog.resource_id_for_runtime_id(service.resource).unwrap();
+        assert_eq!(service.by_car, id == "car_services", "{id}");
+    }
+    for id in ["service_station", "car_repair_small", "personal_service_small"] {
+        assert_eq!(catalog.profile_for_id(id).unwrap().visits_by_car, id != "personal_service_small");
+    }
+    let invalid = source.replace("visits = true\nvisits_by_car", "visits_by_car");
+    let error = super::compile_test_catalog(&invalid).unwrap_err();
+    assert!(error.contains("'car_services'.visits_by_car requires visits = true"), "{error}");
+
+    let mixed = source.replacen(
+        "resource = \"car_services\"",
+        "resource = \"dining\"\nunits_per_day = 1.0\n[[profiles.outputs]]\nresource = \"car_services\"",
+        1,
+    );
+    let error = super::compile_test_catalog(&mixed).unwrap_err();
+    assert!(error.contains("'service_station' mixes visited services"), "{error}");
+}
+
 // `ECON-74`: a cemetery hires and uses electricity, no more; one that buys, sells, serves a
 // utility or has no job fails the load. Two are shipped.
 #[test]

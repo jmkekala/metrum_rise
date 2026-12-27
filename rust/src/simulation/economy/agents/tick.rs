@@ -112,6 +112,29 @@ pub(crate) use trip_failures::FailurePlaces;
 #[cfg(test)]
 pub(crate) use trip_failures::probe_tally;
 
+// A released visit names the store on the outward leg and leaves from it on the return.
+// The activity pair excludes employees at that same store. O(1), no saved trip flag.
+fn visit_requires_car(
+    current: usize,
+    activity: u8,
+    target: usize,
+    planned_activity: u8,
+    allocator: &BuildingAllocator,
+) -> bool {
+    use super::{ACTIVITY_HOME, ACTIVITY_SHOPPING};
+    use crate::simulation::economy::definitions::load_runtime_economy_catalog;
+    let store = match (activity, planned_activity) {
+        (ACTIVITY_HOME, ACTIVITY_SHOPPING) => target,
+        (ACTIVITY_SHOPPING, ACTIVITY_HOME) => current,
+        _ => return false,
+    };
+    let Some(building) = allocator.buildings.get(store) else { return false };
+    let catalog = load_runtime_economy_catalog()
+        .unwrap_or_else(|err| panic!("could not load built-in runtime economy catalog: {err}"));
+    catalog.profile_by_runtime_id(building.economy_profile_runtime_id)
+        .is_some_and(|profile| profile.visits_by_car)
+}
+
 impl AgentSystem {
     /// Advances the agent simulation by `delta` seconds.
     pub fn tick(

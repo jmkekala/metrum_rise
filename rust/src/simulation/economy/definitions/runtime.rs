@@ -485,6 +485,8 @@ pub(crate) struct EconomyProfileRuntime {
     pub id: String,
     /// Broad runtime behavior kind used by the starter live economy.
     pub kind: EconomyProfileRuntimeKind,
+    /// Whether a resident visiting this store must drive, including on the way home.
+    pub(crate) visits_by_car: bool,
     /// Optional authored work schedule profile id.
     pub work_schedule_profile: Option<String>,
     /// Shifts of the work schedule: its arrival windows; 1 without a stated schedule.
@@ -832,6 +834,8 @@ impl EconomyProfileRuntime {
 pub(crate) struct VisitedService {
     /// The service.
     pub(crate) resource: ResourceRuntimeId,
+    /// Only search for a store when the visitor can drive there.
+    pub(crate) by_car: bool,
     /// Lowest home class (level less 1) whose residents visit it.
     pub(crate) home_class_min: usize,
     /// Visits a resident of such a home makes a day: what its demand sinks consume.
