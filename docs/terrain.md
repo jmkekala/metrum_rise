@@ -29727,6 +29727,17 @@ Deterministic non-goals of this refactor:
   clumps along the river, birches by the road, trees that stand alone, field stones with rowan and
   juniper, shore boulders, the island, and lupines on the road's verges. The script keeps the game's clearances, so none is left
   out. Reeds and lilies come from the shape of the shore.
+- `godot/bootstrap/worlds/ridge.sqlite`, shown as "ridge", is the second: 4,096 m square on a 4 m cell,
+  37 % land, invented as well. A sandy ridge the ice left in a great lake comes in from the west edge,
+  swings round a long bay like a hook and leaves over a chain of islands at the north edge, with three
+  beaches, islands drawn out along the ice's way and four open plains to build on. One two-lane road,
+  8.1 km, follows it from edge to edge, joined to the outside at both. Written by
+  `tools/author_ridge_world.py` with its plants in `tools/ridge_world_plants.py`; the file's format and
+  the ground tests are `author_lake_world.py`'s, whose own output did not change by a byte.
+- A starting road takes its heights from the ground, so it cannot bridge open water
+  (`water_requires_bridge`): the ridge parts its lake into two waters that no boat passes between until
+  the player builds bridges and digs. Seen from high up the map's edge is a cut slab, and far forest
+  changes colour in square tiles.
 
 ### 4. Gameplay `New Game` Now Loads A Selected `WorldDefinition`
 

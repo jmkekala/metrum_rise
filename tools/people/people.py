@@ -151,7 +151,7 @@ def workjacket(b, police=False):
     collar(m, [(.000, .020), (-.001, .040), (-.005, .046), (-.011, .040), (-.013, .0)], SI["top"], tone=[1, 1, .95, .7, .5]); return m
 # ---------------------------------------------------------------- everything together
 def bare(P, F, style):
-    ln = dict(short="short", messy="full", mop="mop", thin=None, bob="full", long="full", tail="back", bun="back").get(style)
+    ln = dict(swept="short", short="short", messy="full", mop="mop", thin=None, bob="full", long="full", tail="back", bun="back").get(style)
     if not ln: return F
     az = np.degrees(np.abs(np.arctan2(P[:, 0], -P[:, 1]))); under = P[:, 2] > np.interp(az, *zip(*LINES[ln]))+.030; under &= ~((np.abs(P[:, 0]) > .05) & (P[:, 2] < .03) & (az < 110)); return [q for q in F if not all(under[i] for i in q)]
 def eased(m, P, W, it=10):
@@ -174,7 +174,12 @@ class Person:
         for p in parts:
             P = p.P(); w = np.zeros((len(P), len(BONES))); K = A(p.K)
             for kd in set(p.K): i = K == kd; w[i] = weights(b, P[i], kd)
+            if p.kind == "foam": w[:] = 0; w[:, BI["chest"]] = 1
             if p.kind == "torso": w = eased(p, P, w)
+            if hasattr(p,"fit"): p.fit(b,P,w)
+            if getattr(p,"rider",False):
+                a=(sst(.945,1.055,P[:,2])*(1-sst(1.24,1.34,P[:,2]))*(1-sst(.175,.21,abs(P[:,0]))))
+                w*=1-a[:,None]; w[:,BI["chest"]]+=a
             s.inn += [nf(F)+j for j in p.inn]; s.txt += [nf(F)+j for j in getattr(p, "txt", [])]; add(P, p.F, p.S, A(p.C), w)
         put = lambda P: P*b.hs+b.eye
         P, Fs, T, f, e = HD.build(b.k); Fs = bare(P, Fs, hair); add(put(P), Fs, [SI["skin"]]*len(Fs), T, weights(b, put(P), "head")); SH[-1] = PO.shout(P)*b.hs; P, Fs, D = PO.dark(b.k); add(put(P), Fs, [SI["pupil"]]*len(Fs), np.full((len(P), 3), 1.), weights(b, put(P)*0+put(P[:1]), "head")); SH[-1] = D*b.hs
@@ -191,6 +196,9 @@ class Person:
 build_hair = build
 def man_outfit(b, o):
     h = hands(b, b.hand)
+    if o == "rider":
+        from rider import outfit
+        return outfit(b, h)
     if o == "jacket": return [jacket(b), innertop(b), trousers(b, name="jeans", G=dict(JEANS, T=trT(b, .006), waist=.952, up=5, under=(.90, .010, True))), h, shoes(b)]
     if o == "suit": return [suit(b), shirt(b), trousers(b, name="chinos", G=dict(CHINO, T=trT(b, .006), waist=.95, up=5, under=(.84, .014, False))), h, shoes(b, dict(toe=.055, high=.084, sole=.020, wide=.95, laces=False), .290)]
     if o == "hoodie": return [hoodie(b), trousers(b, name="chinos", G=dict(CHINO, T=trT(b, .006), waist=.95, up=5, under=(.895, .016, False))), h, shoes(b)]

@@ -128,6 +128,15 @@ world.drive.heli_low
 world.drive.heli_rush
 world.drive.heli_trees
 world.drive.heli_water
+world.drive.body_bottom_out
+world.drive.body_creak
+world.drive.body_rattle
+world.drive.body_rebound
+world.drive.body_scrape_hard
+world.drive.body_scrape_soft
+world.drive.body_spring_firm
+world.drive.body_spring_soft
+world.drive.body_stones
 world.drive.brake_skid
 world.drive.dirt
 world.drive.ditch

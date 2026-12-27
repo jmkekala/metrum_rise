@@ -75,8 +75,8 @@ through its wheels (`dirt`, `grass`, `forest`, `gravel_*`, `rock`, `sand`, `mire
 the city, and the Terrain menu's `ui.hover_tree`, `ui.hover_shrub` and `ui.hover_rock`, and the loops of the shore, open
 water, forest birds, shops and industry (`ambience.*`), the helicopter's downwash (`world.drive.heli_low`,
 `heli_grass`, `heli_water`, `heli_trees`, `heli_ground`), its fast flight (`heli_rush`, `heli_cruise`) and
-the trees it cuts (`cut_0` to `cut_3`), and the leaves under the wheels
-(`world.drive.leaves_car`, `leaves_scooter`). They have no
+the trees it cuts (`cut_0` to `cut_3`), the leaves under the wheels
+(`world.drive.leaves_car`, `leaves_scooter`) and the car's own body (`world.drive.body_*`). They have no
 script to render them again. `credits.txt` lists generated sounds under their own heading; they
 are never described as recordings or as made by hand, and the watermark they carry is left alone.
 
@@ -225,6 +225,13 @@ Drive mode ([`vehicles.md`](vehicles.md#drive-mode)) has its own sounds under `w
   with `world.footstep_water`.
 - **Leaves.** `leaves_car` and `leaves_scooter` rustle with the dry leaves lying under the wheels
   (`StreetLitter.leaves_at`) and the pace; wet ones hardly do, swept streets not at all.
+- **The car's body.** `drive_body.gd` reads the body's height, dive and lean on its springs: a bump the
+  springs turn from is `body_spring_soft` or, from 6 cm deep, `body_spring_firm`, and `body_rebound`
+  follows a deep one; a lean or dive that turns back creaks (`body_creak`), at most every 1.1 s; springs
+  at their stop strike the floor on the ground (`body_bottom_out`). The floor dragging over a bank or a
+  crest is `body_scrape_soft` on soil and `body_scrape_hard` on paving and rock, by how deep and how
+  fast. Off the asphalt `body_rattle` runs quietly with the pace, and stones tick under the floor on
+  gravel (`body_stones`). A level road is silent. Constant work per step.
 - **Turbo.** `turbo` is heard while the boost builds up under power and dies away in 1.2 s once it
   holds, so a steady cruise has no whistle. `blow_off` lets it out:
   loudest when the driver lifts, quietly at a change up.

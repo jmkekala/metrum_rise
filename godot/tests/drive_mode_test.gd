@@ -180,6 +180,7 @@ func _test_ground(mode: Node3D, ground: Ground) -> void:
 	_test_view(mode)
 	_test_hump(mode, ground)
 	_test_tipping(mode, ground)
+	_test_body_heard(mode, ground)
 
 
 # Over a hump: the car leaves the ground when it is fast enough, lands and settles; a kerb throws no one.
@@ -214,6 +215,39 @@ func _test_hump(mode: Node3D, ground: Ground) -> void:
 	print("kerb at 50 km/h: %.2f s in the air" % kerb)
 	expect(kerb < 0.15, "a kerb does not throw it (%.2f s)" % kerb)
 	ground.top = func(_at: Vector2) -> float: return 0.0
+
+
+# The car's body is silent on a level road; a bump, a ridge under the floor and a hard landing are each heard.
+func _test_body_heard(mode: Node3D, ground: Ground) -> void:
+	var grounds := {
+		"level": [25.0, func(_at: Vector2) -> float: return 0.0],
+		"kerb": [8.0, func(at: Vector2) -> float: return 0.12 if at.y < -50.0 else 0.0],
+		"ditch": [9.0, func(at: Vector2) -> float: return -0.3 * maxf(1.0 - absf(at.y + 55.0) / 1.2, 0.0)],
+		"ridge": [4.0, func(at: Vector2) -> float: return 0.3 * maxf(1.0 - absf(at.y + 50.0) / 0.5, 0.0)],
+		"hump": [28.0, func(at: Vector2) -> float:
+			return 0.6 * (1.0 + cos((at.y + 50.0) * TAU / 24.0)) if absf(at.y + 50.0) < 12.0 else 0.0]}
+	var heard := {}
+	for name: String in grounds:
+		ground.top = grounds[name][1]
+		mode.start(Vector3(0.0, 0.0, -30.0), 0.0)
+		mode.set_process(false)
+		mode.speed = grounds[name][0]
+		var events := {}
+		var rub := 0.0
+		for i in 480:
+			mode.speed = maxf(mode.speed, grounds[name][0])
+			mode.advance(STEP, 0.0, 0.0)
+			rub = maxf(rub, mode._frame.rub)
+			for event: Array in mode._frame.heard:
+				events[event[0]] = events.get(event[0], 0) + 1
+		heard[name] = events
+		heard[name + " rub"] = rub
+		print("%s: %s, floor drags %.2f" % [name, events, rub])
+	ground.top = func(_at: Vector2) -> float: return 0.0
+	expect(heard["level"].is_empty() and heard["level rub"] == 0.0, "a level road is silent under the car")
+	expect(not heard["kerb"].is_empty(), "a kerb moves the springs")
+	expect(heard["ridge rub"] > 0.2, "the floor drags over a ridge")
+	expect(heard["hump"].has("body_bottom_out"), "the floor strikes the ground after a long flight")
 
 
 # On the level it slides and never tips; sliding sideways into a bank it can, lies there, and rocks back.

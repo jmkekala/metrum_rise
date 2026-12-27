@@ -12259,7 +12259,8 @@ controls (Tool mode, Snapping and Structure stay), and the lane and median keys 
   lanes left of forward ones (right-hand traffic), the median between the two directions, at
   least one car lane, at most 4 per direction, a median only on a two-way layout. A layout is
   never auto-sorted. The built-ins are one table (`BUILTIN_ROAD_TYPES`): Walkway, 2-Lane Road
-  (1 + 1), 4-Lane Road (2 + 2), One-Way 1L, One-Way 2L, as the Roads menu's buttons were.
+  (1 + 1), 4-Lane Road (2 + 2), One-Way 1L, One-Way 2L, as the Roads menu's buttons were, then the
+  [Gravel Road](#gravel-roads-road-148) and the [Country Road](#marker-posts-road-152).
 - **Library**: one file per user, shared by every city, `user://road_types.json`
   (`{"format": "metrum-road-types", "version": 2, "next_id", "types": [...]}`, pretty JSON,
   median styles stored by name; version 2 (round RB3a) adds each entry's `speed_kmh` and
@@ -20917,6 +20918,8 @@ Country roads have white marker posts (reunapaalut). They have no settings and a
 the signs they are derived from the network at every chunk rebuild
 (`road_signs/marker_posts.rs`, kind `MarkerPost`) and are drawn by the signs' renderer.
 
+- **The road for them.** `builtin:country` "Country Road": one lane each way, 80 km/h, with no
+  sidewalks, street lights or lots. No other built-in type meets the rule below.
 - **Which roads.** Ground roads for cars with no sidewalk on either side and a limit of at least
   80 km/h, on streets of 100 m or more. The Finnish guideline (Väylävirasto 27/2023,
   *Reunapaalujen käyttö ja laatuvaatimukset*) posts roads of 100 km/h and up, and the busier or

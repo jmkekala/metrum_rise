@@ -15,6 +15,7 @@ varying flat vec3 paint;
 // Godot's lighting with the cloud shadow on the sun; reads `specular`.
 #include "res://scripts/shaders/standard_light.gdshaderinc"
 #include "res://scripts/shaders/street_lamp_light.gdshaderinc"
+#include "res://scripts/shaders/water_reflection.gdshaderinc"
 
 void vertex() {
 	if (wind > 0.0) {
@@ -31,6 +32,10 @@ void vertex() {
 }
 
 void fragment() {
+	// In a lake's mirror nothing under the water is seen.
+	if (water_reflection_clipped((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz, CAMERA_VISIBLE_LAYERS)) {
+		discard;
+	}
 	ALBEDO = paint * COLOR.rgb;
 	ROUGHNESS = 0.85;
 	METALLIC = 0.0;

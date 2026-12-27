@@ -320,26 +320,27 @@ def road_points():
     return [(round(float(x), 2), round(float(z), 2)) for x, z in line]
 
 
-def starting_plants(world):
-    """The plants of `lake_world_plants.py`, clear of this world's water, road, steeps and rock."""
+def ground_tests(world):
+    """What a `Planter` asks of a square world's ground: `dry`, `rise` and `rocky`."""
+    side = (len(world["height"]) - 1) * CELL
     # Metres to the nearest wet sample, less the sample the water's edge may lie beyond it.
     shore = (ndimage.distance_transform_edt(world["biome"] != WATER) - 1) * CELL
 
     def dry(x, z):
-        return ndimage.map_coordinates(shore, [[(z + SIDE / 2) / CELL], [(x + SIDE / 2) / CELL]], order=1)[0]
+        return ndimage.map_coordinates(shore, [[(z + side / 2) / CELL], [(x + side / 2) / CELL]], order=1)[0]
 
     def rise(x, z, reach):
         """The most the ground differs from the point's own height within `reach`."""
         near = np.arange(-reach, reach + .1, reach / 3)
-        row = (z + SIDE / 2 + near[:, None] + 0 * near) / CELL
-        col = (x + SIDE / 2 + near + 0 * near[:, None]) / CELL
+        row = (z + side / 2 + near[:, None] + 0 * near) / CELL
+        col = (x + side / 2 + near + 0 * near[:, None]) / CELL
         heights = ndimage.map_coordinates(world["height"], [row, col], order=1)
         return np.abs(heights - heights[3, 3]).max()
 
     def rocky(x, z):
-        return world["biome"][round((z + SIDE / 2) / CELL), round((x + SIDE / 2) / CELL)] & 0x0f == ROCKY
+        return world["biome"][round((z + side / 2) / CELL), round((x + side / 2) / CELL)] & 0x0f == ROCKY
 
-    return plants(dry, rise, rocky, spline(ROAD))
+    return dry, rise, rocky
 
 
 def report(world):
@@ -407,25 +408,28 @@ CREATE TABLE world_starting_plants(
 """
 
 
-def write(path, world):
+def write(path, world, road, plant_rows):
+    """The world file: a square world's grids and fills, its starting road and its plants' rows."""
+    count = len(world["height"])
+    side = (count - 1) * CELL
     path.unlink(missing_ok=True)
     db = sqlite3.connect(path)
     db.executescript(SCHEMA)
     db.execute("INSERT INTO world_definition_meta VALUES (?,?,?,?,?,?,?,?,?)",
-               (FORMAT_VERSION, path.stem, SIDE, SIDE, CELL, CHUNK_M, LAKE_LEVEL, 40.0, 10.0))
+               (FORMAT_VERSION, path.stem, side, side, CELL, CHUNK_M, LAKE_LEVEL, 40.0, 10.0))
     span = int(CHUNK_M / CELL)
     for table, grid, kind in (("world_terrain_chunks", world["height"], "<f4"),
                               ("world_biome_chunks", world["biome"], "u1")):
-        for z in range(0, N, span):
-            for x in range(0, N, span):
+        for z in range(0, count, span):
+            for x in range(0, count, span):
                 part = grid[z:z + span, x:x + span]
                 db.execute(f"INSERT INTO {table} VALUES (?,?,?,?,?)",
                            (x // span, z // span, part.shape[1], part.shape[0], part.astype(kind).tobytes()))
     db.executemany("INSERT INTO world_lake_fills VALUES (?,?,?)", world["fills"])
     db.executemany("INSERT INTO world_open_water_fills VALUES (?,?,?)", world["open_fills"])
     db.executemany("INSERT INTO world_starting_roads VALUES (0,?,?,?,1,1)",
-                   [(i, x, z) for i, (x, z) in enumerate(road_points())])
-    db.executemany("INSERT INTO world_starting_plants VALUES (?,?,?,?,?,?)", starting_plants(world))
+                   [(i, x, z) for i, (x, z) in enumerate(road)])
+    db.executemany("INSERT INTO world_starting_plants VALUES (?,?,?,?,?,?)", plant_rows)
     db.commit()
     db.execute("VACUUM")
     db.close()
@@ -442,7 +446,7 @@ def main():
     if stats["flood_differs"]:
         raise SystemExit("the game would flood other ground than the drawn water")
     if args.output:
-        write(args.output, world)
+        write(args.output, world, road_points(), plants(*ground_tests(world), spline(ROAD)))
     if args.preview:
         np.savez_compressed(args.preview, height=world["height"], biome=world["biome"],
                             shore=np.minimum(world["shore"], world["pond"]),

@@ -26,6 +26,9 @@ const WIND_TURN_STEP_RAD := 0.06
 # Frames between looks at the water's generation.
 const POLL_FRAMES := 30
 
+## The waves drawn now, both tiles', as the tile's shader takes them; for what floats on them.
+static var drawn_waves := PackedVector4Array()
+
 ## The SimulationNode the wind and the water are read from.
 var simulation_node: Node
 var _tile: SubViewport
@@ -81,7 +84,8 @@ func _process(_delta: float) -> void:
 		or absf(_drawn_direction.angle_to(direction)) > WIND_TURN_STEP_RAD)
 	if turned:
 		_drawn_direction = direction
-		_tile_material.set_shader_parameter("waves", _wave_weights(direction))
+		drawn_waves = _wave_weights(direction)
+		_tile_material.set_shader_parameter("waves", drawn_waves)
 	var clock: float = simulation_node.get_weather_wind().x
 	if turned or clock != _drawn_clock:
 		_drawn_clock = clock

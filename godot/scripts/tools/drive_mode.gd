@@ -53,10 +53,12 @@ const Flying := preload("res://scripts/tools/flying.gd")
 const HelicopterBody := preload("res://scripts/tools/helicopter_body.gd")
 const HelicopterModel := preload("res://scripts/tools/helicopter_model.gd")
 const Scooter := preload("res://scripts/tools/scooter.gd")
+const WaterScooter := preload("res://scripts/tools/water_scooter.gd")
 const CityPeople := preload("res://scripts/tools/city_people.gd")
 const CityCars := preload("res://scripts/tools/city_cars.gd")
 const OnFoot := preload("res://scripts/tools/on_foot.gd")
 const DriveTip := preload("res://scripts/tools/drive_tip.gd")
+const DriveBody := preload("res://scripts/tools/drive_body.gd")
 const WalkerBody := preload("res://scripts/tools/walker_body.gd")
 const TyreMarks := preload("res://scripts/tools/tyre_marks.gd")
 const DriveGears := preload("res://scripts/tools/drive_gears.gd")
@@ -328,8 +330,14 @@ const DOOR_M := 0.5
 const GET_IN_M := 1.6
 # How far the view draws back from the scooter at its top speed.
 const SCOOTER_REACH_M := 1.0
+# And onto one afloat, from the shore.
+const WADING_REACH_M := 5.0
+const SWIMMING_REACH_M := 1.6
+# How far from the player the water scooter is put in.
+const WATER_NEAR_M := 120.0
 const HOP_TRIGGER := 0.3
 const SCOOTER_BACK := Vector2(1.1, 1.5)
+const SAILING_BACK := Vector2(1.5, 2.1)
 const VIEW_EASE_S := 0.7
 # The view turned by the mouse, radians a pixel.
 const MOUSE_LOOK := 0.0026
@@ -438,6 +446,7 @@ var _pitch := 0.0
 var _lean := 0.0
 var _airborne := false
 var _tip := DriveTip.new()
+var _frame := DriveBody.new()
 # How fast it rises in the air and climbed on the ground, and where it would be had it flown on.
 var _rise := 0.0
 var _climb := 0.0
@@ -499,6 +508,9 @@ var _taxi: DriveTaxi
 var _foot: OnFoot
 # The e-scooter: the player on foot stands on it, or it waits where they stepped off.
 var _scooter: Scooter
+var _water_scooter: WaterScooter
+# The one of the two they ride, or left standing last.
+var _mount: Node3D
 var _rides := false
 var _scooter_waits := false
 var _stepping_off := false
@@ -1079,6 +1091,7 @@ func _set_car(at: Vector3, yaw: float) -> void:
 	_sounds.begin()
 	_airborne = false
 	_tip.reset()
+	_frame.reset()
 	_climb = 0.0
 	_free_y = -INF
 	_lock = 0.0
@@ -1148,8 +1161,9 @@ func _step_out_or_in() -> void:
 	elif _rides:
 		_stepping_off = true
 	elif by == By.FOOT:
-		if _scooter_waits and _reach_to(_scooter.at, _scooter.heading, Scooter.SIZE_M) < SCOOTER_REACH_M:
-			_step_on(_scooter.at, _scooter.heading)
+		if _scooter_waits and _reach_to(_mount.at, _mount.heading, _mount.SIZE_M) \
+				< _scooter_reach():
+			_step_on_again()
 		elif _car_waits and _reach_to(car_position, heading, Vector2(_size.y, _size.x)) < GET_IN_M:
 			_go_to_door(false)
 		elif _heli_waits and _reach_to(_air.body.at, _air.body.heading, HelicopterModel.CABIN_M) < GET_IN_M:
@@ -1354,7 +1368,7 @@ func _leave_standing() -> void:
 	if _heli_waits:
 		_add_standing(_air.body.at, _air.body.heading, HelicopterModel.CABIN_M)
 	if _scooter_waits:
-		_add_standing(_scooter.at, _scooter.heading, Scooter.SIZE_M)
+		_add_standing(_mount.at, _mount.heading, _mount.SIZE_M)
 
 
 func _add_standing(at: Vector3, yaw: float, size: Vector2) -> void:
@@ -1380,7 +1394,7 @@ func _show_in_menu() -> void:
 	var cars: int = _resources.looks.size()
 	match by:
 		By.CAR: _menu.choose_quietly(_look, _paint)
-		By.FOOT: _menu.choose_quietly(cars + (WalkerBody.PEOPLE.size() + 1 if _rides else _person), 0)
+		By.FOOT: _menu.choose_quietly(cars + (WalkerBody.PEOPLE.size() + (2 if _afloat() else 1) if _rides else _person), 0)
 		By.AIR: _menu.choose_quietly(cars + WalkerBody.PEOPLE.size(), _air.body.paint)
 
 
@@ -1407,7 +1421,7 @@ func _step_on(at: Vector3, yaw: float) -> void:
 	_scooter_waits = false
 	_stepping_off = false
 	_leave_standing()
-	_scooter.begin(at, yaw)
+	_mount.begin(at, yaw)
 	_sounds.begin()
 	_ride(0.0, 0.0, 0.0)
 	_show_in_menu()
@@ -1421,12 +1435,64 @@ func _step_off() -> void:
 	# A helicopter running down near by is heard on.
 	if not _heli_waits:
 		_sounds.end()
-	_scooter.park()
+	_mount.park()
+	_foot.body.dress(false)
 	_leave_standing()
 	_keep_view()
-	if not _stand_beside(_scooter.at, _scooter.heading, Scooter.SIZE_M):
-		_step_on(_scooter.at, _scooter.heading)
-		_say("No room to step off here")
+	var ashore := false
+	for wider: float in ([0.0, 1.5] if _afloat() else [0.0]):
+		ashore = ashore or _stand_beside(_mount.at, _mount.heading, _mount.SIZE_M + Vector2.ONE * wider)
+	if ashore:
+		return
+	if _afloat():
+		var side: Vector2 = Vector2(-cos(_mount.heading), sin(_mount.heading)) * (_mount.SIZE_M.x * 0.5 + DOOR_M)
+		if not _obstacles.hit(Vector2(_mount.at.x, _mount.at.z) + side, WalkerBody.RADIUS_M, _mount.at.y).is_empty():
+			side = -side
+		_swim(_mount.at + Vector3(side.x, 0.0, side.y), _mount.heading)
+		return
+	_step_on(_mount.at, _mount.heading)
+	_say("No room to step off here")
+
+
+# Whoever fell off the water scooter comes up beside it, and swims as the player tells them.
+func _swim_from_scooter() -> void:
+	var place := _water_scooter.swimmer()
+	var yaw := _water_scooter.swimmer_yaw()
+	_rides = false
+	_scooter_waits = true
+	_stepping_off = false
+	if not _heli_waits:
+		_sounds.end()
+	_mount.park()
+	_leave_standing()
+	_swim(place, yaw)
+
+
+# In the water at `place`, in what they wore on the scooter, the view where it was.
+func _swim(place: Vector3, yaw: float) -> void:
+	var view := Vector2(_foot.view_yaw, _foot.view_pitch)
+	_go_on_foot(place, yaw)
+	_foot.body.dress(true)
+	_foot.view_yaw = view.x
+	_foot.view_pitch = view.y
+	_foot.advance(0.0, Vector2.ZERO, false)
+
+
+func _scooter_reach() -> float:
+	if not _afloat():
+		return SCOOTER_REACH_M
+	return SWIMMING_REACH_M if _foot.body.afloat > 0.5 else WADING_REACH_M
+
+
+# Back on it: from the water they climb.
+func _step_on_again() -> void:
+	var swims := _afloat() and _foot.body.afloat > 0.5
+	var from := _foot.body.figure().global_transform
+	_step_on(_mount.at, _mount.heading)
+	if swims:
+		_foot.body.figure().global_transform = from
+		_water_scooter.climb_aboard(_foot.body.figure())
+		_water_scooter.seat(_foot.body.figure())
 
 
 func _drop_scooter() -> void:
@@ -1435,17 +1501,47 @@ func _drop_scooter() -> void:
 	_rides = false
 	_scooter_waits = false
 	_stepping_off = false
-	_scooter.visible = false
+	_mount.visible = false
+	if _foot != null:
+		_foot.body.dress(false)
+
+
+func _afloat() -> bool:
+	return _mount == _water_scooter
+
+
+# Whoever is on foot rides the water scooter from `at`.
+func _step_aboard(at: Vector3, yaw: float) -> void:
+	_mount = _water_scooter
+	_step_on(at, yaw)
+
+
+# The nearest water that floats it, out to WATER_NEAR_M, and the way out from there; else INF.
+func _water_near(from: Vector3) -> Vector3:
+	var here := Vector2(from.x, from.z)
+	var away := 0.0
+	while away <= WATER_NEAR_M:
+		var ways := maxi(1, int(TAU * away / 4.0))
+		for i in ways:
+			var place := here + Vector2.from_angle(TAU * i / ways) * away
+			if WaterScooter.floats_at(simulation_node, place) and WaterScooter.floats_at(simulation_node, place, PI * 0.5) \
+					and _obstacles.hit(place, 1.6, simulation_node.get_camera_water_surface_at(place)).is_empty():
+				return Vector3(place.x, simulation_node.get_camera_water_surface_at(place), place.y)
+		away += 4.0
+	return Vector3.INF
 
 
 func _ride(delta: float, pedal: float, turn: float, look := Vector2.ZERO, leaning := 0.0, handbrake := false,
 		boost := false, hop := false) -> void:
 	if _stepping_off:
-		pedal = -1.0 if _scooter.speed > 0.0 else 0.0
+		pedal = -1.0 if _mount.speed > 0.3 else 0.0
 		hop = false
-		if absf(_scooter.speed) < 0.4 and not _scooter.is_down() and not _scooter.is_airborne():
+		if absf(_mount.speed) < 0.4 and not _mount.is_down() and not _mount.is_airborne():
 			_step_off()
 			return
+	if _afloat():
+		_sail(delta, pedal, turn, look, leaning, handbrake)
+		return
 	var before := _scooter.heading
 	_scooter.advance(delta, pedal, turn, leaning, handbrake, boost and pedal > 0.0, hop)
 	if _scooter.is_down() or _scooter.is_airborne():
@@ -1472,6 +1568,24 @@ func _ride(delta: float, pedal: float, turn: float, look := Vector2.ZERO, leanin
 		SCOOTER_IN_GRASS_M, 0.0, SCOOTER_TRACK_M, not _scooter.is_down() and not _scooter.is_airborne())
 	_foot.carry(delta, angle_difference(before, _scooter.heading),
 		lerpf(SCOOTER_BACK.x, SCOOTER_BACK.y, minf(absf(_scooter.speed) / Scooter.TOP_MPS, 1.5)), look)
+
+
+func _sail(delta: float, pedal: float, turn: float, look: Vector2, leaning: float, handbrake: bool) -> void:
+	var before := _water_scooter.heading
+	_water_scooter.advance(delta, pedal, turn, leaning, handbrake)
+	_small_crossings.lift()
+	_sounds.sail(delta, _water_scooter.speed, _water_scooter.jet, not _water_scooter.is_airborne())
+	var body := _foot.body
+	body.at = _water_scooter.at
+	body.heading = _water_scooter.heading
+	body.velocity = Vector2.ZERO
+	body.dress(true)
+	_water_scooter.seat(body.figure())
+	if _water_scooter.has_swimmer():
+		_swim_from_scooter()
+		return
+	_foot.carry(delta, angle_difference(before, _water_scooter.heading),
+		lerpf(SAILING_BACK.x, SAILING_BACK.y, minf(absf(_water_scooter.speed) / WaterScooter.TOP_MPS, 1.0)), look)
 
 
 # --- Flying ------------------------------------------------------------------------------------
@@ -1608,13 +1722,19 @@ func _choose(look: int, paint: int) -> void:
 	var cars: int = _resources.looks.size()
 	var flying := look == cars + WalkerBody.PEOPLE.size()
 	var riding := look == cars + WalkerBody.PEOPLE.size() + 1
+	var sailing := look == cars + WalkerBody.PEOPLE.size() + 2
 	if by == By.AIR and not flying and (not _air.body.on_ground or _air.body.on_roof()):
 		_say("Land on the ground first")
 		_show_in_menu()
 		return
-	if riding and _rides:
+	if _rides and (riding or sailing) and _afloat() == sailing:
 		return
-	if not riding and _rides:
+	var lake := _water_near(_here()) if sailing else Vector3.INF
+	if sailing and not lake.is_finite():
+		_say("No open water near here")
+		_show_in_menu()
+		return
+	if _rides or ((riding or sailing) and _scooter_waits):
 		_drop_scooter()
 	if flying:
 		_air.body.wear(paint)
@@ -1643,7 +1763,7 @@ func _choose(look: int, paint: int) -> void:
 			_set_car(_foot.body.at, _foot.body.heading)
 			advance(0.0, 0.0, 0.0)
 		return
-	if not riding:
+	if not riding and not sailing:
 		_person = look - cars
 		if by == By.FOOT:
 			_foot.body.become(_person)
@@ -1654,7 +1774,12 @@ func _choose(look: int, paint: int) -> void:
 		_rest_sweeper()
 		_go_on_foot(car_position, heading)
 	if riding:
+		_mount = _scooter
 		_step_on(_foot.body.at, _foot.body.heading)
+	elif sailing:
+		# Facing out over the water, away from where they stood.
+		var out := lake - _foot.body.at
+		_step_aboard(lake, atan2(-out.x, -out.z) if Vector2(out.x, out.z).length() > 1.0 else _foot.body.heading)
 
 
 func _process(delta: float) -> void:
@@ -1715,8 +1840,8 @@ func _meet_traffic(delta: float) -> void:
 	var driven := by == By.CAR
 	_leave_bins(driven and _has_lifter)
 	if _rides:
-		simulation_node.set_player_vehicle(_scooter.at, _scooter.heading, Scooter.SIZE_M.y * 0.5, Scooter.SIZE_M.x * 0.5,
-			_scooter.speed, false)
+		simulation_node.set_player_vehicle(_mount.at, _mount.heading, _mount.SIZE_M.y * 0.5, _mount.SIZE_M.x * 0.5,
+			_mount.speed, false)
 	elif driven or _car_waits:
 		# Behind a garbage truck the helper tips the bins, and behind a hearse the coffin is carried: its
 		# footprint reaches back over that.
@@ -1762,16 +1887,16 @@ func _meet_people(delta: float) -> void:
 	if _car_waits or (by == By.CAR and absf(speed) < STANDS_MPS):
 		_people.standing.append(_outline(car_position, heading, Vector2(_size.x, _size.y) * 0.5))
 	if _scooter_waits:
-		_people.standing.append(_outline(_scooter.at, _scooter.heading, CityPeople.SCOOTER_HALF_M))
+		_people.standing.append(_outline(_mount.at, _mount.heading, CityPeople.SCOOTER_HALF_M))
 	if _heli_waits:
 		_people.standing.append(_outline(_air.body.at, _air.body.heading, Vector2(HelicopterModel.CABIN_M.y, HelicopterModel.CABIN_M.x) * 0.5))
 	if by == By.CAR:
 		_people.advance(delta, CityPeople.Mover.CAR, car_position, heading,
 			Vector2(-sin(travel), -cos(travel)) * speed, Vector2(_size.x, _size.y) * 0.5)
 	elif _rides:
-		var way := _scooter.heading - _scooter.slide
-		var going := Vector2.ZERO if _scooter.is_down() else Vector2(-sin(way), -cos(way)) * _scooter.speed
-		_people.advance(delta, CityPeople.Mover.SCOOTER, _scooter.at, _scooter.heading, going,
+		var way: float = _mount.heading - _mount.slide
+		var going: Vector2 = Vector2.ZERO if _mount.is_down() else Vector2(-sin(way), -cos(way)) * float(_mount.speed)
+		_people.advance(delta, CityPeople.Mover.SCOOTER, _mount.at, _mount.heading, going,
 			CityPeople.SCOOTER_HALF_M)
 	elif by == By.FOOT:
 		_people.advance(delta, CityPeople.Mover.FOOT, _foot.body.at, _foot.body.heading, _foot.body.velocity,
@@ -1789,7 +1914,7 @@ static func _outline(at: Vector3, yaw: float, half: Vector2) -> PackedVector2Arr
 func _run_into_somebody(mps: float, way: Vector2) -> void:
 	_shake(mps)
 	if _rides:
-		_scooter.run_into(mps, way)
+		_mount.run_into(mps, way)
 
 
 # The helicopter as the traffic meets it: the reach of its rotor while somebody flies it, so that
@@ -2015,6 +2140,7 @@ func advance(delta: float, pedal: float, turn: float, handbrake := false) -> voi
 	_taxi.swayed(delta, 0.0 if delta <= 0.0 else (speed - speed_before) / delta, sideways)
 	_tip_over(delta, sideways)
 	_swing_body(delta, 0.0 if delta <= 0.0 else (speed - speed_before) / delta, sideways)
+	_frame.advance(delta, _body - Vector3(car_position.y, _pitch, _lean), -INF if _off_wheels() else _floor_buried(), absf(speed))
 	_draw_car()
 	_mark_road()
 	_grass.roll(delta, Vector2(car_position.x, car_position.z), Vector2(-sin(heading), -cos(heading)),
@@ -2029,6 +2155,7 @@ func advance(delta: float, pedal: float, turn: float, handbrake := false) -> voi
 		_said_s -= delta
 		_landing_line.visible = _said_s > 0.0 and _taxi.on_job()
 	_sounds.follow(delta, self, _gears, _obstacles, _is_truck())
+	_sounds.body(delta, _frame, absf(speed))
 	if _wash.working:
 		_sounds.wash(_wash.turning)
 	if _has_brushes:
@@ -2527,6 +2654,16 @@ func _swing_body(delta: float, ahead: float, sideways: float) -> void:
 	_body.y = clampf(_body.y, ground.y - most.y, ground.y + most.y)
 
 
+# How deep the ground reaches into the car's floor, in metres: at its middle or under either end.
+func _floor_buried() -> float:
+	var ahead := Vector2(-sin(heading), -cos(heading))
+	var at := Vector2(car_position.x, car_position.z)
+	var most := _ground(at, car_position.y) - _body.x - FLOOR_CLEAR_M
+	for end: float in [_size.x * 0.5, -_size.x * 0.5]:
+		most = maxf(most, _ground(at + ahead * end, car_position.y) - _body.x - end * tan(_body.y) - LOWEST_M)
+	return most
+
+
 func _ground(at: Vector2, from_y: float) -> float:
 	return DriveGround.height(simulation_node, at, from_y)
 
@@ -2805,6 +2942,18 @@ func _build_foot() -> void:
 	_scooter.fell.connect(_sounds.scooter_fall)
 	_scooter.fell_sign.connect(_sounds.sign_hit)
 	add_child(_scooter)
+	_mount = _scooter
+	_water_scooter = WaterScooter.new(simulation_node, _obstacles)
+	_water_scooter.landed.connect(_sounds.slap)
+	_water_scooter.fell_in.connect(func(_at: Vector3) -> void: _sounds.plunge())
+	_water_scooter.struck.connect(_shake)
+	_water_scooter.struck.connect(_sounds.hit)
+	add_child(_water_scooter)
+	_foot.body.figure_made.connect(_water_scooter.mirrored.add)
+	# A swimmer leaves rings on the water.
+	_foot.body.stroked.connect(func(at: Vector2) -> void:
+		_water_scooter.wake.follow(at)
+		_water_scooter.wake.splash(at, 0.07))
 	_people = CityPeople.new(simulation_node, _obstacles)
 	_people.struck.connect(_run_into_somebody)
 	add_child(_people)
@@ -2903,6 +3052,7 @@ func _fill_menu() -> void:
 		others.append({"name": person["name"], "palette": PackedColorArray()})
 	others.append({"name": "Helicopter", "palette": HelicopterModel.palette()})
 	others.append({"name": "E-scooter", "palette": PackedColorArray()})
+	others.append({"name": "Water scooter", "palette": PackedColorArray()})
 	_menu.fill(_resources.looks, _look, _paint, others)
 
 

@@ -261,6 +261,8 @@ fn the_builtins_build_todays_roads_menu() {
         ("One-Way 1L", 1, 0, 2.0),
         ("One-Way 2L", 2, 0, 2.5),
         ("Gravel Road", 1, 1, 2.0),
+        // No sidewalks: the widths keep their zero code.
+        ("Country Road", 1, 1, 1.5),
     ];
     assert_eq!(BUILTIN_ROAD_TYPES.len(), expected.len());
     for (builtin, (name, fwd_lanes, bkw_lanes, sidewalk_m)) in
@@ -279,17 +281,19 @@ fn the_builtins_build_todays_roads_menu() {
                 bkw_lanes,
                 median: None,
                 parking: RoadParking::NONE,
-                sidewalks: SidewalkSides::both_or_none(fwd_lanes > 0),
+                sidewalks: SidewalkSides::both_or_none(fwd_lanes > 0 && name != "Country Road"),
             }
         );
         assert_eq!(ty.usable(), Some(section));
         // Every paved built-in draws today's edge: 50 km/h (none for the walkway), sidewalks,
-        // zoning. The gravel road is slower and unlit (`ROAD-148`).
+        // zoning. The gravel road is slower and unlit (`ROAD-148`); the country road is faster, unlit
+        // and without lots, as marker posts need (`ROAD-152`).
         assert_eq!(ty.gravel, name == "Gravel Road");
-        assert_eq!(ty.street_lights, !ty.gravel);
-        assert!(ty.zoning);
-        if ty.gravel {
-            assert_eq!(ty.speed_kmh, 40);
+        let country = name == "Country Road";
+        assert_eq!(ty.street_lights, !ty.gravel && !country);
+        assert_eq!(ty.zoning, !country);
+        if ty.gravel || country {
+            assert_eq!(ty.speed_kmh, if country { 80 } else { 40 });
             continue;
         }
         assert_eq!(ty.speed_kmh, if fwd_lanes > 0 { 50 } else { 0 });

@@ -1983,7 +1983,8 @@ woman and a police officer after the cars, so the player can change to either at
   gait (`walk` in `tools/people/clips.py`). From 2.0 to 3.6 m/s a run takes over: 3.1 m a cycle for a
   man and 2.9 m for a woman.
 - **Ground** (`drive_ground.gd`, shared with the car). They step up what the ground does within a
-  step, slide along walls and rock, fall off an edge, wade to 0.75 m and swim back if they fall in.
+  step, slide along walls and rock, fall off an edge, wade to 0.75 m and swim where it is deeper
+  (1.2 m/s, 2 m/s when jogging; `WalkerFigure.swim`): a breast stroke on the way, upright when they stop.
 - **Solid things** are the car's (`drive_obstacles.gd`): buildings, fences, hedges, rocks, trunks,
   lamp posts and cars. The view shortens in front of a building or a tunnel's rock.
 
@@ -2020,6 +2021,46 @@ The rider is the person on foot, so the view, the menu and the jobs treat them a
   is not told of meanwhile. Solid things and water over 0.3 m stop it. People: [below](#people-react-traffic-52).
 - **The model** is built by `tools/scooter_model.py`, with nothing taken from elsewhere:
   `blender -b --factory-startup -P tools/scooter_model.py`.
+
+### Water scooter
+
+The car menu's last entry puts a water scooter in the nearest water deep enough to float it, within 120 m
+of the player, facing out; with none there the player is told so. The right button or F stops it and steps
+off onto the shore within reach, or into the water, and it floats there until they step on again. It is
+`water_scooter.gd`, driven by `drive_mode.gd` through the same calls as the e-scooter.
+
+- **Pace.** 25 m/s at most, 50 km/h in about 2.5 s. Below planing speed the hull ploughs with its bow up;
+  above it, it rides on top of the water and drags less.
+- **Steering is the jet's.** With the throttle open the nozzle turns it hard and it slides wide, leaning
+  into the turn; with it closed it hardly steers. Pulling back drops the bucket over the jet, which brakes
+  it and then backs it.
+- **Waves.** The drawn surface is flat and its waves are only slopes, so `water_surface.gd` sums the same
+  waves the water shader draws (`WaterWaves.drawn_waves`) into a height under the bow, the stern and both
+  sides, larger than drawn so that they are felt, and lower in the lee of a shore. It pitches and rolls on them,
+  leaves the water off a crest at speed and lands on its springs.
+- **Shallows.** It runs aground where the bed is close under the hull, where the pump draws nothing, and
+  comes off backwards.
+- **Falling.** Hitting something solid at 6 m/s, or running aground at 9.6 m/s, throws the rider into the
+  water, unharmed. They come up beside it and the player swims them: back to it, where the right button or F climbs
+  aboard, or anywhere else. The same button on open water lets them down into it.
+- **Wake** (`water_wake.gd`, `water_wake_waves.glsl`). The hull's waves are simulated on a grid of half-metre
+  cells round the scooter, in the engine's compute shader: long waves outrun short ones, as on deep water, so a V opens
+  behind the hull, crosses the lake and goes on after the scooter has stopped. Reeds and shores take them
+  in. The grid gives `water.gdshader` their slope, which bends what the lake mirrors and lights their far
+  side; with no wake about, that is one test of a uniform. The jet leaves the water stirred and a little
+  green for a second. **No white foam is drawn**: every version of it looked like a texture on the water.
+- **Spray** (`water_spray.gd`) is one multimesh of 420 small, faint drops flown by their shader: from the
+  bow, more on the side it leans to, from the jet, and as it lands or somebody falls in.
+- **Its surfaces** (`water_scooter.gdshader`). The model gives each face its material: gelcoat, vinyl,
+  foam mat, steel, plastic or glass. The shader wears them as some summers on a brown lake do: a yellowed
+  hull with dirt low on it and scratches, a saddle rubbed smooth, a tide line.
+- **In the lake's mirror.** The mirror draws a world of its own, so `water_mirrored.gd` puts the scooter and
+  the player's figure into it once more, with their materials and bones.
+- **What the rider wears.** The man changes into the `rider` figure as he gets on, with a life vest, shorts and
+  dark glasses, and back as he steps off (`walker_body.gd` `dress`). The others keep their clothes. A red
+  cord ties the left wrist to the engine's switch and comes off in a fall.
+- **The model** is built by `tools/water_scooter_model.py`, with nothing taken from elsewhere:
+  `blender -b --factory-startup -P tools/water_scooter_model.py -- godot/assets/models/water_scooter`.
 
 ### People react (`TRAFFIC-52`)
 
@@ -2108,7 +2149,8 @@ their models (`agents.gd`).
   `push` and `pull` the stretcher. `pose` mixes them by pace on the script's own clock and bends the
   back. The strides in `FIGURES` are those the clips were made with.
 - **Source.** `tools/people/` builds them in Blender, with nothing taken from elsewhere:
-  `blender -b --factory-startup -P tools/people/export.py -- godot/assets/models/people`.
+  `blender -b --factory-startup -P tools/people/export.py -- godot/assets/models/people`. `rider.py` is the
+  outfit for the water scooter.
 
 ### Getting in
 

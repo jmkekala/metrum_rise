@@ -58,6 +58,8 @@ class Part:
         a = s.v(P[loop]-N*thick, .8, None); b = s.v(P[loop]-N*thick*1.6+d*deep, tone*.6); 
         for i, l in enumerate(loop): s.K[a[i]] = s.K[b[i]] = s.K[l]
         s.strip(loop, a, slot, closed); s.strip(a, b, slot, closed)
+        if not hasattr(s, "returns"): s.returns = {}
+        s.returns[loop[0]] = b
 def rings_between(a, b, n): return [a+(b-a)*(i+1)/(n+1) for i in range(n)]
 def limbrings(part, start, line, stops, radii, slot, chart=None):
     """Rings from a boundary loop down a two-part limb; `stops` metres along it, `radii` one each."""
@@ -184,6 +186,9 @@ def trousers(b, G, name="trousers", N=24):
     loop = [grid[-1][c] for c in range(N//2+1)]+br[::-1]; loopR = [grid[-1][(N-c) % N] for c in range(N//2+1)]+br[::-1]
     A0, K0, C0 = b.HIP, b.KN, b.AN; L = np.linalg.norm(K0-A0); full = L+np.linalg.norm(C0-K0)+G.get("long", .03)*H
     st = [.130*H, .160*H, .195*H, .235*H, .275*H, .315*H]+[L+d for d in (-.080, -.052, -.026, .0, .026, .052, .080)]+list(np.linspace(L+.115*H, full, 11)); rad = np.interp(st, [0, L/2, L, L*1.3, full], rl)*1.03; mirr = A([-1, 1, 1])
+    if G.get("shorts"):
+        st = [.13,.16,.20,.245,.29,.327,.352,.357,.367]
+        rad = [.096,.095,.092,.09,.089,.089,.09,.091,.091]
     A_, B_ = limbrings(m, loop, [A0, K0, C0], st, rad, sl, 1), limbrings(m, loopR, [A0*mirr, K0*mirr, C0*mirr], st, rad, sl, 2)
     P = project(f, m.P(), 8); fix = np.zeros(len(P)); fix[grid[0]] = 1; fix[A_[-1]] = 1; fix[B_[-1]] = 1
     for r in range(1, len(A_)-1):
@@ -203,7 +208,13 @@ def trousers(b, G, name="trousers", N=24):
         if op: w = w*sst(.045, .11, np.abs(P[:, 0])+np.maximum(P[:, 1]+.02, 0))
         P = P-N_*(dp*w)[:, None]
     # the hem sits on the shoe: longer behind
-    for s in (A_, B_): i = s[-1]; P[i, 2] += -.010*H*np.clip((P[i, 1]-b.AN[1])/.06, -1, 1)
+    if G.get("shorts"):
+        for s in (A_, B_):
+            for j, r in enumerate(s[-4:]):
+                P[r,2] = A0[2]-st[j-4]+.004*np.sin(32*P[r,0]+17*P[r,1])
+                for i in r: m.C[i] *= [1,.52,1,.86][j]
+    else:
+        for s in (A_, B_): i = s[-1]; P[i, 2] += -.010*H*np.clip((P[i, 1]-b.AN[1])/.06, -1, 1)
     m.put(P)
     for s in (A_, B_): m.hem(s[-1], s[-2], sl, .004, .04)
     return m

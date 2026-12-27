@@ -7,7 +7,7 @@
 ## and median, read back from the graph; editing the type changes the next stroke only (the
 ## first edge keeps its layout); Road Properties changes a 1 + 1 road to the divided type and
 ## Ctrl+Z restores it, and refuses walkway -> road with its text; opened low, unfolding its road types
-## keeps it on screen; the Gravel Road stands among the built-ins (`ROAD-148`); the panel fits 1280 x 720
+## keeps it on screen; the Gravel Road and the Country Road stand among the built-ins (`ROAD-148`); the panel fits 1280 x 720
 ## with thirteen custom types. Attributes (`ROAD-101`): every built-in sends dev's (50 km/h, sidewalks, zoning,
 ## street lights); a type without sidewalks or street lights at 80 km/h draws an edge with
 ## neither and its speed, read back through `get_edge_cross_section`, and its tooltip and the
@@ -26,6 +26,8 @@ const BUILTINS := [
 ]
 # The sixth built-in (`ROAD-148`): a gravel surface at 40 km/h without street lights.
 const GRAVEL := "builtin:gravel"
+# The seventh (`ROAD-152`): 80 km/h with no sidewalks, lights or lots, so marker posts stand along it.
+const COUNTRY := "builtin:country"
 const AVENUE := [
 	{"kind": "sidewalk"}, {"kind": "car_lane", "forward": false}, {"kind": "car_lane", "forward": false},
 	{"kind": "median", "style": 2, "width_m": 3.0},
@@ -175,7 +177,7 @@ func _run() -> void:
 	var builtin_ids: Array[String] = []
 	for builtin in BUILTINS:
 		builtin_ids.append(builtin[0])
-	_expect(_listed("all") == builtin_ids + [GRAVEL], "the built-ins in order, the Gravel Road last: %s" % [_listed("all")])
+	_expect(_listed("all") == builtin_ids + [GRAVEL, COUNTRY], "the built-ins in order, the Country Road last: %s" % [_listed("all")])
 	for builtin in BUILTINS:
 		_expect(menu.roads.item("type:" + builtin[0])["name"] == builtin[1], "the %s tile" % builtin[1])
 	var created: Dictionary = _simulation.create_road_type("Menu Test Avenue", AVENUE, 50, true, true, {})
@@ -183,7 +185,7 @@ func _run() -> void:
 	_expect(not avenue.is_empty(), "the custom type is created: %s" % created)
 	_expect(not _listed("all").has(avenue), "the menu lists the library as it was read")
 	_ui.refresh_road_types()
-	_expect(_listed("all") == builtin_ids + [GRAVEL, avenue] and _listed("own") == [avenue], "the custom type follows, and is among the player's own: %s" % [_listed("all")])
+	_expect(_listed("all") == builtin_ids + [GRAVEL, COUNTRY, avenue] and _listed("own") == [avenue], "the custom type follows, and is among the player's own: %s" % [_listed("all")])
 
 	# Each built-in picks its tool, marks its button and draws dev's edge.
 	var z := -200.0
@@ -216,6 +218,10 @@ func _run() -> void:
 		and not bool(drawn_section.get("street_lights", true)) and String(drawn_section.get("road_type", "")) == GRAVEL,
 		"it draws a gravel road: %s" % drawn_section)
 	z += 50.0
+	menu.pick_in("roads", "type:" + COUNTRY)
+	drawn_section = _simulation.get_edge_cross_section(await _draw(z - 25.0))
+	_expect(int(drawn_section.get("speed_kmh", 0)) == 80 and not bool(drawn_section.get("street_lights", true))
+		and String(drawn_section.get("road_type", "")) == COUNTRY, "the Country Road's tile draws a country road: %s" % drawn_section)
 
 	# The custom type draws its lanes and median; an edit changes the next stroke only.
 	menu.pick_in("roads", "type:" + avenue)
@@ -237,7 +243,8 @@ func _run() -> void:
 	_expect(String(_simulation.get_edge_cross_section(first).get("road_type", "")) == "", "the first edge is a layout no type has now")
 
 	# A type without sidewalks or street lights at 80 km/h: the tool sends its attributes, the
-	# edge reads them back (street lights cost nothing: the rural cost as before).
+	# edge reads them back (street lights cost nothing: the rural cost as before). It is the Country
+	# Road's layout, and of equal types a road reads as the first.
 	var rural := String(_simulation.create_road_type("Menu Test Rural", RURAL, 80, true, false, {}).get("id", ""))
 	_expect(not rural.is_empty(), "the rural type is created")
 	_ui.refresh_road_types()
@@ -250,7 +257,7 @@ func _run() -> void:
 	var rural_section: Dictionary = _simulation.get_edge_cross_section(rural_edge)
 	_expect(not bool(rural_section.get("sidewalks", true)) and int(rural_section.get("speed_kmh", 0)) == 80 and bool(rural_section.get("zoning", false))
 		and not bool(rural_section.get("street_lights", true))
-		and _layout(rural_edge) == [1, 1, 0, 0.0, 7.0] and String(rural_section.get("road_type", "")) == rural,
+		and _layout(rural_edge) == [1, 1, 0, 0.0, 7.0] and String(rural_section.get("road_type", "")) == COUNTRY,
 		"the rural road has no sidewalks, no street lights and 80 km/h: %s" % rural_section)
 	_expect(_simulation.delete_road_type(rural).is_empty(), "the rural type is deleted")
 	_ui.refresh_road_types()

@@ -13,6 +13,7 @@ extends Node
 const DriveGround := preload("res://scripts/tools/drive_ground.gd")
 const DriveGears := preload("res://scripts/tools/drive_gears.gd")
 const DriveObstacles := preload("res://scripts/tools/drive_obstacles.gd")
+const DriveBody := preload("res://scripts/tools/drive_body.gd")
 const HelicopterBody := preload("res://scripts/tools/helicopter_body.gd")
 
 const PREFIX := "world.drive."
@@ -20,8 +21,9 @@ const DRAIN := "weather.rain.storm_drain"
 const Puddles := preload("res://scripts/tools/puddles.gd")
 const BEDS: Array[String] = ["screech", "brake_skid", "scrub", "dirt", "grass", "forest", "rock", "sand", "mire",
 	"gravel_roll", "gravel_slide", "soft_slide", "sand_slide", "water_drive", "roll", "wind", "scrape",
-	"turbo", "hub", "regen", "small_roll", "scooter_wind", "heli_rotor", "heli_rush", "heli_cruise", "heli_low", "heli_grass", "heli_water", "heli_trees", "heli_ground",
+	"turbo", "jet_engine", "jet_water", "hub", "regen", "small_roll", "scooter_wind", "heli_rotor", "heli_rush", "heli_cruise", "heli_low", "heli_grass", "heli_water", "heli_trees", "heli_ground",
 	"leaves_car", "leaves_scooter", "siren", "siren_fast",
+	"body_rattle", "body_scrape_soft", "body_scrape_hard",
 	"sweeper_brush", "sweeper_fan", "air_horn", "car_horn", "truck_horn"]
 # These answer the button at once.
 const HORNS: Array[String] = ["air_horn", "car_horn", "truck_horn"]
@@ -429,6 +431,19 @@ func warn(delta: float, name: String, held: bool, siren: bool) -> void:
 	_bed("siren_fast", level if fast else 0.0, 1.0)
 
 
+## The water scooter at `speed` m/s with its `jet` 0 to 1 open; `wet` false while it is off the water.
+func sail(delta: float, speed: float, jet: float, wet: bool) -> void:
+	if not _running:
+		return
+	_hear_from(delta, 1.0)
+	_dry()
+	var pace := absf(speed)
+	# Out of the water the pump has nothing to push and the engine races.
+	_bed("jet_engine", 0.35 + 0.65 * jet, 0.62 + 0.5 * jet + pace / 120.0 + (0.0 if wet else 0.12))
+	_bed("jet_water", smoothstep(1.0, 16.0, pace) * float(wet), 0.8 + pace / 60.0)
+	_bed("scooter_wind", pow(clampf(pace / 30.0, 0.0, 1.0), 1.8), 0.85 + pace / 90.0)
+
+
 ## Wheel speed in m/s, signed pull (negative to brake) and rear slip in radians.
 func ride(delta: float, speed: float, pull: float, slide: float, held_bell: bool) -> void:
 	if not _running:
@@ -623,8 +638,33 @@ func bank(jolt: float) -> void:
 	_shot("ditch", linear_to_db(clampf(jolt / CRASH_MPS, 0.15, 1.0)))
 
 
+## The car's own `frame` over the ground: its springs, creaks, and the floor that strikes or drags.
+func body(delta: float, frame: DriveBody, pace: float) -> void:
+	if not _running:
+		return
+	for event: Array in frame.heard:
+		_shot(event[0], linear_to_db(event[1]))
+	var hard := _paved or _ground == "rock"
+	_bed("body_scrape_soft", 0.0 if hard else frame.rub, 0.85 + pace / 60.0)
+	_bed("body_scrape_hard", frame.rub if hard else 0.0, 0.85 + pace / 60.0)
+	var rough := float(not _paved) * clampf(pace / GRAVEL_FULL_MPS, 0.0, 1.0)
+	_bed("body_rattle", rough * rough, 0.9 + pace / 100.0)
+	if randf() < rough * float(_ground == "gravel") * STONES_A_SECOND * delta:
+		_shot("body_stones", linear_to_db(randf_range(0.3, 1.0)))
+
+
 func splash(strength: float, scooter: bool) -> void:
 	_shot("puddle_scooter" if scooter else "puddle_car", linear_to_db(sqrt(strength)))
+
+
+## The water scooter's hull comes down on the water at `mps`.
+func slap(mps: float) -> void:
+	_shot("hull_slap", linear_to_db(clampf(mps / 4.0, 0.12, 1.0)))
+
+
+## Somebody falls into the water.
+func plunge() -> void:
+	_shot("water_plunge")
 
 
 # The listener can walk away from the car after its mixer has shut down.
