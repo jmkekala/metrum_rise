@@ -138,6 +138,20 @@ func _run() -> void:
 	_expect(askew.falls == 1, "askew they fall at that pace too: %s" % askew)
 	_expect(hopped.falls == 0 and hopped.slowest > 6.0, "a hop clears it: %s" % hopped)
 	_expect(wall.far < 20.0, "a wall stops it: %s" % wall)
+	# The Country Road's edge: a gravel shoulder up from the asphalt, the ditch and its far bank.
+	var edge: Array[Vector2] = [Vector2(20.0, 0.0), Vector2(20.75, 0.12), Vector2(22.1, -0.46), Vector2(22.4, -0.38),
+		Vector2(22.7, -0.2), Vector2(23.0, 0.05), Vector2(23.3, 0.12)]
+	for gas: float in [0.3, 0.6, 1.0]:
+		ground.height = func(ahead: float) -> float:
+			for i in range(1, edge.size()):
+				if ahead < edge[i].x:
+					return remap(maxf(ahead, edge[i - 1].x), edge[i - 1].x, edge[i].x, edge[i - 1].y, edge[i].y)
+			return edge[-1].y
+		scooter.begin(Vector3.ZERO, 0.0)
+		falls.clear()
+		for i in 400:
+			scooter.advance(1.0 / 30.0, gas, 0.0, 0.0)
+		_expect(falls.is_empty() and -scooter.at.z > 25.0, "a ditch is ridden through at %.1f of the gas: %.1f m, %d falls" % [gas, -scooter.at.z, falls.size()])
 	ground.height = func(_ahead: float) -> float: return 0.0
 
 	# A tap hops a little, a second's crouch more than twice as high, on the spot as well.

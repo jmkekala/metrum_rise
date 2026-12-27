@@ -63,8 +63,9 @@ const WHEEL_M := 0.135
 const RADIUS_M := 0.3
 # The ground is read this often under the wheels.
 const MOVE_M := 0.06
-# Steeper than this is a kerb, not a slope.
-const STEEP := 0.4
+# Steeper than this is a kerb, not a slope: a roadside ditch's bank rises 0.8, a kerb's face over 2 in
+# one move.
+const STEEP := 1.3
 # Up to here a kerb is not felt; over the most it is a wall.
 const KERB_FELT_M := 0.045
 const KERB_MOST_M := 0.21

@@ -2008,7 +2008,10 @@ The rider is the person on foot, so the view, the menu and the jobs treat them a
   for a tap, 55 cm after a second, moving or on the spot. In the air there is no gas, brake or handbrake.
 - **Kerbs** come from the ground read every 6 cm under the front wheel, with no list of their own: up to
   4.5 cm is not felt, a full kerb jolts the rider's knees and costs a little pace over a quarter of a second,
-  and one over 21 cm is a wall. Down a kerb is only a jolt. A hop clears a kerb.
+  and one over 21 cm is a wall. Down a kerb is only a jolt. A hop clears a kerb. Only a rise steeper than
+  1.3 is a kerb: a ditch's bank (0.8) is a slope, ridden up at the pace it costs. A road's gravel shoulder
+  answers with the slope it is drawn as (`RoadbedSystem::shoulder_drop_m`), not the roadbed's raised band,
+  whose 0.12 m step at the white line threw riders off a Country Road.
 - **Falling** (`scooter_fall.gd`). A kerb of 7 cm or more throws the rider off above 4.4 m/s met squarely and
   above 2.6 m/s met askew; so does anything solid met head on above 3.6 m/s, and a sign above 1.8 m/s, which
   falls to its own side while they and the scooter go past it on the other. They fly over the bars the nearest way with room, slide, get up, walk back and

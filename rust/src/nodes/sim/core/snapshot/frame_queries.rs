@@ -81,17 +81,19 @@ impl SurfaceView {
 
     /// The highest surface at `pos` no higher than `from_y`: the visible one, or, where that is
     /// higher (a deck above, a tunnel's hill), the road or the open ground below. `None` inside a
-    /// hill with no road. One surface query and one road ray.
+    /// hill with no road. A road's shoulder answers with the slope it is drawn as, not its raised
+    /// band (`RoadbedSystem::shoulder_drop_m`). One surface query, one road ray and that look-up.
     pub(crate) fn surface_below(&self, pos: Vector2, from_y: f32) -> Option<f32> {
         let top = self.surface_height_at(pos);
+        let drawn = |y: f32| y - self.roadbed.shoulder_drop_m(pos.x, pos.y, y);
         if top <= from_y {
-            return Some(top);
+            return Some(drawn(top));
         }
         let ground = self.with_graded_surface(|surface, scratch| {
             surface.ground_height_at(f64::from(pos.x), f64::from(pos.y), scratch) as f32
         });
         let origin = Vector3::new(pos.x, from_y, pos.y);
-        let road = self.roadbed.raycast(origin, Vector3::DOWN).map(|hit| hit.y);
+        let road = self.roadbed.raycast(origin, Vector3::DOWN).map(|hit| drawn(hit.y));
         let ground = (ground <= from_y).then_some(ground);
         match (road, ground) {
             (Some(road), Some(ground)) => Some(road.max(ground)),
