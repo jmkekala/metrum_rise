@@ -2948,6 +2948,11 @@ machine's clock moved between rows, so compare within a line):
 
 A settled view draws what it drew: 3,852 draws, 4.3 ms, before and after.
 
+On a quiet machine the same day, two rows a build, p50 and worst frame (`dev` before the merge / merged): still 2.7 /
+4.1 ms (9 / 12), 1 s turn 4.0 / 10.3 (10 / 22), pan 3.0 / 5.7 (8 / 19), zoom 2.8 / 7.1 (11 / 21), turn at night 4.5 /
+10.7 (13 / 18). Over 33.3 ms: the first turn's first frames only, once in each row of both builds. GPU 0.5 to 1.2 ms
+a frame more.
+
 The rest is what the merged look draws. In the turn there are 1,700 draws more than on `dev`: the 64 m vegetation grid with its
 fourfold patches, the shadow casters (+260), bedrock slabs (+300) and the second lake's mirror. Those are for the
 graphics levels (`RENDER-134`).
