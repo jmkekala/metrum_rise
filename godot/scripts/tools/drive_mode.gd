@@ -1508,6 +1508,7 @@ func _process(delta: float) -> void:
 		_sounds.gutter(delta, _splash.water, _here(), 0.0 if by == By.AIR else SceneLighting.gutter_rain, by == By.CAR)
 	_ease_view(delta)
 
+			_rest_sweeper()
 
 func _go_on(delta: float) -> void:
 	if _city_garbage != null and _camera() != null:
@@ -1535,6 +1536,7 @@ func _go_on(delta: float) -> void:
 	elif by == By.FOOT:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 		_step_on_foot(minf(delta, 0.1), Vector2.ZERO, false)
+		_rest_sweeper()
 		_wind_down(delta)
 		return
 	elif by == By.AIR:

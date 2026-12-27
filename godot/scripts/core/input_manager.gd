@@ -62,6 +62,8 @@ var agent_inspector: Node3D
 var paint_tool: Node3D
 var parcel_outlines: Node3D
 var _parcels_shown := false
+# Driving hides the parcels, whatever the menu shows of them.
+var _driving := false
 ## The line shown when an undo or a redo is refused (round X1).
 var undo_notice: CanvasLayer
 ## Drive mode: a car the player drives from behind (docs/vehicles.md "Drive mode").
@@ -282,7 +284,10 @@ func _process(_delta):
 		_await_world_ready()
 		return
 	if drive_mode != null:
-		if drive_mode.is_driving():
+		if _driving != drive_mode.is_driving():
+			_driving = not _driving
+			show_parcels(_parcels_shown)
+		if _driving:
 			return
 		drive_mode.tend_streets(_delta)
 	if not _camera_window_focused or _ui_captures_keyboard_input():
@@ -789,12 +794,13 @@ func is_land_paint() -> bool:
 # The paint tool with its drawing on or off (the cells' overlay fades out while it runs).
 func _show_land_paint(enabled: bool) -> void:
 	paint_tool.active = enabled
-	parcel_outlines.shown = enabled or _parcels_shown
+	parcel_outlines.shown = (enabled or _parcels_shown) and not _driving
 
 ## Draws the parcels with no zoning tool in hand, while the menu's Zoning is open.
 func show_parcels(shown: bool) -> void:
 	_parcels_shown = shown
-	parcel_outlines.shown = shown or is_land_paint()
+	if parcel_outlines != null:
+		parcel_outlines.shown = (shown or is_land_paint()) and not _driving
 
 func _handle_undo():
 	# The paint tool cancels its pending gesture before the shared Rust undo is queued.
