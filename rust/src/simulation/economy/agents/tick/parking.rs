@@ -4,8 +4,8 @@
 
 use super::super::cycling::takes_bicycle;
 use super::super::{
-    AGE_CHILD, AgentHandle, AgentSystem, MODE_CAR, MODE_WALK, TRANSIT_ACCESS_EGRESS,
-    TRANSIT_ACCESS_INGRESS, TRANSIT_IN_BUILDING,
+    ACTIVITY_HOME, ACTIVITY_SHOPPING, AGE_CHILD, AgentHandle, AgentSystem, MODE_CAR, MODE_WALK,
+    TRANSIT_ACCESS_EGRESS, TRANSIT_ACCESS_INGRESS, TRANSIT_IN_BUILDING,
 };
 use super::planning::{
     BuiltTripPlan, ParkingLegQuote, quote_bay_walk, ParkingQuote, SharedNetworkQuotes, TripQueryScratch,
@@ -395,6 +395,44 @@ impl AgentSystem {
         }
     }
 
+    /// Releases the visitor and tells the scheduler whether it needs a return event. O(1).
+    /// The ordered commit checks again in case an earlier departure took the car this tick.
+    pub(crate) fn release_visitor(
+        &mut self,
+        i: usize,
+        allocator: &BuildingAllocator,
+        parking: &ParkingSystem,
+    ) -> bool {
+        if !self.release_departure(i) {
+            return false;
+        }
+        if self.visit_requires_car(i, allocator, parking)
+            && !super::ResidentMobility::for_agent(parking, self, i).eligible
+        {
+            self.drop_car_visit(i);
+            return false;
+        }
+        true
+    }
+
+    fn drop_car_visit(&mut self, i: usize) {
+        self.agents.planned_target_building[i] = usize::MAX;
+        self.agents.planned_activity[i] = ACTIVITY_HOME;
+        self.agents.next_replan_time[i] = 0.0;
+    }
+
+    fn visit_requires_car(&self, i: usize, allocator: &BuildingAllocator, parking: &ParkingSystem) -> bool {
+        super::visit_requires_car(
+            self.agents.current_building[i],
+            self.agents.activity[i],
+            self.agents.planned_target_building[i],
+            self.agents.planned_activity[i],
+            allocator,
+        ) && (self.agents.planned_activity[i] == ACTIVITY_SHOPPING
+            // Only a visitor who brought the car has to take it home.
+            || parking.borrowed_by(self.agents.parking_trip[i].vehicle) == Some(self.handles.handle(i)))
+    }
+
     fn depart_with_parking(
         &mut self,
         i: usize,
@@ -425,9 +463,14 @@ impl AgentSystem {
         let activity = self.agents.planned_activity[i];
         let count = &self.pathfind_count;
         let walk_key = LegKey::on_foot(LegEnd::Door(current), LegEnd::Door(target));
-        let walk = known.leg_or(walk_key, |quotes| {
-            quote_parking_leg(MODE_WALK, origin, destination, [0.0; 2], network, graph, count, quotes)
-        });
+        let by_car = self.visit_requires_car(i, allocator, parking);
+        let walk = if by_car {
+            None
+        } else {
+            known.leg_or(walk_key, |quotes| {
+                quote_parking_leg(MODE_WALK, origin, destination, [0.0; 2], network, graph, count, quotes)
+            })
+        };
         let trip = self.agents.parking_trip[i];
         let borrower = self.handles.handle(i);
         let target_handle = allocator.building_handles.handle(target).to_bits();
@@ -498,6 +541,12 @@ impl AgentSystem {
         }
         parking.departures.record(outcome);
         if self.agents.parking_trip[i].retry_pending {
+            return;
+        }
+        if by_car && activity == ACTIVITY_SHOPPING {
+            // An earlier departure may have taken the car or the last bay. Spend the plan
+            // without leaving home. A driver already at the store still needs the way home.
+            self.drop_car_visit(i);
             return;
         }
         if let Some(walk) = walk
