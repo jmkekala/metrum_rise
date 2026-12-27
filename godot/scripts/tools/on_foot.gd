@@ -155,8 +155,11 @@ func _hold_camera(delta: float, way: Vector2) -> void:
 	camera.set_view_state(StickLook.view(pivot, view_yaw, pitch, tilt, _view_room))
 
 
+# The ground, or the water over it: the view stays above both.
 func _ground(point: Vector2, from_y: float) -> float:
-	return DriveGround.height(simulation_node, point, from_y)
+	var ground := DriveGround.height(simulation_node, point, from_y)
+	var water: float = simulation_node.get_camera_water_surface_at(point)
+	return maxf(ground, water) if is_finite(water) else ground
 
 
 static func _flat(point: Vector3) -> Vector2:

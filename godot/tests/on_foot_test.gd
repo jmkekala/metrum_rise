@@ -30,6 +30,8 @@ class Ground extends Node:
 		return 0.0 if absf(at.x) < bore * 0.5 else NAN
 	func get_camera_water_surface_at(at: Vector2) -> float: return water.call(at)
 	func get_terrain_world_size() -> Vector2: return Vector2(400.0, 400.0)
+	# No map of the lakes.
+	func get_mist_map_generation() -> int: return -1
 	func get_road_paint(_at: Vector2, _radius: float) -> Variant: return false
 	func get_manholes(_at: Vector2, _radius: float) -> PackedVector2Array: return PackedVector2Array()
 	# Where the player's car is for the traffic, and who waits behind it.
@@ -148,17 +150,26 @@ func _run() -> void:
 	_walk(mode, 2.0, Vector2(0.0, 1.0))
 	expect(absf(body.at.y + 4.0) < 0.05, "they land (%.2f)" % body.at.y)
 
-	# Shallow water is waded, deep water is not walked into, and whoever falls in gets out.
+	# Shallow water is waded, and in deep water they swim, out and back.
 	ground.top = func(at: Vector2) -> float: return minf(-(-at.y - 5.0) * 0.2, 0.0)
 	ground.water = func(at: Vector2) -> float: return 0.0 if at.y < -5.0 else NAN
 	body = _begin(mode)
+	_walk(mode, 4.0, Vector2(0.0, 1.0))
+	expect(body.afloat < 0.1, "the shore is waded (%.2f)" % body.afloat)
 	_walk(mode, 12.0, Vector2(0.0, 1.0))
-	expect(body.at.z < -7.0 and body.at.z > -9.5, "the shore is waded only so far %s" % body.at)
+	expect(body.at.z < -14.0 and body.afloat > 0.99 and body.lying > 0.9, "farther out they swim %s" % body.at)
+	expect(absf(body.at.y + WalkerBody.FLOAT_M) < 0.05, "at the surface (%.2f)" % body.at.y)
+	var out: float = body.at.z
+	_walk(mode, 2.0, Vector2(0.0, 1.0), true)
+	expect((out - body.at.z) / 2.0 > WalkerBody.SWIM_MPS * 1.3, "faster when told (%.2f)" % ((out - body.at.z) / 2.0))
+	_walk(mode, 3.0, Vector2.ZERO)
+	expect(body.lying < 0.05, "and upright when they stop")
 	body.at = Vector3(0.0, 0.0, -20.0)
 	_walk(mode, 1.0, Vector2.ZERO)
 	expect(body.at.y > -1.4 and body.at.y < -1.0, "they float (%.2f)" % body.at.y)
 	_walk(mode, 25.0, Vector2(0.0, -1.0))
 	expect(body.at.z > -5.0, "they swim ashore %s" % body.at)
+	expect(body.afloat < 0.01, "and walk again")
 	ground.water = func(_at: Vector2) -> float: return NAN
 
 	# A tunnel's rock and the map's edge.

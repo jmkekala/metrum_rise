@@ -31,7 +31,12 @@ const FIGURES: Dictionary[String, Dictionary] = {
 		"band": Color(0.90, 0.91, 0.88), "trim": Color(0.09, 0.10, 0.13)}},
 	"medic_man": {"walk_m": 1.5, "run_m": 3.1, "wears": {"top": RED, "trousers": NAVY, "hair": BROWN}},
 	"medic_woman": {"walk_m": 1.41, "run_m": 2.9, "wears": {"top": RED, "trousers": NAVY}},
-	"bearer": {"walk_m": 1.5, "run_m": 3.1, "wears": {"hair": BROWN}}}
+	"bearer": {"walk_m": 1.5, "run_m": 3.1, "wears": {"hair": BROWN}},
+	# The man on the lake: a life vest over an old shirt, shorts, dark glasses. His arms and shins have seen sun.
+	"rider": {"walk_m": 1.5, "run_m": 3.1, "wears": {"skin": Color(0.84, 0.63, 0.51),
+		"top": Color(0.90, 0.27, 0.11), "layer": Color(0.27, 0.30, 0.31), "trousers": Color(0.14, 0.17, 0.25),
+		"shoes": Color(0.111, 0.131, 0.15), "sole": Color(0.065, 0.079, 0.095), "hair": BROWN,
+		"band": Color(0.105, 0.111, 0.125), "trim": Color(0.163, 0.18, 0.202)}}}
 const ARM_R: Array[String] = ["clav_R", "arm_R", "fore_R", "hand_R", "fing_R"]
 const ARM_L: Array[String] = ["clav_L", "arm_L", "fore_L", "hand_L", "fing_L"]
 # A bent back's share in the loins; the rest is in the chest.
@@ -56,6 +61,11 @@ const RIDE_FEET: Dictionary[String, Transform3D] = {
 # How far the back bends with all of the weight forward, and back.
 const RIDE_BOW := Vector2(0.34, 0.26)
 const RIDE_DECK_M := 0.1625
+# On the water scooter's saddle (water_scooter.gd): the hips, the left wrist from its grip, the left ankle.
+const SADDLE_HIPS := Vector3(0.0, 0.80, -0.30)
+const SADDLE_WRIST := Vector3(0.0, 0.05, -0.08)
+const SADDLE_ELBOWS := 0.95
+const SADDLE_FOOT := Vector3(0.365, 0.245, -0.10)
 # The man's hips at rest over his soles.
 const MAN_HIPS_M := 0.96
 ## How long being thrown off the scooter and getting up again takes, seconds.
@@ -71,6 +81,18 @@ const TUMBLE: Array[Array] = [
 	[2.30, 0.96, 0.00, 0.06, 0.82, 0.00, 0.10, 0.0, 0.0]]
 # How far apart the hands and the feet are then, from the middle.
 const TUMBLE_ASIDE := Vector2(0.27, 0.11)
+# A breast stroke, by the share of it done: from the hips towards the head, aside and before the chest, the
+# hands; towards the feet and aside, the feet. Long, out and round, in under the chin, and long again
+# while the drawn up feet push out and together.
+const STROKE: Array[Array] = [
+	[0.00, 1.02, 0.09, 0.10, 0.86, 0.10], [0.28, 0.82, 0.48, 0.16, 0.84, 0.10], [0.46, 0.46, 0.30, 0.30, 0.66, 0.16],
+	[0.60, 0.56, 0.10, 0.30, 0.50, 0.24], [0.74, 0.86, 0.08, 0.16, 0.66, 0.42], [0.88, 1.02, 0.09, 0.10, 0.86, 0.12],
+	[1.00, 1.02, 0.09, 0.10, 0.86, 0.10]]
+# The water's surface over the soles' place in `swim`, which walker_body.gd floats them by, and the hips'
+# depth and the back's pitch: upright to the chin, and lying forward.
+const AFLOAT_M := 1.25
+const SWIM_DEEP_M := Vector2(0.64, 0.38)
+const SWIM_PITCH := Vector2(0.10, 1.26)
 # How fast hands go to a stretcher and leave it, 1/s.
 const GRIP_RATE := 5.0
 
@@ -244,6 +266,36 @@ func ride(bars: Transform3D, bent: float, weight := 0.0) -> void:
 		_mesh.set_blend_shape_value(_mouth, 0.0)
 
 
+## Sits astride the water scooter whose bars are at `bars` in this figure's frame, with its `grips` in
+## the bars' own; `up` lifts them off the saddle, `lean` is the hull's roll and `pace` bends them
+## forward, 0 to 1. O(bones).
+func sit_astride(bars: Transform3D, grips: Array[Vector3], up: float, lean: float, pace: float) -> void:
+	for bone in _skeleton.get_bone_count():
+		_skeleton.set_bone_pose_rotation(bone, RIDE.get(_skeleton.get_bone_name(bone),
+			_skeleton.get_bone_rest(bone).basis.get_rotation_quaternion()))
+	var low := maxf(pace, up)
+	_skeleton.set_bone_pose_position(_hips, SADDLE_HIPS + Vector3(0.0, 0.15 * up, 0.06 * up - 0.07 * low))
+	# Down over the bars, lower with the pace, and into the turn with the hull; the eyes stay on the water
+	# ahead and go round the bend first.
+	_bend(_loins, lerpf(0.34, 0.58, low))
+	_bend(_chest, lerpf(0.16, 0.24, low))
+	_turn_bone(_loins, Quaternion(Vector3.BACK, -0.15 * lean))
+	_turn_bone(_skeleton.find_bone("neck"), Quaternion(Vector3.UP, -0.5 * lean) * Quaternion(Vector3.RIGHT, -lerpf(0.38, 0.66, low)))
+	for side: String in ["L", "R"]:
+		var out := 1.0 if side == "L" else -1.0
+		var hand: Transform3D = RIDE_HANDS[side]
+		hand.origin = grips[0 if side == "L" else 1] + SADDLE_WRIST * Vector3(out, 1.0, 1.0)
+		# Elbows out and up.
+		_turn_bone(_skeleton.find_bone("arm_" + side), Quaternion(Vector3.BACK, SADDLE_ELBOWS * out))
+		_reach("arm_" + side, "fore_" + side, "hand_" + side, bars * hand)
+		# The thigh along the saddle, the knee against it, the shin down.
+		_turn_bone(_skeleton.find_bone("thigh_" + side), Quaternion(Vector3.UP, 0.42 * out) * Quaternion(Vector3.RIGHT, -1.0))
+		var foot: Transform3D = Transform3D(RIDE_FEET["L"].basis, SADDLE_FOOT * Vector3(out, 1.0, 1.0))
+		_reach("thigh_" + side, "shin_" + side, "foot_" + side, foot)
+	if _mouth >= 0:
+		_mesh.set_blend_shape_value(_mouth, 0.0)
+
+
 ## Thrown off the scooter, `seconds` ago, about the hips' place on the ground. O(bones).
 func tumble(seconds: float) -> void:
 	var next := 1
@@ -271,6 +323,46 @@ func tumble(seconds: float) -> void:
 		var foot := Vector3(TUMBLE_ASIDE.y * out, key[6], key[5] * tall - 0.05 * out)
 		_reach("thigh_" + side, "shin_" + side, "foot_" + side,
 			Transform3D(Basis(Vector3.RIGHT, key[7]) * RIDE_FEET[side].basis, foot))
+
+
+## Afloat, the water AFLOAT_M over this figure's origin: treading it at `going` 0 and swimming forward at 1,
+## `stroke` of the arms and legs done, 0 to 1. O(bones).
+func swim(stroke: float, going: float) -> void:
+	for bone in _skeleton.get_bone_count():
+		var bone_name := _skeleton.get_bone_name(bone)
+		var rest := _skeleton.get_bone_rest(bone).basis.get_rotation_quaternion()
+		_skeleton.set_bone_pose_rotation(bone, rest if bone_name.begins_with("fing") else RIDE.get(bone_name, rest))
+	var next := 1
+	while next < STROKE.size() - 1 and STROKE[next][0] < stroke:
+		next += 1
+	var share := smoothstep(STROKE[next - 1][0], STROKE[next][0], stroke)
+	var tall := _skeleton.get_bone_rest(_hips).origin.y / MAN_HIPS_M
+	var pitch := lerpf(SWIM_PITCH.x, SWIM_PITCH.y, going)
+	# They rise on the pull and sink a little in the glide.
+	var bob := 0.03 * sin(TAU * (stroke - 0.2))
+	var hips := Vector3(0.0, AFLOAT_M - lerpf(SWIM_DEEP_M.x, SWIM_DEEP_M.y, going) * tall + bob, -0.35 * going)
+	_skeleton.set_bone_pose_rotation(_hips, Quaternion(Vector3.RIGHT, pitch) * _skeleton.get_bone_pose_rotation(_hips))
+	_skeleton.set_bone_pose_position(_hips, hips)
+	_turn_bone(_chest, Quaternion(Vector3.RIGHT, -0.22 * going))
+	_turn_bone(_skeleton.find_bone("neck"), Quaternion(Vector3.RIGHT, -0.62 * going))
+	var body := Transform3D(Basis(Vector3.RIGHT, pitch), hips)
+	for side: String in ["L", "R"]:
+		var out := 1.0 if side == "L" else -1.0
+		var key: Array[float] = []
+		for i in range(1, 6):
+			key.append(lerpf(STROKE[next - 1][i], STROKE[next][i], share))
+		# Upright the hands scull on the water before them and the feet pedal under them.
+		var turn := TAU * stroke + (0.0 if side == "L" else PI)
+		var hand := Vector3(0.40 + 0.10 * cos(TAU * stroke), 0.34, 0.30 + 0.06 * sin(TAU * stroke)).lerp(
+			Vector3(key[1], key[0], key[2]), going)
+		var foot := Vector3(0.16, -0.72 + 0.08 * cos(turn), 0.06 + 0.16 * sin(turn)).lerp(Vector3(key[4], -key[3], -0.04), going)
+		var aside := Vector3(out, 1.0, 1.0) * tall
+		_turn_bone(_skeleton.find_bone("arm_" + side), Quaternion(Vector3.BACK, 0.8 * out))
+		_reach("arm_" + side, "fore_" + side, "hand_" + side, Transform3D(body.basis * RIDE_HANDS[side].basis, body * (hand * aside)))
+		_reach("thigh_" + side, "shin_" + side, "foot_" + side,
+			Transform3D(body.basis * Basis(Vector3.RIGHT, 0.9 * going) * RIDE_FEET[side].basis, body * (foot * aside)))
+	if _mouth >= 0:
+		_mesh.set_blend_shape_value(_mouth, 0.0)
 
 
 ## Keeps the pose there is for `ease_from_held`.
@@ -315,6 +407,12 @@ func _reach(upper: String, lower: String, end: String, to: Transform3D) -> void:
 func _turn_bone(bone: int, by: Quaternion) -> void:
 	var parent := _skeleton.get_bone_global_pose(_skeleton.get_bone_parent(bone)).basis.get_rotation_quaternion()
 	_skeleton.set_bone_pose_rotation(bone, parent.inverse() * by * parent * _skeleton.get_bone_pose_rotation(bone))
+
+
+## The wrist in figure space after posing.
+func wrist(right: bool) -> Vector3:
+	return _model.transform * _skeleton.transform * _skeleton.get_bone_global_pose(
+		_skeleton.find_bone("hand_R" if right else "hand_L")).origin
 
 
 ## Centre of the grip in figure space after posing.
