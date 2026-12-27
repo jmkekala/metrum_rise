@@ -572,6 +572,48 @@ fn a_gravel_road_stays_plain() {
     assert!(!core.has_crosswalk_internal(node, side as i32));
 }
 
+#[test]
+fn ditch_ground_survives_paving_undo_and_load() {
+    let (mut core, _, _, west) = t_of(gravel());
+    let section = |core: &SimCore| {
+        core.with_graded_surface(|surface, scratch| {
+            [-8., -7., -6., 6., 7., 8.].map(|z| {
+                surface.ground_height_at(-100., z, scratch) - surface.base_height_at(-100., z, scratch)
+            })
+        })
+    };
+    let original = section(&core);
+    assert!(original[1] < -0.5 && original[4] < -0.5, "{original:?}");
+    let street = attributes_of("builtin:road_2l");
+    assert_eq!(edit(&mut core, west, (1, 1, None), street), "");
+    core.finalize_network_render_products();
+    assert!(section(&core)[1] > -0.1);
+    assert!(core.undo_action_internal());
+    core.finalize_network_render_products();
+    assert_eq!(section(&core), original);
+    let path = temp_save_path("ditch-ground");
+    core.save_game_settled_at(path.to_str().unwrap(), None, 0).unwrap();
+    let mut loaded = test_core();
+    loaded.load_game_internal(path.to_str().unwrap()).unwrap();
+    std::fs::remove_file(path).unwrap();
+    assert_eq!(section(&loaded), original);
+}
+
+#[test]
+fn ditch_stops_along_an_occupied_frontage() {
+    let (mut core, _, side, _) = t_of(gravel());
+    let drop_at = |core: &SimCore, x| {
+        core.with_graded_surface(|surface, scratch| {
+            surface.base_height_at(x, 60., scratch) - surface.ground_height_at(x, 60., scratch)
+        })
+    };
+    assert!(drop_at(&core, 7.) > 0.5);
+    house_fronting(&mut core, side, (12.0, 60.0));
+    mouth_rows(&mut core);
+    assert!(drop_at(&core, 7.) < 0.1);
+    assert!(drop_at(&core, -7.) > 0.5);
+}
+
 /// A step sounds of gravel on a gravel road and where only gravel meets, not on a street.
 #[test]
 fn the_roadbed_tells_gravel_from_paving() {

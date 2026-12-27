@@ -2286,7 +2286,7 @@ fn check_site(
             // The mask answers the ground; a bridge deck over it is the roadbed's visible surface. A tunnel's deck
             // lies under the hill, which keeps its plants.
             let road = core.roadbed().exposed_height_at(p.x, p.y);
-            if built {
+            if built || surface.ditch_near(px, pz, scratch) {
                 refusal = AddRefusal::BuiltSurface;
                 return None;
             }
@@ -2430,6 +2430,7 @@ fn floor_lattice(world: &SimCore, origin: Vector2, span: f32, step: f32) -> Floo
                         inner: inner.then(|| (j - k) * n + (i - k)),
                         blocked: built
                             || on_road
+                            || surface.ditch_near(px, pz, scratch)
                             || !inside
                             || depth > 0.001
                             || world.work_area_covers(p),

@@ -345,10 +345,23 @@ impl BuildingSiteClient {
         polygon_slice_bounds(&self.lot_footprint_world)
     }
 
+    /// The graded terrain also reads the occupied frontage beyond the pad.
+    pub(super) fn grading_bounds(&self) -> (f32, f32, f32, f32) {
+        with_lot(self.bounds(), &self.lot_footprint_world)
+    }
+
     pub(super) fn overlaps_bounds(&self, min_x: f32, min_z: f32, max_x: f32, max_z: f32) -> bool {
-        let (site_min_x, site_min_z, site_max_x, site_max_z) = self.bounds();
+        let (site_min_x, site_min_z, site_max_x, site_max_z) = self.grading_bounds();
         site_min_x <= max_x && site_max_x >= min_x && site_min_z <= max_z && site_max_z >= min_z
     }
+}
+
+pub(super) fn with_lot(
+    a: (f32, f32, f32, f32),
+    lot: &[Vector2; 4],
+) -> (f32, f32, f32, f32) {
+    let b = polygon_slice_bounds(lot);
+    (a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3))
 }
 
 pub(super) fn site_surface_bounds(

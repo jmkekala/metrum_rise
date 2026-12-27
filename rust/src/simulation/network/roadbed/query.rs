@@ -788,6 +788,16 @@ impl RoadbedSystem {
         pieces: &[PieceId],
         mut visit: impl FnMut([RoadVec3; 2], bool),
     ) {
+        self.visit_chain_segments(bounds_xz, pieces, |_, _, points, retained| visit(points, retained));
+    }
+
+    /// Grounded outer segments with their owning piece and side, in seam block order.
+    pub(crate) fn visit_chain_segments(
+        &self,
+        bounds_xz: [f64; 4],
+        pieces: &[PieceId],
+        mut visit: impl FnMut(PieceId, usize, [RoadVec3; 2], bool),
+    ) {
         for id in pieces {
             let Some(published) = self.pieces.get(id).filter(|piece| piece.grounded()) else {
                 continue;
@@ -803,7 +813,7 @@ impl RoadbedSystem {
                     let [a, b] = [pair[0], pair[1]].map(|v| mesh.positions()[v as usize]);
                     let segment = [a.x.min(b.x), a.z.min(b.z), a.x.max(b.x), a.z.max(b.z)];
                     if bounds_intersect(segment, bounds_xz) {
-                        visit([a, b], mesh.retained());
+                        visit(*id, block.chain as usize, [a, b], mesh.retained());
                     }
                 }
             }

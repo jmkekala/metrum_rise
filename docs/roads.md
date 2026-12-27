@@ -12816,6 +12816,33 @@ and the Roads menu's button) and G4 (the outer edge as chosen, and the lots' mou
   passed. All 56 recorded `SIM-02` days are the same. The full gate passed with only the stale tree
   impostor test left out (`VEG-43`). Not timed: a city whose streets are gravel.
 
+#### Roadside ditches (ROAD-152)
+
+The ground drops outside both level walkway bands on gravel and outside each unsidewalked
+shoulder of a paved car road. Span outer chains supply the section. Footpaths, rings, node
+pieces (including turning circles), decks, tunnels and retained approaches supply none.
+A plain joint between matching spans carries the section through. The road mesh, parcel
+line, road width and save format stay as they were.
+
+- The bank rounds over into a 1:2 inner slope and a 0.6 m deep invert 1.7 m from the edge.
+  The back rises at 1:1 after the round, meeting flat ground at 2.7 m and a full cut at 5.4 m.
+  A fill already below the profile stays as it was. See [the grading function](terrain.md#the-grading-function).
+- The cut eases out over 2.5 m at mouths and ends, and over 4 m near other road and path edges, and
+  beside occupied lot reservations and site work. The lot corners come from the live building
+  sites and their preview snapshots. Pad, ramp and paving bounds can stop the cut early.
+  A marker post stands 0.25 m outside the shoulder. Off-band poles use the verge height query.
+- A junction with a unique continuation within 45 degrees of straight and a branch on the
+  drained side gets concrete mouths on the two continuing arms where both have a dip.
+  A connected footpath can supply the branch. The 0.46 m sleeves share a short-range batch
+  in each furniture chunk. They carry no water simulation or sign collision.
+- Plants keep clear of the cut. The grass mask carries depth above one in its red channel.
+  The bottom darkens and gains a glossy film as the existing gutter reservoir fills.
+  This is a surface effect. There is no separate water mesh.
+- Remaining work includes shoreline setbacks, standalone field and drive crossings outside
+  the road graph, independent fence clearance and paired mouths at ambiguous junctions.
+  A bridge mouth stops the cut locally. Only a retained tunnel approach suppresses a whole
+  approach span. Check steep grades, tight bends and coarse terrain transitions in motion.
+
 #### Turning circles (ROAD-149)
 
 Status: landed 2026-12-26: the shape, the save (format 149), the loop a vehicle drives and its speed,

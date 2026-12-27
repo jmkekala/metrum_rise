@@ -5295,6 +5295,27 @@ For a world point `p`, in `f64`:
    bake's row bands list the covered samples within that reach of their nearest seam while they
    sample, and the pass computes those over the bands on the pool before it writes them (a
    sample reads only uncovered texels), so it scans no lattice (round G).
+   **[Roadside ditches](roads.md#roadside-ditches-road-152).** On ground, each eligible
+   outer segment gives an additional upper bound. With edge height `h`, outward distance
+   `d`, profile offset `p(d)` and eased weight `w`, the cap is
+   `h + 0.5 d + w (p(d) - 0.5 d)`. A zero weight supplies no cap. Beyond a segment's
+   end its weight falls to zero over 1 m. The bake and point queries take the minimum cap
+   with the base and deck bound before the cone passes. The original base still decides
+   the delta and the second pass. This keeps the lower cone intact, including a lower
+   bound absent from the first pass. Covered samples, pads and ramps keep their own rules.
+
+   The 6 m gather covers the section and end overlap. Chain changes include eligibility and
+   end stops. The selection reserves 8 m for the end taper and lowers the lift floor by
+   3 m in windows with drains, more than the maximum separation from the upper cone.
+   The tile inputs include local segments, stops and obstacles. For `R` gathered segments,
+   `B` local obstacle edges and `N` lattice points, the additional raster costs
+   `O(N + R log N + A (R + B))` where `A` counts visits inside expanded segment boxes.
+   Point evaluation costs `O(R + K (R + B))` for `K` sections reaching the point.
+   Buffers are reused. The fractional part of an otherwise empty material word carries
+   the depth below the road edge where the cap sets the ground. The graded shader adds one
+   interpolated float and one comparison per ground pixel. Only depths over 0.25 m pay for
+   two smoothsteps, colour and roughness blends, reflection strength and normal flattening.
+   No additional texture or texture fetch is needed.
 8. **Delta.** `delta = g - b`, rounded to `f32` once.
 9. **Footprint distance.** The distance to the nearest road seam within the level's band `B`
    (`B` where there is none), negative for `Road`. Pads are not part of the mask.
