@@ -1996,6 +1996,12 @@ mod tests {
         let mut document = data.clone();
         document["mesh_parts"] = manifest_document("p", &manifest)["mesh_parts"].clone();
         assert_eq!(toml(&document), text, "read back");
+        // the editor's own numbers are floats: the same file; a broken count is refused
+        part(&mut data, "lamp", serde_json::json!({"height_m": 3.3, "offset_m": 0.75, "count": 2.0}));
+        assert_eq!(toml(&data), text, "float count");
+        let mut broken = data.clone();
+        part(&mut broken, "lamp", serde_json::json!({"height_m": 3.3, "count": 1.5}));
+        assert!(serde_json::from_value::<ExportParams>(broken).is_err());
         // half the size: half the lamp
         part(&mut data, "scale", 0.5.into());
         let half = AssetManifest::from_str(&toml(&data)).unwrap().mesh_parts[0].yard_lamp().unwrap();
