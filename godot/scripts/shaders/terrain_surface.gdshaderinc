@@ -474,6 +474,8 @@ const float UNDERSTORY_FAR_AMBIENT = 0.348;
 const vec3 LAKE_BED_COLOR = vec3(0.040, 0.041, 0.029);
 const float GRANITE_DRY_ROUGHNESS = 0.69;
 const float LAKE_BED_DEPTH_M = 0.25;
+// Below this the water lets through no more of its bed than its greatest opacity does.
+const float DEEP_BED_M = 2.0;
 #include "res://scripts/shaders/beach_edge.gdshaderinc"
 #include "res://scripts/shaders/beach_sand.gdshaderinc"
 
@@ -1033,14 +1035,25 @@ void fragment() {
 #ifdef TERRAIN_GRADED_BEHIND
 	bool unshaded = !cut;
 	unshaded = !(unshaded || quad_mixed(float(unshaded)) > 0.0);
+	const bool deep_bed = false;
+#elif defined(TERRAIN_BACKDROP)
+	const bool unshaded = false;
+	const bool deep_bed = false;
 #else
-	bool unshaded = false;
+	// The water hides a deep bed, which is all silt but at a painted beach's clearer water: it skips
+	// the ground's layers. A quad on the limit runs them in all four lanes (quad_mixed, above).
+	bool unshaded = terrain_visual_debug_mode == 0 && terrain_grass_visual_debug_mode == 0
+		&& textureLod(watermap, var_water_uv, 0.0).r > DEEP_BED_M
+		&& textureLod(grass_care, (var_world_pos.xz - land_cover_world_bounds.xy)
+			/ max(land_cover_world_bounds.zw, vec2(0.001)), 0.0).a > 0.999;
+	bool deep_bed = unshaded;
+	unshaded = unshaded && !(quad_mixed(float(unshaded)) > 0.0);
 #endif
 	if (unshaded || (WATER_REFLECTION_UNDERSIDE && !FRONT_FACING)) {
-		// A shaded bank's mean colour; light() reads the cloud term, so it is set as well.
+		// A shaded bank's mean colour, or the silt; light() reads the cloud term, so it is set as well.
 		var_cloud_sun = 1.0;
 		paved_surface = 0.0;
-		ALBEDO = vec3(0.10, 0.13, 0.05);
+		ALBEDO = deep_bed ? LAKE_BED_COLOR : vec3(0.10, 0.13, 0.05);
 		ROUGHNESS = 1.0;
 		SPECULAR = 0.0;
 	} else {

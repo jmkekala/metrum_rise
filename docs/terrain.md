@@ -2935,10 +2935,37 @@ it at 1 now. The hidden lakes' mirrors are back: 2.4 to 2.9 ms a frame at two of
 
 At 2.5 km over Kuopio a frame took 41.5 ms, the slowest of the whole zoom range: the lake's mirror
 drew the terrain a second time, 5,400 draws and 15 ms, for a shore's reflection a few pixels deep.
-Each mirror now fades out between 700 m and 1,000 m above its lake and is not drawn above that; the
+Each mirror now fades out with height above its lake (first 700 to 1,000 m, since `RENDER-138` 200 to 400 m) and is not drawn above that; the
 water reflects the sky and clouds there, as beyond the vote's 3 km already. The strength is in
 `water_reflection_plane` (1 plus it while the mirror draws). 2.5 km takes 25.5 ms, and the picture
 differs by 0.7 of 255 on average.
+
+### A map of lakes at 30 FPS (2026-12-27, `RENDER-138`)
+
+The ridge map, 63 % water on a 4 m cell, took 27 to 41 ms a frame from every height (M2 Pro, 3456x2168 at
+render scale 0.5, 07:30). Frames timed with `RenderingServer.force_draw`, so no screen refresh is in them:
+
+| View | Before | After |
+|---|---|---|
+| Road, 26 m orbit | 35.2 ms | 31.4 ms |
+| 280 m up, level | 26.6 ms | 20.4 ms |
+| 1,500 m orbit | 33.2 ms | 21.0 ms |
+| 900 m orbit, straight down | 40.5 ms | 24.4 ms |
+
+The pictures of both builds differ by 0.1 to 0.5 of 255 on average.
+
+- **The ground under deep water** ran every layer for a bed nobody sees. Where the water is over 2 m deep
+  (`DEEP_BED_M`) and the bed is no painted beach, it takes the silt's colour alone.
+- **The water's own depth pass** (`depth_prepass_alpha`) drew the lakes twice; nothing read it.
+- **The patches' steps** change at 2, 5 and 12 km on cells of 8 m and coarser. On a finer cell the distances
+  shrink with it (`PatchGrid::lod_scale`: 1, 2.5 and 6 km at 4 m), so a drawn cell covers as many pixels on
+  every map. A road's skirts keep their own distances, which are deep enough: at every distance the 4 m map's
+  lattice is no coarser than the 8 m map's.
+- **The lake mirror** (`RENDER-129`) fades out between 200 and 400 m above its lake instead of 700 and 1,000.
+  It took 3 to 4 ms at every height, and from 224 m up the picture differed by 0.2 of 255 on average.
+
+A flat colour for the mirror's ground gained nothing, nor did the rock slabs, the map's border or the forest
+floor when hidden. The road view has little room left; its time is spread over ground, water and plants.
 
 ### A moving frame's waste (2026-12-27, `RENDER-135`)
 
@@ -6226,7 +6253,7 @@ km.
 
 ### LOD and distant tiles
 
-- The patch LOD steps are unchanged: step 1 (10 m) to 2 km, 2 to 5 km, 4 to 12 km, 8 beyond.
+- The patch LOD steps are unchanged: step 1 (10 m) to 2 km, 2 to 5 km, 4 to 12 km, 8 beyond (nearer on cells under 8 m since [`RENDER-138`](#a-map-of-lakes-at-30-fps-2026-12-27-render-138)).
 - A graded tile takes its level from the camera's distance to the tile ([T5](#terrain-07-open-questions)),
   with 32 m of hysteresis (proposed): `GL0` to 64 m, `GL1` to 128 m, `GL2` to 2 km, `GL3`
   beyond (`TERRAIN-07-D` round 8, tuned by the GPU idle frame as T5 recommends: at the earlier 256

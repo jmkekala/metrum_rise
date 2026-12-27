@@ -1,5 +1,5 @@
 shader_type spatial;
-render_mode depth_prepass_alpha, shadows_disabled, cull_disabled;
+render_mode shadows_disabled, cull_disabled;
 
 #include "res://scripts/shaders/weather_clouds.gdshaderinc"
 #include "res://scripts/shaders/weather_cloud_soft.gdshaderinc"
