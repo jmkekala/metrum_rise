@@ -2914,6 +2914,47 @@ water reflects the sky and clouds there, as beyond the vote's 3 km already. The 
 `water_reflection_plane` (1 plus it while the mirror draws). 2.5 km takes 25.5 ms, and the picture
 differs by 0.7 of 255 on average.
 
+### A moving frame's waste (2026-12-27, `RENDER-135`)
+
+After the vegetation, water and weather merge a frame of the stream benchmark's 1 s turn (half a circle of
+800 m radius over Kuopio, 2.5 km/s, about 35 m a frame) took 15 to 17 ms where `dev` took 6. The GPU had
+2.5 ms of it. Main-thread CPU a frame, by sampling: 14.7 ms against 5.1. The scene's draws took 3.0 ms more,
+recording and submitting them 1.0, scripts and freed nodes 2.3, the library 1.9, the rendering server's updates
+0.4. What of that nobody can see is gone:
+
+- **The horizon** (`RENDER-112`): a moving camera looks every frame, 0.9 ms on the main thread. Its rays are cast
+  in the shared pool.
+- **The forest floor** started chunks the camera had left before they could fade in, then freed them: 1.3 ms of
+  script and 0.7 ms of freeing a frame. A chunk the camera leaves within `STAY_S` (0.25 s) at its present speed is
+  not started. The mask that thins the grass under the chunks was also uploaded every frame, with new uniform sets
+  for each grass draw; a mask without a chunk is uploaded once.
+- **The water plants' tint** read its 4 km window in one call, 10 to 12 ms every 30 frames, which made most of the
+  frames over 25 ms. The window is read in the background (`request_water_plant_window`).
+- **The mirrors' hold** (`RENDER-116`): five seconds held both mirrors through a whole sweep, about 1,300 draws
+  each. Past 40 m/s (`HOLD_SPEED_M_S`) the hold and the fade count the metres a car makes in them, 200 and 40.
+- **The interface scale** was read from the settings file at every call, many a frame. It is kept until a save.
+
+On the shipped world at 1920x1080, two rows of each build in one series (frames of six turns; the
+machine's clock moved between rows, so compare within a line):
+
+| Turn, ms a frame | Before | After | `dev` before the merge |
+|---|---|---|---|
+| p50, first and second pair | 16.9, 14.3 | 13.7, 10.9 | 4.0 (one row, fast clock) |
+| p95 | 25.1, 22.9 | 19.1, 14.3 | 6.9 |
+| frames over 16.7 ms | 53 %, 18 % | 13 %, 2 % | 0.1 % |
+| draws a frame | 5,500 | 5,070 | 3,420 |
+| main thread on CPU (sampled) | 14.7 | 10.4 | 5.1 |
+| pan, zoom, far: p50 (one row each) | 7.5, 9.9, 7.0 | 6.2, 7.7, 6.4 | 2.8, 2.3, 3.7 |
+
+A settled view draws what it drew: 3,852 draws, 4.3 ms, before and after.
+
+The rest is what the merged look draws. In the turn there are 1,700 draws more than on `dev`: the 64 m vegetation grid with its
+fourfold patches, the shadow casters (+260), bedrock slabs (+300) and the second lake's mirror. Those are for the
+graphics levels (`RENDER-134`).
+
+`tools/stream_benchmark.py run --processes` records every script's own `_process` time a frame, and `summary`
+prints it by script.
+
 ### Each impostor is lit by its own yaw (2026-09-25)
 
 In play a birch changed its lighting as it handed over, from a crown lit on one side to one lit
