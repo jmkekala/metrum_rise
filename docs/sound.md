@@ -56,7 +56,8 @@ The next play of that event uses the new file, and a running loop restarts with 
 
 ## How the shipped sounds are made
 
-Every shipped sound is synthesized, so its source is text that can be changed and rendered again.
+Every shipped sound but those named at the end of this section is synthesized by a script, so its
+source is text that can be changed and rendered again.
 `tools/sounds/workshop/` holds the Csound instruments of the interface, tool, street and building
 sounds; `render.py` there, run from `godot/assets/sounds/`, renders them. `tools/sounds/drive_sounds.py
 godot/assets/sounds/world/drive` renders the driven vehicle's, `tools/sounds/ground_sounds.py
@@ -65,10 +66,14 @@ godot/assets/sounds` the hover sounds, and `tools/sounds/taxi_sounds.py
 godot/assets/sounds/world/taxi` the taxi's. `tools/sounds/horn_sounds.py
 godot/assets/sounds/world/drive` renders the horns and the siren, `sweeper_sounds.py` the street sweeper's, `door_sounds.py` the doors,
 `crossing_sounds.py` the kerbs and the paint, and `police_sounds.py
-godot/assets/sounds/world/police_shout` the officer's shouts and `startled_sounds.py` what people say when
-the player startles them (`world.startled_man`, `world.startled_woman`). A new event needs a line in
+godot/assets/sounds/world/police_shout` the officer's shouts. A new event needs a line in
 `credits.txt`. `tools/sounds/drive_preview.py` mixes a short drive without the
 game.
+
+The gasps of people the player startles (`world.startled_man`, `world.startled_woman`, seven each) are
+generated with OpenAI's Sound model from written descriptions, then cut, mixed to mono and faded. They
+have no script to render them again. `credits.txt` lists generated sounds under their own heading; they
+are never described as recordings or as made by hand, and the watermark they carry is left alone.
 
 ## Where sounds are heard
 
