@@ -1,0 +1,270 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+## The city view's phone (docs/ui.md "The city's phone"), up on Tab: what the player can act on
+## (`city_to_do.gd`), and the city's figures with each zone's growth behind them. MainUI opens it and
+## hands it the figures it shows elsewhere too.
+extends "res://scripts/ui/phone_look.gd"
+
+const CityStatusPanel := preload("res://scripts/ui/city_status_panel.gd")
+const Growth := preload("res://scripts/ui/city_growth.gd")
+const ToDo := preload("res://scripts/ui/city_to_do.gd")
+const Coin := preload("res://assets/ui/icons/money.svg")
+const ICONS := {
+	"dead": preload("res://assets/ui/icons/cross.svg"),
+	"bins": preload("res://assets/ui/icons/waste.svg"),
+	"graves": preload("res://assets/ui/icons/cross.svg"),
+	"lots": preload("res://assets/ui/icons/residential.svg"),
+	"to_do": preload("res://assets/ui/icons/to_do.svg"),
+	"city": preload("res://assets/ui/icons/city.svg"),
+}
+const TINTS := {
+	"dead": Color(0.36, 0.38, 0.46),
+	"bins": Color(0.24, 0.58, 0.36),
+	"graves": Color(0.36, 0.38, 0.46),
+	"lots": Color(0.27, 0.52, 0.80),
+}
+# The city's figures: the icon, the name, and where Rust gives it (`get_growth_overview`), in every
+# zone that has it.
+const FIGURES := [
+	[preload("res://assets/ui/icons/housing_needed.svg"), "Homes wanted", "housing_needed"],
+	[preload("res://assets/ui/icons/residential.svg"), "Vacant homes", "vacant_homes"],
+	[preload("res://assets/ui/icons/job_slots.svg"), "Open jobs", "job_slots"],
+	[preload("res://assets/ui/icons/free_lots.svg"), "Free lots", "free_lots"],
+]
+const People := preload("res://assets/ui/icons/agents.svg")
+
+enum View { TO_DO, CITY, GROWTH }
+
+## The player chose a row that has a place.
+signal place_chosen(at: Vector3)
+signal economy_pressed
+
+const TABS_H := 54.0
+const LINE := 42.0
+
+var to_do := ToDo.new()
+var view := View.TO_DO
+## What the phone may not cover: it rises from behind the highest of these below it.
+var keep_clear: Array[Control] = []
+
+var _chosen := ""
+var _growth := Growth.new()
+var _scroll := ScrollContainer.new()
+var _figures := {}
+var _money := 0.0
+var _people := 0
+var _floor := INF
+var _hover := -1
+
+
+func _init() -> void:
+	super()
+	mouse_filter = Control.MOUSE_FILTER_STOP
+
+
+func _ready() -> void:
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(to_do)
+	to_do.changed.connect(queue_redraw)
+	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_scroll.hide()
+	add_child(_scroll)
+	_growth.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_scroll.add_child(_growth)
+	mouse_exited.connect(_point_at.bind(-1))
+
+
+## Only the phone itself takes the mouse.
+func _has_point(point: Vector2) -> bool:
+	return _up > 0.0 and Rect2(_corner(), PHONE * UIStyle.ui_scale()).has_point(point)
+
+
+## Comes up on `what`.
+func open(what := View.TO_DO) -> void:
+	is_open = true
+	view = what
+	_chosen = ""
+	to_do.is_watched = true
+	set_process(true)
+
+
+func close() -> void:
+	is_open = false
+	_peek_s = 0.0
+	to_do.is_watched = false
+	set_process(true)
+
+
+## Whether it fits above what it must not cover.
+func fits() -> bool:
+	return _clear_y() >= (PHONE.y + FROM_CORNER.y) * UIStyle.ui_scale()
+
+
+func set_stats(money: float, people: int) -> void:
+	_money = money
+	_people = people
+	queue_redraw()
+
+
+func set_growth(growth: Dictionary) -> void:
+	_growth.set_growth(growth)
+	_figures.clear()
+	for zone: Dictionary in growth.values():
+		var figures: Dictionary = zone.get("figures", {})
+		for key: String in figures:
+			_figures[key] = int(_figures.get(key, 0)) + int(figures[key])
+	queue_redraw()
+
+
+func _process(delta: float) -> void:
+	var floor_y := _clear_y()
+	if floor_y != _floor:
+		_floor = floor_y
+		# Something opened where the phone is.
+		if is_open and not fits():
+			close()
+	super(delta)
+	# What it must not cover can open at any time.
+	set_process(_up > 0.0 or is_open)
+	_scroll.visible = view == View.GROWTH and _up > 0.0
+	if _scroll.visible:
+		var unit := UIStyle.ui_scale()
+		_scroll.position = _corner() + Vector2(BEZEL + 20.0, LIST_TOP) * unit
+		_scroll.size = Vector2(PHONE.x - BEZEL * 2.0 - 34.0, _tab_box(0).position.y - LIST_TOP - 10.0) * unit
+
+
+func _floor_y() -> float:
+	return minf(_floor, size.y)
+
+
+func _clear_y() -> float:
+	var right := (FROM_CORNER.x + PHONE.x) * UIStyle.ui_scale()
+	var highest := size.y
+	for sheet in keep_clear:
+		var box := sheet.get_global_rect()
+		if sheet.is_visible_in_tree() and box.position.x < right:
+			highest = minf(highest, box.position.y)
+	return highest
+
+
+# Everything that can be pressed: its box, what it is and which one.
+func _targets() -> Array[Array]:
+	var found: Array[Array] = [[_tab_box(0), "tab", View.TO_DO], [_tab_box(1), "tab", View.CITY]]
+	if view == View.TO_DO:
+		var y := LIST_TOP
+		for row in to_do.rows:
+			found.append([Rect2(BEZEL + 8.0, y, _wide(), ROW - 6.0), "row", row])
+			y += ROW
+	elif view == View.CITY:
+		var half := (_wide() - 8.0) * 0.5
+		var top := _tab_box(0).position.y - TABS_H - 12.0
+		found.append([Rect2(BEZEL + 8.0, top, half, TABS_H), "growth", null])
+		found.append([Rect2(BEZEL + 16.0 + half, top, half, TABS_H), "economy", null])
+	return found
+
+
+func _wide() -> float:
+	return PHONE.x - BEZEL * 2.0 - 16.0
+
+
+func _tab_box(i: int) -> Rect2:
+	var half := _wide() * 0.5
+	return Rect2(BEZEL + 8.0 + half * i, PHONE.y - BEZEL - TABS_H - 10.0, half, TABS_H)
+
+
+func _gui_input(event: InputEvent) -> void:
+	if not (event is InputEventMouseButton or event is InputEventMouseMotion):
+		return
+	accept_event()
+	var at: Vector2 = (event.position - _corner()) / UIStyle.ui_scale()
+	var targets := _targets()
+	var on := targets.find_custom(func(target: Array) -> bool: return target[0].has_point(at))
+	_point_at(on)
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and on >= 0:
+		_press(targets[on][1], targets[on][2])
+
+
+func _point_at(target: int) -> void:
+	if target != _hover:
+		_hover = target
+		queue_redraw()
+
+
+func _press(what: String, which: Variant) -> void:
+	match what:
+		"tab": view = which
+		"growth": view = View.GROWTH
+		"economy": economy_pressed.emit()
+		"row":
+			_chosen = which["kind"]
+			if which.has("at"):
+				place_chosen.emit(which["at"])
+	set_process(true)
+	queue_redraw()
+
+
+func _draw() -> void:
+	if _up <= 0.0:
+		return
+	_draw_case(["To do", "City", "Growth"][view])
+	var targets := _targets()
+	for i in targets.size():
+		var box: Rect2 = targets[i][0]
+		match targets[i][1]:
+			"tab":
+				var is_here: bool = (view == View.TO_DO) == (targets[i][2] == View.TO_DO)
+				_draw_tab(box, targets[i][2], is_here, i == _hover)
+			"row":
+				_draw_row(box, targets[i][2], i == _hover)
+			"growth": _draw_button(box, "Growth", Color(LIT, 0.16) if i == _hover else LIT, UIStyle.TEXT_PRIMARY)
+			"economy": _draw_button(box, "Economy", Color(LIT, 0.16) if i == _hover else LIT, UIStyle.TEXT_PRIMARY)
+	if view == View.TO_DO and to_do.rows.is_empty():
+		_text(Vector2(BEZEL + 20.0, LIST_TOP + 34.0), "Nothing right now", 18, UIStyle.TEXT_DIM)
+	elif view == View.CITY:
+		_draw_city()
+
+
+func _draw_tab(box: Rect2, which: View, is_here: bool, is_hovered: bool) -> void:
+	if is_here or is_hovered:
+		_panel(box, LIT if is_here else Color(LIT, LIT.a * 0.5), 20)
+	var text := "To do" if which == View.TO_DO else "City"
+	var ink := UIStyle.TEXT_PRIMARY if is_here else UIStyle.TEXT_DIM
+	var left := box.get_center().x - (_width(text, 18) + 32.0) * 0.5
+	draw_texture_rect(ICONS["to_do" if which == View.TO_DO else "city"], Rect2(left, box.get_center().y - 11.0, 22.0, 22.0), false, ink)
+	_text(Vector2(left + 32.0, box.get_center().y + 6.0), text, 18, ink)
+
+
+func _draw_row(box: Rect2, row: Dictionary, is_hovered: bool) -> void:
+	if row["kind"] == _chosen or is_hovered:
+		_panel(box, LIT if row["kind"] == _chosen else Color(LIT, LIT.a * 0.5), 16)
+	_badge(box, TINTS[row["kind"]], ICONS[row["kind"]])
+	var left := box.position.x + 68.0
+	var room := box.end.x - 12.0 - left
+	_text(Vector2(left, box.get_center().y - 3.0), row["title"], 19, UIStyle.TEXT_PRIMARY, room)
+	_text(Vector2(left, box.get_center().y + 19.0), row["detail"], 15, UIStyle.TEXT_DIM, room)
+
+
+func _draw_button(box: Rect2, text: String, fill: Color, ink: Color) -> void:
+	_panel(box, fill, 14)
+	_text(Vector2(box.position.x + 16.0, box.get_center().y + 6.0), text, 18, ink)
+
+
+func _draw_city() -> void:
+	var left := BEZEL + 20.0
+	draw_texture_rect(Coin, Rect2(left, LIST_TOP + 10.0, 30.0, 30.0), false)
+	_text(Vector2(left + 42.0, LIST_TOP + 37.0), CityStatusPanel.format_currency(_money), 32, UIStyle.TEXT_PRIMARY)
+	var y := LIST_TOP + 64.0
+	_draw_figure(y, People, "People", _people)
+	for figure: Array in FIGURES:
+		# Before the first assessment there is nothing to tell.
+		if _figures.has(figure[2]):
+			y += LINE
+			_draw_figure(y, figure[0], figure[1], _figures[figure[2]])
+
+
+func _draw_figure(y: float, icon: Texture2D, title: String, value: int) -> void:
+	var left := BEZEL + 20.0
+	draw_texture_rect(icon, Rect2(left, y + 8.0, 24.0, 24.0), false)
+	_text(Vector2(left + 40.0, y + 27.0), title, 18, UIStyle.TEXT_PRIMARY)
+	var number := CityStatusPanel.format_count(value)
+	_text(Vector2(PHONE.x - left - _width(number, 20), y + 27.0), number, 20, UIStyle.TEXT_PRIMARY)

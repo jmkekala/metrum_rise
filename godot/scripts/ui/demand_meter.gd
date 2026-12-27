@@ -9,7 +9,7 @@ extends VBoxContainer
 const UIStyle = preload("res://scripts/ui/ui_style.gd")
 const Tooltip = preload("res://scripts/ui/hud_tooltip.gd")
 
-## A click opens the city panel, which lists the reasons behind each bar.
+## A click opens the city's phone, which lists the reasons behind each bar.
 signal pressed
 
 const BAR_ORDER := ["residential", "commercial", "industrial"]
@@ -72,7 +72,7 @@ func _ready() -> void:
 		_chart.add_child(track)
 		_tracks.append(track)
 		track.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	# The hover says what the bars mean; the reasons (tooltip_text) live in the Tab city panel.
+	# The hover says what the bars mean; the reasons (tooltip_text) are on the Tab phone.
 	Tooltip.new().attach(self, "City growth")
 	set_meta(Tooltip.BODY_META, MEANING)
 	set_meta(Tooltip.SHORTCUT_META, "Tab")

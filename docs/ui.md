@@ -489,9 +489,7 @@ menu bar. Esc with nothing left to cancel or close opens the pause menu (`pause_
 owned by TopMenu): it stops the clock and restores the speed on Resume, and offers Save, Load,
 Options, Main Menu and Quit; leaving asks first, as nothing tracks unsaved changes.
 Keyboard tools open their dock panel (R, X, C and V the Roads panel, Y the Terrain panel) and
-switching the tool off closes it. Tab, or a click on the demand bars, slides in the City panel
-from the left: treasury, agents and per zone its project count, Rust's growth figures as icon
-chips (named on hover; zero free lots warns) and the constraint notes the figures cannot show.
+switching the tool off closes it. Tab brings up [the city's phone](#the-citys-phone), a click on the demand bars its growth cards.
 While Roads, Zoning or Terrain is open, 1-9 act on its tiles, each showing its digit in a small disc at
 its bottom-right corner (`HudIcons.set_number`; `MainUI.handle_number_key`); a key press plays
 the tile's click animation (`HudIcons.activate`). Roads: the five built-in types
@@ -507,8 +505,9 @@ The city-status panel shows a money icon, current treasury value and a small liv
 and refreshes continuously so paused-state edits such as road building still update the value
 immediately. The growth meter draws the Residential / Commercial / Industrial `bar` Rust gives from
 the last hourly assessment (`UI-21`, [what each measures](demand.md#growth-diagnostics)): the homes,
-shops and jobs the city lacks, a full bar at a tenth of what it has. The City panel's bars are the
-same, with the lack as a figure beside the projects, and the meter's hover says what they mean.
+shops and jobs the city lacks, a full bar at a tenth of what it has. The bars on the
+phone's growth cards are the same, with the lack as a figure beside the projects, and the meter's
+hover says what they mean.
 Neither tells the player to zone.
 Three tinted tracks remain visible at zero; the exact project counts and all three
 explanations are available in the shared styled tooltip. Rust supplies housing need, ready homes, live funded
@@ -517,6 +516,26 @@ planner decisions. Reading the HUD never runs another city scan or changes a res
 the first hourly assessment after creation/load, the tooltip explicitly says it is waiting.
 F12 enables the growth cheat; the tooltip labels bypassed economic checks rather than inventing
 100% demand. `growth_meter_test.gd` covers the bridge, bar scaling, zero counts and explanations.
+
+### The city's phone
+
+`city_phone.gd` is drawn like drive mode's phone (`phone_look.gd` holds what the two share) and comes
+up at the bottom left on Tab. Tab again, or Esc, puts it away. It rises from behind the bottom menu and
+never covers it: it stands on a low menu, and where an open build panel leaves it no room, the one
+opened last stays.
+
+- **To do**, always first (`city_to_do.gd`): what the player can act on right now, one row for each
+  kind of thing, never one for each house. In this order: the dead who wait to be fetched, the first by
+  name; bins that have overflowed for two days or more, as the signs over the buildings count them;
+  yesterday's burials outside the city for want of a grave; and no free lot for homes while homes are
+  wanted. Choosing a row moves the camera to its place, for bins the worst street. A row goes when the
+  thing is solved. It is asked once a second while the phone is open; an answer that could not be given
+  at that moment leaves the row as it was.
+- **City**: money, people, homes wanted, vacant homes, open jobs and free lots of all zones. *Growth*
+  shows each zone's project count, Rust's growth figures as icon chips (named on hover) and the
+  constraint notes the figures cannot show (`city_growth.gd`); *Economy* opens the economy window.
+
+`city_phone_test.gd` covers the rows, the views and the room it takes.
 
 Zoning interaction rule: Cells/Parcels and Cell/Marquee/Fill/Brush are segmented icon choices;
 Erase is an independent toggle. The gear and Free tile only appear in the parcel workflow.
@@ -940,7 +959,7 @@ Color constants
   ZONE_INDUSTRIAL  = Color(0.55, 0.47, 0.14, 0.75)
 
 The `SIGN_*` colours are the Finnish traffic sign colours, used only with the signs' meanings:
-yellow warns (city panel warnings, the yellow alerts in the building inspector, and the gridlock,
+yellow warns (warnings on the phone's growth cards, the yellow alerts in the building inspector, and the gridlock,
 stranded-walker and burial notices as yellow plates with a red edge); red forbids or removes (Bulldoze,
 zoning Erase and Free light red when selected, through `HudIcons.set_accent`, and broken states
 read in `TEXT_ALERT`).

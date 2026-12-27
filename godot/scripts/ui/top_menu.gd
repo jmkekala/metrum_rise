@@ -352,7 +352,7 @@ func _on_city_menu_pressed(id: int) -> void:
 				Vector2i(420, 220)
 			))
 		ActionId.CITY_ECONOMY:
-			_open_window(_ensure_economy_overview_window())
+			open_economy()
 		ActionId.CITY_DEMAND:
 			_open_window(_ensure_text_window(
 				"demand_overview",
@@ -526,6 +526,10 @@ func _ensure_economy_overview_window() -> Window:
 	window.hide()
 	_windows[key] = window
 	return window
+
+## Opens the economy window.
+func open_economy() -> void:
+	_open_window(_ensure_economy_overview_window())
 
 func _open_window(window: Window) -> void:
 	if not window.has_meta("opened_once"):

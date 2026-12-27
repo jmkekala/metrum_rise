@@ -565,7 +565,7 @@ func _unhandled_input(event):
 				get_viewport().set_input_as_handled()
 			KEY_TAB:
 				if main_ui:
-					main_ui.toggle_city_panel()
+					main_ui.toggle_city_phone()
 					get_viewport().set_input_as_handled()
 			KEY_L:
 				if event.ctrl_pressed:
@@ -830,6 +830,8 @@ func _refresh_after_world_load(preload_terrain := false):
 		drive_mode.stop()
 		drive_mode.forget_city()
 		standing_helicopter.end()
+	if main_ui:
+		main_ui.city_phone.to_do.forget_city()
 	if road_tool and road_tool.is_drawing():
 		road_tool.cancel_road()
 	_cancel_active_tool()

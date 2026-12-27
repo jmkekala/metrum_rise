@@ -1,11 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-## Checks the cached growth bridge, exact project counts and that the HUD and the City panel draw
+## Checks the cached growth bridge, exact project counts and that the HUD and the city's phone draw
 ## Rust's bars and figures.
 extends SceneTree
 
 const DemandMeter = preload("res://scripts/ui/demand_meter.gd")
-const CityPanel = preload("res://scripts/ui/city_panel.gd")
+const CityGrowth = preload("res://scripts/ui/city_growth.gd")
 var _failures := 0
 
 func _initialize() -> void:
@@ -52,7 +52,7 @@ func _run() -> void:
 		root.get_texture().get_image().save_png(OS.get_environment("METRUM_GROWTH_METER_SCREENSHOT"))
 	meter.free()
 
-	var panel := CityPanel.new()
+	var panel := CityGrowth.new()
 	root.add_child(panel)
 	panel.set_growth({
 		"residential": {"projects": 0, "bar": 0.0, "figures": {"housing_needed": 0, "free_lots": 0}},
@@ -61,7 +61,7 @@ func _run() -> void:
 	})
 	var shops: Dictionary = panel._zone_rows.commercial
 	var industry: Dictionary = panel._zone_rows.industrial
-	_expect(is_equal_approx(shops.fill.anchor_right, 0.5), "The City panel draws the same bar")
+	_expect(is_equal_approx(shops.fill.anchor_right, 0.5), "The phone draws the same bar")
 	_expect(shops.count.text == "3 projects", "The number being built stays")
 	_expect(shops.chip_nodes.shops_needed.get_child(1).text == "2", "Shops needed show beside the projects")
 	_expect(industry.chip_nodes.jobs_needed.get_child(1).text == "24", "Jobs needed show beside the projects")
@@ -70,7 +70,7 @@ func _run() -> void:
 		for chip in row.chip_nodes.values():
 			_expect(chip.get_child(0).texture != null, "Every figure has an icon")
 	var free_lots: Control = panel._zone_rows.residential.chip_nodes.free_lots
-	_expect(free_lots.get_child(0).modulate != CityPanel.WARN, "No free lot is no warning")
+	_expect(free_lots.get_child(0).modulate != CityGrowth.WARN, "No free lot is no warning")
 	panel.free()
 	print("Growth meter tests: %d failures" % _failures)
 	quit(0 if _failures == 0 else 1)
