@@ -11,6 +11,7 @@
 //! field in GLSL and coloured ground as forest whether or not a tree stood on it.
 
 pub mod edits;
+pub(crate) mod site;
 
 use crate::simulation::core::config::WorldConfig;
 
@@ -30,10 +31,16 @@ const UNDERSTORY_STAND_ACCEPT: f32 = 0.62;
 /// Acceptance rate for understory candidates outside a stand.
 const UNDERSTORY_OPEN_ACCEPT: f32 = 0.05;
 
-/// Acceptance rate for the one-in-eight understory candidates drawn as rocks.
+/// Acceptance rate for the one-in-eight understory candidates drawn as rocks, on an understory
+/// grid of [`ROCK_REFERENCE_CELL_M`].
 ///
 /// Rocks are geology rather than forest, so they do not scale with stand density.
 const ROCK_ACCEPT: f32 = 0.010;
+
+/// The understory cell the rock rates are set on (the shipped 16 m canopy's 4 m grid). A coarser
+/// or finer grid scales a rock candidate's acceptance by its cell's area against this one, so the
+/// rocks per hectare do not follow the forest density dial.
+pub(crate) const ROCK_REFERENCE_CELL_M: f32 = 4.0;
 
 /// Understory cell size as a fraction of the canopy cell size.
 ///

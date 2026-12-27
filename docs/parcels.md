@@ -21679,7 +21679,7 @@ through the site source:
 | `parking/lots.rs` `lot_proof`; `parking/kerb.rs` `kerb_blockers`; `parking/docks.rs` dock streets; `parking/yard_walks.rs` `derive_yard_way` | anchors, streets, stop ways | parking publication (an edit, a load) |
 | `nodes/sim/core/parking.rs` `dock_lines`, `dock_drive_lines`, `unrecorded_rejections` | anchors | the inspector and the parking panel |
 | `nodes/sim/core/lot_edges.rs` `lot_edge_stretches` | surfaces, Driveways, main entrance, lot | lot edge publication |
-| `nodes/sim/render/building_sites.rs` `refresh_site_rows` with `render/buildings.rs` `construction_*_rows` | lot | a building revision change |
+| `nodes/sim/render/building_sites/draw.rs` `site_frame` | lot | active sites in a building frame |
 | `nodes/sim/cross_section.rs` `buildings_fronting` (by `door_road`) | main entrance | the road tool's cross-section |
 | `economy/hiring/inputs.rs` (census copy) and `save/mod.rs` (load), by `derive_entrances_of` and `rebuild_loaded_entrance_cache` | main entrance, door way | the census copy; a load |
 | `nodes/sim/game_cli/views.rs`, `game_cli/scene.rs`, `nodes/sim/core/street_scene.rs` `kind_frame`, `kind_lot` (`metrum-game`) | surfaces, lot | the tool |

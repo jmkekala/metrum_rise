@@ -707,17 +707,23 @@ func _check_production_renderer(host: Node3D, simulation: SimulationNode) -> voi
 	camera.free()
 	water.free()
 
-# VEG-38: every grass layer draws the card mesh (three quads a cell, UV2 across each card, the
-# shader's mesh contract), and the blades' own light() takes the cloud shadow on the sun as the
+# VEG-38: every grass layer draws the card mesh (UV2 across each card, the shader's mesh contract):
+# the meadow three cards a cell in two segments, the near layer six in one, the far layer one
+# (VEG-48). And the blades' own light() takes the cloud shadow on the sun as the
 # terrain's does (`docs/terrain.md` lighting rules: a shader with its own light() multiplies its
 # directional term by weather_cloud_sun()). Source contract: the cloud shadow map is not baked here.
 func _check_grass_cards(grass: Node3D) -> void:
-	for draw: MultiMeshInstance3D in grass._draws + grass._near_draws:
-		var mesh := draw.multimesh.mesh
-		var format := int(RenderingServer.mesh_get_surface(mesh.get_rid(), 0).get("format", 0))
-		_expect(format & Mesh.ARRAY_FORMAT_TEX_UV2 != 0, "the grass cards carry UV2")
-		_expect(mesh.surface_get_array_len(0) == 18 and mesh.surface_get_array_index_len(0) == 36,
-			"the grass draws three two-segment cards a cell")
+	for layer: Array in [[grass._draws, 3, 2], [grass._near_draws, 6, 1], [grass._far_draws, 1, 1]]:
+		var cards: int = layer[1]
+		var segments: int = layer[2]
+		_expect(not (layer[0] as Array).is_empty(), "the grass has its layer of %d cards" % cards)
+		for draw: MultiMeshInstance3D in layer[0]:
+			var mesh := draw.multimesh.mesh
+			var format := int(RenderingServer.mesh_get_surface(mesh.get_rid(), 0).get("format", 0))
+			_expect(format & Mesh.ARRAY_FORMAT_TEX_UV2 != 0, "the grass cards carry UV2")
+			_expect(mesh.surface_get_array_len(0) == cards * (segments + 1) * 2
+				and mesh.surface_get_array_index_len(0) == cards * segments * 6,
+				"the grass draws %d cards of %d segments a cell" % [cards, segments])
 	var code: String = (grass._draws[0].material_override as ShaderMaterial).shader.code
 	_expect(code.contains("grass_cloud_sun = weather_cloud_sun("),
 		"the grass sets its cloud transmission in fragment()")

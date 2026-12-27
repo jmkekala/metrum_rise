@@ -1,5 +1,6 @@
 asset_id = "building.parking.medium_lot"
 display_name = "Parking lot (20 bays)"
+thumbnail = "thumbnail.webp"
 icon = "parking_lot"
 
 [building]
@@ -23,6 +24,7 @@ distance_min_m = 0
 [[mesh_parts]]
 name = "heater_post_left_1"
 position = [-9.1, 0, -11.0]
+rotation_degrees = [0, 3, 0]
 scale = 1
 [[mesh_parts.lods]]
 file = "heating_post.glb"
@@ -31,14 +33,16 @@ distance_min_m = 0
 [[mesh_parts]]
 name = "heater_post_left_2"
 position = [-9.1, 0, -6.0]
+rotation_degrees = [0, -5, 0]
 scale = 1
 [[mesh_parts.lods]]
-file = "heating_post.glb"
+file = "heating_post_cable.glb"
 distance_min_m = 0
 
 [[mesh_parts]]
 name = "heater_post_left_3"
 position = [-9.1, 0, -1.0]
+rotation_degrees = [0, 1, 0]
 scale = 1
 [[mesh_parts.lods]]
 file = "heating_post.glb"
@@ -47,6 +51,7 @@ distance_min_m = 0
 [[mesh_parts]]
 name = "heater_post_left_4"
 position = [-9.1, 0, 4.0]
+rotation_degrees = [0, 6, 0]
 scale = 1
 [[mesh_parts.lods]]
 file = "heating_post.glb"
@@ -55,6 +60,7 @@ distance_min_m = 0
 [[mesh_parts]]
 name = "heater_post_left_5"
 position = [-9.1, 0, 9.0]
+rotation_degrees = [0, -2, 0]
 scale = 1
 [[mesh_parts.lods]]
 file = "heating_post.glb"
@@ -63,6 +69,7 @@ distance_min_m = 0
 [[mesh_parts]]
 name = "heater_post_right_1"
 position = [9.1, 0, -11.0]
+rotation_degrees = [0, 1, 0]
 scale = 1
 [[mesh_parts.lods]]
 file = "heating_post.glb"
@@ -71,6 +78,7 @@ distance_min_m = 0
 [[mesh_parts]]
 name = "heater_post_right_2"
 position = [9.1, 0, -6.0]
+rotation_degrees = [0, 6, 0]
 scale = 1
 [[mesh_parts.lods]]
 file = "heating_post.glb"
@@ -79,14 +87,16 @@ distance_min_m = 0
 [[mesh_parts]]
 name = "heater_post_right_3"
 position = [9.1, 0, -1.0]
+rotation_degrees = [0, -2, 0]
 scale = 1
 [[mesh_parts.lods]]
-file = "heating_post.glb"
+file = "heating_post_cable.glb"
 distance_min_m = 0
 
 [[mesh_parts]]
 name = "heater_post_right_4"
 position = [9.1, 0, 4.0]
+rotation_degrees = [0, 3, 0]
 scale = 1
 [[mesh_parts.lods]]
 file = "heating_post.glb"
@@ -95,6 +105,7 @@ distance_min_m = 0
 [[mesh_parts]]
 name = "heater_post_right_5"
 position = [9.1, 0, 9.0]
+rotation_degrees = [0, -5, 0]
 scale = 1
 [[mesh_parts.lods]]
 file = "heating_post.glb"

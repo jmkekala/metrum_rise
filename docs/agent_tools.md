@@ -231,7 +231,7 @@ Names are matched exactly; `#N` picks the N-th entry, 0-based; vertex and waypoi
 | `add-setback-strip` | `add-setback-strip $A --to main --width 1.5` | a marked strip centred on the access point, from the pad's front edge to the front line |
 | `passage` | `passage $A '#0' set back_lawn width 26.4` | the Passages panel through the document's `passage` command: `add` (at the part's +Z face and bounds' centre, opening along -Z, 5 x 8 m, 4.5 m clear), `delete PASSAGE`, `set PASSAGE FIELD VALUE` for `name`, `x`, `z` (the mouth, part-local; the other coordinate kept), `forward` (`+x`, `-x`, `+z`, `-z`), `width`, `length`, `height`, `through` (`on`, `off`) |
 | `footprint` | `footprint $A '#0' model --sidecar $PACK/model_sources/building.industrial.machinery_factory_1.json` | a part's walls (`BUILD-06`, [walls](buildings.md#walls-build-06)): `model` copies the model's outer wall ring from its sidecar (the pack's ledger `model_sources/<asset_id>.json`, or `--sidecar` a ledger or sidecar file, for a setback copy sharing another asset's model), refusing a sidecar whose bounds differ from the part's model by more than 1 mm, and notes the solids `LOD0` has 0.05 to 0.3 m above ground outside the ring but inside the box; `solid X0 Z0 X1 Z1` adds a free solid's plan rectangle (part-local) as a further ring, after ring 0 and inside the part's bounds; `mesh` (round F3) proposes ring 0 for a model without a sidecar from `LOD0`'s ground band (the note's 0.05-0.3 m slice on 0.25 m cells inside the box, closed by 1.25 m so doors close, filled, its outline traced and simplified to at most 64 points; deterministic, written through the edit like any edit, `--dry-run` shows it): check it by eye, the band holds steps and low walls and closing cuts inside corners; `box` removes the key |
-| `yard-hedge` | `yard-hedge $A medium back left` | the Yard hedge field (`low`, `medium`, `tall`, `none`) and its edges (all four when none is named); refused for a building that is not zoned (`BUILD-06` F3) |
+| `yard-hedge` | `yard-hedge $A clipped back left` | the Yard hedge field (`clipped` or `none`; the old `low`, `medium` and `tall` mean `clipped`) and its edges (all four when none is named); refused for a building that is not zoned (`BUILD-06` F3) |
 | `pile-bed` | `pile-bed $A -34.5 8 24 13.5 prop.logs.full prop.logs.low` | the bed a log landing's stock stands on and its full and low stack props (`ECON-82`, [the log pile](asset_editor.md#the-log-pile)); `pile-bed $A none` removes it; only an asset whose profile harvests forest exports with one, and it needs one |
 | `pull-over` | `pull-over $A -34.5 13.6 24 17.1` | the strip in front of that bed a truck is to stand on, at least 25 m along the front and 3.2 m deep; `pull-over $A none` removes it |
 | `batch` | `batch $A edits.txt` | edit commands one per line (a line starting `# ` or ` # ` to its end is a comment), written once |
@@ -424,6 +424,10 @@ know is refused (exit 2) before any build; the game's own arguments (`--asset-ed
 
 ### Stills
 
+A capture view may set `"look": "Golden Hour"` or any exact Tools > Looks
+label. It overrides the view weather and hour, and the weather holds until
+changed. Use one job hour for a sheet of looks to avoid repeating them.
+
 `stills shoot JOB` takes pictures through the game: no capture script, view script or sheet
 script is written by hand. A job file names the builds, the pack copy, the light and the scenes:
 
@@ -472,6 +476,9 @@ script is written by hand. A job file names the builds, the pack copy, the light
   launch of 13 min 28 s a side (W2B: 35 launches for its branch, 57 with the control), with the
   same frame names, 71 of them bitwise equal to W2B's from the day before and the median frame
   0.05 % changed.
+- **Bins and street dirt** (`TOOLS-81`). Every load has the bins, the bin sheds and the dirt on the streets.
+  The sand before a construction site's gate and the litter are not drawn: the game lays them round
+  its own camera each frame, which the tool stops.
 - **Parcels and switches** (`PARCEL-11` round X2). `"parcels": true` (the job's, or a scene's own)
   shows the parcel system's drawing as the zoning tool shows it (the tool itself off): since
   round V1 the parcels' fills and outlines and the zoned frontage, one drawing; each still waits
@@ -487,11 +494,10 @@ script is written by hand. A job file names the builds, the pack copy, the light
   with the button held, a frame each, and is held open at the shot with its live parcels landed,
   then cancelled by a right-click; `"release": true` commits it instead, as the player's release
   (a scene zoned in the game, as the round's city was). Values are the bridge's codes (0 erase, 1
-  to 9 the land uses, 10 keep empty). The tool runs as the Zoning dock button runs it, and the
+  to 9 the land uses, 10 keep empty). The tool runs as the build menu's zoning tiles run it, and the
   events go through its own script (`paint_tool.gd` reads the pointer from its events), so the
   stills show the tool's own drawing. `"ui": true` shows the game's interface over the world for
-  the view; `"tooltip": "control:N"|"value:N"` puts the pointer on that tile and shows its
-  tooltip card (`HudIcons.flash_tooltip`: a synthetic pointer does not raise the hover's timer).
+  the view. `"tooltip"` fails the shot: the build menu's zoning tiles have no tooltip card.
   Each image's `capture.json` row records what the tool said (`tool`: the status line, the
   hover's and the drag's words, the snaps, the previewed chunks). The job's views are checked
   before any build is read (`tools/test_game.py`, `test_a_view_drives_the_zoning_tool_and_shows_the_interface`).

@@ -11,6 +11,7 @@ use crate::simulation::network::road_types::RoadAttributes;
 
 const S: RoadPart = RoadPart::Sidewalk {
     width_m: crate::config::SIDEWALK_WIDTH,
+    cycling: false,
 };
 const F: RoadPart = RoadPart::CarLane { forward: true };
 const B: RoadPart = RoadPart::CarLane { forward: false };
@@ -695,7 +696,8 @@ fn speed_zoning_and_sidewalks_round_trip_and_version_1_reads_with_defaults() {
         library.create(
             "Path",
             &[RoadPart::Footpath {
-                width_m: crate::simulation::network::road_types::FOOTPATH_DEFAULT_WIDTH_M
+                width_m: crate::simulation::network::road_types::FOOTPATH_DEFAULT_WIDTH_M,
+                cycling: false,
             }],
             999,
             true,

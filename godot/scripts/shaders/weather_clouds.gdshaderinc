@@ -107,17 +107,39 @@ float weather_cloud_density(vec2 deck_xz, float lod) {
 	return mix(smoothstep(0.0, 0.46, eroded), 0.46 + 0.54 * shape.x, closed);
 }
 
-// The clouds reflected along `direction` from near the camera: scattered light in rgb, opacity in
-// a. Reads the hemisphere panorama weather_cloud_effect.gd marches each frame, which is centred
-// on the camera; the parallax that leaves on water a few hundred metres away is lost in the
-// ripples. One texture read.
+// Must match PANORAMA_HORIZON_BIAS in weather_cloud_march.glsl.
+const float WEATHER_CLOUD_PANORAMA_BIAS = 0.35;
+
+// The clouds reflected along `direction` (unit length) from near the camera: scattered light in
+// rgb, opacity in a. Reads the hemisphere panorama weather_cloud_effect.gd marches each frame,
+// which is centred on the camera; the parallax that leaves on water a few hundred metres away is
+// lost in the ripples. A cubic B-spline over four bilinear reads: a mirror-calm lake magnifies the
+// panorama, and plain bilinear shows its texels there as steps along every cloud edge.
 vec4 weather_cloud_reflected(vec3 direction) {
 	if (direction.y <= 0.0) {
 		return vec4(0.0);
 	}
-	// Inverse of the march's Lambert equal-area disk.
-	vec2 uv = direction.xz / sqrt(1.0 + direction.y) * 0.5 + 0.5;
-	vec4 cloud = textureLod(weather_cloud_reflection, uv, 0.0);
+	// The march's panorama_direction() forward: radius (1 - t)(1 - b t) for elevation t.
+	float t = asin(min(direction.y, 1.0)) * 0.63661977;
+	float r = (1.0 - t) * (1.0 - WEATHER_CLOUD_PANORAMA_BIAS * t);
+	float across = length(direction.xz);
+	vec2 uv = 0.5 + 0.5 * r * (across > 1e-6 ? direction.xz / across : vec2(0.0));
+	vec2 texels = vec2(textureSize(weather_cloud_reflection, 0));
+	vec2 p = uv * texels - 0.5;
+	vec2 f = fract(p);
+	vec2 i = floor(p);
+	// B-spline weights, paired so each pair is one bilinear read between its two texels.
+	vec2 w0 = (1.0 - f) * (1.0 - f) * (1.0 - f) / 6.0;
+	vec2 w1 = (4.0 - 6.0 * f * f + 3.0 * f * f * f) / 6.0;
+	vec2 w3 = f * f * f / 6.0;
+	vec2 g0 = w0 + w1;
+	vec2 g1 = 1.0 - g0;
+	vec2 h0 = (i - 0.5 + w1 / g0) / texels;
+	vec2 h1 = (i + 1.5 + w3 / g1) / texels;
+	vec4 cloud = g0.y * (g0.x * textureLod(weather_cloud_reflection, h0, 0.0)
+			+ g1.x * textureLod(weather_cloud_reflection, vec2(h1.x, h0.y), 0.0))
+		+ g1.y * (g0.x * textureLod(weather_cloud_reflection, vec2(h0.x, h1.y), 0.0)
+			+ g1.x * textureLod(weather_cloud_reflection, h1, 0.0));
 	return vec4(cloud.rgb, 1.0 - cloud.a);
 }
 
@@ -130,8 +152,8 @@ float weather_cloud_shadow(vec3 world_position, float footprint_m) {
 			|| world_position.y >= WEATHER_CLOUD_ALTITUDE_M) {
 		return 1.0;
 	}
-	// Cast from a third of the way up, where a typical cloud's mass sits.
-	float separation = WEATHER_CLOUD_ALTITUDE_M + WEATHER_CLOUD_THICKNESS_M * 0.3
+	// Cast from a fifth of the way up, where a typical cloud's mass sits.
+	float separation = WEATHER_CLOUD_ALTITUDE_M + WEATHER_CLOUD_THICKNESS_M * 0.2
 		- world_position.y;
 	vec2 p = world_position.xz + sun.xz * separation / sun.y;
 	float transmission;

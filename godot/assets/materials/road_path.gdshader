@@ -17,6 +17,9 @@ varying float cloud_sun;
 #include "res://scripts/shaders/weather_clouds.gdshaderinc"
 #include "res://scripts/shaders/road_surface_finnish.gdshaderinc"
 #include "res://scripts/shaders/path_surface_finnish.gdshaderinc"
+#include "res://scripts/shaders/street_sweep.gdshaderinc"
+#include "res://scripts/shaders/cycle_path.gdshaderinc"
+#include "res://scripts/shaders/weather_rain.gdshaderinc"
 
 // After the includes: their function parameters may not shadow a uniform.
 uniform sampler2D albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
@@ -30,6 +33,7 @@ uniform float brightness = 1.0;
 uniform vec3 albedo_floor = vec3(0.0);
 uniform float floor_influence = 0.0;
 uniform sampler2D detail_texture : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D grain_texture : filter_linear_mipmap_anisotropic, repeat_enable;
 uniform float wetness : hint_range(0.0, 1.0) = 0.0;
 
 void vertex() {
@@ -40,21 +44,33 @@ void vertex() {
 
 void fragment() {
 	cloud_sun = weather_cloud_sun(world_pos);
-	// 8-bit channels: R half-width in steps of 5 cm, G footpath marker, B surface kind and, in its
-	// high bit, no grass beside it, A 128 + age.
+	// 8-bit channels of a footpath: R half-width in steps of 5 cm, G footpath marker, B surface kind
+	// and, in bit 6, no grass beside it, A 128 + age.
 	vec4 path = COLOR * 255.0;
 	bool footpath = path.g > 127.5;
+	// Blue from 128 marks a path split between walking and cycling (`split_color`), always paved: UV
+	// is metres along and from the line between the halves, R the walking half's width in steps of
+	// 5 cm.
+	bool split = path.b > 127.5;
 	// A zero half-width marks footpath junction and end pieces, which have no road space.
-	bool road_space = footpath && path.r > 0.5;
+	bool road_space = footpath && !split && path.r > 0.5;
 	vec2 road_m = road_space ? UV : world_pos.xz;
 	float half_width_m = road_space ? max(round(path.r) * 0.05, 0.5) : 1.0e4;
 	float age = clamp((path.a - 128.0) / 127.0, 0.0, 1.0);
-	float kind = round(path.b);
-	bool bare_edge = kind > 127.5;
-	kind -= bare_edge ? 128.0 : 0.0;
-	// Metres in from the outer edge. Everywhere but on a footpath stretch the vertices carry them
-	// in UV, to the two sides nearest the triangle (`outer_insets`, top_surface.rs).
-	float inset_m = road_space ? (bare_edge ? 1.0e3 : half_width_m - abs(UV.y)) : min(UV.x, UV.y);
+	float cycling_m = split ? (round(path.b) - 128.0) * 0.1 : 0.0;
+	float kind = split ? 0.0 : round(path.b);
+	bool bare_edge = kind > 63.5;
+	kind -= bare_edge ? 64.0 : 0.0;
+	// A split walkway has an outer edge beside its cycling half too, a sidewalk its kerb there.
+	float split_inset_m = round(path.r) * 0.05 + UV.y;
+	split_inset_m = footpath ? min(split_inset_m, cycling_m - UV.y) : split_inset_m;
+	// Metres in from the outer edge. Everywhere but on a footpath stretch and a split sidewalk the
+	// vertices carry them in UV, to the two sides nearest the triangle (`outer_edge.rs`).
+	float inset_m = road_space ? (bare_edge ? 1.0e3 : half_width_m - abs(UV.y))
+		: (split ? (path.r > 0.5 ? split_inset_m : 1.0e3) : min(UV.x, UV.y));
+	float across_px = fwidth(UV.y);
+	vec2 ground_dx = dFdx(world_pos.xz);
+	vec2 ground_dy = dFdy(world_pos.xz);
 
 	// Both looks are evaluated in uniform control flow: the path functions take derivatives.
 	vec3 path_albedo;
@@ -63,7 +79,7 @@ void fragment() {
 	vec2 micro_slope;
 	float water;
 	float grain;
-	fp_surface(detail_texture, world_pos.xz, road_m, half_width_m, age, wetness,
+	fp_surface(detail_texture, world_pos.xz, road_m, half_width_m, age, max(wetness, clamp(weather_rain.y, 0.0, 1.0)),
 		length(fwidth(road_m)), kind, path_albedo, path_roughness, height_m, micro_slope, water, grain);
 	vec3 relief = fr_relief_normal(road_m, height_m, micro_slope, water);
 	vec3 dp1 = dFdx(VERTEX);
@@ -80,6 +96,12 @@ void fragment() {
 		albedo_tex, normal_tex, roughness_tex, world_pos.xz,
 		uv_scale, macro_uv_scale, macro_influence, brightness, albedo_floor, floor_influence
 	);
+	if (split) {
+		cycle_path_paint(UV, cycling_m, across_px,
+			fp_noise(world_pos.xz * 5.0),
+			cycle_asphalt(grain_texture, world_pos.xz, ground_dx, ground_dy), paving);
+	}
+	sweep_paving(world_pos.xz, 0.30, paving.albedo, paving.roughness);
 	vec3 paving_t = paving_tangent(NORMAL, VIEW_MATRIX);
 
 	// A paved walkway (kind 0) is a sidewalk away from a road: it takes the sidewalk paving so

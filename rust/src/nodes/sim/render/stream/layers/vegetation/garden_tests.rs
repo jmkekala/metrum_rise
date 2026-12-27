@@ -19,9 +19,8 @@ const RULES: VegetationRules = VegetationRules {
     detail_fade_m: 10.0,
     shadow_handover_m: 60.0,
     landscape_first_variant: 6,
-    hedge_first_variant: 12,
 };
-const RULE_LANES: [f64; 5] = [45.0, 10.0, 60.0, 6.0, 12.0];
+const RULE_LANES: [f64; 4] = [45.0, 10.0, 60.0, 6.0];
 const GARDEN_FIRST: u8 = 18;
 // Detail distances and range ends of the three garden variants.
 const REACH_M: [f64; 3] = [10.0, 30.0, 50.0];
@@ -92,6 +91,7 @@ fn garden_product_in(catalogue: &ProductCatalogue, near_band: bool) -> Vegetatio
         cover: None,
         runs: &[],
         origin: [0.0, 0.0],
+        span: f32::INFINITY,
         near_band,
         caster: true,
         settings: SETTINGS,
@@ -239,6 +239,60 @@ fn the_far_tier_has_no_detail_choice_and_the_middle_mesh_has_its_band() {
     }
 }
 
+/// The hedge draws its own level and casts through a second batch on a coarser mesh.
+#[test]
+fn a_hedge_casts_through_a_coarser_stand_in() {
+    let mut backend = Recorder::new();
+    let mut layer = VegetationLayer::new(64, 16);
+    layer.set_rules(RULES);
+    layer.set_scatter_detail([(0.0, 0.0); 2], (30.0, 12.0));
+    layer.set_camera(Some([20.0, 1.0, 9.0]));
+    let mut product = garden_product(&catalogue(true));
+    product.hedge_box = product.garden_box;
+    for batch in &mut product.batches {
+        if batch.species == BUSH && batch.lod == LOD_NEAR && batch.variant == GARDEN_FIRST + 1 {
+            batch.variant = 12;
+        }
+    }
+    layer.deliver(Delivery {
+        key: [0, 0, 4],
+        serial: 1,
+        product,
+        origin: [0.0, 0.0],
+        span: 128.0,
+    });
+    frame(&mut layer, &mut backend);
+    let pair = |layer: &VegetationLayer| {
+        let patch = layer.installed([0, 0, 4]).unwrap();
+        let hedge: Vec<_> = (patch.batches.iter())
+            .filter(|b| b.species == BUSH && b.variant == 12)
+            .map(|b| {
+                let slot = layer.pool.slot(b.slot);
+                (slot.kind().mesh, slot.drawn(Role::Main).unwrap().shadow, slot.drawn(Role::Main).unwrap().visible)
+            })
+            .collect();
+        assert_eq!(hedge.len(), 2);
+        (hedge[0], hedge[1])
+    };
+    // 31 m from the nearest plant, 20 m, 16 m, then 5 m.
+    for (z, level, cast) in [
+        (9.0, DETAIL_REDUCED, DETAIL_REDUCED),
+        (20.0, DETAIL_BLEND, DETAIL_REDUCED),
+        (24.0, DETAIL_BLEND, DETAIL_BLEND),
+        (35.0, DETAIL_FULL, DETAIL_BLEND),
+    ] {
+        layer.set_camera(Some([20.0, 1.0, z]));
+        frame(&mut layer, &mut backend);
+        let (drawn, caster) = pair(&layer);
+        assert_eq!(drawn, (near_mesh(BUSH, 12, level), Shadow::Off, true), "camera at z {z}");
+        assert_eq!(caster, (near_mesh(BUSH, 12, cast), Shadow::ShadowsOnly, true), "camera at z {z}");
+    }
+    // Without shadows the stand-in is hidden, or it would be drawn in colour.
+    layer.set_cast_shadows(&mut backend, false);
+    let (drawn, caster) = pair(&layer);
+    assert!(drawn.2 && !caster.2);
+}
+
 #[test]
 fn a_garden_variant_takes_its_own_range_and_its_plants_box() {
     let plain = garden_product(&catalogue(false));
@@ -333,4 +387,43 @@ fn the_garden_choice_is_the_box_clamp_against_the_reach() {
     assert_eq!(garden_detail(10.0, 6.0, plants, Some([2.0, 0.0, 10.0])), DETAIL_BLEND);
     assert_eq!(garden_detail(10.0, 6.0, plants, Some([2.0, 0.0, 13.9])), DETAIL_BLEND);
     assert_eq!(garden_detail(10.0, 6.0, plants, Some([2.0, 0.0, 14.0])), DETAIL_REDUCED);
+}
+
+/// A pack's scattered models take their levels by the box of the patch's own scattered plants;
+/// without their distances they keep one mesh, and the garden's choice never moves with them.
+#[test]
+fn a_scattered_variant_takes_its_levels_only_when_it_has_distances() {
+    for distances in [[(0.0, 0.0); 2], [(144.0, 48.0); 2]] {
+        let mut rules = GardenRules::default();
+        rules.scatter_m = distances;
+        let wanted = (distances[0].0 > 0.0).then_some(distances[0]);
+        assert_eq!((rules.reach(BUSH, 4), rules.reach(BUSH, 5)), (wanted, wanted));
+        assert_eq!((rules.reach(BUSH, 3), rules.reach(BUSH, 6), rules.reach(ROCK, 4)), (None, None, None));
+    }
+    let plants = Aabb::new([100.0, 0.0, 0.0], [20.0, 1.0, 20.0]);
+    // The hedge's own pair reaches its models alone.
+    let mut rules = GardenRules::default();
+    rules.hedge_m = (108.0, 35.0);
+    assert_eq!(
+        (rules.reach(BUSH, 12), rules.reach(BUSH, 14)),
+        (Some((108.0, 35.0)), Some((108.0, 35.0)))
+    );
+    assert_eq!(
+        (
+            rules.reach(BUSH, 11),
+            rules.reach(BUSH, 15),
+            rules.reach(BUSH, 4)
+        ),
+        (None, None, None)
+    );
+    for (x, detail) in [
+        (60.0, DETAIL_FULL),
+        (40.0, DETAIL_BLEND),
+        (-50.0, DETAIL_REDUCED),
+    ] {
+        assert_eq!(
+            garden_detail(144.0, 48.0, plants, Some([x, 0.0, 10.0])),
+            detail
+        );
+    }
 }

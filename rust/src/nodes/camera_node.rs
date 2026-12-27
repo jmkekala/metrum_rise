@@ -20,6 +20,15 @@ use motion::Motion;
 const INITIAL_YAW: f32 = -0.785;
 const INITIAL_PITCH: f32 = -0.785;
 const INITIAL_DISTANCE_M: f32 = 400.0;
+// The land whose broad shape carries the view: this many times the zoom distance around the pivot,
+// between these radii in metres (`TERRAIN-102`).
+const GROUND_REACH: f32 = 1.2;
+const GROUND_REACH_M: (f32, f32) = (6.0, 160.0);
+// The view starts to rise for ground within this share of the zoom distance of the eye.
+const EYE_REACH: f32 = 0.15;
+// Seconds in which the view covers 63 % of a height it has yet to follow, and the rest it skips.
+const GROUND_EASE_S: f32 = 0.25;
+const GROUND_SETTLED_M: f32 = 0.005;
 
 #[derive(GodotClass)]
 #[class(base=Camera3D)]
@@ -100,6 +109,12 @@ pub struct CameraNode {
     /// Cached terrain/runtime source for height sampling.
     simulation_node: Option<Gd<SimulationNode>>,
 
+    // The pivot's height over the land, and the lift above it that keeps the eye off the ground
+    // (`TERRAIN-102`): moving eases both, so shaped ground neither drops nor kicks the view.
+    anchor_y: f32,
+    lift_m: f32,
+    ground_settling: bool,
+
     water_clearance_pending: bool,
     world_bounds_enabled: bool,
     // The view the streaming core measures from, published each time the camera moves
@@ -140,6 +155,9 @@ impl ICamera3D for CameraNode {
             following: false,
             simulation_node: None,
             orthogonal: false,
+            anchor_y: 0.0,
+            lift_m: 0.0,
+            ground_settling: false,
             water_clearance_pending: false,
             world_bounds_enabled: false,
             published: None,
@@ -208,11 +226,27 @@ impl CameraNode {
         self.following = false;
         self.orthogonal = state.orthogonal;
         self.update_projection();
+        self.anchor_y = self.pivot.y;
+        self.lift_m = 0.0;
+        self.ground_settling = false;
         // The saved pivot already includes terrain clearance. Applying it directly preserves
         // the view and avoids a terrain callback into the SimulationNode still finishing load.
         self.apply_camera_transform(self.camera_offset());
         // Load is still binding SimulationNode; defer its height query until that bind ends.
         self.water_clearance_pending = true;
+    }
+
+    /// Recheck a saved eye against newly derived relief while load owns the simulation bind.
+    pub(crate) fn clear_loaded_ground(&mut self, simulation: &SimulationNode) {
+        let offset = self.camera_offset();
+        if self.terrain_clearance_enabled && offset.y >= 0.0 {
+            let eye = self.pivot + offset;
+            let floor = simulation.camera_ground(Vector2::new(eye.x, eye.z));
+            let lift = (floor + self.terrain_camera_clearance_m - eye.y).max(0.0);
+            self.pivot.y += lift;
+            self.lift_m += lift;
+            self.apply_camera_transform(offset);
+        }
     }
 
     /// The orbit view as `[pivot_x, pivot_y, pivot_z, yaw, pitch, distance, orthogonal]`, so a
@@ -305,7 +339,9 @@ impl CameraNode {
             if step.zoom_changed {
                 self.update_orthographic_size();
             }
-            self.update_camera_transform();
+            self.move_over_ground(delta as f32);
+        } else if self.ground_settling {
+            self.move_over_ground(delta as f32);
         } else if self.water_clearance_pending {
             self.water_clearance_pending = false;
             if self.constrain_world_pivot() {
@@ -333,7 +369,8 @@ impl CameraNode {
         let pan_scale = (self.motion.distance() * self.drag_pan_scale).max(self.drag_pan_min_step);
         self.pivot -= right * mouse_delta.x * pan_scale;
         self.pivot -= forward * mouse_delta.y * pan_scale;
-        self.update_camera_transform();
+        // A drag has no time step of its own: the next frame eases the height.
+        self.move_over_ground(0.0);
     }
 
     /// Rotates the camera around the focal point.
@@ -344,7 +381,7 @@ impl CameraNode {
             self.yaw -= delta_v.x;
             self.pitch -= delta_v.y;
             self.pitch = Self::clamp_pitch(self.pitch, self.debug_under_terrain_enabled);
-            self.update_camera_transform();
+            self.turn_over_ground();
         }
     }
 
@@ -428,6 +465,7 @@ impl CameraNode {
     pub fn configure_world_camera(&mut self) {
         self.terrain_clearance_enabled = true;
         self.set_debug_under_terrain_enabled(crate::debug::debug_session());
+        self.update_camera_transform();
     }
 
     /// Keeps the gameplay focus inside the current world's horizontal extent; editors opt out.
@@ -442,7 +480,7 @@ impl CameraNode {
     pub fn set_debug_under_terrain_enabled(&mut self, enabled: bool) {
         self.debug_under_terrain_enabled = enabled;
         self.pitch = Self::clamp_pitch(self.pitch, enabled);
-        self.update_camera_transform();
+        self.turn_over_ground();
     }
 
     fn set_orbit_distance(&mut self, distance: f32) {
@@ -486,23 +524,8 @@ impl CameraNode {
         self.simulation_node.as_ref().map(|simulation| {
             simulation
                 .bind()
-                .get_height_at(Vector2::new(world_x, world_z))
+                .camera_ground(Vector2::new(world_x, world_z))
         })
-    }
-
-    fn terrain_follow_pivot_y(
-        offset_y: f32,
-        pivot_surface_y: f32,
-        camera_surface_y: Option<f32>,
-        pivot_clearance_m: f32,
-        camera_clearance_m: f32,
-    ) -> f32 {
-        let terrain_anchored_pivot_y = pivot_surface_y + pivot_clearance_m;
-        camera_surface_y
-            .map(|surface_y| {
-                terrain_anchored_pivot_y.max(surface_y + camera_clearance_m - offset_y)
-            })
-            .unwrap_or(terrain_anchored_pivot_y)
     }
 
     fn clamp_pitch(pitch: f32, debug_under_terrain_enabled: bool) -> f32 {
@@ -555,24 +578,80 @@ impl CameraNode {
         let offset = self.camera_offset();
         let pivot = self.pivot;
         if let Some(pivot_surface_y) = self.terrain_height_at(pivot.x, pivot.z) {
-            // Both modes follow the same terrain anchor. Only the upward orbit enabled
-            // by debug may place the camera below it without being lifted back above ground.
-            let camera_surface_y = if offset.y >= 0.0 {
-                self.terrain_height_at(pivot.x + offset.x, pivot.z + offset.z)
-            } else {
-                None
-            };
-            self.pivot.y = Self::terrain_follow_pivot_y(
-                offset.y,
-                pivot_surface_y,
-                camera_surface_y,
-                self.terrain_pivot_clearance_m,
-                self.terrain_camera_clearance_m,
-            );
+            self.anchor_y = pivot_surface_y + self.terrain_pivot_clearance_m;
+            self.lift_m = self.eye_lift(offset, 0.0);
+            self.pivot.y = self.anchor_y + self.lift_m;
+        }
+        self.ground_settling = false;
+        self.enforce_water_clearance(offset);
+        self.water_clearance_pending = false;
+        self.apply_camera_transform(offset);
+    }
+
+    // An orbit keeps the anchor and lifts the eye at once when it meets the ground.
+    fn turn_over_ground(&mut self) {
+        if !self.terrain_clearance_enabled || self.following {
+            self.update_camera_transform();
+            return;
+        }
+        let offset = self.camera_offset();
+        self.lift_m = self.eye_lift(offset, 0.0);
+        self.pivot.y = self.anchor_y + self.lift_m;
+        self.enforce_water_clearance(offset);
+        self.apply_camera_transform(offset);
+    }
+
+    // Moves the view over the land: the anchor eases to the broad shape of the ground the view
+    // covers, the lift to what the ground around the eye asks for, and the eye never goes under
+    // the ground it is over. A followed object keeps its own ground.
+    fn move_over_ground(&mut self, delta: f32) {
+        if !self.terrain_clearance_enabled || self.following {
+            self.update_camera_transform();
+            return;
+        }
+        self.constrain_world_pivot();
+        self.resolve_simulation_node_if_needed();
+        let offset = self.camera_offset();
+        let reach =
+            (self.motion.distance() * GROUND_REACH).clamp(GROUND_REACH_M.0, GROUND_REACH_M.1);
+        let at = Vector2::new(self.pivot.x, self.pivot.z);
+        if let Some(simulation) = self.simulation_node.as_ref() {
+            let anchor =
+                simulation.bind().camera_broad_ground(at, reach) + self.terrain_pivot_clearance_m;
+            let part = 1.0 - (-delta / GROUND_EASE_S).exp();
+            self.anchor_y += (anchor - self.anchor_y) * part;
+            let lift = self.eye_lift(offset, self.motion.distance() * EYE_REACH);
+            self.lift_m += (lift - self.lift_m) * part;
+            self.lift_m = self.lift_m.max(self.eye_lift(offset, 0.0));
+            self.ground_settling = (anchor - self.anchor_y).abs() > GROUND_SETTLED_M
+                || (lift - self.lift_m).abs() > GROUND_SETTLED_M;
+            self.pivot.y = self.anchor_y + self.lift_m;
         }
         self.enforce_water_clearance(offset);
         self.water_clearance_pending = false;
         self.apply_camera_transform(offset);
+    }
+
+    // The lift over the anchor that clears the highest ground within `reach` of the eye. Only the
+    // upward orbit of the debug mode may stand below the ground.
+    fn eye_lift(&mut self, offset: Vector3, reach: f32) -> f32 {
+        if offset.y < 0.0 {
+            return 0.0;
+        }
+        let eye = Vector2::new(self.pivot.x + offset.x, self.pivot.z + offset.z);
+        let mut ground = self.terrain_height_at(eye.x, eye.y);
+        if reach > 0.0 {
+            for k in 0..8 {
+                let at = eye + Vector2::from_angle(k as f32 * std::f32::consts::FRAC_PI_4) * reach;
+                ground = match (ground, self.terrain_height_at(at.x, at.y)) {
+                    (Some(a), Some(b)) => Some(a.max(b)),
+                    (a, b) => a.or(b),
+                };
+            }
+        }
+        ground.map_or(0.0, |ground| {
+            (ground + self.terrain_camera_clearance_m - offset.y - self.anchor_y).max(0.0)
+        })
     }
 
     fn water_clearance_pivot_y(pivot_y: f32, offset_y: f32, water_y: f32, clearance: f32) -> f32 {
@@ -636,18 +715,6 @@ impl CameraNode {
 #[cfg(test)]
 mod tests {
     use super::CameraNode;
-
-    #[test]
-    fn terrain_follow_pivot_y_keeps_camera_above_surface_and_resets_to_ground_anchor() {
-        let lifted = CameraNode::terrain_follow_pivot_y(-20.0, 100.0, Some(118.0), 0.25, 1.5);
-        assert!((lifted - 139.5).abs() < 0.001);
-
-        let anchored = CameraNode::terrain_follow_pivot_y(-20.0, 100.0, Some(70.0), 0.25, 1.5);
-        assert!((anchored - 100.25).abs() < 0.001);
-
-        let underground = CameraNode::terrain_follow_pivot_y(-20.0, 100.0, None, 0.25, 1.5);
-        assert!((underground - 100.25).abs() < 0.001);
-    }
 
     #[test]
     fn water_clearance_lifts_low_and_upward_orbits_without_lowering_dry_views() {

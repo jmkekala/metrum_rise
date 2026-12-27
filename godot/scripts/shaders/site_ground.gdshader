@@ -1,13 +1,10 @@
 shader_type spatial;
 render_mode cull_disabled;
 
-// As in terrain, the day cycle scales the authored ambient floor. IRRADIANCE suppresses
-// the environment's ambient term without preventing window light spill (SSIL).
-global uniform vec4 scene_ambient_light : source_color;
-// Colour vision washes out at night. Dimming alone leaves a saturated green ground reading as
-// daylight with the brightness turned down, because the albedo's green channel still dominates
-// whatever the ambient tint is multiplied by.
-global uniform float scene_ambient_desaturation;
+// As in terrain, the day cycle scales the authored ambient floor, here the growing ground's: a
+// lawn keeps the night of the meadow around it. IRRADIANCE suppresses the environment's ambient
+// term without preventing window light spill (SSIL).
+global uniform vec4 scene_floor_ambient_light : source_color;
 uniform float ground_shadow_ambient = 0.64;
 uniform float ground_shadow_sun_strength = 0.36;
 uniform float ground_shadow_min_visibility = 0.10;
@@ -34,7 +31,7 @@ void vertex() {
 
 void fragment() {
 	cloud_sun = weather_cloud_sun(world_pos);
-	IRRADIANCE = vec4(0.0, 0.0, 0.0, 1.0);
+	IRRADIANCE = vec4(clamp(ground_shadow_ambient, 0.0, 1.0) * scene_floor_ambient_light.rgb, 1.0);
 	RADIANCE = vec4(0.0, 0.0, 0.0, 1.0);
 	float macro_mask = macro_variation(world_pos.xz);
 	vec3 color = terrain_surface_color(world_pos.y, macro_mask, 0.0);
@@ -44,19 +41,20 @@ void fragment() {
 	vec2 turf_tilt;
 	color = apply_grass_turf(color, world_pos, 1.0, length(CAMERA_POSITION_WORLD - world_pos), 1.0,
 		turf_tilt);
+	// The uncut meadow's tussocks: no care field is bound here (grass_growth's one-texel case).
+	float tall_shade;
+	vec4 growth = grass_growth(world_pos.xz, vec2(0.0), vec2(1.0), weather_sun.xyz, tall_shade);
+	color = cared_turf(color, growth, tall_shade, length(CAMERA_POSITION_WORLD - world_pos));
 
 	float shade = hillshade_mask(normalize(world_normal));
 	vec3 hillshade_tint = mix(hillshade_shadow_tint, hillshade_light_tint, shade);
 	color *= mix(vec3(1.0), hillshade_tint, hillshade_strength);
 
-	// Desaturated before it is either shown or lit, so the moonlit diffuse washes out
-	// with the ambient floor rather than staying vivid against a grey ground.
-	color = mix(color, vec3(dot(color, vec3(0.2126, 0.7152, 0.0722))), scene_ambient_desaturation);
+	// No night desaturation, as on the ground around it (terrain_surface.gdshaderinc).
 	// Wet as the terrain around it is, before the ambient floor is emitted from it.
 	float site_roughness = 0.96;
 	weather_wet_surface(weather_wetness(normalize(world_normal).y), 1.0, color, site_roughness);
 	ALBEDO = color;
-	EMISSION = color * clamp(ground_shadow_ambient, 0.0, 1.0) * scene_ambient_light.rgb;
 	ROUGHNESS = site_roughness;
 	SPECULAR = 0.08;
 	NORMAL = normalize(NORMAL + (VIEW_MATRIX * vec4(turf_tilt.x, 0.0, turf_tilt.y, 0.0)).xyz);

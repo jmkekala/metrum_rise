@@ -42,13 +42,30 @@ const MIRROR_COUNT := 2
 const ALL_LAYERS := (1 << 20) - 1
 # Must match WATER_SURFACE_LIFT_M in water.gdshader: the mirror is the surface as drawn.
 const WATER_SURFACE_LIFT_M := 0.05
-## Share of the main viewport's width and height the reflection is rendered at.
+## Share of the width and height the main viewport renders its scene at (its 3D scale, not its
+## window) that the reflection is rendered at.
 const RESOLUTION_SCALE := 0.5
 # Screen points whose rays vote for the plane: columns x rows between the horizon and the
 # bottom of the screen, where any water in view lies.
 const VOTE_COLUMNS := 14
 const VOTE_ROWS := 12
 const VOTE_MAX_DISTANCE_M := 3000.0
+## Camera heights above a lake between which its mirror fades out, and past which it is not drawn
+## (`RENDER-129`). From high up a mirror repeats most of the map's terrain, for a shore's reflection
+## a few pixels deep.
+const FADE_BEGIN_HEIGHT_M := 700.0
+const FADE_END_HEIGHT_M := 1000.0
+## A mirror whose lake no ray finds stays this long, then goes over FADE_S: rays miss a lake across a
+## street for moments, and mirrored or not by the rays of the frame it changed between dark and light
+## as one drove (`RENDER-116`).
+const HOLD_S := 5.0
+const FADE_S := 1.0
+## The camera's speed up to which that is so, about a car's: past it the hold and the fade count the
+## metres a car makes in them. A camera sweeping over the map finds other water at every glance, and
+## held for its whole sweep the mirrors behind it were a third of its frame's draws (`RENDER-135`).
+const HOLD_SPEED_M_S := 40.0
+# Water levels this near a mirror's plane are its lake's, as Rust's vote has it.
+const PLANE_TOLERANCE_M := 0.5
 # Screen share added around the water's rectangle for rays the ripples bend out of it.
 const CROP_MARGIN := 0.03
 # Screen points (in shares) whose rays' ground the screen rectangle looks about when the hull leaves
@@ -57,14 +74,25 @@ const RECT_EDGE_RAYS: Array[Vector2] = [Vector2(0.5, 1.0), Vector2(0.0, 0.5), Ve
 # Frames over which the scaffold batches' proxies are checked round robin
 # (water_reflection_sources.gd); a batch a few frames late only shows late in the reflection.
 const PROXY_SYNC_FRAMES := 10
+# How far from its camera a mirror draws the bedrock slabs. Water shows mostly what stands above a
+# bank, so a slab lying on far ground adds a pixel or two of grey there at most, while the far
+# patches' slabs were 0.73M triangles and 580 draws, 0.9 ms of a lakeside frame.
+const SLAB_RANGE_M := 500.0
 
 var _simulation: Node
 # The water renderer (water.gd), whose resident patches bound the screen region to reflect.
 var _water: Node
 var _sun: DirectionalLight3D
 var _main_environment: Environment
-# One per mirror: [SubViewport, Camera3D, plane height, active].
+# One per mirror: [SubViewport, Camera3D, plane height, active, strength].
 var _mirrors: Array = []
+# Per mirror, its strength for that, 0 to 1, the seconds since a ray found its lake, and its lake's
+# level, which outlives the vote by HOLD_S and FADE_S.
+var _shown := PackedFloat32Array([0.0, 0.0])
+var _missed_s := PackedFloat32Array([0.0, 0.0])
+var _held_levels := PackedFloat32Array([NAN, NAN])
+var _shown_usec := 0
+var _shown_from := Vector3.ZERO
 # The reflection's own world: only the proxies below, never the scene's agents, grass, props or
 # water. Every mirror draws it.
 var _world: World3D
@@ -119,6 +147,7 @@ var _ray_directions := PackedVector3Array()
 # base RID, transform, material, custom AABB, extra cull margin]. Meshes are shared; terrain uses a
 # cached clip-material variant.
 var _proxies := {}
+var _slab_proxies := {}
 # Patch keys the last sync looked at, for the perf channel (`RENDER-75`).
 var _proxy_visits := 0
 var _terrain: Node
@@ -208,7 +237,7 @@ func _ready() -> void:
 		_fog_effects.append(fog)
 		viewport.add_child(camera)
 		add_child(viewport)
-		_mirrors.append([viewport, camera, 0.0, false])
+		_mirrors.append([viewport, camera, 0.0, false, 1.0])
 	_reflection_sun = DirectionalLight3D.new()
 	_reflection_sun.name = "WaterReflectionKeyLight"
 	_reflection_sun.shadow_enabled = false
@@ -225,9 +254,10 @@ func _exit_tree() -> void:
 	if is_instance_valid(_vegetation) and _vegetation.has_method("set_reflection_scenario"):
 		_vegetation.set_reflection_scenario(RID())
 	get_tree().call_group("building_lod_renderers", "set_reflection_scenario", RID())
-	for proxy in _proxies.values():
-		RenderingServer.free_rid(proxy[0])
-	_proxies.clear()
+	for book: Dictionary in [_proxies, _slab_proxies]:
+		for proxy in book.values():
+			RenderingServer.free_rid(proxy[0])
+		book.clear()
 	if RenderingServer.frame_pre_draw.is_connected(_update_before_draw):
 		RenderingServer.frame_pre_draw.disconnect(_update_before_draw)
 	RenderingServer.global_shader_parameter_set("water_reflection_map", null)
@@ -283,13 +313,23 @@ func _update_mirrors() -> void:
 	_sync_rect_hull()
 	_rect_us = Time.get_ticks_usec() - hull_start
 	var synced := false
+	var now := Time.get_ticks_usec()
+	var elapsed_s := float(now - _shown_usec) * 1.0e-6
+	_shown_usec = now
+	var held_s := maxf(elapsed_s,
+		main_camera.global_position.distance_to(_shown_from) / HOLD_SPEED_M_S)
+	_shown_from = main_camera.global_position
 	for index in MIRROR_COUNT:
 		var mirror: Array = _mirrors[index]
-		var level := levels[index]
-		if is_nan(level) or main_camera.global_position.y <= level:
+		var level := _held_level(index, levels[index], levels[1 - index], elapsed_s, held_s)
+		var height := main_camera.global_position.y - level
+		if is_nan(level) or height <= 0.0 or height >= FADE_END_HEIGHT_M:
+			_shown[index] = 0.0
 			_set_active(mirror, false)
 			continue
 		mirror[2] = level + WATER_SURFACE_LIFT_M
+		mirror[4] = _shown[index] * (
+			1.0 - smoothstep(FADE_BEGIN_HEIGHT_M, FADE_END_HEIGHT_M, height))
 		var rect_start := Time.get_ticks_usec()
 		var crop := _water_screen_rect(main_camera, mirror[2], index)
 		_rect_us += Time.get_ticks_usec() - rect_start
@@ -306,6 +346,27 @@ func _update_mirrors() -> void:
 		_set_active(mirror, true)
 	_publish_planes()
 
+# The level of mirror `index`: the vote's, or while its mirror lasts without that the last one,
+# unless the other mirror has that lake now; `held_s` of the hold and the fade go by. Sets the
+# mirror's strength.
+func _held_level(index: int, voted: float, other: float, elapsed_s: float, held_s: float) -> float:
+	if not is_nan(voted):
+		# Another lake has its whole mirror at once: it must not turn dark while watched.
+		_shown[index] = shown_after(_shown[index], 0.0, elapsed_s) \
+			if absf(voted - _held_levels[index]) < PLANE_TOLERANCE_M else 1.0
+		_missed_s[index] = 0.0
+		_held_levels[index] = voted
+		return voted
+	_missed_s[index] += held_s
+	_shown[index] = shown_after(_shown[index], _missed_s[index], held_s)
+	if _shown[index] <= 0.0 or absf(other - _held_levels[index]) < PLANE_TOLERANCE_M:
+		_held_levels[index] = NAN
+	return _held_levels[index]
+
+## A mirror's strength, 0 to 1, `elapsed_s` after it was `shown`, its lake missed for `missed_s`.
+static func shown_after(shown: float, missed_s: float, elapsed_s: float) -> float:
+	return move_toward(shown, float(missed_s < HOLD_S), elapsed_s / FADE_S)
+
 func _set_active(mirror: Array, active: bool) -> void:
 	if active == mirror[3]:
 		return
@@ -316,8 +377,8 @@ func _set_active(mirror: Array, active: bool) -> void:
 
 func _publish_planes() -> void:
 	RenderingServer.global_shader_parameter_set("water_reflection_plane", Vector4(
-		_mirrors[0][2], 1.0 if _mirrors[0][3] else 0.0,
-		_mirrors[1][2], 1.0 if _mirrors[1][3] else 0.0))
+		_mirrors[0][2], 1.0 + _mirrors[0][4] if _mirrors[0][3] else 0.0,
+		_mirrors[1][2], 1.0 + _mirrors[1][4] if _mirrors[1][3] else 0.0))
 
 # Mirrors the main camera through the plane of `slot`, the first or `index`th mirror. The
 # mirrored basis is left-handed; negating its x axis makes it a rotation again, which only flips
@@ -338,9 +399,10 @@ func _place_camera(
 	var viewport: SubViewport = slot[0]
 	var camera: Camera3D = slot[1]
 	var screen := Vector2(main_viewport.get_visible_rect().size)
-	var target := Vector2i((screen * (1.0 + 2.0 * CROP_MARGIN) * RESOLUTION_SCALE).round()).max(
+	var share := RESOLUTION_SCALE * minf(main_viewport.scaling_3d_scale, 1.0)
+	var target := Vector2i((screen * (1.0 + 2.0 * CROP_MARGIN) * share).round()).max(
 		Vector2i.ONE)
-	var size := Vector2i((screen * crop.size * RESOLUTION_SCALE).round()).clamp(Vector2i.ONE, target)
+	var size := Vector2i((screen * crop.size * share).round()).clamp(Vector2i.ONE, target)
 	if viewport.size != target:
 		viewport.size = target
 	var source := main_camera.global_transform
@@ -725,7 +787,7 @@ func _vote_planes(camera: Camera3D) -> PackedFloat32Array:
 	_vote_offsets = offsets
 	_vote_valid = true
 	# Rust owns selection and its hysteresis. Row weights are immutable screen shares; a second
-	# lake is ranked against other lakes, without a separate absolute entry/exit threshold.
+	# lake is ranked against other lakes. _update_mirrors fades out a lake too small to see.
 	if _ray_weights.is_empty():
 		_ray_weights.resize(VOTE_COLUMNS * VOTE_ROWS)
 		for index in _ray_weights.size():
@@ -774,6 +836,8 @@ func _on_terrain_patch_parameters_changed(key: Vector2i, names: Array[StringName
 			if proxy[1] != base:
 				RenderingServer.instance_set_base(proxy[0], base)
 				proxy[1] = base
+			if names.has(&"land_cover_texture"):
+				_sync_slabs(key, node, _world.scenario)
 			_copy_parameters(proxy[3] as ShaderMaterial, source, names)
 			return
 	_dirty_terrain_patches[key] = true
@@ -785,9 +849,10 @@ func _on_terrain_visibility_changed() -> void:
 		_on_terrain_patch_visibility_changed(key)
 
 func _on_terrain_reset() -> void:
-	for proxy in _proxies.values():
-		RenderingServer.free_rid(proxy[0])
-	_proxies.clear()
+	for book: Dictionary in [_proxies, _slab_proxies]:
+		for proxy in book.values():
+			RenderingServer.free_rid(proxy[0])
+		book.clear()
 	_grid_materials.clear()
 	_dirty_terrain_patches.clear()
 	_voted_levels = PackedFloat32Array([NAN, NAN])
@@ -808,29 +873,46 @@ func _sync_proxies() -> void:
 		var patch: Dictionary = _terrain.patches.get(key, {}) if _terrain != null else {}
 		var node := patch.get("node") as MeshInstance3D
 		if node == null or not node.is_visible_in_tree() or node.mesh == null:
-			var proxy: Array = _proxies.get(key, [])
-			if not proxy.is_empty():
-				RenderingServer.free_rid(proxy[0])
-				_proxies.erase(key)
+			_drop_proxy(_proxies, key)
+			_drop_proxy(_slab_proxies, key)
 			continue
 		var material := node.material_override as ShaderMaterial
 		# Share the exact displayed mesh: a coarser grid (or a heightmap substitute for
 		# baked ground) crosses the lake plane at a different shore and masks its reflection.
 		if material != null:
 			material = _proxy_material(material, _dirty_terrain_patches[key])
-		_sync_proxy(key, node, node.mesh.get_rid(), material, scenario)
+		_sync_proxy(_proxies, key, node, node.mesh.get_rid(), material, scenario)
+		_sync_slabs(key, node, scenario)
 	_dirty_terrain_patches.clear()
 
+func _drop_proxy(book: Dictionary, key: Vector2i) -> void:
+	if book.has(key):
+		RenderingServer.free_rid(book[key][0])
+		book.erase(key)
+
+# Land-cover commits can replace just the child mesh on a pooled terrain patch.
+func _sync_slabs(key: Vector2i, node: MeshInstance3D, scenario: RID) -> void:
+	var slabs := node.get_node_or_null(^"Bedrock") as MeshInstance3D
+	if slabs == null or slabs.mesh == null:
+		_drop_proxy(_slab_proxies, key)
+		return
+	var material := _proxy_material(slabs.material_override as ShaderMaterial)
+	var fresh := not _slab_proxies.has(key)
+	_sync_proxy(_slab_proxies, key, slabs, slabs.mesh.get_rid(), material, scenario)
+	if fresh:
+		RenderingServer.instance_geometry_set_visibility_range(_slab_proxies[key][0], 0.0, SLAB_RANGE_M,
+			0.0, 0.0, RenderingServer.VISIBILITY_RANGE_FADE_DISABLED)
+
 func _sync_proxy(
-	key: Vector2i, source: GeometryInstance3D, base: RID, material: Material, scenario: RID
+	book: Dictionary, key: Vector2i, source: GeometryInstance3D, base: RID, material: Material, scenario: RID
 ) -> void:
-	var proxy: Array = _proxies.get(key, [])
+	var proxy: Array = book.get(key, [])
 	if proxy.is_empty():
 		var instance := RenderingServer.instance_create2(base, scenario)
 		RenderingServer.instance_geometry_set_cast_shadows_setting(
 			instance, RenderingServer.SHADOW_CASTING_SETTING_OFF)
 		proxy = [instance, base]
-		_proxies[key] = proxy
+		book[key] = proxy
 	elif proxy[1] != base:
 		# A level change gives the patch a new mesh: the instance takes it as its base and keeps
 		# its scenario, transform, material and bounds, where a new instance (freed and created

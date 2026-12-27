@@ -19,7 +19,7 @@ mod pack_version;
 mod plan;
 pub(crate) mod plot;
 mod plot_needs;
-mod raster;
+pub(crate) mod raster;
 #[cfg(test)]
 mod tests;
 

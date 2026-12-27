@@ -14,6 +14,12 @@ const RoadGizmos := preload("res://scripts/renderers/road_tool_gizmos.gd")
 const HandleShader := preload("res://scripts/shaders/road_tool_handle.gdshader")
 const MODE_NAMES := ["Raise", "Lower", "Flatten", "Smooth", "Ramp"]
 const STRENGTH_NAMES := ["Gentle", "Normal", "Strong"]
+# The number over the brush: its size, and while held the metres the ground under it has moved.
+const AMOUNT_FONT := 40
+const AMOUNT_RAISED := Color(1.0, 0.86, 0.62)
+const AMOUNT_LOWERED := Color(0.72, 0.87, 1.0)
+# How long the mode and strength stay beside the cursor after either is changed.
+const SETTINGS_SHOWN_S := 1.5
 const ALL_PROTECTED := 64
 const WATER := 32
 const ENABLED := &"terrain_brush_enabled"
@@ -41,6 +47,9 @@ var _manager: Node
 var _sim: SimulationNode
 var _panel: PanelContainer
 var _label: Label
+var _amount: Label
+var _change := {}
+var _settings_left := 0.0
 var _cursor := Vector4.ZERO
 var _status := 0
 var _protection_text := ""
@@ -53,7 +62,11 @@ var _anchor_count := 0
 var _last_sample_us := 0
 var _preview_enabled := false
 var _mask_image := Image.new()
-var _mask_texture: ImageTexture
+# Installed once and as wide as any mask (a 200 m brush at 1 m cells): another texture for a global
+# rebuilds every material that reads one (`TERRAIN-107`).
+const MASK_SIDE := 256
+var _mask_shown := Image.create_empty(MASK_SIDE, MASK_SIDE, false, Image.FORMAT_R8)
+var _mask_texture := ImageTexture.create_from_image(_mask_shown)
 var _mask_revision := -1
 var _mask_texture_revision := -1
 var _mask_grid := Vector4.ZERO
@@ -73,6 +86,7 @@ func _ready() -> void:
 func setup(manager: Node) -> void:
 	_manager = manager
 	_sim = manager.simulation_node
+	RenderingServer.global_shader_parameter_set(MASK, _mask_texture)
 	var layer := CanvasLayer.new()
 	layer.layer = 5
 	add_child(layer)
@@ -91,6 +105,13 @@ func setup(manager: Node) -> void:
 	UIStyle.set_font_size(_label, RoadHUD.FONT_SIZE)
 	_panel.add_child(_label)
 	_panel.hide()
+	_amount = Label.new()
+	_amount.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	UIStyle.set_font_size(_amount, AMOUNT_FONT)
+	_amount.add_theme_color_override("font_outline_color", Color(0.04, 0.05, 0.06, 0.95))
+	_amount.add_theme_constant_override("outline_size", 12)
+	_amount.hide()
+	layer.add_child(_amount)
 	var handle_material := ShaderMaterial.new()
 	handle_material.shader = HandleShader
 	handle_material.set_shader_parameter("colors", PackedColorArray(RoadGizmos.PALETTE["handles"]))
@@ -141,20 +162,8 @@ func select_mode(next: int) -> void:
 	reset_ramp()
 	mode = next as Mode
 	_session_mode = mode
+	_settings_left = SETTINGS_SHOWN_S
 	mode_changed.emit()
-
-## Whether Escape has a level to back out of before it closes the tool.
-func can_step_back() -> bool:
-	return mode > Mode.LOWER
-
-# Escape outside Raise/Lower backs out one level: placed ramp anchors first, then the mode
-# itself, returning to the plain Raise brush.
-func step_back() -> void:
-	end_stroke()
-	if mode == Mode.RAMP and _anchor_count > 0:
-		reset_ramp()
-	else:
-		select_mode(Mode.RAISE)
 
 func reset_ramp() -> void:
 	_anchor_count = 0
@@ -165,12 +174,14 @@ func set_roads_follow(enabled: bool) -> void:
 	roads_follow = enabled
 	_session_roads_follow = enabled
 	_sim.set_game_terrain_roads_follow(enabled)
+	_settings_left = SETTINGS_SHOWN_S
 	mode_changed.emit()
 
 func cycle_strength() -> void:
 	end_stroke()
 	strength_index = (strength_index + 1) % STRENGTH_NAMES.size()
 	_session_strength_index = strength_index
+	_settings_left = SETTINGS_SHOWN_S
 
 func apply_gesture(event: InputEvent) -> bool:
 	if not (event is InputEventWithModifiers and (event.ctrl_pressed or event.shift_pressed)):
@@ -229,6 +240,7 @@ func _press(hit: Vector3, button: MouseButton) -> void:
 	_sim.begin_game_terrain_stroke(_stroke_mode, Vector2(hit.x, hit.z), diameter_m * 0.5,
 		strength_index, _anchor_a, _anchor_b)
 	stroke_button = button
+	_change = {}
 	_last_sample_us = Time.get_ticks_usec()
 
 func release(event: InputEventMouseButton) -> void:
@@ -259,6 +271,7 @@ func _process(delta: float) -> void:
 		interrupt()
 		return
 	_notice_left = maxf(0.0, _notice_left - delta)
+	_settings_left = maxf(0.0, _settings_left - delta)
 	if stroke_button != MOUSE_BUTTON_NONE and not Input.is_mouse_button_pressed(stroke_button):
 		end_stroke()
 	_frame(mouse)
@@ -301,6 +314,7 @@ func _stroke_frame(mouse: Vector2) -> Dictionary:
 	if frame.has("patches"):
 		_manager.terrain_node.apply_game_terrain_heights(frame["patches"])
 	if frame.has("change"):
+		_change = frame["change"]
 		_manager.terrain_node.apply_game_terrain_change(frame["change"])
 	return frame
 
@@ -331,15 +345,11 @@ func _show_preview(hit: Vector3, mouse: Vector2, preview := PackedFloat32Array()
 		if _mask_texture_revision != _mask_revision:
 			_mask_texture_revision = _mask_revision
 			_cell_m = float(_sim.get_terrain_patch_layout()["terrain_cell_m"])
-			if _mask_texture == null or _mask_texture.get_width() != side:
-				_mask_texture = ImageTexture.create_from_image(_mask_image)
-				RenderingServer.global_shader_parameter_set(MASK, _mask_texture)
-			else:
-				_mask_texture.update(_mask_image)
-		mask_grid = Vector4(_mask_origin.x, _mask_origin.y, _cell_m, side)
+			_mask_shown.fill(Color.BLACK)
+			_mask_shown.blit_rect(_mask_image, Rect2i(0, 0, side, side), Vector2i.ZERO)
+			_mask_texture.update(_mask_shown)
+		mask_grid = Vector4(_mask_origin.x, _mask_origin.y, _cell_m, MASK_SIDE)
 	if mask_grid != _mask_grid:
-		if _mask_grid == Vector4.ZERO:
-			RenderingServer.global_shader_parameter_set(MASK, _mask_texture)
 		_mask_grid = mask_grid
 		RenderingServer.global_shader_parameter_set(MASK_GRID, _mask_grid)
 	var state := 1.0 if stroke_button == MOUSE_BUTTON_NONE else 2.0
@@ -366,7 +376,45 @@ func _show_preview(hit: Vector3, mouse: Vector2, preview := PackedFloat32Array()
 	_update_label(hit)
 	var limit := get_viewport().get_visible_rect().end - _panel.size - Vector2(6, 6)
 	_panel.position = (mouse + Vector2(18, 24)).clamp(Vector2(6, 6), limit.max(Vector2(6, 6)))
-	_panel.show()
+	_panel.visible = _panel_needed()
+	_update_amount(hit)
+
+# The panel beside the cursor says what the number and the colour cannot: a target height, a kept
+# road, a refusal, or a setting just changed.
+func _panel_needed() -> bool:
+	var shown_mode := mode if stroke_button == MOUSE_BUTTON_NONE else _stroke_mode
+	return (shown_mode in [Mode.FLATTEN, Mode.RAMP] or not _protection_text.is_empty()
+		or _notice_left > 0.0 or _settings_left > 0.0)
+
+func _update_amount(hit: Vector3) -> void:
+	var camera := get_viewport().get_camera_3d()
+	_amount.visible = camera != null and not camera.is_position_behind(hit)
+	if not _amount.visible:
+		return
+	var text := "%.0f m" % diameter_m
+	var color := Color.WHITE
+	if stroke_button != MOUSE_BUTTON_NONE:
+		var moved := _change_at(Vector2(hit.x, hit.z))
+		text = _one_decimal(moved, true).replace("-", "\u2212") + " m"
+		if absf(moved) >= 0.05:
+			color = AMOUNT_RAISED if moved > 0.0 else AMOUNT_LOWERED
+	if _amount.text != text:
+		_amount.text = text
+		_amount.reset_size()
+	if _amount.modulate != color:
+		_amount.modulate = color
+	_amount.position = (camera.unproject_position(hit)
+		- Vector2(_amount.size.x * 0.5, _amount.size.y + 18.0)).round()
+
+# Metres the held stroke has moved the ground at `at`: the nearest sample of its live change.
+func _change_at(at: Vector2) -> float:
+	if _change.is_empty():
+		return 0.0
+	var size: Vector2i = _change["size"]
+	var cell := Vector2i(((at - _change["origin"]) / float(_change["cell_m"])).round())
+	if not Rect2i(Vector2i.ZERO, size).has_point(cell):
+		return 0.0
+	return (_change["bytes"] as PackedByteArray).decode_float((cell.y * size.x + cell.x) * 4)
 
 func _update_anchors() -> void:
 	var camera := get_viewport().get_camera_3d()
@@ -445,9 +493,9 @@ func _clear_preview() -> void:
 	RenderingServer.global_shader_parameter_set(GRADE, _grade)
 	RenderingServer.global_shader_parameter_set(RAMP_COUNT, 0)
 	RenderingServer.global_shader_parameter_set(RAMP, Vector4.ZERO)
-	RenderingServer.global_shader_parameter_set(MASK, null)
 	_mask_grid = Vector4.ZERO
 	RenderingServer.global_shader_parameter_set(MASK_GRID, _mask_grid)
 	_mask_revision = -1
 	_mask_texture_revision = -1
 	_panel.hide()
+	_amount.hide()

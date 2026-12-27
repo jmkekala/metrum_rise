@@ -211,6 +211,11 @@ static func place_window_near_cursor(window: Window, screen_pos: Vector2, viewpo
 	y = clampf(y, top_margin, max_y)
 	window.position = Vector2i(int(round(x)), int(round(y)))
 
+## Whether a menu covers the game (`top_menu.gd`): what belongs to the city then hides.
+static func is_game_covered(tree: SceneTree) -> bool:
+	var menu := tree.get_first_node_in_group(&"game_menu")
+	return menu != null and menu.is_overlay_open()
+
 ## The mouse's back (thumb) button pressed: a menu takes it as Esc, as a browser takes it as Back.
 static func is_mouse_back(event: InputEvent) -> bool:
 	var button := event as InputEventMouseButton
@@ -432,17 +437,11 @@ static func thousands(value: int) -> String:
 static func window_body_style() -> StyleBoxFlat:
 	return panel_style(BG_DARK, CORNER_WINDOW)
 
-static func submenu_style() -> StyleBoxFlat:
-	return panel_style(BG_SUBMENU, CORNER_SUB)
-
 static func hud_shell_style() -> StyleBoxFlat:
 	return panel_style(BG_HUD_SHELL, HUD_SHELL_CORNER, BORDER_ACCENT, 0)
 
 static func hud_group_style() -> StyleBoxFlat:
 	return panel_style(BG_HUD_GROUP, HUD_SHELL_CORNER, BORDER_ACCENT, 0)
-
-static func hud_clear_style() -> StyleBoxFlat:
-	return panel_style(Color(0.0, 0.0, 0.0, 0.0), HUD_SHELL_CORNER, BORDER_ACCENT, 0)
 
 ## A menu entry drawn as plain uppercase text (main menu, pause menu, Options tabs and
 ## footer): dim at rest, white under the mouse, with an accent bar at the left edge when `bar`.

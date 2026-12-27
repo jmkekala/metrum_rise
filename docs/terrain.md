@@ -138,15 +138,90 @@ run, one run a side:
 
 | Map | Before | After |
 |---|---|---|
-| Town with 298 buildings, first map after the scene | 27.1 s | 3.6 s |
-| Small town save | 24.2 s | 1.6 s |
-| The first town again | 24.9 s | 1.9 s |
-| New small map | 24.6 s | 1.6 s |
-| The small town again | 24.2 s | 2.1 s |
+| Town with 298 buildings, first map after the scene | 26.2 s | 3.1 s |
+| Small town save | 23.3 s | 0.4 s |
+| The first town again | 25.1 s | 0.8 s |
+| New small map | 23.3 s | 0.4 s |
 
-The pictures of 14 views matched and their triangles and building batches were identical. The game
-scene's own first load still reads the packs and models once and is not in the table; it grows with
-the packs.
+Draw calls, triangles and batches were identical in 14 views of those towns. The game scene's own
+first load still reads the packs and models once and is not in the table; it grows with the packs.
+The stills tool also loaded the packs twice more; it no longer does.
+
+## Forest floor ground reads (RENDER-124)
+
+Zooming into a town, or flying low over it, froze single frames for 100-200 ms. Each new chunk of the
+forest floor reads its ground once (`get_floor_ground`), and a 96 m chunk gathered every road and site
+edge of its square at once, then had each of its about 5,000 points scan them all, on the main thread
+under the simulation's lock. The per-frame build budget cannot interrupt one read.
+
+`floor_lattice` now reads its points in `FLOOR_BLOCK_M` (8 m) blocks over the thread pool, each with a
+gather around itself, and reads the water only where neither road, pad nor map edge decides already.
+Every value is the same bit for bit: a test holds the lattice to single point queries, and 1,700
+squares over a town save hashed equal before and after.
+
+Measured 2026-12-22 on an M2 Pro, release build, fullscreen at half render scale, a town save:
+
+| | Before | After |
+|---|---|---|
+| Slowest 96 m read | 159 ms | 1.2 ms |
+| Slowest 24 m read | 13.6 ms | 0.9 ms |
+| Zoom from 1400 m to 25 m, frames over 50 ms | 28 of 490 | 0 of 622 |
+| The 2-3 s after it, frames over 50 ms | 76 of 513 | 0 of 810 |
+| Flight at building height, frames over 50 ms | 77 of 3258 | 3 of 3633 |
+
+The three left are the first frames after the test moves the camera across the map in one step.
+
+## Contact shadow (RENDER-95)
+
+Where things meet, a wall on its yard or a rock on the forest floor, their surroundings shut off
+part of the sky. `contact_shadow_effect.gd` darkens that in the opaque frame, before the sky and the
+water, in four compute passes (`contact_shadow.glsl`) from the depth buffer alone: distances at half
+the size, 12 taps within `REACH_M`, a depth-aware 4 x 4 softening, and a depth-aware laying over the
+full frame. It fades out over 50 to 300 m. The water's mirror and an orthographic camera draw none.
+
+It stands in for the engine's SSAO, whose picture (radius 3 m, intensity 4.5, power 1.5, 0.30 of the
+direct light) was chosen from paired stills of a street, a forest floor and a lake on 2026-12-22.
+SSAO makes the engine draw a buffer of normals along with the depth, and that alone was 2.2-2.6 ms
+of its cost: its lowest quality saved 0.14 ms, a compositor effect that only asked for the normals
+cost as much. M2 Pro, player settings, fullscreen at half render scale, 2026-12-24:
+
+| Camera | Engine's SSAO | This one |
+|---|---|---|
+| Tunnel street, 14:00 / 20:30 / 0:00 | 2.9 / 3.0 / 2.9 ms | 0.5 / 0.4 / 0.5 ms |
+| Forest road, 14:00 / 20:30 / 0:00 | 2.6 / 2.4 / 2.7 ms | 0.4 / 0.4 / 0.3 ms |
+
+What differs from SSAO: it cannot tell the sun's light from the ambient, so the share a pixel takes
+goes by the brightness about it, softened with the shadow so that a
+pavement's bright grains do not stand out (`DARK_SHARE`, `BRIGHT_SHARE`), and faces that do not look up take
+`STEEP_SHARE` of it. The foot of a wall or a hedge and a car's lower body therefore darken a little
+less, and a lamp's light at night a little more. The shares were fitted to stills of the engine's at three
+places in Kuopio and three hours.
+
+The terrain, grass and site ground hand their ambient floor to the engine as `IRRADIANCE`; they used
+to emit it, which SSAO could not reach.
+
+## Shadow fill — RENDER-86
+
+Measured 2026-12-15 from overhead stills of the rock heath: a shadow kept 0.09-0.12 of the
+sunlit ground's light in linear terms (0.08 on a forest floor under crowns), where a sunlit
+boreal pine heath photographed from the air keeps about 0.3. The sun and sky balance in
+`day_cycle.gd` caused most of it: at the noon stop an environment-lit material (plants, trees,
+impostors, buildings) took ambient 0.28 against sun 1.06. The floor under crowns loses its sky
+by design (`CANOPY_FLOOR_SKY_TRANSMISSION`).
+
+While the sun keys the scene a share of it now moves into the sky fill, in proportion to
+`KEY_ENERGY_SCALE`, so night and twilight are unchanged. Each kind of surface gets back what
+its sun lost, so lit ground keeps its brightness and colour at noon: the sun is scaled by
+`SHADOW_FILL_SUN_SCALE` (0.87), the environment ambient gains `SHADOW_FILL_AMBIENT` (0.49), and
+the ground shaders' ambient floor (`scene_ambient_light`) gains `SHADOW_FILL_GROUND`, which is
+`(1 - 0.87) * GROUND_SUN_PER_AMBIENT` (0.11). The ground's sun term at noon is only about 0.83 of
+its ambient floor (measured from a paired shot), so those shaders already kept about half their
+light in shade; a first version raised their floor by a flat 64% and washed lit open grass out
+by 30% and toward grey-blue. Expected at noon: environment-lit materials (plants, trees,
+impostors, buildings) go from a shadow ratio of 0.21 to 0.31, open ground from about 0.55 to
+0.6, lit ground of both kinds unchanged. Under closed crowns the floor's sky share
+(`CANOPY_FLOOR_SKY_TRANSMISSION`) still darkens the terrain. `METRUM_SHADOW_FILL=0` restores the
+old balance for a paired look.
 
 ## Window light reception — RENDER-10
 
@@ -237,7 +312,11 @@ is `GameSettings.GRASS_ENABLED`; there is no saved simulation state and no graph
   shader runs for every cell of the window whether its cards draw or not, and a 301-cell window
   cost `1.4-2.4 ms` everywhere, the overview included, where no blade was visible. A near layer
   of 0.5 m cells within 24 m, with its own hash salt, fades out over 14-22 m (`grass.gd`
-  `NEAR_*`). Integer world-cell hashes select roots, height and angle; crossing a camera cell
+  `NEAR_*`). Since 2026-12-22 the window submits only the cells in the box round what the camera
+  can see (`_view_extent`, 6 m wider; the whole window when the view holds the point straight
+  below), and the vertex shader drops a card outside the view (`card_in_view`) before its
+  mask and colour reads. The picture is the same. M2 Pro, 3456 x 2168 at half scale: Valkeinen
+  lake `29.20 -> 27.46 ms`, a forest lakeside `28.82 -> 28.12 ms`. Integer world-cell hashes select roots, height and angle; crossing a camera cell
   changes instance addresses, never a retained card's world position. Up to four MultiMeshes a
   layer bind the terrain patches the window touches. Boundary cells are submitted on both sides
   and a half-open world-root test chooses one patch, so cells do not duplicate or disappear at a
@@ -272,6 +351,9 @@ is `GameSettings.GRASS_ENABLED`; there is no saved simulation state and no graph
   the sward's shade at its base to 1.14 at its tip; one that has shrunk with distance is exactly
   the ground's colour. Lit by two models before, the blades came out paler and yellower than the
   ground and read as specks from 30 m up; the near meadow is now the ground's deeper green.
+  Where granite, the lake bed or a solid forest floor replaces the turf's colour, the photo layers
+  and the floor picture under it are not read (`turf_hidden`, `covered`, 2026-12-22): `0.4-0.5 ms`
+  at the same two views, with the same picture.
 - **Even coverage (B).** Each meadow card stands on its own root, a cell's three on a
   low-discrepancy set (the R2 sequence from a per-cell start), each on its own angle; there is
   no clump. Height (0.27-0.48 m) and tone follow a 38 m patch field, the meadow variation's own,
@@ -301,7 +383,8 @@ is `GameSettings.GRASS_ENABLED`; there is no saved simulation state and no graph
   Grass receives shadows but casts none. Rejected cells become degenerate triangles.
 
 **Budget:** three two-segment cards a cell, **18 vertices / 12 triangles**; at most 31,329 cells
-a slot. Release, M2 Pro, 1080p, the clumps before `VEG-38`, alternating with `GRASS_ENABLED`
+a slot. Since `VEG-48` the near layer spends its 12 triangles on six one-segment cards (24
+vertices) and the far layer draws one card a cell (4 / 2). Release, M2 Pro, 1080p, the clumps before `VEG-38`, alternating with `GRASS_ENABLED`
 off: Kuopio `city_low` (20 m up) `8.20 -> 8.82 ms`, the lake shore of
 `reflections-noisy.sqlite` `18.74 -> 19.25 ms`; the overview and the town cost nothing, the camera
 being above the grass's reach. The near layer then measured `12.12 -> 12.45 ms` p50 on
@@ -375,6 +458,376 @@ kerbed grass median matches open ground (`plot_material_lighting_test`).
   quiet machine; one earlier run failed in `terrain_memory_setting_test` (a frame's install
   ledger over its budget, 3,161 us, nothing the grass touches), which passed on the rerun.
 
+## Vegetation packs — VEG-54
+
+**Design (2026-12-14, branch `feat/vegetation-pack`).** The vegetation's art leaves the game
+repository for content packs, as the buildings did (`TOOLS-32`). The art is large (about 140 MB
+of models and textures today) and each art round rewrites much of it, so it bloats the code
+repository and lands in code merges. It also improves whenever the modelling does, on its own
+schedule. Where plants grow stays in the game: species, biome mixes, placement and every product
+the simulation or a save reads. The pack only changes how they look, so a game with another
+vegetation pack, or none, grows the same plants in the same places.
+
+- **What moves.** The trees, yard plants, rocks and forest floor (`assets/models/vegetation/`),
+  the tree impostors (`assets/textures/vegetation/tree_impostor_*`, `tree_impostors.json`), and
+  the tools that make them (`tools/model_trees.py`, `model_landscape.py`, `model_flowers.py`,
+  `model_understory.py`, `understory_tiles.py`, `prepare_tree_models.py`,
+  `bake_tree_impostors.py`) with their reference photos, into one source repository that builds
+  the packs, as the building models have theirs.
+- **What stays.** The renderers, shaders, fades and levels; the brush icons
+  (`assets/ui/vegetation/`).
+- **Layout.** A vegetation pack is a pack folder like any other: `pack.toml`, `checksums.sha256`,
+  and a `vegetation.toml` in place of `assets/`. Its `vegetation/` folder holds `trees/`,
+  `landscape/`, `rocks/`, `understory/` (with `tiles/`) and `impostors/`, with the converters'
+  metadata files (`trees.json`, `landscape.json`, `understory.json`, `tree_impostors.json`)
+  unchanged. `vegetation.toml` carries the layout's `format` (the game loads only its own) and
+  the pack's `quality`.
+- **Two qualities.** Each release attaches two packs from the same sources: `vegetation-high`
+  (today's art) and `vegetation-standard`, with fewer triangles, smaller textures and fewer
+  look-alike forest-floor models. Each is complete on its own, so a player downloads one.
+  Options → Graphics picks among the installed ones. The choice is a graphics setting, never
+  part of a world or a save.
+- **Loading.** The game reads the chosen pack's files at run time, as it reads building packs:
+  GLB through `GLTFDocument` (5 to 10 ms per tree model, measured), DDS through `load` on the
+  absolute path, PNG through `Image.load_from_file` with generated mipmaps. Loading stays lazy,
+  per form, as today.
+- **No pack.** The plants are still placed, saved and queried, but none is drawn. The ground keeps its forest and floor colours, as a city without a building
+  pack keeps its lots. Options names the missing pack in one line. No placeholder trees: the
+  procedural trees are gone, and a stand-in would be art of its own to keep.
+- **Development and tests.** `METRUM_VEGETATION_PACK` names a pack folder for tests, stills and
+  tools in place of the installed one. CI fetches the pinned pack from `tools/ci/shipped_packs.txt`
+  ([release.md](release.md#shipped-packs)). Tests that read the art name the missing pack and fail, rather than pass on
+  nothing.
+- **Order.** First the loader and the move (round 1, below), then the standard quality, then
+  the pinned release packs.
+
+**Round 1 as built (2026-12-14, branch `feat/vegetation-pack`).**
+
+- **The vegetation repository** (`metrum_vegetation`, local for now) holds `art/vegetation/` in
+  the pack layout and the tools, which write into it. `tools/build_pack.py` builds
+  `packs/vegetation-high` with its `checksums.sha256`. The bake shares
+  `bake_foliage_atlas.py` and `vegetation_lod_measure.py` with a game checkout (`METRUM_GAME`)
+  and exports meshes through its Godot project (`tools/rebake_impostors.sh`).
+- **This repository** keeps no tree, shrub, rock or floor art and none of their tools.
+  Since 2026-12-22 it draws no plant of its own either: the procedural bushes and their foliage
+  atlas are gone.
+- **Manifest.** `assets/vegetation_pack.rs` reads `vegetation.toml` (`format`, `quality`, no
+  other key) and refuses a pack without one of the four metadata files the renderers read first.
+  `AssetAuthoringFiles.vegetation_packs` lists the mods folder's vegetation packs, each read or
+  refused with its reason.
+- **Loading.** `vegetation_pack.gd` resolves the pack once: `METRUM_VEGETATION_PACK`, else the
+  installed pack of the Graphics choice (Vegetation: High or Standard, applied at the next
+  start), else any installed one, high first. `tree_species.gd` and `understory_floor.gd` load
+  every model, texture and metadata file through it.
+- **The impostors are re-baked from what the game loads.** Godot's importer stored the models'
+  vertices compressed (16-bit positions, packed normals and UVs) and reordered; a model loaded at
+  run time keeps the GLB's full floats, so the stale-bake digest no longer held. The re-bake from
+  run-time meshes is within 1/255 of the old one everywhere but about 0.01% of two pine forms'
+  pixels. The digest names a texture by its path in the pack (`pack://trees/...`), so it holds
+  wherever the pack is installed; two re-bakes from different pack folders give the same bytes.
+- **No pack.** Every authored plant and the impostor quad draw a mesh with no surfaces, and the
+  impostor material carries empty baked bounds, so the catalogue, the products and the plants
+  are unchanged and nothing of them draws; the forest floor is not created. Tests that read the
+  art (`vegetation_appearance_test`, `vegetation_edit_test`, `vegetation_level_match_test`,
+  `vegetation_lod_measure.gd`) fail at once, naming the missing pack.
+- **The gate and the game** take a built `../metrum_vegetation/packs/vegetation-high` when
+  `METRUM_VEGETATION_PACK` is unset (`run.sh`), then the pack in
+  `$XDG_DATA_HOME/metrum_rise/vegetation-high` (`$HOME/.local/share` when `XDG_DATA_HOME` is
+  unset), which every worktree finds. `--test` without a pack stops before it builds and names
+  the variable.
+- **Sharing.** A pack with `vegetation.toml` exports its whole `vegetation/` folder in the share
+  archive (`assets/archive.rs`), so Options → Mods → Import pack installs it. Its export holds
+  the art in memory (144 MB), as the files that sort after `checksums.sha256` always were. The
+  Mods list shows it with its city checkbox disabled: it is chosen in Graphics.
+- **Standard quality, first cut.** Every texture but the impostors at half size (a DDS drops
+  its top mip, a PNG is resampled, a normal map renormalised): 96.8 MB against 144 MB. The card
+  shader's depth term reads the 32-texel level of any atlas size (`log2(width) - 5`), so the
+  calibrated means hold; the backlit near brightness of the level match is 0.2406 against
+  0.2407. Stills at eye level and 30 m over five floor classes differ from high by 0.2 to 1.2 of
+  255 on average. It saves memory, not drawing. Cutting each floor family to one model was
+  tried and rejected: the variants differ in colour and size, and the floor lost its large ferns
+  and the sphagnum's reds and yellows. The impostors stay full size until their shaders stop
+  assuming 64-texel frames.
+- **Shipped with the game (2026-12-27).** Every package carries the high pack, so a player
+  installs nothing. It is the last place looked at: an installed pack of either quality wins, and
+  an installed pack that cannot be read gives way to it (`VegetationPack.find`). It is a plain
+  folder, `packs/vegetation-high`, beside the executable, and in `Contents/Resources` of the macOS
+  app; never in the `.pck`, because the files are read raw. The game only reads there, so a
+  read-only install folder works. Inside the macOS bundle the signature must cover the files, and
+  beside the app they would be lost: macOS runs a downloaded app from a copy without its
+  neighbours. `vegetation_pack_test` holds the order and the two places. How the release gets the
+  pack: [release.md](release.md#shipped-packs).
+- **Not yet.** A standard quality that draws less (fewer triangles, sparser floor, smaller
+  impostors), chosen against stills; hosting the pack and pinning it
+  (`tools/ci/shipped_packs.txt`), without which no release builds; refusing to remove the drawn
+  pack while the game runs.
+
+## Individual trees — VEG-55
+
+**2026-12-21.** Flattening card occlusion or doubling the atlas resolution left the
+patches of light and dark on neighbouring sprays. Giving every card the same lighting
+normal removed them but flattened the crown. The vegetation pack now derives normals
+from each corner’s position in the crown with a smaller contribution from its branch.
+The reduced mesh evaluates the same field at its enlarged corners. The first pass trimmed
+width by 5% at both levels.
+
+**2026-12-21, middle distance.** The next pass kept the full models and took
+two sprays per eight at alternating offsets, scaled by 1.80. Reduced card area
+fell 17–19%. A slight upward tilt on reduced broadleaf normals keeps the
+rebaked impostors within the lighting tolerance. The 45–55 m detail and
+150–200 m impostor transitions are unchanged.
+
+The spruce catalogue now cycles through a 21 m forest cone, a broad 14 m
+open-grown tree and a 12.5 m young tree. Reduced meshes use 796–826 triangles.
+Paired hanging and outward sprays follow dipping limbs with lifted tips.
+The reduced spruce retains three pairs on long limbs, two on middle limbs
+and one near the leader. Broken lower stubs survive the detail transition.
+Mature pines carry their top brushes on seven short forks. Two lateral tufts
+below each terminal fan fill gaps along the shoots.
+
+The tree baker applies relative spray colour and the card shader’s 32 px
+depth term to visible samples before averaging. Keep the 0.55 depth weight
+in sync with `vegetation_wind_cards.gdshader`. The radiance multipliers
+for this bake are 1.025 for conifers and 1.188 for broadleaf trees.
+The impostor still samples the same albedo and normal atlases.
+Birch and aspen vary exposure along a shoot so the shading survives filtering.
+For each tree impostor view the baker checks all seven corrected mip levels.
+A filtered sample can reach the alpha cutoff only if at least one contributing
+texel reaches it. The crop includes that texel’s bilinear footprint once the
+colour and shadow shaders add their 1.5 texel margin. Keep the baker and both
+shaders in sync if the margin, filtering or cutoff changes.
+
+Run `tools/rebake_impostors.sh --trees-only` in the vegetation repository after
+canopy edits. The game uses the existing impostor radiance and wrap uniforms to
+match those bakes. Check both lighting directions at the handover and at distance
+with `vegetation_level_match_test.gd`. Placement, wind, cloud shadows, alpha testing
+and the 512 px coverage-preserving mip chains retain their existing contracts.
+
+## Forest floor detail by distance — VEG-64
+
+The 3D forest floor (`understory_floor.gd`) cost most of an eye-level forest frame. Counted from the
+pack's tiles, a floor set holds 8-9 plants a square metre at 1,700-2,100 triangles a square metre in
+full models and 350-400 in reduced ones; the models themselves are lean (140-500 triangles, a
+boulder 700, the reduced level about a third), so a simplifier would buy little. The cost was reach:
+full models were chosen per 48 m chunk by the chunk's nearest point, so the "36 m" full ring was a
+square of about 20,000 m² drawing some 40 million triangles before the cover thins them.
+
+The method follows plant LOD in large vegetation renderers (the switch distance scales with the
+plant's size, and every boundary dissolves per plant rather than per block), without their ray
+tracing:
+
+- **Step 1, per-plant switch (2026-12-14).** Each plant draws its full model out to its own switch
+  distance and its reduced model beyond, handing over plant by plant over `SWITCH_BAND_M` (3 m):
+  the hand-high cover at `SMALL_SWITCH_M` (12 m), rocks, bedrock and logs at `LARGE_SWITCH_M`
+  (36 m); litter and duff have no reduced model and end at the small switch. The hand-over is the
+  floor fade's hash (`floor_fade.gdshaderinc`): a full model's material keeps a plant while
+  `hash < 1 - ramp(d)` and its reduced model's while `hash >= 1 - ramp(d)` (`floor_fade_in_m`), so
+  exactly one of the two draws each plant. Chunks are 24 m; a chunk carries the levels its plants can
+  show from its nearest point (its band), so a chunk that straddles a switch carries both. The opaque
+  floor models have a material per level (`tree_species.gd` `_understory_materials`), sharing one
+  atlas.
+- **Step 2, floor impostors (2026-12-14).** Past `IMPOSTOR_SWITCH_M` (36 m; litter and
+  duff past `LITTER_SWITCH_M`, 16 m) each floor plant with
+  a reduced level, less rocks, bedrock and logs (61 models: `understory_floor.gd`
+  `impostor_models`), draws a baked impostor: one camera-facing quad cropped to its views, three
+  of the 8x8 hemi-octahedral views blended (`floor_impostor.gdshader`, sharing
+  `vegetation_impostor.gdshaderinc`, whose `IMPOSTOR_FRAME_PX` the floor sets to 32). Its reduced
+  model hands over in the last 3 m by the same per-plant hash. A chunk draws all its impostors in
+  one MultiMesh, the array layer in the custom data. The bake is the vegetation repository's
+  `tools/bake_floor_impostors.py` over the game's `tests/floor_impostor_export.gd` (the reduced
+  models as the game builds them), with the tree bake's rasterizer, which samples the shared floor
+  atlas's colour for the opaque mats; `tools/rebake_impostors.sh` bakes trees and floor together.
+  61 layers at 256² with mips are 41 MB uncompressed in the pack and on the GPU.
+  `vegetation_appearance_test` refuses a stale floor bake by its source digest. The impostor is lit
+  as the floor's cards are (canopy shade, cloud sun, a wrap from the baked normal spread), with
+  each layer's source material's specular, roughness and backlight (`layer_data` texel 65): the
+  opaque mats reflect sky and transmit nothing, which a card-lit impostor drew too olive.
+- **Litter and duff impostors (2026-12-14).** The dressing has reduced models too, so it now takes
+  the same levels as the plants (64 layers). An impostor quad's corners that would stand under its
+  plant's foot slide toward the camera along the view until they stand on it (`FOOT_Y`), which
+  keeps the same texels and tilts the quad out of the ground: through the plant's centre its lower
+  half sank into the terrain. Writing each pixel's baked depth instead was tried and dropped: it
+  cost the early depth test and doubled an eye-level forest frame (25 to 45-52 ms). The floor's
+  mean colour from 18 m up now matches the original within 4 of 255; what remains is softness.
+- **Levels end by tile (2026-12-14).** A chunk that straddles a switch submitted its full models
+  over all 576 m², up to nine chunks about the camera for a 12 m disc. A level that ends at a set
+  distance (the full models, and a reduced model with an impostor) now draws per 12 m tile, each
+  with `visibility_range_end` at that end plus the distance from the draw's bounds centre to its
+  farthest plant, so a tile hides only once the fade has taken all its plants. The stills are
+  pixel for pixel the same; eye-level triangles fell from 11.3 M to 7.0 M (herb-rich), 8.7 M to
+  5.4 M (spruce mire) and 10.9 M to 6.9 M (dry heath), frames from 25 to 18-20 ms, for about a
+  hundred more draws.
+- **Patches past 40 m (2026-12-14).** Large vegetation renderers stop drawing floor cover plant
+  by plant at a distance and draw it as patches of cover; ours had dissolved the floor at 88 m
+  into the terrain's flat colour. Each set's 12 m tiles are cut into six 3 m squares
+  (`PATCH_M`, `understory_floor.gd` `patch_layouts`), and the bake (`bake_floor_impostors.py`)
+  renders each square's plants, rocks and logs excepted, as one impostor at 64 px a view
+  (`floor_patch_impostor.gdshader`, `IMPOSTOR_FRAME_PX` 64; 42 layers). Past `PATCH_SWITCH_M`
+  (40 m) the per-plant levels end and 96 m far chunks lay the patches on a 3 m lattice, a set
+  per cell from the biome map, a variant and quarter turn from the cell's hash, out to
+  `PATCH_END_M` (dissolving over 216-270 m: the 220 m-plus-height rule for hand-high cover). The
+  hand-over is by plant (2026-12-15): the patches fade in over 24-32 m, each by its own hash, so
+  all are in before the plants' impostors fade out over 32-40 m, each by its own; a plant goes
+  over its patch, never over bare ground. It had gone by 3 m cell, the plants reading their
+  cell centre's hash, which was the patch's origin; that drew a ring of square blocks, and the
+  scattered patches no longer stand at cell centres. A patch keeps the plants' gaps: each far chunk carries an
+  R8 cover lattice at 1.5 m (open ground, stand ramp and open share, as the plants are kept),
+  and the patch shader discards a pixel where a hash of its 0.3 m ground cell lies over that
+  cover, so the floor frays into meadow and stops at roads at a plant's grain. Patches are flat:
+  every corner of the quad slides along the view onto the plane through its foot at the ground's
+  slope (in the instance's custom data), then 0.15 m plus 0.3% of its distance nearer: on a
+  level plane, rising ground cut it along its contours. Patches take the trees' shadows and,
+  past them, the canopy shade the tree impostors take. A patch looks up its baked views and
+  normals in its ground's frame (the shortest turn of the slope's normal onto up,
+  `ground_frame` in `floor_impostor.gdshaderinc`; `VEG-48`, 2026-12-16): looked up by the view's
+  elevation above the horizon, a slope faced from below or level with the eye took the bake's
+  edge-on views, whose thin strips laid rows of spots on a dark band across the slope, bounded
+  above and below by the rows where the view crossed the horizon and the next view ring.
+  Down a steep slope a cell holds more ground than across it (`sqrt(1 + g^2)` times along the
+  fall line), and past a grade of `0.75` one `3 m` patch a `2 m` cell left the ground between
+  showing as a darker band on the rock face's steepest rows (grade `1.1-1.6` in the `40 m`
+  rock view). Such a cell lays up to three patches spread along its fall line, as many as keep
+  each one's share of the slope within `2.5 m` (`PATCH_SLOPE_SHARE_M`); only steep cells pay.
+- **Groups for the mesic floor (`VEG-56`, 2026-12-21, first trial).** The scattered patches never held
+  the plants they replaced: six generic squares, thrown at random turns on a 2 m lattice under a 3 m
+  square, about twice the near floor's cover. A pack may now carry a second bake, `floor_groups.json`:
+  every 3 m square of every mesic tile (64 layers). Where a 6 m block is mesic floor alone
+  (`_grouped`), a far chunk stands each square's picture where `_stamp_tile` stands that square's
+  plants, at the same turn and mirror (`_place_group`), and both sides hand over by the 3 m cell's
+  hash, so a square's plants give way to a picture of the same plants. The instance basis is sheared
+  along the slope, which keeps the plants upright at their plan points. Groups do not overlap, so
+  a square sunk under the ground shows as bare duff: far chunks with groups put their heights on the
+  drawn triangles as near ones do (`_drape_rows`), and a group comes nearer along the view by the most
+  the ground rises over its plane. A group holds 4x4 views of
+  128 px (a patch 8x8 of 64) with the frame fitted to what the views draw, 10 to about 24 texels a
+  metre for the same memory; the shader lines the three blended views up on the carpet's plane
+  (`plane_point`), so few views do not ghost. The normal's alpha holds the share of leaves under a
+  texel, which lights leaves as cards and moss as the opaque mats. Mixed blocks scatter the group
+  layers as patches; other sets keep their patches, and a pack without the bake draws as before.
+  Open (2026-12-22): seen from the same point, the near plants leave about 28 % of a hill showing
+  brown soil and the groups 6 %, as they stand nearer along the view than the soil sheet that hides
+  the lowest mats near the camera, and the blend of three views closes their gaps. The mesic soil was
+  darkened from a mauve brown to litter brown so the two differ less; the groups still look softer.
+  The hand-over runs over `32`-`40 m` instead of `24`-`40 m` (`PATCH_BAND_M` 8): nearer than that a
+  few neighbouring groups showed as a flat green strip among the plants. It costs 0.1-0.2 ms on the
+  M2 Pro, panning and zooming fullscreen over a forest hill.
+- **Textured ground behind the cover (2026-12-14).** The terrain's far floor colour was one
+  tuned colour per set. The bake now also renders each set's first tile top-down over 12 m
+  at 512 px (with its neighbours' wrap, so it tiles), fills its few bare texels with the mean,
+  scales it to a mean luminance of 0.25, and writes it with mips (`floor_ground_<set>.dds`);
+  `understory_floor.gd` loads the seven into the `understory_ground` shader global. The terrain
+  (`terrain_surface.gdshaderinc` `understory_ground_detail`) hex-tiles it with three turned and
+  offset taps, divides by its last mip, and multiplies the tuned far colour by that ratio, so
+  the far colour keeps its mean and gains the floor's pattern. The patch and ground textures are
+  BC3 (`tools/bc3.py` in the vegetation repository): the 42 patch layers' colour and normal and the 7 grounds take 31 MB.
+- **The far floor at every hour (2026-12-17, `RENDER-88`).** The colour lift was fitted at noon
+  and held at night, where the far floor drew 2.3-6.8x the near one. The terrain lights its own
+  ground from a fixed ambient floor (`scene_ambient_light`), at night about a seventh of noon,
+  while the floor's plants take the environment ambient, about a seventieth; and the ground keeps
+  0.82 of a low sun or moon that the plants' Lambert share all but loses. The terrain's floor
+  share now takes the plants' ambient, scaled to the ground's own at the noon stop
+  (`day_cycle.gd` `floor_ambient_light`) and by `UNDERSTORY_FAR_AMBIENT` (0.348, the share the
+  plants keep under screen-space ambient occlusion), with the lift refitted to 2.07 on the sun
+  and moon, and Lambert facing in `light()` matched at the 42 degree stop. Past the cascades a
+  low light lengthens the crowns' shadows on the floor. The meadows then glowed near-white at
+  night beside the dark stands, so all growing ground takes the plants' ambient, undesaturated
+  (the day cycle note above). Measured far/near on two closed mesic stands, whole frame, at 12,
+  18, 20, 22, 0 and 3 h: 0.79-1.17 on one, 1.07-1.61 on the other, where the rest is its
+  meadows, drawn brighter from afar at every hour, noon included. Part of that was where the
+  clearings open: the terrain's stand mean (`understory_stand`) weighted its middle tap a third
+  where the floor's 5 x 5 texel box gives each texel a fifth, so over a gap it opened meadow
+  where the near floor still grew. Its taps now weigh 2:1:2 per axis, the box's weights at a
+  texel centre; the meadow core went from 1.25 to 1.15 far/near at noon and 1.53 to 1.39 at
+  midnight. The rest is the 3D floor's scattered patches in the near clearing.
+- **Loading after a zoom in (2026-12-14).** Near and far chunks had separate queues on one
+  3 ms budget, the near first. After a zoom in, some 50 near chunks past 40 m (rocks and logs
+  only, the patches carry the rest) thinned the grass before any patch under them was built,
+  which showed bare ground past the plants for seconds; and a zoom out above `REDUCED_M` freed
+  every chunk, so a zoom back in over the same ground rebuilt all of them. Now one queue builds
+  near and far chunks nearest first; chunks above their range hide rather than go; the level
+  keys are cached per band and a chunk past the patch switch walks only its rocks and logs; and
+  while plants inside the patch switch are missing the floor takes 9 ms a frame
+  (`CATCH_UP_BUDGET_US`). In stills (an 8 m camera dropped from 400 m): over the same ground the
+  floor is there on the first frame; on new ground the plants inside 40 m land in 44 frames
+  (100 before), the near ring in 140 (195) and the patches in 300 (360), at about 26 ms a frame
+  while catching up against 20 ms.
+- **Building off the main thread (2026-12-22).** A camera moving over the forest spent its frames
+  laying out chunks: panning at 24 m/s took 26.6 to 26.9 ms a frame with up to five chunks
+  missing, against 17.6 to 18.3 ms panning with the floor frozen. The main thread now only reads
+  the simulation for a chunk and publishes the finished buffers; up to three chunks (`BUILD_JOBS`,
+  one more for an edited chunk) are laid out on `WorkerThreadPool`, and publish in the order they
+  began. The main thread must not touch a running job's `build` dictionary. Loose stones take
+  their height from the live bedrock when they publish. A chunk that only sheds detail waits
+  behind the missing ones (`TRIM_LAST_M`), and a build holding more detail than its chunk now
+  needs is kept. Same camera, 1600 x 1000, M2 Pro, median / 95th percentile:
+
+  | Move | Before | After |
+  | --- | --- | --- |
+  | pan 12 m/s | 24.7-25.0 / 32.4-32.8 ms | 21.6 / 26.3 ms |
+  | pan 24 m/s | 26.6-26.9 / 34 ms | 21.7 / 24.9 ms |
+  | zoom | 26.0-26.9 / 37 ms | 23.5 / 29.2 ms |
+
+  No chunk was missing at the end of the fast pan (360 to 382 ms of catching up before). Once
+  loaded, the still at that spot is identical to the old build's.
+- **Edits under a built floor (2026-12-14).** The floor rebuilt a chunk only for a biome edit, so
+  a road, pad, field, grading or vegetation edit after it was built left plants and patches over
+  the road or the clearing. `get_floor_revision` sums, over the terrain render patches a square
+  touches, the terrain payload and vegetation revisions the land cover already rebuilds by (read
+  from the per-frame publication, never the core lock); each chunk keeps the value its build
+  began at, and when the land cover epoch moves the floor rebuilds the chunks whose value moved,
+  in place. Patches take their cover from the nearest lattice point, as plants do, rather than
+  blending it, which let them reach up to 0.75 m onto a road. The floor's plants, impostors and
+  patches carry the brush footprint and the zoning overlay the ground and grass draw
+  (`vegetation_brush.gdshaderinc`, `zoning_ground.gdshaderinc`), which they had hidden: a plant
+  takes the zone colour at its foot, as a grass blade takes its root's, and a patch the colour
+  at the ground under each pixel, so the cell lines stay sharp. The revision sums the water's
+  render patch revisions too, and the land cover epoch moves with them: a fill edit, which
+  replaces the water whole, continues the old water's revisions (`WaterSystem::succeed`) rather
+  than restarting them, so a flooded or drained floor rebuilds.
+- **Lying forms (2026-12-14).** Bedrock slabs and logs tilt onto the ground's slope, read over
+  1.5 m either side (`understory_floor.gd` `LIES_FLAT`); rocks stand upright. Set level at their
+  centre's height, slabs on a hillside sank their uphill half and lifted their downhill edge,
+  which showed the near-black skirt the model keeps under the soil as black bars.
+- **Next.** Floor shade from canopy density (the trees' shadows end with the shadow cascades);
+  sharper pictures (texel size in metres, normal spread in lighting, baked occlusion, compressed
+  plant and tree atlases); a picture-against-mesh audit of the floor at 24, 40, 80 and 160 m.
+
+Step 1, measured with the stills tool's per-view cost (`stills_capture.gd`, mean of 30 frames after
+each still, vsync off, 1800x1000 window, the M2 Pro; the five-view floor job on the Kuopio world with
+painted biomes, the `vegetation-high` pack; before = the branch head without the change, same job).
+Stills runs are not timing runs; the frames compare between these two runs only.
+
+| View | Triangles before | after | Frame before | after |
+|---|---:|---:|---:|---:|
+| herb-rich, eye | 28.6 M | 14.0 M | 52.1 ms | 30.3 ms |
+| herb-rich, 18 m up | 29.6 M | 10.7 M | 60.0 ms | 30.2 ms |
+| spruce mire, eye | 24.1 M | 11.7 M | 46.3 ms | 27.8 ms |
+| dry heath, eye | 26.9 M | 13.8 M | 50.9 ms | 30.8 ms |
+| forest, 60 m up | 3.8 M | 2.7 M | 18.3 ms | 16.5 ms |
+
+The stills of the two runs differ by a mean 2-3 of 255 at eye level (5 from 18 m up, mostly the
+trees' wind phase). The GPU render time reads 0 on Metal, so the frame time is wall time.
+
+Step 2, the same job and window, against the same "before" run:
+
+| View | Triangles before | after | Frame before | after |
+|---|---:|---:|---:|---:|
+| herb-rich, eye | 28.6 M | 10.5 M | 52.1 ms | 23.7 ms |
+| herb-rich, 18 m up | 29.6 M | 6.7 M | 60.0 ms | 21.2 ms |
+| spruce mire, eye | 24.1 M | 8.1 M | 46.3 ms | 21.3 ms |
+| dry heath, eye | 26.9 M | 10.1 M | 50.9 ms | 23.5 ms |
+| forest, 60 m up | 3.8 M | 2.2 M | 18.3 ms | 15.8 ms |
+
+Against the original stills the mean difference is 2-3 of 255 at eye level and 5-7 from 18 m up,
+where the impostors read softer and the brown dressing is missing past 12 m.
+
+Patches and textured ground, the same job, against the levels-by-tile run: triangles and frames
+are within the run-to-run spread at every view (eye level 5.4-6.9 M and 17-19 ms; forest from
+60 m up 2.2 M and 16 ms), as a far chunk is one MultiMesh of 2-triangle patches. From 60 m up the
+floor between the trees now shows cover, duff and tree shadows to 270 m where it was flat colour
+past 88 m; its mean is darker and browner than the flat colour (56, 69, 37 against 60, 74, 35),
+which is the baked floor's own duff. The eye-level views change only at the horizon band.
+
 ## Local vegetation experiment (V01)
 
 Vegetation adds cosmetic trees to loaded worlds.
@@ -416,7 +869,7 @@ away are narrower than three pixels at 720p and still alias.
 
 The scatter runs on two grids. A terrain block with any part of it inside `_fine_tier_radius()`
 (the longer of the near canopy and the understory) is carried as `PATCH_SUBDIVISION` squared
-sub-patches of `127.5 m`; every block beyond it stays one `510 m` terrain patch. Only the near
+sub-patches of `64 m`; every block beyond it stays one `510 m` terrain patch. Only the near
 canopy and the understory have bands narrower than a terrain patch, so only they need the fine
 grid. Everything past the near band draws one distant crown mesh that distance picks per patch,
 which needs no band at all. A patch key therefore carries the grid divisor it belongs to:
@@ -430,9 +883,29 @@ take over unnoticed. The grid no longer sets it.
 
 Canopy trees, yard plants and rocks are Blender models: `tools/model_trees.py`,
 `tools/model_landscape.py` and `tools/model_flowers.py` author them, and `tools/prepare_tree_models.py` converts them into
-`godot/assets/models/vegetation/`. Generated ground cover (blueberry, lingonberry, grass, fern,
-prostrate juniper and a spruce sapling) is still procedural: crossed cards and thin lathes built
-at catalogue construction, linear in emitted vertices. Triangles are emitted clockwise from the
+`godot/assets/models/vegetation/`. No plant is drawn by code: the generated ground cover
+(blueberry, lingonberry, grass, fern) and the Bush brush that planted it went on 2026-12-22. A
+save that still holds such plants loads without them and says how many it left out. The forest
+scatters two forms, a prostrate juniper and a spruce sapling, from the pack's `saplings/` folder
+(`tools/model_saplings.py` in the vegetation repository); a pack without it draws neither and
+says so once in the log. Each form is three
+levels merged in one mesh, switched per plant at 40 m and 120 m over a 1.2 times dissolve
+(`SAPLING_SWITCH_M`, `scatter_plant.gdshaderinc`), and the stream node picks the merged, the two
+last or the last level per patch (`set_vegetation_scatter_detail`). They cast no shadow.
+
+In the open under a cloud both forms take the grass's ambient (`GROUND_SHADOW_AMBIENT` times
+`scene_floor_ambient_light`, over twice the environment ambient plants take) instead of the
+engine's: with the sun gone it is all their light, and they stood nearly black in a meadow lit by
+the other. The share is `1 - cloud sun`, and falls to nothing as the crown cover averaged over 40 m rises
+from `OPEN_COVER` to `FOREST_COVER`; their near batches carry that mean in the instance custom
+lane, where the trees carry their closure. Sunlit and forest plants keep their look.
+
+| Form | Height | Triangles by level |
+|---|---:|---:|
+| spruce sapling: leader shoot, six yearly whorls with bare stem between, 14.5 mm needles | `1.6 m` | `358 / 134 / 46` |
+| juniper: eight uneven limbs that lie out and turn up, blue-green | `0.95 m` | `410 / 158 / 48` |
+
+Triangles are emitted clockwise from the
 front, which is what Godot treats as the front face; the lathe walks rings in increasing angle,
 so `_tri` reverses the order.
 Per-face vertex colours carry the crown shading. A MultiMesh instance colour multiplies
@@ -526,7 +999,10 @@ generation, all once at startup; a matched pair across the wind change measures 
 against `63.4 ms`, so authoring the weights costs nothing.
 
 The cards are three crossed quads per branch tip on a second surface of the same `ArrayMesh`,
-so they share the instance transforms already uploaded and add no instances. They use a shared
+so they share the instance transforms already uploaded and add no instances. (Since the authored
+trees each tree brings its own mask in the pack, and since 2026-12-22 this shared atlas is no
+longer in the game; what follows is how it was made, and the bake still corrects the trees' masks
+the same way.) They used a shared
 `512x512` baked 2x2 atlas (256 pixels per cell), with generic broadleaf at top left,
 birch at top right, and two conifer sprays on the bottom. Broadleaf cards select their
 appearance's cell; conifers select the bottom column from `seed & 1`, in O(1) work per
@@ -569,7 +1045,7 @@ remains unverified. Measured coverage above `0.4`, in percent:
 | 2x2 | 0.0000 | 0.0000 |
 | 1x1 | 0.0000 | 0.0000 |
 
-The committed `foliage_atlas.coverage.json` includes the measurements for each cell.
+The bake's `foliage_atlas.coverage.json` includes the measurements for each cell.
 
 The atlas costs fill, and the cause is not the texture. Measured against the palette build
 on one binary, the scatter's own cost rose `0.12`, `0.17`, `0.43` and `0.11 ms` across the
@@ -978,7 +1454,31 @@ median the frame tracks the GPU within `0.4 ms` at both subdivisions.
 **Subdivision 8 is therefore not taken.** `PATCH_SUBDIVISION` stays at 4. Taking the `10 ms`
 needs the sweep made incremental, so that crossing a cell costs the difference between two
 residency sets instead of a fresh construction of the whole one. That is real work and it is
-not a constant change.
+not a constant change. (Taken on 2026-12-22, after that work: see the next section.)
+
+### The 64 m grid (2026-12-22)
+
+`RENDER-32-F` moved the residency to Rust and made it incremental, which was the condition
+above, so `PATCH_SUBDIVISION` is now 8. Measured on an M2 Pro, full screen at 3456 x 2168 with
+the temporal upscaler at half scale, the same trees in both columns:
+
+| view | grid 4 | grid 8 | triangles | draws |
+|---|---:|---:|---:|---:|
+| forest hill, still | `30.8`-`31.3 ms` | `28.9 ms` | `-2.46 M` | `+1180` |
+| lakeside, still | `30.0 ms` | `29.1 ms` | `-1.38 M` | `+668` |
+| forest hill, pan at 24 m/s, median (two runs) | `31.4`, `31.6` | `30.0`, `30.0` | | |
+| forest hill, pan, frames over 33.3 ms | 59 of 234, 68 of 244 | 21, 27 of 263 | | |
+| forest hill, zoom from 150 m, median | `28.0`, `27.9` | `27.3`, `27.3` | | |
+| forest hill, zoom, frames over 33.3 ms | 5, 5 of 290 | 15, 17 of 295 | | |
+| lakeside, pan, median | `30.7`, `30.8` | `29.8`, `29.8` | | |
+| lakeside, zoom, median | `27.8`, `27.8` | `27.4`, `27.6` | | |
+
+The saving is trees that a 128 m patch submitted at a level their own distance hides. The cost
+is draws, and a few more long frames in the forest zoom, where the 95th percentile rises by one to
+two milliseconds. A timing driver that moves `CameraNode` itself measures none of this: the
+stream follows the position that node publishes from its own moves, so the paths run on a plain
+`Camera3D`. A grid of 6 saved about a fifth of it. The forest hill holds 2,108 pool slots
+against 1,194 to 1,331, so the pool's limit doubled to 6,144.
 
 ### The level match test clears the cloud deck (2026-10-29)
 
@@ -992,6 +1492,70 @@ passed (`0.896-1.089`), and with today's shaders under a clear sky it passes (`0
 the test now clears the deck (`weather_clouds.z = 0`) as it fixes the rest of its light. How the
 two levels compare under a real cloud shadow (the weather system's shape map, not the unset
 default) is not measured; the handover poses at `175 m` held `0.93-0.99` under the default deck.
+
+### Forest storeys
+
+A surveyed forest (land cover from a map, stand height factor 0.75 or more) grows in storeys
+instead of one row of mature trees (2026-12-23). Mires, clearcuts, parks, painted plants and
+worlds without surveyed land cover are unchanged.
+
+| Storey | Where it comes from | Height (m) |
+| --- | --- | ---: |
+| Upper | canopy stems, placement scale × `UPPER_STOREY_SCALE` 0.88 | 10–25 |
+| Lower | `LOWER_STOREY_SHARE` 25 % of the canopy stems, the smallest model of the kind or rowan | 4–11 |
+| Middle | mesic only: slender spruce, birch and pine in the undergrowth's groves, `GROVE_STEMS` 60 a hectare on average | 6.5–14 |
+| Undergrowth | in groves, up to `UNDERGROWTH_SHARE` 8 % (mesic 18 %) of the understory slots left by the retired ground forms | 2.2–6.5 |
+| Road edge | within 13 m of a carriageway, `ROAD_EDGE_SHARE` 70 % of the same slots | 2.4–9.0 |
+| Saplings and junipers | the wild bushes, most of them low, higher in groves | 0.5–2.6 |
+
+**Road edges and stands (`VEG-61`, 2026-12-24).** Set beside photographs of Finnish roads, the
+forest ended at the verge as a few mature trunks over bare floor, and its species changed tree by
+tree. A forest now closes toward a road for vehicles (`tree_clearance::road_edge`; footpaths and
+tunnels open no edge) with young spruce, rowan, grey alder and birch. A road edit restales the
+plants `ROADSIDE_REACH_M` around it. Mesic stands on a surveyed world are led by spruce or by
+birch over a field about 90 m across (`stand_lead`, `CanopyMix::in_stand`); all stands together
+keep the mean mix of the table below, and the edge's trees follow the same field.
+
+Open land gets the clumps of young birch and grey alder that line Finnish field roads
+(`roadside_clump`, `StandProfile::roadside_growth`): a few tens of metres long with longer open
+stretches between, within `ROADSIDE_REACH_M` 20 m of a carriageway, on unpainted meadow only.
+
+Trees under scale 0.66 pay less for being many. They hand over to their impostor from 0.4 to 1
+times the grown trees' distance, by scale (`vegetation_small_tree_reach`), and stop casting past
+150 m times the same share (`tree_small_shadow_m`).
+
+The far trees' baked views are 128 px in BC3 (`VEG-62`); `tree_frame_px` carries the size a pack
+states in `metadata.frame_px`, 64 in older ones.
+
+**Dead wood (`VEG-63`, 2026-12-25).** Stumps, fallen trunks and standing dead trees come up by
+themselves, by `dead_wood_rates`:
+
+| Biome | Stumps a hectare | Fallen trunks a hectare | Canopy stems standing dead |
+| --- | ---: | ---: | ---: |
+| Mesic forest | 45 | 14 | 2 % |
+| Herb-rich forest | 25 | 16 | 2.5 % |
+| Dry heath forest | 35 | 6 | 1.5 % |
+| Rocky forest | 8 | 5 | 3 % |
+| Spruce mire | 8 | 16 | 5 % |
+| Pine mire | 0 | 5 | 4 % |
+| Lakeshore | 0 | 8 | 3 % |
+| Esker | 25 | 4 | 1 % |
+| Clearcut | 90 | 4 | none |
+
+A trunk lies roughly along the contour, only where the ground under it bends less than
+`TRUNK_BEND_M` 0.14 m and no stem stands within `TRUNK_STEM_ROOM_M` 0.7 m of it. A dead spruce keeps
+its fine twigs, a dead pine stands bare, and three in ten have snapped. All three are solid to the
+driven car, and the vegetation brush places each by hand. With a pack from
+before them no stump or trunk is drawn, and a birch stands in for a dead tree.
+
+The heights are before the renderer's jitter. The middle storey, the undergrowth and the road edge add
+trees. They keep
+4 m of open ground around them, against 6 m for the canopy. The upper storey follows field data: 474 plots at
+Varkaus, 70 km south of Kuopio, have a mean height of 17.0 m (standard deviation 5.1 m) with 1505
+stems a hectare ([Silva Fennica 42(4), 237](https://silvafennica.fi/pdf/237)). The game draws
+about 64 canopy stems a hectare and 60 of the middle storey in mesic forest, so a stand stays more
+open than a real one. Inside a mesic forest the middle storey costs about 3 ms a frame on an M2 Pro at
+3456 × 2168 with render scale 0.5; 150 stems a hectare cost 6 to 7 ms and fell below 30 frames a second.
 
 ### Canopy height calibration
 
@@ -1008,16 +1572,21 @@ height `h`, knee `k` and span `s = maximum − k`, the new height is `h` through
 knee and `k + s × (h − k) / (s + h − k)` above it. The slope is one at the join and
 positive thereafter. Both width axes receive the height's reduction ratio.
 
+The model heights are those of the 2026-12-23 pack; `CANOPY_MODEL_HEIGHTS_M` must follow every
+rebuild of a tree model.
+
 | Tree kind | Knee (m) | Maximum (m) | Previous draw envelope (m) | Calibrated draw envelope (m) |
 | --- | ---: | ---: | ---: | ---: |
-| Birch | 24 | 28 | 11.38–40.07 | 11.38–27.20 |
-| Aspen | 24 | 28 | 12.30–39.34 | 12.30–27.17 |
-| Scots pine | 28 | 32 | 5.90–38.61 | 5.90–30.90 |
-| Norway spruce | 28 | 35 | 10.46–41.85 | 10.46–32.65 |
+| Birch | 24 | 28 | 11.28–39.00 | 11.28–27.16 |
+| Aspen | 24 | 28 | 11.29–37.28 | 11.29–27.07 |
+| Grey alder (2026-12-22) | 16 | 20 | 5.93–23.05 | 5.93–18.55 |
+| Rowan (2026-12-23) | 12 | 15 | 4.32–17.77 | 4.32–13.97 |
+| Scots pine | 28 | 32 | 5.87–35.59 | 5.87–30.62 |
+| Norway spruce | 28 | 35 | 7.75–35.32 | 7.75–31.58 |
 
 These envelopes combine the full-level model-height extrema with the generator scale
 range 0.75–1.35 and the renderer height-jitter range 0.82–1.24, before lean and wind.
-The 5.90 m pine floor comes from the young model. The mature pine floor is 13.13 m.
+The 5.87 m pine floor comes from the young model. The mature pine floor is 12.23 m.
 All lower bounds retain their original scales.
 
 The full, reduced and blended meshes, impostors, their bounds, and the shadow and
@@ -1041,6 +1610,33 @@ The session used eight Rayon workers for the 30k city. At 1×, mean frame time w
 1.926 → 1.930 ms and the unpreempted maxima were 6.25 → 4.85 ms after repeating the
 control's initial 12.79 ms outlier. At 32×, the mean was 4.032 → 4.043 ms with the
 existing `PERF-17` exception on both builds.
+
+### Birch rebuilt to the photo set (2026-12-13)
+
+The birch read as a lollipop: a bare pole with a dense oval crown, large two-tone leaves on
+the atlas, bark printed as a regular grid of dashes, and three variants of nearly one shape.
+Codex (GPT-6.3 Astra) rebuilt it in `tools/model_trees.py` over four Blender rounds against a
+Finnish silver birch photo set (kept outside the repository). Only the birch changed; spruce,
+pine and aspen rebuild byte-identical.
+
+- Crown: a few irregular ascending limbs with hanging shoots, so the crown is lacy with sky
+  through it and hangs in curtains.
+- Foliage atlas: smaller, irregularly spaced leaves in one yellow-green. Coverage falls from
+  `30.2%` to `27.2%`; the leaf mean rises from `Y 0.312` to `0.340`.
+- Bark: clustered lenticels, branch scars, peeling patches and a fissured dark base.
+- Trunk: wavering and tapered, with broken lower stubs.
+- Variants: `birch_0` forest-grown, `birch_1` a twin-stem clump, `birch_2` an open-grown
+  roadside tree with a long weeping crown.
+
+| Variant | Height | Crown ratio | Triangles full / reduced |
+|---|---:|---:|---:|
+| `birch_0` | `23.3 m` | `64%` | `3782 / 778` |
+| `birch_1` | `21.4 m` | `68%` | `3940 / 908` |
+| `birch_2` | `18.4 m` | `89%` | `3782 / 898` |
+
+The broadleaf impostors are re-baked. `vegetation_appearance_test` passes, and
+`vegetation_level_match_test` passes with no failures. Still wrong, per the report: close up the
+foliage can resolve into separate sprays, and the bark has little relief higher up.
 
 ### Pine rebuilt to the photo set — VEG-18 (2026-10-03)
 
@@ -1250,7 +1846,7 @@ the nearest view casts alone, with one fetch and its own tighter crop. In the `o
 from 9 px to under 2 px, and its area no longer drops by 40 % at a view change.
 
 Blending cannot move a shadow onto its root, so a canopy tree within `TREE_SHADOW_HANDOVER_M`
-(`60 m`) of the camera casts from its own branched level instead. One detail level casts whole,
+(`30 m`, `60 m` before 2026-12-23) of the camera casts from its own branched level instead. One detail level casts whole,
 the one the colour pass keeps more of, and the wood and card shaders measure their sway from the
 main camera in the shadow pass too, so the shadow sways with its tree. The impostor caster skips
 those trees by the same distance. `vegetation.gd` submits a patch's branched instances to the
@@ -1275,6 +1871,14 @@ its root. It is now `1.0` with filter quality `4`: in the `one-tree` save, seen 
 positions from 06:30 to 17:30, the trunk's shadow runs whole from its root to its crown's shadow.
 Quality `3` costs half as much but still breaks the trunk shadow midway. The low shadow setting
 keeps its hard filter and is unaffected.
+
+Those pictures were taken at native resolution. The filter turns its samples every frame, so under a
+temporal upscaler (`Render scale` below Native) the frames average out and quality `3` draws the
+trunk's shadow whole, a trace lighter than `4`; `SceneLighting.soft_shadow_filter_quality` picks it
+there. At 50% on the M2 Pro in the Kuopio save, driving view, it saves `0.9` to `1.1 ms` of a
+`27 ms` frame at 14:00 and `1.6` to `2.8 ms` of `29` to `30 ms` at 20:30, when low sun makes the
+penumbra search wide. Quality `2` saves more, but its shadow of a pine trunk nearly disappears even
+with the upscaler.
 
 Cost, as the p50 frame time of the matched idle benchmark: 120 frames at 1600x900, 13:00, clear
 weather, on the M2 Pro, against the branch head in a separate worktree, with runs alternated:
@@ -1306,15 +1910,16 @@ These runs are for the build before the dead code was removed; the removal leave
 and cast instance unchanged.
 
 **Yard plants.** Lilac, spirea, rugosa rose, cotoneaster, mountain pine and columnar juniper
-(1,360 to 2,240 triangles), and three clipped hedge modules (low cotoneaster, medium currant,
-tall spruce; 896 triangles each, 1 m long, a closed body under a dense layer of leaf cards), authored by `tools/model_landscape.py`. They are
-bush variants 6 to 14 and brush presets 11 to 19. Their occupancy class `Landscape` spaces
+(1,360 to 2,240 triangles), authored by `tools/model_landscape.py`, and one clipped hedge of 1 m
+modules, authored by `tools/model_hedge.py` ([below](#the-clipped-hedge--veg-50)). They are bush
+variants 6 to 14 and brush presets 11 to 17; presets 18 and 19, once a medium and a tall hedge,
+plant the same hedge, so the presets after them keep their numbers. Their occupancy class `Landscape` spaces
 them `0.5 m` apart and clears only a `0.3 m` disc around the stem, because a yard shrub or a
 hedge stands beside a kerb or a wall by design; ground cover keeps its `2.5 m` clearance. They
 are sunk `5 cm` rather than a tree's `25 cm`. `plant_vegetation_line` lays a hedge: one module
 per metre from one end to the other, the end modules flush with the row's ends and the rest
 never more than one module length apart, each facing along the row at full size, skipping a
-module that would stand on a surface or on a module of the same hedge facing the same way. An end
+module that would stand on a surface or on a hedge module facing the same way. An end
 drawn within `1.25 m` of a hedge already standing moves onto that hedge's free end, or else onto its
 side; where the rows meet at an angle the new row runs on by half the old hedge's width, which
 closes the corner a square end would leave open (`VEG-13`). An end is free when it lies outside
@@ -1336,21 +1941,31 @@ head (a double bloom, a pea-flower spike, a floret ball, a panicle or a truss), 
 shows the flower and its colour comes from the atlas through the card shader unchanged. Heads
 are crossed card pairs except the peony's and the bedding plants', which face the sky. They are
 bush variants 15 to 20 and brush presets 20 to 25, after the hedges so no stored pin moves; the
-hedges are therefore the range 12 to 14 (`hedge_index` in `brush.rs`, `TreeSpecies.is_hedge`),
+hedge is therefore the range 12 to 14 (`is_hedge` in `brush.rs`, `TreeSpecies.is_hedge`),
 not every variant from 12. They are `Landscape` plants in every other respect.
+
+**Planted drifts.** A flower drawn as its one authored model read as a dark object on the turf:
+separate plants on an even spacing, no leaf mass between them, and lit by the engine's ambient
+while the grass takes the terrain's. `FlowerDrift` (`flower_drift.gd`) therefore deals the
+authored cards of the lupine, phlox, peony and bedding plants out over a drift of two to seven
+smaller plants inside about half a metre, with 3D grass blades between them, so one click grows a clump
+and neighbouring placements close into a bed. `flower_drift.gdshader` lights them, the two
+flowering shrubs and the six yard shrubs with the ground's ambient, as the hedge is; a world-space
+noise thins the drift's outer plants, blooms before leaves; the blades end with the meadow's own by
+`60 m`; and from `45 m` a drift changes to about a third of its cards, larger, whose colour leans to the sward with
+distance. Both levels are in one mesh (`CUSTOM0`), since the stream has no detail distance for
+these variants. Placement, spacing, saves and the yard areas' plan are unchanged. A drift may
+overhang its placement's clearance circle by a few decimetres.
 
 A hedge is part of a yard, so it stays drawn as long as the trees are, to `canopy_far_m()`
 (`4500 m`), instead of ending with the bushes (`VEG-14`). Bushes are only built for patches in
 the trees' near band, about `200 m` plus half a patch diagonal, so every hedge vanished there,
 well before the houses it surrounds. Within the near band a hedge draws its modules; beyond it,
 `get_vegetation_hedge_runs` merges each row's modules into straight runs of at most `16 m` (a run
-is cut there so a box sheared between its two end heights stays on the ground), and the patch
-draws one box per run (12 triangles, untextured, `TreeSpecies.HEDGE_RUN_COLORS`). The merge
-sorts the patch's modules by hedge, yaw, offset across the row and position along it, so it is
-O(m log m) in the patch's hedge modules and costs an unedited patch a few block tests. The box
-colours were fitted against the modules at the same view: at `h150` on `test-game-2.sqlite` the
-modules' differing pixels average RGB `100/116/62` and the boxes' `85/103/57`. No benchmark was
-run: worlds without hedges draw nothing new, and each far patch upload makes one more Rust call.
+is cut there so a body sheared between its two end heights stays on the ground), and the patch
+draws one rounded body per run (`TreeSpecies.hedge_run_mesh`, 68 triangles, untextured). The merge
+sorts the patch's modules by yaw, offset across the row and position along it, so it is
+O(m log m) in the patch's hedge modules and costs an unedited patch a few block tests.
 
 An authored plant stands on the ground as drawn (`VEG-21`): where a road deck, a building's
 support or a yard's graded ground owns the point, that surface, else the visual heightmap, through
@@ -1368,6 +1983,51 @@ because a vegetation patch rebuilds whenever the terrain renderer commits a newe
 **Rocks.** Six granite boulders from `0.4` to `2.7 m`, 320 triangles each, on one tiled albedo
 and normal map with lichen and moss in vertex colour. The generator still decides where rocks
 go. They and the yard plants now cast shadows; ground cover still does not.
+
+### The clipped hedge — `VEG-50`
+
+One hedge, since 2026-12-22, in place of a low, a medium and a tall one: alpine currant (*Ribes
+alpinum*), leafy to the ground, the common hedge of Finnish house plots. It is a broad body about as
+wide as it is tall, with soft shoulders, clipped once and grown out since.
+
+- **Model** (`tools/model_hedge.py` in the vegetation repository, `hedge_<n>` in the pack): a dark
+  closed core inside a skin of leaf clusters bulging in soft masses. Over the skin stand single
+  leaves and the season's shoots, each leaf two folded triangles, so near the camera the outline is
+  real leaves, and grass the mower misses stands against the foot. Three models, three levels each
+  (1,924, 478 and 144 triangles a metre), on one leaf atlas. The atlas is painted as new growth and
+  the vertex colour takes it down to the plant's own shade: deep green in the body, darkest between
+  the masses and at the foot, bright yellow-green toward the tips and the top. Every model shares
+  its end profile, so any one joins any other, turned either way.
+- **Pins.** Bush variants 12, 13 and 14 were the three hedges, and saves name all three. All three
+  now plant and draw the one hedge; new modules pin 12. The patch product picks a module's model
+  and its half turn from Godot's `hash()` of its world position (`hedge_model_variant`), so a
+  module keeps its look across saves, re-streams and patch origins, with no state. A pack's
+  `[building.yard_hedge]` may still say `low`, `medium` or `tall`; each reads as `clipped`.
+- **Levels.** A module dissolves from its full to its middle level at 24 m and to its last at 90 m,
+  each over a fifth of the distance (`TreeSpecies.HEDGE_SWITCH_M`), as the scattered saplings do:
+  the levels share a mesh, and a patch takes the last alone past the first two's reach.
+- **Shadow (`RENDER-123`).** Its leaves do not cast. A second batch with the same rows casts for it
+  (`InstalledBatch::stand_in`): the middle level within 16 m (`HEDGE_SHADOW_SWITCH_M`), the last
+  beyond. The full level's 2,546 triangles a metre in up to four cascades cost 5 ms a frame in a
+  street of houses. With the full level drawn to 24 m instead of 35 m as well, such a view went from
+  37.2 to 31.8 ms on an M2 Pro with player settings.
+- **Along the ground.** `hedge_form` (`hedge_form.gdshaderinc`) varies width, height and
+  brightness by smooth noise of the world position, for the modules and the distant runs alike, so
+  no metre repeats and a run stands where its modules stood. Its widest noise (21 m) gives
+  each plot's hedge a height of its own, 1.2 to 2.1 m before the shoots, level along the plot and
+  changing over about 6 m to the next one's; continuous, so hedges that meet still meet.
+- **Light.** In the open the hedge takes the lawn's ambient in sun and under cloud, most of it on
+  the clipped top (`hedge_open_sky`). With the engine's weaker ambient its shaded side stood near
+  black on a lit lawn.
+- **Free ends** close over their last 0.49 m: both sides turn in along a squarish quarter circle
+  and meet at the end's middle. Each leaf turns as a whole about its anchor (the model's second UV
+  set), and the core stays 6 cm behind the leaves. The product marks them (`free_hedge_ends`): an end
+  is free when no module goes on within 0.35 m along the same line and none crosses within 0.2 m.
+  An end within half a module of its patch's border counts as joined, since the next patch may go
+  on. Cost: a sort of the patch's hedge modules by position and a look at the few beside each. The
+  ends travel in the instances' custom lane beside the crown cover.
+- **Older packs.** A pack without `hedge_0` draws its medium hedge for every module, and the log
+  says so once. An older game needs the pack's old `hedge_low`, `hedge_mid` and `hedge_tall` files.
 
 ### Garden and yard plants (`VEG-41`)
 
@@ -2020,6 +2680,285 @@ without trees moved by `0.002` luminance or less. A side ratio of `2` already re
 At the shipped range from the same poses the error on the tiles past it falls from `2.8%` to
 `1.6%` and from `2.3%` to `1.9%`; those poses hold only `9-13` such tiles. GPU p50 at those two
 far poses on the GTX 1060, same session: `6.14` to `6.16 ms` and `7.53` to `7.52-7.57 ms`.
+
+**Refitted for the grown crowns (2026-12-23, `RENDER-127`).** The user's report: zoomed out, Kuopio's
+forest was a flat, saturated olive beside its trees. Two causes. The drawn far crowns have grown by
+`CROWN_GROWTH` (1.6), and the stand-in still took the published cover, so it hid too little of the
+floor; the sight-line exponent is now multiplied by the crowns' area (`canopy_far_crown_area`, 2.56).
+And the albedo had about a third of the blue: against trees drawn to 16 km it is now
+`(0.110, 0.156, 0.098)`, before `(0.075, 0.117, 0.034)`. Mean forest colour in levels of 255, stand-in
+less trees, from 7 km straight down (9 km at 46 degrees is within a level of the same):
+
+| | before | after |
+|---|---|---|
+| 7:47 | -3.1 / -3.5 / -5.3 | -0.7 / +0.3 / +0.6 |
+| midday | -4.5 / -4.8 / -7.2 | -1.8 / -0.4 / +0.2 |
+| overcast | +1.1 / -0.2 / -2.1 | +2.6 / +2.2 / +2.4 |
+
+Before and after use separate captures of the trees. Overcast is slightly worse in red and green: the
+drawn crowns answer the sun more than the ground's diffuse does, so one albedo cannot meet both.
+
+### High above the map the backdrop draws all of it (2026-12-23, `RENDER-128`)
+
+Zoomed out, Kuopio took 38 ms a frame at the player's settings. The GPU was the limit, not the
+render thread (1-4 ms), and half the resolution saved 1.4 ms: the cost was the map's 1,296 patch
+draws (25 ms) and their water (6 ms). Above a camera height of 2,000 m (first 10,500 m, then 4,000 m) every resident patch is
+now held as one whose water waits is (`TERRAIN-58`) and its backdrop cell draws; below 1,800 m the
+patches return. It is one height for the whole map, so no ring of coarser
+ground shows in a view. A block that cannot draw its cells, or a stream without a graded book,
+refuses it. Far holds are not counted in `held_count`, which means patches waiting for water.
+
+| Camera distance | before | after |
+|---|---|---|
+| 12 km | 35.5 ms | 17.5 ms |
+| 20 km | 38.0 ms | 14.9 ms |
+| 45 km | 37.9 ms | 12.7 ms |
+| 45 km, sunset | 44.2 ms | 14.1 ms |
+
+
+The cells hold only the base ground, so roads and lots were gone from a built town on the far map.
+A patch with graded cells (roads, lots, sites) now stays drawn as itself, with its own water; the
+stream node reads those from the graded book each frame while the view is far (`O(patches)`), so
+building there counts at once. The water layer is no longer hidden as a whole: each held patch's
+water is held with its ground (`stream_hold_draw`). A town therefore costs its own patches' draws.
+
+### The far map from 4 km (2026-12-23, `RENDER-130`)
+
+Between 4 and 10 km the patches still took 27 to 34 ms. Three changes let the cells stand in there:
+
+- the height lattice is 32 m, not 64 m, so shores keep their shape (memory below). Land cover stays
+  at 32 m: at 16 m the thin gaps in a forest became bright squiggles the patches do not show;
+- the cells' flat water takes the water's own gusts (`water_ruffle`, now in
+  `water_waves.gdshaderinc`), the sky light ruffled water scatters, the clouds it reflects and the
+  dusk sky, each by the water's own formula. Before, far lakes were dark and smooth;
+- the switch was at 4,000 m up and 3,600 m down; `RENDER-133` below lowers it.
+
+| Camera distance, 07:47 | patches | cells |
+|---|---|---|
+| 4 km | 33.3 ms | 20.4 ms |
+| 7 km | 31.9 ms | 23.9 ms |
+| 7 km, midday | 32.9 ms | 24.3 ms |
+| 7 km, sunset | 35.6 ms | 25.8 ms |
+
+At midday open water is 3 to 6 levels of 255 lighter than the patches' water. Water plants are not
+drawn from there. The backdrop's data is 5.3 MB on Kuopio (was 1.8 MB) and 38 MB on a 60 km map (was
+12.7 MB), held twice as before; the tables under "The backdrop" are the 64 m lattice's.
+
+### The far map's coarser step (2026-12-23, `RENDER-132`)
+
+The 32 m lattice made the views above 6 km dearer than the 64 m one had: at 12 km its triangles are
+about 3 pixels wide. The cell mesh now carries a second index list over every other vertex as a mesh
+LOD, which the engine changes to by size on screen, between 6 and 7 km up on a 3456 pixel wide screen;
+the skirts cover the step between neighbours. No new vertices or textures.
+
+| Camera distance, 07:47 | 32 m | with the coarser step |
+|---|---|---|
+| 7 km | 24.2 ms | 19.1 ms |
+| 9 km | 26.0 ms | 19.5 ms |
+| 12 km | 26.9 ms | 18.4 ms |
+| 20 km | 20.4 ms | 15.5 ms |
+
+The picture differs by 0.5 of 255 on average at 7 km, 0.35 at 12 km: a few small shore details.
+
+### The far map from 2 km (2026-12-23, `RENDER-133`)
+
+Between 2 and 4 km the patches were the slowest views left, 24 to 32 ms. The switch is now at 2,000 m of
+camera height up and 1,800 m down; trees and built patches still draw there as before. Lost: water plants
+from 2 km up (they were from 4 km), and the narrowest ponds break up a little at 32 m.
+
+| Camera distance, pitch | patches | cells |
+|---|---|---|
+| 2.5 km, steep, 07:47 | 26.3 ms | 19.3 ms |
+| 2.5 km, steep, sunset | 28.8 ms | 20.9 ms |
+| 3 km, tilted, 07:47 | 28.7 ms | 21.1 ms |
+| 3 km, tilted, sunset | 32.0 ms | 23.6 ms |
+
+The slowest view left is a tilted one just below the switch (2.2 km away, 1.5 km up): 28 ms by day,
+32 ms at night.
+
+### What a hill hides (2026-12-24, `RENDER-112`)
+
+From a car most of the map lies behind the nearest rises, yet everything in the frustum was drawn. Over 63
+places on Kuopio's roads the terrain alone hides 65 % of the ground between 1 and 2 km and 86 % between 2 and
+4 km, and of the trees 37 % and 71 %. A lake behind a hill still cost the copies of the screen and the depth
+its shader reads.
+
+- **The blockers** (`stream/horizon.rs`, `Occluders`): one height a 32 m cell, the lowest of its samples. The
+  coarsest ground drawn near enough to block a view has the same lattice, so no drawn triangle dips under its
+  cell. Around a road's or a pad's vertex the cells are lowered to it, rising by half the gap to it, for two
+  cells: a cutting and a bore hide nothing, though the source heights still hold the hill. A background job
+  (`simulation_node/async_horizon.rs`) builds them again from the published surface when that moved.
+- **The horizon** (`Horizon`): along 1,024 directions the steepest slope of the ground up to each distance, a
+  metre lower than it is. It is looked again after 2 m of camera travel or half a metre of height.
+- **What it hides**: a patch 450 m or farther away whose box lies wholly below the horizon. Its ground, graded
+  cells and water draw nothing (the hold of `TERRAIN-58`), nor does its backdrop cell; a vegetation patch hides
+  its instances that cast no shadow. Casters stay, because at a low sun a hidden tree's shadow can reach ground
+  in sight, and so do the mirror's instances. A shown patch has to lie a metre deeper before it goes.
+- `StreamNode.set_horizon_culling(false)` draws all of it, for a comparison; `in_view_hidden` counts the patches
+  hidden in the frustum.
+
+M2 Pro, player settings, fullscreen, from the car: 0.85 to 0.92 ms less a frame in a town street (253 draws, 0.32 M
+triangles) and 1.55 to 1.75 ms on a forest road (340 draws, 0.56 M), at midday and at sunset alike. A look takes
+0.55 ms of one frame's CPU. At eleven places along the roads, the hilltops among them, the picture with it differs
+from the one without by no more than two pictures without it do (swaying trees).
+
+### Depth written by a shader (2026-12-24, `RENDER-113`)
+
+A shader that writes `DEPTH` gives up the early depth test: each of its pixels is shaded in full before the GPU
+learns that something hides it. Nothing drawn in the open world should write it without need.
+
+- **Concrete** (`concrete.gdshader`) wrote its depth a hair behind the deck edges it meets. Kuopio's eleven road
+  tunnels, one 2.7 km long, are lined with it, so their walls were shaded under the ground from every road. The
+  offset is now in `vertex()`, 2 mm a metre of distance: the old one, constant in the depth buffer, set concrete
+  back 0.2 m at 10 m but 25 m at 100 m. It saves 1.0 to 1.6 ms a frame wherever measured (M2 Pro, player settings,
+  fullscreen, from the car, midday and sunset), and bridges look the same at 5 to 80 m.
+- **The behind-the-road ground** (`terrain_graded_behind.gdshader`, T49 (c)) has to write it, but keeps only a pixel
+  inside a road's edge, or the backstop. `cell_far_from_seam` drops in the vertex stage the triangles that cannot
+  hold any of it: those farther from the edge than the bake's band, and under a road only where a pixel reaches less
+  far than that. It saves 1.5 ms by a tunnel at midday and 2.0 at night, 1.0 and 1.6 on a road along a hill, and
+  nothing where no such ground is in view. The picture is the same at nineteen places.
+
+### Still shadow edges (2026-12-24, `RENDER-115`)
+
+While the clock ran, shadow edges flickered: hedges, chimneys, the car. Godot snaps a shadow cascade
+to texels counted from the world's origin along the light's axes, so a turning sun swings that grid
+about the origin, 4 m a second over the ground 1 km out. `sun_shadow_grid.gd` turns the light in
+steps that move the grid by whole texels where the camera looks. The cascades' texels are whole
+multiples of each other (1, 3, 9 and 27 near the ground; 1, 2, 4 and 8 from above 30-40 m), so one
+step suits all four. The light lags the sun by less than 0.1 degrees.
+
+The same layout puts the first cascade's end at 15 m instead of 42 m near the ground, and High
+shadows use an 8192 map: a texel by the car is 0.9 cm instead of about 6 cm.
+
+Street of houses, 12 frames with the clock running, share of pixels that change by more than 3/255
+from frame to frame: 1.16 % before, 0.29 % after, and 0.29 % with the clock stopped (trees and
+grass). Frame time on the M2 Pro at 3456x2168, half render scale, four alternating rounds:
+
+| View | Before | Steady layout | With the 8192 map |
+|---|---|---|---|
+| Driving in the street | 25.5 ms | 25.9 ms | 27.0 ms |
+| 120 m over the town | 26.2 ms | 25.8 ms | 26.6 ms |
+
+`sun_shadow_grid_test.gd` checks that the texels keep their place. `scene_shadow_split_distances_m`,
+which only the debug views read, still holds the old fixed distances.
+
+### Low sun (2026-12-25, `RENDER-121`)
+
+The hour before sunset had the slowest frames of the day. Three things in `scene_lighting.gd`:
+
+- Under 12 degrees of sun nearly every pixel lies in some shadow, and the variable penumbra searches for
+  blockers there; at noon it is nearly free. The low sun has an even blur of 4 texels instead
+  (`LOW_SUN_SHADOW_BLUR`). It differs where trees far off shade a wall: the penumbra let the sun through
+  their shadow, the even blur does not, so such walls are darker.
+- SSIL, the light that windows spill, fades in from sunset to 2 degrees under the horizon, not from 8.35
+  degrees up, where daylight drowns it.
+- The sun's last light, under `SHADOW_MIN_ENERGY`, casts no shadow, as a faint moon's.
+
+M2 Pro, player settings (3456x2168 at half scale), a town of a few houses, clock stopped, median frame:
+
+| View | 14:00 | 20:00 | 21:00 | 21:36 |
+|---|---|---|---|---|
+| By a building, before | 32.0 ms | 37.5 ms | 38.1 ms | |
+| By a building, after | 32.1 ms | 32.4 ms | 30.0 ms | |
+| Among trees, before | | | 41.6 ms | 45.1 ms |
+| Among trees, after | 33.0 ms | 32.1 ms | 33.3 ms | 31.1 ms |
+| From above, before | 32.6 ms | 36.4 ms | 37.0 ms | |
+| From above, after | 32.3 ms | | 31.0 ms | |
+
+Left: among trees the ten minutes before 21:32 still take 36.5 ms.
+
+### Same picture, less GPU (2026-12-26, `RENDER-122`)
+
+A Metal System Trace from above at 14:00 put the GPU at 99 % of a 31 ms frame: 17 ms the main pass (12 of
+them the ground's shading), 5 ms the upscaler, 3.5 ms the water mirrors. Three savings:
+
+- The mirrors take half the size the scene renders at (the 3D scale), not half the window's
+  (`water_reflection.gd`). At half scale they had been as large as the main picture. Reflections are a
+  little softer at full size on screen.
+- `cell_mask` returns after its four texels where no seam or material edge is near. Same result.
+- `apply_grass_detail` reads its micro layer, 4 of 12 reads, only where that layer shows (nearer than
+  about 2.6 m of ground per pixel). Same result.
+
+M2 Pro, player settings (3456x2168 at half scale), clock stopped, median frame of the second of two rounds:
+
+| View | Before | Ground savings | And the mirrors |
+|---|---|---|---|
+| From above | 32.4 ms | 31.9 ms | 30.2 ms |
+| By a building | 32.9 ms | 32.1 ms | 30.6 ms |
+| Over the grass | 31.2 ms | 30.4 ms | 28.8 ms |
+| Towards the shore | 29.3 ms | 29.1 ms | 27.4 ms |
+| Street | 26.9 ms | 26.6 ms | 24.9 ms |
+| By a road | 28.1 ms | 27.7 ms | 26.2 ms |
+
+Tried and dropped: the ground in two passes, one without `discard` away from road seams (on an Apple GPU a
+shader that holds a `discard` costs more even where it is never taken). From above it saved about 1 ms
+more; near the ground its 0.55 million extra triangles cost 0.5 to 0.8 ms more than the ground savings gave.
+
+### A lake keeps its mirror (2026-12-24, `RENDER-116`)
+
+A lake seen across a street changed between dark (its shore mirrored) and light as one drove. The rays that choose
+the mirrors' lakes meet such a lake once or twice in 168, and for a few hours a mirror's strength hung on that share
+of the view (`RENDER-114`), to spare the mirrors of lakes behind a forest road's trees. Neither the share nor the
+crown cover around the road tells the two apart: 0.10 on a road with a hidden lake, 0.08 on one with a lake in view.
+
+Every lake a ray finds now has its whole mirror, and keeps it for five seconds after the last ray, then fades over
+one. On the street that showed it, 120 frames of driving moved the strength between 0.15 and 0.95 before, and leave
+it at 1 now. The hidden lakes' mirrors are back: 2.4 to 2.9 ms a frame at two of fourteen places on Kuopio's roads.
+
+### The lake mirror stops with height (2026-12-23, `RENDER-129`)
+
+At 2.5 km over Kuopio a frame took 41.5 ms, the slowest of the whole zoom range: the lake's mirror
+drew the terrain a second time, 5,400 draws and 15 ms, for a shore's reflection a few pixels deep.
+Each mirror now fades out between 700 m and 1,000 m above its lake and is not drawn above that; the
+water reflects the sky and clouds there, as beyond the vote's 3 km already. The strength is in
+`water_reflection_plane` (1 plus it while the mirror draws). 2.5 km takes 25.5 ms, and the picture
+differs by 0.7 of 255 on average.
+
+### A moving frame's waste (2026-12-27, `RENDER-135`)
+
+After the vegetation, water and weather merge a frame of the stream benchmark's 1 s turn (half a circle of
+800 m radius over Kuopio, 2.5 km/s, about 35 m a frame) took 15 to 17 ms where `dev` took 6. The GPU had
+2.5 ms of it. Main-thread CPU a frame, by sampling: 14.7 ms against 5.1. The scene's draws took 3.0 ms more,
+recording and submitting them 1.0, scripts and freed nodes 2.3, the library 1.9, the rendering server's updates
+0.4. What of that nobody can see is gone:
+
+- **The horizon** (`RENDER-112`): a moving camera looks every frame, 0.9 ms on the main thread. Its rays are cast
+  in the shared pool.
+- **The forest floor** started chunks the camera had left before they could fade in, then freed them: 1.3 ms of
+  script and 0.7 ms of freeing a frame. A chunk the camera leaves within `STAY_S` (0.25 s) at its present speed is
+  not started. The mask that thins the grass under the chunks was also uploaded every frame, with new uniform sets
+  for each grass draw; a mask without a chunk is uploaded once.
+- **The water plants' tint** read its 4 km window in one call, 10 to 12 ms every 30 frames, which made most of the
+  frames over 25 ms. The window is read in the background (`request_water_plant_window`).
+- **The mirrors' hold** (`RENDER-116`): five seconds held both mirrors through a whole sweep, about 1,300 draws
+  each. Past 40 m/s (`HOLD_SPEED_M_S`) the hold and the fade count the metres a car makes in them, 200 and 40.
+- **The interface scale** was read from the settings file at every call, many a frame. It is kept until a save.
+
+On the shipped world at 1920x1080, two rows of each build in one series (frames of six turns; the
+machine's clock moved between rows, so compare within a line):
+
+| Turn, ms a frame | Before | After | `dev` before the merge |
+|---|---|---|---|
+| p50, first and second pair | 16.9, 14.3 | 13.7, 10.9 | 4.0 (one row, fast clock) |
+| p95 | 25.1, 22.9 | 19.1, 14.3 | 6.9 |
+| frames over 16.7 ms | 53 %, 18 % | 13 %, 2 % | 0.1 % |
+| draws a frame | 5,500 | 5,070 | 3,420 |
+| main thread on CPU (sampled) | 14.7 | 10.4 | 5.1 |
+| pan, zoom, far: p50 (one row each) | 7.5, 9.9, 7.0 | 6.2, 7.7, 6.4 | 2.8, 2.3, 3.7 |
+
+A settled view draws what it drew: 3,852 draws, 4.3 ms, before and after.
+
+On a quiet machine the same day, two rows a build, p50 and worst frame (`dev` before the merge / merged): still 2.7 /
+4.1 ms (9 / 12), 1 s turn 4.0 / 10.3 (10 / 22), pan 3.0 / 5.7 (8 / 19), zoom 2.8 / 7.1 (11 / 21), turn at night 4.5 /
+10.7 (13 / 18). Over 33.3 ms: the first turn's first frames only, once in each row of both builds. GPU 0.5 to 1.2 ms
+a frame more.
+
+The rest is what the merged look draws. In the turn there are 1,700 draws more than on `dev`: the 64 m vegetation grid with its
+fourfold patches, the shadow casters (+260), bedrock slabs (+300) and the second lake's mirror. Those are for the
+graphics levels (`RENDER-134`).
+
+`tools/stream_benchmark.py run --processes` records every script's own `_process` time a frame, and `summary`
+prints it by script.
 
 ### Each impostor is lit by its own yaw (2026-09-25)
 
@@ -3021,8 +3960,8 @@ step the radius geometrically, because no fixed step serves both a one-tree curs
 clear-cut, and stepping down clamps on the minimum so the point dispatch stays reachable. The
 camera must not zoom on that combination, so `_handle_zoom_wheel` refuses a ctrl-held wheel.
 Shift and the wheel cycle the tool-owned ordered brush options, wrapping in both directions; the
-Terrain palette (`terrain_panel.gd`) opens the option's category and marks its picture tile. Each
-option maps a display label, a menu category and a tooltip line for a mix to a native preset
+Terrain menu (`build_menu/terrain_page.gd`) follows and shows the option on its strip. Each
+option maps a display label and a menu list to a native preset
 ordinal; adding an option requires only extending that list (its picture comes from Rust's
 `get_vegetation_preset_sample` for the preset). Ctrl takes priority when both modifiers are held,
 and Shift also suppresses camera zoom. `E` toggles planting/erasing while the
@@ -3052,7 +3991,7 @@ At the minimum planting radius, a translucent, shadowless ghost holds one plant 
 moves. Rust hashes the tool's 32-bit pick into the preset's species mix, pinned mesh and yaw.
 Changing the option or placing the plant advances the pick by a fixed odd stride. Up and Down
 start in the middle of five height steps for canopy trees. Birch and aspen use
-4, 9, 14, 19 and 24 m. Pine and spruce target 4, 10, 16, 22 and 28 m. Each pine pick
+4, 9, 14, 19 and 24 m, the grey alder 4, 7, 10, 13 and 16 m and the rowan 4, 6, 8, 10 and 12 m. Pine and spruce target 4, 10, 16, 22 and 28 m. Each pine pick
 selects a stable palette variant of the 9.6 m young model through 12.5 m and of the
 23.1 m mature model above that. Spruce keeps its pinned model across steps, so the 17 m
 model reaches 22.1 m at the top step. Rust divides the selected height by the mesh's
@@ -3616,6 +4555,9 @@ individually - the "tent" - and it stood taller than a person while being called
 undergrowth. Its core was `Color(0.072, 0.132, 0.042)`, luminance `0.11`, identical across
 all six variants, with four foliage cards stuck around the outside of a solid cone.
 
+(The first four forms below left the game on 2026-12-22 and the last two became pack models; the
+section stays as the record of why.)
+
 The six variants are now a catalogue of boreal ground layer rather than six of one shrub:
 
 | Variant | Form | Height | Triangles |
@@ -4083,8 +5025,8 @@ lattice sample:
 - B: the nearest road seam's index in the tile's seam row when `|sdf| < B`, else `-1`; the row
   lists the named mouth rows after the named road seams, in key order and the wall seams' order.
 - A: `16 × (e + 1) + class`, integer-valued: `class` the material class (0 none, 1 asphalt,
-  2 concrete, 3 gravel, a placed site's asphalt on a gravel road, `RENDER-107`; three bits), `e`
-  the nearest material edge's index in the tile's edge row within `B`, else `-1`.
+  2 concrete, 3 gravel, a placed site's asphalt on a gravel road, `RENDER-107`, 4 a parking lot's
+  asphalt; three bits), `e` the nearest material edge's index in the tile's edge row within `B`, else `-1`.
   The nearest edge takes the seams' total order (distance, then the larger distance to its line,
   then the smaller key).
 
@@ -4689,7 +5631,10 @@ triangle, and the tile is flagged if it exceeds 1 mm at an end of that part (the
 tolerance above). A flagged tile's cells
 draw in their level's behind-the-road MultiMesh with a third material variant
 (`terrain_graded_behind.gdshader`, `TERRAIN_GRADED_BEHIND`): (a2)'s depth push within one pixel
-inside a seam; every other cell keeps (a) and the early depth test. The rule (the mask) is the
+inside a seam; every other cell keeps (a) and the early depth test. Since 2026-12-23 such a
+cell draws the plain variant too and the behind-the-road one over it (a material overlay), which
+keeps only that band's ground and the preview backstop: writing depth made a flagged tile shade
+all its hidden ground, 15 of 41 ms in a road cut on the Kuopio save. The rule (the mask) is the
 same in both variants; only what the band's ground above the road top does differs. A cell set
 holds the variant's four MultiMeshes and materials only once its patch shows a flagged tile
 (`TERRAIN-07-G` round 10, [cell sets](#godot-tile-renderer)).
@@ -5177,6 +6122,14 @@ km.
   6 m out and 15 m in. It lies under the crowns' shade and the drawn fields. Blades stand where the grass is
   drawn back. Cost a pixel: outside the areas' rectangle a bounds test, in it one read, in a patch three more.
   The Compatibility renderer has no unit left and shows plain grass.
+- **What the Compatibility renderer's ground lacks** (`TERRAIN-16`). The graded variants hold 30 samplers
+  there, 28 of them in the fragment stage, and one more does not link (32 texture units); Forward+ holds 40.
+  Missing: the peat's strips and ground set, cut forest ground, gravel yards (drawn as asphalt), the baked
+  detail of the far forest floor (its flat colour stays), the single stones of a parking lot's asphalt
+  (cracks, patches and oil stay) and the street sweeper's clean trail on paving (dirt and sand stay).
+  Without a loss: the wind's gusts and the world noise are evaluated in the ground shader (4 hashes and up to
+  13 noise calls a fragment) instead of read from their bakes, and the biome view reads the patch's own biome
+  texture. The defines are at the top of `terrain_surface.gdshaderinc`.
 - **Retaining walls.** The exact cut promotes structural sources (tunnel portals, bridge abutments)
   to wall faces. The graded terrain builds them as structure walls along the `SeamKind::Wall`
   seams of [`TERRAIN-07-C`](#terrain-07-c--sites-pads-paving-and-structure-ends)
@@ -13675,7 +14628,7 @@ rise, as the scatter's does, instead of its unit scale).
 position, an `int` hash of the seed for each of the four jitters), the variant (a pin, or seed
 bits), the transform (`Basis` from axis and angle twice, two `Basis` products and the scale), the
 tint, the stand closure (bilinear over the cover grid, gated by the smoothstep), hedge modules and
-the distant hedge boxes, the impostor rows (transform rows, then the variant layer plus half the
+the distant hedge runs, the impostor rows (transform rows, then the variant layer plus half the
 closure, then the tint), the impostor bounds (the baked forms' reach at the largest axis scale plus
 the wind margin), the shared bounds (`_share_patch_bounds`: the near levels' bounds as the engine
 computes them, each instance's transform of the full mesh's bounds merged in order, merged with the
@@ -13687,7 +14640,7 @@ operation order (`Basis::set_axis_angle`, `Basis::operator*=`, `Transform3D::xfo
 `sinf`/`cosf`/`sin`/`cos` and no fused multiply-add, as in the engine's x86-64 build. Rust now owns
 the appearance hash, so a plant's look no longer depends on the engine version.
 
-**Cost.** `O(P + R + B)` for `P` placements, `R` hedge runs and `B` batches (at most 51 near
+**Cost.** `O(P + R + B)` for `P` placements, `R` hedge runs and `B` batches (at most 57 near
 variants, two impostor batches and their casters, three hedge kinds): one counting sort into the
 (species, variant) buckets, one transform per placement shared by the near and the impostor row,
 one closure per canopy tree, one bounds transform per near canopy instance. No allocation once a
@@ -20538,6 +21491,41 @@ and the fix for both is `DEBUG-11`.
   The user's desktop test keeps A8's input items (section 9: a high-resolution wheel, a touchpad's
   scroll and pinch, drags to the screen's edge, typing on the Finnish layout with dead keys).
 
+### Private construction rendering
+
+The roster below now publishes active indices across all zones. The LOD view reads these
+against the same core revision as finished buildings. Its ordinary batches skip sites.
+Construction uses separate MultiMeshes shared across sites by piece or by part, tier and
+scheme. The wall shader variant discards above the world cut in colour and shadow passes.
+It preserves window schedules, rooms, scheme textures and cloud lighting. The schedule's
+first two signs encode the lighting profile so the last float can carry the cut. Reflection
+proxies share the batches. Finished materials have no cut or extra instance data.
+
+On first use a background job reads the body parts at LOD0 in asset coordinates. It fills
+quarter-metre sections from the outside, opens by 0.75 m and traces the union of each
+two-metre lift and the non-roof lifts above it. A section below 12 square metres at ground
+level falls back to authored footprints, then 80% of the lot. The init channel reports this.
+The catalog caches three-metre floors, raw edges, decks and posts. Near sites draw rails
+and braces through 120 m. Beyond 350 m only sheets represent the scaffold. The net and
+then the scaffold come down from the top.
+
+**On the plot** (`building_sites/plan.rs`): fence, gate, hut, toilet, skip, van, heaps, pallets,
+lamp mast, digger, mobile or tower crane take the free ground round the walls, tested as
+rectangles against the walls, the lot and each other, so a tight plot gets fewer. What stands
+there follows the building's progress; at completion nothing is left. The models are the project's
+own (`tools/construction_models.py`, their far versions `construction_models_low.py`, in
+`godot/assets/models/construction/`). Still things and moving ones (crane, digger) are separate
+batches: the still ones upload only when the roster, a tier or a stage changes, the moving ones
+each frame while near, on the simulation's clock, so they stand still in a pause.
+
+**The crew** (`site_people.gd`) is drawn only: up to four sites within 60 m of the camera or the
+player get one person each on the barrow lane, a scaffold deck, at the gate and beside the digger.
+`get_sites_near` gives their lines; they never leave them. At night only the one at the gate stays,
+and the lamp masts light with the street lamps. What stands on the plot is solid for the driven car
+and the player on foot (`solid_at`, 4 m squares). No simulated resident is involved.
+
+The following measurements describe the older implementation.
+
 ### The construction sites published (`RENDER-30`, analysis A5 and round R30, 2026-11-19)
 
 Fable's analysis A5 (read only, `dev` `bca40981`) measured the growing city's site frame at 30k:
@@ -21845,9 +22833,9 @@ simulation core (`terrain_budget_save_test`).
 
 **What is counted.** A place is the texels one terrain patch and its water patch ask the device
 for, from the layout's own sizes (`terrain/budget.rs`): the height texture (R32F, the payload's
-four-texel border a side), the land cover (R8 at the vegetation's 8 m texel, a texel of border a
-side) and the water depth (R32F, a texel of border a side): 25,672 + 17,956 = 43,628 bytes at 8 m
-cells, the same at every detail step, an edge patch charged in full. The extras are reported by the
+four-texel border a side), the land cover (RGBA8 at the vegetation's 8 m texel, a texel of border
+a side; R8 until the forest floor field, `VEG-52`) and the water depth (R32F, a texel of border a
+side): 38,740 + 17,956 = 56,696 bytes at 8 m cells (43,628 with the R8 land cover), the same at every detail step, an edge patch charged in full. The extras are reported by the
 scripts once a frame as totals (`set_patch_extras`): the spare height and land cover textures of
 built patches, the bytes of the water meshes the built water patches hold (the arrays uploaded;
 since `TERRAIN-63` less the kept water meshes, counted apart in the room the places leave:
@@ -22464,6 +23452,9 @@ detail step 8, in blocks of 16 x 16 patches (8,192 m), three channels a block:
 | Land cover, R8, 32 m | 257 x 257 | 66,049 | 0.59 MB | 4.23 MB |
 | Sum | | 199,177 | 1,792,593 bytes | 12,747,328 bytes |
 
+Since `RENDER-130` both height channels stand on the 32 m lattice, 257 x 257 texels: 594,441 bytes a
+block, 5.35 MB on 18,432 m.
+
 The same bytes are held twice: the system-memory copy an edit rewrites and the textures. A ground
 sample is the base heightmap's sample at that lattice point, bit for bit (what a step-8 patch draws
 at that vertex); points beyond the world's last sample (the last blocks of a map that is not a whole
@@ -22740,7 +23731,7 @@ and it is not shaded like ground. The variant now takes `backdrop_water_color` a
 `DEEP_WATER_COLOR`, `WATER_FRESNEL_POWER` and `WATER_FRESNEL_STRENGTH`, the constants the water's
 materials take, so the two cannot drift apart. Where a cell lies under water the fragment draws the
 water's opaque terms as a far pixel of the real water draws them (`water.gdshader`): the deep colour
-times one minus the same Schlick Fresnel against the level surface (normal straight up), the engine's
+times one minus the same rough Fresnel (`water_waves.gdshaderinc`) against the level surface, the engine's
 sky ambient and sky reflection left to the engine (`IRRADIANCE` and `RADIANCE` not overridden, as the
 water leaves them; the ground's override them with its authored ambient floor), water's reflectance
 (`SPECULAR` 0.25) and the roughness of its unresolved ripples at the weather's sea state. `light()`
@@ -24015,6 +25006,7 @@ Current defaults:
 
 - fallback gameplay world: `20_480 m × 20_480 m`
 - editor sandbox: `512 m × 512 m` (the shipped blank `test.sqlite` too)
+- the shipped hand-authored `lakeside.sqlite`: `2048 m × 2048 m` on a 4 m cell
 - default terrain sample cell: `8 m`
 - terrain render patch and storage chunk: `512 m` (`WorldConfig::TERRAIN_CHUNK_M`), not
   configurable
@@ -24624,8 +25616,10 @@ Current deterministic rules:
   - source terrain chunks
   - authored water records
   - authored coal and peat deposit chunks
+  - authored biome chunks (format 7)
+  - starting roads (format 8, [below](#starting-roads-starting-plants-and-the-lakeside-map-terrain-106))
 - the current `WorldDefinition` format does not store:
-  - roads
+  - a road network (a starting road is a stroke the new game draws)
   - zoning paint
   - water runtime state
   - agents
@@ -24799,8 +25793,8 @@ Current deterministic rules:
   - Written by GPT-6.1 Sol through Codex; `water_reflection_math_test` and `weather_menu_test`
     pass. Not yet timed.
 - `RENDER-27` the mirror's target and proxies (2026-11-18, round WR1): the mirror's
-  `SubViewport` keeps one size, the largest crop's (the screen and its margins at half resolution),
-  and changes only with the screen; the crop's own texels are its top left block, the frustum
+  `SubViewport` keeps one size, the largest crop's (the screen and its margins at half the scene's
+  render size, `RENDER-122`), and changes only with the screen or the 3D scale; the crop's own texels are its top left block, the frustum
   widened right and down over the rest, and the water fades and clamps to that block
   (`water_reflection_rect`). A terrain patch change refreshes its proxy material in place (the
   parameters that differ from the source's) and gives its proxy instance the new mesh by
@@ -24826,18 +25820,17 @@ Current deterministic rules:
 - water rendering consumes the visible baseline water field and applies a dark Baltic-blue depth
   tint, reaching its deep-water palette by `3.5 m`; increased shallow opacity prevents submerged
   terrain from turning open water muddy, while shoreline foam, restrained Fresnel/sky response,
-  and procedural wave normals remain presentation only; the wave field uses rotated aperiodic
-  noise octaves with analytic gradients so high camera views do not expose periodic sine bands or
-  an axis-aligned sampling grid
+  and wave normals remain presentation only. The shallows are tea-brown, as humic lakes are; the
+  blue they had drew a bright rim along every shore (`RENDER-94`)
 - water reflection uses Schlick Fresnel with water's `0.02` reflectance from the level surface's
   world-up normal: dark in downward views, near-mirror at grazing angles. Patch triangles face
   away from a camera above them and the material disables culling, so Godot's flipped `NORMAL`
   had lit the lake as a downward-facing surface with Fresnel pinned at its maximum; the shader
   no longer derives lighting from the mesh normal. The engine's specular (`SPECULAR = 0.25`)
   reflects the sky and draws the sun glint; the custom glitter is a faint broadening only
-- five analytic deep-water ripples (`0.9-7.3 m`, around one wind direction, each at its own
-  phase speed) tilt the normal, gated into gusts by the shared gust field (`RENDER-18`) and faded once a wavelength nears
-  the pixel footprint so distant water does not shimmer; half their slope bends the reflection
+- the waves come from a tile redrawn each frame ([Lake waves](#lake-waves-render-94)), faded
+  into roughness as they near the pixel footprint so distant water does not shimmer; 0.6 of
+  their slope bends the reflection
   ray (`WATER-03`). Past a `0.25-1.2 m` footprint that bend hands over to blur of the same
   slope variance, and the blurred reflection is read with two taps stacked vertically: a ripple
   the pixel still shaded but could not resolve as a reflection had bent each pixel's ray onto a
@@ -24891,14 +25884,21 @@ Current deterministic rules:
   opposite the sun, turning locked to the stars. The orbit's 5 degree tilt and every perturbation
   are left out. Moonlight scales with the lit fraction squared (a quarter moon gives a quarter of a
   full one's light, really nearer a tenth) and needs the moon above the horizon, so moonless hours
-  are lit by the ambient floor alone. The sky shader shades the disk from the true sun direction
+  are lit by the ambient floor alone. The moon casts shadows only from `SHADOW_MIN_ENERGY` up,
+  and without the sun's wide penumbra: at midsummer midnight they took 10 ms of a frame at a road
+  cut in Kuopio, and turning them off changed 0.13 % of its pixels by more than 8 of 255. The sky shader shades the disk from the true sun direction
   with a soft terminator and a faint earthshine, and keeps a pale disk in a daylit sky.
   `day_cycle_test` sweeps a month for a lit moon below the horizon or by day, the eastward drift
   and the four quarters
 - terrain grass and site grass suppress environment ambient through `IRRADIANCE`/`RADIANCE`
-  overrides while retaining SSIL, and bake their authored ambient floor into `EMISSION`. The cycle therefore scales and desaturates that floor through shader globals;
-  dimming alone leaves a saturated ground reading as daylight with the brightness turned down.
-  Night bottoms out near a fifth of daylight because the city has no street lighting yet
+  overrides while retaining SSIL, and bake their authored ambient floor into `EMISSION`. The cycle
+  scales that floor through shader globals. Growing ground (natural ground, grass blades, site
+  lawns) takes `scene_floor_ambient_light`, the plants' environment ambient scaled to the ground's
+  own at noon, so a meadow keeps the night of the trees on it and the moonlit night's blue tint
+  turns its green as it does theirs; it is not desaturated (`RENDER-88`: washed grey under the
+  board's floor, the bright meadow grass glowed near-white beside dark stands). Paving and the
+  asset editor's ground keep `scene_ambient_light`, which bottoms out near a fifth of daylight,
+  and the editor ground keeps the desaturation
 - the low-sun key energy is deliberately not physical. With no auto-exposure an honestly
   attenuated sun makes golden hour dark instead of golden; the ambient drops at the same stops so
   the result reads as contrast rather than as a brightness change
@@ -24907,7 +25907,7 @@ Current deterministic rules:
   colour change before the transition reads as a wipe. `godot/tests/day_cycle_test.gd` sweeps the
   whole day at one sample per authored minute and enforces this
 - `scene_sun_direction`, `scene_sun_color`, `scene_sky_color`, `scene_ambient_strength`,
-  `scene_ambient_light` and `scene_ambient_desaturation` are shader globals declared in
+  `scene_ambient_light`, `scene_floor_ambient_light` and `scene_ambient_desaturation` are shader globals declared in
   `project.godot`, not per-material parameters. One write per frame relights every resident patch;
   a per-material write would be `O(patches)` per frame and could not follow a moving sun anyway
 - the cartographic hillshade baked into terrain and site-ground albedo stays pinned to its authored
@@ -25088,7 +26088,8 @@ Grids: `benchmark-results/idle/suite/grid-shadow-*.png`.
 SSIL and glow (`RENDER-15`): by day, SSIL off changed the image by `0.02-0.54/255` mean and saved
 `1.5-1.95 ms`; at night with lit windows (`test-game-1`, 22:00) it removes the window light
 spill. Glow off saved `0.5 ms` with an exactly identical image in every pose, day and night.
-`scene_lighting.gd` now enables SSIL only while the sun is below `8.35` degrees, the highest
+`scene_lighting.gd` then enabled SSIL only while the sun was below `8.35` degrees (since `RENDER-121`
+only [from sunset](#low-sun-2026-12-25-render-121)), the highest
 window threshold (`window_lighting.rs`, 1-8 degrees) plus its fade. At 22:00 the image and frame
 time are unchanged; by day idle p50 (new asset pack installed, matched baseline): overview
 `13.73 -> 11.79`, close `11.38 -> 9.69`, ground `9.69 -> 8.09`, town `9.52 -> 8.06`, `city_low`
@@ -25253,7 +26254,7 @@ GPU p50 saved against `full` on the still, ms (same-binary spread), and the shad
   lies beyond 200 m (`far200+no_buildings` `-0.81` against `far200` `-0.46`), `0.50` beyond 100 m.
   The parked cars carry 1,604 of the 2,627 shadow draws but `0.27 ms`, `0.13` of it beyond 200 m.
   Trees, rocks and plants: nothing on the 30k and 100k cities (the fixtures have almost no trees)
-  and at most `0.06 ms` in Kuopio, whose trees already cast from impostors past `60 m`
+  and at most `0.06 ms` in Kuopio, whose trees then cast from impostors past `60 m`
   (`TREE_SHADOW_HANDOVER_M`), the cheaper-mesh caster this item asked about; the buildings' tier
   choice is the same in the shadow pass as on screen, and the 30k fixture's large buildings are
   single-tier placeholders, so no cheaper building caster was measured.
@@ -25388,6 +26389,207 @@ Profiler trace shows runtime glTF parsing of those houses' embedded PNG textures
 `1.15 s` to `2.86 s` on the main thread, with no change to the loaders. Results:
 `benchmark-results/idle/suite/20-pr-*`.
 
+### Lake waves (RENDER-94)
+
+2026-12-22. The lakes had five sine ripples about ten times gentler than wind raises, so a big lake
+was a mirror in a storm and showed the same hatched lines everywhere. Now:
+
+- **Waves** (`water_waves.gd`, `water_wave_tile.gdshader`). One 256² half-float viewport holds the
+  slopes of two tiles, 57 m (waves of 2.2-12 m) and 9.1 m (0.32-2 m), up to 40 waves each, every
+  one crossing its tile a whole number of times and moving at its own deep-water speed. It is
+  redrawn once a frame the wind clock moves, so it stops while paused. Fixed candidates in every
+  direction are weighted by the cosine to the wind and redrawn at each 0.06 rad of turn: a wave
+  never turns, it grows or dies. The water reads the long tile twice, turned and rescaled, to hide
+  its period.
+- **Steepness** (`water_waves.gdshaderinc`, shared with the terrain backdrop's flat water). Cox and
+  Munk's mean square slope, `0.00512` per m/s of wind, at 0.48 of its deviation. Of the variance 24%
+  is always finer than a pixel; the tiles' part joins it as the footprint grows. What is not
+  resolved sets the engine's roughness, the mean Fresnel (Bruneton et al. 2010) and the spread of
+  every reflection.
+- **Shelter** (`water_exposure.gdshader`). One texel per 32 m water cell of `1 - exp(-fetch / 650 m)`,
+  the fetch averaged over five upwind directions, redrawn when the wind turns or the water changes.
+  A pond or lee shore keeps 0.3 of the open lake's slopes, so ponds stay near-mirrors.
+- **Gusts** (`water_ruffle()`). The shared gust field with two finer layers (64 and 32 m cells)
+  makes calm lanes and ruffled patches that drift with the wind.
+- **Reflections**. The mirror's read becomes five taps up and down once the waves spread it past
+  0.012 rad. Clouds come from a 128² panorama blurred by 0.06 rad (`weather_cloud_soften.glsl`,
+  every fourth frame) as the water roughens. Its clouds are dimmed to half: rough water mixes them
+  with the sky between, which the engine reflects from its dimmed radiance map, and at full
+  strength they turned the lake grey.
+- **Wave faces** turned to the eye reflect less and their backs more, most in a strong wind, whose
+  even sky otherwise reflects as a flat sheet.
+- **Shore and rain**. The last 2-10 cm of water drain off the bank and return, with a thin froth
+  only where the wind drives waves ashore. Rain draws rings within a footprint of 0.12 m.
+- **Cost**, not timed: per water pixel three tile reads, one shelter read and two or three gust
+  reads replace twelve hashes and five sine pairs; ruffled pixels add up to four mirror reads and
+  three small panorama reads. Per frame it adds the 256² tile pass.
+
+### Clouds shaped like comets (RENDER-126)
+
+2026-12-22. White clouds with a head and a tail stood in clear and fair skies at every zoom up to
+8 km. They were the cirrus: its patches were read from the weather map stretched 4:1 and cut by a
+narrow threshold, so at the low cover of clear and fair weather only the peaks showed, each a
+bright stretched blob, and perspective fanned them out from one point. Above 1500 m the cumulus
+has faded, which left them alone. Now only the fibres are stretched and the veil that holds them
+is isotropic, blurred to about 2 km and ramped over a range twice as wide. It still takes two
+texture reads.
+
+The cumulus were upright scraps with no base, because the 3D noise had to be high at every height
+for cloud to form. Now the weather map nearly fills the column at the condensation level and the
+noise carves it upwards: flat bases, wider than tall. The tallest crown falls from 0.65 of the slab
+to 0.52 in fair weather and about 0.2 in clear, whose small clouds were upright drops, so a ray leaves it
+sooner, and points the noise cannot fill skip its reads. An offline copy of the march counts about
+a quarter fewer density evaluations and noise reads per sky ray in fair weather and two thirds fewer
+in clear; the frame time is not measured. Closed decks keep their shape. In the same copy the
+clouds' opacity follows their ground shadow more closely (correlation 0.68 to 0.80). The shadow
+is cast from a fifth of the way up the slab instead of 0.3, as the mass now sits lower.
+
+At a low sun the light's path runs sideways through that flat base, and at the view's density no
+scattering order survived it, so evening undersides were flat grey slabs. The path to the sun now
+takes a gentler edge (gain 1.4 against the view's 2.6), and light scattered many times is a term
+that falls with depth as `1 / (1 + 0.3 depth)` rather than exponentially, in the sun's colour. It
+reuses the optical depth already read; closed decks do not take it.
+
+2026-12-23 (RENDER-131). A few solid white lumps still hung in clear skies: a lone noise peak reached
+full density where the map barely holds cloud, and the few small clouds of a clear sky were as dense
+as fair-weather cumulus. Density now follows the column's presence up to 0.5, and falls to a tenth
+at the cover of a clear sky (0.08), rising to its old value by a cover of 0.35. Fair weather loses
+only its smallest flecks. Not timed; it adds no texture reads.
+
+### Summer looks (RENDER-93)
+
+2026-12-21. Tools > Looks and stills share the same seven entries in
+`TopMenu.LOOK_PRESETS`. A selection holds a weather scenario and pins the
+rendered hour. Misty Lake Morning also previews the first day for this city's
+weather seed that passes the usual mist draw. Wind and the morning envelope
+still control density. Selecting another hour or resuming the cycle clears
+the preview day. Neither the simulation clock nor the save date moves.
+
+Golden Hour (20.25) and Midsummer Sunset (21.3) share a fair day with both
+daily draws in their upper quartiles. Ordinary days use the same draws from
+the saved seed, independent of the schedule. A capped slant optical depth
+adds aerosol extinction to the clear atlas and a directional scattering term
+to the lower sky. Diffuse ground return lifts shaded forest. A second draw
+extends the existing 8 km cirrus sheet as the sun approaches the horizon.
+The sheet catches light above the surface haze and uses identical sampling
+in the view and reflected panorama. Solar glitter follows the existing ripple
+and cloud shadow terms. These are artistic approximations. The per-frame
+work is constant, with no additional march steps. Only choosing
+a look searches days (16 candidates in expectation for sunset).
+
+**A calmer sunset (2026-12-21).** The first Midsummer Sunset drew magenta opposite the sun and
+copper over the whole lake. Three terms caused it. The cirrus sheet closed to 0.88 cover in one
+saturated pink at every bearing, the aerosol band climbed 35 degrees all round the sky with a
+violet scatter away from the sun, and the single horizon colour that fog, cloud haze and water
+share took the solar side's copper. Now the ice burns only near the sun and is a muted rose
+elsewhere at 0.50 cover or the day's own if that is higher, the band is tall and orange below the sun, low
+and faint across from it, and the shared horizon colour stays near the ring's mean. The haze
+also takes less of the light on the ground, which turns from pure red to amber and is stronger
+below four degrees, so trees facing the sun show it. Every change follows `afterglow` or the
+sun's height, which leave noon, storm at dusk and midnight as they were. `day_cycle_test.gd`
+holds the key light's change under 0.05 a minute, which bounds how strong a setting sun can be.
+
+**The lake at sunset (2026-12-22).** The lake was near black between glowing clouds. The clouds
+reach it from the panorama at full strength, but the clear sky only from the engine's radiance map,
+which holds 0.34 of the visible sky so that leaves and roofs do not turn blue. While `afterglow`
+lasts under a broken deck, `water.gdshader` tops the clear sky up to the same weight as the clouds.
+`sky_atmosphere.gdshaderinc` is the one clear-sky function; the sky shader feeds it from material
+parameters and the water from the `scene_sky_*` globals. The top-up is off at noon, at midnight and
+under a closed deck. After a jump in time the reflected clouds keep the old light at their edges
+for some seconds, because the panorama refreshes a quarter of its texels a frame into a long
+history; a clock that runs shows none of it.
+
+From about 18:00 to 20:30 in June the palette dims the sky up to 2.6 times (`Sample.golden`) while
+the tone curve still draws it bright, so the lake was near black under a blue sky. The top-up runs
+through those hours too, at `WATER_LOW_SUN_SHARE` of its weight, which holds the mirror at its midday
+strength (2026-12-24).
+
+By day the water does not take the clear sky from that map at all. The drawn sky pales as the tone
+curve brightens it, but the few per cent a lake mirrors stay dark and kept the full blue, so lakes
+were ultramarine. `water_day_sky` (`sky_atmosphere.gdshaderinc`) gives the engine a sky that has
+lost `WATER_DAY_SKY_GREY` of its colour and keeps 0.7 of its light, for the water and for the
+backdrop's far lakes. It fades in with the sun from 4 to 16 degrees and out under a closed deck.
+At 14:00 the open lake went from (18, 58, 121) to (65, 85, 125); 22:00 is unchanged.
+
+Closed decks attenuate and cool distant air in the sky, fog and cloud panorama.
+A single additional regional field read per grazing closed-deck ray varies
+the unresolved edge beyond the march. The same field and body shape control
+folds in the resolved base. Fair domes fill more of their existing support.
+The underside at low sun receives less red light while diffuse ground return
+still lights the forest. The cubemap refresh gate tracks rain as well as cover
+because overcast and storm have the same coverage.
+
+View and sunlight rays skip empty space above the maximum crown height.
+As the fine erosion fades out, the view and panorama budgets decrease
+continuously from 48/24 to 36/18, integrating the fractional final step.
+Each sunlit sample keeps the same six light steps.
+The shadow texture is reusable only for identical shape texture, window,
+cloud and sun inputs. The comparison is constant time. A moving sun or
+drifting deck still incurs the full bake.
+
+The 2026-12-21 locked Kuopio sky shoot at `77519f71a` compared 64 held
+views with the run 2 captures at `e6a1dc248`. Both used the release
+extension, default workers, Godot 4.7.2 Forward+ Metal on M2 Pro,
+1600 × 1000 and the high heath pack. Run `shoot_locked.sh` with
+`WT=$PWD`, `METRUM_VEGETATION_PACK` pointing to that pack, a fresh output
+directory and `sky-job.json`. Mean whole-frame time went from 18.713 to
+18.640 ms. The largest paired increase was 0.173 ms at Puijo tower in a
+23 h storm. These are 30-frame view means with a historical control.
+They do not bound individual frames or the cost during weather transitions.
+
+### Summer cloud lighting (RENDER-92)
+
+2026-12-21. The march and water panorama share three scattering orders. The
+forward and backward Henyey–Greenstein lobes broaden as extinction and weight
+halve per order. All orders reuse the same six sun samples. Atmospheric direct
+transmission and diffuse irradiance replace the cloud colour ramps. A height
+blend approximates ground return with fixed albedo and coverage screening below
+and diffuse sky above. Cost stays O(view steps × six light steps) per active ray.
+
+Fair coverage 0.47 and depth 1.05 give low domes with a soft, uneven base.
+As coverage closes from 0.8 to 1 the layer gains a continuous core and sheds
+fine erosion. Above overcast depth 2.5, thicker columns grow to the slab ceiling
+and their base folds deepen. Storm depth stays at 4. The shared horizontal map,
+shadow projection, schedule, scenario IDs and rain thresholds are unchanged.
+
+At grazing angles the view and panorama attenuate cloud opacity and premultiplied
+scatter together. A 12–45 km base-distance taper overlaps the elevation fade.
+Broken cloud reveals the directional sky. Beneath a closed deck, diffuse
+haze takes over and approaches the atmospheric horizon at grazing angles.
+
+### Summer atmosphere (RENDER-91)
+
+2026-12-21. The atmosphere supersedes the sky gradient and independent lighting curves
+of `RENDER-01`. The solar and lunar frame uses 62° N and a circular orbit. The optional
+one-based calendar day defaults to 172. Elapsed city days still advance the lunar phase.
+Holding the season avoids changing the light as a player advances many simulation days.
+
+`nodes/atmosphere.rs` computes sea-level radiance for a fixed air column. Rayleigh and
+aerosol densities fall exponentially with altitude and ozone peaks at 25 km. The two
+128 × 48 tables store transmission and isotropic multiple scattering. The latter integrates
+32 directions and sums successive scattering orders as a geometric series. The 173 solar
+slices use quarter-degree spacing through twilight and one degree above 12°. Each uses
+32 relative azimuths and 24 elevations with denser sampling along the horizon. Baking costs
+O(slices × texels × 24 ray steps) once, independent of world size. The immutable RGB32F
+atlas occupies 1.52 MiB before driver format conversion. The sky and reflection cubemap
+sample two adjacent slices. The existing angular and coverage gates control material writes.
+
+The sun takes ground transmission. Ambient comes from cosine-weighted upper hemisphere
+radiance, with the ground floor scaled to the plant ambient. Mean horizon radiance colours
+the existing distance fade. Water's scene mirror copies the environment ambient and its
+transparent background leaves the sky reflection to the shared sky. The artist controls in
+`day_cycle.gd` act before the tone curve. A civil twilight fill preserves readability below sunset.
+Cloud shape, weather scheduling, morning mist and rain retain their existing owners.
+The moon disk follows its phase throughout twilight. Lunar key light fades in between
+−4° and −7° solar elevation. During brighter twilight the diffuse sky dominates and
+the directional shadow cascades stay off.
+
+The release Kuopio stills matrix (Godot 4.7.2, Metal, M2 Pro, default workers, 1600 × 1000,
+four cameras × four weather states × four hours, 120 settling frames) measured 18.71 ms
+mean against the supplied 20.31 ms baseline. The largest paired increase was 0.08 ms.
+These are whole frames at pinned hours. Evening SSIL and night shadow work changed with
+the light, so the difference does not isolate the cost of the sky shader.
+
 Weather, clouds and the night sky (`RENDER-16`, `RENDER-17`, `RENDER-20`, `RENDER-25`):
 
 - **Ownership.** Weather is Rust state beside the clock (`simulation/core/weather.rs`): a seed, a
@@ -25425,18 +26627,28 @@ Weather, clouds and the night sky (`RENDER-16`, `RENDER-17`, `RENDER-20`, `RENDE
   and the volumetric march read the same map, so a shadow always lies under its cloud.
 - **How clouds look.** A `CompositorEffect` after the sky (`weather_cloud_effect.gd`) marches
   the layer at a quarter of the render size on each axis, between 1500 m and 2900 m, through a
-  128³ tiling Perlin-Worley noise baked once (2048 m body tile, 512 m detail). Under a closed
+  128³ tiling Perlin-Worley noise baked once (4096 m body tile, 512 m detail). Under a closed
   deck the weather map no longer hides that tile, and its repeats lined up into rows converging
   on the horizon; a smooth index field now shuffles the tile's placement every few hundred metres
   and blends the two neighbouring placements (Quilez's technique 3), at no measurable cost
   (overcast view `9.79` to `9.78 ms`). Each frame uses a
   fresh jitter and blends 0.88 of the reprojected history, so a few dozen steps converge to a
   smooth cloud. The result is laid only over pixels where no geometry was drawn (reversed-Z depth
-  `0`), before the transparent pass, so the water's screen reads see it. A second 256² march
+  `0`), before the transparent pass, so the water's screen reads see it. A second, 512² march
   fills a hemisphere panorama around the camera, published as `weather_cloud_reflection`, for the
-  water's cloud reflections; it marches one workgroup of each 2x2 a frame and carries the rest
-  from its history, which took about `0.1 ms` off every view with no visible change (skipping
-  single texels saved nothing, since a workgroup costs as much as its slowest texel).
+  water's cloud reflections (`RENDER-90`). Its disk maps elevation t (in quarter turns) to radius
+  `(1 - t)(1 - 0.35 t)`, which spends texels near the horizon, where water seen from a city camera
+  mirrors far, squashed clouds: about 3.8 texels per degree of elevation there and 1.9 overhead,
+  against 1.1 and 1.6 for the earlier 256² equal-area disk, whose texels showed on calm water as
+  stepped bands along every cloud. Each invocation owns a 2x2 block of texels, marches one of
+  them a frame in a four-frame cycle and copies the other three from its history; every block
+  marches the same corner, so the marched texels interleave evenly and no block edge shows as
+  the clouds drift, while each workgroup still marches all of its threads (a workgroup costs as
+  much as its slowest texel, so skipping single texels inside one saved nothing). The water reads
+  it through a cubic B-spline over four bilinear reads. Texels past the rim hold the horizon, and
+  corners beyond the filter's reach are not marched. Matched release stills of five water views
+  (`island-1`, `shore-floating`, `rock-reflection-1`, `rock-reflection-2`, `rocks-distance-1`,
+  one load each, same session) moved by `-0.47` to `+0.05 ms`, within noise.
   The march reaches deck bases up to 45 km away. Nearer the horizon the layer is a band of the
   sky's own horizon haze, as dense as the deck. The march fades into it over its last 9 km. The
   band once mixed in the deck's shade with a fixed lift, which drew a grey stripe at night and a
@@ -25456,11 +26668,12 @@ Weather, clouds and the night sky (`RENDER-16`, `RENDER-17`, `RENDER-20`, `RENDE
   fully transparent at/above 8000 m and clouds return on descent; the 64² sampled ground-shadow
   image hashes identically at every altitude. Overview workload/timings are in
   [ui.md](ui.md#whole-map-zoom--cam-02). Stars and moon remain sky directions, not finite shells.
-- **High cloud** (`RENDER-25`). Above the cumulus a sheet of cirrus at 8 km is drawn in the
-  same march as one translucent surface (`high_clouds()` in `weather_cloud_march.glsl`): broad
-  patches carrying fine fibres, both read from the weather map stretched along the world
-  diagonal, opacity up to 0.6, lit mostly from the sun's side with a forward glow and hazed with
-  distance, so it reaches the water through the panorama too. It drifts on its own wind, the
+- **High cloud** (`RENDER-25`, reshaped by `RENDER-126`). Above the cumulus a sheet of cirrus at
+  8 km is drawn in the same march as one translucent surface (`high_clouds()` in
+  `weather_cloud_march.glsl`): a broad blurred veil says where the ice is, and fibres stretched
+  8:1 along the world diagonal texture it, bent by the veil read's regional field. Opacity is up
+  to 0.55, lit mostly from the sun's side with a forward glow and hazed with distance, so it
+  reaches the water through the panorama too. It drifts on its own wind, the
   low wind veered 35 degrees and four times as fast, which at its height still crosses the sky
   more slowly than the cumulus. Its streaks stay on the diagonal while the wind turns: every
   lookup period divides the 65,536 m wrap only on world-aligned or diagonal axes, and turning a
@@ -25470,28 +26683,35 @@ Weather, clouds and the night sky (`RENDER-16`, `RENDER-17`, `RENDER-20`, `RENDE
   M2 Pro, 1920x1080, three alternating rounds against `6a47b2f4` with a reimport after each
   switch: the clear-night lake looking up at clear weather (cirrus 0.3) `11.42` to `11.48 ms`
   p50, the kuopio-city town view in fair weather `21.87` to `21.71 ms` (inside its noise).
-- **Rain** (`RENDER-23`, first part). Rain needs no state of its own: `WeatherSample::rain` is
+- **Rain** (`RENDER-23`). Rain needs no state of its own: `WeatherSample::rain` is
   derived from the current deck, a smoothstep of coverage over `0.9-1.0` times a smoothstep of
-  optical depth over `2.6-4.0`. An overcast deck (depth 2.2) stays dry, a storm rains fully, the
+  optical depth over `2.6-4.0`. An overcast deck (depth 2.5) stays dry, a storm rains fully, the
   Rain scenario (index 4, appended so saved indices hold: a closed deck at depth 3.4, 7.4 m/s
-  wind, 2-6 hours) at about 0.6 of it, which the schedule can reach; Tools > Weather and Tools >
-  Looks hide it (and the "Rainy Afternoon" look) until rain renders. Rain arrives and leaves with the deck over the same transition, so saves and replays carry it
+  wind, 2-6 hours) at about 0.6 of it, which the schedule and the conditions wheel can reach. Rain
+  arrives and leaves with the deck over the same transition, so saves and replays carry it
   for free. It is published as `weather_rain.x`. The march darkens a raining deck (`params.high.w`): its
   base luminance falls from 0.4 to 0.18 of the ambient and the ambient itself by a further 35%,
-  on top of the storm darkening by depth. Falling streaks (a camera-following particle box) and
-  drop rings on the water were tried and removed on 2026-10-07: a flat, animated streak layer
-  read as fake, and rain will come back only as a physically grounded effect. Wet surfaces (`weather_rain.gdshaderinc`):
-  `weather_wetness()` is the rain on upward faces and a third of it on walls, and
-  `weather_wet_surface()` darkens a surface's albedo by up to 45% and lowers its roughness towards
-  0.3, scaled by porosity (soil 1, paving and asphalt 0.8-0.9, metal 0), as water filling the pores
-  does. It is applied before a ground shader emits its ambient floor from the albedo, so the floor
-  darkens too, in the terrain (ground and paving), site ground, concrete, curb faces, GPU grass and
-  every `WindowMaterials` surface (buildings, props); a ground left out stood out as a dry
-  yellow halo around every yard. It is the same frame, not a lagging wetness: surfaces dry as the
-  deck thins. Same A/B against `ba66d238`, kuopio-city town: fair `21.86` to `21.89 ms`, storm
-  `22.78` to `22.77 ms` (within noise). Not yet: falling rain itself, surfaces that stay wet after the rain,
-  rain shafts under distant cells, and wet roads: the Finnish asphalt and footpath shaders
-  (`ROAD-56`) have a `wetness` input the weather does not drive yet.
+  on top of the storm darkening by depth.
+  - **Drops** (`rain_fall.gd`, `rain_fall.gdshader`). A flat, animated streak layer was tried and removed on
+    2026-10-07, as it read as fake. These are drops with a place in the world: three boxes about the camera (16, 26 and
+    76 m wide, 34,200 drops) that they fall through and wrap round in, on the wind clock and slanted by the
+    wind. Each is drawn as the line it falls in 28 ms in the world, whatever the camera does: drawn as the
+    camera sees them, a fast pan laid them all aslant. None is drawn within 1.8 m of the camera, where it would hang on
+    the glass, and all are from 4.5 m. One thinner than a pixel is drawn a pixel wide and fainter. They take four fifths
+    of the haze's colour, so they show against the ground and hardly against the sky, and the light of lamps and
+    headlights by vertex. They fade out with the camera 30 to 110 m over the ground and are off under it; rain also draws the far
+    fade in to the eye, which is how it shows from above. One quad a drop, three draws, nothing without rain.
+  - **Wet ground** (`weather_rain.gdshaderinc`). `weather_rain.y` is how wet the ground is: it soaks in 30 s of rain and dries in
+    four minutes of the wind clock (`scene_lighting.gd`), and after a load or a skipped hour is as wet as that
+    moment's rain makes it. It is looks alone and is not saved. `weather_wetness()` is it on upward faces and a third of it on walls, and
+    `weather_wet_surface()` darkens a surface's albedo by up to 45% and lowers its roughness towards
+    0.3, scaled by porosity (soil 1, paving and asphalt 0.8-0.9, metal 0), as water filling the pores
+    does. It is applied before a ground shader emits its ambient floor from the albedo, so the floor
+    darkens too, in the terrain (ground and paving), site ground, concrete, curb faces, GPU grass and
+    every `WindowMaterials` surface (buildings, props); a ground left out stood out as a dry
+    yellow halo around every yard. Asphalt and footpaths take it as their `wetness`; on asphalt water stands in the
+    hollows, the ruts and along the kerb, and drops make rings there as on a lake (`weather_rain_rings`).
+  - Not yet: rain shafts under distant cells, spray behind tyres, and drops kept off under roofs and trees.
 - **Shadows.** `weather_cloud_sun()` attenuates only the directional light, by
   `exp(-3 x density x optical depth / max(sun.y, 0.08))`, so a dense core takes the sun away as
   fully as a tree's cast shadow while ambient light remains. The shadow fades in between 0.3 and
@@ -25517,14 +26737,13 @@ Weather, clouds and the night sky (`RENDER-16`, `RENDER-17`, `RENDER-20`, `RENDE
   sway and ripple amplitude; and a gust field of 128 m cells carried at the wind's speed (half the
   clouds' drift), which bends trees by 0.6-1.4x and gates the ripples, so gusts cross a forest and
   a lake together. No shader reads `TIME`. Every sway and ripple frequency is rounded to a whole
-  number of cycles per 16,384 s clock wrap, and the broad water noise repeats every 64 cells with
-  its drift rounded to whole periods per wrap, so nothing jumps where the clock wraps. Since
+  number of cycles per 16,384 s clock wrap, so nothing jumps where the clock wraps. Since
   `RENDER-25` the wind turns with the weather: the gust field travels with the air's
   drift wherever it goes, trees, impostors and grass blades bend and lean along
   `weather_wind_direction`, and the ground's wind bands lie across
   whichever world axis the wind is nearer, crossfading within about ten degrees of the
   diagonal. Patterns laid across the whole world keep fixed directions: the trees' and blades'
-  sway phases and the water ripples, since turning a phase across a forest or a lake sweeps its
+  sway phases and the water's waves, since turning a phase across a forest or a lake sweeps its
   far side faster than the wind (a 50 degree turn over an in-game hour moves a ripple 5 km away
   hundreds of radians a second). The wind clock is saved; scenes without a simulation, such as
   the asset editor, run a local one.
@@ -25548,26 +26767,26 @@ Weather, clouds and the night sky (`RENDER-16`, `RENDER-17`, `RENDER-20`, `RENDE
     lean. Leaves turned by a gust show paler undersides: cards and impostors brighten or darken
     by up to 20% with the gust factor (`vegetation_gust_sheen`). A breeze takes none of this:
     its path is the authored one, gated and looked up as before.
-  - *Water*. The ripples take the wind uncapped and grow as the sea state to the 1.5, as a lake's
-    fetch-limited waves steepen with the wind (6.5x in a storm), and in a storm with the gust
-    factor, so gust patches cross the lake as rougher water between calmer lanes. The slope
-    variance of ripples too fine for the pixel is kept as roughness instead of dropped: `2 sigma`
-    widens the scene reflection's blur and `sqrt(sqrt(2) sigma)` sets the engine's roughness.
+  - *Water*. The waves take the wind uncapped ([Lake waves](#lake-waves-render-94)), and in a
+    storm the gust factor too, so gust patches cross the lake as rougher water between calmer
+    lanes.
     Whitecaps (Monahan-law foam caps in 4 m cells) were removed on 2026-10-07: the moving white
     blotches read as a fake texture on a lake.
   - Cost, release, M2 Pro, alternating, saved cameras, three rounds: storm town `21.65 ->
     22.02 ms`, storm lake `13.59 -> 13.59 ms`; fair town `21.68 -> 21.74 ms` and fair lake
     `13.28 -> 13.29 ms` unchanged. With the gust noise hashed per vertex the storm town had cost
     `0.8 ms`.
-  - Rain is not modelled (`RENDER-23`).
-- **Lake mist** (`RENDER-19`). On calm, clear mornings mist gathers over the water from 02:00,
+- **Lake mist** (`RENDER-19`). On 40% of mornings in expectation, the weather seed
+  and day select lake mist independently of the automatic schedule (`RENDER-92`).
+  An O(1) hash needs no extra save state. The high cloud vector carries strength
+  in its spare channel. On selected calm days mist gathers over the water from 02:00,
   holds 05:00-07:00 and burns off by 10:00; a fair-weather breeze halves it, overcast or storm
   wind clears it, and a closed deck thins it further. Rust derives a mist map
   (`nodes/sim/render/mist.rs`): 32 m cells over the world, presence 1 over open water fading to 0
   128 m up the shore, and the level of the water each cell's mist lies on (a cell straddling the
   shoreline takes its neighbours' surface, since interpolated depth reads it low). It is rebuilt
   only when the water or terrain generation changes, 15 ms for a 20 km world (release,
-  `mist_map_build_timing`). A compute pass after the transparent pass (`weather_mist.glsl`)
+  `mist_map_build_timing`), on the background pool within one world (`TERRAIN-104`). A compute pass after the transparent pass (`weather_mist.glsl`)
   integrates, per pixel, the part of the camera ray below the mist ceiling in 6 segments: each
   reads the map at its midpoint (level premultiplied by presence, so filtering weights it by
   where mist lies) and integrates exp(-height above the water / 14 m) over its own rise in closed
@@ -25762,16 +26981,16 @@ Current deterministic rules:
 **Y** opens Raise and lower. Pick a mode in the Terrain panel or cycle with **Shift + wheel**.
 **Ctrl + wheel** changes the diameter in 10 m steps from 20 to 200 m, starting at 60 m. **G**
 cycles Gentle, Normal and Strong. Raise and Lower move the centre by 3%, 10% and 30% of
-the diameter per second. Flatten, Ramp and Smooth reach their target across the inner disc
-in about 2.0, 0.7 and 0.2 seconds. Right mouse inverts Raise and Lower and does nothing in the other modes. Escape in Flatten,
-Smooth and Ramp backs out one level: placed ramp anchors first, then back to Raise; Escape in
-Raise or Lower closes the brush. Selecting the active mode's button again also backs out. Size, strength and mode persist
+the diameter per second, at most 16 m a second. Flatten, Ramp and Smooth reach their target across the inner disc
+in about 2.0, 0.7 and 0.2 seconds. Right mouse inverts Raise and Lower and does nothing in the other modes. Escape puts the
+brush down in every mode, placed ramp anchors included, and brings the Terrain panel back
+([`ui.md`](ui.md)); Y takes it up again in the same mode. Size, strength and mode persist
 for the session.
 
 Flatten holds the source height sampled at press; pressed on a building's pad or paved yard,
 it holds that building's floor (support) height, so one stroke levels the yard flush with it.
-The preview and label show the same target. Smooth uses the pre-stroke heights in
-each sample's 3 × 3 neighbourhood (its reach therefore depends on the cell size, `TERRAIN-72`). For Ramp, click A and B on the terrain, then drag.
+The preview and label show the same target. Smooth averages the pre-stroke heights within a
+quarter of the brush's radius of each sample, and at least its neighbours (`TERRAIN-108`). For Ramp, click A and B on the terrain, then drag.
 The target follows the grade between them and clamps at the ends. The label shows the
 target, anchor elevations and grade. Select Ramp again to reset the anchors.
 
@@ -25787,9 +27006,20 @@ ground around the building flush with the floor
 street's one-sample margins covered a 20 m lot itself, so the levelled ground was around it;
 round TB2 frees the lot, below).
 
-The ramp guide and disc boundary use the road tool's pale cyan (0.55, 0.92, 1.0),
-a 2.5 px stroke and a one-pixel antialiased edge. The disc uses the vegetation brush's
-inset ring construction and light fill; cut/fill uses the road hue's 0.30 opacity.
+**The brush's look (`TERRAIN-103`, 2026-12-24).** A white rim 5 % of the radius wide (never under
+3 px) with a soft dark edge outside it, and a light fill weighted like the stroke itself: amber
+where the ground comes up, blue where it goes down, in Flatten and Ramp by which side of the
+target the ground is on, neutral in Smooth, and red over protected ground. Canopy trees inside the
+circle take no tint. Their crowns and far cards thin to 14 % of their pixels
+(`terrain_brush_tree_keep`, once per tree in the vertex stage), so the ground shows; trunks and
+shadows stay. One number stands over the middle: the diameter, and while held the metres
+the ground there has moved, read from the stroke's own live change. The panel beside the cursor
+appears only for Flatten and Ramp heights, protection, a notice, and for 1.5 s after the mode,
+strength or Roads follow is changed. Timed on Kuopio at 3456 x 2168, uncapped, with a 60 m brush
+moving over forest and meadow from 90 m and 350 m: 0.1 to 0.2 ms a frame over no brush, the same
+as the look it replaced.
+
+The ramp guide uses the road tool's pale cyan (0.55, 0.92, 1.0).
 Endpoints reuse `road_tool_handle.gdshader` and its 14 px placed-end palette entry,
 with screen-space A/B letters. The tooltip uses the road HUD's panel, padding and font;
 heights and grade round to the displayed precision before formatting, including zero.
@@ -25912,6 +27142,83 @@ committed patch payloads are ready. Time per dab is proportional to the brush sa
 plus local protection queries when the mask moves. The live upload is proportional to
 the affected patch textures.
 
+**Slumping sides (`TERRAIN-108`, 2026-12-24).** A gameplay stroke of any mode leaves ground that
+stands like loose earth. After each frame's dabs `terrain_brush/slump.rs` settles the ground they
+moved: two neighbouring samples may differ by a slope of 0.6 (31 degrees), eased down to 0.18 where
+the change is still under 5 m, or by what they differed before the stroke, so natural cliffs, banks
+and slopes stay. The change spreads outwards first, beyond the brush, so a deeper pit is a wider pit.
+Ground on a road bed or a building's pad does not move; there, and between raised and lowered
+ground, the change is drawn back instead, so the ground beside a road rises or falls at that slope
+from its edge. One Raise or Lower press changes the ground by at most 0.35 of the brush's diameter
+(7 m at 20 m, 21 m at 60 m, 70 m at 200 m), slowing down over the last 40 %; another press goes on
+from there. Nothing is refused, and saved ground is not touched on load. Undo and redo hold the
+slumped samples bit for bit.
+
+**Global textures stay put (`TERRAIN-107`, 2026-12-24).** The live change and the protection mask
+are global shader textures that the terrain, the plants, hedges, cars and buildings read. Setting
+such a global to another texture queues every material that reads any global of that name for a new
+uniform set and notifies every instance drawn with it: 150 ms of render-thread time on the Kuopio
+map. The change's texture was made anew each time the changed rectangle grew. Both are now
+installed once and only updated: the change's rows go into a 512-sample square (1 km at 2 m
+cells; a longer single stroke doubles it, one such frame; a layer a stroke since `TERRAIN-105`), the mask's into a 256-sample one.
+Frame times of a held 60 m Raise moving in a 20 m loop, M2 Pro, 1600 x 1000, uncapped, no change
+to the settings, 95th percentile (worst), milliseconds:
+
+| Kuopio, camera 90 m away | Before the stroke | Stroke, old | Stroke, new |
+|---|---:|---:|---:|
+| Forest | 14-19 | 194 (231) | 19 (20) |
+| Boulders | 17 | 207 (222) | 18 (18) |
+| Open ground | 14-16 | 206 (241) | 14 (14) |
+
+With the change's texture left out and everything else live, the old build's stroke frames read
+14 ms: the height uploads, the plants' lift, the shadows and the waits for the core are not the
+cost.
+
+**A release costs no long frame (`TERRAIN-104`, 2026-12-24).** The first frame after a release
+took 34-80 ms on the Kuopio map against 14-19 ms before it. Three whole-area products were remade
+in it though the stroke had not changed them:
+
+- The lake mist map, over the whole world and under the core: 8 ms. A rebuild now runs on the
+  background pool from the shared surface copies and lands in a slot that every snapshot shares
+  (`MistSlot`); its version moves only when the map differs. A new world's first map is still
+  built at once.
+- The terrain's floor textures, 10 ms, keyed on the biome generation, which a terrain stroke moves
+  because it moves the exposed bedrock. They read only the classes, and now key on
+  `get_biome_class_generation`.
+- The water plants' tint, 4 ms, keyed on the floor revision. It now keys on
+  `get_water_plant_revision`: the water its field reads and the classes.
+
+Kuopio, M2 Pro, 1600 x 1000, two releases each, in ms (the forest place differs between the two
+runs, so compare each with its own ordinary frame):
+
+| Place, brush | Before: ordinary, first frame | After: ordinary, first frame | After: longest in 2.5 s |
+| --- | --- | --- | --- |
+| forest 60 m | 17.4, 39 and 40 | 22.4, 24 and 23 | 66 and 34 |
+| forest 200 m | 14.4, 41 and 50 | 18.5, 22 and 19 | 22 and 20 |
+| boulders 60 m | 19.1, 53 and 50 | 19.9, 20 and 20 | 23 and 22 |
+| boulders 200 m | 17.2, 49 and 50 | 17.1, 20 and 23 | 20 and 23 |
+| open 60 m | 13.5, 34 and 35 | 13.4, 17 and 18 | 25 and 19 |
+| open 200 m | 14.1, 37 and 80 | 14.0, 18 and 18 | 18 and 18 |
+
+The release call itself takes 0.6-1.6 ms (before 9-38). What is left is one frame, 5 to 7 frames
+after a 60 m release, while the moved plants' new instance buffers go to the GPU: 5-11 ms longer in
+open ground, and in forest 42 and 66 ms at the first release of two runs, 24-25 ms from the third on.
+
+**The floor stands on the ground a stroke leaves (`TERRAIN-105`, 2026-12-24).** While a Lower was
+held, squares of forest floor beside the brush went bare. The plants' pictures followed the live
+change, but the brown duff sheet and the solid floor models (stones, mats, logs) kept their built
+height, so the sheet hung over the lowered ground and hid what had gone down with it. After the
+release the change stopped when the terrain's patches committed, while the floor is rebuilt chunk
+by chunk for another half second, so chunks went bare again one by one. Every floor draw now
+follows the strokes its ground does not have yet: the change's texture has four layers, one a
+stroke in turn, which outlive the release (`terrain_stroke_change_strokes`), a draw carries the
+number of strokes released when its ground was read (`floor_strokes`), and its shader adds the
+later ones (`terrain_stroke_change_since`). A rebuilt draw thus takes over from the old one at the
+same height, and a press right after a release adds its own layer. No chunk is built over ground a
+stroke is changing. The layers go free once the floor has nothing left to build. A fifth stroke
+before that takes the oldest layer. Lilies stay at the water's level. Undo has no live change: the
+floor over undone ground stands at the stroke's height until its chunks are rebuilt.
+
 The main thread's visits to the simulation core (round TB1, `CODE-26`'s rule): a hover frame
 reads the hit from the published surface and the preview (status, mask, Flatten's target)
 through `try_lock_core`, keeping the last preview while the core is busy, so it never waits;
@@ -26025,7 +27332,8 @@ release, so a stroke starts none of them before release and one of each after (b
 backdrop job restarted every stroke frame and took the core). The same
 driver, run headless with `METRUM_DEBUG_PERF`, had longest per-frame brush work of 24.0 and
 31.8 ms at 60 and 200 m before the change and 1.0 and 9.5 ms after it. No paused stroke frame
-held the core for 8 ms or more. The release pays one rebuild. Headless frame pacing put p99
+held the core for 8 ms or more. The release starts one rebuild, off the main thread since
+`TERRAIN-104`. Headless frame pacing put p99
 near 42 ms in both builds, so the strict capped frame target needs a rendered rerun.
 
 The round 2 Level F session against `2aadcc737` used four workers and equal 30k snapshot keys.
@@ -26187,7 +27495,7 @@ at 8 m cells. TB3 draws the yard's new shape and what stands in it every frame o
   source sample over the stroke's changed rectangle and one sample of zeros around it (R32F,
   O(the rectangle's samples) into a buffer the stroke keeps). `terrain.gd` installs it as the
   global texture `terrain_stroke_change` with `terrain_stroke_change_grid` (first sample, spacing,
-  `w` 1 while drawn); `terrain_stroke_change.gdshaderinc` reads it bilinearly with exact texel
+  `w` 1 while drawn; since `TERRAIN-105` one more than the texture layer); `terrain_stroke_change.gdshaderinc` reads it bilinearly with exact texel
   reads. It is drawn until the last patch drawing live heights commits its payload, then `w`
   goes to 0. TB2's `held_live` set and the mask's pad-cell query per sample are gone.
 - The pad: the graded texels' material word carries a pad bit (`16 (e + 1) + 8 pad + class`,
@@ -28326,6 +29634,41 @@ Deterministic non-goals of this refactor:
 - no automatic hydrology extraction from hydrography vectors or rasters
 - no full river-channel authoring tool yet
 
+### Starting roads, starting plants and the lakeside map (`TERRAIN-106`)
+
+- World format 8 adds `world_starting_roads` (`road`, `point`, `world_x`, `world_z`, `fwd_lanes`,
+  `bkw_lanes`; one row a point, at least two points a road, at most the road tool's lanes each
+  way). Formats 1 to 7 still load and have none; an older game
+  refuses a newer world's format. The city save format is unchanged: a laid road is saved as any
+  road.
+- `SimulationNode::start_new_game` lays them after the land, water and biomes
+  (`SimCore::lay_starting_roads_internal`): each is committed as a road tool stroke that follows
+  the ground, and an end within the border threshold of the world's edge becomes a border
+  connection. They cost nothing and leave nothing to undo. A road the tool would refuse is left
+  out, and the player reads that the map's road could not be built.
+- `load_world_definition` (the world editor, benchmarks, probes) loads the land alone; the core
+  keeps the strokes and the editor's save writes them back. The editor has no tool for them.
+- `godot/bootstrap/worlds/lakeside.sqlite` is the first hand-authored map: 2,048 m square on a 4 m
+  cell, invented land with no surveyed data. `tools/author_lake_world.py` holds its
+  places in named tables (hills, woods, groves, openings, shore points) and writes it (numpy,
+  scipy). A lake with a sandy beach (biome `Beach`, stored painted) beside open
+  ground near the centre, a river in from the north and out to the south-east at the lake's level,
+  low forested hills with clearings in the north, a pond at its own level, a granite knoll in the
+  east, and a two-lane road in from the west edge.
+- World format 9 adds `world_starting_plants` (`world_x`, `world_z`, `yaw`, `scale`, `species`,
+  `variant`, as `AuthoredPlant` holds them): the map's hand-placed trees, bushes and boulders. A new
+  game plants them after the roads (`lay_starting_plants`) as ordinary `VegetationEdits`, so the
+  city save format is unchanged and the bulldozer takes them as any plant. In a world that has any,
+  the generator's lone trees on `Meadow` are left out (as removals in the same edits), whatever
+  forest density the player picks; the young growth at a forest's edge stays, and forests are still
+  the generator's, except that a generated tree in a hand-placed one's way gives way to it. A plant
+  without a free site is left out and named in the debug log. The world
+  editor keeps the plants but has no tool for them.
+- The lakeside map's plants are in tables in `tools/lake_world_plants.py`: groves on grass, alder
+  clumps along the river, birches by the road, trees that stand alone, field stones with rowan and
+  juniper, shore boulders, the island, and lupines on the road's verges. The script keeps the game's clearances, so none is left
+  out. Reeds and lilies come from the shape of the shore.
+
 ### 4. Gameplay `New Game` Now Loads A Selected `WorldDefinition`
 
 Gameplay now has a first-pass authored-world handoff.
@@ -28823,6 +30166,958 @@ Explicit non-goals of v1 DEM import:
 Remaining direction:
 
 - integrate DEM import into the WorldEditor UI instead of keeping it as an offline tool only
+
+### 7. Biome map (`VEG-53`)
+
+Every terrain sample carries one natural site type, after the Finnish forest site types. Ground
+cover placement reads it (the understory work), the terrain debug view `biome` shows it, and
+gameplay may later (building cost on mire or bedrock). It describes the authored land, not what
+stands on it: a road or building grades the ground and the class under it stays.
+
+Classes (`rust/src/simulation/biome.rs`; the ids are save data, appended, never renumbered): 0
+mesic forest (MT, OMT), 1 herb-rich forest (lehto), 2 dry heath forest (VT, CT), 3 rocky forest
+(bedrock, thin soil), 4 spruce mire (korpi), 5 pine mire (räme), 6 open mire (neva, letto), 7
+lakeshore, 8 meadow (field, pasture, park), 9 esker, 10 clearcut (young regrowth), 11 water, 12
+lawn, 13 kept lawn, 14 beach (`VEG-58`, painted only).
+
+Two layers:
+
+- **Authored** (`AuthoredBiomes`): what a world definition stores, `world_biome_chunks` (format
+  7; one byte a sample in 512 m storage chunks, 255 unknown, chunks wholly unknown left out). A
+  world of format 6 or older loads with none. The world editor writes it back with what its biome
+  brush painted: a painted sample stores its class with bit 0x40 set (`BIOME_PAINTED`), so the
+  format is unchanged.
+- **Resolved** (`BiomeMap`): every sample, built by `biome::derive::resolve_biome_map` when a
+  world is created or loaded from a world definition, after its water, and saved in the game
+  save (`biome_chunks`, save format 135; chunks wholly mesic left out). A loaded game reads the
+  map it was saved with, so later terrain edits never move it. `SimCore::biome_map` is an
+  `Arc`, replaced whole with a higher `revision()`.
+
+Resolution, per sample, in this order: under water (baseline depth above 1 mm) water; a painted
+class; within 16 m (8-neighbour steps) of water and at most 2 m above its level lakeshore, unless
+the authored class is a mire or a meadow (a field or park keeps its grass to the water,
+2026-12-18); the authored class; else terrain rules on slope (central differences of the
+ground, the water surface over water) and relief (height minus the mean within 48 m): slope
+0.7 or more, or relief 6 m or more with slope 0.2 or more, rocky; relief 2.5 m or more dry
+heath; -2 m or less herb-rich; mesic otherwise. On a world with authored biomes every mire and
+open field is mapped already (the topographic database maps them all), so a gap is forest. On
+a world without, ground outside the generated tree stands (`VegetationGenerator::in_stand`) is
+meadow and a flat hollow (slope under 0.02, relief under -0.75 m) is open mire, or in a stand
+spruce or pine mire by a 160 m noise on the vegetation seed. Dry heath and esker are parked
+(2026-12-17): whatever the source, a new world resolves them to mesic forest
+(`derive::drawn_class`), because their pale floor drew cream patches through forest that no
+Kuopio reference view shows; the authored layer keeps them and the brush still paints them. A world is surveyed when its layer
+holds a class from open data; painted classes alone leave it on the stand field. Cost O(samples x (relief window
+side, 13 samples at 8 m, + shore band steps, 2 at 8 m)), every pass parallel over rows with Rayon, temporary dense buffers
+of the sample count; every value depends only on fixed inputs, so the bytes do not depend on
+scheduling. Fresh on this Mac (M2 Pro, release `metrum-game biomes` on the Kuopio below): the
+whole world load including the resolution 0.68 s warm, 1.24 s on a cold first run.
+
+Queries (all O(1) without allocation): `class_at(x, z)` the nearest sample's class;
+`biome_at(x, z)` primary, secondary and blend, from the bilinear weights of the four samples
+around the point summed per class (ties to the lower id; `blend` is the secondary's share,
+0-0.5, a one-sample ramp at a boundary); `sample_grid` the same over a patch into a caller's
+buffer. Outside the world the edge sample answers. Godot: `get_biome_at`, `get_biome_debug_map`
+(the debug view's R8 upload, `terrain_biome_debug.gd`, only while the view is on),
+`get_biome_map_revision`.
+
+The authored layer from open data, `tools/import_biome_map.py` (tests
+`tools/test_import_biome_map.py`; needs numpy, shapely, pyogrio and rasterio), into an existing
+world definition in place, in the DEM importer's sample frame. Layers, each drawn over the last:
+topographic forested mire (35412, 35422) pine mire, paludified land (35300) spruce mire, open
+forest land (39110) clearcut; Forest Centre stands (subgroup 2/3/4-5 spruce/pine/open mire,
+scrub and waste land on mineral soil rocky; development A0, S0, T1, Y1 clearcut; soil 40 or
+fertility 7-8 rocky; soil 12 esker; fertility 1 herb-rich, 2-3 mesic (OMT is a rich heath, not a grove), 4-6 dry heath); GTK
+eskers; topographic open mire (35411, 35421), fields, gardens, meadows, parks, sports grounds and
+cemeteries meadow, sand (34300) esker, rock and boulder fields (34100, 34700) rocky. The stand
+data covers private forest only; state forest and the town are gaps the rules fill. Sources
+(CC BY 4.0, `CREDITS.md`) are downloaded under `maps/raw/Kuopio/` (not committed):
+
+```bash
+cd maps/raw/Kuopio
+mkdir -p metsakeskus maastotietokanta gtk
+for s in P5111 P5112 P5113 P5114 P5121 P5122 P5123 P5124; do
+  for l in A B C D E F G H; do (cd metsakeskus && curl -sSLf -O \
+    "https://avoin.metsakeskus.fi/aineistot/Metsavarakuviot/Karttalehti/MV_$s$l.zip"); done
+  for h in L R; do (cd maastotietokanta && curl -sSLf -O \
+    "https://kartat.kapsi.fi/files/maastotietokanta/kaikki/etrs89/shp/P5/P51/$s$h.shp.zip"); done
+done
+curl -sS -o gtk/glaciofluvial_moraine_formations.geojson "https://gtkdata.gtk.fi/arcgis/rest/services/Rajapinnat/GTK_Maapera_WMS/MapServer/4/query?where=1%3D1&geometry=520000,6962000,546000,6988000&geometryType=esriGeometryEnvelope&inSR=3067&outSR=3067&spatialRel=esriSpatialRelIntersects&outFields=*&f=geojson"
+cd ../../..
+python3 tools/import_biome_map.py --world <world.sqlite> --centre-e 533000 --centre-n 6975000 \
+  --forest-stands maps/raw/Kuopio/metsakeskus --topographic maps/raw/Kuopio/maastotietokanta \
+  --eskers maps/raw/Kuopio/gtk/glaciofluvial_moraine_formations.geojson --report-dir <dir>
+metrum-game biomes <world.sqlite> --png <map.png>   # the resolved map, as a new game makes it
+```
+
+The shipped Kuopio carries the layer (2026-12-13 downloads; a second import from the old file
+gives the same bytes): 10,143 stands, 7 GTK eskers; 1,857,086 of 5,313,025 samples from data,
+then resolved: water 47.8 %, mesic 38.2 %, dry heath 4.0 %, lakeshore 2.2 %, meadow 2.1 %, rocky
+2.0 %, clearcut 1.3 %, herb-rich 0.9 %, esker 0.7 %, spruce and pine mire 0.4 % each, open mire
+0.05 % (`classes_sha256` 06013f38...3820). The layer adds 4.9 MB to the world file (22.0 to
+26.9 MB). The Kuopio reference save (`benchmarks/fixtures/kuopio-terrain`) went to save format
+135 with an empty `biome_chunks`, so its map is wholly mesic; it is a recorded save, not a new
+game from this world.
+
+Save format 135 and world format 7 were taken on `feat/biome-map` from `dev` at save 134 and
+world 6. If `dev` raises either first, renumber on the merge: the constants, the format checks
+in the tests, the reference save's `save_meta` and its pin, and this section.
+
+#### The renderer's biome texture
+
+Terrain and grass share a linearly filtered RGBA8 `biome_texture`, centred on native
+samples. In Kuopio these are 8 m apart. The old land-cover-centred R8 texture chose a winner
+halfway between them. `get_biome_patch` and `get_floor_blend` now derive identical weights
+from the render snapshot. Red is forest coverage, green the dry fraction within forest, blue
+the shore mask. Alpha carries the raw class for point inspection only. The forest-only
+1:2:1 filter at ±8 m used on both axes makes a 24 m dry-to-mesic transition. Forest
+to grass uses the central 76% of a sample interval, lawn care the central half on its
+2 m field. The plant grid and terrain share the 3.5 m warp and the same bilinear weights.
+The far backdrop reads these weights with its coarser crown cover.
+
+On Kuopio each resident texture costs 67 × 67 × 4 = 17,956 bytes, including the filter
+border. A stamp or undo refreshes only generation-touched patches. At stroke end the
+backdrop checks its blocks and refreshes changed ones (at most 1,027² × 4 bytes each).
+The separate debug R8 upload remains throttled during painting.
+
+The 3D forest floor (`understory_floor.gd`) ends by distance, not at its chunk rings: its plants,
+its duff sheet and its grass gap thin out between `74` and `88 m` from the camera
+(`floor_fade.gdshaderinc`, a per-instance hash, shadows by the main camera), and bedrock, boulders
+and logs keep to the `90 m` ring. Three sets draw on land. Dry heath and esker use
+dry heath, lakeshore and the dry rim of water use shore, and other forest uses mesic.
+Dry heath, esker and lakeshore grow their floor under any crown cover. Closed-stand
+sets keep the `40 m` stand ramp, and both the floor and the terrain
+blend the two by the open-canopy share over about `24 m` of biome texels, so a class edge is no
+step. The terrain's and the grass's stand and open share come precomputed in the patch's land cover
+texture (`VEG-52`, 2026-12-18): it is RGBA8, R the crown cover as before, G the crown cover averaged
+over the 5 x 5 texels (`40 m`) around each texel, stored as the square root of the exact mean so
+the narrow stand ramp spans about 35 levels, B the open-canopy share of nine taps `12 m` apart through the
+border jitter (`Coverage::floor_bytes`, built on the payload worker with the cover), and A
+reserved (0). It is stored and uploaded as RGBA8, the format the device keeps it in, so nothing
+converts it at an upload and the memory budget charges its real four bytes a texel. Each took 9
+taps of the crown cover and 9 jittered taps of the biome texture per pixel, the grass again per
+blade; one bilinear fetch now gives both, the same numbers for both. The cover is built three
+texels past the patch (one is published as the filter border), so a border texel's stand averages
+the neighbour patch's crowns rather than the grid's clamped edge, where the shader's taps had
+read the edge texel twice. The 3D floor's chunks read the same field
+(`get_vegetation_floor_field`, the patch's bytes at every shared texel) and take the floor's
+share by one rule (`understory_ground_share`): the stand ramp over the crowns, the value wandering
+by up to `0.018` so the edge is no contour, then mixed toward 1 by the open share. The wander is
+value noise on a `4.5 m` lattice from a 32-bit hash the shader and `understory_floor.gd` work bit
+for bit (2026-12-18); the sine product it replaced repeated every `8-9 m` at `0.025` and drew rows
+of curved dark marks over every thin stand and clearing. The terrain had
+mixed first and ramped after, so one open-canopy tap in nine (`0.11`) passed the `0.07` ramp top
+and its `24 m` class blend was a hard edge; the floor had counted open-canopy classes over its
+3 x 3 biome texels without the jitter, and wandered alone. Its plants, the terrain's floor colour
+and the grass's gap ended at three slightly different edges. A chunk rebuilds for a biome stroke within about `32 m`
+of it, the open share's reach: its floor revision leaves out the vegetation patch generations a
+biome stroke moved (the stroke's trees regrow there), so the chunk follows the stroke by the biome
+map's block generations alone. The grass takes one draw against the field's share, raised to the
+near chunks' cover mask where that is higher (only the look-dev tiles scene, which has no field);
+two independent draws had thinned near-camera grass twice at every floor edge. The graded cells
+follow a stroke's new biome texture (the material sync watches it), and the brush writes the
+biome map in place: the snapshot's reference is taken back before a stamp, where every stamp had
+copied the map's chunk directory and block generations. The floor's ground follows the
+triangles the terrain draws (`terrain.gd drawn_ground`; the ungraded query is bilinear), so low
+plants no longer sink into half of each cell. The terrain reads the class through the floor's
+`3.5 m` border jitter, so past the fade a dry heath or rocky area among sparse mesic stand shows
+as an irregular patch of its far colour rather than a block of `8 m` texels.
+
+`get_biome_grid(rect)` remains a point-query grid of primary classes at 8 m land-cover
+texel centres. Placement uses `get_floor_blend` instead.
+
+#### Painting the biome map
+
+A player paints the map's classes with the biome brush: in a game from the Terrain palette's
+Land type tile (`biome_brush_tool.gd`, key 8 on the palette), before one in the world editor's
+Land Types tool (key 0). The list offers the classes the current art covers, by plain name and
+a drawn patch of each ground (`assets/ui/biomes/`): mesic forest, dry heath, rocky forest,
+lakeshore, meadow, lawn, kept lawn and beach. Herb-rich forest, the three mires, esker and clearcut still load, draw and
+generate but are not offered until their look is worked on; water is the lakes' own and never
+painted. The Bedrock tile's Expose rock and Cover rock have drawn pictures too. While the brush is the tool the terrain shows the biome view (15), the
+classes in their debug colours, and the disc on the ground is the painted class's colour.
+Ctrl with the wheel sizes the brush (8 to 256 m radius), Shift steps the class. A beach is painted
+in the natural view, on its own sand, and starts at a 12 m radius of its own.
+
+`SimulationNode.paint_biome(pos, radius, class, stroke, wait)` (`editing/biome_paint.rs`) writes
+the class on every sample whose position lies in the disc, except water samples, into the
+resolved map (which the save stores, so a saved game keeps it with no format change) and into the
+authored layer flagged painted (which a world definition stores, so a world painted in the editor
+resolves to the same classes next time, the painting over the shore band and the open data).
+O(samples in the disc), at most 257 x 257 at the 256 m bound on a 2 m world. A press's stamp
+waits for the core; a drag's answers `busy` while the simulation holds it and paints on a later
+frame. Refusals, each with a line on the cursor chip: a class that cannot be painted, outside
+the map, only water under the brush. A drag restamps after half a radius of travel.
+
+Revision and generations. The map's `revision`, which every cached product keys on, moves once a
+stroke: at `end_biome_stroke()` (the tool's release, Ctrl+Z, leaving the tool), when another
+stroke's stamp arrives, before an undo, and at once for a standalone stamp (stroke 0). It never
+moves inside a stroke or per frame. Inside a stroke every stamp that changed a class advances the
+map's `edit_generation` and the generations of the 16 x 16-sample blocks it wrote (128 m on an 8 m
+world); `get_biome_patch_generation(key)` sums them under a patch's texels. `terrain.gd` polls
+`get_biome_edit_generation()` each frame (O(1)) and, when it moved, re-asks the textures of the
+built patches whose generation moved; the biome view re-uploads its map at most every 150 ms
+while it changes. So the classes show while the stroke is painted, and products keyed on the
+revision (the forest floor's chunks) rebuild once when it ends.
+
+The forest floor rebuilds only what a stroke reached (2026-12-18). It had restamped every
+resident chunk, near and far, and dropped the builds under way, on every stroke and undo, so
+painting a small disc rebuilt the whole floor around the camera; any land cover epoch move (a
+stroke regrowing trees anywhere) dropped the builds under way too. Each chunk now keeps
+`get_biome_generation(origin, span)` over the biome grid its build read (its square padded as
+the build pads it; O(generation blocks), from the render snapshot). When the revision moves, a
+chunk whose value moved rebuilds in place and the rest keep their draw; a far chunk still
+current takes the new revision. A new map (a world load, a rederivation) still restamps
+everything: the map's `installed_revision` (`get_biome_map_installed_revision`), stamped when a
+map is installed and left by paint and undo, tells the two apart. A build under way restarts
+only when the stroke, or for a land cover move its own ground revision, reached it. The stamp
+also lets go of its read handle on the map before writing, which had made every stamp copy the
+map's chunk directory and block generations.
+
+The trees follow at once: a stamp restales the vegetation patches over the written samples
+(`invalidate_vegetation_over`, one sample past them for the blend), which regrow with the new
+class's mix and density. One undo entry holds a stroke (`BiomeEditUndo`: each written sample's
+resolved class and authored byte before the stroke); an undo writes them back byte for byte,
+moves the revision once and restales the same trees. The world editor has no undo for any tool.
+
+Tests: `rust/src/nodes/sim/core/tests/biome_paint.rs` (a stroke writes exactly its discs' samples,
+one revision, one undo entry, undo byte for byte; water stays; the save and the world definition
+keep the painting, which does not make a world surveyed), `godot/tests/biome_map_api_test.gd`
+(the texels inside the disc and none outside, the generations, the refusals, the view follows a
+stamp), `godot/tests/vegetation_edit_test.gd` (the palette's Land type tile).
+
+#### Painted beaches (`VEG-58`)
+
+A sandy lake beach of the Finnish kind, small and unbuilt, after Valkeinen in Kuopio: muted, slightly
+pink grey-beige sand between grass and water. One stroke of the biome brush along a shore makes
+one. It changes no ground height, grows no tree, bush, floor plant or blade of its own, shows no
+bedrock and keeps reeds and lilies out of its water. No save format change: class 14 is one more id
+in the stored bytes, and a save without a beach draws as before.
+
+The share of sand (`simulation/biome/beach.rs`, `BeachField`). The brush writes 8 m samples and never
+water, so the class alone would end in stairs at the back and stop short of the waterline. The share
+at a point is the beach's part of a Gaussian (4.5 m) over the land samples around it, water samples
+left out, times a fade from 14 to 24 m (`REACH_M`) from the nearest beach sample. So the back edge
+is a smooth curve, and the sand runs on under the shallows of the beach and not of the shore beside
+it. Everything that follows a stroke (vegetation patches, the biome texture, the floor's chunks, the
+water plants) therefore looks `REACH_M` past the samples written.
+
+It is baked into the grass care texture's fourth channel at 2 m (`vegetation_api/grass.rs`), stored
+inverted (255 is no sand), so a patch without one keeps the shared opaque default texture and the
+terrain shader reads the share from a texel it already fetched. The far backdrop has no care
+texture and takes the class from its biome texture.
+
+The sand (`beach_sand.gdshaderinc`) replaces turf, floor and lake bed colour in the terrain shader,
+inside one branch that ground without a beach never enters:
+
+- The edge is frayed by noise from metres down to a finger's width (`beach_edge.gdshaderinc`). The grass
+  ends by the same rule a little farther out, so the turf and its tufts break up into the sand together.
+- Three bands by the height over the water beside the point (`beach_waterline`): soaked to about 0.4 m,
+  with a film that mirrors a little of the sky, damp to about 0.9 m, then dry. Their edges wander, and
+  two faint broken lines mark older water levels. The bands fade out within the last cell that has a wet
+  corner, where the level is still known.
+- Under the water the sand darkens into the lake bed by 3.2 m of depth. The water over it is clearer
+  and tinted like weak tea down to 3.4 m (`water_beach_share` in `water.gdshader`), from a third layer
+  of `get_water_plant_grid`, `sand`, which `water_plant_tint.gd` publishes as `water_sand_map`. Water
+  deeper than that reads nothing more, and other lakes keep their colour.
+- Moist and bleached patches about 10 m across, and tone at about 25 m, 4 m and 0.6 m; each lattice is
+  turned against the others, so nothing repeats. The grain is drawn at the pixel's own size, two
+  octaves handed over by distance down to 6 mm, so it stays sharp close by and never shimmers.
+- Trodden relief: overlapping hollows about 0.6 and 0.3 m across and up to 5 cm deep with low rims,
+  crumbs of 13 cm, clods of 4 cm close by, and wind ripples 16 cm apart where fewer feet go. They tilt the normal. The ground's
+  soft sun term keeps at least 0.82 of the light on any slope and hid them, so `light()` scales the
+  sand's by how each slope faces the sun against flat sand (0 to 2.2): soft at noon, raking when the sun
+  is low. That term also counts the ground's albedo twice; sand takes only its brightness the second
+  time, or a low sun turned it orange. Each hollow also
+  loses light by its depth for its width, which is all the relief there is under a cloud. The relief
+  stands in dry sand only, more in some parts than
+  others, and goes as a pixel grows from 3 to 10 cm, into slightly darker sand.
+- Cost: no texture read more than the beach's share and its waterline; the work of about twelve noise
+  reads a pixel close by and four in the distance, and five more along the edge and under the water.
+
+The litter (`beach_litter.gd`, `get_beach_litter`): pebbles (the pack's reduced shore stone, scaled
+down), twigs, pine cones and scraps of straw, needles and leaves, as real models. They gather along the
+two old water lines, by the shader's own noise, and in the grass edge; a few pebbles lie between. One
+MultiMesh a kind holds all within 45 m of the camera, thinning from 26 m, so a beach in view costs at
+most four draws, without shadows. They take the open ground's ambient under a cloud, as the sand does. The pieces keep 1 m off roads and stand on the ground as the
+terrain's triangles draw it.
+
+Left out so far: shaping the ground into a beach's gentle slope, larger stones, and beach plants.
+
+#### Trees by biome (`VEG-03`)
+
+The generator reads the map at every candidate (`generated_candidate`, the rates and mixes in
+`rust/src/simulation/vegetation/site.rs`). Whether a candidate stands in a forest is the map's
+**land cover**, saved with it (`biome_state`, save format 135): `stand_field` on a world without
+surveyed biomes, where the stand field decides as before; `surveyed` on a world with them, where
+every class but meadow, open mire and water is forest and the stand field is not read, so the
+forest edges are the surveyed ones and the new-game coverage choice has no effect there (the
+density choice still sets the grid). Open mire is open either way.
+
+| Biome, in a forest | Canopy acceptance | Conifer share | Spruce of conifers | Alder of broadleaves | Rowan of broadleaves but alder | Aspen of the other broadleaves | Shrubs | Rocks | Height |
+|---|---|---|---|---|---|---|---|---|---|
+| mesic, meadow (generic) | 0.78 | 0.5 | renderer's choice | none | none | renderer's choice | 0.62 | 0.010 | 1 |
+| mesic on a surveyed world | 0.78 | 0.75 | 0.6 | 0.03 | 0.03 | 0.12 | 0.62 | 0.010 | 1 |
+| herb-rich | 0.78 | 0.40 | 1 | 0.20 | 0.04 | 1/3 | 0.75 | 0.010 | 1.05 |
+| dry heath | 0.66 | 0.95 | 3/95 | 0 | 0 | 0 | 0.35 | 0.015 | 0.90 |
+| rocky | 0.40 | 0.90 | 0.05 | 0 | 0.10 | 0.10 | 0.25 | 0.080 | 0.70 |
+| spruce mire | 0.70 | 0.75 | 0.85 | 0.10 | 0 | 0.05 | 0.55 | 0.002 | 0.90 |
+| pine mire | 0.42 | 0.94 | 2/94 | 0 | 0 | 0 | 0.45 | 0 | 0.55 |
+| lakeshore | 0.55 | 0.40 | 0.40 | 0.45 | 0 | 0.15 | 0.55 | 0.010 | 0.95 |
+| esker | 0.70 | 0.95 | 0 | 0 | 0 | 0 | 0.35 | 0.010 | 1 |
+| clearcut | 0.10 | 0.50 | 0.30 | 0.15 | 0.15 | 0.20 | 0.85 | 0.010 | 0.35 |
+| open mire (forest or not) | 0.03 | 1 | 0 | - | - | - | 0.20 | 0 | 0.40 |
+
+Outside a forest every other class keeps the open-country rates (canopy 0.06, shrubs 0.05,
+rocks 0.010) and the generic mix. The rock rates are set on the 4 m understory grid of the
+shipped 16 m canopy (`ROCK_REFERENCE_CELL_M`); on another grid a rock candidate's acceptance
+scales by its cell's area against that one, so rocks per hectare do not follow the forest
+density dial (2026-12-18; before, halving the stems per hectare cut the rocks to a quarter).
+Height multiplies the candidate's scale. A named mix pins the
+mesh variant (biased by one) among the twelve the appearance seed could draw: the third of
+every three is spruce (aspen), the other two pine (birch), each chosen by the cell's hash, so a
+stand keeps the renderer's variety within the tree it names. The generic profile is the
+generator's rates before biomes with no pin and a factor of 1, so a world whose map is mesic and
+meadow on the stand field, every blank world, grows the same plants bitwise: the vegetation
+golden recorder wrote identical files for all 510 uploads from the code before and after (on
+this Mac, 2026-12-13). Cost per candidate: one O(1) sample lookup and a table match;
+not yet timed.
+
+The mixes of dry heath, esker, pine mire and herb-rich forest follow the ground concepts' art
+direction (pine / spruce / birch / aspen, percent): dry heath 92 / 3 / 5 / 0, esker 95 / 0 / 5 / 0,
+pine mire 92 / 2 / 6 / 0, herb-rich 0 / 40 / 40 / 20 with the grey alder below taken from its
+broadleaves; `species_mixes_follow_the_ground_concepts` pins them. Mesic forest on a surveyed
+world (MT) keeps the generic rates but names a spruce-led mix, 30 / 45 / 22 / 3 (one broadleaf in 33 a grey alder): at even odds of
+broadleaf a Kuopio forest read as a pale, rounded broadleaf canopy (`VEG-51`). A stand-field
+world's mesic stays generic, so blank worlds grow what they grew.
+
+**Grey alder (`VEG-59`, 2026-12-22).** The Finnish tree of shores, field edges and regrowth is a
+tree of its own: `CanopyKind::Alder`, broadleaf variants 12 to 14 (stored pins 13 to 15), one per
+model of the pack (`trees/alder_0` to `alder_2`, 9.6 to 13.8 m).
+
+- **Where.** `alder` is its share of a named mix's broadleaves (the table above), and 0.25 at a
+  meadow's edge toward forest (`meadow_fringe`). It has hashes of its own, drawn before the aspen's,
+  so a seeded stem either turns from birch or aspen to alder or stays the tree it was, model and
+  all; positions, sizes and conifers do not move. A mix without alder and the generic profile grow
+  what they grew (`grey_alder_leaves_every_other_seeded_tree_as_it_was`). A surveyed world saved
+  before it shows alders on its shores when loaded, since a seeded forest is not stored.
+- **Seeded looks.** The appearance seed still picks among twelve broadleaves
+  (`SEED_VARIANT_COUNTS`), so a plant without a pin never becomes an alder.
+- **Size.** It keeps its size up to 16 m and tapers toward 20 m; the held plant's steps are 4, 7,
+  10, 13 and 16 m. The Grey alder brush is preset 31. Its leaves keep the aspen's albedo share and
+  chroma.
+- **Saves.** The format is unchanged: a pin is a byte already, bounded by `VARIANT_COUNTS`. A
+  build from before the alder refuses a save with planted ones as an invalid plant.
+- **A pack without it** draws a birch scaled to the alder's height, near and far. The log and the
+  Vegetation option say so. The bake's digest covers the variants the pack models, so packs from
+  before it stay valid; a pack with the models but no bake keeps the birch only far away, which the
+  log says and `vegetation_appearance_test` refuses.
+
+**Rowan (`VEG-60`, 2026-12-23).** A sparse accent of dry edges and yards, wired like the grey alder:
+`CanopyKind::Rowan`, broadleaf variants 15 to 17 (stored pins 16 to 18): the many-stemmed yard tree
+(7.9 m), the single stem of a forest edge (10.6 m) and a young tree (7.0 m).
+
+- **Where.** `rowan` is its mean share of a named mix's broadleaves that are not alder (the table
+  above): about one tree in 130 of a closed mesic stand. A stand's share rises to 0.55 where the
+  map's one-sample ramp meets a meadow (`CanopyMix::toward_meadow`), and it is 0.25 in the young
+  growth on the meadow's side (`meadow_fringe`). Lakeshores, mires, heath and eskers have none.
+- **Groups.** The share is multiplied by a smooth field of mean 1 over about four candidate cells
+  (`rowan_group`), so some stand two or three together and long stretches have none.
+- **Which stems.** Hashes of its own, drawn after the alder's: a stem either turns from birch or
+  aspen to rowan or stays the tree it was, alders included
+  (`alder_and_rowan_leave_every_other_seeded_tree_as_it_was`). Positions, sizes and the number of
+  stems do not change. Three of four are the single stem or the young tree.
+- **Size.** It keeps its size up to 12 m and tapers toward 15 m; the held plant's steps are 4, 6, 8,
+  10 and 12 m. The Rowan brush is preset 32. Leaves as the aspen's.
+- **Saves and packs without it** as for the grey alder above; the log and the Vegetation option name
+  each tree the pack lacks. A pack is read up to the first named tree it lacks.
+
+Bedrock needs no placement of its own: the forest floor's rocky tiles carry the outcrops wherever
+the map says rocky forest, and the generator's boulders stay as they are.
+
+Parked: the world-level northern term of `VEG-03`. It would take a world latitude (blank worlds
+at 60 degrees N, the sun's; Kuopio 62.9), ramp a term `n` from 0 at 64 degrees N to 1 at 69,
+scale stem height by `1 - 0.4 n` and fade aspen, then spruce, out of the named mixes (and pin
+pine or birch in the generic one), so every world at or south of 64 degrees N grows the same
+plants bitwise. The sun stays at 60 degrees N regardless. It needs a save-format decision first:
+the latitude must be saved with the world and the game (world definition and save), and no
+format here reads an optional table or column. Also not done: painting.
+
+#### Ground looks: the re-scope (`VEG-66`)
+
+The user, 2026-12-15: tuning a look for each of the twelve classes at every distance is beyond
+the agent budget. Set against the concept art from the same cameras (birch forest, lake point,
+rock slope), the game's gaps are the forest ground layer, the shore line and the rocks, not the
+number of biomes. So the map keeps its twelve classes as data (import, brush, save and tree mixes
+unchanged), and the renderer draws a few ground looks, chosen from the class by one table:
+
+| Look | Classes | What it carries |
+|---|---|---|
+| Grass (default) | meadow, open mire, and all ground outside forest | the GPU grass and terrain colour from before the floor; towns, fields, parks and road verges |
+| Forest floor | mesic, herb-rich, spruce mire, pine mire, clearcut | a dense, lumpy carpet: bilberry, ferns, moss cushions, mossy stones, logs |
+| Rock heath | dry heath, esker, rocky | lichen, heather, pine, outcrops |
+| Shore | lakeshore | stones at the waterline, reeds and lily pads in the water, rough grass behind |
+
+Style: stylized, matching the painted trees, but with the concept art's arrangement (carpet
+density, clumping, mossy stones, the shore ring), not its photorealism. Forest and town are told
+apart by contrast: dark, textured forest ground against plain grass. The floor sets the pack
+already holds for other classes stay in it, unused, until a look wants them.
+
+The table (2026-12-15): `BIOME_SETS` in `understory_floor.gd` and `understory_set` in
+`terrain_surface.gdshaderinc`, which the far colour, the baked ground layer and the open-canopy
+test now all read. Rock heath draws the dry heath set, and on rocky forest the rocky set (the
+same plants with its bedrock) until `VEG-48`'s outcrops. Before and after, same cameras (stills
+at 18, 60, 150 and 400 m on the shipped Kuopio): the yellow-green spruce and pine mire floor and
+the herb-rich floor are gone, painted spruce mire and herb-rich ground draws the mesic floor and
+pine mire the brown dry heath; from 150 and 400 m forest reads as one green, with open ground
+(meadow, open mire, fields) as lighter grass in soft-edged clearings. Still off: the dry heath
+and rocky far colour reads pink-brown from above (`VEG-46` and `VEG-49` calibrate it).
+
+Road verges (2026-12-15): `get_floor_ground` closes every lattice point within `FLOOR_VERGE_M`
+(`4 m`, one width for every road for now) of a road deck or exposed roadbed, reading a lattice
+widened by the verge so a road just outside the square still clears its side. Every level of
+the floor reads that lattice (plants, the duff, the grass mask and the far chunks' patch cover),
+so the grass shows along the road and a patch, at most half its `1.5 m` cover texel plus its
+pull toward the camera (under `1 m` at `270 m`) past the open ground, stays off the asphalt. The
+floor's revision already reads `27.5 m` around a chunk, so a new road beside a chunk rebuilds
+it. Cost: the lattice's `(n + 2k)^2` surface queries for `n^2` (`k = 4` near, `3` far: about
+`+74 %` for a near `24 m` chunk, `+19 %` for a far `96 m` one), then `O(n^2 k^2)` for the verge.
+Before and after from the same cameras on a road through mesic forest at `50`, `120` and
+`200 m` and along it: a grass strip runs either side of the asphalt. Ditches are later.
+
+Verge by road size (2026-12-15): each road clears a verge by its carriageway width
+(`Edge::width`, the median included): `1 m + 0.35 x width`, held to `1.5`-`6 m` (`floor_verge_m`),
+so a footpath clears about `1.7 m`, a two-lane road about `3.5 m` and a four-lane road about
+`6 m`. A lattice point's road is the exposed roadbed piece over it (`exposed_piece_at`, the piece
+`exposed_height_at` reads), a junction taking its widest arm; a surface classed road with no
+piece over it keeps `FLOOR_VERGE_M`. Each piece's verge is read once a lattice. Each road point
+closes its own disc, so the verge costs `O(n^2 + r k^2)` for `r` road points; the lattice widens
+by the widest verge (`k = 6` near, `4` far), `(n + 2k)^2` surface queries: about `+119 %` over
+the bare lattice for a near `24 m` chunk (was `+74 %`), `+26 %` for a far `96 m` one (was
+`+19 %`). Deterministic: the widths are the graph's, the verge a pure function of them.
+
+Calibration, first measure (`VEG-46`, 2026-12-15): stills' `measure` regions
+([agent tools](agent_tools.md)) took the mean colour of one 40 m square of ground, straight
+down from `40`, `100`, `250` and `500 m`, on a `250 m` painted disc of each look on the shipped
+Kuopio at noon. sRGB means at 40 m and the spread to 500 m: forest floor `(0.258, 0.293, 0.150)`,
+linear green within `-8 %` to `+19 %`; rock heath `(0.358, 0.324, 0.210)`, turning greyer far
+out (linear blue `+68 %` at 500 m, the baked ground's pale lichen); grass `(0.394, 0.452,
+0.190)`, within `+10 %`. So each look now keeps its colour with distance; the jumps the user saw
+were the mire sets the looks dropped. Against the concepts: the dry heath concept's ground is
+itself a warm brown-grey (`0.377, 0.357, 0.239` over the whole ground picture), close to the
+heath's mean, and the forest floor sits near the birch concept's ground (`0.293, 0.308, 0.155`,
+a different camera, as the concepts record none). The one same-camera pair with matching ground,
+the rock slope's meadow, puts the game's grass at `(0.406, 0.452, 0.232)` against the concept's
+`(0.376, 0.391, 0.173)`: lime where the concept is olive. What reads wrong from above is then
+pattern, not mean colour: the heath's lichen rosettes repeat on a visible lattice at 40 to
+100 m and speckle grey further out, and the heath's sparse pines leave its ground uncovered.
+
+The grass keeps its brighter colour (the user, 2026-12-15): it carries the town and field
+against the forest.
+
+The patches' lattice (`VEG-46`, 2026-12-15): the far chunks laid one patch a `3 m` cell at
+quarter turns, so the squares met edge to edge and a set's six squares repeated on a grid, plain
+from `40 m` up over the rock heath's lichen. Now a patch stands every `PATCH_STEP_M` (`2 m`),
+moved up to `0.3` of that from its cell's centre and turned by any angle, and the shader keeps a
+rounded square of it (power-4 superellipse, `1.5 m` half-width) with its rim ragged inward by up
+to a fifth per `0.3 m` cell, seeded per patch, so neighbours overlap without straight seams; the
+far cover lattice is read bilinear, so stand edges fray along curves rather than its `1.5 m`
+steps. Same cameras before and after (straight down at `40` and `100 m` over the painted heath
+and forest, `120` and `150 m` oblique, the `25 m` hillside): the grid is gone at `100 m`, the
+hillside's rows of patches with ground between are mostly closed, and the measured means moved
+by under `3 %`. Patch instances are `2.25` times as many; the stills' triangle counts rose by
+`0.01 M` of `1.4` to `4.5 M` (stills are no timing). Still off: at `40 m` a few slivers of the
+duff show between patches, and an oblique hillside still reads lumpy. The scattered patches
+no longer stood at the `3 m` cell centres the plants' hand-over read, which left bare holes in
+the `32-40 m` band at the eye-level and `12 m` views; the hand-over now goes by plant ([floor detail](#forest-floor-detail-by-distance--veg-64)).
+
+The slivers between patches (`VEG-46`, 2026-12-15): inside the duff's ring (to `88 m`) they
+showed the duff's flat far colour, a pale tan over the heath. The duff now turns, over its
+`15-45 m` far band, to its set's far colour times the floor's baked ground
+(`understory_ground.gdshaderinc`, the terrain's ground past the rings, now one include for
+both; the layer rides in the duff's `UV2.y`), so a gap shows the floor's own structure at every
+distance. Same cameras at `6` and `12 m` over the heath: the tan slivers read as ground; the
+`500 m` means, all terrain, matched the earlier runs to the fourth place.
+
+Heath pine density (`VEG-46`, 2026-12-15): the concept's dry heath is an open pine stand, not
+a clearing. The dry heath and esker stands now keep as many canopy candidates as a mesic stand
+(`CANOPY_STAND_ACCEPT`, were `0.66` and `0.70`), and rocky forest `0.55` (was `0.40`); heath
+pines grow a little taller (height `0.95`, was `0.90`), rocky ones `0.80` (was `0.70`). From straight
+above at `100` and `250 m` the change barely shows: the pines' thin crowns read mostly as their
+shadows, so the heath's look from the air is left to the pine model and the floor (`VEG-49`).
+
+Rock paint by biome (`VEG-48`, 2026-12-16): the terrain painted its grey rock colour wherever
+the slope passed `TERRAIN_ROCK_SLOPE_START`-`END` (`0.15-0.34` of `1 - normal.y`, grades of about
+`0.6-1.1`), whatever grew there, so a mesic hillside of grade `0.8` showed two pale grey smears
+`20-40 m` across at `140-170 m` (`hill_40m`), past the grass blades' `70 m` and past the outcrop
+ring's paint cut. Steepness alone is not rock: the slope now paints rock only where the biome
+class (at the floor's jittered borders, one tap on steep pixels) is rocky forest; cliff faces keep
+their own paint. Ground with no biome texture (the backdrop, a patch before its first) has no
+slope rock, as it has no floor colour.
+
+Exposed granite, first slices (`VEG-48`, 2026-12-19): rocky forest drew one hard-edged pale
+blob from the air, the rocky floor set's reindeer-lichen carpet over every mapped polygon, and
+the slope's grey paint sat under the litter and floor colour that the shader laid after it.
+Rock is now ground with its own share, from one field:
+
+- **The exposure field** (`biome/bedrock.rs`): a byte a biome sample, derived in Rust from the
+  source terrain, the baseline water, the final classes and the vegetation seed, never from the
+  crowns. Not saved: a new game, a load and the world definition derive it; a biome stroke, a
+  terrain stroke and their undos rebuild it over the changed rectangle plus
+  `EXPOSURE_REACH_M` (`48 m`), bit for bit what a load derives (a core test checks a knoll and a
+  stroke over it). Sources, combined by max: inland, on rocky forest by its 3 x 3 share, from
+  grain-rotated value noise, the ground's convexity against a `16 m` ring and its grade;
+  genuine faces (grade over about `0.75`); a shore, needing a rising bank or a convex point
+  within about `16 m` of water and a few metres above it; and low islets the water nearly
+  surrounds. Meadow takes only shore and islet, esker half the shore and its faces, mires and
+  water none; a wet sample takes its dry neighbours' largest, so the rock reaches the line.
+  O(samples x 50), parallel; Kuopio's whole map in under a second.
+- **Calibration on Kuopio** (`metrum-game biomes WORLD --layer bedrock [--crop ...]`): the
+  inland ramp `0.30-0.56` gives about `16%` of the large inland rocky polygon at
+  `(2300-2800, 4300-4800)` exposed, `27%` of all rocky forest with its shores and islets,
+  `8%` of lakeshore and `0.3%` of mesic forest. A shore is gated by the grain noise
+  (`smoothstep(0.30, 0.62, N)`): most forest shores rise past the bank ramp, and the design's
+  `0.80 + 0.20 N` drew a pale band round every island. At Rönönsalmi the meadow bank at
+  `(2736, 2392)` peaks at `134/255`, the mapped rocky point at `(2728, 2416)` at `127/255`, and
+  the flat meadow at `(2680, 2336)` stays `0`.
+- **The floor field's A** carries it (`Coverage::floor_bytes`). The ground splits three ways
+  (`understory_rock_share`): granite `E`, floor `(1 - E) F`, grass `(1 - E)(1 - F)`, with `E`
+  the exposure, its `8 m` contours broken by the floor's wander (`0.16 x 4A(1 - A)`: most at half
+  exposure, none at either end). The 3D floor (`_floor_share`), the terrain's floor colour and
+  the grass's gap take the same split; the grass counts the granite on ground of any class, so
+  a meadow's rock shore grows no blade.
+- **Rocky forest grows the mesic floor** on its soil (`understory_set`, `BIOME_SETS`) and is no
+  longer an open-canopy class: its floor follows its stand like mesic forest's. The rocky set
+  stays loaded and unused.
+- **The terrain** composites a constant dry granite (`0.185, 0.177, 0.170` linear, roughness
+  `0.69`) over the finished soil ground, before the lake bed; the granite takes no grass detail,
+  turf, shore green, wind sheen or cliff tint. The slope's grey paint is gone; cliff faces keep
+  theirs. The backdrop's cover is R8, so it draws no granite yet.
+- **The far floor patches' fray** hashes its `0.3 m` cells in 32-bit integers
+  (`patch_fray_hash`). Its sine hash took dot products near `6e6` across the map, where float32
+  steps by `0.5`, and a floor at partial cover beside the granite drew a regular grid of dots.
+
+Raised Kuopio slabs (`VEG-48`, 2026-12-19). The land-cover worker rejects unexposed 8 m
+cells, then samples asymmetric backs and crossing joints on a jittered metre grid. A halo
+keeps normals continuous across tiles. Generated trees, bushes and boulders skip raised
+rock. The mesh clears engineered ground and local parcel bounds. Parcel geometry changes
+invalidate cover through the existing land chunk revision walk. Picking keeps the base
+surface. The patch draws two index levels with cloud lighting, lichen and a wet and washed
+waterline. Backdrop exposure and separate loose blocks remain open.
+
+Player review (`VEG-48`, 2026-12-19). The camera samples the jittered near triangles on
+natural terrain, including on load. The floor lattice, vegetation and grass reserve the
+exposure fringe from 0.10. Engineering picks retain the underlying grade. Resident patches
+keep the coarse slab over humus at distance. Filtered mineral grains and lichen replace
+the drawn fissures. The geometry supplies the joints.
+
+Kuopio pass 3 (`VEG-48`, 2026-12-19). The mirror world follows each resident slab and
+clips it to the active lake. Shallow tint uses the visible water column. Lower contrast
+stains and moss follow the relief. Triangle height replaces the 0.10 exclusion on loaded
+ground, with floor clumps and grass testing the corners of their metre cell. World hover
+and click rays walk crossed 8 m tiles to the nearest surface and test exposed near
+triangles with local clearance. Authored stones and their ghosts seat on the relief.
+Earthworks still target the source grade.
+
+City cuts and painting (`VEG-48`, 2026-12-19). Mixed 8 m tiles clip metre triangles
+against road bands, pads, paving and oriented lots. Two stepped benches face the
+nearest exposed band, leaving roughly 1–1.5 m of crushed stone. A broken crest
+tapers over 8 m. Fresh cuts (2026-12-19) taper each course into bare granite.
+Wide, dry shelves can carry a sparse crowberry batch where the uncut rock
+would hold soil. Filtered grey grit fills the shoulder. Explicit exposure
+strokes blend in broad oblique beds and flatter panels through the same
+height function for mesh, plant clearance, camera and picking.
+The rim extends below grade. Both detail levels use the same cut. Fill buries
+rock and removal rebuilds the natural back. Soil pockets retain heath. Loose
+stones on slabs fade with their full models at 33–36 m. Forest scatter leaves
+the four ground forms to the floor pack, retaining the original juniper and
+spruce seed slots. Brush and yard forms stay available.
+The terrain cursor reaches the forest floor.
+Bedrock uses the biome brush's local stamps and undo. The saved class byte keeps the
+class in bits 0–3, exposure or soil in bits 4 or 5 (mutually exclusive, neither for
+natural), and the authored paint bit at 6. An override without an authored class
+uses low nibble 15. Unedited unknown stays 255. Flat rocky forest exposes the
+strongest ridges even without a hill.
+
+Summer grass (`VEG-48`, 2026-12-20). Saved meadow, lawn and kept lawn
+(ids 8, 12 and 13) anchor one scale of care and standing height. The biome
+brush keeps rock overrides and uses its normal local undo. Rust resolves
+unmaintained grass (0, nominal 60 cm), built lots and a 2 m exposed road
+margin (165/255, 12 cm), and full care (1, 7 cm). Painted lawn takes priority.
+Vacant land has no automatic lot care. The patch worker samples at 2 m with
+the crown border, using local site rectangles and indexed road bands. Wild
+patches omit the RG8 field. Cost follows patch samples and local candidates.
+The same field drives ground wear, height variation and seed heads. Forest
+cards require a crown gap. Paving, water and slab clearance still apply.
+A future level can supply care with each site snapshot. A mower can write
+saved height and care per sample before patch publication and invalidate
+the touched vegetation patches, retaining the current renderer.
+
+Grass shape (`VEG-48`, 2026-12-20). Painted lawns exclude generated
+shrubs at candidate selection, leaving authored plantings intact. The
+existing two card layers bend and spread groups of tapered blades, with
+care controlling how tightly their heights cluster. The ground and cards
+sample the same world-space clumps, worn spots and irregular cut boundary.
+Only the care sample moves at edges. Paving, water and slab checks stay
+at the original root. Cost remains constant per candidate, vertex and
+fragment, with no additional geometry or draw pass.
+
+Grass pass 3 (`VEG-48`, 2026-12-20). Main cards retire unevenly by 70 m.
+One quad per 2 m cell fades in at 25–46 m and out from 68 m to 150 m
+(capped at half the patch span minus 2 m for four mask slots). Longer meadow
+stems contrast with leaning lawn tips and mowing stripes. Paint keeps the
+native blend. The road strip uses care 106/255 and a nominal 22 cm cut.
+Round 2 feathers the cut across the forest margin, narrows near fans and
+uses the turf height map for mown detail. Wear thins grass and tints the
+remaining turf while retaining its texture.
+Round 3 reads the paint up to 3.2 m off by 11 m noise in the care bake, so a
+stroke's edge no longer steps with the 8 m lattice; the ground and the blades
+share one mild mown pattern, and the turf keeps round 1's tint (round 2's
+weaker tint showed the land's macro patches as a dark ring where the blades
+end). Mown blades end with the turf detail at 52 m and draw no sparse cards.
+
+Grass states (2026-12-22). The care scale is drawn as three looks a player can tell apart from
+street level to about 250 m up, `grass_states()` in `ground_grass.gdshaderinc`: meadow at 0, a
+poor lawn about 165/255, a kept lawn at 255. Verges (106/255) lie between the first two. A
+meadow has taller, more uneven tussocks with seed heads and flowers, dark hollows and straw
+crowns. A poor lawn is short, pale yellow-green and patchy, with moss, thin spots a few metres
+across, dandelions and darker weeds that stand out of the cut. A kept lawn is short, dense and
+an even fresh green, with a faint wavering hint of mower's lanes gone by 170 m. Where a kept
+lawn meets a meadow the edge steps over the poor lawn's care (`grass_growth`). Taller grass
+shades the mown ground on the side away from the sun (one more read of the care field, only
+where it is mown). The ground and the blades take colour, lanes and shade from the same
+functions, so the end of the blade window draws no ring. The states come from the existing rules
+only: every built lot is an ordinary (poor) lawn until a player paints Kept lawn over it, and
+that lawn covers the building's own rectangle (`lot_footprint_world`): the rest of a built
+parcel, inside its hedge, stays meadow. The building's level, use and desertion are not read.
+
+Biome edges (`VEG-48`, 2026-12-20). Native floor weights blend material and
+plant density across the same borders. Meadow candidates beside forest can grow
+young birch and shrubs within the existing brush invalidation margin. Unmown
+grass grows taller there. The biome view hides cosmetic floor and grass layers
+and draws the brush rim on the terrain at every zoom. Saves remain categorical.
+
+Edit capture (`VEG-48`, 2026-12-20). A stills view’s nested `edit` applies
+`biome_paint`, `road` (optional `walkway`) or `restore_house` after settling.
+`visit` gives the close camera in h format after the fixed sequence.
+`tools/game.py stills edits DIR --base SCORED_DIR` compares 8 × 5 regions to
+the return view. Readback affects elapsed time. Edited floor draws keep their
+predecessors and use the zoom catch-up allowance. Loads discard resident floor
+draws and grass mask bindings because patch generations can repeat.
+
+Built edges (`VEG-48`, 2026-12-20). Wild plants and their stand field read
+the occupied lot rectangles used by grass care. The floor keeps 1.5 m clear
+outside a lot and ramps to full strength by 5 m. Roads retain their width-based
+clearance plus a 3.5 m ramp. At built edges the terrain blends the ground and
+the distant cards thin by patch seed. The care texture’s third channel carries
+forest exclusion independently of the turf jitter. Authored yard plants and
+the two grass care channels retain their rules.
+
+Zoom capture (`VEG-48`, 2026-12-20). A stills view or job with positive
+`zoom_steps` times that many steps to 8 m and back before a PNG replay.
+Run `tools/game.py stills zoom DIR` with Pillow for scores and sheets. Add
+`--base SCORED_DIR` to pair them. The 96 m floor draws now keep land and water
+cards until their 24 m children publish. Dry heath keeps its illumination in
+clearings. The floor imports both mesh levels on scene load. The first M2 Pro
+1600 × 1000 noon lakeshore approach peaked at 38.5 ms (204.3 before) with
+1.76 s of cold mesh preparation. The stills runner bypasses the main menu.
+
+Zoom transitions (`VEG-48`, 2026-12-20). A view’s normalized `cursor` pair
+selects the flight ray and scoring crop. The floor uses published terrain
+maxima for each square, refining the 12 m ring in 6 m cells. Four frames of
+child progress transfer coverage to ready draws. Both sides hash the same
+land or water lattice over 24–40 m or 74–88 m. Distinct placements and root
+heights can still change silhouettes. The 12/24/36 m mesh ranges stay fixed.
+
+Pine mire leaves rock heath (`VEG-46`, 2026-12-15): räme is a wet pine bog of sphagnum and dwarf
+shrubs on peat, never lichen, so drawing it with the lichen heath said the wrong thing. It now
+draws the forest floor, as spruce mire does; rock heath is the dry pine ground only (dry heath,
+esker, rocky forest), the target being one signal: pale lichen ground under an open pine stand.
+
+Mats on slopes (`VEG-46`, 2026-12-15): the heath's lichen read as pale stones over bare ground
+on any hillside, in the old set and in a reference-led rework of it alike. Two causes, found by
+shooting the same tiles alone (right) and live (wrong), then moving the level switches one at
+a time. The floor set every plant level at its centre's height, so a low mat over a metre wide
+sank its uphill half; lichen, moss, dry moss, litter and duff now tilt to the ground as bedrock
+and logs did (`LIES_FLAT`; sphagnum stays level for its pools). And a mat's impostor (`24-40 m`)
+stood as a camera-facing quad whose lower half a grazing view sank into the ground; a lying
+form's impostor now lies on its own ground plane as a patch does (`INSTANCE_CUSTOM.y`,
+`floor_impostor.gdshaderinc`). The heath at `6` and `12 m` eye height keeps its lichen to the
+patches; the mesic forest from the same heights is unchanged but for fewer half-buried
+cushions.
+
+Water plants on the shore (`VEG-47`, 2026-12-15): the floor's ground (`get_floor_ground`) also
+returns, per lattice point, the visible water's depth and its surface height (`water_depth`,
+`water_level`, both 0 on land); land points' heights and open flags are unchanged and water
+stays closed to land plants. A floor form named `lily_*` or `reed_*` (`WATER_FORMS`) is placed
+only from the lakeshore set's tiles, only where the nearest lattice point's depth lies within
+`0.05-1.2 m` (`WATER_DEPTH_M`), a lily at the surface and a reed on the bed. Water takes the
+lakeshore set when its `8 m` biome texel lies within two texels of a lakeshore texel: lakeshore
+is land within `16 m` of water, so a shore's shallows always have one that near. The mask is
+built once a chunk, `O(texels x 25)` over the chunk's biome grid, and each placement reads it and
+the depth in `O(1)`. Land forms keep their rule exactly. The far patches carry no water forms.
+
+The shore's edge (`VEG-47`, 2026-12-16). From 30 m up and from the bank, the lakeshore showed as
+a flat lime band with nothing on the water, and the lime ran out under the shallows. The floor
+does place the set there: a headless run of its own build on Kuopio at about `(-1168, 3136)`
+stamped 400-1,000 sedges and greens and 500-750 lilies in each 24 m chunk. Every view of the band
+lies past the `40 m` patch switch, though, and three things followed from that:
+- Past the switch a land plant hands over to its set's patch, but no patch carries the water's
+  plants, so the lilies and reeds stopped at 40 m. Now a water form keeps its impostor
+  (`WATER_IMPOSTOR_KEY`) to the ring's end. It draws with a copy of the impostor material that
+  fades at `FLOOR_FADE_M`, and a far chunk's stamp walks those placements with the rocks'
+  (the tiles' `kept`). That adds about 700 impostors to a near chunk on shallow shore water past
+  40 m, and none elsewhere.
+- The terrain drew the shore's far colour lifted by `UNDERSTORY_FAR_LIFT`. The lift stands in
+  for the canopy shade the terrain takes and the duff does not. An open shore has no crowns, so
+  the lifted ground glowed brighter than the patches on it, and the plants vanished against it.
+  The lift now goes to 1 as the open-canopy share rises and the crown cover falls. Ground that
+  is not open-canopy is unchanged.
+- The water's alpha fades to nothing at the waterline (`shore_mask`), so the shallows showed
+  the ground's land colour as a flat lime sheet on the water: the shore's far colour, and once
+  that stopped at a hard depth cut, blocky grass. The terrain now draws a lake bed under water,
+  dark silt (`LAKE_BED_COLOR`) reached over the first `0.25 m` of the watermap's depth
+  (`LAKE_BED_DEPTH_M`). That changes every lake's shallows, not only the lakeshore's. The depth
+  is bilinear over 8 m cells, so the bed fades in smoothly and leaves a damp margin on the bank.
+  The silt is a low-saturation brownish olive; a redder brown read as a rust ring round the lake.
+- The floor lattice read the same bilinear depth, which stays positive across a shore cell up
+  to its dry corner. Up to 8 m of bank above the waterline was closed to land plants and showed
+  as flat squares of the terrain's far colour. A lattice point's depth is now capped by how far
+  the drawn surface stands above its ground (`floor_water_depth`). That surface is the mean level
+  of the cell's wet samples (`WaterSystem::visible_surface_world`), the level water.gdshader draws
+  a shoreline cell at. The cost is `O(1)` a point, and only where the bilinear depth is positive.
+- The squares stayed. A headless run of the floor's build at about `(-1165, 3160)`, cell by cell,
+  showed dry, open points (no water depth) whose biome texel is water (11). An 8 m texel is water
+  where its sample is, so the bank above the drawn waterline inside it is land. Water grew no
+  floor set, so those points had no cover, no plants and no patches, and the terrain painted its
+  bare meadow grass with the grass turf's dots in stepped 8 m squares. Both now give water the
+  lakeshore set (`BIOME_SETS`, `understory_set`). Land forms keep to open points, so only the dry
+  rim grows the shore, and the bed colour still covers the floor colour under water. Water now
+  also counts as open canopy in the open share beside it. A near tile with no open lattice point
+  skips its land sets' walk, which stays exact (a land plant needs an open nearest point). The
+  lakes cost that `O(tile lattice points)` scan instead of the shore placements' walk.
+
+Floating lilies and the shore's wind (`VEG-47`, 2026-12-16). In review the lily pads changed
+height with distance: under the water near the camera, on top of it from about 24 m, gone past
+88 m. The pads are flat (`y = 0` in every lily model and its reduced model) and stood at
+`water_level`, the surface's level, but water.gdshader draws the surface `WATER_SURFACE_LIFT_M`
+(`0.05 m`) above that, so the full and reduced models lay 5 cm under the drawn water, which drew
+over them. The impostor was an upright camera-facing quad through the pad's centre: the near half
+of a pad's image stood below the centre, under the water, and the far half above it, up to
+`0.25 sin(2e) / 2` metres for elevation `e` (about 10 cm at 30 degrees), so from 24 m the pads
+read as standing on the water. Now a lily stands `FLOAT_M` (`2.5 cm`) over the drawn surface
+(`water_level + WATER_SURFACE_LIFT_M`), and its impostor (custom `y = 2`) slides each corner along
+the view onto the plane through the instance. The views are orthographic, so the pad lies in
+its own plane at every level, unbounded but for a camera at the water's own level
+(`FLOAT_SLIDE`); sliding along the view keeps the quad's screen footprint, so it adds no
+overdraw. `SUNK_SHARE` (`20 %`) of the pads, by a hash of their position, lie `SUNK_M` (`4 cm`)
+under the drawn surface instead, the darker leaves a real lake shows under its surface. Past
+88 m (`FLOOR_FADE_M`) the water impostors still end with the ring; a far level for the reed beds
+is separate work.
+
+The shore's plants were static while the grass swayed. The lakeshore's upright forms (reeds in
+the water and on the bank, sedge, meadowsweet, gale, willow and the low green; `SWAY_FORMS`) now
+bend as the grass at their root does: the grass's lean is one function (`grass_wind_lean`,
+grass_wind.gdshaderinc), the tip angle of a 14 m wave on the weather's wind clock times the gust
+at the root, and `floor_wind_bend` (vegetation_wind.gdshaderinc) bends a point by its share of
+the plant's height, as a blade's point takes it by its share of the blade, so the base stays
+still and the tips move. The floor's opaque material applies it where a draw sets
+`floor_sway_height_m`, an instance uniform per MultiMesh: the model's height, so no mesh, vertex
+colour or impostor-bake digest changes. Each impostor quad of those forms bends by the same rule
+from its height in custom `z`, so the hand-over at 24 m keeps the motion. The patches past 40 m
+do not sway. The bend is gated as the trees' sway is (`vegetation_wind_visibility`, by a tip lean
+of `0.2` of the plant's height), so a distant reed holds still rather than flipping pixels. Cost:
+per vertex of a swaying plant, one gust lookup (two fetches when gusty) and four sines, the work
+a grass blade's vertex does; other floor plants take one uniform branch. No per-frame CPU work;
+the height is read once per mesh. Lilies keep still: a bob would sink them through the 2.5 cm
+they float by, and a turn does not read at these sizes. The shore plants cast no shadows (only
+rocks and logs do), so there are no shadows to move with them. The heath's dwarf shrubs keep
+still: they are stiff woody mats a hand high, which the grass's bend would move by under a
+centimetre. The forest floor's bilberry and fern already sway through their card material.
+`shore_float_wind_test` checks the float height at the full, reduced and impostor levels, the
+sunk share, that the lift is water.gdshader's own constant, and which forms carry the wind.
+Stills at noon on Kuopio's shore at about `(-1150, 3140)`, before and after from the same pack:
+from a 3 m eye 20 m back the pads now lie flat on the water across the whole band, where before
+the near ones were missing under the surface and the far ones stood as upright smudges; from 2-3
+m eyes past 24 m they read as thin dark slivers at the grazing angle. The sunk fifth is hard to
+tell from the floating pads at these distances. The stills runner holds the wind clock, so two
+frames of one view show no sway (grass included); the motion is checked by the material wiring
+in the test and needs a live look.
+
+The heath's far colour (`VEG-46`, 2026-12-16). With the tiles' mean albedo from above
+(`0.379, 0.381, 0.222`) as the dry heath far colour, the terrain past the patches drew near white
+against patches at about `0.22, 0.20, 0.11` linear (survey `heath_150m`, noon). A shader-only
+`0.167, 0.156, 0.103` made it continuous. The terrain's far colour takes no multiplier the
+patches miss at these albedos: `UNDERSTORY_FAR_LIFT` (`1.8`) offsets the terrain's own ground
+light (sun in albedo squared, ambient `0.5` times the crowns' sky share), and on the heath, where
+the `40 m` crown average saturates the stand ramp, it applies in full as on the mesic floor. The
+patches do not draw the tiles' albedo. Their baked albedo is `0.20, 0.20, 0.12` in the frames a
+150 m view reads, and their plants' normals take `0.83` of a level ground's noon sun
+(`vegetation_diffuse_light`, any turn), so they draw a level ground of `0.170, 0.166, 0.099`.
+That is the far colour now, in `DUFF` and `UNDERSTORY_FAR_COLORS` alike; rocky's is `0.163,
+0.157, 0.093` the same way. It is within `0.01` of the continuous shader-only colour. Lit by the
+engine as the duff is, it reads `0.22, 0.20, 0.10`, so duff, patches and terrain agree on one
+constant. The mesic patches give `0.046, 0.064, 0.016` against the mesic `0.05, 0.07, 0.025`;
+the other sets are unchanged. The near duff colours take the heath round's sand-and-litter tan.
+`understory_floor_drape_test` checks the terrain mirrors `DUFF` and that the two heath colours are
+within 3 % of what their patches draw. Limit: the terrain's ground light is quadratic in albedo,
+so the lift matches the duff only for far colours near these; at `0.38` the terrain reads about
+1.4 times the duff.
+
+Reed beds (`VEG-47`, 2026-12-16). Finnish lakes show common reed (Phragmites) as dark belts
+50-150 m wide wherever the water is shallow and sheltered (bays, inlets, lee shores) and none off
+exposed points and drop-offs. The floor placed its water forms only within about 16 m of the shore
+in `0.05-1.2 m` of water, and they ended with the impostors at 88 m, so from altitude no bed
+showed. Slice 4 is the field the beds follow, in Rust (`simulation/water/plants.rs`): a reed and a
+lily density, 0-255, on every water sample, from three measures of the water's baseline depth:
+- exposure: from each water sample, 16 rays (integer steps: the axes, diagonals and knight's moves)
+  each run over water to the first land sample or the world's edge, capped at `FETCH_REACH_M`
+  (`512 m`). Their mean over the reach, weighted `1 +/- 0.5` toward the prevailing south-west
+  wind, is the exposure: 0 a closed pond, 1 open water all round, a fetch proxy for the waves. On
+  Kuopio a closed bay reads about `0.2-0.4`, the water within 150 m of a shore has its median at
+  `0.5`, and a point or the open side of an island `0.7` and more. A knight's step can pass a
+  one-sample land diagonal, which a fetch proxy tolerates. The rays' minimum is the distance out
+  from the shore;
+- depth: the baseline depth capped by a littoral profile, the shore distance times a bed slope of
+  `0.01` in sheltered water rising to `0.15` past exposure `0.70` (`LITTORAL_SLOPE`). The world's
+  beds cannot carry the shallows: a scanned DEM is flat at the water, so the importer draws an
+  uncharted bed at the slope `0.15` (`tools/dem_water.py`; 1.5 m deep 10 m out, and the main
+  Kallavesi system has no depth chart), and a chart has no contour shallower than 1.5 m. A
+  sheltered bay silts up and stays under 1.5 m for 100 m and more. The cap only makes water
+  shallower, so an exposed shore keeps the importer's drop-off;
+- bands: reeds from the waterline to `1.3 m` (full `0.1-0.9 m`), in a belt `12-32 m` from the shore, full shelter
+  below exposure `0.42` and none past `0.62`; lilies in `0.25-2.2 m` (full from `0.45 m`), calmer (`0.40-0.60`), out to
+  `50-90 m` from the shore (2026-12-18: from `0.6 m` and to `110-150 m` they stood 60 m and more out, past an empty
+  band behind the reeds, and Kuopio drew a tenth as many lily samples as reed samples), and
+  only where the reeds leave room (`x (1 - reed)`), so they float just past and between the beds.
+  A two-octave value noise on the world position (64 and 24 m) times the suitability, through an
+  edge of one sample, makes the beds patchy with clear edges: at full suitability about two
+  thirds of the water carries a bed.
+
+The field is derived, never saved. `WaterPlantCache` builds it in `512 m` blocks (64 samples on an
+8 m world) on first read and keeps up to 256 of them (3 MiB, least recently read dropped). A block
+reads its samples and a pad of the fetch reach around them, copied from the depth grid by chunk
+rows, and walks each ray by the recurrence `f(p) = min(f(p + d) + |d|, reach)`, one pass per
+direction: `O((B + 2P)^2 x 16)` steps, about 590,000 a block, and `O(B^2)` for the bands; a block
+with no water costs its copy only. A ray leaving the world meets land; one leaving the window has
+run the full reach, so a block equals the same samples of a whole-world build (the tests march
+every ray directly and compare). Each block is keyed on the world epoch and the sum of the water's
+render patch revisions over the block and its pad: the revisions the forest floor rebuilds by,
+which only grow and move for every depth write, so a water edit rebuilds only the blocks within
+the reach of it and a fill edit (which replaces the water and moves every patch) rebuilds them
+all as they are read. The renderer reads it as `get_water_plant_grid(rect)`, laid out as
+`get_biome_grid` on the 8 m texels, each texel the bilinear mix of the samples around its centre,
+with a `revision` that moves when any read block would rebuild; from the per-frame publication,
+never the core lock. `metrum-game biomes WORLD --layer plants|exposure` draws the field or the
+exposure. The whole Kuopio field builds in 0.55 s on all cores: 192,595 water samples with a reed
+bed (12.3 km² of 8 m samples) and 4,700 with lilies; beds fill the closed bays north of
+Väinölänniemi in patches from the waterline out, a 30-60 m patchy belt follows the sheltered
+shores south of them, and none grows off the open sides of the islands.
+`$HOME/dev/metrum_rise-refs/adopt_2026-12-16/reeds/` holds the maps.
+
+The renderer (slice 5, 2026-12-16; one lattice for every level, 2026-12-22). Every level and the
+water's far colour stand the same plants at the same points, so a bed keeps its shape from the
+shore to the overview:
+- the lattice: each point of a `1.2 m` world lattice (`BED_STEP_M`), moved by its hash, holds one
+  plant or none (`_bed_plant`, `_bed_kind`). The field's reed or lily density at the point, times
+  `BED_FILL`, must pass a stand noise (9 m and 3.2 m value noise) with a little grain per plant, so
+  beds are clumps with open water between. A broad stock noise (26 m) picks the species: common
+  reed or bottle sedge (`fensedge_*`) in a reed bed, lilies or club-rush (`clubrush_*`) in a lily
+  bed. The tiles' own lily and reed placements are skipped. A rooted form stands on the drawn bed,
+  or `0.5 m` under the surface where the bed lies deeper (`WATER_ROOT_M`);
+- near (to 88 m): `_stamp_bed` draws the full and reduced models and the water impostors
+  (`IMPOSTOR_SWITCH_M`). The standing forms' full models cast shadows (`WATER_SHADOW_FORMS`), and
+  their blades pass light (`WATER_PLANT_TRANSMISSION`). No crown shades them, so under cloud they
+  take the ground's ambient as the grass does (`floor_open_sky`);
+- far (74-270 m): `_far_water_row` lays the impostors at the same points. The water's impostors
+  draw their colour as painted, as the near models do, and from a lower cover (`WATER_ALPHA_CUT`),
+  as thin stems fill under half of a far texel;
+- past them: `water_plant_tint.gd` reads the field over a 4 km window around the camera
+  (moved in 512 m steps; read again when the camera crosses one, or when the land cover epoch
+  and the floor revision over the window and the field's 512 m reach move, at most every 30
+  frames) into two R8 globals, `water_reed_map` and `water_lily_map`, with `water_plant_bounds`.
+  `water.gdshader` `water_plant_bed` runs the same rule on them and takes over where the
+  impostors dissolve (216-270 m): a disc for each plant while one is wider than a pixel, then the
+  beds' mean cover. Its `BED_*` constants and hash mirror `understory_floor.gd`;
+  `shore_float_wind_test.gd` compares them. The window's last 256 m fade it out.
+  Left (2026-12-22 stills): from about 40 m up the impostors, 32 texels a view, read as solid tufts.
+  The denser lattice and its shadows cost no measurable frame time at a lake and a forest shore.
+- revisions: a chunk whose biome grid holds water keys its floor revision over the field's
+  512 m reach, so a water edit within it rebuilds the chunk's beds.
+
+Shore and boulders (2026-12-18, after the floor field review):
+
+- A black ring ran round every lake, and a bare band up to 8 m inland. The lake bed and the
+  grass's keep test read the watermap's bilinear depth, which stays positive across a shore
+  cell up to its dry corner, so the silt reached dry bank and the grass stopped short of the
+  water. Both now read the depth under the drawn surface (`terrain_bed_depth`,
+  water_contour.gdshaderinc): the mean level of the four surrounding wet texels, as
+  water.gdshader draws a shoreline cell, less the ground, capped by the bilinear depth. A point
+  above the drawn water is dry: no silt, and grass grows to the waterline. Four texel fetch
+  pairs a pixel, only on the terrain's and grass's own passes.
+- The lakeshore band overrode authored meadow, so a field ran lime to a dark olive belt 16 m
+  wide with an 8 m jagged edge between, and the belt sat on the bank like a stain. A meadow
+  now keeps its class on a low bank, as a mire did. Forest shores keep the lakeshore class. On
+  the shipped Kuopio 2,961 samples move from lakeshore (now 2.11 %) to meadow (2.19 %;
+  `classes_sha256` 3b5ebfd8...bb5e, with dry heath and esker parked as mesic).
+- A rock's origin sat 0.25 m under the ground at its centre, so on any slope steeper than the
+  sink over its half-width (0.4 for the 0.6 m mean model) its downhill edge floated. A
+  generated or painted rock now beds on the lowest of its centre and four points at 0.6 m x its
+  scale along and across its yaw (`rock_seat`, five height reads), then takes the same sink.
+  The lean stays a seeded tilt; orientation to the slope is left for the rock models (`VEG-48`).
+- Rock density followed the understory grid, which the forest density dial sets; it is now per
+  area (above).
+
+The bank's plants (`VEG-47` slice 7, 2026-12-22; art in the vegetation pack). In review the shore
+read as hairy blobs. The blobs were the willow and bog myrtle bushes: each was eleven smooth solid
+domes with a few leaves stuck out of them, and from 12 m the reduced model kept four-sided domes
+with one leaf, so a colony merged into a scaly mound. The flat leaves between them were the low
+green layer, solid pads about a metre wide. All were built after the concept image. They are now
+built as the water plants are, from photographs of Finnish shores:
+
+- The bank sedge is the water sedge's stool on land: the same greens, one blade in six straw, blades
+  7-10 mm wide and mostly 0.5-1.1 m high, so the shore runs into the water without a seam.
+- Below it stand separate low blades over last year's fallen straw. Willow (1.3-1.6 m) and bog myrtle
+  (0.7-0.85 m) are twigs with separate leaves, drawn about twice life size; meadowsweet is redrawn
+  and yellow loosestrife is new. Boulders are the heath's stones; `shore_stone` is gone.
+- Six tiles in three kinds: open sedge, willow and myrtle thicket, stones with gaps.
+  `_tile_index` in `understory_floor.gd` holds one kind for a stretch of about 42 m (40, 35 and 25 %
+  of the shore), for the plants and the patches past them alike. Another set, or a pack whose tile
+  count is no multiple of three, picks by hash as before.
+- The lakeshore tiles no longer hold reeds and lilies. The game never stood them on land, but the far
+  patches and the ground bake drew them there.
+- The near duff is green moss and seedlings a little darker than the meadow's ground, not dark soil,
+  which had shown as a brown band between the strip and the meadow.
+- The bank ended on the biome grid's half value, one smooth contour with no plant across it. Its edge
+  is now a ramp over the 8 m from water to meadow, moved by noise at two scales (`_shore_share`,
+  and `understory_shore_share` for the terrain and the grass), so the strip is thick, thin or open
+  along the shore. Plants thin out later than the soil, so stools stand among the grass.
+- The strip lies in the open, so the forest floor's crown gate no longer drops half its plants on a
+  meadow bank. Wild sedge also reaches a little onto a lawn at the water.
+- Grass leaves every cell that touches a rock slab bare. Within 5 m of the shore the bank's plants
+  now fill those cells (`_shore_plant_share`), rooted on the soil beside the stone (`_soil_height`).
+- The bank was lit as the opaque forest floor: no light through the blades, and its colour muted
+  twice. It now answers light as the lake's plants do at every distance (`OPEN_FORMS`), and its far
+  colour is greener to match.
+- Shrubs and herbs stand together in two or three clumps a tile, so they read from across the water.
+- A 12 m tile's land plants cost 165-178 thousand triangles in full and 52-57 thousand reduced;
+  before, 257 and 88 thousand. They also switch nearer: to the reduced model at 8 m, and the thin
+  blades to their impostor at 24 m (`SHORE_SWITCH_M`, `SHORE_BLADE_SWITCH_M`). Five shore views draw
+  0.3-2.9 % more triangles in all than before, as plants now fill ground that was bare, most of all
+  beside the rock slabs; two views over open water draw the same.
+
+Far stems (`VEG-47`, 2026-12-23). Reed, club-rush and sedge beds stood as solid blocks past 36 m and
+thinned to stems as the camera came near. A texel of their 32 px views holds a share of stems, and
+one low cut drew every texel over 16 % whole, about three times the true cover. Each stem-wide
+column of a view, at least a pixel wide, now takes its own cut (`floor_impostor.gdshaderinc`
+`STEM_M`), so a bed keeps its cover through the switch on the same quads. Checked in stills of one
+stand from 20 to 80 m; not yet checked for shimmer in motion.
+
+Order: the table and grass by default (`VEG-66`), the forest floor finished as one set against
+the birch concept, including the open `VEG-64` faults (`VEG-46`), the shore (`VEG-47`), rocks
+(`VEG-48`), then rock heath (`VEG-49`). A road verge is grass by the same table. Where the art
+turns out to be the limit, a model round goes to the vegetation repository's tools (Astra) for
+that look only.
 
 ## Remaining Planned Deterministic Implementation
 

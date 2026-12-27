@@ -195,3 +195,33 @@ fn travel_buckets_hand_back_every_key_before_its_rule_can_change() {
     assert!(due.is_empty());
     assert!(buckets.remove(5) && !buckets.remove(5));
 }
+
+#[test]
+fn travel_bucket_storage_is_measured_without_its_tombstones() {
+    // A fixed crowd of keys, each put again a little further on: buckets come and go for ever.
+    let mut buckets = TravelBuckets::new(1.0);
+    let mut due = Vec::new();
+    let mut churn = |buckets: &mut TravelBuckets<u32>, steps: u32| {
+        let mut raw = std::collections::BTreeSet::new();
+        for step in 0..steps {
+            buckets.advance(1.0, &mut due);
+            for key in due.drain(..) {
+                buckets.put(key, 120.0 + f64::from((key * 7 + step) % 60));
+            }
+            raw.insert(buckets.buckets.capacity());
+        }
+        raw
+    };
+    for key in 0..400 {
+        buckets.put(key, f64::from(key % 180));
+    }
+    churn(&mut buckets, 2_000);
+    let before = buckets.footprint();
+    let raw = churn(&mut buckets, 2_000);
+    assert!(raw.len() > 1, "the plain capacity moves with the tombstones: {raw:?}");
+    assert_eq!(buckets.footprint(), before, "and the allocation does not");
+    for key in 400..2_000 {
+        buckets.put(key, f64::from(key));
+    }
+    assert!(buckets.footprint()[1] > before[1], "a real growth still shows");
+}

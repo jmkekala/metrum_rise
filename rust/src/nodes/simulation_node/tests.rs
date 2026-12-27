@@ -35,7 +35,7 @@ fn test_patch() -> TerrainPatchSnapshot {
     }
 }
 
-fn test_snap_graph() -> crate::simulation::network::graph::RegionGraph {
+pub(super) fn test_snap_graph() -> crate::simulation::network::graph::RegionGraph {
     use crate::simulation::network::graph::Edge;
     use crate::simulation::network::types::{
         EdgeClass, NodeType, TransitFlags, TransitType, VehicleFrontageAccess,
@@ -200,14 +200,15 @@ fn vegetation_legacy_output_fingerprint() {
             fingerprints.push((records.len(), fingerprint));
         }
     }
-    // Captured from the pre-refactor scatter at b6bf1c40: both layers and two world seeds.
+    // Canopy retains the b6bf1c40 fingerprints. Understory now retains only the original
+    // juniper and spruce slots, with the selected form pinned in each record.
     assert_eq!(
         fingerprints,
         vec![
             (1746, 11351230337380857993),
-            (19218, 17166373395456776641),
+            (6390, 9013047058638740167),
             (4620, 3667363800515279275),
-            (52008, 17573628694202338401)
+            (17406, 2098484143471382265)
         ]
     );
 }

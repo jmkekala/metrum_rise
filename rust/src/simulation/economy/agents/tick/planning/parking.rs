@@ -190,6 +190,7 @@ impl ParkingLegQuote {
             mode: c.mode,
             target_building: target,
             activity,
+            seconds: c.total_cost_s,
             planned_attach_node: c.planned_attach_node,
             planned_detach_node: c.planned_detach_node,
             planned_attach_lane_id: c.planned_attach_lane_id,

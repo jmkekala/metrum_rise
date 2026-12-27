@@ -12,6 +12,7 @@ LaunchState="*res://scripts/core/launch_state.gd"
 FpsOverlay="*res://scripts/core/fps_overlay.gd"
 DebugConsole="*res://scripts/ui/debug_console/debug_console.gd"
 WaylandInput="*res://scripts/core/wayland_input.gd"
+Sound="*res://scripts/audio/sound.gd"
 
 [display]
 
@@ -51,14 +52,46 @@ terrain_brush_ramp_count={
 "value": 0
 }
 terrain_stroke_change={
-"type": "sampler2D",
+"type": "sampler2DArray",
 "value": ""
 }
 terrain_stroke_change_grid={
 "type": "vec4",
 "value": Vector4(0, 0, 0, 0)
 }
+terrain_stroke_change_strokes={
+"type": "mat4",
+"value": Projection(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+}
+terrain_biome_debug_map={
+"type": "sampler2D",
+"value": ""
+}
+terrain_biome_debug_bounds={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
 
+driven_body={
+"type": "vec3",
+"value": Vector3(0, 0, 0)
+}
+driven_place={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+driven_reach={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+driven_tracks={
+"type": "sampler2D",
+"value": ""
+}
+hedge_knock={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
 vegetation_brush_enabled={
 "type": "bool",
 "value": false
@@ -117,6 +150,10 @@ weather_gust_map={
 "type": "sampler2D",
 "value": ""
 }
+understory_ground={
+"type": "sampler2DArray",
+"value": ""
+}
 weather_clouds={
 "type": "vec4",
 "value": Vector4(0, 0, 0.45, 1.2)
@@ -133,6 +170,54 @@ weather_wind_direction={
 "type": "vec2",
 "value": Vector2(0.936329, 0.351123)
 }
+rotor_wind={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+rotor_wind_clock={
+"type": "float",
+"value": 0.0
+}
+street_sweep_map={
+"type": "sampler2DArray",
+"value": ""
+}
+street_sweep={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+street_sweeper_mouth={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+street_stir={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+street_stir_clock={
+"type": "float",
+"value": 0.0
+}
+street_dirt={
+"type": "float",
+"value": 0.0
+}
+street_sand_a={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+street_sand_b={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+street_sand_c={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+street_sand_d={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
 weather_rain={
 "type": "vec4",
 "value": Vector4(0, 0, 0, 0)
@@ -148,6 +233,38 @@ weather_cloud_shadow_window={
 weather_cloud_reflection={
 "type": "sampler2D",
 "value": ""
+}
+weather_cloud_reflection_soft={
+"type": "sampler2D",
+"value": ""
+}
+water_wave_map={
+"type": "sampler2D",
+"value": ""
+}
+water_exposure_map={
+"type": "sampler2D",
+"value": ""
+}
+water_exposure_bounds={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+water_sand_map={
+"type": "sampler2D",
+"value": ""
+}
+water_reed_map={
+"type": "sampler2D",
+"value": ""
+}
+water_lily_map={
+"type": "sampler2D",
+"value": ""
+}
+water_plant_bounds={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
 }
 water_reflection_map={
 "type": "sampler2D",
@@ -198,11 +315,43 @@ scene_sky_color={
 "type": "color",
 "value": Color(0.58, 0.73, 0.86, 1)
 }
+scene_sky_view={
+"type": "sampler2D",
+"value": ""
+}
+scene_sky_state={
+"type": "vec4",
+"value": Vector4(0, 1, 0, 0)
+}
+scene_sky_gain={
+"type": "vec4",
+"value": Vector4(1, 1, 1, 1)
+}
+scene_sky_twilight={
+"type": "vec3",
+"value": Vector3(0, 0, 0)
+}
+scene_water_sky_grey={
+"type": "vec2",
+"value": Vector2(0, 0)
+}
+scene_hdr_sources={
+"type": "float",
+"value": 1.0
+}
+scene_hdr_sky={
+"type": "vec2",
+"value": Vector2(1, 1)
+}
 scene_ambient_strength={
 "type": "float",
 "value": 0.44
 }
 scene_ambient_light={
+"type": "color",
+"value": Color(1, 1, 1, 1)
+}
+scene_floor_ambient_light={
 "type": "color",
 "value": Color(1, 1, 1, 1)
 }

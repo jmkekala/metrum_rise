@@ -21,6 +21,7 @@ variant sequence (`RENDER-15`, METRUM_STREAM_SHADOWS) of a run or a series' bran
 `census` prints its tables (`RENDER-44`, `tools/draw_census.py`).
 `--drawn` runs the drawn probe (METRUM_STREAM_DRAWN, `RENDER-32-N`: an instrumented run) and
 `drawn` prints its table: per sample and layer, entered-to-drawn and in-view holes in frames.
+`--processes` records every script's own `_process` time, and `summary` prints it by script file.
 `flight` prints a flight run's terrain streaming (`--phases flight_low,flight_high,flight_jump`,
 `TERRAIN-41`): per sample the builds a frame, the backlog over time and, instrumented, one build's
 split, the payload workers' time and the install ledger by owner.
@@ -78,7 +79,7 @@ ROOT = Path(__file__).resolve().parent.parent
 # The benchmark's own scripts: copied over another build's scripts so both sides measure alike.
 BENCH_SCRIPTS = ["benchmarks/stream_frame_benchmark.gd", "benchmarks/gameplay_road_benchmark.gd",
                  "core/perf_debug.gd", "benchmarks/shadow_variants.gd", "benchmarks/draw_census.gd",
-                 "benchmarks/pipeline_inventory.gd"]
+                 "benchmarks/pipeline_inventory.gd", "benchmarks/process_split.gd"]
 WORKERS = "8"
 # Set in the child a run or series starts under the timed locks.
 LOCKED_ENV = "METRUM_STREAM_LOCKED"
@@ -236,7 +237,7 @@ def enable_packs(user, mods):
     ids = sorted(p.name for p in Path(mods).iterdir() if (p / "pack.toml").is_file())
     quoted = ", ".join(f'"{pack}"' for pack in ids)
     (Path(user) / "active_packs.cfg").write_text(
-        f'[packs]\n\nenabled=[{quoted}]\nbundled_offered=["parking", "vehicles"]\n')
+        f'[packs]\n\nenabled=[{quoted}]\nbundled_offered=["aviation", "healthcare", "leisure", "parking", "upkeep", "vehicles"]\n')
     return ids
 
 
@@ -294,6 +295,7 @@ def run_row(args, settings, out, label, library, scripts, shadows, cache_key, mo
             "METRUM_STREAM_CENSUS_DIR": str(out / f"{label}.census"),
             "METRUM_STREAM_CENSUS_HOLD": os.environ.get("METRUM_STREAM_CENSUS_HOLD", "0"),
             "METRUM_STREAM_DRAWN": "1" if args.drawn else "0",
+            "METRUM_STREAM_PROCESSES": "1" if args.processes else "0",
             "METRUM_STREAM_MENU_DWELL_S": "" if args.menu_dwell is None else str(args.menu_dwell),
             "METRUM_STREAM_PITCH": "" if getattr(args, "pitch", None) is None else str(args.pitch),
             "METRUM_STREAM_DISTANCE_M": "" if getattr(args, "distance", None) is None else str(args.distance),
@@ -639,6 +641,15 @@ def print_summary(report, scripts=False):
             parts = " ".join(f"{name}={stat['p50']:.3f}" for name, stat in sorted(passes.items())
                              if stat["p50"] >= 0.005)
             print(f"{phase_label(sample):<22} gpu p50 by pass: {parts}")
+    for sample in report["samples"]:
+        spent = {}
+        for row in sample["rows"]:
+            for name, value in row.get("processes", {}).items():
+                spent[name] = spent.get(name, 0.0) + value / len(sample["rows"])
+        if spent:
+            parts = " ".join(f"{name}={value:.2f}" for name, value in sorted(spent.items(), key=lambda kv: -kv[1])
+                             if value >= 0.01)
+            print(f"{phase_label(sample):<22} _process {sum(spent.values()):.2f}: {parts}")
     if not scripts:
         return
     for sample in report["samples"]:
@@ -1425,6 +1436,7 @@ def add_run_options(parser, series):
                         "sun-shadow variant sequence, e.g. full,none,none,full")
     parser.add_argument("--gpu-profile", action="store_true", help="Godot's render timestamps per pass (gpu_passes)")
     parser.add_argument("--drawn", action="store_true", help="the drawn probe (instrumented: entered-to-drawn, holes)")
+    parser.add_argument("--processes", action="store_true", help="every script's own _process time (a diagnostic run)")
     parser.add_argument("--shader-cache", help="keep the shader and pipeline caches in <dir>/<label or side> across "
                         "runs: seeded from it when present (warm), saved back after a passed run (RENDER-43)")
     parser.add_argument("--menu-dwell", type=float, help="METRUM_STREAM_MENU_DWELL_S: launch through the main menu, "

@@ -420,6 +420,7 @@ pub(crate) fn prepare_patch(
         }),
         runs: &runs,
         origin: [origin.x, origin.y],
+        span,
         near_band,
         caster: request.caster,
         settings: request.settings,

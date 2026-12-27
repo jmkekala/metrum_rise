@@ -193,6 +193,7 @@ func _check_residency(console: Node, terrain: Node, water: Node) -> void:
 	_expect(keys.size() > 0 and keys.size() < capacity, "the camera must load part of the world, got %d of %d" % [keys.size(), capacity])
 	_expect(terrain_lods.values().any(func(step: int) -> bool: return step > 1), "the fixture must hold distant terrain at a coarser LOD")
 	_expect(water_lods.values().any(func(step: int) -> bool: return step > 1), "the fixture must hold distant water at a coarser LOD")
+	_check_biome_textures(terrain)
 
 	_expect(console.set_visual_mode("terrain_force_full_world", "on"), "force_full_world must switch on")
 	_expect(await _settle(terrain, water), "full-world residency must settle")
@@ -210,6 +211,20 @@ func _check_residency(console: Node, terrain: Node, water: Node) -> void:
 	_expect(await _settle(terrain, water), "LODs must settle back")
 	_expect(_lods(terrain) == terrain_lods, "switching off must return terrain to the camera-based LODs")
 	_expect(_lods(water) == water_lods, "switching off must return water to the camera-based LODs")
+
+# Every built patch's material carries its biome texture (`VEG-53`) on the bounds the bridge gives.
+func _check_biome_textures(terrain: Node) -> void:
+	var checked := 0
+	for key: Vector2i in terrain.patches:
+		var material: ShaderMaterial = terrain.patches[key]["material"]
+		var expected: Dictionary = terrain.simulation_node.get_biome_patch(key)
+		var texture: Texture2D = material.get_shader_parameter("biome_texture")
+		_expect(texture != null and texture.get_width() == int(expected["width"]),
+			"patch %s must carry its biome texture" % key)
+		_expect(material.get_shader_parameter("biome_world_bounds") == expected["world_bounds"],
+			"patch %s's biome bounds must be the bridge's" % key)
+		checked += 1
+	_expect(checked > 0, "the fixture must build patches to check")
 
 func _resident_keys(renderer: Node) -> Array:
 	var keys: Array = renderer.resident_patch_lookup.keys()

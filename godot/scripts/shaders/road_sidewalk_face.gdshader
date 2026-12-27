@@ -15,6 +15,10 @@ render_mode cull_disabled, depth_draw_opaque;
 uniform bool skirt = false;
 const float SKIRT_NEAR_DEPTH_M = 0.5;
 
+// The kerb layer also carries the gravel shoulders of roads without a sidewalk (shoulder_color and
+// ShoulderSlope in rust/src/simulation/network/render/road): COLOR.a is 0 there and UV is the gravel's
+// share and the place across the strip.
+#define ROAD_SHOULDER
 #include "res://scripts/shaders/kerb_stone.gdshaderinc"
 
 float skirt_depth_m(float distance_m) {
@@ -42,5 +46,6 @@ void vertex() {
 		VERTEX.y -= drop_m;
 		world_pos.y -= drop_m;
 	}
+	shoulder = !skirt && COLOR.a < 0.5 ? UV : vec2(0.0);
 	world_normal = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
 }

@@ -296,6 +296,12 @@ pub(crate) struct TravelBuckets<K> {
     entries: Map<K, (i64, u32)>,
     buckets: Map<i64, Vec<K>>,
     spare: Vec<Vec<K>>,
+    // The most each map has held room for, entries then buckets. A map's `capacity()` is its
+    // entries plus its never used slots: it falls with every removal that leaves a tombstone and
+    // rises again when one is reused, all in one allocation. Right after an insert that allocates
+    // it is the whole allocation, and neither map ever shrinks, so the most seen is its size.
+    #[cfg(test)]
+    held: [usize; 2],
 }
 
 impl<K: Copy + Eq + Hash> TravelBuckets<K> {
@@ -308,6 +314,8 @@ impl<K: Copy + Eq + Hash> TravelBuckets<K> {
             entries: Map::default(),
             buckets: Map::default(),
             spare: Vec::new(),
+            #[cfg(test)]
+            held: [0; 2],
         }
     }
 
@@ -339,6 +347,11 @@ impl<K: Copy + Eq + Hash> TravelBuckets<K> {
             .or_insert_with(|| spare.pop().unwrap_or_default());
         self.entries.insert(key, (bucket, keys.len() as u32));
         keys.push(key);
+        #[cfg(test)]
+        {
+            self.held[0] = self.held[0].max(self.entries.capacity());
+            self.held[1] = self.held[1].max(self.buckets.capacity());
+        }
     }
 
     /// Takes `key` out. Returns whether it waited. `O(1)`.
@@ -384,14 +397,10 @@ impl<K: Copy + Eq + Hash> TravelBuckets<K> {
         }
     }
 
-    /// The capacities of the storage, which a steady frame must leave unchanged (tests).
+    /// The size of the storage, which a steady frame must leave unchanged (tests).
     #[cfg(test)]
     pub(crate) fn footprint(&self) -> [usize; 3] {
-        [
-            self.entries.capacity(),
-            self.buckets.capacity(),
-            self.spare.capacity(),
-        ]
+        [self.held[0], self.held[1], self.spare.capacity()]
     }
 
     fn unbucket(&mut self, bucket: i64, slot: u32) {

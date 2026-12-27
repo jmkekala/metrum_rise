@@ -4,7 +4,8 @@
 
 use super::{SaveLoadError, SaveLoadResult};
 use crate::simulation::vegetation::edits::{
-    AuthoredPlant, VegetationCell, VegetationEdits, VegetationLayer, variant_in_range,
+    AuthoredPlant, VegetationCell, VegetationEdits, VegetationLayer, retired_ground_form,
+    variant_in_range,
 };
 use rusqlite::{Connection, Transaction, params};
 
@@ -119,7 +120,12 @@ pub(super) fn load(conn: &Connection) -> SaveLoadResult<VegetationEdits> {
         {
             return Err(SaveLoadError::custom("invalid authored vegetation plant"));
         }
-        edits.add(cell, plant);
+        // A save from before the Bush brush went may hold its plants, which no mesh draws.
+        if retired_ground_form(plant.species, plant.variant) {
+            edits.retired_on_load += 1;
+        } else {
+            edits.add(cell, plant);
+        }
     }
     for (table, planting) in [
         ("yard_hedge_modules", false),
@@ -210,6 +216,20 @@ mod tests {
     }
 
     #[test]
+    fn retired_ground_plants_are_dropped_and_their_neighbours_kept() {
+        let mut edits = VegetationEdits::default();
+        for variant in [VARIANT_FROM_SEED, 1, 4, FIXED_LOOK | 2, 5, 6, 7] {
+            edits.add(cell(1), plant(2, variant));
+        }
+        edits.add(cell(1), plant(3, 1));
+        let loaded = round_trip(&edits);
+        let (_, added) = loaded.cell(cell(1));
+        assert_eq!(added, [plant(2, 5), plant(2, 6), plant(2, 7), plant(3, 1)]);
+        assert_eq!(loaded.retired_on_load, 4, "the player is told how many went");
+        assert_eq!(round_trip(&loaded).retired_on_load, 0, "and only once");
+    }
+
+    #[test]
     fn variant_range_checks_the_pin_under_the_fixed_look_flag() {
         // the bushes end with the garden members' slots (round V41c: five)
         assert!(variant_in_range(2, FIXED_LOOK | 26));
@@ -220,8 +240,8 @@ mod tests {
     #[test]
     fn a_pin_past_the_renderer_s_variants_is_rejected_rather_than_drawn_as_nothing() {
         let mut edits = VegetationEdits::default();
-        // Rock models six variants, so a biased pin of seven names a mesh that does not exist.
-        edits.add(cell(2), plant(3, 7));
+        // Rock models twelve variants, so a biased pin of 13 names a mesh that does not exist.
+        edits.add(cell(2), plant(3, 13));
         let mut conn = Connection::open_in_memory().unwrap();
         conn.execute_batch(SCHEMA).unwrap();
         let tx = conn.transaction().unwrap();

@@ -76,6 +76,12 @@ impl LaneBody {
     pub(crate) fn front(self) -> f32 {
         self.half - self.back
     }
+
+    /// How far the body reaches behind its lane distance.
+    #[inline(always)]
+    pub(crate) fn rear(self) -> f32 {
+        self.half + self.back
+    }
 }
 
 /// The body an agent takes in a lane (`TRAFFIC-38`, `TRAFFIC-50`), from its transit mode and
@@ -455,7 +461,20 @@ pub(in crate::simulation::economy::agents::tick) fn claim_connector_entry(
 
     candidate_connectors.retain(|&lane_id| {
         lane_entry_slot_clear(lane_id, body, lane_claims.tails(), lane_buckets)
+            && !lane_claims.bodies.is_some_and(|b| b.holds_turn(lane_id, lanes))
             && ring_entry_clear(lane_id, body, lanes, lane_buckets)
+            && lanes.movement(lane_id).is_none_or(|turn| {
+                !lane_claims.bodies.is_some_and(|b| b.siren_behind(turn.from))
+                    && !lane_claims.junctions.is_some_and(|j| {
+                        j.yields(turn.from, agent_idx) || j.follows(turn.from, agent_idx)
+                    })
+                    && if lane_claims.junctions.is_some_and(|j| j.presses(turn.from, agent_idx)) {
+                        super::walked(lane_id, lanes, lane_buckets).is_none()
+                    } else {
+                        super::occupied(lane_id, body.half, lanes, lane_buckets).is_none()
+                            && !turn.conflicts.iter().any(|zone| lane_claims.claimed(zone.other))
+                    }
+            })
     });
     if candidate_connectors.is_empty() {
         return ConnectorEntry::Occupied;

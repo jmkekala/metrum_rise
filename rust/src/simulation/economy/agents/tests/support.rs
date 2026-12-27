@@ -666,10 +666,19 @@ pub(super) fn check_connection_spacing_4way(fwd: u8, bkw: u8, label: &str) {
 
     let mut saw_connector = false;
     let mut connector_pairs = 0;
-    for tick in 0..200 {
+    // Conflicting queues take turns. Record each exit when reached so an
+    // earlier car can finish its trip while a later approach still waits.
+    let mut reached = vec![false; expected_exits.len()];
+    for tick in 0..1200 {
         agents.tick(&allocator, &mut network, &mut graph, 0.1, &test_clock(0, 0));
         saw_connector |= agents.transit.contains(&TRANSIT_INTERSECTION);
         connector_pairs += assert_vehicle_lane_spacing(&agents, &network, tick, label);
+        for (arrived, &(car, exit)) in reached.iter_mut().zip(&expected_exits) {
+            *arrived |= agents.current_edge[car] == exit;
+        }
+        if reached.iter().all(|&done| done) {
+            break;
+        }
     }
     assert!(
         saw_connector,
@@ -679,11 +688,8 @@ pub(super) fn check_connection_spacing_4way(fwd: u8, bkw: u8, label: &str) {
         connector_pairs > 0,
         "[{label}] no connector queue was compared"
     );
-    for (agent, edge) in expected_exits {
-        assert_eq!(
-            agents.current_edge[agent], edge,
-            "[{label}] agent {agent} did not reach its outgoing arm"
-        );
+    for ((agent, edge), done) in expected_exits.into_iter().zip(reached) {
+        assert!(done, "[{label}] agent {agent} did not reach arm {edge}");
     }
 }
 

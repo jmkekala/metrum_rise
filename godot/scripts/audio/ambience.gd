@@ -1,0 +1,231 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+## The ambience mixer (`SOUND-01`): looping layers whose levels follow what is around the
+## camera and how far it is zoomed out. A child of `Sound`.
+##
+## Every looping event under `ambience/<place>/<layer>` is a layer. The place says what it
+## follows: `forest`, `water` and `city` the share of forest, water and buildings in the square
+## around the focus (`SimulationNode.get_ambience_sample`). `homes`, `shops` and `industry` use
+## distance from the active camera to nearby walls (`SimulationNode.get_building_hum`).
+## `sky` follows the camera's height alone.
+## The layer says how it follows the zoom: `far` layers come in as the camera pulls back, `sky`
+## layers are there only high up, and every other layer is a near layer that fades as the
+## camera pulls back. The rain has its own mixer (rain_sounds.gd), told here where it is heard. A layer's level is its event's volume_db plus the mix's gain, eased over
+## EASE_S so a pan or a zoom never jumps. Layers play only while a world is loaded.
+extends Node
+
+const RainSounds := preload("res://scripts/audio/rain_sounds.gd")
+## The eye this far over the ground hears the rain from above, and this far under it from a tunnel.
+const RAIN_HIGH_M := 160.0
+const RAIN_UNDER_M := 1.0
+
+## How each kind of layer follows the camera distance; every ramp follows the distance's
+## logarithm. Near layers fade out between NEAR_FADE_M. Far layers come in over FAR_IN_M, and
+## like the sky, fade out over HIGH_FADE_M: far enough out the world goes quiet, as if leaving
+## the air. The sky is a faint hush that is there only while the camera is high.
+const NEAR_FADE_M := Vector2(100.0, 1500.0)
+const FAR_IN_M := Vector2(250.0, 1500.0)
+const SKY_IN_M := Vector2(400.0, 2000.0)
+const HIGH_FADE_M := Vector2(3500.0, 15000.0)
+const SKY_LEVEL := 0.5
+## The local mix follows the eye faster than the wide landscape follows the focus.
+const HUM_INTERVAL_S := 0.125
+const HUM_EASE_S := 0.55
+const HUM_HOLD_S := 0.5
+## Place -> index of its share in the ground sample.
+const PLACE_SAMPLE := {"forest": 0, "water": 1, "city": 2, "homes": 3, "shops": 4, "industry": 5}
+## The zoom shown by the console runs from 0 at ZOOM_SPAN_M.x to 1 at ZOOM_SPAN_M.y.
+const ZOOM_SPAN_M := Vector2(100.0, 40000.0)
+const SAMPLE_INTERVAL_S := 0.5
+## The square sampled around the focus grows with the distance, within these bounds.
+const MIN_SPAN_M := 200.0
+const MAX_SPAN_M := 1024.0
+const EASE_S := 1.5
+const SILENT_DB := -80.0
+## A place's level against its share of the ground: a thin forest is already clearly heard.
+const COVER_CURVE := 0.5
+
+var _sound: Node
+var _players := {}            # id -> AudioStreamPlayer
+var _targets := {}            # id -> target gain, linear
+var _gains := {}              # id -> current gain, linear
+var _sample := PackedFloat32Array([0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+var _sample_elapsed := SAMPLE_INTERVAL_S
+var _hum_elapsed := HUM_INTERVAL_S
+var _hum_age := 0.0
+var _needs_ground := false
+var _needs_hum := false
+var _zoom := 0.0
+var _distance := 100.0
+var _active := false
+var _rain: RainSounds
+
+func setup(sound: Node) -> void:
+	_sound = sound
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	_sound.bank_reloaded.connect(_on_bank_reloaded)
+	_rain = RainSounds.new()
+	add_child(_rain)
+
+## Ground cover and nearby building gains, zoom in [0, 1] (0 near, 1 far) and each
+## layer's current gain in dB, for the console and the playground.
+func state() -> Dictionary:
+	var gains := {}
+	for id in _gains.keys():
+		gains[id] = linear_to_db(maxf(_gains[id], 0.00001)) if _gains[id] > 0.0 else -INF
+	return {"active": _active, "sample": _sample, "zoom": _zoom, "distance": _distance, "gains": gains}
+
+func _process(delta: float) -> void:
+	var simulation := _simulation()
+	var camera := get_viewport().get_camera_3d() if get_viewport() != null else null
+	var world := simulation != null and camera != null and camera.has_method("get_view_state")
+	if world != _active:
+		_active = world
+		if _active:
+			_rebuild_layers(PackedStringArray())
+		else:
+			_stop_layers()
+	if not _active:
+		_rain.rain(delta, 0.0, "open", 0.0)
+		return
+	_hear_rain(delta, simulation, camera.global_position)
+	var view: PackedFloat32Array = camera.get_view_state()
+	var distance := maxf(view[5], 1.0) if view.size() >= 6 else NEAR_FADE_M.x
+	var focus := Vector2(view[0], view[2]) if view.size() >= 3 else Vector2.ZERO
+	_distance = distance
+	_zoom = _rise(distance, ZOOM_SPAN_M)
+	_sample_elapsed += delta
+	if (_needs_ground or _rain.is_heard()) and _sample_elapsed >= SAMPLE_INTERVAL_S:
+		_sample_elapsed = 0.0
+		var span := clampf(distance * 1.5, MIN_SPAN_M, MAX_SPAN_M)
+		var fresh: PackedFloat32Array = simulation.get_ambience_sample(focus, span)
+		# Empty while the simulation holds the core: the last sample stays.
+		if fresh.size() >= 3:
+			for i in 3:
+				_sample[i] = fresh[i]
+	if _needs_hum:
+		_hum_elapsed += delta
+		_hum_age += delta
+		if _hum_elapsed >= HUM_INTERVAL_S:
+			_hum_elapsed = 0.0
+			var levels: Vector3 = simulation.get_building_hum(camera.global_position)
+			# Keep a recent sample across a busy tick, but never leave a hum stuck on.
+			if levels.x >= 0.0:
+				_hum_age = 0.0
+				for i in 3:
+					_sample[3 + i] = levels[i]
+			elif _hum_age >= HUM_HOLD_S:
+				for i in 3:
+					_sample[3 + i] = 0.0
+	_mix(delta)
+
+func _hear_rain(delta: float, simulation: Node, eye: Vector3) -> void:
+	var lighting := simulation.get_node_or_null("../SceneLighting")
+	var amount: float = lighting.rain if lighting != null else 0.0
+	var place := "open"
+	if amount > 0.0:
+		var input := simulation.get_node_or_null("../InputManager")
+		var height: float = eye.y - simulation.get_world_surface_height(Vector2(eye.x, eye.z))
+		if height < -RAIN_UNDER_M:
+			place = "under"
+		elif height > RAIN_HIGH_M:
+			place = "high"
+		elif input != null and input.drive_mode != null and input.drive_mode.is_inside():
+			place = "car"
+	_rain.rain(delta, amount, place, clampf(_sample[0], 0.0, 1.0))
+
+func _mix(delta: float) -> void:
+	var high := 1.0 - _rise(_distance, HIGH_FADE_M)
+	var near := 1.0 - _rise(_distance, NEAR_FADE_M)
+	var far := _rise(_distance, FAR_IN_M) * high
+	var sky := SKY_LEVEL * _rise(_distance, SKY_IN_M) * high
+	var blend := 1.0 - exp(-delta * 3.0 / EASE_S)
+	var hum_blend := 1.0 - exp(-delta * 3.0 / HUM_EASE_S)
+	for id: String in _players:
+		var index: int = PLACE_SAMPLE.get(id.get_slice(".", 1), -1)
+		var local := index >= 3
+		var target: float
+		if local:
+			# These are already distance-attenuated linear gains, independent of orbit zoom.
+			target = _sample[index]
+		elif id.begins_with("ambience.sky."):
+			target = sky
+		else:
+			var cover := pow(clampf(_sample[index], 0.0, 1.0), COVER_CURVE) if index >= 0 else 1.0
+			target = cover * (far if id.get_slice(".", 2) == "far" else near)
+		_targets[id] = target
+		var gain := lerpf(_gains.get(id, 0.0), target, hum_blend if local else blend)
+		_gains[id] = gain
+		var player: AudioStreamPlayer = _players[id]
+		var base: float = _sound.bank.events[id].settings.volume_db
+		player.volume_db = base + linear_to_db(gain) if gain > 0.0001 else SILENT_DB
+		if local and player.stream_paused != (gain <= 0.0001):
+			player.stream_paused = gain <= 0.0001
+
+## 0 at or below range.x, 1 at or above range.y, smooth between on the distance's logarithm.
+static func _rise(distance: float, range_m: Vector2) -> float:
+	return smoothstep(log(range_m.x), log(range_m.y), log(maxf(distance, 0.001)))
+
+func _on_bank_reloaded(changed: PackedStringArray) -> void:
+	if _active:
+		_rebuild_layers(changed)
+
+## Starts a player for every looping ambience event, and restarts the ones in `changed` (all
+## of them when it is empty) with their current file.
+func _rebuild_layers(changed: PackedStringArray) -> void:
+	var wanted := {}
+	for id: String in _sound.bank.ids():
+		var event: Dictionary = _sound.bank.events[id]
+		if id.begins_with("ambience.") and event.settings.loop:
+			wanted[id] = event
+	for id in _players.keys():
+		if not wanted.has(id) or changed.is_empty() or changed.has(id):
+			_players[id].queue_free()
+			_players.erase(id)
+			if not wanted.has(id):
+				_gains.erase(id)
+				_targets.erase(id)
+	_needs_ground = false
+	_needs_hum = false
+	for id: String in wanted.keys():
+		var index: int = PLACE_SAMPLE.get(id.get_slice(".", 1), -1)
+		_needs_ground = _needs_ground or (index >= 0 and index < 3)
+		_needs_hum = _needs_hum or index >= 3
+		if _players.has(id):
+			continue
+		var stream: AudioStream = _sound.loop_stream(id)
+		if stream == null:
+			continue
+		var player := AudioStreamPlayer.new()
+		player.name = "Ambience_" + id.replace(".", "_")
+		player.stream = stream
+		player.bus = wanted[id].settings.bus
+		player.volume_db = SILENT_DB
+		add_child(player)
+		# Each layer starts at a different point of its loop, so layers cut from one recording
+		# never line up.
+		player.play(randf() * stream.get_length())
+		_players[id] = player
+
+func _stop_layers() -> void:
+	for player: AudioStreamPlayer in _players.values():
+		player.stop()
+		player.stream = null
+		player.queue_free()
+	_players.clear()
+	_gains.clear()
+	_targets.clear()
+	_sample.fill(0.0)
+	_sample_elapsed = SAMPLE_INTERVAL_S
+	_hum_elapsed = HUM_INTERVAL_S
+	_hum_age = 0.0
+
+func _exit_tree() -> void:
+	_stop_layers()
+
+func _simulation() -> Node:
+	var scene := get_tree().current_scene if get_tree() != null else null
+	if scene == null:
+		return null
+	var simulation := scene.get_node_or_null("SimulationNode")
+	return simulation if simulation != null and simulation.has_method("get_ambience_sample") else null

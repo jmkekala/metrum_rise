@@ -3,7 +3,9 @@
 // `water_reflection_map_2`, which water on that level samples where screen-space reflection has
 // nothing to read: behind a tree standing between the camera and the lake.
 //
-// `water_reflection_plane`: x = the first mirror's plane height, y = 1 while it renders; z and
+// `water_reflection_plane`: x = the first mirror's plane height, y = 1 plus its strength
+// (0 to 1, it fades out with the camera's height and with a small share of the view) while it
+// renders, else 0; z and
 // w the same for the second.
 
 global uniform vec4 water_reflection_plane;

@@ -228,6 +228,102 @@ float sample_grass_height_cross(vec2 world_xz, float scale) {
 	return mix(detail, cross, 0.35);
 }
 
+// Shared by the ground and the standing blades. The patch worker omits wild fields.
+uniform sampler2D grass_care : hint_default_black, repeat_disable, filter_linear;
+
+// The three looks on the one care scale (grass.rs): meadow at 0, a poor lawn about 0.65, a kept
+// lawn at 1. A road verge (0.42) lies between the first two. x: meadow, y: poor, z: kept.
+vec3 grass_states(float care) {
+	float kept = smoothstep(0.70, 0.95, care);
+	return vec3(1.0 - smoothstep(0.02, 0.34, care), smoothstep(0.36, 0.60, care) * (1.0 - kept), kept);
+}
+
+// A shared world-space sample for blades and ground. RG are care and height, B is local
+// fullness (tussocks of a meadow, weeds of a poor lawn, nearly even on a kept one), A is
+// thinning where a poor lawn is worn, or below zero the share of a kept lawn's own edge, which
+// takes the kept lawn's colour at any care. `sun` is the unit direction to the sun; `shade` is how far
+// taller grass on that side shades this point, which draws the foot of a meadow's edge.
+vec4 grass_growth(vec2 xz, vec2 uv, vec2 span, vec3 sun, out float shade) {
+	shade = 0.0;
+	vec2 local = mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8)) * xz;
+	float tuft = noise2d(local * 1.73);
+	float bank = noise2d(xz * 0.43 + vec2(3.0, 7.0));
+	float fullness = smoothstep(0.16, 0.84, mix(tuft, bank, 0.56));
+	if (textureSize(grass_care, 0).x <= 1) return vec4(0.0, 0.0, fullness, 0.0);
+	// Offset the cut within the padded care field. Actual paving, slab and water
+	// tests always use the undisplaced position.
+	float drift = noise2d(xz * 0.19 + vec2(17.0, 9.0));
+	vec2 edge = (vec2(bank, drift) - 0.5) * 1.5 + (tuft - 0.5) * 0.9;
+	vec2 at = uv + edge / max(span, vec2(1.0));
+	vec2 cut = textureLod(grass_care, at, 0.0).rg;
+	if (cut.r <= 0.0) return vec4(0.0, cut.g, fullness, 0.0);
+	// The field ramps over metres; the mown edge does not. Straight from meadow to kept lawn the
+	// ramp would cross the poor lawn's care: there the grass is taller than a poor lawn's for the
+	// same care (the anchors of `Biome::grass_care`), so that edge steps over it.
+	float poor_height = cut.r < 0.647 ? 0.2353 - 0.2909 * cut.r : 0.0471 - 0.0555 * (cut.r - 0.647);
+	float kept_height = 0.2353 - 0.2078 * cut.r;
+	float to_kept = clamp((cut.g - poor_height) / max(kept_height - poor_height, 0.004), 0.0, 1.0);
+	to_kept = smoothstep(0.3, 0.6, to_kept) * step(cut.r, 0.96);
+	cut.r = mix(cut.r * smoothstep(0.08, 0.32, cut.r), smoothstep(0.28, 0.50, cut.r), to_kept);
+	vec3 state = grass_states(cut.r);
+	if (state.x < 1.0 && sun.y > 0.05) {
+		vec2 reach = sun.xz / max(length(sun.xz), 0.001) * 1.7;
+		float taller = textureLod(grass_care, at + reach / max(span, vec2(1.0)), 0.0).g - cut.g;
+		shade = smoothstep(0.03, 0.14, taller) * (1.0 - state.x) * smoothstep(0.05, 0.2, sun.y);
+	}
+	// A broken trail and bare spots a few metres across, soft-edged and patchy.
+	float track = 1.0 - smoothstep(0.004, 0.052, abs(drift + 0.09 * (tuft - 0.5) - 0.51));
+	float trail = track * smoothstep(0.34, 0.75, bank) * (0.32 + 0.68 * tuft);
+	float bare = smoothstep(0.62, 0.78, drift * 0.50 + (1.0 - bank) * 0.34 + tuft * 0.16);
+	float wear = max(trail, bare) * state.y * (1.0 - to_kept) - to_kept;
+	fullness = mix(fullness, 0.60 + 0.12 * (tuft - 0.5), state.z);
+	return vec4(cut, clamp(fullness, 0.0, 1.0), wear);
+}
+
+float color_luminance(vec3 color) {
+	return dot(color, vec3(0.299, 0.587, 0.114));
+}
+
+const vec3 POOR_LAWN_COLOR = vec3(0.212, 0.250, 0.122);
+const vec3 KEPT_LAWN_COLOR = vec3(0.115, 0.198, 0.071);
+const vec3 WORN_SOIL_COLOR = vec3(0.262, 0.232, 0.172);
+
+// The ground's and the blades' colour in each state, so the end of the blades leaves no ring.
+vec3 cared_turf(vec3 color, vec4 growth, float shade, float distance_m) {
+	vec3 state = grass_states(growth.r);
+	// Tussocks a couple of metres across end before a pixel covers them.
+	float tussock = mix(0.5, growth.b, 1.0 - smoothstep(260.0, 700.0, distance_m));
+	// Tall grass: deep shade between tussocks, ripe straw on their crowns.
+	vec3 wild = color * mix(0.72, 1.08, tussock);
+	wild *= mix(vec3(1.0), vec3(1.11, 1.03, 0.90), 0.7 * smoothstep(0.48, 0.92, tussock));
+	if (state.x >= 1.0) return wild;
+	// A lawn hides the land's broad colour patches: the better kept, the more even.
+	vec3 poor = mix(color, POOR_LAWN_COLOR, 0.84) * mix(1.06, 0.95, tussock);
+	// Moss and thin yellowing turf in the hollows, clover and plantain where it is full.
+	poor *= mix(vec3(1.05, 1.02, 0.84), vec3(1.0), smoothstep(0.16, 0.46, tussock));
+	poor *= mix(vec3(1.0), vec3(0.68, 0.86, 0.64), smoothstep(0.55, 0.90, tussock));
+	// Even, never flat: the turf's own light and dark stays, with a little of the land's colour.
+	vec3 kept = mix(color, KEPT_LAWN_COLOR * clamp(color_luminance(color) / 0.205, 0.80, 1.22), 0.81);
+	vec3 lawn = mix(wild, mix(poor, kept, max(state.z, -growth.a)), smoothstep(0.30, 0.60, growth.r));
+	// Worn turf is thinner and drier, with soil between, never a flat brown fill.
+	lawn = mix(lawn, mix(lawn * vec3(1.08, 1.03, 0.92), WORN_SOIL_COLOR, 0.36), max(growth.a, 0.0));
+	return lawn * (1.0 - 0.38 * shade);
+}
+
+// Warm stands of ripe seed seen collectively from above. Stem heights use this
+// same field on the cards, including the small groups within each broad stand.
+float summer_stand(vec2 xz) {
+	return 0.63 * warped_noise(xz, 0.026, vec2(11.0, 131.0))
+		+ 0.37 * noise2d(xz * 0.23 + vec2(47.0, 5.0));
+}
+
+// The albedo detail is strongly yellow. Cool both its ground and the blade roots
+// after luminance matching, leaving the dry end of the patch field warmer.
+vec3 summer_grass(vec3 color, float stand) {
+	float dry = smoothstep(0.37, 0.71, stand);
+	return color * mix(vec3(0.74, 0.83, 1.02), vec3(1.02, 0.95, 1.10), dry);
+}
+
 vec3 grass_meadow_variation(vec2 world_xz) {
 	float broad = meadow_broad(world_xz);
 	float mid = warped_noise(world_xz, 0.026, vec2(11.0, 131.0));
@@ -246,10 +342,6 @@ vec3 grass_meadow_variation(vec2 world_xz) {
 	meadow = mix(meadow, dry_grass, smoothstep(0.64, 0.94, mid) * 0.35);
 	meadow *= mix(0.88, 1.16, mid) * mix(0.94, 1.06, fine);
 	return clamp(meadow, vec3(0.035), vec3(0.52, 0.70, 0.42));
-}
-
-float color_luminance(vec3 color) {
-	return dot(color, vec3(0.299, 0.587, 0.114));
 }
 
 vec3 match_luminance(vec3 color, float target_luma) {
@@ -308,9 +400,14 @@ vec3 apply_grass_detail(vec3 color, vec3 grass_position, float grass_mask) {
 		+ vec2(31.7, 11.3);
 	vec3 macro_grass = sample_grass_albedo_stochastic(grass_position.xz * terrain_grass_macro_scale, 11.0);
 	vec3 mid_grass = sample_grass_albedo_stochastic(grass_position.xz * terrain_grass_mid_scale, 29.0);
-	vec3 micro_grass = sample_grass_albedo_cross(grass_position.xz, terrain_grass_detail_scale);
-	float height_detail = sample_grass_height_cross(grass_position.xz, terrain_grass_detail_scale);
 	float footprint = grass_texture_footprint(micro_uv, micro_cross_uv);
+	vec2 micro_dx = dFdx(micro_uv);
+	vec2 micro_dy = dFdy(micro_uv);
+	vec2 cross_dx = dFdx(micro_cross_uv);
+	vec2 cross_dy = dFdy(micro_cross_uv);
+	// Keep the implicit gradients above in uniform flow across a biome edge.
+	// Skip colour and noise work hidden under solid duff.
+	if (grass_mask <= 0.0) return color;
 	float micro_visibility = grass_micro_visibility_from_footprint(footprint);
 	float master_strength = grass_mask * clamp(terrain_grass_albedo_strength, 0.0, 1.0);
 	color = mix(
@@ -323,6 +420,20 @@ vec3 apply_grass_detail(vec3 color, vec3 grass_position, float grass_mask) {
 		grass_material_layer(color, mid_grass, grass_position.xz, 1.10, 0.58),
 		master_strength * clamp(terrain_grass_mid_strength, 0.0, 1.0)
 	);
+	if (micro_visibility <= 0.0) {
+		return mix(color, summer_grass(color, summer_stand(grass_position.xz)), grass_mask);
+	}
+	// Read only where they show, near the camera (`RENDER-122`), so with their own gradients.
+	vec3 micro_grass = mix(
+		textureGrad(terrain_grass_albedo, micro_uv, micro_dx, micro_dy).rgb,
+		textureGrad(terrain_grass_albedo, micro_cross_uv, cross_dx, cross_dy).rgb,
+		0.35
+	);
+	float height_detail = mix(
+		textureGrad(terrain_grass_height, micro_uv, micro_dx, micro_dy).r,
+		textureGrad(terrain_grass_height, micro_cross_uv, cross_dx, cross_dy).r,
+		0.35
+	);
 	color = mix(
 		color,
 		grass_material_layer(color, micro_grass, grass_position.xz, 1.35, 0.42),
@@ -331,7 +442,7 @@ vec3 apply_grass_detail(vec3 color, vec3 grass_position, float grass_mask) {
 			* micro_visibility
 	);
 	float detail_mask = grass_mask * micro_visibility;
-	return color * mix(
+	return mix(color, summer_grass(color, summer_stand(grass_position.xz)), grass_mask) * mix(
 		1.0,
 		grass_detail_brightness(micro_grass, mid_grass, height_detail, grass_position.xz),
 		detail_mask
@@ -349,7 +460,7 @@ vec3 apply_grass_detail(vec3 color, vec3 grass_position, float grass_mask) {
 const float GRASS_TURF_SCALE = 1.25;
 // Distances over which the turf layer and the sward's shade fade out; the blades thin over the
 // same range (grass.gdshader), so the ground returns to its far colour where they end.
-const vec2 GRASS_TURF_FADE_M = vec2(28.0, 60.0);
+const vec2 GRASS_TURF_FADE_M = vec2(28.0, 52.0);
 // Value swing of the turf layer about its mean: blade tips light, the gaps between them dark.
 const float GRASS_TURF_CONTRAST = 1.1;
 // The ground between standing blades is their shaded depth; blade bases start from this value.
@@ -358,6 +469,30 @@ const float GRASS_TURF_SHADE = 0.95;
 const float GRASS_TURF_TILT = 4.0;
 // The height photo's mean, which the layers below swing about.
 const float GRASS_HEIGHT_MEAN = 0.34;
+
+// Mown lawn seen from city zoom: groups of cut tips, and on a kept lawn the mower's lanes, which
+// survive where life-size blades average into one pixel. The terrain and the blades standing on
+// it (grass.gdshader) apply the same factor, so the blades' window leaves no ring. `lod` is the
+// height photo's mip.
+float mown_pattern(vec2 xz, float care, float fullness, float lod) {
+	if (care <= 0.34) {
+		return 1.0;
+	}
+	vec2 rows = mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8)) * xz;
+	// The tile keeps the photo's leaves to a few centimetres and a little soft: at 20 cm they
+	// showed as squiggles underfoot.
+	float tips = textureLod(terrain_grass_height, rows * vec2(0.46, 0.31), lod + 2.2).r;
+	float nap = clamp((tips - GRASS_HEIGHT_MEAN) * 1.5, -0.15, 0.17);
+	float kept = grass_states(care).z;
+	float lane = 0.0;
+	// A hint of lanes, wavering and uneven, gone by 170 m (`lod` counts doublings of distance).
+	float lane_near = kept * (1.0 - smoothstep(2.0, 3.4, lod));
+	if (lane_near > 0.0) {
+		float waver = noise2d(rows * vec2(0.21, 0.09) + vec2(13.0, 3.0));
+		lane = sin(rows.x * 1.85 + 2.2 * waver) * (0.25 + 0.75 * waver) * lane_near;
+	}
+	return 1.0 + smoothstep(0.34, 0.62, care) * nap * (1.0 - 0.30 * kept) + 0.026 * lane;
+}
 // The nap: the same height photo magnified to a 50 m tile, so its leaves and gaps become tufts
 // and hollows 0.2 to 1 m across. From 20 to 80 m up, where the life-size layers have averaged to
 // one flat green, this is what still tells a meadow from paint.
@@ -370,40 +505,19 @@ const float GRASS_MEAN_SPAN_M = 1.6;
 // Patches of taller, drier grass and shorter, greener grass tens of metres across, in [0, 1]:
 // the meadow variation's own mid field, so the tall patches are the ones it already draws drier.
 float grass_patch(vec2 world_xz) {
-	return warped_noise(world_xz, 0.026, vec2(11.0, 131.0));
+	return summer_stand(world_xz);
 }
 
-vec3 sample_grass_albedo_stochastic_lod(vec2 uv, float salt, float lod) {
-	vec2 cell = floor(uv);
-	vec2 local = fract(uv);
-	vec2 blend = local * local * (3.0 - 2.0 * local);
-	vec3 sample_00 = textureLod(terrain_grass_albedo, uv + stochastic_grass_offset(cell, salt), lod).rgb;
-	vec3 sample_10 = textureLod(terrain_grass_albedo, uv + stochastic_grass_offset(cell + vec2(1.0, 0.0), salt), lod).rgb;
-	vec3 sample_01 = textureLod(terrain_grass_albedo, uv + stochastic_grass_offset(cell + vec2(0.0, 1.0), salt), lod).rgb;
-	vec3 sample_11 = textureLod(terrain_grass_albedo, uv + stochastic_grass_offset(cell + vec2(1.0, 1.0), salt), lod).rgb;
-	return mix(mix(sample_00, sample_10, blend.x), mix(sample_01, sample_11, blend.x), blend.y);
-}
-
-// The ground's grass colour at a point without its blade-scale detail: apply_grass_detail's
-// three photo layers, each read at the mip whose texel spans GRASS_MEAN_SPAN_M of ground. A blade
-// takes this at its root: apply_grass_detail there would read mip 0 (a root has no screen
-// derivative), one random texel of the photo a blade, a different value and hue each.
-vec3 grass_ground_mean(vec3 color, vec3 grass_position) {
+// Average the same fine grass layer as the ground over a clump at its root.
+// Broad colour comes from the shared terrain and summer fields.
+vec3 grass_ground_mean(vec3 color, vec3 grass_position, float tone) {
 	float texels = float(textureSize(terrain_grass_albedo, 0).x) * GRASS_MEAN_SPAN_M;
-	vec3 macro_grass = sample_grass_albedo_stochastic_lod(grass_position.xz * terrain_grass_macro_scale, 11.0,
-		max(log2(texels * terrain_grass_macro_scale), 0.0));
-	vec3 mid_grass = sample_grass_albedo_stochastic_lod(grass_position.xz * terrain_grass_mid_scale, 29.0,
-		max(log2(texels * terrain_grass_mid_scale), 0.0));
 	vec3 micro_grass = textureLod(terrain_grass_albedo, grass_position.xz * terrain_grass_detail_scale,
 		max(log2(texels * terrain_grass_detail_scale), 0.0)).rgb;
 	float master_strength = clamp(terrain_grass_albedo_strength, 0.0, 1.0);
-	color = mix(color, grass_material_layer(color, macro_grass, grass_position.xz, 0.90, 0.50),
-		master_strength * clamp(terrain_grass_macro_strength, 0.0, 1.0));
-	color = mix(color, grass_material_layer(color, mid_grass, grass_position.xz, 1.10, 0.58),
-		master_strength * clamp(terrain_grass_mid_strength, 0.0, 1.0));
 	color = mix(color, grass_material_layer(color, micro_grass, grass_position.xz, 1.35, 0.42),
-		master_strength * clamp(terrain_grass_micro_strength, 0.0, 1.0));
-	return color;
+		master_strength * clamp(terrain_grass_micro_strength + terrain_grass_mid_strength, 0.0, 1.0));
+	return summer_grass(color, tone);
 }
 
 // Share of the turf layer at a distance from the camera.

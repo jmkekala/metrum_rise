@@ -637,6 +637,11 @@ impl RegionGraph {
         self.adjacency.len()
     }
 
+    /// The live edges at a node. `O(1)`.
+    pub(crate) fn incident_edges(&self, node_id: u32) -> &[usize] {
+        &self.adjacency[node_id as usize]
+    }
+
     /// Returns the number of edges incident to a specific node.
     pub fn node_adjacency_count_at(&self, node_id: u32) -> usize {
         self.adjacency[node_id as usize].len()

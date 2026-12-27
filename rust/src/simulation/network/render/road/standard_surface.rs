@@ -7,6 +7,7 @@ mod coverage;
 mod geometry;
 mod markings;
 mod outer_edge;
+mod shoulder;
 mod top_surface;
 
 pub(super) use bridge::emit_bridge_structures;
@@ -15,4 +16,5 @@ pub(super) use coverage::{
     build_compiled_surface_coverage_for_chunks, coverage_of_pieces,
 };
 pub(super) use markings::emit_compiled_lane_markings;
+pub(crate) use markings::lane_line_offsets;
 pub(super) use top_surface::emit_piece_surfaces;

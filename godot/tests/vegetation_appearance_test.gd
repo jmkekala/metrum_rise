@@ -6,7 +6,10 @@
 extends SceneTree
 const Vegetation = preload("res://scripts/renderers/vegetation.gd")
 const MeshExport = preload("res://tests/vegetation_lod_measure.gd")
+const FloorExport = preload("res://tests/floor_impostor_export.gd")
+const Floor = preload("res://scripts/renderers/understory_floor.gd")
 const Species = preload("res://scripts/renderers/tree_species.gd")
+const VegetationPack := preload("res://scripts/renderers/vegetation_pack.gd")
 const SPAN = 510.0
 class Terrain extends Node:
 	func get_patch_surface_generation(_key): return 7
@@ -41,6 +44,11 @@ class Simulation extends Node:
 		return true
 func _initialize(): call_deferred("run")
 func run():
+	if not VegetationPack.available():
+		printerr("FAIL %s: set METRUM_VEGETATION_PACK to a pack folder (tools/vegetation_pack.py)"
+			% VegetationPack.refusal())
+		quit(1)
+		return
 	var host := Node3D.new()
 	root.add_child(host)
 	var terrain := Terrain.new()
@@ -72,7 +80,6 @@ func run():
 	_check_impostors(vegetation)
 	_check_canopy_forms(vegetation.meshes)
 	_check_meshes(vegetation.meshes)
-	_check_atlas_cells()
 	for key in [Vector3i(0,0,1), Vector3i(1,0,1), Vector3i(0,1,1), Vector3i(1,1,1)]:
 		_upload(vegetation, key, SPAN)
 	await process_frame
@@ -166,9 +173,13 @@ func run():
 			assert(main["visible"])
 			# Only the near band carries instance colours; see the renderer's distant level.
 			assert(batch["colors"] == (lod == 0))
-			# The distant level carries form and tint, and a near canopy tree its stand closure.
+			# The distant level carries form and tint, a near canopy tree its stand closure, and a
+			# scattered sapling or juniper the crown cover around it.
+			var scattered: bool = species == Species.BUSH \
+				and int(batch["variant"]) >= Species.SCATTER_FIRST_VARIANT \
+				and int(batch["variant"]) < Species.LANDSCAPE_FIRST_VARIANT
 			assert(batch["custom"] == (lod == 2 or (lod == 0
-				and (species == Species.CONIFER or species == Species.BROADLEAF))))
+				and (species == Species.CONIFER or species == Species.BROADLEAF or scattered))))
 			resident += int(batch["count"])
 			var variant: int = batch["variant"]
 			# The understory staggers its cutoff by variant. A canopy range reaches past the
@@ -345,9 +356,35 @@ func _impostor_mesh_index() -> int:
 
 func _check_impostors(vegetation: Node3D) -> void:
 	var metadata := Species.impostor_metadata()
-	assert(metadata.frames == 8 and metadata.frame_px == 64)
+	assert(metadata.frames == 8 and metadata.frame_px in [64.0, 128.0])
 	assert(MeshExport.impostor_source_json(vegetation.meshes).sha256_text() == metadata.source_sha256,
-		"Tree impostor bake is stale: re-export and run tools/bake_tree_impostors.py")
+		"Tree impostor bake is stale: run the vegetation repository's tools/rebake_impostors.sh")
+	# The forest floor's bake: one layer per impostor model, in order, from today's reduced models.
+	var floor_metadata: Dictionary = VegetationPack.json(Floor.IMPOSTOR_FILE)
+	assert(floor_metadata.frames == 8 and floor_metadata.frame_px == 32)
+	assert(PackedStringArray(floor_metadata.layers) == Floor.impostor_models())
+	var floor_digest := FloorExport.source_json().sha256_text()
+	assert(floor_digest == floor_metadata.source_sha256,
+		"Floor impostor bake is stale: run the vegetation repository's tools/rebake_impostors.sh")
+	# Its patches: one layer per patch layout, from the same export.
+	var patch_metadata: Dictionary = VegetationPack.json(Floor.PATCH_FILE)
+	assert(patch_metadata.frames == 8 and patch_metadata.frame_px == 64)
+	var patch_names := PackedStringArray()
+	for layout: Dictionary in Floor.patch_layouts():
+		patch_names.append(layout["name"])
+	assert(PackedStringArray(patch_metadata.layers) == patch_names)
+	assert(patch_metadata.source_sha256 == floor_digest,
+		"Floor patch bake is stale: run the vegetation repository's tools/rebake_impostors.sh")
+	# Its groups, which a pack may lack: one layer per square of each tile, from both exports.
+	if FileAccess.file_exists(VegetationPack.path(Floor.GROUP_FILE)):
+		var group_metadata: Dictionary = VegetationPack.json(Floor.GROUP_FILE)
+		assert(group_metadata.frames == 4 and group_metadata.frame_px == 128)
+		var group_names := PackedStringArray()
+		for layout: Dictionary in Floor.group_layouts():
+			group_names.append(layout["name"])
+		assert(PackedStringArray(group_metadata.layers) == group_names)
+		assert(group_metadata.source_sha256 == (FloorExport.source_json() + FloorExport.groups_json()).sha256_text(),
+			"Floor group bake is stale: run the vegetation repository's tools/rebake_impostors.sh")
 	assert(Species.impostor_mesh() is QuadMesh)
 	assert(vegetation.canopy_near_m() == Species.TREE_CROSSFADE_END_M)
 	for species in [Species.CONIFER, Species.BROADLEAF]:
@@ -359,9 +396,11 @@ func _check_impostors(vegetation: Node3D) -> void:
 			var texture: Texture2DArray = material.get_shader_parameter(channel + "_atlas")
 			# One layer per near variant, so a tree keeps its own shape across the handover.
 			assert(texture.get_layers() == Species.VARIANT_COUNTS[species])
-			assert(texture.get_width() == 512 and texture.get_height() == 512 and texture.has_mipmaps())
+			var side := int(metadata.frames * metadata.frame_px)
+			assert(texture.get_width() == side and texture.get_height() == side and texture.has_mipmaps())
 		for variant in range(Species.VARIANT_COUNTS[species]):
-			assert(metadata.forms.has(Species.impostor_form(species, variant)))
+			assert(variant >= Species.modelled_variants(species)
+				or metadata.forms.has(Species.impostor_form(species, variant)))
 			# Every brush pin overrides the seed, even in the distant placement path.
 			for near_band in [true, false]:
 				var product: Dictionary = SimulationNode.build_vegetation_product(
@@ -400,65 +439,94 @@ func _check_geometry_budget(counts: Array) -> void:
 		for variant in range(Species.VARIANT_COUNTS[species]):
 			var levels: Array = counts[species][variant]
 			if species < Species.BUSH:
-				assert(levels[0][1] <= 4000 and levels[1][1] <= 1000)
-				assert(levels[1][1] * 3 < levels[0][1])
+				# A grey alder forks low, and every stem keeps its own tube in the reduced level:
+				# 1076 triangles at most, where a single stem stays under 1000.
+				assert(levels[0][1] <= 4000)
+				assert(levels[1][1] <= (1100 if Species.canopy_model(species, variant).begins_with("alder") else 1000))
+				# A dead tree is a bare stem with little to leave out.
+				assert(levels[1][1] * 3 < levels[0][1] or Species.canopy_model(species, variant).begins_with("snag"))
 			elif species == Species.ROCK:
-				assert(levels[0][1] <= 600)
+				assert(levels[0][1] <= (1200 if variant >= Species.STUMP_FIRST_VARIANT else 600))
 			elif variant >= Species.GARDEN_FIRST_VARIANT:
 				# A garden member's tiers keep the models' contract's ceilings, which the converter
 				# (tools/prepare_garden_models.py) refuses past; garden_plant_test.gd draws them.
 				continue
+			elif Species.is_hedge(species, variant) and Species.has_hedge_model():
+				# The three levels merged, the last alone, the two last (model_hedge.py).
+				assert(levels[0][1] <= 2600 and levels[1][1] <= 150 and levels[2][1] <= 650)
 			elif variant >= Species.LANDSCAPE_FIRST_VARIANT:
 				assert(levels[0][1] <= 2500)
+			elif Species.has_scatter_model(variant):
+				# The three levels merged, the last alone, the two last (model_saplings.py's budget).
+				assert(levels[0][1] <= 650 and levels[1][1] <= 50 and levels[2][1] <= 210)
 			else:
 				assert(levels[0][0] <= 160)
 
 ## Two of each three variants take the species' major form, and every variant of one form
-## cycles through its authored models.
+## cycles through its authored models. The named trees past them have a model each.
 func _check_canopy_forms(meshes: Array) -> void:
 	for species in [Species.CONIFER, Species.BROADLEAF]:
 		var models := {}
 		for variant in range(Species.VARIANT_COUNTS[species]):
 			var model := Species.canopy_model(species, variant)
+			assert(Species.is_named_tree(species, variant) == (variant >= Species.SEED_VARIANT_COUNTS[species]))
+			if Species.is_named_tree(species, variant):
+				var index := variant - Species.NAMED_FIRST_VARIANT
+				assert(model == "%s_%d" % [Species.NAMED_TREES[index / Species.FORM_MODELS], index % Species.FORM_MODELS])
+				var height: float = meshes[species][variant][0].get_aabb().size.y
+				assert(absf(height - Species.NAMED_HEIGHTS_M[index]) < 0.05)
+				models[model] = meshes[species][variant][0]
+				continue
 			assert(model.begins_with(Species.CANOPY_FORMS[species][1 if variant % 3 == 2 else 0] + "_"))
 			if models.has(model):
 				assert(meshes[species][variant][0] == models[model])
 			models[model] = meshes[species][variant][0]
-		assert(models.size() == Species.FORM_MODELS * 2)
+		assert(models.size() == Species.FORM_MODELS * 2
+			+ Species.VARIANT_COUNTS[species] - Species.SEED_VARIANT_COUNTS[species])
 
 func _check_meshes(meshes: Array) -> void:
 	var shared: Material = meshes[Species.ROCK][0][0].surface_get_material(0)
-	var shared_wind: Material = Species._wind_branch_material()
-	var shared_cards: Material = Species._foliage_material()
+	var wind_shader: Shader = preload("res://scripts/shaders/vegetation_wind.gdshader")
+	var cards_shader: Shader = preload("res://scripts/shaders/vegetation_wind_cards.gdshader")
+	var planted_shader: Shader = preload("res://scripts/shaders/flower_drift.gdshader")
 	# One cloud-lit stone material for every rock: the tile, its normal map and the vertex colour.
 	assert(shared is ShaderMaterial)
 	var rock_code: String = shared.shader.code
 	assert(rock_code.contains("#define WINDOW_VERTEX_COLOR") and rock_code.contains("#define WINDOW_NORMAL"))
 	assert(shared.get_shader_parameter("texture_albedo") != null)
-	assert(shared_wind != shared_cards)
-	assert(shared_wind.shader == preload("res://scripts/shaders/vegetation_wind.gdshader"))
-	assert(shared_cards.shader == preload("res://scripts/shaders/vegetation_wind_cards.gdshader"))
 	# Source contracts only: the dummy renderer cannot compile shaders or prove pass routing.
-	var card_code: String = shared_cards.shader.code
+	var card_code: String = cards_shader.code
 	assert(card_code.contains("render_mode world_vertex_coords, cull_disabled;"))
 	assert(card_code.contains("? leaf.a : 0.0;"))
 	assert(card_code.contains("ALPHA_SCISSOR_THRESHOLD = 0.4;"))
-	for code in [shared_wind.shader.code, card_code]:
+	for code in [wind_shader.code, card_code]:
 		for forbidden in ["blend_", "depth_draw_", "depth_prepass_alpha", "depth_test_",
 			"unshaded", "ambient_light_disabled", "ALPHA_HASH", "alpha_to_coverage"]:
 			assert(not code.contains(forbidden))
-	assert(not shared_wind.shader.code.contains("ALPHA"))
+	assert(not wind_shader.code.contains("ALPHA"))
 	for species in range(Species.SPECIES_COUNT):
 		assert(meshes[species].size() == Species.VARIANT_COUNTS[species])
 		var silhouettes := {}
+		var models := {}
 		for variant in range(meshes[species].size()):
 			var levels: Array = meshes[species][variant]
+			if species == Species.BUSH and variant < Species.SCATTER_FIRST_VARIANT:
+				# A retired ground form: its slot stays and draws nothing.
+				assert(levels.size() == 1 and levels[0].get_surface_count() == 0)
+				continue
 			var bounds: AABB = levels[0].get_aabb()
+			models[levels[0]] = true
 			silhouettes[bounds] = true
 			if species == Species.BUSH and variant >= Species.GARDEN_FIRST_VARIANT:
 				# A garden member's near slots (merged, last tier, merged) on the garden shaders:
 				# garden_plant_test.gd checks them.
 				assert(levels.size() == 3)
+				continue
+			if Species.is_hedge(species, variant) and Species.has_hedge_model():
+				_check_hedge_levels(levels)
+				continue
+			if species == Species.BUSH and Species.has_scatter_model(variant):
+				_check_scatter_levels(levels)
 				continue
 			assert(levels.size() == (3 if species < Species.BUSH else 1))
 			for level in range(levels.size()):
@@ -472,26 +540,73 @@ func _check_meshes(meshes: Array) -> void:
 						var material: ShaderMaterial = mesh.surface_get_material(surface)
 						assert(bool(material.get_shader_parameter("reduced_level"))
 							== (level == 1 or surface >= 2))
-						assert(material.shader in [shared_wind.shader, shared_cards.shader])
+						assert(material.shader in [wind_shader, cards_shader])
 						# Vertex colour alpha is the sway weight, never opacity.
 						_check_sway_range(mesh, surface, 1.0)
 				elif species == Species.BUSH:
-					# The understory is a catalogue of different ground plants, so its
-					# surfaces are per-variant: a dwarf shrub mat is cards alone, a grass tuft
-					# is blades alone, and only the woody forms carry a stem surface and cards.
+					# A yard plant has wood and leaf cards, or one of them alone.
 					assert(surfaces == 1 or surfaces == 2)
 					for surface in range(surfaces):
 						var material: ShaderMaterial = mesh.surface_get_material(surface)
-						assert(material.shader in [shared_wind.shader, shared_cards.shader])
+						assert(material.shader in [wind_shader, cards_shader, planted_shader])
 						# Ground plants bend from their own base: anchored at zero and never
 						# past the cap a bush is allowed, on every surface.
 						_check_sway_range(mesh, surface, 0.8)
+				elif variant >= Species.STUMP_FIRST_VARIANT:
+					# A stump or a fallen trunk has the forest floor's bark in place of stone.
+					assert(surfaces == 1 and mesh.surface_get_material(0) is ShaderMaterial)
 				else:
 					assert(surfaces == 1 and mesh.surface_get_material(0) == shared)
 					_check_sway_weights(mesh, 0, 1.0, 1.0)
-		# Canopy variants cycle over fewer models, so only the others are all distinct.
+		# Canopy variants cycle over fewer models, so only the others are all distinct. A pack
+		# from before the one hedge draws one model for its three variants.
 		if species >= Species.BUSH:
-			assert(silhouettes.size() == Species.VARIANT_COUNTS[species])
+			var repeats: int = 0 if species != Species.BUSH or Species.has_hedge_model() else Species.HEDGE_MODELS - 1
+			var drawn: int = Species.VARIANT_COUNTS[species] - repeats \
+				- (Species.SCATTER_FIRST_VARIANT if species == Species.BUSH else 0)
+			assert(models.size() == drawn)
+			assert(silhouettes.size() == drawn)
+
+## The hedge's merged levels: one surface each on the one leaf material, ranges that meet, and a
+## module that spans its metre with the same end profile in every model.
+func _check_hedge_levels(levels: Array) -> void:
+	assert(levels.size() == 3)
+	for mesh: ArrayMesh in levels:
+		assert(mesh.get_surface_count() == 1)
+		assert(mesh.surface_get_material(0).shader == preload("res://scripts/shaders/hedge.gdshader"))
+		var bounds := mesh.get_aabb()
+		# The leaves reach a third of a metre past the module's own metre, into the next module.
+		assert(bounds.position.x <= -0.5 and bounds.end.x >= 0.5 and bounds.position.x > -0.85 and bounds.end.x < 0.85)
+		assert(bounds.position.y >= -0.001 and bounds.end.y > 1.5 and bounds.end.y < 2.0)
+	var ranges := {}
+	var custom: PackedFloat32Array = levels[0].surface_get_arrays(0)[Mesh.ARRAY_CUSTOM0]
+	for vertex in range(0, custom.size(), 4):
+		ranges[custom[vertex]] = Vector2(custom[vertex + 1], custom[vertex + 2])
+	assert(ranges.size() == 3 and ranges[0.0].x == 0.0)
+	assert(ranges[0.0].y == ranges[1.0].x and ranges[1.0].y == ranges[2.0].x)
+
+## A pack's scattered juniper or sapling: the merged levels, the last alone and the two last, whose
+## ranges meet, so a plant draws one level at every distance outside a switch's dissolve.
+func _check_scatter_levels(levels: Array) -> void:
+	assert(levels.size() == 3)
+	var held := [[0, 1, 2], [2], [1, 2]]
+	for index in range(3):
+		var mesh: ArrayMesh = levels[index]
+		var found := {}
+		for surface in range(mesh.get_surface_count()):
+			_check_sway_range(mesh, surface, 0.8)
+			var arrays := mesh.surface_get_arrays(surface)
+			var custom: PackedFloat32Array = arrays[Mesh.ARRAY_CUSTOM0]
+			for at in range(0, custom.size(), 4):
+				found[int(custom[at])] = Vector2(custom[at + 1], custom[at + 2])
+			for color: Color in arrays[Mesh.ARRAY_COLOR]:
+				assert(0.2126 * color.r + 0.7152 * color.g + 0.0722 * color.b < 0.18)
+		var keys := found.keys()
+		keys.sort()
+		assert(keys == held[index])
+		for at in range(1, keys.size()):
+			assert(found[keys[at - 1]].y == found[keys[at]].x)
+	assert(levels[0].get_aabb().size.y > 0.3)
 
 ## Asserts the weight range a surface's vertex colour alpha spans. Rigid meshes keep the
 ## original alpha of 1, so they are checked against the same contract with a floor of 1.
@@ -523,61 +638,6 @@ func _check_sway_range(mesh: ArrayMesh, surface: int, cap: float) -> void:
 		lowest = minf(lowest, color.a)
 		highest = maxf(highest, color.a)
 	assert(lowest >= 0.0 and highest <= cap + 0.001 and highest > 0.0)
-
-## The broadleaf and conifer card cells retain their crop and topology.
-func _check_atlas_cells() -> void:
-	var texture: Texture2D = Species._foliage_material().get_shader_parameter("foliage_mask")
-	assert(texture.resource_path == "res://assets/textures/vegetation/foliage_atlas.dds")
-	# Atlas resolution is a tuning decision, so assert the shape rather than the number:
-	# square, a power of two, and four cells that leave at least 128 px per cluster.
-	var size := texture.get_width()
-	assert(texture.get_height() == size and size >= 256 and size & (size - 1) == 0)
-	var image := texture.get_image()
-	# A chain that stops short of 1x1 leaves the smallest mip to the driver.
-	var levels := 0
-	var probe := size
-	while probe > 1:
-		probe /= 2
-		levels += 1
-	assert(image.has_mipmaps() and image.get_mipmap_count() == levels)
-	# The native DDS loader must retain every authored byte, including corrected alpha.
-	assert(image.get_data() == FileAccess.get_file_as_bytes(texture.resource_path).slice(128))
-	var axis := (Vector3.UP + Vector3.RIGHT * 0.35).normalized()
-	for conifer in [false, true]:
-		for seed in [0, 1, 2, 3, -1]:
-			var surface := SurfaceTool.new()
-			surface.begin(Mesh.PRIMITIVE_TRIANGLES)
-			Species._foliage_cards(surface, Vector3.UP, Vector3.ZERO,
-				Vector3.RIGHT, Vector3.ONE, conifer, seed, Color(0.2, 0.3, 0.1), axis, 0.2)
-			var arrays := surface.commit().surface_get_arrays(0)
-			var uvs: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
-			assert(uvs.size() == 18)
-			var origin := Vector2(0.0, 1.0 if conifer else 0.0) * 0.5
-			var quadrant := int(origin.x * 2.0) + int(origin.y * 2.0) * 2
-			var trim: Rect2 = Species.FOLIAGE_ALPHA_RECTS[quadrant]
-			var corners := [origin + Vector2(trim.position.x, trim.end.y) * 0.5,
-				origin + trim.end * 0.5, origin + Vector2(trim.end.x, trim.position.y) * 0.5,
-				origin + trim.position * 0.5]
-			# The baked rect is only worth trusting if it still matches the atlas it was
-			# measured from, so it is checked against the alpha threshold itself.
-			var cell := Vector2i(origin * size)
-			var found := Rect2i()
-			for y in range(size / 2):
-				for x in range(size / 2):
-					if image.get_pixel(cell.x + x, cell.y + y).a >= 0.4:
-						var pixel := Rect2i(x, y, 1, 1)
-						found = pixel if not found.has_area() else found.merge(pixel)
-			assert(Rect2(found) == Rect2(trim.position * (size / 2), trim.size * (size / 2)))
-			var positions: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
-			var top := Vector3.UP + axis
-			var bottom := Vector3.UP - axis * (0.5 if conifer else 0.72)
-			for vertex in range(18):
-				assert(uvs[vertex] == corners[[0, 2, 1, 0, 3, 2][vertex % 6]])
-				# The crop is one affine map, so a corner must sit where its own UV says.
-				var uv := (uvs[vertex] - origin) * 2.0
-				var radial := Vector3.RIGHT.cross(axis).normalized().rotated(axis,
-					Species._noise(seed, 307) * PI + float(vertex / 6) * PI / 3.0)
-				assert(positions[vertex].is_equal_approx(top.lerp(bottom, uv.y) + radial * (2.0 * uv.x - 1.0)))
 
 ## [species, variant, origin, tint] of every near instance the product draws for `data` at the
 ## origin, decoded from the near buffers: transform rows, then the tint.

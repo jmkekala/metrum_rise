@@ -32,7 +32,7 @@ use crate::simulation::parcels::plot::border::{
 };
 use crate::simulation::parcels::plot::fence::{FenceNumbers, FencePlan, plan_fence as plan_fence_mm};
 use crate::simulation::parcels::types::Point;
-use brush::HEDGE_LOW_PRESET;
+use brush::HEDGE_PRESET;
 use placement::{YARD_SHARE_M, plan_row_beside};
 use std::collections::BTreeMap;
 
@@ -407,7 +407,7 @@ pub(crate) fn border_rows(core: &SimCore, key: YardKey) -> Option<Vec<YardHedgeR
     Some(core.allocator.border_rows(index, &stretches))
 }
 
-/// Lays the low hedge on the border of the house of `key` on its generated plot and records it
+/// Lays the hedge on the border of the house of `key` on its generated plot and records it
 /// as the yard's hedge: each row by `plan_row` as an authored yard's, so a module beside a
 /// hedge already standing within `YARD_SHARE_M` across (a neighbour's, or one handed to it) is
 /// not laid again; the border's own rows do not count (`plan_row_beside`). Nothing when no such house stands.
@@ -421,7 +421,7 @@ pub(super) fn lay_border(core: &mut SimCore, key: YardKey, layout: &PatchLayout)
 
 // The hedge of `lay_border`.
 fn lay_hedge(core: &mut SimCore, key: YardKey, layout: &PatchLayout) {
-    let (Some(rows), Some(preset)) = (border_rows(core, key), preset(HEDGE_LOW_PRESET)) else {
+    let (Some(rows), Some(preset)) = (border_rows(core, key), preset(HEDGE_PRESET)) else {
         return;
     };
     count(Work::BorderPlans, 1);
@@ -897,7 +897,7 @@ fn on_an_edge(polygon: &[Point], plant: &Plant) -> bool {
     })
 }
 
-/// Whether the game lays a low hedge module like `plant` at `at` with `yaw` (`authored_clear`:
+/// Whether the game lays a hedge module like `plant` at `at` with `yaw` (`authored_clear`:
 /// on no road, building site or ground too steep), for the border tests' gap rule (round
 /// P13e2). O(1) samples.
 #[cfg(test)]

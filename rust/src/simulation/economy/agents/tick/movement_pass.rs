@@ -74,8 +74,10 @@ impl AgentSystem {
         slices.failures = FailureSink::new(std::mem::take(&mut self.trip_failures.buffer));
 
         let lane_buckets = &self.lane_buckets;
-        let lane_claims = LaneClaimContext::new(&self.lane_claim_owner, &self.movement_claim_modes)
+        let mut lane_claims = LaneClaimContext::new(&self.lane_claim_owner, &self.movement_claim_modes)
             .with_tails(TailRule::new(self.combinations, &transit_network.lane_system));
+        lane_claims.bodies = self.road_bodies.active().then_some(&self.road_bodies);
+        lane_claims.junctions = Some(&self.junctions);
         let sim_time = self.sim_time;
         let economy_tuning = load_runtime_economy_tuning()
             .unwrap_or_else(|err| panic!("could not load built-in economy runtime tuning: {err}"));

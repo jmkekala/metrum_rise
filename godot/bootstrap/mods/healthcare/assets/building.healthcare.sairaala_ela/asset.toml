@@ -1,0 +1,402 @@
+asset_id = "building.healthcare.sairaala_ela"
+display_name = "Hospital ELÄ"
+thumbnail = "thumbnail.webp"
+
+[building]
+window_brightness = 3
+placement_mode = "explicit"
+lot_width_cells = 9
+lot_depth_cells = 6
+frontage_forward = [0, 0, 1]
+level = 1
+service_class = "healthcare"
+
+[[mesh_parts]]
+name = "sairaala_ela_lod0.glb"
+position = [-6.73, 0, -4.25]
+rotation_degrees = [0, 0, 0]
+scale = 1
+pivot_offset = [0, 0, 0]
+footprint = [
+    [[-34.27, -17.75], [23.73, -17.75], [23.73, 12.25], [-34.27, 12.25]],
+]
+
+[[mesh_parts.lods]]
+file = "sairaala_ela_lod0.glb"
+distance_min_m = 0
+distance_max_m = 60
+
+[[mesh_parts.lods]]
+file = "sairaala_ela_lod1.glb"
+distance_min_m = 60
+distance_max_m = 130
+
+[[mesh_parts.lods]]
+file = "sairaala_ela_lod2.glb"
+distance_min_m = 130
+distance_max_m = 260
+
+[[mesh_parts.lods]]
+file = "sairaala_ela_lod3.glb"
+distance_min_m = 260
+
+[[mesh_parts]]
+name = "roof deck"
+position = [-25, 26.98, -11]
+scale = 1
+
+[[mesh_parts.lods]]
+file = "hospital_deck.glb"
+distance_min_m = 0
+distance_max_m = 120
+
+[[mesh_parts.lods]]
+file = "hospital_deck_far.glb"
+distance_min_m = 120
+
+[[anchors]]
+type = "entrance"
+name = "main"
+position = [-14, 0, 8]
+forward = [0, 0, 1]
+
+[[anchors]]
+type = "helipad"
+name = "roof"
+position = [-25, 27.05, -11]
+forward = [1, 0, 0]
+length_m = 18
+
+[[anchors]]
+type = "ambulance_bay"
+name = "emergency"
+position = [22.5, 0, -11]
+forward = [0, 0, -1]
+
+[[anchors]]
+type = "parking"
+name = "west wall 1"
+position = [-42.25, 0, 14.1]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "west wall 2"
+position = [-39.75, 0, 14.1]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "west wall 3"
+position = [-37.25, 0, 14.1]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "west wall 4"
+position = [-34.75, 0, 14.1]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "west wall 5"
+position = [-32.25, 0, 14.1]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "west wall 6"
+position = [-29.75, 0, 14.1]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "west wall 7"
+position = [-27.25, 0, 14.1]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "west wall 8"
+position = [-24.75, 0, 14.1]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "west street 1"
+position = [-42.25, 0, 20]
+forward = [0, 0, 1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "west street 2"
+position = [-39.75, 0, 20]
+forward = [0, 0, 1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "west street 3"
+position = [-37.25, 0, 20]
+forward = [0, 0, 1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "west street 4"
+position = [-34.75, 0, 20]
+forward = [0, 0, 1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "west street 5"
+position = [-32.25, 0, 20]
+forward = [0, 0, 1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "east wall 1"
+position = [-2.75, 0, 14.1]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "east wall 2"
+position = [-0.25, 0, 14.1]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "east wall 3"
+position = [2.25, 0, 14.1]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "east wall 4"
+position = [4.75, 0, 14.1]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "east wall 5"
+position = [7.25, 0, 14.1]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "east wall 6"
+position = [9.75, 0, 14.1]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "east wall 7"
+position = [12.25, 0, 14.1]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "east wall 8"
+position = [14.75, 0, 14.1]
+forward = [0, 0, -1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "east street 1"
+position = [4.25, 0, 20]
+forward = [0, 0, 1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "east street 2"
+position = [6.75, 0, 20]
+forward = [0, 0, 1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "east street 3"
+position = [9.25, 0, 20]
+forward = [0, 0, 1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "east street 4"
+position = [11.75, 0, 20]
+forward = [0, 0, 1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "east street 5"
+position = [14.25, 0, 20]
+forward = [0, 0, 1]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "driveway"
+name = "west gate"
+position = [-27, 0, 30]
+forward = [0, 0, -1]
+width_m = 6
+vehicle_class = "car"
+
+[[anchors]]
+type = "driveway"
+name = "east gate"
+position = [-1, 0, 30]
+forward = [0, 0, -1]
+width_m = 6
+vehicle_class = "car"
+
+[[anchors]]
+type = "driveway"
+name = "ambulance in"
+position = [22, 0, 30]
+forward = [0, 0, -1]
+width_m = 8
+vehicle_class = "freight"
+
+[[anchors]]
+type = "driveway"
+name = "ambulance out"
+position = [35, 0, 30]
+forward = [0, 0, -1]
+width_m = 7
+vehicle_class = "freight"
+
+[[anchors]]
+type = "service_door"
+name = "emergency"
+position = [17, 0, -4.6]
+forward = [1, 0, 0]
+
+[[anchors]]
+type = "service_door"
+name = "staff"
+position = [17, 0, -14.2]
+forward = [1, 0, 0]
+
+[[site_surfaces]]
+material = "asphalt"
+name = "west parking"
+vertices = [[-44.75, 25], [-23, 25], [-23, 9], [-44.75, 9]]
+
+[[site_surfaces]]
+material = "asphalt"
+name = "west drive"
+setback = true
+vertices = [[-30, 30], [-24, 30], [-24, 25], [-30, 25]]
+
+[[site_surfaces]]
+material = "asphalt"
+name = "east parking"
+vertices = [[-4, 25], [17.05, 25], [17.05, 9], [-4, 9]]
+
+[[site_surfaces]]
+material = "asphalt"
+name = "east drive"
+setback = true
+vertices = [[-4, 30], [2, 30], [2, 25], [-4, 25]]
+
+[[site_surfaces]]
+material = "concrete"
+name = "entrance court"
+vertices = [[-23, 25], [-5, 25], [-5, 8], [-23, 8]]
+
+[[site_surfaces]]
+material = "concrete"
+name = "entrance walk"
+setback = true
+vertices = [[-18, 30], [-10, 30], [-10, 25], [-18, 25]]
+
+[[site_surfaces]]
+material = "asphalt"
+name = "ambulance yard"
+vertices = [[17.05, 25], [27.8, 25], [27.8, -13], [31.5, -13], [31.5, 25], [39.5, 25], [39.5, -25], [17.05, -25]]
+
+[[site_surfaces]]
+material = "asphalt"
+name = "ambulance in"
+setback = true
+vertices = [[18, 30], [26, 30], [26, 25], [18, 25]]
+
+[[site_surfaces]]
+material = "asphalt"
+name = "ambulance out"
+setback = true
+vertices = [[31.5, 30], [38.5, 30], [38.5, 25], [31.5, 25]]

@@ -11,6 +11,8 @@ pub(crate) struct BuiltTripPlan {
     pub(crate) target_building: usize,
     /// Activity to start after the trip completes.
     pub(crate) activity: u8,
+    /// Planned seconds, door to door; a trip on foot at the mean walking speed.
+    pub(crate) seconds: f32,
     /// Road node where the access-egress leg attaches to the network.
     pub(crate) planned_attach_node: u32,
     /// Road node where the network leg detaches toward the destination.

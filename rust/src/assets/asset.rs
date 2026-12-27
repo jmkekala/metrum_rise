@@ -21,6 +21,7 @@ mod pull_over;
 pub(crate) mod validation;
 mod vehicle;
 pub(crate) mod walls;
+pub(crate) mod windows;
 mod yard_hedge;
 mod yard_planting;
 pub(crate) mod yard_prop;
@@ -51,6 +52,7 @@ pub use vehicle::{
     VehiclePaint, VehicleVariant, VehicleWheel,
 };
 pub(crate) use vehicle::{CargoRule, MAX_TOWED, check_coupling_point};
+pub use windows::AssetWindows;
 pub use yard_hedge::{
     FRONT_INSET_M, LotEdge, YardHedge, YardHedgeKind, YardHedgeRow, YardLot, cut_row, cut_row_least, plan_yard_hedge,
     structure_footprint,

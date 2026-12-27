@@ -566,7 +566,6 @@ func _game_daylight(environment: Environment, light: DirectionalLight3D) -> Vect
 	environment.ambient_light_energy = sample.ambient_energy
 	var material := ShaderMaterial.new()
 	material.shader = SceneLighting.SKY_CLOUD_SHADER
-	material.set_shader_parameter("hemisphere_curve", SceneLighting.SKY_HEMISPHERE_CURVE)
 	material.set_shader_parameter("sun_curve", SceneLighting.SKY_SUN_CURVE)
 	material.set_shader_parameter("cloud_cover", 0.0)
 	for name in ["sky_zenith", "sky_horizon", "sky_nadir", "sun_disk_color"]:

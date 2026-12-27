@@ -8,8 +8,10 @@ render_mode unshaded, cull_disabled, depth_draw_never, shadows_disabled, fog_dis
 // the land use id, coloured from `colors` (the values' colours, as the lines' are) at an opacity
 // that follows the light: `alpha_day` in sunlight, `alpha_night` once the sun is down, so the
 // annotation reads on dark ground without glowing. Unlit, like the lines: map annotation, not a
-// lit surface (no cloud shadow). Pulled towards the camera as the lines are, so the ground does
-// not cover it while a hill in front still does.
+// lit surface (no cloud shadow). Pulled towards the camera as the lines are, past the ground and
+// the floor's plants on it, while a hill in front still covers it.
+
+#include "res://scripts/shaders/ground_overlay_pull.gdshaderinc"
 
 uniform vec4 colors[16] : source_color;
 uniform float alpha_day = 0.3;
@@ -32,10 +34,8 @@ void vertex() {
 	// the sun from 3 degrees below the horizon to 15 degrees up: night to day
 	float day = smoothstep(-3.0, 15.0, scene_window_clock.y);
 	opacity = colors[code].a * mix(alpha_night, alpha_day, day) * (previewed ? preview_dim : 1.0);
-	vec4 view = MODELVIEW_MATRIX * vec4(VERTEX, 1.0);
-	float distance_m = length(view.xyz);
-	view.xyz *= max(distance_m - 0.05 - 0.002 * distance_m, 0.0) / max(distance_m, 1e-4);
-	POSITION = PROJECTION_MATRIX * view;
+	POSITION = ground_overlay_position((MODELVIEW_MATRIX * vec4(VERTEX, 1.0)).xyz, INV_VIEW_MATRIX,
+		PROJECTION_MATRIX, 0.05, 0.002);
 }
 
 void fragment() {

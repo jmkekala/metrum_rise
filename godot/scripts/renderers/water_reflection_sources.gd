@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-## One shared MultiMesh reflection instance per construction scaffold batch (the building LOD
+## One shared MultiMesh reflection instance per construction wall or equipment batch (the building LOD
 ## batches' proxies are drawn by Rust with their batches, `RENDER-32-L`).
 ## Source events own residency; a dense round robin bounds transform/material polling.
 extends RefCounted

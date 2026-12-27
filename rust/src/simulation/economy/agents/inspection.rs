@@ -7,6 +7,7 @@
 //! row in O(1), so finding the inspected agent never scans the population. A world load replaces
 //! the agent system and with it the selection.
 
+use super::TRANSIT_IN_BUILDING;
 use super::data::AgentSystem;
 
 /// The inspected agent's row and render ID.
@@ -14,6 +15,16 @@ use super::data::AgentSystem;
 pub(crate) struct InspectedAgent {
     pub(crate) index: usize,
     pub(crate) render_id: u64,
+}
+
+/// The inspected agent's latest trip failure as the player is told of it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct TripTrouble {
+    /// `stranded`, `walks_home`, `no_way`, `no_walk_from_bay`, `no_free_bay`, `no_way_out`,
+    /// `no_way_out_of_city`, `no_way_to_home`, `no_way_from_dock` or `lost`.
+    pub(crate) reason: &'static str,
+    /// The name of the building it could not get to; empty for none.
+    pub(crate) place: String,
 }
 
 /// An inspection the simulation ended by removing its agent.
@@ -30,6 +41,7 @@ impl AgentSystem {
         self.inspected = Some(InspectedAgent { index, render_id });
         self.inspection_ended = None;
         self.inspected_failure = None;
+        self.inspected_trouble = None;
         Some(render_id)
     }
 
@@ -38,6 +50,7 @@ impl AgentSystem {
         self.inspected = None;
         self.inspection_ended = None;
         self.inspected_failure = None;
+        self.inspected_trouble = None;
     }
 
     /// The inspected agent's row, when `render_id` is the inspected agent.
@@ -53,6 +66,24 @@ impl AgentSystem {
         self.inspected
             .filter(|inspected| inspected.render_id == render_id)
             .and(self.inspected_failure.as_deref())
+    }
+
+    /// What keeps the inspected agent from its trip. Over once it moves on, but for someone who
+    /// gave up and is on the way home.
+    pub(crate) fn inspected_agent_trouble(&mut self, render_id: u64) -> Option<&TripTrouble> {
+        const MOVES_MPS: f32 = 0.3;
+        let index = self.inspected_agent_index(render_id)?;
+        let a = &self.agents;
+        let travels = a.transit[index] != TRANSIT_IN_BUILDING;
+        let goes_home = travels && a.target_building[index] == a.home_building[index];
+        let is_over = match self.inspected_trouble.as_ref()?.reason {
+            "walks_home" => !goes_home,
+            _ => travels && a.speed[index] > MOVES_MPS,
+        };
+        if is_over {
+            self.inspected_trouble = None;
+        }
+        self.inspected_trouble.as_ref()
     }
 
     /// Why the simulation ended `render_id`'s inspection, if it did.
@@ -79,6 +110,7 @@ impl AgentSystem {
             });
             self.inspected = None;
             self.inspected_failure = None;
+            self.inspected_trouble = None;
         } else if inspected.index == last {
             inspected.index = index;
         }
@@ -89,7 +121,7 @@ impl AgentSystem {
 mod tests {
     use super::*;
     use crate::simulation::buildings::allocator::BuildingAllocator;
-    use crate::simulation::economy::agents::VEHICLE_FREIGHT_DELIVERY;
+    use crate::simulation::economy::agents::{TRANSIT_NETWORK, VEHICLE_FREIGHT_DELIVERY};
 
     fn agents(count: usize) -> AgentSystem {
         let mut agents = AgentSystem::new();
@@ -116,6 +148,35 @@ mod tests {
             agents.inspection_end_reason(render_id),
             Some("left the city with its household")
         );
+    }
+
+    #[test]
+    fn trouble_is_over_once_the_agent_moves_on() {
+        let mut agents = agents(2);
+        let render_id = agents.inspect_agent(1).unwrap();
+        let trouble = |reason| {
+            Some(TripTrouble {
+                reason,
+                place: String::new(),
+            })
+        };
+        agents.inspected_trouble = trouble("no_way");
+        assert!(agents.inspected_agent_trouble(render_id).is_some());
+        agents.transit[1] = TRANSIT_NETWORK;
+        agents.speed[1] = 0.0;
+        assert!(agents.inspected_agent_trouble(render_id).is_some());
+        agents.speed[1] = 1.4;
+        assert!(agents.inspected_agent_trouble(render_id).is_none());
+        agents.speed[1] = 0.0;
+        assert!(agents.inspected_agent_trouble(render_id).is_none());
+
+        agents.home_building[1] = 3;
+        agents.target_building[1] = 3;
+        agents.speed[1] = 1.4;
+        agents.inspected_trouble = trouble("walks_home");
+        assert!(agents.inspected_agent_trouble(render_id).is_some());
+        agents.transit[1] = TRANSIT_IN_BUILDING;
+        assert!(agents.inspected_agent_trouble(render_id).is_none());
     }
 
     #[test]

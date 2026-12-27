@@ -121,6 +121,8 @@ pub(crate) fn inspection_details(core: &SimCore, idx: usize) -> VarDictionary {
         "state": transit_label(agents.transit[idx]),
         "speed_mps": agents.speed[idx],
         "activity": activity_label(agents.activity[idx]),
+        "freight": agents.freight_shipment_id[idx] != u64::MAX,
+        "figure": i64::from(agents.pedestrian_type[idx] & 3),
         "age": age_on(agents.birth_day[idx], core.time.day_index).map_or(-1, i64::from),
         // Schooling by tier; -1 for a vehicle, which has no age either.
         "education": age_on(agents.birth_day[idx], core.time.day_index)
@@ -329,7 +331,8 @@ pub(crate) fn building_name<'a>(core: &'a SimCore, asset_id: &'a str) -> &'a str
         .map_or(asset_id, |entry| entry.manifest.display_name.as_str())
 }
 
-fn building_details(core: &SimCore, building_id: usize) -> VarDictionary {
+/// A building as a card links to it: `id`, `name`, `kind`, `profile` and `position`.
+pub(crate) fn building_details(core: &SimCore, building_id: usize) -> VarDictionary {
     let Some(building) = core.allocator.buildings.get(building_id) else {
         return VarDictionary::new();
     };

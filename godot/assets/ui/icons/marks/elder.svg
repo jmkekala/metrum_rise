@@ -1,0 +1,4 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 24 24">
+  <circle cx="12" cy="3.36" r="3.36" fill="white"/><path fill="white" d="M7.92 24V12a4.08 4.08 0 0 1 8.16 0V24Z"/><path fill="none" stroke="white" stroke-width="1.7" d="M18.6 24V13.6a1.5 1.5 0 0 0-1.5-1.5"/>
+</svg>

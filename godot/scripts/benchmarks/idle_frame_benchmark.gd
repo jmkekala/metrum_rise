@@ -66,7 +66,7 @@ const RELIEF_VARIANTS := {"relief_0": Vector2(0.0, 0.0), "relief_05": Vector2(0.
 	"relief_10": Vector2(1.0, 0.0), "relief_15": Vector2(1.5, 0.0), "relief_ratio": Vector2(1.0, 1.0),
 	"relief_ratio2": Vector2(2.0, 1.0)}
 const RELIEF_GLOBAL := "terrain_relief_light"
-const VARIANTS := ["full", "relief_0", "relief_05", "relief_10", "relief_15", "relief_ratio", "relief_ratio2", "no_vegetation", "no_grass", "no_ssil_glow", "no_ssil", "no_glow", "no_shadows", "minimal", "no_water", "no_terrain", "no_clouds", "no_cloud_shadows", "no_pcss", "no_blend_splits", "filter2", "filter3", "low", "no_casters"]
+const VARIANTS := ["full", "relief_0", "relief_05", "relief_10", "relief_15", "relief_ratio", "relief_ratio2", "no_vegetation", "no_floor", "no_grass", "no_ssil_glow", "no_ssil", "no_glow", "no_shadows", "minimal", "no_water", "no_terrain", "no_clouds", "no_cloud_shadows", "no_pcss", "no_blend_splits", "filter2", "filter3", "low", "no_casters"]
 const ShadowVariants := preload("res://scripts/benchmarks/shadow_variants.gd")
 # This matrix's names for the shared shadow variants; any other variant keeps full shadows.
 const SHADOW_VARIANTS := {"no_shadows": "none", "minimal": "none", "no_blend_splits": "no_blend"}
@@ -394,6 +394,12 @@ func _apply_variant(variant: String) -> void:
 	var grass := variant != "no_grass"
 	_grass.set_process(grass and GameSettings.GRASS_ENABLED)
 	_grass.visible = grass
+	# The forest floor's whole share: its chunk builds stop and its plants are not drawn.
+	var floor_node := _grass.get_parent().get_node_or_null("UnderstoryFloor")
+	if floor_node != null:
+		var floor_on := not minimal and variant != "no_floor"
+		floor_node.set_process(floor_on)
+		floor_node.visible = floor_on
 	var effects := not (minimal or variant == "no_ssil_glow")
 	# The day cycle writes ssil_enabled every frame (on only while windows can be lit).
 	_lighting.ssil_allowed = effects and variant != "no_ssil"
@@ -419,8 +425,7 @@ func _paint_field(bounds: Vector4) -> void:
 
 # Screenshot-only: TreeSpecies caches every vegetation ShaderMaterial in static containers.
 func _set_vegetation_wind(strength: float) -> void:
-	var materials: Array = [TreeSpecies._wind_material, TreeSpecies._card_material]
-	materials.append_array(TreeSpecies._canopy_materials)
+	var materials: Array = TreeSpecies._canopy_materials.duplicate()
 	materials.append_array(TreeSpecies._impostor_materials)
 	materials.append_array(TreeSpecies._impostor_shadow_materials)
 	for pair in TreeSpecies._form_materials.values():

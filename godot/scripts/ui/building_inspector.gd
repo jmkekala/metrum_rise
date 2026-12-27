@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-## Building inspector: one card per inspected building, in the game's own chrome
-## (`inspector_card.gd`: borderless, dragged by its header, × or Esc closes).
+## Building inspector: one card per inspected building, on the sheet of `building_card.gd`
+## (borderless, dragged by its title, × or Esc closes).
 ##
 ## Call try_inspect() with a world position to populate and show a per-building
 ## window. Only one inspector is open at a time: inspecting another building
@@ -9,53 +9,55 @@
 ## refreshes only when the in-game hour changes, so the steady-state cost is O(1)
 ## per frame. The window never keeps the keyboard, so the camera can move while it is open.
 ##
-## Layout, top to bottom: the header in the zone's accent (icon, zone, name, level pips, the
-## business status pill and a one-line summary); alert banners (broken in red; deserted,
-## rezoning and construction in yellow); a strip of KPI tiles with meters (a business's workers,
-## production, stock fill and today's profit; a home's households, residents by age, supplies and
-## money); then tabs of dense label/value grids: Graves (a cemetery's),
-## People (a home's members' ages, a school's pupils, a workplace's jobs by level), Money, Site, Power, Stock and Parking.
-## A tab with nothing to show is left out, the last tab picked stays picked for the next
-## building, and Parking carries a warning icon when places are rejected. The card fits its
-## height to the open tab; the tabs sit above the content, so only the bottom edge moves.
+## Layout, top to bottom: the name and level in the zone's colour; what is wrong with the whole
+## building (missing pack, deserted, rezoned, being built, out of money, full storage); then what
+## can be counted, as marks: residents or workers, and each stock by the days it lasts; a farm's
+## field, a pit's reserve or a plant's output; last the small facts (money, power, parking,
+## loading bays). A row that needs the player is yellow. A fact the info does not carry is left
+## out, and the rarer figures (power cost and imports, rejected parking places) are tooltips.
 ##
-## The inspected building is ringed on the map in the card's accent (`footprint_halo.gd`, from
-## the info's `footprint`) until its card closes.
+## The card stays beside its building while the camera moves, and closes when the building leaves
+## the view. A menu over the game hides it.
+##
+## The inspected building and its land keep their light while all around them darkens
+## (`land_light.gd`), until its card closes.
 extends Node
 
 const UIStyle = preload("res://scripts/ui/ui_style.gd")
-const HudIcons = preload("res://scripts/ui/hud_icons.gd")
-const Card = preload("res://scripts/ui/inspector_card.gd")
-const FootprintHalo = preload("res://scripts/renderers/footprint_halo.gd")
+const Card = preload("res://scripts/ui/building_card.gd")
+const LandLight = preload("res://scripts/renderers/land_light.gd")
+const SceneLighting = preload("res://scripts/core/scene_lighting.gd")
 
-const SECTION_FONT_SIZE := 12
-const ROW_FONT_SIZE := 13
-## The card's width at UI scale 1; the height follows the content.
-const CARD_WIDTH := 400
-## Tab order; empty tabs are dropped per building.
-const TABS: Array[String] = ["Graves", "People", "Money", "Site", "Power", "Stock", "Parking"]
-
-# The tab the player last picked, kept for the next building inspected this session.
-static var _last_tab := "People"
+## The window's width at UI scale 1, the shadow's margin included; the height follows the content.
+const CARD_WIDTH := Card.SHEET_WIDTH + 2 * Card.SHADOW_PAD
+## The sun's height below which the card is dark: where the street lamps come on.
+const NIGHT_SUN_DEG := 2.0
+## A home's food is low below this many days, a business's input below one.
+const HOME_LOW_DAYS := 2.0
+const INPUT_LOW_DAYS := 1.0
 
 @onready var simulation_node = $"../SimulationNode"
 
 var _open_windows: Dictionary = {}
 var _last_observed_hour: int = -1
-var _halo := FootprintHalo.new()
+var _land_light := LandLight.new()
 
 func _ready() -> void:
-	add_child(_halo)
+	add_child(_land_light)
+	# After the camera has moved.
+	process_priority = 100
 
 # The halo becomes a child only in _ready; an inspector freed without entering the tree (a test
 # building one bare) would leak it with its mesh and material.
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_PREDELETE and is_instance_valid(_halo) and _halo.get_parent() == null:
-		_halo.free()
+	if what == NOTIFICATION_PREDELETE and is_instance_valid(_land_light) and _land_light.get_parent() == null:
+		_land_light.free()
 
 func _process(_delta: float) -> void:
 	if _open_windows.is_empty() or simulation_node == null:
 		return
+	for key: String in _open_windows.keys():
+		_keep_beside_building(key)
 
 	var absolute_hour := _current_absolute_hour()
 	if absolute_hour < 0 or absolute_hour == _last_observed_hour:
@@ -103,6 +105,7 @@ func try_inspect(world_pos: Vector3, screen_pos: Vector2 = Vector2.ZERO, toggle 
 	entry["cursor"] = screen_pos
 	_place_window_near_cursor(window, screen_pos)
 	window.show()
+	_keep_beside_building(key)
 	_last_observed_hour = _current_absolute_hour()
 	return true
 
@@ -114,6 +117,32 @@ func close_window() -> void:
 	var keys := _open_windows.keys()
 	for key_variant in keys:
 		_close_entry(str(key_variant))
+
+# Moves the card with its building on the screen, from where it opened or was last dragged to.
+func _keep_beside_building(key: String) -> void:
+	var entry: Dictionary = _open_windows[key]
+	var window: Window = entry["window"]
+	var covered := UIStyle.is_game_covered(get_tree())
+	if window.visible == covered:
+		window.visible = not covered
+	var camera := get_viewport().get_camera_3d()
+	if covered or camera == null:
+		return
+	var anchor: Vector3 = entry["anchor_pos"]
+	var view := get_viewport().get_visible_rect()
+	var at := camera.unproject_position(anchor)
+	if camera.is_position_behind(anchor) or not view.has_point(at):
+		# A link can open a building that is not in view yet.
+		if entry.get("seen", false):
+			_close_entry(key)
+		return
+	if not entry.get("seen", false) or window.position != entry["placed"]:
+		entry["seen"] = true
+		entry["beside"] = Vector2(window.position) - at
+	var last := (view.size - Vector2(window.size)).max(Vector2.ZERO)
+	window.position = Vector2i((at + (entry["beside"] as Vector2)).clamp(
+		Vector2(0.0, minf(UIStyle.WINDOW_TOP_MARGIN, last.y)), last).round())
+	entry["placed"] = window.position
 
 func _refresh_open_windows() -> void:
 	var keys := _open_windows.keys()
@@ -145,7 +174,7 @@ func _create_window_entry(key: String) -> Dictionary:
 	# The camera keys, zoom and Esc keep working while the window is open.
 	UIStyle.keep_keyboard_with_game(window)
 	var parts := Card.build(window)
-	UIStyle.set_window_base_size(window, Vector2i(CARD_WIDTH, 200), Vector2i(CARD_WIDTH, 120), get_viewport())
+	UIStyle.set_window_base_size(window, Vector2i(CARD_WIDTH, 80), Vector2i(CARD_WIDTH, 80), get_viewport())
 	add_child(window)
 	window.hide()
 
@@ -159,7 +188,7 @@ func _create_window_entry(key: String) -> Dictionary:
 	}
 	return entry
 
-# The card's height follows the open tab, capped to the screen. Labels never autowrap, so the
+# The card's height follows its content, capped to the screen. No label wraps, so the
 # minimum size is right in the same frame and the window is placed at its real size.
 func _fit_window(window: Window, body: Control) -> void:
 	if not is_instance_valid(window) or not is_instance_valid(body):
@@ -170,7 +199,7 @@ func _fit_window(window: Window, body: Control) -> void:
 		maxi(window.min_size.x, int(wanted.x)),
 		mini(int(wanted.y), int(viewport_size.y * 0.9))
 	)
-	# A taller tab must not hang off the bottom of the screen.
+	# A card that grew must not hang off the bottom of the screen.
 	UIStyle.keep_window_bottom_on_screen(window, get_viewport())
 
 func _close_entry(key: String) -> void:
@@ -179,17 +208,15 @@ func _close_entry(key: String) -> void:
 		return
 
 	_open_windows.erase(key)
-	_halo.hide_halo()
+	_land_light.hide_land()
 	var window: Window = entry["window"]
 	if is_instance_valid(window):
 		window.queue_free()
 
 func _update_anchor(entry: Dictionary, info: Dictionary) -> void:
-	entry["anchor_pos"] = Vector3(
-		float(info.get("center_x", 0.0)),
-		0.0,
-		float(info.get("center_z", 0.0))
-	)
+	var at := Vector2(float(info.get("center_x", 0.0)), float(info.get("center_z", 0.0)))
+	var y: float = simulation_node.get_world_surface_height(at) if simulation_node.has_method("get_world_surface_height") else 0.0
+	entry["anchor_pos"] = Vector3(at.x, y, at.y)
 
 func _building_key(info: Dictionary) -> String:
 	return "%.3f:%.3f" % [
@@ -210,515 +237,370 @@ func _place_window_near_cursor(window: Window, screen_pos: Vector2) -> void:
 
 func _populate(entry: Dictionary, info: Dictionary) -> void:
 	entry["info"] = info
-	var title_label: Label = entry["title_label"]
 	var stats_body: VBoxContainer = entry["stats_body"]
 	var zone := str(info.get("zone_type", ""))
-	var accent: Color = Card.ACCENTS.get(zone, UIStyle.HUD_ACCENT)
-	_halo.show_footprint(info.get("footprint", PackedVector3Array()), accent)
-	title_label.text = _display_name(info)
+	_land_light.show_land(info.get("land", []))
+	(entry["title_label"] as Label).text = _display_name(info)
+	var look := Card.look_for(zone, SceneLighting.current_sun_elevation_deg < NIGHT_SUN_DEG)
 	var parts: Dictionary = entry.get("parts", {})
 	if not parts.is_empty():
-		Card.set_accent(parts, accent)
-		HudIcons.set_icon(parts["icon"], _icon_name(info))
-		(parts["eyebrow"] as Label).text = _eyebrow(info)
-		_fill_chips(parts["chips"], parts["subtitle"], info, accent)
+		Card.set_look(parts, look)
+		(parts["subtitle"] as Label).text = _subtitle(info)
 
 	for child in stats_body.get_children():
 		stats_body.remove_child(child)
 		child.queue_free()
 
-	_add_alerts(stats_body, info)
-	_add_kpis(stats_body, info, accent)
-
-	var pages := {}
-	for title in TABS:
-		pages[title] = _new_page(title)
-	_fill_graves(pages["Graves"], info)
-	_fill_school(pages["People"], info)
-	_fill_people(pages["People"], info)
-	_fill_money(pages["Money"], info)
-	if info.has("extractor_resource"):
-		_add_extractor_reserve_section(pages["Site"], info)
-	if info.has("field_resource"):
-		_add_field_section(pages["Site"], info)
-	_fill_power(pages["Power"], info)
-	_fill_stock(pages["Stock"], info)
-	_row(pages["Parking"], "Valid places", str(info.get("parking_valid_places", 0)))
-	var parking_rejected: PackedStringArray = info.get("parking_rejected", PackedStringArray())
-	for reason in parking_rejected:
-		_add_alert(pages["Parking"], reason, false)
-	# Loading bays, for an asset with a freight Driveway (`PARK-19`).
-	var dock_rejected: PackedStringArray = info.get("dock_rejected", PackedStringArray())
-	if info.has("dock_bays"):
-		_row(pages["Parking"], "Loading bays", "%d of %d usable" % [int(info["dock_usable"]), int(info["dock_bays"])])
-		# How each usable bay is driven: a drive-through names its exit (`PARK-21`).
-		for line: String in info.get("dock_drives", PackedStringArray()):
-			var pair := line.split(": ", true, 1)
-			_row(pages["Parking"], pair[0], pair[1] if pair.size() > 1 else "")
-		for reason in dock_rejected:
-			_add_alert(pages["Parking"], reason, false)
-
-	var tabs := TabContainer.new()
-	_style_tabs(tabs, accent)
-	stats_body.add_child(tabs)
-	for title in TABS:
-		var page: VBoxContainer = pages[title]
-		_flush(page)
-		if page.get_child_count() == 0:
-			page.free()
-			continue
-		tabs.add_child(page)
-		if title == "Parking" and not (parking_rejected.is_empty() and dock_rejected.is_empty()):
-			var index := tabs.get_tab_count() - 1
-			tabs.set_tab_icon(index, load(HudIcons.ICON_DIR + "warning.svg") as Texture2D)
-			tabs.set_tab_icon_max_width(index, int(UIStyle.scaled_px(13.0)))
-	var picked := tabs.get_node_or_null(NodePath(_last_tab))
-	tabs.current_tab = tabs.get_tab_idx_from_control(picked) if picked else 0
-	tabs.tab_changed.connect(_on_tab_changed.bind(entry, tabs))
+	var card := Card.new(stats_body, look)
+	_add_notices(card, info)
+	# A site being built holds nobody and nothing yet.
+	if not info.get("under_construction", false) or _residents(info) + int(info.get("worker_count", 0)) > 0:
+		_add_service(card, info)
+		_add_people(card, info)
+		_add_goods(card, info)
+		_add_utility(card, info)
+		_add_site(card, info)
+		_add_garbage(card, info)
+		_add_facts(card, info)
 	if entry.has("body"):
 		_fit_window(entry["window"], entry["body"])
 
-func _on_tab_changed(index: int, entry: Dictionary, tabs: TabContainer) -> void:
-	_last_tab = tabs.get_tab_title(index)
-	if entry.has("body"):
-		_fit_window.call_deferred(entry["window"], entry["body"])
-
-# ── Header ──────────────────────────────────────────────────────────────────
-
-# "Industrial", "Cemetery", "School", or a utility's service ("Power utility").
-func _eyebrow(info: Dictionary) -> String:
+# "Level 1", after what the building is when its name and colour may not say it.
+func _subtitle(info: Dictionary) -> String:
+	var level := "Level %d" % int(info.get("level", 0)) if int(info.get("level", 0)) > 0 else ""
+	var kind := ""
 	var service := str(info.get("utility_service", ""))
+	var zone := str(info.get("zone_type", ""))
 	if not service.is_empty():
-		return "%s utility" % service.capitalize()
-	if info.has("field_resource"):
-		return "Farm"
-	if info.has("graves"):
-		return "Cemetery"
-	if info.has("school_places"):
-		return "University" if info.get("is_university", false) else "School"
-	return _zone_label(str(info.get("zone_type", "")))
+		kind = "%s utility" % service.capitalize()
+	elif info.has("graves"):
+		kind = "Cemetery"
+	elif info.has("school_places"):
+		kind = "University" if info.get("is_university", false) else "School"
+	elif info.has("forest_summary"):
+		kind = "Forestry"
+	elif info.has("field_resource"):
+		kind = "Farm"
+	elif info.has("extractor_resource"):
+		kind = "%s pit" % _resource_label(str(info["extractor_resource"]))
+	elif not zone in ["residential", "commercial", "industrial"]:
+		kind = zone.capitalize()
+	if kind.is_empty() or level.is_empty():
+		return kind + level
+	return "%s, %s" % [kind, level.to_lower()]
 
 # Whether the city pays for all of it: it has no budget, stock, sales or profit to show.
 func _is_city_service(info: Dictionary) -> bool:
 	return info.has("graves") or info.has("school_places")
 
-# Level pips, the status pill and a one-line summary.
-func _fill_chips(chips: HBoxContainer, summary: Label, info: Dictionary, accent: Color) -> void:
-	for child in chips.get_children():
-		if child != summary:
-			chips.remove_child(child)
-			child.queue_free()
-	var pips := Card.level_pips(int(info.get("level", 0)), accent)
-	chips.add_child(pips)
-	chips.move_child(pips, 0)
-	if info.get("business_summary", false):
-		var status := str(info.get("business_status", "-"))
-		var pill := Card.pill(status, _status_color(status))
-		chips.add_child(pill)
-		chips.move_child(pill, 1)
-	summary.text = _summary(info)
+func _is_home(info: Dictionary) -> bool:
+	return str(info.get("zone_type", "")) == "residential"
 
-func _status_color(status: String) -> Color:
-	var lower := status.to_lower()
-	if lower.begins_with("run") or lower.begins_with("open") or lower.begins_with("active"):
-		return Card.GOOD
-	if lower.contains("bankrupt") or lower.contains("closed") or lower.contains("broken"):
-		return Card.BAD
-	return UIStyle.SIGN_YELLOW
+func _residents(info: Dictionary) -> int:
+	return int(info.get("child_count", 0)) + int(info.get("adult_count", 0)) + int(info.get("elder_count", 0))
 
-func _summary(info: Dictionary) -> String:
-	# A home's households are a KPI tile; a business's budget is said only here, and a cemetery
-	# or school has none: the city pays it.
-	if str(info.get("zone_type", "")) == "residential" or _is_city_service(info):
-		return ""
-	return "Budget %s" % _money(float(info.get("operating_budget", 0.0)))
+# Out of use altogether: what it lacks is then no news, so its rows are not marked.
+func _is_dead(info: Dictionary) -> bool:
+	return info.get("broken", false) or info.get("economy_broken", false) or info.get("is_deserted", false)
 
-# A utility's service icon, a school's, a farm's field, an extractor's pit, else the zone's.
-func _icon_name(info: Dictionary) -> String:
-	var candidates: Array[String] = [str(info.get("utility_service", ""))]
-	if info.has("school_places"):
-		candidates.append("education")
-	if info.has("field_resource"):
-		candidates.append("field")
-	if info.has("extractor_resource"):
-		candidates.append("extractor")
-	candidates.append(str(info.get("zone_type", "")))
-	for icon_name in candidates:
-		if not icon_name.is_empty() and ResourceLoader.exists(HudIcons.ICON_DIR + icon_name + ".svg"):
-			return icon_name
-	return "services"
+# ── Rows ────────────────────────────────────────────────────────────────────
 
-# ── KPI strip ───────────────────────────────────────────────────────────────
-
-func _add_kpis(stats_body: VBoxContainer, info: Dictionary, accent: Color) -> void:
-	var strip := HBoxContainer.new()
-	strip.add_theme_constant_override("separation", 6)
-	stats_body.add_child(strip)
-	if str(info.get("zone_type", "")) == "residential":
-		_add_home_kpis(strip, info, accent)
-		stats_body.add_child(_age_legend(info))
-	else:
-		_add_business_kpis(strip, info, accent)
-
-func _add_business_kpis(strip: HBoxContainer, info: Dictionary, accent: Color) -> void:
-	var workers := int(info.get("worker_count", 0))
-	var capacity := int(info.get("business_active_worker_capacity", info.get("worker_capacity", 0)))
-	var is_power := str(info.get("utility_service", "")) == "power"
-	var staffing := float(workers) / float(capacity) if capacity > 0 else 0.0
-	strip.add_child(Card.kpi("Workers", str(workers) if is_power or capacity <= 0 else "%d / %d" % [workers, capacity],
-		staffing if capacity > 0 else -1.0, accent))
-	# A cemetery or school makes and sells nothing.
-	if _is_city_service(info) or not info.get("business_summary", false):
-		return
-	var production := float(info.get("business_production_ratio", 0.0))
-	strip.add_child(Card.kpi("Output", "%.0f%%" % (production * 100.0), production, accent))
-	if is_power:
-		var produced := float(info.get("utility_power_production_today", 0.0))
-		var consumed := float(info.get("utility_power_consumed_today", 0.0))
-		strip.add_child(Card.kpi("Used", _electricity_quantity(consumed, "kWh", "MWh"),
-			consumed / produced if produced > 0.0 else 0.0, UIStyle.HUD_ACCENT,
-			UIStyle.TEXT_PRIMARY, "%s produced today" % _electricity_quantity(produced, "kWh", "MWh")))
-	elif info.get("business_has_inventory_fill", false):
-		var fill := float(info.get("business_inventory_fill_ratio", 0.0))
-		strip.add_child(Card.kpi("Stock", "%.0f%%" % (fill * 100.0), fill, Color(0.80, 0.66, 0.46)))
-	var today := float(info.get("business_profit_today", 0.0))
-	strip.add_child(Card.kpi("Today", _signed_money(today), -1.0, accent,
-		Card.GOOD if today >= 0.0 else Card.BAD,
-		"Yesterday %s" % _signed_money(float(info.get("business_profit_yesterday", 0.0)))))
-
-# Households, residents (a meter split by age, with a legend under the strip), supplies, money.
-func _add_home_kpis(strip: HBoxContainer, info: Dictionary, accent: Color) -> void:
-	var ages := [int(info.get("child_count", 0)), int(info.get("adult_count", 0)), int(info.get("elder_count", 0))]
-	var residents: int = ages[0] + ages[1] + ages[2]
-	strip.add_child(Card.kpi("Households", str(info.get("household_count", info.get("occupancy", 0)))))
-	var residents_tile := Card.kpi("Residents", str(residents))
-	if residents > 0:
-		var segments := []
-		for i in 3:
-			segments.append([float(ages[i]) / float(residents), Card.AGE_COLORS[i]])
-		residents_tile.get_child(0).add_child(Card.meter(segments, 4))
-	strip.add_child(residents_tile)
-	var days := float(info.get("household_stock_days_avg", 0.0))
-	var min_days := float(info.get("household_stock_days_min", 0.0))
-	strip.add_child(Card.kpi("Supplies", "%.1f d" % days, clampf(min_days / 7.0, 0.0, 1.0),
-		Card.GOOD if min_days >= 2.0 else UIStyle.SIGN_YELLOW, UIStyle.TEXT_PRIMARY,
-		"%.1f days on average, %.1f at the lowest household" % [days, min_days]))
-	strip.add_child(Card.kpi("Money", _money(float(info.get("household_budget_avg", 0.0))), -1.0, accent,
-		UIStyle.TEXT_PRIMARY, "Average per household; %s in all" % _money(float(info.get("household_budget_total", 0.0)))))
-
-# The residents meter's key: a dot and a count per age band.
-func _age_legend(info: Dictionary) -> HBoxContainer:
-	var legend := HBoxContainer.new()
-	legend.add_theme_constant_override("separation", 5)
-	var counts := [int(info.get("child_count", 0)), int(info.get("adult_count", 0)), int(info.get("elder_count", 0))]
-	for i in 3:
-		var dot := ColorRect.new()
-		dot.custom_minimum_size = UIStyle.scaled_vector2(Vector2(7, 7))
-		dot.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		dot.color = Card.AGE_COLORS[i]
-		legend.add_child(dot)
-		var text := Card._label("%d %s" % [counts[i], ["children", "adults", "elders"][i]], 12, UIStyle.TEXT_DIM)
-		text.custom_minimum_size.x = UIStyle.scaled_px(78.0)
-		legend.add_child(text)
-	return legend
-
-# ── Tabs ────────────────────────────────────────────────────────────────────
-
-func _new_page(title: String) -> VBoxContainer:
-	var page := VBoxContainer.new()
-	page.name = title
-	page.add_theme_constant_override("separation", 6)
-	page.set_meta("pairs", [])
-	return page
-
-# A label/value pair, laid out with its neighbours in one dense grid by `_flush`.
-func _row(page: VBoxContainer, label_text: String, value_text: String, tone := UIStyle.TEXT_PRIMARY) -> void:
-	(page.get_meta("pairs") as Array).append([label_text, value_text, tone])
-
-# Lays out the pending pairs before the next control (a heading, meter, slider or button).
-func _flush(page: VBoxContainer) -> void:
-	var pairs: Array = page.get_meta("pairs")
-	if pairs.is_empty():
-		return
-	page.add_child(Card.grid(pairs.duplicate()))
-	pairs.clear()
-
-func _add_control(page: VBoxContainer, control: Control) -> void:
-	_flush(page)
-	page.add_child(control)
-
-# Pill tabs: the picked one filled with the accent, the rest dim text on the card.
-func _style_tabs(tabs: TabContainer, accent: Color) -> void:
-	tabs.get_tab_bar().focus_mode = Control.FOCUS_NONE
-	tabs.tab_alignment = TabBar.ALIGNMENT_LEFT
-	UIStyle.set_font_size(tabs, 12)
-	var panel := StyleBoxEmpty.new()
-	panel.content_margin_top = 10
-	tabs.add_theme_stylebox_override("panel", panel)
-	var bar := StyleBoxFlat.new()
-	bar.bg_color = Card.WELL_BG
-	bar.set_corner_radius_all(9)
-	bar.set_content_margin_all(3)
-	tabs.add_theme_stylebox_override("tabbar_background", bar)
-	var styles := {
-		"tab_unselected": Color.TRANSPARENT,
-		"tab_hovered": Color(1, 1, 1, 0.07),
-		"tab_selected": Color(accent, 0.22),
-	}
-	for state: String in styles:
-		var style := StyleBoxFlat.new()
-		style.bg_color = styles[state]
-		style.set_corner_radius_all(7)
-		style.content_margin_left = 9
-		style.content_margin_right = 9
-		style.content_margin_top = 3
-		style.content_margin_bottom = 4
-		tabs.add_theme_stylebox_override(state, style)
-	tabs.add_theme_stylebox_override("tab_focus", StyleBoxEmpty.new())
-	tabs.add_theme_color_override("font_selected_color", UIStyle.TEXT_PRIMARY)
-	tabs.add_theme_color_override("font_hovered_color", UIStyle.TEXT_PRIMARY)
-	tabs.add_theme_color_override("font_unselected_color", UIStyle.TEXT_DIM)
-	tabs.add_theme_constant_override("icon_separation", 4)
-
-# Broken assets and economies in red; deserted, rezoning and construction in yellow.
-func _add_alerts(stats_body: VBoxContainer, info: Dictionary) -> void:
+# The states of the whole building.
+func _add_notices(card: Card, info: Dictionary) -> void:
 	if info.get("broken", false):
-		_add_alert(stats_body, "Asset broken", true)
+		card.notice("Its asset pack is missing", Card.Tone.BROKEN)
 	if info.get("economy_broken", false):
-		_add_alert(stats_body, "Economy broken", true)
+		card.notice("Its economy profile is missing", Card.Tone.BROKEN)
 	if info.get("is_deserted", false):
-		_add_alert(stats_body, "Deserted", false)
-	if info.get("school_understaffed", false):
-		_add_alert(stats_body, "Too few staff: today does not count", false)
+		card.notice("Deserted")
 	if info.get("pending_redevelopment", false):
-		_add_alert(stats_body, "Rezoned: redevelops in %d d" % info.get("rezone_grace_days", 0), false)
+		var days := int(info.get("rezone_grace_days", 0))
+		card.notice("Rezoned, rebuilt in %d %s" % [days, "day" if days == 1 else "days"])
 	if info.get("under_construction", false):
-		_add_alert(
-			stats_body,
-			"Under construction: %d h left (%.0f%%)" % [
-				int(info.get("construction_remaining_hours", 0)),
-				float(info.get("construction_progress", 0.0)) * 100.0,
-			],
-			false
-		)
-
-# A school's pupils against its places and what the city pays its present staff; its electricity
-# is the Power tab's, as a utility's.
-func _fill_school(page: VBoxContainer, info: Dictionary) -> void:
-	if not info.has("school_places"):
+		var hours := int(info.get("construction_remaining_hours", 0))
+		var progress := float(info.get("construction_progress", 0.0))
+		card.row("Under construction", "%d %s left" % [hours, "hour" if hours == 1 else "hours"],
+			Card.meter(progress), "%.0f%%" % (progress * 100.0))
+	if _is_dead(info):
 		return
-	_row(page, "Students" if info.get("is_university", false) else "Pupils", "%s of %s places" % [
-		UIStyle.thousands(int(info.get("pupils", 0))), UIStyle.thousands(int(info["school_places"]))])
-	_flush(page)
-	_row(page, "Wages", "%s a day" % _money(float(info.get("daily_wages", 0.0))))
-	_flush(page)
+	if info.get("budget_distress", false) or str(info.get("business_status", "")) == "Distressed":
+		card.notice("Out of money")
+	if str(info.get("business_status", "")) == "Storage full":
+		card.notice("Storage full")
+	if info.get("school_understaffed", false):
+		card.notice("Too few staff: today does not count")
 
-# A cemetery's graves, the burials that change them tomorrow, and its hearses, a line each. One
-# without a usable bay has no hearse and buries without.
-func _fill_graves(page: VBoxContainer, info: Dictionary) -> void:
-	if not info.has("graves"):
-		return
-	var graves := int(info["graves"])
-	var used := int(info.get("graves_used", 0))
-	_row(page, "Graves", "%s of %s in use (%d %%)" % [
-		UIStyle.thousands(used), UIStyle.thousands(graves), roundi(100.0 * used / maxi(graves, 1))])
-	_row(page, "Buried yesterday", "%d, free again tomorrow: %d" % [
-		int(info.get("buried_yesterday", 0)), int(info.get("graves_free_tomorrow", 0))])
-	var hearses := int(info.get("hearses", 0))
-	if hearses > 0:
-		var waiting := int(info.get("bodies_waiting", 0))
-		_row(page, "Hearses", "%d of %d out, %d %s waiting" % [
-			int(info.get("hearses_out", 0)), hearses, waiting, "body" if waiting == 1 else "bodies"])
+# A cemetery's graves and hearses, or a school's pupils against its places. A cemetery without a
+# usable bay has no hearse and buries without.
+func _add_service(card: Card, info: Dictionary) -> void:
+	if info.has("graves"):
+		var graves := int(info["graves"])
+		var used := int(info.get("graves_used", 0))
+		card.row("Graves in use", UIStyle.thousands(used), Card.meter(float(used) / maxi(graves, 1)),
+			"of %s" % UIStyle.thousands(graves))
+		card.line("Buried yesterday", str(int(info.get("buried_yesterday", 0))))
+		card.line("Graves free again tomorrow", str(int(info.get("graves_free_tomorrow", 0))))
+		var hearses := int(info.get("hearses", 0))
+		if hearses > 0:
+			card.line("Hearses out", "%d of %d" % [int(info.get("hearses_out", 0)), hearses])
+			card.line("Bodies waiting", str(int(info.get("bodies_waiting", 0))))
+	if info.has("school_places"):
+		var places := int(info["school_places"])
+		var pupils := int(info.get("pupils", 0))
+		card.row("Students" if info.get("is_university", false) else "Pupils", UIStyle.thousands(pupils),
+			Card.meter(float(pupils) / maxi(places, 1)), "of %s places" % UIStyle.thousands(places))
 
-# Residents, staffing in detail and the utility's state and funding.
-func _fill_people(page: VBoxContainer, info: Dictionary) -> void:
-	var zone: String = info.get("zone_type", "")
-	var is_farm := info.has("field_resource")
-	# A home's household and age group counts are the KPI strip and its legend already.
-	if is_farm:
-		_row(page, "Farm Household", "%d / %d" % [int(info.get("occupancy", 0)), int(info.get("household_capacity", 1))])
-		_row(page, "Children", str(info.get("child_count", 0)))
-		_row(page, "Adults", str(info.get("adult_count", 0)))
-		_row(page, "Elders", str(info.get("elder_count", 0)))
-	if zone == "residential":
-		_fill_household_ages(page, info)
+# The households' members by age, oldest first, a line each; Rust lists the first twelve.
+func _household_ages(info: Dictionary) -> String:
+	var lines: PackedStringArray = []
+	for ages: PackedInt32Array in info.get("household_ages", []):
+		lines.append(", ".join(Array(ages).map(func(age: int) -> String: return str(age))))
+	if lines.is_empty():
+		return ""
+	var more := int(info.get("household_count", 0)) - lines.size()
+	if more > 0:
+		lines.append("and %d more" % more)
+	return "Ages by home\n" + "\n".join(lines)
+
+# Who lives here, then who works here.
+func _add_people(card: Card, info: Dictionary) -> void:
+	var dead := _is_dead(info)
+	if _is_home(info) or info.has("field_resource"):
+		var adults := int(info.get("adult_count", 0))
+		var children := int(info.get("child_count", 0))
+		var elders := int(info.get("elder_count", 0))
+		var residents := adults + children + elders
+		var homes := int(info.get("household_capacity", 0))
+		card.row("Residents", str(residents), Card.people(adults, children, elders),
+			"%d of %d" % [int(info.get("household_count", 0)), homes] if homes > 1 else "", "Homes",
+			Card.Tone.PLAIN, "", _household_ages(info))
+		if residents > Card.PEOPLE_MAX:
+			card.cells([["Adults", str(adults)], ["Children", str(children)], ["Elders", str(elders)]], false)
+	if _is_home(info):
 		return
-	# Workers and output are KPIs; the tab adds only a reduced shift and the utility's controls.
-	var is_power_utility := str(info.get("utility_service", "")) == "power"
-	var max_capacity := int(info.get("worker_capacity", 0))
-	var active_capacity := int(info.get("business_active_worker_capacity", max_capacity))
+	var workers := int(info.get("worker_count", 0))
+	var jobs := int(info.get("worker_capacity", 0))
+	var open_jobs := int(info.get("business_active_worker_capacity", jobs))
+	if dead and workers == 0 or jobs <= 0 and workers <= 0:
+		return
+	# A plant's active jobs follow its funding, so its workers stand alone.
+	var is_plant := str(info.get("utility_service", "")) == "power"
+	var short: bool = not dead and open_jobs > 0 and workers * 2 < open_jobs
+	var note := ""
+	if not is_plant and open_jobs < jobs:
+		note = "%d of %d jobs open" % [open_jobs, jobs]
+		if str(info.get("business_status", "")) == "Demand-limited":
+			note += ", low demand"
+	card.row("Workers", str(workers) if is_plant or open_jobs <= 0 else "%d of %d" % [workers, open_jobs],
+		Card.people(workers, 0, 0, 0 if is_plant else maxi(0, open_jobs - workers)),
+		"%.0f%%" % (float(info["business_production_ratio"]) * 100.0) if info.has("business_production_ratio") and not _is_city_service(info) else "",
+		"Output", Card.Tone.WARN if short else Card.Tone.PLAIN, note)
+	# The jobs of a workplace that has them at several levels, the highest first.
 	if info.has("job_levels"):
-		_fill_job_levels(page, info)
-	elif not is_power_utility and info.get("business_summary", false) and active_capacity != max_capacity:
-		_row(page, "Job slots", "%d active of %d" % [active_capacity, max_capacity])
-	if info.get("business_summary", false):
-		if info.has("utility_service"):
-			var utility_name := str(info.get("utility_service", "")).capitalize()
-			var utility_state := "active" if info.get("utility_service_available", false) else "inactive"
-			_row(page, "Utility", "%s %s" % [utility_name, utility_state])
-			if is_power_utility:
-				_add_service_funding_slider(page, info)
-	if info.has("utility_service_available") and not info.has("utility_service"):
-		_row(page, "Utility", "Yes" if info["utility_service_available"] else "No")
+		var levels: PackedInt32Array = info["job_levels"]
+		var filled: PackedInt32Array = info["job_levels_filled"]
+		for level in [2, 1, 0]:
+			if levels[level] > 0:
+				card.line(["Other jobs", "School jobs", "University jobs"][level], "%d of %d" % [filled[level], levels[level]])
 
-# The jobs of a workplace that has them at several levels, the highest first; a level without jobs
-# has no line.
-func _fill_job_levels(page: VBoxContainer, info: Dictionary) -> void:
-	var jobs: PackedInt32Array = info["job_levels"]
-	var filled: PackedInt32Array = info["job_levels_filled"]
-	for level in [2, 1, 0]:
-		if jobs[level] > 0:
-			_row(page, ["Other jobs", "School jobs", "University jobs"][level], "%d of %d filled" % [filled[level], jobs[level]])
-			_flush(page)
+# A household's food, then a business's stocks: what it uses by the days left, the rest by weight.
+func _add_goods(card: Card, info: Dictionary) -> void:
+	var dead := _is_dead(info)
+	var households := int(info.get("household_count", 0))
+	if households > 0:
+		var days := float(info.get("household_stock_days_avg", 0.0))
+		card.row(_resource_label("household_supplies"), _days(days),
+			Card.shelf("household_supplies", days, Card.SHELF_DAYS),
+			_quantity(float(info.get("household_stock_total", 0.0)), "kg"), "",
+			Card.Tone.WARN if days < HOME_LOW_DAYS and not dead else Card.Tone.PLAIN, _shopping_note(info))
+	var inputs := []
+	var others := []
+	for item: Dictionary in info.get("inventory", []):
+		var daily := float(item.get("daily_input_units", 0.0))
+		if daily > 0.0 and not dead:
+			inputs.append([item, float(item.get("amount", 0.0)) / daily])
+		elif float(item.get("amount", 0.0)) > 0.0:
+			others.append(item)
+	# Rust says when inputs hold the business up; the one that runs out first is then marked too.
+	var lowest := INF
+	if str(info.get("business_status", "")) == "Needs inputs":
+		for input: Array in inputs:
+			lowest = minf(lowest, input[1])
+	for input: Array in inputs:
+		var item: Dictionary = input[0]
+		var days: float = input[1]
+		var low := days < INPUT_LOW_DAYS or days == lowest
+		card.row(_resource_label(str(item.get("name", "?"))), _days(days), Card.shelf(str(item.get("name", "")), days),
+			_quantity(float(item.get("amount", 0.0)), str(item.get("unit", ""))), "",
+			Card.Tone.WARN if low else Card.Tone.PLAIN, "",
+			"Uses %s a day" % _quantity(float(item["daily_input_units"]), str(item.get("unit", ""))))
+	for item: Dictionary in others:
+		card.line(_resource_label(str(item.get("name", "?"))),
+			_quantity(float(item.get("amount", 0.0)), str(item.get("unit", ""))))
 
-# A home's households, one line each with its members' ages, oldest first. Rust lists the first
-# twelve (`household_ages`); the rest are only counted.
-func _fill_household_ages(page: VBoxContainer, info: Dictionary) -> void:
-	var listed: Array = info.get("household_ages", [])
-	for i in range(listed.size()):
-		var ages: PackedInt32Array = listed[i]
-		_row(page, "Household %d" % (i + 1), ", ".join(Array(ages).map(func(age: int) -> String: return str(age))))
-		# Its own grid: short pairs would share a line.
-		_flush(page)
-	var more := int(info.get("household_count", 0)) - listed.size()
-	if not listed.is_empty() and more > 0:
-		_row(page, "and %d more" % more, "")
+# What the households are doing about their food, and the worst off of several.
+func _shopping_note(info: Dictionary) -> String:
+	var parts: PackedStringArray = []
+	if int(info.get("household_count", 0)) > 1:
+		parts.append("Lowest home %s" % _days(float(info.get("household_stock_days_min", 0.0))).to_lower())
+	match str(info.get("household_replenishment_state", "")):
+		"Needs restock": parts.append("Needs a shopping trip")
+		"Waiting for shopper": parts.append("Waiting for shopper")
+		"Shopping to store": parts.append("Shopper on the way to the store")
+		"Shopping returning": parts.append("Shopper on the way home")
+		"Unresolved shortage": parts.append("Shopping failed")
+		"Mixed": parts.append("%d homes restocking" % int(info.get("household_replenishment_active", 0)))
+	return "\n".join(parts)
 
-# What the header and KPIs leave out: a business's profit yesterday and a utility's flows, then
-# the residents' money and supplies (a home's averages are KPIs, so only the rest here).
-func _fill_money(page: VBoxContainer, info: Dictionary) -> void:
-	var zone: String = info.get("zone_type", "")
-	if zone != "residential":
-		if info.get("business_summary", false) and not _is_city_service(info):
-			var yesterday := float(info.get("business_profit_yesterday", 0.0))
-			_row(page, "Yesterday", _signed_money(yesterday), Card.GOOD if yesterday >= 0.0 else Card.BAD)
-			if info.has("utility_service"):
-				_row(page, "Utility Revenue", _money(float(info.get("utility_local_revenue", 0.0))))
-				_row(page, "City Inputs Today", _money(float(info.get("city_input_cost_today", 0.0))))
-	if zone != "residential" and not info.has("field_resource"):
+# A utility's state, and a power plant's output and funding.
+func _add_utility(card: Card, info: Dictionary) -> void:
+	if not info.has("utility_service"):
 		return
-	if not (page.get_meta("pairs") as Array).is_empty():
-		_add_section(page, "Households")
-	var total := _money(float(info.get("household_budget_total", 0.0)))
-	var lowest := "%.1f d" % float(info.get("household_stock_days_min", 0.0))
-	if zone == "residential":
-		_row(page, "Money in all", total)
-		_row(page, "Lowest supplies", lowest)
-	else:
-		_row(page, "Household Money", "%s, %s average" % [total, _money(float(info.get("household_budget_avg", 0.0)))])
-		_row(page, "Supplies", "%.1f d average, %s lowest" % [float(info.get("household_stock_days_avg", 0.0)), lowest])
-	_row(page, "Stored Supplies", "%.1f kg" % float(info.get("household_stock_total", 0.0)))
-	_row(page, "Replenishment", str(info.get("household_replenishment_state", "-")))
-	if int(info.get("household_replenishment_active", 0)) > 0:
-		_row(page, "Active Replenishment", str(info.get("household_replenishment_active", 0)))
+	if not info.get("utility_service_available", false) and not _is_dead(info):
+		card.notice("Not running")
+	if str(info["utility_service"]) != "power":
+		return
+	var produced := maxf(float(info.get("utility_power_production_today", 0.0)), 0.0)
+	var used := clampf(float(info.get("utility_power_consumed_today", 0.0)), 0.0, produced)
+	card.row("Used today", _electricity_quantity(used, "kWh", "MWh"),
+		Card.meter(used / produced if produced > 0.0 else 0.0),
+		_electricity_quantity(produced, "kWh", "MWh"), "Produced")
+	if info.has("power_staffed_capacity_kw"):
+		card.line("Staffed capacity", _electricity_quantity(float(info["power_staffed_capacity_kw"]), "kW", "MW"))
+	if info.has("service_funding_effective"):
+		var made := card.slider("Funding", clampf(float(info["service_funding_effective"]), 0.0, 1.0))
+		var slider: HSlider = made[0]
+		slider.value_changed.connect(_on_service_funding_slider_changed.bind(
+			made[1], float(info.get("center_x", 0.0)), float(info.get("center_z", 0.0)), str(info["utility_service"])))
+		slider.drag_ended.connect(_on_service_funding_slider_drag_ended)
 
-# A power plant's output first, then the building's own use over the last day.
-func _fill_power(page: VBoxContainer, info: Dictionary) -> void:
-	if info.get("business_summary", false) and str(info.get("utility_service", "")) == "power":
-		var power_produced := float(info.get("utility_power_production_today", 0.0))
-		var power_consumed := float(info.get("utility_power_consumed_today", 0.0))
-		_add_section(page, "Plant today")
-		_row(page, "Produced", _electricity_quantity(power_produced, "kWh", "MWh"))
-		if info.has("power_staffed_capacity_kw"):
-			_row(page, "Staffed", _electricity_quantity(float(info["power_staffed_capacity_kw"]), "kW", "MW"))
-		_add_power_consumption_bar(page, power_consumed, power_produced)
-	elif info.has("power_staffed_capacity_kw"):
-		_row(page, "Staffed capacity", _electricity_quantity(float(info["power_staffed_capacity_kw"]), "kW", "MW"))
-	# A heading only to set the building's own use apart from a plant's output above it.
-	if info.get("business_summary", false) and str(info.get("utility_service", "")) == "power":
-		_add_section(page, "Own use")
-	_row(page, "Used yesterday", _electricity_quantity(float(info.get("electricity_consumption_kwh", 0.0)), "kWh", "MWh"))
-	_row(page, "Local supply", _electricity_quantity(float(info.get("electricity_local_kwh", 0.0)), "kWh", "MWh"))
-	_row(page, "Imports", _electricity_quantity(float(info.get("electricity_imported_kwh", 0.0)), "kWh", "MWh"))
-	_row(page, "Cost", _money(float(info.get("electricity_cost", 0.0))))
-	if float(info.get("household_power_arrears", 0.0)) > 0.0:
-		_row(page, "Unpaid bills", _money(float(info["household_power_arrears"])), Card.BAD)
+# A pit's reserve or a farm's field, with the button that edits it.
+func _add_site(card: Card, info: Dictionary) -> void:
+	if info.has("extractor_resource"):
+		if info.get("extractor_has_site", false):
+			var total := maxf(float(info.get("extractor_total_reserve_units", 0.0)), 0.0)
+			var left := maxf(float(info.get("extractor_available_reserve_units", 0.0)), 0.0)
+			card.row("Left in the pit", _quantity(left, "kg"),
+				Card.meter(left / total if total > 0.0 else 0.0), "of %s" % _quantity(total, "kg"), "",
+				Card.Tone.WARN if left <= 0.0 and not _is_dead(info) else Card.Tone.PLAIN)
+			card.line("Pit area", _area(float(info.get("extractor_area_m2", 0.0))))
+		else:
+			card.notice("No pit")
+	if info.has("field_resource"):
+		if info.get("field_has_site", false):
+			var forest: bool = info.has("forest_summary")
+			card.line("Forest area" if forest else "%s field" % _resource_label(str(info["field_resource"])),
+				_area(float(info.get("field_area_m2", 0.0))))
+			# A forest area's standing forest and what it gives a day.
+			if forest:
+				card.line("Yield", str(info["forest_summary"]))
+			if info.has("log_pile"):
+				card.line("Log pile", str(info["log_pile"]))
+			card.button("Edit area" if forest else "Edit field", func() -> void: get_node("../InputManager").edit_farm_field(info))
+		else:
+			card.notice("No field")
 
-# Each resource's stock, with its daily use at full operation when it is an input.
-func _fill_stock(page: VBoxContainer, info: Dictionary) -> void:
-	var inventory: Array = info.get("inventory", [])
-	for item in inventory:
-		var unit := str(item.get("unit", ""))
-		var stock_text := "%.1f %s" % [float(item.get("amount", 0.0)), unit]
-		if item.has("daily_input_units"):
-			stock_text += " · uses %.1f %s/day" % [float(item["daily_input_units"]), unit]
-		_row(page, _resource_label(str(item.get("name", "?"))), stock_text)
+# How full its bins are, in yellow while garbage lies beside them.
+func _add_garbage(card: Card, info: Dictionary) -> void:
+	if not info.has("garbage_bins"):
+		return
+	if info.get("garbage_spilled", false):
+		card.row("Garbage", "Bin knocked over", null, "", "", Card.Tone.WARN)
+		return
+	var days := int(info["garbage_days"])
+	card.row("Garbage", "%d of %d bins full" % [int(info["garbage_full"]), int(info["garbage_bins"])], null, "", "",
+		Card.Tone.WARN if days >= 0 else Card.Tone.PLAIN,
+		"Not emptied for %d %s" % [days, "day" if days == 1 else "days"] if days > 0 else "")
+
+# Money, power, parking and loading bays.
+func _add_facts(card: Card, info: Dictionary) -> void:
+	var home := _is_home(info)
+	var households := int(info.get("household_count", 0))
+	var arrears := float(info.get("household_power_arrears", 0.0))
+	if arrears > 0.0:
+		card.line("Unpaid power bills", _money(arrears), Card.Tone.WARN)
+	var facts := []
+	var city := _is_city_service(info)
+	if info.has("daily_wages"):
+		facts.append(["Wages a day", _money(float(info["daily_wages"]))])
+	if info.get("business_summary", false) and not city:
+		facts.append(["Today", _signed_money(float(info.get("business_profit_today", 0.0)))])
+		facts.append(["Yesterday", _signed_money(float(info.get("business_profit_yesterday", 0.0)))])
+	if not home and not city and info.has("operating_budget"):
+		facts.append(["In the bank", _money(float(info["operating_budget"]))])
+	if households > 0:
+		var several := households > 1
+		facts.append(["Money per home" if several else "Money" if home else "Family money",
+			_money(float(info.get("household_budget_avg", 0.0))),
+			"%s in all homes" % _money(float(info.get("household_budget_total", 0.0))) if several else ""])
+	if info.has("utility_service"):
+		facts.append(["Revenue", _money(float(info.get("utility_local_revenue", 0.0)))])
+		facts.append(["City pays", _money(float(info.get("city_input_cost_today", 0.0))), "Inputs the city paid for today"])
+	if info.has("electricity_consumption_kwh"):
+		facts.append(["Power", _electricity_quantity(float(info["electricity_consumption_kwh"]), "kWh", "MWh"),
+			"Used yesterday for %s\n%s local, %s imported" % [
+				_money(float(info.get("electricity_cost", 0.0))),
+				_electricity_quantity(float(info.get("electricity_local_kwh", 0.0)), "kWh", "MWh"),
+				_electricity_quantity(float(info.get("electricity_imported_kwh", 0.0)), "kWh", "MWh")]])
+	if info.has("parking_valid_places"):
+		facts.append(["Parking", str(info["parking_valid_places"])])
+	if info.has("dock_bays"):
+		var usable := int(info.get("dock_usable", 0))
+		var bays := int(info["dock_bays"])
+		facts.append(["Loading bays", str(bays) if usable == bays else "%d of %d" % [usable, bays],
+			"\n".join(info.get("dock_drives", PackedStringArray()))])
+	card.cells(facts, true, [1.35, 1.0, 0.75] if home else [1.0, 1.0, 1.0])
+	_add_rejected(card, "parking place", info.get("parking_rejected", PackedStringArray()))
+	_add_rejected(card, "loading bay", info.get("dock_rejected", PackedStringArray()))
+
+# How many places the lot could not use, with Rust's reasons in the tooltip.
+func _add_rejected(card: Card, what: String, reasons: PackedStringArray) -> void:
+	if not reasons.is_empty():
+		card.line("Unusable %ss" % what, str(reasons.size()), Card.Tone.PLAIN, "\n".join(reasons))
 
 # ── Formatting ──────────────────────────────────────────────────────────────
 
-func _zone_label(zone: String) -> String:
-	match zone:
-		"residential": return "Residential"
-		"commercial": return "Commercial"
-		"industrial": return "Industrial"
-		"utility": return "Utility"
-		_: return zone.capitalize()
-
 func _electricity_quantity(amount: float, small_unit: String, large_unit: String) -> String:
 	if absf(amount) >= 1000.0:
-		return "%.1f %s" % [amount / 1000.0, large_unit]
-	return "%.1f %s" % [amount, small_unit]
+		return "%s %s" % [_short(amount / 1000.0), large_unit]
+	return "%s %s" % [_short(amount), small_unit]
 
 func _money(amount: float) -> String:
-	return "$%s" % UIStyle.thousands(roundi(amount))
+	return "%s$%s" % ["−" if roundi(amount) < 0 else "", UIStyle.thousands(absi(roundi(amount)))]
 
 func _signed_money(amount: float) -> String:
-	var sign := "+" if amount >= 0.0 else "−"
-	return "%s$%s" % [sign, UIStyle.thousands(roundi(absf(amount)))]
+	return ("+" if roundi(amount) > 0 else "") + _money(amount)
 
 func _resource_label(resource_id: String) -> String:
-	return resource_id.replace("_", " ").capitalize()
+	if resource_id == "household_supplies":
+		return "Groceries"
+	return resource_id.replace("_", " ").to_lower().left(1).to_upper() + resource_id.replace("_", " ").to_lower().substr(1)
 
-func _resource_units(amount: float) -> String:
-	if absf(amount) >= 1000.0:
-		return "%.1f t" % (amount / 1000.0)
-	return "%.1f kg" % amount
+# Kilograms turn into tonnes from a thousand up; other units stay as they are.
+func _quantity(amount: float, unit: String) -> String:
+	if unit == "kg" and absf(amount) >= 1000.0:
+		return "%s t" % _short(amount / 1000.0)
+	return ("%s %s" % [_short(amount), unit]).strip_edges()
 
-# A small caps heading inside a tab.
-func _add_section(page: VBoxContainer, title: String) -> void:
-	_add_control(page, Card.caption(title))
+# One decimal below a hundred, and none when it is zero.
+func _short(amount: float) -> String:
+	if absf(amount) >= 99.95 or is_equal_approx(snappedf(amount, 0.1), roundf(amount)):
+		return UIStyle.thousands(roundi(amount))
+	return "%.1f" % amount
 
-func _add_extractor_reserve_section(page: VBoxContainer, info: Dictionary) -> void:
-	_add_section(page, "Extraction pit")
-	var resource_name: String = _resource_label(str(info.get("extractor_resource", "resource")))
-	if not bool(info.get("extractor_has_site", false)):
-		_row(page, "Pit", "No polygon", UIStyle.SIGN_YELLOW)
-		return
+func _days(days: float) -> String:
+	var hours := roundi(days * 24.0)
+	if hours <= 0:
+		return "None"
+	if hours < 24:
+		return "%d %s" % [hours, "hour" if hours == 1 else "hours"]
+	var text := str(roundi(days)) if days >= 9.95 else _short(days)
+	return "%s %s" % [text, "day" if text == "1" else "days"]
 
-	var available := maxf(float(info.get("extractor_available_reserve_units", 0.0)), 0.0)
-	var consumed := maxf(float(info.get("extractor_consumed_reserve_units", 0.0)), 0.0)
-	var total := maxf(float(info.get("extractor_total_reserve_units", 0.0)), 0.0)
-	var consumed_ratio := clampf(float(info.get("extractor_consumed_reserve_ratio", 0.0)), 0.0, 1.0)
-	var area_m2 := maxf(float(info.get("extractor_area_m2", 0.0)), 0.0)
-	_row(page, "%s area" % resource_name, "%s m²" % UIStyle.thousands(roundi(area_m2)))
-	_row(page, "Reserve", _resource_units(total))
-	_row(page, "Available", _resource_units(available))
-	_row(page, "Consumed", _resource_units(consumed))
-	_add_reserve_consumption_bar(page, consumed_ratio, consumed, total)
+func _area(square_metres: float) -> String:
+	return "%s m²" % UIStyle.thousands(roundi(maxf(square_metres, 0.0)))
 
-func _add_field_section(page: VBoxContainer, info: Dictionary) -> void:
-	_add_section(page, "Field")
-	var resource_name: String = _resource_label(str(info.get("field_resource", "resource")))
-	if not bool(info.get("field_has_site", false)):
-		_row(page, "Field", "No polygon", UIStyle.SIGN_YELLOW)
-		return
-
-	var area_m2 := maxf(float(info.get("field_area_m2", 0.0)), 0.0)
-	_row(page, "%s area" % resource_name, "%s m²" % UIStyle.thousands(roundi(area_m2)))
-	# A forest area's standing forest and what it gives a day.
-	if info.has("forest_summary"):
-		_row(page, "Yield", str(info["forest_summary"]))
-	if info.has("log_pile"):
-		_row(page, "Log pile", str(info["log_pile"]))
-	var edit_button := Button.new()
-	edit_button.text = "Edit Area" if info.has("forest_summary") else "Edit Field"
-	edit_button.focus_mode = Control.FOCUS_NONE
-	UIStyle.style_primary_button(edit_button)
-	UIStyle.set_font_size(edit_button, 12)
-	edit_button.pressed.connect(func():
-		get_node("../InputManager").edit_farm_field(info)
-	)
-	_add_control(page, edit_button)
+# ── Edits ───────────────────────────────────────────────────────────────────
 
 func apply_field_edit(building_id: int, details: Dictionary) -> void:
 	# Merge the bounded edit response; avoid querying all occupants on every release.
@@ -730,51 +612,6 @@ func apply_field_edit(building_id: int, details: Dictionary) -> void:
 			continue
 		info.merge(details, true)
 		_populate(entry, info)
-
-func _add_service_funding_slider(page: VBoxContainer, info: Dictionary) -> void:
-	var hbox := HBoxContainer.new()
-	hbox.add_theme_constant_override("separation", 8)
-
-	var label := Card._label("Plant funding", ROW_FONT_SIZE - 1, UIStyle.TEXT_DIM)
-	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	hbox.add_child(label)
-
-	var slider := HSlider.new()
-	slider.min_value = 0.0
-	slider.max_value = 1.0
-	slider.step = 0.01
-	slider.focus_mode = Control.FOCUS_NONE
-	slider.value = clampf(float(info.get("service_funding_effective", 1.0)), 0.0, 1.0)
-	slider.custom_minimum_size = UIStyle.scaled_vector2(Vector2(120.0, 0.0))
-	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	slider.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	hbox.add_child(slider)
-
-	var value := Card._label("%.0f%%" % (slider.value * 100.0), ROW_FONT_SIZE, UIStyle.TEXT_PRIMARY)
-	value.custom_minimum_size = UIStyle.scaled_vector2(Vector2(38.0, 0.0))
-	value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	hbox.add_child(value)
-
-	slider.value_changed.connect(
-		_on_service_funding_slider_changed.bind(
-			value,
-			float(info.get("center_x", 0.0)),
-			float(info.get("center_z", 0.0)),
-			str(info.get("utility_service", ""))
-		)
-	)
-	slider.drag_ended.connect(_on_service_funding_slider_drag_ended)
-	_add_control(page, hbox)
-
-# "Pit used" with a meter of the reserve consumed.
-func _add_reserve_consumption_bar(
-	page: VBoxContainer,
-	consumed_ratio: float,
-	_consumed_units: float,
-	_total_units: float
-) -> void:
-	_add_control(page, _labelled_meter("Pit used", "%.0f%%" % (consumed_ratio * 100.0),
-		[[consumed_ratio, Color(0.80, 0.62, 0.40)]]))
 
 func _on_service_funding_slider_changed(
 	new_value: float,
@@ -795,52 +632,3 @@ func _on_service_funding_slider_changed(
 
 func _on_service_funding_slider_drag_ended(_value_changed: bool) -> void:
 	call_deferred("_refresh_open_windows")
-
-# "Used" with a meter of the energy consumed out of the energy produced.
-func _add_power_consumption_bar(page: VBoxContainer, consumed_units: float, produced_units: float) -> void:
-	produced_units = maxf(produced_units, 0.0)
-	consumed_units = clampf(consumed_units, 0.0, produced_units)
-	var ratio := 0.0
-	if produced_units > 0.0:
-		ratio = clampf(consumed_units / produced_units, 0.0, 1.0)
-	_add_control(page, _labelled_meter("Used", "%s / %s" % [
-		_electricity_quantity(consumed_units, "kWh", "MWh"),
-		_electricity_quantity(produced_units, "kWh", "MWh"),
-	], [[ratio, UIStyle.HUD_ACCENT]]))
-
-# A caption and value on one line over a full-width meter.
-func _labelled_meter(caption: String, value_text: String, segments: Array) -> VBoxContainer:
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 3)
-	var line := HBoxContainer.new()
-	box.add_child(line)
-	var key := Card._label(caption, ROW_FONT_SIZE - 1, UIStyle.TEXT_DIM)
-	key.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	line.add_child(key)
-	line.add_child(Card._label(value_text, ROW_FONT_SIZE, UIStyle.TEXT_PRIMARY))
-	box.add_child(Card.meter(segments, 5))
-	return box
-
-# A banner: tinted, with a stripe on the left; broken states red, the rest yellow.
-func _add_alert(parent: VBoxContainer, text: String, broken: bool) -> void:
-	var color := UIStyle.TEXT_ALERT if broken else UIStyle.SIGN_YELLOW
-	var banner := PanelContainer.new()
-	banner.set_meta("alert", true)
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color(color, 0.10)
-	style.border_color = color
-	style.border_width_left = 3
-	style.set_corner_radius_all(6)
-	style.content_margin_left = 9
-	style.content_margin_right = 8
-	style.content_margin_top = 4
-	style.content_margin_bottom = 5
-	banner.add_theme_stylebox_override("panel", style)
-	var label := Card._label(text, 12, color.lerp(Color.WHITE, 0.2))
-	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	label.custom_minimum_size.x = UIStyle.scaled_px(300.0)
-	banner.add_child(label)
-	if parent.has_meta("pairs"):
-		_add_control(parent, banner)
-	else:
-		parent.add_child(banner)

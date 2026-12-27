@@ -531,6 +531,16 @@ impl GradedSurface<'_> {
         answer
     }
 
+    /// Whether an authored paving lies at the point, on a building's pad too, which
+    /// [`Self::mask_near`] answers before its paving. From the last [`Self::gather_near`].
+    pub(crate) fn paved_near(&self, x: f64, z: f64, scratch: &mut QueryScratch) -> bool {
+        let point = [x, z, x, z];
+        if !scratch.rect.is_some_and(|rect| holds(rect, point)) {
+            self.prepare(point, scratch);
+        }
+        scratch.sites.material_at(x, z).is_some()
+    }
+
     fn mask_near_unchecked(&self, x: f64, z: f64, scratch: &mut QueryScratch) -> GroundClass {
         let point = [x, z, x, z];
         if !scratch.rect.is_some_and(|rect| holds(rect, point)) {
@@ -1779,7 +1789,8 @@ fn to_vector(v: [f64; 3]) -> Vector3 {
 
 // The ray's `t` interval inside an XZ rectangle; `None` when it misses. A ray without XZ motion
 // is inside for every `t` when its origin is.
-fn clip_xz(origin: [f64; 3], direction: [f64; 3], rect: [f64; 4]) -> Option<(f64, f64)> {
+/// Clips a ray to the XZ footprint, including vertical picks.
+pub(crate) fn clip_xz(origin: [f64; 3], direction: [f64; 3], rect: [f64; 4]) -> Option<(f64, f64)> {
     let (mut t0, mut t1) = (f64::NEG_INFINITY, f64::INFINITY);
     for (axis, (lo, hi)) in [(0, (rect[0], rect[2])), (2, (rect[1], rect[3]))] {
         if direction[axis] == 0.0 {
@@ -1806,7 +1817,8 @@ fn clip_xz(origin: [f64; 3], direction: [f64; 3], rect: [f64; 4]) -> Option<(f64
 
 // Visits the square cells of `size` (anchored at `corner`) the ray's XZ path crosses for `t`
 // in `[t0, t1]`, in order, with the `t` interval inside each, until `visit` returns false.
-fn walk_cells(
+/// Walks ray intervals in grid order until the visitor returns false.
+pub(crate) fn walk_cells(
     origin: [f64; 3],
     direction: [f64; 3],
     (t0, t1): (f64, f64),
@@ -1881,7 +1893,8 @@ fn bilinear_hit(
 }
 
 // Möller-Trumbore in `f64`: `t` of the ray's hit on a triangle (either side), if any.
-fn ray_triangle(
+/// Returns the signed ray parameter at a two-sided triangle intersection.
+pub(crate) fn ray_triangle(
     origin: [f64; 3],
     direction: [f64; 3],
     [p0, p1, p2]: &[[f64; 3]; 3],

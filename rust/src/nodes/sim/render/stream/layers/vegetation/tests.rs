@@ -20,7 +20,6 @@ const RULES: VegetationRules = VegetationRules {
     detail_fade_m: 10.0,
     shadow_handover_m: 60.0,
     landscape_first_variant: 6,
-    hedge_first_variant: 12,
 };
 
 const SETTINGS: ProductSettings = ProductSettings {
@@ -76,6 +75,7 @@ fn product(count: usize, seed: usize, near_band: bool, caster: bool) -> Vegetati
         cover: None,
         runs: &[],
         origin: [0.0, 0.0],
+        span: f32::INFINITY,
         near_band,
         caster,
         settings: SETTINGS,
@@ -294,7 +294,20 @@ fn a_scripted_sequence_draws_one_version_and_its_command_digest_is_pinned() {
 // the impostor and the hedge runs register 9 places later and the same commands name them so
 // (with the bush count set back to 21 the sequence gives `0xd873186234cc4ec9` unedited). The
 // round's last three members took them to 26 (with 24 the sequence gives `0x2a6f0d957099e9f8`).
-const GOLDEN_DIGEST: u64 = 0x3812_5340_6b7d_fc6f;
+// The merge with the biome map re-pinned it: among its changes, the hedge models follow the
+// garden members as bush variants 26 to 31, so the bush buckets grew from 26 to 32 (it was
+// `0x381253406b7dfc6f`). The near batches of the scattered junipers and saplings gained a crown
+// cover lane, which re-pinned it (it was `0x1df905e86afc3f3d`). The grey alders (`VEG-59`) took the
+// broadleaf buckets from 12 to 15, so every later mesh registers 9 places later (with 12 the
+// sequence gives `0x685ec4f7c95c6f3b`), and the rowans (`VEG-60`) to 18, 9 more (it was
+// `0x67291f5bdbff8dc7`). The one hedge (`VEG-50`) has three models and one distant run instead of
+// nine and three, so the meshes after them register earlier (it was `0x15b78fbbb0da4f9c`). The
+// canopy height table follows the rebuilt tree models, which moves the soft height cap (with the
+// old table the sequence gives `0xb0383757405de99b`).
+// `VEG-61` re-pinned it: a patch's impostors begin nearer, for its small trees.
+// The dead trees (`VEG-63`) took the broadleaf buckets to 21 and the rocks to 12 with the stumps
+// and fallen trunks, so the later meshes register later (it was `0x27961db512a462d7`).
+const GOLDEN_DIGEST: u64 = 0x09c3bb4b2852f2bb;
 
 #[test]
 fn installs_take_class_then_distance_then_key_order_within_the_budget() {

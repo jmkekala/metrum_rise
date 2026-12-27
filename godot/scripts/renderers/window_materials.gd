@@ -21,15 +21,20 @@ static func channel(index: int) -> Vector4:
 
 # `draw_fade_m`, when set, is a car's draw distance fade band from the camera in metres
 # (agents.gd, parked_cars.gd; `RENDER-28`, `RENDER-48`): the material dithers the car out over it.
+# `floor_fade` drops whole forest-floor plants past the floor's ring (floor_fade.gdshaderinc).
 # `tier_band_m`, when set, is a fence piece's tier band `[begin, end)` of camera distance and
 # `screen_door` its chain link's cutout facts (coverage, texels a diamond) for an alpha-scissor
-# surface (lot_fences.gd, `PARCEL-13` round P13w). `lamp_lens`: the emission mask is a lot lamp's
-# lens, lit as the street lamps' (`PARCEL-94`), not windows; a building's own lamp part (no tier
-# band, `PARCEL-101`) is dark while its building is built. Every other material is built as before.
+# surface (lot_fences.gd, `PARCEL-13` round P13w). `rooms` shows a room behind each of a building's
+# windows (window_rooms.gdshaderinc); without it, as on cars, the emission texture shines as it is.
+# `lamp_lens`: the emission mask is a lot lamp's lens, lit as the street lamps' (`PARCEL-94`), not
+# windows; a building's own lamp part (no tier band, `PARCEL-101`) is dark while its building is
+# built. Every other material is built as before.
 static func create(source: BaseMaterial3D, preview: bool = false, brightness: float = DEFAULT_BRIGHTNESS,
-		draw_fade_m := Vector2.ZERO, follows_ground := false, tier_band_m := Vector2.ZERO,
-		screen_door := Vector2.ZERO, lamp_lens := false) -> ShaderMaterial:
+		draw_fade_m := Vector2.ZERO, follows_ground := false, floor_fade := false,
+		tier_band_m := Vector2.ZERO, screen_door := Vector2.ZERO, rooms := false,
+		lamp_lens := false) -> ShaderMaterial:
 	var flags := ""
+	if floor_fade: flags += "#define WINDOW_FLOOR_FADE\n"
 	if draw_fade_m != Vector2.ZERO: flags += "#define AGENT_DRAW_FADE\n"
 	if tier_band_m != Vector2.ZERO: flags += "#define WINDOW_TIER_BAND\n"
 	var door := screen_door != Vector2.ZERO and source.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
@@ -37,6 +42,7 @@ static func create(source: BaseMaterial3D, preview: bool = false, brightness: fl
 	# A yard's hedge run stands on a held terrain stroke's live ground (`TERRAIN-74`).
 	if follows_ground: flags += "#define WINDOW_FOLLOWS_GROUND\n"
 	if source.emission_texture != null: flags += "#define WINDOW_EMISSION\n"
+	if source.emission_texture != null and rooms: flags += "#define WINDOW_ROOMS\n"
 	if lamp_lens and source.emission_texture != null: flags += "#define WINDOW_LAMP_LENS\n"
 	if source.normal_enabled: flags += "#define WINDOW_NORMAL\n"
 	if source.ao_enabled: flags += "#define WINDOW_AO\n"
@@ -102,3 +108,35 @@ static func create(source: BaseMaterial3D, preview: bool = false, brightness: fl
 	if door:
 		material.set_shader_parameter("cutout_facts", screen_door)
 	return material
+
+## The words of `[windows] interior`, in the order of window_rooms.gdshaderinc's numbers.
+const INTERIORS: Array[String] = ["", "home", "shop", "office", "hall", "none"]
+
+## The material of a building, whose windows have rooms behind them: `interior`'s, or the building's
+## use decides where it is empty.
+static func create_building(source: BaseMaterial3D, brightness: float = DEFAULT_BRIGHTNESS, preview := false,
+		interior := "") -> ShaderMaterial:
+	var material := create(source, preview, brightness, Vector2.ZERO, false, false, Vector2.ZERO, Vector2.ZERO, true)
+	set_interior(material, interior)
+	return material
+
+static func set_interior(material: ShaderMaterial, interior: String) -> void:
+	material.set_shader_parameter("window_interior", maxi(INTERIORS.find(interior), 0))
+
+# Copy the resolved scheme, including texture bindings and window settings.
+static func site_variant(source: ShaderMaterial, sand := false) -> ShaderMaterial:
+	var flag := "SITE_SAND" if sand else "SITE_WALL"
+	var code := source.shader.code.replace("shader_type spatial;", "shader_type spatial;\n#define " + flag + "\n")
+	if not sand:
+		code = code.replace("cull_back", "cull_disabled").replace("cull_front", "cull_disabled")
+	if not _shaders.has(code):
+		var shader := Shader.new()
+		shader.code = code
+		_shaders[code] = shader
+	var result := source.duplicate() as ShaderMaterial
+	result.shader = _shaders[code]
+	for param in source.shader.get_shader_uniform_list():
+		var value: Variant = source.get_shader_parameter(param.name)
+		if value != null:
+			result.set_shader_parameter(param.name, value)
+	return result

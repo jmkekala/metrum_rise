@@ -331,7 +331,9 @@ fn assert_frame_queries_current(core: &mut SimCore, stage: &str) {
     }
     let epoch = core
         .terrain_payload_generation_counter
-        .wrapping_add(core.vegetation_edits.epoch());
+        .wrapping_add(core.vegetation_edits.epoch())
+        // The forest floor follows the water too (`VEG-64`).
+        .wrapping_add(core.watermap.render_generation());
     assert_eq!(queries.land_cover_epoch, epoch, "{stage}: land cover epoch");
     for pz in 0..core.heightmap.render_patch_rows() as i32 {
         for px in 0..core.heightmap.render_patch_cols() as i32 {
@@ -380,11 +382,9 @@ fn published_frame_queries_follow_every_kind_of_edit() {
     let rows = core.frame_queries().site_rows.clone();
     let first = place_yard_site_at(&mut core, 0, 1.0, 0.25, &asset).expect("first site placement");
     assert_frame_queries_current(&mut core, "site");
-    // The residential site's three buffers take the new generation; the other six keep theirs.
     let placed = core.frame_queries().site_rows.clone();
-    for (i, (before, after)) in rows.buffers.iter().zip(&placed.buffers).enumerate() {
-        assert_eq!(after.generation != before.generation, i < 3, "site rows buffer {i}");
-    }
+    assert_ne!(placed.generation, rows.generation);
+    assert_eq!(placed.members.len(), rows.members.len() + 1);
     place_yard_site_at(&mut core, 0, -1.0, 0.75, &asset).expect("second site placement");
     // Another rebuild (the road tool's, a payload drain's) takes the noted patches first.
     core.refresh_road_terrain_inputs();
@@ -879,6 +879,61 @@ fn cars_and_walkers_enter_and_exit_on_compiled_yards() {
         "fixture must cover cut, fill and aprons"
     );
     check_access_snapshot_heights(&mut core, &points);
+}
+
+#[test]
+fn leaves_lie_on_the_paved_yard_and_not_on_the_road() {
+    let mut core = kuopio_yard_fixture(true);
+    core.refresh_frame_queries();
+    let surface = core.frame_queries().surface.clone().unwrap();
+    for site in &core.allocator.building_sites {
+        let p = &site.surfaces[0].vertices_world;
+        let inside = p[0].lerp(p[1], 0.5).lerp(p[3].lerp(p[2], 0.5), 0.5);
+        let road = p[0].lerp(p[1], 0.5) + (p[0] - p[3]).normalized() * 3.5;
+        let away = p[0].lerp(p[1], 0.5) - (p[0] - p[3]).normalized() * 400.0;
+        let spots = surface.paved_lot_at(&[inside, road, away], 0.2);
+        let height = core.get_world_surface_height_internal(inside);
+        assert!((spots[0].x - height).abs() < 0.01, "{spots:?} is not at {height}");
+        assert_eq!(spots[0].y, 0.0, "the middle is far from the paving's edge");
+        assert!(spots[1].x.is_nan() && spots[2].x.is_nan(), "{spots:?}");
+        // From just inside a corner some of the points beside it are off the paving.
+        let corner = p[2].lerp(inside, 0.02);
+        assert!(surface.paved_lot_at(&[corner], 1.5)[0].y > 0.0);
+    }
+    assert!(surface.paved_lot_at(&[], 0.7).is_empty());
+}
+
+#[test]
+fn signs_stand_beside_a_yards_entrance_not_in_it() {
+    let mut core = kuopio_yard_fixture(true);
+    core.refresh_frame_queries();
+    let surface = core.frame_queries().surface.clone().unwrap();
+    let mut moved = 0;
+    for site in &core.allocator.building_sites {
+        let p = &site.surfaces[0].vertices_world;
+        let toward_road = (p[0] - p[3]).normalized();
+        let along = (p[1] - p[0]).normalized();
+        let on_kerb = |share: f32| {
+            let at = p[0].lerp(p[1], share) + toward_road * 1.0;
+            Vector3::new(at.x, core.get_world_surface_height_internal(at), at.y)
+        };
+        let (at, yaw) = (on_kerb(0.5), along.x.atan2(along.y));
+        let now = surface.clear_poles(&[(at, yaw, 30.0)], &[])[0];
+        if now == at {
+            continue;
+        }
+        moved += 1;
+        let step = Vector2::new(now.x - at.x, now.z - at.z);
+        let half = p[0].distance_to(p[1]) * 0.5;
+        assert!(step.dot(along).abs() > half, "{step:?} is still in front of the {half} m half");
+        assert!(step.dot(toward_road).abs() < 0.5, "{step:?} leaves the kerb");
+        assert_eq!(surface.clear_poles(&[(at, yaw, 3.0)], &[])[0], at, "too far for a crossing sign");
+        // Another pole there sends it elsewhere, and one that stands clear stays.
+        let other = surface.clear_poles(&[(at, yaw, 30.0)], &[Vector2::new(now.x, now.z)])[0];
+        assert!(other == at || other.distance_to(now) >= 1.5);
+        assert_eq!(surface.clear_poles(&[(now, yaw, 30.0)], &[])[0], now);
+    }
+    assert!(moved > 0, "a sign in front of some yard moves");
 }
 
 #[test]
@@ -1406,7 +1461,7 @@ fn a_spawned_house_lays_its_yard_hedge_which_bulldozing_takes_and_undo_returns()
         .manifest
         .clone();
     manifest.building.as_mut().unwrap().yard_hedge = Some(crate::assets::asset::YardHedge {
-        hedge: crate::assets::asset::YardHedgeKind::Medium,
+        hedge: crate::assets::asset::YardHedgeKind::Clipped,
         edges: crate::assets::asset::LotEdge::ALL.to_vec(),
     });
     core.allocator

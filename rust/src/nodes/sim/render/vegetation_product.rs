@@ -6,9 +6,9 @@
 //! share the resulting transform.
 //!
 //! A batch is one `MultiMesh` of the patch: the near level of one species variant (transform,
-//! tint and, for canopy trees, the stand closure), the distant impostors of one canopy species
-//! (transform, then the variant layer with the stand closure and the tint), its shadow caster
-//! (the same buffer), the distant boxes of one hedge kind, or a garden tree member's far tier
+//! tint and, for canopy trees, saplings and junipers, the stand closure), the distant impostors of
+//! one canopy species (transform, then the variant layer with the stand closure and the tint), its
+//! shadow caster (the same buffer), the distant hedge runs, or a garden tree member's far tier
 //! (its near batch's buffer, `VEG-41` round V41b). Each batch carries its bounds and
 //! its visibility range: the shared bounds every level of one canopy species measures its range
 //! from, which `_share_patch_bounds` used to compute from the nodes.
@@ -19,42 +19,51 @@
 //! `float` arithmetic in double precision, `Vector3`, `Basis`, `Color` and `AABB` lanes in single.
 //!
 //! Cost: O(P + R + B) for P placements, R hedge runs and B batches (at most one near batch a
-//! variant, two impostor batches with their casters, three hedge kinds and a far tier per garden
+//! variant, two impostor batches with their casters, the hedge runs and a far tier per garden
 //! tree member, round V41b), with one bounded hash and
-//! trigonometry per placement and no allocation once the scratch has grown to the largest patch.
+//! trigonometry per placement, a sort of the H hedge modules by position and a look at the few
+//! modules beside each one's ends, and no allocation once the scratch has grown to the largest patch.
 
 pub(crate) mod godot_math;
 #[cfg(test)]
 mod tests;
 
 use crate::simulation::vegetation::edits::{AuthoredPlant, CanopyKind, FIXED_LOOK, canopy_model};
-use crate::simulation::vegetation::edits::VARIANT_COUNTS as STORED_VARIANT_COUNTS;
+use crate::simulation::vegetation::edits::{SEED_VARIANT_COUNTS, VARIANT_COUNTS as PIN_COUNTS};
+use crate::simulation::vegetation::edits::{STUMP_FIRST_VARIANT, TRUNK_FIRST_VARIANT, is_fallen_trunk};
 use godot_math::{Aabb, Basis, add3, basis_axis_angle, basis_columns, basis_mul, hash_int};
 use godot_math::{column_length_squared, hash_vector2, length3, lerp_f64, max_f64, max3, min3};
 use godot_math::{smoothstep_f64, sub3};
 use std::cell::RefCell;
 use std::f64::consts::TAU;
+use std::ops::Range;
 
 const BUSH: usize = 2;
 const ROCK: usize = 3;
 const SPECIES_COUNT: usize = 4;
 // Canopy species: a near level and a distant impostor.
 const CANOPY_SPECIES: usize = 2;
-/// Mesh variants per species (`TreeSpecies.VARIANT_COUNTS`), the garden plants included.
-pub(crate) const VARIANT_COUNTS: [usize; SPECIES_COUNT] = [
-    STORED_VARIANT_COUNTS[0] as usize,
-    STORED_VARIANT_COUNTS[1] as usize,
-    STORED_VARIANT_COUNTS[2] as usize,
-    STORED_VARIANT_COUNTS[3] as usize,
-];
-// Variants the appearance seed chooses among (`TreeSpecies.SEED_VARIANT_COUNTS`); the rest
-// only a brush pin plants.
-const SEED_VARIANT_COUNTS: [i64; SPECIES_COUNT] = [12, 12, 6, 6];
-// Clipped hedge modules (`TreeSpecies.HEDGE_FIRST_VARIANT`, `HEDGE_VARIANTS`).
-const HEDGE_FIRST_VARIANT: usize = 12;
-const HEDGE_VARIANTS: usize = 3;
-// Height and width of each hedge kind's distant box (`TreeSpecies.HEDGE_RUN_SIZES`, x only).
-const HEDGE_RUN_HEIGHTS: [f32; HEDGE_VARIANTS] = [0.90, 1.40, 1.90];
+/// Mesh variants per species (`TreeSpecies.VARIANT_COUNTS`), every one of them pinnable.
+pub(crate) const VARIANT_COUNTS: [usize; SPECIES_COUNT] = [12, 21, 26, 12];
+/// The clipped hedge's variants (`TreeSpecies.HEDGE_FIRST_VARIANT`, `HEDGE_MODELS`): the three
+/// models of the one hedge. Every pin in the range plants it (they were a low, a medium and a tall
+/// hedge once, and saves still name all three); a module's position picks its model.
+pub(crate) const HEDGE_VARIANTS: Range<usize> = 12..15;
+/// One past the last garden plant's variant, where the bush variants end.
+pub(crate) const GARDEN_END_VARIANT: usize = VARIANT_COUNTS[BUSH];
+// Half a hedge module's length, metres.
+const HEDGE_HALF_MODULE_M: f32 = 0.5;
+// How near a module's end another hedge stands for the end to run on into it: past the end of a
+// module along the same line, and within the body of one that crosses it. An end nearer than
+// this to nothing is a free end, which the hedge shader rounds off.
+const HEDGE_NEXT_M: f32 = 0.35;
+const HEDGE_BODY_M: f32 = 0.2;
+// How far past the end a module along the same line must reach to take over there.
+const HEDGE_PAST_M: f32 = 0.05;
+// How deep a distant run stands in the lawn, metres.
+const HEDGE_RUN_SINK_M: f32 = 0.05;
+// |cos| of the angle under which two modules continue each other (`HEDGE_COLLINEAR_COS`).
+const HEDGE_COLLINEAR_COS: f32 = 0.97;
 const SPECIES_BITS: i64 = 2;
 const SPECIES_MASK: i64 = 3;
 // A storm leans an impostor's top downwind by up to 1.52 m (vegetation_wind.gdshaderinc).
@@ -67,16 +76,23 @@ const STAND_OPEN_COVER: f64 = 0.35;
 const STAND_CLOSED_COVER: f64 = 0.7;
 // How far inside its range one understory variant may stop, as a share of the range.
 const UNDERSTORY_STAGGER_MIN: f64 = 0.75;
+// Where a stump and a fallen trunk stop being drawn: about two pixels tall at 1080p.
+const STUMP_RANGE_M: f64 = 170.0;
+const TRUNK_RANGE_M: f64 = 300.0;
 /// Floats per placement record: x, height, z, yaw, scale (a hedge's rise), species and variant byte.
 pub(crate) const PLACEMENT_STRIDE: usize = 6;
-/// Floats per hedge run: centre x, height, centre z, yaw, length, rise and hedge kind.
-pub(crate) const RUN_STRIDE: usize = 7;
-/// Level codes of a batch: near, distant impostor and distant hedge box.
+/// Floats per hedge run: centre x, height, centre z, yaw, length and rise.
+pub(crate) const RUN_STRIDE: usize = 6;
+/// Level codes of a batch: near, distant impostor and distant hedge run.
 pub(crate) const LOD_NEAR: u8 = 0;
 /// Level code of a canopy species' impostors and its shadow caster.
 pub(crate) const LOD_IMPOSTOR: u8 = 2;
-/// Level code of a hedge kind's distant boxes.
+/// Level code of the distant hedge runs.
 pub(crate) const LOD_HEDGE_RUN: u8 = 3;
+/// The bush variants scattered through forests: the juniper and the spruce sapling
+/// ([`scattered_bush_pin`]).
+pub(crate) const SCATTER_VARIANTS: Range<usize> = 4..6;
+
 /// Level code of a garden tree member's far tier (`VEG-41` round V41b): the plants of one member
 /// drawn with its last tier past the fine tier's range, to the member's 2 px distance, from the
 /// same records as its near batch (the same buffer).
@@ -255,6 +271,9 @@ pub(crate) struct ProductInputs<'a> {
     pub(crate) runs: &'a [f32],
     /// The patch origin (its minimum corner); transforms are relative to it.
     pub(crate) origin: [f32; 2],
+    /// The patch's side, metres: a hedge module that ends within half a module of its border may
+    /// go on in the next patch, so that end is not free. Infinite for plants of no patch.
+    pub(crate) span: f32,
     /// Whether the patch carries its near levels (and the understory).
     pub(crate) near_band: bool,
     /// Whether the canopy species get a shadow caster batch.
@@ -270,7 +289,7 @@ pub(crate) struct Batch {
     pub(crate) species: u8,
     /// [`LOD_NEAR`], [`LOD_IMPOSTOR`], [`LOD_HEDGE_RUN`] or [`LOD_GARDEN_FAR`].
     pub(crate) lod: u8,
-    /// Mesh variant: the near variant, 0 for impostors, the hedge variant for hedge boxes, the
+    /// Mesh variant: the near variant, 0 for impostors, the first hedge variant for hedge runs, the
     /// garden variant for a garden far tier.
     pub(crate) variant: u8,
     /// The shadow caster that shares its impostor batch's buffer.
@@ -308,6 +327,12 @@ pub(crate) struct VegetationProduct {
     /// World box of the garden plant origins (`VEG-41`), which their near or far mesh choice
     /// measures; empty without garden plants.
     pub(crate) garden_box: Aabb,
+    /// World box of the scattered junipers and spruce saplings ([`SCATTER_VARIANTS`]), for their
+    /// own mesh choice; empty without any.
+    pub(crate) scatter_box: Aabb,
+    /// World box of the hedge modules' origins ([`HEDGE_VARIANTS`]), for their mesh choice; empty
+    /// without any or outside the near band.
+    pub(crate) hedge_box: Aabb,
     /// The patch's minimum corner and side, metres, as requested (set by the job that prepared
     /// it, for the install; not part of the product's parity).
     pub(crate) origin: [f32; 2],
@@ -323,8 +348,10 @@ struct Placed {
     // Basis rows and origin, in the MultiMesh row layout.
     rows: [f32; TRANSFORM_FLOATS],
     tint: [f32; 3],
-    // Stand closure, canopy only.
+    // Stand closure of a tree or mean crown cover of a sapling or hedge, where [`carries_custom`].
     closure: f64,
+    // A hedge module's free ends, 1 each: at its start (local -X) and at its end.
+    free_ends: [f32; 2],
 }
 
 // Reused between products on one thread, so a patch allocates nothing once the storage has
@@ -336,6 +363,8 @@ struct Scratch {
     order: Vec<u32>,
     starts: Vec<usize>,
     cursor: Vec<usize>,
+    // Hedge modules by position, for their free ends.
+    hedge: Vec<HedgeSegment>,
 }
 
 thread_local! {
@@ -380,6 +409,7 @@ fn build_into(
     product: &mut VegetationProduct,
 ) {
     place(inputs, catalogue.garden_first, &mut scratch.placed);
+    free_hedge_ends(inputs, &mut scratch.placed, &mut scratch.hedge);
     group(scratch);
     product.reset();
     let mut origins: [Option<Aabb>; CANOPY_SPECIES] = [None; CANOPY_SPECIES];
@@ -426,15 +456,27 @@ fn build_into(
     }
     product.set_ranges(inputs, catalogue);
     product.canopy_box = canopy_box(&origins, inputs.origin);
-    product.garden_box = garden_box(scratch, catalogue, inputs.origin);
+    let garden = catalogue.garden_first.min(GARDEN_END_VARIANT)..GARDEN_END_VARIANT;
+    product.garden_box = bush_box(scratch, garden, inputs.origin);
+    product.scatter_box = if inputs.near_band {
+        bush_box(scratch, SCATTER_VARIANTS, inputs.origin)
+    } else {
+        Aabb::default()
+    };
+    product.hedge_box = if inputs.near_band {
+        bush_box(scratch, HEDGE_VARIANTS, inputs.origin)
+    } else {
+        Aabb::default()
+    };
     product.push_garden_far(inputs, catalogue);
 }
 
-// The box of every garden plant's origin in world space, from the garden buckets: O(garden plants).
-fn garden_box(scratch: &Scratch, catalogue: &ProductCatalogue, patch_origin: [f32; 2]) -> Aabb {
+// The box of the origins of every plant of some bush variants in world space, from their buckets:
+// O(those plants).
+fn bush_box(scratch: &Scratch, variants: Range<usize>, patch_origin: [f32; 2]) -> Aabb {
     let mut low = [f32::INFINITY; 3];
     let mut high = [f32::NEG_INFINITY; 3];
-    for variant in catalogue.garden_first.min(VARIANT_COUNTS[BUSH])..VARIANT_COUNTS[BUSH] {
+    for variant in variants {
         let b = bucket(BUSH, variant);
         for &index in &scratch.order[scratch.starts[b]..scratch.starts[b + 1]] {
             let rows = &scratch.placed[index as usize].rows;
@@ -461,14 +503,15 @@ fn place(inputs: &ProductInputs, garden_first: usize, placed: &mut Vec<Placed>) 
         let species = (packed & SPECIES_MASK) as usize;
         let variant_byte = packed >> SPECIES_BITS;
         let pin = variant_byte & !i64::from(FIXED_LOOK);
-        // A pin past the species' meshes names nothing to draw.
-        if pin > VARIANT_COUNTS[species] as i64 {
+        // A pin past the species' pinnable meshes names nothing to draw.
+        if pin > i64::from(PIN_COUNTS[species]) {
             continue;
         }
         let pinned_variant = (pin - 1) as usize;
         // Out of the near band only the canopy and the garden plants draw (round V41b); a garden
         // plant is always pinned.
-        let garden = species == BUSH && (garden_first..VARIANT_COUNTS[BUSH]).contains(&pinned_variant);
+        let garden =
+            species == BUSH && (garden_first..GARDEN_END_VARIANT).contains(&pinned_variant);
         if !inputs.near_band && species >= BUSH && !garden {
             continue;
         }
@@ -479,17 +522,20 @@ fn place(inputs: &ProductInputs, garden_first: usize, placed: &mut Vec<Placed>) 
         }
         let hedge = is_hedge(species, pinned_variant);
         let fixed = variant_byte & i64::from(FIXED_LOOK) != 0;
-        let seed = if hedge {
-            0
-        } else if fixed {
+        let seed = if fixed && !hedge {
             // The ghost carries this same yaw and scale while its node follows the pointer.
             i64::from(hash_int(i64::from(record[3].to_bits())))
         } else {
             i64::from(hash_vector2(record[0], record[2]))
         };
-        let variant = appearance_variant(species, pinned_variant, seed);
-        let (rows, tint) = if hedge {
-            (hedge_module_rows(record, inputs.origin), [1.0; 3])
+        let variant = if hedge {
+            hedge_model_variant(seed)
+        } else {
+            appearance_variant(species, pinned_variant, seed)
+        };
+        let trunk = is_fallen_trunk(species as u8, variant_byte as u8);
+        let (rows, tint) = if hedge || trunk {
+            (sheared_rows(record, seed, inputs.origin), [1.0; 3])
         } else {
             let scale = f64::from(record[4]);
             let (width, height) = if fixed {
@@ -505,8 +551,10 @@ fn place(inputs: &ProductInputs, garden_first: usize, placed: &mut Vec<Placed>) 
                 instance_tint(seed),
             )
         };
-        let closure = match (&cover, species < CANOPY_SPECIES) {
-            (Some(cover), true) => cover.closure(rows[3], rows[11]),
+        // A sapling carries the plain mean: its own ramp starts below a stand's gate.
+        let closure = match &cover {
+            Some(cover) if species < CANOPY_SPECIES => cover.closure(rows[3], rows[11]),
+            Some(cover) if carries_custom(species, variant) => cover.mean(rows[3], rows[11]),
             _ => 0.0,
         };
         placed.push(Placed {
@@ -515,13 +563,32 @@ fn place(inputs: &ProductInputs, garden_first: usize, placed: &mut Vec<Placed>) 
             rows,
             tint,
             closure,
+            free_ends: [0.0; 2],
         });
     }
 }
 
+/// Keep the original position-seeded juniper and spruce sapling slots, as
+/// one-based pins. The modelled floor owns the other four slots. Rerolling
+/// them would triple the density of the remaining middle layer.
+pub(crate) fn scattered_bush_pin(x: f32, z: f32) -> Option<u8> {
+    let seed = i64::from(hash_vector2(x, z));
+    let variant = appearance_variant(BUSH, usize::MAX, seed);
+    matches!(variant, 4 | 5).then_some(variant as u8 + 1)
+}
+
+// Whether a near instance carries the stand around it: a tree its closure, a sapling, a juniper
+// or a hedge module the mean crown cover, which takes its open sky (scatter_plant.gdshaderinc,
+// hedge.gdshader). A hedge module carries its free ends beside it.
+fn carries_custom(species: usize, variant: usize) -> bool {
+    species < CANOPY_SPECIES
+        || (species == BUSH
+            && (SCATTER_VARIANTS.contains(&variant) || HEDGE_VARIANTS.contains(&variant)))
+}
+
 fn appearance_variant(species: usize, pinned_variant: usize, seed: i64) -> usize {
     if pinned_variant == usize::MAX {
-        (((seed >> 11) & 0xFFFF) % SEED_VARIANT_COUNTS[species]) as usize
+        (((seed >> 11) & 0xFFFF) % i64::from(SEED_VARIANT_COUNTS[species])) as usize
     } else {
         pinned_variant
     }
@@ -541,6 +608,9 @@ fn canopy_height_ratio(species: usize, variant: usize, height_scale: f64) -> f64
         CanopyKind::Birch | CanopyKind::Aspen => (24.0, 4.0),
         CanopyKind::Pine => (28.0, 4.0),
         CanopyKind::Spruce => (28.0, 7.0),
+        CanopyKind::Alder => (16.0, 4.0),
+        CanopyKind::Rowan => (12.0, 3.0),
+        CanopyKind::Snag => (20.0, 4.0),
     };
     let height = f64::from(model_height) * height_scale;
     let excess = height - knee;
@@ -571,6 +641,7 @@ fn group(scratch: &mut Scratch) {
         order,
         starts,
         cursor,
+        ..
     } = scratch;
     starts.clear();
     starts.resize(BUCKETS + 1, 0);
@@ -591,20 +662,111 @@ fn group(scratch: &mut Scratch) {
     }
 }
 
+// Whether a variant, pinned or drawn, is the clipped hedge.
 fn is_hedge(species: usize, variant: usize) -> bool {
-    species == BUSH
-        && (HEDGE_FIRST_VARIANT..HEDGE_FIRST_VARIANT + HEDGE_VARIANTS).contains(&variant)
+    species == BUSH && HEDGE_VARIANTS.contains(&variant)
 }
 
+// One of the hedge's models by its module's position hash, so a row stops repeating every metre.
+// Every model shares its end profiles, so any one joins any other.
+fn hedge_model_variant(seed: i64) -> usize {
+    HEDGE_VARIANTS.start + ((seed >> 11) & 0xFFFF) as usize % HEDGE_VARIANTS.len()
+}
+
+// One hedge module on the ground, patch-local: its centre, its unit direction and its place in
+// the patch's placed plants.
+#[derive(Clone, Copy)]
+struct HedgeSegment {
+    centre: [f32; 2],
+    along: [f32; 2],
+    index: u32,
+}
+
+impl HedgeSegment {
+    // Whether this module takes over at `end`, the end that a module reaches along `along`.
+    fn takes_over(&self, end: [f32; 2], along: [f32; 2]) -> bool {
+        let to = [end[0] - self.centre[0], end[1] - self.centre[1]];
+        let t = (to[0] * self.along[0] + to[1] * self.along[1])
+            .clamp(-HEDGE_HALF_MODULE_M, HEDGE_HALF_MODULE_M);
+        let gap = (to[0] - t * self.along[0]).hypot(to[1] - t * self.along[1]);
+        let cos = along[0] * self.along[0] + along[1] * self.along[1];
+        if cos.abs() < HEDGE_COLLINEAR_COS {
+            return gap < HEDGE_BODY_M;
+        }
+        // A row's last module is laid back over the one before it to end on the line. That one
+        // stops short of this end and takes nothing over.
+        let past = HEDGE_HALF_MODULE_M - (to[0] * along[0] + to[1] * along[1]);
+        gap < HEDGE_NEXT_M && past > HEDGE_PAST_M
+    }
+}
+
+// Marks the ends of the patch's hedge modules that no other module takes over. O(H log H) for H
+// modules, plus the few modules within 1.5 m of each in x.
+fn free_hedge_ends(
+    inputs: &ProductInputs,
+    placed: &mut [Placed],
+    segments: &mut Vec<HedgeSegment>,
+) {
+    segments.clear();
+    for (index, p) in placed.iter().enumerate() {
+        if is_hedge(p.species.into(), p.variant.into()) {
+            segments.push(HedgeSegment {
+                centre: [p.rows[3], p.rows[11]],
+                along: [p.rows[0], p.rows[8]],
+                index: index as u32,
+            });
+        }
+    }
+    segments.sort_unstable_by(|a, b| {
+        a.centre[0]
+            .total_cmp(&b.centre[0])
+            .then(a.index.cmp(&b.index))
+    });
+    let mut first = 0;
+    for at in 0..segments.len() {
+        let own = segments[at];
+        while own.centre[0] - segments[first].centre[0] > 3.0 * HEDGE_HALF_MODULE_M {
+            first += 1;
+        }
+        let near = || {
+            segments[first..]
+                .iter()
+                .take_while(|s| s.centre[0] - own.centre[0] <= 3.0 * HEDGE_HALF_MODULE_M)
+                .filter(|s| s.index != own.index)
+        };
+        placed[own.index as usize].free_ends = [-1.0f32, 1.0].map(|side| {
+            let reach = |m: f32| {
+                [
+                    own.centre[0] + side * m * own.along[0],
+                    own.centre[1] + side * m * own.along[1],
+                ]
+            };
+            let next = reach(2.0 * HEDGE_HALF_MODULE_M);
+            let inside = next.iter().all(|&c| (0.0..inputs.span).contains(&c));
+            let end = reach(HEDGE_HALF_MODULE_M);
+            let along = own.along.map(|v| side * v);
+            f32::from(inside && !near().any(|s| s.takes_over(end, along)))
+        });
+    }
+}
+
+// A fallen trunk lies along the ground the same way.
 // A hedge row closes only if every module keeps its authored size, stands upright and shares
 // one colour. Lane four is the ground's rise along the module, which shears its length to
-// follow the slope while its sides stay vertical.
-fn hedge_module_rows(record: &[f32], origin: [f32; 2]) -> [f32; TRANSFORM_FLOATS] {
+// follow the slope while its sides stay vertical. Half the modules stand turned about, by a bit
+// of the seed the model does not use, which doubles the faces a row shows.
+fn sheared_rows(record: &[f32], seed: i64, origin: [f32; 2]) -> [f32; TRANSFORM_FLOATS] {
     let yaw = f64::from(record[3]);
+    let turn = if jitter_unit(seed, 29) < 0.5 {
+        1.0
+    } else {
+        -1.0
+    };
+    let (cos, sin) = ((yaw.cos() * turn) as f32, (yaw.sin() * turn) as f32);
     let basis = basis_columns(
-        [yaw.cos() as f32, record[4], (-yaw.sin()) as f32],
+        [cos, record[4] * turn as f32, -sin],
         [0.0, 1.0, 0.0],
-        [yaw.sin() as f32, 0.0, yaw.cos() as f32],
+        [sin, 0.0, cos],
     );
     let position = [
         (f64::from(record[0]) - f64::from(origin[0])) as f32,
@@ -701,8 +863,14 @@ impl<'a> CoverSampler<'a> {
         }
     }
 
-    // O(1).
+    // The mean gated as a closed stand. O(1).
     fn closure(&self, x: f32, z: f32) -> f64 {
+        let c = self.mean(x, z);
+        c * smoothstep_f64(STAND_OPEN_COVER, STAND_CLOSED_COVER, c)
+    }
+
+    // Crown cover averaged over 40 m, 0 to 1. O(1).
+    fn mean(&self, x: f32, z: f32) -> f64 {
         let StandCover {
             bytes,
             width,
@@ -728,12 +896,11 @@ impl<'a> CoverSampler<'a> {
                 .get((row * width + column) as usize)
                 .map_or(0.0, |&b| f64::from(b))
         };
-        let c = lerp_f64(
+        lerp_f64(
             lerp_f64(byte(z0, x0), byte(z0, x1), fx),
             lerp_f64(byte(z1, x0), byte(z1, x1), fx),
             fz,
-        ) / 255.0;
-        c * smoothstep_f64(STAND_OPEN_COVER, STAND_CLOSED_COVER, c)
+        ) / 255.0
     }
 }
 
@@ -759,6 +926,8 @@ impl VegetationProduct {
             tree_count,
             canopy_box,
             garden_box: Aabb::default(),
+            scatter_box: Aabb::default(),
+            hedge_box: Aabb::default(),
             origin: [0.0; 2],
             span: 0.0,
         }
@@ -794,6 +963,8 @@ impl VegetationProduct {
         self.tree_count = 0;
         self.canopy_box = Aabb::default();
         self.garden_box = Aabb::default();
+        self.scatter_box = Aabb::default();
+        self.hedge_box = Aabb::default();
     }
 
     // The next buffer's storage, emptied: a spare one when there is one.
@@ -812,18 +983,19 @@ impl VegetationProduct {
         self.batches.push(batch);
     }
 
-    // One near variant: transform, tint and, for a canopy tree, its stand closure.
+    // One near variant: transform, tint and, where [`carries_custom`], its stand closure and a
+    // hedge module's free ends.
     fn push_near(&mut self, species: usize, variant: usize, members: &[u32], placed: &[Placed]) {
-        let canopy = species < CANOPY_SPECIES;
-        let stride = TRANSFORM_FLOATS + 4 + if canopy { 4 } else { 0 };
+        let custom = carries_custom(species, variant);
+        let stride = TRANSFORM_FLOATS + 4 + if custom { 4 } else { 0 };
         let mut buffer = self.next_buffer();
         buffer.reserve(members.len() * stride);
         for &index in members {
             let p = &placed[index as usize];
             buffer.extend_from_slice(&p.rows);
             buffer.extend_from_slice(&[p.tint[0], p.tint[1], p.tint[2], 1.0]);
-            if canopy {
-                buffer.extend_from_slice(&[p.closure as f32, 0.0, 0.0, 0.0]);
+            if custom {
+                buffer.extend_from_slice(&[p.closure as f32, p.free_ends[0], p.free_ends[1], 0.0]);
             }
         }
         let batch = Batch {
@@ -833,7 +1005,7 @@ impl VegetationProduct {
             proxy: false,
             count: members.len() as u32,
             colors: true,
-            custom: canopy,
+            custom,
             buffer: self.buffer_count,
             mesh_bounds: Aabb::default(),
             shared_bounds: Aabb::default(),
@@ -956,58 +1128,53 @@ impl VegetationProduct {
         }
     }
 
-    // The distant hedge: one box per straight run Rust merged from the modules, stretched along
+    // The distant hedge: one body per straight run Rust merged from the modules, stretched along
     // the run, sheared up its slope with the sides kept vertical, and sunk into the lawn.
     fn push_hedge_runs(&mut self, inputs: &ProductInputs) {
         let runs = inputs.runs.as_chunks::<RUN_STRIDE>().0;
-        for (hedge, &height) in HEDGE_RUN_HEIGHTS.iter().enumerate() {
-            let mut buffer = self.next_buffer();
-            for run in runs.iter().filter(|run| run[6] as i64 == hedge as i64) {
-                let (yaw, length) = (f64::from(run[3]), f64::from(run[4]));
-                let basis = basis_columns(
-                    [
-                        (yaw.cos() * length) as f32,
-                        run[5],
-                        (-yaw.sin() * length) as f32,
-                    ],
-                    [0.0, 1.0, 0.0],
-                    [yaw.sin() as f32, 0.0, yaw.cos() as f32],
-                );
-                let lift = f64::from(height) * 0.5;
-                let position = [
-                    (f64::from(run[0]) - f64::from(inputs.origin[0])) as f32,
-                    (f64::from(run[1]) - 0.05 + lift) as f32,
-                    (f64::from(run[2]) - f64::from(inputs.origin[1])) as f32,
-                ];
-                buffer.extend_from_slice(&rows_of(&basis, position));
-            }
-            if buffer.is_empty() {
-                // Back to the spares.
-                self.buffers[self.buffer_count] = buffer;
-                continue;
-            }
-            let batch = Batch {
-                species: BUSH as u8,
-                lod: LOD_HEDGE_RUN,
-                variant: (HEDGE_FIRST_VARIANT + hedge) as u8,
-                proxy: false,
-                count: (buffer.len() / TRANSFORM_FLOATS) as u32,
-                colors: false,
-                custom: false,
-                buffer: self.buffer_count,
-                mesh_bounds: Aabb::default(),
-                shared_bounds: Aabb::default(),
-                range: [0.0; 2],
-            };
-            self.push_batch(batch, buffer);
+        if runs.is_empty() {
+            return;
         }
-        self.tree_count += (inputs.runs.len() / RUN_STRIDE) as i64;
+        let mut buffer = self.next_buffer();
+        for run in runs {
+            let (yaw, length) = (f64::from(run[3]), f64::from(run[4]));
+            let basis = basis_columns(
+                [
+                    (yaw.cos() * length) as f32,
+                    run[5],
+                    (-yaw.sin() * length) as f32,
+                ],
+                [0.0, 1.0, 0.0],
+                [yaw.sin() as f32, 0.0, yaw.cos() as f32],
+            );
+            let position = [
+                (f64::from(run[0]) - f64::from(inputs.origin[0])) as f32,
+                run[1] - HEDGE_RUN_SINK_M,
+                (f64::from(run[2]) - f64::from(inputs.origin[1])) as f32,
+            ];
+            buffer.extend_from_slice(&rows_of(&basis, position));
+        }
+        let batch = Batch {
+            species: BUSH as u8,
+            lod: LOD_HEDGE_RUN,
+            variant: HEDGE_VARIANTS.start as u8,
+            proxy: false,
+            count: runs.len() as u32,
+            colors: false,
+            custom: false,
+            buffer: self.buffer_count,
+            mesh_bounds: Aabb::default(),
+            shared_bounds: Aabb::default(),
+            range: [0.0; 2],
+        };
+        self.push_batch(batch, buffer);
+        self.tree_count += runs.len() as i64;
     }
 
     // A patch beyond the near band: each garden variant's near batch, in variant order, and its
     // plants counted. O(garden plants).
     fn push_garden_near(&mut self, scratch: &Scratch, catalogue: &ProductCatalogue) {
-        for variant in catalogue.garden_first.min(VARIANT_COUNTS[BUSH])..VARIANT_COUNTS[BUSH] {
+        for variant in catalogue.garden_first.min(GARDEN_END_VARIANT)..GARDEN_END_VARIANT {
             let b = bucket(BUSH, variant);
             let members = &scratch.order[scratch.starts[b]..scratch.starts[b + 1]];
             if !members.is_empty() {
@@ -1083,6 +1250,10 @@ impl VegetationProduct {
                 f64::from(garden_end)
             } else if is_hedge(species, variant) {
                 s.far_m
+            } else if species == ROCK && variant >= usize::from(TRUNK_FIRST_VARIANT) {
+                TRUNK_RANGE_M
+            } else if species == ROCK && variant >= usize::from(STUMP_FIRST_VARIANT) {
+                STUMP_RANGE_M
             } else if species == ROCK {
                 s.rock_range_m * understory_stagger(variant)
             } else {
@@ -1092,6 +1263,10 @@ impl VegetationProduct {
         }
     }
 }
+
+// The share of the handover distances the smallest trees keep, as the shader's constant of the same
+// name (vegetation_wind.gdshaderinc, vegetation_small_tree_reach).
+const SMALL_TREE_REACH_MIN: f64 = 0.4;
 
 // A canopy batch's range (`lod_range`): the caster lives as long as the patch; the near level
 // reaches past the handover by the tree origins' reach from the shared centre, and the
@@ -1105,7 +1280,7 @@ fn canopy_range(batch: &Batch, reach: f64, inputs: &ProductInputs) -> [f32; 2] {
         return [0.0, (s.near_m + reach) as f32];
     }
     let begin = if inputs.near_band {
-        max_f64(s.crossfade_begin_m - reach, 0.0)
+        max_f64(s.crossfade_begin_m * SMALL_TREE_REACH_MIN - reach, 0.0)
     } else {
         0.0
     };

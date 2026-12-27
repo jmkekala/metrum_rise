@@ -24,6 +24,8 @@ use crate::simulation::network::graph::RegionGraph;
 use crate::simulation::parking::ParkingSystem;
 use std::collections::HashMap;
 
+mod player;
+
 /// Days a grave is taken: one buried on day `d` is free again from the start of day `d` + 25.
 pub(crate) const GRAVE_REST_DAYS: usize = 25;
 
@@ -56,6 +58,8 @@ pub(crate) struct Yard {
     // oldest waiting is sent next. Each has its grave in the ring, so there are never more than
     // the graves, which they have room for. Saved.
     fetches: Vec<Fetch>,
+    // The one the player has (`player`), its grave in the ring as theirs.
+    carried: Option<Fetch>,
     // The ring's sum.
     used: u32,
     // What the asset's beds hold (`AssetRegistry::graves`), at most `GRAVES_MAX`, so no ring entry
@@ -72,17 +76,18 @@ impl Yard {
         fetches: Vec<Fetch>,
     ) -> Self {
         let used = ring.iter().map(|&taken| u32::from(taken)).sum();
-        Self { building, handle: Handle::NONE, ring, fetches, used, graves: 0 }
+        Self { building, handle: Handle::NONE, ring, fetches, carried: None, used, graves: 0 }
     }
 
     /// The open fetches, oldest death first; those with a hearse out come first.
+    #[cfg(test)]
     pub(crate) fn fetches(&self) -> &[Fetch] {
         &self.fetches
     }
 
     /// Bodies not in their graves yet, of the graves taken. O(1).
     pub(crate) fn open_fetches(&self) -> usize {
-        self.fetches.len()
+        self.fetches.len() + usize::from(self.carried.is_some())
     }
 
     /// Whether the hearse of the loading bay `bay` is at home. O(hearses out).
@@ -129,7 +134,7 @@ impl Yard {
 
     // Sends a hearse for the oldest waiting fetch while one is at home: that of the first bay, of
     // those the cemetery has published, whose hearse is not out. A body no hearse can reach is
-    // given up at once. Returns how many were, and whether anything changed. O(bays × hearses out)
+    // given up at once; one left for the player (`left_from`) waits. Returns how many were, and whether anything changed. O(bays × hearses out)
     // and one route plan a fetch sent or given up.
     fn send_hearses(
         &mut self,
@@ -138,11 +143,12 @@ impl Yard {
         allocator: &BuildingAllocator,
         network: &TransitNetwork,
         graph: &RegionGraph,
+        left_from: Option<u32>,
     ) -> (u32, bool) {
         let first = self.out().count();
         let (mut out, mut given_up) = (first, 0);
         let cemetery = allocator.building_handles.handle(self.building);
-        while out < self.fetches.len() {
+        while out < self.fetches.len() && !self.leaves_for_player(out, left_from) {
             // Held only by a hearse whose own bay went under it.
             let at_home = parking.building_docks(cemetery.to_bits()).find_map(|dock| {
                 let bay = parking.dock_anchor(dock)?;
@@ -203,7 +209,7 @@ fn mark(changed: &mut Vec<Handle<Building>>, cemetery: Handle<Building>) {
 }
 
 // Frees the grave a body that is not fetched took on `death_day`. A fetch lives two days at most,
-// so its count still stands in the ring.
+// or with the player no longer than its grave, so its count still stands in the ring.
 fn free_grave(ring: &mut [u16; GRAVE_REST_DAYS], used: &mut u32, death_day: u32) {
     ring[death_day as usize % GRAVE_REST_DAYS] -= 1;
     *used -= 1;
@@ -231,6 +237,8 @@ pub(crate) struct Graveyards {
     // The cemeteries whose graves shown or hearses at home may have changed since the last
     // snapshot; never saved.
     changed: Vec<Handle<Building>>,
+    // Today while the player drives a hearse (`player`); never saved.
+    left_from: Option<u32>,
 }
 
 // What waits to be drawn is no state of the city.
@@ -249,7 +257,7 @@ impl Graveyards {
         outside_not_fetched: [u32; 2],
     ) -> Self {
         debug_assert!(yards.is_sorted_by(|a, b| a.building < b.building));
-        Self { yards, outside_full, outside_not_fetched, changed: Vec::new() }
+        Self { yards, outside_full, outside_not_fetched, changed: Vec::new(), left_from: None }
     }
 
     /// Notes the building `cemetery` as changed: its grave rows or its docks were made anew.
@@ -351,7 +359,14 @@ impl Graveyards {
         agents: &mut AgentSystem,
     ) {
         let given_up = &mut self.outside_not_fetched[0];
-        for Yard { building: cemetery, handle: yard, ring, fetches, used, .. } in &mut self.yards {
+        for Yard { building: cemetery, handle: yard, ring, fetches, carried, used, .. } in &mut self.yards {
+            // The player may have it out of its home already.
+            if *cemetery == building
+                && let Some(fetch) = carried.take()
+            {
+                free_grave(ring, used, fetch.death_day);
+                *given_up += 1;
+            }
             let open = fetches.len();
             fetches.retain(|fetch| {
                 if *cemetery != building && fetch.home != handle {
@@ -471,7 +486,7 @@ impl Graveyards {
         graph: &RegionGraph,
     ) {
         for yard in &mut self.yards {
-            let (given_up, changed) = yard.send_hearses(agents, parking, allocator, network, graph);
+            let (given_up, changed) = yard.send_hearses(agents, parking, allocator, network, graph, self.left_from);
             self.outside_not_fetched[0] += given_up;
             if changed {
                 mark(&mut self.changed, yard.handle);
@@ -530,7 +545,7 @@ impl Graveyards {
         }
         yard.fetches.remove(at);
         remove_hearse(hearse, agents);
-        let (given_up, _) = yard.send_hearses(agents, parking, allocator, network, graph);
+        let (given_up, _) = yard.send_hearses(agents, parking, allocator, network, graph, self.left_from);
         self.outside_not_fetched[0] += given_up;
         mark(&mut self.changed, yard.handle);
     }
@@ -541,19 +556,26 @@ impl Graveyards {
     /// the hearses that freed. O(yards + open fetches).
     pub(crate) fn close_day(&mut self, day: u32, agents: &mut AgentSystem) {
         for yard in &mut self.yards {
-            // Oldest death first.
-            let late = yard.fetches.partition_point(|fetch| fetch.death_day + 1 < day);
-            for fetch in yard.fetches.drain(..late) {
-                remove_hearse(fetch.hearse, agents);
-                free_grave(&mut yard.ring, &mut yard.used, fetch.death_day);
-            }
+            let open = yard.fetches.len();
+            // Not always in the order of the deaths: the player may have given an old one back.
+            yard.fetches.retain(|fetch| {
+                let late = fetch.death_day + 1 < day;
+                if late {
+                    remove_hearse(fetch.hearse, agents);
+                    free_grave(&mut yard.ring, &mut yard.used, fetch.death_day);
+                }
+                !late
+            });
+            let late = open - yard.fetches.len();
             self.outside_not_fetched[0] += late as u32;
+            yard.carried = yard.carried.filter(|fetch| fetch.death_day + GRAVE_REST_DAYS as u32 > day);
             let freed = std::mem::take(&mut yard.ring[day as usize % GRAVE_REST_DAYS]);
             yard.used -= u32::from(freed);
             if late > 0 || freed > 0 {
                 mark(&mut self.changed, yard.handle);
             }
         }
+        self.left_from = self.left_from.map(|_| day);
         self.outside_full = [0, self.outside_full[0]];
         self.outside_not_fetched = [0, self.outside_not_fetched[0]];
     }

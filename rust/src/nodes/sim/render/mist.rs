@@ -11,6 +11,8 @@ use crate::nodes::sim::core::SimCore;
 use crate::simulation::terrain::TerrainSystem;
 use crate::simulation::water::WaterSystem;
 use rayon::prelude::*;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, PoisonError, RwLock};
 
 /// Edge of one mist cell, in metres. Fine enough for bays and narrow sounds, coarse enough that
 /// the whole default world is under a quarter of a million cells.
@@ -39,13 +41,62 @@ pub struct MistMap {
 // and the mist catches up within it. A new world rebuilds at once.
 const MIST_REBUILD_INTERVAL: std::time::Duration = std::time::Duration::from_millis(500);
 
+/// The mist map every snapshot of a core shares. A rebuild runs on the background pool and lands
+/// here on its own, so nothing waits for it and a paused game shows it too (`TERRAIN-104`).
+#[derive(Debug, Default)]
+pub struct MistSlot {
+    published: RwLock<Published>,
+    building: AtomicBool,
+}
+
+#[derive(Debug, Default)]
+struct Published {
+    world_epoch: u64,
+    // Moves only when the map differs from the last one, so an edit that moved no mist uploads
+    // nothing.
+    version: u64,
+    map: Arc<MistMap>,
+}
+
+impl MistSlot {
+    /// The latest map and its version, which moves whenever the map changes. O(1).
+    pub(crate) fn latest(&self) -> (u64, Arc<MistMap>) {
+        let published = self
+            .published
+            .read()
+            .unwrap_or_else(PoisonError::into_inner);
+        (published.version, Arc::clone(&published.map))
+    }
+
+    // Publishes `map`, built for world `world_epoch`; `new_world` when it is that world's first.
+    // A job that outlived its world is dropped. O(cells) for the compare.
+    fn publish(&self, world_epoch: u64, new_world: bool, map: MistMap) {
+        let same = *self.latest().1 == map;
+        let mut published = self
+            .published
+            .write()
+            .unwrap_or_else(PoisonError::into_inner);
+        if new_world {
+            published.world_epoch = world_epoch;
+        } else if published.world_epoch != world_epoch {
+            return;
+        }
+        if !same {
+            published.version += 1;
+            published.map = Arc::new(map);
+        }
+    }
+}
+
 impl SimCore {
     /// Rebuilds the mist map when the world, its visible water or its visual terrain has
     /// changed since it was built, at most once per `MIST_REBUILD_INTERVAL` within one world.
     /// The terrain's key is the published copy's generation (`terrain_copy_key`), which an open
-    /// gameplay stroke holds: a whole-world rebuild holds the core for tens of milliseconds on a
-    /// large map, so the mist waits for the release (`TERRAIN-67`).
-    /// Snapshots share the result.
+    /// gameplay stroke holds, so the mist waits for the release (`TERRAIN-67`). A new world's map
+    /// is built here; a later one on the background pool, from the shared surface copies: under
+    /// the core a whole-world rebuild made a stroke's release frame 8 ms longer on a large map
+    /// (`TERRAIN-104`). One rebuild runs at a time; the first snapshot after it picks up a change
+    /// made meanwhile.
     pub(crate) fn refresh_mist_map(&mut self) {
         let terrain = self.terrain_copy_key().1;
         let key = [
@@ -65,7 +116,19 @@ impl SimCore {
         {
             return;
         }
-        self.mist_map = std::sync::Arc::new(build_mist_map(&self.watermap, &self.heightmap));
+        if !same_world {
+            let map = build_mist_map(&self.watermap, &self.heightmap);
+            self.mist_map.publish(key[0], true, map);
+        } else if self.mist_map.building.swap(true, Ordering::AcqRel) {
+            return;
+        } else {
+            let (water, terrain) = (self.shared_water_copy(), self.shared_terrain_copy());
+            let slot = Arc::clone(&self.mist_map);
+            crate::thread_pools::spawn(move || {
+                slot.publish(key[0], false, build_mist_map(&water, &terrain));
+                slot.building.store(false, Ordering::Release);
+            });
+        }
         self.mist_map_key = key;
         self.mist_map_built_at = Some(std::time::Instant::now());
     }
@@ -230,6 +293,41 @@ mod tests {
         core.world_epoch += 1;
         core.refresh_mist_map();
         assert_eq!(core.mist_map_key[0], edited[0] + 1);
+    }
+
+    #[test]
+    fn a_rebuild_lands_in_the_shared_slot_and_moves_its_version_only_with_the_map() {
+        let mut core = SimCore::new(WorldConfig::new(1024.0, 1024.0, 16.0, 16.0));
+        core.refresh_mist_map();
+        let slot = Arc::clone(&core.mist_map);
+        let (version, map) = slot.latest();
+        assert_eq!(*map, build_mist_map(&core.watermap, &core.heightmap));
+        let settle = |core: &mut SimCore| {
+            core.mist_map_built_at = None;
+            core.refresh_mist_map();
+            while slot.building.load(Ordering::Acquire) {
+                std::thread::yield_now();
+            }
+        };
+        // Dry ground raised: rebuilt, but nothing for a renderer to upload.
+        let before = core.mist_map_key;
+        core.heightmap.set_height(4, 4, 30.0);
+        settle(&mut core);
+        assert_ne!(core.mist_map_key, before);
+        assert_eq!(slot.latest().0, version);
+        // Water: the job's map is the one a direct build gives, through the slot held before.
+        let mut depth = core.watermap.clone_baseline_depth_dense();
+        depth[..200].fill(2.0);
+        core.watermap
+            .replace_baseline_depth_from_dense(&depth)
+            .unwrap();
+        settle(&mut core);
+        let (moved, map) = slot.latest();
+        assert_eq!(moved, version + 1);
+        assert_eq!(*map, build_mist_map(&core.watermap, &core.heightmap));
+        // A job that outlives its world changes nothing.
+        slot.publish(core.world_epoch + 1, false, MistMap::default());
+        assert_eq!(slot.latest().0, moved);
     }
 
     #[test]

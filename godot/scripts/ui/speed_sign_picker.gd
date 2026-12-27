@@ -103,6 +103,12 @@ var _nudge_tween: Tween
 # The cursor's x over the strip, or NAN when it is elsewhere.
 var _hover_x := NAN
 var _font: Font
+## Optional sheet ink for the recessed track.
+var track_ink := Color.TRANSPARENT:
+	set(color):
+		track_ink = color
+		queue_redraw()
+
 var _track := StyleBoxFlat.new()
 
 func _init() -> void:
@@ -207,6 +213,10 @@ func _draw_track(rect: Rect2, hovered: bool) -> void:
 	_track.bg_color = Color(1, 1, 1, 0.07 if hovered else 0.04)
 	_track.border_color = Color(1, 1, 1, 0.16 if hovered else 0.09)
 	_track.set_corner_radius_all(int(rect.size.y * 0.5))
+	if track_ink.a > 0.0:
+		_track.bg_color = Color(track_ink, 0.14 if hovered else 0.08)
+		_track.border_color = Color.TRANSPARENT
+		_track.set_corner_radius_all(int(UIStyle.scaled_px(3)))
 	draw_style_box(_track, rect.grow_individual(0, -1, 0, -1))
 
 func _draw_sign(at: Vector2, radius: float, kmh: int, alpha: float) -> void:

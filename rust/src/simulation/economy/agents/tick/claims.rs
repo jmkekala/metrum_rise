@@ -12,13 +12,13 @@ use super::lane_nav::{
     route_lane_group,
 };
 use super::traffic::{
-    LaneChangeParams, TailRule, choose_lane_change, connector_turn_speed, junction_car_speed,
+    LaneBody, LaneChangeParams, TailRule, choose_lane_change, junction_car_speed,
     lane_attach_slot_clear, lane_body, lane_change_finished, lane_entry_slot_clear,
     planned_lane_change_target,
 };
-use crate::config::CAR_JUNCTION_SPEED_MS;
 use crate::simulation::buildings::allocator::BuildingAllocator;
 use crate::simulation::economy::agents::LaneEntry;
+use crate::simulation::economy::agents::cycling::{FootWay, foot_speed, foot_way};
 use crate::simulation::economy::agents::data::{AgentSystem, AgentVec, MovementClaimMode};
 use crate::simulation::network::TransitNetwork;
 use crate::simulation::network::graph::RegionGraph;
@@ -34,6 +34,8 @@ const CLAIM_CLASSIFICATION_CHUNK: usize = 4_096;
 pub(in crate::simulation::economy::agents::tick) struct LaneClaimContext<'a> {
     owners: &'a [AtomicUsize],
     modes: &'a [MovementClaimMode],
+    pub(super) bodies: Option<&'a super::RoadBodies>,
+    pub(super) junctions: Option<&'a super::Junctions>,
     // The serial part: an `Egress` step left to it may claim (`PERF-33`).
     serial_pass: bool,
     // The tail rule of the tick, for the entry tests that lead to a claim (`TRAFFIC-50`).
@@ -49,6 +51,8 @@ impl<'a> LaneClaimContext<'a> {
         Self {
             owners,
             modes,
+            bodies: None,
+            junctions: None,
             serial_pass: false,
             tails: TailRule::OFF,
         }
@@ -73,9 +77,20 @@ impl<'a> LaneClaimContext<'a> {
         Self {
             owners: self.owners,
             modes: self.modes,
+            bodies: self.bodies,
+            junctions: self.junctions,
             serial_pass: true,
             tails: self.tails,
         }
+    }
+
+    pub(super) fn entry_clear(&self, lane: usize, body: LaneBody, buckets: &[Vec<LaneEntry>]) -> bool {
+        lane_entry_slot_clear(lane, body, self.tails, buckets)
+            && self.bodies.is_none_or(|b| b.gap(lane, body.centre(0.), body.half, None) >= crate::config::IDM_S_MIN)
+    }
+
+    pub(super) fn claimed(&self, lane: usize) -> bool {
+        self.owners.get(lane).is_some_and(|o| o.load(Ordering::Relaxed) != usize::MAX)
     }
 
     /// Returns whether an agent may acquire an unreserved lane during movement.
@@ -138,6 +153,7 @@ impl<'a> LaneClaimContext<'a> {
 
 // One read-only view of the current movement inputs; only lane-owner atomics are written here.
 struct ClaimPreparation<'a> {
+    bodies: &'a super::RoadBodies,
     allocator: &'a BuildingAllocator,
     network: &'a TransitNetwork,
     graph: &'a RegionGraph,
@@ -162,6 +178,7 @@ impl AgentSystem {
             .resize(n, MovementClaimMode::Parallel);
         let agents = &self.agents;
         let preparation = ClaimPreparation {
+            bodies: &self.road_bodies,
             allocator,
             network: transit_network,
             graph,
@@ -313,7 +330,8 @@ fn classify_network_claims(
             MovementClaimMode::Dynamic
         };
     }
-    let remaining = agent_network_claim_distance(agents, i, network) * preparation.delta;
+    let remaining =
+        agent_network_claim_distance(agents, i, network, preparation.graph) * preparation.delta;
     if remaining <= 0.0 {
         return MovementClaimMode::Parallel;
     }
@@ -425,6 +443,13 @@ fn agent_lane_change_target(
             )
         },
     )
+    .filter(|choice| {
+        let body = lane_body(agents.transit_mode[i], agents.vehicle_type[i]);
+        !preparation.bodies.active() || preparation.bodies.changing_clear(
+            agents.current_lane_id[i], choice.target_lane_id, body.centre(agents.lane_distance[i]),
+            body.half, choice.length,
+        )
+    })
     .map(|choice| choice.target_lane_id)
 }
 
@@ -464,21 +489,22 @@ fn agent_network_claim_distance(
     agents: &AgentVec,
     i: usize,
     transit_network: &TransitNetwork,
+    graph: &RegionGraph,
 ) -> f32 {
     if agents.transit_mode[i] != MODE_CAR {
         // The walker's own step this tick, as the movement pass takes it.
-        return crate::simulation::economy::agents::walker_gait::walker_speed(
-            agents.schedule_seed[i],
-        );
+        let cycling = agents.cycling[i];
+        let way = cycling
+            .then(|| {
+                let lanes = &transit_network.lane_system.lanes;
+                Some(foot_way(lanes.get(agents.current_lane_id[i])?, graph))
+            })
+            .flatten();
+        return foot_speed(agents.schedule_seed[i], cycling, way.unwrap_or(FootWay::Crossing));
     }
     if agents.transit[i] == TRANSIT_INTERSECTION {
         let lane_id = agents.current_lane_id[i];
-        let turn_speed = transit_network
-            .lane_system
-            .lanes
-            .get(lane_id)
-            .map(|lane| connector_turn_speed(lane, &transit_network.lane_system))
-            .unwrap_or(CAR_JUNCTION_SPEED_MS);
+        let turn_speed = transit_network.lane_system.turn_speed(lane_id);
         junction_car_speed(agents.speed[i]).min(turn_speed)
     } else {
         agents.speed[i]

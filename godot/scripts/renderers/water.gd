@@ -20,15 +20,21 @@ const SceneLightingConfig := preload("res://scripts/core/scene_lighting.gd")
 const PerfDebug := preload("res://scripts/core/perf_debug.gd")
 const RenderDebug := preload("res://scripts/renderers/render_debug.gd")
 const WaterReflection := preload("res://scripts/renderers/water_reflection.gd")
+const WaterWaves := preload("res://scripts/renderers/water_waves.gd")
+const WaterPlantTint := preload("res://scripts/renderers/water_plant_tint.gd")
+const BeachLitter := preload("res://scripts/renderers/beach_litter.gd")
 const TerrainRenderer := preload("res://scripts/renderers/terrain.gd")
 const PipelineTemplate := preload("res://scripts/renderers/pipeline_template.gd")
 const BORDER_CURTAIN_SHADER := preload("res://scripts/renderers/water_border.gdshader")
-const SHORE_SOFTNESS_M := 0.26
-const SHORE_FOAM_BAND_M := 0.18
-const SHALLOW_WATER_COLOR := Color(0.07, 0.19, 0.24, 0.80)
-# Boreal lakes are humic and near-black. A pale lake reads as a pool and shrinks the
-# sense of distance across it; the dark surface also lets the shoreline read as an edge.
-const DEEP_WATER_COLOR := Color(0.018, 0.066, 0.092, 0.97)
+const SHORE_SOFTNESS_M := 0.16
+const SHORE_FOAM_BAND_M := 0.07
+# Thin humic water is weak tea over a dark bed. A blue here drew a bright rim along every shore.
+const SHALLOW_WATER_COLOR := Color(0.135, 0.125, 0.085, 0.40)
+# Boreal lakes are humic and dark. A pale lake reads as a pool and shrinks the sense of
+# distance across it; the dark surface also lets the shoreline read as an edge. Seen from above,
+# where water reflects 2% of the sky, the lake is this colour: near-black (0.018, 0.066, 0.092)
+# drew it a third as bright as the reference views, which show a dark blue-grey (RENDER-89).
+const DEEP_WATER_COLOR := Color(0.10, 0.13, 0.165, 0.97)
 const FOAM_COLOR := Color(0.76, 0.91, 0.96, 0.82)
 const SKY_REFLECTION_COLOR := Color(0.22, 0.33, 0.44, 1.0)
 const WATER_DEEP_COLOR_DEPTH_M := 1.8
@@ -36,13 +42,10 @@ const WATER_DEEP_COLOR_DEPTH_M := 1.8
 const WATER_VISIBILITY_M := 1.2
 const WATER_FRESNEL_STRENGTH := 1.0
 const WATER_FRESNEL_POWER := 5.0
-const WATER_WAVE_COLOR_STRENGTH := 0.052
-const WATER_WAVE_ROUGHNESS_STRENGTH := 0.024
-const WATER_WAVE_NORMAL_STRENGTH := 0.42
 # The engine's own specular now draws the sun glint on the up-facing surface; at full strength
 # this broad path spread it into a white blotch.
 const WATER_SUN_GLITTER_STRENGTH := 0.1
-const WATER_REFRACTION_STRENGTH := 0.010
+const WATER_REFRACTION_STRENGTH := 0.06
 const WATER_REFRACTION_MIX := 0.13
 const WATER_DISPLAY_SURFACE_SMOOTHING := 0.94
 const WATER_DISPLAY_SURFACE_BLEND_RADIUS_TEXELS := 1.0
@@ -111,6 +114,8 @@ var patches: Dictionary = {}
 var _mesh_bytes: int = 0
 var _extras_sent := Vector2i(-1, -1)
 var resident_patch_lookup: Dictionary = {}
+# Patches whose own draw the stream node holds (stream_hold_draw).
+var _held_draws := {}
 var patch_payload_requested: Dictionary = {}
 # The prewarm's requests among them (the budget's fill, `TERRAIN-41`): a settled view does not
 # wait for them, as terrain.gd's. A key the core wants drawn leaves it.
@@ -192,6 +197,22 @@ var _water_debug_border_rebuilds: int = 0
 
 func _ready() -> void:
 	rebuild_from_simulation_state()
+	# The waves and the lakes' shelter from the wind (`RENDER-94`).
+	var waves := WaterWaves.new()
+	waves.name = "WaterWaves"
+	waves.simulation_node = simulation_node
+	add_child(waves)
+	# The reed beds' tint past the floor's water plants (`VEG-47`).
+	var tint := WaterPlantTint.new()
+	tint.name = "WaterPlantTint"
+	tint.simulation_node = simulation_node
+	add_child(tint)
+	# The pebbles, twigs and needles of the painted beaches (`VEG-58`).
+	var litter := BeachLitter.new()
+	litter.name = "BeachLitter"
+	litter.simulation_node = simulation_node
+	litter.terrain = get_node_or_null("../Terrain")
+	add_child(litter)
 
 ## The menu's pipeline prewarm template (`RENDER-43`): a patch mesh's vertex format (positions,
 ## normals, UVs, indices; `_baked_water_patch_mesh`) with the water shader.
@@ -447,6 +468,7 @@ func _create_patch(key: Vector2i, initial_lod_step: int, allow_async: bool = tru
 
 	var patch_node: MeshInstance3D = patch_resources["node"] as MeshInstance3D
 	patch_node.name = "WaterPatch_%d_%d" % [key.x, key.y]
+	patch_node.layers = 0 if _held_draws.has(key) else WaterReflection.WATER_LAYER
 	# Same bounds as the terrain patch under it: a margin on every axis drew patches far
 	# behind the camera.
 	patch_node.extra_cull_margin = 0.0
@@ -474,9 +496,6 @@ func _create_patch(key: Vector2i, initial_lod_step: int, allow_async: bool = tru
 	material.set_shader_parameter("water_visibility_m", WATER_VISIBILITY_M)
 	material.set_shader_parameter("water_fresnel_strength", WATER_FRESNEL_STRENGTH)
 	material.set_shader_parameter("water_fresnel_power", WATER_FRESNEL_POWER)
-	material.set_shader_parameter("water_wave_color_strength", WATER_WAVE_COLOR_STRENGTH)
-	material.set_shader_parameter("water_wave_roughness_strength", WATER_WAVE_ROUGHNESS_STRENGTH)
-	material.set_shader_parameter("water_wave_normal_strength", WATER_WAVE_NORMAL_STRENGTH)
 	material.set_shader_parameter("water_sun_glitter_strength", WATER_SUN_GLITTER_STRENGTH)
 	material.set_shader_parameter("water_refraction_strength", WATER_REFRACTION_STRENGTH)
 	material.set_shader_parameter("water_refraction_mix", WATER_REFRACTION_MIX)
@@ -735,6 +754,16 @@ func stream_activate(key: Vector2i, step: int) -> Vector2i:
 	_refresh_terrain_patch_binding(key)
 	return Vector2i(0, _water_state(patch))
 
+## Holds `key`'s own draw while its ground's backdrop cell draws flat water (`RENDER-128`), or lets
+## it go. The node's visibility stays the streaming core's. O(1).
+func stream_hold_draw(key: Vector2i, held: bool) -> void:
+	if held:
+		_held_draws[key] = true
+	else:
+		_held_draws.erase(key)
+	if patches.has(key):
+		(patches[key]["node"] as MeshInstance3D).layers = 0 if held else WaterReflection.WATER_LAYER
+
 ## Hides resident `key`, whose terrain patch left.
 func stream_deactivate(key: Vector2i) -> void:
 	if not resident_patch_lookup.has(key):
@@ -847,6 +876,7 @@ func _clear_patches() -> void:
 	mesh_pending_kept.clear()
 	mesh_kept_apply_queue.clear()
 	resident_patch_lookup.clear()
+	_held_draws.clear()
 	patches_cleared.emit()
 	patch_payload_requested.clear()
 	_prewarm_requests.clear()
@@ -893,6 +923,7 @@ func _release_water_patch_resources(patch: Dictionary) -> void:
 	patch_node.mesh = _empty_water_mesh_resource()
 	patch_node.position = Vector3.ZERO
 	patch_node.name = "WaterPatchPool"
+	patch_node.layers = WaterReflection.WATER_LAYER
 	if material != null:
 		material.shader = WATER_SHADER
 		patch_node.material_override = material

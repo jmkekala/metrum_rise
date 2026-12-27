@@ -8,6 +8,7 @@ render_mode cull_back, depth_draw_opaque;
 global uniform vec2 scene_window_clock;
 
 // Lens luminance at night, in the scene's emission units.
+global uniform float scene_hdr_sources; // light sources on an HDR screen, scene_lighting.gd
 uniform float lamp_energy = 4.0;
 // Sun elevations in degrees over which the lamps come on as it sets.
 uniform vec2 lamps_on_elevation_deg = vec2(4.0, -2.0);
@@ -28,9 +29,17 @@ void fragment() {
 	vec3 part = srgb_to_linear(COLOR.rgb);
 	float night = smoothstep(lamps_on_elevation_deg.x, lamps_on_elevation_deg.y, scene_window_clock.y);
 	ALBEDO = mix(part, lens_albedo, lens);
-	ROUGHNESS = UV.x;
-	METALLIC = UV.y;
-	EMISSION = part * lens * night * lamp_energy;
+	// Zinc on an outdoor pole weathers to a dull neutral grey in a season. As bare metal it mirrored
+	// the clear sky and stood blue in the street.
+	float zinc = UV.y;
+	float grey = dot(ALBEDO, vec3(0.2126, 0.7152, 0.0722));
+	ALBEDO = mix(ALBEDO, vec3(grey), min(zinc * 1.4, 1.0));
+	// A tarred wooden pole greys too; its model's red brown glowed like brick in the evening sun.
+	float wood = (1.0 - step(0.25, COLOR.a)) * (1.0 - step(0.01, UV.y));
+	ALBEDO = mix(ALBEDO, grey * vec3(1.75, 1.55, 1.35), wood);
+	ROUGHNESS = mix(UV.x, 0.75, zinc);
+	METALLIC = zinc * 0.15;
+	EMISSION = part * lens * night * lamp_energy * scene_hdr_sources;
 	standard_light_cloud_sun = standard_light_cloud(VERTEX, INV_VIEW_MATRIX);
 	EMISSION += ALBEDO * (1.0 - METALLIC) * street_lamp_surface(VERTEX, NORMAL, TANGENT, BINORMAL,
 		NORMAL_MAP, NORMAL_MAP_DEPTH, INV_VIEW_MATRIX, CAMERA_POSITION_WORLD);

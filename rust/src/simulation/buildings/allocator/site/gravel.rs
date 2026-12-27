@@ -16,15 +16,22 @@ use crate::simulation::network::graph::RegionGraph;
 use godot::prelude::Vector2;
 
 /// Lays `surfaces` for a street of gravel, or for a paved one: asphalt and gravel turn into one
-/// another, concrete stays. Returns whether one turned. O(surfaces).
-pub(super) fn lay_surfaces(surfaces: &mut [BuildingSiteSurfaceClient], gravel: bool) -> bool {
-    let (from, to) = match gravel {
-        true => (SiteSurfaceMaterial::Asphalt, SiteSurfaceMaterial::Gravel),
-        false => (SiteSurfaceMaterial::Gravel, SiteSurfaceMaterial::Asphalt),
-    };
+/// another, concrete stays. The first `lot` of them are a parking lot's own, whose asphalt is
+/// [`SiteSurfaceMaterial::LotAsphalt`]. Returns whether one turned. O(surfaces).
+pub(super) fn lay_surfaces(
+    surfaces: &mut [BuildingSiteSurfaceClient],
+    gravel: bool,
+    lot: usize,
+) -> bool {
+    use SiteSurfaceMaterial::{Asphalt, Gravel, LotAsphalt};
     let mut turned = false;
-    for surface in surfaces.iter_mut().filter(|s| s.material == from) {
-        surface.material = to;
+    for (i, surface) in surfaces.iter_mut().enumerate() {
+        surface.material = match surface.material {
+            Asphalt | LotAsphalt if gravel => Gravel,
+            Gravel if !gravel && i < lot => LotAsphalt,
+            Gravel if !gravel => Asphalt,
+            _ => continue,
+        };
         turned = true;
     }
     turned
@@ -52,6 +59,16 @@ impl BuildingAllocator {
             .is_some_and(|edge| !edge.deleted && edge.lies_level())
     }
 
+    // How many of the first surfaces of the site at `idx` are a parking lot's own: all but its
+    // yard's, and none of any other building's. O(1).
+    fn lot_surfaces(&self, idx: usize) -> usize {
+        let site = &self.building_sites[idx];
+        match self.is_parking_lot(idx) {
+            true => site.surfaces.len() - usize::from(site.yard.surfaces),
+            false => 0,
+        }
+    }
+
     /// Lays the sites at `indices` for their own streets, recording both sides of each change.
     /// The bounds stand, so the cells and the radius do too. The places and doors do not read
     /// the material: a turned site stays out of parking's journal, as a ramp's change does.
@@ -59,8 +76,8 @@ impl BuildingAllocator {
     pub(crate) fn lay_sites(&mut self, indices: &[usize], graph: &RegionGraph) -> usize {
         let mut turned = 0;
         for &idx in indices {
-            let gravel = self.fronts_gravel(idx, graph);
-            if lay_surfaces(&mut self.building_sites[idx].surfaces, gravel) {
+            let (gravel, lot) = (self.fronts_gravel(idx, graph), self.lot_surfaces(idx));
+            if lay_surfaces(&mut self.building_sites[idx].surfaces, gravel, lot) {
                 turned += 1;
                 self.record_site_ramp_change(self.site_change(idx));
             }
@@ -107,8 +124,8 @@ impl BuildingAllocator {
     /// the live sites. O(surfaces).
     pub(crate) fn lay_all_sites(&mut self, graph: &RegionGraph) {
         for idx in 0..self.building_sites.len().min(self.buildings.len()) {
-            let gravel = self.fronts_gravel(idx, graph);
-            lay_surfaces(&mut self.building_sites[idx].surfaces, gravel);
+            let (gravel, lot) = (self.fronts_gravel(idx, graph), self.lot_surfaces(idx));
+            lay_surfaces(&mut self.building_sites[idx].surfaces, gravel, lot);
         }
     }
 
@@ -119,7 +136,7 @@ impl BuildingAllocator {
         (0..self.building_sites.len())
             .filter(|&idx| {
                 let mut surfaces = self.building_sites[idx].surfaces.clone();
-                lay_surfaces(&mut surfaces, self.fronts_gravel(idx, graph))
+                lay_surfaces(&mut surfaces, self.fronts_gravel(idx, graph), self.lot_surfaces(idx))
             })
             .collect()
     }

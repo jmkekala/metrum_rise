@@ -13,6 +13,8 @@ use crate::simulation::network::roadbed::{
 };
 
 mod bounds;
+mod conflicts;
+pub(crate) mod frontage;
 /// Lane geometry generation and offset calculations.
 pub mod geometry;
 mod identity;
@@ -22,6 +24,7 @@ pub mod pedestrian_junctions;
 /// Full and incremental lane system rebuild orchestration.
 pub mod rebuild;
 mod successors;
+mod turn_speeds;
 /// High-level logic for vehicle connections at junctions.
 pub mod vehicle_junctions;
 
@@ -34,6 +37,7 @@ pub(crate) use lane_use::{
 #[cfg(test)]
 pub(crate) use lane_use::transition_needs_lane_choice;
 pub use successors::LaneSuccessors;
+pub(crate) use turn_speeds::connector_turn_speed;
 
 /// Length of the solid zone before a junction on an approach whose lanes serve different
 /// movements (`ROAD-94`): no lane change starts in its last this many metres, and its dividers
@@ -196,6 +200,9 @@ pub struct LaneSystem {
     // What each ring entry gives way to (`Lane::ring_entry`). Retired connectors leave theirs until
     // the next whole rebuild, as their lanes stay as tombstones.
     ring_entries: Vec<RingEntry>,
+    movements: Vec<Option<Box<conflicts::Movement>>>,
+    turn_speeds: turn_speeds::TurnSpeeds,
+    frontage: frontage::FrontageTable,
     // Radius of the path round each driven turning circle (`ROAD-149`), by node id: every vehicle
     // connector there is a loop of it. Few nodes have one, so it is kept out of `Lane`.
     circle_paths_m: HashMap<usize, f32>,
@@ -255,6 +262,9 @@ impl LaneSystem {
             node_lanes: HashMap::new(),
             crosswalks: HashMap::new(),
             ring_entries: Vec::new(),
+            movements: Vec::new(),
+            turn_speeds: Default::default(),
+            frontage: Default::default(),
             circle_paths_m: HashMap::new(),
             revision: 0,
             planar_bounds: Default::default(),
@@ -288,6 +298,7 @@ impl LaneSystem {
         self.node_lanes.clear();
         self.crosswalks.clear();
         self.ring_entries.clear();
+        self.movements.clear();
         self.circle_paths_m.clear();
         self.forget_lifts();
     }
@@ -332,6 +343,7 @@ impl LaneSystem {
         graph: &RegionGraph,
         roadbed: &RoadbedSystem,
     ) {
+        self.turn_speeds.forget();
         for (lane_id, lane) in self.lanes.iter_mut().enumerate() {
             let crossing = self.crosswalks.get(&lane_id).copied();
             sync_lane_height_to_visible_surface(lane, crossing, graph, roadbed);
@@ -393,6 +405,9 @@ impl LaneSystem {
         use rayon::prelude::*;
         let start = self.surface_synced_len.min(self.lanes.len());
         let reused = std::mem::take(&mut self.unlifted_reused);
+        if start < self.lanes.len() || !reused.is_empty() {
+            self.turn_speeds.forget();
+        }
         // Reused lanes lie below `start`, scattered: they are lifted out of place.
         let mut lifted: Vec<(usize, Lane)> = reused
             .iter()
@@ -485,6 +500,9 @@ impl LaneSystem {
                 .sum::<usize>()
         });
         let edge_start = road_debug.then(Instant::now);
+        if !edge_lane_ids.is_empty() || !node_lane_ids.is_empty() {
+            self.turn_speeds.forget();
+        }
         for lane_id in edge_lane_ids.iter().copied() {
             let Some(lane) = self.lanes.get_mut(lane_id) else {
                 continue;

@@ -38,6 +38,23 @@ pub(super) fn clear(core: &impl VegetationWorld, x: f32, z: f32) -> bool {
     ) || lamps_clear(core, Vector2::new(x, z))
 }
 
+// How far a forest's edge reaches from a carriageway: past the verge, the two or three rows that
+// hide what stands behind.
+pub(super) const ROAD_EDGE_REACH_M: f32 = 13.0;
+/// How far a meadow's roadside clumps reach from a carriageway. The widest of the two, so a road
+/// edit restales this far.
+pub(crate) const ROADSIDE_REACH_M: f32 = 20.0;
+
+/// Whether the point lies within `reach` of a road for vehicles, where light from the side fills
+/// a forest's edge or a meadow's clump with young trees. A footpath opens no such gap, and a tunnel none at all.
+pub(super) fn road_edge(core: &impl VegetationWorld, x: f32, z: f32, reach: f32) -> bool {
+    core.roadbed().any_exposed_band_near_disc(
+        RoadVec2::new(f64::from(x), f64::from(z)),
+        f64::from(reach),
+        |kind| kind == BandKind::Carriageway,
+    )
+}
+
 fn lamps_clear(core: &impl VegetationWorld, point: Vector2) -> bool {
     let surface = core.roadbed();
     let span = surface.chunk_span_m();

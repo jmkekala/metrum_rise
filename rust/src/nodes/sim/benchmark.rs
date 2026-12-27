@@ -227,6 +227,7 @@ impl SimCore {
                 parking_trip: Default::default(),
                 vehicle_type: (i % 4) as u8,
                 pedestrian_type: 0,
+                cycling: false,
                 walk_phase: 0.0,
                 schedule_seed: i as u32,
                 cached_commute_minutes: 0,

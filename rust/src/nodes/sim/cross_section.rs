@@ -224,6 +224,12 @@ impl SimCore {
                     ),
                 )
             })?;
+        let walkway_m =
+            (current.primary_type == TransitType::Foot).then_some(attributes.footpath_width_m);
+        attributes
+            .sidewalk_widths
+            .validate_cycling(walkway_m, attributes.sidewalks)
+            .map_err(|reason| RoadRejection::new(reason, format!("{attributes:?} on edge {edge}")))?;
         if current.primary_type == TransitType::Foot
             && current.width.to_bits() != attributes.footpath_width_m.to_bits()
         {

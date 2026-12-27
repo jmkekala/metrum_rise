@@ -4,6 +4,7 @@
 extends "res://scripts/tools/network_tool.gd"
 
 const RoadReasonText := preload("res://scripts/ui/road_reason_text.gd")
+const SoundEvents := preload("res://scripts/audio/sound_events.gd")
 const REMOVE_COLOR := Color(1.0, 0.63, 0.20, 0.85)
 const STRIPE_WIDTH := 0.5
 const STRIPE_PITCH := 1.0
@@ -57,7 +58,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			var result: Dictionary = simulation_node.edit_zebra(point)
 			if result.get("is_valid", false):
 				_key.clear()
+				SoundEvents.play_at("world.road_snap", point)
 			else:
+				SoundEvents.play("ui.error")
 				var preview: Dictionary = simulation_node.preview_zebra(point)
 				preview.merge(result, true)
 				_show_preview(preview)

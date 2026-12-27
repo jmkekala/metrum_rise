@@ -64,6 +64,20 @@ def lock_positions(command):
     return [Path(part).name for part in command if str(part).endswith(".lock")]
 
 
+class PidTests(unittest.TestCase):
+    def test_an_ended_unreaped_child_is_not_alive_and_a_running_one_is(self):
+        ended = subprocess.Popen(["true"])
+        time.sleep(0.3)  # ended, not reaped: a zombie
+        self.assertFalse(game.pid_alive(ended.pid))
+        ended.wait()
+        running = subprocess.Popen(["sleep", "30"])
+        try:
+            self.assertTrue(game.pid_alive(running.pid))
+        finally:
+            running.kill()
+            running.wait()
+
+
 class LockOrderTests(Temp):
     def test_timing_lock_comes_last(self):
         self.assertEqual(lock_positions(game.locked(self.machine, ["run", "timing-shared"], ["x"])),

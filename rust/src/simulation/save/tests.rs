@@ -511,6 +511,14 @@ fn sqlite_round_trip_preserves_authoritative_state() {
     resource_deposits.set_richness_at(DepositKind::Coal, 8, 7, 900);
     resource_deposits.set_richness_at(DepositKind::Peat, 8, 7, 300);
     resource_deposits.set_richness_at(DepositKind::Peat, 11, 4, 1000);
+    let biome_map = {
+        use crate::simulation::biome::{BIOME_COUNT, BiomeMap, LandCover};
+        let mut map = BiomeMap::from_world_config(&config).with_land_cover(LandCover::Surveyed);
+        let (w, h) = map.grid_dimensions();
+        let dense: Vec<u8> = (0..w * h).map(|i| ((i / 7) % BIOME_COUNT) as u8).collect();
+        map.replace_from_dense(&dense).unwrap();
+        map
+    };
     let (mut graph, edge_id) = snapshot_test_graph();
     let n0 = graph.edge(edge_id).start_node;
     let n1 = graph.edge(edge_id).end_node;
@@ -907,6 +915,7 @@ fn sqlite_round_trip_preserves_authoritative_state() {
             current_path_index: 1,
             current_path: vec![n0, n1],
             pedestrian_type: 0,
+            cycling: false,
             walk_phase: 0.0,
         },
     );
@@ -966,6 +975,7 @@ fn sqlite_round_trip_preserves_authoritative_state() {
             current_path_index: 1,
             current_path: Vec::new(),
             pedestrian_type: 0,
+            cycling: false,
             walk_phase: 0.0,
         },
     );
@@ -1102,6 +1112,8 @@ fn sqlite_round_trip_preserves_authoritative_state() {
                 parking: &Default::default(),
                 camera: Some(camera),
                 saved_at_unix: 0,
+                garbage: &Default::default(),
+                services: "",
                 config: &config,
                 vegetation_edits: &vegetation_edits,
                 vegetation: &vegetation,
@@ -1110,6 +1122,7 @@ fn sqlite_round_trip_preserves_authoritative_state() {
                 terrain: &terrain,
                 water: &water,
                 resource_deposits: &resource_deposits,
+                biome_map: &biome_map,
                 graph: &graph,
                 parcels: &parcels,
                 pollution: &pollution,
@@ -1584,6 +1597,8 @@ fn sqlite_round_trip_preserves_authoritative_state() {
             resource_deposits.clone_richness_dense(kind)
         );
     }
+    assert_eq!(loaded.biome_map.clone_dense(), biome_map.clone_dense());
+    assert_eq!(loaded.biome_map.land_cover(), biome_map.land_cover());
     assert_eq!(
         loaded.demand.households_to_admit_today,
         demand.households_to_admit_today
@@ -1968,6 +1983,8 @@ fn a_building_on_a_retired_zoning_lot_is_refused_by_name() {
             parking: &Default::default(),
             camera: None,
             saved_at_unix: 0,
+            garbage: &Default::default(),
+                services: "",
             config: &config,
             vegetation_edits: &Default::default(),
             vegetation: &crate::simulation::vegetation::VegetationConfig::default(),
@@ -1976,6 +1993,7 @@ fn a_building_on_a_retired_zoning_lot_is_refused_by_name() {
             terrain: &terrain,
             water: &water,
             resource_deposits: &resource_deposits,
+            biome_map: &crate::simulation::biome::BiomeMap::from_world_config(&config),
             graph: &graph,
             parcels: &ParcelBook::new(WorldFrame::of_world(&config)),
             pollution: &pollution,
@@ -2697,6 +2715,54 @@ fn sidewalk_widths_round_trip_through_the_edge_table() {
     assert!(network::load_graph(&conn).is_err());
 }
 
+// `ROAD-153`: cycling is saved beside the sidewalk sides; a row from before it loads as walking
+// only, and cycling on too narrow a path is refused.
+#[test]
+fn cycling_round_trips_through_the_edge_table() {
+    use crate::simulation::network::graph::{SidewalkSides, SidewalkWidths};
+    use crate::simulation::network::roadbed::fixtures;
+
+    let mut current = fixtures::t_junction(false);
+    let widths = SidewalkWidths::new(4.0, 3.5).unwrap();
+    current.edge_mut(1).sidewalk_widths = widths.with_cycling(SidewalkSides::LEFT);
+    let mut conn = Connection::open_in_memory().unwrap();
+    conn.execute_batch(SCHEMA).unwrap();
+    let maps = build_snapshot_maps(&current, &BuildingAllocator::new()).unwrap();
+    let tx = conn.transaction().unwrap();
+    tx.execute(
+        "INSERT INTO save_meta VALUES (?1, 0, 'test')",
+        [SAVE_VERSION],
+    )
+    .unwrap();
+    network::save_network(&tx, &current, &maps, 0).unwrap();
+    tx.commit().unwrap();
+    let loaded = network::load_graph(&conn).unwrap();
+    assert_eq!(
+        loaded.edge(1).sidewalk_widths,
+        current.edge(1).sidewalk_widths
+    );
+    assert_eq!(
+        loaded.edge(0).sidewalk_widths.cycling(),
+        SidewalkSides::NONE
+    );
+
+    let set = |column: &str, value: f64| {
+        conn.execute(
+            &format!("UPDATE network_edges SET {column} = ?1 WHERE edge_id = 1"),
+            [value],
+        )
+        .unwrap();
+    };
+    set("sidewalk_left_m", 3.0);
+    assert!(
+        network::load_graph(&conn).is_err(),
+        "too narrow for cycling"
+    );
+    set("sidewalks", 3.0);
+    let old = network::load_graph(&conn).unwrap();
+    assert_eq!(old.edge(1).sidewalk_widths.cycling(), SidewalkSides::NONE);
+}
+
 // `PARK-05`, save format 118: parking and a turn pocket are independent fields of one edge.
 #[test]
 fn parking_and_pocket_round_trip_together() {
@@ -2888,7 +2954,7 @@ fn footpath_widths_round_trip_in_the_current_format() {
     conn.execute_batch(SCHEMA).unwrap();
     let maps = build_snapshot_maps(&graph, &BuildingAllocator::new()).unwrap();
     let tx = conn.transaction().unwrap();
-    assert_eq!(SAVE_VERSION, 150);
+    assert_eq!(SAVE_VERSION, 152);
     tx.execute(
         "INSERT INTO save_meta VALUES (?1, 0, 'test')",
         [SAVE_VERSION],
@@ -2905,6 +2971,33 @@ fn footpath_widths_round_trip_in_the_current_format() {
             RoadProfile::for_edge(graph.edge(id))
         );
     }
+}
+
+// `ROAD-153`: a resident's trip by bicycle stays one over a save, and a save from before cycling,
+// whose transit mode is 0 or 1, loads with everyone on foot.
+#[test]
+fn a_cyclist_loads_on_its_bicycle_and_a_walker_on_foot() {
+    let (graph, _) = snapshot_test_graph();
+    let allocator = BuildingAllocator::new();
+    let mut agents = AgentSystem::new();
+    for cycling in [true, false] {
+        let i = agents.spawn_housed_agent(usize::MAX, 0.0, 0.0);
+        agents.transit_mode[i] = MODE_WALK;
+        agents.cycling[i] = cycling;
+    }
+    let maps = build_snapshot_maps(&graph, &allocator).unwrap();
+    let mut conn = Connection::open_in_memory().unwrap();
+    conn.execute_batch(schema::SCHEMA).unwrap();
+    let tx = conn.transaction().unwrap();
+    agents::save_agents(&tx, &agents, &graph, &TransitNetwork::new(), &maps).unwrap();
+    tx.commit().unwrap();
+    let loaded = agents::load_agents(&conn, 0.0).unwrap();
+    assert_eq!(loaded.transit_mode[..], [MODE_WALK, MODE_WALK]);
+    assert_eq!(loaded.cycling[..], [true, false]);
+    conn.execute("UPDATE agents SET transit_mode = 0", [])
+        .unwrap();
+    let old = agents::load_agents(&conn, 0.0).unwrap();
+    assert_eq!(old.cycling[..], [false, false]);
 }
 
 // `ECON-67`: the destination lists are saved by the service their stores sell, so each comes

@@ -59,6 +59,9 @@ func _run() -> void:
 		push_error("This regression needs a rendering display, such as gamescope with OpenGL compatibility.")
 		quit(2)
 		return
+	# A clear sky: with no weather running the cloud map is unset and reads as a closed deck, which
+	# leaves the sun 3 % of its light.
+	RenderingServer.global_shader_parameter_set("weather_clouds", Vector4(0.0, 0.0, 0.0, 1.2))
 	var viewport := SubViewport.new()
 	viewport.size = Vector2i(64, 64)
 	viewport.own_world_3d = true

@@ -16,6 +16,7 @@ use super::slices::MovementSlices;
 use crate::simulation::buildings::allocator::BuildingAllocator;
 use crate::simulation::core::time::TimeSystem;
 use crate::simulation::economy::agents::LaneEntry;
+use crate::simulation::economy::agents::cycling::METRES_PER_CRANK_TURN;
 use crate::simulation::economy::agents::data::AgentSystem;
 use crate::simulation::economy::agents::walker_gait::{walker_is_child, walker_size};
 use crate::simulation::economy::definitions::{
@@ -31,10 +32,11 @@ use std::sync::atomic::AtomicU32;
 
 const BUILDING_REPLAN_DELAY_S: f32 = 30.0;
 const NETWORK_REPLAN_DELAY_S: f32 = 5.0;
-const WALK_PHASE_CYCLES_PER_METER: f32 = 0.8;
+// A cycle of the crowd's figures covers 1.5 m (tools/people/crowd.py `STRIDE`).
+const WALK_PHASE_CYCLES_PER_METER: f32 = 1.0 / 1.5;
 // The cap keeps fast-forwarded legs from flailing: cycles a tick of a walker of the model's size,
 // over its drawn size for others, so a child's quicker steps keep their rate. At 1x a 60 Hz tick
-// moves the fastest walker (AGENT_WALK_SPEED_MS at the top pace, 4.72 m/s) 0.079 m, 0.063
+// moves the fastest walker (AGENT_WALK_SPEED_MS at the top pace, 4.72 m/s) 0.079 m, 0.052
 // of a cycle before its size: under the cap, so a walker's feet keep pace with its body at any
 // pace and size.
 const WALK_PHASE_MAX_ADVANCE_PER_TICK: f32 = 0.07;
@@ -188,7 +190,13 @@ impl AgentSystem {
                     time.day_index,
                 );
                 let stride = walker_size(*slices.schedule_seed.get(i), child);
-                let phase_delta = walk_phase_advance(distance_m, stride);
+                let phase_delta = if *slices.cycling.get(i) {
+                    // The cranks turn with the wheels, sized as the rider is.
+                    (distance_m / METRES_PER_CRANK_TURN).min(WALK_PHASE_MAX_ADVANCE_PER_TICK)
+                        / stride
+                } else {
+                    walk_phase_advance(distance_m, stride)
+                };
                 if phase_delta > 0.0 {
                     let phase = *s_walk_phase.get(i);
                     *s_walk_phase.get_mut(i) = (phase + phase_delta) % 1.0;

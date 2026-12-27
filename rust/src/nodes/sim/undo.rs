@@ -663,6 +663,8 @@ impl SimCore {
 
     /// [`Self::undo_action_internal`], saying why an undo was refused (round X1).
     pub(crate) fn undo_with_outcome(&mut self) -> UndoOutcome {
+        // A biome stroke still open moves its revision before anything is restored.
+        self.end_biome_stroke_internal();
         // A commit's deferred lots first: the undo restores what they changed (`ROAD-68-G`
         // part 7).
         self.adopt_book_and_seal_take();
@@ -945,6 +947,9 @@ impl SimCore {
                 // way should one ever share a group.
                 SimulationRuntimeSnapshot::ParcelPaint(step) => {
                     self.apply_paint_step(&step, false);
+                }
+                SimulationRuntimeSnapshot::BiomeEdit(journal) => {
+                    self.restore_biome_edit(journal);
                 }
                 SimulationRuntimeSnapshot::VegetationEdit(journal) => {
                     // Every cell restores independently and every patch revision only has

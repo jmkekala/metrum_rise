@@ -23,6 +23,7 @@ varying float cloud_sun;
 
 #include "res://scripts/shaders/ground_paving.gdshaderinc"
 #include "res://scripts/shaders/weather_clouds.gdshaderinc"
+#include "res://scripts/shaders/street_sweep.gdshaderinc"
 
 void vertex() {
 	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
@@ -40,6 +41,7 @@ void fragment() {
 		uv_scale, macro_uv_scale, macro_influence, brightness, albedo_floor, floor_influence
 	);
 
+	sweep_paving(world_pos.xz, 0.45, paving.albedo, paving.roughness);
 	ALBEDO = paving.albedo * tint.rgb;
 	NORMAL_MAP = paving.normal_map;
 	ROUGHNESS = paving.roughness;

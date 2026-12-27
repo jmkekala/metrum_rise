@@ -358,6 +358,7 @@ impl SimulationNode {
             "sidewalks": i64::from(spec.attributes.sidewalks.bits()),
             "sidewalk_left_m": spec.attributes.sidewalk_widths.on_lateral(false),
             "sidewalk_right_m": spec.attributes.sidewalk_widths.on_lateral(true),
+            "cycling": i64::from(spec.attributes.sidewalk_widths.cycling().bits()),
             "zoning": spec.attributes.zoning,
             "street_lights": spec.attributes.street_lights,
             "gravel": spec.attributes.gravel,

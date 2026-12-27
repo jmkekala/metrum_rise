@@ -1,0 +1,137 @@
+asset_id = "building.parks.leposyke"
+display_name = "Gym"
+thumbnail = "thumbnail.webp"
+
+[building]
+window_brightness = 3
+placement_mode = "explicit"
+lot_width_cells = 3
+lot_depth_cells = 3
+frontage_forward = [0, 0, 1]
+level = 1
+service_class = "parks"
+
+[[mesh_parts]]
+name = "leposyke_lod0.glb"
+position = [0, 0, 0]
+rotation_degrees = [0, 0, 0]
+scale = 1
+pivot_offset = [0, 0, 0]
+footprint = [
+    [[-13.62, -7.12], [1.62, -7.12], [1.62, 5.12], [-13.62, 5.12]],
+    [[-12.68, 8.82], [-12.52, 8.82], [-12.52, 8.98], [-12.68, 8.98]],
+    [[-12.68, 7.32], [-12.52, 7.32], [-12.52, 7.48], [-12.68, 7.48]],
+    [[-11.08, 8.82], [-10.92, 8.82], [-10.92, 8.98], [-11.08, 8.98]],
+    [[-11.08, 7.32], [-10.92, 7.32], [-10.92, 7.48], [-11.08, 7.48]],
+    [[-9.58, 8.82], [-9.42, 8.82], [-9.42, 8.98], [-9.58, 8.98]],
+    [[1.82, 4.52], [1.98, 4.52], [1.98, 4.68], [1.82, 4.68]],
+    [[-10.35, 7.85], [-8.65, 7.85], [-8.65, 7.95], [-10.35, 7.95]],
+    [[-10.35, 7.3], [-8.65, 7.3], [-8.65, 7.4], [-10.35, 7.4]],
+    [[-6.74, 7.28], [-6.66, 7.28], [-6.66, 8.02], [-6.74, 8.02]],
+    [[-6.12, 7.28], [-6.04, 7.28], [-6.04, 8.02], [-6.12, 8.02]],
+    [[-5.5, 7.28], [-5.42, 7.28], [-5.42, 8.02], [-5.5, 8.02]],
+    [[-4.88, 7.28], [-4.8, 7.28], [-4.8, 8.02], [-4.88, 8.02]],
+    [[-4.26, 7.28], [-4.18, 7.28], [-4.18, 8.02], [-4.26, 8.02]],
+    [[-3.64, 7.28], [-3.56, 7.28], [-3.56, 8.02], [-3.64, 8.02]],
+    [[-6.6, 5.88], [-4.8, 5.88], [-4.8, 6.37], [-6.6, 6.37]],
+    [[-4.31, 5.89], [-3.89, 5.89], [-3.89, 6.31], [-4.31, 6.31]],
+]
+
+[[mesh_parts.lods]]
+file = "leposyke_lod0.glb"
+distance_min_m = 0
+distance_max_m = 60
+
+[[mesh_parts.lods]]
+file = "leposyke_lod1.glb"
+distance_min_m = 60
+distance_max_m = 130
+
+[[mesh_parts.lods]]
+file = "leposyke_lod2.glb"
+distance_min_m = 130
+distance_max_m = 260
+
+[[mesh_parts.lods]]
+file = "leposyke_lod3.glb"
+distance_min_m = 260
+
+[[anchors]]
+type = "entrance"
+name = "main"
+position = [-0.9, 0, 5.12]
+forward = [0, 0, 1]
+
+[[anchors]]
+type = "parking"
+name = "bay 1"
+position = [8.5, 0, 6.75]
+forward = [1, 0, 0]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "bay 2"
+position = [8.5, 0, 4.25]
+forward = [1, 0, 0]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "bay 3"
+position = [8.5, 0, 1.75]
+forward = [1, 0, 0]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "parking"
+name = "bay 4"
+position = [8.5, 0, -0.75]
+forward = [1, 0, 0]
+width_m = 2.5
+length_m = 5
+vehicle_class = "car"
+
+[[anchors]]
+type = "driveway"
+name = "gate"
+position = [5.5, 0, 15]
+forward = [0, 0, -1]
+width_m = 6
+vehicle_class = "car"
+
+[[site_surfaces]]
+material = "asphalt"
+name = "yard"
+vertices = [[2.5, -4], [13.6, -4], [13.6, 10], [2.5, 10]]
+
+[[site_surfaces]]
+material = "concrete"
+name = "floor"
+vertices = [[-13.5, -7], [1.5, -7], [1.5, 5], [-13.5, 5]]
+
+[[site_surfaces]]
+material = "concrete"
+name = "front"
+vertices = [[-13.5, 5], [2.5, 5], [2.5, 10], [-13.5, 10]]
+
+[[site_surfaces]]
+material = "concrete"
+name = "path"
+setback = true
+vertices = [[-2.4, 10], [0.6, 10], [0.6, 15], [-2.4, 15]]
+
+[[site_surfaces]]
+material = "asphalt"
+name = "drive"
+setback = true
+vertices = [[2.5, 10], [8.5, 10], [8.5, 15], [2.5, 15]]
+
+[windows]
+interior = "hall"

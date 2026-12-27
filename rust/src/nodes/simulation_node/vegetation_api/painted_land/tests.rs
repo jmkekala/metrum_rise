@@ -107,11 +107,14 @@ fn a_painted_stand_takes_the_open_rate_cell_by_cell() {
                     _ => generator.understory_accept(stand && !painted),
                 };
                 let accepted = unit(cx, cz, salt.wrapping_add(6)) <= rate;
-                assert_eq!(
-                    generated_candidate(&core, cell, cell_m, salt).is_some(),
-                    accepted,
-                    "{layer:?} cell ({cx}, {cz})"
-                );
+                let generated = generated_candidate(&core, cell, cell_m, salt).is_some();
+                // A canopy cell is the roll alone. An understory cell that passes may still have
+                // no plant: the bush catalogue gives a position none, and bedrock reserves rock.
+                if layer == VegetationLayer::Canopy {
+                    assert_eq!(generated, accepted, "{layer:?} cell ({cx}, {cz})");
+                } else {
+                    assert!(!generated || accepted, "{layer:?} cell ({cx}, {cz})");
+                }
                 if stand && !rock {
                     let count = counts.entry((layer, painted)).or_insert((0usize, 0usize));
                     count.0 += 1;

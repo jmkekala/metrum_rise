@@ -242,25 +242,40 @@ impl SimulationNode {
         )
     }
 
-    /// Returns the high cloud layer for this frame as `(origin_x_m, origin_z_m, cover, 0)`, from
+    /// Selects a misty weather day for the lighting preview without advancing the city.
+    #[func]
+    pub fn get_mist_day(&self) -> i64 {
+        i64::from(self.snapshot.read().unwrap().weather.mist_day())
+    }
+
+    /// Returns high clouds and lake mist as `(origin_x_m, origin_z_m, cover, mist_strength)` from
     /// the same snapshot as the clock. The origin is added to a world position before the high
     /// layer's lookup; the layer drifts on its own, faster and veered wind.
     #[func]
-    pub fn get_weather_high_clouds(&self) -> Vector4 {
-        let weather = self.snapshot.read().unwrap().weather;
+    pub fn get_weather_high_clouds(&self, preview_day: i64) -> Vector4 {
+        let snapshot = self.snapshot.read().unwrap();
+        let weather = &snapshot.weather;
         Vector4::new(
             weather.high_origin_m[0],
             weather.high_origin_m[1],
             weather.high_cover,
-            0.0,
+            weather.mist_strength(u32::try_from(preview_day).unwrap_or(snapshot.current_day)),
         )
     }
 
-    /// Returns the rain intensity this frame in `[0, 1]`, from dry to a downpour. It follows the
-    /// cloud deck: rain falls only from a closed deck thicker than an overcast one.
+    /// Chooses a normal day with strong aerosol scattering and high cloud.
     #[func]
-    pub fn get_weather_rain(&self) -> f32 {
-        self.snapshot.read().unwrap().weather.rain
+    pub fn get_sunset_day(&self) -> i64 {
+        i64::from(self.snapshot.read().unwrap().weather.sunset_day())
+    }
+
+    /// Rain intensity, aerosol loading and high sheet potential for the rendered day.
+    #[func]
+    pub fn get_weather_air(&self, preview_day: i64) -> Vector3 {
+        let snapshot = self.snapshot.read().unwrap();
+        let day = u32::try_from(preview_day).unwrap_or(snapshot.current_day);
+        let [haze, ice] = snapshot.weather.sky_conditions(day);
+        Vector3::new(snapshot.weather.rain, haze, ice)
     }
 
     /// Returns the unit X/Z direction the wind blows towards this frame, from the same snapshot
@@ -422,6 +437,52 @@ impl SimulationNode {
             let row = car * crate::nodes::sim::render::car_visual::ROW;
             out_slice[i * 13..i * 13 + 12].copy_from_slice(&slices[buffer][row..row + 12]);
             out_slice[i * 13 + 12] = keys[buffer];
+        }
+        out
+    }
+
+    /// Up to `max_count` drawn cars or walkers nearest `eye` within `radius_m`, nearest first,
+    /// for the sound (`SOUND-01`): 17 floats each, the whole drawn row (the 12-float transform,
+    /// then the 4 floats of custom data: for a car its lamp bits at 14 and look word at 15, for
+    /// a walker its walk phase at 12) and then the bucket key. `buffers` are the bucket → row
+    /// buffers `advance_agent_frame` returns as `cars` or `walkers`, whose rows are the same
+    /// shape. O(agents · log max_count).
+    #[func]
+    pub fn nearest_agent_rows(
+        &self,
+        buffers: VarDictionary,
+        eye: Vector3,
+        radius_m: f32,
+        max_count: i64,
+    ) -> PackedFloat32Array {
+        use crate::nodes::sim::render::agent_frame::WALKER_STRIDE;
+        use crate::nodes::sim::render::car_visual::{nearest_cars, ROW};
+        const _: () = assert!(ROW == WALKER_STRIDE);
+        let mut keys = Vec::new();
+        let mut rows = Vec::new();
+        for (key, buffer) in buffers.iter_shared() {
+            if let (Ok(key), Ok(buffer)) =
+                (key.try_to::<i64>(), buffer.try_to::<PackedFloat32Array>())
+            {
+                keys.push(key as f32);
+                rows.push(buffer);
+            }
+        }
+        let slices: Vec<&[f32]> = rows.iter().map(|buffer| buffer.as_slice()).collect();
+        let chosen = nearest_cars(
+            &slices,
+            glam::Vec3::new(eye.x, eye.y, eye.z),
+            radius_m,
+            usize::try_from(max_count).unwrap_or(0),
+        );
+        let mut out = PackedFloat32Array::new();
+        out.resize(chosen.len() * (ROW + 1));
+        let out_slice = out.as_mut_slice();
+        for (i, (buffer, agent)) in chosen.into_iter().enumerate() {
+            let at = i * (ROW + 1);
+            out_slice[at..at + ROW]
+                .copy_from_slice(&slices[buffer][agent * ROW..agent * ROW + ROW]);
+            out_slice[at + ROW] = keys[buffer];
         }
         out
     }

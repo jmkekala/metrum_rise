@@ -41,7 +41,7 @@ fn millimetre(v: f32) -> i64 {
 
 // The texel, counted from the world's corner and not clamped to the world, that holds the
 // world point `(x, z)` metres.
-fn texel_of(raster: &PaintRaster, x: f32, z: f32) -> Texel {
+pub(super) fn texel_of(raster: &PaintRaster, x: f32, z: f32) -> Texel {
     let origin = raster.world().origin;
     [
         (millimetre(x) - origin[0]).div_euclid(TEXEL_MM) as i32,

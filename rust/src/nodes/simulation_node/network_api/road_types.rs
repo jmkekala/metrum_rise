@@ -123,6 +123,7 @@ impl SimulationNode {
                     "max_m": crate::simulation::network::graph::SIDEWALK_WIDTH_MAX_M,
                     "step_m": crate::simulation::network::graph::SIDEWALK_WIDTH_STEP_M,
                 },
+                "cycling_min_width_m": crate::simulation::network::graph::CYCLING_MIN_WIDTH_M,
                 "footpath_widths": vdict! {
                     "default_m": FOOTPATH_DEFAULT_WIDTH_M,
                     "min_m": FOOTPATH_MIN_WIDTH_M,
@@ -377,6 +378,7 @@ fn layout_to_variant(
         "sidewalks": section.map_or(0, |section| i64::from(section.sidewalks.bits())),
         "sidewalk_left_m": sidewalk_widths.on_lateral(false),
         "sidewalk_right_m": sidewalk_widths.on_lateral(true),
+        "cycling": i64::from(sidewalk_widths.cycling().bits()),
         "part_widths_m": PackedFloat32Array::from(widths.as_slice()),
         "carriageway_m": carriageway_m,
         "total_m": total_m,
@@ -385,14 +387,18 @@ fn layout_to_variant(
 
 fn part_to_variant(part: RoadPart) -> VarDictionary {
     match part {
-        RoadPart::Sidewalk { width_m } => vdict! { "kind": "sidewalk", "width_m": width_m },
+        RoadPart::Sidewalk { width_m, cycling } => {
+            vdict! { "kind": "sidewalk", "width_m": width_m, "cycling": cycling }
+        }
         RoadPart::CarLane { forward } => vdict! { "kind": "car_lane", "forward": forward },
         RoadPart::Median(median) => vdict! {
             "kind": "median",
             "style": median.style as i64,
             "width_m": median.width_m,
         },
-        RoadPart::Footpath { width_m } => vdict! { "kind": "footpath", "width_m": width_m },
+        RoadPart::Footpath { width_m, cycling } => {
+            vdict! { "kind": "footpath", "width_m": width_m, "cycling": cycling }
+        }
         RoadPart::Parking => vdict! { "kind": "parking" },
     }
 }
@@ -419,12 +425,18 @@ fn part_from_variant(part: &Variant) -> Result<RoadPart, &'static str> {
         None => Ok(default),
         Some(value) => width_from_variant(&value).ok_or(UNKNOWN),
     };
+    // Absent on a walking-only part.
+    let cycling = || {
+        part.get("cycling").map_or(Ok(false), |on| on.try_to::<bool>().map_err(|_| UNKNOWN))
+    };
     match kind.to_string().as_str() {
         "sidewalk" => Ok(RoadPart::Sidewalk {
             width_m: width_or(crate::config::SIDEWALK_WIDTH)?,
+            cycling: cycling()?,
         }),
         "footpath" => Ok(RoadPart::Footpath {
             width_m: width_or(FOOTPATH_DEFAULT_WIDTH_M)?,
+            cycling: cycling()?,
         }),
         "parking" => Ok(RoadPart::Parking),
         "car_lane" => Ok(RoadPart::CarLane {

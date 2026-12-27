@@ -595,13 +595,11 @@ impl SimulationNode {
         array
     }
 
-    /// Generation of the mist map; it changes whenever the map is rebuilt, so a caller fetches
+    /// Generation of the mist map; it changes whenever a rebuild changed the map, so a caller fetches
     /// [`Self::get_mist_map`] only then.
     #[func]
     pub fn get_mist_map_generation(&self) -> i64 {
-        let key = self.snapshot.read().unwrap().mist_map_key;
-        // A cheap mix of the world epoch and the three generations; only inequality matters.
-        (key[0].rotate_left(11) ^ key[1] ^ key[2].rotate_left(21) ^ key[3].rotate_left(42)) as i64
+        self.snapshot.read().unwrap().mist_map.latest().0 as i64
     }
 
     /// The mist map for upload: `width`, `height`, `cell_m`, `origin_x`, `origin_z` (centre of
@@ -610,7 +608,7 @@ impl SimulationNode {
     /// premultiplied so texture filtering weights it by where mist can lie; divide it back out.
     #[func]
     pub fn get_mist_map(&self) -> VarDictionary {
-        let map = std::sync::Arc::clone(&self.snapshot.read().unwrap().mist_map);
+        let map = self.snapshot.read().unwrap().mist_map.latest().1;
         let mut top_level = f32::NEG_INFINITY;
         let mut data = Vec::with_capacity(map.data.len());
         for cell in map.data.as_chunks::<2>().0 {

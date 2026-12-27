@@ -62,6 +62,7 @@ pub(in super::super) unsafe fn witness_lane(
                 from,
                 detach,
                 *slices.schedule_seed.get(i),
+                *slices.cycling.get(i),
                 transit_network,
                 graph,
                 walk_lanes,

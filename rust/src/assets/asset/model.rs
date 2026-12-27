@@ -305,6 +305,15 @@ pub enum AnchorType {
     /// building's wall, `forward` out of the wall, named. A generated plot's recipe paves a path
     /// to it; walkers keep the main entrance, so it has no way of its own.
     ServiceDoor,
+    /// Where a helicopter touches down, on a deck of the building's own (`docs/vehicles.md`
+    /// "Medical flights"): the deck's middle at its height, `forward` and `length_m` the way
+    /// from there to the door people leave it by. Read by the helicopter's jobs only.
+    Helipad,
+    /// Where an ambulance stops to unload, inside the lot (`docs/vehicles.md` "Medical flights"):
+    /// the middle of the vehicle on the ground, `forward` the way its nose points. It drives in by
+    /// the driveway behind it and the patient goes in by the service door nearest its rear. Read by
+    /// the ambulance's jobs only.
+    AmbulanceBay,
 }
 
 /// Material for an authored building yard surface.
@@ -319,6 +328,10 @@ pub enum SiteSurfaceMaterial {
     /// `allocator/site/gravel.rs`). Derived there and never authored: no manifest names it.
     #[serde(skip)]
     Gravel,
+    /// A parking lot's asphalt (`docs/buildings.md` "Parking lot paving"). No manifest names it:
+    /// the game lays it where a parking lot's manifest says asphalt.
+    #[serde(skip)]
+    LotAsphalt,
 }
 
 /// The edge a site surface gets where it meets bare ground (`RENDER-83`): the generated stone
@@ -371,7 +384,7 @@ impl SiteSurfaceMaterial {
     /// D1): a kerb round asphalt, a flush row round concrete, none round gravel.
     pub(crate) fn default_edge(self) -> SiteSurfaceEdge {
         match self {
-            Self::Asphalt => SiteSurfaceEdge::Kerb,
+            Self::Asphalt | Self::LotAsphalt => SiteSurfaceEdge::Kerb,
             Self::Concrete => SiteSurfaceEdge::Flush,
             Self::Gravel => SiteSurfaceEdge::None,
         }
@@ -585,8 +598,21 @@ impl std::str::FromStr for AssetManifest {
     type Err = ManifestError;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        let manifest: Self = toml::from_str(s)?;
+        // `[windows]` is checked here and read where it is used (`AssetWindows`). Any other
+        // manifest parses straight from its text, so that errors name their line.
+        let mut table = toml::from_str::<toml::Table>(s)?;
+        let windows = super::windows::AssetWindows::take(&mut table)?;
+        let manifest: Self = match windows {
+            Some(_) => table.try_into()?,
+            None => toml::from_str(s)?,
+        };
         manifest.validate()?;
+        if windows.is_some() && manifest.building.is_none() {
+            return Err(ManifestError::Validation(format!(
+                "asset_id '{}': only a building has [windows]",
+                manifest.asset_id
+            )));
+        }
         Ok(manifest)
     }
 }

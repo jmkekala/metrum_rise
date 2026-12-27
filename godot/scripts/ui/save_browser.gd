@@ -14,6 +14,7 @@ extends CanvasLayer
 const FuzzyMatch = preload("res://scripts/ui/fuzzy_match.gd")
 const OptionsRows = preload("res://scripts/ui/options_rows.gd")
 const SaveList = preload("res://scripts/ui/save_list.gd")
+const SoundEvents := preload("res://scripts/audio/sound_events.gd")
 const UIStyle = preload("res://scripts/ui/ui_style.gd")
 
 ## Pick a save to load.
@@ -501,8 +502,10 @@ func _move_selection(step: int) -> void:
 	var rows := _list.get_children().filter(func(row: Button): return row.visible and not row.disabled)
 	if rows.is_empty():
 		return
-	var index := rows.find(_group.get_pressed_button())
-	index = clampi(index + step, 0, rows.size() - 1) if index >= 0 else 0
+	var was := rows.find(_group.get_pressed_button())
+	var index := clampi(was + step, 0, rows.size() - 1) if was >= 0 else 0
+	if index != was:
+		SoundEvents.play("ui.move")
 	rows[index].button_pressed = true
 	_scroll.ensure_control_visible(rows[index])
 

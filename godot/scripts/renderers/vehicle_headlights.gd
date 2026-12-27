@@ -65,26 +65,31 @@ var _lit := false
 
 func _ready() -> void:
 	for i in POOL_SIZE:
-		var light := SpotLight3D.new()
+		var light := make_lamp(i < SHADOWED)
 		light.name = "Headlight%d" % i
 		light.visible = false
-		var shadowed := i < SHADOWED
-		light.shadow_enabled = shadowed
-		# Godot feeds every light into volumetric fog by default, a fixed cost per frame.
-		light.light_volumetric_fog_energy = 0.0
-		light.light_color = COLOR
-		light.light_specular = 0.3
-		light.spot_range = RANGE_M
-		light.spot_attenuation = DECAY
-		light.spot_angle = BEAM_ANGLE_DEG if shadowed else CONE_ANGLE_DEG
-		light.spot_angle_attenuation = BEAM_ANGLE_ATTENUATION if shadowed else CONE_ANGLE_ATTENUATION
-		if shadowed:
-			light.light_projector = PROJECTOR
-		# Fade from the car origin below, as the far beam does; the engine's built-in
-		# distance fade measures the displaced lamp origin instead.
-		light.distance_fade_enabled = false
 		add_child(light)
 		_pool.append(light)
+
+
+## A car's headlights as one light: with shadows the shaped low beam, without them a plain cone.
+static func make_lamp(shaped: bool) -> SpotLight3D:
+	var light := SpotLight3D.new()
+	light.shadow_enabled = shaped
+	# Godot feeds every light into volumetric fog by default, a fixed cost per frame.
+	light.light_volumetric_fog_energy = 0.0
+	light.light_color = COLOR
+	light.light_specular = 0.3
+	light.spot_range = RANGE_M
+	light.spot_attenuation = DECAY
+	light.spot_angle = BEAM_ANGLE_DEG if shaped else CONE_ANGLE_DEG
+	light.spot_angle_attenuation = BEAM_ANGLE_ATTENUATION if shaped else CONE_ANGLE_ATTENUATION
+	if shaped:
+		light.light_projector = PROJECTOR
+	# Fade from the car origin below, as the far beam does; the engine's built-in
+	# distance fade measures the displaced lamp origin instead.
+	light.distance_fade_enabled = false
+	return light
 
 
 ## Registers where a car model's headlights sit, from its mesh (vehicle_lamps.gd metadata).

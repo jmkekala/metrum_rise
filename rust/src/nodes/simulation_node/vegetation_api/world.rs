@@ -6,14 +6,15 @@
 //! the simulation core itself on the simulation's own paths (edits, picking, tests), or a
 //! [`VegetationPatchInputs`] snapshot that a background worker queries off the simulation lock.
 //! The snapshot is the graded bakes' kind (`GradedInputs` in `graded_tiles_api.rs`): the
-//! heightmap, roadbed, road mesh chunks and water depth shared in `O(1)`, and for the patch's
-//! window only the building sites, the terrain query index entries, the committed fields,
+//! heightmap, roadbed, road mesh chunks, water depth and biome map shared in `O(1)`, and for the
+//! patch's window only the building sites, the terrain query index entries, the committed fields,
 //! extraction and forest areas, the yard props' footprints, the vegetation edits and the paint chunks
 //! copied. Inside its window every answer equals the core's bitwise, so a patch built from a snapshot equals the live patch.
 
 use super::*;
 use crate::simulation::agriculture::FieldClearanceIndex;
 use crate::simulation::agriculture::felling::{COMPARTMENT_M, FellingCalendar};
+use crate::simulation::biome::BiomeMap;
 use crate::simulation::buildings::allocator::SiteSnapshot;
 use crate::simulation::network::render::RoadChunkMap;
 use crate::simulation::network::roadbed::RoadbedSystem;
@@ -24,6 +25,7 @@ use crate::simulation::vegetation::VegetationGenerator;
 use crate::simulation::vegetation::edits::VegetationEdits;
 use crate::simulation::water::VisibleDepth;
 use std::cell::RefCell;
+use std::sync::Arc;
 
 /// The reads of the vegetation queries ([`decorative_tree_patch`], the stand cover, the hedge
 /// runs and the placement rules under them).
@@ -32,6 +34,10 @@ pub(crate) trait VegetationWorld: Sync {
     fn generator(&self) -> &VegetationGenerator;
     /// The player's edits.
     fn edits(&self) -> &VegetationEdits;
+    /// The world's biome map, which sets what the generator grows where (`VEG-03`).
+    fn biome_map(&self) -> &BiomeMap;
+    /// Source heights under natural slab triangles, shared by live and worker queries.
+    fn terrain(&self) -> &TerrainSystem;
     /// The heightmap's world size, metres.
     fn world_size(&self) -> (f32, f32);
     /// The compiled roadbed.
@@ -53,6 +59,8 @@ pub(crate) trait VegetationWorld: Sync {
     /// Whether the point lies in a bare compartment of a forest area (`ECON-82`), where no
     /// generated plant stands. Nothing is looked up where no area is, one chunk beside one.
     fn felled(&self, pos: Vector2) -> bool;
+    /// Occupied lot including ground outside the support pad.
+    fn on_lot(&self, pos: Vector2) -> bool;
     /// Whether a house's yard prop's grown footprint covers the point (`PARCEL-13` round P13x).
     fn yard_prop_covers(&self, pos: Vector2) -> bool;
     /// Whether a building site stops an authored plant at the point.
@@ -81,6 +89,14 @@ impl VegetationWorld for SimCore {
 
     fn edits(&self) -> &VegetationEdits {
         &self.vegetation_edits
+    }
+
+    fn biome_map(&self) -> &BiomeMap {
+        &self.biome_map
+    }
+
+    fn terrain(&self) -> &TerrainSystem {
+        &self.heightmap
     }
 
     fn world_size(&self) -> (f32, f32) {
@@ -114,6 +130,21 @@ impl VegetationWorld for SimCore {
 
     fn felled(&self, pos: Vector2) -> bool {
         self.felled_days_ago(pos).is_some()
+    }
+
+    fn on_lot(&self, pos: Vector2) -> bool {
+        // The pad can be inset from the lot. Its indexed bounds are at most
+        // one site diameter from a point inside that lot.
+        let a = &self.allocator;
+        if a.building_sites.is_empty() {
+            return false;
+        }
+        let r = 2.0 * a.max_site_radius_m;
+        let mut hit = false;
+        a.site_cells.visit([pos.x - r, pos.y - r, pos.x + r, pos.y + r], |i| {
+            hit |= bedrock::cut::contains(a.building_sites[i].lot_footprint_world, pos);
+        });
+        hit
     }
 
     fn yard_prop_covers(&self, pos: Vector2) -> bool {
@@ -159,10 +190,14 @@ thread_local! {
 pub(crate) struct VegetationPatchInputs {
     generator: VegetationGenerator,
     edits: VegetationEdits,
+    biome_map: Arc<BiomeMap>,
     terrain: TerrainSystem,
     roadbed: RoadbedSystem,
     road_chunks: RoadChunkMap,
     sites: SiteSnapshot,
+    lots: std::sync::OnceLock<built::Lots>,
+    // The ground kept mown about the garbage sheds that reach into the window.
+    shed_lawns: Vec<[Vector2; 4]>,
     index: TerrainQueryIndex,
     fields: FieldClearanceIndex,
     extraction: FieldClearanceIndex,
@@ -230,10 +265,13 @@ impl VegetationPatchInputs {
         Some(Self {
             generator: core.vegetation,
             edits,
+            biome_map: Arc::clone(&core.biome_map),
             terrain: core.heightmap.clone(),
             roadbed: core.transit_network.roadbed.clone(),
             road_chunks: core.cached_road_mesh_chunks.clone(),
             sites,
+            lots: Default::default(),
+            shed_lawns: core.shed_lawns(low, high),
             index: core.terrain_query_index.window(tiles),
             fields: core.allocator.field_clearance.window(low, high),
             extraction: core.allocator.extraction_clearance.window(low, high),
@@ -246,6 +284,25 @@ impl VegetationPatchInputs {
             painted,
             origin,
             span,
+        })
+    }
+
+    pub(super) fn has_shed_lawns(&self) -> bool {
+        !self.shed_lawns.is_empty()
+    }
+
+    pub(super) fn on_shed_lawn(&self, pos: Vector2) -> bool {
+        (self.shed_lawns.iter()).any(|&quad| bedrock::cut::contains(quad, pos))
+    }
+
+    pub(super) fn lots(&self) -> &built::Lots {
+        self.lots.get_or_init(|| {
+            built::Lots::new(
+                self.origin - Vector2::splat(QUERY_PAD_M),
+                self.span + 2.0 * QUERY_PAD_M,
+                &self.sites.grass_lots().collect::<Vec<_>>(),
+                built::EDGE_M,
+            )
         })
     }
 
@@ -264,6 +321,14 @@ impl VegetationWorld for VegetationPatchInputs {
 
     fn edits(&self) -> &VegetationEdits {
         &self.edits
+    }
+
+    fn biome_map(&self) -> &BiomeMap {
+        &self.biome_map
+    }
+
+    fn terrain(&self) -> &TerrainSystem {
+        &self.terrain
     }
 
     fn world_size(&self) -> (f32, f32) {
@@ -307,6 +372,13 @@ impl VegetationWorld for VegetationPatchInputs {
         );
         let opened = |owner| Some(self.opened.iter().find(|area| area.0 == owner)?.1);
         (self.felling.felled_days_ago(&self.forests, opened, pos)).is_some()
+    }
+
+    fn on_lot(&self, pos: Vector2) -> bool {
+        self.lots()
+            .at(pos)
+            .iter()
+            .any(|&lot| bedrock::cut::contains(lot, pos))
     }
 
     fn yard_prop_covers(&self, pos: Vector2) -> bool {

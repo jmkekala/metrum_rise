@@ -23,6 +23,7 @@ const WorldMaterials = preload("res://scripts/renderers/world_materials.gd")
 const SceneLightingConfig := preload("res://scripts/core/scene_lighting.gd")
 const StreetLights := preload("res://scripts/renderers/street_lights.gd")
 const RoadSigns := preload("res://scripts/renderers/road_signs.gd")
+const ClearPoles := preload("res://scripts/renderers/clear_poles.gd")
 
 const CHUNK_COORD_MIN := -2147483648
 const CHUNK_COORD_MAX := 2147483647
@@ -40,6 +41,7 @@ var chunk_root: Node3D
 ## neither.
 var street_lights: StreetLights
 var road_signs: RoadSigns
+var clear_poles: ClearPoles
 ## The resident chunks by key (Vector2i -> MeshInstance3D). Read-only outside this script.
 var chunks: Dictionary = {}
 ## The installed road mesh generation, -1 while the renderer needs a full snapshot.
@@ -80,6 +82,12 @@ func _ready() -> void:
 	road_signs = RoadSigns.new()
 	road_signs.name = "RoadSigns"
 	add_child(road_signs)
+	clear_poles = ClearPoles.new()
+	clear_poles.name = "ClearPoles"
+	clear_poles.simulation_node = simulation_node
+	clear_poles.street_lights = street_lights
+	clear_poles.road_signs = road_signs
+	add_child(clear_poles)
 
 ## Takes the network's road chunks from Rust and installs them (a full snapshot while the renderer
 ## needs one, else the batch since the last acknowledgement); `stage_only` builds and keeps them
@@ -278,6 +286,7 @@ func install(
 		if props:
 			street_lights.clear()
 			road_signs.clear()
+			clear_poles.clear()
 	for chunk_data in validated_updates:
 		var key := Vector2i(chunk_data["chunk_x"], chunk_data["chunk_z"])
 		if chunk_data["removed"]:
@@ -285,20 +294,21 @@ func install(
 			if props:
 				street_lights.remove_chunk(key)
 				road_signs.remove_chunk(key)
+				clear_poles.remove_chunk(key)
 			continue
 		if not props:
 			continue
 		var origin := chunk_frame_centre(key, chunk_span_m, chunk_origin_x_m, chunk_origin_z_m)
 		# A hydrated chunk's lights were their own part (`install_lights`): its payload has none.
 		if chunk_data.has("street_lights"):
-			var lights = chunk_data["street_lights"]
-			street_lights.set_chunk(
-				key, origin, lights if typeof(lights) == TYPE_PACKED_FLOAT32_ARRAY else PackedFloat32Array()
-			)
-		var signs = chunk_data.get("road_signs")
-		road_signs.set_chunk(
-			key, origin, signs if typeof(signs) == TYPE_PACKED_FLOAT32_ARRAY else PackedFloat32Array()
-		)
+			var given = chunk_data["street_lights"]
+			var lights: PackedFloat32Array = given if given is PackedFloat32Array else PackedFloat32Array()
+			street_lights.set_chunk(key, origin, lights)
+			clear_poles.lights_given(key, lights)
+		var given_signs = chunk_data.get("road_signs")
+		var signs: PackedFloat32Array = given_signs if given_signs is PackedFloat32Array else PackedFloat32Array()
+		road_signs.set_chunk(key, origin, signs)
+		clear_poles.signs_given(key, signs)
 	for key in staged_instances:
 		_retire_chunk(key, hold >= 0)
 		var instance: MeshInstance3D = staged_instances[key]
@@ -483,6 +493,7 @@ func install_lights(key: Vector2i, lights: PackedFloat32Array, budget_us: float)
 	if street_lights == null or road_signs == null:
 		return true
 	street_lights.begin_chunk(key, chunk_frame_centre(key, span_m, origin_x_m, origin_z_m), lights)
+	clear_poles.lights_given(key, lights)
 	return street_lights.build_chunk_part(key, budget_us)
 
 ## Makes chunk `key`'s street light nodes for `budget_us`; true when none is left.

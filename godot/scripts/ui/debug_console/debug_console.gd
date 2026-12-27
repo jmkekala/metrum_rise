@@ -38,7 +38,7 @@ const READ_BATCH := 512
 const MAX_MODEL_LINES := 4096
 const DUMP_DIR := "user://debug"
 
-const HELP_TEXT := "help | channel | channel <name> on|off | visual | visual <mode> <value> | visual off | relief [<strength> [add|ratio] [sun|all] | clear] | parking | terrain | dump | clear"
+const HELP_TEXT := "help | channel | channel <name> on|off | visual | visual <mode> <value> | visual off | relief [<strength> [add|ratio] [sun|all] | clear] | parking | terrain | sound [list | play|repeat <event> [s] | stop | reload | workshop [<folder>] | problems | ambience] | dump | clear"
 # The ground's relief light (`RENDER-78`), the `terrain_relief_light` shader global
 # (terrain_relief_light.gdshaderinc): x the strength, y the form (0 add, 1 ratio, plus 2 for the
 # sun only, the moon keeping the plain light). Precedence: this command or METRUM_TERRAIN_RELIEF
@@ -308,6 +308,8 @@ func _run_command(text: String) -> void:
 			_parking_command()
 		"terrain", "terrain_memory":
 			_terrain_command()
+		"sound", "snd":
+			_sound_command(words)
 		"dump":
 			_dump()
 		"clear":
@@ -425,6 +427,70 @@ func _parking_command() -> void:
 	var text := "\n".join(lines)
 	_view.set_status(text)
 	MetrumDebug.log("events", text)
+
+## Sound events (`SOUND-01`, scripts/audio/sound.gd): `sound` lists every event with where it
+## comes from and its variants; `play` and `repeat` start one (repeat every few seconds, 1 s by
+## default, until `stop`), for hearing a sound in the game while it is changed in the DAW;
+## `reload` reads the workshop now; `workshop` shows or sets its folder; `problems` lists what
+## could not be read.
+func _sound_command(words: PackedStringArray) -> void:
+	var sound: Node = get_node_or_null("/root/Sound")
+	if sound == null:
+		_view.set_status("The Sound autoload is not running.")
+		return
+	var sub := words[1].to_lower() if words.size() > 1 else "list"
+	var lines := PackedStringArray()
+	match sub:
+		"list", "ls":
+			lines.append("Workshop: %s" % sound.workshop_dir())
+			for id in sound.bank.ids():
+				var event: Dictionary = sound.bank.events[id]
+				var tags := PackedStringArray([event.origin, event.settings.bus])
+				if event.placeholder:
+					tags.append("placeholder")
+				if event.settings.loop:
+					tags.append("loop")
+				lines.append("  %s  %d variant(s)  %s" % [id, event.variants.size(), ", ".join(tags)])
+			if sound.bank.events.is_empty():
+				lines.append("  No sound events yet: add a folder such as ui/click with a WAV in it.")
+			if not sound.bank.problems.is_empty():
+				lines.append("%d problem(s): sound problems" % sound.bank.problems.size())
+		"play", "repeat":
+			if words.size() < 3:
+				_view.set_status("Usage: sound %s <event> %s" % [sub, "[seconds]" if sub == "repeat" else ""])
+				return
+			var ok: bool = sound.play(words[2]) if sub == "play" else sound.repeat(words[2], float(words[3]) if words.size() > 3 else 1.0)
+			lines.append(("Playing %s" if ok else "Could not play %s; see the events log") % words[2])
+		"stop":
+			sound.stop()
+			lines.append("Stopped every sound.")
+		"reload":
+			sound.reload()
+			lines.append("Read %d sound event(s)." % sound.bank.events.size())
+		"workshop":
+			if words.size() > 2:
+				var path := " ".join(words.slice(2))
+				var err: String = sound.set_workshop_dir(path)
+				lines.append(err if not err.is_empty() else "Workshop is now %s (saved)." % sound.workshop_dir())
+			else:
+				lines.append("Workshop: %s" % sound.workshop_dir())
+		"problems":
+			lines.append("No problems." if sound.bank.problems.is_empty() else "\n".join(sound.bank.problems))
+		"ambience", "amb":
+			var state: Dictionary = sound.ambience.state()
+			if not state.active:
+				lines.append("Ambience is off: no world is loaded.")
+			else:
+				var sample: PackedFloat32Array = state.sample
+				lines.append("Ground   forest %.2f  water %.2f  built %.2f   |   Nearby   homes %.2f  shops %.2f  industry %.2f   |   zoom %.0f m" % [sample[0], sample[1], sample[2], sample[3], sample[4], sample[5], state.distance])
+				var gains: Dictionary = state.gains
+				var ids := gains.keys()
+				ids.sort()
+				for id in ids:
+					lines.append("  %s  %s" % [id, "silent" if is_inf(gains[id]) or gains[id] < -60.0 else "%.1f dB" % gains[id]])
+		_:
+			lines.append("Unknown sound command '%s'. %s" % [sub, HELP_TEXT])
+	_view.set_status("\n".join(lines))
 
 ## Prints the base terrain's memory (`TERRAIN-41` B2): the Terrain memory target and the counted
 ## bytes by kind, the places and keep ring, the wanted square and what is drawn of it, built and

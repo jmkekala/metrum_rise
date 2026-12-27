@@ -14,6 +14,7 @@
 ## `lot_fences.gd` finds this node by its group and hands their kinds and changed rows over.
 extends Node3D
 
+const GameSettings := preload("res://scripts/core/game_settings.gd")
 const SceneLighting := preload("res://scripts/core/scene_lighting.gd")
 const SHADER := preload("res://scripts/shaders/street_light.gdshader")
 const GLOW_SHADER := preload("res://scripts/shaders/street_light_glow.gdshader")
@@ -51,6 +52,8 @@ static var _meshes: Array = []
 static var _material: ShaderMaterial
 static var _glow_mesh: QuadMesh
 
+## Each chunk's origin and lights as Rust gave them, for the driven car (`drive_obstacles.gd`).
+var poses: Dictionary = {}
 var _book := StreetLightBook.new()
 var _kinds_set := false
 # The book draws the batches once it has this node's world (`_attach_draw`).
@@ -256,10 +259,11 @@ func set_chunk(key: Vector2i, origin: Vector3, lights: PackedFloat32Array) -> vo
 func begin_chunk(key: Vector2i, origin: Vector3, lights: PackedFloat32Array) -> void:
 	_set_kinds()
 	_attach_draw()
-	# Motion vectors (TAA, FSR 2) keep a buffer's previous upload: reused slots take fresh storage.
+	# Motion vectors keep a buffer's previous upload: reused slots take fresh storage.
 	var viewport := get_viewport() if is_inside_tree() else null
 	if viewport != null:
-		_book.set_fresh_buffers(viewport.use_taa or viewport.scaling_3d_mode == Viewport.SCALING_3D_MODE_FSR2)
+		_book.set_fresh_buffers(GameSettings.draws_motion_vectors(viewport))
+	poses[key] = [origin, lights]
 	_book.begin_chunk(key, origin, lights)
 
 ## Makes chunk `key`'s next batches until `budget_us` has passed (one batch at least); true
@@ -272,9 +276,11 @@ func is_building(key: Vector2i) -> bool:
 	return _book.is_building(key)
 
 func remove_chunk(key: Vector2i) -> void:
+	poses.erase(key)
 	_book.remove_chunk(key)
 
 func clear() -> void:
+	poses.clear()
 	_book.clear()
 
 ## Whether the lamps cast the sun's shadow (a shadow benchmark's class toggle,

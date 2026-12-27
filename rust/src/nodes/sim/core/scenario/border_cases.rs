@@ -1061,7 +1061,7 @@ fn an_authored_neighbours_hedge_gone_lets_the_border_close_its_gap() {
     assert!(core.parcels.built().get(0x5EED).is_none());
     core.allocator.pending_yards.push(YardEvent::Placed {
         key: authored,
-        hedge: Some(YardHedgeKind::Low),
+        hedge: Some(YardHedgeKind::Clipped),
         rows: vec![YardHedgeRowWorld {
             from: middle - u * 4.0,
             to: middle + u * 4.0,

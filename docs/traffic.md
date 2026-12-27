@@ -26,6 +26,90 @@ Implementation lives mainly in:
 
 ## Current Scope
 
+### External vehicles
+
+`AgentSystem::set_road_bodies` replaces either the player or service fleet. Give each
+vehicle a distinct id (`u32::MAX` belongs to the player), a centre, unit XZ heading,
+half dimensions in metres and speed in m/s. Drive mode publishes yaw to
+`set_player_vehicle` or calls `clear_player_vehicle`. The simulation thread reads the
+latest value from a separate mailbox before its next frame. Inputs and temporary
+passing reservations are absent on load.
+
+`road_gap_ahead` returns bumper clearance in metres, ignoring the caller's body id.
+`connector_may_enter` checks the current snapshot without claiming a slot. Fleet
+controllers must coordinate simultaneous entries. The road R-tree selects nearby
+edges. Projecting each rectangle onto the local lane tangent and normal catches
+crosswise vehicles and leaves the centre free when the vehicle is far enough onto
+the kerb. Traffic reads a sorted list of these spans. Work per body is an indexed
+edge query plus the points on candidate lanes and turns. Sorting S spans takes
+O(S log S). Lookup is O(log S + spans on that lane).
+
+**Sirens.** A siren reaches 80 m ahead along its current road edge. A binary search
+finds the start of the affected interval in each parallel or opposing lane. Cars ahead
+slow to at most 4 m/s and move right. Opposing cars take half the offset and keep up to
+three quarters of the speed limit. The travel lane reserves 1.1 m either side of a car
+or 1.35 m beside a longer freight vehicle, plus a 0.1 m margin. No new lane changes
+start in the corridor. The response moves at most 0.5 m/s sideways, including the
+return after a siren passes or disappears. A siren that overtakes in the oncoming lane counts
+the same way. The snapshot adds that offset along the
+right normal. Approaches hold for an emergency vehicle behind or on a conflicting
+approach within reach. For K affected bucket entries and R retained responses,
+updates cost O((K + R) log(K + R)) plus the lane projections. Multiple sirens pick
+the stronger response. These temporary offsets are keyed by runtime render id.
+
+Of two vehicles that overlap, as after a join, the one whose middle is ahead goes first. A car
+leaves its yard only where no body stands or arrives within 2.5 s (`join_clear`).
+
+**Behind and past a body.** A car stops 4.5 m short of an external vehicle (`BODY_STAND_OFF_M`), from
+where it can steer out. It passes at most 5 m/s faster than the vehicle drives (`PASS_GAIN_MS`) and
+keeps that pace until it is back in its lane, so a pass needs a short free stretch rather than one for
+the street's full speed. It moves across only by the metres it drives, over 6.5 m or 1.8 s of driving,
+whichever is longer (`STEER_M`, `STEER_S`), and is drawn pointing where it steers (`road_slope`).
+
+A pass is planned anew every tick and its reservation of the borrowed lane moves with the vehicle. If
+the vehicle drives on so that the street, the lane's end or an oncoming car leaves no room, the car
+gives up: one beside it falls back 5 m/s slower (`FALL_BACK_MS`), turns in behind it and opens its
+usual distance over 6 s, and does not try again before. In the borrowed lane it brakes for what stands
+there. Behind a vehicle that stopped right before it, it steers out of the tight space after 8 s.
+
+### Service vehicles
+
+A depot (`katuvarikko`) keeps two street sweepers out and a waste station (`jateasema`) two garbage
+trucks, day and night (`rust/src/nodes/sim/core/service_fleet.rs`). They are no agents and cost
+nothing, but cars brake for them and they empty the bins, so they are a part of the day (`SAVE-21`):
+they step with the agents by the simulation's time, read nothing of what is drawn or looked at, and are
+[saved](simulation.md#save-bytes-road-68-k16) where they drive, with the cars on their way past one.
+
+- **Driving.** They move on the lanes after the agents' step, publish themselves as external
+  vehicles, and are drawn with the cars. A sweeper drives 3 m/s, a truck 9 m/s, both within the
+  street's limit, the bends' speed and the gap ahead. They enter a junction when
+  `connector_may_enter` allows it, wait in their gate for a gap, and turn round in three moves where
+  a street ends.
+- **Where to.** At a lane's end a vehicle takes the street its kind served or chose longest ago, so
+  two never drive one after the other for long. Beyond 700 m
+  from its base it prefers streets that lead back. A garbage truck with room instead sets out by the
+  quickest way for the bins that have been full for longest, anywhere in the city, and no truck sets out
+  for the same building twice in a day.
+- **The player in the way.** One stops 4.5 m behind the player's standing vehicle, honks (a truck with a
+  truck's horn), and after 3 s steers round it at up to 4.5 m/s through the lane beside, when that is free
+  for the whole pass (`service_fleet/passing.rs`). Cars keep out of the stretch it needs (`hold_lanes`).
+  With less room it first backs off, unless somebody stands behind; then it steers out sharply after
+  9 s. If the player drives on, it falls back and turns in behind. It gives up a stop at bins it is held
+  up before. A pass costs O(bodies + log cars), and nothing is read while no player's vehicle is within 45 m.
+- **Garbage.** The traffic leaves 2.5 m more behind a truck in a lane, where the helper tips the
+  bins. A truck stops with its rear beside bins on its right that have been full for 8 hours
+  (`LEFT_FULL_MIN`), so the player finds full ones too, and empties them after 9 s a trip.
+  Behind a crossing it may stop up to 7 m past them. While the
+  view is near, a helper is drawn carrying them (`city_garbage.gd`); the truck neither waits for them nor
+  leaves the emptying to them, and goes by what is in a building's bins, not by where they stand. It drives on past bins
+  that another truck emptied first. With 40 aboard it takes the quickest way home, drives through the
+  station's yard and tips. While the player drives a garbage truck, the city's leave the bins alone.
+- **Dirt.** Near the view the sweepers clean what their brushes touch. Swept ground is dirty again
+  after 1,400 to 2,800 s of play, and a city with a depot is less dirty overall (0.55 instead of 0.8),
+  never clean.
+- **Cost.** A frame is O(vehicles), with O(connectors) at a lane's end, one route search for a full
+  truck and one with O(buildings) at a street's start for one that sets out for bins, O(buildings near) every 6 m for a truck, and O(buildings) when a building came or went.
+
 ### Shared lane occupancy contract (TRAFFIC-02)
 
 All live lane acquisitions use `agents/lane_state.rs`: building egress and ingress rollback,
@@ -332,6 +416,37 @@ the conflict instead of teleporting or stopping only at the exact handoff point.
   4,234 and 1,235 to 1,283. Unit tests: `walker_crowd` and `walker_gait` (passing, following,
   sides, smoothness, pace range), `tests/walker_crowds.rs` (a sidewalk pass, a held pass while
   someone comes the other way), `walkers_queue_behind_one_standing_and_walk_through_moving_ones`.
+
+### Cycling (`ROAD-153`)
+
+A cyclist is a walker with a bicycle or an e-scooter: its trip is planned, routed, charged and saved
+as a walk, on the same foot lanes ([split paths](roads.md#walking-and-cycling-paths-road-153)). One
+rule holds for both vehicles. Code: `agents/cycling.rs`.
+
+- **When.** A trip on foot under 500 m is walked. From 500 m on, whoever has a bicycle or an e-scooter
+  rides it, however far and with or without cycling halves. The length is the planned walk's, door
+  to door, and the choice is made once, as the resident sets off, in constant time (`takes_bicycle`).
+  The walks to and from a car are walked. Who gives up a trip on the way goes home as it set out, and
+  someone who shops rides too, bag or no bag.
+- **Who.** By their seed 22 % of the residents have an e-scooter as adults and nothing before or after; of
+  the others two adults in three, half of the children and a third of the elders have a bicycle.
+- **Speed.** 1.5 times the walking speed on a plain sidewalk (6 m/s) and 2 times on a cycling half
+  (8 m/s), each resident within 4.5 % of it; walking pace over crossings, round junction corners and
+  between the lane and a door. On a plain sidewalk they pass the walkers by the walkers' own rules
+  for overtaking. The drawn sides use the same paces as the step.
+- **The plan.** No plan knows of riding: a rider sets off for work or school as for the walk and is
+  there earlier: in the populated 10,000 city a median of 55 game minutes before the hour at work and
+  48 at school. The choice between car and foot, the job, school, shop and service searches,
+  shopping's leg deadline and the land's accessibility use the walk's price too, so the lower bounds
+  of the searches, which use the walking speed, hold. Plans that price crossings and riding are
+  `ROAD-154`.
+- **Place.** On a cycling half cyclists are drawn on it, to the right of its middle, and walkers on the
+  other half. Each minds only its own kind there. The shift eases in and out over the ends of
+  the lane. A cyclist counts a sidewalk without cycling as 30 m longer when it picks the side of a road.
+- **Not done.** Mode choice and the route are the walk's: a cycle path draws no trip from the car and
+  no longer way round. A cyclist standing still stays on the saddle. Bicycles and scooters go
+  indoors with their riders: none is left parked.
+- **Save.** Bit 2 of a resident's saved `transit_mode` says it is cycling; older saves have none.
 
 ### One walking code path and the walking speed (`TRAFFIC-41`, `TRAFFIC-42`)
 
@@ -688,6 +803,80 @@ entry also uses a per-tick claim to avoid two cars grabbing the same zero-distan
 Car exits check outgoing-lane occupancy and acquire the same reservation (`AUDIT-01-A11`). A
 blocked car waits at the connector end with its route intact until the outgoing entry clears.
 
+**Ordinary junctions (`TRAFFIC-06`, `TRAFFIC-09`, `TRAFFIC-18`).** At nodes with three or
+more vehicle arms outside rings, lane construction clips each pair of 2.1 m wide connector
+ribbons in XZ. A table indexed by lane id holds the first and last shared stations on both
+turns, including merges, and the crossing stations on zebra lanes. Rebuilds retire and
+remap the table with the connectors. Neither lane size nor the save format changes.
+
+Each tick groups the nearest car on each occupied approach within 80 m by node. A car
+waits until the rear on a conflicting movement clears the shared stretch, including a
+rear overhanging from its exit. It also waits for a walker occupying a shared zebra
+stretch. Cars on the same connector follow normally. A blocked exit slot holds a new
+arrival only if the exit tail is stopped and the entering car would still cover a
+conflict at the connector end. The claim checks occupancy and conflicting claims again.
+
+For overlapping arrival windows, more traffic lanes across both directions win. Between
+opposing approaches straight traffic wins over a turn. Otherwise the car on the right
+goes first. Arrival uses the approach speed or the turn speed, whichever is higher,
+then the turn speed through the shared stretch. Blocked heads drop out before arbitration.
+A four-way cycle or equal priority goes to the longest wait, then the lower agent index.
+After one connector traversal plus a body length of waiting, seniority also beats fresh
+arrivals. The saved blocked timer counts this wait inside the no-overtake buffer, from the first
+tick the head yields at the line until it has left its lane: a tick with its way clear is no start
+yet, since the car still drives half its length to the connector.
+A yielding head brakes to put its front at the mouth. The gridlock check follows the
+blocking lane at that line.
+
+**Following over the mouth (`TRAFFIC-51`, part).** A body is in its centre's bucket only, so a
+car that has just crossed the mouth is no longer in the lane its rear stands on. The head of an
+approach therefore follows, bumper to bumper, the rearmost car on its own connector or on another
+connector from the same lane (`Movement::partings`) while that car's rear is short of the station
+where the two part, and enters only with the standstill gap to it. The speed pass drives no further
+in a tick than that gap. A head standing right behind such a car waits for its connector in the
+gridlock check. O(connectors out of the lane) per head.
+
+Pairs of vehicles whose drawn boxes overlap by more than 0.2 m in and near junctions, three
+mornings of the 10,000 city, 06:00 to 10:00 at 1x (`junction_overlaps`, 2026-12-27; vehicles that
+entered a junction, waits per vehicle over its last 80 m):
+
+| | No conflicts (before) | Right of way, blind over the mouth | Following over the mouth, waits kept (now) |
+| --- | --- | --- | --- |
+| Entered | 43,901 | 43,861 | 46,758 |
+| Crossing / merge | 2,391 / 1,721 | 36 / 21 | 76 / 29 |
+| Follower in its leader, same turn / parting turns | 24 / 6 | 1,189 / 112 | 8 / 1 |
+| All pairs | 4,226 | 1,439 | 175 |
+| Wait, 95th at 07:00 / longest, s | 0 / 20 | 26 / 163 | 7 / 40 |
+| Waited over 60 s | 0 | 274 | 0 |
+
+The median wait is 0 in every full hour of all three. Every crossing and merge pair now left has a
+car that went out of a jam or its patience (below).
+
+**Jams.** The head of a standing queue, six more vehicles within 70 m of the junction (`JAM_BEHIND`,
+`JAM_M`), goes without regard to crossing vehicles, and so does a head that waited 12 s
+(`PATIENCE_S`). It still lets walkers over and follows in its own turn, and everybody else gives
+way to it. Without this, border roads bring in more vehicles than strict right of way lets
+through. One day from the same saved city, freight deliveries and vehicles stationary for an hour
+at its end (`traffic07_lane_entry_audit`, 2026-12-26):
+
+| Rule | 10k | 30k | Confirmed locks |
+| --- | --- | --- | --- |
+| No conflicts (before) | 1,932 | 5,650 / 322 | 0 |
+| Strict right of way | 1,130 | 3,711 / 2,576 | 1 |
+| With jams, 6 in 70 m, 12 s (chosen) | 1,865 / 123 | 5,469 / 338 | 0 |
+| 8 in 90 m, 20 s | 1,853 / 136 | 5,417 / 318 | 0 |
+| 12 in 130 m, 30 s | 1,810 / 139 | 4,781 / 745 | 1 |
+
+With the chosen values 3 % of the entries at 30k meet a vehicle on the shared stretch and drive
+through it, all of them out of jams.
+
+Grouping costs O(occupied lanes): the shared pool looks each lane's junction up in a table made
+anew when the lanes are rebuilt, and the heads found are grouped in the order of the lanes. A
+junction is judged only while one of its heads must brake for the line in this tick or the next:
+no verdict acts on a head further off, and the next tick judges again (`PERF-51`). There the work
+per head is linear in local successors and conflicts, with binary search per zebra bucket.
+Breaking a cycle scans the remaining heads at that node. Scratch retains capacity across ticks.
+
 **Tried and rejected: don't block the box (`TRAFFIC-14`, round R14C, 2026-10-31).** A rule that
 let a car onto a connector only while the connector's exit lane had room, from its start to its
 tail car, for every car already on the connector plus this one (tail distance at least `(cars on
@@ -704,7 +893,7 @@ and bankruptcies 0.03 to 0.57; 19 notes against 14. The claim test alone (no bra
 against 29-30k. With it the 100k city formed no cycle at all to day 12 (68,436 cars on road,
 3,652 held at nodes, 371 at attach points; with `TRAFFIC-16` as well 70,575 / 3,710 / 376). A
 rule against a standing exit queue only, which needs the exit's speeds at the tick's start, is
-recorded under `TRAFFIC-09`; it is not built.
+now restricted to exits that would leave a shared stretch occupied.
 
 A car that starts at a node (border-origin freight, an arrival carrier, a replan at a node, or a
 zero-hop route onto its planned detach lane) enters its first lane under the same two checks
@@ -1282,7 +1471,7 @@ artifact folders stay local):
 
 Round R7c (2026-11-06, branch `port-r7c-giveway`, landed on `dev` 2026-11-06). A car entering a
 [roundabout](roads.md#roundabouts-road-62) gives way to the ring, without waiting for `TRAFFIC-06`;
-every other junction still has no right of way.
+ordinary junctions now use the rules in [Junction Connectors](#junction-connectors).
 
 **Data.** The connector builder gives each connector from an arm onto a ring lane a `RingEntry
 { circulating, ring_in }`: the connector from the ring lane into the same ring lane (a two-lane
@@ -1635,7 +1824,7 @@ the SIM-02 fixed slot `gridlock check`, slot 4 of every game minute
   positions into the snapshot's recycled buffers, O(reported junctions), so the bridge never
   waits for the core). The game's `GridlockDisplay` (`godot/scripts/renderers/gridlock_display.gd`)
   reads it twice a second and, only when the junctions change, rings each reported junction and
-  shows the HUD notice "Gridlock: traffic is locked at N junctions with no way out"
+  shows for 8 s, when a jam begins, the HUD notice "Gridlock: traffic is locked at N junctions with no way out"
   (`godot/scripts/ui/gridlock_notice.gd`); GDScript decides nothing.
 - **Cost.** Per check O(lanes / p) for the head scan (Rayon, 4,096 lanes a task; O(node degree)
   per head at its lane's end; the waiting heads' stamps are updated in the same pass), one
@@ -1937,6 +2126,9 @@ clamped to `CAR_JUNCTION_MIN_SPEED_MS..CAR_JUNCTION_SPEED_MS`.
 
 `CAR_JUNCTION_MIN_SPEED_MS` is the lower bound for the curvature-derived cap. It is not a rule that
 boosts a stopped or slow car up to crawl speed when entering a connector.
+
+The traffic reads the cap from a table by lane (`LaneSystem::turn_speed`), made anew by the first
+tick after the lanes or their heights change (`PERF-51`).
 
 Road-lane speed prediction looks ahead to the next connector and brakes early if the connector is
 tight or blocked. Once in `TRANSIT_INTERSECTION`, the car remains capped by the connector's
@@ -2278,10 +2470,17 @@ temporary lane object per car.
 
 ## Conservative Overtaking
 
-Overtaking is intentionally conservative and local. It exists to make multi-lane roads feel alive
-without adding a full driver AI.
+For a stopped or slow external body the first following car can borrow an adjacent
+lane after the usual two seconds of following. It prefers the same direction. Across
+the centreline it needs an undivided road. The check covers acceleration, two
+seconds each way for the sideways moves, travel by the slow body and approaching
+traffic at the speed limit. The car keeps its route and home bucket. It reserves
+the borrowed interval, which follows the body, until its rear has passed and it has eased back. Passing
+decisions run in lane, station and body-id order. With P active passes the reservation
+checks cost O(P) per candidate plus local lane projections and bucket searches.
+Buffers retain their high-water capacity.
 
-Rules:
+For ordinary agent-to-agent overtaking the rules are
 
 - only cars in `TRANSIT_NETWORK`
 - only same-edge, same-direction sibling vehicle lanes
@@ -5412,14 +5611,32 @@ indexed the agents past their end, a panic in the snapshot).
   any size or pace is capped at 1x. Each is offset by a per-walker beat so walkers set off
   together do not step in time. Sizes change nothing in the simulation: lane spacing, speeds
   and queueing never read them (envelope and determinism records equal to the build before).
+- **Figures.** Four, one per `pedestrian_type`: a man in a jacket, a man in a hoodie, a woman in a
+  coat, a woman in a skirt (`tools/people/export_crowd.py`, about 900 points each, the people of
+  `tools/people` thinned). The men are 1.80 m tall and the women 1.67 m before the size above. A walk
+  cycle covers 1.5 m. The shader blends the two baked frames either side of the phase.
 - **Clothes and hair.** The instance custom data's `.y` carries a look in `[0, 1)` from the seed
-  (`.x` the walk phase, `.z` and `.w` spare; rows stay 16 floats). `pedestrian_walk.gdshader`
-  recolours the palette texels `agents.gd` names per model (`garment_slots`): top from 14
-  colours, trousers from 6 (the male model; the female model's top is a dress), hair from 6, each
-  picked by one digit of the look; skin and shoes keep the model's. The shader also blends the
-  two baked animation frames either side of the phase. The lit material keeps the cloud shadow
+  (`.x` is the walk phase; rows stay 16 floats). `pedestrian_walk.gdshader` recolours the palette
+  texels of `GARMENT_SLOTS`: top from 14 colours, trousers from 6, hair from 6, skin from 3 near
+  tones, each picked by one digit of the look. The lit material keeps the cloud shadow
   (`standard_light.gdshaderinc`).
-- **What it does not do.** Children are the adult model scaled down; elders are drawn as adults.
+- **Body.** `.z` is heavy above 0 and bent with age below, `.w` muscular
+  (`walker_gait::walker_build`, from the seed and the age group). The shader adds that much of the
+  figure's body shapes (`<figure>_shapes.exr`, a row each) to the pose. A third of the adults are
+  heavier than the plain figure, one in twelve shows some training, every elder is bent a little,
+  and children are plain.
+- **Gym.** Living by the gym `leisure:building.parks.leposyke` changes bodies: in full within 200 m of
+  it and fading to nothing at 700 m. In full, two adults in five train and harder than elsewhere, the
+  heavy are half as heavy and one in 150 is a giant. `snapshot/gyms.rs` keeps the gyms' places and
+  measures from the walker's home; nothing is saved and the simulation never reads it.
+- **Umbrellas.** In rain 72 % of the walkers, by their look, hold an umbrella; each opens its own as
+  the rain (`weather_rain.x`) goes from 0.02 to 0.16. The figure bends its right arm by a second
+  baked walk (`<figure>_vat_umbrella.exr`, blended in by how far the umbrella is open), and
+  `umbrellas.gd` draws one 96-triangle mesh per walker from the walkers' own rows, in ten
+  cloth colours. `umbrella.gdshaderinc` holds the rule both shaders share. Nothing is drawn or
+  uploaded for them in dry weather; they cast no shadow, as the sun is behind the deck. Riders,
+  the player's own figure and people at work have none.
+- **What it does not do.** Children are the adult model scaled down.
   The palettes are shader constants, not pack data. On a crossing
   (a junction's foot connector) walkers coming the other way do not make room: a connector has
   no opposing lane, so only the walkers on the same connector are read.
@@ -5756,12 +5973,19 @@ The measured ignored tests are
 
 ## Known Limits
 
+- a body blocking both lanes, a short approach without room to return, or a vehicle
+  parked on a conflict can keep traffic waiting. A controller can also move an
+  external vehicle into an already reserved space. Service vehicles supply no route,
+  so approach checks consider possible turns.
 - normal road bends do not yet use curvature speed limits
 - full IDM approach-speed interaction is not implemented because lead-vehicle speed is not tracked
-- overtaking has no driver personality, urgency, emergency behavior, or multi-car prediction
-- there are no traffic lights, stop signs, yield priorities, or priority-road rules yet
-  (`TRAFFIC-06` plans junction priority, yield and stop control); a roundabout's entries give way
-  to the ring ([round R7c](#give-way-on-entry-to-a-roundabout-road-62)), nothing else does
+- sirens have no route beyond the current edge. Offsets use nominal vehicle envelopes
+  and lane widths. Arbitrary asset overhangs, sharp curves and an external controller
+  driving into a car cannot be guaranteed clear. The offset alone does not make
+  space for a full emergency vehicle within one lane.
+- traffic lights and explicit priority, yield and stop signs remain open. Ring nodes keep
+  their [entry rule](#give-way-on-entry-to-a-roundabout-road-62). The ordinary junction
+  rule uses lane count and does not predict a walker stepping onto a crossing later.
 - lane changes are centerline S-curves, not full swept-body collision geometry
 - resident parking trips, curb queues and building entrance reservations are not yet modeled; physical supply and parked test cars are described above
 - connector lanes are generated from lane necks; if road geometry changes materially, lane rebuild

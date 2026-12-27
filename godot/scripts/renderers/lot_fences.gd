@@ -98,7 +98,7 @@ func _variant(source: ArrayMesh, originals: Array[BaseMaterial3D], dir: String, 
 				material.albedo_texture = texture
 		material = mipmapped(material)
 		mesh.surface_set_material(surface, WindowMaterials.create(material, false,
-			WindowMaterials.DEFAULT_BRIGHTNESS, Vector2.ZERO, false, band, door, lamp))
+			WindowMaterials.DEFAULT_BRIGHTNESS, Vector2.ZERO, false, false, band, door, false, lamp))
 	return mesh
 
 ## `material` with its maps mipmapped: a model's textures read from a pack's files come without

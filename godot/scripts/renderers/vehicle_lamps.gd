@@ -22,6 +22,7 @@ const PipelineTemplate := preload("res://scripts/renderers/pipeline_template.gd"
 const BODY_SURFACES_META := "vehicle_body_surfaces"
 const BODY_AABB_META := "vehicle_body_aabb"
 const HEAD_LAMP_META := "vehicle_head_lamp"
+const TAIL_LAMP_META := "vehicle_tail_lamp"
 const HEAD_COLOR := Color(1.0, 0.93, 0.8)
 const TAIL_COLOR := Color(1.0, 0.06, 0.03)
 const HEAD_GLOW_RADIUS_M := 0.22
@@ -63,9 +64,10 @@ static func add_surfaces(mesh: ArrayMesh, material_key: String, head_lamp: Vecto
 	mesh.set_meta(BODY_AABB_META, mesh.get_aabb())
 	var head := [head_lamp * Vector3(-1, 1, 1), head_lamp]
 	var tail := [tail_lamp * Vector3(-1, 1, 1), tail_lamp]
-	# The right-hand headlight, for vehicle_headlights.gd.
+	# The right-hand headlight, for vehicle_headlights.gd, and tail light, for drive_mode.gd.
 	if headlights:
 		mesh.set_meta(HEAD_LAMP_META, head[1])
+	mesh.set_meta(TAIL_LAMP_META, tail[1])
 	if not materials.has(GLOW_MATERIAL_KEY):
 		var glow := ShaderMaterial.new()
 		glow.shader = GLOW_SHADER

@@ -6,7 +6,9 @@ use super::geometry::{
     SITE_POINT_EPS_SQUARED_M2, convex_hull_from_sorted_points, signed_polygon_area, site_radius_m,
 };
 use super::model::{BuildingSiteClient, BuildingSiteSurfaceClient};
-use crate::assets::{Anchor, AnchorType, AssetManifest, MeshPart, SiteSurface};
+use crate::assets::{
+    Anchor, AnchorType, AssetManifest, MeshPart, SiteSurface, SiteSurfaceMaterial,
+};
 use crate::simulation::buildings::allocator::entrance::{
     building_local_xz_basis, building_local_xz_pos,
 };
@@ -314,10 +316,15 @@ impl BuildingAllocator {
             .as_ref()
             .map(|site| {
                 let apron = ApronFront::of(building, site, lot, zone_cell_m);
+                let parking = site.asset.manifest.building.as_ref()
+                    .is_some_and(|b| b.service_class.as_deref().map(str::trim) == Some("parking"));
                 site.surfaces
                     .iter()
                     .map(|surface| BuildingSiteSurfaceClient {
-                        material: surface.material,
+                        material: match surface.material {
+                            SiteSurfaceMaterial::Asphalt if parking => SiteSurfaceMaterial::LotAsphalt,
+                            material => material,
+                        },
                         setback: surface.setback,
                         name: surface.name.clone(),
                         vertices_world: surface
@@ -456,8 +463,9 @@ fn carry_ramps(old: &mut BuildingSiteClient, new: &mut BuildingSiteClient) -> bo
         && old.support_height_m == new.support_height_m
         && setbacks(old).eq(setbacks(new));
     if same {
-        // The same site on the same street (`site/gravel.rs`).
-        super::gravel::lay_surfaces(&mut new.surfaces, old.on_gravel());
+        // The same site on the same street (`site/gravel.rs`); derived for a paved one, so none of
+        // `new` turns back.
+        super::gravel::lay_surfaces(&mut new.surfaces, old.on_gravel(), 0);
         new.ramps = std::mem::take(&mut old.ramps);
         // The yard reads the same pad, height and facing (`site/paving.rs`); its land is the
         // building's own, which no re-derivation moves.
@@ -589,7 +597,9 @@ fn append_anchor_support_points(anchor: &Anchor, lot: LocalLotSupport, points: &
         | AnchorType::Parking
         | AnchorType::LoadingBay
         | AnchorType::LoadingDoor
-        | AnchorType::ServiceDoor => {}
+        | AnchorType::ServiceDoor
+        | AnchorType::Helipad
+        | AnchorType::AmbulanceBay => {}
     }
 }
 

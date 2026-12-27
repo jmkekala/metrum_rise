@@ -442,8 +442,9 @@ def command_shoot(args, machine):
     capture = {"size": size, "packs": job["packs"], "hours": job.get("hours", [10.0]),
                "weather": WEATHER[job.get("weather", "clear")], "grass": job.get("grass", True),
                "fill_parking": job.get("fill_parking", True), "walls": job.get("walls", "textured"),
-               "fov": job.get("fov", 60.0), "parcels": job.get("parcels", False),
-               "kerbs": job.get("kerbs", True), "env": job.get("env", {})}
+               "fov": job.get("fov", 60.0), "zoom_steps": job.get("zoom_steps", 0),
+               "parcels": job.get("parcels", False), "kerbs": job.get("kerbs", True),
+               "env": job.get("env", {})}
     if "far" in job:
         capture["far"] = job["far"]  # the camera's far plane, metres (the script's 3000 without it)
     env = dict(os.environ, **capture["env"])
@@ -958,6 +959,22 @@ def command_diff(args, machine):
 
 
 def command_stills(args, machine):
+    if args.action == "edits":
+        if len(args.inputs) != 1:
+            raise Failure("stills edits DIR [--base DIR]")
+        import game_edits
+        results = game_edits.report(Path(args.inputs[0]), Path(args.base) if args.base else None)
+        if not results:
+            raise Failure("no edit frames.json found")
+        return OK, {"edits": results}, [str(result) for result in results]
+    if args.action == "zoom":
+        if len(args.inputs) != 1:
+            raise Failure("stills zoom DIR [--base DIR]")
+        import game_zoom
+        results = game_zoom.report(Path(args.inputs[0]), Path(args.base) if args.base else None)
+        if not results:
+            raise Failure("no zoom frames.json found")
+        return OK, {"flights": results}, [str(result) for result in results]
     action = args.action
     if action == "shoot":
         if not args.inputs:

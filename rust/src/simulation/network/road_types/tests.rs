@@ -6,11 +6,13 @@ use super::*;
 
 const S: RoadPart = RoadPart::Sidewalk {
     width_m: crate::config::SIDEWALK_WIDTH,
+    cycling: false,
 };
 const F: RoadPart = RoadPart::CarLane { forward: true };
 const B: RoadPart = RoadPart::CarLane { forward: false };
 const W: RoadPart = RoadPart::Footpath {
     width_m: FOOTPATH_DEFAULT_WIDTH_M,
+    cycling: false,
 };
 const P: RoadPart = RoadPart::Parking;
 
@@ -226,7 +228,7 @@ fn widths_sum_to_the_edge_width_plus_sidewalks() {
 
 #[test]
 fn sidewalk_layout_widths_use_the_half_metre_grid_on_each_side() {
-    let sidewalk = |width_m| RoadPart::Sidewalk { width_m };
+    let sidewalk = |width_m| RoadPart::Sidewalk { width_m, cycling: false };
     let widths = [1.5, 2.0, 2.5, 3.0, 3.5, 4.0];
     for (left, right) in widths.into_iter().zip(widths.into_iter().rev()) {
         let parts = [sidewalk(left), B, F, sidewalk(right)];
@@ -473,7 +475,7 @@ fn pockets_fit_the_layout_they_are_saved_with() {
 fn footpath_widths_use_the_half_metre_grid() {
     for steps in 3..=10 {
         let width_m = steps as f32 * 0.5;
-        let part = RoadPart::Footpath { width_m };
+        let part = RoadPart::Footpath { width_m, cycling: false };
         let section = check_layout(&[part]).unwrap();
         assert_eq!(section.footpath_width_m, width_m);
         assert_eq!(section.parts(), [part]);
@@ -481,8 +483,36 @@ fn footpath_widths_use_the_half_metre_grid() {
     }
     for width_m in [0.0, 1.0, 1.25, 2.25, 5.5, f32::NAN, f32::INFINITY] {
         assert_eq!(
-            refused(&[RoadPart::Footpath { width_m }]),
+            refused(&[RoadPart::Footpath { width_m, cycling: false }]),
             ("footpath_width_out_of_range", Some(0)),
         );
     }
+}
+
+// `ROAD-153`: cycling needs 3.5 m, on a walkway and on each sidewalk, and the parts give back
+// the cross-section they came from.
+#[test]
+fn cycling_needs_a_wide_path() {
+    let path = |width_m| RoadPart::Footpath {
+        width_m,
+        cycling: true,
+    };
+    let side = |width_m, cycling| RoadPart::Sidewalk { width_m, cycling };
+    assert_eq!(refused(&[path(3.0)]), ("cycling_needs_width", Some(0)));
+    let section = check_layout(&[path(3.5)]).unwrap();
+    assert_eq!(section.sidewalk_widths.cycling(), SidewalkSides::RIGHT);
+    assert_eq!(section.parts(), [path(3.5)]);
+    assert_eq!(section.base_name(), CYCLE_PATH_NAME);
+
+    assert_eq!(
+        refused(&[side(1.5, false), B, F, side(3.0, true)]),
+        ("cycling_needs_width", Some(3))
+    );
+    let parts = [side(1.5, false), B, F, side(3.5, true)];
+    let section = check_layout(&parts).unwrap();
+    assert_eq!(section.sidewalk_widths.cycling(), SidewalkSides::RIGHT);
+    assert_eq!(section.parts(), parts);
+    // A road with one sidewalk keeps cycling on that side.
+    let left = check_layout(&[side(4.0, true), F]).unwrap();
+    assert_eq!(left.sidewalk_widths.cycling(), SidewalkSides::LEFT);
 }

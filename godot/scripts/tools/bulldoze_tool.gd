@@ -11,6 +11,8 @@
 ## intersect_world_surface()
 extends Node3D
 
+const SoundEvents := preload("res://scripts/audio/sound_events.gd")
+
 const HighlightMesh := preload("res://scripts/renderers/highlight_mesh.gd")
 
 @onready var simulation_node = $"../SimulationNode"
@@ -82,7 +84,9 @@ func _update_hover() -> void:
 func _delete_at_pointer() -> void:
 	var wp = _mouse_world_pos(true)
 	if wp != null:
-		simulation_node.bulldoze_at(wp.x, wp.y, true)
+		var result: Dictionary = simulation_node.bulldoze_at(wp.x, wp.y, true)
+		if result.get("queued", false) or result.get("deleted", false):
+			SoundEvents.play_at("world.bulldoze", Vector3(wp.x, SoundEvents.pointer_height(), wp.y))
 	_clear_hover()
 
 func _clear_hover() -> void:

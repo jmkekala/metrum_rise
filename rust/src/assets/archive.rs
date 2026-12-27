@@ -149,6 +149,18 @@ pub(crate) fn inventory(root: &Path) -> Result<Inventory, String> {
         referenced.insert(path.clone(), directory.join("asset.toml"));
         assets += 1;
     }
+    // A vegetation pack (`VEG-54`) carries its art in vegetation/, which the renderers read by
+    // the layout rather than through manifests: all of it travels, once the pack reads.
+    if root.join("vegetation.toml").is_file() {
+        super::vegetation_pack::read_vegetation_pack(root)?;
+        referenced.insert("vegetation.toml".to_owned(), root.join("vegetation.toml"));
+        for path in present
+            .iter()
+            .filter(|path| path.starts_with("vegetation/"))
+        {
+            referenced.insert(path.clone(), root.join(path));
+        }
+    }
     let mut folded = BTreeSet::new();
     for path in referenced.keys() {
         if !folded.insert(path.to_lowercase()) {
@@ -259,7 +271,8 @@ fn write(contents: &Inventory, destination: &Path) -> Result<Exported, String> {
         .map_err(|e| e.to_string())?;
     let mut zip = ZipWriter::new(file);
     // checksums.sha256 sorts between assets/ and pack.toml, so the files after it are read
-    // into memory first; their listed hashes are then of exactly the bytes written.
+    // into memory first; their listed hashes are then of exactly the bytes written. A vegetation
+    // pack's vegetation/ sorts after it too: its export holds the art in memory (144 MB, VEG-54).
     let (before, after): (Vec<_>, Vec<_>) = contents
         .files
         .iter()
