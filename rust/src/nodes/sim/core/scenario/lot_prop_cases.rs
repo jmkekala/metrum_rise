@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The lot props of shops on generated plots in the running game (`PARCEL-92`, `docs/parcels.md`
-//! section 21.37), with the lot props' and the yard props' test packs registered
+//! The lot props of shops, and the yard lamps of factories and row houses (`PARCEL-94`), on
+//! generated plots in the running game (`PARCEL-92`, `docs/parcels.md` section 21.37), with the lot props' and the yard props' test packs registered
 //! (`godot/tests/mods`) and the grocery in the `grocery` set: the painted town with every shop of
 //! the pack, grown a day. The props the same after an asset reload, a save and a load, a removal
 //! and its undo, on one worker and on eight; nothing added to the town's growth or its save; no
@@ -19,10 +19,11 @@ use crate::nodes::sim::render::stream::layers::parked::fences::fence_catalogue;
 use crate::nodes::sim::render::street_lights::LampBook;
 use crate::nodes::simulation_node::vegetation_api::{lot_plan_of, plants_on_props};
 use crate::simulation::parcels::plot::lot_props::LotPlan;
+use crate::simulation::parcels::plot::lot_props::tests::with_yard_lamps;
 use crate::simulation::parcels::plot::yard_props::YardProp;
 
-/// Registers the lot props' test pack beside the core's assets and puts its groceries in the
-/// `grocery` set.
+/// Registers the lot props' test pack and the yard lamps of factories and row houses beside the
+/// core's assets and puts its groceries in the `grocery` set.
 fn with_lot_props(core: &mut SimCore) {
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../godot/tests/mods/lot-props/assets");
     let registry = &mut core.allocator.registry;
@@ -34,6 +35,7 @@ fn with_lot_props(core: &mut SimCore) {
     let (mut manifest, dir) = (grocery.manifest.clone(), grocery.asset_dir.clone());
     manifest.building.as_mut().unwrap().yard_set = Some("grocery".into());
     registry.register("kuopio-test", manifest, dir);
+    with_yard_lamps(registry);
 }
 
 // The painted town with every shop of the frozen pack on its land, run `hours` hours, with the
@@ -69,7 +71,7 @@ fn settle(core: &mut SimCore) {
     core.publish_pending_building_site_changes();
 }
 
-// Every shop's lot props that stand, by parcel: (parcel, generation, props).
+// Every plot's lot props that stand, by parcel: (parcel, generation, props).
 fn lots(core: &SimCore) -> Vec<(u64, u32, Vec<YardProp>)> {
     let mut out: Vec<_> = (core.lot_fences.yards.iter())
         .filter(|(_, y)| !y.lot.is_empty())
@@ -119,6 +121,7 @@ fn the_towns_shops_lay_their_lot_props_and_rebuild_them_on_every_path() {
     let (before, houses, rows) = (lots(core), props(core), prop_rows(core));
     let mut refused = [0usize; 7];
     let mut by_shop = Vec::new();
+    let mut others = 0;
     for index in generated(core)[1].clone() {
         let b = &core.allocator.buildings[index];
         let (key, asset) = ((b.parcel_id.raw(), b.build_generation), b.asset_id.clone());
@@ -131,6 +134,16 @@ fn the_towns_shops_lay_their_lot_props_and_rebuild_them_on_every_path() {
         assert_eq!(kept, again, "{asset}: the plan made again");
         by_shop.push((asset.rsplit('.').next().unwrap().to_string(), kept.len()));
     }
+    // every factory and row house of the town has a lamp (`PARCEL-94`)
+    for index in generated(core)[2..].iter().flatten().copied().collect::<Vec<_>>() {
+        let b = &core.allocator.buildings[index];
+        let (key, asset) = (b.parcel_id.raw(), b.asset_id.clone());
+        let kept = core.lot_fences.yards.get(&key).map_or(0, |y| y.lot.len());
+        eprintln!("PARCEL-94 town: {asset} {kept} lamps");
+        assert!(kept > 0, "{asset}");
+        others += 1;
+    }
+    assert!(others >= 2, "{others} factories and row houses");
     let mut steepest = 0.0f32;
     for yard in core.lot_fences.yards.values().filter(|y| !y.lot.is_empty()) {
         for prop in yard.props() {

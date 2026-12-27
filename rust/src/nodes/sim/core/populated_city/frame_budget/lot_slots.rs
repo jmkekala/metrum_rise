@@ -2,7 +2,7 @@
 
 //! `PARCEL-96`: the lot layer's slots on a saved city. The city at `METRUM_LOT_CITY` (a save of
 //! this build's version, of the benchmark stock) is loaded with the fence, yard prop and lot
-//! prop test packs, every plot's rows are built as a snapshot builds them, and each chunk is
+//! prop test packs, then with the yard lamps of factories and row houses too (`PARCEL-94`), every plot's rows are built as a snapshot builds them, and each chunk is
 //! installed into the layer against the recorder, once a split threshold: the slots the city
 //! needs, the chunks the game's own layer refuses, and, over cameras at the factories' gates at
 //! four heights and one over the town, the draw calls and the triangles the engine's ranges
@@ -25,8 +25,9 @@ use crate::simulation::core::config::WorldConfig;
 const HEIGHTS: [f32; 4] = [2.0, 20.0, 60.0, 200.0];
 const CAMERA_EVERY: usize = 29;
 
-// The saved city at `path` with `packs` of the test mods beside its stock.
-fn load(path: &str, packs: &[&str]) -> SimCore {
+// The saved city at `path` with `packs` of the test mods beside its stock and, when `lamps`, the
+// yard lamps of factories and row houses.
+fn load(path: &str, packs: &[&str], lamps: bool) -> SimCore {
     let mut core = SimCore {
         benchmark_mode: true,
         ..SimCore::new(WorldConfig::new(2048.0, 2048.0, 40.0, 10.0))
@@ -44,6 +45,9 @@ fn load(path: &str, packs: &[&str]) -> SimCore {
     let (mut manifest, dir) = (grocery.manifest.clone(), grocery.asset_dir.clone());
     manifest.building.as_mut().unwrap().yard_set = Some("grocery".into());
     registry.register("kuopio-test", manifest, dir);
+    if lamps {
+        crate::simulation::parcels::plot::lot_props::tests::with_yard_lamps(registry);
+    }
     core.load_game_internal(path).unwrap_or_else(|error| panic!("{path}: {error}"));
     core.adopt_book_and_seal_take();
     core.publish_pending_building_site_changes();
@@ -60,8 +64,8 @@ fn lot_layer_slots_on_a_saved_city() {
     let path = std::env::var("METRUM_LOT_CITY").expect("METRUM_LOT_CITY names a saved city");
     let today = ["verkkoaita-fence", "yard-props"];
     let shops = ["verkkoaita-fence", "yard-props", "lot-props"];
-    for packs in [&today[..], &shops[..]] {
-        let core = load(&path, packs);
+    for (packs, lamps) in [(&today[..], false), (&shops[..], false), (&shops[..], true)] {
+        let core = load(&path, packs, lamps);
         let registry = &core.allocator.registry;
         let pieces = fence_catalogue(registry);
         let chunks: Vec<_> = (core.lot_fences.publication().chunks.iter())
@@ -77,7 +81,7 @@ fn lot_layer_slots_on_a_saved_city() {
             .collect();
         cameras.push([0.0, 700.0, 0.0]);
         eprintln!(
-            "PARCEL-96 {packs:?}: {} chunks, {} fence pieces, {props} props, {} cameras",
+            "PARCEL-96 {packs:?}, yard lamps {lamps}: {} chunks, {} fence pieces, {props} props, {} cameras",
             chunks.len(),
             rows().count() - props,
             cameras.len()

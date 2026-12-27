@@ -16,8 +16,8 @@
 //! 8. **The border** ([`border::border_stretches`]): rows on the plot's edges, a stretch shared
 //!    with a lower built id left to it.
 //! 9. **The land left over** takes the yard props ([`yard_props`]) and the garden planting
-//!    ([`garden`]) of the back yard, then the open planting. A shop's plot takes the lot props
-//!    ([`lot_props`]) in the slots its layout knows.
+//!    ([`garden`]) of the back yard, then the open planting. A shop's, a factory's or a row
+//!    house's plot takes the lot props ([`lot_props`]) in the slots its layout knows.
 //!
 //! Integers throughout. Three reads of floats ([`HouseInputs::read`]: the building box, the door,
 //! the walls the walk is tested against) and one conversion out ([`PlotLayout::to_site`]).

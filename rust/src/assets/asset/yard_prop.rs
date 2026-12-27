@@ -175,15 +175,19 @@ pub enum LotSlot {
     CourtSide,
     /// The same ground at its street end, facing the street.
     StreetCorner,
+    /// Beside a loading dock's lane, on its side away from the court: before a side dock's turning
+    /// yard, else before the bay's street end; on paving or not, facing the building.
+    DockSide,
 }
 
 impl LotSlot {
     /// Every slot, in the order a plot fills them.
-    pub const ALL: [LotSlot; 4] = [
+    pub const ALL: [LotSlot; 5] = [
         LotSlot::Island,
         LotSlot::DriveMouth,
         LotSlot::CourtSide,
         LotSlot::StreetCorner,
+        LotSlot::DockSide,
     ];
 
     /// The slot's name in a manifest.
@@ -193,6 +197,7 @@ impl LotSlot {
             LotSlot::DriveMouth => "drive_mouth",
             LotSlot::CourtSide => "court_side",
             LotSlot::StreetCorner => "street_corner",
+            LotSlot::DockSide => "dock_side",
         }
     }
 }

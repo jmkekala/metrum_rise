@@ -2,12 +2,13 @@
 
 //! The lot props of generated plots other than a house's (`PARCEL-92`, `docs/parcels.md` section
 //! 21.37): car park lamps, a recycling point, waste containers, as derived scenery like the
-//! houses' yard props (`yard_props.rs`, whose frame, turns and tests these use). Drawn, never
-//! simulated, never saved: made again from the building and its built parcel.
+//! houses' yard props (`yard_props.rs`, whose frame, turns and tests these use), and the yard lamps
+//! of factories and row houses (`PARCEL-94`). Drawn, never simulated, never saved: made again from
+//! the building and its built parcel.
 //!
 //! **No search.** The recipe knows where things stand: a [`Room`] is an axis-aligned rectangle of
 //! a slot ([`LotSlot`]) in the plot's frame `(a, b)`, millimetres, with a facing, each O(1) from
-//! the layout ([`shop_rooms`]). Which prop stands where is data: the `use` rows of the
+//! the layout ([`LotLayout::rooms`]). Which prop stands where is data: the `use` rows of the
 //! building's sets, its recipe's and its own `yard_set` ([`LotWants`]).
 //!
 //! **The rule**, for each slot in [`LotSlot`]'s order, for each row of the building's sets in the
@@ -17,7 +18,8 @@
 //!    the row is skipped.
 //! 2. Each of its copies stands in the first room, from the first in order, whose rest holds the
 //!    prop: one comparison of two extents, the footprint's box turned to the room's facing and,
-//!    on bare ground, grown by [`GROWN_MM`]. It stands at the room's cursor, which moves past it.
+//!    on bare ground, grown by [`GROWN_MM`]. It stands at the room's cursor, which moves past it;
+//!    in a room on paving it stands in the middle and takes the room whole.
 //! 3. Its four grown corners lie inside the parcel ([`GROUND_STRIP_MM`] from the edges on bare
 //!    ground, 0 on paving), off the plot's paving where the slot is bare ground, and the ground
 //!    under them differs by at most [`LEVEL_MM`]. Else that room is passed over by the row, its
@@ -31,12 +33,17 @@
 use super::super::geom::polygons_overlap;
 use super::super::hash::mix;
 use super::super::types::Point;
-use super::shops::{ShopLayout, ShopPlot};
+use super::court::Court;
+use super::industry::IndustryLayout;
+use super::rows::RowLayout;
+use super::shops::{BAY_LENGTH_MM, LANE_MM, ShopLayout};
 use super::yard_props::{
     GROWN_MM, LEVEL_MM, PlotFrame, YardProp, YardScratch, grown_corners, inside_by, plot_frame,
     rect, salted_key,
 };
-use super::{GROUND_STRIP_MM, PlotForm, WALK_WIDTH_MM};
+use super::industry::TURN_ENVELOPE_MM;
+use super::{AssetPlots, DriveSide, GROUND_STRIP_MM, PlotChoice, WALK_WIDTH_MM};
+use crate::assets::asset::PlotNeed;
 use crate::assets::{LotSlot, LotUse, YardKind};
 
 /// The fixed constant of the lot props' draws: apart from the houses' props' and the garden's.
@@ -48,6 +55,9 @@ pub const LOT_PROPS_MAX: usize = 12;
 pub const ROOMS_MAX: usize = 8;
 /// A lamp's room on a head line, millimetres a side.
 const ISLAND_MM: i64 = 400;
+/// A dock mast's room beside the lane, millimetres a side: what a side dock's turning yard reaches
+/// past its lane.
+const DOCK_SIDE_MM: i64 = (TURN_ENVELOPE_MM - LANE_MM) / 2;
 // Draws of the colours start here, past every row's share draw.
 const COLOUR_DRAWS: u64 = 1 << 32;
 
@@ -117,49 +127,129 @@ impl Rooms {
     }
 }
 
-// Whether a slot's props stand on paving: their footprint alone must fit the room, and they may
-// reach the parcel's edge.
+// Whether a slot's props may stand on paving: their footprint alone must fit the room, one prop a
+// room, and they may reach the parcel's edge.
 fn paved(slot: LotSlot) -> bool {
-    slot == LotSlot::Island
+    matches!(slot, LotSlot::Island | LotSlot::DockSide)
 }
 
-/// The rooms of `slot` on a shop's plot (`docs/parcels.md` section 21.37), O(columns):
-///
-/// - `Island`: a square of 400 at the middle of each head line, the line two columns share first
-///   (facing the second of them), then the court's outer lines, facing in;
-/// - `DriveMouth`: in front of each column, its width, from [`GROUND_STRIP_MM`] behind the street
-///   line to the court's paving, facing the street;
-/// - `CourtSide` and `StreetCorner`: beside everything paved along the street (the court, the dock
-///   lane, a forecourt's right gate), to [`GROUND_STRIP_MM`] inside `R`'s side line; the half at
-///   the building facing the front path, the half at the street facing the street.
-pub fn shop_rooms(layout: &ShopLayout, slot: LotSlot) -> Rooms {
-    let mut rooms = Rooms::default();
-    let (columns, _) = layout.court_size();
-    match slot {
-        LotSlot::Island => {
-            // a column's head line: its side away from its aisle, and the facing into it
-            let head = |k: u8| {
-                let ([a0, b0, a1, b1], aisle) = (layout.column(k), layout.aisle(k / 2));
-                let (a, turn) = if a1 <= aisle[0] { (a0, TO_HIGH_A) } else { (a1, TO_LOW_A) };
-                ([a, (b0 + b1) / 2], turn)
-            };
-            let square = |[a, b]: Point| {
-                let h = ISLAND_MM / 2;
-                [a - h, b - h, a + h, b + h]
-            };
-            let shared = |k: u8| {
-                let at = head(k).0;
-                (0..columns).any(|j| j != k && head(j).0 == at)
-            };
-            for k in (0..columns).filter(|&k| shared(k) && k % 2 == 0) {
-                rooms.push(square(head(k).0), head(k).1);
+/// The layout of a plot that takes lot props.
+#[derive(Clone, Copy, Debug)]
+pub enum LotLayout<'a> {
+    /// A shop's: every slot.
+    Shop(&'a ShopLayout),
+    /// A factory's: `Island` and `DockSide`; the rest of its court's sides is its paved yard.
+    Industry(&'a IndustryLayout),
+    /// A row house's: `Island`.
+    Row(&'a RowLayout),
+}
+
+impl<'a> LotLayout<'a> {
+    /// The layout of `choice` among an asset's `plots`; `None` for a house or a form the asset
+    /// does not take. O(1).
+    pub fn of(plots: &'a AssetPlots, choice: PlotChoice) -> Option<LotLayout<'a>> {
+        match plots {
+            AssetPlots::House(_) => None,
+            AssetPlots::Shop(shop) => shop.layout_of(choice.court_form()?).map(LotLayout::Shop),
+            AssetPlots::Industry(factory) => {
+                factory.layout_of(choice.court_form()?).map(LotLayout::Industry)
             }
-            for k in (0..columns).filter(|&k| !shared(k)) {
-                rooms.push(square(head(k).0), head(k).1);
-            }
+            AssetPlots::Row(row) => row.layout_of(choice.form()?).map(LotLayout::Row),
         }
+    }
+
+    /// The need the layout stands by. O(1).
+    pub fn need(self) -> PlotNeed {
+        match self {
+            LotLayout::Shop(layout) => layout.need(),
+            LotLayout::Industry(layout) => layout.need(),
+            LotLayout::Row(layout) => layout.need(),
+        }
+    }
+
+    /// The rooms of `slot` on the plot (`docs/parcels.md` section 21.37), O(columns^2):
+    ///
+    /// - `Island`: a square of 400 at the middle of each head line, the line two columns share
+    ///   first (facing the second of them), then the court's outer lines, facing in; a row
+    ///   house's from the row's middle outward;
+    /// - `DockSide`: a square of [`DOCK_SIDE_MM`] beside each dock's lane, on its side away from the
+    ///   court, facing the building: its back on the street side of a side dock's turning yard,
+    ///   or on the line of a front dock's bay's street end when the door stands at the face;
+    /// - the others on a shop's plot alone (`shop_rooms`).
+    pub fn rooms(self, slot: LotSlot) -> Rooms {
+        let mut rooms = Rooms::default();
+        match (slot, self) {
+            (LotSlot::Island, LotLayout::Shop(layout)) => islands(&layout.court_plan(), &mut rooms),
+            (LotSlot::Island, LotLayout::Industry(layout)) => {
+                islands(&layout.court_plan(), &mut rooms);
+            }
+            (LotSlot::Island, LotLayout::Row(layout)) => {
+                islands(&layout.court_plan(), &mut rooms);
+                // the court at the row's left end: its right line is the one by the doors
+                if layout.end() == DriveSide::Left {
+                    rooms.rooms[..rooms.count].reverse();
+                }
+            }
+            (LotSlot::DockSide, LotLayout::Shop(layout)) => {
+                if let Some(lane) = layout.lane() {
+                    dock_side(lane, None, layout.court(), &mut rooms);
+                }
+            }
+            (LotSlot::DockSide, LotLayout::Industry(layout)) => {
+                for dock in layout.docks() {
+                    dock_side(dock.lane, dock.yard, layout.court(), &mut rooms);
+                }
+            }
+            (_, LotLayout::Shop(layout)) => shop_rooms(layout, slot, &mut rooms),
+            _ => {}
+        }
+        rooms
+    }
+}
+
+// The squares on the head lines of `court`: a column's side away from its aisle, and the facing
+// into it. O(columns^2).
+fn islands(court: &Court, rooms: &mut Rooms) {
+    let head = |k: u8| {
+        let ([a0, b0, a1, b1], aisle) = (court.column(k), court.aisle(k / 2));
+        let (a, turn) = if a1 <= aisle[0] { (a0, TO_HIGH_A) } else { (a1, TO_LOW_A) };
+        ([a, (b0 + b1) / 2], turn)
+    };
+    let square = |[a, b]: Point| {
+        let h = ISLAND_MM / 2;
+        [a - h, b - h, a + h, b + h]
+    };
+    let shared = |k: u8| {
+        let at = head(k).0;
+        (0..court.columns).any(|j| j != k && head(j).0 == at)
+    };
+    for k in (0..court.columns).filter(|&k| shared(k) && k % 2 == 0) {
+        rooms.push(square(head(k).0), head(k).1);
+    }
+    for k in (0..court.columns).filter(|&k| !shared(k)) {
+        rooms.push(square(head(k).0), head(k).1);
+    }
+}
+
+// The square beside a dock's `lane`, away from `court`; `yard` a side dock's turning yard. O(1).
+fn dock_side(lane: [i64; 4], yard: Option<[i64; 4]>, court: [i64; 4], rooms: &mut Rooms) {
+    let back = yard.map_or(lane[3] - BAY_LENGTH_MM, |yard| yard[1]);
+    let a = if court[0] < lane[0] { lane[2] } else { lane[0] - DOCK_SIDE_MM };
+    rooms.push([a, back - DOCK_SIDE_MM, a + DOCK_SIDE_MM, back], TO_BUILDING);
+}
+
+// The rooms of the slots only a shop has, O(columns):
+//
+// - `DriveMouth`: in front of each column, its width, from `GROUND_STRIP_MM` behind the street
+//   line to the court's paving, facing the street;
+// - `CourtSide` and `StreetCorner`: beside everything paved along the street (the court, the dock
+//   lane, a forecourt's right gate), to `GROUND_STRIP_MM` inside `R`'s side line; the half at the
+//   building facing the front path, the half at the street facing the street.
+fn shop_rooms(layout: &ShopLayout, slot: LotSlot, rooms: &mut Rooms) {
+    match slot {
+        LotSlot::Island | LotSlot::DockSide => {}
         LotSlot::DriveMouth => {
-            for k in 0..columns {
+            for k in 0..layout.court_size().0 {
                 let [a0, b0, a1, _] = layout.column(k);
                 let back = layout.cross_aisle().map_or(b0, |c| c[1].min(b0));
                 rooms.push([a0, GROUND_STRIP_MM, a1, back], TO_STREET);
@@ -182,7 +272,6 @@ pub fn shop_rooms(layout: &ShopLayout, slot: LotSlot) -> Rooms {
             rooms.push([hi, b0, far, b1], turn);
         }
     }
-    rooms
 }
 
 /// The lot props a building takes: its sets' `use` rows (`AssetRegistry::lot_uses`), its recipe's
@@ -263,7 +352,8 @@ fn place_in(room: &Room, kind: &YardKind, on_paving: bool) -> Option<(Point, i64
             _ => r[across + 2] - depth,
         };
     }
-    Some(([low[0] - t[0], low[1] - t[1]], low[along] + width))
+    let past = if on_paving { r[along + 2] } else { low[along] + width };
+    Some(([low[0] - t[0], low[1] - t[1]], past))
 }
 
 /// The lot props of one plot by the module's rule, written into `out`; `rooms` gives a slot's
@@ -384,38 +474,33 @@ pub fn lot_key(saved: &super::super::place::SavedSite, form: u8) -> u64 {
     salted_key(saved, form, LOT_SALT)
 }
 
-/// The lot props of the shop of `plots` standing in `form` on the built parcel `polygon` (world
-/// millimetres, counter-clockwise) by its saved rectangle `saved`, taking `wants`, with `ground`
-/// the ground's height in millimetres at a world point (metres). The plot's frame is returned
-/// for drawing; `None` for a form the shop does not take. `O(n + s)` more than the plan; no
-/// allocation once `scratch` has grown.
+/// The lot props of the building of `plots` standing in `choice`'s form on the built parcel
+/// `polygon` (world millimetres, counter-clockwise) by its saved rectangle `saved`, taking `wants`,
+/// with `ground` the ground's height in millimetres at a world point (metres). The plot's frame is
+/// returned for drawing; `None` for a house or a form the asset does not take. `O(n + s)` more than
+/// the plan; no allocation once `scratch` has grown.
 #[allow(clippy::too_many_arguments)]
-pub fn shop_yard(
+pub fn lot_yard(
     polygon: &[Point],
     saved: &super::super::place::SavedSite,
-    plots: &ShopPlot,
-    form: PlotForm,
+    plots: &AssetPlots,
+    choice: PlotChoice,
     wants: LotWants<'_>,
     mut ground: impl FnMut([f64; 2]) -> Option<i64>,
     scratch: &mut YardScratch,
     out: &mut LotPlan,
 ) -> Option<PlotFrame> {
-    let (layout, site) = (plots.layout_of(form)?, plots.site_of(form)?);
+    let (layout, site) = (LotLayout::of(plots, choice)?, plots.site(choice)?);
     let frame = plot_frame(polygon, saved, &layout.need(), &site.surfaces, scratch);
     let inputs = LotInputs {
         polygon: &scratch.polygon,
         paving: &scratch.paving,
         wants,
-        value: lot_key(saved, form.byte()),
+        value: lot_key(saved, choice.byte()),
     };
-    plan_lot_props(
-        &inputs,
-        |slot| shop_rooms(layout, slot),
-        |p| ground(frame.to_world(p)),
-        out,
-    );
+    plan_lot_props(&inputs, |slot| layout.rooms(slot), |p| ground(frame.to_world(p)), out);
     Some(frame)
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
