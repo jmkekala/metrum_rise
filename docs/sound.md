@@ -128,8 +128,10 @@ water and built shares twice a second. It samples a square around the focus with
 1.5 times the camera distance, clamped to 200–1024 m. Near landscape layers fade out
 from 100 m to 1.5 km, `far` layers come in from 250 m to 1.5 km, and `sky` layers, a faint hush
 at half level at most, from 400 m to 2 km. Far and sky layers fade out again from 3.5 km to
-15 km, so far enough out the world goes quiet. Levels ease over 1.5 s. The forest, water and
-sky layers have no sounds yet and stay silent. The console's
+15 km, so far enough out the world goes quiet. Levels ease over 1.5 s. `shore` is loudest where the
+square is half water and silent where it is all water or all land; `water` comes in from 55% to 95%
+water. A `birds` layer falls silent as the sun sets and in the rain. The forest, shore, water and sky
+layers have no sounds yet and stay silent. The console's
 `sound ambience` shows the sample, the zoom and every layer's level.
 
 ## Rain

@@ -59,6 +59,7 @@ func _run_autoload_test(test_root: String, workshop: String) -> void:
 	_test_sound_options()
 	await _test_speed_sounds(workshop)
 	_test_building_mix(workshop)
+	_test_landscape_mix(workshop)
 	_test_vehicle_voices()
 	_test_engine_routing(workshop)
 	_test_street_listener(workshop)
@@ -267,6 +268,32 @@ func _test_building_mix(workshop: String) -> void:
 	mix._sample[3] = 1.0
 	mix._mix(0.1)
 	_expect(not player.stream_paused, "approaching again resumes the loop")
+	mix._stop_layers()
+
+## The shore is heard where water meets land, open water away from it, birds on a dry day.
+func _test_landscape_mix(workshop: String) -> void:
+	var sound: Node = root.get_node("Sound")
+	for layer in ["shore/near", "water/near", "forest/birds"]:
+		_write_wav(workshop.path_join("ambience/%s/air.wav" % layer), 22050)
+		_write_text(workshop.path_join("ambience/%s/event.cfg" % layer), "[event]\nloop=true\n")
+	sound.reload()
+	var mix: Node = sound.ambience
+	mix._rebuild_layers(PackedStringArray())
+	mix._distance = 50.0
+	var heard := func(forest: float, water: float, birds: float) -> Array:
+		mix._sample[0] = forest
+		mix._sample[1] = water
+		mix._birds = birds
+		mix._mix(20.0)
+		return ["shore.near", "water.near", "forest.birds"].map(
+			func(id: String) -> float: return snappedf(mix._gains["ambience." + id], 0.01))
+	_expect(heard.call(0.0, 0.0, 1.0) == [0.0, 0.0, 0.0], "dry open land is silent")
+	_expect(heard.call(0.0, 0.5, 1.0) == [1.0, 0.0, 0.0], "half water, half land is the shore")
+	_expect(heard.call(0.0, 1.0, 1.0) == [0.0, 1.0, 0.0], "out on the lake only open water is heard")
+	_expect(heard.call(1.0, 0.0, 1.0) == [0.0, 0.0, 1.0], "birds sing in a forest")
+	_expect(heard.call(1.0, 0.0, 0.0) == [0.0, 0.0, 0.0], "a layer of birds follows their level")
+	_expect(mix.birds_level(30.0, 0.0) == 1.0 and mix.birds_level(-10.0, 0.0) == 0.0
+		and mix.birds_level(30.0, 1.0) == 0.0, "birds sing by day and stop for the night and the rain")
 	mix._stop_layers()
 
 ## Each voice keeps following its own car when the nearest-first order changes; a car that
