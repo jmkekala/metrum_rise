@@ -324,6 +324,9 @@ func _load(save: String, is_world: bool, shot_visual: Dictionary, vegetation: Di
 		return false
 	else:
 		manager._refresh_after_world_load()
+	# The manager's own frames make the bins, the sheds and the streets' dirt. Whether it ran one
+	# before it stops here depends on when the scene was added: in a launch's first load it may not.
+	manager.drive_mode._make_sweeper()
 	manager.set_process(false)
 	manager.set_process_input(false)
 	manager.set_process_unhandled_input(false)

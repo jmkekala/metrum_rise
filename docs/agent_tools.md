@@ -476,6 +476,9 @@ script is written by hand. A job file names the builds, the pack copy, the light
   launch of 13 min 28 s a side (W2B: 35 launches for its branch, 57 with the control), with the
   same frame names, 71 of them bitwise equal to W2B's from the day before and the median frame
   0.05 % changed.
+- **Bins and street dirt** (`TOOLS-81`). Every load has the bins, the bin sheds and the dirt on the streets.
+  The sand before a construction site's gate and the litter are not drawn: the game lays them round
+  its own camera each frame, which the tool stops.
 - **Parcels and switches** (`PARCEL-11` round X2). `"parcels": true` (the job's, or a scene's own)
   shows the parcel system's drawing as the zoning tool shows it (the tool itself off): since
   round V1 the parcels' fills and outlines and the zoned frontage, one drawing; each still waits

@@ -13,7 +13,7 @@
 ## menu with the screen gone and nothing left of the world scene (the nodes outside the current
 ## scene as before the load), and a load after them hands over. A refused save in game closes the
 ## screen with Rust's message and the city as it was; refused from the main menu, the menu shows
-## the message and no screen is left.
+## the message and no screen is left. The first load also has the city's bins and street dirt.
 extends SceneTree
 
 const LoadingScreen := preload("res://scripts/ui/loading_screen.gd")
@@ -53,6 +53,7 @@ func _run() -> void:
 	await _load_from_menu(_save_path)
 	await _watch_load("menu load", true)
 	_expect(bool(_seen.get("handed_over", false)), "the menu's load hands over")
+	_expect_streets()
 	# In game: a load cancelled by Esc in its view phase.
 	var input: Node = current_scene.get_node("InputManager")
 	_start_player_load(input, _save_path)
@@ -70,6 +71,14 @@ func _run() -> void:
 	await _test_refused_from_menu()
 	print("Loading screen tests: %d failures" % _failures)
 	quit(0 if _failures == 0 else 1)
+
+# The first city of a launch has its bins and sheds and the dirt on its streets (`TOOLS-81`).
+func _expect_streets() -> void:
+	var mode: Node = current_scene.get_node("InputManager/DriveMode")
+	var bins := mode.get_node_or_null("GarbageBins")
+	var streets := mode.get_node_or_null("StreetSweeper")
+	_expect(bins != null and bins.is_processing(), "the menu's load draws the bins and sheds")
+	_expect(streets != null and streets.dirt > 0.0, "the menu's load has dirt on the streets")
 
 # A save of a 20 km blank world, and a file that is not a save.
 func _write_saves() -> void:
