@@ -1607,7 +1607,9 @@ arrival; the line in front of the church and its time in it are a later part.
   departure may take, 75 minutes after the ask (`LATEST_PACED_MINUTES`): nobody is sent out to be
   turned back at the door of its home. The trip is the free-flow estimate, and a drive takes 1.06 to
   1.33 times as long (median 1.2; 183 drives in the city of 30,000 of round AID-1c): the farthest
-  drivers come after the doors have closed, and are served.
+  drivers come after the doors have closed, and are served, 20 of 232 there in round FA-1. A drive's
+  estimate also follows the free bay nearest the church: one shopper of 233 was turned back at its
+  departure, as its estimate had grown by half an hour since the ask, and served the next day.
 - **The basket** is the slider's days of food for every member, reserved at the family's own
   grocery as the shopper is sent; a partial shelf gives a partial basket. None is sent while the
   treasury is empty.
