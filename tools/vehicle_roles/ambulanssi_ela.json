@@ -1,0 +1,9 @@
+{
+  "pack_id": "healthcare",
+  "asset_id": "vehicle.ambulance.ambulanssi_ela",
+  "display_name": "Ambulance",
+  "vehicle_class": "ambulance",
+  "vehicle_family": "van",
+  "seats": 3,
+  "spawn_weight": 0.0
+}

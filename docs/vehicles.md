@@ -381,7 +381,8 @@ measured from its own files.
 - `glass`: one entry per group present, with its id and area.
 - `lods`: all four tiers.
 - `cargo`: the load box of a van or truck, `{"min": [x, y, z], "max": [x, y, z], "door":
-  "rear"}`; `null` for a car, and a failure on a van or truck. The key `door` is always there; a
+  "rear"}`; `null` for a car and a service vehicle (a van or truck with a `beacon` lens: its body is
+  working gear), and a failure on any other van or truck. The key `door` is always there; a
   timber unit's is `null`.
 - `coupling`: `null` on a class that neither tows nor is towed, else
   `{"eye": [0, y, z], "tow": [0, y, z]}` with just the points its class has: a follower's `eye` is
@@ -1012,7 +1013,7 @@ switches at 30 / 100 / 398 m, the truck at 53 / 176 / 702 m.
   `coupling`, `cargo` or `joints` its class does not have or misses, other than four `.glb` tiers,
   an id attribute other than `COLOR_0` with
   `part`, `surface`, `paint`, wheels out of part order or steering unlike their axle, a missing
-  `cargo` on a van, truck or bus, and a file outside the export folder are refusals; a dirty
+  `cargo` on a van, truck or bus without a `beacon` lens, and a file outside the export folder are refusals; a dirty
   source and a file whose SHA-256 differs from the sidecar's too; version 3 requires `doors` and
   version 2 may not have the key;
 - the vehicle role gives `pack_id`, `asset_id`, `vehicle_class`, `vehicle_family`, `seats`, and
@@ -1132,7 +1133,7 @@ A row is the MultiMesh transform (12 floats) and one custom-data vector:
 | `custom.w` | the look word, a whole number: bits 0-5 paint index, 6-9 blink phase | the snapshot |
 
 Lamp bits: 0 lights on (driving), 1 brake, 2 indicator left, 3 indicator right, 4 reverse,
-5 high beam, 6 beacon (only the driven ambulance and garbage truck set it so far); bit 7 (128) is no lamp and hides the model's `load` part (`RENDER-101`),
+5 high beam, 6 beacon (the driven ambulance and garbage truck, and the city's own sweeper and garbage truck at work); bit 7 (128) is no lamp and hides the model's `load` part (`RENDER-101`),
 0 on every vehicle but an empty truck and trailer. The snapshot writes the vector per posed car
 (`RenderSnapshot::car_custom`, aligned with `car_transforms`); the smoothing carries it unchanged
 into the drawn rows and compares it in its untouched-bucket test, so a car at rest uploads
