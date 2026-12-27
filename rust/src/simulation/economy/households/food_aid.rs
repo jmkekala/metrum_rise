@@ -13,6 +13,7 @@ use super::data::Household;
 use super::food_aid_line::AidLines;
 use super::metrics::{economy_profile_for_building, household_supply_unit_price, stock_days};
 use crate::simulation::buildings::allocator::{Building, BuildingAllocator};
+use crate::simulation::core::scheduler::{LATEST_PACED_MINUTES, LEVELER_REACH, spread_over};
 use crate::simulation::core::time::MINUTES_PER_DAY;
 use crate::simulation::economy::definitions::{FoodAidProfile, RuntimeEconomyCatalog};
 use crate::simulation::economy::graveyards::Yard;
@@ -21,6 +22,12 @@ use crate::simulation::economy::graveyards::Yard;
 pub(super) const NEED_PANTRY_DAYS: f32 = 1.5;
 /// First minute of the day at which a shopper may leave for a church.
 pub(super) const FIRST_DEPARTURE_MINUTE: u16 = 6 * 60;
+// Minutes before the opening from which people gather in front of the church.
+const GATHERING_MINUTES: u32 = 120;
+// A morning's shopper is sent at the ask from which it leaves at most this many minutes later: the
+// hour to the next ask and, on both sides, the quarter its departure may be levelled by.
+const MORNING_AHEAD_MINUTES: u32 = LATEST_PACED_MINUTES + REACH;
+const REACH: u32 = LEVELER_REACH as u32;
 
 /// Reasons a family in need was not served ([`CityDayTotals::food_aid_unserved`]), in the order
 /// no church, too far, line full, no food in the shops, no money in the treasury, nobody free.
@@ -168,14 +175,63 @@ impl ChurchService {
     }
 
     /// The one test of time: the minute of the day at which a shopper arriving at minute
-    /// `arrives` is served by the estimate, one interval for each family ahead and one for its
-    /// own, counted from the opening for who comes before it; `None` unless that is before the
-    /// church closes. O(1).
-    pub(super) fn served_at(&self, arrives: u32) -> Option<u32> {
-        let wait = ((self.ahead + 1) * MINUTES_PER_HOUR).div_ceil(self.an_hour);
-        let served = arrives.max(u32::from(self.aid.open_minute)) + wait;
+    /// `arrives` is served, estimated at minute `now`: its turn comes when it is there, the hand-out
+    /// has begun and the families ahead are done, who take an interval each from now or the opening
+    /// on; its own takes one more. `None` unless that is before the church closes. O(1).
+    pub(super) fn served_at(&self, now: u32, arrives: u32) -> Option<u32> {
+        let open = u32::from(self.aid.open_minute);
+        let take = |families: u32| (families * MINUTES_PER_HOUR).div_ceil(self.an_hour);
+        let turn = arrives.max(now.max(open) + take(self.ahead));
+        let served = turn + take(1);
         (served < u32::from(self.aid.close_minute)).then_some(served)
     }
+
+    /// The one rule of when the shopper of the family with the stable key `family` leaves for this
+    /// church, `trip` minutes away, if the family asks at minute `asks`; `None` when it does not
+    /// leave at this ask. On a `morning` it leaves at [`Self::morning_departure`], else within the
+    /// hour, as for any purchase. O(1).
+    pub(super) fn leaves(&self, asks: u16, trip: u32, family: u64, morning: bool) -> Option<Leaves> {
+        if morning {
+            let minute = self.morning_departure(asks, trip, family)?;
+            (minute <= u32::from(asks) + MORNING_AHEAD_MINUTES)
+                .then_some(Leaves { morning: Some(minute), latest: minute + REACH })
+        } else {
+            (asks >= FIRST_DEPARTURE_MINUTE)
+                .then(|| Leaves { morning: None, latest: u32::from(asks) + LATEST_PACED_MINUTES })
+        }
+    }
+
+    /// The minute at which that shopper leaves home to gather with the others: spread by the key so
+    /// that it arrives, levelled by a quarter of an hour either way, within the two hours before
+    /// the opening. One whose way is too long for that leaves as the day's first. An ask at `asks`
+    /// too late for the family's minute gets one of those left; `None` with none left today. O(1).
+    pub(super) fn morning_departure(&self, asks: u16, trip: u32, family: u64) -> Option<u32> {
+        let open = u32::from(self.aid.open_minute);
+        let day_begins = u32::from(FIRST_DEPARTURE_MINUTE) + REACH;
+        let last = open.saturating_sub(REACH + 1 + trip).max(day_begins);
+        let spread_from = |first: u32| {
+            (first <= last).then(|| first + spread_over(family, u64::from(last + 1 - first)) as u32)
+        };
+        let soonest = u32::from(asks) + REACH + 1;
+        let first = (open + REACH).saturating_sub(GATHERING_MINUTES + trip).max(day_begins);
+        spread_from(first).filter(|&minute| minute >= soonest).or_else(|| spread_from(first.max(soonest)))
+    }
+
+    /// Whether the way of `trip` minutes is short enough for the day's first shopper. O(1).
+    pub(super) fn in_reach(&self, trip: u32) -> bool {
+        let leaves = u32::from(FIRST_DEPARTURE_MINUTE) + 2 * REACH;
+        self.served_at(leaves, leaves + trip).is_some()
+    }
+}
+
+/// When a shopper leaves for a church ([`ChurchService::leaves`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Leaves {
+    /// The minute of the day of a morning's departure, before it is levelled; `None` for one that
+    /// is paced within the hour as any purchase's.
+    pub(super) morning: Option<u32>,
+    /// The last minute at which it may leave.
+    pub(super) latest: u32,
 }
 
 const MINUTES_PER_HOUR: u32 = 60;
@@ -195,6 +251,8 @@ pub(super) struct FoodAidService<'a> {
     /// Days of food a visit gives.
     pub(super) days: f32,
     unit_cost: f32,
+    // Daily reviews failed in a row that cost a family its home.
+    evicting_failures: u32,
 }
 
 impl<'a> FoodAidService<'a> {
@@ -207,6 +265,7 @@ impl<'a> FoodAidService<'a> {
         allocator: &'a BuildingAllocator,
         catalog: &'a RuntimeEconomyCatalog,
         lines: &'a AidLines,
+        evicting_failures: u32,
     ) -> Option<Self> {
         if terms.food_aid_days == 0 || !terms.funded || yards.is_empty() {
             return None;
@@ -218,6 +277,7 @@ impl<'a> FoodAidService<'a> {
             lines,
             days: terms.food_aid_days as f32,
             unit_cost: household_supply_unit_price(catalog) * (1.0 + terms.household_vat_rate),
+            evicting_failures,
         };
         service.churches().next().is_some().then_some(service)
     }
@@ -230,6 +290,13 @@ impl<'a> FoodAidService<'a> {
     /// Whether `household` may come now ([`in_need`]). O(1).
     pub(super) fn needs(&self, household: &Household) -> bool {
         in_need(household, self.unit_cost, NEED_PANTRY_DAYS)
+    }
+
+    /// Whether `household` cannot wait for the next morning: it would lose its home at its next
+    /// daily review. At most one review lies before the next morning's basket is reserved, which
+    /// counts as its food from then on, so a family without a failed review can wait. O(1).
+    pub(super) fn is_urgent(&self, household: &Household) -> bool {
+        household.stay_failure_days + 1 >= self.evicting_failures
     }
 
     // The staffed churches in building index order.

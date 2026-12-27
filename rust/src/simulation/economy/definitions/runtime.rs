@@ -472,9 +472,9 @@ impl SchoolProfile {
 pub(crate) struct FoodAidProfile {
     /// Households one worker serves in an hour.
     pub serves_per_worker_hour: u32,
-    /// First minute of the day at which every shift of its work schedule is there.
+    /// Minute of the day from which it is handed out.
     pub open_minute: u16,
-    /// First minute of the day after it at which a shift may have left.
+    /// Minute of the day by which the estimate must have a family served for it to be sent.
     pub close_minute: u16,
 }
 

@@ -8,8 +8,8 @@ use super::replenishment::{REPLENISHMENT_SHOPPING_RETURNING, REPLENISHMENT_SHOPP
 use super::{Household, HouseholdSystem};
 use crate::simulation::buildings::allocator::BuildingAllocator;
 use crate::simulation::core::handles::Handle;
-use crate::simulation::core::scheduler::{LATEST_PACED_MINUTES, SLOTS_PER_MINUTE};
-use super::food_aid::{ChurchService, FIRST_DEPARTURE_MINUTE};
+use crate::simulation::core::scheduler::SLOTS_PER_MINUTE;
+use super::food_aid::ChurchService;
 use crate::simulation::economy::agents::tick::{
     agent_out_for_work, agent_shift_end_minutes, agent_shift_end_slot,
 };
@@ -100,28 +100,26 @@ impl WorkerShift<'_> {
         })
     }
 
-    /// Whether member `agent`, asking for food aid at minute `asks` of the day, is served at
-    /// `church`, `trip` minutes away (`ECON-62`), however late its paced departure falls: before
-    /// it closes (`ChurchService::served_at`), and from the ask to the hand-out neither at work
-    /// nor on the way. That is read at both ends and half way: they lie less than ten hours
-    /// apart and a shift lasts longer than half of it. O(1), pure.
+    /// Whether member `agent`, asking for food aid at minute `asks` of the day and at `church` by
+    /// minute `arrives` at the latest (`ECON-62`), is served before it closes
+    /// (`ChurchService::served_at`) and is from the ask to the hand-out neither at work nor on the
+    /// way. That is read at both ends and half way: they lie less than twelve hours apart and a
+    /// shift lasts longer than half of it. O(1), pure.
     pub(super) fn reaches_food_aid(
         &self,
         agents: &AgentSystem,
         allocator: &BuildingAllocator,
         agent: usize,
         asks: u16,
-        trip: u32,
+        arrives: u32,
         church: &ChurchService,
     ) -> bool {
-        let arrives = u32::from(asks) + LATEST_PACED_MINUTES + trip;
-        asks >= FIRST_DEPARTURE_MINUTE
-            && church.served_at(arrives).is_some_and(|served| {
-                let served = served as u16;
-                ![asks, (asks + served) / 2, served].into_iter().any(|minute| {
-                    agent_out_for_work(agents, agent, allocator, self.clock, self.catalog, minute)
-                })
+        church.served_at(u32::from(asks), arrives).is_some_and(|served| {
+            let served = served as u16;
+            ![asks, (asks + served) / 2, served].into_iter().any(|minute| {
+                agent_out_for_work(agents, agent, allocator, self.clock, self.catalog, minute)
             })
+        })
     }
 }
 

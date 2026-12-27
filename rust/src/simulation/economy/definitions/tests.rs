@@ -105,6 +105,32 @@ fn catalog_rejects_invalid_units_batches_and_created_mass() {
     );
 }
 
+/// `ECON-62`: the hand-out of food aid keeps the hours its profile states, and one without them,
+/// or that ends before it begins, fails the load.
+#[test]
+fn food_aid_is_handed_out_in_the_hours_its_profile_states() {
+    let shipped = include_str!("../../../../../economy/profiles.toml");
+    let hours = "food_aid_hours = { start_minute = 600, end_minute = 960 }\n";
+    assert_eq!(shipped.matches(hours).count(), 1);
+    let compile = |stated: &str| {
+        let data: super::schema::ProfilesFile =
+            toml::from_str(&shipped.replacen(hours, stated, 1)).unwrap();
+        super::runtime_compile::compile_runtime_catalog(
+            &data.profiles,
+            &data.resources,
+            &data.runtime_tuning,
+        )
+    };
+    let open = |stated: &str| {
+        let aid = compile(stated).unwrap().profile_for_id("churchyard_basic").unwrap().food_aid;
+        aid.map(|aid| (aid.open_minute, aid.close_minute))
+    };
+    assert_eq!(open(hours), Some((600, 960)));
+    assert_eq!(open("food_aid_hours = { start_minute = 660, end_minute = 900 }\n"), Some((660, 900)));
+    assert!(compile("").is_err());
+    assert!(compile("food_aid_hours = { start_minute = 960, end_minute = 600 }\n").is_err());
+}
+
 /// A resource may name the truck and trailer as its carrier (`TRAFFIC-50`), which gives it that
 /// payload, or the same one with bulk bodies (`ECON-51`); any other word fails the load. Of the
 /// shipped resources `logs` names the first and `peat` the second.

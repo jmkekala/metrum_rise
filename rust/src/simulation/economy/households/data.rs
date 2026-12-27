@@ -302,8 +302,9 @@ pub struct HouseholdSystem {
     pub(crate) parking_changes: Vec<Handle<Household>>,
     /// Derived before each hourly demand pass; rebuilt from persisted arrival carriers.
     pub(crate) pending_arrivals: PendingHouseholdArrivals,
-    /// Households whose shopper was reserved and held since SimCore last paced departures.
-    pub(crate) held_shoppers: Vec<Handle<Household>>,
+    /// Households whose shopper was reserved and held since SimCore last paced departures, with
+    /// the slot at which one bound for a church in the morning is to leave (`ECON-62`).
+    pub(crate) held_shoppers: Vec<(Handle<Household>, Option<u64>)>,
     /// Households whose shopper the hourly phase found standing where its leg ends with no
     /// check taken; `SimCore` checks them at the next slot, in the same slot, so the list is
     /// empty between slots and never saved (`PERF-40`).

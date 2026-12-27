@@ -950,7 +950,7 @@ fn the_worker_who_shops_is_the_first_member_whose_shift_ends_within_the_hour() {
 // without work is at some, whatever minute the asks fall on, and so is one on any of the three
 // shifts with asks half past the hour: the early shift comes home at most two hours before the
 // doors close, asks half an hour later, may leave 75 minutes after that and is served a minute
-// after it arrives.
+// after it arrives. In the morning only the early shift of the three is away.
 #[test]
 fn only_a_member_off_work_in_the_churchs_hours_is_served_food_aid() {
     use super::super::food_aid::ChurchService;
@@ -962,16 +962,25 @@ fn only_a_member_off_work_in_the_churchs_hours_is_served_food_aid() {
     let tuning = load_runtime_economy_tuning().unwrap();
     let catalog = load_runtime_economy_catalog().unwrap();
     let aid = catalog.profile_for_id("churchyard_basic").unwrap().food_aid.unwrap();
-    assert_eq!((aid.open_minute, aid.close_minute), (540, 960));
+    assert_eq!((aid.open_minute, aid.close_minute), (600, 960));
     let shift = WorkerShift { clock: &tuning.operational_clock, catalog: &catalog, minute: 0 };
     // Five workers serve a family a minute.
     let five = ChurchService { aid, an_hour: aid.serves_per_hour(5), ahead: 0 };
-    let at = |world: &CarAwayWorld, asks: u16, trip: u32, church: &ChurchService| {
-        shift.reaches_food_aid(&world.agents, &world.allocator, member, asks, trip, church)
+    let asks_at = |world: &CarAwayWorld, asks: u16, trip: u32, church: &ChurchService, morning| {
+        church.leaves(asks, trip, 7, morning).is_some_and(|leaves| {
+            let arrives = leaves.latest + trip;
+            shift.reaches_food_aid(&world.agents, &world.allocator, member, asks, arrives, church)
+        })
     };
-    let served = |world: &CarAwayWorld, ask: u16, trip: u32| {
-        (0..24_u16).any(|hour| at(world, ask + hour * 60, trip, &five))
+    let served = |world: &CarAwayWorld, ask: u16, trip: u32, morning: bool| {
+        (0..24_u16).any(|hour| asks_at(world, ask + hour * 60, trip, &five, morning))
     };
+    let works = |world: &CarAwayWorld, minute| {
+        crate::simulation::economy::agents::tick::agent_out_for_work(
+            &world.agents, member, &world.allocator, &tuning.operational_clock, &catalog, minute,
+        )
+    };
+    let mut early = 0;
     for seed in 0..300 {
         world.agents.schedule_seed[member] = seed;
         for ask in [0, 30, 59] {
@@ -981,21 +990,34 @@ fn only_a_member_off_work_in_the_churchs_hours_is_served_food_aid() {
                 }
                 world.agents.work_building[member] = work;
                 world.agents.cached_work_profile_index[member] = profile;
-                assert_eq!(served(&world, ask, 13), comes, "seed {seed} ask {ask} profile {profile}");
+                let what = format!("seed {seed} ask {ask} profile {profile}");
+                assert_eq!(served(&world, ask, 13, false), comes, "{what}");
+                let away = profile == 1 && works(&world, 600);
+                early += u32::from(away);
+                assert_eq!(served(&world, ask, 13, true), comes && !away, "{what} in the morning");
             }
         }
     }
+    assert!(early > 0);
     // Without work the longest way is the one from an ask at 06:00, left as late as the pacing may,
-    // and served a minute after the arrival (`ECON-62`'s time test since the line).
-    assert!(served(&world, 0, 523) && !served(&world, 0, 524));
-    // Every family ahead takes a minute of it, and five with one worker left.
+    // and served a minute after the arrival (`ECON-62`'s time test since the line), and longer in
+    // the morning, when it leaves by 06:30.
+    assert!(served(&world, 0, 523, false) && !served(&world, 0, 524, false));
+    assert!(served(&world, 0, 568, true) && !served(&world, 0, 569, true));
+    let at = |world: &CarAwayWorld, asks: u16, trip: u32, church: &ChurchService| {
+        asks_at(world, asks, trip, church, false)
+    };
     let one = ChurchService { aid, an_hour: aid.serves_per_hour(1), ahead: 0 };
     assert!(at(&world, 360, 519, &one) && !at(&world, 360, 520, &one));
+    // A line that is gone when it arrives costs nothing, and one that is not takes a minute for
+    // each family ahead, or five with one worker left: from the opening on, or from now.
     let ahead = |church: ChurchService, ahead| ChurchService { ahead, ..church };
-    assert!(at(&world, 360, 423, &ahead(five, 100)) && !at(&world, 360, 424, &ahead(five, 100)));
-    // Before the doors open the line counts from the opening: 419 families at most, or 83.
-    assert!(at(&world, 360, 14, &ahead(five, 418)) && !at(&world, 360, 14, &ahead(five, 419)));
-    assert!(at(&world, 360, 14, &ahead(one, 82)) && !at(&world, 360, 14, &ahead(one, 83)));
+    assert!(at(&world, 360, 523, &ahead(five, 100)) && !at(&world, 360, 524, &ahead(five, 100)));
+    assert!(at(&world, 360, 14, &ahead(five, 358)) && !at(&world, 360, 14, &ahead(five, 359)));
+    assert!(at(&world, 360, 14, &ahead(one, 70)) && !at(&world, 360, 14, &ahead(one, 71)));
+    assert!(at(&world, 700, 14, &ahead(five, 258)) && !at(&world, 700, 14, &ahead(five, 259)));
+    assert_eq!(ahead(five, 100).served_at(700, 750), Some(801));
+    assert_eq!(ahead(five, 100).served_at(700, 850), Some(851));
 
     // One who asks before an early shift and would be served after it is at work in between.
     world.agents.work_building[member] = 1;
@@ -1005,17 +1027,59 @@ fn only_a_member_off_work_in_the_churchs_hours_is_served_food_aid() {
     let mut before_a_shift = 0;
     for seed in 0..300 {
         world.agents.schedule_seed[member] = seed;
-        let works = |minute| {
-            crate::simulation::economy::agents::tick::agent_out_for_work(
-                &world.agents, member, &world.allocator, &tuning.operational_clock, &catalog, minute,
-            )
-        };
-        if !works(360) && !works(870) && works(700) {
+        if !works(&world, 360) && !works(&world, 930) && works(&world, 700) {
             before_a_shift += 1;
             assert!(!at(&world, 360, 14, &long), "seed {seed} stands in line in its shift");
         }
     }
     assert!(before_a_shift > 0);
+}
+
+// `ECON-62`: whenever in the hour a family asks, and also when its asks slip by minutes, exactly
+// one ask of a day sends its shopper in the morning, from any first ask that is not too late for
+// it: never before 06:00, to arrive from 08:00 until the hand-out begins at 10:00 however the
+// departure is levelled, and spread evenly over that time. A way too long for it leaves first.
+#[test]
+fn a_family_asks_once_and_gathers_before_the_hand_out() {
+    use super::super::food_aid::ChurchService;
+    let catalog = load_runtime_economy_catalog().unwrap();
+    let aid = catalog.profile_for_id("churchyard_basic").unwrap().food_aid.unwrap();
+    let church = ChurchService { aid, an_hour: aid.serves_per_hour(5), ahead: 0 };
+    let mut half_hours = [0_u32; 4];
+    for trip in [1, 13, 100, 209, 210, 300, 568] {
+        for (key, ask, slips) in
+            (0..300_u64).flat_map(|key| [0, 17, 59].map(|ask| (key, ask, 0)).into_iter().chain([(key, 5, 1)]))
+        {
+            let asks: Vec<u16> = (0..24).map(|hour| ask + hour * (60 + slips)).collect();
+            for first in 0..asks.len() {
+                let sent: Vec<_> = asks[first..]
+                    .iter()
+                    .filter_map(|&asks| Some((asks, church.leaves(asks, trip, key, true)?)))
+                    .collect();
+                let due = church.morning_departure(asks[first], trip, key).is_some();
+                assert_eq!(!sent.is_empty(), due, "trip {trip} key {key} from {}", asks[first]);
+                let Some(&(asks, leaves)) = sent.first() else {
+                    continue;
+                };
+                let minute = leaves.morning.expect("a morning's departure");
+                assert_eq!(leaves.latest, minute + 15);
+                assert!(minute - 15 >= 360 && minute - 15 > u32::from(asks), "{minute} at {asks}");
+                if trip > 209 {
+                    assert_eq!(minute, 375);
+                } else {
+                    let arrives = minute + trip;
+                    assert!(arrives - 15 >= 480 && arrives + 15 < 600, "arrives {arrives}");
+                    if trip == 13 && first == 0 && ask == 0 {
+                        half_hours[(arrives as usize - 480) / 30] += 1;
+                    }
+                }
+            }
+        }
+    }
+    // Levelled by a quarter of an hour either way, the first and last quarters get theirs too.
+    assert_eq!(half_hours.iter().sum::<u32>(), 300);
+    assert!((45..=55).contains(&half_hours[0]) && (45..=55).contains(&half_hours[3]), "{half_hours:?}");
+    assert!((95..=105).contains(&half_hours[1]) && (95..=105).contains(&half_hours[2]), "{half_hours:?}");
 }
 
 #[test]
