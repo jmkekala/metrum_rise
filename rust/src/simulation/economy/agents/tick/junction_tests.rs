@@ -177,6 +177,28 @@ fn a_follower_keeps_off_the_car_that_starts_from_the_line() {
     }
 }
 
+#[test]
+fn the_wait_of_a_head_at_the_line_goes_on_until_it_has_left_it() {
+    // It drives half its length on from the line before it is in the junction: a way that comes
+    // clear and closes again in between must not cost it the time it has waited.
+    let mut hub = Hub::new(4, true);
+    let car = hub.add(1, 3, 2.3);
+    hub.cars.agents.speed[car] = 0.;
+    hub.add(0, 2, 20.);
+    let mut waited = 0.;
+    for _ in 0..200 {
+        hub.step();
+        if hub.cars.agents.transit[car] == super::TRANSIT_INTERSECTION {
+            assert!(waited > 0.5, "it never waited: {waited}");
+            return;
+        }
+        let now = hub.cars.agents.overtake_blocked_time_s[car];
+        assert!(now >= waited, "its wait fell from {waited} to {now}");
+        waited = now;
+    }
+    panic!("it never went");
+}
+
 use super::{BodySource, RoadBody};
 
 impl Hub {

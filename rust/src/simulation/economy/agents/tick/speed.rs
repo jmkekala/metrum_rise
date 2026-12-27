@@ -185,8 +185,11 @@ impl AgentSystem {
                     && gap < overtake_follow_gap(cur_spd, body.half)
                     && cur_spd + OVERTAKE_MIN_SPEED_GAIN_MS < v_max;
                 // Inside the end buffer no overtake can start. Keep the saved
-                // blocked timer running for a head waiting at the line.
-                if traffic_blocked || (yielding && stop <= 0.1) {
+                // blocked timer running for a head waiting at the line until it has left it:
+                // a tick with its way clear is no start yet, and the next may close it again.
+                let at_line = transit == TRANSIT_NETWORK && stop <= 0.1
+                    && (yielding || (gap >= body_gap && *s_overtake_blocked_idm.get(i) > 0.));
+                if traffic_blocked || at_line {
                     *s_overtake_blocked_idm.get_mut(i) += delta;
                 } else {
                     *s_overtake_blocked_idm.get_mut(i) = 0.0;
