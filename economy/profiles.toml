@@ -136,6 +136,7 @@ runtime_id = 21
 id = "car_services"
 quantity_unit = "service"
 visits = true
+visits_by_car = true
 runtime_id = 22
 
 [[resources]]

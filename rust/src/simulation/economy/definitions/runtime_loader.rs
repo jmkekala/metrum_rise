@@ -348,7 +348,7 @@ units_per_day = 6.0
 /// are not visited here, so `leisure` is the town's only second visited service.
 #[cfg(test)]
 pub(crate) fn gated_service_town_source() -> String {
-    let mut fixture = fixture_profiles_source();
+    let mut fixture = fixture_profiles_source().replace("visits_by_car = true\n", "");
     for id in ["dining", "health_care", "car_services", "home_goods"] {
         let service = format!("id = \"{id}\"\nquantity_unit = \"service\"\n");
         let visited = format!("{service}visits = true\n");
