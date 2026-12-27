@@ -413,6 +413,7 @@ func _expect_emission(editor: Node3D, enabled: bool, message: String) -> void:
 	var materials: PreviewMaterials = editor._preview.mesh_part_materials(0)
 	_expect(materials.surface_count() == 1, "fixture has one emission-textured surface")
 	for entry in materials._surfaces:
+		_expect(entry.source.emission_texture.get_image().has_mipmaps(), "preview filters the emission mask")
 		var active: Material = entry["instance"].get_active_material(entry["surface"])
 		if active is ShaderMaterial:
 			var clock: Vector2 = active.get_shader_parameter("window_preview_clock")

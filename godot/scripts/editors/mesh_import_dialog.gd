@@ -8,6 +8,7 @@ extends Window
 
 signal mesh_selected(path: String)
 
+const BuildingMeshes := preload("res://scripts/renderers/building_meshes.gd")
 const EditorTheme = preload("res://scripts/ui/editor_theme.gd")
 
 const SUPPORTED_EXTENSIONS := ["glb", "gltf", "fbx"]
@@ -390,22 +391,14 @@ func _preview_mesh(path: String) -> void:
 		_set_status("Loading preview: %s" % path.get_file(), false)
 	_stats_lbl.text = "Loading..."
 
-	var ext := preview_path.get_extension().to_lower()
-	var doc: GLTFDocument
-	var state: GLTFState
-	if ext == "fbx":
-		doc = FBXDocument.new()
-		state = FBXState.new()
-	else:
-		doc = GLTFDocument.new()
-		state = GLTFState.new()
-	var err := doc.append_from_file(preview_path, state)
+	var resources := BuildingMeshes.new()
+	var scene := resources.load_scene(preview_path)
+	var err := resources.import_error
 	if err != OK:
 		_set_status("Could not preview '%s' (error %d)" % [preview_path.get_file(), err], true)
 		_stats_lbl.text = "Preview failed."
 		return
 
-	var scene := doc.generate_scene(state)
 	if not scene:
 		_set_status("Preview generated no scene: %s" % preview_path.get_file(), true)
 		_stats_lbl.text = "Preview failed."

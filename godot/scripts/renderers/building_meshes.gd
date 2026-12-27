@@ -23,13 +23,14 @@ func load_texture(path: String, normal := false) -> Texture2D:
 	if _textures.has(path):
 		return _textures[path]
 	var image := Image.load_from_file(path)
-	var texture := _mipmapped(image, normal)
+	var texture := mipmapped(image, normal)
 	if texture == null:
 		push_warning("Colour scheme texture could not be read; source material retained: " + path)
 	_textures[path] = texture
 	return texture
 
-static func _mipmapped(image: Image, normal: bool) -> Texture2D:
+## Generate missing levels on the decoded image before uploading it. Normal maps store vectors.
+static func mipmapped(image: Image, normal: bool) -> Texture2D:
 	if image == null or image.is_empty():
 		return null
 	if not image.has_mipmaps():
@@ -70,7 +71,7 @@ func _prepare_textures(state: GLTFState) -> void:
 			var cache := _textures if paths.has(source) else local
 			var key: Variant = paths.get(source, source)
 			if not cache.has(key):
-				var texture := _mipmapped(source.get_image(), slot in NORMAL_SLOTS)
+				var texture := mipmapped(source.get_image(), slot in NORMAL_SLOTS)
 				if texture == null:
 					push_warning("Could not mipmap texture on " + material.resource_name)
 					texture = source

@@ -546,14 +546,18 @@ func poses_of(asset_id: String, index: int, at: Vector2) -> Array[Transform3D]:
 	return poses
 
 
-## The near mesh of a building's part, which every such building draws, and its file.
+## The near mesh of a building's part, which every such building draws.
 func source_mesh(asset_id: String, index: int) -> Mesh:
 	return _buildings.lod_renderer.get_source_mesh(asset_id, index)
 
 
-func part_file(asset_id: String, index: int) -> String:
+## Moving parts need their original nodes, with the standing building's cached maps.
+func part_scene(asset_id: String, index: int) -> Node3D:
 	var id := _part_id(asset_id, index)
-	return "" if id < 0 else str(_buildings.lod_renderer.catalog[id].paths[0])
+	if id < 0:
+		return null
+	var renderer = _buildings.lod_renderer
+	return renderer.resources.load_scene(renderer.catalog[id].paths[0])
 
 
 func _part_id(asset_id: String, index: int) -> int:

@@ -4,7 +4,7 @@
 extends SceneTree
 
 const BuildingMeshes := preload("res://scripts/renderers/building_meshes.gd")
-const FenceTest := preload("res://tests/lot_fence_test.gd")
+const UserDataBootstrap := preload("res://scripts/core/user_data_bootstrap.gd")
 
 var _failures := 0
 
@@ -23,8 +23,9 @@ func _initialize() -> void:
 
 
 func _check_pack(pack: String, model_count: int, bindings: int, textures: int) -> void:
+	# As in a player's pack, the model reads raw PNGs without the project's keep records.
 	var folder := OS.get_user_data_dir().path_join("texture-test").path_join(pack.get_file())
-	FenceTest._copy_dir(ProjectSettings.globalize_path(pack.path_join("assets")), folder)
+	_expect(UserDataBootstrap._copy_dir(pack.path_join("assets"), folder), "Copy " + pack)
 	var resources := BuildingMeshes.new()
 	var models: Array[Mesh] = []
 	var started := Time.get_ticks_msec()
@@ -65,7 +66,7 @@ func _check_pack(pack: String, model_count: int, bindings: int, textures: int) -
 	if pack.ends_with("kuopio-test"):
 		_check_house(resources, folder)
 	print("%s: %d models in %d ms, %d bindings, %d textures, %d bytes, %d mipmapped" % [
-		pack, models.size(), elapsed, slots, seen.size(), bytes, mipmapped])
+		pack.get_file(), models.size(), elapsed, slots, seen.size(), bytes, mipmapped])
 
 
 func _check_house(resources: BuildingMeshes, folder: String) -> void:

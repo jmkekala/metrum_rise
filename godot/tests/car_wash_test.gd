@@ -1,6 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+
+## Exercise the moving car wash with the bundled machine and a single standing mesh.
 extends SceneTree
 
+const UserDataBootstrap := preload("res://scripts/core/user_data_bootstrap.gd")
+const BuildingMeshes := preload("res://scripts/renderers/building_meshes.gd")
 const CarWash := preload("res://scripts/tools/car_wash.gd")
 const Facts := preload("res://scripts/tools/car_wash_facts.gd")
 const Obstacles := preload("res://scripts/tools/drive_obstacles.gd")
@@ -18,8 +22,12 @@ class City:
 	func source_mesh(_asset: String, _index: int) -> Mesh:
 		return mesh
 
-	func part_file(_asset: String, _index: int) -> String:
-		return ProjectSettings.globalize_path("res://bootstrap/mods/upkeep/assets/building.government.autopesu/" + Facts.MACHINE_FILE)
+	func part_scene(_asset: String, _index: int) -> Node3D:
+		var source := "res://bootstrap/mods/upkeep/assets/building.government.autopesu"
+		var folder := OS.get_user_data_dir().path_join("wash-test")
+		if not UserDataBootstrap._copy_dir(source, folder):
+			return null
+		return BuildingMeshes.new().load_scene(folder.path_join(Facts.MACHINE_FILE))
 
 
 var failures := 0
