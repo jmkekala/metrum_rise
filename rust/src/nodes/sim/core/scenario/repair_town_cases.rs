@@ -193,9 +193,14 @@ fn watch(scenario: &mut GrowthScenario, mut later: Vec<[[i64; 2]; 2]>, days: u32
 
 // Runs `days` days: a digest of each day's record and every building's asset, crew and money.
 fn digest(scenario: &mut GrowthScenario, days: u32) -> (GrowthDayRecord, u64) {
+    let records = scenario.run_days(days);
+    digest_records(scenario, records)
+}
+
+fn digest_records(scenario: &GrowthScenario, records: Vec<GrowthDayRecord>) -> (GrowthDayRecord, u64) {
     let mut text = String::new();
     let mut last = None;
-    for record in scenario.run_days(days) {
+    for record in records {
         text += &format!("{record:?}\n");
         last = Some(record);
     }
@@ -214,12 +219,14 @@ fn digest(scenario: &mut GrowthScenario, days: u32) -> (GrowthDayRecord, u64) {
     (last.unwrap(), fnv1a(text.as_bytes()))
 }
 
-// Recorded on dev 78bfddeea, with no repair twin and no extra industrial street.
+// No repair twin or extra industrial street. The station now receives only drivers (ECON-85).
+// Before that change: 0x7735_5901_b052_ce6f, 56 station visits. Now 32, with the same
+// 82 local, 277 import and 289 export deliveries and no bankruptcies in either run.
 #[test]
 fn commercial_town_keeps_its_growth_record_without_repairs() {
     let mut scenario = town(true, true, [2, 2, 3], 1);
     let (last, digest) = digest(&mut scenario, 12);
-    assert_eq!(digest, 0x7735_5901_b052_ce6f, "{last:?}");
+    assert_eq!(digest, 0xe047_e0e9_29b5_7f9d, "{last:?}");
 }
 
 #[test]
@@ -265,7 +272,46 @@ fn repair_town_report() {
         town(true, true, size, warm)
     };
     if knob("DIGEST", 0) == 1 {
-        let (last, digest) = digest(&mut scenario, knob("DAYS", DAYS));
+        // Alongside the recorded product, report cumulative deliveries, failures and distinct
+        // visits (resident and start of the outward trip) so a changed day can be traced.
+        let catalog = load_runtime_economy_catalog().unwrap();
+        let profiles = [STATION, REPAIR].map(|id| catalog.profile_for_id(id).unwrap().runtime_id);
+        let mut visits = [BTreeSet::new(), BTreeSet::new()];
+        let mut report = GrowthReport::new(&scenario.core);
+        for _ in 0..knob("DAYS", DAYS) {
+            loop {
+                let core = &mut scenario.core;
+                let frame = core.step_frame_observed(FRAME_DT_S, &mut report);
+                let a = &core.agents;
+                for i in 0..a.len() {
+                    if a.activity[i] == ACTIVITY_SHOPPING
+                        && a.transit[i] == TRANSIT_IN_BUILDING
+                        && a.household_id[i] != usize::MAX
+                        && a.freight_shipment_id[i] == u64::MAX
+                        && let Some(b) = core.allocator.buildings.get(a.current_building[i])
+                        && let Some(kind) = profiles.iter().position(|&id| id == b.economy_profile_runtime_id)
+                    {
+                        visits[kind].insert((a.handles.handle(i).to_bits(), a.journey_start_time[i].to_bits()));
+                    }
+                }
+                if frame.daily_ticks > 0 {
+                    break;
+                }
+            }
+            let record = scenario.record();
+            report.days.push(record);
+            let mut totals = [0; 4];
+            for profile in catalog.all_profiles() {
+                let flow = report.business_cash_flow(&profile.id, report.days.len());
+                totals[0] += flow.local_deliveries;
+                totals[1] += flow.import_deliveries;
+                totals[2] += flow.export_deliveries;
+                totals[3] += flow.bankruptcies;
+            }
+            eprintln!("{record:?} local/import/export/bankrupt {totals:?} station/repair visits {:?}",
+                visits.each_ref().map(BTreeSet::len));
+        }
+        let (last, digest) = digest_records(&scenario, report.days);
         eprintln!("DIGEST {digest:#018x} {last:?}");
         return;
     }
