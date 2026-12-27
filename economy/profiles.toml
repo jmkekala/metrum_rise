@@ -144,6 +144,18 @@ quantity_unit = "service"
 visits = true
 runtime_id = 23
 
+[[resources]]
+id = "printed_goods"
+quantity_unit = "kg"
+shipment_batch_kg = 100.0
+runtime_id = 24
+
+[[resources]]
+id = "wall_elements"
+quantity_unit = "kg"
+shipment_batch_kg = 2000.0
+runtime_id = 25
+
 [[profiles]]
 id = "grain_farm_basic"
 electricity = { idle_kwh_per_day = 2.0, operating_kwh_per_day = 3.0, per_resident_kwh_per_day = 0.0 }
@@ -1251,6 +1263,222 @@ units_per_day = 400.0
 [[profiles.inputs]]
 resource = "machinery"
 units_per_day = 0.05
+
+[[profiles]]
+id = "print_shop_small"
+electricity = { idle_kwh_per_day = 5.0, operating_kwh_per_day = 40.0, per_resident_kwh_per_day = 0.0 }
+display_name = "Print Shop"
+kind = "processor"
+description = "Small print shop printing paper into printed goods for export."
+worker_capacity = 12
+job_shares = { higher = 10, secondary = 40 }
+base_rate_units_per_day = 540.0
+wage_min_currency_per_day = 80.0
+wage_max_currency_per_day = 100.0
+unit_price_currency = 6.2
+stock_target_days = 4.0
+reorder_threshold_days = 2.0
+critical_threshold_days = 1.0
+consumption_rate_per_resident = 0.0
+starting_inventory_days = 0.0
+work_schedule_profile = "daytime_work"
+freight_timing_profile = "always_open"
+
+[[profiles.inputs]]
+resource = "paper"
+units_per_day = 600.0
+
+[[profiles.inputs]]
+resource = "machinery"
+units_per_day = 1.0
+
+[[profiles.outputs]]
+resource = "printed_goods"
+units_per_day = 540.0
+
+[[profiles.inputs]]
+resource = "business_services"
+units_per_day = 3.0
+
+[[profiles]]
+id = "element_factory_basic"
+electricity = { idle_kwh_per_day = 5.0, operating_kwh_per_day = 40.0, per_resident_kwh_per_day = 0.0 }
+display_name = "House Element Factory"
+kind = "processor"
+description = "Factory making wall elements from sawn timber for export."
+worker_capacity = 16
+job_shares = { higher = 0, secondary = 20 }
+base_rate_units_per_day = 2200.0
+wage_min_currency_per_day = 80.0
+wage_max_currency_per_day = 100.0
+unit_price_currency = 1.8
+stock_target_days = 4.0
+reorder_threshold_days = 2.0
+critical_threshold_days = 1.0
+consumption_rate_per_resident = 0.0
+starting_inventory_days = 0.0
+work_schedule_profile = "daytime_work"
+freight_timing_profile = "always_open"
+
+[[profiles.inputs]]
+resource = "sawn_timber"
+units_per_day = 2400.0
+
+[[profiles.inputs]]
+resource = "machinery"
+units_per_day = 1.0
+
+[[profiles.outputs]]
+resource = "wall_elements"
+units_per_day = 2200.0
+
+[[profiles.inputs]]
+resource = "business_services"
+units_per_day = 4.0
+
+[[profiles]]
+id = "machine_shop_small"
+electricity = { idle_kwh_per_day = 2.0, operating_kwh_per_day = 39.0, per_resident_kwh_per_day = 0.0 }
+display_name = "Machine Shop"
+kind = "processor"
+description = "Small machine shop making machinery and spare parts from steel and non-steel metals. Produces 63 kg/day, including 3 kg for its own upkeep (60 kg net)."
+worker_capacity = 6
+job_shares = { higher = 0, secondary = 20 }
+base_rate_units_per_day = 63.0
+wage_min_currency_per_day = 80.0
+wage_max_currency_per_day = 100.0
+unit_price_currency = 20.0
+stock_target_days = 4.0
+reorder_threshold_days = 2.0
+critical_threshold_days = 1.0
+consumption_rate_per_resident = 0.0
+starting_inventory_days = 0.0
+work_schedule_profile = "daytime_work"
+freight_timing_profile = "always_open"
+
+[[profiles.inputs]]
+resource = "steel"
+units_per_day = 45.0
+
+[[profiles.inputs]]
+resource = "metals"
+units_per_day = 15.0
+
+[[profiles.inputs]]
+resource = "machinery"
+units_per_day = 3.0
+
+[[profiles.outputs]]
+resource = "machinery"
+units_per_day = 63.0
+
+[[profiles.inputs]]
+resource = "business_services"
+units_per_day = 1.5
+
+[[profiles]]
+id = "joinery_small"
+electricity = { idle_kwh_per_day = 2.0, operating_kwh_per_day = 13.0, per_resident_kwh_per_day = 0.0 }
+display_name = "Joinery"
+kind = "processor"
+description = "Small joinery making furniture from sawn timber."
+worker_capacity = 6
+job_shares = { higher = 0, secondary = 20 }
+base_rate_units_per_day = 210.0
+wage_min_currency_per_day = 80.0
+wage_max_currency_per_day = 100.0
+unit_price_currency = 4.8
+stock_target_days = 4.0
+reorder_threshold_days = 2.0
+critical_threshold_days = 1.0
+consumption_rate_per_resident = 0.0
+starting_inventory_days = 0.0
+work_schedule_profile = "daytime_work"
+freight_timing_profile = "always_open"
+
+[[profiles.inputs]]
+resource = "sawn_timber"
+units_per_day = 252.0
+
+[[profiles.inputs]]
+resource = "machinery"
+units_per_day = 0.4
+
+[[profiles.outputs]]
+resource = "furniture"
+units_per_day = 210.0
+
+[[profiles.inputs]]
+resource = "business_services"
+units_per_day = 1.5
+
+[[profiles]]
+id = "bakery_small"
+electricity = { idle_kwh_per_day = 2.0, operating_kwh_per_day = 28.0, per_resident_kwh_per_day = 0.0 }
+display_name = "Bakery"
+kind = "processor"
+description = "Small bakery baking grain into packaged food."
+worker_capacity = 8
+job_shares = { higher = 0, secondary = 20 }
+base_rate_units_per_day = 200.0
+wage_min_currency_per_day = 80.0
+wage_max_currency_per_day = 100.0
+unit_price_currency = 12.0
+stock_target_days = 4.0
+reorder_threshold_days = 2.0
+critical_threshold_days = 1.0
+consumption_rate_per_resident = 0.0
+starting_inventory_days = 0.0
+work_schedule_profile = "three_shift_work"
+freight_timing_profile = "always_open"
+
+[[profiles.inputs]]
+resource = "grain"
+units_per_day = 200.0
+
+[[profiles.inputs]]
+resource = "machinery"
+units_per_day = 2.0
+
+[[profiles.outputs]]
+resource = "packaged_food"
+units_per_day = 200.0
+
+[[profiles.inputs]]
+resource = "business_services"
+units_per_day = 2.0
+
+[[profiles]]
+id = "car_repair_small"
+electricity = { idle_kwh_per_day = 4.0, operating_kwh_per_day = 16.0, per_resident_kwh_per_day = 0.0 }
+display_name = "Car Repair Shop"
+kind = "service_store"
+description = "Car repair shop on industrial land, servicing the cars of residents of better homes beside the service stations. Outputs aggregate service capacity rather than stored goods."
+worker_capacity = 4
+job_shares = { higher = 0, secondary = 25 }
+base_rate_units_per_day = 80.0
+wage_min_currency_per_day = 80.0
+wage_max_currency_per_day = 100.0
+unit_price_currency = 20.0
+stock_target_days = 4.0
+reorder_threshold_days = 2.0
+critical_threshold_days = 0.5
+consumption_rate_per_resident = 0.0
+starting_inventory_days = 0.0
+work_schedule_profile = "daytime_work"
+freight_timing_profile = "daytime_receive"
+
+[[profiles.inputs]]
+resource = "machinery"
+units_per_day = 8.0
+
+[[profiles.outputs]]
+resource = "car_services"
+units_per_day = 80.0
+
+[[profiles.inputs]]
+resource = "business_services"
+units_per_day = 1.0
 
 [runtime_tuning]
 owa_import_price_multiplier = 1.25

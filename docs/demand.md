@@ -497,7 +497,9 @@ workforce planning pairs it with a workplace that needs its future residents.
 
 ### Commercial and industrial
 
-Every legal site is assessed as a proposed business. Commercial categories are ranked by
+Every legal site is assessed as a proposed business. Stores stand on commercial land and factories on
+industrial land; a car repair is a service store on industrial land
+([the rule](economy.md#a-service-store-on-industrial-land-econ-85), `ECON-85`). Commercial categories are ranked by
 unreserved recurring sales value, in currency rather than units. A proposal must pass every check
 before any claim is committed:
 
@@ -672,7 +674,8 @@ such lot keeps its far store and still shops.
   stores in queue order: rounds 0, 1, ... until one funds it, then, when none does or its workers
   are short, today's proof (no fill share: the store was judged when it was selected). No queue
   state is saved: the queue order is the commit order, so a project meets the book it was proven
-  on, after a reload as before it.
+  on, after a reload as before it. A queued or constructing service store on industrial land is one of
+  them (`ECON-85`); on a free lot it is proven by today's proof alone, so it takes no held customer.
 - **Not changed:** the order of today's proof (the first free store lot in attachment order takes
   new unreserved demand), replacements, business buyers and every other kind; without commercial
   land near a far district nothing is proposed there.

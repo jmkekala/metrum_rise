@@ -22,7 +22,7 @@ fn instance(building: usize, part: usize, x: f32) -> Instance {
         part,
         deserted: false,
         scheme: 0,
-        lighting: window_lighting::parameters(building as u64, true, false),
+        lighting: window_lighting::parameters(building as u64, window_lighting::WindowUse::Home),
         transform: Mat4::from_translation(Vec3::new(x, 0.0, -10.0)),
     }
 }

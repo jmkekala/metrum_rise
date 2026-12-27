@@ -271,7 +271,6 @@ pub(super) fn service_hosts_visits(
         || building.is_deserted
         || building.is_under_construction()
         || building.edge_idx == usize::MAX
-        || !matches!(building.zone_type, ZoneType::Commercial)
     {
         return false;
     }
@@ -279,6 +278,7 @@ pub(super) fn service_hosts_visits(
         return false;
     };
     profile.kind == EconomyProfileRuntimeKind::ServiceStore
+        && profile.sells_as_shop(building.zone_type)
         && profile.output_port(resource).is_some()
         && building_operation_factors(catalog, building, profile).throughput_factor > 0.0
 }

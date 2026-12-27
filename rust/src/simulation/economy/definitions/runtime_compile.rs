@@ -6,7 +6,7 @@ use super::runtime::{
     EDUCATION_TIERS, EconomyProfileRuntime, EconomyProfileRuntimeKind, EducationTier, HOME_LEVELS,
     QuantityUnit, ResourceMeasure,
     ResourceRuntimeId, RuntimeEconomyCatalog, RuntimeEconomyTuning, RuntimeResourcePort,
-    RuntimeServiceNeed, SchoolProfile, VisitedService,
+    RuntimeServiceNeed, SchoolProfile, VisitedService, WorkTimingProfile,
 };
 use super::schema::{
     AuthoredProfileKind, EconomyProfile, EconomyResource, FieldStand, PROFILE_KIND_DEMAND_SINK,
@@ -22,11 +22,11 @@ pub(super) fn compile_runtime_catalog(
     authored_resources: &[EconomyResource],
     runtime_tuning: &RuntimeEconomyTuning,
 ) -> Result<RuntimeEconomyCatalog, String> {
-    let shifts_by_work_profile: BTreeMap<&str, u32> = runtime_tuning
+    let work_profiles: BTreeMap<&str, &WorkTimingProfile> = runtime_tuning
         .operational_clock
         .work_profiles
         .iter()
-        .map(|profile| (profile.id.as_str(), profile.arrival_windows.len() as u32))
+        .map(|profile| (profile.id.as_str(), profile))
         .collect();
     let freight_profile_ids: BTreeSet<&str> = runtime_tuning
         .operational_clock
@@ -111,7 +111,7 @@ pub(super) fn compile_runtime_catalog(
             ));
         }
         if let Some(work_profile) = profile.work_schedule_profile.as_deref()
-            && !shifts_by_work_profile.contains_key(work_profile)
+            && !work_profiles.contains_key(work_profile)
         {
             return Err(format!(
                 "profile '{}' references missing work_schedule_profile '{}'",
@@ -119,7 +119,7 @@ pub(super) fn compile_runtime_catalog(
             ));
         }
         if profile.authored_kind() == AuthoredProfileKind::School
-            && !shifts_by_work_profile.contains_key(SCHOOL_DAY_WORK_PROFILE)
+            && !work_profiles.contains_key(SCHOOL_DAY_WORK_PROFILE)
         {
             return Err(format!(
                 "profile '{}' is a school and there is no work profile '{SCHOOL_DAY_WORK_PROFILE}'",
@@ -144,7 +144,9 @@ pub(super) fn compile_runtime_catalog(
             runtime_tuning.education.higher_wage_factor,
         ];
         if let Some(work_profile) = profile.work_schedule_profile.as_deref() {
-            compiled.shifts = shifts_by_work_profile[work_profile].max(1);
+            let work_profile = work_profiles[work_profile];
+            compiled.shifts = (work_profile.arrival_windows.len() as u32).max(1);
+            compiled.closing_minute = work_profile.closing_minute();
         }
         for port in compiled.inputs.iter_mut().chain(&mut compiled.outputs) {
             let measure = &catalog.resource_measures[port.resource_runtime_id as usize - 1];
@@ -666,7 +668,9 @@ fn compile_runtime_profile(
         id: profile.id.clone(),
         kind,
         work_schedule_profile: profile.work_schedule_profile.clone(),
+        // Both the work schedule's, set by catalog compilation.
         shifts: 1,
+        closing_minute: None,
         freight_timing_profile: profile.freight_timing_profile.clone(),
         unit_price_currency: profile.unit_price_currency,
         base_rate_units_per_day,

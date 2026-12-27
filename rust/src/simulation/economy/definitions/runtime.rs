@@ -167,6 +167,19 @@ pub(crate) struct WorkTimingProfile {
     pub reliability_buffer_minutes: u16,
 }
 
+impl WorkTimingProfile {
+    /// Minute the last departure window ends; `None` without windows and where a shift departs
+    /// earlier in the day than it arrives, so that the workplace is staffed over midnight.
+    pub(super) fn closing_minute(&self) -> Option<u16> {
+        let runs_the_night = (self.arrival_windows.iter().zip(&self.departure_windows))
+            .any(|(arrival, departure)| departure.start_minute < arrival.start_minute);
+        if runs_the_night {
+            return None;
+        }
+        self.departure_windows.iter().map(|window| window.end_minute).max()
+    }
+}
+
 /// Soft preferred freight receive or dispatch timing profile.
 #[derive(Clone, Serialize, Deserialize, Debug)]
 #[serde(default)]
@@ -476,6 +489,9 @@ pub(crate) struct EconomyProfileRuntime {
     pub work_schedule_profile: Option<String>,
     /// Shifts of the work schedule: its arrival windows; 1 without a stated schedule.
     pub shifts: u32,
+    /// Minute the last departure window of the work schedule ends; `None` without a schedule and
+    /// where a shift runs through the night ([`WorkTimingProfile::closing_minute`]).
+    pub closing_minute: Option<u16>,
     /// Optional authored freight timing profile id.
     pub freight_timing_profile: Option<String>,
     /// Fixed baseline unit sale price for the profile's main output.
@@ -591,6 +607,14 @@ impl EconomyProfileRuntime {
     /// there only this one is a private business without a drawn area. O(1), no asset lookup.
     pub(crate) fn runs_placed(&self, zone: ZoneType) -> bool {
         zone == ZoneType::None && self.kind == EconomyProfileRuntimeKind::Processor
+    }
+
+    /// Whether a business of this profile in `zone` is run as a shop, selling to the city's
+    /// households: any on commercial land, and a service store on industrial land too, as a car
+    /// repair there (`ECON-85`). O(1), no asset lookup.
+    pub(crate) fn sells_as_shop(&self, zone: ZoneType) -> bool {
+        zone == ZoneType::Commercial
+            || (zone == ZoneType::Industrial && self.kind == EconomyProfileRuntimeKind::ServiceStore)
     }
 
     /// Whether an asset the player places may bind this profile as a private business
@@ -1001,6 +1025,27 @@ impl RuntimeEconomyCatalog {
             .and_then(|slot| self.business_services.get(usize::from(slot)))
             .copied()
             .unwrap_or(false)
+    }
+
+    /// Whether `profile` is a service store that sells to businesses, not to households: an
+    /// office. O(its outputs), one for the shipped offices.
+    pub(crate) fn is_office(&self, profile: &EconomyProfileRuntime) -> bool {
+        profile.kind == EconomyProfileRuntimeKind::ServiceStore
+            && (profile.outputs.iter())
+                .any(|output| self.business_service(output.resource_runtime_id))
+    }
+
+    /// Minute of the day the workplace of a building's profile closes and its windows go dark
+    /// (`RENDER-137`): of a school, a cemetery or churchyard and an office ([`Self::is_office`])
+    /// that no shift staffs through the night. `None` for every other profile, whose windows stay
+    /// lit while it is dark. O(1), no string lookup.
+    pub(crate) fn closing_minute(&self, runtime_id: u16) -> Option<u16> {
+        let profile = self.profile_by_runtime_id(runtime_id)?;
+        let closes = matches!(
+            profile.kind,
+            EconomyProfileRuntimeKind::School | EconomyProfileRuntimeKind::Cemetery
+        ) || self.is_office(profile);
+        profile.closing_minute.filter(|_| closes)
     }
 }
 

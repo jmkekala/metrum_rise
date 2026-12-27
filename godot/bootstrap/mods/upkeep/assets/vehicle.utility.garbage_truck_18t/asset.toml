@@ -26,13 +26,13 @@ distance_min_m = 702.0
 vehicle_class = "utility"
 vehicle_family = "truck"
 body_class = "truck"
-length_m = 8.0
-width_m = 2.55
-height_m = 3.65
+length_m = 7.9
+width_m = 2.53
+height_m = 3.649
 seats = 2
-spawn_weight = 0.0
 orm = "garbage_truck_18t_orm.png"
 emission = "garbage_truck_18t_emission.png"
+spawn_weight = 0
 normal = "garbage_truck_18t_normal.png"
 
 [[vehicle.variants]]
@@ -292,15 +292,48 @@ width_m = 0.09
 height_m = 0.12
 
 [[vehicle.lamps]]
+group = "beacon"
+lamp = 13
+side = "left"
+position = "roof"
+colour = "amber"
+centre = [0.8, 3.6127, -2.7]
+facing = [0, 1, 0]
+width_m = 0.1181
+height_m = 0.1123
+
+[[vehicle.lamps]]
+group = "beacon"
+lamp = 13
+side = "right"
+position = "roof"
+colour = "amber"
+centre = [-0.8, 3.6127, 1.8]
+facing = [0, 1, 0]
+width_m = 0.1181
+height_m = 0.1123
+
+[[vehicle.lamps]]
 group = "marker"
 lamp = 15
 side = "left"
 position = "front"
 colour = "white"
-centre = [1.11, 3.63, 2.05]
-facing = [0, 0, 1]
-width_m = 0.1
-height_m = 0.06
+centre = [0.429, 2.631, 3.654]
+facing = [0.0983, 0, 0.9952]
+width_m = 0.0744
+height_m = 0.022
+
+[[vehicle.lamps]]
+group = "marker"
+lamp = 15
+side = "left"
+position = "front"
+colour = "white"
+centre = [0.8575, 2.631, 3.5906]
+facing = [0.1936, 0, 0.9811]
+width_m = 0.0754
+height_m = 0.022
 
 [[vehicle.lamps]]
 group = "marker"
@@ -308,10 +341,120 @@ lamp = 15
 side = "right"
 position = "front"
 colour = "white"
-centre = [-1.11, 3.63, 2.05]
+centre = [-0.429, 2.631, 3.654]
+facing = [-0.0983, 0, 0.9952]
+width_m = 0.0744
+height_m = 0.022
+
+[[vehicle.lamps]]
+group = "marker"
+lamp = 15
+side = "right"
+position = "front"
+colour = "white"
+centre = [-0.8575, 2.631, 3.5906]
+facing = [-0.1936, 0, 0.9811]
+width_m = 0.0754
+height_m = 0.022
+
+[[vehicle.lamps]]
+group = "marker"
+lamp = 15
+side = "centre"
+position = "front"
+colour = "white"
+centre = [0, 2.631, 3.6752]
 facing = [0, 0, 1]
+width_m = 0.074
+height_m = 0.022
+
+[[vehicle.lamps]]
+group = "marker"
+lamp = 15
+side = "left"
+position = "rear"
+colour = "red"
+centre = [1.02, 3.425, -3.12]
+facing = [0, 0, -1]
+width_m = 0.106
+height_m = 0.076
+
+[[vehicle.lamps]]
+group = "marker"
+lamp = 15
+side = "right"
+position = "rear"
+colour = "red"
+centre = [-1.02, 3.425, -3.12]
+facing = [0, 0, -1]
+width_m = 0.106
+height_m = 0.076
+
+[[vehicle.lamps]]
+group = "marker"
+lamp = 15
+side = "left"
+position = "side"
+colour = "amber"
+centre = [1.265, 1.149, 1.55]
+facing = [1, 0, 0]
 width_m = 0.1
-height_m = 0.06
+height_m = 0.056
+
+[[vehicle.lamps]]
+group = "marker"
+lamp = 15
+side = "left"
+position = "side"
+colour = "amber"
+centre = [1.265, 1.149, -0.3]
+facing = [1, 0, 0]
+width_m = 0.1
+height_m = 0.056
+
+[[vehicle.lamps]]
+group = "marker"
+lamp = 15
+side = "left"
+position = "side"
+colour = "amber"
+centre = [1.265, 1.149, -1.9]
+facing = [1, 0, 0]
+width_m = 0.1
+height_m = 0.056
+
+[[vehicle.lamps]]
+group = "marker"
+lamp = 15
+side = "right"
+position = "side"
+colour = "amber"
+centre = [-1.265, 1.149, 1.55]
+facing = [-1, 0, 0]
+width_m = 0.1
+height_m = 0.056
+
+[[vehicle.lamps]]
+group = "marker"
+lamp = 15
+side = "right"
+position = "side"
+colour = "amber"
+centre = [-1.265, 1.149, -0.3]
+facing = [-1, 0, 0]
+width_m = 0.1
+height_m = 0.056
+
+[[vehicle.lamps]]
+group = "marker"
+lamp = 15
+side = "right"
+position = "side"
+colour = "amber"
+centre = [-1.265, 1.149, -1.9]
+facing = [-1, 0, 0]
+width_m = 0.1
+height_m = 0.056
 
 [[vehicle.doors]]
 side = "left"

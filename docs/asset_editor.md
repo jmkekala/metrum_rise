@@ -4807,9 +4807,24 @@ onto surrounding surfaces, described below.
   wake times span **05:00–07:30**, with six-minute fades. Eight percent of residential
   identities retain an overnight profile. These are deterministic cosmetic schedules,
   not assertions about the household simulation.
-- Non-residential buildings retain lights throughout darkness. Their profile is a number of its
-  own (3) since `RENDER-117`, so that the shader can tell a shop from a home awake all night.
-  Abandoned and unfinished buildings use a dark profile. Daylight switches both residential
+- Shops, clinics, restaurants, factories and utilities retain lights throughout darkness. Their
+  profile is a number of its own (3) since `RENDER-117`, so that the shader can tell a shop from a
+  home awake all night.
+- Offices, schools, universities, churches and cemeteries close (`RENDER-137`, profile 4): the
+  building's rooms go dark after a closing hour of its own, from 0 to 1 hour after the last
+  departure window of its economy profile's work schedule ends (18:00 to 19:00 today), and come on
+  from 06:00 to 07:00 while it is still dark. Its signs and door lamps stay lit as a business's. The economy profile decides, never the asset's
+  `[windows]` word: its kind is `school` or `cemetery`, or it is a service store that sells to
+  businesses, and no shift of its schedule runs through the night
+  (`RuntimeEconomyCatalog::closing_minute`, O(1) by the building's profile id when its chunk is
+  placed; no work a frame, no new instance data). Under construction such a building is lit as a
+  business. Lot lamps keep the street lamps' hours. The game's sun is always midsummer's (it sets at
+  21:38), so most rooms are out before the windows would light: at 21:00 about 8 % of a closing
+  building's rooms are lit against 71 % of a business's, from 21:30 about 5 against 93 (computed over
+  random schedules). In December's light it would be 93 % at 18:00, 41 at 20:00 and 5 from 21:30.
+  The asset editor's preview has no sample of it:
+  a workplace shows profile 3 there.
+- Abandoned and unfinished buildings use a dark profile. Daylight switches both residential
   and non-residential windows off. Sleep hours depend on the clock, not time since sunset.
 - `scene_lighting.gd` publishes the displayed hour and true solar elevation together in one
   global uniform, including pinned time-of-day views. `window_schedule.gdshaderinc` evaluates
@@ -5014,10 +5029,13 @@ it and modded buildings have it too. Cars, fences and plants share the shader an
 - **The light.** The building's schedule still decides (`RENDER-09`); a home's rooms come on up to
   2.5 degrees of sun later and go dark up to 1.6 hours earlier than the building, and 12 % stay
   dark. In a home awake all night one room in four stays lit. A business is lit as a whole, whiter
-  and more even. `window_brightness` scales it as before, 0 is off. Windows are darker
+  and more even; in one that closes (`RENDER-137`) the rooms go dark one by one up to 2.5 hours after
+  the building's closing hour and come on up to 0.9 hours after its opening hour, 5 % stay lit all
+  night for the cleaners and the 7 % that are always dark stay dark. `window_brightness` scales it as before, 0 is off. Windows are darker
   than they were, so the light keeps its colour, and they light the ground less too (`RENDER-10`).
-- **By day** the room is dim, lit by the daylight on the pane, under a smooth reflecting glass that
-  leans a little differently in each window.
+- **By day** the room gives back 0.8 of the daylight on the pane (`ROOM_DAYLIGHT`; 0.3 until
+  2026-12-27, too dark to see into), under a smooth reflecting glass that leans a little differently
+  in each window.
 - **From afar** a room goes over into its mean colour while a pixel grows from 5 to 22 cm on the wall.
 
 Measured at 23:00 with rooms on and off in turn in one run (M2 Pro, 1600x1000 at full scale, about the

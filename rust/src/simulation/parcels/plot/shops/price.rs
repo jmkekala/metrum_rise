@@ -40,18 +40,7 @@ pub(super) struct PackShop {
 /// its first level of detail as the game's bridge sets them, the places from the shipped
 /// economy catalog's staff places of each shop.
 pub(super) fn pack_shops() -> Vec<PackShop> {
-    let pack = std::env::var_os("PLOT_PACK").expect("PLOT_PACK names the Kuopio pack's folder");
-    let mut warnings = Vec::new();
-    let scanned = scan_pack(Path::new(&pack), &mut warnings).expect("a pack");
-    assert!(warnings.is_empty(), "{warnings:?}");
-    let mut registry = AssetRegistry::new();
-    for (mut manifest, dir) in scanned.assets {
-        for part in &mut manifest.mesh_parts {
-            let lod = Path::new(&dir).join(&part.lods[0].file);
-            part.imported_bounds = Some(glb_bounds(&lod).expect("the model's bounds"));
-        }
-        registry.register(&scanned.pack.pack_id, manifest, dir);
-    }
+    let registry = pack_registry();
     let catalog = load_runtime_economy_catalog().expect("the shipped catalog");
     let mut shops: Vec<PackShop> = registry
         .buildings_for_zone_density(ZoneClass::Commercial, "low")
@@ -68,6 +57,24 @@ pub(super) fn pack_shops() -> Vec<PackShop> {
         .collect();
     shops.sort_by(|a, b| a.id.cmp(&b.id));
     shops
+}
+
+/// The assets of the pack at `PLOT_PACK`, each part's bounds from its first level of detail as the
+/// game's bridge sets them.
+pub(in crate::simulation::parcels::plot) fn pack_registry() -> AssetRegistry {
+    let pack = std::env::var_os("PLOT_PACK").expect("PLOT_PACK names the Kuopio pack's folder");
+    let mut warnings = Vec::new();
+    let scanned = scan_pack(Path::new(&pack), &mut warnings).expect("a pack");
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let mut registry = AssetRegistry::new();
+    for (mut manifest, dir) in scanned.assets {
+        for part in &mut manifest.mesh_parts {
+            let lod = Path::new(&dir).join(&part.lods[0].file);
+            part.imported_bounds = Some(glb_bounds(&lod).expect("the model's bounds"));
+        }
+        registry.register(&scanned.pack.pack_id, manifest, dir);
+    }
+    registry
 }
 
 // One size's counts on one list: free parcels holding it alone, valid joined nodes above leaf

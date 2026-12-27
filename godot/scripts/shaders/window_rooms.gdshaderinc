@@ -19,7 +19,7 @@ const vec2 ROOM_DETAIL_M = vec2(0.05, 0.22);
 // A lit room's mean light at the reference brightness.
 const float ROOM_LIGHT = 1.0;
 // How much of the daylight on the pane the room behind it gives back.
-const float ROOM_DAYLIGHT = 0.3;
+const float ROOM_DAYLIGHT = 0.8;
 
 varying vec3 room_at;
 varying vec3 room_eye;
@@ -158,11 +158,17 @@ vec3 window_room(vec3 tint, float strength, out vec3 day, out vec2 tilt) {
 	tilt = more.xy - 0.5;
 
 	// Its hours: a home's rooms go on and off one by one, some stay dark; of a home awake all night
-	// one in four stays lit. A business is lit as a whole but for a few back rooms.
+	// one in four stays lit. A business is lit as a whole but for a few back rooms; one that closes
+	// goes dark room by room after its closing hour, and one room in twenty stays lit for the cleaners.
 	vec4 hours = room_schedule;
 	float used = 1.0;
 	if (business) {
 		used = step(pick.x, 0.93);
+		if (room_schedule.w > 3.5) {
+			hours.y += 2.5 * pick.y;
+			hours.z += 0.9 * pick.w;
+			hours.w = pick.x < 0.05 ? 3.0 : 4.0;
+		}
 	} else {
 		hours.x -= 2.5 * pick.y;
 		hours.y = max(hours.y - 1.6 * pick.z * pick.z, 21.5);

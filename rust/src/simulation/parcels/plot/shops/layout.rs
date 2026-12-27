@@ -242,7 +242,7 @@ impl ShopLayout {
 
     // The court as placed: its left edge, columns, rows, the front gap, the run and its one gate.
     // A forecourt's rows end before the door's line: the box's face is the canopy's street edge.
-    fn court_plan(&self) -> Court {
+    pub(in crate::simulation::parcels::plot) fn court_plan(&self) -> Court {
         let joined = self.docked && self.form.walk() == Walk::Joined;
         Court {
             left: i64::from(self.court),

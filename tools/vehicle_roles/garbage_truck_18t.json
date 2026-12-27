@@ -1,0 +1,9 @@
+{
+  "pack_id": "upkeep",
+  "asset_id": "vehicle.utility.garbage_truck_18t",
+  "display_name": "Garbage truck",
+  "vehicle_class": "utility",
+  "vehicle_family": "truck",
+  "seats": 2,
+  "spawn_weight": 0.0
+}

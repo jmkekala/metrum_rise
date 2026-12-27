@@ -134,7 +134,12 @@ pub(crate) fn profile_matches(
     }
     match kind(data) {
         "commercial" => matches!(profile.kind, ProfileKind::Store | ProfileKind::ServiceStore),
-        "industrial" => matches!(profile.kind, ProfileKind::Producer | ProfileKind::Processor),
+        // A service store that sells to households may stand there too (`ECON-85`), an office not.
+        "industrial" => match profile.kind {
+            ProfileKind::Producer | ProfileKind::Processor => true,
+            ProfileKind::ServiceStore => !catalog.is_office(profile),
+            _ => false,
+        },
         "extractor" | "farm" => {
             let (expected, resource) = if kind(data) == "farm" {
                 (ProfileKind::FieldProducer, text(data, "field_resource"))
@@ -708,6 +713,7 @@ mod tests {
         for (target, expected) in [
             ("commercial", "grocery_basic"),
             ("industrial", "food_processor_basic"),
+            ("industrial", "car_repair_small"),
             ("extractor", "coal_mine_basic"),
             ("farm", "grain_farm_basic"),
             ("placed_industry", "food_processor_basic"),
@@ -722,6 +728,11 @@ mod tests {
             );
             if target != "extractor" {
                 assert!(!profiles.iter().any(|p| p["id"] == "coal_mine_basic"));
+            }
+            if target == "industrial" {
+                // Neither a store of goods nor an office stands there (`ECON-85`).
+                assert!(!profiles.iter().any(|p| p["id"] == "grocery_basic"));
+                assert!(!profiles.iter().any(|p| p["id"] == "office_small"));
             }
             document["economy_profile"] = json!(expected);
             let description = describe(&document, Some(&catalog));

@@ -12,11 +12,13 @@ use std::collections::BTreeSet;
 use std::path::{Component, Path, PathBuf};
 
 pub(crate) const SCHEMA: &str = "metrum-model-facts";
-/// The building sidecar versions, in the schema's one sequence (2 and 3 are vehicles'): 1, and 4,
-/// which adds `floor_y_m` and `storey` to every door.
-pub(crate) const VERSIONS: [u64; 2] = [1, 4];
-/// The version whose doors state their floor and storey.
+/// The building sidecar versions, in the schema's one sequence (2, 3 and 5 are vehicles'): 1; 4,
+/// which adds `floor_y_m` and `storey` to every door; and 7, which is 4 plus `balconies`.
+pub(crate) const VERSIONS: [u64; 3] = [1, 4, 7];
+/// The first version whose doors state their floor and storey.
 const DOOR_FLOOR_VERSION: u64 = 4;
+/// The version that lists the balconies.
+const BALCONY_VERSION: u64 = 7;
 
 /// A door's facing is a unit vector; the reader accepts this much rounding in the file.
 const UNIT_TOLERANCE: f64 = 0.01;
@@ -51,6 +53,10 @@ pub(crate) struct Facts {
     /// leaves the parts' passages as authored; present, empty included, it is the whole list.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) passages: Option<Vec<SidecarPassage>>,
+    /// Version 7: the balconies a person can stand on; `None` in the versions before. Stored, not
+    /// used.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) balconies: Option<Vec<SidecarBalcony>>,
     /// A piece of a line (`PARCEL-13` round P13v): a fence's bay, post or gate, which
     /// `metrum-asset line-draft` drafts as a prop (`model_draft/line.rs`). Absent on a building.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -122,6 +128,30 @@ pub(crate) struct SidecarPassage {
     pub(crate) length_m: f64,
     pub(crate) clear_height_m: f64,
     pub(crate) through: bool,
+}
+
+/// One balcony a person can stand on, in the sidecar's frame.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct SidecarBalcony {
+    /// Unique in the model and stable across its rebuilds.
+    pub(crate) name: String,
+    /// Centre of the clear floor, `[x, z]`.
+    pub(crate) centre: [f64; 2],
+    pub(crate) floor_y_m: f64,
+    /// The clear floor inside railing, wall and glazing: along the wall, and out from it.
+    pub(crate) width_m: f64,
+    pub(crate) depth_m: f64,
+    /// Unit direction out of the building, `[x, z]`.
+    pub(crate) facing: [f64; 2],
+    /// As a door's: an index into `storeys`, or `None` (`null`) for no listed storey.
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub(crate) storey: Option<usize>,
+    /// The door's place from `centre`, positive to the right for a viewer outside; absent
+    /// without a door.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) door_x_m: Option<f64>,
+    pub(crate) glazed: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
@@ -270,11 +300,17 @@ impl Facts {
         }
         let Some(version) = value["version"].as_u64().filter(|v| VERSIONS.contains(v)) else {
             return Err(format!(
-                "sidecar version {} is not supported; building sidecars are versions 1 and 4",
+                "sidecar version {} is not supported; building sidecars are versions 1, 4 and 7",
                 value["version"]
             ));
         };
         check_door_floors(&value, version)?;
+        if (version == BALCONY_VERSION) != value.get("balconies").is_some() {
+            return Err(format!(
+                "sidecar balconies are required in version {BALCONY_VERSION} and not allowed in \
+                 another building version"
+            ));
+        }
         let facts: Self = serde_json::from_value(value).map_err(|e| format!("sidecar: {e}"))?;
         facts.check()?;
         Ok(facts)
@@ -398,6 +434,7 @@ impl Facts {
         }
         self.check_doors()?;
         self.check_passages()?;
+        self.check_balconies()?;
         if self.lods.is_empty() {
             return Err("sidecar lists no LOD file".into());
         }
@@ -486,7 +523,7 @@ impl Facts {
 }
 
 // The door keys each version has, read on the raw document so that every refusal names its door
-// and a wrong type is refused as such: version 4 requires `floor_y_m` (a finite number, 0 or
+// and a wrong type is refused as such: versions 4 and 7 require `floor_y_m` (a finite number, 0 or
 // more) and `storey` (`null` or an index into `storeys`) on every door; version 1 has neither.
 // O(doors).
 fn check_door_floors(value: &Value, version: u64) -> Result<(), String> {
@@ -494,7 +531,7 @@ fn check_door_floors(value: &Value, version: u64) -> Result<(), String> {
     for door in value["doors"].as_array().into_iter().flatten() {
         let id = door["id"].as_str().unwrap_or_default();
         let (floor, storey) = (door.get("floor_y_m"), door.get("storey"));
-        if version != DOOR_FLOOR_VERSION {
+        if version < DOOR_FLOOR_VERSION {
             if floor.is_some() || storey.is_some() {
                 return Err(format!(
                     "sidecar door '{id}': floor_y_m and storey are version {DOOR_FLOOR_VERSION} \
@@ -506,7 +543,7 @@ fn check_door_floors(value: &Value, version: u64) -> Result<(), String> {
         match floor {
             None => {
                 return Err(format!(
-                    "sidecar door '{id}' needs floor_y_m in version {DOOR_FLOOR_VERSION}"
+                    "sidecar door '{id}' needs floor_y_m in version {version}"
                 ));
             }
             Some(y) if !y.as_f64().is_some_and(|y| y.is_finite() && y >= 0.0) => {
@@ -519,7 +556,7 @@ fn check_door_floors(value: &Value, version: u64) -> Result<(), String> {
         match storey {
             None => {
                 return Err(format!(
-                    "sidecar door '{id}' needs storey in version {DOOR_FLOOR_VERSION} (an index \
+                    "sidecar door '{id}' needs storey in version {version} (an index \
                      into storeys, or null)"
                 ));
             }
@@ -571,6 +608,52 @@ impl Facts {
                 return Err(format!(
                     "sidecar passage '{}' needs a positive width, length and clear height",
                     passage.id
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    fn check_balconies(&self) -> Result<(), String> {
+        let mut names = BTreeSet::new();
+        for balcony in self.balconies.iter().flatten() {
+            let name = &balcony.name;
+            if name.trim().is_empty() || !names.insert(name.as_str()) {
+                return Err(format!(
+                    "sidecar balcony name '{name}' is empty or repeated"
+                ));
+            }
+            let [fx, fz] = balcony.facing;
+            // A non-finite facing fails the length test: NaN compares false.
+            let unit = (fx.hypot(fz) - 1.0).abs() <= UNIT_TOLERANCE;
+            if !balcony.centre.iter().all(|v| v.is_finite()) || !unit {
+                return Err(format!(
+                    "sidecar balcony '{name}' needs a finite centre and a unit facing"
+                ));
+            }
+            if !(balcony.floor_y_m.is_finite() && balcony.floor_y_m >= 0.0) {
+                return Err(format!(
+                    "sidecar balcony '{name}' needs a floor_y_m of 0 or more"
+                ));
+            }
+            if ![balcony.width_m, balcony.depth_m]
+                .iter()
+                .all(|v| v.is_finite() && *v > 0.0)
+            {
+                return Err(format!("sidecar balcony '{name}' needs a positive size"));
+            }
+            if balcony.storey.is_some_and(|i| i >= self.storeys.len()) {
+                return Err(format!(
+                    "sidecar balcony '{name}': storey is not null or an index into the {} storeys",
+                    self.storeys.len()
+                ));
+            }
+            if balcony
+                .door_x_m
+                .is_some_and(|x| !x.is_finite() || x.abs() > balcony.width_m / 2.0)
+            {
+                return Err(format!(
+                    "sidecar balcony '{name}': door_x_m is outside the balcony's width"
                 ));
             }
         }

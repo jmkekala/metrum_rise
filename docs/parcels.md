@@ -21289,9 +21289,11 @@ variant albedos copied with `keep` import files, the sidecar under `model_source
 manifest's message, LOD0's bounds against `bounding_size_m` and the footprint inside LOD0's plan.
 
 **The lot props** (`PARCEL-92`, [21.37](#2137-as-built-lot-props-parcel-92)). A `[prop.yard]` with
-`use` rows is a prop of a shop's lot and never of a house's yard; one without them stays a
-house's prop. Each `[[prop.yard.use]]` row: `set` (a recipe's, `shop`, or a building's own),
-`slot` (`island`, `drive_mouth`, `court_side`, `street_corner`), `levels` (empty: every level),
+`use` rows belongs to generated lots. Without them it remains a house's yard prop.
+Each `[[prop.yard.use]]` row names a `set` (the recipe's `shop`, `industry` or `row`, or a
+building's own set) and a `slot`. All three recipes offer `island`, docked shops and factories
+offer `dock_side`, and only shops offer `drive_mouth`, `court_side` and `street_corner`.
+The other fields are `levels` (empty for every level),
 `share` (percent of the plots, 100 by default), `count` (at most this many, 1 by default) and `rank`
 (rows of a slot are laid by rank, then asset id). `end_m` states where the prop stops being
 drawn and `tiers_m` where its further tiers start; without them the renderer's pixel rules
@@ -26484,21 +26486,27 @@ different parts keeps it); across a 5 mm seam step the strip is measured from th
 
 ### 21.37 As built: lot props (`PARCEL-92`)
 
-**Status (2026-12-24, for review): shops on generated plots stand their lot's props** (lamps,
-containers, bins, mailboxes) in rooms the recipe's layout leaves free. Drawing only: no
-simulation reads a prop, nothing is saved (`SAVE_VERSION` stays 144), no court moves.
+**Status (2026-12-27, for review).** The layout leaves room for shop props and for lamps on
+factory and row house lots (21.39). Props affect drawing only. No court moves and no prop is saved.
 
-**The slot pass** (`plot/lot_props.rs` `plan_lot_props`; the contract is in 21.5). For each slot
-in the fixed order island, drive mouth, court side, street corner, for each `use` row of the
-recipe's set and the building's `yard_set` together by rank and asset id: its level; one draw of
-the share a plot; then up to `count` copies, each in the first room with space left. A copy's
-corners grown by 500 mm lie inside the parcel (2,000 mm in on bare ground), off the layout's
-paving but on an island, on ground level to 250 mm; else it is left out and counted by cause. At
-most `LOT_PROPS_MAX` 12 a plot, one colour draw a prop asset and plot. **Bound**: O(rows + tries x
-(n + s)), at most 8 rooms tried a row, n parcel edges, s paved surfaces; no allocation (test).
+**The slot pass** (`plot/lot_props.rs` `plan_lot_props`, contract in 21.5). In order of island,
+drive mouth, court side, street corner and dock side, read the recipe's and the building's
+`use` rows together by rank and asset id. Check the level and draw the share once per plot and
+row. Try up to `count` copies, each in the first room with space left. Corners grown by 500 mm
+must lie inside the parcel on ground level to 250 mm. Bare slots also keep 2,000 mm inside the
+parcel and clear of paving. Count omitted copies by cause. At most 12 props stand on a plot,
+with one colour draw per asset and plot.
 
-- `island`: the head line two rows of places share first, then the outer ones; the footprint
-  itself must fit a square of 400 mm there, on the paving.
+**Bound.** O(c² + d + u + p(n + s)) for c court columns, d docks, u use rows, p placement
+attempts, n parcel edges and s paved surfaces. At most eight rooms per slot. The pass uses
+fixed arrays and reuses the plot scratch buffers without allocation once grown.
+
+- `island` tries shared head lines first, then outer lines. Even a single row of car places has
+  an outer line. Row houses favour the side by the doors. One footprint fits a 400 mm square.
+- `dock_side` faces the building beside the lane, away from the car court. Its 1,975 mm square
+  ends at the street edge of the turning yard or, for a front dock, one bay length before the
+  lane ends. It leaves the lane, turning yard, bay and gate clear. Both this slot and `island`
+  allow paving and take one prop per room.
 - `drive_mouth`: in front of each row of places, behind the street line.
 - `court_side`, `street_corner`: beside the court, its lane or gate, the building's half and the
   street's. Plants keep off every prop's grown box, as off a house's prop (21.33).
@@ -26534,13 +26542,14 @@ row houses, from above the middle, every batch taken as in view):
 | 700 m | 87 | 98 | 14,820 | 42 calls, 6,400 |
 | 1,500 m | 42 | 53 | 7,216 | 30 calls, 4,640 |
 
-The layer holds 585 of its 8,192 slots at every distance (bar: at most 6,000), 202 of them for
-the 101 lot props: two slots a prop while the chunks are sparse.
+In that census the layer held 585 of 8,192 slots, including 202 for the 101 lot props.
+On 2026-12-27 the same census with 20 factory and 10 row house lamps used 400 slots (126 for
+lot props), below the 6,000 budget. Draw calls at the four heights were 131, 128, 76 and 45.
+With 130 lot heads and 560 street lamps the fullest cell held 12 of 16, none refused.
+See 21.40 for the whole city.
 
-**Open.** The grocery's strips beside its court are 0.15 and 2.75 m wide: a row of four containers
-(5.99 m) never stands there, one container does. A district as dense in shops as the census over
-the layer's whole reach would pass 8,192 slots, where a chunk keeps its last drawing: to be
-counted on the benchmark city once the pack ships props. Then fixture bays, light, other recipes.
+**Open.** The grocery's strips beside its court are 0.15 and 2.75 m wide. A row of four
+containers (5.99 m) never stands there, one container does.
 
 ---
 
@@ -26652,7 +26661,8 @@ most. No allocation a frame; a pool choice every 0.2 s also reads the lot chunks
 
 **The lot layer's slots on the 30,000 city** (counted 2026-12-24 from the saved city's plots by the
 layer's own rule, an estimate: 2,586 shops, 1,153 factories, 1,949 houses). The layer drops nothing
-by distance, so the whole city counts against its 8,192 slots:
+by distance, so the estimate counted the whole city against the then limit of 8,192. See 21.40
+for measured counts.
 
 | Pieces | Slots now | A piece's rows whole up to 32 a chunk |
 | --- | --- | --- |
@@ -26660,20 +26670,40 @@ by distance, so the whole city counts against its 8,192 slots:
 | The shops' lot props alone | 10,500 | 3,800 |
 | Shops' and six factory props, fences, house props | 35,400 | 14,100 |
 
-**Open.** The slots above (counted in the layer and mended since: `PARCEL-96`, 21.40). Factories take no lot prop yet, so no mast stands in one. A
-lamp that is a model part of an authored lot stayed dark here: `PARCEL-101`, 21.41.
+**Factory and row house lamps (2026-12-27, for review).** The shared pass in 21.37 plans
+only for buildings with matching rows. The Kuopio draft gives `industry` one single-arm 6 m lamp
+at the car court and a 12 m mast (three lights represented by one head) beside each dock.
+The `row` set puts one low 3.3 m lamp by the shared court, towards the doors. Shops already
+had lamps even on one-row courts and keep their counts. Single houses have none. Yard lights
+stay on all night with the street lamps. Plants keep clear of the grown boxes as for other props.
+
+`yard_lamps_of_a_pack` compared the draft with its original pack on every recipe form, on the
+smallest parcel, a larger parcel and one with a corner cut back. The checker covers car places,
+lanes, turning yards, bays, gates, foot ways, doors and the parcel boundary.
+
+| Kind | Plots | Lit before | Lit after | Court lamps | Dock masts | Faults |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Shop | 132 | 132 | 132 | 204 | 0 | 0 |
+| Factory | 336 | 0 | 336 | 336 | 336 | 0 |
+| Row house | 144 | 0 | 144 | 144 | 0 | 0 |
+
+All checked plots had room. The medium commercial office, clinic and restaurant use authored
+lots outside these recipes. Their lamps belong in the building assets (21.41).
 
 ---
 
 ### 21.40 As built: the lot layer's few pieces are not split (`PARCEL-96`)
 
-**Status (landed 2026-12-24, for review): the lot layer draws a whole 30,000 city.** The parked
-cars' rule (`RENDER-99`) on the lot layer (`ParkedLayer::lot_fences`): a piece and variant with at most
-32 rows in a chunk keeps one batch a tier, the last tier too, and the limit is the cars' 16,384 slots
-(8,192 before). A whole batch's range reaches every piece it holds; bands and far ends stand.
+**Status (2026-12-27, for review).** The lot layer keeps up to 64 rows of one piece and
+variant per chunk in one batch per tier. A whole batch's range reaches every piece it holds.
+Larger groups split by cell. Parked cars keep their own threshold of 32 and limit of 16,384.
+The lots need room for the whole city, including fences and lamps. Their 32,768 slots grow on
+demand, each with a MultiMesh, a main instance and 64 bytes per row of capacity (minimum 1 KiB).
+The limit sizes no buffer, frame loop or save. Installation stays O(rows × tiers) per chunk.
 
-**Counted by the layer** (`lot_layer_slots_on_a_saved_city`, ignored; the saved city, 200,647 fence
-pieces; the means of 91 cameras 2 to 200 m over factory gates, every direction taken as in view):
+**Previous count (2026-12-24, 32 rows, 16,384 slots).** `lot_layer_slots_on_a_saved_city`
+counted 200,647 fence pieces. The means covered 91 cameras 2 to 200 m over factory gates,
+every direction taken as in view.
 
 | Packs | Slots before | After | Draw calls | Triangles submitted |
 | --- | --- | --- | --- | --- |
@@ -26685,9 +26715,22 @@ unedited: 100 fenced factories from 40 and 150 m 140 and 120 draw calls to 108 a
 equal; 21.37's census 585 slots to 364, from 40, 150, 700 and 1,500 m 176, 176, 98 and 53 draw calls
 to 118, 116, 62 and 33, triangles 2, 0, 6 and 17 % more.
 
-**Open.** 21.39's estimate gives the fences one colour and one gate, so it reads low. It says 14,064
-with six factory props too; its 2,550 slots for those on top of the 14,670 counted are about 17,200, over
-the limit: to be settled before factories take props.
+**Saved city on 2026-12-27.** The 30,000 save has 227,746 fence pieces. At 32 rows the
+shops case needed 17,279 slots and refused 9 chunks at the old limit. At 64 it needs 15,646,
+and mean gate draw calls fall from 445 to 430 for 0.7 % more submitted triangles. The table
+uses 64 rows, 74 gate cameras and the test's fence, house and shop fixtures. The last two
+rows add factory and row house lamps to the shop case, first synthetic, then pack manifests.
+
+| Set | Slots | Refused chunks | Mean draw calls | Mean submitted triangles |
+| --- | ---: | ---: | ---: | ---: |
+| Fences and house props | 12,460 | 0 / 132 | 246 | 360,306 |
+| Plus shop props | 15,646 | 0 / 144 | 430 | 460,404 |
+| With test lamps | 16,867 | 0 / 144 | 547 | 617,042 |
+| With pack lamps | 17,458 | 0 / 144 | 594 | 615,589 |
+
+Every set must leave at least 15 % free and refuse no chunk. The fullest leaves 15,310 slots
+(46.7 %). The unchanged 100-factory budget test gives 108, 88 and 0 calls at 40, 150 and
+700 m. See 21.37 for the mixed census. Frame time remains to be measured.
 
 ---
 
@@ -26740,8 +26783,12 @@ layer.
 the yard lamps lit against the same street without them, the frame is level: p50 1.4 to 1.8 ms in both, no
 frame over 3 ms. The GPU pays 0.01 to 0.03 ms more in every phase (1.19 against 1.17 ms standing still).
 
+**Fixed** (2026-12-27): the asset editor could not export a building with a lamp part. Its document
+holds every number as a float and the lamp's `count` took only an integer; it now reads whole
+floats, as `level` does.
+
 **Open.** The asset editor's preview
-still lights the lens by its window clock. A driveway mast of a factory waits for `PARCEL-94`.
+still lights the lens by its window clock.
 
 ---
 

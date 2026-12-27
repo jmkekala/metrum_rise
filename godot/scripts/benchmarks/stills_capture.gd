@@ -61,8 +61,9 @@
 ##
 ## A view's `vehicles` (`ECON-82` round F4a) stands models of the loaded packs parked on the ground for
 ## the shot, whether or not the game draws them: `{"asset": "PACK:ID", "at": [X, Z], "turn": DEGREES
-## (0 the nose at -Z, 90 at -X), "empty": hides the load, "paint": palette index}`. They are drawn as
-## parked cars are, each tier in its own distance band.
+## (0 the nose at -Z, 90 at -X), "empty": hides the load, "paint": palette index, "lamps": the lamp
+## bits, "closeup": the model the player drives}`. They are drawn as parked cars are, each tier in its
+## own distance band.
 ##
 ## `kerbs` false (job or shot, `RENDER-108`) leaves the kerbs of the lots' paving undrawn, so a still
 ## shows the edge of the paving as the ground's shader draws it.
@@ -312,6 +313,9 @@ func _load(save: String, is_world: bool, shot_visual: Dictionary, vegetation: Di
 		var understory := preload("res://scripts/renderers/understory_floor.gd").new()
 		understory.name = "UnderstoryFloor"
 		_scene.add_child(understory)
+	# So are the people and the fittings of gyms, building sites and kiosks.
+	for people: String in ["gym_people", "site_people", "kiosk_people"]:
+		_scene.add_child(load("res://scripts/renderers/%s.gd" % people).new(_scene.get_node("SimulationNode")))
 	root.add_child(_scene)
 	current_scene = _scene
 	await process_frame
@@ -422,12 +426,15 @@ func _stand_vehicles(vehicles: Array) -> void:
 		var at := Vector2(asked["at"][0], asked["at"][1])
 		var pose := Transform3D(Basis(Vector3.UP, deg_to_rad(float(asked.get("turn", 0.0)))),
 			Vector3(at.x, _sim.get_world_surface_height(at), at.y))
-		var custom := Color(0.0, 0.0, LOAD_HIDDEN if asked.get("empty", false) else 0.0, float(asked.get("paint", 0)))
-		for tier in VehicleResources.TIERS:
+		var bits := float(asked.get("lamps", 0)) + (LOAD_HIDDEN if asked.get("empty", false) else 0.0)
+		var custom := Color(0.0, 0.0, bits, float(asked.get("paint", 0)))
+		var closeup: bool = asked.get("closeup", false)
+		for tier in 1 if closeup else VehicleResources.TIERS:
 			var cars := MultiMesh.new()
 			cars.transform_format = MultiMesh.TRANSFORM_3D
 			cars.use_custom_data = true
-			cars.mesh = resources.mesh_for_bucket(look * VehicleResources.TIERS + tier)
+			cars.mesh = resources.driven_mesh(look) if closeup \
+				else resources.mesh_for_bucket(look * VehicleResources.TIERS + tier)
 			cars.instance_count = 1
 			cars.set_instance_transform(0, pose)
 			cars.set_instance_custom_data(0, custom)

@@ -1996,6 +1996,12 @@ mod tests {
         let mut document = data.clone();
         document["mesh_parts"] = manifest_document("p", &manifest)["mesh_parts"].clone();
         assert_eq!(toml(&document), text, "read back");
+        // the editor's own numbers are floats: the same file; a broken count is refused
+        part(&mut data, "lamp", serde_json::json!({"height_m": 3.3, "offset_m": 0.75, "count": 2.0}));
+        assert_eq!(toml(&data), text, "float count");
+        let mut broken = data.clone();
+        part(&mut broken, "lamp", serde_json::json!({"height_m": 3.3, "count": 1.5}));
+        assert!(serde_json::from_value::<ExportParams>(broken).is_err());
         // half the size: half the lamp
         part(&mut data, "scale", 0.5.into());
         let half = AssetManifest::from_str(&toml(&data)).unwrap().mesh_parts[0].yard_lamp().unwrap();
@@ -2363,6 +2369,25 @@ mod tests {
             .0;
         assert!(asset_toml.contains("economy_profile = \"food_processor_basic\""));
         assert!(!asset_toml.contains("worker_capacity"));
+    }
+
+    // The exported document must pass the same filter as the editor's profile list (ECON-85).
+    #[test]
+    fn industrial_export_accepts_household_services_but_no_office_or_goods_store() {
+        let mut hall: serde_json::Value =
+            serde_json::from_str(&minimal_building_json("building.industrial.hall")).unwrap();
+        hall["zone_type"] = serde_json::json!("industrial");
+        hall["household_capacity"] = serde_json::Value::Null;
+        for id in ["car_repair_small", "personal_service_small"] {
+            hall["economy_profile"] = serde_json::json!(id);
+            let result = validate_asset_params_internal(&hall.to_string());
+            assert!(result.is_empty(), "{id}: {result}");
+        }
+        for id in ["office_small", "grocery_basic", "grocery_kiosk", "fuel_station_small"] {
+            hall["economy_profile"] = serde_json::json!(id);
+            let result = validate_asset_params_internal(&hall.to_string());
+            assert!(result.contains("not an executable industrial profile"), "{id}: {result}");
+        }
     }
 
     // `TOOLS-38`: a profile supplies the workers, so a profiled building exports without the

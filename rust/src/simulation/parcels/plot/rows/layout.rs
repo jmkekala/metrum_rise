@@ -174,7 +174,7 @@ impl RowLayout {
     }
 
     // The court as placed: its left edge, columns, rows and the front gap.
-    fn court_plan(&self) -> Court {
+    pub(in crate::simulation::parcels::plot) fn court_plan(&self) -> Court {
         Court {
             left: i64::from(self.court),
             columns: self.columns,

@@ -26,7 +26,6 @@ use crate::simulation::economy::definitions::{
     EconomyProfileRuntime, EconomyProfileRuntimeKind, HOME_LEVELS, ResourceRuntimeId,
     RuntimeEconomyCatalog,
 };
-use crate::simulation::zoning::ZoneType;
 
 /// Service-sales aggregates and money between hourly phases (`SIM-02-I`). Per-resource vectors
 /// hold slot `resource_runtime_id - 1`. Saved, so a game loaded mid-hour continues identically.
@@ -190,7 +189,7 @@ impl ServiceSales {
     }
 
     // Records `building`'s capacity for the next hour's draw and adds it to this hour's
-    // totals: an operating, connected commercial service store's staffed output.
+    // totals: an operating, connected service store's staffed output.
     fn record_capacity(&mut self, catalog: &RuntimeEconomyCatalog, building: &mut Building) {
         building.service_sales_capacity = 0.0;
         let Some(profile) = selling_service_store(catalog, building) else {
@@ -298,7 +297,8 @@ fn output_capacity(units_per_day: f32, factor: f32) -> f32 {
     units_per_day.max(0.0) / OPERATIONAL_HOURS_PER_DAY * factor
 }
 
-// The profile of a service store that can sell this hour: operating, connected and commercial.
+// The profile of a service store that can sell this hour: operating, connected and run
+// as a shop (`ECON-85`).
 fn selling_service_store<'a>(
     catalog: &'a RuntimeEconomyCatalog,
     building: &Building,
@@ -308,12 +308,13 @@ fn selling_service_store<'a>(
         || building.is_deserted
         || building.is_under_construction()
         || building.edge_idx == usize::MAX
-        || !matches!(building.zone_type, ZoneType::Commercial)
     {
         return None;
     }
-    economy_profile_for_building(catalog, building)
-        .filter(|profile| profile.kind == EconomyProfileRuntimeKind::ServiceStore)
+    economy_profile_for_building(catalog, building).filter(|profile| {
+        profile.kind == EconomyProfileRuntimeKind::ServiceStore
+            && profile.sells_as_shop(building.zone_type)
+    })
 }
 
 impl HouseholdSystem {

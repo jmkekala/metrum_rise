@@ -483,8 +483,8 @@ impl BuildingAllocator {
     ///   again, so they take the lines it held (`YardEvent::Removed` of a standing bare plot).
     ///
     /// And the yard props of every house on a generated plot of the house recipe, while a yard
-    /// prop is registered (`PARCEL-13` round P13x, `YardEvent::Props`), and of every shop, while a
-    /// lot prop is (`PARCEL-92`): props are not saved.
+    /// prop is registered (`PARCEL-13` round P13x, `YardEvent::Props`), and of every shop,
+    /// factory and row house, while a lot prop is (`PARCEL-92`): props are not saved.
     ///
     /// And the grave rows of every placed building with beds (`PARCEL-98`): not saved either.
     ///
@@ -505,8 +505,7 @@ impl BuildingAllocator {
             let key = (building.parcel_id.raw(), building.build_generation);
             let propped = plots.is_some_and(|plots| match plots.recipe() {
                 Recipe::House => house_props,
-                Recipe::Shop => lot_props,
-                Recipe::Row | Recipe::Industry => false,
+                Recipe::Shop | Recipe::Row | Recipe::Industry => lot_props,
             });
             if propped {
                 events.push(YardEvent::Props(key));
