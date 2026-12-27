@@ -2025,8 +2025,10 @@ The rider is the person on foot, so the view, the menu and the jobs treat them a
 The city's people notice the player, on foot, on the e-scooter or in a car (`city_people.gd`). They are
 annoyed at most: nobody is hurt, no job or money changes, and the simulation knows nothing of it.
 
-- **They get out of the way.** Somebody who sees the player come steps aside, 1.1 s ahead of a car,
-  0.95 s of a scooter and 0.6 s of a walker. Above 3 m/s for a car and 4 m/s for the others they jump.
+- **They get out of the way.** Somebody who sees the player come steps aside, 1.5 s ahead of a car,
+  1.2 s of a scooter and 0.6 s of a walker, as quickly as the time asks for (1.1 to 2.4 m/s), and looks after
+  a fast one for a moment before going on. They stay aside until it has passed. Who is deep in thought or
+  has their back to a car hears it 0.7 s ahead. They jump only where steps would come too late.
   Those who look the other way notice later, and three in ten (`DREAMING`, by their look) are deep in
   thought; one of those walking away from a scooter does not notice at all. Everybody hears a car.
 - **A vehicle left in their way**, driven at a standstill or got out of, stops them 1.5 m before it. They

@@ -29,7 +29,7 @@ const BEFORE_WHEEL_M := 0.25
 const FOOT_RADIUS_M := 0.25
 # People are read this far round the player, and this far for each m/s they go.
 const NEAR_M := 14.0
-const NEAR_S := 1.7
+const NEAR_S := 1.9
 const NEAR_AT_MOST := 48
 const FIGURES := 4
 const ROW := 17
@@ -44,17 +44,26 @@ const STARTLED := Vector2(142, 1.0)
 const GESTURE := Vector2(158, 1.4)
 const EASE_S := 0.12
 # They see somebody come this long before, and those who look the other way later, but for a car's noise.
-const NOTICE_S := {Mover.CAR: 1.1, Mover.SCOOTER: 0.95, Mover.FOOT: 0.6}
+const NOTICE_S := {Mover.CAR: 1.5, Mover.SCOOTER: 1.2, Mover.FOOT: 0.6}
 const LATE_S := 0.3
+const HEARD_S := 0.7
 # The share, by their look, of people on foot too deep in thought to look up.
 const DREAMING := 0.3
 # The room they want beside whoever passes.
 const ROOM_M := 0.5
-# Slower than this they step aside, above it they jump, at up to JUMP_MPS.
+# From somebody faster than this they jump, at up to JUMP_MPS, when a hurried step would come too late.
 const HURRIED_MPS := {Mover.CAR: 3.0, Mover.SCOOTER: 4.0, Mover.FOOT: 4.0}
 const JUMP_MPS := 4.2
 const JUMP_S := 0.48
-const ASIDE_MPS := 1.7
+# How fast they step aside, by the time there is, how soon they are at that pace and stop from it, and what
+# they need to see what comes.
+const ASIDE_MPS := Vector2(1.1, 2.4)
+const ASIDE_MSS := 7.0
+const REACT_S := 0.12
+# Nobody jumps for the last bit.
+const LAST_STEP_M := 0.55
+# Out of a fast one's way they stand and look after it this long.
+const LOOK_AFTER_S := Vector2(0.4, 1.1)
 # How hard they are run into: from here a stumble, from there a fall.
 const STUMBLE_MPS := 1.2
 const FALL_MPS := 3.6
@@ -108,8 +117,11 @@ class Person:
 	# How far they still go sideways, and until when they keep to that side.
 	var aside := Vector2.ZERO
 	var aside_s := 0.0
+	# The pace they want and have, and how long they look after whoever passed.
+	var aside_mps := 0.0
+	var step_mps := 0.0
+	var after_s := 0.0
 	var face := INF
-	var watch := false
 	var sway := 0.0
 	var sway_s := 0.0
 	var stuck_s := 0.0
@@ -138,6 +150,8 @@ var _agents: Node
 var _met: Dictionary[float, Person] = {}
 var _clips: Array[Texture2D] = []
 var _shapes: Array[DriveObstacles.Shape] = []
+# How soon whoever `_threat` found is there.
+var _due_s := INF
 var _told := [HIDDEN, HIDDEN]
 
 
@@ -240,9 +254,11 @@ func _meet(rows: PackedFloat32Array, i: int, mover: Mover, at: Vector3, heading:
 	return person
 
 
-# Which way, and how far, to go out of the player's way; zero while they pass clear.
+# Which way, and how far, to go out of the player's way; zero while they pass clear. Who `knows` of the player
+# already is not surprised again.
 func _threat(here: Vector2, facing: Vector2, look: float, radius: float, mover: Mover, at: Vector3,
-		velocity: Vector2, half: Vector2) -> Vector2:
+		velocity: Vector2, half: Vector2, knows := false) -> Vector2:
+	_due_s = INF
 	var speed := velocity.length()
 	var to := here - _flat(at)
 	var ahead := velocity / speed if speed > 0.4 else Vector2.ZERO
@@ -255,13 +271,17 @@ func _threat(here: Vector2, facing: Vector2, look: float, radius: float, mover: 
 		if along > 0.0 and need > 0.0:
 			var notice: float = NOTICE_S[mover]
 			if mover == Mover.CAR:
+				# One deep in thought, or with their back to it, hears it later.
+				if not knows and (facing.dot(ahead) > 0.3 or fposmod(look * 7919.0, 1.0) < DREAMING):
+					notice = HEARD_S
 				notice = maxf(notice, need / JUMP_MPS + 0.35)
 			else:
 				# Seen, heard from behind, or not at all.
-				var away := facing.dot(ahead) > 0.3
-				var dreams := fposmod(look * 7919.0, 1.0) < DREAMING
+				var away := not knows and facing.dot(ahead) > 0.3
+				var dreams := not knows and fposmod(look * 7919.0, 1.0) < DREAMING
 				notice = 0.0 if away and dreams else (LATE_S if away or dreams else notice)
-			if (along - half.x - radius) / speed < notice:
+			_due_s = maxf((along - half.x - radius) / speed, 0.0)
+			if _due_s < notice:
 				return side * (need + 0.15) * (1.0 if off >= 0.0 else -1.0)
 	elif mover != Mover.CAR:
 		# They come upon somebody who stands there.
@@ -272,6 +292,17 @@ func _threat(here: Vector2, facing: Vector2, look: float, radius: float, mover: 
 		if along > 0.0 and along < AHEAD_M and need > 0.0:
 			return side * (need + 0.05) * (1.0 if off >= 0.0 else -1.0)
 	return Vector2.ZERO
+
+
+# Whether the player would still pass over `home`: until then nobody who stepped aside goes back.
+static func _still_comes(home: Vector2, radius: float, at: Vector3, velocity: Vector2, half: Vector2) -> bool:
+	var speed := velocity.length()
+	if speed < 0.4:
+		return false
+	var ahead := velocity / speed
+	var to := home - _flat(at)
+	var along := to.dot(ahead)
+	return absf(to.cross(ahead)) < half.y + radius + ROOM_M and along > -half.x - radius and along < half.x + radius + speed * NEAR_S
 
 
 # Where the player touches them in this frame: the way out and how deep, or empty.
@@ -375,10 +406,11 @@ func _tell() -> void:
 
 # --- What they do -----------------------------------------------------------------------------
 
-# Out of the way by `way`: a jump from somebody fast, a step from anybody else.
+# Out of the way by `way`: steps as quick as the time asks for, or a jump where steps come too late.
 func _dodge(person: Person, way: Vector2, mover: Mover, velocity: Vector2) -> void:
 	var speed := velocity.length()
-	if speed > HURRIED_MPS[mover]:
+	var pace := way.length() / maxf(_due_s - (REACT_S if person.aside_s <= 0.0 else 0.0), 0.01)
+	if speed > HURRIED_MPS[mover] and pace > ASIDE_MPS.y and way.length() > LAST_STEP_M:
 		if person.rides():
 			_wobble(person, 0.22)
 			person.pushed = way / JUMP_S
@@ -392,13 +424,16 @@ func _dodge(person: Person, way: Vector2, mover: Mover, velocity: Vector2) -> vo
 		_call_out(person)
 		return
 	person.aside = way
-	person.aside_s = 1.2
-	person.watch = speed > 0.4
+	person.aside_s = 0.7
+	person.aside_mps = clampf(pace * 1.25, ASIDE_MPS.x, ASIDE_MPS.y)
+	if speed > HURRIED_MPS[mover]:
+		person.after_s = lerpf(LOOK_AFTER_S.x, LOOK_AFTER_S.y, fposmod(person.look * 619.0, 1.0))
 
 
 # Run into along `way` at `mps`.
 func _knock(person: Person, mover: Mover, way: Vector2, mps: float) -> void:
 	person.aside_s = 0.0
+	person.after_s = 0.0
 	var facing := Vector2(sin(person.yaw), cos(person.yaw))
 	var from_behind := facing.dot(way) > 0.0
 	if person.rides():
@@ -576,13 +611,12 @@ func _go_on(person: Person, delta: float, mover: Mover, at: Vector3, heading: fl
 				# A car does not wait for them to be out of its way.
 				here += (contact["way"] as Vector2) * contact["depth"]
 		elif person.clip.x < 0.0 and person.push_s <= 0.0 and person.sway <= 0.0:
-			var way := _threat(here, facing, person.look, _radius(person), mover, at, velocity, half)
+			var knows := person.aside_s > 0.0 or person.after_s > 0.0
+			var way := _threat(here, facing, person.look, _radius(person), mover, at, velocity, half, knows)
 			if way != Vector2.ZERO:
-				if velocity.length() > HURRIED_MPS[mover] or person.aside_s <= 0.0:
-					_dodge(person, way, mover, velocity)
-				else:
-					person.aside = way
-					person.aside_s = 1.2
+				_dodge(person, way, mover, velocity)
+			elif knows and _still_comes(home, _radius(person), at, velocity, half):
+				person.aside_s = maxf(person.aside_s, 0.2)
 	var from := here
 	var stands := false
 	# On their way to where the city has them, or a little on from there.
@@ -603,12 +637,16 @@ func _go_on(person: Person, delta: float, mover: Mover, at: Vector3, heading: fl
 		person.aside_s -= delta
 		# Sideways, and on past the player.
 		var side := person.aside.normalized()
-		var step := person.aside.limit_length(ASIDE_MPS * delta)
+		person.step_mps = move_toward(person.step_mps,
+			minf(person.aside_mps, sqrt(2.0 * ASIDE_MSS * person.aside.length())), ASIDE_MSS * delta)
+		var step := person.aside.limit_length(person.step_mps * delta)
 		var on := home - person.home_was + (home - here).limit_length(CATCH_UP_MPS * delta)
 		person.aside -= step
 		here += step + on - side * on.dot(side)
 	elif person.sway > 0.0 and person.sway_s < 0.9:
 		stands = true
+	elif person.after_s > 0.0 and not person.rides():
+		person.after_s -= delta
 	elif not blocking.is_empty():
 		here = _by_vehicle(person, blocking, here, home, home - person.home_was, delta)
 	else:
@@ -616,6 +654,8 @@ func _go_on(person: Person, delta: float, mover: Mover, at: Vector3, heading: fl
 		var off := here - home
 		here = home + off.move_toward(Vector2.ZERO, maxf(CATCH_UP_MPS * delta, home.distance_to(person.home_was) * 1.5))
 	person.home_was = home
+	if person.aside_s <= 0.0:
+		person.step_mps = 0.0
 	if not stands and mover != Mover.CAR:
 		# Round the player, never through.
 		var contact := _touch(here, _radius(person), mover, at, heading, Vector2.ZERO, half, delta)
@@ -628,6 +668,8 @@ func _go_on(person: Person, delta: float, mover: Mover, at: Vector3, heading: fl
 	var wanted := person.home_yaw
 	if person.look_s > 0.0:
 		wanted = person.face
+	elif person.after_s > 0.0 and person.aside_s <= 0.0 and person.clip.x < 0.0 and not person.rides():
+		wanted = atan2(player.x - here.x, player.y - here.y)
 	elif person.next.is_empty() and person.clip.x < 0.0 and pace > 0.35 and here.distance_to(home) > 0.12:
 		wanted = atan2(moved.x, moved.y)
 	elif person.clip == GESTURE:
@@ -642,7 +684,7 @@ func _go_on(person: Person, delta: float, mover: Mover, at: Vector3, heading: fl
 	person.at = Vector3(here.x, lerpf(person.at.y, y, 1.0 - exp(-14.0 * delta)), here.y)
 	_animate(person, delta, pace, stands)
 	var near := here.distance_to(home)
-	if near < 0.03 and (blocking.is_empty() or not person.seen) and person.clip.x < 0.0 and person.push_s <= 0.0 and person.aside_s <= 0.0 and person.share <= 0.0 \
+	if near < 0.03 and (blocking.is_empty() or not person.seen) and person.clip.x < 0.0 and person.push_s <= 0.0 and person.aside_s <= 0.0 and person.after_s <= 0.0 and person.share <= 0.0 \
 			and (person.sway <= 0.0) and (not person.seen or (absf(angle_difference(person.yaw, person.home_yaw)) < 0.06
 			and absf(_phase_off(person)) < 0.03)):
 		_release(person)

@@ -59,13 +59,13 @@ func _check(what: String, ok: bool) -> void:
 		printerr("FAIL ", what)
 
 
-# The player comes along -Z from 6 m away at `mps`, over whoever is there, and on. Returns the clips
+# The player comes along -Z from 6 m or 2 s away at `mps`, over whoever is there, and on. Returns the clips
 # played, how hard they were run into and how far they were from their way at most.
 func _pass_by(people: CityPeople, mover: CityPeople.Mover, mps: float, half: Vector2) -> Dictionary:
 	var out := {"clips": [], "struck": 0.0, "off": 0.0}
 	var hit := func(hard: float, _way: Vector2) -> void: out.struck = maxf(out.struck, hard)
 	people.struck.connect(hit)
-	var at := Vector3(0.0, 0.0, 6.0 + half.x)
+	var at := Vector3(0.0, 0.0, maxf(6.0, mps * 2.0) + half.x)
 	for i in int(12.0 / STEP):
 		people.advance(STEP, mover, at, 0.0, Vector2(0.0, -mps), half)
 		at.z -= mps * STEP
@@ -94,15 +94,36 @@ func _run() -> void:
 	var met := _pass_by(people, CityPeople.Mover.FOOT, 1.5, person)
 	_check("somebody who sees a walker steps aside", met.struck == 0.0 and met.clips.is_empty() and met.off > 0.2)
 	met = _pass_by(people, CityPeople.Mover.SCOOTER, 6.0, CityPeople.SCOOTER_HALF_M)
-	_check("and jumps from a scooter", met.struck == 0.0 and CityPeople.JUMP in met.clips)
-	met = _pass_by(people, CityPeople.Mover.CAR, 12.0, car)
-	_check("and from a car", met.struck == 0.0 and CityPeople.JUMP in met.clips)
+	_check("and hurries out of a scooter's way", met.struck == 0.0 and met.clips.is_empty() and met.off > 0.4)
+	met = _pass_by(people, CityPeople.Mover.CAR, 6.0, car)
+	_check("and a car's", met.struck == 0.0 and met.clips.is_empty() and met.off > 0.8)
+	met = _pass_by(people, CityPeople.Mover.CAR, 14.0, car)
+	_check("even a fast one's", met.struck == 0.0 and met.clips.is_empty())
+
+	# Somebody walking towards the car, or across its way, stays aside until it has passed.
+	for turned: float in [0.0, 0.5, 1.2]:
+		var at := Vector3(0.0, 0.0, 16.0)
+		var way := Vector2(sin(turned), cos(turned))
+		var jumped := false
+		var nearest := INF
+		for i in int(9.0 / STEP):
+			var here := way * i * STEP * 1.4
+			city.rows = PackedFloat32Array([way.y, 0, way.x, here.x, 0, 1, 0, 0, -way.x, 0, way.y, here.y, 0.2, AWAKE, 0, 0, 0])
+			people.advance(STEP, CityPeople.Mover.CAR, at, 0.0, Vector2(0.0, -7.0), car)
+			at.z -= 7.0 * STEP
+			for walker: CityPeople.Person in people._met.values():
+				jumped = jumped or walker.clip.x >= 0.0
+				nearest = minf(nearest, ((Vector2(walker.at.x, walker.at.z) - Vector2(at.x, at.z)).abs() - Vector2(car.y, car.x)).max(Vector2.ZERO).length())
+		print("walking at %.1f to a car: %.2f m clear" % [turned, nearest])
+		_check("steps aside in good time, turned %.1f" % turned, not jumped and nearest > 0.5 and people._met.is_empty())
 
 	city.put(0.0, -1.0, DREAMS)
 	met = _pass_by(people, CityPeople.Mover.SCOOTER, 6.0, CityPeople.SCOOTER_HALF_M)
 	_check("one deep in thought falls", met.struck > 5.0 and CityPeople.FALL_FORWARD in met.clips)
 	met = _pass_by(people, CityPeople.Mover.SCOOTER, 2.5, CityPeople.SCOOTER_HALF_M)
 	_check("and only stumbles when it is slow", CityPeople.STUMBLE in met.clips and CityPeople.FALL_FORWARD not in met.clips)
+	met = _pass_by(people, CityPeople.Mover.CAR, 14.0, car)
+	_check("and jumps from a car heard late", met.struck == 0.0 and CityPeople.JUMP in met.clips)
 	for mps: float in [5.0, 15.0, 40.0]:
 		met = _pass_by(people, CityPeople.Mover.CAR, mps, car)
 		_check("nobody falls before a car at %d m/s" % mps,
