@@ -261,6 +261,9 @@ const SHAKE_FULL_MPS := 16.0
 const MARK_WIDTH_M := 0.22
 # A groove in sand with its pushed-up rims.
 const GROOVE_WIDTH_M := 0.42
+# In a gravel road: narrower, and faint until the tyres slide.
+const GRAVEL_WIDTH_M := 0.32
+const GRAVEL_ROLLED := 0.35
 const STICK_DEADZONE := 0.15
 # The right stick held all the way looks this far aside and down, and how far up the view of a
 # vehicle goes at all: only someone on foot looks at the sky.
@@ -388,6 +391,7 @@ var _front_axle := 1.3
 var _rear_axle := 1.3
 var _wheel_base := 2.6
 var _crossings := DriveCrossings.new()
+var _small_crossings := DriveCrossings.new()
 var _splash := preload("res://scripts/tools/puddle_splash.gd").new()
 var _scooter_wheels := PackedVector3Array([Vector3.ZERO, Vector3.ZERO])
 var _top_speed := CAR_TOP_SPEED_MPS
@@ -445,6 +449,7 @@ var _body_speed := Vector3.ZERO
 var _ground_before := Vector3.ZERO
 var _marks: TyreMarks
 var _grooves: TyreMarks
+var _gravel_tracks: TyreMarks
 var _grass := GrassTracks.new()
 # What stands in the traffic's way beside the vehicle driven, as set_player_scene takes it.
 var _scene := PackedFloat32Array()
@@ -1047,6 +1052,7 @@ func _set_car(at: Vector3, yaw: float) -> void:
 	_axles_were = Vector2.INF
 	_marks.lift()
 	_grooves.lift()
+	_gravel_tracks.lift()
 	_grass.lift()
 	_gears.reset()
 	SceneLighting.window_spill = false
@@ -1310,6 +1316,7 @@ func _leave_car() -> void:
 	_sounds.end()
 	_marks.lift()
 	_grooves.lift()
+	_gravel_tracks.lift()
 	_draw_car()
 	_leave_standing()
 
@@ -1416,12 +1423,16 @@ func _ride(delta: float, pedal: float, turn: float, look := Vector2.ZERO, leanin
 			return
 	var before := _scooter.heading
 	_scooter.advance(delta, pedal, turn, leaning, handbrake, boost and pedal > 0.0, hop)
-	if SceneLighting.gutter_fill > 0.0 and not _scooter.is_down() and not _scooter.is_airborne():
+	if _scooter.is_down() or _scooter.is_airborne():
+		_small_crossings.lift()
+	else:
 		var axle := Vector3(-sin(_scooter.heading), 0, -cos(_scooter.heading)) * Scooter.AXLE_M
 		_scooter_wheels[0] = _scooter.at + axle
 		_scooter_wheels[1] = _scooter.at - axle
-		var way := _scooter.heading - _scooter.slide
-		_splash.pass_through(delta, _scooter_wheels, Vector3(-sin(way), 0, -cos(way)) * _scooter.speed, false)
+		_small_crossings.roll_small(delta, simulation_node, _scooter_wheels)
+		if SceneLighting.gutter_fill > 0.0:
+			var way := _scooter.heading - _scooter.slide
+			_splash.pass_through(delta, _scooter_wheels, Vector3(-sin(way), 0, -cos(way)) * _scooter.speed, false)
 	# In the air the wheels are not heard rolling, and a scooter on its side is silent.
 	_sounds.ride(delta, 0.0 if _scooter.is_down() or _scooter.is_airborne() else _scooter.speed, pedal, _scooter.slide,
 		_horn_held())
@@ -2138,8 +2149,12 @@ func _advance_speed(delta: float, pedal: float) -> void:
 func skid() -> float:
 	if _fall > 0.0 or absf(speed) <= 2.0:
 		return 0.0
-	var strength := smoothstep(MARK_SLIP, 0.45, absf(slip_angle())) * slide
-	return maxf(strength, 0.6 if _handbrake else _lock * _lock * LOCK_SKID)
+	return maxf(sideways(), 0.6 if _handbrake else _lock * _lock * LOCK_SKID)
+
+
+## How much of that is across the way it points, 0 to 1.
+func sideways() -> float:
+	return smoothstep(MARK_SLIP, 0.45, absf(slip_angle())) * slide if _fall <= 0.0 and absf(speed) > 2.0 else 0.0
 
 
 # The rear tyres mark the ground while they slide.
@@ -2148,28 +2163,29 @@ func _mark_road() -> void:
 	var strength := skid() if _ground_kind == "road" and not on_gravel else 0.0
 	for wheel in 2:
 		_marks.lay(wheel, _wheel_mark(wheel, _rear_axle) if strength > 0.0 else Vector3.ZERO, MARK_WIDTH_M, strength * 0.8)
-	_groove_sand()
+	_groove(_grooves, _ground_kind == "beach", GROOVE_WIDTH_M, 1.0)
+	_groove(_gravel_tracks, on_gravel, GRAVEL_WIDTH_M, lerpf(GRAVEL_ROLLED, 1.0, skid()))
 
 
-# Every wheel presses a groove into dry or wet sand. A sliding one ploughs a wider one. The front
-# wheels' grooves show only where the rear ones do not roll over them.
-func _groove_sand() -> void:
-	if _ground_kind != "beach" or _fall > 0.0:
-		_grooves.lift()
+# Every wheel presses a groove into sand or gravel, where the car is `on_it`. A sliding one ploughs a
+# wider one. The front wheels' grooves show only where the rear ones do not roll over them.
+func _groove(tracks: TyreMarks, on_it: bool, straight_width: float, pressed: float) -> void:
+	if not on_it or _fall > 0.0:
+		tracks.lift()
 		return
 	if absf(speed) < 0.2:
 		return
 	var reach := _rear_axle + _front_axle
 	var beside := absf(reach * (sin(slip_angle()) + yaw_rate * reach * 0.5 / maxf(absf(speed), 2.0)))
-	var width := GROOVE_WIDTH_M * (1.0 + 1.3 * absf(sin(slip_angle())))
+	var width := straight_width * (1.0 + 1.3 * absf(sin(slip_angle())))
 	for wheel in 4:
 		var front := wheel >= 2
-		var depth := smoothstep(0.16, 0.32, beside) if front else 1.0
+		var depth := pressed * (smoothstep(0.16, 0.32, beside) if front else 1.0)
 		var at := _wheel_mark(wheel % 2, -_front_axle if front else _rear_axle)
 		var water: float = simulation_node.get_camera_water_surface_at(Vector2(at.x, at.z))
 		if is_finite(water):
 			depth *= smoothstep(0.0, 0.04, at.y - water)
-		_grooves.lay(wheel, at, width, depth)
+		tracks.lay(wheel, at, width, depth)
 
 
 func _wheel_mark(side: int, axle: float) -> Vector3:
@@ -2186,7 +2202,7 @@ func _move(step: Vector2) -> bool:
 	if scraped:
 		var turned := step.angle_to(clear)
 		var into := absf(speed) * absf(sin(turned)) if clear != Vector2.ZERO else absf(speed)
-		_sounds.hit(into)
+		_sounds.hit(into, false, "rock")
 		_sounds.scrape(absf(speed) - into)
 		_shake(into)
 		_taxi.knocked(into)
@@ -2236,7 +2252,7 @@ func _collide(delta: float) -> bool:
 				continue
 		if not contact.shape.sign_at.is_empty():
 			_obstacles.knock_over(contact.shape, velocity if absf(speed) > 0.5 else -contact.normal)
-			_sounds.sign_hit()
+			_sounds.sign_hit(absf(speed))
 			_taxi.knocked(absf(speed) * 0.4)
 			_shake(absf(speed) * 0.4)
 			speed *= 1.0 - SIGN_SPEED_LOSS
@@ -2271,7 +2287,9 @@ func _collide(delta: float) -> bool:
 			if contact.shape.is_fence:
 				_sounds.fence_hit(-into)
 			else:
-				_sounds.hit(-into)
+				var size: Vector3 = contact.shape.size
+				_sounds.hit(-into, contact.shape.is_car and size.x * size.y * size.z * CityCars.KG_M3 > CityCars.HEAVY_KG,
+					contact.shape.made)
 			_shake(-into)
 			_taxi.knocked(-into)
 			if -into > SPOILING_MPS:
@@ -2388,7 +2406,7 @@ func _feel_banks(delta: float, axles: Vector2) -> void:
 	_bank_rest = BANK_REST_S
 	var jolt := pace * slope * 0.6
 	_body_speed += Vector3(minf(jolt * 0.16, 1.2), minf(jolt * 0.12, 0.9) * (1.0 if most.x > most.y else -1.0), 0.0)
-	_sounds.hit(jolt)
+	_sounds.bank(jolt)
 	_shake(jolt)
 	_taxi.knocked(jolt)
 
@@ -2654,6 +2672,10 @@ func _build_marks() -> void:
 	add_child(_marks)
 	_grooves = TyreMarks.new(TyreMarks.SAND, 4, 8192, 120.0)
 	add_child(_grooves)
+	_gravel_tracks = TyreMarks.new(TyreMarks.SAND, 4, 8192, 120.0)
+	_gravel_tracks.name = "GravelTracks"
+	(_gravel_tracks.multimesh.mesh as PlaneMesh).material.set_shader_parameter("gravel", 1.0)
+	add_child(_gravel_tracks)
 	_splash.water.simulation = simulation_node
 
 
@@ -2673,6 +2695,8 @@ func _build_taxi() -> void:
 	_gears.shifted.connect(_sounds.shifted)
 	_crossings.kerb.connect(_sounds.kerb)
 	_crossings.paint.connect(_sounds.paint)
+	_crossings.cover.connect(_sounds.manhole)
+	_small_crossings.cover.connect(_sounds.manhole.bind(true))
 	_splash.splashed.connect(func(_at: Vector3, _side: Vector3, strength: float) -> void:
 		_sounds.splash(strength, _rides))
 	_wash = CarWash.new(_obstacles)

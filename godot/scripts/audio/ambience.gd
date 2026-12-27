@@ -6,7 +6,8 @@
 ## Every looping event under `ambience/<place>/<layer>` is a layer. The place says what it
 ## follows: `forest`, `water` and `city` the share of forest, water and buildings in the square
 ## around the focus (`SimulationNode.get_ambience_sample`), `water` out where it holds almost nothing
-## else. `shore` follows the metres from the focus to the closest water and is heard from its side
+## else, `trees` the forest's share too, heard already from a few trees, and `open` what is left:
+## fields and meadows. `shore` follows the metres from the focus to the closest water and is heard from its side
 ## (`SimulationNode.get_water_near`). `homes`, `shops` and `industry` use
 ## distance from the active camera to nearby walls (`SimulationNode.get_building_hum`).
 ## `sky` follows the camera's height alone.
@@ -17,6 +18,7 @@
 extends Node
 
 const RainSounds := preload("res://scripts/audio/rain_sounds.gd")
+const HomeSounds := preload("res://scripts/audio/home_sounds.gd")
 ## The eye this far over the ground hears the rain from above, and this far under it from a tunnel.
 const RAIN_HIGH_M := 160.0
 const RAIN_UNDER_M := 1.0
@@ -35,7 +37,7 @@ const HUM_INTERVAL_S := 0.125
 const HUM_EASE_S := 0.55
 const HUM_HOLD_S := 0.5
 ## Place -> index of its share in the ground sample.
-const PLACE_SAMPLE := {"forest": 0, "water": 1, "shore": 1, "city": 2, "homes": 3, "shops": 4, "industry": 5}
+const PLACE_SAMPLE := {"forest": 0, "water": 1, "shore": 1, "city": 2, "trees": 0, "homes": 3, "shops": 4, "industry": 5}
 ## The zoom shown by the console runs from 0 at ZOOM_SPAN_M.x to 1 at ZOOM_SPAN_M.y.
 const ZOOM_SPAN_M := Vector2(100.0, 40000.0)
 const SAMPLE_INTERVAL_S := 0.5
@@ -56,6 +58,8 @@ const SHORE_BUS := "AmbienceShore"
 const SILENT_DB := -80.0
 ## A place's level against its share of the ground: a thin forest is already clearly heard.
 const COVER_CURVE := 0.5
+## Trees are heard in full from this share of the ground, and make way for the forest's own air after it.
+const TREES_WHOLE := 0.12
 ## Open water is heard from this share of the ground to that one, and the shore less by as much.
 const OPEN_WATER := Vector2(0.55, 0.95)
 ## Birds fall quiet as the sun goes from the first height to the second, in degrees.
@@ -75,6 +79,10 @@ var _zoom := 0.0
 var _distance := 100.0
 var _active := false
 var _rain: RainSounds
+var _homes: HomeSounds
+var _hour := 12.0
+var _raining := 0.0
+var _height := 0.0
 var _birds := 1.0
 var _shore := 0.0
 var _shore_side := 0.0
@@ -90,6 +98,9 @@ func setup(sound: Node) -> void:
 	_sound.bank_reloaded.connect(_on_bank_reloaded)
 	_rain = RainSounds.new()
 	add_child(_rain)
+	_homes = HomeSounds.new()
+	_homes.setup(sound)
+	add_child(_homes)
 
 ## A sound by the listener hides this share of the ambience, 0 to 1. Told every frame it lasts.
 func drown(share: float) -> void:
@@ -117,6 +128,7 @@ func _process(delta: float) -> void:
 		_rain.rain(delta, 0.0, "open", 0.0)
 		return
 	_hear_rain(delta, simulation, camera.global_position)
+	_homes.live(delta, simulation, camera.global_position, _height, _hour, _raining > 0.0 or _drowned > 0.5)
 	var view: PackedFloat32Array = camera.get_view_state()
 	var distance := maxf(view[5], 1.0) if view.size() >= 6 else NEAR_FADE_M.x
 	var focus := Vector2(view[0], view[2]) if view.size() >= 3 else Vector2.ZERO
@@ -160,9 +172,13 @@ func _hear_shore(water: Vector4, reach: float, right: Vector2) -> void:
 
 func _hear_rain(delta: float, simulation: Node, eye: Vector3) -> void:
 	var lighting := simulation.get_node_or_null("../SceneLighting")
+	_height = eye.y - simulation.get_world_surface_height(Vector2(eye.x, eye.z))
+	_raining = 0.0
 	if lighting != null:
+		_hour = lighting.current_hour
+		_raining = 0.0 if lighting.after_rain else lighting.rain
 		_birds = birds_level(lighting.current_sample().sun_elevation_deg,
-			0.0 if lighting.after_rain else lighting.rain)
+			_raining)
 	if lighting != null and lighting.after_rain:
 		_rain.stop_shower()
 		return
@@ -170,10 +186,9 @@ func _hear_rain(delta: float, simulation: Node, eye: Vector3) -> void:
 	var place := "open"
 	if amount > 0.0:
 		var input := simulation.get_node_or_null("../InputManager")
-		var height: float = eye.y - simulation.get_world_surface_height(Vector2(eye.x, eye.z))
-		if height < -RAIN_UNDER_M:
+		if _height < -RAIN_UNDER_M:
 			place = "under"
-		elif height > RAIN_HIGH_M:
+		elif _height > RAIN_HIGH_M:
 			place = "high"
 		elif input != null and input.drive_mode != null and input.drive_mode.is_inside():
 			place = "car"
@@ -201,7 +216,9 @@ func _mix(delta: float) -> void:
 			var layer := id.get_slice(".", 2)
 			var place := id.get_slice(".", 1)
 			var cover := cover_level(place, _sample[index]) if index >= 0 else 1.0
-			if place == "shore":
+			if place == "open":
+				cover = cover_level(place, 1.0 - _sample[0] - _sample[1] - _sample[2])
+			elif place == "shore":
 				cover = _shore * (1.0 - cover_level("water", _sample[index]))
 			target = cover * (far if layer == "far" else near) * (_birds if layer == "birds" else 1.0)
 		_targets[id] = target
@@ -227,6 +244,8 @@ static func cover_level(place: String, share: float) -> float:
 	share = clampf(share, 0.0, 1.0)
 	if place == "water":
 		return smoothstep(OPEN_WATER.x, OPEN_WATER.y, share)
+	if place == "trees":
+		return sqrt(minf(share / TREES_WHOLE, 1.0)) * (1.0 - share)
 	return pow(share, COVER_CURVE)
 
 ## How much the birds sing under a sun this high, in rain from 0 to 1.
@@ -260,7 +279,7 @@ func _rebuild_layers(changed: PackedStringArray) -> void:
 	_needs_hum = false
 	for id: String in wanted.keys():
 		var index: int = PLACE_SAMPLE.get(id.get_slice(".", 1), -1)
-		_needs_ground = _needs_ground or (index >= 0 and index < 3)
+		_needs_ground = _needs_ground or (index >= 0 and index < 3) or id.begins_with("ambience.open.")
 		_needs_hum = _needs_hum or index >= 3
 		if _players.has(id):
 			continue

@@ -226,6 +226,21 @@ impl SimulationNode {
         building_hum::sample(&core.allocator, eye)
     }
 
+    /// Where the lived-in homes within `reach` m (at most 200) of `at` stand, for the sounds of their
+    /// yards (`SOUND-01`). Empty while the core or the site clients are busy; never waits for them.
+    #[func]
+    pub fn get_homes_near(&self, at: Vector2, reach: f32) -> PackedVector3Array {
+        if !at.is_finite() || !reach.is_finite() {
+            return PackedVector3Array::new();
+        }
+        match self.try_lock_core() {
+            Some(core) if core.allocator.building_sites.len() == core.allocator.buildings.len() => {
+                building_hum::homes_round(&core.allocator, at, reach.clamp(0.0, 200.0)).into()
+            }
+            _ => PackedVector3Array::new(),
+        }
+    }
+
     /// The water nearest to `at` for the sound of the shore (`SOUND-01`): x and y point towards it,
     /// z is the metres to it (negative with none within `reach`), w the share of the ways around
     /// that meet it. A bounded number of reads of the published surface, never the core lock.

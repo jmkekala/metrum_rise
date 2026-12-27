@@ -23,6 +23,7 @@ class Car extends Node3D:
 	var ground := "meadow"
 
 	func skid() -> float: return 0.0
+	func sideways() -> float: return 0.0
 	func camera_reach() -> float: return 1.0
 	func get_world_surface_height(_at: Vector2) -> float: return top
 	func get_camera_water_surface_at(_at: Vector2) -> float: return water

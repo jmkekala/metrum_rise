@@ -79,6 +79,8 @@ class Shape:
 	var bin_pose := Vector4.INF
 	var bin_turn := Vector2.ZERO
 	var is_hedge := false
+	# What a car hears when it runs into it (drive_sounds.gd `hit`): "pole", "rock", "wood", "wall" or a car's metal.
+	var made := ""
 	# A yard's metal fence: post, bay or gate.
 	var is_fence := false
 	# Another car, how it moves, and the look that tells it from the next.
@@ -298,6 +300,7 @@ func hit(at: Vector2, radius: float, y: float) -> Dictionary:
 			least = far
 			beside = on_wall
 	if least < radius:
+		_wall_shape.made = "wall"
 		return {"shape": _wall_shape, "normal": (at - beside) / least, "depth": radius - least}
 	for shape: Shape in _cells.get(_key(at), []):
 		var contact := _touch(shape, at, radius, y)
@@ -307,6 +310,7 @@ func hit(at: Vector2, radius: float, y: float) -> Dictionary:
 		for stone: Vector4 in _floor.solid_stones_at(at):
 			var contact := _touch(_circle(Vector2(stone.x, stone.z), stone.w, stone.y), at, radius, y)
 			if not contact.is_empty():
+				contact.shape.made = "rock"
 				return contact
 	if is_instance_valid(_bins):
 		var near := _bins.solid_at(at)
@@ -765,6 +769,7 @@ func _read_plants(key: Vector2i, origin: Vector2) -> void:
 		if species == TreeSpecies.ROCK and radius < LOWEST_M:
 			continue
 		var plant := _circle(Vector2(plants[i], plants[i + 2]), radius, plants[i + 1])
+		plant.made = "rock" if species == TreeSpecies.ROCK else "wood"
 		if species != TreeSpecies.ROCK:
 			plant.tall = _model_height(int(plants[i + 5])) * plants[i + 4]
 		_add(plant, key)
@@ -782,11 +787,15 @@ func _read_plants(key: Vector2i, origin: Vector2) -> void:
 # A stump stops a car as a small rock does; a fallen trunk along its whole length.
 func _read_dead_wood(at: Vector2, base_y: float, yaw: float, variant: int, key: Vector2i) -> void:
 	if variant < TreeSpecies.TRUNK_FIRST_VARIANT:
-		_add(_circle(at, STUMP_RADIUS_M, base_y), key)
+		var stump := _circle(at, STUMP_RADIUS_M, base_y)
+		stump.made = "wood"
+		_add(stump, key)
 		return
 	var trunk: Vector2 = TRUNK_HALVES_M[variant - TreeSpecies.TRUNK_FIRST_VARIANT]
 	var along := Vector2(cos(yaw), -sin(yaw))
-	_add(_box(at, along * trunk.x, along.orthogonal() * trunk.y, base_y), key)
+	var fallen := _box(at, along * trunk.x, along.orthogonal() * trunk.y, base_y)
+	fallen.made = "wood"
+	_add(fallen, key)
 
 
 # The height of a tree's model, by the plant's packed species and variant.
@@ -819,6 +828,7 @@ func _read_poses(key: Vector2i, origin: Vector2, renderer: Node, radius: float) 
 			if not square.has_point(at):
 				continue
 			var shape := _circle(at, radius, base.y + poses[i + 1])
+			shape.made = "pole"
 			if renderer == _signs:
 				shape.sign_at = [chunk, kind, nth]
 			_add(shape, key)

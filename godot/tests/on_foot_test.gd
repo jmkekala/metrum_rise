@@ -31,6 +31,7 @@ class Ground extends Node:
 	func get_camera_water_surface_at(at: Vector2) -> float: return water.call(at)
 	func get_terrain_world_size() -> Vector2: return Vector2(400.0, 400.0)
 	func get_road_paint(_at: Vector2, _radius: float) -> Variant: return false
+	func get_manholes(_at: Vector2, _radius: float) -> PackedVector2Array: return PackedVector2Array()
 	# Where the player's car is for the traffic, and who waits behind it.
 	var met := []
 	var held := PackedFloat32Array()

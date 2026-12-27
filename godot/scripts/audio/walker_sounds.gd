@@ -28,6 +28,8 @@ const MAX_PHASE_STEP := 0.45
 ## Seconds between two walker voices, drawn at random between these.
 const RANDOM_VOICE_S := Vector2(20.0, 60.0)
 const STEP_EVENT := "world.footstep"
+## A foot this far under water splashes.
+const WET_M := 0.04
 const VOICE_EVENT := "world.walker_voice"
 
 var _sound: Node
@@ -79,6 +81,10 @@ func update(simulation_node: Object, walker_buffers: Dictionary) -> void:
 static func step_event(simulation_node: Object, at: Vector3, in_stand: bool) -> String:
 	if not simulation_node.has_method("get_step_ground"):
 		return STEP_EVENT
+	if simulation_node.has_method("get_camera_water_surface_at"):
+		var water: float = simulation_node.get_camera_water_surface_at(Vector2(at.x, at.z))
+		if is_finite(water) and water - at.y > WET_M:
+			return STEP_EVENT + "_water"
 	var kind: String = simulation_node.get_step_ground(at)
 	if kind == "road" or kind == "gravel":
 		return STEP_EVENT + ("_gravel" if kind == "gravel" else "")

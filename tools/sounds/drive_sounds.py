@@ -195,44 +195,11 @@ def engine(rpm, load, cylinders, diesel=False, seconds=3.0, seed=1):
 
 
 
-def screech(seed, seconds=5.0):
-    """Sliding tread with coupled, wavering rubber resonances."""
-    rng = np.random.default_rng(seed)
-    n = int(seconds * SR)
-    f = freqs(n)
-    strain = np.tanh(slow(rng, n, 3))
-    chatter = slow(rng, n, 28)
-    slip = 1 + 0.115*strain + 0.022*chatter
-    y = np.zeros(n)
-    for hz, level in ((465, 0.48), (610, 1), (663, 0.85), (785, 0.46)):
-        bend = slip + 0.039*slow(rng,n,13) + 0.033*slow(rng,n,95)
-        phase = np.cumsum(hz*bend/SR)
-        phase *= 2*np.pi*round(phase[-1])/phase[-1]
-        voice = np.sin(phase) + 0.18*np.sin(2*phase+0.5)
-        y += level*voice*np.clip(0.72+0.41*slow(rng,n,10), 0.12, 1.45)
-    scrub = circle(noise(rng,n), high(f,240)*low(f,1750,2)*peak_at(f,730,1.7,3))
-    rumble = circle(noise(rng,n), high(f,75)*low(f,285,2))
-    grip = np.clip(0.94+0.26*chatter+0.18*strain, 0.25, 1.65)
-    y = grip*y/y.std() + 0.85*scrub/scrub.std() + 0.56*rumble/rumble.std()
-    return circle(np.tanh(0.59*y), high(f,85)*low(f,1450,3))
-
-
 def bed(seed, seconds, shape, wobble=0.12, wobble_hz=3):
     rng = np.random.default_rng(seed)
     n = int(seconds * SR)
     x = circle(noise(rng, n), shape(freqs(n)))
     return x / x.std() * (1 + wobble * slow(rng, n, wobble_hz))
-
-
-def dirt(seed):
-    rng = np.random.default_rng(seed)
-    n = int(4 * SR)
-    f = freqs(n)
-    stones = np.zeros(n)
-    stones[rng.integers(0, n, 1400)] = rng.exponential(1, 1400)
-    stones = circle(stones, peak_at(f, 1400, 1.0, 4) * high(f, 400) * low(f, 3200, 2))
-    base = circle(noise(rng, n), high(f, 70) * low(f, 420, 1))
-    return stones / stones.std() * 0.7 + base / base.std()
 
 
 def hit(rng, seconds, tones, crunch, dull, thump):
@@ -305,10 +272,8 @@ def main():
     for rpm in (600, 1050, 1600, 2300):
         write(out, f"truck_on/{rpm}", engine(rpm, 1.0, 6, True), {**loop, "volume_db": -8.0}, rms=0.2)
         write(out, f"truck_off/{rpm}", engine(rpm, 0.0, 6, True), {**loop, "volume_db": -12.0}, rms=0.2)
-    write(out, "screech", screech(5), {**loop, "volume_db": -9.0}, rms=0.2)
     write(out, "scrub", bed(6, 9, lambda f: peak_at(f, 380, 1.3, 4) * high(f, 130) * low(f, 1100, 2), 0.13, 14),
           {**loop, "volume_db": -14.0}, rms=0.2)
-    write(out, "dirt", dirt(7), {**loop, "volume_db": -9.0}, rms=0.2)
     write(out, "roll", bed(8, 13, lambda f: peak_at(f, 150, 1, 1.65) * high(f, 55) * low(f, 405, 3), 0.025, 2),
           {**loop, "volume_db": -18.0}, rms=0.2)
     write(out, "wind", bed(9, 17, lambda f: high(f, 76) * low(f, 360, 4), 0),
@@ -336,18 +301,6 @@ def main():
               {**once, "volume_db": -15.0}, peak=0.7, name=f"shift_{v}")
         write(out, "blow_off", blow_off(rng),
               {**once, "volume_db": -14.0, "cooldown_ms": 250}, peak=0.7, name=f"blow_off_{v}")
-        # Leaves and twigs pushed aside: a soft rush with small dry ticks in it.
-        n = int(0.9 * SR)
-        t = np.arange(n) / SR
-        rush = bed(200 + v, 0.9, lambda f: peak_at(f, 2100, 0.8, 3) * high(f, 500) * low(f, 5200, 2), 0.6, 22)[:n]
-        rush = rush * np.minimum(t / 0.015, 1) * np.exp(-t / 0.22)
-        ticks = np.zeros(n)
-        for at in rng.exponential(0.16, 26):
-            i = int(at * SR)
-            if i < n - 600:
-                ticks[i:i + 600] += rng.uniform(0.2, 0.7) * noise(rng, 600) * np.exp(-np.arange(600) / 90)
-        write(out, "hedge", rush / np.abs(rush).max() + 0.35 * ticks / np.abs(ticks).max(),
-              {**once, "volume_db": -4.0, "cooldown_ms": 220}, peak=0.7, name=f"hedge_{v}")
 
 
 if __name__ == "__main__":

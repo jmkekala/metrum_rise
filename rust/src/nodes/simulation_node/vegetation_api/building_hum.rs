@@ -73,6 +73,26 @@ pub(super) fn sample(allocator: &BuildingAllocator, eye: Vector3) -> Vector3 {
     gain / gain.length().max(1.0)
 }
 
+/// Where the lived-in homes with a lot within `reach` of `at` stand, for the sounds of their yards.
+/// O(cells + sites near).
+pub(super) fn homes_round(allocator: &BuildingAllocator, at: Vector2, reach: f32) -> Vec<Vector3> {
+    let mut homes = Vec::new();
+    let rect = [at.x - reach, at.y - reach, at.x + reach, at.y + reach];
+    allocator.site_cells.visit(rect, |idx| {
+        let building = &allocator.buildings[idx];
+        let centre = Vector2::new(building.center_x, building.center_y);
+        if matches!(building.zone_type, ZoneType::Residential | ZoneType::Mixed)
+            && building.occupancy > 0
+            && !building.is_under_construction()
+            && centre.distance_to(at) < reach
+        {
+            let height = allocator.building_sites[idx].support_height_m + VENT_HEIGHT_M;
+            homes.push(Vector3::new(centre.x, height, centre.y));
+        }
+    });
+    homes
+}
+
 fn distance_sq(point: Vector2, polygon: &[Vector2]) -> f32 {
     let Some(mut start) = polygon.last().copied() else {
         return f32::INFINITY;
@@ -114,6 +134,23 @@ mod tests {
         city.buildings[0].construction_complete_slot = 0;
         city.buildings[0].is_deserted = true;
         assert_eq!(sample(&city, eye), Vector3::ZERO);
+    }
+
+    #[test]
+    fn homes_round_a_point_are_the_ones_lived_in() {
+        let mut city = BuildingAllocator::new();
+        for (index, x) in [0.0, 60.0, 500.0].into_iter().enumerate() {
+            let mut home = indexed_test_building(String::new(), ZoneType::Residential, index as i32);
+            home.center_x = x;
+            home.occupancy = 2;
+            city.buildings.push(home);
+        }
+        city.prepare_building_site_query_index(10.0);
+        let near = |city: &BuildingAllocator| homes_round(city, Vector2::ZERO, 80.0).len();
+        assert_eq!(near(&city), 2);
+        city.buildings[0].occupancy = 0;
+        city.buildings[1].zone_type = ZoneType::Commercial;
+        assert_eq!(near(&city), 0);
     }
 
     #[test]

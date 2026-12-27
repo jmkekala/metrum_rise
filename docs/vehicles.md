@@ -1931,6 +1931,9 @@ Esc or the gamepad's Start puts it away and gives the camera and the interface b
   front wheels' grooves are drawn only where the rear wheels do not roll over them, and none under
   water. The groove multiplies the ground by the light its walls would take from the sun, so dry and
   wet sand keep their colour. Grooves stay two minutes; the newest 8192 pieces are kept.
+- **Tracks on gravel** (the same shader, its own ring). Rolling wheels leave a faint line. Sliding or
+  locked ones sweep a wide shallow one: darker packed earth in patches, loose stones along the rims
+  and no tread.
 - **Pressed plants** (`grass_tracks.gd`, `driven_press.gdshaderinc`). Grass, herbs, flowers, saplings
   and the forest floor under the car stand no higher than its floor, so none poke through it, lean
   away on both sides of it, and lie flat where its wheels rolled. The e-scooter parts them the same way,

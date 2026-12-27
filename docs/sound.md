@@ -60,8 +60,7 @@ Every shipped sound but those named at the end of this section is synthesized by
 source is text that can be changed and rendered again.
 `tools/sounds/workshop/` holds the Csound instruments of the interface, tool, street and building
 sounds; `render.py` there, run from `godot/assets/sounds/`, renders them. `tools/sounds/drive_sounds.py
-godot/assets/sounds/world/drive` renders the driven vehicle's, `tools/sounds/ground_sounds.py
-godot/assets/sounds` its fence, meadow and forest floor, and `tools/sounds/taxi_sounds.py
+godot/assets/sounds/world/drive` renders the driven vehicle's, and `tools/sounds/taxi_sounds.py
 godot/assets/sounds/world/taxi` the taxi's. `tools/sounds/horn_sounds.py
 godot/assets/sounds/world/drive` renders the horns and the siren, `sweeper_sounds.py` the street sweeper's, `door_sounds.py` the doors and
 `crossing_sounds.py` the kerbs and the paint. No voice is synthesized. A new event needs a line in
@@ -70,10 +69,13 @@ game.
 
 Some sounds are generated with OpenAI's Sound model from written descriptions, then cut, levelled, faded
 or looped and, in the world, mixed to mono: the gasps of people the player startles (`world.startled_man`,
-`world.startled_woman`), the footsteps, a car's bump, crash and road sign (`world.drive.bump`, `crash`,
-`sign`) and the Terrain menu's `ui.hover_tree`, `ui.hover_shrub` and `ui.hover_rock`, and the loops of the shore, open
+`world.startled_woman`), the footsteps, a car's crashes (`world.drive.bump`, `knock`, `crash`,
+`crash_heavy`, `pole_*`, `sign_*`, `rock_*`, `wood_*`, `wall_*`, `fence_*`, `hedge`, `manhole`), the grounds under its tyres, its slides and the water
+through its wheels (`dirt`, `grass`, `forest`, `gravel_*`, `rock`, `sand`, `mire`, `*_slide`, `screech`, `brake_skid`, `water_*`, `ditch`), the sounds of homes, traffic and
+the city, and the Terrain menu's `ui.hover_tree`, `ui.hover_shrub` and `ui.hover_rock`, and the loops of the shore, open
 water, forest birds, shops and industry (`ambience.*`), the helicopter's downwash (`world.drive.heli_low`,
-`heli_grass`, `heli_water`, `heli_trees`, `heli_ground`) and the leaves under the wheels
+`heli_grass`, `heli_water`, `heli_trees`, `heli_ground`), its fast flight (`heli_rush`, `heli_cruise`) and
+the trees it cuts (`cut_0` to `cut_3`), and the leaves under the wheels
 (`world.drive.leaves_car`, `leaves_scooter`). They have no
 script to render them again. `credits.txt` lists generated sounds under their own heading; they
 are never described as recordings or as made by hand, and the watermark they carry is left alone.
@@ -109,6 +111,7 @@ Hooked so far:
 | `world.road_drag` | A soft tick each time the dragged road end moves 4 % of the camera distance (at least 4 m). |
 | `world.car` | Engine loop for nearby vehicles without a dedicated engine sound. |
 | `world.truck` | Engine loop for nearby truck models. Falls back to `world.car` if absent. |
+| `world.home.*` | Now and then at a lived-in house near the camera (`home_sounds.gd`): `dog`, `door`, `chores`, `mower`, `yard`, `magpie`, each in its own hours. |
 | `world.footstep`, `world.footstep_gravel`, `world.footstep_grass`, `world.footstep_forest` | A walker near the camera, or the player on foot, takes a step (below). |
 | `world.walker_voice` | Now and then, a walker near the camera yawns, sighs or coughs. |
 | `world.tree_plant` | A tree, a brush stroke of plants or a hedge is planted. |
@@ -138,6 +141,13 @@ second. The level falls with the square of the distance to nothing at 35 m plus 
 distance, is lower for a pond or a brook that few ways meet, and eases over 0.55 s. The loops are
 stereo, so the shore has a bus of its own (`AmbienceShore`) that leans to the water's side. A `birds` layer falls silent as the sun sets and in the rain. The sky
 layer and the forest's own air have no sounds yet and stay silent. The console's
+`trees` is heard already from a few trees and makes way for `forest`; `open` is the ground that is
+neither forest, water nor town, and `city` the faraway traffic of a built-up place.
+
+`home_sounds.gd` asks `get_homes_near` for homes with somebody living in them within 90 m and plays
+one sound at a time from one of them, every 7 to 20 s among many houses and three times as seldom at a
+single one. Rain, height over 80 m, a rotor and a paused city silence them.
+
 `sound ambience` shows the sample, the zoom and every layer's level.
 
 ## Rain
@@ -200,18 +210,23 @@ Drive mode ([`vehicles.md`](vehicles.md#drive-mode)) has its own sounds under `w
   another step. Car loops hold about eight seconds and close on pairs of engine cycles so both
   banks keep the same firing rate across the blend. The engine gains follow at 28/s and the
   road beds at 14/s. Overrun pops and the narrow tone in the turbo sit behind the exhaust.
-- **Tyres and wind.** `screech` follows the drift and locked tyres, `scrub` hard bends, braking and
+- **Tyres and wind.** `screech` follows a slide sideways and `brake_skid` one straight ahead, `scrub` hard bends, braking and
   setting off, `roll` the road, `scrape` a wall alongside, `wind` the speed. Wind and road are heard
   for minutes on end. The wind has no imposed gust envelope and rolls off above 360 Hz.
   The road rolls off above 405 Hz with little slow variation. At 100 km/h the wind alone is
   about −63.5 dBFS RMS and the road about −36 dBFS before camera and room effects.
   Neither scrub nor screech runs at steady straight cruise.
 - **Ground.** Off the road the biome under the car picks the loop: `grass` in a meadow, `forest` on
-  a forest floor, `dirt` elsewhere and under a slide,
-  and faintly on a gravel road (`DIRT_ON_GRAVEL`).
+  a forest floor, `rock` in a rocky forest, `sand` on a beach, `mire` on a mire, `dirt` elsewhere.
+  A gravel road has a quiet `gravel_roll`, and `gravel_slide` in a slide. Off the road, in a slide it steps back to `ROLL_IN_SLIDE` under
+  `soft_slide`, or `sand_slide` on sand.
+- **Water and ditches.** Driving into water plays `water_in`, and `water_drive` follows its depth
+  (`WADE_M`) and the pace. `ditch` is the suspension taking a ditch or a bank. Somebody wading steps
+  with `world.footstep_water`.
 - **Leaves.** `leaves_car` and `leaves_scooter` rustle with the dry leaves lying under the wheels
   (`StreetLitter.leaves_at`) and the pace; wet ones hardly do, swept streets not at all.
-- **Turbo.** `turbo` rises with the boost, which builds up under power. `blow_off` lets it out:
+- **Turbo.** `turbo` is heard while the boost builds up under power and dies away in 1.2 s once it
+  holds, so a steady cruise has no whistle. `blow_off` lets it out:
   loudest when the driver lifts, quietly at a change up.
 - **Horns and siren.** `car_horn`, `truck_horn` and the ambulance's `air_horn` sound while the button
   is held. `siren` runs while the ambulance is on its way to a call or to the hospital, unless the
@@ -226,11 +241,17 @@ Drive mode ([`vehicles.md`](vehicles.md#drive-mode)) has its own sounds under `w
   `door_car` a passenger's too, `door_rear` the ambulance's back and `shutter` the lorry's; each has an
   `_open` and a `_close`. `door` in `drive_sounds.gd` is told how far each stands open and plays them as it
   starts to open and as it falls to, with the engine off too. `tools/sounds/door_sounds.py` computes them.
-- **Knocks.** `shift`, `crash`, `bump`, `fence`, `sign` and `hedge`.
+- **Knocks.** `shift` and `hedge`. A hit is graded by the speed into it, at 2.5 and 7 m/s: against
+  another vehicle `bump`, `knock`, then `crash`, or `crash_heavy` for a truck or bus; against what
+  stands `pole_1` to `pole_3`, and so `rock`, `wood` and `wall`; `sign` and `fence` have two grades.
+  `drive_obstacles.gd` names what a shape is made of.
 - **Kerbs and paint.** Each axle knocks on a kerb by itself: `kerb_soft`, and `kerb_firm` above
   8 m/s, where the suspension is heard too. `paint` is a tyre on the line between two lanes, or on a
   zebra once a metre: faint. `drive_crossings.gd` finds a kerb as a step in the ground under a wheel
   and asks `get_road_paint` for the paint near the car.
+- **Manhole covers.** `manhole` as a wheel comes onto one, the front and the rear each; a car that
+  takes it between its wheels is silent. The road shader places the covers and `get_manholes` finds
+  the same ones in the drawn road. The e-scooter's wheels play it 6 dB lower.
 - **Echo.** The `Drive` bus under World carries the car and diffuse reverb. Four rays per frame
   probe for walls out to 96 m. Only walls get distinct early returns on `DriveEcho` (41 and
   63 ms, softer and darker for homes). Fences bypass both. A field is nearly dry. Water
@@ -256,8 +277,9 @@ All three loops fade out at rest. The scooter needs no car or helicopter update.
 
 ### The helicopter
 
-High up only its rotor is heard (`heli_rotor`, `fly` in `drive_sounds.gd`): no engines, wind, warnings, job
-tunes or echo, as anything else beats or ticks all the flight. Pitch and level follow the rotor, so it starts and
+Hovering high up, only its rotor is heard (`heli_rotor`, `fly` in `drive_sounds.gd`). With speed `heli_rush`,
+the air going by, comes in quietly beneath it, and from a third of the top speed `heli_cruise`, the blades
+biting harder, on the rotor's own 26 beats a second. No engines, warnings, job tunes or echo, as anything else beats or ticks all the flight. Pitch and level follow the rotor, so it starts and
 runs down by ear too, and it fades with the camera's distance when the player walks away.
 `tools/sounds/helicopter_sounds.py` computes it, every beat as loud as the others: a grain that stands
 out would come back with each loop.
@@ -272,10 +294,9 @@ shares.
 For contact, `HelicopterBody.tree_cut` identifies tree bumps separately from the shake signal.
 Route it to `cut_tree(into)` in place of the general impact sound. The four events `cut_0`
 through `cut_3` last 0.4, 0.65, 0.9 and 1.2 s, stepping up at 3, 7 and 13 m/s. Each has three
-variants of a circular saw in wood: a whine near 1.3 kHz that sags as it bites and climbs back, with the
-rasp of its teeth and the hiss of dust. A new one
+variants of wood cut through: a hard crack at once, then splinters. A new one
 requires both the previous sound to finish and at least 320 ms clear of branches.
-`tools/sounds/ride_sounds.py` renders these and the scooter into `godot/assets/sounds/world/drive`.
+`tools/sounds/ride_sounds.py` renders the scooter into `godot/assets/sounds/world/drive`.
 
 For listening comparisons, set `RIDE_LISTEN` to an absolute output filename prefix when running
 `ride_sound_test`. It captures the actual stereo World mix at the engine rate with scripted

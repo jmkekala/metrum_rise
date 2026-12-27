@@ -18,8 +18,9 @@ const HelicopterBody := preload("res://scripts/tools/helicopter_body.gd")
 const PREFIX := "world.drive."
 const DRAIN := "weather.rain.storm_drain"
 const Puddles := preload("res://scripts/tools/puddles.gd")
-const BEDS: Array[String] = ["screech", "scrub", "dirt", "grass", "forest", "gravel_roll", "gravel_slide", "roll", "wind", "scrape",
-	"turbo", "hub", "regen", "small_roll", "heli_rotor", "heli_low", "heli_grass", "heli_water", "heli_trees", "heli_ground",
+const BEDS: Array[String] = ["screech", "brake_skid", "scrub", "dirt", "grass", "forest", "rock", "sand", "mire",
+	"gravel_roll", "gravel_slide", "soft_slide", "sand_slide", "water_drive", "roll", "wind", "scrape",
+	"turbo", "hub", "regen", "small_roll", "scooter_wind", "heli_rotor", "heli_rush", "heli_cruise", "heli_low", "heli_grass", "heli_water", "heli_trees", "heli_ground",
 	"leaves_car", "leaves_scooter", "siren", "siren_fast",
 	"sweeper_brush", "sweeper_fan", "air_horn", "car_horn", "truck_horn"]
 # These answer the button at once.
@@ -63,21 +64,33 @@ const LEFT_ECHO_MS := 41.0
 const RIGHT_ECHO_MS := 63.0
 # Beds that fall otherwise than the car as the camera leaves it.
 const FALLS_DB: Dictionary[String, float] = {
-	"grass": ECHO_FALL_DB, "forest": ECHO_FALL_DB, "dirt": ECHO_FALL_DB,
+	"grass": ECHO_FALL_DB, "forest": ECHO_FALL_DB, "dirt": ECHO_FALL_DB, "rock": ECHO_FALL_DB, "sand": ECHO_FALL_DB,
+	"mire": ECHO_FALL_DB, "soft_slide": ECHO_FALL_DB, "sand_slide": ECHO_FALL_DB, "water_drive": ECHO_FALL_DB,
 	"gravel_roll": ECHO_FALL_DB, "gravel_slide": ECHO_FALL_DB, "wind": 0.0}
 # What a ground off the road sounds like, by its biome's name; any other is dirt.
 const GROUND_BEDS: Dictionary[String, String] = {
 	"meadow": "grass", "mesic_forest": "forest", "herb_rich_forest": "forest",
-	"dry_heath_forest": "forest", "rocky_forest": "forest"}
+	"dry_heath_forest": "forest", "rocky_forest": "rock", "beach": "sand", "lakeshore": "sand",
+	"spruce_mire": "mire", "pine_mire": "mire", "open_mire": "mire"}
+# The grounds a car rolls on off the road, and what is left of one's sound in a full slide, which has its own.
+const ROLLS: Array[String] = ["dirt", "grass", "forest", "rock", "sand", "mire"]
+const ROLL_IN_SLIDE := 0.35
+# Water this deep over the ground is heard round the wheels, and in full, in metres.
+const WADE_M := Vector2(0.03, 0.22)
+const WADE_MPS := 5.0
 # Gravel crunches in full from this pace on, m/s, and throws this many stones a second at the car at a pace
 # of 20 m/s, twice as many in a slide.
 const GRAVEL_FULL_MPS := 16.0
 const STONES_A_SECOND := 1.6
+# The whistle of a turbo that holds its pressure is gone in this time.
+const WHISTLE_S := 1.2
 # The turbo lets its pressure out loudest when the driver lifts, and only a little at a gear change.
 const SHIFT_BLOW := 0.45
 const BLOW_FROM := 0.4
 # The knock from which a hit is a crash, m/s into the wall.
-const CRASH_MPS := 6.0
+const CRASH_MPS := 7.0
+# From this one two bodies of metal bang together, and do not only bump.
+const KNOCK_MPS := 2.5
 # Faster than this a kerb reaches the suspension too.
 const FIRM_KERB_MPS := 8.0
 # A fence is heard again only after the car has been off it this long.
@@ -92,6 +105,8 @@ const WASH_RING_M := 6.0
 const WASH_FULL_M := 3.0
 # The rotor thuds back off the ground up to this height.
 const LOW_ROTOR_M := 14.0
+# The blades are heard biting from this share of the top speed on.
+const CRUISE_FROM := 0.35
 # Crowns this near thrash, this many of them in full.
 const WASH_TREES_M := 13.0
 const WASH_TREES := 4.0
@@ -100,6 +115,7 @@ const AMBIENCE_UNDER_ROTOR := 0.04
 # This many leaves on a square metre are heard in full, from this pace on, m/s.
 const LEAVES_FULL := 6.0
 const LEAVES_FULL_MPS := 5.0
+const SCOOTER_WIND_MPS := 7.0
 
 # A door is heard shutting as it falls to, just before it stands still.
 const SHUT_AT := 0.06
@@ -127,6 +143,8 @@ var _reverb: AudioEffectReverb
 var _running := false
 var _bell_down := false
 var _sliding := false
+# The water over the ground at the car, in metres.
+var _deep := 0.0
 var _cut_rest := 0.0
 var _water := 0.0
 var _water_target := 0.0
@@ -134,6 +152,8 @@ var _tunnel := 0.0
 var _all: Array[Loop] = []
 var _siren_fast_s := 0.0
 var _boost := 0.0
+# How much of the turbo is heard: it whistles as the pressure builds and dies away once it holds.
+var _whistle := 0.0
 # The boost while the engine last pulled, 0 once it is let out.
 var _held_boost := 0.0
 var _scrape := 0.0
@@ -160,8 +180,6 @@ var _wash_ring: Array[String] = []
 var _wash_way := 0
 var _wash_trees := 0.0
 var _paved := true
-# The soil's loop stands in for a gravel road's own, this much of it.
-const DIRT_ON_GRAVEL := 0.15
 var _ground := "dirt"
 var _covered := false
 var _open := Vector4.ZERO
@@ -229,6 +247,7 @@ func begin() -> void:
 	_sliding = false
 	_bell_down = false
 	_boost = 0.0
+	_whistle = 0.0
 	_held_boost = 0.0
 	_scrape = 0.0
 	_walls.fill(0.0)
@@ -251,11 +270,16 @@ func shifted(up: bool) -> void:
 
 
 ## Something solid met at `into` m/s.
-func hit(into: float) -> void:
+func hit(into: float, heavy := false, made := "") -> void:
+	if made != "":
+		_struck(made, into, 3)
+		return
 	if into > CRASH_MPS:
-		_shot("crash", linear_to_db(clampf(into / 20.0, 0.35, 1.0)))
+		_shot("crash_heavy" if heavy else "crash", linear_to_db(clampf(into / 16.0, 0.5, 1.0)))
+	elif into > KNOCK_MPS:
+		_shot("knock", linear_to_db(clampf(into / CRASH_MPS, 0.5, 1.0)))
 	elif into > 0.8:
-		_shot("bump", linear_to_db(clampf(into / CRASH_MPS, 0.2, 1.0)))
+		_shot("bump", linear_to_db(clampf(into / KNOCK_MPS, 0.4, 1.0)))
 
 
 ## An axle goes up or down a kerb at `pace` m/s.
@@ -269,16 +293,18 @@ func paint(pace: float) -> void:
 	_shot("paint", linear_to_db(clampf(pace / 12.0, 0.1, 1.0)))
 
 
-## A metal fence run into at `into` m/s: one jingle of the mesh, and a hard hit is a crash too.
+## A wheel comes onto a manhole cover: the lid rocks in its frame. Hardly heard under a `small` wheel.
+func manhole(pace: float, small := false) -> void:
+	_shot("manhole", linear_to_db(clampf(pace / 12.0, 0.25, 1.0)) - (6.0 if small else 0.0))
+
+
+## A metal fence run into at `into` m/s: one rattle until the car has left it.
 func fence_hit(into: float) -> void:
 	var leaning := _fence_rest > 0.0
 	_fence_rest = FENCE_REST_S
 	if leaning or into <= 0.8:
 		return
-	# Past the echo, which would repeat so sharp a sound.
-	_shot("fence", linear_to_db(clampf(into / 12.0, 0.25, 1.0)), "World")
-	if into > CRASH_MPS:
-		_shot("crash", linear_to_db(clampf(into / 40.0, 0.15, 0.5)))
+	_struck("fence", into, 2)
 
 
 ## Metal along a wall this frame, at `pace` m/s.
@@ -286,8 +312,17 @@ func scrape(pace: float) -> void:
 	_scrape = clampf(pace / 15.0, 0.0, 1.0)
 
 
-func sign_hit() -> void:
-	_shot("sign")
+func sign_hit(pace := CRASH_MPS) -> void:
+	_struck("sign", pace, 2)
+
+
+# What the car hits by what it is made of, in `levels` strengths by the speed into it: `pole_1` to `pole_3`.
+func _struck(made: String, into: float, levels: int) -> void:
+	if into <= 0.8:
+		return
+	var level := 1 if into <= KNOCK_MPS else 2 if into <= CRASH_MPS else 3
+	var full: float = [KNOCK_MPS, CRASH_MPS, 16.0][level - 1]
+	_shot("%s_%d" % [made, mini(level, levels)], linear_to_db(clampf(into / full, 0.5, 1.0)))
 
 
 ## A hedge pushed into at `into` m/s.
@@ -310,14 +345,21 @@ func follow(delta: float, car: Node3D, gears: DriveGears, obstacles: DriveObstac
 		_paved = simulation.get_hovered_edge(at.x, at.y) >= 0 or simulation.pick_building_at(at.x, at.y) != null
 		if _paved and car.on_gravel:
 			_paved = false
-			_ground = "gravel" if _beds.has("gravel_roll") else "dirt"
+			_ground = "gravel"
 		elif not _paved:
 			_ground = GROUND_BEDS.get(simulation.get_biome_at(at.x, at.y).get("primary_name", ""), "dirt")
-	for name: String in ["heli_rotor", "heli_low", "heli_grass", "heli_water", "heli_trees", "heli_ground", "leaves_scooter",
+		var water: float = simulation.get_camera_water_surface_at(at)
+		var deep := maxf(water - car.car_position.y, 0.0) if is_finite(water) else 0.0
+		if deep > WADE_M.x and _deep <= WADE_M.x and pace > 1.0:
+			_shot("water_in", linear_to_db(clampf(pace / 10.0, 0.2, 1.0)))
+		_deep = deep
+	for name: String in ["heli_rotor", "heli_rush", "heli_cruise", "heli_low", "heli_grass", "heli_water", "heli_trees", "heli_ground", "leaves_scooter",
 			"sweeper_brush", "sweeper_fan"]:
 		_bed(name, 0.0, 1.0)
+	var boost_before := _boost
 	_boost = move_toward(_boost, gears.load * clampf((gears.rpm / gears.red_line - 0.3) / 0.4, 0.0, 1.0),
 		delta * (1.4 if gears.load > 0.5 else 5.0))
+	_whistle = move_toward(_whistle, float(_boost > boost_before), delta / (0.25 if _boost > boost_before else WHISTLE_S))
 	if gears.load > 0.7:
 		_held_boost = _boost
 	elif gears.load < 0.4:
@@ -331,14 +373,21 @@ func follow(delta: float, car: Node3D, gears: DriveGears, obstacles: DriveObstac
 	# Wheels spinning as the car sets off.
 	var launch: float = gears.load * smoothstep(5.0, 1.0, pace) * float(gears.gear == 1 and pace > 0.3)
 	var paved := 1.0 if _paved else 0.0
-	_bed("screech", skid * paved, 0.86 + 0.2 * clampf(pace / 30.0, 0.0, 1.0))
+	# Sideways the rubber howls; dragged straight on by the brakes it only grinds.
+	var sideways: float = minf(car.sideways(), skid)
+	_bed("screech", sideways * paved, 0.86 + 0.2 * clampf(pace / 30.0, 0.0, 1.0))
+	_bed("brake_skid", (skid - sideways) * paved, 0.86 + 0.2 * clampf(pace / 30.0, 0.0, 1.0))
 	_bed("scrub", maxf(maxf(hard * 0.55, braking * 0.8), launch * 0.7) * (1.0 - skid * 0.6) * paved, 0.85 + pace / 90.0)
 	var rough := (1.0 - paved) * clampf(pace / 14.0 + skid * 0.5, 0.0, 1.0)
-	if car.on_gravel:
-		rough *= DIRT_ON_GRAVEL
-	for name: String in ["dirt", "grass", "forest"]:
-		# A slide tears up the soil under the grass and moss.
-		_bed(name, rough * (1.0 if name == _ground else (0.5 * skid if name == "dirt" and _ground != "gravel" else 0.0)), 0.85 + pace / 80.0)
+	var wet := smoothstep(WADE_M.x, WADE_M.y, _deep)
+	rough *= 1.0 - wet
+	for name in ROLLS:
+		_bed(name, rough * lerpf(1.0, ROLL_IN_SLIDE, skid) if name == _ground else 0.0, 0.85 + pace / 80.0)
+	# Sideways the tyres plough what they roll over.
+	var ploughed := skid * (1.0 - paved) * (1.0 - wet) * float(_ground != "gravel")
+	_bed("sand_slide", ploughed * float(_ground == "sand"), 0.85 + pace / 90.0)
+	_bed("soft_slide", ploughed * float(_ground != "sand"), 0.85 + pace / 90.0)
+	_bed("water_drive", wet * clampf(pace / WADE_MPS, 0.0, 1.0), 0.85 + pace / 40.0)
 	var loose := 1.0 if not _paved and _ground == "gravel" else 0.0
 	_bed("gravel_roll", loose * pow(clampf(pace / GRAVEL_FULL_MPS, 0.0, 1.0), 0.7), 0.8 + pace / 70.0)
 	_bed("gravel_slide", loose * skid, 0.85 + pace / 90.0)
@@ -347,7 +396,7 @@ func follow(delta: float, car: Node3D, gears: DriveGears, obstacles: DriveObstac
 	_bed("roll", smoothstep(1.0, 35.0, pace) * lerpf(1.0, FAST_ROLL, smoothstep(15.0, 40.0, pace)) * paved, 0.75 + pace / 60.0)
 	_bed("wind", WIND * pow(clampf(pace / 50.0, 0.0, 1.0), 1.6), 0.7 + pace / 80.0)
 	_bed("scrape", _scrape, 0.8 + pace / 60.0)
-	_bed("turbo", 0.0 if truck else _boost * _boost, 0.45 + 0.65 * gears.rpm / gears.red_line)
+	_bed("turbo", 0.0 if truck else _boost * _boost * _whistle, 0.45 + 0.65 * gears.rpm / gears.red_line)
 	_scrape = 0.0
 
 
@@ -393,6 +442,8 @@ func ride(delta: float, speed: float, pull: float, slide: float, held_bell: bool
 	_bed("hub", moving * maxf(pull, 0.0), pitch, 0.12)
 	_bed("regen", moving * maxf(-pull, 0.0) if speed > 0.0 else 0.0, pitch, 0.12)
 	_bed("small_roll", moving * minf(pace / 10.0, 1.0), 0.67 + pace * 0.047)
+	# The air past the rider's ears: nothing at a walk, all of it at the scooter's own top speed.
+	_bed("scooter_wind", pow(clampf(pace / SCOOTER_WIND_MPS, 0.0, 1.0), 1.8), 0.9 + pace / 70.0)
 	if not _sliding and absf(slide) > 0.12 and pace > 1.2:
 		_sliding = true
 		_shot("small_scrub", linear_to_db(minf(pace / 7.0, 1.0)), "World")
@@ -411,7 +462,7 @@ func scooter_kerb(height_m: float) -> void:
 ## The rider is thrown off, `by_sign` or a kerb or a wall.
 func scooter_fall(by_sign: bool) -> void:
 	if by_sign:
-		sign_hit()
+		sign_hit(KNOCK_MPS)
 	_shot("small_kerb", 0.0, "World")
 	_shot("small_scrub", -4.0, "World")
 
@@ -446,6 +497,10 @@ func fly(delta: float, machine: HelicopterBody, reach: float) -> void:
 	_bed("heli_rotor", power, machine.rotor)
 	_sound.ambience.drown(minf(power * 1.7, 1.0) * (1.0 - AMBIENCE_UNDER_ROTOR) * db_to_linear(-CAR_FALL_DB * maxf(_away, 0.0)))
 	_bed("heli_low", power * (1.0 - smoothstep(WASH_FULL_M, LOW_ROTOR_M, machine.over_floor())), machine.rotor)
+	# Fast flight: the air going by, and the blades biting harder into it.
+	var fast := clampf(machine.velocity.length() / HelicopterBody.AHEAD_MPS, 0.0, 1.0)
+	_bed("heli_rush", pow(fast, 1.6), 0.85 + 0.2 * fast)
+	_bed("heli_cruise", power * smoothstep(CRUISE_FROM, 1.0, fast), machine.rotor)
 	var wash := wash_shares(delta, machine)
 	for name: String in wash:
 		_bed("heli_" + name, wash[name], 0.85 + 0.15 * machine.load)
@@ -492,7 +547,7 @@ func _beaten_at(machine: HelicopterBody, point: Vector2) -> String:
 	if is_finite(water) and water > simulation.get_world_surface_height(point):
 		return "water"
 	var kind: String = simulation.get_drive_ground(Vector3(point.x, machine.at.y, point.y))
-	return "grass" if GROUND_BEDS.has(kind) or kind in ["verge", "yard"] else "ground"
+	return "grass" if (GROUND_BEDS.has(kind) and GROUND_BEDS[kind] != "sand") or kind in ["verge", "yard"] else "ground"
 
 
 func _dry() -> void:
@@ -561,6 +616,11 @@ func _bed(name: String, level: float, pitch: float, minimum := PITCH_BOUNDS.x) -
 	if loop != null:
 		loop.target = clampf(level, 0.0, 1.0)
 		loop.player.pitch_scale = clampf(pitch, minimum, PITCH_BOUNDS.y)
+
+
+## An axle runs up a ditch's far side or another bank off the road, as hard as `jolt` m/s.
+func bank(jolt: float) -> void:
+	_shot("ditch", linear_to_db(clampf(jolt / CRASH_MPS, 0.15, 1.0)))
 
 
 func splash(strength: float, scooter: bool) -> void:
