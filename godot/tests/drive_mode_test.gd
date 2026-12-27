@@ -178,6 +178,72 @@ func _test_ground(mode: Node3D, ground: Ground) -> void:
 	_drive(mode, 3.0, 1.0)
 	expect(mode.speed > 20.0, "the road gives the speed back, %s" % mode.speed)
 	_test_view(mode)
+	_test_hump(mode, ground)
+	_test_tipping(mode, ground)
+
+
+# Over a hump: the car leaves the ground when it is fast enough, lands and settles; a kerb throws no one.
+func _test_hump(mode: Node3D, ground: Ground) -> void:
+	var flown := {}
+	for mps: float in [5.0, 15.0, 28.0]:
+		ground.top = func(at: Vector2) -> float:
+			return 0.6 * (1.0 + cos((at.y + 50.0) * TAU / 24.0)) if absf(at.y + 50.0) < 12.0 else 0.0
+		mode.start(Vector3(0.0, 0.0, -30.0), 0.0)
+		mode.set_process(false)
+		mode.speed = mps
+		var air := 0.0
+		var highest := 0.0
+		for i in 480:
+			mode.speed = maxf(mode.speed, mps)
+			mode.advance(STEP, 0.0, 0.0)
+			air += STEP * float(mode._airborne)
+			highest = maxf(highest, mode.car_position.y)
+			expect(mode.car_position.y >= ground.top.call(Vector2(mode.car_position.x, mode.car_position.z)) - 0.25, "it stays above the hump")
+		flown[mps] = air
+		print("hump at %d km/h: %.2f s in the air, %.2f m up, body at %.3f after" % [mps * 3.6, air, highest, mode._springs().x])
+		expect(not mode._airborne and absf(mode._springs().x) < 0.01, "it lands and settles")
+	expect(flown[5.0] == 0.0 and flown[28.0] > 0.3 and flown[28.0] < 1.5, "a fast car flies off a hump: %s" % flown)
+	ground.top = func(at: Vector2) -> float: return 0.12 if at.y < -50.0 and at.y > -80.0 else 0.0
+	mode.start(Vector3(0.0, 0.0, -30.0), 0.0)
+	mode.set_process(false)
+	mode.speed = 14.0
+	var kerb := 0.0
+	for i in 240:
+		mode.advance(STEP, 0.2, 0.0)
+		kerb += STEP * float(mode._airborne)
+	print("kerb at 50 km/h: %.2f s in the air" % kerb)
+	expect(kerb < 0.15, "a kerb does not throw it (%.2f s)" % kerb)
+	ground.top = func(_at: Vector2) -> float: return 0.0
+
+
+# On the level it slides and never tips; sliding sideways into a bank it can, lies there, and rocks back.
+func _test_tipping(mode: Node3D, ground: Ground) -> void:
+	var most := 0.0
+	for turn: float in [1.0, -1.0]:
+		mode.start(Vector3.ZERO, 0.0)
+		mode.set_process(false)
+		mode.speed = 40.0
+		for i in 240:
+			mode.advance(STEP, 1.0, turn, i > 60 and i < 120)
+			most = maxf(most, absf(mode._tip.angle))
+	expect(most == 0.0, "no bend tips it on the level (%.2f)" % most)
+	for side: float in [1.0, -1.0]:
+		ground.top = func(at: Vector2) -> float: return clampf(at.x * side - 1.5, 0.0, 1.2)
+		mode.start(Vector3.ZERO, 0.0)
+		mode.set_process(false)
+		mode.speed = 12.0
+		mode.travel = -side * PI * 0.5
+		var down := 0.0
+		var after := 0.0
+		most = 0.0
+		for i in 600:
+			mode.advance(STEP, 1.0 if mode._tip.angle != 0.0 else 0.0, 0.0)
+			if absf(mode._tip.angle) > absf(most): most = mode._tip.angle
+			down += STEP * float(mode._tip.is_helpless())
+			if down > 0.0 and mode._tip.angle == 0.0: after += STEP
+		print("into a bank sideways: %.2f rad, %.1f s off its wheels" % [most, down])
+		expect(absf(most * side - PI * 0.5) < 0.01 and down > 1.5 and down < 6.0 and after > 1.0, "it falls on its side and comes back up")
+	ground.top = func(_at: Vector2) -> float: return 0.0
 
 
 # The view widens with speed and comes back.
@@ -685,7 +751,7 @@ func _run() -> void:
 	mode.start(Vector3.ZERO, 0.0)
 	mode.set_process(false)
 	var highest := 0.0
-	for i in 360:
+	for i in 480:
 		mode.advance(STEP, 1.0, 0.0)
 		highest = maxf(highest, mode.car_position.y)
 	expect(mode.car_position.z < -30.0 and highest < 0.2, "a deck overhead lifts nothing (%.2f)" % highest)

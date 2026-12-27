@@ -1921,6 +1921,13 @@ Esc or the gamepad's Start puts it away and gives the camera and the interface b
   way. The handbrake throws the tail round to 50 degrees and more, and the accelerator carries that on.
   A sliding tyre digs in and holds more than a rolling one, so a slide pulls the car round the bend.
   A truck is not steered so. Braking takes longer. It sounds as loose ground, leaves no rubber and soils the car sooner.
+- **In the air.** Over a crest the car flies on as it climbed, from 6 m/s up; the wheels reach 6 cm down for
+  the ground first, so a kerb throws no one. In the air it neither steers nor pulls. The landing pushes the
+  body down on its springs, is heard and felt, and counts as a knock for whoever rides along.
+- **On its side** (`drive_tip.gd`). On the level the tyres let go before a vehicle tips. Sliding sideways at
+  5 m/s or more into a ditch or a bank its wheels catch on it, by speed and steepness: it lifts two wheels and
+  falls back, or goes over. It then lies on its side for 1.6 s and rocks back onto its wheels by itself.
+  Nobody is hurt and nothing breaks; the pedals do nothing and nobody gets out meanwhile.
 - **Banks.** The far side of a ditch, or any rise steeper than a kerb's over a third of a metre, takes
   speed, throws the body up and is heard. Straight across a roadside ditch costs about a quarter of it.
 - **Tyre marks** (`godot/scripts/tools/tyre_marks.gd`). Sliding and locked rear tyres leave rubber

@@ -56,6 +56,7 @@ const Scooter := preload("res://scripts/tools/scooter.gd")
 const CityPeople := preload("res://scripts/tools/city_people.gd")
 const CityCars := preload("res://scripts/tools/city_cars.gd")
 const OnFoot := preload("res://scripts/tools/on_foot.gd")
+const DriveTip := preload("res://scripts/tools/drive_tip.gd")
 const WalkerBody := preload("res://scripts/tools/walker_body.gd")
 const TyreMarks := preload("res://scripts/tools/tyre_marks.gd")
 const DriveGears := preload("res://scripts/tools/drive_gears.gd")
@@ -214,14 +215,27 @@ const SURGE_RATE := 6.0
 const DRIFT_DRAG := 0.34
 # The body on its springs: how fast they swing, rad/s, how much is damped, how far the body squats
 # and leans for each m/s² and how far at most, radians and metres.
-const CAR_SPRING := 9.0
-const TRUCK_SPRING := 7.0
-const SPRING_DAMPING := 0.35
-const SQUAT := 0.0031
-const BODY_ROLL := 0.075
+const CAR_SPRING := 7.6
+const TRUCK_SPRING := 6.0
+const SPRING_DAMPING := 0.28
+const SQUAT := 0.0042
+const BODY_ROLL := 0.095
 const BODY_ROLL_MPS2 := 20.0
-const SPRING_TRAVEL_M := 0.08
-const SPRING_TILT := 0.09
+const SPRING_TRAVEL_M := 0.11
+const SPRING_TILT := 0.11
+# How far an end of the body may come down on its springs.
+const LOWEST_M := 0.17
+# Over a crest the car flies on as it climbed: its climb is taken over this time, so a kerb throws no one,
+# and the wheels reach this far down for the ground before they leave it. In the air they hang.
+const CLIMB_S := 0.12
+const REACH_M := 0.06
+const FLIES_FROM_MPS := 6.0
+const HANG_M := 0.07
+# In the air the nose follows the flight this slowly, 1/s; a landing's speed as the body's.
+const NOSE_RATE := 1.2
+const LANDS := 0.55
+# A landing this hard is heard and felt, m/s.
+const LANDS_HARD_MPS := 0.8
 # A crash: the share of the speed into a wall that comes back, and the scrape along it, 1/s.
 const BOUNCE := 0.25
 # A hedge gives way and takes the speed instead.
@@ -422,7 +436,13 @@ var _pad := -1
 var _roll := 0.0
 var _pitch := 0.0
 var _lean := 0.0
-var _fall := 0.0
+var _airborne := false
+var _tip := DriveTip.new()
+# How fast it rises in the air and climbed on the ground, and where it would be had it flown on.
+var _rise := 0.0
+var _climb := 0.0
+var _free_y := 0.0
+var _free_rise := 0.0
 var _braking := false
 var _drifting := false
 var _drift := DriftMeter.new()
@@ -1057,7 +1077,10 @@ func _set_car(at: Vector3, yaw: float) -> void:
 	_gears.reset()
 	SceneLighting.window_spill = false
 	_sounds.begin()
-	_fall = 0.0
+	_airborne = false
+	_tip.reset()
+	_climb = 0.0
+	_free_y = -INF
 	_lock = 0.0
 	_surge = 0.0
 	_ground_speed = _top_speed
@@ -1115,6 +1138,8 @@ func _hear(line: String) -> void:
 
 # The button beside the accelerator: a passenger out first, then the player, or back in.
 func _step_out_or_in() -> void:
+	if by == By.CAR and _tip.angle != 0.0:
+		return
 	if _wash.working:
 		return
 	if _driver.is_busy():
@@ -1952,6 +1977,10 @@ func advance(delta: float, pedal: float, turn: float, handbrake := false) -> voi
 			_taxi.call_back()
 		pedal = 0.0
 		handbrake = true
+	if _tip.is_helpless():
+		pedal = 0.0
+		turn = 0.0
+		handbrake = false
 	_handbrake = handbrake
 	var from := travel
 	var speed_before := speed
@@ -1961,7 +1990,14 @@ func advance(delta: float, pedal: float, turn: float, handbrake := false) -> voi
 	var steps := maxi(ceili(delta / DYNAMICS_STEP), 1)
 	var moved := Vector2.ZERO
 	for i in steps:
+		var rolled := speed
 		_advance_speed(delta / steps, pedal)
+		# The wheels only spin in the air.
+		if _airborne:
+			speed = rolled
+		elif _tip.is_helpless():
+			speed = move_toward(rolled, 0.0, DriveTip.SCRAPES_MSS * delta / steps)
+			yaw_rate = move_toward(yaw_rate, 0.0, 2.0 * delta / steps)
 		_advance_turn(delta / steps, pedal, turn)
 		moved += Vector2(-sin(travel), -cos(travel)) * speed * delta / steps
 	steer = clampf(_front if absf(speed) > 1.0 else turn * MAX_STEER, -MAX_STEER, MAX_STEER) if delta <= 0.0 \
@@ -1977,11 +2013,12 @@ func advance(delta: float, pedal: float, turn: float, handbrake := false) -> voi
 	_soil(delta)
 	_settle(delta, Vector2(-sin(heading), -cos(heading)))
 	_taxi.swayed(delta, 0.0 if delta <= 0.0 else (speed - speed_before) / delta, sideways)
+	_tip_over(delta, sideways)
 	_swing_body(delta, 0.0 if delta <= 0.0 else (speed - speed_before) / delta, sideways)
 	_draw_car()
 	_mark_road()
 	_grass.roll(delta, Vector2(car_position.x, car_position.z), Vector2(-sin(heading), -cos(heading)),
-		Vector2(_size.y, _size.x) * 0.5, _rear_axle, _track, _ground_kind != "road" and _fall <= 0.0)
+		Vector2(_size.y, _size.x) * 0.5, _rear_axle, _track, _ground_kind != "road" and not _off_wheels())
 	_follow(delta)
 	_sway_hedge(delta)
 	_drift.advance(delta, slip_angle(), speed)
@@ -2000,7 +2037,7 @@ func advance(delta: float, pedal: float, turn: float, handbrake := false) -> voi
 		VehicleResources.spin_brushes(_car.multimesh.mesh, _sweeper.brush_angle, _sweeper.lift_m)
 	else:
 		_sweeper.follow(delta, car_position)
-	_sounds.rustle("car", _leaves_under(car_position, heading, _track * 0.5) if _fall <= 0.0 else 0.0, absf(speed))
+	_sounds.rustle("car", _leaves_under(car_position, heading, _track * 0.5) if not _airborne else 0.0, absf(speed))
 	_sounds.warn(delta, "air_horn" if _has_beacon else "truck_horn" if _is_truck() else "car_horn", _horn_held(),
 		_has_beacon and _siren_on and _taxi.on_the_way())
 	_gauge.show_state(roundi(absf(speed) * 3.6), _gears.gear, _gears.rpm)
@@ -2026,7 +2063,7 @@ func _advance_turn(delta: float, pedal: float, turn: float) -> void:
 	_front = move_toward(_front, wanted, (lerpf(TURN_IN_RATE, LOOSE_TURN_IN_RATE, loose) if absf(wanted) > absf(_front) else TURN_BACK_RATE) * delta)
 	# Slowly, backwards and in the air: where the wheels point, or on as it was.
 	var tyres := smoothstep(TYRES_MPS.x, TYRES_MPS.y, speed)
-	if _fall > 0.0:
+	if _off_wheels():
 		heading = wrapf(heading + yaw_rate * delta, -PI, PI)
 		return
 	var rolling := speed * tan(clampf(_front, -lock, lock)) / _wheel_base
@@ -2095,7 +2132,7 @@ func _slides(delta: float, slip: float) -> void:
 
 # Soft ground lowers the speed the car can hold; in the air it does nothing.
 func _feel_ground(delta: float) -> void:
-	if _fall > 0.0 or not simulation_node.has_method("get_drive_ground"):
+	if _airborne or not simulation_node.has_method("get_drive_ground"):
 		return
 	_ground_kind = simulation_node.get_step_ground(car_position) if simulation_node.has_method("get_step_ground") \
 		else simulation_node.get_drive_ground(car_position)
@@ -2119,7 +2156,7 @@ func _feel_ground(delta: float) -> void:
 
 func _advance_speed(delta: float, pedal: float) -> void:
 	_braking = pedal < 0.0 and speed > 0.1
-	var locked := pedal <= -LOCK_PEDAL and speed > LOCK_SPEED and _fall <= 0.0
+	var locked := pedal <= -LOCK_PEDAL and speed > LOCK_SPEED and not _airborne
 	_lock = move_toward(_lock, 1.0 if locked else 0.0, LOCK_RATE * delta)
 	var pull := _gears.advance(delta, speed, pedal, slide, _handbrake)
 	if pedal > 0.0 and not (_handbrake and not _drifting):
@@ -2137,7 +2174,7 @@ func _advance_speed(delta: float, pedal: float) -> void:
 		speed = move_toward(speed, 0.0, (ROLLING_DRAG + absf(speed) * 0.03) * delta)
 	if _handbrake:
 		speed = move_toward(speed, 0.0, (HANDBRAKE_BRAKING if _drifting or absf(yaw_rate) > 0.35 else HANDBRAKE_STOPPING) * _hold[1] * delta)
-	if _fall <= 0.0 and absf(speed) > 0.5:
+	if not _airborne and absf(speed) > 0.5:
 		speed -= GRAVITY * HILL * sin(_pitch) * delta
 	speed -= signf(speed) * maxf(absf(speed) - _ground_speed, 0.0) * GROUND_DRAG * delta
 	# Hard bends and tyres dragged sideways cost speed.
@@ -2147,14 +2184,14 @@ func _advance_speed(delta: float, pedal: float) -> void:
 
 ## How hard the rear tyres slide, 0 to 1: sideways, or locked by either brake.
 func skid() -> float:
-	if _fall > 0.0 or absf(speed) <= 2.0:
+	if _off_wheels() or absf(speed) <= 2.0:
 		return 0.0
 	return maxf(sideways(), 0.6 if _handbrake else _lock * _lock * LOCK_SKID)
 
 
 ## How much of that is across the way it points, 0 to 1.
 func sideways() -> float:
-	return smoothstep(MARK_SLIP, 0.45, absf(slip_angle())) * slide if _fall <= 0.0 and absf(speed) > 2.0 else 0.0
+	return smoothstep(MARK_SLIP, 0.45, absf(slip_angle())) * slide if not _off_wheels() and absf(speed) > 2.0 else 0.0
 
 
 # The rear tyres mark the ground while they slide.
@@ -2170,7 +2207,7 @@ func _mark_road() -> void:
 # Every wheel presses a groove into sand or gravel, where the car is `on_it`. A sliding one ploughs a
 # wider one. The front wheels' grooves show only where the rear ones do not roll over them.
 func _groove(tracks: TyreMarks, on_it: bool, straight_width: float, pressed: float) -> void:
-	if not on_it or _fall > 0.0:
+	if not on_it or _off_wheels():
 		tracks.lift()
 		return
 	if absf(speed) < 0.2:
@@ -2351,7 +2388,7 @@ func _settle(delta: float, ahead: Vector2) -> void:
 	var fr := _ground(at + front + side, car_position.y)
 	var bl := _ground(at - rear - side, car_position.y)
 	var br := _ground(at - rear + side, car_position.y)
-	if _fall > 0.0:
+	if _off_wheels():
 		_crossings.lift()
 	else:
 		var places := PackedVector3Array()
@@ -2368,17 +2405,69 @@ func _settle(delta: float, ahead: Vector2) -> void:
 	ground = maxf(ground, _ground(at, car_position.y) - FLOOR_CLEAR_M)
 	# On the slope the height moves with the car, so only the change of slope is smoothed.
 	var y := car_position.y + speed * sin(_pitch) * delta
-	if ground < y - 0.35:
-		_fall += GRAVITY * delta
-		y = maxf(y - _fall * delta, ground)
+	if _airborne:
+		_rise -= GRAVITY * delta
+		y = car_position.y + _rise * delta
+		_pitch = lerpf(_pitch, clampf(atan2(_rise, maxf(absf(speed), 1.0)) * signf(speed), -0.3, 0.3), 1.0 - exp(-NOSE_RATE * delta))
+		if y <= ground:
+			y = ground
+			_land(maxf(speed * (fl + fr - bl - br) * 0.5 / _wheel_base - _rise, 0.0))
+	elif ground < y - 0.35:
+		_take_off(minf(_climb, 0.0))
 	else:
-		if _fall > 0.0:
-			_taxi.knocked(_fall)
-		_fall = 0.0
 		y = lerpf(y, ground, weight)
 		_pitch = lerpf(_pitch, atan2((fl + fr - bl - br) * 0.5, _wheel_base), weight)
-		_lean = lerpf(_lean, atan2((fl + bl - fr - br) * 0.5, _track), weight)
+		var level := (fl + bl - fr - br) * 0.5
+		_tip.trip(_size, _track, speed * sin(slip_angle()), tan(_lean) - level / _track)
+		_lean = lerpf(_lean, atan2(level, _track), weight)
+		if delta > 0.0:
+			_climb = lerpf(_climb, (y - car_position.y) / delta, 1.0 - exp(-delta / CLIMB_S))
+			_free_rise -= GRAVITY * delta
+			_free_y += _free_rise * delta
+			if _free_y <= y or absf(speed) < FLIES_FROM_MPS:
+				_free_y = y
+				_free_rise = _climb
+			elif _free_y > y + REACH_M:
+				_take_off(_free_rise)
 	car_position.y = y
+
+
+# In the air or on its side.
+func _off_wheels() -> bool:
+	return _airborne or _tip.is_helpless()
+
+
+# Over its outer wheels, down on its side, or back up: each is heard and felt.
+func _tip_over(delta: float, sideways: float) -> void:
+	if delta <= 0.0 or (_airborne and _tip.angle == 0.0):
+		return
+	var now := _tip.advance(delta, _size, _track, _lean, 0.0 if _airborne else sideways, speed)
+	if now == DriveTip.Now.NOTHING:
+		return
+	_shake(_tip.fell_mps)
+	_taxi.knocked(_tip.fell_mps)
+	if now == DriveTip.Now.ON_ITS_SIDE:
+		_sounds.hit(_tip.fell_mps, _is_truck())
+	else:
+		_body_speed.x -= _tip.fell_mps * LANDS
+		_sounds.bank(_tip.fell_mps)
+
+
+func _take_off(rise: float) -> void:
+	_airborne = true
+	_rise = rise
+
+
+# Down again, `hard` m/s into the ground.
+func _land(hard: float) -> void:
+	_airborne = false
+	_climb = 0.0
+	_free_y = -INF
+	_taxi.knocked(hard)
+	_body_speed.x -= hard * LANDS
+	if hard > LANDS_HARD_MPS:
+		_sounds.bank(hard)
+		_shake(hard)
 
 
 # The far side of a ditch, or any bank an axle runs up: it takes speed, throws the body up and is felt.
@@ -2424,7 +2513,7 @@ func _swing_body(delta: float, ahead: float, sideways: float) -> void:
 	_ground_before = ground
 	# A climb or a jolt this fast is a step in the ground, not a slope.
 	ground_speed = ground_speed.clamp(Vector3(-12.0, -2.0, -2.0), Vector3(12.0, 2.0, 2.0))
-	var rest := ground + Vector3(0.0, clampf(ahead, -14.0, 12.0) * SQUAT - LOCK_DIVE * _lock, BODY_ROLL * tanh(sideways / BODY_ROLL_MPS2))
+	var rest := ground + Vector3(HANG_M * float(_airborne), clampf(ahead, -14.0, 12.0) * SQUAT - LOCK_DIVE * _lock, BODY_ROLL * tanh(sideways / BODY_ROLL_MPS2))
 	var steps := maxi(ceili(delta / DYNAMICS_STEP), 1)
 	var step := delta / steps
 	for i in steps:
@@ -2433,6 +2522,9 @@ func _swing_body(delta: float, ahead: float, sideways: float) -> void:
 		_body += _body_speed * step
 	var most := Vector3(SPRING_TRAVEL_M, SPRING_TILT, SPRING_TILT)
 	_body = _body.clamp(ground - most, ground + most)
+	# Neither end touches the road.
+	most.y = clampf((LOWEST_M + _body.x - ground.x) / (_size.x * 0.5), 0.0, SPRING_TILT)
+	_body.y = clampf(_body.y, ground.y - most.y, ground.y + most.y)
 
 
 func _ground(at: Vector2, from_y: float) -> float:
@@ -2465,7 +2557,7 @@ static func _on_springs(body: Vector3) -> Transform3D:
 
 func _draw_car() -> void:
 	var frame := Basis(Vector3.UP, heading) * Basis(Vector3.RIGHT, _pitch) * Basis(Vector3.BACK, -_lean)
-	_car.global_transform = Transform3D(frame, car_position)
+	_car.global_transform = _tip.tip(Transform3D(frame, car_position), _size, _track)
 	if _has_beacon:
 		VehicleResources.open_rear(_car.multimesh.mesh, _taxi.rear_open, _taxi.bay_is_empty)
 		_sounds.door("rear", "door_rear", _taxi.rear_open)
@@ -2866,7 +2958,7 @@ func _soil(delta: float) -> void:
 	if _look >= _resources.looks.size():
 		return
 	var id: String = _resources.looks[_look]["id"]
-	if _fall <= 0.0:
+	if not _airborne:
 		var street := _sweeper.dirt_at(Vector2(car_position.x, car_position.z))
 		_dirt.roll(id, "gravel" if on_gravel else _ground_kind, speed * delta, street)
 	var washed := _wash.working
