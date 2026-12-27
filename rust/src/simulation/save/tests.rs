@@ -3038,6 +3038,6 @@ fn the_destinations_of_each_visited_service_round_trip() {
     set_leisure(5);
     let front = load().unwrap().front.unwrap().1;
     assert_eq!(front, [vec![entry(1)], vec![entry(2), entry(3)], Vec::new(), vec![entry(5)]]);
-    set_leisure(25);
+    set_leisure(27);
     assert!(load().is_err());
 }
