@@ -7,6 +7,9 @@ extends RefCounted
 
 const WindowRooms := preload("res://scripts/renderers/window_rooms.gd")
 
+enum TextureRole { COLOR, NORMAL, EMISSION }
+const SCHEME_ROLES := {"albedo": TextureRole.COLOR, "orm": TextureRole.COLOR,
+	"normal": TextureRole.NORMAL, "emission": TextureRole.EMISSION}
 const NORMAL_SLOTS := [BaseMaterial3D.TEXTURE_NORMAL, BaseMaterial3D.TEXTURE_DETAIL_NORMAL,
 	BaseMaterial3D.TEXTURE_BENT_NORMAL]
 
@@ -18,25 +21,38 @@ var imports := 0
 var import_error := OK
 
 ## Shared by authored materials and schemes for one pack revision. Failed reads cache null.
-func load_texture(path: String, normal := false) -> Texture2D:
+func load_texture(path: String, role := TextureRole.COLOR) -> Texture2D:
 	path = path.simplify_path()
-	if _textures.has(path):
-		return _textures[path]
+	var key := texture_key(path, role)
+	if _textures.has(key):
+		return _textures[key]
 	var image := Image.load_from_file(path)
-	var texture := mipmapped(image, normal)
+	var texture := mipmapped(image, role)
 	if texture == null:
 		push_warning("Colour scheme texture could not be read; source material retained: " + path)
-	_textures[path] = texture
+	_textures[key] = texture
 	return texture
 
-## Generate missing levels on the decoded image before uploading it. Normal maps store vectors.
-static func mipmapped(image: Image, normal: bool) -> Texture2D:
+## An image used outside emission retains its authored alpha.
+static func texture_key(image: Variant, role: TextureRole) -> Array:
+	return [image, role == TextureRole.EMISSION]
+
+## Prepare the decoded image before uploading it. Emission alpha is linear glass coverage.
+static func mipmapped(image: Image, role: TextureRole) -> Texture2D:
 	if image == null or image.is_empty():
 		return null
+	if role == TextureRole.EMISSION:
+		if image.is_compressed() and image.decompress() != OK:
+			return null
+		image.clear_mipmaps()
+		image.convert(Image.FORMAT_RGBA8)
+		var width := image.get_width()
+		image.set_data(width, image.get_height(), false, Image.FORMAT_RGBA8,
+			BuildingTextureMask.encode_glass_share(image.get_data(), width))
 	if not image.has_mipmaps():
 		if image.is_compressed() and image.decompress() != OK:
 			return null
-		if image.generate_mipmaps(normal) != OK:
+		if image.generate_mipmaps(role == TextureRole.NORMAL) != OK:
 			return null
 	return ImageTexture.create_from_image(image)
 
@@ -69,9 +85,14 @@ func _prepare_textures(state: GLTFState) -> void:
 			if source == null:
 				continue
 			var cache := _textures if paths.has(source) else local
-			var key: Variant = paths.get(source, source)
+			var role := TextureRole.COLOR
+			if slot == BaseMaterial3D.TEXTURE_EMISSION:
+				role = TextureRole.EMISSION
+			elif slot in NORMAL_SLOTS:
+				role = TextureRole.NORMAL
+			var key := texture_key(paths.get(source, source), role)
 			if not cache.has(key):
-				var texture := mipmapped(source.get_image(), slot in NORMAL_SLOTS)
+				var texture := mipmapped(source.get_image(), role)
 				if texture == null:
 					push_warning("Could not mipmap texture on " + material.resource_name)
 					texture = source

@@ -146,13 +146,15 @@ func _apply_preview(invalidate: bool = false) -> void:
 	for binding: Dictionary in bindings:
 		for channel: String in binding["textures"]:
 			var path: String = binding["textures"][channel]
-			if _textures.has(path):
+			var role: BuildingMeshes.TextureRole = BuildingMeshes.SCHEME_ROLES[channel]
+			var key := BuildingMeshes.texture_key(path, role)
+			if _textures.has(key):
 				continue
-			var texture := BuildingMeshes.mipmapped(Image.load_from_file(path), channel == "normal")
+			var texture := BuildingMeshes.mipmapped(Image.load_from_file(path), role)
 			if texture == null:
 				message = "Unreadable colour scheme texture: " + path
 				break
-			_textures[path] = texture
+			_textures[key] = texture
 	if not message.is_empty():
 		bindings = []
 	_editor._preview.set_colour_scheme(_selected if message.is_empty() else "", bindings, _textures, invalidate)

@@ -535,7 +535,8 @@ func set_colour_scheme(key: String, bindings: Array, textures: Dictionary, inval
 			grouped[target][path] = {}
 		var channels := {}
 		for channel: String in binding["textures"]:
-			channels[channel] = textures[str(binding["textures"][channel])]
+			var texture_key := BuildingMeshes.texture_key(str(binding["textures"][channel]), BuildingMeshes.SCHEME_ROLES[channel])
+			channels[channel] = textures[texture_key]
 		grouped[target][path][str(binding["material"])] = channels
 	for index in _part_lod_cache.size():
 		for path: String in _part_lod_cache[index]:
