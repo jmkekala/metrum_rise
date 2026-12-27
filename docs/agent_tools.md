@@ -491,11 +491,10 @@ script is written by hand. A job file names the builds, the pack copy, the light
   with the button held, a frame each, and is held open at the shot with its live parcels landed,
   then cancelled by a right-click; `"release": true` commits it instead, as the player's release
   (a scene zoned in the game, as the round's city was). Values are the bridge's codes (0 erase, 1
-  to 9 the land uses, 10 keep empty). The tool runs as the Zoning dock button runs it, and the
+  to 9 the land uses, 10 keep empty). The tool runs as the build menu's zoning tiles run it, and the
   events go through its own script (`paint_tool.gd` reads the pointer from its events), so the
   stills show the tool's own drawing. `"ui": true` shows the game's interface over the world for
-  the view; `"tooltip": "control:N"|"value:N"` puts the pointer on that tile and shows its
-  tooltip card (`HudIcons.flash_tooltip`: a synthetic pointer does not raise the hover's timer).
+  the view. `"tooltip"` fails the shot: the build menu's zoning tiles have no tooltip card.
   Each image's `capture.json` row records what the tool said (`tool`: the status line, the
   hover's and the drag's words, the snaps, the previewed chunks). The job's views are checked
   before any build is read (`tools/test_game.py`, `test_a_view_drives_the_zoning_tool_and_shows_the_interface`).
