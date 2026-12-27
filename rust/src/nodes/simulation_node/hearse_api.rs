@@ -6,6 +6,7 @@
 use super::taxi_api::place_by_road;
 use super::*;
 use crate::simulation::core::handles::Handle;
+use crate::simulation::economy::graveyards::LeftBecause;
 
 #[godot_api(secondary)]
 impl SimulationNode {
@@ -14,13 +15,15 @@ impl SimulationNode {
     /// `O(cemeteries)` plus a route plan for each hearse sent out.
     #[func]
     pub fn set_player_drives_hearse(&self, drives: bool) -> bool {
-        let Some(mut core) = self.try_lock_core() else {
-            return false;
-        };
-        let day = drives.then_some(core.time.day_index);
-        core.households.graveyards.set_player_drives(day);
-        core.send_hearses();
-        true
+        self.leave_for_player(LeftBecause::Drives, drives)
+    }
+
+    /// Whether the city's phone tells the player of the dead: the cemeteries' own hearses leave them
+    /// a body a day then too. `false` when it could not be told now. `O(cemeteries)` plus a route
+    /// plan for each hearse sent out.
+    #[func]
+    pub fn set_player_is_told_of_dead(&self, is_told: bool) -> bool {
+        self.leave_for_player(LeftBecause::IsTold, is_told)
     }
 
     /// `has_cemetery`, and `dead`: up to `most` of the dead who wait at a home by a road, the nearest `near` first: `home` and
@@ -92,6 +95,18 @@ impl SimulationNode {
             return false;
         };
         core.households.graveyards.bury_carried();
+        true
+    }
+}
+
+impl SimulationNode {
+    fn leave_for_player(&self, why: LeftBecause, on: bool) -> bool {
+        let Some(mut core) = self.try_lock_core() else {
+            return false;
+        };
+        let day = core.time.day_index;
+        core.households.graveyards.leave_for_player(why, on, day);
+        core.send_hearses();
         true
     }
 }

@@ -2551,6 +2551,9 @@ In the hearse the phone lists the dead of the city's [cemeteries](economy.md#cem
 wait to be fetched, and nothing else: a job exists only when someone really died. `hearse_round.gd` has
 the job, `bearer_crew.gd` the two bearers, who are the driver and the one beside them.
 
+- **From the city view** the [city's phone](ui.md#the-citys-phone) tells of the dead, and its button puts
+  the player in the hearse on the road by the cemetery with the job taken (`DriveMode.fetch_dead`). When
+  the city's own hearse has gone for them meanwhile, a line says so and the player stays where they are.
 - **At the home** both get out by the front doors, walk in by the building's way, and carry the coffin
   out and onto the deck; the tailgate and the doors shut and they sit again. The coffin's end rises to
   the deck's height as it comes near, and the one before it steps aside at the edge. The way is searched
@@ -2565,8 +2568,8 @@ the job, `bearer_crew.gd` the two bearers, who are the driver and the one beside
   off the deck, drops, and slides on down the street until friction or a wall stops it. The lid stays shut.
   Once the hearse has stood for a second within 45 m the two go back, lift it and load it again. The hearse's
   footprint for the traffic reaches back over it, and the drive is not paid.
-- **The simulation** (`hearse_api.rs`, `graveyards/player.rs`): while the player has the hearse each
-  cemetery leaves the latest body of the day to them, and from the next day on its own hearses fetch it.
+- **The simulation** (`hearse_api.rs`, `graveyards/player.rs`): while the player has the hearse,
+  or the city's phone may tell them of the dead, each cemetery leaves the latest body of the day to them, and from the next day on its own hearses fetch it.
   A body the player took is theirs until it is buried, given up or left behind; then it waits again. The
   grave was taken at the death, so a delivery only ends the fetch. A save has it waiting at the home.
 

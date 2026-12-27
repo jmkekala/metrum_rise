@@ -1,11 +1,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 ## The city's phone: which rows there are and what they say, choosing one, the views, what it must
-## not cover, and that it keeps what the simulation could not tell.
+## not cover, that it keeps what the simulation could not tell, and when it rings.
 extends SceneTree
 
 const CityPhone := preload("res://scripts/ui/city_phone.gd")
 const ToDo := preload("res://scripts/ui/city_to_do.gd")
+const Ring := preload("res://scripts/ui/city_ring.gd")
 
 var _failed := 0
 
@@ -16,9 +17,15 @@ class City extends Node:
 	var no_grave := 0
 	var figures := {}
 	var is_busy := false
+	var is_told := false
 
 	func get_waiting_dead(_near: Vector3, _most: int) -> Variant:
 		return false if is_busy else {"has_cemetery": true, "dead": dead}
+
+	func set_player_is_told_of_dead(on: bool) -> bool:
+		if not is_busy:
+			is_told = on
+		return not is_busy
 
 	func get_garbage_overview(_most: int) -> Variant:
 		return false if is_busy else {"streets": streets}
@@ -56,7 +63,96 @@ func _click(phone: CityPhone, what: String, which: Variant = null) -> void:
 	_expect(false, "the phone has %s" % what)
 
 
+func _rows(kinds: Array, who := []) -> Array[Dictionary]:
+	var rows: Array[Dictionary] = []
+	for kind: String in kinds:
+		rows.append({"kind": kind, "who": who} if kind == "dead" else {"kind": kind})
+	return rows
+
+
+func _test_ring() -> void:
+	var ring := Ring.new()
+	ring.settle(0.0)
+	_expect(ring.hear(_rows(["bins"]), true, 5.0) == "", "what a loaded city has to do does not ring")
+	_expect(ring.hear(_rows(["bins"]), true, 20.0) == "", "nor later")
+	_expect(ring.hear(_rows(["dead", "bins", "lots"], [1]), true, 100.0) == "dead", "somebody died")
+	_expect(ring.hear(_rows(["dead", "bins"], [1]), true, 104.0) == "", "once")
+	_expect(ring.hear(_rows(["dead", "bins"], [2]), true, 300.0) == "", "the next within ten minutes is silent")
+	_expect(ring.hear(_rows(["dead", "bins"], [2]), true, 800.0) == "", "and stays so")
+	_expect(ring.hear(_rows(["dead", "bins"], [2, 3]), true, 804.0) == "dead", "another after ten minutes rings")
+	_expect(ring.hear(_rows(["dead", "bins", "graves"], [2, 3]), true, 830.0) == "", "never two within a minute")
+	_expect(ring.hear(_rows(["dead", "bins", "graves"], [2, 3]), true, 865.0) == "graves", "the second waits for it to pass")
+	ring = Ring.new()
+	_expect(ring.hear(_rows(["dead", "bins"], [1]), true, 100.0) == "dead", "two at once ring once")
+	_expect(ring.hear(_rows(["dead", "bins"], [1]), true, 200.0) == "", "for both")
+	_expect(ring.hear(_rows(["lots"]), true, 2000.0) == "", "no free lots never ring")
+	_expect(ring.hear(_rows(["dead"], [5]), false, 3000.0) == "", "not when it may not")
+	_expect(ring.hear(_rows(["dead"], [5]), true, 3004.0) == "", "and it is not made up for")
+
+
+# The phone down, up for a moment as it rings, and its bell.
+func _test_bell(city: City) -> void:
+	city.dead = []
+	city.streets = []
+	city.no_grave = 0
+	city.figures = {}
+	var phone := CityPhone.new()
+	phone.to_do.simulation_node = city
+	root.add_child(phone)
+	await process_frame
+	phone.set_process(false)
+	phone.to_do.set_process(false)
+	phone._ring = Ring.new()
+	phone.to_do.ask()
+	_expect(phone.bell_on and city.is_told, "the bell is on, and the cemeteries know it")
+	city.streets = [{"at": Vector3.ZERO, "buildings": 9, "days": 3}]
+	phone.may_ring = func() -> bool: return false
+	phone.to_do.ask()
+	_expect(phone._peeked == "", "a fast clock keeps it down")
+	phone.may_ring = func() -> bool: return true
+	city.no_grave = 1
+	phone.to_do.ask()
+	_expect(phone._peeked == "graves", "it rings for what is new")
+	var leans: Array[bool] = []
+	for i in 40:
+		phone._process(1.0 / 60.0)
+		leans.append(phone._lean != 0.0)
+	_expect(leans[5] and not leans[16] and leans[25] and not leans[36], "it shakes as it buzzes, and is still in between")
+	var rows := phone._targets().filter(func(target: Array) -> bool: return target[1] == "row")
+	_expect(rows.size() == 1 and rows[0][2]["kind"] == "graves" and rows[0][0].position.y == phone.LIST_TOP, "the row it rang for is the one up")
+	_expect(phone._up > 100.0 and phone._up < 200.0, "it only peeks")
+	for i in 60:
+		phone._process(0.1)
+	_expect(phone._up == 0.0, "and goes down by itself")
+	phone.ring("graves")
+	for i in 30:
+		phone._process(1.0 / 30.0)
+	_click(phone, "row")
+	_expect(phone.is_open and phone._chosen == "", "a click on it opens it")
+	_click(phone, "bell")
+	phone.to_do.ask()
+	_expect(not phone.bell_on and not city.is_told, "the bell off: no body waits for the player")
+	phone.close()
+	city.dead = [{"home": {"id": 3, "stop": Vector3.ZERO}, "home_key": 3}]
+	phone._peeked = ""
+	phone.to_do.ask()
+	_expect(phone._peeked == "" and phone.to_do.rows.size() == 3, "it does not ring, but the row is there")
+	phone.open()
+	_click(phone, "bell")
+	_click(phone, "row", phone.to_do.rows[0])
+	var deeds: Array[Dictionary] = []
+	phone.deed_chosen.connect(func(row: Dictionary) -> void: deeds.append(row))
+	_click(phone, "deed")
+	_expect(deeds.size() == 1 and deeds[0]["dead"]["home_key"] == 3, "the button under a row is for the first who died")
+	city.is_told = false
+	phone.forget_city()
+	phone.to_do.ask()
+	_expect(city.is_told and not phone.is_open, "another city is told again")
+	phone.queue_free()
+
+
 func _run() -> void:
+	_test_ring()
 	root.size = Vector2i(1920, 1080)
 	var city := City.new()
 	root.add_child(city)
@@ -73,7 +169,7 @@ func _run() -> void:
 	phone.to_do.ask()
 	_expect(phone.to_do.rows.is_empty(), "nothing to do in a quiet city")
 	var home := {"id": 7, "stop": Vector3(10.0, 0.0, 20.0)}
-	city.dead = [{"home": home}, {"home": home}]
+	city.dead = [{"home": home, "home_key": 7}, {"home": home, "home_key": 8}]
 	city.streets = [{"at": Vector3(5.0, 0.0, 5.0), "buildings": 12, "days": 6}, {"at": Vector3.ZERO, "buildings": 2, "days": 2},
 		{"at": Vector3.ZERO, "buildings": 9, "days": 1}]
 	city.no_grave = 2
@@ -118,5 +214,6 @@ func _run() -> void:
 	menu.position.y = 300.0
 	phone._process(0.1)
 	_expect(not phone.is_open and not phone.fits(), "and makes way for a tall one")
+	await _test_bell(city)
 	print("City phone tests: %d failures" % _failed)
 	quit(0 if _failed == 0 else 1)

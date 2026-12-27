@@ -99,6 +99,7 @@ Hooked so far:
 | `ui.hover_tree`, `ui.hover_shrub`, `ui.hover_rock` | The same, for the plants, rocks and kinds of land of the Terrain menu. A button names its own hover event in the meta `hover_sound`. |
 | `ui.move` | The keyboard moves between menu items or list rows. |
 | `ui.error` | A road is refused. |
+| `ui.phone` | The [city's phone](ui.md#the-citys-phone) peeks up with something new to do: two low buzzes, once. |
 | `ui.speed_up`, `ui.speed_down` | The running clock changes speed by button or shortcut. |
 | `ui.pause`, `ui.resume` | The clock enters or leaves pause. Resetting the clock on load stays quiet. |
 | `world.road_place` | A road is built, under the pointer. |

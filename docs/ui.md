@@ -528,14 +528,24 @@ opened last stays.
   kind of thing, never one for each house. In this order: the dead who wait to be fetched, the first by
   name; bins that have overflowed for two days or more, as the signs over the buildings count them;
   yesterday's burials outside the city for want of a grave; and no free lot for homes while homes are
-  wanted. Choosing a row moves the camera to its place, for bins the worst street. A row goes when the
-  thing is solved. It is asked once a second while the phone is open; an answer that could not be given
-  at that moment leaves the row as it was.
+  wanted. Choosing a row moves the camera to its place, for bins the worst street, and opens its button
+  under it: *Drive the hearse* puts the player [in the hearse](vehicles.md#the-hearse) by the cemetery
+  with the job taken. A row goes when the thing is solved. It is asked once a second while the phone is
+  open and every 4 s while it is down; an answer that could not be given at that moment leaves the row
+  as it was.
 - **City**: money, people, homes wanted, vacant homes, open jobs and free lots of all zones. *Growth*
   shows each zone's project count, Rust's growth figures as icon chips (named on hover) and the
   constraint notes the figures cannot show (`city_growth.gd`); *Economy* opens the economy window.
 
-`city_phone_test.gd` covers the rows, the views and the room it takes.
+When something new comes while the phone is down, it peeks up for 4.5 s with that row and buzzes once
+(`ui.phone`), shaking as it does; a click on it opens it. `city_ring.gd` keeps it from nagging: more of
+the same is silent, two rings for one kind, or for two deaths, are ten real minutes apart and any two a
+minute, and what comes together rings once. It does not ring above 8x speed, while the player drives or
+in the first 10 s of a loaded city, and never for lots. The bell at the top right turns the ringing off
+(setting `phone/bell`, on by default); the cemeteries then no longer
+[leave a body](economy.md#cemeteries-econ-74) to a player who drives no hearse.
+
+`city_phone_test.gd` covers the rows, the views, the room it takes and when it rings.
 
 Zoning interaction rule: Cells/Parcels and Cell/Marquee/Fill/Brush are segmented icon choices;
 Erase is an independent toggle. The gear and Free tile only appear in the parcel workflow.

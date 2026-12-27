@@ -22,6 +22,8 @@ const CheckIcons = preload("res://scripts/ui/check_icons.gd")
 const MENU_BOTTOM_MARGIN := 16.0
 ## How much of the city round a place the phone shows.
 const PLACE_RADIUS_M := 60.0
+## The phone does not ring while the clock runs faster.
+const MOST_RINGING_SPEED := 8.0
 
 @onready var input_manager = $"../InputManager"
 @onready var road_tool = $"../RoadTool"
@@ -30,6 +32,7 @@ const PLACE_RADIUS_M := 60.0
 var _top_status: TopStatusBar
 ## The city's phone.
 var city_phone: CityPhone
+var _does_deed := false
 ## The bottom menu.
 var build_menu: BuildMenu
 ## The road builder window (`ROAD-101`).
@@ -79,7 +82,10 @@ func _build_ui():
 	build_menu.setup(input_manager, road_tool)
 	bottom.add_child(build_menu)
 	city_phone.keep_clear = [build_menu.panel, build_menu.strip, build_menu.bar]
+	city_phone.may_ring = func() -> bool: return _display_speed <= MOST_RINGING_SPEED
+	city_phone.is_loading = func() -> bool: return not input_manager.is_world_ready()
 	city_phone.place_chosen.connect(_look_at)
+	city_phone.deed_chosen.connect(_do_deed)
 	city_phone.economy_pressed.connect(func() -> void: $"../TopMenu".open_economy())
 
 	_top_status = TopStatusBar.new()
@@ -210,6 +216,17 @@ func toggle_city_phone(view := CityPhone.View.TO_DO) -> void:
 	if simulation_node:
 		city_phone.set_stats(_display_treasury, _display_agent_count)
 		city_phone.set_growth(simulation_node.get_growth_overview())
+
+# The button under a row of the phone.
+func _do_deed(row: Dictionary) -> void:
+	if _does_deed:
+		return
+	_does_deed = true
+	if await input_manager.drive_mode.fetch_dead(row["dead"]):
+		city_phone.close()
+	else:
+		city_phone.to_do.ask()
+	_does_deed = false
 
 # The place a row of the phone is about.
 func _look_at(at: Vector3) -> void:

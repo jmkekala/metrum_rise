@@ -831,7 +831,7 @@ func _refresh_after_world_load(preload_terrain := false):
 		drive_mode.forget_city()
 		standing_helicopter.end()
 	if main_ui:
-		main_ui.city_phone.to_do.forget_city()
+		main_ui.city_phone.forget_city()
 	if road_tool and road_tool.is_drawing():
 		road_tool.cancel_road()
 	_cancel_active_tool()

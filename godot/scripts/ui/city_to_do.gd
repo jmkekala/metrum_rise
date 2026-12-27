@@ -1,20 +1,23 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 ## What the player can act on in the city right now (docs/ui.md "The city's phone"): one row for each
-## kind of thing, in the order of `KINDS`, asked again every second while the phone is open. A view
-## only: Rust counts, this words it.
+## kind of thing, in the order of `KINDS`, asked again every second while the phone is open and every few
+## while it is down. A view only: Rust counts, this words it.
 ##
 ## Rust methods called: get_waiting_dead(), get_garbage_overview(), get_burial_warnings(),
-## get_growth_overview()
+## get_growth_overview(), set_player_is_told_of_dead()
 extends Node
 
 const DriveTaxi := preload("res://scripts/tools/drive_taxi.gd")
 
 ## The rows changed.
 signal changed
+## Everything was read again.
+signal asked
 
 const KINDS: Array[String] = ["dead", "bins", "graves", "lots"]
 const ASK_OPEN_S := 1.0
+const ASK_DOWN_S := 4.0
 # Bins count from so many days on, as the signs over the buildings do.
 const BINS_DAYS := 2
 const MOST_DEAD := 20
@@ -27,29 +30,40 @@ var is_watched := false:
 		if value and not is_watched:
 			_wait_s = 0.0
 		is_watched = value
-## What there is: `kind`, `title`, `detail`, and `at`, the place, where it has one.
+## Whether the player is told of the dead: the cemeteries leave a body to them then.
+var tells := false:
+	set(value):
+		if value != tells:
+			_wait_s = 0.0
+		tells = value
+## What there is: `kind`, `title`, `detail`, and `at`, the place, where it has one. The dead have
+## `dead`, the first as Rust gave them, and `who`, all of them.
 var rows: Array[Dictionary] = []
 
 var _wait_s := 0.0
 var _found := {}
+var _told := false
 
 
 func _process(delta: float) -> void:
 	_wait_s -= delta
-	if _wait_s <= 0.0 and is_watched and simulation_node != null:
-		_wait_s = ASK_OPEN_S
+	if _wait_s <= 0.0 and simulation_node != null and simulation_node.has_method("get_waiting_dead"):
+		_wait_s = ASK_OPEN_S if is_watched else ASK_DOWN_S
 		ask()
 
 
 ## Another city is loaded.
 func forget_city() -> void:
 	_found.clear()
+	_told = false
 	_wait_s = 0.0
 	_list()
 
 
 ## Reads everything now. What cannot be told now stays as it was.
 func ask() -> void:
+	if tells != _told and simulation_node.set_player_is_told_of_dead(tells):
+		_told = tells
 	# From one point always, so that the order stays as the camera moves.
 	var dead: Variant = simulation_node.get_waiting_dead(Vector3.ZERO, MOST_DEAD)
 	if dead is Dictionary:
@@ -60,6 +74,7 @@ func ask() -> void:
 	_found["graves"] = graves_row(simulation_node.get_burial_warnings())
 	_found["lots"] = lots_row(simulation_node.get_growth_overview())
 	_list()
+	asked.emit()
 
 
 func _list() -> void:
@@ -79,6 +94,7 @@ static func dead_row(dead: Array) -> Dictionary:
 	var home: Dictionary = dead[0]["home"]
 	var who := DriveTaxi.name_of(home["id"], int(home["id"]) % 4)
 	return {"kind": "dead", "title": who + " has died", "at": home["stop"], "dead": dead[0],
+		"who": dead.map(func(one: Dictionary) -> int: return one["home_key"]),
 		"detail": "Waiting to be fetched" if dead.size() == 1 else "%d waiting to be fetched" % dead.size()}
 
 

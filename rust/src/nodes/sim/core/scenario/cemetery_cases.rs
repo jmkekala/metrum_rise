@@ -14,6 +14,7 @@ use crate::simulation::economy::definitions::{
     EducationTier, TestEconomy, load_runtime_economy_catalog, stand_on_test_economy,
 };
 use crate::simulation::economy::agents::{AgentHandle, AgentSystem, VEHICLE_HEARSE};
+use crate::simulation::economy::graveyards::LeftBecause;
 use crate::simulation::economy::households::assert_worker_counts_match_assignments;
 use crate::simulation::parking::ParkingTripPhase;
 use std::collections::HashMap;
@@ -476,7 +477,7 @@ fn the_player_and_a_hearse_never_fetch_the_same_body() {
     let waiting = |core: &SimCore| core.households.graveyards.waiting().count();
     assert_eq!((waiting(&core), core.households.graveyards.take(cemetery, home)), (0, false));
 
-    core.households.graveyards.set_player_drives(Some(day));
+    core.households.graveyards.leave_for_player(LeftBecause::Drives, true, day);
     assert_eq!(die_at(&mut core, 2), Some(0));
     assert_eq!((hearses(&core).len(), waiting(&core)), (0, 1), "left for the player");
     assert_eq!(die_at(&mut core, 3), Some(0));
@@ -506,7 +507,7 @@ fn the_player_and_a_hearse_never_fetch_the_same_body() {
     core.households.graveyards.close_day(day + 4, &mut core.agents);
 
     // Brought to the cemetery it lies in the grave it has had from the first.
-    core.households.graveyards.set_player_drives(Some(core.time.day_index));
+    core.households.graveyards.leave_for_player(LeftBecause::Drives, true, day);
     assert_eq!(die_at(&mut core, 2), Some(0));
     let home = handle(&core, 2);
     assert!(core.households.graveyards.take(cemetery, home));
@@ -518,17 +519,80 @@ fn the_player_and_a_hearse_never_fetch_the_same_body() {
     // The player drives something else: the city fetches the body that they had.
     assert_eq!(die_at(&mut core, 2), Some(0));
     assert!(core.households.graveyards.take(cemetery, home));
-    core.households.graveyards.set_player_drives(None);
+    core.households.graveyards.leave_for_player(LeftBecause::Drives, false, day);
     core.send_hearses();
     assert_eq!((waiting(&core), hearses(&core).len()), (0, 1));
     // A cemetery that is removed takes the player's body with it.
-    core.households.graveyards.set_player_drives(Some(core.time.day_index));
+    core.households.graveyards.leave_for_player(LeftBecause::Drives, true, day);
     assert_eq!(die_at(&mut core, 3), Some(0));
     let home = handle(&core, 3);
     assert!(core.households.graveyards.take(cemetery, home));
     assert!(core.bulldoze_building(0));
     assert_eq!(core.households.graveyards.outside_not_fetched, [2, 0]);
     assert!(!core.households.graveyards.bury_carried());
+}
+
+// The two reasons a body is left for the player do not switch each other off, and who leaves the
+// hearse gives theirs back though the phone still tells of the dead.
+#[test]
+fn a_body_is_left_while_the_player_drives_or_is_told() {
+    let mut core = first_day();
+    let day = core.time.day_index;
+    let handle = |core: &SimCore, index: usize| core.allocator.building_handles.handle(index);
+    let (cemetery, home) = (handle(&core, 0), handle(&core, 2));
+    let state = |core: &SimCore| (core.households.graveyards.waiting().count(), hearses(core).len());
+    let leave = |core: &mut SimCore, why: LeftBecause, on: bool| {
+        core.households.graveyards.leave_for_player(why, on, day);
+        core.send_hearses();
+    };
+    leave(&mut core, LeftBecause::IsTold, true);
+    assert_eq!(die_at(&mut core, 2), Some(0));
+    assert_eq!(state(&core), (1, 0), "told of it");
+    leave(&mut core, LeftBecause::Drives, true);
+    assert!(core.households.graveyards.take(cemetery, home));
+    assert_eq!(state(&core), (0, 0));
+    leave(&mut core, LeftBecause::Drives, false);
+    assert_eq!(state(&core), (1, 0), "given back, and still left for them");
+    leave(&mut core, LeftBecause::Drives, true);
+    leave(&mut core, LeftBecause::IsTold, false);
+    assert_eq!(state(&core), (1, 0), "they still drive");
+    leave(&mut core, LeftBecause::Drives, false);
+    assert_eq!(state(&core), (0, 1), "neither: as without a player");
+}
+
+// The bodies a town's hearses did not fetch in time over `days` at `speed`, with the phone telling a
+// player who never comes, or not.
+fn not_fetched(days: u32, speed: f32, is_told: bool) -> (u32, u32) {
+    let mut town = town_with(CEMETERY);
+    let core = &mut town.core;
+    core.time.speed_multiplier = speed;
+    core.households.graveyards.leave_for_player(LeftBecause::IsTold, is_told, core.time.day_index);
+    let end = core.time.day_index + days;
+    let (mut died, mut lost) = (0, 0);
+    while core.time.day_index < end {
+        let day = core.time.day_index;
+        core.step_frame(FRAME_DT_S);
+        if core.time.day_index != day {
+            died += core.households.last_day_totals.died;
+            lost += core.households.graveyards.outside_not_fetched[1];
+        }
+    }
+    (died, lost)
+}
+
+// A body left for a player who never comes is still fetched in time: the next death or midnight
+// sends the hearse, a day before the deadline.
+#[test]
+fn bodies_nobody_comes_for_are_fetched_in_time() {
+    let top = town().core.time.speed_multiplier;
+    for (days, speed) in [(60, top), (4, 1.0)] {
+        let (without, with) = rayon::join(
+            || not_fetched(days, speed, false),
+            || not_fetched(days, speed, true),
+        );
+        eprintln!("LEFT_FOR_PLAYER days={days} speed={speed} without={without:?} with={with:?}");
+        assert!(with.1 <= without.1, "{with:?} against {without:?}");
+    }
 }
 
 // A road through two houses while a hearse is out for each: both fetches are given up before the

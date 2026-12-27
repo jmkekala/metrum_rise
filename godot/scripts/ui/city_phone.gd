@@ -1,13 +1,17 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 ## The city view's phone (docs/ui.md "The city's phone"), up on Tab: what the player can act on
-## (`city_to_do.gd`), and the city's figures with each zone's growth behind them. MainUI opens it and
-## hands it the figures it shows elsewhere too.
+## (`city_to_do.gd`), and the city's figures with each zone's growth behind them. When something new
+## comes while it is down it rings and peeks up (`city_ring.gd`), unless its bell is off. MainUI opens
+## it and hands it the figures it shows elsewhere too.
 extends "res://scripts/ui/phone_look.gd"
 
 const CityStatusPanel := preload("res://scripts/ui/city_status_panel.gd")
 const Growth := preload("res://scripts/ui/city_growth.gd")
 const ToDo := preload("res://scripts/ui/city_to_do.gd")
+const Ring := preload("res://scripts/ui/city_ring.gd")
+const GameSettings := preload("res://scripts/core/game_settings.gd")
+const SoundEvents := preload("res://scripts/audio/sound_events.gd")
 const Coin := preload("res://assets/ui/icons/money.svg")
 const ICONS := {
 	"dead": preload("res://assets/ui/icons/cross.svg"),
@@ -16,6 +20,8 @@ const ICONS := {
 	"lots": preload("res://assets/ui/icons/residential.svg"),
 	"to_do": preload("res://assets/ui/icons/to_do.svg"),
 	"city": preload("res://assets/ui/icons/city.svg"),
+	"bell": preload("res://assets/ui/icons/bell.svg"),
+	"bell_off": preload("res://assets/ui/icons/bell_off.svg"),
 }
 const TINTS := {
 	"dead": Color(0.36, 0.38, 0.46),
@@ -33,21 +39,44 @@ const FIGURES := [
 ]
 const People := preload("res://assets/ui/icons/agents.svg")
 
+# What the player can do about a row, on a button under it.
+const DEEDS := {"dead": "Drive the hearse"}
+
 enum View { TO_DO, CITY, GROWTH }
 
 ## The player chose a row that has a place.
 signal place_chosen(at: Vector3)
 signal economy_pressed
+## The button under a row was pressed.
+signal deed_chosen(row: Dictionary)
 
 const TABS_H := 54.0
 const LINE := 42.0
+const DEED_H := 50.0
+const BELL := Rect2(PHONE.x - BEZEL - 62.0, 42.0, 48.0, 44.0)
+# When `ui.phone` buzzes, from its start: the phone shakes then and is still in between.
+const BUZZES: Array[Vector2] = [Vector2(0.02, 0.20), Vector2(0.34, 0.52)]
+const SHAKE_HZ := 13.0
+const SHAKE := 0.009
 
 var to_do := ToDo.new()
 var view := View.TO_DO
 ## What the phone may not cover: it rises from behind the highest of these below it.
 var keep_clear: Array[Control] = []
+## Whether it may ring now, the bell aside; and whether the city is still loading.
+var may_ring := func() -> bool: return true
+var is_loading := func() -> bool: return false
+## Whether the phone rings for something new.
+var bell_on := true:
+	set(value):
+		bell_on = value
+		to_do.tells = value
 
 var _chosen := ""
+var _ring := Ring.new()
+# What it peeks up for, and how long it has rung.
+var _peeked := ""
+var _rung_s := INF
 var _growth := Growth.new()
 var _scroll := ScrollContainer.new()
 var _figures := {}
@@ -66,6 +95,9 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(to_do)
 	to_do.changed.connect(queue_redraw)
+	to_do.asked.connect(_listen)
+	bell_on = GameSettings.get_value("phone", "bell", true)
+	_ring.settle(_now_s())
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_scroll.hide()
 	add_child(_scroll)
@@ -82,6 +114,7 @@ func _has_point(point: Vector2) -> bool:
 ## Comes up on `what`.
 func open(what := View.TO_DO) -> void:
 	is_open = true
+	_peek_s = 0.0
 	view = what
 	_chosen = ""
 	to_do.is_watched = true
@@ -92,6 +125,38 @@ func close() -> void:
 	is_open = false
 	_peek_s = 0.0
 	to_do.is_watched = false
+	set_process(true)
+
+
+## Another city is loaded.
+func forget_city() -> void:
+	close()
+	to_do.forget_city()
+	_ring.settle(_now_s())
+
+
+func _now_s() -> float:
+	return Time.get_ticks_msec() * 0.001
+
+
+func _listen() -> void:
+	if is_loading.call():
+		_ring.settle(_now_s())
+		return
+	# Out of sight the player drives.
+	var kind := _ring.hear(to_do.rows, bell_on and not is_open and is_visible_in_tree() and may_ring.call(), _now_s())
+	if not kind.is_empty():
+		ring(kind)
+
+
+## Rings once and peeks up with the row `kind`.
+func ring(kind: String) -> void:
+	view = View.TO_DO
+	_chosen = ""
+	_peeked = kind
+	_peek_s = PEEK_S
+	_rung_s = 0.0
+	SoundEvents.play("ui.phone")
 	set_process(true)
 
 
@@ -123,6 +188,8 @@ func _process(delta: float) -> void:
 		# Something opened where the phone is.
 		if is_open and not fits():
 			close()
+	_rung_s += delta
+	_lean = _shake()
 	super(delta)
 	# What it must not cover can open at any time.
 	set_process(_up > 0.0 or is_open)
@@ -131,6 +198,11 @@ func _process(delta: float) -> void:
 		var unit := UIStyle.ui_scale()
 		_scroll.position = _corner() + Vector2(BEZEL + 20.0, LIST_TOP) * unit
 		_scroll.size = Vector2(PHONE.x - BEZEL * 2.0 - 34.0, _tab_box(0).position.y - LIST_TOP - 10.0) * unit
+
+
+func _shake() -> float:
+	var buzzes := BUZZES.any(func(buzz: Vector2) -> bool: return _rung_s >= buzz.x and _rung_s <= buzz.y)
+	return sin(_rung_s * TAU * SHAKE_HZ) * SHAKE if buzzes else 0.0
 
 
 func _floor_y() -> float:
@@ -149,12 +221,18 @@ func _clear_y() -> float:
 
 # Everything that can be pressed: its box, what it is and which one.
 func _targets() -> Array[Array]:
-	var found: Array[Array] = [[_tab_box(0), "tab", View.TO_DO], [_tab_box(1), "tab", View.CITY]]
+	var found: Array[Array] = [[_tab_box(0), "tab", View.TO_DO], [_tab_box(1), "tab", View.CITY], [BELL, "bell", null]]
 	if view == View.TO_DO:
 		var y := LIST_TOP
 		for row in to_do.rows:
+			# Peeking, only the row it rang for is up.
+			if not is_open and row["kind"] != _peeked:
+				continue
 			found.append([Rect2(BEZEL + 8.0, y, _wide(), ROW - 6.0), "row", row])
 			y += ROW
+			if row["kind"] == _chosen and DEEDS.has(_chosen):
+				found.append([Rect2(BEZEL + 8.0, y - 2.0, _wide(), DEED_H), "deed", row])
+				y += DEED_H + 6.0
 	elif view == View.CITY:
 		var half := (_wide() - 8.0) * 0.5
 		var top := _tab_box(0).position.y - TABS_H - 12.0
@@ -180,7 +258,11 @@ func _gui_input(event: InputEvent) -> void:
 	var targets := _targets()
 	var on := targets.find_custom(func(target: Array) -> bool: return target[0].has_point(at))
 	_point_at(on)
-	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and on >= 0:
+	if not (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT):
+		return
+	if not is_open:
+		open()
+	elif on >= 0:
 		_press(targets[on][1], targets[on][2])
 
 
@@ -195,6 +277,10 @@ func _press(what: String, which: Variant) -> void:
 		"tab": view = which
 		"growth": view = View.GROWTH
 		"economy": economy_pressed.emit()
+		"deed": deed_chosen.emit(which)
+		"bell":
+			bell_on = not bell_on
+			GameSettings.set_value("phone", "bell", bell_on)
 		"row":
 			_chosen = which["kind"]
 			if which.has("at"):
@@ -216,6 +302,12 @@ func _draw() -> void:
 				_draw_tab(box, targets[i][2], is_here, i == _hover)
 			"row":
 				_draw_row(box, targets[i][2], i == _hover)
+			"deed": _draw_button(box, DEEDS[targets[i][2]["kind"]], Color(UIStyle.HUD_ACCENT, 0.85) if i == _hover else UIStyle.HUD_ACCENT, BODY)
+			"bell":
+				if i == _hover:
+					_panel(box, LIT, 14)
+				draw_texture_rect(ICONS["bell" if bell_on else "bell_off"], Rect2(box.get_center() - Vector2.ONE * 13.0, Vector2.ONE * 26.0), false,
+					UIStyle.TEXT_PRIMARY if bell_on else UIStyle.TEXT_DIM)
 			"growth": _draw_button(box, "Growth", Color(LIT, 0.16) if i == _hover else LIT, UIStyle.TEXT_PRIMARY)
 			"economy": _draw_button(box, "Economy", Color(LIT, 0.16) if i == _hover else LIT, UIStyle.TEXT_PRIMARY)
 	if view == View.TO_DO and to_do.rows.is_empty():

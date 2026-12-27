@@ -148,10 +148,15 @@ func take(offer: Dictionary) -> bool:
 		told.emit("The city's hearse is on its way there already")
 	if got != 1:
 		return got == 0
+	set_out(offer)
+	return true
+
+
+## The body of `offer` is the player's: off to the home.
+func set_out(offer: Dictionary) -> void:
 	job = offer
 	_rough = 0.0
 	step = Step.TO_HOME
-	return true
 
 
 ## Where to stop next.

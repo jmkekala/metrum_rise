@@ -24,7 +24,7 @@ var is_open := false
 var _peek_s := 0.0
 # How much of the phone is up, in its own units.
 var _up := 0.0
-# How far it leans, in radians.
+# How far it leans about its lower edge, in radians.
 var _lean := 0.0
 
 
@@ -61,7 +61,9 @@ func _process(delta: float) -> void:
 
 # The empty phone with `title` on its screen; everything after it is drawn in the phone's own units.
 func _draw_case(title: String) -> void:
-	draw_set_transform(_corner(), _lean, Vector2.ONE * UIStyle.ui_scale())
+	var unit := UIStyle.ui_scale()
+	var foot := Vector2(PHONE.x * 0.5, PHONE.y) * unit
+	draw_set_transform(_corner() + foot - foot.rotated(_lean), _lean, Vector2.ONE * unit)
 	_panel(Rect2(Vector2.ZERO, PHONE), BODY, 40)
 	_panel(Rect2(Vector2.ONE * BEZEL, PHONE - Vector2.ONE * BEZEL * 2.0), SCREEN, 32)
 	# The camera.

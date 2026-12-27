@@ -1589,17 +1589,32 @@ func _offer_dead() -> void:
 	_phone.when_empty = "Nobody is waiting right now" if answer["has_cemetery"] else "The city has no cemetery"
 	var list: Array[Dictionary] = []
 	for dead: Dictionary in answer["dead"]:
-		var home: Dictionary = dead["home"]
-		var who := name_of(home["id"], int(home["id"]) % 4)
-		var there: float = home["stop"].distance_to(_car) * 1.3
-		var on: float = home["stop"].distance_to(dead["cemetery"]["stop"]) * 1.3
-		list.append({"kind": "hearse", "title": "The deceased", "detail": who + "'s home", "name": who,
-			"way": distance_text(there), "fare": _job_fare(there + on), "from": home["stop"], "dead": dead})
+		list.append(_dead_offer(dead, _car))
 	var had_none := _phone.offers.is_empty()
 	_phone.show_offers(list)
 	if not list.is_empty() and (_peek_due or had_none):
 		_peek_due = false
 		_phone.peek()
+
+
+func _dead_offer(dead: Dictionary, car: Vector3) -> Dictionary:
+	var home: Dictionary = dead["home"]
+	var who := name_of(home["id"], int(home["id"]) % 4)
+	var there: float = home["stop"].distance_to(car) * 1.3
+	var on: float = home["stop"].distance_to(dead["cemetery"]["stop"]) * 1.3
+	return {"kind": "hearse", "title": "The deceased", "detail": who + "'s home", "name": who,
+		"way": distance_text(there), "fare": _job_fare(there + on), "from": home["stop"], "dead": dead}
+
+
+## The player sits in the hearse by the cemetery and has taken `dead` from the simulation already.
+func go_for_dead(dead: Dictionary) -> void:
+	if state == State.OFF:
+		# They asked for this job; the setting stays as it is.
+		_phone.is_on = true
+		_start()
+	var offer := _dead_offer(dead, dead["cemetery"]["stop"])
+	_fare = offer["fare"]
+	hearse.set_out(offer)
 
 
 func _pay_hearse(calm: bool) -> void:
