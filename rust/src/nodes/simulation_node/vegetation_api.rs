@@ -38,6 +38,7 @@ const STAND_RADIUS_TEXELS: usize = 2;
 mod painted_land;
 mod placement;
 mod tree_clearance;
+mod water_near;
 mod world;
 mod yard_border;
 mod yard_props;
@@ -223,6 +224,20 @@ impl SimulationNode {
             return -Vector3::ONE;
         }
         building_hum::sample(&core.allocator, eye)
+    }
+
+    /// The water nearest to `at` for the sound of the shore (`SOUND-01`): x and y point towards it,
+    /// z is the metres to it (negative with none within `reach`), w the share of the ways around
+    /// that meet it. A bounded number of reads of the published surface, never the core lock.
+    #[func]
+    pub fn get_water_near(&self, at: Vector2, reach: f32) -> Vector4 {
+        let dry = Vector4::new(0.0, 0.0, -1.0, 0.0);
+        if !at.is_finite() || !reach.is_finite() || reach <= 0.0 {
+            return dry;
+        }
+        self.frame_queries().surface.map_or(dry, |surface| {
+            water_near::sample(at, reach, |point| !surface.camera_water_surface_at(point).is_nan())
+        })
     }
 
     /// The wider ground sample around the focus (`SOUND-01`), independent of the nearby hum.
