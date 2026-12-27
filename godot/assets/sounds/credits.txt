@@ -99,7 +99,6 @@ world.drive.truck_on.2300
 world.drive.truck_on.600
 world.drive.turbo
 world.drive.wind
-world.police_shout
 world.road_drag
 world.road_place
 world.road_snap

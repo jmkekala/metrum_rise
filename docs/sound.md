@@ -63,9 +63,8 @@ sounds; `render.py` there, run from `godot/assets/sounds/`, renders them. `tools
 godot/assets/sounds/world/drive` renders the driven vehicle's, `tools/sounds/ground_sounds.py
 godot/assets/sounds` its fence, meadow and forest floor, and `tools/sounds/taxi_sounds.py
 godot/assets/sounds/world/taxi` the taxi's. `tools/sounds/horn_sounds.py
-godot/assets/sounds/world/drive` renders the horns and the siren, `sweeper_sounds.py` the street sweeper's, `door_sounds.py` the doors,
-`crossing_sounds.py` the kerbs and the paint, and `police_sounds.py
-godot/assets/sounds/world/police_shout` the officer's shouts. A new event needs a line in
+godot/assets/sounds/world/drive` renders the horns and the siren, `sweeper_sounds.py` the street sweeper's, `door_sounds.py` the doors and
+`crossing_sounds.py` the kerbs and the paint. No voice is synthesized. A new event needs a line in
 `credits.txt`. `tools/sounds/drive_preview.py` mixes a short drive without the
 game.
 

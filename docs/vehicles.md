@@ -1948,8 +1948,8 @@ woman and a police officer after the cars, so the player can change to either at
 - **Controls.** The left stick walks as the camera looks (1.8 m/s), the bottom button or Shift jogs
   (5.2 m/s), the right stick or the mouse turns the view, up and down on the pad or the wheel set its
   distance. After 1.2 seconds without a turn by hand the view comes round behind a walker who turns.
-- **The police officer** calls out with the horn's button (`world.police_shout`), an arm up
-  and the mouth opening. Nobody in the city takes notice yet.
+- **The police officer** puts an arm up with the horn's button, silently. Nobody in the city takes
+  notice yet.
 - **Out of the car and in.** The right button or F stops the car and lets the player out by the left
   door, or by another side when that one is blocked. The car stays, solid, with its lamps off; the
   same button within 1.6 m of it gets in. Jobs wait meanwhile.
@@ -2584,7 +2584,7 @@ Only the taxi's tips use the points; the screen does not show them.
 | Look round | right stick: the view sets off gently, stays where it is held, up to 109° aside; on foot also 54° up, where the view widens (`stick_look.gd`) | middle-button drag |
 | Look back | press the right stick | none |
 | Indicators | pad left and right | Q and E |
-| Horn; in the ambulance its air horn; the police officer's shout | press the left stick | H |
+| Horn; in the ambulance its air horn; the police officer's raised arm | press the left stick | H |
 | The ambulance's siren on or off, remembered | Select | G |
 | Camera distance | pad up and down | wheel |
 | Jobs phone | left shoulder button | Tab |

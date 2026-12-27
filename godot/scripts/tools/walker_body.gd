@@ -10,11 +10,11 @@ const DriveGround := preload("res://scripts/tools/drive_ground.gd")
 const DriveObstacles := preload("res://scripts/tools/drive_obstacles.gd")
 const WalkerFigure := preload("res://scripts/tools/walker_figure.gd")
 
-## Who can be walked with: the name in the menu, the figure, and `shout`, the event of what they call out.
+## Who can be walked with: the name in the menu, the figure, and whether they `wave`, an arm up.
 const PEOPLE: Array[Dictionary] = [
 	{"name": "Man", "figure": "man"},
 	{"name": "Woman", "figure": "woman"},
-	{"name": "Police officer", "figure": "officer", "shout": "world.police_shout"}]
+	{"name": "Police officer", "figure": "officer", "waves": true}]
 
 const WALK_MPS := 1.8
 const JOG_MPS := 5.2
@@ -50,11 +50,8 @@ const RUN_FULL_MPS := 3.6
 
 const WalkerSounds := preload("res://scripts/audio/walker_sounds.gd")
 const STEP_HEARD_M := 12.0
-const SHOUT_HEARD_M := 30.0
-const MOUTH_M := 1.6
-# The arm goes up with a shout and comes down over this long, and the mouth opens this often.
-const SHOUT_S := 0.9
-const MOUTH_HZ := 3.3
+# The arm goes up and comes down over this long.
+const WAVE_S := 0.9
 
 var simulation_node: Node
 var obstacles: DriveObstacles
@@ -68,12 +65,12 @@ var phase := 0.0
 var reach := 0.0
 ## The share of the run in the poses.
 var running := 0.0
-## How far an arm is up for a shout, 0 to 1.
+## How far an arm is up, 0 to 1.
 var arm := 0.0
 var person := 0
 
 var _fall := 0.0
-var _shout_s := 0.0
+var _wave_s := 0.0
 var _figure: WalkerFigure
 var _figures: Dictionary[int, WalkerFigure] = {}
 
@@ -112,14 +109,10 @@ func become(who: int) -> void:
 	_draw(0.0)
 
 
-## Calls out what this person calls out, if they do and are done with the last one.
-func shout() -> void:
-	if _shout_s > 0.0 or not PEOPLE[person].has("shout"):
-		return
-	_shout_s = SHOUT_S
-	var sound := get_node_or_null("/root/Sound")
-	if sound != null:
-		sound.play_at(PEOPLE[person]["shout"], at + Vector3.UP * MOUTH_M, 0.0, SHOUT_HEARD_M)
+## Puts an arm up, if this person does and is done with the last time.
+func wave() -> void:
+	if _wave_s <= 0.0 and PEOPLE[person].get("waves", false):
+		_wave_s = WAVE_S
 
 
 ## One step towards `way`, up to 1 long, at a share of `pace` m/s. O(1) ground reads and the
@@ -138,7 +131,7 @@ func advance(delta: float, way: Vector2, pace: float) -> void:
 	_move(velocity * delta)
 	_settle(delta)
 	_step(delta, _flat(at).distance_to(before))
-	_shout_s = maxf(_shout_s - delta, 0.0)
+	_wave_s = maxf(_wave_s - delta, 0.0)
 	_draw(delta)
 
 
@@ -236,9 +229,8 @@ func stride_m() -> float:
 func _draw(delta: float) -> void:
 	# The figures face +Z.
 	_figure.transform = Transform3D(Basis(Vector3.UP, heading + PI), at)
-	arm = sin(PI * sqrt(_shout_s / SHOUT_S))
-	var mouth := arm * (0.55 + 0.45 * cos(TAU * MOUTH_HZ * _shout_s))
-	_figure.pose(delta, phase, reach, running if running > 0.001 else 0.0, arm, mouth)
+	arm = sin(PI * sqrt(_wave_s / WAVE_S))
+	_figure.pose(delta, phase, reach, running if running > 0.001 else 0.0, arm)
 
 
 # The ground, or the roof they were put on: near the ground a building's floor is its yard's.

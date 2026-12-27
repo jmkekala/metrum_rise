@@ -103,6 +103,9 @@ func _scan_dir(dir: String, relative: String, origin: String) -> void:
 	for name in access.get_files():
 		# An exported game lists imported files under their .import and .remap names.
 		var file_name := name.trim_suffix(".remap").trim_suffix(".import")
+		# Run from the project, the .import of a sound taken out stays behind and would still play it.
+		if name.ends_with(".import") and OS.has_feature("editor") and not FileAccess.file_exists(dir.path_join(file_name)):
+			continue
 		if file_name == SETTINGS_FILE:
 			has_settings = true
 		elif file_name == PLACEHOLDER_FILE:
