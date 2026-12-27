@@ -17,7 +17,6 @@ LOOP_SECONDS = {
     Path('ambience/homes/near'): 17, Path('ambience/shops/near'): 19,
     Path('ambience/industry/near'): 23,
 }
-FOOTSTEP = Path('world/footstep')
 EVENTS = [p.parent.relative_to(ROOT) for p in sorted(ROOT.rglob('*.csd'))
           if p.stem == p.parent.name]
 
@@ -48,9 +47,7 @@ def verify(f, event):
     ch = 1 if event.parts[0] == 'world' else 2
     duration = float(s['duration'])
     low, high = (.030, .120) if ui else (.080, .600)
-    if event == FOOTSTEP:
-        low, high = .040, .100
-    elif event in LOOP_SECONDS:
+    if event in LOOP_SECONDS:
         low = high = LOOP_SECONDS[event]
     if (s['codec_name'], s['sample_rate'], s['channels']) != ('pcm_s24le', '48000', ch):
         raise ValueError(f'Bad format: {f}')
@@ -82,7 +79,7 @@ def verify(f, event):
 def render(event, tmp):
     src = ROOT/event/(event.name+'.csd')
     loop = event in LOOP_SECONDS
-    count = 1 if loop else (8 if event == FOOTSTEP else 4)
+    count = 1 if loop else 4
     target = -10 if loop else -6
     for i in range(1, count+1):
         raw = tmp/'raw.wav'

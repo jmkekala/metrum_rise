@@ -327,12 +327,11 @@ def main():
     once = {"pitch_semitones": 0.8, "max_voices": 2}
     for v in range(1, 5):
         rng = np.random.default_rng(100 + v)
-        write(out, "crash", hit(rng, 0.9, [(310, .3, .16), (545, .22, .12), (910, .14, .08), (1480, .07, .05)], 0.16, 2600, 1.1),
-              {**once, "volume_db": -3.0, "cooldown_ms": 180}, peak=0.8, name=f"crash_{v}")
-        write(out, "bump", hit(rng, 0.35, [(240, .25, .05), (430, .12, .03)], 0.045, 1300, 0.9),
-              {**once, "volume_db": -5.0, "cooldown_ms": 160}, peak=0.7, name=f"bump_{v}")
-        write(out, "sign", hit(rng, 0.8, [(620, .35, .2), (1013, .3, .15), (1690, .2, .1), (2480, .08, .06)], 0.05, 3000, 0.35),
-              {**once, "volume_db": -5.0}, peak=0.7, name=f"sign_{v}")
+        # The crash, bump and sign are no longer made here. Their draws stay, so the sounds below do too.
+        for old in ((0.9, [(310, .3, .16), (545, .22, .12), (910, .14, .08), (1480, .07, .05)], 0.16, 2600, 1.1),
+                    (0.35, [(240, .25, .05), (430, .12, .03)], 0.045, 1300, 0.9),
+                    (0.8, [(620, .35, .2), (1013, .3, .15), (1690, .2, .1), (2480, .08, .06)], 0.05, 3000, 0.35)):
+            hit(rng, *old)
         write(out, "shift", hit(rng, 0.16, [(190, .5, .025), (720, .15, .012)], 0.02, 1500, 0.5),
               {**once, "volume_db": -15.0}, peak=0.7, name=f"shift_{v}")
         write(out, "blow_off", blow_off(rng),

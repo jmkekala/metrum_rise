@@ -19,7 +19,7 @@ use crate::simulation::network::graph::{MedianStyle, RoadMedian, RoadParking, Si
 use crate::simulation::network::pockets::PocketRequest;
 use crate::simulation::network::road_edit::RoadProfile;
 use crate::simulation::network::road_types::{BUILTIN_ROAD_TYPES, RoadAttributes, RoadType};
-use crate::simulation::network::roadbed::{EdgeEnd, ground_seat_m};
+use crate::simulation::network::roadbed::{EdgeEnd, PieceId, ground_seat_m};
 use crate::simulation::network::types::TransitFlags;
 use crate::simulation::terrain::graded::GroundClass;
 use godot::prelude::Vector2;
@@ -570,4 +570,15 @@ fn a_gravel_road_stays_plain() {
     core.edit_zebra(middle)
         .expect("an existing crossing comes off");
     assert!(!core.has_crosswalk_internal(node, side as i32));
+}
+
+/// A step sounds of gravel on a gravel road and where only gravel meets, not on a street.
+#[test]
+fn the_roadbed_tells_gravel_from_paving() {
+    for (attributes, expected) in [(gravel(), true), (attributes_of("builtin:road_2l"), false)] {
+        let (core, node, side, west) = t_of(attributes);
+        for piece in [PieceId::Span(side), PieceId::Span(west), PieceId::Node(node)] {
+            assert_eq!(core.transit_network.roadbed.is_gravel(piece), expected, "{piece:?}");
+        }
+    }
 }

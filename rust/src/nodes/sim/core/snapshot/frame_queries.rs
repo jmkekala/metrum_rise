@@ -123,6 +123,14 @@ impl SurfaceView {
         class
     }
 
+    /// Whether the road at `pos`, height `y`, is gravel (`ROAD-148`). One road ray.
+    pub(crate) fn gravel_at(&self, pos: Vector2, y: f32) -> bool {
+        let origin = Vector3::new(pos.x, y + 1.0, pos.y);
+        self.roadbed
+            .raycast_piece(origin, Vector3::DOWN)
+            .is_some_and(|(hit, piece)| (hit.y - y).abs() < 1.0 && self.roadbed.is_gravel(piece))
+    }
+
     /// For each point that lies on a yard's paving, not on a road, its ground height and the share of
     /// the four points `beside_m` from it along the axes that are neither paving nor road, 0 to 1:
     /// how near the paving's edge it is. NaN for any other point. One surface gather over the

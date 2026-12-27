@@ -16,6 +16,10 @@ const VehicleSounds := preload("res://scripts/audio/vehicle_sounds.gd")
 const WalkerSounds := preload("res://scripts/audio/walker_sounds.gd")
 
 ## Stands in for the InputManager's simulation speed (0 while paused).
+class GroundNamed:
+	var kind := ""
+	func get_step_ground(_at: Vector3) -> String: return kind
+
 class FakeInput extends Node:
 	var speed := 1.0
 	func simulation_speed() -> float:
@@ -415,6 +419,12 @@ func _test_footsteps() -> void:
 	_expect(pool.steps(_cars([Vector3(40, 0, 40)], Vector4(0.6, 0, 0, 0))).is_empty(),
 		"a walker newly followed makes no step at once")
 	pool.free()
+	var ground := GroundNamed.new()
+	for case: Array in [["road", false, ""], ["gravel", false, "_gravel"], ["verge", true, "_grass"],
+			["mesic_forest", true, "_forest"], ["mesic_forest", false, "_grass"], ["open_mire", false, "_grass"]]:
+		ground.kind = case[0]
+		_expect(WalkerSounds.step_event(ground, Vector3.ZERO, case[1]) == "world.footstep" + case[2],
+			"the step on %s, %s trees" % [case[0], "among" if case[1] else "without"])
 
 ## The Rust query hands back whole rows, nearest first, each with its bucket key.
 func _test_nearest_agent_rows() -> void:
