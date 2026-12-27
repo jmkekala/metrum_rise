@@ -522,7 +522,6 @@ func _ensure_economy_overview_window() -> Window:
 	var window: Window = EconomyOverviewWindow.new()
 	window.simulation_node = _scene_root.get_node_or_null("SimulationNode")
 	add_child(window)
-	WindowResizeHandles.install(window)
 	window.hide()
 	_windows[key] = window
 	return window

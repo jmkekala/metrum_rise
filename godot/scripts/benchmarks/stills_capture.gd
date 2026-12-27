@@ -584,7 +584,7 @@ func _pose(view: Dictionary) -> Dictionary:
 		return await _hold_area(view["area"])
 	return {}
 
-# The input manager's own HUD lines (`burial_notice.gd`), shown only beside a window.
+# The input manager's own HUD lines (`undo_notice.gd`), shown only beside a window.
 func _show_notices(on: bool) -> void:
 	for child in _scene.get_node("InputManager").get_children():
 		if child is CanvasLayer:
@@ -606,8 +606,7 @@ func _open_window(asked: Dictionary) -> Dictionary:
 		_economy.simulation_node = _sim
 		_scene.add_child(_economy)
 		_economy.popup_centered()
-		var tabs: TabContainer = _economy._tabs
-		tabs.current_tab = tabs.get_tab_idx_from_control(tabs.get_node(str(asked["economy"])))
+		_economy.show_page(str(asked["economy"]))
 		shown = _economy
 	if shown == null:
 		push_error("STILLS: no window for %s" % asked)

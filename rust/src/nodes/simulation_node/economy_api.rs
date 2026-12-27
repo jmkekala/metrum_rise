@@ -143,7 +143,8 @@ impl SimulationNode {
     /// operating schools and the `school_age` children (7 to 17); `university_places`, `students`
     /// and `university_refused`, yesterday's requests without a place; and by schooling, lowest
     /// first (none, secondary, higher), the `adults` of working age, the `open_jobs` and the
-    /// `jobless` adults, the last two as the hour's demand pass counted them. O(residents +
+    /// `jobless` adults, the last two as the hour's demand pass counted them, and of the open jobs
+    /// the `unfillable_jobs`, whose schooling no jobless adult has. O(residents +
     /// schools), for a visible page only.
     #[func]
     pub fn get_education_overview(&self) -> VarDictionary {
@@ -166,6 +167,7 @@ impl SimulationNode {
             "adults": tiers(page.population.adults_by_schooling),
             "open_jobs": tiers(labour.jobs),
             "jobless": tiers(labour.jobless),
+            "unfillable_jobs": tiers(labour.jobs_nobody_may_hold()),
         }
     }
 
