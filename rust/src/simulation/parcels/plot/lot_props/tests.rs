@@ -437,13 +437,15 @@ fn lamp_sweep(registry: &AssetRegistry) -> Sweep {
     let (mut out, mut scratch) = (Sweep::new(), YardScratch::default());
     for id in registry.qualified_ids() {
         let entry = registry.get(id).unwrap();
-        let Some(Ok(plots)) = &entry.plots else { continue };
+        let Some(plots) = &entry.plots else { continue };
+        let plots = plots.as_ref().unwrap_or_else(|why| panic!("{id}: {why:?}"));
         if plots.recipe() == Recipe::House {
             continue;
         }
         let set = plots.recipe().lot_set();
-        let own = entry.manifest.building.as_ref().and_then(|b| b.yard_set.clone());
-        let rows = [registry.lot_uses(set), own.as_deref().map_or(&[], |own| registry.lot_uses(own))];
+        let building = entry.manifest.building.as_ref().unwrap();
+        let own = building.yard_set.as_deref().filter(|name| *name != set);
+        let rows = [registry.lot_uses(set), own.map_or(&[], |own| registry.lot_uses(own))];
         let (plots_seen, lit, by_slot, all) = out.entry(set).or_default();
         for form in forms(plots) {
             let choice = PlotChoice::from_byte(form.byte()).unwrap();
@@ -457,9 +459,17 @@ fn lamp_sweep(registry: &AssetRegistry) -> Sweep {
                 let on = plots.plot_on(&plot, &Default::default(), 7, 1, &mut Default::default());
                 let saved = on.unwrap_or_else(|| panic!("{id} {form:?}")).placed.saved;
                 let world: Vec<Point> = polygon.iter().map(|p| [p[0] + 1_000_000, p[1] + 2_000_000]).collect();
-                let mut plan = LotPlan::default();
-                let wants = LotWants { rows, level: 1 };
-                lot_yard(&world, &saved, plots, choice, wants, |_| Some(0), &mut scratch, &mut plan);
+                let wants = LotWants { rows, level: building.level };
+                let pass = |scratch: &mut YardScratch| {
+                    let mut plan = LotPlan::default();
+                    lot_yard(&world, &saved, plots, choice, wants, |_| Some(0), scratch, &mut plan)
+                        .unwrap_or_else(|| panic!("{id} {form:?}"));
+                    plan
+                };
+                let plan = pass(&mut scratch);
+                let marks = scratch.buffer_marks();
+                assert_eq!(pass(&mut scratch), plan, "{id} {form:?}");
+                assert_eq!(scratch.buffer_marks(), marks, "{id} {form:?}");
                 let mut found = faults(layout, &scratch, registry, &plan);
                 // the foot ways: the site's concrete, the paths to the other doors with it
                 let site = plots.site(choice).unwrap();
@@ -494,6 +504,15 @@ fn lamp_sweep(registry: &AssetRegistry) -> Sweep {
     out
 }
 
+// The factory fixture takes the bay's entry, while the room tests specify the door at its far end.
+fn factory_at_door((door, forward): ([f32; 2], [f32; 2])) -> crate::assets::AssetEntry {
+    let length = BAY_LENGTH_MM as f32 / 1000.0;
+    let entry = std::array::from_fn(|i| door[i] - length * forward[i]);
+    let factory = super::super::industry::tests::factory_entry(&[(entry, forward)]);
+    assert_eq!(factory.manifest.loading_doors(length).next().unwrap().point, door);
+    factory
+}
+
 /// Every shop, factory and row house of the frozen packs has a yard lamp in every form it takes,
 /// each clear by the checker; a factory's docks each a mast. With the test pack's rows alone the
 /// shops' stand and no other.
@@ -503,8 +522,8 @@ fn every_zoned_shop_factory_and_row_house_stands_a_clear_yard_lamp() {
     for (pack, manifest, dir) in crate::nodes::sim::core::street_scene::town_entries_with_kiosk().unwrap() {
         registry.register(&pack, manifest, dir);
     }
-    for doors in [&[([15.0f32, 0.0], [-1.0f32, 0.0])][..], &[([-15.0, 0.0], [1.0, 0.0])], &[([-10.0, 10.0], [0.0, -1.0])]] {
-        let entry = super::super::industry::tests::factory_entry(doors);
+    for door in [([15.0, 0.0], [-1.0, 0.0]), ([-15.0, 0.0], [1.0, 0.0]), ([-10.0, 10.0], [0.0, -1.0])] {
+        let entry = factory_at_door(door);
         registry.register(&format!("dock{}", registry.qualified_ids().count()), entry.manifest, String::new());
     }
     for (set, (plots, lit, ..)) in lamp_sweep(&registry) {
@@ -527,9 +546,8 @@ fn every_zoned_shop_factory_and_row_house_stands_a_clear_yard_lamp() {
 /// the bay starts; a row's first line the one by its doors, whichever end its court stands at.
 #[test]
 fn the_dock_side_and_the_rows_lines_by_coordinates() {
-    use super::super::industry::tests::factory_entry;
     let room = |door: ([f32; 2], [f32; 2])| {
-        let entry = factory_entry(&[door]);
+        let entry = factory_at_door(door);
         let Some(Ok(plots)) = &entry.plots else { panic!("no plot") };
         let layout = LotLayout::of(plots, PlotChoice::NONE).unwrap();
         let LotLayout::Industry(factory) = layout else { panic!("no factory") };
