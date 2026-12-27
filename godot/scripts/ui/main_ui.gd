@@ -94,7 +94,7 @@ func _build_ui():
 	clock_label = _top_status.clock_label
 	city_status_panel = _top_status.city_status_panel
 	demand_meter = _top_status.demand_meter
-	demand_meter.pressed.connect(toggle_city_phone.bind(CityPhone.View.GROWTH))
+	demand_meter.pressed.connect(toggle_city_phone.bind(CityPhone.View.CITY))
 
 func _build_auxiliary_windows() -> void:
 	road_properties_panel = RoadPropertiesWindow.new()

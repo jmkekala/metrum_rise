@@ -1,156 +1,154 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-## Each zone's growth on the city's phone (`city_phone.gd`): its projects, Rust's bar and figures,
-## and the notes on what holds it back (`get_growth_overview`).
+## One zone's page on the city's phone (`city_phone.gd`): its figures by name and the notes on what
+## holds it back (`get_growth_overview`), as the phone's own cards. Sizes are in the UI's scale.
 extends VBoxContainer
 
 const UIStyle = preload("res://scripts/ui/ui_style.gd")
-const Tooltip = preload("res://scripts/ui/hud_tooltip.gd")
 const CityStatusPanel = preload("res://scripts/ui/city_status_panel.gd")
-const ZONES := ["residential", "commercial", "industrial"]
-const ZONE_COLORS := {
-	"residential": UIStyle.ZONE_RESIDENTIAL,
-	"commercial": UIStyle.ZONE_COMMERCIAL,
-	"industrial": UIStyle.ZONE_INDUSTRIAL,
-}
-# Rust's growth figures (`get_growth_overview().figures`) -> icon and hover name. Unknown keys
-# still show, with a generic icon and their key as the name.
+# Rust's growth figures (`get_growth_overview().figures`) -> icon and name, in the order they are
+# listed. Unknown keys still show last, with a generic icon and their key as the name.
 const FIGURES := {
-	"selected": ["selected", "Newly selected"],
-	"queued": ["queued", "Queued"],
-	"constructing": ["constructing", "Under construction"],
-	"housing_needed": ["housing_needed", "Homes needed"],
+	"housing_needed": ["housing_needed", "Homes wanted"],
 	"shops_needed": ["commercial", "Shops needed"],
-	"jobs_needed": ["job_slots", "Jobs needed for adults without work"],
+	"jobs_needed": ["job_slots", "Jobs needed"],
 	"vacant_homes": ["residential", "Vacant homes"],
-	"job_slots": ["job_slots", "Open jobs for arrivals"],
-	"free_lots": ["free_lots", "Free zoned lots"],
-	"candidates": ["candidates", "Buildable sites"],
+	"job_slots": ["job_slots", "Open jobs"],
+	"free_lots": ["free_lots", "Free lots"],
+	"candidates": ["candidates", "Buildable lots"],
+	"selected": ["selected", "Chosen to build"],
+	"queued": ["queued", "Waiting to build"],
+	"constructing": ["constructing", "Being built"],
 }
-const WARN := UIStyle.SIGN_YELLOW
+# Steps on the way to a building: listed only while something is in them.
+const STEPS: Array[String] = ["selected", "queued", "constructing"]
+const CARD := Color(1.0, 1.0, 1.0, 0.07)
+const RULE := Color(1.0, 1.0, 1.0, 0.09)
 
-var _zone_rows: Dictionary = {}
+var _lines: Dictionary[String, Control] = {}
+var _figures := VBoxContainer.new()
+var _notes := VBoxContainer.new()
+var _said := PackedStringArray()
+var _warns := false
 
-func _ready() -> void:
-	add_theme_constant_override("separation", 14)
-	for zone in ZONES:
-		add_child(_zone_card(zone))
 
-## One entry per zone: `projects`, the `bar` (0 to 1) the HUD meter draws too, `figures` and
-## `notes`, as `get_growth_overview` gives.
-func set_growth(growth: Dictionary) -> void:
-	for zone in ZONES:
-		var entry: Dictionary = growth.get(zone, {})
-		var row: Dictionary = _zone_rows[zone]
-		var projects := maxi(0, int(entry.get("projects", 0)))
-		row.count.text = "%d project%s" % [projects, "" if projects == 1 else "s"]
-		row.fill.anchor_right = clampf(float(entry.get("bar", 0.0)), 0.0, 1.0)
-		# Chips and notes update in place: rebuilding them on every refresh would drop the hover
-		# (and its tooltip) of the chip under the mouse while the city runs.
-		var chips: Dictionary = row.chip_nodes
-		var figures: Dictionary = entry.get("figures", {})
-		for key in chips:
-			chips[key].visible = figures.has(key)
-		for key in figures:
-			if not chips.has(key):
-				chips[key] = _chip(str(key))
-				row.chips.add_child(chips[key])
-			_set_chip(chips[key], int(figures[key]))
-		# Before the first assessment the only note is "Waiting…", not a warning.
-		var notes := PackedStringArray(entry.get("notes", PackedStringArray()))
-		var warning := not figures.is_empty()
-		if notes != row.notes or warning != row.warning:
-			row.notes = notes
-			row.warning = warning
-			var body: VBoxContainer = row.body
-			for child in body.get_children():
-				body.remove_child(child)
-				child.queue_free()
-			for note in notes:
-				body.add_child(_note(note, warning))
+func _init() -> void:
+	add_theme_constant_override("separation", int(UIStyle.scaled_px(10)))
+	mouse_filter = Control.MOUSE_FILTER_PASS
+	_figures.add_theme_constant_override("separation", 0)
+	_notes.add_theme_constant_override("separation", int(UIStyle.scaled_px(8)))
+	add_child(_card(_figures, 4))
+	add_child(_notes)
+	for key: String in FIGURES:
+		_add_line(key)
 
-func _zone_card(zone: String) -> Control:
-	var color := Color(ZONE_COLORS[zone], 1.0).lightened(0.3)
-	var card := VBoxContainer.new()
-	card.add_theme_constant_override("separation", 4)
-	var head := HBoxContainer.new()
-	head.add_theme_constant_override("separation", 8)
-	card.add_child(head)
-	head.add_child(_icon(zone, color))
-	var title := _label(zone.capitalize(), 14, UIStyle.TEXT_PRIMARY)
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	head.add_child(title)
-	var count := _label("0 projects", 12, color)
-	head.add_child(count)
-	var track := ColorRect.new()
-	track.color = Color(color, 0.18)
-	track.custom_minimum_size.y = 4
-	card.add_child(track)
-	var fill := ColorRect.new()
-	fill.color = color
-	fill.anchor_bottom = 1.0
-	fill.anchor_right = 0.0
-	track.add_child(fill)
-	var chips := HFlowContainer.new()
-	chips.add_theme_constant_override("h_separation", 14)
-	chips.add_theme_constant_override("v_separation", 4)
-	card.add_child(chips)
-	var body := VBoxContainer.new()
-	body.add_theme_constant_override("separation", 4)
-	card.add_child(body)
-	_zone_rows[zone] = {
-		"count": count, "fill": fill, "chips": chips, "chip_nodes": {}, "body": body,
-		"notes": PackedStringArray(), "warning": false,
-	}
-	return card
 
-# An icon and a count; the hover names the figure.
-func _chip(key: String) -> Control:
+## Shows a zone's `entry` of `get_growth_overview`: `figures` and `notes`. In place, so the page
+## stays where it is scrolled.
+func show_zone(entry: Dictionary) -> void:
+	var figures: Dictionary = entry.get("figures", {})
+	for key: String in figures:
+		if not _lines.has(key):
+			_add_line(key)
+	var is_first := true
+	for key in _lines:
+		var line := _lines[key]
+		var value := int(figures.get(key, 0))
+		line.visible = figures.has(key) and (value > 0 or key not in STEPS)
+		if not line.visible:
+			continue
+		var ink := UIStyle.TEXT_PRIMARY if value > 0 else UIStyle.TEXT_DIM
+		var number: Label = line.get_meta(&"number")
+		number.text = CityStatusPanel.format_count(value)
+		number.add_theme_color_override("font_color", ink)
+		(line.get_theme_stylebox("panel") as StyleBoxFlat).border_width_top = 0 if is_first else 1
+		is_first = false
+	_figures.get_parent().visible = not is_first
+	# Before the first assessment the only note is that it waits for one: no warning.
+	var notes := PackedStringArray(entry.get("notes", PackedStringArray()))
+	var warns := not figures.is_empty()
+	if notes == _said and warns == _warns:
+		return
+	_said = notes
+	_warns = warns
+	for old in _notes.get_children():
+		_notes.remove_child(old)
+		old.queue_free()
+	for note in notes:
+		_notes.add_child(_note(note, warns))
+
+
+func _add_line(key: String) -> void:
 	var spec: Array = FIGURES.get(key, ["asset", key.capitalize()])
-	var chip := HBoxContainer.new()
-	chip.add_theme_constant_override("separation", 5)
-	chip.mouse_filter = Control.MOUSE_FILTER_STOP
-	chip.add_child(_icon(str(spec[0]), UIStyle.TEXT_PRIMARY))
-	chip.add_child(_label("0", 13, UIStyle.TEXT_PRIMARY))
-	Tooltip.new().attach(chip, str(spec[1]))
-	return chip
+	var row := HBoxContainer.new()
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.custom_minimum_size.y = UIStyle.scaled_px(42)
+	row.add_theme_constant_override("separation", int(UIStyle.scaled_px(12)))
+	row.add_child(_icon(spec[0], 22, UIStyle.TEXT_PRIMARY))
+	var title := _label(spec[1], 17)
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(title)
+	var number := _label("0", 19)
+	row.add_child(number)
+	var line := PanelContainer.new()
+	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var rule := StyleBoxFlat.new()
+	rule.bg_color = Color.TRANSPARENT
+	rule.border_color = RULE
+	line.add_theme_stylebox_override("panel", rule)
+	line.set_meta(&"number", number)
+	line.add_child(row)
+	_lines[key] = line
+	_figures.add_child(line)
 
-# Zero dims.
-func _set_chip(chip: Control, value: int) -> void:
-	var color := UIStyle.TEXT_PRIMARY if value > 0 else UIStyle.TEXT_DIM
-	var label: Label = chip.get_child(1)
-	label.text = CityStatusPanel.format_count(value)
-	label.add_theme_color_override("font_color", color)
-	chip.get_child(0).modulate = color
 
-func _note(text: String, warning: bool) -> Control:
-	var line := HBoxContainer.new()
-	line.add_theme_constant_override("separation", 6)
-	if warning:
-		var icon := _icon("warning", WARN)
-		icon.custom_minimum_size = UIStyle.scaled_vector2(Vector2(14, 14))
+func _note(text: String, warns: bool) -> Control:
+	var row := HBoxContainer.new()
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_theme_constant_override("separation", int(UIStyle.scaled_px(12)))
+	if warns:
+		var icon := _icon("warning", 22, UIStyle.SIGN_YELLOW)
 		icon.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-		line.add_child(icon)
-	var label := _label(text, 12, UIStyle.TEXT_DIM)
+		row.add_child(icon)
+	var label := _label(text, 16)
 	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	line.add_child(label)
-	return line
+	row.add_child(label)
+	return _card(row, 12)
 
-func _icon(icon_name: String, tint: Color) -> TextureRect:
+
+func _card(inside: Control, ends: float) -> PanelContainer:
+	var card := PanelContainer.new()
+	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	inside.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var ground := StyleBoxFlat.new()
+	ground.bg_color = CARD
+	ground.set_corner_radius_all(int(UIStyle.scaled_px(16)))
+	for side in [SIDE_LEFT, SIDE_RIGHT]:
+		ground.set_content_margin(side, UIStyle.scaled_px(14))
+	for side in [SIDE_TOP, SIDE_BOTTOM]:
+		ground.set_content_margin(side, UIStyle.scaled_px(ends))
+	card.add_theme_stylebox_override("panel", ground)
+	card.add_child(inside)
+	return card
+
+
+func _icon(icon_name: String, side: float, tint: Color) -> TextureRect:
 	var icon := TextureRect.new()
 	icon.texture = load("res://assets/ui/icons/%s.svg" % icon_name)
 	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	icon.custom_minimum_size = UIStyle.scaled_vector2(Vector2(18, 18))
+	icon.custom_minimum_size = UIStyle.scaled_vector2(Vector2.ONE * side)
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	icon.modulate = tint
 	return icon
 
-func _label(text: String, font_size: int, color: Color) -> Label:
+
+func _label(text: String, letters: int) -> Label:
 	var label := Label.new()
 	label.text = text
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	UIStyle.set_font_size(label, font_size)
-	label.add_theme_color_override("font_color", color)
+	UIStyle.set_font_size(label, letters)
+	label.add_theme_color_override("font_color", UIStyle.TEXT_PRIMARY)
 	return label

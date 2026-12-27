@@ -489,7 +489,7 @@ menu bar. Esc with nothing left to cancel or close opens the pause menu (`pause_
 owned by TopMenu): it stops the clock and restores the speed on Resume, and offers Save, Load,
 Options, Main Menu and Quit; leaving asks first, as nothing tracks unsaved changes.
 Keyboard tools open their dock panel (R, X, C and V the Roads panel, Y the Terrain panel) and
-switching the tool off closes it. Tab brings up [the city's phone](#the-citys-phone), a click on the demand bars its growth cards.
+switching the tool off closes it. Tab brings up [the city's phone](#the-citys-phone), a click on the demand bars its City screen.
 While Roads, Zoning or Terrain is open, 1-9 act on its tiles, each showing its digit in a small disc at
 its bottom-right corner (`HudIcons.set_number`; `MainUI.handle_number_key`); a key press plays
 the tile's click animation (`HudIcons.activate`). Roads: the five built-in types
@@ -536,9 +536,10 @@ opened last stays.
   installed pack has gets no button. A row goes when the thing is solved. It is asked once a second while the phone is
   open and every 4 s while it is down; an answer that could not be given at that moment leaves the row
   as it was.
-- **City**: money, people, homes wanted, vacant homes, open jobs and free lots of all zones. *Growth*
-  shows each zone's project count, Rust's growth figures as icon chips (named on hover) and the
-  constraint notes the figures cannot show (`city_growth.gd`); *Economy* opens the economy window.
+- **City**: a card with the money and the people, which opens the economy window, and a row each for
+  homes, shops and industry with its need, its room and the demand meter's bar. A row opens the zone's
+  page (`city_growth.gd`): Rust's growth figures by name, the steps on the way to a building only while
+  something is in them, and a card for each note on what holds the zone back. The arrow leads back.
 
 When something new comes while the phone is down, it peeks up for 4.5 s with that row and buzzes once
 (`ui.phone`), shaking as it does; a click on it opens it. For the dead it asks, for 10 s or while the

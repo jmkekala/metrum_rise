@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 ## The city view's phone (docs/ui.md "The city's phone"), up on Tab: what the player can act on
-## (`city_to_do.gd`), and the city's figures with each zone's growth behind them. When something new
+## (`city_to_do.gd`), and the city's money, people and zones, each zone with a page of its own. When something new
 ## comes while it is down it rings and peeks up (`city_ring.gd`), unless its bell is off. MainUI opens
 ## it and hands it the figures it shows elsewhere too.
 extends "res://scripts/ui/phone_look.gd"
@@ -13,6 +13,7 @@ const Ring := preload("res://scripts/ui/city_ring.gd")
 const GameSettings := preload("res://scripts/core/game_settings.gd")
 const SoundEvents := preload("res://scripts/audio/sound_events.gd")
 const Coin := preload("res://assets/ui/icons/money.svg")
+const People := preload("res://assets/ui/icons/agents.svg")
 const ICONS := {
 	"dead": preload("res://assets/ui/icons/cross.svg"),
 	"bins": preload("res://assets/ui/icons/waste.svg"),
@@ -29,17 +30,18 @@ const TINTS := {
 	"graves": Color(0.36, 0.38, 0.46),
 	"lots": Color(0.27, 0.52, 0.80),
 }
-# The city's figures: the icon, the name, and where Rust gives it (`get_growth_overview`), in every
-# zone that has it.
-const FIGURES := [
-	[preload("res://assets/ui/icons/housing_needed.svg"), "Homes wanted", "housing_needed"],
-	[preload("res://assets/ui/icons/residential.svg"), "Vacant homes", "vacant_homes"],
-	[preload("res://assets/ui/icons/job_slots.svg"), "Open jobs", "job_slots"],
-	[preload("res://assets/ui/icons/free_lots.svg"), "Free lots", "free_lots"],
+# The zones on the City screen: Rust's key (`get_growth_overview`), the name, the icon, the colour
+# (the menu's), and the two figures its row tells.
+const ZONES := [
+	["residential", "Homes", preload("res://assets/ui/icons/residential.svg"), Color(0.24, 0.58, 0.36),
+		[["housing_needed", "%s wanted"], ["vacant_homes", "%s vacant"]]],
+	["commercial", "Shops", preload("res://assets/ui/icons/commercial.svg"), Color(0.27, 0.46, 0.80),
+		[["shops_needed", "%s needed"], ["free_lots", "%s free lots"]]],
+	["industrial", "Industry", preload("res://assets/ui/icons/industrial.svg"), Color(0.72, 0.56, 0.14),
+		[["jobs_needed", "%s jobs needed"], ["free_lots", "%s free lots"]]],
 ]
-const People := preload("res://assets/ui/icons/agents.svg")
 
-enum View { TO_DO, CITY, GROWTH }
+enum View { TO_DO, CITY, ZONE }
 
 ## The player chose a row that has a place.
 signal place_chosen(at: Vector3)
@@ -48,7 +50,9 @@ signal economy_pressed
 signal deed_chosen(row: Dictionary)
 
 const TABS_H := 54.0
-const LINE := 42.0
+const MONEY_H := 90.0
+const ZONE_H := 82.0
+const BACK := Rect2(BEZEL + 6.0, 44.0, 40.0, 40.0)
 const DEED_H := 50.0
 # What it asks the player about as it rings, and for how long; the rest it only tells.
 const ASKS: Array[String] = ["dead"]
@@ -84,7 +88,9 @@ var _peeked := ""
 var _rung_s := INF
 var _growth := Growth.new()
 var _scroll := ScrollContainer.new()
-var _figures := {}
+# Rust's growth by zone, and the zone whose page is open, one of ZONES.
+var _zones := {}
+var _zone: Array = ZONES[0]
 var _money := 0.0
 var _people := 0
 var _floor := INF
@@ -180,12 +186,8 @@ func set_stats(money: float, people: int) -> void:
 
 
 func set_growth(growth: Dictionary) -> void:
-	_growth.set_growth(growth)
-	_figures.clear()
-	for zone: Dictionary in growth.values():
-		var figures: Dictionary = zone.get("figures", {})
-		for key: String in figures:
-			_figures[key] = int(_figures.get(key, 0)) + int(figures[key])
+	_zones = growth
+	_growth.show_zone(_zones.get(_zone[0], {}))
 	queue_redraw()
 
 
@@ -204,11 +206,11 @@ func _process(delta: float) -> void:
 	super(delta)
 	# What it must not cover can open at any time.
 	set_process(_up > 0.0 or is_open)
-	_scroll.visible = view == View.GROWTH and _up > 0.0
+	_scroll.visible = view == View.ZONE and _up > 0.0
 	if _scroll.visible:
 		var unit := UIStyle.ui_scale()
-		_scroll.position = _corner() + Vector2(BEZEL + 20.0, LIST_TOP) * unit
-		_scroll.size = Vector2(PHONE.x - BEZEL * 2.0 - 34.0, _tab_box(0).position.y - LIST_TOP - 10.0) * unit
+		_scroll.position = _corner() + Vector2(BEZEL + 8.0, LIST_TOP) * unit
+		_scroll.size = Vector2(_wide(), _tab_box(0).position.y - LIST_TOP - 10.0) * unit
 
 
 func _shake() -> float:
@@ -251,10 +253,11 @@ func _targets() -> Array[Array]:
 				found.append([Rect2(BEZEL + 8.0, y - 2.0, _wide(), DEED_H), "deed", row])
 				y += DEED_H + 6.0
 	elif view == View.CITY:
-		var half := (_wide() - 8.0) * 0.5
-		var top := _tab_box(0).position.y - TABS_H - 12.0
-		found.append([Rect2(BEZEL + 8.0, top, half, TABS_H), "growth", null])
-		found.append([Rect2(BEZEL + 16.0 + half, top, half, TABS_H), "economy", null])
+		found.append([Rect2(BEZEL + 8.0, LIST_TOP, _wide(), MONEY_H), "economy", null])
+		for i in ZONES.size():
+			found.append([Rect2(BEZEL + 8.0, LIST_TOP + MONEY_H + 10.0 + (ZONE_H + 8.0) * i, _wide(), ZONE_H), "zone", ZONES[i]])
+	else:
+		found.append([BACK, "back", null])
 	return found
 
 
@@ -292,7 +295,12 @@ func _point_at(target: int) -> void:
 func _press(what: String, which: Variant) -> void:
 	match what:
 		"tab": view = which
-		"growth": view = View.GROWTH
+		"zone":
+			view = View.ZONE
+			_zone = which
+			_growth.show_zone(_zones.get(_zone[0], {}))
+			_scroll.scroll_vertical = 0
+		"back": view = View.CITY
 		"economy": economy_pressed.emit()
 		"deed": deed_chosen.emit(which)
 		"bell":
@@ -320,7 +328,9 @@ func _ask_for_hearse(on: bool) -> void:
 func _draw() -> void:
 	if _up <= 0.0:
 		return
-	_draw_case(["To do", "City", "Growth"][view])
+	_draw_case(["To do", "City", ""][view])
+	if view == View.ZONE:
+		_text(Vector2(BACK.end.x + 4.0, 72.0), _zone[1], 26, UIStyle.TEXT_PRIMARY)
 	var targets := _targets()
 	for i in targets.size():
 		var box: Rect2 = targets[i][0]
@@ -338,12 +348,14 @@ func _draw() -> void:
 					_panel(box, LIT, 14)
 				draw_texture_rect(ICONS["bell" if bell_on else "bell_off"], Rect2(box.get_center() - Vector2.ONE * 13.0, Vector2.ONE * 26.0), false,
 					UIStyle.TEXT_PRIMARY if bell_on else UIStyle.TEXT_DIM)
-			"growth": _draw_button(box, "Growth", Color(LIT, 0.16) if i == _hover else LIT, UIStyle.TEXT_PRIMARY)
-			"economy": _draw_button(box, "Economy", Color(LIT, 0.16) if i == _hover else LIT, UIStyle.TEXT_PRIMARY)
+			"economy": _draw_money(box, i == _hover)
+			"zone": _draw_zone(box, targets[i][2], i == _hover)
+			"back":
+				if i == _hover:
+					_panel(box, LIT, 14)
+				_chevron(box.get_center(), -1.0, UIStyle.TEXT_PRIMARY, 9.0)
 	if view == View.TO_DO and to_do.rows.is_empty():
 		_text(Vector2(BEZEL + 20.0, LIST_TOP + 34.0), "Nothing right now", 18, UIStyle.TEXT_DIM)
-	elif view == View.CITY:
-		_draw_city()
 
 
 func _draw_tab(box: Rect2, which: View, is_here: bool, is_hovered: bool) -> void:
@@ -371,22 +383,48 @@ func _draw_button(box: Rect2, text: String, fill: Color, ink: Color, letters := 
 	_text(Vector2(box.get_center().x - _width(text, letters) * 0.5, box.get_center().y + 6.0), text, letters, ink)
 
 
-func _draw_city() -> void:
-	var left := BEZEL + 20.0
-	draw_texture_rect(Coin, Rect2(left, LIST_TOP + 10.0, 30.0, 30.0), false)
-	_text(Vector2(left + 42.0, LIST_TOP + 37.0), CityStatusPanel.format_currency(_money), 32, UIStyle.TEXT_PRIMARY)
-	var y := LIST_TOP + 64.0
-	_draw_figure(y, People, "People", _people)
-	for figure: Array in FIGURES:
-		# Before the first assessment there is nothing to tell.
-		if _figures.has(figure[2]):
-			y += LINE
-			_draw_figure(y, figure[0], figure[1], _figures[figure[2]])
+func _draw_money(box: Rect2, is_hovered: bool) -> void:
+	_panel(box, LIT if is_hovered else Growth.CARD, 16)
+	var left := box.position.x + 14.0
+	draw_texture_rect(Coin, Rect2(left, box.position.y + 14.0, 30.0, 30.0), false)
+	_text(Vector2(left + 42.0, box.position.y + 40.0), CityStatusPanel.format_currency(_money), 28, UIStyle.TEXT_PRIMARY,
+		box.end.x - 34.0 - left - 42.0)
+	draw_texture_rect(People, Rect2(left + 4.0, box.position.y + 55.0, 22.0, 22.0), false, UIStyle.TEXT_DIM)
+	_text(Vector2(left + 42.0, box.position.y + 72.0), CityStatusPanel.format_count(_people) + (" person" if _people == 1 else " people"), 17, UIStyle.TEXT_DIM)
+	_chevron(Vector2(box.end.x - 18.0, box.get_center().y), 1.0, UIStyle.TEXT_DIM)
 
 
-func _draw_figure(y: float, icon: Texture2D, title: String, value: int) -> void:
-	var left := BEZEL + 20.0
-	draw_texture_rect(icon, Rect2(left, y + 8.0, 24.0, 24.0), false)
-	_text(Vector2(left + 40.0, y + 27.0), title, 18, UIStyle.TEXT_PRIMARY)
-	var number := CityStatusPanel.format_count(value)
-	_text(Vector2(PHONE.x - left - _width(number, 20), y + 27.0), number, 20, UIStyle.TEXT_PRIMARY)
+func _draw_zone(box: Rect2, zone: Array, is_hovered: bool) -> void:
+	_panel(box, LIT if is_hovered else Growth.CARD, 16)
+	_badge(box, zone[3], zone[2])
+	var left := box.position.x + 68.0
+	var right := box.end.x - 34.0
+	var entry: Dictionary = _zones.get(zone[0], {})
+	_text(Vector2(left, box.position.y + 27.0), zone[1], 19, UIStyle.TEXT_PRIMARY)
+	_text(Vector2(left, box.position.y + 48.0), zone_line(zone, entry), 15, UIStyle.TEXT_DIM, right - left)
+	# The bar of the demand meter.
+	var bar := Rect2(left, box.end.y - 15.0, right - left, 5.0)
+	_panel(bar, LIT, 2)
+	var filled := bar.size.x * clampf(float(entry.get("bar", 0.0)), 0.0, 1.0)
+	if filled >= 1.0:
+		_panel(Rect2(bar.position, Vector2(filled, bar.size.y)), Color(zone[3]).lightened(0.25), 2)
+	_chevron(Vector2(box.end.x - 18.0, box.get_center().y), 1.0, UIStyle.TEXT_DIM)
+
+
+## What `zone`'s row says under its name; its page tells what Rust waits for before its first assessment.
+func zone_line(zone: Array, entry: Dictionary) -> String:
+	var figures: Dictionary = entry.get("figures", {})
+	if figures.is_empty():
+		return "Not counted yet"
+	var said := PackedStringArray()
+	for figure: Array in zone[4]:
+		if figures.has(figure[0]):
+			var count := int(figures[figure[0]])
+			said.append((figure[1] % CityStatusPanel.format_count(count)).replace("lots", "lot" if count == 1 else "lots").replace("jobs", "job" if count == 1 else "jobs"))
+	return ", ".join(said)
+
+
+# A small arrow, to the right (1) or back (-1).
+func _chevron(at: Vector2, way: float, ink: Color, half := 6.0) -> void:
+	draw_polyline(PackedVector2Array([at + Vector2(-0.5 * way, -1.0) * half, at + Vector2(0.5 * way, 0.0) * half,
+		at + Vector2(-0.5 * way, 1.0) * half]), ink, 2.0, true)

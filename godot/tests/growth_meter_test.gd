@@ -54,23 +54,16 @@ func _run() -> void:
 
 	var panel := CityGrowth.new()
 	root.add_child(panel)
-	panel.set_growth({
-		"residential": {"projects": 0, "bar": 0.0, "figures": {"housing_needed": 0, "free_lots": 0}},
-		"commercial": {"projects": 3, "bar": 0.5, "figures": {"shops_needed": 2}},
-		"industrial": {"projects": 1, "bar": 1.0, "figures": {"jobs_needed": 24, "not_a_figure": 5}},
-	})
-	var shops: Dictionary = panel._zone_rows.commercial
-	var industry: Dictionary = panel._zone_rows.industrial
-	_expect(is_equal_approx(shops.fill.anchor_right, 0.5), "The phone draws the same bar")
-	_expect(shops.count.text == "3 projects", "The number being built stays")
-	_expect(shops.chip_nodes.shops_needed.get_child(1).text == "2", "Shops needed show beside the projects")
-	_expect(industry.chip_nodes.jobs_needed.get_child(1).text == "24", "Jobs needed show beside the projects")
-	_expect(industry.chip_nodes.has("not_a_figure"), "An unknown figure still shows")
-	for row in [shops, industry]:
-		for chip in row.chip_nodes.values():
-			_expect(chip.get_child(0).texture != null, "Every figure has an icon")
-	var free_lots: Control = panel._zone_rows.residential.chip_nodes.free_lots
-	_expect(free_lots.get_child(0).modulate != CityGrowth.WARN, "No free lot is no warning")
+	panel.show_zone({"projects": 3, "figures": {"shops_needed": 2, "free_lots": 0, "queued": 0, "constructing": 3, "not_a_figure": 5},
+		"notes": PackedStringArray(["No shop fits."])})
+	var told := func(key: String) -> String: return panel._lines[key].get_meta(&"number").text if panel._lines[key].visible else ""
+	_expect(told.call("shops_needed") == "2" and told.call("constructing") == "3", "The zone's page tells its figures")
+	_expect(told.call("free_lots") == "0" and told.call("queued") == "", "A step with nothing in it is left out, a figure is not")
+	_expect(told.call("housing_needed") == "", "Nor what the zone does not have")
+	_expect(told.call("not_a_figure") == "5", "An unknown figure still shows")
+	_expect(panel._notes.get_child_count() == 1, "What holds it back is told")
+	panel.show_zone({"figures": {"housing_needed": 7}, "notes": PackedStringArray()})
+	_expect(told.call("housing_needed") == "7" and told.call("shops_needed") == "" and panel._notes.get_child_count() == 0, "Another zone takes its place")
 	panel.free()
 	print("Growth meter tests: %d failures" % _failures)
 	quit(0 if _failures == 0 else 1)
