@@ -120,6 +120,25 @@ fn the_world_editor_writes_the_starting_roads_back() {
     assert_eq!(core.world_starting_plants, plants);
 }
 
+#[test]
+fn a_new_game_on_the_ridge_world_has_a_road_from_edge_to_edge_and_all_its_plants() {
+    let mut core = test_core();
+    core.benchmark_mode = false;
+    core.load_world_definition_internal(&bundled_world("ridge.sqlite"), VegetationConfig::default())
+        .expect("bundled world loads");
+    assert_eq!(core.lay_starting_roads_internal(), 0, "no road is left out");
+    core.finalize_network_render_products();
+    let mut borders: Vec<_> = border_nodes(&core)
+        .into_iter()
+        .map(|node| core.region_graph.node(node).pos)
+        .collect();
+    borders.sort_by(|a, b| a.x.total_cmp(&b.x));
+    assert_eq!(borders.len(), 2, "in from the west and out to the north: {borders:?}");
+    assert!(borders[0].x < -2048.0 + 8.0 && borders[1].y.min(borders[1].z) < -2048.0 + 8.0, "{borders:?}");
+    assert!(!core.world_starting_plants.is_empty());
+    assert_eq!(lay_starting_plants(&mut core), 0, "no plant is left out");
+}
+
 // Canopy placements (x, z) over the whole world, as the renderer asks for them.
 fn canopy(core: &SimCore) -> Vec<(f32, f32)> {
     let side = core.heightmap.world_size().0;
