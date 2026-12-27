@@ -155,6 +155,28 @@ fn junction_rectangles_and_priority() {
     assert_eq!(order[0], 0);
 }
 
+#[test]
+fn a_follower_keeps_off_the_car_that_starts_from_the_line() {
+    // Two cars of one lane, the first standing at the line as a yielding head does: the second
+    // stays behind it over the mouth, on the same turn and on one that parts from it.
+    for (first, second) in [(2, 2), (1, 1), (3, 3), (2, 1), (2, 3), (1, 2), (3, 2), (1, 3), (3, 1)] {
+        for gap in [7., 9., 12.] {
+            let mut hub = Hub::new(4, false);
+            let lead = hub.add(0, first, 2.3);
+            hub.cars.agents.speed[lead] = 0.;
+            let car = hub.add(0, second, 2.3 + gap);
+            for tick in 0..350 {
+                hub.step();
+                hub.assert_separate(lead, car);
+                if hub.cars.agents.current_edge[car] == second {
+                    break;
+                }
+                assert!(tick < 349, "{first} {second} {gap}: the follower never came through");
+            }
+        }
+    }
+}
+
 use super::{BodySource, RoadBody};
 
 impl Hub {

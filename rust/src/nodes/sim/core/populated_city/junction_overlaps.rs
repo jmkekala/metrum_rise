@@ -15,6 +15,7 @@ use crate::assets::{AssetRegistry, scan_pack_dir};
 use crate::nodes::sim::core::state::SimCore;
 use crate::nodes::sim::render::vehicle_catalogue::VehicleCatalogue;
 use crate::simulation::core::config::WorldConfig;
+use crate::simulation::economy::agents::tick::lane_body;
 use crate::simulation::economy::agents::{MODE_CAR, TRANSIT_INTERSECTION, TRANSIT_NETWORK};
 use crate::simulation::network::lanes::LaneType;
 use godot::prelude::Vector2;
@@ -32,6 +33,8 @@ const APART_S: f64 = 2.0;
 const STANDS_MS: f32 = 0.5;
 // The approach a wait is counted on.
 const APPROACH_M: f32 = 80.0;
+// How close to the mouth the front of a car at the line is.
+const LINE_M: f32 = 0.2;
 
 /// A turn a car makes or has just made: approach lane, connector, exit lane.
 type Turn = (usize, usize, usize);
@@ -111,6 +114,7 @@ struct Hour {
     entered: u32,
     pressed: u32,
     waits: Vec<f32>,
+    at_line: Vec<f32>,
     // By kind of pair: episodes, those with a car that pressed, those with a standing car, the
     // deepest overlap and the pair seconds.
     pairs: BTreeMap<&'static str, (u32, u32, u32, f32, f32)>,
@@ -132,7 +136,8 @@ struct Count {
     // The last connector of each car and whether it pressed into it.
     turns: HashMap<u64, (Turn, bool)>,
     lanes: HashMap<u64, usize>,
-    waits: HashMap<u64, f32>,
+    // The seconds each car has stood on its approach, and those of them at the line.
+    waits: HashMap<u64, [f32; 2]>,
     open: HashMap<(u64, u64), Episode>,
     hours: BTreeMap<u32, Hour>,
     sizes: Vec<[f32; 2]>,
@@ -182,11 +187,23 @@ impl Count {
                     let book = self.hours.entry(hour).or_default();
                     book.entered += 1;
                     book.pressed += u32::from(pressed);
-                    book.waits.push(self.waits.remove(&id).unwrap_or(0.0));
+                    let [wait, line] = self.waits.remove(&id).unwrap_or_default();
+                    book.waits.push(wait);
+                    book.at_line.push(line);
+                    if self.list && wait > 60.0 {
+                        println!(
+                            "WAIT {wait:.0} s, {line:.1} s at the line of lane {from} into {lane}, \
+                             minute {}{}",
+                            core.time.minute_of_day, if pressed { " pressed" } else { "" },
+                        );
+                    }
                 }
             }
             if !connector && at_end && left < APPROACH_M && speed < STANDS_MS {
-                *self.waits.entry(id).or_default() += FRAME_DT_S as f32;
+                let body = lane_body(MODE_CAR, agents.vehicle_type[i]);
+                let wait = self.waits.entry(id).or_default();
+                wait[0] += FRAME_DT_S as f32;
+                wait[1] += if left < body.front() + LINE_M { FRAME_DT_S as f32 } else { 0.0 };
             }
             if !sample
                 || !(connector && at_end || at_end && left < NEAR_M || at_start && d < NEAR_M)
@@ -276,7 +293,7 @@ impl Count {
     fn finish(&mut self) {
         let open: Vec<_> = self.open.keys().copied().collect();
         open.into_iter().for_each(|pair| self.close(pair));
-        let still: Vec<f32> = self.waits.drain().map(|(_, wait)| wait).collect();
+        let still: Vec<f32> = self.waits.drain().map(|(_, [wait, _])| wait).collect();
         if let Some(mut last) = self.hours.last_entry() {
             last.get_mut().waits.extend(still);
         }
@@ -286,15 +303,18 @@ impl Count {
     fn print(&mut self, label: &str) {
         for (hour, book) in &mut self.hours {
             book.waits.sort_by(f32::total_cmp);
-            let at = |share: f32| {
-                let n = book.waits.len();
-                if n == 0 { 0.0 } else { book.waits[((n - 1) as f32 * share) as usize] }
+            book.at_line.sort_by(f32::total_cmp);
+            let of = |waits: &[f32], share: f32| {
+                let n = waits.len();
+                if n == 0 { 0.0 } else { waits[((n - 1) as f32 * share) as usize] }
             };
+            let at = |share: f32| of(&book.waits, share);
             println!(
                 "HOUR {label} {hour:02} entered {} pressed {} waits {} median {:.1} p95 {:.1} \
-                 longest {:.1} over60 {}",
+                 longest {:.1} over60 {} at the line p95 {:.1} longest {:.1}",
                 book.entered, book.pressed, book.waits.len(), at(0.5), at(0.95), at(1.0),
                 book.waits.iter().filter(|&&w| w > 60.0).count(),
+                of(&book.at_line, 0.95), of(&book.at_line, 1.0),
             );
             for (kind, (n, pressed, stood, deepest, seconds)) in &book.pairs {
                 println!(

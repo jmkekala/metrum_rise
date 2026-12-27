@@ -117,7 +117,14 @@ impl AgentSystem {
                     f32::MAX
                 };
                 let gap = gap.min(body_gap.max(crate::config::IDM_S_MIN));
-                let mut target_speed = idm_new_speed(cur_spd, v_max, gap, delta);
+                // A head follows the car that has just left its lane as it did before the mouth.
+                let ahead = if transit == TRANSIT_NETWORK && gap >= body_gap {
+                    self.junctions.gap_ahead(lid, i, &transit_network.lane_system)
+                } else {
+                    f32::MAX
+                };
+                let mut target_speed =
+                    idm_new_speed(cur_spd, v_max, gap.min(ahead.max(crate::config::IDM_S_MIN)), delta);
                 if self.road_bodies.active() {
                     target_speed = target_speed.min(self.road_bodies.siren_speed(self.agents.render_id[i], lid, v_max));
                 }
@@ -196,7 +203,7 @@ impl AgentSystem {
                 {
                     speed = speed_behind_tail(cur_spd, speed, stop_m, delta);
                 }
-                let available = if yielding { stop.min(body_gap) } else { body_gap };
+                let available = if yielding { stop.min(body_gap) } else { body_gap }.min(ahead.max(0.));
                 if available < f32::MAX && delta > 0. {
                     speed = speed.min(available / delta);
                 }
@@ -304,7 +311,8 @@ impl AgentSystem {
             let stop = (transit_network.lane_system.lanes[lid].length - front).max(0.);
             cap = cap.min(braking_speed_for_distance(0., stop));
         }
-        Some(SpeedOutlook { v_max, gap, cap })
+        let ahead = self.junctions.gap_ahead(lid, i, &transit_network.lane_system);
+        Some(SpeedOutlook { v_max, gap: gap.min(ahead.max(crate::config::IDM_S_MIN)), cap })
     }
 }
 
