@@ -838,7 +838,9 @@ func _find_fences(renderer: Node) -> void:
 	if renderer == null or not simulation_node.has_method("get_lot_fences"):
 		return
 	for piece: Dictionary in simulation_node.get_lot_fence_catalogue().get("pieces", []):
-		var mesh: Mesh = renderer._resources.load_mesh(piece["lods"][0])
+		# A piece without a model of its own is a building's (lot_fences.gd).
+		var lods: PackedStringArray = piece["lods"]
+		var mesh: Mesh = null if lods.is_empty() else renderer._resources.load_mesh(lods[0])
 		if mesh != null and mesh.get_aabb().size.y > LOWEST_M:
 			_fence_boxes[int(piece["code"])] = mesh.get_aabb()
 	for chunk: Dictionary in simulation_node.get_lot_fences(-1, 0).get("chunks", []):
