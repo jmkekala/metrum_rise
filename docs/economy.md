@@ -308,7 +308,7 @@ day.
 | `peat` (19) | kg | 40 | Extracted from finite peat ground by `peat_field_basic`, which owns the 0.04/kg price; no import price, so bought peat costs 0.04 x 1.25 = 0.05/kg; a power plant's fuel (`power_fuel`, `ECON-51`); goes by truck and trailer (`carrier = "bulk_combination"`) |
 | `dining` (20) | service | — | Sold by `restaurant_small`, which owns the 30 price; bought by residents of level 2 and higher homes, visited |
 | `health_care` (21) | service | — | Sold by `clinic_small`, which owns the 60 price; bought by residents of level 2 and higher homes, visited |
-| `car_services` (22) | service | — | Sold by `service_station`, which owns the 20 price; bought by residents of level 2 and higher homes, visited |
+| `car_services` (22) | service | — | Sold by `service_station`, which owns the 20 price, and `car_repair_small`; bought by residents of level 2 and higher homes, visited |
 | `home_goods` (23) | service | — | Sold by `home_goods_store`, which owns the 30 price; bought by residents of level 2 and higher homes, visited |
 | Electricity | kWh | — | Utility layer; MWh in large displays |
 | Water / sewage | m³ | — | Utility layer |
@@ -339,7 +339,7 @@ Vehicle volume is not modeled.
 | --- | --- |
 | `processor` | Converts inputs to stored goods (food processor, machinery factory) |
 | `store` | Retail goods sold to household shoppers (grocery, kiosk) |
-| `service_store` | Aggregate service capacity (barber, pharmacy); it may need goods, no shipped one does ([goods](#goods-of-a-service-store-econ-81)) |
+| `service_store` | Aggregate service capacity (barber, pharmacy), on commercial land or, sold to households, on [industrial](#a-service-store-on-industrial-land-econ-85); it may need goods, no shipped one does ([goods](#goods-of-a-service-store-econ-81)) |
 | `field_producer` | Player-drawn field or forest area; output and staffing scale with area (grain farm, log landing) |
 | `extractor` | Player-drawn extraction area over a finite deposit (coal mine, peat field) |
 | `utility_producer`, `utility_processor` | Power, water and sewage providers |
@@ -373,6 +373,7 @@ At full operation, before staffing, input, stock, deposit and customer limits:
 | `restaurant_small` | 6 | 50 kg packaged food | 90 service (dining) | 30 |
 | `clinic_small` | 12 | — | 60 service (health care) | 60 |
 | `service_station` | 4 | 8 kg machinery | 80 service (car services) | 20 |
+| `car_repair_small` | 4 | 8 kg machinery | 80 service (car services) | 20 |
 | `home_goods_store` | 8 | 100 kg furniture + 5 kg electronics | 120 service (home goods) | 30 |
 | `power_plant_basic` | 20 | up to 10,800 kg coal + 4 kg machinery | up to 24,000 kWh (1,000 kW) | 0.20/kWh |
 | `peat_power_plant_basic` | 20 | up to 24,000 kg peat + 4 kg machinery | up to 24,000 kWh (1,000 kW) | 0.20/kWh |
@@ -852,7 +853,7 @@ liquidation.
 #### Goods of a service store (`ECON-81`)
 
 A service store may state inputs in kilograms. The restaurant (packaged food), the home goods store
-(furniture and electronics), the service station (machinery, as spare parts) and the small office
+(furniture and electronics), the service station and the car repair (machinery, as spare parts) and the small office
 (paper) do; the rule's own tests stand on a test
 catalog (`TestEconomy::GoodsBarber`). Each holds 4 days of its full crew's use, orders below 2 and
 is critical below half a day, and receives by day. The store buys, stocks and pays for them as a factory
@@ -874,6 +875,30 @@ delivery at its dock or its kerb stop, inputs priced in its opening proof and in
 - **Stock lines** follow the full crew, not the sales: a store with one worker holds the same stock
   as a full one and orders less often.
 - **Cost.** O(inputs + outputs) per store-hour, no allocation, nothing more saved.
+
+#### A service store on industrial land (`ECON-85`)
+
+A business is run as a shop when its land is commercial, or when its land is industrial and its
+profile's kind is `service_store` (`EconomyProfileRuntime::sells_as_shop`: O(1), no state, nothing
+saved). `car_repair_small` is the shipped one: the service station's twin in volume, crew, parts and
+price, with one trained mechanic (0 / 1 / 3 jobs), 4 + 16 kWh a day idle and operating and the
+industrial land's property tax. No shipped asset is one yet.
+- **What reads it:** the hourly capacity and draw of the pool, the active worker slots, the visible
+  visits, the planner's committed store capacity, the queued and constructing projects, the open
+  shops of the growth bar, the asset editor's profile list and the `stores` query. On commercial
+  land each of them reads what it read before.
+- **What the land still decides:** the property tax, the construction hours, the use its projects are
+  counted under and the growth slot. A repair on a free lot is proven by today's proof alone, so it
+  opens only on demand no store holds; once queued it is proven again in the
+  [contest rounds](demand.md#contest-rounds-econ-36) first, as any store.
+- **One market with the station:** one demand, one capacity sum and one pool. Beside a store of car
+  services a second of either kind needs 40 unheld units a day (`ECON-70`), 400 residents of level 2
+  homes.
+- **An asset** on industrial land may name a producer, a processor or a service store that sells to
+  households; a store of goods and an office stay on commercial land.
+- **Cost.** One comparison more in each reader. A store's proof is always priced (`PERF-45` spares
+  factories alone), so a free industrial lot whose first asset is a repair costs one priced proof a
+  planning pass while the city lacks no car service.
 
 **Landing record of the shops' goods (`ECON-81`, 2026-12-26).** Unprofiled release builds, the same
 boot, level L on the frozen Kuopio city of 30,000 residents; the control is the landing of the growth
@@ -1797,6 +1822,7 @@ round AE-M1 (2026-12-25), the utilities' lowered in round AE-M2.
 | office | 50 / 50 / 0 | 80–100 (160–200 before) |
 | school | 50 / 40 / 10 | 80–100 |
 | university | 60 / 30 / 10 | 80–100 |
+| car repair | 0 / 25 / 75 | 80–100 |
 | farm, mine, peat field, barber, kiosk, gas station, service station, churchyard, cemetery | 0 / 0 / 100 | barber 50–70, others 80–100 |
 
 On the 80–100 band a job pays 90, 117 or 180 a day, at the pharmacy 82.5, 107.25 or 165.

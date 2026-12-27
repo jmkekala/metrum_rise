@@ -609,6 +609,14 @@ impl EconomyProfileRuntime {
         zone == ZoneType::None && self.kind == EconomyProfileRuntimeKind::Processor
     }
 
+    /// Whether a business of this profile in `zone` is run as a shop, selling to the city's
+    /// households: any on commercial land, and a service store on industrial land too, as a car
+    /// repair there (`ECON-85`). O(1), no asset lookup.
+    pub(crate) fn sells_as_shop(&self, zone: ZoneType) -> bool {
+        zone == ZoneType::Commercial
+            || (zone == ZoneType::Industrial && self.kind == EconomyProfileRuntimeKind::ServiceStore)
+    }
+
     /// Whether an asset the player places may bind this profile as a private business
     /// (`ECON-66`): a processor that hires, buys and sells, with both timing profiles, since
     /// without a zone nothing stands in for one it leaves out (no truck would be sent and no

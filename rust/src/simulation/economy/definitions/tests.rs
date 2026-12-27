@@ -579,9 +579,30 @@ fn a_business_service_input_compiles_out_of_the_physical_inputs() {
             ("restaurant_small", 1.5),
             ("clinic_small", 3.0),
             ("service_station", 1.0),
+            ("car_repair_small", 1.0),
             ("home_goods_store", 2.0),
         ]
     );
+}
+
+// `ECON-85`: on commercial land every profile sells as a shop, as before; on industrial land a
+// service store alone does, and nowhere else does any.
+#[test]
+fn only_a_service_store_sells_as_a_shop_on_industrial_land() {
+    use crate::simulation::zoning::ZoneType;
+    let catalog = super::load_runtime_economy_catalog().unwrap();
+    for profile in catalog.all_profiles() {
+        let service = profile.kind == super::EconomyProfileRuntimeKind::ServiceStore;
+        for (zone, shop) in [
+            (ZoneType::Commercial, true),
+            (ZoneType::Industrial, service),
+            (ZoneType::Residential, false),
+            (ZoneType::Office, false),
+            (ZoneType::None, false),
+        ] {
+            assert_eq!(profile.sells_as_shop(zone), shop, "{} on {zone:?}", profile.id);
+        }
+    }
 }
 
 // `ECON-41`, the five load failures: each message names the profile and the rule.

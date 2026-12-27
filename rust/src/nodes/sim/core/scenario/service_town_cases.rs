@@ -180,7 +180,7 @@ struct Watched {
     stay_failures: usize,
 }
 
-fn residents_by_level(core: &SimCore) -> [u32; 3] {
+pub(super) fn residents_by_level(core: &SimCore) -> [u32; 3] {
     let mut residents = [0; 3];
     for family in &core.households.households {
         if let Some(home) = core.allocator.buildings.get(family.home_building_id) {

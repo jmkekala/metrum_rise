@@ -524,7 +524,6 @@ fn services_of_better_homes_rows_match_at_top_wage() {
             .unwrap()
             .unit_price_currency,
     );
-    let tax = f64::from(tuning.fiscal.commercial_property_tax_per_building_per_day);
     for (id, paper) in [
         // Before the shares of `ECON-35` (round AE-M1): 2,023 for the restaurant's whole crew,
         // 1,020, 497 and 61 for the clinic, 2,670 for the home goods store's whole crew.
@@ -534,9 +533,16 @@ fn services_of_better_homes_rows_match_at_top_wage() {
         ("restaurant_small", [1394.5, 698.0, 215.0]),
         ("clinic_small", [1640.0, 807.0, 161.0]),
         ("service_station", [962.0, 468.0, 221.0]),
+        // The station's twin on industrial land (`ECON-85`): its tax and one trained mechanic.
+        ("car_repair_small", [921.0, 457.6, 210.9]),
         ("home_goods_store", [1745.0, 874.5, 199.0]),
         ("office_small", [1632.0, 802.5, 91.0]),
     ] {
+        let tax = f64::from(if id == "car_repair_small" {
+            tuning.fiscal.industrial_property_tax_per_building_per_day
+        } else {
+            tuning.fiscal.commercial_property_tax_per_building_per_day
+        });
         let profile = catalog.profile_for_id(id).unwrap();
         let full = DailyBalance::at_full_staffing(profile, &catalog, &tuning, 1.0);
         let crew = f64::from(profile.worker_capacity);

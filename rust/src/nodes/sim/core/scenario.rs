@@ -72,6 +72,8 @@ mod placed_business_cases;
 #[cfg(test)]
 mod query_cases;
 #[cfg(test)]
+mod repair_town_cases;
+#[cfg(test)]
 pub(super) mod save_cases;
 #[cfg(test)]
 pub(super) mod school_cases;

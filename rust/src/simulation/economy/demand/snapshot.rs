@@ -1235,7 +1235,7 @@ impl BuildingSnapshotAccumulator {
                         output_port.resource_runtime_id,
                         net_output,
                     );
-                    if building.zone_type == ZoneType::Commercial
+                    if profile.sells_as_shop(building.zone_type)
                         && resource_amount(
                             demand_sink_rates_by_resource,
                             output_port.resource_runtime_id,
@@ -1270,7 +1270,7 @@ impl BuildingSnapshotAccumulator {
             .add_workplace(catalog, income_tax_rate, funded, idx, building, true);
 
         if let Some(profile) = active_profile {
-            let commercial = building.zone_type == ZoneType::Commercial;
+            let shop = profile.sells_as_shop(building.zone_type);
             for output_port in &profile.outputs {
                 // Completion, staff searches and restocking do not release this firm's
                 // customers to new construction. Hiring uses the same physical net capacity.
@@ -1281,7 +1281,7 @@ impl BuildingSnapshotAccumulator {
                     output_port.resource_runtime_id,
                     committed_units,
                 );
-                if commercial
+                if shop
                     && resource_amount(
                         demand_sink_rates_by_resource,
                         output_port.resource_runtime_id,
