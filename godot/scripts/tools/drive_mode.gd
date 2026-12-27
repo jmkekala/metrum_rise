@@ -57,6 +57,7 @@ const CityPeople := preload("res://scripts/tools/city_people.gd")
 const CityCars := preload("res://scripts/tools/city_cars.gd")
 const OnFoot := preload("res://scripts/tools/on_foot.gd")
 const DriveTip := preload("res://scripts/tools/drive_tip.gd")
+const DriveBody := preload("res://scripts/tools/drive_body.gd")
 const WalkerBody := preload("res://scripts/tools/walker_body.gd")
 const TyreMarks := preload("res://scripts/tools/tyre_marks.gd")
 const DriveGears := preload("res://scripts/tools/drive_gears.gd")
@@ -438,6 +439,7 @@ var _pitch := 0.0
 var _lean := 0.0
 var _airborne := false
 var _tip := DriveTip.new()
+var _frame := DriveBody.new()
 # How fast it rises in the air and climbed on the ground, and where it would be had it flown on.
 var _rise := 0.0
 var _climb := 0.0
@@ -1079,6 +1081,7 @@ func _set_car(at: Vector3, yaw: float) -> void:
 	_sounds.begin()
 	_airborne = false
 	_tip.reset()
+	_frame.reset()
 	_climb = 0.0
 	_free_y = -INF
 	_lock = 0.0
@@ -2015,6 +2018,7 @@ func advance(delta: float, pedal: float, turn: float, handbrake := false) -> voi
 	_taxi.swayed(delta, 0.0 if delta <= 0.0 else (speed - speed_before) / delta, sideways)
 	_tip_over(delta, sideways)
 	_swing_body(delta, 0.0 if delta <= 0.0 else (speed - speed_before) / delta, sideways)
+	_frame.advance(delta, _body - Vector3(car_position.y, _pitch, _lean), -INF if _off_wheels() else _floor_buried(), absf(speed))
 	_draw_car()
 	_mark_road()
 	_grass.roll(delta, Vector2(car_position.x, car_position.z), Vector2(-sin(heading), -cos(heading)),
@@ -2029,6 +2033,7 @@ func advance(delta: float, pedal: float, turn: float, handbrake := false) -> voi
 		_said_s -= delta
 		_landing_line.visible = _said_s > 0.0 and _taxi.on_job()
 	_sounds.follow(delta, self, _gears, _obstacles, _is_truck())
+	_sounds.body(delta, _frame, absf(speed))
 	if _wash.working:
 		_sounds.wash(_wash.turning)
 	if _has_brushes:
@@ -2525,6 +2530,16 @@ func _swing_body(delta: float, ahead: float, sideways: float) -> void:
 	# Neither end touches the road.
 	most.y = clampf((LOWEST_M + _body.x - ground.x) / (_size.x * 0.5), 0.0, SPRING_TILT)
 	_body.y = clampf(_body.y, ground.y - most.y, ground.y + most.y)
+
+
+# How deep the ground reaches into the car's floor, in metres: at its middle or under either end.
+func _floor_buried() -> float:
+	var ahead := Vector2(-sin(heading), -cos(heading))
+	var at := Vector2(car_position.x, car_position.z)
+	var most := _ground(at, car_position.y) - _body.x - FLOOR_CLEAR_M
+	for end: float in [_size.x * 0.5, -_size.x * 0.5]:
+		most = maxf(most, _ground(at + ahead * end, car_position.y) - _body.x - end * tan(_body.y) - LOWEST_M)
+	return most
 
 
 func _ground(at: Vector2, from_y: float) -> float:
