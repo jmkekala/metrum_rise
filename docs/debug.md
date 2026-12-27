@@ -612,6 +612,10 @@ that runs once at load, such as the lighting summary, does not repeat after a sw
 (`user://logs/godot.log`), with or without `perf`: debug channels reach only the terminal.
 `PerfDebug.step(&"car.join")` marks the last main-thread step in that interval. A dash means
 no step was marked. The duration covers the whole frame, including waits.
+The line goes on with where the time went: `scripts` until the drawing starts, `draw` until it
+ends (the wait for the graphics card included), `after` for the physics steps, the present and the
+frame limit, all in ms; `pipelines` compiled since the last slow frame; `video` memory in use; and
+the `heaviest` renderer that recorded in the frame with its ms.
 
 The main thread's core locks are counted by call site while a caller turns them on
 (`SimulationNode.set_core_lock_stats(true)` from the main thread; `take_core_lock_stats()` returns
