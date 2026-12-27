@@ -3513,6 +3513,13 @@ parking leg asks for this ordered recovery, so the stuck-agent watchdog does not
 (`TRAFFIC-20`). The failure is recorded on `events` like any other trip failure, once, with what
 the recovery then does (`TRAFFIC-32`, 2026-11-10: the movement pass records it with a placeholder
 outcome and the same tick's commit fills in replans, a retry, or the cut-off rule's outcome below;
+A trip waiting for its retry shows the same replan time as a departure held at a border. A mover-in
+whose new home went while its drive waited was therefore taken for one that never set out: it was
+put on foot where it stood with its drive still running, and every later retry failed for want of a
+lane. A carrier is held only while its trip has no phase (`held_at_border`, `TRAFFIC-54`,
+2026-12-27). A drive found off the road with no lane, node or attach point ends there: the car goes
+off the map until a bay takes it, and the driver walks on to its target.
+
 before, a parking leg's failure wrote no line). A displaced resident with a persistent car and no home left walks.
 
 Recovery replans from a lane, or, for a car on its drive standing at a node with none, from that

@@ -414,6 +414,14 @@ impl AgentSystem {
         self.agents.next_replan_time[agent_idx] == DEPARTURE_HOLD
     }
 
+    /// Whether arrival carrier or drop-off `agent_idx` is still held at its border, never set out.
+    /// One on its way that waits to plan its parking leg again shows the same replan time, but
+    /// is on a leg of its trip (`TRAFFIC-54`). O(1).
+    pub(crate) fn held_at_border(&self, agent_idx: usize) -> bool {
+        self.departure_held(agent_idx)
+            && self.agents.parking_trip[agent_idx].phase == ParkingTripPhase::None
+    }
+
     /// Lets a held agent start its trip on the next frame; false when it was not held.
     pub(crate) fn release_departure(&mut self, agent_idx: usize) -> bool {
         let held = self.departure_held(agent_idx);
