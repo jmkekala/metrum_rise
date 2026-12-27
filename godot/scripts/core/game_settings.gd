@@ -111,6 +111,10 @@ static var _menu_frame_cap := false
 ## (any strength and form, never saved); null leaves the stored setting in charge.
 static var terrain_relief_override: Variant = null
 
+# The interface scale as last read, NAN after a save: panels and signs ask for it many times a frame,
+# and each ask read the settings file (`RENDER-135`). Every writer goes through save_config.
+static var _ui_scale := NAN
+
 static func load_config() -> ConfigFile:
 	var cfg := ConfigFile.new()
 	if not FileAccess.file_exists(CFG_PATH):
@@ -123,6 +127,7 @@ static func load_config() -> ConfigFile:
 	return cfg
 
 static func save_config(cfg: ConfigFile) -> Error:
+	_ui_scale = NAN
 	var err := cfg.save(CFG_PATH)
 	if err != OK:
 		push_warning("Could not save settings config '%s' (error %d)." % [CFG_PATH, err])
@@ -422,11 +427,13 @@ static func is_window_fullscreen() -> bool:
 		DisplayServer.WINDOW_MODE_FULLSCREEN, DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN]
 
 static func get_ui_scale() -> float:
-	return normalized_ui_scale(float(get_value(
-		SECTION_ACCESSIBILITY,
-		KEY_UI_SCALE,
-		DEFAULT_UI_SCALE
-	)))
+	if is_nan(_ui_scale):
+		_ui_scale = normalized_ui_scale(float(get_value(
+			SECTION_ACCESSIBILITY,
+			KEY_UI_SCALE,
+			DEFAULT_UI_SCALE
+		)))
+	return _ui_scale
 
 static func save_ui_scale(ui_scale: float) -> Error:
 	return set_value(SECTION_ACCESSIBILITY, KEY_UI_SCALE, normalized_ui_scale(ui_scale))

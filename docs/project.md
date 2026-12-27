@@ -26,6 +26,10 @@ Two faults that kept a played city from loading are repaired: lots cut beside a 
 stand on a neighbour's lot (`PARCEL-102`, a load trims such a pair), and a load did not find the road of a lot
 deeper than the apron on open land (`PARCEL-103`).
 
+A frame while the camera sweeps over the map takes a third less main-thread time than right after the
+vegetation and water merge, and still twice what it took before
+([a moving frame's waste, `RENDER-135`](terrain.md#a-moving-frames-waste-2026-12-27-render-135)).
+
 Cul-de-sacs: an open turning circle at a road's end (save format 149) that
 vehicles drive round, placed, undone and bulldozed with the Roundabout tool. Landed 2026-12-26; a
 truck and trailer turns between the kerbs from 30 m on. The rim is a street side for the block

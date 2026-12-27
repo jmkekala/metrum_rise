@@ -40,6 +40,8 @@ const STEP_M: f32 = 16.0;
 const STEP_SHARE: f32 = 1.0 / 48.0;
 // Directions a horizon holds: 12 m apart at 2 km, inside one cell.
 const RAYS: usize = 1024;
+// Rays a worker takes at once: about 0.1 ms of work, well over a hand-over.
+const RAYS_A_JOB: usize = 128;
 // Cells around a road or a pad the graded ground may reach, and the rise allowed there: a cell a
 // gap away from the road is no higher than the road and this share of the gap.
 const REACH: i32 = 2;
@@ -189,7 +191,8 @@ pub(crate) struct Horizon {
 
 impl Horizon {
     /// Looks from `eye` as far as `far` metres. Returns whether anything can be hidden: not from
-    /// an eye above all ground. `O(RAYS x steps)`.
+    /// an eye above all ground. `O(RAYS x steps)`, the rays in the shared pool: a moving camera asks
+    /// every frame.
     pub(crate) fn look(&mut self, ground: &Occluders, eye: [f32; 3], far: f32) -> bool {
         self.eye = eye;
         self.reads.clear();
@@ -201,19 +204,30 @@ impl Horizon {
             self.reads.push(at);
             at += STEP_M.max(at * STEP_SHARE);
         }
-        self.slopes.clear();
-        self.slopes.reserve(RAYS * self.reads.len());
-        for ray in 0..RAYS {
+        if self.reads.is_empty() {
+            return false;
+        }
+        self.slopes.resize(RAYS * self.reads.len(), 0.0);
+        let reads = &self.reads;
+        let cast = |(ray, slopes): (usize, &mut [f32])| {
             let (z, x) = (ray as f32 * TAU / RAYS as f32).sin_cos();
             let mut steepest = f32::NEG_INFINITY;
-            for &at in &self.reads {
+            for (slope, &at) in slopes.iter_mut().zip(reads) {
                 if let Some(cell) = ground.cell(eye[0] + x * at, eye[2] + z * at) {
                     steepest = steepest.max((ground.heights[cell] - MARGIN_M - eye[1]) / at);
                 }
-                self.slopes.push(steepest);
+                *slope = steepest;
             }
-        }
-        !self.reads.is_empty()
+        };
+        let slopes = &mut self.slopes;
+        thread_pools::install(|| {
+            slopes
+                .par_chunks_mut(reads.len())
+                .enumerate()
+                .with_min_len(RAYS_A_JOB)
+                .for_each(cast);
+        });
+        true
     }
 
     /// Whether the ground hides the whole box `low..high` from the eye. `O(rays over the box)`.
