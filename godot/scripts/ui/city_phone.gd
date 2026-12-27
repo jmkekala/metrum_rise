@@ -19,6 +19,10 @@ const ICONS := {
 	"bins": preload("res://assets/ui/icons/waste.svg"),
 	"graves": preload("res://assets/ui/icons/cross.svg"),
 	"lots": preload("res://assets/ui/icons/residential.svg"),
+	"jam": preload("res://assets/ui/icons/junction.svg"),
+	"stranded": preload("res://assets/ui/icons/agents.svg"),
+	"hearses": preload("res://assets/ui/icons/cross.svg"),
+	"school": preload("res://assets/ui/icons/education.svg"),
 	"to_do": preload("res://assets/ui/icons/to_do.svg"),
 	"city": preload("res://assets/ui/icons/city.svg"),
 	"bell": preload("res://assets/ui/icons/bell.svg"),
@@ -29,6 +33,10 @@ const TINTS := {
 	"bins": Color(0.24, 0.58, 0.36),
 	"graves": Color(0.36, 0.38, 0.46),
 	"lots": Color(0.27, 0.52, 0.80),
+	"jam": Color(0.76, 0.30, 0.24),
+	"stranded": Color(0.22, 0.50, 0.72),
+	"hearses": Color(0.36, 0.38, 0.46),
+	"school": Color(0.72, 0.56, 0.14),
 }
 # The zones on the City screen: Rust's key (`get_growth_overview`), the name, the icon, the colour
 # (the menu's), and the two figures its row tells.
@@ -81,7 +89,12 @@ var asks_hearse := true:
 		asks_hearse = value
 		to_do.tells = bell_on and asks_hearse
 
+## The kinds that never ring, by the bell on their row; the dead have `asks_hearse`.
+var muted: Array = []
+
 var _chosen := ""
+# The first row up when there are more than fit.
+var _first := 0
 var _ring := Ring.new()
 # What it peeks up for, and how long it has rung.
 var _peeked := ""
@@ -109,6 +122,7 @@ func _ready() -> void:
 	to_do.asked.connect(_listen)
 	bell_on = GameSettings.get_value("phone", "bell", true)
 	asks_hearse = GameSettings.get_value("phone", "hearse", true)
+	muted = GameSettings.get_value("phone", "muted", [])
 	_ring.settle(_now_s())
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_scroll.hide()
@@ -129,6 +143,7 @@ func open(what := View.TO_DO) -> void:
 	_peek_s = 0.0
 	view = what
 	_chosen = ""
+	_first = 0
 	to_do.is_watched = true
 	set_process(true)
 
@@ -156,7 +171,7 @@ func _listen() -> void:
 		_ring.settle(_now_s())
 		return
 	# Out of sight the player drives.
-	var rows := to_do.rows.filter(func(row: Dictionary) -> bool: return asks_hearse or row["kind"] != "dead")
+	var rows := to_do.rows.filter(func(row: Dictionary) -> bool: return not is_muted(row["kind"]))
 	var kind := _ring.hear(rows, bell_on and not is_open and is_visible_in_tree() and may_ring.call(), _now_s())
 	if not kind.is_empty():
 		ring(kind)
@@ -237,10 +252,15 @@ func _targets() -> Array[Array]:
 	var found: Array[Array] = [[_tab_box(0), "tab", View.TO_DO], [_tab_box(1), "tab", View.CITY], [BELL, "bell", null]]
 	if view == View.TO_DO:
 		var y := LIST_TOP
-		for row in to_do.rows:
+		for i in to_do.rows.size():
+			var row := to_do.rows[i]
 			# Peeking, only the row it rang for is up.
-			if not is_open and row["kind"] != _peeked:
+			if i < _first if is_open else row["kind"] != _peeked:
 				continue
+			if y + ROW > _tab_box(0).position.y:
+				break
+			if is_open and row["kind"] == _chosen:
+				found.append([Rect2(BEZEL + 8.0 + _wide() - 46.0, y + 16.0, 42.0, ROW - 38.0), "mute", row])
 			found.append([Rect2(BEZEL + 8.0, y, _wide(), ROW - 6.0), "row", row])
 			y += ROW
 			if not is_open and row["kind"] in ASKS:
@@ -261,6 +281,16 @@ func _targets() -> Array[Array]:
 	return found
 
 
+# The furthest it scrolls: the last rows are up then, with room for a button among them.
+func _last_first() -> int:
+	return maxi(0, to_do.rows.size() - floori((_tab_box(0).position.y - LIST_TOP) / ROW))
+
+
+## Whether `kind` never rings.
+func is_muted(kind: String) -> bool:
+	return not asks_hearse if kind == "dead" else kind in muted
+
+
 func _wide() -> float:
 	return PHONE.x - BEZEL * 2.0 - 16.0
 
@@ -274,6 +304,10 @@ func _gui_input(event: InputEvent) -> void:
 	if not (event is InputEventMouseButton or event is InputEventMouseMotion):
 		return
 	accept_event()
+	if event is InputEventMouseButton and event.pressed and is_open and view == View.TO_DO:
+		var step := int(event.button_index == MOUSE_BUTTON_WHEEL_DOWN) - int(event.button_index == MOUSE_BUTTON_WHEEL_UP)
+		_first = clampi(_first + step, 0, _last_first())
+		queue_redraw()
 	var at: Vector2 = (event.position - _corner()) / UIStyle.ui_scale()
 	var targets := _targets()
 	var on := targets.find_custom(func(target: Array) -> bool: return target[0].has_point(at))
@@ -308,6 +342,7 @@ func _press(what: String, which: Variant) -> void:
 			GameSettings.set_value("phone", "bell", bell_on)
 			if bell_on:
 				_ask_for_hearse(true)
+		"mute": _mute(which["kind"], not is_muted(which["kind"]))
 		"not_now": _peek_s = 0.0
 		"never":
 			_peek_s = 0.0
@@ -318,6 +353,17 @@ func _press(what: String, which: Variant) -> void:
 				place_chosen.emit(which["at"])
 	set_process(true)
 	queue_redraw()
+
+
+func _mute(kind: String, on: bool) -> void:
+	if kind == "dead":
+		_ask_for_hearse(not on)
+		return
+	if on:
+		muted.append(kind)
+	else:
+		muted.erase(kind)
+	GameSettings.set_value("phone", "muted", muted)
 
 
 func _ask_for_hearse(on: bool) -> void:
@@ -331,6 +377,7 @@ func _draw() -> void:
 	_draw_case(["To do", "City", ""][view])
 	if view == View.ZONE:
 		_text(Vector2(BACK.end.x + 4.0, 72.0), _zone[1], 26, UIStyle.TEXT_PRIMARY)
+	_first = mini(_first, _last_first())
 	var targets := _targets()
 	for i in targets.size():
 		var box: Rect2 = targets[i][0]
@@ -340,6 +387,9 @@ func _draw() -> void:
 				_draw_tab(box, targets[i][2], is_here, i == _hover)
 			"row":
 				_draw_row(box, targets[i][2], i == _hover)
+			"mute":
+				if i == _hover:
+					_panel(box, LIT, 14)
 			"deed": _draw_button(box, targets[i][2]["deed"]["text"], Color(UIStyle.HUD_ACCENT, 0.85) if i == _hover else UIStyle.HUD_ACCENT, BODY)
 			"not_now": _draw_button(box, "Not now", Color(LIT, 0.16) if i == _hover else LIT, UIStyle.TEXT_PRIMARY, 16)
 			"never": _draw_button(box, "Don't ask again", Color(LIT, 0.16) if i == _hover else LIT, UIStyle.TEXT_PRIMARY, 16)
@@ -354,6 +404,12 @@ func _draw() -> void:
 				if i == _hover:
 					_panel(box, LIT, 14)
 				_chevron(box.get_center(), -1.0, UIStyle.TEXT_PRIMARY, 9.0)
+	if view == View.TO_DO and is_open:
+		var x := PHONE.x * 0.5
+		for more: Array in [[_first > 0, Vector2(x, LIST_TOP - 5.0), -1.0], [_first < _last_first(), Vector2(x, _tab_box(0).position.y - 8.0), 1.0]]:
+			if more[0]:
+				draw_polyline(PackedVector2Array([more[1] + Vector2(-9.0, -4.0 * more[2]), more[1] + Vector2(0.0, 4.0 * more[2]),
+					more[1] + Vector2(9.0, -4.0 * more[2])]), UIStyle.TEXT_DIM, 2.0, true)
 	if view == View.TO_DO and to_do.rows.is_empty():
 		_text(Vector2(BEZEL + 20.0, LIST_TOP + 34.0), "Nothing right now", 18, UIStyle.TEXT_DIM)
 
@@ -373,7 +429,11 @@ func _draw_row(box: Rect2, row: Dictionary, is_hovered: bool) -> void:
 		_panel(box, LIT if row["kind"] == _chosen else Color(LIT, LIT.a * 0.5), 16)
 	_badge(box, TINTS[row["kind"]], ICONS[row["kind"]])
 	var left := box.position.x + 68.0
-	var room := box.end.x - 12.0 - left
+	var is_quiet := is_muted(row["kind"])
+	var has_bell: bool = is_open and (is_quiet or row["kind"] == _chosen)
+	if has_bell:
+		draw_texture_rect(ICONS["bell_off" if is_quiet else "bell"], Rect2(box.end.x - 36.0, box.get_center().y - 11.0, 22.0, 22.0), false, UIStyle.TEXT_DIM)
+	var room := box.end.x - (46.0 if has_bell else 12.0) - left
 	_text(Vector2(left, box.get_center().y - 3.0), row["title"], 19, UIStyle.TEXT_PRIMARY, room)
 	_text(Vector2(left, box.get_center().y + 19.0), row["detail"], 15, UIStyle.TEXT_DIM, room)
 

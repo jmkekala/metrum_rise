@@ -5,6 +5,7 @@
 ## while it is down. A view only: Rust counts, this words it.
 ##
 ## Rust methods called: get_waiting_dead(), get_garbage_overview(), get_burial_warnings(),
+## get_gridlock_report(), get_stranded_walkers_report(), get_schooling_warnings(),
 ## get_growth_overview(), set_player_is_told_of_dead(), get_nearest_waste_station(),
 ## get_service_building_assets()
 extends Node
@@ -16,7 +17,7 @@ signal changed
 ## Everything was read again.
 signal asked
 
-const KINDS: Array[String] = ["dead", "bins", "graves", "lots"]
+const KINDS: Array[String] = ["dead", "jam", "stranded", "bins", "graves", "hearses", "school", "lots"]
 const ASK_OPEN_S := 1.0
 const ASK_DOWN_S := 4.0
 # Bins count from so many days on, as the signs over the buildings do.
@@ -25,6 +26,8 @@ const MOST_DEAD := 20
 # What the buttons build, as Rust knows them: a class, and the end of an asset's id.
 const CEMETERY := "cemetery"
 const STATION := "building.government.jateasema"
+const EDUCATION := "education"
+const UNIVERSITY := "university"
 const HOMES := "value:1"
 const MOST_STREETS := 1000
 
@@ -83,10 +86,12 @@ func ask() -> void:
 		if not bins.is_empty():
 			bins["deed"] = _bins_deed(bins["at"])
 		_found["bins"] = bins
-	var graves := graves_row(simulation_node.get_burial_warnings())
-	if not graves.is_empty():
-		graves["deed"] = _build_deed("Build a cemetery", func(asset: Dictionary) -> bool: return asset.get("service_class", "") == CEMETERY)
-	_found["graves"] = graves
+	_found["jam"] = jam_row(simulation_node.get_gridlock_report())
+	_found["stranded"] = stranded_row(simulation_node.get_stranded_walkers_report())
+	var burials: Dictionary = simulation_node.get_burial_warnings()
+	_found["graves"] = _with_deed(graves_row(burials), "Build a cemetery", _is_cemetery)
+	_found["hearses"] = _with_deed(hearses_row(burials), "Build a cemetery", _is_cemetery)
+	_found["school"] = _with_deed(school_row(simulation_node.get_schooling_warnings()), "Build a school", _is_school)
 	_found["lots"] = lots_row(simulation_node.get_growth_overview())
 	_list()
 	asked.emit()
@@ -113,6 +118,21 @@ func _bins_deed(at: Vector3) -> Dictionary:
 	if not station.is_empty():
 		return {"text": "Drive the garbage truck", "drive": "garbage"}
 	return _build_deed("Build a waste station", func(asset: Dictionary) -> bool: return str(asset["asset_id"]).ends_with(STATION))
+
+
+func _with_deed(row: Dictionary, text: String, fits: Callable) -> Dictionary:
+	if not row.is_empty():
+		row["deed"] = _build_deed(text, fits)
+	return row
+
+
+static func _is_cemetery(asset: Dictionary) -> bool:
+	return asset.get("service_class", "") == CEMETERY
+
+
+# A university has no places for children.
+static func _is_school(asset: Dictionary) -> bool:
+	return asset.get("service_class", "") == EDUCATION and not str(asset["asset_id"]).contains(UNIVERSITY)
 
 
 # Picks the first building `fits` takes; without one there is no button.
@@ -153,6 +173,37 @@ static func bins_row(streets: Array) -> Dictionary:
 static func graves_row(warnings: Dictionary) -> Dictionary:
 	var count := int(warnings.get("no_grave", 0))
 	return {} if count == 0 else {"kind": "graves", "title": "No free graves", "detail": "%d buried outside the city" % count}
+
+
+static func hearses_row(warnings: Dictionary) -> Dictionary:
+	var count := int(warnings.get("not_fetched", 0))
+	return {} if count == 0 else {"kind": "hearses", "title": "Too few hearses", "detail": "%d not fetched in time" % count}
+
+
+static func school_row(warnings: Dictionary) -> Dictionary:
+	var count := int(warnings.get("children", 0))
+	return {} if count == 0 else {"kind": "school", "title": "Too few schools",
+		"detail": "%d without a place" % count}
+
+
+## The junctions where traffic is locked with no way out.
+static func jam_row(report: Dictionary) -> Dictionary:
+	var count: int = report["junctions"].size()
+	return {} if count == 0 else {"kind": "jam", "title": "Traffic is stuck", "at": report["positions"][0],
+		"detail": "At %d junction%s" % [count, "" if count == 1 else "s"]}
+
+
+## People on foot without a way home, and those who wait on the road for a home after an eviction.
+static func stranded_row(report: Dictionary) -> Dictionary:
+	var walkers := int(report["stranded"])
+	var homeless := int(report.get("waiting_for_home", 0))
+	var junctions: int = report["junctions"].size()
+	var need := "" if homeless == 0 else "%d need%s a home" % [homeless, "s" if homeless == 1 else ""]
+	if junctions == 0:
+		return {} if homeless == 0 else {"kind": "stranded", "title": need, "detail": "Waiting on the road"}
+	var where := "At %d junction%s" % [junctions, "" if junctions == 1 else "s"]
+	return {"kind": "stranded", "title": "%d can't get home" % walkers, "at": report["positions"][0],
+		"detail": where if need.is_empty() else where + ", " + need}
 
 
 static func lots_row(growth: Dictionary) -> Dictionary:

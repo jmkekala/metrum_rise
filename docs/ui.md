@@ -528,11 +528,16 @@ opened last stays.
   kind of thing, never one for each house. In this order: the dead who wait to be fetched, the first by
   name; bins that have overflowed for two days or more, as the signs over the buildings count them;
   yesterday's burials outside the city for want of a grave; and no free lot for homes while homes are
-  wanted. Choosing a row moves the camera to its place, for bins the worst street, and opens its button
+  wanted. The city's warnings, which stood on a yellow sign at the top of the screen, are rows here too:
+  junctions where [traffic is locked](traffic.md) and people on foot who cannot get home after the dead,
+  hearses that did not fetch yesterday's dead in time and children without a school place after the
+  graves. No message stands over the view any more. The wheel moves the list when there are more rows
+  than fit. The chosen row has a bell of its own that keeps its kind from ringing (setting `phone/muted`;
+  for the dead `phone/hearse`); the row stays. Choosing a row moves the camera to its place, for bins the worst street, and opens its button
   under it. *Drive the hearse* puts the player [in the hearse](vehicles.md#the-hearse) by the cemetery
   with the job taken, *Drive the garbage truck* in [the truck](vehicles.md#garbage-truck) by the waste
   station nearest the worst street. Without a station that button is *Build a waste station*; it, *Build
-  a cemetery* and *Zone homes* close the phone and open the bottom menu with that picked. What no
+  a cemetery*, *Build a school* and *Zone homes* close the phone and open the bottom menu with that picked. What no
   installed pack has gets no button. A row goes when the thing is solved. It is asked once a second while the phone is
   open and every 4 s while it is down; an answer that could not be given at that moment leaves the row
   as it was.
@@ -551,7 +556,10 @@ in the first 10 s of a loaded city, and never for lots. The bell at the top righ
 (setting `phone/bell`, on by default); the cemeteries then no longer
 [leave a body](economy.md#cemeteries-econ-74) to a player who drives no hearse.
 
-`city_phone_test.gd` covers the rows, the views, the room it takes and when it rings.
+The answer to something the player just did, a refused undo or a drive that cannot start there, is one
+small line by the pointer for 4 s (`undo_notice.gd`), low on the screen while the mouse steers the view.
+
+`city_phone_test.gd` covers the rows, the warnings and their bells, the views, the room it takes and when it rings.
 
 Zoning interaction rule: Cells/Parcels and Cell/Marquee/Fill/Brush are segmented icon choices;
 Erase is an independent toggle. The gear and Free tile only appear in the parcel workflow.

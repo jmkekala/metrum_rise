@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-## The gridlock notice and junction highlight (`TRAFFIC-14`): the game scene shows nothing on an
+## The gridlock junction highlight and the phone's row (`TRAFFIC-14`): the game scene shows nothing on an
 ## empty world, and on the locked ring fixture (`METRUM_GRIDLOCK_FIXTURE`, written by the Rust
 ## recorder `record_gridlock_saturation_fixture`) it names the four junctions Rust reports and
 ## rings each of them. METRUM_GRIDLOCK_SCREENSHOT, when set on a rendered run, saves the view.
@@ -8,6 +8,7 @@ extends SceneTree
 
 # Real time the display is given to show the loaded report (the load may still hold the core).
 const TIMEOUT_MS := 60000
+const ToDo := preload("res://scripts/ui/city_to_do.gd")
 
 var _failures := 0
 
@@ -35,7 +36,7 @@ func _run() -> void:
 		_finish()
 		return
 	display.refresh()
-	_expect(display.notice_text() == "" and display.shown_junctions.is_empty(), "an empty world shows no gridlock")
+	_expect(display.shown_junctions.is_empty(), "an empty world shows no gridlock")
 
 	var input_manager: Node = main.get_node("InputManager")
 	_expect(input_manager.menu_load_game_from_path(fixture), "the locked ring fixture must load")
@@ -45,8 +46,8 @@ func _run() -> void:
 	while display.shown_junctions.is_empty() and Time.get_ticks_msec() - start < TIMEOUT_MS:
 		await process_frame
 	_expect(display.shown_junctions == PackedInt32Array([0, 1, 2, 3]), "the ring's four corners must be highlighted, got %s" % display.shown_junctions)
-	_expect(display.notice_text().contains("4 junctions"), "the notice must name the four locked junctions, got '%s'" % display.notice_text())
 	var report: Dictionary = main.get_node("SimulationNode").get_gridlock_report()
+	_expect(ToDo.jam_row(report)["detail"] == "At 4 junctions", "the phone must name the four locked junctions, got %s" % ToDo.jam_row(report))
 	_expect(int(report.get("saturated", 0)) == 1 and int(report.get("detours", -1)) == 0, "Rust must report one saturated cycle and no detour, got %s" % report)
 
 	var screenshot := OS.get_environment("METRUM_GRIDLOCK_SCREENSHOT")

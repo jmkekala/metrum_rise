@@ -1513,11 +1513,8 @@ Two profiles are shipped, both on the `daytime_work` schedule at wages of 80 to 
     utility's. Its wages are kept for the city only, not by building, so no wage line.
   - *Population page*: "Deaths yesterday: 125 (in the city 118, outside 7)": in the city are
     yesterday's dead who have a grave (O(yards)), outside the others.
-  - *Two warnings* on the HUD's yellow plates (`burial_notice.gd`), shown for 8 s when a new day
-    changes them and never while the player drives (`daily_notice.gd`):
-    "No free graves: N of yesterday's dead were buried outside the city. Build a churchyard." and
-    "The hearses cannot keep up: N of the dead were not fetched in time yesterday and were buried
-    outside the city." (`Graveyards::warnings`, in the render snapshot, O(1)). A city without a
+  - *Two warnings*, rows of the [city's phone](ui.md) (`city_to_do.gd`): "No free graves", N buried
+    outside the city, and "Too few hearses", N not fetched in time (`Graveyards::warnings`, in the render snapshot, O(1)). A city without a
     cemetery gets neither, nor the first while no grave was taken before today. The second counts
     every body given up yesterday: a late one died the day before, and those whose home or cemetery
     was removed or has no road are in it.

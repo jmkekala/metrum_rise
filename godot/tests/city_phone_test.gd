@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 ## The city's phone: which rows there are and what they say, choosing one, the views, what it must
-## not cover, that it keeps what the simulation could not tell, and when it rings.
+## not cover, the city's warnings and their bells, that it keeps what the simulation could not tell, and when it rings.
 extends SceneTree
 
 const CityPhone := preload("res://scripts/ui/city_phone.gd")
@@ -15,6 +15,10 @@ class City extends Node:
 	var dead := []
 	var streets := []
 	var no_grave := 0
+	var not_fetched := 0
+	var children := 0
+	var jam := {"junctions": PackedInt32Array(), "positions": PackedVector3Array()}
+	var stranded := {"junctions": PackedInt32Array(), "positions": PackedVector3Array(), "stranded": 0, "waiting_for_home": 0}
 	var figures := {}
 	var is_busy := false
 	var is_told := false
@@ -33,13 +37,24 @@ class City extends Node:
 
 	func get_service_building_assets() -> Array:
 		return [{"asset_id": "a:building.government.varikko", "service_class": "government"},
-			{"asset_id": "a:building.government.jateasema", "service_class": "government"}]
+			{"asset_id": "a:building.government.jateasema", "service_class": "government"},
+			{"asset_id": "a:building.education.university", "service_class": "education"},
+			{"asset_id": "a:building.education.school", "service_class": "education"}]
 
 	func get_garbage_overview(_most: int) -> Variant:
 		return false if is_busy else {"streets": streets}
 
 	func get_burial_warnings() -> Dictionary:
-		return {"no_grave": no_grave, "not_fetched": 0}
+		return {"no_grave": no_grave, "not_fetched": not_fetched}
+
+	func get_schooling_warnings() -> Dictionary:
+		return {"children": children, "jobs": 0}
+
+	func get_gridlock_report() -> Dictionary:
+		return jam
+
+	func get_stranded_walkers_report() -> Dictionary:
+		return stranded
 
 	func get_growth_overview() -> Dictionary:
 		return {"residential": {"figures": figures}, "industrial": {"figures": {"free_lots": 3}}}
@@ -200,6 +215,57 @@ func _test_bell(city: City) -> void:
 	phone.queue_free()
 
 
+# What used to stand on a sign over the view: each a row, more than fit scroll, and each can be muted.
+func _test_warnings(phone: CityPhone, city: City) -> void:
+	city.no_grave = 2
+	city.not_fetched = 1
+	city.children = 22
+	city.jam = {"junctions": PackedInt32Array([4, 9]), "positions": PackedVector3Array([Vector3(3.0, 0.0, 4.0), Vector3.ONE])}
+	city.stranded = {"junctions": PackedInt32Array([1]), "positions": PackedVector3Array([Vector3.ONE]), "stranded": 5, "waiting_for_home": 1}
+	phone.to_do.ask()
+	_expect(_kinds(phone) == Array(ToDo.KINDS), "every kind has its row, in order: %s" % [_kinds(phone)])
+	var said := phone.to_do.rows.map(func(row: Dictionary) -> String: return row["title"] + ": " + row["detail"])
+	for line in ["Traffic is stuck: At 2 junctions", "5 can't get home: At 1 junction, 1 needs a home", "Too few hearses: 1 not fetched in time",
+			"Too few schools: 22 without a place"]:
+		_expect(line in said, "it says %s: %s" % [line, said])
+	_expect(ToDo.stranded_row({"junctions": [], "positions": [], "stranded": 0, "waiting_for_home": 3})["title"] == "3 need a home", "without a home alone")
+	_expect(phone.to_do.rows[6]["deed"]["key"] == "a:a:building.education.school", "a school for children, no university")
+	phone.view = CityPhone.View.TO_DO
+	phone._first = 0
+	var shown := func() -> Array:
+		return phone._targets().filter(func(target: Array) -> bool: return target[1] == "row").map(func(target: Array) -> String: return target[2]["kind"])
+	_expect(shown.call() == ["dead", "jam", "stranded", "bins"], "as many as fit: %s" % [shown.call()])
+	for i in 20:
+		var wheel := InputEventMouseButton.new()
+		wheel.button_index = MOUSE_BUTTON_WHEEL_DOWN
+		wheel.pressed = true
+		wheel.position = phone._corner() + phone.PHONE * 0.5
+		phone._gui_input(wheel)
+	_expect(shown.call() == ["graves", "hearses", "school", "lots"], "the wheel brings the rest: %s" % [shown.call()])
+	for target: Array in phone._targets():
+		_expect(target[1] in ["tab", "bell"] or target[0].end.y <= phone._tab_box(0).position.y, "nothing lies on the tabs")
+	_click(phone, "row", phone.to_do.rows[6])
+	_click(phone, "mute")
+	_expect(phone.is_muted("school") and not phone.is_muted("jam"), "one kind is muted alone")
+	phone._ring = Ring.new()
+	phone.close()
+	phone._peeked = ""
+	city.jam = {"junctions": PackedInt32Array(), "positions": PackedVector3Array()}
+	city.stranded = {"junctions": PackedInt32Array(), "positions": PackedVector3Array(), "stranded": 0, "waiting_for_home": 0}
+	city.dead = []
+	city.streets = []
+	city.no_grave = 0
+	city.not_fetched = 0
+	phone.to_do.ask()
+	_expect(phone._peeked == "" and _kinds(phone) == ["school", "lots"], "it does not ring, and its row stays")
+	phone.open()
+	_click(phone, "row", phone.to_do.rows[0])
+	_click(phone, "mute")
+	_expect(not phone.is_muted("school"), "and back")
+	city.children = 0
+	phone.to_do.ask()
+
+
 func _run() -> void:
 	_test_ring()
 	root.size = Vector2i(1920, 1080)
@@ -224,7 +290,7 @@ func _run() -> void:
 	city.no_grave = 2
 	city.figures = {"housing_needed": 31, "free_lots": 0}
 	phone.to_do.ask()
-	_expect(_kinds(phone) == Array(ToDo.KINDS), "every kind once, in order: %s" % [_kinds(phone)])
+	_expect(_kinds(phone) == ["dead", "bins", "graves", "lots"], "every kind once, in order: %s" % [_kinds(phone)])
 	_expect(phone.to_do.rows[0]["title"].ends_with(" has died"), "the first by name")
 	_expect(phone.to_do.rows[0]["detail"] == "2 waiting to be fetched", "and how many")
 	_expect(phone.to_do.rows[1]["detail"] == "14 buildings, up to 6 days", "bins as the signs count them")
@@ -259,6 +325,8 @@ func _run() -> void:
 	_click(phone, "tab", CityPhone.View.CITY)
 	phone._process(0.0)
 	_expect(not phone._scroll.visible, "and back")
+
+	_test_warnings(phone, city)
 
 	menu.position = Vector2(100.0, 900.0)
 	menu.size = Vector2(1700.0, 180.0)

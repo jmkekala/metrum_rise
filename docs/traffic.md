@@ -1237,11 +1237,10 @@ crossings).
   finds it no longer stranded. The report, the junctions where stranded walkers wait and how
   many, is rebuilt from the set in the `gridlock check` slot (once a game minute, O(stranded ×
   log)), published in the render snapshot and read by `get_stranded_walkers_report`; the game
-  shows "N pedestrians stranded at M junctions: no way home" under the gridlock notice and rings
-  those junctions (`stranded_display.gd`, the gridlock display's poll and rings). Residents
-  waiting on the road for a home after an eviction are a category of their own (round T19b):
-  "N residents waiting for a home", joined to the first by a semicolon when both show; the
-  display updates the notice whenever its text changes, the rings only when the junctions do. The stranded
+  rings those junctions (`stranded_display.gd`, the gridlock display's poll and rings) and the
+  [city's phone](ui.md) has a row, "N can't get home" (`city_to_do.gd`). Residents
+  waiting on the road for a home after an eviction are a count of their own in it (round T19b):
+  "N need a home". The stranded
   bit, step and time are saved columns already (no new column, save format unchanged at 110;
   the loader now keeps the bit, which it used to clear as unused); loading rebuilds the set and
   the report from them (one O(agents) scan).
@@ -1788,9 +1787,8 @@ the SIM-02 fixed slot `gridlock check`, slot 4 of every game minute
   read from the render snapshot (each frame copies the counts and the live junctions with their
   positions into the snapshot's recycled buffers, O(reported junctions), so the bridge never
   waits for the core). The game's `GridlockDisplay` (`godot/scripts/renderers/gridlock_display.gd`)
-  reads it twice a second and, only when the junctions change, rings each reported junction and
-  shows for 8 s, when a jam begins, the HUD notice "Gridlock: traffic is locked at N junctions with no way out"
-  (`godot/scripts/ui/gridlock_notice.gd`); GDScript decides nothing.
+  reads it twice a second and, only when the junctions change, rings each reported junction; the
+  [city's phone](ui.md) tells of them, "Traffic is stuck" (`city_to_do.gd`); GDScript decides nothing.
 - **Cost.** Per check O(lanes / p) for the head scan (Rayon, 4,096 lanes a task; O(node degree)
   per head at its lane's end; the waiting heads' stamps are updated in the same pass), one
   serial O(lanes) pass over the flat waited-for array to start the walks, O(waiting lanes) for
@@ -3513,14 +3511,14 @@ parking leg asks for this ordered recovery, so the stuck-agent watchdog does not
 (`TRAFFIC-20`). The failure is recorded on `events` like any other trip failure, once, with what
 the recovery then does (`TRAFFIC-32`, 2026-11-10: the movement pass records it with a placeholder
 outcome and the same tick's commit fills in replans, a retry, or the cut-off rule's outcome below;
+before, a parking leg's failure wrote no line). A displaced resident with a persistent car and no home left walks.
+
 A trip waiting for its retry shows the same replan time as a departure held at a border. A mover-in
 whose new home went while its drive waited was therefore taken for one that never set out: it was
 put on foot where it stood with its drive still running, and every later retry failed for want of a
 lane. A carrier is held only while its trip has no phase (`held_at_border`, `TRAFFIC-54`,
 2026-12-27). A drive found off the road with no lane, node or attach point ends there: the car goes
 off the map until a bay takes it, and the driver walks on to its target.
-
-before, a parking leg's failure wrote no line). A displaced resident with a persistent car and no home left walks.
 
 Recovery replans from a lane, or, for a car on its drive standing at a node with none, from that
 node (`TRAFFIC-31`). A road edit that clears a car's route while it crosses a junction drops it off
