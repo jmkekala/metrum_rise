@@ -451,6 +451,8 @@ pub enum LampColour {
     Amber,
     /// Red.
     Red,
+    /// Blue: an emergency vehicle's beacon.
+    Blue,
 }
 
 /// One wheel part (`[[vehicle.wheels]]`), in sidecar order: front axle first, left first.

@@ -213,7 +213,7 @@ model has no glow, halo or beam geometry; the game adds those.
 | 10 | `fog_front` | white | optional | reserved |
 | 11 | `fog_rear` | red | optional | reserved |
 | 12 | `plate` | white | rear plate lamp, optional | reserved |
-| 13 | `beacon` | not defined yet | roof (emergency, maintenance) | reserved |
+| 13 | `beacon` | blue (emergency), amber (maintenance) | roof, a left and a right lens, none across the centre line | left and right flash in turn on the driven ambulance |
 | 14 | `sign` | not defined yet | taxi sign, bus destination board | reserved |
 | 15 | `marker` | amber, white, red | truck and bus outline lamps | reserved |
 | 16 | `work` | white | the cab roof of a tractor, wheel loader, harvester or forwarder, front and rear; refused on every other class | reserved |
@@ -223,9 +223,9 @@ model has no glow, halo or beam geometry; the game adds those.
   lamp, on the centre line, which is a lamp face and not glass. A truck also has 15.
 - Low beam, high beam and daytime are separate faces even inside one headlamp.
 - A lens is one connected group of faces of the same id, measured from LOD0. The sidecar lists
-  each lens with its lit colour: `white`, `amber` or `red`. The colour is the group's own from
-  the table; a marker's may be any of the three. The colours of `beacon` and `sign` are defined
-  with the emergency-vehicle and bus orders; until then any of the three is accepted.
+  each lens with its lit colour: `white`, `amber`, `red` or `blue`. The colour is the group's own from
+  the table; a marker's may be `white`, `amber` or `red`. The colour of `sign` is defined
+  with the bus orders; until then any is accepted.
 - A lamp is on the body (part 0); on a harvester and a forwarder it may also be on the rear frame
   (part 15), and on no other part or class.
 - LOD0 and LOD1 carry every lamp face. LOD2 keeps the ids on flat faces inside the same lens
@@ -370,7 +370,7 @@ measured from its own files.
   [Vertex ids](#vertex-ids).
 - `lamps`: a flat list with **one entry per lens**, keys in this order: `group`, `lamp` (the
   id), `side` (`left`, `right` or `centre`), `position` (`front`, `rear`, `side` or `roof`,
-  from the facing's main axis), `colour` (the lit colour: `white`, `amber` or `red`), the lens
+  from the facing's main axis), `colour` (the lit colour: `white`, `amber`, `red` or `blue`), the lens
   `centre`, its unit outward `facing`, `width_m` (along up × facing) and `height_m` (across
   it). An indicator group with a front lamp, a rear lamp and a side repeater on each side has six
   entries. The game uses the entries for the far glow points and the origin of the light beams.
