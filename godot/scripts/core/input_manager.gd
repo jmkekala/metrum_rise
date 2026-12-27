@@ -1143,6 +1143,9 @@ func menu_walk() -> void:
 func menu_fly() -> void:
 	_begin_steering(DriveMode.By.AIR)
 
+func menu_water_scooter() -> void:
+	_begin_steering(DriveMode.By.WATER)
+
 func _begin_steering(by: DriveMode.By) -> void:
 	if _world_ready and drive_mode != null:
 		_cancel_active_tool()

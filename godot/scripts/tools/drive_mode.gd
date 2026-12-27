@@ -80,8 +80,8 @@ const SkyMark := preload("res://scripts/tools/sky_mark.gd")
 const DriftMeter := preload("res://scripts/tools/drift_meter.gd")
 
 enum State { OFF, PLACING, DRIVING }
-## What the player goes by.
-enum By { CAR, FOOT, AIR }
+## What the player goes by. WATER is only what a click places: its rider is on FOOT, riding.
+enum By { CAR, FOOT, AIR, WATER }
 
 # After the input manager (-300), before the camera settles (-200).
 const PROCESS_PRIORITY := -250
@@ -868,6 +868,13 @@ func _place(mouse: Vector2) -> void:
 		elif input_manager.undo_notice:
 			input_manager.undo_notice.show_line("Click the ground to walk from")
 		return
+	if by == By.WATER:
+		var water := _water_under(camera.project_ray_origin(mouse), camera.project_ray_normal(mouse), hit)
+		if water.is_finite():
+			start_on_water(water, camera.get_view_state()[3])
+		else:
+			_say("Click deeper water to ride from")
+		return
 	if by == By.AIR:
 		var spot := _landing_spot(camera.global_position, hit) if hit != null else Vector3.INF
 		if spot.is_finite():
@@ -984,6 +991,27 @@ func start_on_foot(at: Vector3, yaw: float) -> void:
 	car_position = at
 	_getting_out = false
 	_go_on_foot(at, yaw)
+
+
+## Starts a ride on the water scooter at `at` on a lake, its nose to `yaw`.
+func start_on_water(at: Vector3, yaw: float) -> void:
+	start_on_foot(at, yaw)
+	if is_driving():
+		_step_aboard(at, yaw)
+
+
+# Where the ray meets a lake that floats the scooter there; else INF. `bed` is where it meets the
+# ground, which on a lake lies under the water.
+func _water_under(from: Vector3, way: Vector3, bed: Variant) -> Vector3:
+	if bed == null or way.y >= 0.0:
+		return Vector3.INF
+	var level: float = simulation_node.get_camera_water_surface_at(Vector2(bed.x, bed.z))
+	if is_nan(level):
+		return Vector3.INF
+	var at := from + way * ((level - from.y) / way.y)
+	var place := Vector2(at.x, at.z)
+	return at if WaterScooter.floats_at(simulation_node, place) and WaterScooter.floats_at(simulation_node, place, PI * 0.5) \
+		else Vector3.INF
 
 
 ## Starts a flight at `at` on the ground or a roof, nose to `yaw`.

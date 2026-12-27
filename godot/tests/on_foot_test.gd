@@ -31,6 +31,8 @@ class Ground extends Node:
 	func get_camera_water_surface_at(at: Vector2) -> float: return water.call(at)
 	func get_terrain_world_size() -> Vector2: return Vector2(400.0, 400.0)
 	# No map of the lakes.
+	func get_weather_wind_direction() -> Vector2: return Vector2.RIGHT
+	func get_weather_wind() -> Vector4: return Vector4(0.0, 0.3, 0.0, 0.0)
 	func get_mist_map_generation() -> int: return -1
 	func get_road_paint(_at: Vector2, _radius: float) -> Variant: return false
 	func get_manholes(_at: Vector2, _radius: float) -> PackedVector2Array: return PackedVector2Array()
@@ -170,6 +172,19 @@ func _run() -> void:
 	_walk(mode, 25.0, Vector2(0.0, -1.0))
 	expect(body.at.z > -5.0, "they swim ashore %s" % body.at)
 	expect(body.afloat < 0.01, "and walk again")
+	# A click on the lake meets its surface, not its bed; near the shore the scooter would not float.
+	ground.top = func(at: Vector2) -> float: return -3.0 if at.y < -5.0 else 0.0
+	var way := Vector3(0.0, -10.0, -30.0).normalized()
+	var clicked: Vector3 = mode._water_under(Vector3(0.0, 10.0, 0.0), way, Vector3(0.0, -3.0, -39.0))
+	expect(clicked.is_equal_approx(Vector3(0.0, 0.0, -30.0)), "a click on water: %s" % clicked)
+	expect(not mode._water_under(Vector3(0.0, 10.0, 24.0), way, Vector3(0.0, -3.0, -15.0)).is_finite(), "none by the shore")
+	expect(not mode._water_under(Vector3(0.0, 10.0, 40.0), way, Vector3(0.0, 0.0, 10.0)).is_finite(), "nor on land")
+	mode.start_on_water(clicked, 0.5)
+	mode.set_process(false)
+	expect(mode.by == DriveMode.By.FOOT and mode._rides and mode._afloat() and mode._mount.at.distance_to(clicked) < 0.3,
+		"the ride starts there: %s" % mode._mount.at)
+	mode._drop_scooter()
+	ground.top = func(_at: Vector2) -> float: return 0.0
 	ground.water = func(_at: Vector2) -> float: return NAN
 
 	# A tunnel's rock and the map's edge.

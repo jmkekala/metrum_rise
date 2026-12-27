@@ -2027,7 +2027,8 @@ The rider is the person on foot, so the view, the menu and the jobs treat them a
 
 ### Water scooter
 
-The car menu's last entry puts a water scooter in the nearest water deep enough to float it, within 120 m
+Tools > Water scooter puts the player on it where the click meets a lake deep enough to float it. The car
+menu's last entry puts a water scooter in the nearest water deep enough to float it, within 120 m
 of the player, facing out; with none there the player is told so. The right button or F stops it and steps
 off onto the shore within reach, or into the water, and it floats there until they step on again. It is
 `water_scooter.gd`, driven by `drive_mode.gd` through the same calls as the e-scooter.

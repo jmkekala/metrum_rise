@@ -47,6 +47,7 @@ enum ActionId {
 	TOOLS_DRIVE = 31,
 	TOOLS_WALK = 32,
 	TOOLS_FLY = 33,
+	TOOLS_WATER_SCOOTER = 34,
 	HELP_SHORTCUTS = 40,
 	HELP_ABOUT = 41,
 	ASSET_RELOAD_PACKS = 50,
@@ -211,6 +212,7 @@ func _build_gameplay_menus(menu_bar: MenuBar) -> void:
 	tools_popup.add_item("Drive", ActionId.TOOLS_DRIVE)
 	tools_popup.add_item("Walk", ActionId.TOOLS_WALK)
 	tools_popup.add_item("Fly", ActionId.TOOLS_FLY)
+	tools_popup.add_item("Water scooter", ActionId.TOOLS_WATER_SCOOTER)
 	tools_popup.add_item("Open Asset Editor", ActionId.TOOLS_OPEN_ASSET_EDITOR)
 	tools_popup.id_pressed.connect(_on_tools_menu_pressed)
 
@@ -382,6 +384,9 @@ func _on_tools_menu_pressed(id: int) -> void:
 		ActionId.TOOLS_FLY:
 			if _scene_root and _scene_root.has_method("menu_fly"):
 				_scene_root.menu_fly()
+		ActionId.TOOLS_WATER_SCOOTER:
+			if _scene_root and _scene_root.has_method("menu_water_scooter"):
+				_scene_root.menu_water_scooter()
 
 func _on_help_menu_pressed(id: int) -> void:
 	match id:
