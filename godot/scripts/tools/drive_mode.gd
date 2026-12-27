@@ -154,7 +154,8 @@ const AIM_FOLLOWS := 6.0
 # On loose ground a car turns in by its tyres as on a road, and the more stick and accelerator from
 # LOOSE_GIVES, m/s, on, the more the tail comes round with it: its weight swings towards the slip angle
 # the stick aims at, no faster than LOOSE_SWING, rad/s2. The handbrake throws the tail round, farther and
-# harder, and what it threw stays when it is let go. A tyre that digs in keeps its grip far past its peak.
+# harder, and what it threw stays when it is let go. A tyre digs in as it slides and holds more than at its
+# peak, so a slide pulls the car round the bend.
 const LOOSE_SLIP := 0.5
 const LOOSE_LIFTED := 0.3
 const LOOSE_GIVES := Vector2(7.0, 14.0)
@@ -163,10 +164,11 @@ const LOOSE_SWING := 5.5
 # How fast a slide opens under the accelerator, rad/s; it closes and swings over faster.
 const LOOSE_OPENS := 0.45
 const LOOSE_HAND_SLIP := 1.2
-const LOOSE_HAND_SWING := 9.0
+const LOOSE_HAND_SWING := 8.0
+const LOOSE_HAND_OPENS := 1.5
 const LOOSE_HAND_GRIP := 0.35
 const LOOSE_TURN_IN_RATE := 2.6
-const LOOSE_SLIDING_GRIP := 1.0
+const LOOSE_SLIDING_GRIP := 1.17
 # The grip the accelerator keeps from the rear tyres while they slide: it holds a slide.
 const PULL_HOLDS := 0.22
 # The weight on the front tyres with the brake down and on the rear ones with the accelerator down.
@@ -2043,7 +2045,9 @@ func _advance_turn(delta: float, pedal: float, turn: float) -> void:
 		var aim := turn * (LOOSE_HAND_SLIP if thrown else LOOSE_SLIP * gas)
 		var gives := maxf(slide, absf(turn) * gas * smoothstep(LOOSE_GIVES.x, LOOSE_GIVES.y, pace))
 		var opens := LOOSE_AIM_RATE * (aim - slip_angle())
-		if not thrown and slip_angle() * signf(opens) > lerpf(-0.15, 0.0, slide):
+		if thrown:
+			opens = clampf(opens, -LOOSE_HAND_OPENS, LOOSE_HAND_OPENS)
+		elif slip_angle() * signf(opens) > lerpf(-0.15, 0.0, slide):
 			opens = clampf(opens, -LOOSE_OPENS, LOOSE_OPENS)
 		var swung := move_toward(before, bends + opens,
 			(LOOSE_HAND_SWING if thrown else LOOSE_SWING) * delta)

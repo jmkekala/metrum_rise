@@ -1919,6 +1919,7 @@ Esc or the gamepad's Start puts it away and gives the camera and the interface b
   steered as a rally car there (`LOOSE_*`): it turns in as on a road, the tail comes round over the next
   second to at most 28 degrees with the accelerator down and less without, and swings over for the other
   way. The handbrake throws the tail round to 50 degrees and more, and the accelerator carries that on.
+  A sliding tyre digs in and holds more than a rolling one, so a slide pulls the car round the bend.
   A truck is not steered so. Braking takes longer. It sounds as loose ground, leaves no rubber and soils the car sooner.
 - **Banks.** The far side of a ditch, or any rise steeper than a kerb's over a third of a metre, takes
   speed, throws the body up and is heard. Straight across a roadside ditch costs about a quarter of it.
