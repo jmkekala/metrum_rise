@@ -4818,9 +4818,13 @@ onto surrounding surfaces, described below.
   businesses, and no shift of its schedule runs through the night
   (`RuntimeEconomyCatalog::closing_minute`, O(1) by the building's profile id when its chunk is
   placed; no work a frame, no new instance data). Under construction such a building is lit as a
-  business. Lot lamps keep the street lamps' hours. The asset editor's preview has no sample of it:
+  business. Lot lamps keep the street lamps' hours. The game's sun is always midsummer's (it sets at
+  21:38), so most rooms are out before the windows would light: at 21:00 about 8 % of a closing
+  building's rooms are lit against 71 % of a business's, from 21:30 about 5 against 93 (computed over
+  random schedules). In December's light it would be 93 % at 18:00, 41 at 20:00 and 5 from 21:30.
+  The asset editor's preview has no sample of it:
   a workplace shows profile 3 there.
-  Abandoned and unfinished buildings use a dark profile. Daylight switches both residential
+- Abandoned and unfinished buildings use a dark profile. Daylight switches both residential
   and non-residential windows off. Sleep hours depend on the clock, not time since sunset.
 - `scene_lighting.gd` publishes the displayed hour and true solar elevation together in one
   global uniform, including pinned time-of-day views. `window_schedule.gdshaderinc` evaluates
