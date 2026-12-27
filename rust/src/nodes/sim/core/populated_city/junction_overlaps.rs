@@ -297,7 +297,8 @@ impl Count {
         if let Some(mut last) = self.hours.last_entry() {
             last.get_mut().waits.extend(still);
         }
-        (self.turns.clear(), self.lanes.clear());
+        self.turns.clear();
+        self.lanes.clear();
     }
 
     fn print(&mut self, label: &str) {
