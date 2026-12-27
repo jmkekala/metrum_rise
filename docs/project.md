@@ -6,6 +6,8 @@ The old monolithic ledger and numbered backlog are archived in [`archive/project
 
 ## Snapshot
 
+[Roadside ditches (ROAD-152)](roads.md#roadside-ditches-road-152) now shape the ground beside gravel and paved shoulders, with rain-darkened bottoms and pipe mouths at through junctions.
+
 Rain collects around some [street drains](roads.md#finnish-road-surface-and-markings-road-56).
 The player's tyres throw spray, and [running drains](sound.md#rain) are audible nearby.
 

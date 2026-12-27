@@ -811,6 +811,8 @@ func _read_poses(key: Vector2i, origin: Vector2, renderer: Node, radius: float) 
 		var counts := {}
 		for i in range(0, poses.size() - 4, 5):
 			var kind := int(poses[i + 4])
+			if renderer == _signs and RoadSigns.MODELS[kind] == RoadSigns.CULVERT:
+				continue
 			var nth: int = counts.get(kind, 0)
 			counts[kind] = nth + 1
 			var at := Vector2(base.x + poses[i], base.z + poses[i + 2])

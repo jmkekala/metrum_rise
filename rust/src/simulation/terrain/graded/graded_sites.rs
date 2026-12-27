@@ -271,6 +271,7 @@ struct SurfaceRecord {
 #[derive(Clone, Debug, Default)]
 pub struct SiteBuffer {
     sites: Vec<SiteRecord>,
+    pub(super) lots: Vec<[Vector2; 4]>,
     points: Vec<Vector2>,
     surfaces: Vec<SurfaceRecord>,
     ramps: Vec<RampRecord>,
@@ -290,6 +291,15 @@ pub struct SiteBuffer {
 }
 
 impl SiteBuffer {
+    /// Occupied lot reservation, including the frontage beyond the support pad.
+    pub(crate) fn push_built_lot(&mut self, corners: [Vector2; 4]) {
+        self.lots.push(corners);
+    }
+
+    pub(super) fn obstacles(&self) -> impl Iterator<Item = [f64; 4]> + '_ {
+        self.sites.iter().map(|s| s.seam_bounds).chain(self.surfaces.iter().map(|s| s.bounds))
+    }
+
     /// Adds one site: its support footprint corners (world XZ) and flat support height. Its
     /// surfaces follow with [`Self::push_surface`].
     pub fn push_site(&mut self, footprint: &[Vector2], support_height_m: f32) {
@@ -367,6 +377,7 @@ impl SiteBuffer {
 
     pub(super) fn clear(&mut self) {
         self.sites.clear();
+        self.lots.clear();
         self.points.clear();
         self.surfaces.clear();
         self.ramps.clear();

@@ -9,6 +9,9 @@
 // is the limit: a driver of 32 texture units links no more, the engine taking the rest (16 units
 // never link, `TERRAIN-16`). `graded_cells_shader_test` fails on one more. Forward+ has no such
 // limit; a sampler for it alone is compiled out of Compatibility, as in terrain_peat.gdshaderinc.
+#ifdef TERRAIN_GRADED
+varying float ditch_depth;
+#endif
 uniform sampler2D heightmap; // Heights in metres.
 uniform bool terrain_brush_live_height = false;
 // Debug view 3 shades terrain height in grey over a ramp of this many metres.
@@ -703,6 +706,7 @@ void vertex() {
 #ifdef TERRAIN_GRADED
 	// The vertex's own texel: its delta and its material word with any pad mark.
 	vec4 cell_texel_here = vec4(0.0);
+	ditch_depth = 0.0;
 #endif
 	var_cell = ivec2(-1, -1);
 	var_cell_delta = 0.0;
@@ -754,6 +758,7 @@ void vertex() {
 			? h : cell_base_height_m(cell.origin_hm + cell_p, cell_hm);
 #ifdef TERRAIN_GRADED
 		var_cell_delta = cell_texel_here.r;
+		ditch_depth = fract(cell_texel_here.a);
 		vec2 away = vec2(cell_p) * 0.5 - var_cell_local_m;
 		cell_delta_gradient_m = (cell_texel_here.a >= 8192.0)
 			? cell_delta_gradient_moved(cell, cell_p, away) : cell_delta_gradient(cell, cell_p);
@@ -1488,6 +1493,16 @@ void fragment() {
 				color, ground_roughness);
 			// The strip the waves reach mirrors the sky a little.
 			RADIANCE.a = 1.0 - sand_film;
+#ifdef TERRAIN_GRADED
+			if (ditch_depth > 0.25) {
+				float damp = smoothstep(0.25, 0.53, ditch_depth);
+				float pool = weather_rain.z * smoothstep(0.56 - 0.09 * weather_rain.z, 0.575, ditch_depth);
+				color = mix(color * (1.0 - 0.29 * damp), vec3(0.022, 0.037, 0.039), pool);
+				ground_roughness = mix(ground_roughness, 0.065, pool);
+				RADIANCE.a = (1.0 - sand_film) * (1.0 - pool);
+				NORMAL = normalize(mix(NORMAL, VIEW_MATRIX[1].xyz, pool));
+			}
+#endif
 			ALBEDO = color;
 			// The ambient floor goes in as the engine's ambient, which multiplies it by ALBEDO and by
 			// the contact shadow; emitted, no contact shadow reached the ground.

@@ -37,7 +37,7 @@ use super::node::plan_node;
 use super::profile::RoadProfile;
 use super::{RoadSection, RoadVec3};
 use crate::simulation::network::graph::RegionGraph;
-use crate::simulation::network::types::EdgeClass;
+use crate::simulation::network::types::{EdgeClass, TransitFlags, TransitType};
 use godot::prelude::Vector3;
 use std::sync::Arc;
 
@@ -70,6 +70,8 @@ pub struct SpanPiece {
     // A standard edge's span stands on the terrain; a bridge's or tunnel's does not, so its
     // chains are no terrain loops (`ROAD-68-E` terrain changes).
     grounded: bool,
+    pub(crate) ditches: [bool; 2],
+    pub(crate) ditch_stops: [bool; 2],
     // A tunnel's span lies under the ground (`ROAD-61`).
     buried: bool,
     mesh: Arc<PieceMesh>,
@@ -280,7 +282,34 @@ pub(crate) fn build_span_piece(
             crossing_kerbs_right_first([row[first], row[last]], end),
         ))
     });
+    let road = edge.class == EdgeClass::Standard && !mesh.retained()
+        && edge.primary_type == TransitType::Road && edge.allowed_types & TransitFlags::CAR != 0
+        && edge.roundabout.is_none();
+    let ditches = [false, true].map(|positive| {
+        road && (edge.gravel || !edge.sidewalk_sides().on_lateral(positive))
+    });
+    let ditch_stops = [0, 1].map(|i| {
+        if !ditches.contains(&true) || mouths[i].is_some() {
+            return true;
+        }
+        let adjacent = graph.node_adjacency(nodes[i]);
+        adjacent.len() != 2 || adjacent.iter().any(|&id| {
+            if id == edge_idx {
+                return false;
+            }
+            let other = graph.edge(id);
+            let reversed = (graph.get_valid_node(other.start_node) == nodes[i]) == (i == 0);
+            other.class != EdgeClass::Standard || other.roundabout.is_some()
+                || other.primary_type != TransitType::Road || other.gravel != edge.gravel
+                || [false, true].into_iter().any(|side| {
+                    other.sidewalk_sides().on_lateral(side ^ reversed)
+                        != edge.sidewalk_sides().on_lateral(side)
+                })
+        })
+    });
     Some(SpanPiece {
+        ditches,
+        ditch_stops,
         edge_idx,
         nodes,
         sections: sections.into_boxed_slice(),
