@@ -4807,8 +4807,19 @@ onto surrounding surfaces, described below.
   wake times span **05:00–07:30**, with six-minute fades. Eight percent of residential
   identities retain an overnight profile. These are deterministic cosmetic schedules,
   not assertions about the household simulation.
-- Non-residential buildings retain lights throughout darkness. Their profile is a number of its
-  own (3) since `RENDER-117`, so that the shader can tell a shop from a home awake all night.
+- Shops, clinics, restaurants, factories and utilities retain lights throughout darkness. Their
+  profile is a number of its own (3) since `RENDER-117`, so that the shader can tell a shop from a
+  home awake all night.
+- Offices, schools, universities, churches and cemeteries close (`RENDER-137`, profile 4): the
+  building's signs and lamps go dark at a closing hour of its own, from 0 to 1 hour after the last
+  departure window of its economy profile's work schedule ends (18:00 to 19:00 today), and come on
+  from 06:00 to 07:00 while it is still dark. The economy profile decides, never the asset's
+  `[windows]` word: its kind is `school` or `cemetery`, or it is a service store that sells to
+  businesses, and no shift of its schedule runs through the night
+  (`RuntimeEconomyCatalog::closing_minute`, O(1) by the building's profile id when its chunk is
+  placed; no work a frame, no new instance data). Under construction such a building is lit as a
+  business. Lot lamps keep the street lamps' hours. The asset editor's preview has no sample of it:
+  a workplace shows profile 3 there.
   Abandoned and unfinished buildings use a dark profile. Daylight switches both residential
   and non-residential windows off. Sleep hours depend on the clock, not time since sunset.
 - `scene_lighting.gd` publishes the displayed hour and true solar elevation together in one
@@ -5014,7 +5025,9 @@ it and modded buildings have it too. Cars, fences and plants share the shader an
 - **The light.** The building's schedule still decides (`RENDER-09`); a home's rooms come on up to
   2.5 degrees of sun later and go dark up to 1.6 hours earlier than the building, and 12 % stay
   dark. In a home awake all night one room in four stays lit. A business is lit as a whole, whiter
-  and more even. `window_brightness` scales it as before, 0 is off. Windows are darker
+  and more even; in one that closes (`RENDER-137`) the rooms go dark one by one up to 2.5 hours after
+  the building's closing hour and come on up to 0.9 hours after its opening hour, 5 % stay lit all
+  night for the cleaners and the 7 % that are always dark stay dark. `window_brightness` scales it as before, 0 is off. Windows are darker
   than they were, so the light keeps its colour, and they light the ground less too (`RENDER-10`).
 - **By day** the room is dim, lit by the daylight on the pane, under a smooth reflecting glass that
   leans a little differently in each window.

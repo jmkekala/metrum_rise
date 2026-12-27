@@ -6,12 +6,11 @@ use super::machines;
 use super::plan::{CRANE_BASES_M, Thing};
 use super::slice::{self, Model};
 use crate::nodes::sim::core::SimCore;
-use crate::nodes::sim::render::building_lod::{self, spatial::SpatialBatches};
+use crate::nodes::sim::render::building_lod::{self, spatial::SpatialBatches, window_lighting::WindowUse};
 use crate::nodes::sim::render::buildings::building_part_pose;
 use crate::assets::BodyClass;
 use crate::nodes::sim::render::vehicle_catalogue::{TIERS, VehicleCatalogue};
 use crate::simulation::buildings::allocator::LotRect;
-use crate::simulation::zoning::ZoneType;
 use glam::{Mat4, Quat, Vec3, Vec4Swizzles};
 use godot::prelude::*;
 use std::collections::{BTreeMap, HashMap};
@@ -423,8 +422,9 @@ impl SpatialBatches {
             let Some(range) = self.assets.get(&b.asset_id) else { continue };
             let scheme = entry.manifest.building.as_ref().and_then(|d| d.appearance.as_ref())
                 .map_or(0, |a| a.scheme_for(site.key)) as i32;
+            // The signs below hold no fourth use, so a workplace that closes is lit as a business.
             let mut custom =
-                building_lod::window_lighting::parameters(site.key, b.zone_type == ZoneType::Residential, false);
+                building_lod::window_lighting::parameters(site.key, WindowUse::without_hours(b.zone_type));
             // Schedule times are positive. Their signs carry the profile, freeing w for the world cut.
             if custom[3] == 2.0 { custom[0] = -custom[0]; }
             if custom[3] == 3.0 { custom[1] = -custom[1]; }

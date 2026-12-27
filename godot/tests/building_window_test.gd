@@ -94,6 +94,7 @@ func run() -> void:
 	expect(await sample(3, -15, Color(4, 24.5, 6, 2)) > bright * 0.95, "overnight profile remains lit")
 	expect(await sample(21, -5, Color(4, 24.5, 6, 0)) < 0.01, "abandoned and unfinished buildings remain dark")
 	expect(await sample(19, 5, Color(8, 24.5, 6, 1)) > 0.15, "different houses turn on before sunset at different times")
+	await check_closing_hours()
 	material.set_shader_parameter("window_strength", 0.0)
 	expect(await sample(21, -5, home) < 0.01, "saved zero brightness disables emission")
 	material.set_shader_parameter("window_strength", 6.0)
@@ -111,6 +112,33 @@ func run() -> void:
 	viewport.free()
 	print("building_window_test: %s" % ("PASS" if failures == 0 else "FAIL"))
 	quit(failures)
+
+# A workplace that closes (profile 4, `RENDER-137`) goes dark room by room; a business (3) does not.
+# Every schedule of the loop has a room of its own behind the window.
+func check_closing_hours() -> void:
+	var counts := {}
+	batch.material_override = Windows.create(source, false, Windows.DEFAULT_BRIGHTNESS, Vector2.ZERO, false, false,
+		Vector2.ZERO, Vector2.ZERO, true)
+	for hour: float in [17.0, 20.0, 23.0, 3.0, 8.5]:
+		for profile: int in [3, 4]:
+			var lit := 0
+			for i in 100:
+				if await sample(hour, -10, Color(1.0 + 0.07 * i, 18.0 + 0.01 * i, 6.0 + 0.01 * i, profile)) > 0.005:
+					lit += 1
+			counts[Vector2(hour, profile)] = lit
+	batch.material_override = material
+	print("lit rooms of 100 by (hour, profile): %s" % counts)
+	var all: int = counts[Vector2(17, 3)]
+	expect(all > 80 and all < 100, "a few rooms of a business stay dark")
+	for hour: float in [20.0, 23.0, 3.0, 8.5]:
+		expect(counts[Vector2(hour, 3)] == all, "a business is lit while it is dark, at %s" % hour)
+	for hour: float in [17.0, 8.5]:
+		expect(counts[Vector2(hour, 4)] == all, "an open workplace is lit as a business, at %s" % hour)
+	var evening: int = counts[Vector2(20, 4)]
+	var night: int = counts[Vector2(23, 4)]
+	expect(evening > night and evening < all, "rooms go dark one by one after closing")
+	expect(night > 0 and night < 15, "a few rooms stay lit for the cleaners")
+	expect(counts[Vector2(3, 4)] == night, "the same rooms stay lit all night")
 
 func check_materials() -> void:
 	# Compile every supported alpha mode and exercise normal/ORM bindings on the GPU.

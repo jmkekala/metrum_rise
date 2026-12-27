@@ -509,6 +509,29 @@ fn a_job_levels_wage_is_its_factor_of_the_average_and_bad_shares_fail_the_load()
 // `ECON-41`: a service input on a business compiles out of `inputs` into `service_inputs`,
 // priced at the catalog price locally and at the import multiplier outside.
 #[test]
+fn offices_schools_and_cemeteries_close_and_no_other_workplace_does() {
+    let catalog = super::load_runtime_economy_catalog().unwrap();
+    let closing: Vec<_> = (catalog.all_profiles().iter())
+        .filter_map(|profile| Some((profile.id.as_str(), catalog.closing_minute(profile.runtime_id)?)))
+        .collect();
+    assert_eq!(
+        closing,
+        [
+            ("office_small", 1080),
+            ("churchyard_basic", 1080),
+            ("cemetery_large", 1080),
+            ("school_town", 1080),
+            ("university", 1080),
+        ]
+    );
+    // No profile, as of a home.
+    assert_eq!(catalog.closing_minute(0), None);
+    // The night shift departs in the morning.
+    let mill = catalog.profile_for_id("steel_mill_basic").unwrap();
+    assert_eq!((mill.shifts, mill.closing_minute), (3, None));
+}
+
+#[test]
 fn a_business_service_input_compiles_out_of_the_physical_inputs() {
     let catalog = super::compile_test_catalog(&super::business_service_town_source()).unwrap();
     let svc = catalog.resource_runtime_id_for_id("svc").unwrap();

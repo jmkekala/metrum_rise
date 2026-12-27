@@ -3,6 +3,7 @@
 //! Spatial-index adapter for the pure LOD batcher. Cached state belongs to the render
 //! consumer, never the simulation/save. Residency visits the existing 512 m center index.
 
+use super::window_lighting::WindowUse;
 use super::{BatchKey, Chunk, Instance, Motion, Part, View};
 use crate::assets::{AssetEntry, AssetRegistry};
 use crate::nodes::sim::render::stream::layers::buildings::Change;
@@ -10,7 +11,7 @@ use crate::nodes::sim::render::vegetation_product::godot_math::Aabb;
 use crate::nodes::sim::render::buildings::building_part_pose;
 use crate::simulation::buildings::allocator::BuildingAllocator;
 use crate::simulation::network::graph::RegionGraph;
-use crate::simulation::zoning::ZoneType;
+use crate::simulation::economy::definitions::load_runtime_economy_catalog;
 use glam::{DMat3, DVec3, Mat3, Mat4, Vec2, Vec3};
 use godot::prelude::Vector2;
 use rayon::prelude::*;
@@ -432,6 +433,9 @@ impl SpatialBatches {
                     let start = Instant::now();
                     if changed {
                         chunk.instances.clear();
+                        // The shared catalog, once a placed chunk; `None` only if it is invalid,
+                        // which the simulation reports.
+                        let economy = load_runtime_economy_catalog().ok();
                         if let Some(indices) = allocator.building_chunks.get(key) {
                             for &id in indices {
                                 let building = &allocator.buildings[id];
@@ -488,8 +492,11 @@ impl SpatialBatches {
                                 };
                                 let lighting = super::window_lighting::parameters(
                                     building.appearance_key(),
-                                    building.zone_type == ZoneType::Residential,
-                                    deserted,
+                                    if deserted {
+                                        WindowUse::Dark
+                                    } else {
+                                        WindowUse::of(building, economy.as_deref())
+                                    },
                                 );
                                 for part in range.clone() {
                                     let index = catalog[part].index;

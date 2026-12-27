@@ -1640,10 +1640,7 @@ fn building_offers_work(building: &Building, profile: &EconomyProfileRuntime) ->
 fn serves_households(catalog: &RuntimeEconomyCatalog, profile: &EconomyProfileRuntime) -> bool {
     match profile.kind {
         EconomyProfileRuntimeKind::Store => true,
-        EconomyProfileRuntimeKind::ServiceStore => !profile
-            .outputs
-            .iter()
-            .any(|output| catalog.business_service(output.resource_runtime_id)),
+        EconomyProfileRuntimeKind::ServiceStore => !catalog.is_office(profile),
         // City utilities; without this line they rank with the other workplaces.
         EconomyProfileRuntimeKind::UtilityProducer | EconomyProfileRuntimeKind::UtilityProcessor => true,
         // Funded by the city as they are, staffed whatever the town's size (`ECON-74`, `ECON-78`).
