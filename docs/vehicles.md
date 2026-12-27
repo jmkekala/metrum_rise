@@ -1867,6 +1867,9 @@ Esc or the gamepad's Start puts it away and gives the camera and the interface b
   ambulance on a call. Where it holds up a driver though the street before it is free, they toot
   after 1.5 to 3 s and again after a pause (`impatient_drivers.gd`), but never at the ambulance, the
   sweeper or the garbage truck. The driven car itself is not stopped by the traffic.
+- **Clock.** While the player drives or walks the simulation runs at 1x at most; pause and 0.5x still
+  work. A faster speed from before comes back afterwards, unless they paused it (`_hold_clock` in
+  `input_manager.gd`).
 - **Collisions** (`godot/scripts/tools/drive_obstacles.gd`). A building is solid where its mesh
   has a wall 0.6 m above its ground (`get_building_part_rows` places the parts), so parking bays,
   paved yards and the ground under a canopy are open. Buildings, trees, large rocks, hedges,

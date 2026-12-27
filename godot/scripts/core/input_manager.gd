@@ -101,6 +101,10 @@ const CAMERA_SETTLE_PROCESS_PRIORITY := -200
 
 var _current_save_path := ""
 var _simulation_speed: float = 0.0
+## The clock runs no faster while the player drives or walks.
+const MOST_DRIVING_SPEED := 1.0
+# What it ran at before that, faster; 0 when it did not.
+var _speed_before_drive := 0.0
 # False from a world load until the terrain renderer settles: no input, no camera control and no
 # clock (set_simulation_speed refuses a running speed) until then.
 var _world_ready := true
@@ -286,6 +290,7 @@ func _process(_delta):
 	if drive_mode != null:
 		if _driving != drive_mode.is_driving():
 			_driving = not _driving
+			_hold_clock()
 			show_parcels(_parcels_shown)
 		if _driving:
 			return
@@ -826,6 +831,8 @@ func _default_save_name() -> String:
 func _refresh_after_world_load(preload_terrain := false):
 	_load_started_us = Time.get_ticks_usec()
 	_load_fraction = 0.0
+	# Another city's clock is its own.
+	_speed_before_drive = 0.0
 	if drive_mode != null:
 		drive_mode.stop()
 		drive_mode.forget_city()
@@ -904,6 +911,17 @@ func _toggle_pause():
 	var speed: float = 0.0 if _simulation_speed > 0.0 else 1.0
 	set_simulation_speed(speed)
 
+# Slows a fast clock as the player starts to drive or walk, and lets it run on afterwards unless they
+# paused it.
+func _hold_clock() -> void:
+	if not _driving:
+		if _speed_before_drive > 0.0 and _simulation_speed > 0.0:
+			set_simulation_speed(_speed_before_drive, false)
+		_speed_before_drive = 0.0
+	elif _simulation_speed > MOST_DRIVING_SPEED:
+		_speed_before_drive = _simulation_speed
+		set_simulation_speed(MOST_DRIVING_SPEED, false)
+
 ## The running simulation speed; 0 while paused.
 func simulation_speed() -> float:
 	return _simulation_speed
@@ -912,6 +930,8 @@ func set_simulation_speed(speed: float, notify := true):
 	# The clock stays stopped until the loaded world is handed over.
 	if not _world_ready and speed > 0.0:
 		return
+	if _driving and speed > MOST_DRIVING_SPEED:
+		speed = MOST_DRIVING_SPEED
 	if not simulation_node.set_simulation_speed(speed):
 		return
 	var previous := _simulation_speed
