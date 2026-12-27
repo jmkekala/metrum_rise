@@ -68,7 +68,7 @@ pub(super) fn assert_population_page_matches_recount(core: &SimCore) -> u32 {
 }
 
 // The change of the city's residents that `totals` counts.
-fn joined(totals: &CityDayTotals) -> i64 {
+pub(super) fn joined(totals: &CityDayTotals) -> i64 {
     i64::from(totals.born) + i64::from(totals.arrived)
         - i64::from(totals.died)
         - i64::from(totals.departed)
