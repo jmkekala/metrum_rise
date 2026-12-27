@@ -1,30 +1,104 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-## Pack-generation mesh and colour-scheme texture cache. Imports and root-space baking happen
+## Pack-generation mesh and texture cache. Imports and root-space baking happen
 ## only at loading/reload, never while changing LODs or colour schemes. Authored surface
 ## materials, including emission, are preserved.
 extends RefCounted
 
 const WindowRooms := preload("res://scripts/renderers/window_rooms.gd")
 
+enum TextureRole { COLOR, NORMAL, EMISSION }
+const SCHEME_ROLES := {"albedo": TextureRole.COLOR, "orm": TextureRole.COLOR,
+	"normal": TextureRole.NORMAL, "emission": TextureRole.EMISSION}
+const NORMAL_SLOTS := [BaseMaterial3D.TEXTURE_NORMAL, BaseMaterial3D.TEXTURE_DETAIL_NORMAL,
+	BaseMaterial3D.TEXTURE_BENT_NORMAL]
+
 var _meshes: Dictionary = {}
 var _textures: Dictionary = {}
 var imports := 0
 
-## Shared per pack generation, so the same scheme texture is decoded once however many
-## assets, tiers and chunks bind it. A failed decode caches null and is not retried.
-func load_texture(path: String) -> Texture2D:
-	if _textures.has(path):
-		return _textures[path]
-	var texture: Texture2D = null
+## Result of the last scene import, for the editor's file picker.
+var import_error := OK
+
+## Shared by authored materials and schemes for one pack revision. Failed reads cache null.
+func load_texture(path: String, role := TextureRole.COLOR) -> Texture2D:
+	path = path.simplify_path()
+	var key := texture_key(path, role)
+	if _textures.has(key):
+		return _textures[key]
 	var image := Image.load_from_file(path)
-	if image != null and not image.is_empty():
-		image.generate_mipmaps()
-		texture = ImageTexture.create_from_image(image)
-	else:
+	var texture := mipmapped(image, role)
+	if texture == null:
 		push_warning("Colour scheme texture could not be read; source material retained: " + path)
-	_textures[path] = texture
+	_textures[key] = texture
 	return texture
+
+## An image used outside emission retains its authored alpha.
+static func texture_key(image: Variant, role: TextureRole) -> Array:
+	return [image, role == TextureRole.EMISSION]
+
+## Prepare the decoded image before uploading it. Emission alpha is linear glass coverage.
+static func mipmapped(image: Image, role: TextureRole) -> Texture2D:
+	if image == null or image.is_empty():
+		return null
+	if role == TextureRole.EMISSION:
+		if image.is_compressed() and image.decompress() != OK:
+			return null
+		image.clear_mipmaps()
+		image.convert(Image.FORMAT_RGBA8)
+		var width := image.get_width()
+		image.set_data(width, image.get_height(), false, Image.FORMAT_RGBA8,
+			BuildingTextureMask.encode_glass_share(image.get_data(), width))
+	if not image.has_mipmaps():
+		if image.is_compressed() and image.decompress() != OK:
+			return null
+		if image.generate_mipmaps(role == TextureRole.NORMAL) != OK:
+			return null
+	return ImageTexture.create_from_image(image)
+
+## Keep the authored node tree for the editor and moving parts. Gameplay bakes it below.
+func load_scene(path: String) -> Node:
+	var document: GLTFDocument = FBXDocument.new() if path.get_extension().to_lower() == "fbx" else GLTFDocument.new()
+	var state: GLTFState = FBXState.new() if document is FBXDocument else GLTFState.new()
+	import_error = document.append_from_file(path, state)
+	if import_error != OK:
+		return null
+	_prepare_textures(state)
+	return document.generate_scene(state)
+
+# GLTFState's images follow the JSON image indices. Match by texture identity, not material
+# names or slot order. An embedded image has no file key and only shares within this import.
+func _prepare_textures(state: GLTFState) -> void:
+	var images := state.get_images()
+	var entries: Array = state.json.get("images", [])
+	var paths := {}
+	for i in mini(images.size(), entries.size()):
+		var uri: String = entries[i].get("uri", "")
+		if not uri.is_empty() and not uri.begins_with("data:"):
+			paths[images[i]] = state.base_path.path_join(uri.uri_decode()).simplify_path()
+	var local := {}
+	for material in state.get_materials():
+		if not material is BaseMaterial3D:
+			continue
+		for slot in BaseMaterial3D.TEXTURE_MAX:
+			var source: Texture2D = material.get_texture(slot)
+			if source == null:
+				continue
+			var cache := _textures if paths.has(source) else local
+			var role := TextureRole.COLOR
+			if slot == BaseMaterial3D.TEXTURE_EMISSION:
+				role = TextureRole.EMISSION
+			elif slot in NORMAL_SLOTS:
+				role = TextureRole.NORMAL
+			var key := texture_key(paths.get(source, source), role)
+			if not cache.has(key):
+				var texture := mipmapped(source.get_image(), role)
+				if texture == null:
+					push_warning("Could not mipmap texture on " + material.resource_name)
+					texture = source
+				cache[key] = texture
+			if cache[key] != null:
+				material.set_texture(slot, cache[key])
 
 func load_mesh(path: String) -> ArrayMesh:
 	if _meshes.has(path):
@@ -37,11 +111,7 @@ func _import(path: String) -> ArrayMesh:
 	imports += 1
 	if not FileAccess.file_exists(path):
 		return null
-	var document: GLTFDocument = FBXDocument.new() if path.get_extension().to_lower() == "fbx" else GLTFDocument.new()
-	var state: GLTFState = FBXState.new() if document is FBXDocument else GLTFState.new()
-	if document.append_from_file(path, state) != OK:
-		return null
-	var scene := document.generate_scene(state)
+	var scene := load_scene(path)
 	if scene == null:
 		return null
 	var mesh := ArrayMesh.new()

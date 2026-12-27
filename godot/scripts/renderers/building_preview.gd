@@ -128,6 +128,7 @@ var _site_anchor_label_root: Node3D
 var _site_anchor_labels: Array[Label3D] = []
 var _site_surface_labels: Array[Label3D] = []
 var _mesh_parts: Array[Node3D] = []
+var _part_resources := BuildingMeshes.new()
 var _part_lod_cache: Array[Dictionary] = []
 var _active_lod_paths: Array[String] = []
 ## Changes to placement/content invalidate the automatic preview, not the simulation.
@@ -534,7 +535,8 @@ func set_colour_scheme(key: String, bindings: Array, textures: Dictionary, inval
 			grouped[target][path] = {}
 		var channels := {}
 		for channel: String in binding["textures"]:
-			channels[channel] = textures[str(binding["textures"][channel])]
+			var texture_key := BuildingMeshes.texture_key(str(binding["textures"][channel]), BuildingMeshes.SCHEME_ROLES[channel])
+			channels[channel] = textures[texture_key]
 		grouped[target][path][str(binding["material"])] = channels
 	for index in _part_lod_cache.size():
 		for path: String in _part_lod_cache[index]:
@@ -600,20 +602,10 @@ func _load_part_scene(native_path: String) -> Node:
 	lod_import_count += 1
 	if not FileAccess.file_exists(native_path):
 		return null
-	var ext := native_path.get_extension().to_lower()
-	var doc: GLTFDocument
-	var state: GLTFState
-	if ext == "fbx":
-		doc = FBXDocument.new()
-		state = FBXState.new()
-	else:
-		doc = GLTFDocument.new()
-		state = GLTFState.new()
-	var err := doc.append_from_file(native_path, state)
-	if err != OK:
-		push_warning("BuildingPreview: failed to load '%s' (error %d)" % [native_path, err])
-		return null
-	return doc.generate_scene(state)
+	var scene := _part_resources.load_scene(native_path)
+	if _part_resources.import_error != OK:
+		push_warning("BuildingPreview: failed to load '%s' (error %d)" % [native_path, _part_resources.import_error])
+	return scene
 
 ## Update one mesh part's local transform; batches rebuild selection once after all members.
 func set_mesh_part_transform(
@@ -828,6 +820,8 @@ func remove_mesh_parts(indices: Array) -> void:
 		_mesh_part_aabbs.remove_at(index)
 		if is_instance_valid(part):
 			part.queue_free()
+	# A part added again after its files were edited reads them anew.
+	_part_resources = BuildingMeshes.new()
 	set_selected_mesh_parts([], -1)
 	lod_revision += 1
 
@@ -892,6 +886,7 @@ func clear_mesh_parts() -> void:
 		child.queue_free()
 	_mesh_parts.clear()
 	_part_lod_cache.clear()
+	_part_resources = BuildingMeshes.new()
 	_active_lod_paths.clear()
 	lod_revision += 1
 	_mesh_part_aabbs.clear()
@@ -925,21 +920,11 @@ func clear_site_anchors() -> void:
 
 ## Load an explicit comparison ghost without changing the active preview mesh.
 func load_ghost(native_path: String, scale_value: float, width_cells: int, depth_cells: int) -> bool:
-	var ext := native_path.get_extension().to_lower()
-	var doc: GLTFDocument
-	var state: GLTFState
-	if ext == "fbx":
-		doc = FBXDocument.new()
-		state = FBXState.new()
-	else:
-		doc = GLTFDocument.new()
-		state = GLTFState.new()
-	var err := doc.append_from_file(native_path, state)
-	if err != OK:
-		push_warning("BuildingPreview: failed to load ghost '%s' (error %d)" % [native_path, err])
-		return false
-
-	var scene: Node = doc.generate_scene(state)
+	# A comparison can outlive the active document and must read its own version of the files.
+	var resources := BuildingMeshes.new()
+	var scene := resources.load_scene(native_path)
+	if resources.import_error != OK:
+		push_warning("BuildingPreview: failed to load ghost '%s' (error %d)" % [native_path, resources.import_error])
 	if not scene:
 		return false
 	clear_ghost()

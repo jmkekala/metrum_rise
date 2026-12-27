@@ -166,13 +166,10 @@ func _hide_standing() -> void:
 func _build() -> bool:
 	if _pieces != null:
 		return true
-	var path := _obstacles.part_file(Facts.ASSET_ID, Facts.MACHINE_PART)
-	var document := GLTFDocument.new()
-	var state := GLTFState.new()
-	if path.is_empty() or document.append_from_file(path, state) != OK:
-		push_warning("The car wash has no machine to run: " + path)
+	_pieces = _obstacles.part_scene(Facts.ASSET_ID, Facts.MACHINE_PART)
+	if _pieces == null:
+		push_warning("The car wash has no machine to run: " + Facts.MACHINE_FILE)
 		return false
-	_pieces = document.generate_scene(state)
 	add_child(_pieces)
 	for name: String in [Facts.GANTRY, Facts.BRUSH_LEFT, Facts.BRUSH_RIGHT, Facts.BRUSH_TOP]:
 		_nodes[name] = _pieces.find_child(name, true, false) as Node3D

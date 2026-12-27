@@ -24,6 +24,7 @@
 ## Path debug lines (toggled with P key) arrive as a PackedVector3Array of point pairs.
 extends Node3D
 
+const BuildingMeshes := preload("res://scripts/renderers/building_meshes.gd")
 const SceneLightingConfig := preload("res://scripts/core/scene_lighting.gd")
 const PerfDebug := preload("res://scripts/core/perf_debug.gd")
 const VehicleHeadlights := preload("res://scripts/renderers/vehicle_headlights.gd")
@@ -470,12 +471,11 @@ func _add_walker_node(mesh: Mesh, material: ShaderMaterial) -> MultiMeshInstance
 
 # The one mesh of a glTF file, read from the source as the import is `keep`; null with an error.
 static func _load_gltf_mesh(path: String) -> Mesh:
-	var document := GLTFDocument.new()
-	var state := GLTFState.new()
-	if document.append_from_file(path, state) != OK:
+	var resources := BuildingMeshes.new()
+	var node := resources.load_scene(path)
+	if resources.import_error != OK:
 		push_error("Failed to load mesh: " + path)
 		return null
-	var node := document.generate_scene(state)
 	if node == null:
 		push_error("Could not generate scene from: " + path)
 		return null

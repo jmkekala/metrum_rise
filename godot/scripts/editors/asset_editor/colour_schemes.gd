@@ -4,6 +4,8 @@
 ## authored changes go through the existing document history, never into imported resources.
 extends RefCounted
 
+const BuildingMeshes := preload("res://scripts/renderers/building_meshes.gd")
+
 var _editor: Node
 var _box: VBoxContainer
 var _list: ItemList
@@ -142,15 +144,17 @@ func _apply_preview(invalidate: bool = false) -> void:
 	var bindings: Array = result.get("plan", [])
 	var message := str(result.get("error", _validation_error))
 	for binding: Dictionary in bindings:
-		for path in binding["textures"].values():
-			if _textures.has(path):
+		for channel: String in binding["textures"]:
+			var path: String = binding["textures"][channel]
+			var role: BuildingMeshes.TextureRole = BuildingMeshes.SCHEME_ROLES[channel]
+			var key := BuildingMeshes.texture_key(path, role)
+			if _textures.has(key):
 				continue
-			var image := Image.load_from_file(str(path))
-			if image == null or image.is_empty():
-				message = "Unreadable colour scheme texture: " + str(path)
+			var texture := BuildingMeshes.mipmapped(Image.load_from_file(path), role)
+			if texture == null:
+				message = "Unreadable colour scheme texture: " + path
 				break
-			image.generate_mipmaps()
-			_textures[path] = ImageTexture.create_from_image(image)
+			_textures[key] = texture
 	if not message.is_empty():
 		bindings = []
 	_editor._preview.set_colour_scheme(_selected if message.is_empty() else "", bindings, _textures, invalidate)

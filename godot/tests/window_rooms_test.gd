@@ -5,7 +5,8 @@ extends SceneTree
 
 const Rooms := preload("res://scripts/renderers/window_rooms.gd")
 const Meshes := preload("res://scripts/renderers/building_meshes.gd")
-const HOUSE := "res://tests/mods/kuopio-test/assets/building.residential.house_1/rintamamiestalo_balcony_lod%d.glb"
+const UserDataBootstrap := preload("res://scripts/core/user_data_bootstrap.gd")
+const HOUSE := "res://tests/mods/kuopio-test/assets/building.residential.house_1"
 
 var _failures := 0
 
@@ -49,10 +50,12 @@ func _test_two_windows() -> void:
 
 # A house's windows stand at the same places in the near tiers.
 func _test_tiers() -> void:
+	var folder := OS.get_user_data_dir().path_join("window-house")
+	_expect(UserDataBootstrap._copy_dir(HOUSE, folder), "Copy the house and its raw maps")
 	var meshes := Meshes.new()
 	var near := {}
 	for tier in 3:
-		var mesh := meshes.load_mesh(ProjectSettings.globalize_path(HOUSE % tier))
+		var mesh := meshes.load_mesh(folder.path_join("rintamamiestalo_balcony_lod%d.glb" % tier))
 		var arrays := mesh.surface_get_arrays(0)
 		var started := Time.get_ticks_usec()
 		_expect(Rooms.bake(arrays), "tier %d is baked" % tier)

@@ -96,33 +96,9 @@ func _variant(source: ArrayMesh, originals: Array[BaseMaterial3D], dir: String, 
 			if texture != null:
 				material = material.duplicate() as BaseMaterial3D
 				material.albedo_texture = texture
-		material = mipmapped(material)
 		mesh.surface_set_material(surface, WindowMaterials.create(material, false,
 			WindowMaterials.DEFAULT_BRIGHTNESS, Vector2.ZERO, false, false, band, door, false, lamp))
 	return mesh
-
-## `material` with its maps mipmapped: a model's textures read from a pack's files come without
-## mipmaps, and the chain link's far rule (and every distant pixel) needs the filtered alpha the
-## mip chain carries. A copy when any map had none; the same material otherwise. Once a tier.
-static func mipmapped(material: BaseMaterial3D) -> BaseMaterial3D:
-	var out := material
-	for slot in ["albedo_texture", "normal_texture", "orm_texture", "roughness_texture", "metallic_texture", "ao_texture", "emission_texture"]:
-		if not slot in material:
-			continue
-		var texture := material.get(slot) as Texture2D
-		if texture == null:
-			continue
-		var image := texture.get_image()
-		if image == null or image.has_mipmaps():
-			continue
-		image = image.duplicate() as Image
-		if image.is_compressed():
-			continue
-		image.generate_mipmaps()
-		if out == material:
-			out = material.duplicate() as BaseMaterial3D
-		out.set(slot, ImageTexture.create_from_image(image))
-	return out
 
 func _process(_delta: float) -> void:
 	var payload: Dictionary = simulation_node.get_lot_fences(_epoch, _revision)

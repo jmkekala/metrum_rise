@@ -34,8 +34,6 @@ uniform bool ao_uv2 = false;
 varying vec3 window_radiance;
 #ifdef WINDOW_ROOMS
 #include "res://scripts/shaders/window_rooms.gdshaderinc"
-// Linear light of the mask that is glass all over: the masks paint it unevenly, grey on black.
-const float GLASS_MASK = 0.05;
 const float GLASS_ROUGHNESS = 0.08;
 #endif
 // After the material uniforms: its light() reads `specular`.
@@ -298,19 +296,19 @@ void fragment() {
 	ALPHA_HASH_SCALE = 1.0;
 #endif
 #ifdef WINDOW_EMISSION
-	vec3 mask = texture(texture_emission, emission_uv2 ? UV2 : UV).rgb;
-	EMISSION = mask * window_radiance;
+	vec4 mask = texture(texture_emission, emission_uv2 ? UV2 : UV);
+	EMISSION = mask.rgb * window_radiance;
 #ifdef WINDOW_ROOMS
-	// Glass is grey in the mask. A sign or a lamp has a colour and shines as it is painted, and so
-	// does a skylight, which has no room behind it.
-	float most = max(mask.r, max(mask.g, mask.b));
-	float glass = clamp(most / GLASS_MASK, 0.0, 1.0)
-		* step(most - min(mask.r, min(mask.g, mask.b)), most * 0.12) * step(abs(room_facing.y), 0.5);
+	// Import classifies glass before filtering. Skylights still have no room behind them.
+	float glass = mask.a * step(abs(room_facing.y), 0.5);
 	if (glass > 0.01) {
 		vec3 day;
 		vec2 tilt;
 		vec3 room = window_room(window_tint, window_strength / 3.0, day, tilt);
-		EMISSION = mix(EMISSION, room, glass);
+		// A pane's grey is no light of its own: beside a pane only a colour, a sign or a lamp, shines.
+		float most = max(mask.r, max(mask.g, mask.b));
+		float own = step(most * 0.12, most - min(mask.r, min(mask.g, mask.b)));
+		EMISSION = mix(EMISSION * own, room, glass);
 		ALBEDO = mix(ALBEDO, day, glass);
 		ROUGHNESS = mix(ROUGHNESS, GLASS_ROUGHNESS, glass);
 		METALLIC *= 1.0 - glass;
