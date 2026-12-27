@@ -434,7 +434,7 @@ def command_build(args, machine):
         files["lib-test"] = Path(executable)
     out.mkdir(parents=True, exist_ok=True)
     record = {"v": 1, "tag": args.tag, "worktree": str(wt), "commit": git(wt, "rev-parse", "HEAD").strip(),
-              "dirty": rust_changes(wt), "profile": "release", "built": now(),
+              "dirty": rust_changes(wt), "profile": profile, "built": now(),
               "seconds": round(time.monotonic() - started, 1), "log": str(log), "files": {},
               # A test executable reads fixtures through its worktree's path (CARGO_MANIFEST_DIR);
               # `clean` keeps that worktree while the executable is kept.
@@ -1817,6 +1817,10 @@ class Chain:
         for step in self.steps:
             step.plan()  # every step is checked before the first runs
         self.status_path = self.dir / "status.json"
+        # The stop signal seen by `run`, and whether a step is being started: a stop that
+        # comes then is held until the step's process group is known (`run_step`).
+        self._stop = {"signal": None}
+        self._spawning = False
 
     def log(self, step):
         return self.dir / f"{step.index:02d}-{step.name}.log"
@@ -1836,11 +1840,12 @@ class Chain:
                              "exit": None, "seconds": None, "log": str(self.log(s)), "note": ""} for s in self.steps]}
         self.save(status)
         started, final = time.monotonic(), OK
-        stop = {"signal": None}
+        stop = self._stop = {"signal": None}
 
         def on_signal(number, frame):
             stop["signal"] = number
-            raise KeyboardInterrupt
+            if not self._spawning:
+                raise KeyboardInterrupt
         previous = signal.signal(signal.SIGTERM, on_signal)
         try:
             for step in self.steps[first:]:
@@ -1896,11 +1901,25 @@ class Chain:
                     out.flush()
                     # Its own process group, so a stopped chain stops the whole step (a gate's
                     # cargo and Godot children too), not only flock.
-                    child = subprocess.Popen([str(part) for part in command], cwd=cwd, env=env,
-                                             stdout=out, stderr=subprocess.STDOUT, start_new_session=True)
-                    entry["child"] = child.pid
-                    self.save(status)
+                    # A stop that comes while the step starts is held (the handler only
+                    # records it) and raised inside the `try` below: raised here, between the
+                    # start and the `try`, it would leave the step's group running.
+                    self._spawning = True
                     try:
+                        child = subprocess.Popen([str(part) for part in command], cwd=cwd, env=env,
+                                                 stdout=out, stderr=subprocess.STDOUT,
+                                                 start_new_session=True)
+                    except BaseException:
+                        self._spawning = False
+                        raise
+                    # A stop from here on stops the step's group: the signal can come while
+                    # the status is saved, before the wait.
+                    try:
+                        self._spawning = False
+                        if self._stop["signal"] is not None:
+                            raise KeyboardInterrupt
+                        entry["child"] = child.pid
+                        self.save(status)
                         code = child.wait()
                     except KeyboardInterrupt:
                         os.killpg(child.pid, signal.SIGTERM)
@@ -2338,7 +2357,7 @@ locks
 Example:
   tools/game.py locks""",
     "stills": """\
-stills shoot JOB [--only SCENE,..] [--sides T,..] [--by side|lot|scene] [--no-sheet] [--dry-run]
+stills shoot JOB [--only SCENE,..] [--sides T,..] [--by side|lot|scene] [--no-sheet] [--dry-run] [--untimed]
 stills edits DIR [--base DIR]  score fixed-camera edit sequences and pair baseline sheets
 stills zoom DIR [--base DIR]   score zoom_steps flights and pair with scored baseline sheets
 stills sheet NAME|DIR [--by side|lot|scene|images [--columns N]]
@@ -2346,8 +2365,8 @@ stills diff A B [--out DIR]  |  stills diff NAME --base T --branch T
   shoot: per side (a build tag with libmetrum_rise.so and metrum-game), its own scenes from the
   job's specs and its own views (`metrum-game views` presets), then every save of the side in one
   Godot launch: the committed stills_capture.gd, isolated profile with the job's pack copy,
-  gamescope headless, P-cores, .run.lock then exclusive .timing.lock; the player's profile is
-  guarded (exit 4). Out: <round>/stills/NAME/raw/<tag>/<scene>/<view>.png, shoot.json, then the
+  gamescope headless, P-cores, .run.lock then exclusive .timing.lock (--untimed: shared, no
+  pin, beside a player or another round's builds); the player's profile is guarded (exit 4). Out: <round>/stills/NAME/raw/<tag>/<scene>/<view>.png, shoot.json, then the
   sheets. sheet: per view the sides side by side (by side), a scene's lots side by side with
   their verdicts (by lot), or one sheet a scene, a row per lot of its views' sides (by scene);
   far views add their centre enlarged (not by scene); INDEX.txt; phone/*.jpg.
@@ -2472,6 +2491,7 @@ def parser():
     stills.add_argument("--columns", type=int)
     stills.add_argument("--no-sheet", action="store_true")
     stills.add_argument("--dry-run", action="store_true")
+    stills.add_argument("--untimed", action="store_true")
     stills.add_argument("--out")
     stills.add_argument("--base")
     stills.add_argument("--branch")
