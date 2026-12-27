@@ -1,5 +1,6 @@
 shader_type spatial;
-render_mode cull_back;
+// Both sides: an open jacket is one layer of cloth, and past the shirt its inside is seen.
+render_mode cull_disabled;
 
 // VAT: width=num_verts, height=num_frames
 // Each pixel = (delta_x, delta_y, delta_z, 1.0) in Godot Y-up model space.
@@ -53,6 +54,8 @@ int pick(float walker_look, float salt, int count) {
 const int SKIN_COUNT = 3;
 const vec3 SKINS[SKIN_COUNT] = vec3[](vec3(1.0), vec3(0.95, 0.92, 0.90), vec3(1.03, 0.98, 0.94));
 uniform float specular = 0.5;
+// What is left of the light inside the clothes.
+const float INSIDE = 0.45;
 
 // Godot's lighting with the cloud shadow on the sun; reads `specular`.
 #include "res://scripts/shaders/standard_light.gdshaderinc"
@@ -141,7 +144,7 @@ void fragment() {
 			ALBEDO *= SKINS[pick(look, float(TOP_COUNT * BOTTOM_COUNT * HAIR_COUNT), SKIN_COUNT)];
 		}
 		// Shade painted into folds and under hair.
-		ALBEDO *= COLOR.rgb;
+		ALBEDO *= COLOR.rgb * (FRONT_FACING ? 1.0 : INSIDE);
 	}
 	ROUGHNESS = 0.85;
 	METALLIC  = 0.0;
