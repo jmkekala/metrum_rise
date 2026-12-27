@@ -792,8 +792,8 @@ const float WATER_WAKE_LIGHT = 0.025;
 const float WATER_BEND_SHARE = 0.6;
 // Slope deviation of a pond in the lee of its trees, of the open lake's.
 const float WATER_SHELTERED_SHARE = 0.3;
-// Water beaten full of air behind a boat, and its foam where thin and where thick.
-const vec3 WATER_AERATED_COLOR = vec3(0.09, 0.16, 0.18);
+// Brown lake water beaten full of air behind a boat: a shade lighter than the water around it.
+const vec3 WATER_AERATED_COLOR = vec3(0.105, 0.10, 0.085);
 // Share of the sky a raindrop's ring glints with, per unit of its slope.
 const float WATER_RING_LIGHT = 0.4;
 // How much darker a wave's face turned to the eye reflects, and its back lighter, per unit of
@@ -962,7 +962,7 @@ void fragment() {
 		}
 
 		// Air beaten into the water turns it pale green.
-		vec3 body = mix(depth_tint, WATER_AERATED_COLOR, 0.75 * wake_air);
+		vec3 body = mix(depth_tint, WATER_AERATED_COLOR, 0.6 * wake_air);
 		vec3 final_color = mix(body, foam_color.rgb, foam_amount);
 		float shallow_refraction = (1.0 - depth_factor) * shore_mask * (1.0 - absorbed);
 		vec2 refraction_offset = ripple_slope * water_refraction_strength * shallow_refraction;
