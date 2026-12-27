@@ -18,7 +18,7 @@ const HelicopterBody := preload("res://scripts/tools/helicopter_body.gd")
 const PREFIX := "world.drive."
 const DRAIN := "weather.rain.storm_drain"
 const Puddles := preload("res://scripts/tools/puddles.gd")
-const BEDS: Array[String] = ["screech", "scrub", "dirt", "grass", "forest", "roll", "wind", "scrape",
+const BEDS: Array[String] = ["screech", "scrub", "dirt", "grass", "forest", "gravel_roll", "gravel_slide", "roll", "wind", "scrape",
 	"turbo", "hub", "regen", "small_roll", "heli_rotor", "siren", "siren_fast",
 	"sweeper_brush", "sweeper_fan", "air_horn", "car_horn", "truck_horn"]
 # These answer the button at once.
@@ -62,11 +62,16 @@ const LEFT_ECHO_MS := 41.0
 const RIGHT_ECHO_MS := 63.0
 # Beds that fall otherwise than the car as the camera leaves it.
 const FALLS_DB: Dictionary[String, float] = {
-	"grass": ECHO_FALL_DB, "forest": ECHO_FALL_DB, "dirt": ECHO_FALL_DB, "wind": 0.0}
+	"grass": ECHO_FALL_DB, "forest": ECHO_FALL_DB, "dirt": ECHO_FALL_DB,
+	"gravel_roll": ECHO_FALL_DB, "gravel_slide": ECHO_FALL_DB, "wind": 0.0}
 # What a ground off the road sounds like, by its biome's name; any other is dirt.
 const GROUND_BEDS: Dictionary[String, String] = {
 	"meadow": "grass", "mesic_forest": "forest", "herb_rich_forest": "forest",
 	"dry_heath_forest": "forest", "rocky_forest": "forest"}
+# Gravel crunches in full from this pace on, m/s, and throws this many stones a second at the car at a pace
+# of 20 m/s, twice as many in a slide.
+const GRAVEL_FULL_MPS := 16.0
+const STONES_A_SECOND := 1.6
 # The turbo lets its pressure out loudest when the driver lifts, and only a little at a gear change.
 const SHIFT_BLOW := 0.45
 const BLOW_FROM := 0.4
@@ -278,7 +283,10 @@ func follow(delta: float, car: Node3D, gears: DriveGears, obstacles: DriveObstac
 		var at := Vector2(car.car_position.x, car.car_position.z)
 		var simulation: Node = car.simulation_node
 		_paved = simulation.get_hovered_edge(at.x, at.y) >= 0 or simulation.pick_building_at(at.x, at.y) != null
-		if not _paved:
+		if _paved and car.on_gravel:
+			_paved = false
+			_ground = "gravel" if _beds.has("gravel_roll") else "dirt"
+		elif not _paved:
 			_ground = GROUND_BEDS.get(simulation.get_biome_at(at.x, at.y).get("primary_name", ""), "dirt")
 	for name: String in ["heli_rotor", "sweeper_brush", "sweeper_fan"]:
 		_bed(name, 0.0, 1.0)
@@ -302,7 +310,12 @@ func follow(delta: float, car: Node3D, gears: DriveGears, obstacles: DriveObstac
 	var rough := (1.0 - paved) * clampf(pace / 14.0 + skid * 0.5, 0.0, 1.0)
 	for name: String in ["dirt", "grass", "forest"]:
 		# A slide tears up the soil under the grass and moss.
-		_bed(name, rough * (1.0 if name == _ground else (0.5 * skid if name == "dirt" else 0.0)), 0.85 + pace / 80.0)
+		_bed(name, rough * (1.0 if name == _ground else (0.5 * skid if name == "dirt" and _ground != "gravel" else 0.0)), 0.85 + pace / 80.0)
+	var loose := 1.0 if not _paved and _ground == "gravel" else 0.0
+	_bed("gravel_roll", loose * pow(clampf(pace / GRAVEL_FULL_MPS, 0.0, 1.0), 0.7), 0.8 + pace / 70.0)
+	_bed("gravel_slide", loose * skid, 0.85 + pace / 90.0)
+	if randf() < loose * STONES_A_SECOND * minf(pace / 20.0, 1.5) * (1.0 + skid) * delta:
+		_shot("stone", linear_to_db(randf_range(0.3, 1.0)))
 	_bed("roll", smoothstep(1.0, 35.0, pace) * lerpf(1.0, FAST_ROLL, smoothstep(15.0, 40.0, pace)) * paved, 0.75 + pace / 60.0)
 	_bed("wind", WIND * pow(clampf(pace / 50.0, 0.0, 1.0), 1.6), 0.7 + pace / 80.0)
 	_bed("scrape", _scrape, 0.8 + pace / 60.0)

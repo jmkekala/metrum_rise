@@ -23,9 +23,11 @@
 ## Q/E slide aside, Space climbs and Shift descends. Comma and
 ## period keep the simulation's speed controls.
 ##
-## Handling is an arcade model, not tyre physics. The car has a heading and a direction of travel;
-## the angle between them is the slip. With grip the travel snaps to the heading. The handbrake in
-## a bend breaks the grip, and then the stick sets the slip itself while the accelerator holds it.
+## Handling is two axles with tyres, made easy. The car has a heading and a direction of travel; the
+## angle between them is the slip. Each axle's tyres push it aside by how far they slip, up to what the
+## ground holds, less on gravel, and the car's weight takes a moment to turn. The rear lets go for the
+## handbrake, a lifted foot or a swing, the accelerator holds the slide, and the front wheels steer
+## against it by themselves in part.
 ##
 ## The camera stays the game's CameraNode, so the terrain, road and vegetation streaming follow the
 ## drive; its own ground clearance is off meanwhile, because it would snap to every kerb.
@@ -97,11 +99,17 @@ const CAR_ACCELERATION := 8.5
 const TRUCK_ACCELERATION := 2.4
 const CAR_BRAKING := 15.5
 const TRUCK_BRAKING := 8.0
-# The sideways acceleration a bend can take with grip, and while sliding.
-const CAR_GRIP := 36.0
-const TRUCK_GRIP := 9.0
-const CAR_SLIDE_GRIP := 14.0
-const TRUCK_SLIDE_GRIP := 6.0
+# The sideways grip on a dry road, m/s2, of the front tyres.
+const CAR_GRIP := 27.0
+const TRUCK_GRIP := 8.5
+# What each ground leaves of the grip, of the brakes and of the pull, the slip angle, radians, at which its
+# tyres hold most, the rear tyres' grip against the front ones' and how much of that a hard pull takes:
+# loose ground lets go early and gently, the rear first; a road late.
+const ON_ROAD: Array[float] = [1.0, 1.0, 1.0, 0.13, 1.03, 0.22]
+const ON_LOOSE: Array[float] = [0.6, 0.6, 0.8, 0.17, 0.84, 0.38]
+const ON_SOFT: Array[float] = [0.52, 0.6, 0.75, 0.2, 0.92, 0.3]
+# What is left of the grip far past its peak.
+const SLIDING_GRIP := 0.86
 const ROLLING_DRAG := 1.1
 # The speed a car keeps on soft ground, m/s (get_drive_ground); what is not here is as good as road.
 const GROUND_SPEED_MPS: Dictionary[String, float] = {
@@ -117,33 +125,57 @@ const CAR_DEEPEST_M := 0.9
 # The tightest bend, at low speed.
 const CAR_TURN_RADIUS := 4.5
 const TRUCK_TURN_RADIUS := 9.0
-# The fastest turn with grip, rad/s, and how much tighter it gets off the accelerator.
+# The turn the sounds and the bend's drag take for a hard one, rad/s.
 const MAX_TURN_RATE := 1.9
-const LIFT_BITE := 1.25
 # What a full-lock bend costs, 1/s.
 const BEND_DRAG := 0.12
 const MAX_STEER := 0.6
 const STEER_RATE := 7.0
-# The car's weight about its middle: how fast the turn follows the stick, 1/s, and how much of the
-# swing is damped. Below 1 the tail swings past a little and settles.
-const CAR_YAW_RATE := 11.5
-const TRUCK_YAW_RATE := 6.0
-const YAW_DAMPING := 0.52
-# The travel follows the heading, 1/s: it lags, so the nose points into the bend first, and lags
-# more off the accelerator, when the weight leaves the rear tyres.
-const LIGHT_REAR := 0.65
-const GRIP_RATE := 8.0
-# Drifting: the slip at full stick, with and without the handbrake, the slip kept with the stick
-# let go, and how fast the slip follows the stick, 1/s.
-const DRIFT_SLIP := 0.72
-const HANDBRAKE_SLIP := 0.95
-const DRIFT_HOLD := 0.14
-const DRIFT_RATE := 3.2
+# The car's weight about its middle against its wheel base (1 for all of it at the axles), and the swing
+# the tyres' own damping takes out, 1/s.
+const CAR_TURN_WEIGHT := 1.25
+const TRUCK_TURN_WEIGHT := 1.6
+const TURN_DAMPING := 1.5
+# How far the front wheels turn for the stick at speed: past the slip they hold most at, by this much,
+# and how fast they go there and back, rad/s.
+const PAST_PEAK := 1.35
+const TURN_IN_RATE := 1.9
+const TURN_BACK_RATE := 3.4
+# The share of the slide the front wheels steer against by themselves, and what of that is left with the
+# stick held into the slide.
+const COUNTER_STEER := 0.85
+const HELD_COUNTER := 0.45
+# In a slide the stick, with the accelerator down, aims at a slip angle up to this, radians; the car goes
+# there at the first rate and its turn follows at the second, 1/s, so it neither spins nor snaps back.
+const AIMED_SLIP := 0.62
+const AIM_RATE := 2.6
+const AIM_FOLLOWS := 6.0
+# The grip the accelerator keeps from the rear tyres while they slide: it holds a slide.
+const PULL_HOLDS := 0.22
+# The weight on the front tyres with the brake down and on the rear ones with the accelerator down.
+const WEIGHT_FORWARD := 0.13
+const WEIGHT_BACK := 0.05
+# What the handbrake leaves of the rear tyres' grip.
+const HANDBRAKE_GRIP := 0.2
+# From this slip angle past the tyres' best on, as a share of it, the car slides.
+const SLIDES_FROM := 1.25
 const DRIFT_MIN_SPEED := 6.0
-# How fast the tyres let go and bite again, 1/s.
+# Under the first speed the car goes where its wheels point; from the second on the tyres decide, m/s.
+const TYRES_MPS := Vector2(2.5, 7.0)
+# How fast the tyres are heard and seen to let go and bite again, 1/s.
 const SLIDE_RATE := 9.0
 const BITE_RATE := 2.8
-const HANDBRAKE_BRAKING := 6.0
+const HANDBRAKE_BRAKING := 4.0
+# The share of its weight a slope pulls the car down with.
+const HILL := 0.6
+# A bank an axle runs up, as a ditch's far side: its rise over this many metres of the way, from this slope on
+# (a kerb stays below it), and the share of the speed it takes for each metre and each unit of slope over that.
+const BANK_M := 0.35
+const BANK_FROM := 0.42
+const BANK_COST := 3.0
+const BANK_REST_S := 0.25
+# Ground farther than this under the car is not under its wheels.
+const BANK_BELOW_M := 1.0
 # How fast the camera goes over to watch the car being washed, 1/s, and its view there.
 const WATCH_RATE := 2.2
 const WATCH_DEG := 66.0
@@ -160,14 +192,14 @@ const LOCK_SKID := 0.8
 const LOCK_DIVE := 0.024
 const LOCK_SURGE := 0.14
 const SURGE_RATE := 6.0
-const DRIFT_DRAG := 0.2
+const DRIFT_DRAG := 0.34
 # The body on its springs: how fast they swing, rad/s, how much is damped, how far the body squats
 # and leans for each m/s² and how far at most, radians and metres.
-const CAR_SPRING := 10.5
+const CAR_SPRING := 9.0
 const TRUCK_SPRING := 7.0
 const SPRING_DAMPING := 0.35
-const SQUAT := 0.0024
-const BODY_ROLL := 0.06
+const SQUAT := 0.0031
+const BODY_ROLL := 0.075
 const BODY_ROLL_MPS2 := 20.0
 const SPRING_TRAVEL_M := 0.08
 const SPRING_TILT := 0.09
@@ -195,6 +227,8 @@ const HEDGE_SWAY_M := 0.045
 const HEDGE_MOST_M := 0.42
 const HEDGE_SWAY_RATE := 21.0
 const HEDGE_SWAY_FADE := 2.6
+# Slower than this the city's people take the car for a parked one.
+const STANDS_MPS := 0.4
 const DYNAMICS_STEP := 1.0 / 120.0
 # The farthest the car moves between two looks at what it hits.
 const MOVE_M := 0.6
@@ -339,7 +373,6 @@ var _top_speed := CAR_TOP_SPEED_MPS
 var _acceleration := CAR_ACCELERATION
 var _brake_rate := CAR_BRAKING
 var _grip := CAR_GRIP
-var _slide_grip := CAR_SLIDE_GRIP
 var _turn_radius := CAR_TURN_RADIUS
 var _track := 1.5
 var _wheel_radius := 0.31
@@ -375,8 +408,15 @@ var _wash: CarWash
 var _watching := 0.0
 var _lock := 0.0 # how far the brake has locked the tyres, 0 to 1
 var _surge := 0.0 # how far the view has followed it
-var _yaw_push := 0.0
-var _yaw_weight := CAR_YAW_RATE
+var _turn_weight := CAR_TURN_WEIGHT
+# How far the front wheels are turned, radians.
+var _front := 0.0
+# What the ground leaves of the grip, the brakes and the pull, and its best slip angle.
+var _hold: Array[float] = ON_ROAD.duplicate()
+# Each axle's height, a little behind it on the way, and how long until a bank is felt again.
+var _bank_rest := 0.0
+var _axles_were := Vector2.INF
+var _axles_at := Vector2.ZERO
 # The body's height, pitch and lean on its springs, and how fast each moves.
 var _spring := CAR_SPRING
 var _body := Vector3.ZERO
@@ -394,6 +434,7 @@ var _people: CityPeople
 var _hit_cars: CityCars
 # What the car rolls on, and the speed it allows.
 var _ground_kind := "road"
+var on_gravel := false
 var _ground_speed := INF
 # The camera's own view angle, given back after the drive.
 var _fov_before := 75.0
@@ -925,7 +966,8 @@ func _set_car(at: Vector3, yaw: float) -> void:
 	slide = 0.0
 	_drifting = false
 	_drift.spoil()
-	_yaw_push = 0.0
+	_front = 0.0
+	_axles_were = Vector2.INF
 	_marks.lift()
 	_grooves.lift()
 	_grass.lift()
@@ -1466,6 +1508,7 @@ func _choose(look: int, paint: int) -> void:
 			var yaw := _foot.body.heading if by == By.FOOT else heading
 			_getting_out = false
 			_sounds.end()
+			_rest_sweeper()
 			_go_flying(from, yaw)
 			_air.body.find_room()
 		return
@@ -1493,6 +1536,7 @@ func _choose(look: int, paint: int) -> void:
 	if by != By.FOOT:
 		_getting_out = false
 		_sounds.end()
+		_rest_sweeper()
 		_go_on_foot(car_position, heading)
 	if riding:
 		_step_on(_foot.body.at, _foot.body.heading)
@@ -1508,7 +1552,6 @@ func _process(delta: float) -> void:
 		_sounds.gutter(delta, _splash.water, _here(), 0.0 if by == By.AIR else SceneLighting.gutter_rain, by == By.CAR)
 	_ease_view(delta)
 
-			_rest_sweeper()
 
 func _go_on(delta: float) -> void:
 	if _city_garbage != null and _camera() != null:
@@ -1536,7 +1579,6 @@ func _go_on(delta: float) -> void:
 	elif by == By.FOOT:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 		_step_on_foot(minf(delta, 0.1), Vector2.ZERO, false)
-		_rest_sweeper()
 		_wind_down(delta)
 		return
 	elif by == By.AIR:
@@ -1601,6 +1643,13 @@ func _meet_traffic(delta: float) -> void:
 
 # The city's people see the player come, before they move.
 func _meet_people(delta: float) -> void:
+	_people.standing.clear()
+	if _car_waits or (by == By.CAR and absf(speed) < STANDS_MPS):
+		_people.standing.append(_outline(car_position, heading, Vector2(_size.x, _size.y) * 0.5))
+	if _scooter_waits:
+		_people.standing.append(_outline(_scooter.at, _scooter.heading, CityPeople.SCOOTER_HALF_M))
+	if _heli_waits:
+		_people.standing.append(_outline(_air.body.at, _air.body.heading, Vector2(HelicopterModel.CABIN_M.y, HelicopterModel.CABIN_M.x) * 0.5))
 	if by == By.CAR:
 		_people.advance(delta, CityPeople.Mover.CAR, car_position, heading,
 			Vector2(-sin(travel), -cos(travel)) * speed, Vector2(_size.x, _size.y) * 0.5)
@@ -1614,6 +1663,12 @@ func _meet_people(delta: float) -> void:
 			Vector2.ONE * CityPeople.FOOT_RADIUS_M)
 	else:
 		_people.let_go()
+
+
+# A standing vehicle as city_people.gd reads it: `half` long and wide.
+static func _outline(at: Vector3, yaw: float, half: Vector2) -> PackedVector2Array:
+	var ahead := Vector2(-sin(yaw), -cos(yaw))
+	return PackedVector2Array([Vector2(at.x, at.z), ahead * half.x, ahead.orthogonal() * half.y])
 
 
 func _run_into_somebody(mps: float, way: Vector2) -> void:
@@ -1643,13 +1698,6 @@ func _wind_down(delta: float) -> void:
 		_sweeper.follow(delta, _foot.body.at)
 	if _heli_waits:
 		_air.body.idle(delta)
-	_people.standing.clear()
-	if _car_waits or (by == By.CAR and absf(speed) < STANDS_MPS):
-		_people.standing.append(_outline(car_position, heading, Vector2(_size.x, _size.y) * 0.5))
-	if _scooter_waits:
-		_people.standing.append(_outline(_scooter.at, _scooter.heading, CityPeople.SCOOTER_HALF_M))
-	if _heli_waits:
-		_people.standing.append(_outline(_air.body.at, _air.body.heading, Vector2(HelicopterModel.CABIN_M.y, HelicopterModel.CABIN_M.x) * 0.5))
 		if by == By.FOOT and not _rides:
 			_hear_helicopter(delta)
 
@@ -1665,12 +1713,6 @@ func _walk(delta: float, pads: Array[int]) -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if _menu.visible else Input.MOUSE_MODE_CAPTURED
 	var stick := Vector2.ZERO
 	var look := Vector2.ZERO
-# A standing vehicle as city_people.gd reads it: `half` long and wide.
-static func _outline(at: Vector3, yaw: float, half: Vector2) -> PackedVector2Array:
-	var ahead := Vector2(-sin(yaw), -cos(yaw))
-	return PackedVector2Array([Vector2(at.x, at.z), ahead * half.x, ahead.orthogonal() * half.y])
-
-
 	var held := false
 	var leaning := 0.0
 	if not _menu.visible:
@@ -1825,10 +1867,8 @@ func advance(delta: float, pedal: float, turn: float, handbrake := false) -> voi
 		_advance_speed(delta / steps, pedal)
 		_advance_turn(delta / steps, pedal, turn)
 		moved += Vector2(-sin(travel), -cos(travel)) * speed * delta / steps
-	# The front wheels follow the stick, and in a drift the way the car really goes.
-	var slip := slip_angle()
-	var wheels := lerpf(turn * MAX_STEER * clampf(1.6 - absf(speed) / 30.0, 0.3, 1.0), turn * 0.2 - slip, slide)
-	steer = move_toward(steer, clampf(wheels, -MAX_STEER, MAX_STEER), STEER_RATE * delta)
+	steer = clampf(_front if absf(speed) > 1.0 else turn * MAX_STEER, -MAX_STEER, MAX_STEER) if delta <= 0.0 \
+		else move_toward(steer, clampf(_front, -MAX_STEER, MAX_STEER), STEER_RATE * delta)
 	_roll = wrapf(_roll + (0.0 if handbrake else speed * delta / _wheel_radius), 0.0, TAU)
 	var sideways := 0.0 if delta <= 0.0 else angle_difference(from, travel) / delta * speed
 	# In short moves, so a fast car does not pass through a wall between two frames.
@@ -1873,36 +1913,84 @@ func slip_angle() -> float:
 	return angle_difference(travel, heading)
 
 
+# The front and rear tyres push the car aside as hard as they slip, up to what the ground holds, and those two
+# pushes turn it about its middle: it takes a moment to begin and to end a turn, and slides when the rear lets go.
 func _advance_turn(delta: float, pedal: float, turn: float) -> void:
-	var slip := slip_angle()
 	var pace := absf(speed)
-	if _handbrake and speed > DRIFT_MIN_SPEED and absf(turn) > 0.2:
-		_drifting = true
-	elif speed < DRIFT_MIN_SPEED * 0.7 or (not _handbrake
-			and (pedal <= 0.0 or (absf(slip) < 0.1 and absf(turn) < 0.3))):
-		_drifting = false
-	slide = move_toward(slide, 1.0 if _drifting else 0.0, (SLIDE_RATE if _drifting else BITE_RATE) * delta)
-	# With grip: the bend the stick asks for, as tight as the tyres hold at this speed.
-	var grip_yaw := turn * signf(speed) * minf(minf(pace / _turn_radius, MAX_TURN_RATE), _grip * (1.0 if pedal > 0.0 else LIFT_BITE) / maxf(pace, 0.1))
-	var grip_travel := GRIP_RATE * slip * (1.0 if pedal > 0.0 else LIGHT_REAR)
-	# Sliding: the stick sets the slip, and the travel bends towards where the nose points.
-	var wanted := turn * (HANDBRAKE_SLIP if _handbrake else DRIFT_SLIP) + signf(slip) * DRIFT_HOLD * minf(absf(slip) / 0.1, 1.0)
-	var slide_travel := _slide_grip * clampf(slip / 0.6, -1.0, 1.0) / maxf(pace, DRIFT_MIN_SPEED)
-	var slide_yaw := slide_travel + DRIFT_RATE * (wanted - slip)
-	_yaw_push += (_yaw_weight * _yaw_weight * (lerpf(grip_yaw, slide_yaw, slide) - yaw_rate)
-		- 2.0 * YAW_DAMPING * _yaw_weight * _yaw_push) * delta
-	yaw_rate += _yaw_push * delta
+	var peak: float = _hold[3]
+	var sliding := -slip_angle() if speed >= 0.0 else 0.0
+	# The wheels: full lock when slow, at speed no further than their grip has use for, and against a slide.
+	var use := peak * PAST_PEAK + _wheel_base * _grip * _hold[0] / maxf(pace * pace, 1.0)
+	var lock := minf(atan(_wheel_base / _turn_radius), use)
+	var counter := COUNTER_STEER * lerpf(1.0, HELD_COUNTER, clampf(-turn * signf(sliding), 0.0, 1.0))
+	var wanted := turn * lock + clampf(sliding, -0.9, 0.9) * counter * smoothstep(TYRES_MPS.x, TYRES_MPS.y, pace)
+	_front = move_toward(_front, wanted, (TURN_IN_RATE if absf(wanted) > absf(_front) else TURN_BACK_RATE) * delta)
+	# Slowly, backwards and in the air: where the wheels point, or on as it was.
+	var tyres := smoothstep(TYRES_MPS.x, TYRES_MPS.y, speed)
+	if _fall > 0.0:
+		heading = wrapf(heading + yaw_rate * delta, -PI, PI)
+		return
+	var rolling := speed * tan(clampf(_front, -lock, lock)) / _wheel_base
+	if tyres <= 0.0:
+		yaw_rate = lerpf(yaw_rate, rolling, 1.0 - exp(-14.0 * delta))
+		heading = wrapf(heading + yaw_rate * delta, -PI, PI)
+		travel = lerp_angle(travel, heading, 1.0 - exp(-14.0 * delta))
+		_slides(delta, 0.0)
+		return
+	var ahead := maxf(pace * cos(slip_angle()), 1.0)
+	var aside := pace * sin(sliding)
+	var most := _grip * _hold[0]
+	var pull := _gears.load if pedal > 0.0 else 0.0
+	var brake := clampf(-pedal, 0.0, 1.0)
+	var low_gear := 1.0 - 0.6 * clampf((_gears.gear - 1) / 4.0, 0.0, 1.0)
+	var front_grip := most * (1.0 + WEIGHT_FORWARD * brake - WEIGHT_BACK * pull) * (1.0 - 0.35 * _lock)
+	var rear_grip := most * _hold[4] * (1.0 - WEIGHT_FORWARD * brake * 1.3 - WEIGHT_FORWARD * 0.5 * float(pedal <= 0.0)
+		+ WEIGHT_BACK * pull) * (1.0 - _hold[5] * pull * low_gear) * (1.0 - PULL_HOLDS * pull * slide)
+	if _handbrake:
+		rear_grip *= HANDBRAKE_GRIP
+	var front_slip := _front - atan2(aside + _front_axle * yaw_rate, ahead)
+	var rear_slip := -atan2(aside - _rear_axle * yaw_rate, ahead)
+	var front_push := front_grip * _tyre(front_slip / peak) * _rear_axle / _wheel_base
+	var rear_push := rear_grip * _tyre(rear_slip / peak) * _front_axle / _wheel_base
+	yaw_rate += ((front_push * _front_axle - rear_push * _rear_axle) / (_front_axle * _rear_axle * _turn_weight)
+		- TURN_DAMPING * yaw_rate) * delta
+	var bends := (front_push + rear_push) * cos(slip_angle()) / maxf(pace, 1.0)
+	if not _handbrake:
+		var aim := turn * AIMED_SLIP * clampf(pedal * 1.5, 0.0, 1.0)
+		yaw_rate = lerpf(yaw_rate, bends + AIM_RATE * (aim - slip_angle()), slide * (1.0 - exp(-AIM_FOLLOWS * delta)))
+	yaw_rate = lerpf(lerpf(yaw_rate, rolling, 1.0 - exp(-14.0 * delta)), yaw_rate, tyres)
 	heading = wrapf(heading + yaw_rate * delta, -PI, PI)
-	# Squared, so the tyres bite gently out of a drift.
-	var hold := (1.0 - slide) * (1.0 - slide)
-	travel = wrapf(travel + lerpf(slide_travel, grip_travel, hold) * delta, -PI, PI)
+	travel = wrapf(travel + bends * delta, -PI, PI)
+	travel = lerp_angle(travel, heading, (1.0 - tyres) * (1.0 - exp(-14.0 * delta)))
+	_slides(delta, absf(rear_slip) / peak)
+
+
+# The share of its grip a tyre gives at `slip` times its best slip angle.
+static func _tyre(slip: float) -> float:
+	var x := absf(slip)
+	var share := sin(x * PI * 0.5) if x < 1.0 else lerpf(1.0, SLIDING_GRIP, smoothstep(1.0, 3.0, x))
+	return share * signf(slip)
+
+
+# Whether the rear tyres slide, for what is heard, seen and counted of it.
+func _slides(delta: float, slip: float) -> void:
+	_drifting = speed > DRIFT_MIN_SPEED * 0.7 and (slip > SLIDES_FROM or (_drifting and slip > 0.8))
+	slide = move_toward(slide, 1.0 if _drifting else 0.0, (SLIDE_RATE if _drifting else BITE_RATE) * delta)
 
 
 # Soft ground lowers the speed the car can hold; in the air it does nothing.
 func _feel_ground(delta: float) -> void:
 	if _fall > 0.0 or not simulation_node.has_method("get_drive_ground"):
 		return
-	_ground_kind = simulation_node.get_drive_ground(car_position)
+	_ground_kind = simulation_node.get_step_ground(car_position) if simulation_node.has_method("get_step_ground") \
+		else simulation_node.get_drive_ground(car_position)
+	# A gravel road is a road to everything but the tyres, the dirt and the sounds.
+	on_gravel = _ground_kind == "gravel"
+	if on_gravel:
+		_ground_kind = "road"
+	var hold := ON_LOOSE if on_gravel or _ground_kind in ["yard", "beach"] else ON_ROAD if _ground_kind == "road" else ON_SOFT
+	for i in _hold.size():
+		_hold[i] = lerpf(_hold[i], hold[i], 1.0 - exp(-GROUND_RATE * 2.0 * delta))
 	# The soil is named for the forest it would carry, in the open too.
 	if _ground_kind.ends_with("_forest") and not _obstacles.in_stand(Vector2(car_position.x, car_position.z)):
 		_ground_kind = "meadow"
@@ -1922,18 +2010,20 @@ func _advance_speed(delta: float, pedal: float) -> void:
 	if pedal > 0.0 and not (_handbrake and not _drifting):
 		if speed < 0.0:
 			_braking = true
-			speed = minf(speed + _brake_rate * delta, 0.0)
+			speed = minf(speed + _brake_rate * _hold[1] * delta, 0.0)
 		else:
-			speed += _acceleration * pull * maxf(1.0 - pow(speed / minf(_top_speed, _ground_speed), 1.5), -0.3) * delta
+			speed += _acceleration * _hold[2] * pull * maxf(1.0 - pow(speed / minf(_top_speed, _ground_speed), 1.5), -0.3) * delta
 	elif pedal < 0.0:
 		if speed > 0.0:
-			speed = maxf(speed + pedal * _brake_rate * delta, 0.0)
+			speed = maxf(speed + pedal * _brake_rate * _hold[1] * delta, 0.0)
 		else:
 			speed = maxf(speed - _acceleration * 0.6 * delta, -REVERSE_SPEED_MPS)
 	else:
 		speed = move_toward(speed, 0.0, (ROLLING_DRAG + absf(speed) * 0.03) * delta)
 	if _handbrake:
-		speed = move_toward(speed, 0.0, (HANDBRAKE_BRAKING if _drifting else HANDBRAKE_STOPPING) * delta)
+		speed = move_toward(speed, 0.0, (HANDBRAKE_BRAKING if _drifting or absf(yaw_rate) > 0.35 else HANDBRAKE_STOPPING) * _hold[1] * delta)
+	if _fall <= 0.0 and absf(speed) > 0.5:
+		speed -= GRAVITY * HILL * sin(_pitch) * delta
 	speed -= signf(speed) * maxf(absf(speed) - _ground_speed, 0.0) * GROUND_DRAG * delta
 	# Hard bends and tyres dragged sideways cost speed.
 	speed -= speed * BEND_DRAG * minf(absf(yaw_rate) / MAX_TURN_RATE, 1.0) * delta
@@ -1951,7 +2041,7 @@ func skid() -> float:
 # The rear tyres mark the ground while they slide.
 func _mark_road() -> void:
 	# Rubber stays on asphalt and stone only.
-	var strength := skid() if _ground_kind == "road" else 0.0
+	var strength := skid() if _ground_kind == "road" and not on_gravel else 0.0
 	for wheel in 2:
 		_marks.lay(wheel, _wheel_mark(wheel, _rear_axle) if strength > 0.0 else Vector3.ZERO, MARK_WIDTH_M, strength * 0.8)
 	_groove_sand()
@@ -2149,6 +2239,7 @@ func _settle(delta: float, ahead: Vector2) -> void:
 		_crossings.roll(delta, simulation_node, places, ahead, tan(_pitch))
 		if SceneLighting.gutter_fill > 0.0:
 			_splash.pass_through(delta, places, Vector3(-sin(travel), 0, -cos(travel)) * speed, _is_truck())
+	_feel_banks(delta, Vector2((fl + fr) * 0.5, (bl + br) * 0.5))
 	var weight := 1.0 if delta <= 0.0 else 1.0 - exp(-SETTLE_RATE * delta)
 	var ground := lerpf((bl + br) * 0.5, (fl + fr) * 0.5, _rear_axle / _wheel_base)
 	# Over a hump between the wheels the floor rides on it.
@@ -2166,6 +2257,36 @@ func _settle(delta: float, ahead: Vector2) -> void:
 		_pitch = lerpf(_pitch, atan2((fl + fr - bl - br) * 0.5, _wheel_base), weight)
 		_lean = lerpf(_lean, atan2((fl + bl - fr - br) * 0.5, _track), weight)
 	car_position.y = y
+
+
+# The far side of a ditch, or any bank an axle runs up: it takes speed, throws the body up and is felt.
+func _feel_banks(delta: float, axles: Vector2) -> void:
+	_bank_rest = maxf(_bank_rest - delta, 0.0)
+	var before := _axles_at
+	_axles_at = axles
+	if delta <= 0.0 or not _axles_were.is_finite() or minf(axles.x, axles.y) < car_position.y - BANK_BELOW_M:
+		_axles_were = axles
+		return
+	# In short pieces, so a fast car meets the same bank as a slow one.
+	var metres := absf(speed) * delta
+	var pieces := maxi(ceili(metres / 0.1), 1)
+	var most := Vector2.ZERO
+	var pace := absf(speed)
+	for piece in pieces:
+		_axles_were = _axles_were.lerp(before.lerp(axles, float(piece + 1) / pieces), 1.0 - exp(-metres / pieces / BANK_M))
+		var slopes := (before.lerp(axles, float(piece + 1) / pieces) - _axles_were) / BANK_M
+		most = most.max(slopes)
+		var steep := maxf(slopes.x - BANK_FROM, 0.0) + maxf(slopes.y - BANK_FROM, 0.0)
+		speed *= exp(-BANK_COST * steep * metres / pieces)
+	var slope := maxf(most.x, most.y)
+	if slope < BANK_FROM or _bank_rest > 0.0 or pace < 1.5:
+		return
+	_bank_rest = BANK_REST_S
+	var jolt := pace * slope * 0.6
+	_body_speed += Vector3(minf(jolt * 0.16, 1.2), minf(jolt * 0.12, 0.9) * (1.0 if most.x > most.y else -1.0), 0.0)
+	_sounds.hit(jolt)
+	_shake(jolt)
+	_taxi.knocked(jolt)
 
 
 # The body's height, pitch and lean follow the wheels' through springs, pushed by the car's own
@@ -2619,7 +2740,7 @@ func _soil(delta: float) -> void:
 	var id: String = _resources.looks[_look]["id"]
 	if _fall <= 0.0:
 		var street := _sweeper.dirt_at(Vector2(car_position.x, car_position.z))
-		_dirt.roll(id, _ground_kind, speed * delta, street)
+		_dirt.roll(id, "gravel" if on_gravel else _ground_kind, speed * delta, street)
 	var washed := _wash.working
 	var line := _wash.advance(delta, Transform3D(Basis(Vector3.UP, heading), car_position), _size, speed, _dirt.level(id))
 	if line:
@@ -2644,14 +2765,13 @@ func _measure(entry: Dictionary) -> void:
 		_beacons[side].position = Vector3((side - 0.5) * (_size.y + 0.6), _size.z + 0.3, -_size.x * 0.25)
 	var truck := _is_truck()
 	_gears.fit(truck)
-	_yaw_weight = TRUCK_YAW_RATE if truck else CAR_YAW_RATE
+	_turn_weight = TRUCK_TURN_WEIGHT if truck else CAR_TURN_WEIGHT
 	_spring = TRUCK_SPRING if truck else CAR_SPRING
 	_gauge.fit(_gears.red_line)
 	_top_speed = SWEEPER_TOP_SPEED_MPS if _has_brushes else TRUCK_TOP_SPEED_MPS if truck else CAR_TOP_SPEED_MPS
 	_acceleration = TRUCK_ACCELERATION if truck or _has_brushes else CAR_ACCELERATION
 	_brake_rate = TRUCK_BRAKING if truck else CAR_BRAKING
 	_grip = TRUCK_GRIP if truck else CAR_GRIP
-	_slide_grip = TRUCK_SLIDE_GRIP if truck else CAR_SLIDE_GRIP
 	_turn_radius = TRUCK_TURN_RADIUS if truck else CAR_TURN_RADIUS
 	var wheels: PackedVector4Array = entry["wheels"]
 	if wheels.size() < 4:

@@ -17,6 +17,7 @@ class Car extends Node3D:
 	var car_position := Vector3.ZERO
 	var yaw_rate := 0.0
 	var _braking := false
+	var on_gravel := false
 	var water := -INF
 	var top := 0.0
 

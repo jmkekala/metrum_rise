@@ -78,7 +78,9 @@ class Ground extends Node:
 
 	# What the car rolls on, and the other cars' rows, by bucket.
 	var kind := "road"
+	var loose := false
 	func get_drive_ground(_at: Vector3) -> String: return kind
+	func get_step_ground(_at: Vector3) -> String: return "gravel" if loose else kind
 	func nearest_agent_rows(buffers: Dictionary, _eye: Vector3, _radius: float, _most: int) -> PackedFloat32Array:
 		var rows := PackedFloat32Array()
 		for key: int in buffers:
@@ -510,6 +512,47 @@ func _run() -> void:
 	expect(mode.slip_angle() < -0.2, "the stick swings the drift over")
 	_drive(mode, 1.5, 0.0)
 	expect(absf(mode.slip_angle()) < 0.05 and mode.slide == 0.0, "the tyres bite again")
+	# Gravel gives way under the accelerator alone, holds the slide, takes no rubber and stops a car later.
+	mode.simulation_node.loose = true
+	mode.start(Vector3.ZERO, 0.0)
+	mode.set_process(false)
+	mode._marks.clear()
+	mode.speed = 20.0
+	_drive(mode, 2.5, 1.0, 1.0)
+	expect(mode.slide > 0.9 and mode.slip_angle() > 0.35 and mode.slip_angle() < 1.0, "gravel slides (%.2f)" % mode.slip_angle())
+	_drive(mode, 2.0, 1.0, 1.0)
+	expect(mode.slip_angle() < 1.0, "it does not spin (%.2f)" % mode.slip_angle())
+	expect(mode._marks.multimesh.visible_instance_count == 0, "gravel takes no rubber")
+	_drive(mode, 1.5, 0.0)
+	expect(absf(mode.slip_angle()) < 0.05, "it straightens when let go (%.2f)" % mode.slip_angle())
+	mode.start(Vector3.ZERO, 0.0)
+	mode.set_process(false)
+	_drive(mode, 0.5, 0.0)
+	mode.speed = 100.0 / 3.6
+	var loose_stop := 0.0
+	while mode.speed > 0.5 and loose_stop < 6.0:
+		mode.advance(STEP, -1.0, 0.0)
+		loose_stop += STEP
+	expect(loose_stop > 2.3 and loose_stop < 3.6, "gravel stops a car later (%.2f s)" % loose_stop)
+	mode.simulation_node.loose = false
+	# A ditch across the way takes speed at any pace; a kerb of 12 cm takes none.
+	var level: Callable = mode.simulation_node.top
+	for pace: float in [8.0, 14.0, 22.0]:
+		var left := []
+		for profile: Callable in [
+				func(at: Vector2) -> float: return -0.6 * smoothstep(20.0, 21.45, -at.y) * (1.0 - smoothstep(21.95, 22.8, -at.y)),
+				func(at: Vector2) -> float: return 0.12 * float(-at.y > 20.0), level]:
+			mode.simulation_node.top = profile
+			mode.start(Vector3.ZERO, 0.0)
+			mode.set_process(false)
+			mode.advance(STEP, 0.0, 0.0)
+			mode.speed = pace
+			while mode.car_position.z > -30.0 and mode.speed > 1.0:
+				mode.advance(STEP, 0.15, 0.0)
+			left.append(mode.speed)
+		expect(left[0] < left[2] * 0.88 and left[0] > left[2] * 0.4, "a ditch takes speed (%s)" % [left])
+		expect(left[1] > left[2] * 0.97, "a kerb takes none (%s)" % [left])
+	mode.simulation_node.top = level
 	# On sand the wheels press grooves, sliding or not, and no rubber stays there. In a straight line
 	# the rear wheels roll over the front ones' grooves.
 	mode.simulation_node.kind = "beach"
@@ -538,7 +581,7 @@ func _run() -> void:
 
 	# Full lock turns the car a quarter in a second and a half at town speeds and still bites on a
 	# highway, nose first.
-	for town: Array in [[14.0, 1.1], [28.0, 1.6], [42.0, 2.4]]:
+	for town: Array in [[14.0, 1.6], [28.0, 2.3], [42.0, 3.0]]:
 		mode.start(Vector3.ZERO, 0.0)
 		mode.set_process(false)
 		mode.speed = town[0]

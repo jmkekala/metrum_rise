@@ -1898,18 +1898,25 @@ Esc or the gamepad's Start puts it away and gives the camera and the interface b
   takes the road or open ground under its own height instead (`get_surface_below`), so it stays
   on the road it is on. Bare granite is ground too: wheels, feet and skids stand on its top as it is
   drawn. A tunnel's rock has neither: the car scrapes along it and turns with it.
-- **Handling** is an arcade model that follows the vehicle's length. Up to 6 m it is a car,
+- **Handling** is two axles with tyres, made easy to drive, and follows the vehicle's length. Up to 6 m it is a car,
   180 km/h at most; a longer one is a truck, 90 km/h at most, slower to gain speed, brake and turn.
-- **Weight.** The turn follows the stick through a damped swing, so the tail comes round a moment
-  later, passes its line a little and settles. The body stands on its own springs over the wheels:
+- **Weight.** The front and rear tyres push the car aside by how far they slip, up to what the ground
+  holds, and the car's weight about its middle has to be turned: a turn takes a moment to begin and to
+  end, and the tail passes its line a little and settles. A slope pulls the car down. The body stands on its own springs over the wheels:
   it squats, dives, leans out of a bend and bounces over a kerb (`driven_body` in
   `driven_body.gdshaderinc`, for the driven car only).
 - **Gears** (`godot/scripts/tools/drive_gears.gd`). Six gears and reverse, changed by themselves,
   with a dip in the pull at each change. The gauge at the bottom right
   (`godot/scripts/ui/drive_gauge.gd`) shows the revs, the speed and the gear.
 - **Sound.** See [`sound.md`](sound.md#the-driven-vehicle).
-- **Drifting.** The handbrake in a bend breaks the grip. The stick then sets how far the car slides
-  sideways, the accelerator holds the slide, and letting go of it ends the drift.
+- **Drifting.** On a dry road the handbrake in a bend breaks the grip. The stick then aims how far the
+  car slides sideways, the accelerator holds the slide, and letting go of it ends the drift. The front
+  wheels steer against a slide by themselves in part.
+- **Gravel** (`get_step_ground`) holds about 60% of a road's grip and lets go early and gently: the
+  accelerator alone brings the tail round, a swing the other way first throws the car into a bend, and
+  braking takes longer. It sounds as loose ground, leaves no rubber and soils the car sooner.
+- **Banks.** The far side of a ditch, or any rise steeper than a kerb's over a third of a metre, takes
+  speed, throws the body up and is heard. Straight across a roadside ditch costs about a quarter of it.
 - **Tyre marks** (`godot/scripts/tools/tyre_marks.gd`). Sliding and locked rear tyres leave rubber
   on roads and paving, nowhere else. A mark stays for a minute and fades in half a minute; the
   newest 4096 pieces are kept.
@@ -2006,6 +2013,10 @@ annoyed at most: nobody is hurt, no job or money changes, and the simulation kno
   0.95 s of a scooter and 0.6 s of a walker. Above 3 m/s for a car and 4 m/s for the others they jump.
   Those who look the other way notice later, and three in ten (`DREAMING`, by their look) are deep in
   thought; one of those walking away from a scooter does not notice at all. Everybody hears a car.
+- **A vehicle left in their way**, driven at a standstill or got out of, stops them 1.5 m before it. They
+  look at it for 0.5 to 1.1 s, seven in ten (`CROSS`, by their look) put an arm out at the player, and they
+  walk the shortest way round its outline, 0.35 m clear of it and not along a wall where the other side is
+  free, at 2.2 m/s until they have caught up with the city's place for them. Riders go round without a stop.
 - **They are solid** for the player on foot and on the scooter.
 - **Run into** at 1.2 m/s or more they stumble, from 3.6 m/s they fall, get up, brush themselves off and
   turn to the player with an arm out. The scooter's rider falls too from 3.6 m/s and only slows below it.
@@ -2013,10 +2024,6 @@ annoyed at most: nobody is hurt, no job or money changes, and the simulation kno
 - **Voices.** `world.startled_man` and `world.startled_woman`, one gasp at most every 3 s each. An umbrella
   drops and is taken up again.
 - **How.** Up to eight people at once are left out of the crowd by their look
-- **A vehicle left in their way**, driven at a standstill or got out of, stops them 1.5 m before it. They
-  look at it for 0.5 to 1.1 s, seven in ten (`CROSS`, by their look) put an arm out at the player, and they
-  walk the shortest way round its outline, 0.35 m clear of it and not along a wall where the other side is
-  free, at 2.2 m/s until they have caught up with the city's place for them. Riders go round without a stop.
   (`taken_people.gdshaderinc`) and drawn by `city_people.gd` with the crowd's own mesh and paint, at an
   offset from where the simulation has them. They walk back to that place at 1.6 m/s over its own pace, and
   once there in place, direction and step the crowd draws them again.
