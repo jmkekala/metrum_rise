@@ -14,7 +14,7 @@ use super::super::snapshot;
 use crate::config::AGENT_WALK_SPEED_MS;
 use crate::debug::work::{WORK_NAMES, snapshot as work_snapshot};
 use crate::simulation::economy::agents::ages::age_on;
-use crate::simulation::economy::agents::cycling::{FootWay, foot_pace, foot_speed, foot_way};
+use crate::simulation::economy::agents::cycling::{FootWay, foot_speed, foot_way};
 use crate::simulation::economy::agents::tick::agent_arrival_minute;
 use crate::simulation::economy::agents::walker_gait::walker_pace;
 use crate::simulation::economy::agents::{
@@ -33,7 +33,7 @@ struct Way {
     // midnight.
     due: u32,
     settled: bool,
-    // The minutes the schedule takes the walk to last, and its pace, a ride's on a plain sidewalk.
+    // The minutes the schedule takes the walk to last.
     estimate: u16,
     pace: f32,
     left: Option<u32>,
@@ -238,7 +238,6 @@ fn school_walk_counters() {
             let now = u32::from(core.time.minute_of_day);
             if way.left.is_none() && !inside && a.activity[i] == ACTIVITY_SCHOOL {
                 (way.left, way.estimate) = (Some(now), a.cached_commute_minutes[i]);
-                way.pace = foot_pace(a.schedule_seed[i], a.cycling[i], FootWay::Plain);
             } else if way.left.is_some() && way.arrived.is_none() && !inside {
                 let moved = (at.0 - way.at.0).hypot(at.1 - way.at.1);
                 way.metres += moved;

@@ -7,7 +7,7 @@ use super::*;
 use crate::simulation::core::config::WorldConfig;
 use crate::simulation::economy::agents::cycling::{
     FOOT_SPEED_MAX_MS, FootWay, OWN_KIND_MAX, foot_speed, foot_way, has_cycle_half, own_kind,
-    ride_seconds, rides_scooter, split_shift_m, takes_bicycle,
+    rides_scooter, split_shift_m, takes_bicycle,
 };
 use crate::simulation::economy::agents::tick::agent_arrival_minute;
 use crate::simulation::economy::agents::walker_gait::walker_speed;
@@ -116,11 +116,6 @@ fn both_ride_at_one_and_a_half_or_twice_the_walking_speed() {
         let (network, graph, foot) = split_road(cycling);
         assert!(foot_way(&network.lane_system.lanes[foot[0]], &graph) == on);
     }
-    // 1,200 m, 80 of them to and from the doors.
-    let seed = seed_of_a_rider(false);
-    let expected =
-        80.0 / walker_speed(seed) + 1_120.0 / foot_speed(seed, true, FootWay::Plain);
-    assert!((ride_seconds(seed, walk_s(1_200.0), 80.0) - expected).abs() < 1e-3);
 }
 
 #[test]
@@ -158,9 +153,10 @@ fn cyclists_and_walkers_keep_to_their_own_halves() {
 }
 
 // A worker and a pupil who ride and two who walk leave a home by the schedule for a place 1,100 m
-// down a plain road, and all are there within the walkers' margin of the minute they are due.
+// down a plain road. All set off as for the walk: nobody is late, and who rides is there earlier
+// than who walks.
 #[test]
-fn riders_reach_work_and_school_by_the_plan() {
+fn riders_set_off_as_walkers_and_are_never_later() {
     let (mut network, mut graph) = (TransitNetwork::new(), RegionGraph::new());
     let mut allocator = BuildingAllocator::new();
     network.add_road(
@@ -230,12 +226,11 @@ fn riders_reach_work_and_school_by_the_plan() {
             f32::from(due) - arrived[i].expect("everyone arrives")
         })
         .collect();
-    // Each keeps the profile's buffer but for its pace against the plan's and the slot it leaves in.
-    for (k, early) in early.iter().enumerate() {
-        assert!((0.0..=30.0).contains(early), "commuter {k}: {early} minutes early");
-    }
     for pair in early.chunks(2) {
-        assert!((pair[0] - pair[1]).abs() <= 20.0, "ridden and walked: {pair:?} minutes early");
+        // A walker keeps the profile's buffer but for its pace against the plan's and the slot it
+        // leaves in.
+        assert!((0.0..=30.0).contains(&pair[1]), "walked: {pair:?} minutes early");
+        assert!(pair[0] >= pair[1], "ridden and walked: {pair:?} minutes early");
     }
 }
 

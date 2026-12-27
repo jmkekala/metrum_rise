@@ -9,8 +9,8 @@
 //! A cyclist rides at [`PLAIN_RIDE`] times the walking speed on a plain sidewalk, past the
 //! walkers, and at [`SPLIT_RIDE`] times on a cycling half, where it minds only other cyclists and
 //! is drawn on that half, while the walkers there keep to the other. Over crossings and round
-//! junction corners it keeps walking pace ([`foot_speed`], [`split_shift_m`]). Its departure for
-//! work or school is timed by the ride ([`ride_seconds`]).
+//! junction corners it keeps walking pace ([`foot_speed`], [`split_shift_m`]). No plan knows of the
+//! ride: whoever rides sets off as for the walk and is there earlier.
 
 use super::determinism::stable_unit_f32;
 use super::walker_gait::walker_speed;
@@ -68,20 +68,9 @@ fn cycles(schedule_seed: u32, age_group: u8) -> bool {
 }
 
 /// Whether a resident setting off on a trip on foot planned to last `walk_s` seconds at the mean
-/// walking speed, door to door, rides it (module docs). The schedule asks the same of the same
-/// plan, so a commuter leaves in time for how it will go. O(1), pure.
+/// walking speed, door to door, rides it (module docs). O(1), pure.
 pub(crate) fn takes_bicycle(schedule_seed: u32, age_group: u8, walk_s: f32) -> bool {
     walk_s * AGENT_WALK_SPEED_MS >= RIDE_FROM_M && cycles(schedule_seed, age_group)
-}
-
-/// The seconds a cyclist takes for a trip planned as `walk_s` seconds of walking at the mean
-/// speed, `doors_m` metres of it off the lanes at its two ends, where it walks. The plan does not
-/// say what the trip runs along, so the rest counts as plain sidewalk: along cycling halves the
-/// cyclist is early. O(1), pure.
-pub(crate) fn ride_seconds(schedule_seed: u32, walk_s: f32, doors_m: f32) -> f32 {
-    let ridden_m = (walk_s * AGENT_WALK_SPEED_MS - doors_m).max(0.0);
-    doors_m / walker_speed(schedule_seed)
-        + ridden_m / foot_speed(schedule_seed, true, FootWay::Plain)
 }
 
 /// What a cyclist rides on.

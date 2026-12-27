@@ -108,7 +108,6 @@ pub(super) unsafe fn handle_in_building(
                 work_activity,
                 *s_has_car.get(i),
                 *s_schedule_seed.get(i),
-                *s_age_group.get(i),
                 &mut schedule_cache,
                 sim_time,
                 time,

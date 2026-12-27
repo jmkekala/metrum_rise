@@ -23,6 +23,8 @@ struct Walk {
     due: u32,
     settled: bool,
     stood_s: f32,
+    // By bicycle, which no plan knows of.
+    rides: bool,
     left: u32,
     arrived: Option<u32>,
     released: Option<u32>,
@@ -166,6 +168,7 @@ fn follow(core: &mut SimCore, days: u32, ends: &mut PathEnds) -> (Vec<Walk>, u32
                                 % (LAST_ARRIVAL - OPEN - 2 * MARGIN),
                         settled: since_midnight.get(&handle) == Some(&(home, school)),
                         stood_s: 0.0,
+                        rides: a.cycling[i],
                         left: now,
                         arrived: None,
                         released: None,
@@ -267,7 +270,10 @@ fn report(name: &str, walks: &[Walk], pupil_days: u32, ends: &PathEnds) {
         if early || late {
             *outside.entry((slip, walk.stood_s.round() as u32)).or_insert(0) += 1;
         }
-        assert!(slip.abs() <= 20, "{walk:?} {slip} off");
+        // A rider sets off as for the walk (`ROAD-153`) and goes at most twice as fast, so it saves
+        // no more minutes than it rides.
+        let saved = if walk.rides { walk.minutes() as i32 } else { 0 };
+        assert!((-20 - saved..=20).contains(&slip), "{walk:?} {slip} off");
     }
     eprintln!("SCHOOL_WALKS {name} settled, by minutes (walks, early, late, most off) {off:?}");
     eprintln!("SCHOOL_WALKS {name} settled and outside, by (minutes off, seconds it stood) {outside:?}");

@@ -431,15 +431,12 @@ rule holds for both vehicles. Code: `agents/cycling.rs`.
   (8 m/s), each resident within 4.5 % of it; walking pace over crossings, round junction corners and
   between the lane and a door. On a plain sidewalk they pass the walkers by the walkers' own rules
   for overtaking. The drawn sides use the same paces as the step.
-- **The plan.** The schedule times a rider's way to work or school by its own ride: the metres at the
-  doors at walking pace, the rest as plain sidewalk (`ride_seconds`). It knows the length, not the
-  way: along cycling halves the rider is early, and crossings and junction corners, at walking pace,
-  make it late. In the populated 10,000 city a ride to work or school takes a median of 14 game
-  minutes longer than its plan, against 8 to 9 for a walk of 500 m or more, so riders use up the
-  schedule's buffer of 5 or 10 minutes more often than walkers. Every other price stays the walk's:
-  the choice between car and foot, the job, school, shop and service searches, shopping's leg
-  deadline, the parking walks and the land's accessibility. So the lower bounds of the searches,
-  which use the walking speed, still bound them.
+- **The plan.** No plan knows of riding: a rider sets off for work or school as for the walk and is
+  there earlier: in the populated 10,000 city a median of 55 game minutes before the hour at work and
+  48 at school. The choice between car and foot, the job, school, shop and service searches,
+  shopping's leg deadline and the land's accessibility use the walk's price too, so the lower bounds
+  of the searches, which use the walking speed, hold. Plans that price crossings and riding are
+  `ROAD-154`.
 - **Place.** On a cycling half cyclists are drawn on it, to the right of its middle, and walkers on the
   other half. Each minds only its own kind there. The shift eases in and out over the ends of
   the lane. A cyclist counts a sidewalk without cycling as 30 m longer when it picks the side of a road.

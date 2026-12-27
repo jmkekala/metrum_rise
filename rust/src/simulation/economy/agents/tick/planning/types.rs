@@ -43,22 +43,6 @@ impl BuiltTripPlan {
     }
 }
 
-/// The planned time of a resident's trip between two buildings, by the way it will take.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct ResidentTrip {
-    /// Physical seconds, door to door; on foot at the mean walking speed.
-    pub(crate) seconds: f32,
-    /// Whether the resident goes on foot, or by bicycle or e-scooter, all the way.
-    pub(crate) on_foot: bool,
-}
-
-impl ResidentTrip {
-    /// The seconds rounded up and saturated to the commute cache's range.
-    pub(crate) fn whole_seconds(&self) -> u16 {
-        self.seconds.ceil().min(f32::from(u16::MAX)) as u16
-    }
-}
-
 /// A rebuilt destination-side network plan for an agent already outside a building.
 #[derive(Clone)]
 pub(in crate::simulation::economy::agents::tick) struct BuiltNetworkReplan {
