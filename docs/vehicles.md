@@ -1916,9 +1916,10 @@ Esc or the gamepad's Start puts it away and gives the camera and the interface b
   car slides sideways, the accelerator holds the slide, and letting go of it ends the drift. The front
   wheels steer against a slide by themselves in part.
 - **Gravel** (`get_step_ground`) holds about 80% of a road's grip and lets go early and gently. A car is
-  steered as a rally car there (`LOOSE_*`): the nose follows the stick at once, the way of the car comes
-  after it, sliding by up to 23 degrees with the accelerator down and less without, and it straightens
-  as fast. A truck is not. Braking takes longer. It sounds as loose ground, leaves no rubber and soils the car sooner.
+  steered as a rally car there (`LOOSE_*`): it turns in as on a road, the tail comes round over the next
+  second to at most 28 degrees with the accelerator down and less without, and swings over for the other
+  way. The handbrake throws the tail round to 50 degrees and more, and the accelerator carries that on.
+  A truck is not steered so. Braking takes longer. It sounds as loose ground, leaves no rubber and soils the car sooner.
 - **Banks.** The far side of a ditch, or any rise steeper than a kerb's over a third of a metre, takes
   speed, throws the body up and is heard. Straight across a roadside ditch costs about a quarter of it.
 - **Tyre marks** (`godot/scripts/tools/tyre_marks.gd`). Sliding and locked rear tyres leave rubber

@@ -151,14 +151,21 @@ const HELD_COUNTER := 0.45
 const AIMED_SLIP := 0.62
 const AIM_RATE := 2.6
 const AIM_FOLLOWS := 6.0
-# On loose ground the nose follows the stick at once, sliding or not, and the way of the car comes after it:
-# the slip angle aimed at, the share of it without the accelerator, the two rates, how fast the front wheels
-# turn, and the grip of a tyre that digs in far past its peak.
-const LOOSE_SLIP := 0.4
-const LOOSE_LIFTED := 0.55
-const LOOSE_AIM_RATE := 5.0
-const LOOSE_FOLLOWS := 14.0
-const LOOSE_TURN_IN_RATE := 5.0
+# On loose ground a car turns in by its tyres as on a road, and the more stick and accelerator from
+# LOOSE_GIVES, m/s, on, the more the tail comes round with it: its weight swings towards the slip angle
+# the stick aims at, no faster than LOOSE_SWING, rad/s2. The handbrake throws the tail round, farther and
+# harder, and what it threw stays when it is let go. A tyre that digs in keeps its grip far past its peak.
+const LOOSE_SLIP := 0.5
+const LOOSE_LIFTED := 0.3
+const LOOSE_GIVES := Vector2(7.0, 14.0)
+const LOOSE_AIM_RATE := 2.3
+const LOOSE_SWING := 5.5
+# How fast a slide opens under the accelerator, rad/s; it closes and swings over faster.
+const LOOSE_OPENS := 0.45
+const LOOSE_HAND_SLIP := 1.2
+const LOOSE_HAND_SWING := 9.0
+const LOOSE_HAND_GRIP := 0.35
+const LOOSE_TURN_IN_RATE := 2.6
 const LOOSE_SLIDING_GRIP := 1.0
 # The grip the accelerator keeps from the rear tyres while they slide: it holds a slide.
 const PULL_HOLDS := 0.22
@@ -2016,19 +2023,31 @@ func _advance_turn(delta: float, pedal: float, turn: float) -> void:
 	var rear_grip := most * _hold[4] * (1.0 - WEIGHT_FORWARD * brake * 1.3 - WEIGHT_FORWARD * 0.5 * float(pedal <= 0.0)
 		+ WEIGHT_BACK * pull) * (1.0 - _hold[5] * pull * low_gear) * (1.0 - PULL_HOLDS * pull * slide)
 	if _handbrake:
-		rear_grip *= HANDBRAKE_GRIP
+		rear_grip *= lerpf(HANDBRAKE_GRIP, LOOSE_HAND_GRIP, loose)
 	var front_slip := _front - atan2(aside + _front_axle * yaw_rate, ahead)
 	var rear_slip := -atan2(aside - _rear_axle * yaw_rate, ahead)
 	var past := lerpf(SLIDING_GRIP, LOOSE_SLIDING_GRIP, loose)
 	var front_push := front_grip * _tyre(front_slip / peak, past) * _rear_axle / _wheel_base
 	var rear_push := rear_grip * _tyre(rear_slip / peak, past) * _front_axle / _wheel_base
+	var before := yaw_rate
 	yaw_rate += ((front_push * _front_axle - rear_push * _rear_axle) / (_front_axle * _rear_axle * _turn_weight)
 		- TURN_DAMPING * yaw_rate) * delta
 	var bends := (front_push + rear_push) * cos(slip_angle()) / maxf(pace, 1.0)
 	if not _handbrake:
-		var aim := turn * lerpf(AIMED_SLIP, LOOSE_SLIP, loose) * lerpf(LOOSE_LIFTED * loose, 1.0, clampf(pedal * 1.5, 0.0, 1.0))
-		yaw_rate = lerpf(yaw_rate, bends + lerpf(AIM_RATE, LOOSE_AIM_RATE, loose) * (aim - slip_angle()),
-			maxf(slide, loose) * (1.0 - exp(-lerpf(AIM_FOLLOWS, LOOSE_FOLLOWS, loose) * delta)))
+		var aim := turn * AIMED_SLIP * clampf(pedal * 1.5, 0.0, 1.0)
+		yaw_rate = lerpf(yaw_rate, bends + AIM_RATE * (aim - slip_angle()),
+			slide * (1.0 - loose) * (1.0 - exp(-AIM_FOLLOWS * delta)))
+	if loose > 0.0:
+		var thrown := _handbrake and absf(turn) > 0.1
+		var gas := lerpf(LOOSE_LIFTED, 1.0, clampf(pedal * 1.5, 0.0, 1.0))
+		var aim := turn * (LOOSE_HAND_SLIP if thrown else LOOSE_SLIP * gas)
+		var gives := maxf(slide, absf(turn) * gas * smoothstep(LOOSE_GIVES.x, LOOSE_GIVES.y, pace))
+		var opens := LOOSE_AIM_RATE * (aim - slip_angle())
+		if not thrown and slip_angle() * signf(opens) > lerpf(-0.15, 0.0, slide):
+			opens = clampf(opens, -LOOSE_OPENS, LOOSE_OPENS)
+		var swung := move_toward(before, bends + opens,
+			(LOOSE_HAND_SWING if thrown else LOOSE_SWING) * delta)
+		yaw_rate = lerpf(yaw_rate, swung, loose * (1.0 if thrown else gives))
 	yaw_rate = lerpf(lerpf(yaw_rate, rolling, 1.0 - exp(-14.0 * delta)), yaw_rate, tyres)
 	heading = wrapf(heading + yaw_rate * delta, -PI, PI)
 	travel = wrapf(travel + bends * delta, -PI, PI)

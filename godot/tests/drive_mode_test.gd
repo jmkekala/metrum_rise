@@ -518,14 +518,26 @@ func _run() -> void:
 	mode.set_process(false)
 	mode._marks.clear()
 	mode.speed = 20.0
-	_drive(mode, 0.25, 1.0, 1.0)
-	expect(mode.heading > 0.25, "the nose follows the stick at once on gravel (%.2f)" % mode.heading)
-	_drive(mode, 2.25, 1.0, 1.0)
+	var fastest := 0.0
+	for i in int(2.5 / STEP):
+		mode.advance(STEP, 1.0, 1.0)
+		fastest = maxf(fastest, mode.yaw_rate)
+		if i == 14:
+			expect(mode.yaw_rate > 0.8 and mode.heading < 0.3, "gravel turns in promptly, with weight (%.2f)" % mode.yaw_rate)
+	expect(fastest < 1.9, "the nose does not leap (%.2f)" % fastest)
 	expect(mode.travel > PI * 0.5, "and the car gets round the bend (%.2f)" % mode.travel)
 	expect(mode.slide > 0.9 and mode.slip_angle() > 0.35 and mode.slip_angle() < 1.0, "gravel slides (%.2f)" % mode.slip_angle())
 	_drive(mode, 2.0, 1.0, 1.0)
 	expect(mode.slip_angle() < 1.0, "it does not spin (%.2f)" % mode.slip_angle())
 	expect(mode._marks.multimesh.visible_instance_count == 0, "gravel takes no rubber")
+	mode.start(Vector3.ZERO, 0.0)
+	mode.set_process(false)
+	mode.speed = 20.0
+	for i in int(0.6 / STEP):
+		mode.advance(STEP, 0.0, 1.0, true)
+	expect(mode.slip_angle() > 0.5, "the handbrake throws the tail round (%.2f)" % mode.slip_angle())
+	_drive(mode, 0.4, 1.0, 0.5)
+	expect(mode.slip_angle() > 0.45, "and the accelerator carries it (%.2f)" % mode.slip_angle())
 	_drive(mode, 1.5, 0.0)
 	expect(absf(mode.slip_angle()) < 0.05, "it straightens when let go (%.2f)" % mode.slip_angle())
 	mode.start(Vector3.ZERO, 0.0)
