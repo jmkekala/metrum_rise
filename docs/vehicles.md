@@ -2013,6 +2013,10 @@ annoyed at most: nobody is hurt, no job or money changes, and the simulation kno
 - **Voices.** `world.startled_man` and `world.startled_woman`, one gasp at most every 3 s each. An umbrella
   drops and is taken up again.
 - **How.** Up to eight people at once are left out of the crowd by their look
+- **A vehicle left in their way**, driven at a standstill or got out of, stops them 1.5 m before it. They
+  look at it for 0.5 to 1.1 s, seven in ten (`CROSS`, by their look) put an arm out at the player, and they
+  walk the shortest way round its outline, 0.35 m clear of it and not along a wall where the other side is
+  free, at 2.2 m/s until they have caught up with the city's place for them. Riders go round without a stop.
   (`taken_people.gdshaderinc`) and drawn by `city_people.gd` with the crowd's own mesh and paint, at an
   offset from where the simulation has them. They walk back to that place at 1.6 m/s over its own pace, and
   once there in place, direction and step the crowd draws them again.

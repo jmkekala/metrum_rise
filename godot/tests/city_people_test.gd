@@ -122,6 +122,37 @@ func _run() -> void:
 			nearest = minf(nearest, off.max(Vector2.ZERO).length())
 	_check("round somebody who stands there", nearest > CityPeople.RADIUS_M - 0.02 and is_finite(nearest) and people._met.is_empty())
 
+	# A car left across their way: they stop before it, say something and go round it, in the car and out of it.
+	for mover: CityPeople.Mover in [CityPeople.Mover.CAR, CityPeople.Mover.FOOT]:
+		for turned: float in [0.0, 0.35, PI / 2.0]:
+			var ahead := Vector2(-sin(turned), -cos(turned))
+			people.standing = [PackedVector2Array([Vector2.ZERO, ahead * car.x, ahead.orthogonal() * car.y])]
+			var player := Vector3.ZERO if mover == CityPeople.Mover.CAR else Vector3(6.0, 0.0, 0.0)
+			nearest = INF
+			var stood := 0.0
+			var said := false
+			var fastest := 0.0
+			for i in int(22.0 / STEP):
+				city.put(-6.0 + i * STEP * 1.4, 1.0, AWAKE)
+				var before: Dictionary[float, Vector3] = {}
+				for walker: CityPeople.Person in people._met.values():
+					before[walker.look] = walker.at
+				people.advance(STEP, mover, player, turned, Vector2.ZERO, car if mover == CityPeople.Mover.CAR else person)
+				for walker: CityPeople.Person in people._met.values():
+					var off := CityPeople._in_box(people.standing[0], Vector2(walker.at.x, walker.at.z)).abs() - car
+					nearest = minf(nearest, off.max(Vector2.ZERO).length())
+					said = said or walker.clip == CityPeople.GESTURE
+					if before.has(walker.look):
+						var pace: float = before[walker.look].distance_to(walker.at) / STEP
+						fastest = maxf(fastest, pace)
+						stood += STEP if pace < 0.05 else 0.0
+			var name := "mover %d, turned %.2f: %.2f m, stood %.1f s, %.1f m/s, said %s" % [mover, turned, nearest, stood, fastest, said]
+			print(name)
+			_check("clear of the car, " + name, nearest > CityPeople.RADIUS_M and is_finite(nearest))
+			_check("a stop and a look, " + name, stood > 0.3 and stood < 4.0 and fastest < 3.2)
+			_check("handed back, " + name, people._met.is_empty())
+	people.standing.clear()
+
 	city.put(30.0, 1.0, AWAKE)
 	people.advance(STEP, CityPeople.Mover.FOOT, Vector3.ZERO, 0.0, Vector2(0.0, -5.0), person)
 	_check("nobody behind the player is met", people._met.is_empty())

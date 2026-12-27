@@ -1643,6 +1643,13 @@ func _wind_down(delta: float) -> void:
 		_sweeper.follow(delta, _foot.body.at)
 	if _heli_waits:
 		_air.body.idle(delta)
+	_people.standing.clear()
+	if _car_waits or (by == By.CAR and absf(speed) < STANDS_MPS):
+		_people.standing.append(_outline(car_position, heading, Vector2(_size.x, _size.y) * 0.5))
+	if _scooter_waits:
+		_people.standing.append(_outline(_scooter.at, _scooter.heading, CityPeople.SCOOTER_HALF_M))
+	if _heli_waits:
+		_people.standing.append(_outline(_air.body.at, _air.body.heading, Vector2(HelicopterModel.CABIN_M.y, HelicopterModel.CABIN_M.x) * 0.5))
 		if by == By.FOOT and not _rides:
 			_hear_helicopter(delta)
 
@@ -1658,6 +1665,12 @@ func _walk(delta: float, pads: Array[int]) -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if _menu.visible else Input.MOUSE_MODE_CAPTURED
 	var stick := Vector2.ZERO
 	var look := Vector2.ZERO
+# A standing vehicle as city_people.gd reads it: `half` long and wide.
+static func _outline(at: Vector3, yaw: float, half: Vector2) -> PackedVector2Array:
+	var ahead := Vector2(-sin(yaw), -cos(yaw))
+	return PackedVector2Array([Vector2(at.x, at.z), ahead * half.x, ahead.orthogonal() * half.y])
+
+
 	var held := false
 	var leaning := 0.0
 	if not _menu.visible:

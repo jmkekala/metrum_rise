@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 ## The city's people round the player (docs/vehicles.md "People react"): they are solid, step or jump out of
-## the way, and stumble or fall and get up again when run into. The simulation knows nothing of it: somebody
+## the way, and stumble or fall and get up again when run into. What the player leaves standing in their
+## way stops them; most say what they think of it with an arm, and they walk round it. The simulation knows nothing of it: somebody
 ## met is left out of the crowd by the look that tells them apart (taken_people.gdshaderinc) and drawn here
 ## with the crowd's own mesh and paint, at an offset from where the city has them; once they have
 ## caught up with that place they are the crowd's again.
@@ -63,6 +64,16 @@ const STRIDE_M := 1.35
 # The player standing this near ahead of somebody is walked round.
 const AHEAD_M := 1.5
 const TURN_RATE := 10.0
+# A vehicle standing in the way: how far off they stop, how long they look at it, the share of them
+# with something to say, the room they leave walking round it and their pace there.
+const STOP_M := 1.5
+const LOOK_S := Vector2(0.5, 1.1)
+const CROSS := 0.7
+const ROUND_M := 0.35
+const ROUND_MPS := 2.2
+const SLOW_S := 0.35
+# What a corner by a wall costs the way round, metres.
+const WALLED_M := 40.0
 const VOICE_M := 9.0
 # The city's cars are told of somebody this far off their way.
 const OFF_WAY_M := 0.6
@@ -103,6 +114,11 @@ class Person:
 	var sway_s := 0.0
 	var stuck_s := 0.0
 	var quiet_s := 0.0
+	# What stands in their way: seconds they still look at it, how fast they came, and whether they are past
+	# being surprised by it.
+	var look_s := 0.0
+	var came_mps := 0.0
+	var resigned := false
 	var shape := DriveObstacles.Shape.new()
 
 	func rides() -> bool:
@@ -114,6 +130,9 @@ class Person:
 
 var simulation_node: Node
 var obstacles: DriveObstacles
+## The vehicles of the player's that stand still, each [centre, along, across]: a Vector2 and its
+## outline's two half axes.
+var standing: Array[PackedVector2Array] = []
 
 var _agents: Node
 var _met: Dictionary[float, Person] = {}
@@ -212,10 +231,11 @@ func _meet(rows: PackedFloat32Array, i: int, mover: Mover, at: Vector3, heading:
 	var facing := Vector2(rows[i + 2], rows[i + 10]).normalized()
 	var way := _threat(_flat(here), facing, rows[i + 13], radius, mover, at, velocity, half)
 	var contact := _touch(_flat(here), radius, mover, at, heading, velocity, half, delta)
-	if contact.is_empty() and way == Vector2.ZERO:
+	var blocked := contact.is_empty() and way == Vector2.ZERO
+	if blocked and _in_the_way(_flat(here), _flat(here) + facing * (STOP_M + radius), radius).is_empty():
 		return null
 	var person := _take(rows, i)
-	if contact.is_empty():
+	if contact.is_empty() and not blocked:
 		_dodge(person, way, mover, velocity)
 	return person
 
@@ -434,6 +454,100 @@ func _call_out(person: Person) -> void:
 		sound.play_at("world.startled_woman" if woman else "world.startled_man", person.at + Vector3.UP * 1.55, 0.0, VOICE_M)
 
 
+# --- What stands in the way -------------------------------------------------------------------
+
+# The standing vehicle the way from `from` to `to` leads through, or empty.
+func _in_the_way(from: Vector2, to: Vector2, radius: float) -> PackedVector2Array:
+	for box in standing:
+		if from.distance_to(box[0]) < 20.0 and _crosses(box, from, to, radius):
+			return box
+	return PackedVector2Array()
+
+
+# Whether somebody `radius` wide going from `from` to `to` meets `box`.
+static func _crosses(box: PackedVector2Array, from: Vector2, to: Vector2, radius: float) -> bool:
+	var a := _in_box(box, from)
+	var b := _in_box(box, to)
+	var half := Vector2(box[1].length(), box[2].length()) + Vector2.ONE * radius
+	# The part of the way between each pair of sides.
+	var enter := 0.0
+	var leave := 1.0
+	for axis in 2:
+		var way := b[axis] - a[axis]
+		if absf(way) < 0.0001:
+			if absf(a[axis]) >= half[axis]:
+				return false
+			continue
+		var one := (-half[axis] - a[axis]) / way
+		var other := (half[axis] - a[axis]) / way
+		enter = maxf(enter, minf(one, other))
+		leave = minf(leave, maxf(one, other))
+	return enter < leave
+
+
+static func _in_box(box: PackedVector2Array, at: Vector2) -> Vector2:
+	return Vector2((at - box[0]).dot(box[1].normalized()), (at - box[0]).dot(box[2].normalized()))
+
+
+# Where to go next from `here` on the shortest way round `box` to `goal`: a corner of the room round it.
+# Four corners and at most two more to pass, so O(1).
+func _round(box: PackedVector2Array, here: Vector2, goal: Vector2, radius: float, y: float) -> Vector2:
+	var room := radius + ROUND_M
+	var along := box[1] + box[1].normalized() * room
+	var across := box[2] + box[2].normalized() * room
+	var corners: Array[Vector2] = [box[0] + along + across, box[0] + along - across, box[0] - along - across, box[0] - along + across]
+	var costs: Array[float] = []
+	for corner in corners:
+		costs.append(corner.distance_to(goal) if not _crosses(box, corner, goal, radius) else INF)
+	for corner in 4:
+		if not obstacles.hit(corners[corner], 0.2, y).is_empty():
+			costs[corner] += WALLED_M
+	# The corners that do not see the goal go by a neighbour that does.
+	for turn in 2:
+		for corner in 4:
+			for next: int in [(corner + 1) % 4, (corner + 3) % 4]:
+				costs[corner] = minf(costs[corner], costs[next] + corners[corner].distance_to(corners[next]))
+	var best := goal
+	var least := INF
+	for corner in 4:
+		var away := here.distance_to(corners[corner])
+		if away < 0.05 or _crosses(box, here, corners[corner], radius):
+			continue
+		if away + costs[corner] < least:
+			least = away + costs[corner]
+			best = corners[corner]
+	return best
+
+
+# Somebody before `box`: they stop, look at it, say what they think, and then go round it. Returns where
+# they are after `delta`; `home` and `step` are the city's place for them and how far that went.
+func _by_vehicle(person: Person, box: PackedVector2Array, here: Vector2, home: Vector2, step: Vector2, delta: float) -> Vector2:
+	var radius := _radius(person)
+	if not person.resigned:
+		person.resigned = true
+		person.came_mps = minf(step.length() / maxf(delta, 0.001), 2.0)
+		if not person.rides() and not _crosses(box, here, here, radius + 0.1):
+			person.look_s = lerpf(LOOK_S.x, LOOK_S.y, fposmod(person.look * 211.0, 1.0))
+	if person.look_s > 0.0:
+		person.look_s -= delta
+		person.face = atan2(box[0].x - here.x, box[0].y - here.y)
+		if person.look_s <= 0.0 and fposmod(person.look * 977.0, 1.0) < CROSS:
+			_play(person, GESTURE, [])
+		person.came_mps = move_toward(person.came_mps, 0.0, 2.0 * delta / SLOW_S)
+		var on := Vector2(sin(person.home_yaw), cos(person.home_yaw)) * person.came_mps * delta
+		return here if _crosses(box, here, here + on, radius + 0.1) else here + on
+	# The city's place may be inside it: they are bound for where that comes out.
+	var goal := home
+	var ahead := Vector2(sin(person.home_yaw), cos(person.home_yaw))
+	var most := ceili((box[1].length() + box[2].length() + radius) * 4.0)
+	for i in most:
+		if not _crosses(box, goal, goal, radius + 0.05):
+			break
+		goal += ahead * 0.5
+	var to := _round(box, here, goal, radius, person.at.y) if _crosses(box, here, goal, radius) else goal
+	return here.move_toward(to, maxf(ROUND_MPS * delta, step.length() * 1.5))
+
+
 # --- One of them, one frame -------------------------------------------------------------------
 
 func _go_on(person: Person, delta: float, mover: Mover, at: Vector3, heading: float, velocity: Vector2, half: Vector2) -> void:
@@ -471,6 +585,12 @@ func _go_on(person: Person, delta: float, mover: Mover, at: Vector3, heading: fl
 					person.aside_s = 1.2
 	var from := here
 	var stands := false
+	# On their way to where the city has them, or a little on from there.
+	var blocking := _in_the_way(here, home, _radius(person))
+	if blocking.is_empty():
+		blocking = _in_the_way(here, home + Vector2(sin(person.home_yaw), cos(person.home_yaw)) * STOP_M, _radius(person))
+	if blocking.is_empty() and here.distance_to(home) < 0.5:
+		person.resigned = false
 	if person.push_s > 0.0:
 		# Fast at first.
 		var part := minf(delta, person.push_s)
@@ -489,9 +609,12 @@ func _go_on(person: Person, delta: float, mover: Mover, at: Vector3, heading: fl
 		here += step + on - side * on.dot(side)
 	elif person.sway > 0.0 and person.sway_s < 0.9:
 		stands = true
+	elif not blocking.is_empty():
+		here = _by_vehicle(person, blocking, here, home, home - person.home_was, delta)
 	else:
+		person.look_s = 0.0
 		var off := here - home
-		here = home + off.move_toward(Vector2.ZERO, CATCH_UP_MPS * delta)
+		here = home + off.move_toward(Vector2.ZERO, maxf(CATCH_UP_MPS * delta, home.distance_to(person.home_was) * 1.5))
 	person.home_was = home
 	if not stands and mover != Mover.CAR:
 		# Round the player, never through.
@@ -503,7 +626,9 @@ func _go_on(person: Person, delta: float, mover: Mover, at: Vector3, heading: fl
 	var pace := moved.length() / delta if delta > 0.0 else 0.0
 	# Where they look: as they walk, or at whoever did that.
 	var wanted := person.home_yaw
-	if person.next.is_empty() and person.clip.x < 0.0 and pace > 0.35 and here.distance_to(home) > 0.12:
+	if person.look_s > 0.0:
+		wanted = person.face
+	elif person.next.is_empty() and person.clip.x < 0.0 and pace > 0.35 and here.distance_to(home) > 0.12:
 		wanted = atan2(moved.x, moved.y)
 	elif person.clip == GESTURE:
 		wanted = atan2(player.x - here.x, player.y - here.y)
@@ -517,7 +642,7 @@ func _go_on(person: Person, delta: float, mover: Mover, at: Vector3, heading: fl
 	person.at = Vector3(here.x, lerpf(person.at.y, y, 1.0 - exp(-14.0 * delta)), here.y)
 	_animate(person, delta, pace, stands)
 	var near := here.distance_to(home)
-	if near < 0.03 and person.clip.x < 0.0 and person.push_s <= 0.0 and person.aside_s <= 0.0 and person.share <= 0.0 \
+	if near < 0.03 and (blocking.is_empty() or not person.seen) and person.clip.x < 0.0 and person.push_s <= 0.0 and person.aside_s <= 0.0 and person.share <= 0.0 \
 			and (person.sway <= 0.0) and (not person.seen or (absf(angle_difference(person.yaw, person.home_yaw)) < 0.06
 			and absf(_phase_off(person)) < 0.03)):
 		_release(person)
