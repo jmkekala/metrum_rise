@@ -1594,13 +1594,29 @@ line in front of the church and are served one family after another.
   overview; 0 closes the service. What it costs is the budget line "Food Aid", part of the benefits.
 - **Which church.** A building whose profile states `food_aid_serves_per_worker_hour`, that stands
   and has a worker. The family takes the nearest one, in a straight line and with ties to the lower
-  building index, where its shopper is served before the doors close: with a line too long at the
-  nearest it goes on to the next. The doors are open from the end of the profile's arrival window to the start of its
-  departure window (09:00 to 16:00).
+  building index, where its shopper is served before the hand-out ends: with a line too long at the
+  nearest it goes on to the next.
+- **The hours** are the profile's own (`food_aid_hours`): the baskets are handed out from 10:00 to
+  16:00, whatever hours the workers keep.
+- **The morning** is the usual time (`ChurchService::leaves`, since round AID-2b). A family leaves
+  home so that the estimate brings it to the church between 08:00 and 10:00, spread over the two
+  hours by its handle (`spread_over`) and levelled by a quarter of an hour either way as every
+  shopper's departure. Nobody leaves before 06:00: who lives more than 209 minutes away leaves
+  between 06:00 and 06:30 and joins the line when it comes. The hourly ask decides it afresh and
+  nothing is saved: the ask from which the departure is 16 to 90 minutes away reserves the basket
+  and holds the shopper until then. An ask too late for the family's own minute takes one of those
+  left, and one from which no minute of the window can be reached waits for the next morning.
+- **Who goes later.** A family of whom nobody is free for the morning at any of its asks of a day,
+  but somebody for the hours after it (an early shift), goes then: within the hour after the ask, as
+  for any purchase. So does, once this morning can no longer be reached, a family that has failed
+  its last daily review and would lose its home at the next one
+  (`stay_failure_days + 1 >= stay_failure_days_before_eviction`, `FoodAidService::is_urgent`). Any
+  other can wait: at most one review lies before the next morning's basket, which counts as its food
+  from the reservation on.
 - **Who goes.** The first adult or elder free at home who is off work both when the family asks and
   when the church serves them: nobody misses a shift for a basket.
 - **Who waits.** A family short of money waits, and does not shop, only while one of its members can
-  be served at one of the family's hourly asks of the next 24 hours, with the household car where it
+  be served at one of the family's hourly asks of a day, with the household car where it
   stands now. Any other family shops as ever with the cash it has, on the way home from work too: one
   whose adults all work in the church's hours, and one too far from a church.
 - **The line** (`households/food_aid_line.rs` on `WaitLine`, `core/wait_line.rs`). Each church has a
@@ -1608,25 +1624,23 @@ line in front of the church and are served one family after another.
   `food_aid_serves_per_worker_hour` (12) x its workers families an hour, one at a time, with the
   workers it has at each serving: 5 workers a family a minute, 1 worker one in 5 minutes. What the
   whole slots leave of the interval is carried on, so every full hour serves exactly its number.
-  Who comes before the doors open waits in line, and the first is served as they open.
+  Who comes before the hand-out begins waits in line, and the first is served as it begins.
 - **In time.** One test (`ChurchService::served_at`) for who goes, who waits and the paced
-  departure: the arrival by the estimate, or the opening for who comes before it, plus one serving
-  interval for each family in line or on its way to this church and one for the family itself must
-  lie before closing. Families reserved earlier in the same slot count. The ask and the waiting test
-  count the trip from the latest minute the paced departure may take, 75 minutes after the ask
-  (`LATEST_PACED_MINUTES`). The estimate is a careful one: it counts everybody still to be served as
-  served after the arrival, also those served meanwhile, and at the paced departure those sent
-  later too, so a church with more people than it can serve sends some home, or away, and may stand
-  idle late in the day. They ask again. The trip is the free-flow estimate, and a drive takes 1.06 to
+  departure. The turn comes when the shopper is there by the estimate, the hand-out has begun and
+  the families already bound for the church are done, who take one serving interval each from now or
+  from the opening; one interval more for the family itself must end before closing. Families
+  reserved earlier in the same slot count, today's line does not for tomorrow. The ask counts the
+  trip from the latest minute the departure may take: 15 minutes after a morning's, else 75 after
+  the ask (`LATEST_PACED_MINUTES`). A line that is gone when the shopper comes costs nothing; one
+  that stood idle until people came may last longer than the estimate, and then the late are served
+  after closing. The trip is the free-flow estimate, and a drive takes 1.06 to
   1.33 times as long (median 1.2; 183 drives in the city of 30,000 of round AID-1c): the farthest
-  drivers come after the doors have closed, and are served, 20 of 232 there in round FA-1. A drive's
-  estimate also follows the free bay nearest the church: one shopper of 233 was turned back at its
-  departure, as its estimate had grown by half an hour since the ask, and served the next day.
+  drivers may come after closing, and are served. A drive's estimate also follows the free bay
+  nearest the church, so a shopper can be turned back at its departure.
 - **The basket** is the slider's days of food for every member, reserved at the family's own
   grocery as the shopper is sent; a partial shelf gives a partial basket. None is sent while the
   treasury is empty.
-- **The trip** is the shopping trip with the church as its goal. It may leave from 06:00. A shopper
-  at the church before it opens waits there and is served as it opens; one that was sent in time and
+- **The trip** is the shopping trip with the church as its goal. One that was sent in time and
   comes after closing is served in its turn: the line is served to its end after closing. A shopper
   that arrives between midnight and 06:00 was sent the day before and does not wait for the opening.
   The paced departure tests the time and the church's workers again.
@@ -1646,7 +1660,8 @@ line in front of the church and are served one family after another.
 
 Cost: nothing runs on a tick. A restock plan opens the service once a batch, O(cemeteries), and a
 family short of money tests the churches nearest first, O(churches x members), with one trip estimate
-and round-trip proof a church and, for a family that cannot go now, 24 asks a member. A departure
+and round-trip proof a church and the 24 asks of a day a member, most of them settled by the minute
+of the departure alone. A departure
 adds one trip estimate, a check of a shopper is O(1) and a hand-out adds one route-cost query. A
 line has one pending event (`TripEvent::AidServe`), at the next turn, and none while nobody waits;
 a turn is O(1), leaving the line in the middle O(line). Without a staffed church, or with the slider
