@@ -18,8 +18,9 @@
 //! | | `get_economy_overview` | `economy_overview.gd` |
 //! | | `get_population_overview` | `economy_overview.gd` |
 //! | | `get_education_overview` | `economy_overview.gd` |
-//! | | `get_burial_warnings` | `burial_notice.gd` |
-//! | | `get_schooling_warnings` | `schooling_notice.gd` |
+//! | | `get_burial_warnings` | `city_to_do.gd` |
+//! | | `get_schooling_warnings` | `city_to_do.gd` |
+//! | | `get_city_calls` | `city_to_do.gd` |
 //! | | `set_economy_service_funding` | `economy_overview.gd` |
 //! | | `get_growth_overview` | `main_ui.gd` |
 //! | | `apply_money_and_max_demand_cheat` | `input_manager.gd` |

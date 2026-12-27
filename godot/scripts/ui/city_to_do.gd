@@ -6,18 +6,19 @@
 ##
 ## Rust methods called: get_waiting_dead(), get_garbage_overview(), get_burial_warnings(),
 ## get_gridlock_report(), get_stranded_walkers_report(), get_schooling_warnings(),
-## get_growth_overview(), set_player_is_told_of_dead(), get_nearest_waste_station(),
+## get_growth_overview(), get_city_calls(), set_player_is_told_of_dead(), get_nearest_waste_station(),
 ## get_service_building_assets()
 extends Node
 
 const DriveTaxi := preload("res://scripts/tools/drive_taxi.gd")
+const CityStatusPanel := preload("res://scripts/ui/city_status_panel.gd")
 
 ## The rows changed.
 signal changed
 ## Everything was read again.
 signal asked
 
-const KINDS: Array[String] = ["dead", "jam", "stranded", "bins", "graves", "hearses", "school", "lots"]
+const KINDS: Array[String] = ["dead", "jam", "stranded", "closing", "loss", "bins", "graves", "hearses", "school", "jobs", "lots", "shops"]
 const ASK_OPEN_S := 1.0
 const ASK_DOWN_S := 4.0
 # Bins count from so many days on, as the signs over the buildings do.
@@ -29,6 +30,17 @@ const STATION := "building.government.jateasema"
 const EDUCATION := "education"
 const UNIVERSITY := "university"
 const HOMES := "value:1"
+const SHOPS := {"low": "value:4", "medium": "value:5", "high": "value:6"}
+# So few jobs nobody may hold are no reason to call.
+const FEWEST_JOBS := 5
+# A longer name would push the rest of the line out.
+const LONGEST_NAME := 13
+# What Rust's words are called here.
+const CAUSES := {"inputs": "Short of supplies", "customers": "Too few customers", "costs": "Costs more than it earns"}
+const COSTS := {"electricity": "electricity", "roads": "road upkeep", "wages": "wages", "pensions": "pensions",
+	"unemployment": "unemployment", "children": "child benefits"}
+const WANTED := {"household_supplies": "a food shop", "health_essentials": "a pharmacy", "personal_services": "a barber",
+	"health_care": "a health centre", "car_services": "a car service"}
 const MOST_STREETS := 1000
 
 var simulation_node: Node
@@ -91,7 +103,14 @@ func ask() -> void:
 	var burials: Dictionary = simulation_node.get_burial_warnings()
 	_found["graves"] = _with_deed(graves_row(burials), "Build a cemetery", _is_cemetery)
 	_found["hearses"] = _with_deed(hearses_row(burials), "Build a cemetery", _is_cemetery)
-	_found["school"] = _with_deed(school_row(simulation_node.get_schooling_warnings()), "Build a school", _is_school)
+	var schooling: Dictionary = simulation_node.get_schooling_warnings()
+	_found["school"] = _with_deed(school_row(schooling), "Build a school", _is_school)
+	_found["jobs"] = _with_deed(jobs_row(schooling), "Build a school", _is_school)
+	var calls: Variant = simulation_node.get_city_calls()
+	if calls is Dictionary:
+		_found["closing"] = closing_row(calls["closing"])
+		_found["loss"] = loss_row(calls["loss"])
+		_found["shops"] = shops_row(calls["shop"])
 	_found["lots"] = lots_row(simulation_node.get_growth_overview())
 	_list()
 	asked.emit()
@@ -184,6 +203,38 @@ static func school_row(warnings: Dictionary) -> Dictionary:
 	var count := int(warnings.get("children", 0))
 	return {} if count == 0 else {"kind": "school", "title": "Too few schools",
 		"detail": "%d without a place" % count}
+
+
+## Open jobs that ask for schooling nobody without a job has.
+static func jobs_row(warnings: Dictionary) -> Dictionary:
+	var count := int(warnings.get("jobs", 0))
+	return {} if count < FEWEST_JOBS else {"kind": "jobs", "title": "%d jobs stay empty" % count, "detail": "Nobody has the schooling"}
+
+
+## The businesses that close for good unless the day ends better, and what the first is short of.
+static func closing_row(closing: Dictionary) -> Dictionary:
+	if closing.is_empty():
+		return {}
+	var why: String = CAUSES.get(closing["cause"], "")
+	if closing["cause"] == "workers":
+		why = "No workers" if int(closing["workers"]) == 0 else "Only %d of %d workers" % [closing["workers"], closing["jobs"]]
+	var count := int(closing["count"])
+	if count > 1:
+		return {"kind": "closing", "title": "%d businesses may close" % count, "at": closing["at"], "detail": "One: " + why.to_lower()}
+	var name := str(closing["name"])
+	return {"kind": "closing", "title": ("A business" if name.length() > LONGEST_NAME else name) + " may close", "at": closing["at"], "detail": why}
+
+
+## What running the city loses a day, when its money will not last.
+static func loss_row(loss: Dictionary) -> Dictionary:
+	return {} if loss.is_empty() else {"kind": "loss", "title": "Losing $%s a day" % CityStatusPanel.format_currency(loss["day"]),
+		"detail": "Biggest cost: " + COSTS[loss["cost"]], "deed": {"text": "Open Economy", "window": "economy"}}
+
+
+## The shop residents miss while no free lot can take it.
+static func shops_row(shop: Dictionary) -> Dictionary:
+	return {} if shop.is_empty() else {"kind": "shops", "title": "People want " + WANTED.get(shop["good"], "more shops"),
+		"detail": "No free lots for shops", "deed": {"text": "Zone shops", "page": "zoning", "key": SHOPS[shop["density"]]}}
 
 
 ## The junctions where traffic is locked with no way out.

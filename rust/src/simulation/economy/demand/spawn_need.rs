@@ -578,6 +578,13 @@ struct StoreSize {
     stores: f32,
 }
 
+/// A shop the residents miss: what it sells, and how much of it a day (`UI-23`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct WantedShop {
+    pub(crate) good: ResourceRuntimeId,
+    pub(crate) units: f32,
+}
+
 /// The sizes of store the registry can build for each resource it sells (`ECON-32`), with the
 /// city's stores of each size. With one size per resource (every pack without a second store
 /// for a good) it changes nothing; with several, the largest size the unmet demand fills is the
@@ -772,7 +779,30 @@ impl StoreSizes {
         goods: impl Iterator<Item = ResourceRuntimeId>,
         market: &OutputAbsorptionContext,
     ) -> f32 {
-        let volume = |resource: ResourceRuntimeId, lack: f32| {
+        self.lacking(goods, market)
+            .fold(0.0, |sum, (_, shops)| sum + shops)
+    }
+
+    /// The shop the city lacks most of, of those it could fill to [`STORE_FILL_SHARE`]; of equals
+    /// the first good. For the phone's wish only: nothing is planned by it. O(goods × sizes).
+    pub(super) fn wanted_shop(
+        &self,
+        goods: impl Iterator<Item = ResourceRuntimeId>,
+        market: &OutputAbsorptionContext,
+    ) -> Option<WantedShop> {
+        self.lacking(goods, market)
+            .filter(|&(_, shops)| shops >= STORE_FILL_SHARE)
+            .reduce(|most, next| if next.1 > most.1 { next } else { most })
+            .map(|(shop, _)| shop)
+    }
+
+    // Each good with a lack, the store that would open for it and how many of them it fills.
+    fn lacking<'a>(
+        &'a self,
+        goods: impl Iterator<Item = ResourceRuntimeId> + 'a,
+        market: &'a OutputAbsorptionContext,
+    ) -> impl Iterator<Item = (WantedShop, f32)> + 'a {
+        let volume = move |resource: ResourceRuntimeId, lack: f32| {
             let sizes = || self.sizes.iter().filter(move |size| size.resource == resource);
             let services = || {
                 (self.services.iter())
@@ -793,10 +823,12 @@ impl StoreSizes {
             sizes().map(|size| size.units).chain(services()).min_by(f32::total_cmp)
         };
         goods
-            .map(|resource| (resource, market.unmet_units(resource)))
+            .map(move |resource| (resource, market.unmet_units(resource)))
             .filter(|&(_, lack)| lack > EPSILON)
-            .filter_map(|(resource, lack)| Some(lack / volume(resource, lack)?))
-            .fold(0.0, |sum, shops| sum + shops)
+            .filter_map(move |(good, lack)| {
+                let units = volume(good, lack)?;
+                Some((WantedShop { good, units }, lack / units))
+            })
     }
 
     /// Whether the city already has a store of a good `profile` sells, of its size or larger:

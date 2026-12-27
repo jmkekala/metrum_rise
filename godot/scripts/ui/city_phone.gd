@@ -23,6 +23,10 @@ const ICONS := {
 	"stranded": preload("res://assets/ui/icons/agents.svg"),
 	"hearses": preload("res://assets/ui/icons/cross.svg"),
 	"school": preload("res://assets/ui/icons/education.svg"),
+	"closing": preload("res://assets/ui/icons/commercial.svg"),
+	"loss": preload("res://assets/ui/icons/menu/budget.svg"),
+	"jobs": preload("res://assets/ui/icons/job_slots.svg"),
+	"shops": preload("res://assets/ui/icons/commercial.svg"),
 	"to_do": preload("res://assets/ui/icons/to_do.svg"),
 	"city": preload("res://assets/ui/icons/city.svg"),
 	"bell": preload("res://assets/ui/icons/bell.svg"),
@@ -37,6 +41,15 @@ const TINTS := {
 	"stranded": Color(0.22, 0.50, 0.72),
 	"hearses": Color(0.36, 0.38, 0.46),
 	"school": Color(0.72, 0.56, 0.14),
+	"closing": Color(0.76, 0.30, 0.24),
+	"loss": Color(0.76, 0.30, 0.24),
+	"jobs": Color(0.72, 0.56, 0.14),
+	"shops": Color(0.27, 0.46, 0.80),
+}
+# Who tells of it.
+const FROM := {
+	"dead": "Undertaker", "jam": "Police", "stranded": "Police", "closing": "Owner", "loss": "Treasurer", "bins": "Residents",
+	"graves": "Cemetery", "hearses": "Cemetery", "school": "Parents", "jobs": "Employers", "lots": "Residents", "shops": "Residents",
 }
 # The zones on the City screen: Rust's key (`get_growth_overview`), the name, the icon, the colour
 # (the menu's), and the two figures its row tells.
@@ -434,8 +447,9 @@ func _draw_row(box: Rect2, row: Dictionary, is_hovered: bool) -> void:
 	if has_bell:
 		draw_texture_rect(ICONS["bell_off" if is_quiet else "bell"], Rect2(box.end.x - 36.0, box.get_center().y - 11.0, 22.0, 22.0), false, UIStyle.TEXT_DIM)
 	var room := box.end.x - (46.0 if has_bell else 12.0) - left
-	_text(Vector2(left, box.get_center().y - 3.0), row["title"], 19, UIStyle.TEXT_PRIMARY, room)
-	_text(Vector2(left, box.get_center().y + 19.0), row["detail"], 15, UIStyle.TEXT_DIM, room)
+	_text(Vector2(left, box.get_center().y - 19.0), FROM[row["kind"]], 13, UIStyle.TEXT_DIM, room)
+	_text(Vector2(left, box.get_center().y + 2.0), row["title"], 19, UIStyle.TEXT_PRIMARY, room)
+	_text(Vector2(left, box.get_center().y + 22.0), row["detail"], 15, UIStyle.TEXT_DIM, room)
 
 
 func _draw_button(box: Rect2, text: String, fill: Color, ink: Color, letters := 18) -> void:

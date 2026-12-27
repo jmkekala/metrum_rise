@@ -397,6 +397,16 @@ fn a_lack_of_goods_is_counted_in_the_store_that_would_open() {
         let lacking = sizes.shops_lacking(goods.into_iter(), &market(placed, demand));
         assert_eq!(lacking, shops, "{placed:?} {demand:?}");
     }
+    // The one missed most, of those it could fill (`UI-23`).
+    for (placed, demand, wanted) in [
+        ([0.0, 0.0], [5.0, 30.0], None),
+        ([0.0, 0.0], [50.0, 30.0], Some((supplies, 25.0))),
+        ([0.0, 0.0], [120.0, 120.0], Some((health, 120.0))),
+        ([0.0, 120.0], [500.0, 180.0], Some((supplies, 200.0))),
+    ] {
+        let shop = sizes.wanted_shop(goods.into_iter(), &market(placed, demand));
+        assert_eq!(shop.map(|shop| (shop.good, shop.units)), wanted, "{placed:?} {demand:?}");
+    }
     // Four kiosks' customers fill a grocery with what is left over.
     sizes.commit(kiosk.runtime_id, 4.0);
     let kiosks = market([100.0, 0.0], [110.0, 0.0]);

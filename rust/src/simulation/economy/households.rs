@@ -6,6 +6,7 @@ pub(crate) mod admission;
 mod aging;
 mod benefits;
 mod building_economy;
+mod closing_cause;
 mod business_services;
 mod candidate_visits;
 mod census;
@@ -37,6 +38,7 @@ mod worker_shopping;
 pub(crate) use employment::WorkplaceCommute;
 pub(crate) use admission::QueuedAdmission;
 pub(crate) use building_economy::{produce_building_hour, refresh_activity_floor};
+pub(crate) use closing_cause::{ClosingCause, closing_cause};
 #[cfg(test)]
 pub(crate) use data::{BirthTotals, MoveOutTotals};
 pub(crate) use data::{

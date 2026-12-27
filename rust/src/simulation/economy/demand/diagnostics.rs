@@ -95,6 +95,8 @@ pub(crate) struct BuildingActionDiagnostics {
     pub(crate) lack: f32,
     /// What the city has of it, which scales the bar: ready homes, open shops or funded jobs.
     pub(crate) stock: u32,
+    /// The shop residents miss most, for the phone only (`UI-23`); commercial alone has one.
+    pub(crate) wanted_shop: Option<super::WantedShop>,
     /// Families waiting for a better home, and the homes free or in building for them
     /// (`ECON-52`); zero for businesses.
     pub(crate) home_levels: HomeLevelCounts,
@@ -127,6 +129,12 @@ pub(crate) struct BuildingActionDiagnostics {
 }
 
 impl DemandSystem {
+    /// The shop residents miss most while no free lot can take a shop, as of the last hourly pass.
+    pub(crate) fn wanted_shop(&self) -> Option<super::WantedShop> {
+        let shops = &self.last_building_action_diagnostics.commercial;
+        shops.wanted_shop.filter(|_| shops.spawn_candidates == 0)
+    }
+
     /// Borrows existing decision records for read-only headless scenario reporting.
     pub(crate) fn scenario_diagnostics(
         &self,

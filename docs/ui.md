@@ -531,13 +531,18 @@ opened last stays.
   wanted. The city's warnings, which stood on a yellow sign at the top of the screen, are rows here too:
   junctions where [traffic is locked](traffic.md) and people on foot who cannot get home after the dead,
   hearses that did not fetch yesterday's dead in time and children without a school place after the
-  graves. No message stands over the view any more. The wheel moves the list when there are more rows
+  graves. No message stands over the view any more. Of the economy (`UI-23`, `get_city_calls`) it tells what somebody
+  would call the mayor about: a business that closes for good unless its day ends better, with what it is
+  short of (`closing_cause`: workers, supplies, customers, or none of them, its costs); what running the city
+  loses a day, what was built left out, and its largest cost, while the money lasts less than 30 days; five
+  or more open jobs whose schooling nobody without a job has; and the shop residents miss most while no free
+  lot can take a shop, whose button picks the zone density it needs. Each row says who tells of it. The wheel moves the list when there are more rows
   than fit. The chosen row has a bell of its own that keeps its kind from ringing (setting `phone/muted`;
   for the dead `phone/hearse`); the row stays. Choosing a row moves the camera to its place, for bins the worst street, and opens its button
   under it. *Drive the hearse* puts the player [in the hearse](vehicles.md#the-hearse) by the cemetery
   with the job taken, *Drive the garbage truck* in [the truck](vehicles.md#garbage-truck) by the waste
   station nearest the worst street. Without a station that button is *Build a waste station*; it, *Build
-  a cemetery*, *Build a school* and *Zone homes* close the phone and open the bottom menu with that picked. What no
+  a cemetery*, *Build a school*, *Zone homes* and *Zone shops* close the phone and open the bottom menu with that picked. What no
   installed pack has gets no button. A row goes when the thing is solved. It is asked once a second while the phone is
   open and every 4 s while it is down; an answer that could not be given at that moment leaves the row
   as it was.
@@ -552,7 +557,7 @@ pointer is on it: *Drive the hearse*, *Not now*, or *Don't ask again*, after whi
 nor wait for the player (setting `phone/hearse`) until the bell is turned off and on again. `city_ring.gd` keeps it from nagging: more of
 the same is silent, two rings for one kind, or for two deaths, are ten real minutes apart and any two a
 minute, and what comes together rings once. It does not ring above 8x speed, while the player drives or
-in the first 10 s of a loaded city, and never for lots. The bell at the top right turns the ringing off
+in the first 10 s of a loaded city, and never for a wish, the homes and shops people want. The bell at the top right turns the ringing off
 (setting `phone/bell`, on by default); the cemeteries then no longer
 [leave a body](economy.md#cemeteries-econ-74) to a player who drives no hearse.
 

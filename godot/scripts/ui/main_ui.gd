@@ -220,6 +220,9 @@ func toggle_city_phone(view := CityPhone.View.TO_DO) -> void:
 # The button under a row of the phone.
 func _do_deed(row: Dictionary) -> void:
 	var deed: Dictionary = row["deed"]
+	if deed.has("window"):
+		$"../TopMenu".open_economy()
+		return
 	if deed.has("page"):
 		city_phone.close()
 		build_menu.pick_in(deed["page"], deed["key"])

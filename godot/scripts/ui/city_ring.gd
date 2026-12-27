@@ -4,8 +4,8 @@
 ## somebody else who died, seldom enough that it never nags. Time is handed in, in seconds.
 extends RefCounted
 
-## What never rings.
-const SILENT: Array[String] = ["lots"]
+## What never rings: wishes, which can wait until the player looks.
+const SILENT: Array[String] = ["lots", "shops"]
 ## Between any two rings, and between two for the same kind.
 const APART_S := 60.0
 const AGAIN_S := 600.0

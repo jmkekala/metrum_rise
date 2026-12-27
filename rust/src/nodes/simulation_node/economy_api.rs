@@ -3,6 +3,9 @@
 //! Economy and demand Godot API methods.
 
 use super::*;
+use crate::assets::asset::ZoneClass;
+use crate::nodes::sim::render::agent_inspection::building_details;
+use crate::simulation::economy::households::{ClosingCause, closing_cause};
 
 #[godot_api(secondary)]
 impl SimulationNode {
@@ -187,6 +190,73 @@ impl SimulationNode {
     pub fn get_burial_warnings(&self) -> VarDictionary {
         let [no_grave, not_fetched] = self.snapshot.read().unwrap().burial_warnings;
         vdict! { "no_grave": i64::from(no_grave), "not_fetched": i64::from(not_fetched) }
+    }
+
+    /// What somebody in the city would call the mayor about (`UI-23`), or `false` while the
+    /// simulation holds the core. `closing`: `count` of the businesses that close for good unless this
+    /// day ends better, and of the first its `name`, `at` and `cause`, "workers" (with `workers` and
+    /// `jobs`), "inputs", "customers" or "costs". `loss`: what running the city loses a `day` and its
+    /// largest `cost`, when the money lasts less than a month. `shop`: the `good` residents miss a shop
+    /// for and the `density` of one, while no free lot can take it. Each is empty when there is none.
+    /// O(buildings), in parallel.
+    #[func]
+    pub fn get_city_calls(&self) -> Variant {
+        let Some(core) = self.try_lock_core() else {
+            return false.to_variant();
+        };
+        let catalog = core.demand.runtime_catalog();
+        let buildings = &core.allocator.buildings;
+        let causes: Vec<(usize, ClosingCause)> = crate::thread_pools::install(|| {
+            buildings
+                .par_iter()
+                .enumerate()
+                .filter_map(|(index, building)| Some((index, closing_cause(catalog, building)?)))
+                .collect()
+        });
+        let mut closing = VarDictionary::new();
+        if let Some(&(index, cause)) = causes.first() {
+            let details = building_details(&core, index);
+            closing.set("count", causes.len() as i64);
+            for (key, detail) in [("name", "name"), ("at", "position")] {
+                closing.set(key, details.get(detail).unwrap_or_default());
+            }
+            let word = match cause {
+                ClosingCause::Workers { workers, jobs } => {
+                    closing.set("workers", i64::from(workers));
+                    closing.set("jobs", i64::from(jobs));
+                    "workers"
+                }
+                ClosingCause::Inputs => "inputs",
+                ClosingCause::Customers => "customers",
+                ClosingCause::Costs => "costs",
+            };
+            closing.set("cause", word);
+        }
+        let mut loss = VarDictionary::new();
+        if let Some((day, cost)) = core.worrying_loss() {
+            loss.set("day", day);
+            loss.set("cost", cost);
+        }
+        let mut shop = VarDictionary::new();
+        if let Some(wanted) = core.demand.wanted_shop()
+            && let Some(good) = catalog.resource_id_for_runtime_id(wanted.good)
+        {
+            let registry = &core.allocator.registry;
+            // The density of the first building that sells as much of it.
+            let density = ["low", "medium", "high"].into_iter().find(|density| {
+                (registry.buildings_for_zone_density(ZoneClass::Commercial, density).iter())
+                    .filter_map(|id| catalog.profile_for_id(registry.economy_profile(id)?))
+                    .any(|profile| {
+                        profile.outputs.iter().any(|port| {
+                            port.resource_runtime_id == wanted.good
+                                && profile.net_output_units_per_day(port) == wanted.units
+                        })
+                    })
+            });
+            shop.set("good", good);
+            shop.set("density", density.unwrap_or("low"));
+        }
+        vdict! { "closing": closing, "loss": loss, "shop": shop }.to_variant()
     }
 
     /// Applies a live city service funding value. Returns `false` for unknown service ids.
