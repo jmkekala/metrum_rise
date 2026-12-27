@@ -2056,6 +2056,9 @@ off onto the shore within reach, or into the water, and it floats there until th
   hull with dirt low on it and scratches, a saddle rubbed smooth, a tide line.
 - **In the lake's mirror.** The mirror draws a world of its own, so `water_mirrored.gd` puts the scooter and
   the player's figure into it once more, with their materials and bones.
+- **The water round it.** Lake water is brown: a hull or a swimmer's legs fade within `WATER_VISIBILITY_M` (0.55 m,
+  `water.gd`), and in open water they meet the surface at a line rather than a soft shore's blend. Behind the jet
+  the beaten-in air is a shade lighter, never a white or coloured band.
 - **What the rider wears.** The man changes into the `rider` figure as he gets on, with a life vest, shorts and
   dark glasses, and back as he steps off (`walker_body.gd` `dress`). The others keep their clothes. A red
   cord ties the left wrist to the engine's switch and comes off in a fall.
