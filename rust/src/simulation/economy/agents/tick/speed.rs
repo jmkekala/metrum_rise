@@ -166,9 +166,14 @@ impl AgentSystem {
                 }
 
                 let yielding = transit == TRANSIT_NETWORK && gap >= body_gap
-                    && self.junctions.yields(lid, i, &transit_network.lane_system);
-                let front = body.centre(my_d) + body.half;
-                let stop = (transit_network.lane_system.lanes[lid].length - front).max(0.);
+                    && self.junctions.yields(lid, i);
+                // Metres to the line, read only for one that stops there.
+                let stop = if yielding {
+                    let front = body.centre(my_d) + body.half;
+                    (transit_network.lane_system.lanes[lid].length - front).max(0.)
+                } else {
+                    f32::MAX
+                };
                 if yielding {
                     target_speed = target_speed.min(braking_speed_for_distance(0., stop));
                 }
@@ -299,7 +304,7 @@ impl AgentSystem {
             cap = cap.min(braking_speed_for_distance(0.0, stop_m));
         }
         let v_max = self.road_bodies.siren_speed(agents.render_id[i], lid, v_max);
-        if self.junctions.yields(lid, i, &transit_network.lane_system) {
+        if self.junctions.yields(lid, i) {
             let front = body.centre(my_d) + body.half;
             let stop = (transit_network.lane_system.lanes[lid].length - front).max(0.);
             cap = cap.min(braking_speed_for_distance(0., stop));
@@ -340,7 +345,7 @@ impl AgentSystem {
 
 // The limit of a live car on lane `lid` of edge `eid`: a connector's turn speed, else its road's.
 #[inline(always)]
-fn lane_speed_limit(
+pub(super) fn lane_speed_limit(
     transit: u8,
     lid: usize,
     eid: usize,
