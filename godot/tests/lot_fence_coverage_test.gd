@@ -99,7 +99,7 @@ func run() -> void:
 	hashed.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_HASH
 	var materials := {
 		"plain": WindowMaterials.create(flat),
-		"rule": WindowMaterials.create(flat, false, WindowMaterials.DEFAULT_BRIGHTNESS, Vector2.ZERO, false,
+		"rule": WindowMaterials.create(flat, false, WindowMaterials.DEFAULT_BRIGHTNESS, Vector2.ZERO, false, false,
 			Vector2.ZERO, Vector2(COVERAGE, DIAMOND_TEXELS)),
 		"hash": WindowMaterials.create(hashed),
 	}

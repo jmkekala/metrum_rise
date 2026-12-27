@@ -161,8 +161,8 @@ func _test_lot_lamps() -> void:
 	var lens := StandardMaterial3D.new()
 	lens.emission_texture = ImageTexture.create_from_image(Image.create_empty(2, 2, false, Image.FORMAT_RGB8))
 	var door := Vector2.ZERO
-	var lit := WindowMaterials.create(lens, false, 3.0, door, false, Vector2(0.0, 30.0), door, true)
-	var window := WindowMaterials.create(lens, false, 3.0, door, false, Vector2(0.0, 30.0))
+	var lit := WindowMaterials.create(lens, false, 3.0, door, false, false, Vector2(0.0, 30.0), door, false, true)
+	var window := WindowMaterials.create(lens, false, 3.0, door, false, false, Vector2(0.0, 30.0))
 	_expect(lit.shader.code.contains("#define WINDOW_LAMP_LENS") and not window.shader.code.contains("#define WINDOW_LAMP_LENS"),
 		"a lamp's lens is no window")
 
