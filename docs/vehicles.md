@@ -2423,7 +2423,8 @@ goes at most 4 m/s. It takes no passengers, so nobody waves at it; its phone off
   nearest four sites'; it is only drawn, not saved, and calls no sweeper.
 - **Leaves and stones** (`street_litter.gd`) lie along the kerbs within 85 m and leaves on the sidewalks,
   against their backs, and on every yard's paving within 48 m, most along its edges
-  (`get_paved_lot`); the same ones every time. Each flies to the suction mouth when the ground under it is swept.
+  (`get_paved_lot`); the same ones every time. A stretch of about 45 m is
+  filled a frame, on its own piece of the road's line, so a road's length costs nothing (`RENDER-138`). Each flies to the suction mouth when the ground under it is swept.
   Whoever passes, on foot, riding or driving, stirs the leaves within 1.5 to 3.7 m: they tip, shiver and
   slide a hand's width, and lie as they lay a moment later (`street_stir`, one input to the shader).
 - **Grit, dust and water** (`street_spray.gd`) fly off the brushes, as much as there is dirt under them.

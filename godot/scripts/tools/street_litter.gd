@@ -177,8 +177,9 @@ func _choose() -> void:
 		var line: PackedVector3Array = _city.get_edge_geometry_3d(street)
 		var span := _length(line) - 2.0 * END_M
 		var parts := _stretches(span)
+		var middles := _middles(line, span, parts)
 		for i in parts:
-			var middle := _on_line(line, END_M + span * (i + 0.5) / parts, 0.0)
+			var middle := middles[i]
 			if not _shown.has(Vector2i(street, i)) and here.distance_to(Vector2(middle.x, middle.z)) < NEAR_M + STRETCH_M * 0.5:
 				_waiting.append(Vector2i(street, i))
 	_yards_waiting.clear()
@@ -247,13 +248,14 @@ func _fill(part: Vector2i) -> void:
 	if half <= 1.0:
 		return
 	var span := whole / parts
-	var start := END_M + span * part.y
+	# A country road is kilometres long: every piece is placed on its stretch alone.
+	line = _cut(line, END_M + span * part.y, span)
 	var dice := RandomNumberGenerator.new()
 	dice.seed = hash(part)
 	var leaves := int(span * LEAVES_A_METRE * amount * dice.randf_range(0.5, 1.4))
 	var stones := int(span * STONES_A_METRE * amount)
 	var lying: Array[Transform3D] = []
-	var from := _on_line(line, start + span * 0.5, 0.0)
+	var from := _on_line(line, span * 0.5, 0.0)
 	var heaps := maxi(int(span / 9.0), 1)
 	for i in leaves + stones:
 		var is_leaf := i < leaves
@@ -265,7 +267,7 @@ func _fill(part: Vector2i) -> void:
 		var side := 1.0 if dice.randf() < 0.5 else -1.0
 		# Against the kerb, fewer and fewer towards the middle.
 		var inward := minf(absf(dice.randfn(0.0, 0.42)) + 0.04, half) if dice.randf() < 0.86 else dice.randf() * half
-		var spot := _on_line(line, start + along, side * (half - inward))
+		var spot := _on_line(line, along, side * (half - inward))
 		lying.append(_lying(dice, is_leaf, spot - from))
 	# The sidewalks' leaves, before the others: the stones come last.
 	var walked: Array[Transform3D] = []
@@ -275,7 +277,7 @@ func _fill(part: Vector2i) -> void:
 			continue
 		for i in int(span * SIDEWALK_LEAVES_A_METRE * amount * dice.randf_range(0.6, 1.3)):
 			var back := minf(absf(dice.randfn(0.0, 0.3)) + 0.05, wide) if dice.randf() < 0.6 else dice.randf() * wide
-			var spot := _on_line(line, start + dice.randf() * span, side * (half + KERB_M + wide - back))
+			var spot := _on_line(line, dice.randf() * span, side * (half + KERB_M + wide - back))
 			walked.append(_lying(dice, true, spot + Vector3.UP * KERB_UP_M - from))
 	_shown[part] = _lay(walked + lying, walked.size() + leaves, dice, from)
 
@@ -327,6 +329,36 @@ func _carriageway(street: int, section: Dictionary) -> float:
 	if section.has("footpath_width_m"):
 		return 0.0
 	return width
+
+
+# The middle of each stretch, in one walk down the line. O(points + parts).
+static func _middles(line: PackedVector3Array, span: float, parts: int) -> PackedVector3Array:
+	var middles := PackedVector3Array()
+	var i := 0
+	var gone := 0.0
+	for part in parts:
+		var along := END_M + span * (part + 0.5) / parts
+		while i < line.size() - 2 and along - gone > line[i].distance_to(line[i + 1]):
+			gone += line[i].distance_to(line[i + 1])
+			i += 1
+		middles.append(line[i] + (line[i + 1] - line[i]).normalized() * (along - gone))
+	return middles
+
+
+# The piece of `line` from `start` on, `span` long, its last segment whole. O(points).
+static func _cut(line: PackedVector3Array, start: float, span: float) -> PackedVector3Array:
+	var piece := PackedVector3Array()
+	var gone := 0.0
+	for i in line.size() - 1:
+		var long := line[i].distance_to(line[i + 1])
+		if piece.is_empty() and (start < gone + long or i == line.size() - 2):
+			piece.append(line[i] + (line[i + 1] - line[i]).normalized() * (start - gone))
+		gone += long
+		if not piece.is_empty():
+			piece.append(line[i + 1])
+			if gone >= start + span:
+				break
+	return piece
 
 
 static func _on_line(line: PackedVector3Array, along: float, aside: float) -> Vector3:
