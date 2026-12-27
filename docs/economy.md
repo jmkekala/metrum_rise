@@ -310,6 +310,8 @@ day.
 | `health_care` (21) | service | — | Sold by `clinic_small`, which owns the 60 price; bought by residents of level 2 and higher homes, visited |
 | `car_services` (22) | service | — | Sold by `service_station`, which owns the 20 price; bought by residents of level 2 and higher homes, visited |
 | `home_goods` (23) | service | — | Sold by `home_goods_store`, which owns the 30 price; bought by residents of level 2 and higher homes, visited |
+| `printed_goods` (24) | kg | 100 | Made by `print_shop_small`, which owns the 6.2/kg price; no import price, export only (`ECON-84`) |
+| `wall_elements` (25) | kg | 2,000 | Made by `element_factory_basic`, which owns the 1.8/kg price; no import price, export only; a batch above the van's 1,200 kg, so every load goes by truck (`ECON-84`) |
 | Electricity | kWh | — | Utility layer; MWh in large displays |
 | Water / sewage | m³ | — | Utility layer |
 
@@ -381,6 +383,11 @@ At full operation, before staffing, input, stock, deposit and customer limits:
 | `fuel_station_small` | 3 | 45 kg packaged food | 45 kg household supplies | 27 |
 | `office_small` | 20 | 20 kg paper | 125 service (business services) | 40 |
 | `components_factory_basic` | 16 | 130 kg metals + 80 kg steel + 1 kg machinery | 180 kg components | 24 |
+| `print_shop_small` | 12 | 600 kg paper + 1 kg machinery | 540 kg printed goods | 6.2 |
+| `element_factory_basic` | 16 | 2,400 kg sawn timber + 1 kg machinery | 2,200 kg wall elements | 1.8 |
+| `machine_shop_small` | 6 | 45 kg steel + 15 kg metals + 3 kg machinery | 63 kg machinery (60 net) | 20 |
+| `joinery_small` | 6 | 252 kg sawn timber + 0.4 kg machinery | 210 kg furniture | 4.8 |
+| `bakery_small` | 8 | 200 kg grain + 2 kg machinery | 200 kg packaged food | 12 |
 
 Wages are authored ranges for a job without schooling (80–100 everywhere but 50–70 barber and 70–95
 pharmacy and restaurant); a job that asks for schooling pays its [level's factor](#job-levels-econ-35)
@@ -411,6 +418,12 @@ good's price is read per resource in places (`price_by_resource` keeps the first
 dearer kiosk would need those readers moved to the seller's price first. The profile is appended
 after every other profile, so no profile's runtime id moves. Which size of store opens is a demand
 rule ([store sizes](demand.md#store-sizes-econ-32)).
+
+**Small industries (`ECON-84`).** The print shop and the element factory make two goods nothing
+in the city buys yet. The machine shop, the joinery and the bakery are the large factories' recipes
+at a small crew, at their price; the first two work by day, the bakery keeps three shifts. The chain
+model of the balance tests counts the largest producer of a good with several sizes. No asset binds
+any of the five yet.
 
 The reference chain is grain farm → food processor → grocery → households. Farms, mines,
 processors and utilities consume machinery; the machinery factory imports steel and metals and
@@ -1788,6 +1801,8 @@ round AE-M1 (2026-12-25), the utilities' lowered in round AE-M2.
 | --- | --- | --- |
 | food processor, grocery, machinery factory, sawmill, furniture factory, home goods store | 0 / 20 / 80 | 80–100 |
 | restaurant | 0 / 20 / 80 | 70–95 |
+| print shop | 10 / 40 / 50 | 80–100 |
+| element factory, machine shop, joinery, bakery | 0 / 20 / 80 | 80–100 |
 | steel mill, components factory, pulp mill | 10 / 40 / 50 | 80–100 (110–140 before) |
 | electronics plant, paper mill | 30 / 40 / 30 | 80–100 (160–200 before) |
 | power plant, peat power plant | 0 / 20 / 80 (10 / 60 / 30 in AE-M1) | 80–100 (100–130 before) |
@@ -2218,6 +2233,11 @@ outside price. Farms, mines, utilities, demand sinks and the office itself buy n
 | `paper_mill_small` | 4 | 200 |
 | `furniture_factory_basic` | 3.5 | 175 |
 | `components_factory_basic` | 4 | 200 |
+| `print_shop_small` | 3 | 150 |
+| `element_factory_basic` | 4 | 200 |
+| `machine_shop_small` | 1.5 | 75 |
+| `joinery_small` | 1.5 | 75 |
+| `bakery_small` | 2 | 100 |
 
 - **The input**: an ordinary `inputs` port whose resource has `quantity_unit = "service"`, on a
   processor, store or service store, with `units_per_day` the need at full authored staffing.
