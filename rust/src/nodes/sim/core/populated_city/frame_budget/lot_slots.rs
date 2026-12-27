@@ -17,9 +17,9 @@ use crate::nodes::sim::render::stream::backend::Scenario;
 use crate::nodes::sim::render::stream::backend::recorder::Recorder;
 use crate::nodes::sim::render::stream::layers::parked::fences::tests::{model_facts, register_catalogue};
 use crate::nodes::sim::render::stream::layers::parked::fences::{
-    FENCE_TIERS, FENCE_VARIANTS, FenceGroups, fence_catalogue,
+    FENCE_TIERS, FENCE_VARIANTS, FenceGroups, SLOT_LIMIT, SPLIT_ABOVE_LOT_ROWS, fence_catalogue,
 };
-use crate::nodes::sim::render::stream::layers::parked::{ParkedLayer, SPLIT_ABOVE_CARS};
+use crate::nodes::sim::render::stream::layers::parked::ParkedLayer;
 use crate::nodes::sim::render::vegetation_product::godot_math::{length3, sub3};
 use crate::simulation::core::config::WorldConfig;
 
@@ -111,10 +111,10 @@ fn lot_layer_slots_on_a_saved_city() {
             cameras.len()
         );
         let mut split = Vec::new();
-        for above in [0u32, 8, 16, SPLIT_ABOVE_CARS, 64, 128, u32::MAX] {
+        for above in [0u32, 8, 16, 32, SPLIT_ABOVE_LOT_ROWS, 128, u32::MAX] {
             // A chunk's slots do not depend on another's: each in a layer of its own, so the need is
-            // counted past the limit too, and those the old limit refused in the chunks' order.
-            let (mut need, mut old_live, mut old_refused) = (0usize, 0usize, 0usize);
+            // counted past the limit too, and refusals counted in chunk order.
+            let (mut need, mut installed, mut refused) = (0usize, 0usize, 0usize);
             let mut seen = vec![[0u64; 3]; cameras.len()];
             for (key, rows) in &chunks {
                 let mut layer = ParkedLayer::lot_fences().splitting_above(above);
@@ -124,7 +124,11 @@ fn lot_layer_slots_on_a_saved_city() {
                 assert!(layer.install(&mut backend, *key, groups.buckets()));
                 let live = layer.pool().live();
                 need += live;
-                if old_live + live <= 8_192 { old_live += live } else { old_refused += 1 }
+                if installed + live <= SLOT_LIMIT {
+                    installed += live;
+                } else {
+                    refused += 1;
+                }
                 for (_, instance) in backend.visible(Scenario::Main) {
                     let multimesh = &backend.multimeshes[&instance.base];
                     let bucket = multimesh.mesh.unwrap();
@@ -154,12 +158,12 @@ fn lot_layer_slots_on_a_saved_city() {
                 .map(|(now, was)| now[2] as f64 / was[2].max(1) as f64)
                 .fold(0.0, f64::max);
             eprintln!(
-                "PARCEL-96 whole up to {above}: slots {need}; of 8,192 {old_refused} chunks refused; at the \
+                "PARCEL-96 whole up to {above}: slots {need}; of {SLOT_LIMIT} slots, {refused} chunks refused; at the \
                  gates a mean of {} batches, {} draw calls, {} triangles submitted (worst camera x \
                  {ratio:.2}, {more_calls} cameras with more draw calls); 700 m over the town {:?}",
                 mean(0), mean(1), mean(2), seen[gates]
             );
-            if above == 0 || above == SPLIT_ABOVE_CARS {
+            if above == 0 || above == SPLIT_ABOVE_LOT_ROWS {
                 for (h, height) in HEIGHTS.iter().enumerate() {
                     let of = |all: &[[u64; 3]]| {
                         let at: Vec<_> = all[..gates].iter().skip(h).step_by(HEIGHTS.len()).collect();
@@ -179,5 +183,6 @@ fn lot_layer_slots_on_a_saved_city() {
         }
         eprintln!("PARCEL-96 the game's layer: {} slots live, {refused} chunks refused", layer.pool().live());
         assert_eq!(refused, 0);
+        assert!(layer.pool().available() * 100 >= 15 * SLOT_LIMIT, "less than 15% free");
     }
 }

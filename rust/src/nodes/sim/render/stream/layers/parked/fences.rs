@@ -17,7 +17,7 @@
 //! cell of the chunk ([`FENCE_NEAR_CELLS`] a side), so their detailed meshes are shaded only for
 //! the cells round the camera; the last tier by larger cells ([`FENCE_FAR_CELLS`]), to
 //! [`FENCE_DRAW_DISTANCE_M`], so no such batch is drawn beyond 681 m. A piece and variant with at
-//! most `SPLIT_ABOVE_CARS` rows in a chunk is not split in any tier (`PARCEL-96`): its batch's range
+//! most [`SPLIT_ABOVE_LOT_ROWS`] rows in a chunk is not split in any tier (`PARCEL-96`): its batch's range
 //! reaches every piece it holds, at most 862 m for a fence's. Budget of 100 fenced factories
 //! (`a_hundred_fenced_factories_hold_the_budget`, every batch taken as in view): from 40 m above
 //! them 108 draw calls, 0.52 M triangles submitted and 0.34 M rasterized; from 150 m 88, 0.34 M
@@ -26,8 +26,15 @@
 //! Costs: a chunk's install `O(rows x tiers)` copied (the cars' rule: each tier holds the
 //! chunk's pieces), nothing a frame; no allocation once the groups' buffers have grown.
 
-/// The fence layer's spare slots (`ParkedLayer::lot_fences`; its limit is the cars'
-/// `SLOT_LIMIT`).
+/// The lot layer keeps every chunk resident. Fences and props on the 30k city need room
+/// beyond the cars' pool once factories and row houses have lamps (`PARCEL-96`, 21.40).
+/// Slots grow on demand. Each costs one MultiMesh and one main instance, with 64 bytes
+/// of transform and custom data per row of capacity (at least 16 rows, or 1 KiB).
+pub(crate) const SLOT_LIMIT: usize = 32_768;
+/// Keep up to this many rows of one piece and variant together per chunk at every tier.
+/// Larger groups split by the tier's cells.
+pub(crate) const SPLIT_ABOVE_LOT_ROWS: u32 = 64;
+/// Spare slots retained for reuse within the lot layer's limit.
 pub(crate) const FENCE_SPARE_LIMIT: usize = 1_024;
 /// How far a fence draws, metres: there a fence of 2.02 m stands 3.8 pixels tall on a 1080-line,
 /// 60 degree view, its chain link a veil of 18 % and its tubes a tenth of a pixel; beyond it the
@@ -343,7 +350,7 @@ pub(crate) fn fence_catalogue(registry: &crate::assets::AssetRegistry) -> Vec<Fe
 pub(crate) mod tests {
     use super::super::super::super::backend::Scenario;
     use super::super::super::super::backend::recorder::Recorder;
-    use super::super::{Aabb, ParkedLayer, SLOT_LIMIT};
+    use super::super::{Aabb, ParkedLayer};
     use super::*;
 
     // A row of piece `piece` at `x` metres along the chunk, 3 m from its edge.
@@ -821,7 +828,7 @@ pub(crate) mod tests {
 
     /// `PARCEL-98`'s count against the layer's slots: every row of the design's churchyard (78 rows,
     /// three models) takes a slot a model and tier, 12; its large cemetery (420 rows) is split by
-    /// cell, at most 48 across a corner of the far cells. The fullest city measured holds 14,670
+    /// cell, at most 48 across a corner of the far cells. The original census used 14,670
     /// (`PARCEL-96`, 30k with the shops); 25 churchyards and four large cemeteries at their worst
     /// still leave it whole.
     #[test]
