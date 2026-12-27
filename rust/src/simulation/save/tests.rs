@@ -23,7 +23,9 @@ use crate::simulation::economy::agents::{
 use crate::simulation::economy::definitions::load_runtime_economy_catalog;
 use crate::simulation::economy::demand::{DemandSpawnAction, DemandSystem};
 use crate::simulation::economy::fiscal::CityFiscalPolicy;
+use crate::simulation::core::wait_line::WaitLine;
 use crate::simulation::economy::graveyards::{Fetch, Graveyards, Yard};
+use crate::simulation::economy::households::food_aid::HouseholdFoodAid;
 use crate::simulation::economy::households::{
     DestinationRoll, Household, HouseholdSystem, JobBoardRoll, REPLENISHMENT_SHOPPING_TO_STORE,
     SavedDestinationRoll, SavedDestinationSweep, SavedJobBoard, SavedJobBoardSweep,
@@ -781,6 +783,13 @@ fn sqlite_round_trip_preserves_authoritative_state() {
     households.exits.push_back(first_household);
     households.deaths.push_back(Handle::from_parts(1, 0));
     households.move_outs.extend([Handle::from_parts(1, 0), Handle::from_parts(0, 0)]);
+    // Its shopper stands in the food aid line of the first building (`ECON-62`).
+    households.households[0].food_aid =
+        HouseholdFoodAid { church: 0, last_day: Some(4), in_line: true };
+    let mut line = WaitLine::default();
+    line.join(first_household, 1_234);
+    households.aid_lines.restore(0, line, 1_300, 7, true);
+    households.aid_lines.settle(&mut households.households, &households.handles);
     let ring = std::array::from_fn(|day| 300 + day as u16);
     // One body with the hearse of bay 6 out, one waiting (`ECON-74`).
     let home = Handle::from_parts(0, 0);
@@ -1346,6 +1355,9 @@ fn sqlite_round_trip_preserves_authoritative_state() {
     assert_eq!(loaded.households.move_outs, households.move_outs);
     assert_eq!(loaded.households.graveyards, households.graveyards);
     assert_eq!(loaded.households.graveyards.yards()[0].used(), 7_800);
+    assert_eq!(loaded.households.aid_lines, households.aid_lines);
+    assert_eq!(loaded.households.aid_lines.bound(0), 1);
+    assert_eq!(loaded.households.households[0].food_aid, households.households[0].food_aid);
     assert_eq!(
         (
             loaded.allocator.city_input_day.total,

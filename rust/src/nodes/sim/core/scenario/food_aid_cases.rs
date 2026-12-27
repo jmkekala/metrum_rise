@@ -9,11 +9,14 @@ use super::cemetery_cases::{CHURCHYARD, churchyard, with_yards};
 use super::*;
 use crate::assets::asset::grave_row::tests::row_toml;
 use crate::nodes::sim::core::PopulatedCity;
+use crate::nodes::sim::core::schedule::SimEvent;
+use crate::nodes::sim::core::trips::TripEvent;
 use crate::nodes::sim::core::day_record::{
     day_fingerprint, food_aid_counts, semantic_fingerprint, watch_food_aid,
 };
 use crate::nodes::sim::core::populated_city::envelope::{MoneyCheck, reference_violations};
 use crate::simulation::core::handles::Handle;
+use crate::simulation::core::scheduler::{LATEST_PACED_MINUTES, SLOTS_PER_MINUTE};
 use crate::simulation::core::time::MINUTES_PER_DAY;
 use crate::simulation::economy::agents::ages::{ELDER_AGE, age_on};
 use crate::simulation::economy::agents::tick::agent_out_for_work;
@@ -24,6 +27,7 @@ use crate::simulation::economy::definitions::{
 };
 use crate::simulation::economy::households::{
     Household, REPLENISHMENT_SHOPPING_RETURNING, REPLENISHMENT_SHOPPING_TO_STORE,
+    household_reserve_days,
 };
 use std::collections::{BTreeMap, HashMap};
 
@@ -140,6 +144,24 @@ struct Baskets {
     // Minute of the last hand-out by family, and the days between two of one family.
     last: HashMap<Handle<Household>, u64>,
     gaps: Vec<f64>,
+    // Minutes in line of every family served that a frame saw waiting, and the longest line.
+    waits: Vec<f64>,
+    longest_line: usize,
+}
+
+// The families of a line in order, with the slot each joined at.
+type Waiting = Vec<(Handle<Household>, u64)>;
+
+// Every church's line.
+fn lines(core: &SimCore) -> Vec<(usize, Waiting)> {
+    core.households.aid_lines.iter().map(|line| (line.church, line.line.iter().collect())).collect()
+}
+
+// The pending events that serve a line.
+fn servings_pending(core: &SimCore) -> usize {
+    let pending = core.events.pending();
+    let serves = |event: &SimEvent| matches!(event, SimEvent::Trip(TripEvent::AidServe { .. }));
+    pending.iter().filter(|timed| serves(&timed.event)).count()
 }
 
 impl Baskets {
@@ -170,7 +192,9 @@ impl Baskets {
         let day = core.time.day_index;
         let (paid, vat) = (core.households.day_totals.food_aid, core.treasury.pending_household_vat);
         let unpaid = core.households.day_totals.food_aid_unserved[4];
+        let waiting = lines(core);
         core.step_frame(FRAME_DT_S);
+        self.follow_lines(core, &waiting);
         let closed = core.time.day_index != day;
         let totals = if closed {
             core.households.last_day_totals
@@ -211,8 +235,7 @@ impl Baskets {
                 self.carried.insert(family, now.reserved_amount);
                 *(if now.reserved_amount < amount { &mut self.cut } else { &mut self.full }) += 1;
                 self.people += u32::from(now.member_count);
-                let minute = core.time.absolute_slot()
-                    / crate::simulation::core::scheduler::SLOTS_PER_MINUTE;
+                let minute = core.time.absolute_slot() / SLOTS_PER_MINUTE;
                 if let Some(before) = self.last.insert(family, minute) {
                     self.gaps.push((minute - before) as f64 / f64::from(MINUTES_PER_DAY));
                 }
@@ -234,6 +257,31 @@ impl Baskets {
             }
         } else {
             assert_eq!(paid, 0.0, "paid without a basket");
+        }
+    }
+
+    // The lines after a frame that began with `waiting`: whoever was served stood before everyone
+    // who still waits, and the lines agree with the families and have an event each.
+    fn follow_lines(&mut self, core: &SimCore, waiting: &[(usize, Waiting)]) {
+        let households = &core.households;
+        households.aid_lines.assert_settled(&households.households, &households.handles);
+        for (church, before) in waiting {
+            let Some(line) = households.aid_lines.get(*church) else {
+                continue;
+            };
+            self.longest_line = self.longest_line.max(line.line.len());
+            let mut someone_waits = false;
+            for &(family, joined) in before {
+                if line.line.place(family).is_some() {
+                    someone_waits = true;
+                } else if households.handles.resolve(family).is_some_and(|hid| {
+                    households.households[hid].replenishment_state == REPLENISHMENT_SHOPPING_RETURNING
+                }) {
+                    assert!(!someone_waits, "{family:?} was served before its turn");
+                    let slots = core.time.absolute_slot() - joined;
+                    self.waits.push(slots as f64 / SLOTS_PER_MINUTE as f64);
+                }
+            }
         }
     }
 
@@ -343,11 +391,12 @@ fn a_family_too_late_for_its_paced_departure_is_served_the_next_day() {
 }
 
 // A shopper sent in time and held up on the road until the doors have closed gets its basket as it
-// arrives and takes it home. With the slider at 0 by then it comes home without one, and the basket
-// is back on its shelf. It sets out after noon: a trip of the early morning would time out by then.
+// arrives and takes it home, also after midnight, hours before the doors open again. With the
+// slider at 0 by then it comes home without one, and the basket is back on its shelf. It sets out
+// after noon: a trip of the early morning would time out by then.
 #[test]
 fn a_shopper_who_comes_after_closing_is_served() {
-    for slider in [3.0, 0.0] {
+    for (slider, after_midnight) in [(3.0, false), (3.0, true), (0.0, false)] {
         let mut town = poor_town_from(12 * 60);
         let mut money = MoneyCheck::new(&town.core);
         let mut baskets = Baskets::default();
@@ -361,7 +410,7 @@ fn a_shopper_who_comes_after_closing_is_served() {
         let store = core.allocator.building_handles.handle(household.reserved_store_building_id);
         let catalog = load_runtime_economy_catalog().unwrap();
         let close = catalog.profile_for_id("churchyard_basic").unwrap().food_aid.unwrap().close_minute;
-        while core.time.minute_of_day < close {
+        while core.time.day_index == day && (after_midnight || core.time.minute_of_day < close) {
             let place = |core: &SimCore| {
                 let agent = core.agents.resolve_agent(shopper).expect("the shopper lives");
                 (agent, core.agents.current_lane_id[agent], core.agents.lane_distance[agent])
@@ -373,8 +422,14 @@ fn a_shopper_who_comes_after_closing_is_served() {
                 core.agents.lane_distance[agent] = at;
                 core.agents.lane_bucket_snapshot_valid = false;
             }
+            let hid = core.households.handles.resolve(family).expect("the family stays");
             assert_eq!(core.households.households[hid].food_aid.church, church, "still on its way");
+            // The hold is longer than any delay its trip allows for.
+            core.households.households[hid].shopping_timeout_hours_remaining = 9;
         }
+        let hid = core.households.handles.resolve(family).expect("the family stays");
+        let day = core.time.day_index;
+        assert_eq!(core.time.minute_of_day < 540, after_midnight);
         assert!(core.fiscal_policy.set_value("food_aid_days", slider));
         let (families, paid, mut before) = (baskets.families(), baskets.paid, shelf(core, store));
         while core.households.households[hid].food_aid.church != usize::MAX {
@@ -383,6 +438,7 @@ fn a_shopper_who_comes_after_closing_is_served() {
             assert_eq!(core.time.day_index, day, "it never arrived");
         }
         let arrived = core.time.minute_of_day;
+        assert!(!after_midnight || arrived < 360, "served at {arrived}");
         let household = &core.households.households[hid];
         let resolved = core.agents.resolve_agent(shopper).expect("the shopper lives");
         assert_eq!(core.agents.current_building[resolved], church, "it is at the church");
@@ -403,7 +459,7 @@ fn a_shopper_who_comes_after_closing_is_served() {
         assert_eq!(core.agents.transit[agent], TRANSIT_IN_BUILDING);
         assert_eq!(core.agents.current_building[agent], household.home_building_id, "home again");
         eprintln!(
-            "FOOD_AID_AFTER_CLOSING slider={slider} arrived={arrived} units={amount} causes={:?}",
+            "FOOD_AID_AFTER_CLOSING slider={slider} night={after_midnight} arrived={arrived} units={amount} causes={:?}",
             baskets.causes
         );
         baskets.assert_all_delivered();
@@ -427,6 +483,8 @@ fn a_treasury_that_runs_dry_cuts_the_basket_and_never_owes() {
     assert_eq!(baskets.families(), 0);
     let day = town.day();
     let mut shelves_checked = 0;
+    // Taxes that came in within the frames that paid.
+    let mut earned = 0.0;
     while town.day() == day {
         let core = &mut town.core;
         // Nothing else the city earns or pays that day.
@@ -441,7 +499,12 @@ fn a_treasury_that_runs_dry_cuts_the_basket_and_never_owes() {
             })
             .collect();
         let (cut, refused) = (baskets.cut, baskets.refused);
+        let taxes = core.treasury.lifetime_tax_revenue;
         baskets.step(core);
+        let taxes = core.treasury.lifetime_tax_revenue - taxes;
+        if baskets.paid > paid {
+            earned += taxes;
+        }
         if baskets.cut + baskets.refused != cut + refused {
             for (shopper, store, before, amount) in bound {
                 let left = (core.households.households.iter())
@@ -454,14 +517,14 @@ fn a_treasury_that_runs_dry_cuts_the_basket_and_never_owes() {
                 }
             }
         }
-        assert!(baskets.paid - paid <= left * (1.0 + rate) + 0.5, "{} of {left}", baskets.paid - paid);
+        assert!(baskets.paid - paid <= left + taxes + 0.01, "{} of {left} + {taxes}", baskets.paid - paid);
         assert!(baskets.paid == paid || town.core.treasury.balance >= 0.0);
     }
     eprintln!(
-        "FOOD_AID_DRY held={held:.2} paid={:.2} full={} cut={} refused={} shelves={shelves_checked}",
+        "FOOD_AID_DRY held={held:.2} earned={earned:.2} paid={:.2} full={} cut={} refused={} shelves={shelves_checked}",
         baskets.paid, baskets.full, baskets.cut, baskets.refused
     );
-    assert!(baskets.paid > held - 0.01 && baskets.paid < held * (1.0 + rate) + 1.0);
+    assert!(baskets.paid > held - 0.01 && baskets.paid < held + earned + 0.01);
     assert!(baskets.full >= 1 && baskets.cut >= 1 && baskets.refused >= 1);
     assert!(shelves_checked >= 1, "no basket seen back on its shelf");
     baskets.assert_all_delivered();
@@ -679,6 +742,11 @@ fn a_town_saved_with_a_shopper_bound_for_a_church_continues_identically() {
 
 // The populated city's lot nearest the middle becomes a church, with the buildings beside it gone.
 fn place_church(core: &mut SimCore) {
+    place_church_near(core, (0.0, 0.0));
+}
+
+// As `place_church`, for the lot nearest `spot`.
+fn place_church_near(core: &mut SimCore, spot: (f32, f32)) {
     register_church(core);
     let at = |core: &SimCore, i: usize| {
         let building = &core.allocator.buildings[i];
@@ -687,7 +755,10 @@ fn place_church(core: &mut SimCore) {
     let (x, z) = (0..core.allocator.buildings.len())
         .filter(|&i| core.allocator.buildings[i].asset_id.ends_with("small_lot"))
         .map(|i| at(core, i))
-        .min_by(|a, b| a.0.hypot(a.1).total_cmp(&b.0.hypot(b.1)))
+        .min_by(|a, b| {
+            let far = |at: &(f32, f32)| (at.0 - spot.0).hypot(at.1 - spot.1);
+            far(a).total_cmp(&far(b))
+        })
         .expect("a lot");
     while let Some(building) = (0..core.allocator.buildings.len()).find(|&i| {
         let (bx, bz) = at(core, i);
@@ -698,6 +769,488 @@ fn place_church(core: &mut SimCore) {
     core.place_service_building_internal(CHURCHYARD, x, z)
         .unwrap_or_else(|error| panic!("church at ({x}, {z}): {error:?}"));
     core.publish_pending_building_site_changes();
+}
+
+// A city of 2,000 with a church near each of `spots`, as a day begins: no family has food or money
+// and the groceries are full. Returns the churches.
+fn poor_city(spots: &[(f32, f32)]) -> (SimCore, Vec<usize>) {
+    let (mut core, _) = PopulatedCity::build(2_000).into_core();
+    spots.iter().for_each(|&spot| place_church_near(&mut core, spot));
+    for _ in 0..2 {
+        let day = core.time.day_index;
+        while core.time.day_index == day {
+            core.step_frame(FRAME_DT_S);
+        }
+    }
+    let catalog = load_runtime_economy_catalog().unwrap();
+    let supplies = catalog.resource_runtime_id_for_id(SUPPLIES).unwrap();
+    for store in &mut core.allocator.buildings {
+        let sells = catalog
+            .profile_by_runtime_id(store.economy_profile_runtime_id)
+            .is_some_and(|profile| profile.output_port(supplies).is_some());
+        if sells {
+            store.add_inventory_units(supplies, 5_000.0);
+        }
+    }
+    for household in &mut core.households.households {
+        household.budget = 0.0;
+        household.stock = 0.0;
+        household.stock_days = 0.0;
+    }
+    let churches: Vec<_> = (0..core.allocator.buildings.len())
+        .filter(|&i| core.allocator.buildings[i].asset_id == CHURCHYARD)
+        .collect();
+    assert_eq!(churches.len(), spots.len());
+    for &church in &churches {
+        assert_eq!(core.allocator.buildings[church].worker_count, 5, "a church is fully staffed");
+    }
+    (core, churches)
+}
+
+// Dismisses all but `crew` of the church's workers and lets it hire no more, for a frame.
+fn keep_crew(core: &mut SimCore, church: usize, crew: u32) {
+    while core.allocator.buildings[church].worker_count > crew {
+        let worker = (0..core.agents.len())
+            .find(|&agent| core.agents.work_building[agent] == church)
+            .expect("a worker");
+        let hid = core.agents.household_id[worker];
+        core.households.dismiss_household_for_test(hid, &mut core.agents, &mut core.allocator);
+    }
+    core.allocator.buildings[church].funded_job_capacity = crew;
+}
+
+// The most families a church of `crew` workers may have to serve from its opening on.
+fn full_line(crew: u32) -> u32 {
+    7 * 12 * crew - 1
+}
+
+// A whole city out of food: the line forms before the doors open, the first is served as they do,
+// every full hour serves 12 families a worker, in the order they came, and nobody is sent whose
+// turn would come after closing. The one event of the church ends with its line.
+#[test]
+fn a_long_line_is_served_in_order_at_the_speed_of_its_workers() {
+    for crew in [5, 3, 1] {
+        let (mut core, churches) = poor_city(&[(0.0, 0.0)]);
+        let church = churches[0];
+        let mut baskets = Baskets::default();
+        let day = core.time.day_index;
+        // Of each hour whether somebody waited all the time, and the families served.
+        let mut hours = BTreeMap::<u16, (bool, u32)>::new();
+        let (mut most, mut line_full, mut sent) = (0, 0, 0);
+        while core.time.day_index == day {
+            keep_crew(&mut core, church, crew);
+            let bound = core.households.aid_lines.bound(church);
+            let (served, from) = (baskets.families(), core.time.minute_of_day);
+            baskets.step(&mut core);
+            let served = baskets.families() - served;
+            let now = core.households.aid_lines.bound(church);
+            if now + served > bound {
+                sent += now + served - bound;
+                // The last one sent, with the shortest way there is.
+                let arrives = (u32::from(from) + LATEST_PACED_MINUTES + 1).max(540);
+                assert!((960 - arrives) * 12 * crew > now * 60, "{now} bound at {from}");
+            }
+            most = most.max(now);
+            line_full = line_full.max(core.households.day_totals.food_aid_unserved[2]);
+            let waiting = core.households.aid_lines.get(church).map_or(0, |line| line.line.len());
+            assert_eq!(servings_pending(&core), usize::from(waiting > 0));
+            if core.time.day_index == day {
+                let hour = hours.entry(core.time.minute_of_day / 60).or_insert((true, 0));
+                hour.0 &= waiting > 0;
+                hour.1 += served;
+            }
+        }
+        let longest = baskets.waits.iter().copied().fold(0.0, f64::max);
+        eprintln!(
+            "FOOD_AID_LINE crew={crew} sent={sent} served={} most_bound={most} of {} longest_line={} \
+             longest_wait={longest:.1} line_full={line_full} causes={:?} hours={hours:?}",
+            baskets.families(), full_line(crew), baskets.longest_line, baskets.causes
+        );
+        assert!(hours.iter().all(|(&hour, &(_, served))| hour >= 9 || served == 0));
+        let full: Vec<_> = (hours.iter())
+            .filter(|&(&hour, &(waiting, _))| hour >= 9 && waiting)
+            .map(|(_, &(_, served))| served)
+            .collect();
+        assert!(full.len() >= 2, "a line of more than an hour");
+        assert!(full.iter().all(|&served| served == 12 * crew), "{full:?}");
+        assert!(most <= full_line(crew));
+        assert!(line_full > 0, "the line stops the sending");
+        baskets.assert_all_delivered();
+        assert_sound(&core);
+    }
+}
+
+// Two churches with a worker each: a family goes to the nearer one while its line allows it, else
+// on to the other, and only when both are full nobody is sent and the line is the cause. A shift
+// that begins before its turn at the nearer one sends a family on as well.
+#[test]
+fn a_family_goes_on_to_the_next_church_when_the_line_is_full() {
+    let (mut core, churches) = poor_city(&[(-150.0, 0.0), (150.0, 0.0)]);
+    let far = |core: &SimCore, home: usize, church: usize| {
+        let at = |i: usize| (core.allocator.buildings[i].center_x, core.allocator.buildings[i].center_y);
+        (at(home).0 - at(church).0).hypot(at(home).1 - at(church).1)
+    };
+    let mut baskets = Baskets::default();
+    let day = core.time.day_index;
+    let catalog = load_runtime_economy_catalog().unwrap();
+    let tuning = load_runtime_economy_tuning().unwrap();
+    let (mut passed_on, mut first_full) = (0, None);
+    // Until the first servings: whoever is sent by then would be there before the doors open.
+    while core.time.minute_of_day < 540 {
+        churches.iter().for_each(|&church| keep_crew(&mut core, church, 1));
+        let before: Vec<_> = core.households.households.iter().map(|h| h.food_aid.church).collect();
+        baskets.step(&mut core);
+        assert_eq!(core.time.day_index, day);
+        let bound = |church| core.households.aid_lines.bound(church);
+        for (hid, family) in core.households.households.iter().enumerate() {
+            let church = family.food_aid.church;
+            if church == usize::MAX || before.get(hid) == Some(&church) {
+                continue;
+            }
+            let other = churches[usize::from(church == churches[0])];
+            let home = family.home_building_id;
+            if far(&core, home, other) < far(&core, home, church) {
+                // On foot, 4 m a minute along the grid's streets, it would be served too late there.
+                let on_foot = (1.42 * far(&core, home, other) + 200.0) / 4.0;
+                let arrives = u32::from(core.time.minute_of_day) + LATEST_PACED_MINUTES + on_foot as u32;
+                let served = arrives.max(540) + 5 * (bound(other) + 1);
+                let works = |minute: u32| {
+                    core.agents.household_members(hid).any(|member| {
+                        let clock = &tuning.operational_clock;
+                        let minute = minute as u16;
+                        agent_out_for_work(&core.agents, member, &core.allocator, clock, &catalog, minute)
+                    })
+                };
+                passed_on += u32::from(served >= 960);
+                assert!(
+                    served >= 960 || (u32::from(core.time.minute_of_day)..=served).any(works),
+                    "sent on past a line of {}, {on_foot} minutes away", bound(other)
+                );
+            }
+        }
+        if core.households.day_totals.food_aid_unserved[2] > 0 && first_full.is_none() {
+            first_full = Some((core.time.minute_of_day, bound(churches[0]), bound(churches[1])));
+        }
+    }
+    let most = churches.iter().map(|&church| core.households.aid_lines.bound(church)).collect::<Vec<_>>();
+    eprintln!("FOOD_AID_NEXT passed_on={passed_on} first_full={first_full:?} at_opening={most:?}");
+    assert!(passed_on > 0);
+    let (_, first, second) = first_full.expect("in the end both lines are too long");
+    assert!(first > 0 && second > 0);
+}
+
+// Saved with a long line, families on their way and one worker, so that the line is served until
+// after closing: the loaded city runs three days as the unbroken one, day by day.
+#[test]
+fn a_city_saved_with_a_line_continues_identically() {
+    let (mut core, churches) = poor_city(&[(0.0, 0.0)]);
+    let church = churches[0];
+    let mut baskets = Baskets::default();
+    while core.time.minute_of_day < 9 * 60 + 30 {
+        baskets.step(&mut core);
+    }
+    // Four of five workers leave: the line of the morning lasts into the evening.
+    while core.time.minute_of_day < 10 * 60 {
+        keep_crew(&mut core, church, 1);
+        baskets.step(&mut core);
+    }
+    // Somebody is on the way when the game is saved.
+    let on_the_way = |core: &SimCore| {
+        let line = core.households.aid_lines.get(church).unwrap();
+        (line.line.len(), core.households.aid_lines.bound(church) as usize - line.line.len())
+    };
+    while on_the_way(&core).1 == 0 {
+        assert!(core.time.minute_of_day < 960, "nobody on the way");
+        keep_crew(&mut core, church, 1);
+        baskets.step(&mut core);
+    }
+    let (in_line, coming) = on_the_way(&core);
+    let at = core.time.minute_of_day;
+    assert!(in_line > 0 && servings_pending(&core) == 1);
+    let path = std::env::temp_dir().join(format!("metrum-aid-line-{}.sqlite", std::process::id()));
+    core.save_game_internal(path.to_str().unwrap(), None).unwrap();
+    let (mut loaded, _) = PopulatedCity::build(2_000).into_core();
+    register_church(&mut loaded);
+    loaded.load_game_internal(path.to_str().unwrap()).unwrap();
+    std::fs::remove_file(path).unwrap();
+    loaded.time.speed_multiplier = core.time.speed_multiplier;
+    assert_eq!(loaded.households.aid_lines, core.households.aid_lines);
+    let mut late = 0;
+    let state = |core: &SimCore| {
+        let record = PopulatedCity::record_of(core, 0);
+        let totals = core.households.last_day_totals;
+        (
+            semantic_fingerprint(core, &record),
+            core.households.aid_lines.clone(),
+            (totals.food_aid.to_bits(), totals.food_aid_households, totals.food_aid_unserved),
+        )
+    };
+    for days in 1..=3 {
+        let day = core.time.day_index;
+        while core.time.day_index == day {
+            let served = core.households.day_totals.food_aid_households;
+            for core in [&mut core, &mut loaded] {
+                if days == 1 {
+                    keep_crew(core, church, 1);
+                }
+                core.step_frame(FRAME_DT_S);
+            }
+            if core.time.day_index == day && core.time.minute_of_day >= 960 {
+                late += core.households.day_totals.food_aid_households - served;
+            }
+            assert_eq!(loaded.households.aid_lines, core.households.aid_lines);
+        }
+        assert_eq!(state(&loaded), state(&core), "day {days} after the load");
+        eprintln!(
+            "FOOD_AID_SAVED at={at} in_line={in_line} coming={coming} day={days} late={late} fingerprint={}",
+            day_fingerprint(&state(&core).0)
+        );
+    }
+    assert!(late > 0, "nobody was served after closing");
+}
+
+// The worst case of a served family (`ECON-62`): without income or cash, it falls under 1.5 days of
+// food just after the day's one ask from which the longest way is walked in time, asks again a day
+// later, is served as the last one near closing and brings its basket home as late as that way
+// allows, 523 minutes on. Whatever minute the daily reviews fall on, at most one of them finds the
+// reserve under the mark: it is there for less than a day, as the basket counts once it is reserved.
+#[test]
+fn the_longest_wait_for_food_aid_keeps_the_home() {
+    const LONGEST_WAY: u64 = 523;
+    // First and last minute of something.
+    type Span = Option<(u64, u64)>;
+    let extend = |span: &mut Span, now: u64| *span = Some((span.map_or(now, |(first, _)| first), now));
+    let minutes = |span: Span| span.map_or(0, |(first, last)| last - first);
+    #[derive(Clone, Copy, Debug, Default)]
+    struct Course {
+        members: u16,
+        // The reserve under the mark, and the pantry empty.
+        low: Span,
+        hungry: Span,
+        sent: Option<u64>,
+        served: Option<u64>,
+        home: Option<u64>,
+        // Daily reviews failed in a row.
+        failed: u32,
+    }
+    let catalog = load_runtime_economy_catalog().unwrap();
+    let tuning = load_runtime_economy_tuning().unwrap();
+    let mark = tuning.households.residential_stay_min_reserve_days_by_level[0];
+    let mut town = church_town();
+    let core = &mut town.core;
+    while core.time.minute_of_day < 360 {
+        core.step_frame(FRAME_DT_S);
+    }
+    let minute = |core: &SimCore| core.time.absolute_slot() / SLOTS_PER_MINUTE;
+    let (start, first_day) = (minute(core), core.time.day_index);
+    let mut courses: Vec<(Handle<Household>, Course)> = Vec::new();
+    for members in 1..=6 {
+        let hid = (0..core.households.households.len()).find(|&hid| {
+            let family = &core.households.households[hid];
+            let level = core.allocator.buildings.get(family.home_building_id).map(|home| home.level);
+            family.member_count == members
+                && family.adult_count > 0
+                && family.elder_count == 0
+                && family.reserved_amount == 0.0
+                && level == Some(1)
+        });
+        if let Some(hid) = hid {
+            let family = &mut core.households.households[hid];
+            family.stock = 1.5 * f32::from(members) * family.consumption_rate;
+            family.stay_failure_days = 0;
+            let course = Course { members, ..Default::default() };
+            courses.push((core.households.handles.handle(hid), course));
+        }
+    }
+    assert!(courses.len() >= 2, "families of different sizes");
+    while courses.iter().any(|(_, course)| course.home.is_none()) {
+        let now = minute(core);
+        assert!(now < start + 3 * u64::from(MINUTES_PER_DAY), "{courses:?}");
+        let mut held = Vec::new();
+        for (family, course) in &courses {
+            let hid = core.households.handles.resolve(*family).expect("the family stays");
+            core.households.dismiss_household_for_test(hid, &mut core.agents, &mut core.allocator);
+            let household = &mut core.households.households[hid];
+            household.budget = 0.0;
+            household.unemployment_days_elapsed = core.fiscal_policy.unemployment_max_days;
+            // Its way is too long for the first day's later asks.
+            if core.time.day_index == first_day {
+                household.cooldown_hours = 2;
+            }
+            // Held on its lane until near closing, and as long as the way takes on its way back,
+            // within the time a way of that length is given.
+            let on_its_way = match course.served {
+                None => core.time.minute_of_day < 955,
+                Some(served) => now < served + LONGEST_WAY,
+            };
+            if on_its_way && let Some(agent) = core.agents.resolve_agent(household.shopping_agent) {
+                household.shopping_timeout_hours_remaining = 9;
+                let place = (core.agents.current_lane_id[agent], core.agents.lane_distance[agent]);
+                held.push((household.shopping_agent, place));
+            }
+        }
+        core.step_frame(FRAME_DT_S);
+        for (shopper, (lane, at)) in held {
+            let agent = core.agents.resolve_agent(shopper).expect("the shopper lives");
+            if lane != usize::MAX && core.agents.current_lane_id[agent] == lane {
+                core.agents.lane_distance[agent] = at;
+                core.agents.lane_bucket_snapshot_valid = false;
+            }
+        }
+        let now = minute(core);
+        for (family, course) in &mut courses {
+            let hid = core.households.handles.resolve(*family).expect("the family stays");
+            let household = &core.households.households[hid];
+            assert_ne!(household.home_building_id, usize::MAX, "a home lost: {course:?}");
+            course.failed = course.failed.max(household.stay_failure_days);
+            if course.home.is_some() {
+                continue;
+            }
+            if household_reserve_days(&catalog, &tuning, household) < mark {
+                extend(&mut course.low, now);
+            }
+            if household.stock <= 0.0 {
+                extend(&mut course.hungry, now);
+            }
+            if household.food_aid.church != usize::MAX {
+                course.sent.get_or_insert(now);
+            }
+            if household.food_aid.last_day.is_some() {
+                course.served.get_or_insert(now);
+                if household.replenishment_state != REPLENISHMENT_SHOPPING_RETURNING {
+                    course.home = Some(now);
+                    assert!(household.stock > 0.0, "the basket is in the pantry");
+                }
+            }
+        }
+    }
+    for (_, course) in &courses {
+        let after = |minute: Option<u64>| minute.map_or(0, |minute| minute - start);
+        eprintln!(
+            "FOOD_AID_WORST members={} sent={} served={} home={} minutes after it could come, \
+             under the mark {} minutes, hungry {}, reviews failed in a row {}",
+            course.members, after(course.sent), after(course.served), after(course.home),
+            minutes(course.low), minutes(course.hungry), course.failed
+        );
+        assert!(after(course.sent) >= 24 * 60 && after(course.home) >= 24 * 60 + 595 + LONGEST_WAY);
+        assert!(minutes(course.low) > 0 && minutes(course.low) < u64::from(MINUTES_PER_DAY));
+        assert!(course.failed <= 1);
+    }
+    assert_sound(core);
+}
+
+// The town as people stand before the doors: at least three in the line of the church returned.
+fn waiting_town() -> (GrowthScenario, Baskets, usize) {
+    let mut town = poor_town();
+    let mut baskets = Baskets::default();
+    while town.core.time.minute_of_day < 8 * 60 + 30 {
+        baskets.step(&mut town.core);
+    }
+    let longest = lines(&town.core).into_iter().max_by_key(|(_, line)| line.len());
+    let (church, line) = longest.expect("a line");
+    assert!(line.len() >= 3, "{line:?}");
+    assert_eq!(baskets.families(), 0, "nobody is served before the opening");
+    (town, baskets, church)
+}
+
+// People in line whose service ends, by the slider or with the last worker, leave within the hour,
+// each basket back on its shelf and no failure counted. When it opens again each is served, but
+// for those whose wages came first: without food and money before, they have bought some.
+#[test]
+fn a_line_goes_home_when_the_service_ends() {
+    for slider in [true, false] {
+        let (mut town, mut baskets, church) = waiting_town();
+        let mut money = MoneyCheck::new(&town.core);
+        let line: Vec<_> = lines(&town.core).into_iter().find(|(c, _)| *c == church).unwrap().1;
+        let until = town.core.time.minute_of_day + 65;
+        while town.core.time.minute_of_day < until {
+            if slider {
+                assert!(town.core.fiscal_policy.set_value("food_aid_days", 0.0));
+            } else {
+                keep_crew(&mut town.core, church, 0);
+            }
+            baskets.step(&mut town.core);
+        }
+        let core = &mut town.core;
+        assert_eq!(core.households.aid_lines.get(church).unwrap().line.len(), 0);
+        assert!(!slider || servings_pending(core) == 0);
+        for &(family, _) in &line {
+            let hid = core.households.handles.resolve(family).expect("the family stays");
+            let household = &core.households.households[hid];
+            assert_eq!(household.food_aid.last_day, None);
+            assert_eq!(household.replenishment_failure_count, 0);
+        }
+        assert!(core.fiscal_policy.set_value("food_aid_days", 3.0));
+        baskets.until_midnight(core);
+        baskets.until_midnight(core);
+        let mut served = 0;
+        for &(family, _) in &line {
+            let hid = core.households.handles.resolve(family).expect("the family stays");
+            let household = &core.households.households[hid];
+            served += usize::from(household.food_aid.last_day.is_some());
+            assert!(household.food_aid.last_day.is_some() || household.stock > 0.0);
+        }
+        eprintln!("FOOD_AID_ENDS slider={slider} line={} served={served} {:?}", line.len(), baskets.causes);
+        assert!(served > 0);
+        baskets.assert_all_delivered();
+        let (residual, _) = money.advance(core);
+        assert!(residual.abs() < 0.5, "{residual} appeared");
+        assert_sound(core);
+    }
+}
+
+// A family that leaves the city leaves the line, and those behind it move up; a church bulldozed
+// and put back by an undo has its line again in the same order; another building removed under
+// the line's church changes nothing.
+#[test]
+fn a_line_keeps_its_order_when_a_family_or_a_building_goes() {
+    let (mut town, mut baskets, church) = waiting_town();
+    let core = &mut town.core;
+    let line_of = |core: &SimCore, church: usize| -> Vec<Handle<Household>> {
+        let line = core.households.aid_lines.get(church).expect("the church has a line");
+        line.line.iter().map(|(family, _)| family).collect()
+    };
+    let settled = |core: &SimCore| {
+        let households = &core.households;
+        households.aid_lines.assert_settled(&households.households, &households.handles);
+    };
+    let mut line = line_of(core, church);
+    let bound = core.households.aid_lines.bound(church);
+    let hid = core.households.handles.resolve(line.remove(0)).unwrap();
+    core.households.remove_households(&mut vec![hid], &mut core.agents, &mut core.allocator);
+    assert_eq!(line_of(core, church), line);
+    assert_eq!(core.households.aid_lines.bound(church), bound - 1);
+    settled(core);
+
+    let before = lines(core);
+    assert!(core.bulldoze_building(church));
+    settled(core);
+    assert!(core.undo_action_internal());
+    baskets.carried.clear();
+    assert_eq!(lines(core), before, "the undo brings the line back");
+    baskets.step(core);
+
+    // The last building moves to the index of the removed one.
+    let handle = core.allocator.building_handles.handle(church);
+    let removed = (0..core.allocator.buildings.len()).find(|&i| {
+        i != church
+            && core.households.households.iter().all(|h| {
+                h.home_building_id != i
+                    && h.reserved_store_building_id != i
+                    && h.food_aid.church != i
+            })
+    });
+    assert!(core.bulldoze_building(removed.expect("a building nobody in line needs")));
+    let church = core.allocator.building_handles.resolve(handle).expect("the church stands");
+    settled(core);
+    assert_eq!(line_of(core, church)[..line.len()], line);
+    baskets.until_midnight(core);
+    for family in line {
+        let hid = core.households.handles.resolve(family).expect("the family stays");
+        assert!(core.households.households[hid].food_aid.last_day.is_some(), "served in the end");
+    }
+    baskets.assert_all_delivered();
+    assert_sound(core);
 }
 
 /// A populated city of `METRUM_AID_RESIDENTS` (2,000) for `METRUM_AID_DAYS` (30): with a church
@@ -792,7 +1345,9 @@ fn food_aid_city() {
         serde_json::json!({
             "families_served": baskets.families(), "people": baskets.people, "paid": baskets.paid,
             "baskets_units": baskets.handed, "basket_vat": baskets.vat, "cut": baskets.cut,
-            "refused": baskets.refused, "refused_by_cause": baskets.causes, "distinct_families": baskets.last.len(),
+            "refused": baskets.refused, "refused_by_cause": baskets.causes,
+            "longest_line": baskets.longest_line, "served_from_a_line": baskets.waits.len(),
+            "longest_wait_minutes": baskets.waits.iter().copied().fold(0.0, f64::max), "distinct_families": baskets.last.len(),
             "poor_families": poor.len(), "poor_left_in_city": stayed,
             "gap_days_min_median_max": [gap(0.0), gap(0.5), gap(1.0)],
             "evicted": evicted[0], "evicted_served": evicted[1],

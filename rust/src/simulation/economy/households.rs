@@ -16,6 +16,7 @@ mod employment;
 mod enrolment;
 pub(crate) mod food_aid;
 mod food_aid_count;
+pub(crate) mod food_aid_line;
 mod home_level;
 mod job_board;
 mod job_targets;

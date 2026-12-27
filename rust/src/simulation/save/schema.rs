@@ -622,10 +622,17 @@ CREATE TABLE households(
     aid_church INTEGER NOT NULL,
     last_aid_day INTEGER NOT NULL
 );
+CREATE TABLE food_aid_churches(
+    church INTEGER PRIMARY KEY,
+    free_from INTEGER NOT NULL,
+    carry INTEGER NOT NULL,
+    armed INTEGER NOT NULL
+);
 CREATE TABLE food_aid_lines(
     church INTEGER NOT NULL,
     position INTEGER NOT NULL,
     household INTEGER NOT NULL,
+    joined INTEGER NOT NULL,
     PRIMARY KEY(church, position)
 );
 CREATE TABLE city_treasury(

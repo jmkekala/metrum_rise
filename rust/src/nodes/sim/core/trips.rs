@@ -23,7 +23,7 @@
 use super::frame::EconomyObserver;
 use super::schedule::{SimEvent, event_slot};
 use super::state::SimCore;
-use crate::simulation::buildings::allocator::BuildingAllocator;
+use crate::simulation::buildings::allocator::{Building, BuildingAllocator};
 use crate::simulation::core::handles::Handle;
 use crate::simulation::core::scheduler::{
     SLOTS_PER_HOUR, SLOTS_PER_MINUTE, TRIP_CHECK_SLOTS, day_of_slot, paced_slot,
@@ -61,6 +61,8 @@ pub(crate) enum TripEvent {
     /// Checks where the hearse `carrier` stands: at the home it turns back, back at its cemetery
     /// its fetch is done (`ECON-74`).
     HearseCheck { carrier: AgentHandle },
+    /// The next family in the food aid line of `church` is served (`ECON-62`).
+    AidServe { church: Handle<Building> },
 }
 
 impl TripEvent {
@@ -79,10 +81,11 @@ impl TripEvent {
             Self::ArrivalDeparture { .. } => "trip: arrival departure",
             Self::ArrivalCheck { .. } => "trip: arrival check",
             Self::HearseCheck { .. } => "trip: hearse check",
+            Self::AidServe { .. } => "trip: food aid serving",
         }
     }
 
-    // Saved kinds 2..=12 follow the construction events in `SimEvent::to_saved`.
+    // Saved kinds 2..=13 follow the construction events in `SimEvent::to_saved`.
     pub(super) fn to_saved(self) -> (u16, u64) {
         match self {
             Self::ParkingRetry { agent } => (10, agent.to_bits()),
@@ -96,6 +99,7 @@ impl TripEvent {
             Self::ArrivalDeparture { carrier } => (8, carrier.to_bits()),
             Self::ArrivalCheck { carrier } => (9, carrier.to_bits()),
             Self::HearseCheck { carrier } => (12, carrier.to_bits()),
+            Self::AidServe { church } => (13, church.to_bits()),
         }
     }
 
@@ -125,6 +129,9 @@ impl TripEvent {
             },
             12 => Self::HearseCheck {
                 carrier: Handle::from_bits(a),
+            },
+            13 => Self::AidServe {
+                church: Handle::from_bits(a),
             },
             _ => return None,
         })
@@ -504,6 +511,37 @@ impl SimCore {
         })
     }
 
+    // The turns due at `slot` in the food aid line of the building `church`, and its one event at
+    // the next turn while somebody waits (`ECON-62`). O(1) a turn plus O(log S).
+    fn serve_food_aid(&mut self, church: usize, slot: u64) {
+        let (household_vat, next) = self.households.serve_food_aid(
+            slot,
+            church,
+            &mut self.agents,
+            &mut self.allocator,
+            &self.transit_network,
+            &self.region_graph,
+            &self.fiscal_policy,
+            &mut self.treasury.balance,
+            Some(&self.parking),
+        );
+        if let Some(next) = next {
+            let church = self.allocator.building_handles.handle(church);
+            self.schedule_trip(next, TripEvent::AidServe { church });
+        }
+        self.collect_household_vat(household_vat);
+    }
+
+    // Books the VAT of a shopping trip's purchase or basket. O(1).
+    fn collect_household_vat(&mut self, household_vat: f32) {
+        if household_vat != 0.0 {
+            self.collect_fiscal_revenue(FiscalRevenue {
+                household_vat,
+                ..FiscalRevenue::default()
+            });
+        }
+    }
+
     /// Runs one trip event due at `slot`.
     pub(super) fn run_trip_event(
         &mut self,
@@ -618,42 +656,34 @@ impl SimCore {
                     return;
                 };
                 // A leg still under way is checked again at its arrival (`PERF-40`).
-                let household_vat = if self.households.food_aid_under_way(hid) {
-                    let check = self.households.check_food_aid_trip(
+                if self.households.food_aid_under_way(hid) {
+                    let unserved = self.households.check_food_aid_trip(
                         slot,
                         hid,
                         &mut self.agents,
                         &mut self.allocator,
-                        &self.transit_network,
-                        &self.region_graph,
                         &self.fiscal_policy,
-                        &mut self.treasury.balance,
-                        Some(&self.parking),
                     );
-                    // Before the doors: again as they open. The household's hourly phase finds
-                    // the shopper there too, so at most one more check for each hour it waits.
-                    if let Some(opens) = check.opens {
-                        self.schedule_trip(opens, TripEvent::ShopperCheck { household });
+                    if let Some(church) = unserved {
+                        self.serve_food_aid(church, slot);
                     }
-                    check.household_vat
-                } else {
-                    self.households
-                        .check_shopping_trip(
-                            hid,
-                            &mut self.agents,
-                            &mut self.allocator,
-                            &self.transit_network,
-                            &self.region_graph,
-                            self.fiscal_policy.household_vat_rate,
-                            Some(&self.parking),
-                        )
-                        .1
-                };
-                if household_vat != 0.0 {
-                    self.collect_fiscal_revenue(FiscalRevenue {
-                        household_vat,
-                        ..FiscalRevenue::default()
-                    });
+                    return;
+                }
+                let (_, household_vat) = self.households.check_shopping_trip(
+                    hid,
+                    &mut self.agents,
+                    &mut self.allocator,
+                    &self.transit_network,
+                    &self.region_graph,
+                    self.fiscal_policy.household_vat_rate,
+                    Some(&self.parking),
+                );
+                self.collect_household_vat(household_vat);
+            }
+            TripEvent::AidServe { church } => {
+                crate::debug::work::add(crate::debug::work::Work::TripChecks, 1);
+                if let Some(church) = self.allocator.building_handles.resolve(church) {
+                    self.serve_food_aid(church, slot);
                 }
             }
             TripEvent::VisitDeparture { visitor } => {
@@ -767,6 +797,7 @@ mod tests {
             TripEvent::VisitReturn { visitor: agent },
             TripEvent::ArrivalDeparture { carrier: agent },
             TripEvent::ArrivalCheck { carrier: agent },
+            TripEvent::AidServe { church: Handle::from_parts(5, 1) },
         ] {
             let (kind, a) = SimEvent::Trip(trip).to_saved();
             assert_eq!(SimEvent::from_saved(kind, a), Some(SimEvent::Trip(trip)));

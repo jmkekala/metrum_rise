@@ -795,6 +795,7 @@ pub(crate) fn load_from_sqlite(
         handles::HandleKind::Households,
         households.households.len(),
     )?;
+    world::load_food_aid_lines(&conn, &mut households, allocator.buildings.len())?;
     agents.handles = handles::load(&conn, handles::HandleKind::Agents, agents.len())?;
     demand_queues::load(&conn, &mut allocator, &mut households, &mut demand)?;
     if let Some(setup) = planning_setup {

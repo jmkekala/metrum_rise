@@ -949,9 +949,11 @@ fn the_worker_who_shops_is_the_first_member_whose_shift_ends_within_the_hour() {
 // `ECON-62`: a member at work in the church's hours is served at no hourly ask of the day; one
 // without work is at some, whatever minute the asks fall on, and so is one on any of the three
 // shifts with asks half past the hour: the early shift comes home at most two hours before the
-// doors close, asks half an hour later and may leave 75 minutes after that.
+// doors close, asks half an hour later, may leave 75 minutes after that and is served a minute
+// after it arrives.
 #[test]
 fn only_a_member_off_work_in_the_churchs_hours_is_served_food_aid() {
+    use super::super::food_aid::ChurchService;
     use super::super::worker_shopping::WorkerShift;
     let mut world = car_away_world(2_500.0);
     let member = world.driver;
@@ -962,11 +964,13 @@ fn only_a_member_off_work_in_the_churchs_hours_is_served_food_aid() {
     let aid = catalog.profile_for_id("churchyard_basic").unwrap().food_aid.unwrap();
     assert_eq!((aid.open_minute, aid.close_minute), (540, 960));
     let shift = WorkerShift { clock: &tuning.operational_clock, catalog: &catalog, minute: 0 };
+    // Five workers serve a family a minute.
+    let five = ChurchService { aid, an_hour: aid.serves_per_hour(5), ahead: 0 };
+    let at = |world: &CarAwayWorld, asks: u16, trip: u32, church: &ChurchService| {
+        shift.reaches_food_aid(&world.agents, &world.allocator, member, asks, trip, church)
+    };
     let served = |world: &CarAwayWorld, ask: u16, trip: u32| {
-        (0..24_u16).any(|hour| {
-            let asks = ask + hour * 60;
-            shift.reaches_food_aid(&world.agents, &world.allocator, member, asks, trip, &aid)
-        })
+        (0..24_u16).any(|hour| at(world, ask + hour * 60, trip, &five))
     };
     for seed in 0..300 {
         world.agents.schedule_seed[member] = seed;
@@ -977,12 +981,41 @@ fn only_a_member_off_work_in_the_churchs_hours_is_served_food_aid() {
                 }
                 world.agents.work_building[member] = work;
                 world.agents.cached_work_profile_index[member] = profile;
-                assert_eq!(served(&world, ask, 14), comes, "seed {seed} ask {ask} profile {profile}");
+                assert_eq!(served(&world, ask, 13), comes, "seed {seed} ask {ask} profile {profile}");
             }
         }
     }
-    // Without work the longest way is the one from an ask at 06:00, left as late as the pacing may.
-    assert!(served(&world, 0, 524) && !served(&world, 0, 525));
+    // Without work the longest way is the one from an ask at 06:00, left as late as the pacing may,
+    // and served a minute after the arrival (`ECON-62`'s time test since the line).
+    assert!(served(&world, 0, 523) && !served(&world, 0, 524));
+    // Every family ahead takes a minute of it, and five with one worker left.
+    let one = ChurchService { aid, an_hour: aid.serves_per_hour(1), ahead: 0 };
+    assert!(at(&world, 360, 519, &one) && !at(&world, 360, 520, &one));
+    let ahead = |church: ChurchService, ahead| ChurchService { ahead, ..church };
+    assert!(at(&world, 360, 423, &ahead(five, 100)) && !at(&world, 360, 424, &ahead(five, 100)));
+    // Before the doors open the line counts from the opening: 419 families at most, or 83.
+    assert!(at(&world, 360, 14, &ahead(five, 418)) && !at(&world, 360, 14, &ahead(five, 419)));
+    assert!(at(&world, 360, 14, &ahead(one, 82)) && !at(&world, 360, 14, &ahead(one, 83)));
+
+    // One who asks before an early shift and would be served after it is at work in between.
+    world.agents.work_building[member] = 1;
+    world.agents.cached_work_profile_index[member] = 1;
+    world.agents.cached_commute_minutes[member] = 1;
+    let long = ahead(one, 65);
+    let mut before_a_shift = 0;
+    for seed in 0..300 {
+        world.agents.schedule_seed[member] = seed;
+        let works = |minute| {
+            crate::simulation::economy::agents::tick::agent_out_for_work(
+                &world.agents, member, &world.allocator, &tuning.operational_clock, &catalog, minute,
+            )
+        };
+        if !works(360) && !works(870) && works(700) {
+            before_a_shift += 1;
+            assert!(!at(&world, 360, 14, &long), "seed {seed} stands in line in its shift");
+        }
+    }
+    assert!(before_a_shift > 0);
 }
 
 #[test]

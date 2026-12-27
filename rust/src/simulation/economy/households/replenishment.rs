@@ -7,10 +7,11 @@ use super::data::{DailyHouseholdLedger, Household, HouseholdSystem};
 use super::destinations::{DestinationIndex, store_sells_supplies};
 use super::electricity::ElectricityProfiles;
 use super::food_aid::{
-    FIRST_DEPARTURE_MINUTE, FOOD_AID_CAUSES, FoodAidService, HouseholdFoodAid, RestockTerms,
-    UNSERVED_NO_FOOD, UNSERVED_NO_MONEY, UNSERVED_NOBODY_FREE, UNSERVED_TOO_FAR,
-    staffed_food_aid, trip_minutes,
+    ChurchService, FIRST_DEPARTURE_MINUTE, FOOD_AID_CAUSES, FoodAidService, RestockTerms,
+    UNSERVED_LINE_FULL, UNSERVED_NO_FOOD, UNSERVED_NO_MONEY, UNSERVED_NOBODY_FREE,
+    UNSERVED_TOO_FAR, staffed_food_aid, trip_minutes,
 };
+use super::food_aid_line::AidLines;
 use crate::simulation::core::scheduler::day_of_slot;
 use super::metrics::{
     OPERATIONAL_HOURS_PER_DAY, economy_profile_for_building, household_demand_profile,
@@ -40,6 +41,7 @@ use crate::simulation::economy::agents::{
     age_group_can_shop,
 };
 use crate::simulation::economy::definitions::{
+    FoodAidProfile,
     OperationalClockRuntimeTuning, RuntimeEconomyCatalog, RuntimeEconomyTuning, load_runtime_economy_catalog,
     load_runtime_economy_tuning,
 };
@@ -193,6 +195,8 @@ struct ReplenishmentCandidatePlan {
     // The church the shopper goes to while the store holds the basket (`ECON-62`), or
     // `usize::MAX` for a purchase.
     church: usize,
+    // The minute of the day it gets there by the estimate at the latest.
+    church_arrival: u32,
 }
 
 impl ReplenishmentCandidatePlan {
@@ -200,6 +204,7 @@ impl ReplenishmentCandidatePlan {
     fn waiting(household_id: usize, waits_for_car: bool) -> Self {
         Self {
             church: usize::MAX,
+            church_arrival: 0,
             household_id,
             shopper_agent_id: usize::MAX,
             desired_amount: 0.0,
@@ -1160,7 +1165,9 @@ impl HouseholdSystem {
             check_interval,
             target_days,
             trigger_days,
-            food_aid: FoodAidService::open(&terms, self.graveyards.yards(), allocator, &catalog),
+            food_aid: FoodAidService::open(
+                &terms, self.graveyards.yards(), allocator, &catalog, &self.aid_lines,
+            ),
         };
         let households = &self.households;
         let plans: Vec<_> = crate::thread_pools::install(|| {
@@ -1206,9 +1213,18 @@ impl HouseholdSystem {
                 *total += count;
             }
             diagnostics.merge(plan_diagnostics);
-            let Some(plan) = plan else {
+            let Some(mut plan) = plan else {
                 continue;
             };
+            // The families reserved before this one in the slot stand before it (`ECON-62`).
+            let church = plan.church;
+            if church != usize::MAX
+                && ChurchService::of(church, allocator, &catalog, &self.aid_lines)
+                    .is_none_or(|church| church.served_at(plan.church_arrival).is_none())
+            {
+                self.day_totals.food_aid_unserved[UNSERVED_LINE_FULL] += 1;
+                plan = ReplenishmentCandidatePlan::waiting(hid, true);
+            }
             let from_work = plan.from_work;
             let reserved = apply_replenishment_plan(
                 plan,
@@ -1239,6 +1255,9 @@ impl HouseholdSystem {
             }
             if reserved {
                 self.held_shoppers.push(self.handles.handle(hid));
+                if church != usize::MAX {
+                    self.aid_lines.send(church);
+                }
             }
         }
         self.replenishment_hour = diagnostics;
@@ -1425,6 +1444,7 @@ impl HouseholdSystem {
         let waits = if self.food_aid_under_way(hid) {
             !food_aid_reached_in_time(
                 &self.households[hid],
+                &self.aid_lines,
                 agent_idx,
                 slot_minute(slot),
                 agents,
@@ -1476,6 +1496,7 @@ impl HouseholdSystem {
         let catalog = load_runtime_economy_catalog()
             .unwrap_or_else(|err| panic!("could not load built-in runtime economy catalog: {err}"));
         self.ensure_daily_ledger_len();
+        self.leave_church(hid);
         let refund = self.households[hid].reserved_total_cost;
         return_reservation(
             &mut self.households[hid],
@@ -1765,34 +1786,79 @@ impl HouseholdSystem {
     }
 }
 
-/// What a check of a shopper on its way to a church found (`ECON-62`).
-#[derive(Clone, Copy, Debug, Default)]
-pub(crate) struct FoodAidCheck {
-    /// VAT of the basket the treasury just paid.
-    pub(crate) household_vat: f32,
-    /// The slot the church opens, for a shopper there before.
-    pub(crate) opens: Option<u64>,
-}
-
 impl HouseholdSystem {
-    /// Whether household `hid`'s shopper is on its way to a church, or before its doors, for a
-    /// basket reserved at its grocery (`ECON-62`). O(1).
+    /// Whether household `hid`'s shopper is on its way to a church, or in its line, for a basket
+    /// reserved at its grocery (`ECON-62`). O(1).
     pub(crate) fn food_aid_under_way(&self, hid: usize) -> bool {
         let household = &self.households[hid];
         household.replenishment_state == REPLENISHMENT_SHOPPING_TO_STORE
             && household.food_aid.church != usize::MAX
     }
 
+    /// Ends household `hid`'s way to a church, if it is on one, on the way or in line. O(log
+    /// churches), and O(line) for one in line.
+    pub(super) fn leave_church(&mut self, hid: usize) {
+        let family = self.handles.handle(hid);
+        self.aid_lines.leave(family, &mut self.households[hid].food_aid);
+    }
+
     /// One check at `slot` of household `hid`'s trip to a church ([`Self::food_aid_under_way`]):
-    /// a shopper there from the opening on gets the basket and heads home, after closing too, as
-    /// it was sent in time; one there before waits for the doors. With the service closed by
-    /// `policy`, without a worker or without the grocery the basket goes back to its shelf and no
-    /// failure is counted. O(1) plus one route-cost query at the hand-out.
-    #[allow(clippy::too_many_arguments)]
+    /// a shopper that got there joins the line. Its arrival is checked, and once an hour whether
+    /// it still waits for something: with the service closed by `policy`, without a worker or
+    /// without the grocery the basket goes back to its shelf and no failure is counted. Returns
+    /// the church when nobody serves its line yet ([`Self::serve_food_aid`]). O(1), and O(line)
+    /// for a family that leaves it.
     pub(crate) fn check_food_aid_trip(
         &mut self,
         slot: u64,
         hid: usize,
+        agents: &mut AgentSystem,
+        allocator: &mut BuildingAllocator,
+        policy: &CityFiscalPolicy,
+    ) -> Option<usize> {
+        if !self.shopping_leg_arrived(hid, agents) {
+            return None;
+        }
+        let catalog = load_runtime_economy_catalog()
+            .unwrap_or_else(|err| panic!("could not load built-in runtime economy catalog: {err}"));
+        let church = self.households[hid].food_aid.church;
+        if open_food_aid(church, allocator, &catalog, policy).is_none()
+            || !self.basket_waits(hid, allocator, &catalog)
+        {
+            self.return_reservation_and_wait(hid, agents, allocator);
+            return None;
+        }
+        let family = self.handles.handle(hid);
+        let line = self.aid_lines.entry(church);
+        if !std::mem::replace(&mut self.households[hid].food_aid.in_line, true) {
+            line.line.join(family, slot);
+        }
+        (!line.armed).then_some(church)
+    }
+
+    // Whether the grocery still holds household `hid`'s basket. O(1).
+    fn basket_waits(
+        &self,
+        hid: usize,
+        allocator: &BuildingAllocator,
+        catalog: &RuntimeEconomyCatalog,
+    ) -> bool {
+        let store = self.households[hid].reserved_store_building_id;
+        let supplies = household_supply_resource_runtime_id(catalog);
+        valid_store_for_pickup(allocator, catalog, supplies, store)
+    }
+
+    /// Serves the line of `church` at `slot` (`ECON-62`): the head whose turn has come gets its
+    /// basket and heads home, after closing too, as it was sent in time, and the next turn comes
+    /// an hour's share of the workers later. A family whose shopper or grocery is gone takes no
+    /// turn. With the service closed by `policy` or without a worker everybody goes home without a
+    /// basket. Returns the VAT of what the treasury paid and the slot of the next turn while
+    /// somebody waits. O(1) and one route-cost query a turn; O(line) once when the line ends.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn serve_food_aid(
+        &mut self,
+        slot: u64,
+        church: usize,
         agents: &mut AgentSystem,
         allocator: &mut BuildingAllocator,
         transit_network: &TransitNetwork,
@@ -1800,37 +1866,41 @@ impl HouseholdSystem {
         policy: &CityFiscalPolicy,
         treasury_balance: &mut f64,
         parking: Option<&crate::simulation::parking::ParkingSystem>,
-    ) -> FoodAidCheck {
-        if !self.shopping_leg_arrived(hid, agents) {
-            return FoodAidCheck::default();
-        }
+    ) -> (f32, Option<u64>) {
         let catalog = load_runtime_economy_catalog()
             .unwrap_or_else(|err| panic!("could not load built-in runtime economy catalog: {err}"));
-        let supplies = household_supply_resource_runtime_id(&catalog);
-        let household = &self.households[hid];
-        let minute = slot_minute(slot);
-        let aid = allocator
-            .buildings
-            .get(household.food_aid.church)
-            .filter(|_| policy.food_aid_days > 0)
-            .and_then(|church| staffed_food_aid(church, &catalog));
-        let store = household.reserved_store_building_id;
-        let Some(aid) =
-            aid.filter(|_| valid_store_for_pickup(allocator, &catalog, supplies, store))
-        else {
-            self.return_reservation_and_wait(hid, agents, allocator);
-            return FoodAidCheck::default();
+        let aid = open_food_aid(church, allocator, &catalog, policy);
+        let mut household_vat = 0.0;
+        let next = loop {
+            let line = self.aid_lines.entry(church);
+            let turn = match aid {
+                Some(aid) => line.next_turn(&aid),
+                None => line.line.head().map(|_| slot),
+            };
+            let Some(turn) = turn.filter(|&turn| turn <= slot) else {
+                break turn;
+            };
+            let Some(hid) = line.line.serve().and_then(|family| self.handles.resolve(family)) else {
+                debug_assert!(false, "a family that left the city stood in line");
+                continue;
+            };
+            self.households[hid].food_aid.in_line = false;
+            let served = aid.filter(|_| {
+                self.shopping_leg_arrived(hid, agents) && self.basket_waits(hid, allocator, &catalog)
+            });
+            let Some(aid) = served else {
+                self.return_reservation_and_wait(hid, agents, allocator);
+                continue;
+            };
+            household_vat += self.hand_out_food_aid(
+                slot, hid, agents, allocator, transit_network, graph, policy.household_vat_rate,
+                treasury_balance, &catalog, parking,
+            );
+            let workers = allocator.buildings[church].worker_count;
+            self.aid_lines.entry(church).take_turn(turn, aid.serves_per_hour(workers));
         };
-        if minute < aid.open_minute {
-            let midnight = slot - slot % SLOTS_PER_DAY;
-            let opens = midnight + u64::from(aid.open_minute) * SLOTS_PER_MINUTE;
-            return FoodAidCheck { opens: Some(opens), ..Default::default() };
-        }
-        let household_vat = self.hand_out_food_aid(
-            slot, hid, agents, allocator, transit_network, graph, policy.household_vat_rate,
-            treasury_balance, &catalog, parking,
-        );
-        FoodAidCheck { household_vat, opens: None }
+        self.aid_lines.entry(church).armed = next.is_some();
+        (household_vat, next)
     }
 
     // The city pays household `hid`'s basket to its grocery at the store's price, in full while
@@ -1895,26 +1965,36 @@ impl HouseholdSystem {
         store.daily_household_sales_value += store_revenue;
         household.reserved_amount = kept;
         household.replenishment_state = REPLENISHMENT_SHOPPING_RETURNING;
-        household.food_aid = HouseholdFoodAid {
-            church: usize::MAX,
-            last_day: Some(day_of_slot(slot)),
-        };
+        household.food_aid.last_day = Some(day_of_slot(slot));
         household.shopping_timeout_hours_remaining = home_leg;
         schedule_shopper_home(household, agents, ACTIVITY_SHOPPING);
         let totals = &mut self.day_totals;
         totals.food_aid += f64::from(paid);
         totals.food_aid_households += 1;
         totals.food_aid_people += u32::from(household.member_count);
+        self.leave_church(hid);
         household_vat
     }
 }
 
-// Whether `household`'s shopper, leaving at `minute`, reaches its church before it closes
-// (`ECON-62`): the test of the plan again at the paced departure, so that nobody walks in vain.
-// O(1) plus one trip estimate.
+// The food aid `church` hands out under `policy`, or none. O(1).
+fn open_food_aid(
+    church: usize,
+    allocator: &BuildingAllocator,
+    catalog: &RuntimeEconomyCatalog,
+    policy: &CityFiscalPolicy,
+) -> Option<FoodAidProfile> {
+    let building = allocator.buildings.get(church).filter(|_| policy.food_aid_days > 0)?;
+    staffed_food_aid(building, catalog)
+}
+
+// Whether `household`'s shopper, leaving at `minute`, is served at its church before it closes
+// (`ECON-62`): the test of the plan again at the paced departure (`ChurchService::served_at`), so
+// that nobody walks in vain. O(log churches) plus one trip estimate.
 #[allow(clippy::too_many_arguments)]
 fn food_aid_reached_in_time(
     household: &Household,
+    lines: &AidLines,
     agent_idx: usize,
     minute: u16,
     agents: &AgentSystem,
@@ -1928,10 +2008,9 @@ fn food_aid_reached_in_time(
     let tuning = load_runtime_economy_tuning()
         .unwrap_or_else(|err| panic!("could not load built-in economy runtime tuning: {err}"));
     let (home, church) = (household.home_building_id, household.food_aid.church);
-    let aid = allocator
-        .buildings
-        .get(church)
-        .and_then(|building| staffed_food_aid(building, &catalog));
+    // Itself among those on their way, it does not stand before itself.
+    let service = ChurchService::of(church, allocator, &catalog, lines)
+        .map(|service| ChurchService { ahead: service.ahead - 1, ..service });
     let count = &agents.pathfind_count;
     let seconds = if let Some(parking) = parking {
         ResidentMobility::for_agent(parking, agents, agent_idx)
@@ -1940,9 +2019,9 @@ fn food_aid_reached_in_time(
         estimate_building_origin_trip_seconds(home, church, agents.has_car[agent_idx], allocator,
             transit_network, graph, count, None)
     };
-    aid.zip(seconds).is_some_and(|(aid, seconds)| {
-        u32::from(minute) + trip_minutes(seconds, tuning.operational_clock.seconds_per_day)
-            < u32::from(aid.close_minute)
+    service.zip(seconds).is_some_and(|(service, seconds)| {
+        let trip = trip_minutes(seconds, tuning.operational_clock.seconds_per_day);
+        service.served_at(u32::from(minute) + trip).is_some()
     })
 }
 
@@ -2028,9 +2107,9 @@ impl RestockPlanner<'_> {
     // The food aid of household `hid` with the member `shopper` free at home, or `usize::MAX`
     // (`ECON-62`). `None` for a family that shops as ever: it has the money, only children, or
     // nobody who can fetch a basket by this time tomorrow. A family in need sends its first
-    // member free at home who is served today to the nearest church, for a basket of its own
-    // grocery. Until then, and one short of money whose pantry still holds enough, it waits, which
-    // is no failure: at one of its hourly asks of the next day a member can go, however late in
+    // member free at home who is served today to the nearest church where the line allows it, for
+    // a basket of its own grocery. Until then, and one short of money whose pantry still holds
+    // enough, it waits, which is no failure: at one of its hourly asks of the next day a member can go, however late in
     // the hour after the ask it leaves. Every trip is timed as `shopper`'s, with the car where it
     // stands now. O(churches x members), with one trip estimate and round-trip proof a church and
     // one store search.
@@ -2082,41 +2161,47 @@ impl RestockPlanner<'_> {
                 .filter(|&member| age_group_can_shop(self.agents.age_group[member]))
         };
         let (mut last, mut goes, mut waits) = (None, None, false);
-        // Whether a church is in reach of a day's first ask, and of one now.
-        let (mut in_reach, mut in_reach_now) = (false, false);
-        while let Some((church, aid)) = service.next_church(home, last) {
+        // Whether a church without a line is in reach of a day's first ask, and of one now, and
+        // whether somebody would go now but for the line.
+        let (mut in_reach, mut in_reach_now, mut line_full) = (false, false, false);
+        while let Some((church, service)) = service.next_church(home, last) {
             last = Some(church);
             let Some(trip) = minutes(church.1) else {
                 continue;
             };
-            let served = |member, asks| {
+            let served = |member, asks, service: &ChurchService| {
                 self.shift.reaches_food_aid(
-                    self.agents, self.allocator, member, asks, trip, &aid,
+                    self.agents, self.allocator, member, asks, trip, service,
                 )
             };
-            goes = members()
-                .find(|&member| {
+            let who_goes = |service: &ChurchService| {
+                members().find(|&member| {
                     eligible_shopper_for_household(self.agents, member, hid, household)
-                        && served(member, now)
+                        && served(member, now, service)
                 })
-                .map(|member| (member, church.1));
+            };
+            let arrives = u32::from(now) + LATEST_PACED_MINUTES + trip;
+            goes = who_goes(&service).map(|member| (member, church.1, arrives));
             if goes.is_some() {
                 break;
             }
+            let no_line = service.without_line();
+            line_full |= service.ahead > 0 && who_goes(&no_line).is_some();
             waits = waits
                 || (1..=24_u16).any(|hour| {
                     let asks = (now + hour * 60) % MINUTES_PER_DAY;
-                    members().any(|member| served(member, asks))
+                    members().any(|member| served(member, asks, &service))
                 });
-            let in_time = |asks| {
-                u32::from(asks) + LATEST_PACED_MINUTES + trip < u32::from(aid.close_minute)
-            };
+            let in_time =
+                |asks| no_line.served_at(u32::from(asks) + LATEST_PACED_MINUTES + trip).is_some();
             in_reach |= in_time(FIRST_DEPARTURE_MINUTE);
             in_reach_now |= now >= FIRST_DEPARTURE_MINUTE && in_time(now);
         }
-        let Some((shopper, church)) = goes.filter(|_| needs) else {
+        let Some((shopper, church, arrives)) = goes.filter(|_| needs) else {
             if needs && !in_reach {
                 diagnostics.food_aid_unserved[UNSERVED_TOO_FAR] += 1;
+            } else if needs && line_full {
+                diagnostics.food_aid_unserved[UNSERVED_LINE_FULL] += 1;
             } else if needs && in_reach_now {
                 diagnostics.food_aid_unserved[UNSERVED_NOBODY_FREE] += 1;
             }
@@ -2135,6 +2220,7 @@ impl RestockPlanner<'_> {
         plan.desired_amount =
             service.days * f32::from(household.member_count) * household.consumption_rate;
         plan.church = church;
+        plan.church_arrival = arrives;
         Some(plan)
     }
 
@@ -2721,6 +2807,7 @@ pub(super) fn clear_replenishment_request(household: &mut Household) {
     household.shopping_agent = AgentHandle::NONE;
     household.shopping_timeout_hours_remaining = 0;
     household.food_aid.church = usize::MAX;
+    household.food_aid.in_line = false;
 }
 
 fn cancel_replenishment_before_pickup(

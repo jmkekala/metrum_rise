@@ -9,7 +9,7 @@ use super::{Household, HouseholdSystem};
 use crate::simulation::buildings::allocator::BuildingAllocator;
 use crate::simulation::core::handles::Handle;
 use crate::simulation::core::scheduler::{LATEST_PACED_MINUTES, SLOTS_PER_MINUTE};
-use super::food_aid::FIRST_DEPARTURE_MINUTE;
+use super::food_aid::{ChurchService, FIRST_DEPARTURE_MINUTE};
 use crate::simulation::economy::agents::tick::{
     agent_out_for_work, agent_shift_end_minutes, agent_shift_end_slot,
 };
@@ -17,7 +17,7 @@ use crate::simulation::economy::agents::{
     ACTIVITY_WORK, AgentSystem, TRANSIT_IN_BUILDING, age_group_can_shop,
 };
 use crate::simulation::economy::definitions::{
-    FoodAidProfile, OperationalClockRuntimeTuning, RuntimeEconomyCatalog, load_runtime_economy_catalog,
+    OperationalClockRuntimeTuning, RuntimeEconomyCatalog, load_runtime_economy_catalog,
     load_runtime_economy_tuning,
 };
 use crate::simulation::parking::ParkingSystem;
@@ -100,10 +100,11 @@ impl WorkerShift<'_> {
         })
     }
 
-    /// Whether member `agent`, asking for food aid at minute `asks` of the day, is served at a
-    /// church `trip` minutes away with the hours of `aid` (`ECON-62`) however late its paced
-    /// departure falls: there before it closes, and at the ask and the hand-out neither at work
-    /// nor on the way. O(1), pure.
+    /// Whether member `agent`, asking for food aid at minute `asks` of the day, is served at
+    /// `church`, `trip` minutes away (`ECON-62`), however late its paced departure falls: before
+    /// it closes (`ChurchService::served_at`), and from the ask to the hand-out neither at work
+    /// nor on the way. That is read at both ends and half way: they lie less than ten hours
+    /// apart and a shift lasts longer than half of it. O(1), pure.
     pub(super) fn reaches_food_aid(
         &self,
         agents: &AgentSystem,
@@ -111,14 +112,15 @@ impl WorkerShift<'_> {
         agent: usize,
         asks: u16,
         trip: u32,
-        aid: &FoodAidProfile,
+        church: &ChurchService,
     ) -> bool {
         let arrives = u32::from(asks) + LATEST_PACED_MINUTES + trip;
-        let served = arrives.max(u32::from(aid.open_minute));
         asks >= FIRST_DEPARTURE_MINUTE
-            && arrives < u32::from(aid.close_minute)
-            && ![asks, served as u16].into_iter().any(|minute| {
-                agent_out_for_work(agents, agent, allocator, self.clock, self.catalog, minute)
+            && church.served_at(arrives).is_some_and(|served| {
+                let served = served as u16;
+                ![asks, (asks + served) / 2, served].into_iter().any(|minute| {
+                    agent_out_for_work(agents, agent, allocator, self.clock, self.catalog, minute)
+                })
             })
     }
 }
