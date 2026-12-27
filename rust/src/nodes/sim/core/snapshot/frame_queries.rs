@@ -178,6 +178,10 @@ impl SurfaceView {
             pos.x,
             pos.y,
         );
+        // Most of a map is dry, and the graded ground beside a yard's walls is slow to read.
+        if level.is_nan() {
+            return f32::NAN;
+        }
         // The camera clears the drawn ground, which is graded; the water is drawn over the base.
         let ground = self.with_graded_surface(|surface, scratch| {
             surface.ground_height_at(f64::from(pos.x), f64::from(pos.y), scratch) as f32
@@ -187,6 +191,12 @@ impl SurfaceView {
         } else {
             f32::NAN
         }
+    }
+
+    /// Whether any water stands at `pos`, without the graded ground a level is held against: for
+    /// callers that ask at hundreds of points, as the sound of the shore does. O(1).
+    pub(crate) fn has_water_at(&self, pos: Vector2) -> bool {
+        self.water.visible_depth_world(pos.x, pos.y) > 0.001
     }
 
     /// The water as published, shared. O(1).

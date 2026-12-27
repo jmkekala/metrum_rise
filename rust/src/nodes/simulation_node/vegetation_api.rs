@@ -236,7 +236,7 @@ impl SimulationNode {
             return dry;
         }
         self.frame_queries().surface.map_or(dry, |surface| {
-            water_near::sample(at, reach, |point| !surface.camera_water_surface_at(point).is_nan())
+            water_near::sample(at, reach, |point| surface.has_water_at(point))
         })
     }
 
@@ -267,7 +267,7 @@ impl SimulationNode {
             for i in 0..64 {
                 let point = origin
                     + Vector2::new((i % 8) as f32 + 0.5, (i / 8) as f32 + 0.5) * (span / 8.0);
-                if !surface.camera_water_surface_at(point).is_nan() {
+                if surface.has_water_at(point) {
                     wet += 1;
                 }
             }
