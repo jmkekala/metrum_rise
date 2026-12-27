@@ -2161,8 +2161,9 @@ paint of the palette, as the traffic's estate does.
 
 ### Ambulance
 
-`vehicle.ambulance.ambulanssi_ela`, in the bundled pack `healthcare`: 5.97 × 2.05 × 2.63 m, one
-livery, a close-up of 109,000 triangles with a driver in the cab. Its `spawn_weight` is 0, so it is in the car menu but not
+`vehicle.ambulance.ambulanssi_ela`, in the bundled pack `healthcare`: 5.97 × 2.05 × 2.61 m, one
+livery, tiers of 3,182, 946, 252 and 36 triangles drafted from the models' source (2026-12-27) with a
+left and a right blue lens in each roof bar, a close-up of 109,000 triangles with a driver in the cab. Its `spawn_weight` is 0, so it is in the car menu but not
 in the traffic. Its blue lenses flash alternately by day and night while it is on a call, from taking it
 until it is paid (lamp bit 6), and after dark each throws blue light on what is around it. The jobs phone offers it
 [emergency calls](#emergency-calls).
@@ -2190,10 +2191,11 @@ brushes, the water nozzles and the suction mouth are.
 
 ### Garbage truck
 
-`vehicle.utility.garbage_truck_18t`, in the bundled pack `upkeep`: a rear loader of 8.0 × 2.55 × 3.65 m on
+`vehicle.utility.garbage_truck_18t`, in the bundled pack `upkeep`: a rear loader of 7.90 × 2.53 × 3.65 m on
 the frame, cab and wheels of the 18 t box truck, body class `truck`, one livery, a close-up of 148,000
-triangles with a driver. Its tiers share the box truck's cab and wheels and carry a reduced body. Its
-`spawn_weight` is 0.
+triangles with a driver. Its tiers have 5,042, 1,866, 460 and 60 triangles, drafted from the models'
+source (2026-12-27), and two amber beacons, one to the left at the rear and one to the right at the
+front. The close-up's tail is 6 cm longer. Its `spawn_weight` is 0.
 
 The tailgate is part 22 of the close-up, the lifter on it 23 and the packer in it 24.
 `VehicleResources.turn_loader(mesh, tailgate, lifter)` turns both up about their axles
