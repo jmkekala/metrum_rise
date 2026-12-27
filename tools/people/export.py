@@ -9,7 +9,7 @@ and the rest. The game's side is godot/scripts/tools/walker_figure.gd, which kno
 """
 import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bpy, bmesh; import numpy as np; from mathutils import Matrix, Quaternion
-import people as PP; from people import SI, BONES; from body import PARENT, joints; from clips import clips
+import trims; import people as PP; from people import SI, BONES; from body import PARENT, joints; from clips import clips
 OUT = sys.argv[sys.argv.index("--")+1]
 WHO = dict(man=("man", "jacket", "short", 1.5), woman=("woman", "coat", "tail", 1.41), officer=("man", "police", "short", 1.5), medic_man=("man", "work", "short", 1.5), medic_woman=("woman", "work", "tail", 1.41), bearer=("man", "suit", "short", 1.5)); RUN, FPS = 3.1, 60
 
@@ -55,4 +55,5 @@ for name, (who, o, h, stride) in WHO.items():
         tr = rig.animation_data.nla_tracks.new(); tr.name = cn; tr.strips.new(cn, 0, act).name = cn; rig.animation_data.action = None
         tr.mute = False
     bpy.ops.export_scene.gltf(filepath=OUT+"/"+name+".glb", export_format="GLB", export_yup=True, export_animations=True, export_animation_mode="NLA_TRACKS", export_force_sampling=True, export_frame_range=False, export_optimize_animation_size=False, export_vertex_color="ACTIVE", export_all_vertex_colors=False, export_materials="EXPORT", export_morph=True, export_morph_normal=True, export_skins=True, export_influence_nb=4, export_def_bones=False)
+    trims.lay(OUT+"/"+name+".glb")
     print("INFO made", name, p.tris(), len(p.P), os.path.getsize(OUT+"/"+name+".glb"))
