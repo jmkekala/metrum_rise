@@ -541,7 +541,9 @@ opened last stays.
   constraint notes the figures cannot show (`city_growth.gd`); *Economy* opens the economy window.
 
 When something new comes while the phone is down, it peeks up for 4.5 s with that row and buzzes once
-(`ui.phone`), shaking as it does; a click on it opens it. `city_ring.gd` keeps it from nagging: more of
+(`ui.phone`), shaking as it does; a click on it opens it. For the dead it asks, for 10 s or while the
+pointer is on it: *Drive the hearse*, *Not now*, or *Don't ask again*, after which the dead neither ring
+nor wait for the player (setting `phone/hearse`) until the bell is turned off and on again. `city_ring.gd` keeps it from nagging: more of
 the same is silent, two rings for one kind, or for two deaths, are ten real minutes apart and any two a
 minute, and what comes together rings once. It does not ring above 8x speed, while the player drives or
 in the first 10 s of a loaded city, and never for lots. The bell at the top right turns the ringing off

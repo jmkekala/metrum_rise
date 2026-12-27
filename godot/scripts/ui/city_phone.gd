@@ -50,6 +50,9 @@ signal deed_chosen(row: Dictionary)
 const TABS_H := 54.0
 const LINE := 42.0
 const DEED_H := 50.0
+# What it asks the player about as it rings, and for how long; the rest it only tells.
+const ASKS: Array[String] = ["dead"]
+const ASK_S := 10.0
 const BELL := Rect2(PHONE.x - BEZEL - 62.0, 42.0, 48.0, 44.0)
 # When `ui.phone` buzzes, from its start: the phone shakes then and is still in between.
 const BUZZES: Array[Vector2] = [Vector2(0.02, 0.20), Vector2(0.34, 0.52)]
@@ -67,7 +70,12 @@ var is_loading := func() -> bool: return false
 var bell_on := true:
 	set(value):
 		bell_on = value
-		to_do.tells = value
+		to_do.tells = bell_on and asks_hearse
+## Whether it asks the player to drive the hearse; the bell turned on again brings it back.
+var asks_hearse := true:
+	set(value):
+		asks_hearse = value
+		to_do.tells = bell_on and asks_hearse
 
 var _chosen := ""
 var _ring := Ring.new()
@@ -94,6 +102,7 @@ func _ready() -> void:
 	to_do.changed.connect(queue_redraw)
 	to_do.asked.connect(_listen)
 	bell_on = GameSettings.get_value("phone", "bell", true)
+	asks_hearse = GameSettings.get_value("phone", "hearse", true)
 	_ring.settle(_now_s())
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	_scroll.hide()
@@ -141,7 +150,8 @@ func _listen() -> void:
 		_ring.settle(_now_s())
 		return
 	# Out of sight the player drives.
-	var kind := _ring.hear(to_do.rows, bell_on and not is_open and is_visible_in_tree() and may_ring.call(), _now_s())
+	var rows := to_do.rows.filter(func(row: Dictionary) -> bool: return asks_hearse or row["kind"] != "dead")
+	var kind := _ring.hear(rows, bell_on and not is_open and is_visible_in_tree() and may_ring.call(), _now_s())
 	if not kind.is_empty():
 		ring(kind)
 
@@ -151,7 +161,8 @@ func ring(kind: String) -> void:
 	view = View.TO_DO
 	_chosen = ""
 	_peeked = kind
-	_peek_s = PEEK_S
+	_peek_s = ASK_S if kind in ASKS else PEEK_S
+	_peek_up = PEEK + (DEED_H + 6.0) * 2.0 + 4.0 if kind in ASKS else PEEK
 	_rung_s = 0.0
 	SoundEvents.play("ui.phone")
 	set_process(true)
@@ -186,6 +197,9 @@ func _process(delta: float) -> void:
 		if is_open and not fits():
 			close()
 	_rung_s += delta
+	# Not from under the pointer.
+	if _hover >= 0 and _peek_s > 0.0:
+		_peek_s = maxf(_peek_s, 1.0)
 	_lean = _shake()
 	super(delta)
 	# What it must not cover can open at any time.
@@ -227,7 +241,13 @@ func _targets() -> Array[Array]:
 				continue
 			found.append([Rect2(BEZEL + 8.0, y, _wide(), ROW - 6.0), "row", row])
 			y += ROW
-			if row["kind"] == _chosen and not row.get("deed", {}).is_empty():
+			if not is_open and row["kind"] in ASKS:
+				var half := (_wide() - 6.0) * 0.5
+				found.append([Rect2(BEZEL + 8.0, y - 2.0, _wide(), DEED_H), "deed", row])
+				y += DEED_H + 4.0
+				found.append([Rect2(BEZEL + 8.0, y, half, DEED_H), "not_now", null])
+				found.append([Rect2(BEZEL + 14.0 + half, y, half, DEED_H), "never", null])
+			elif row["kind"] == _chosen and not row.get("deed", {}).is_empty():
 				found.append([Rect2(BEZEL + 8.0, y - 2.0, _wide(), DEED_H), "deed", row])
 				y += DEED_H + 6.0
 	elif view == View.CITY:
@@ -257,7 +277,7 @@ func _gui_input(event: InputEvent) -> void:
 	_point_at(on)
 	if not (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT):
 		return
-	if not is_open:
+	if not is_open and (on < 0 or targets[on][1] not in ["deed", "not_now", "never"]):
 		open()
 	elif on >= 0:
 		_press(targets[on][1], targets[on][2])
@@ -278,12 +298,23 @@ func _press(what: String, which: Variant) -> void:
 		"bell":
 			bell_on = not bell_on
 			GameSettings.set_value("phone", "bell", bell_on)
+			if bell_on:
+				_ask_for_hearse(true)
+		"not_now": _peek_s = 0.0
+		"never":
+			_peek_s = 0.0
+			_ask_for_hearse(false)
 		"row":
 			_chosen = which["kind"]
 			if which.has("at"):
 				place_chosen.emit(which["at"])
 	set_process(true)
 	queue_redraw()
+
+
+func _ask_for_hearse(on: bool) -> void:
+	asks_hearse = on
+	GameSettings.set_value("phone", "hearse", on)
 
 
 func _draw() -> void:
@@ -300,6 +331,8 @@ func _draw() -> void:
 			"row":
 				_draw_row(box, targets[i][2], i == _hover)
 			"deed": _draw_button(box, targets[i][2]["deed"]["text"], Color(UIStyle.HUD_ACCENT, 0.85) if i == _hover else UIStyle.HUD_ACCENT, BODY)
+			"not_now": _draw_button(box, "Not now", Color(LIT, 0.16) if i == _hover else LIT, UIStyle.TEXT_PRIMARY, 16)
+			"never": _draw_button(box, "Don't ask again", Color(LIT, 0.16) if i == _hover else LIT, UIStyle.TEXT_PRIMARY, 16)
 			"bell":
 				if i == _hover:
 					_panel(box, LIT, 14)
@@ -333,9 +366,9 @@ func _draw_row(box: Rect2, row: Dictionary, is_hovered: bool) -> void:
 	_text(Vector2(left, box.get_center().y + 19.0), row["detail"], 15, UIStyle.TEXT_DIM, room)
 
 
-func _draw_button(box: Rect2, text: String, fill: Color, ink: Color) -> void:
+func _draw_button(box: Rect2, text: String, fill: Color, ink: Color, letters := 18) -> void:
 	_panel(box, fill, 14)
-	_text(Vector2(box.position.x + 16.0, box.get_center().y + 6.0), text, 18, ink)
+	_text(Vector2(box.get_center().x - _width(text, letters) * 0.5, box.get_center().y + 6.0), text, letters, ink)
 
 
 func _draw_city() -> void:

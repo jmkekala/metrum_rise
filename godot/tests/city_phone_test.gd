@@ -156,6 +156,34 @@ func _test_bell(city: City) -> void:
 	phone.deed_chosen.connect(func(row: Dictionary) -> void: deeds.append(row))
 	_click(phone, "deed")
 	_expect(deeds.size() == 1 and deeds[0]["dead"]["home_key"] == 3, "the button under a row is for the first who died")
+	phone.close()
+	phone.ring("dead")
+	for i in 60:
+		phone._process(0.1)
+	_expect(phone._up > phone.PEEK + phone.DEED_H * 2.0, "it asks for longer than it tells, with its buttons up")
+	_click(phone, "deed")
+	_expect(deeds.size() == 2 and not phone.is_open, "yes, without opening it")
+	_click(phone, "not_now")
+	phone._process(0.1)
+	phone.to_do.ask()
+	_expect(phone._peek_s <= 0.0 and phone.asks_hearse and city.is_told, "not now asks again another time")
+	phone.ring("dead")
+	phone._process(0.1)
+	_click(phone, "never")
+	phone._ring = Ring.new()
+	phone._peeked = ""
+	city.streets = []
+	city.no_grave = 0
+	phone.to_do.ask()
+	_expect(phone._peeked == "" and not city.is_told and phone.bell_on, "never: the city fetches them, silently")
+	city.no_grave = 1
+	phone.to_do.ask()
+	_expect(phone._peeked == "graves", "and the rest still rings")
+	city.streets = [{"at": Vector3.ZERO, "buildings": 9, "days": 3}]
+	phone.open()
+	_click(phone, "bell")
+	_click(phone, "bell")
+	_expect(phone.asks_hearse, "the bell turned on again brings it back")
 	city.figures = {"housing_needed": 1, "free_lots": 0}
 	phone.to_do.ask()
 	_expect(_deeds(phone) == ["Drive the hearse", "Build a waste station", "", "Zone homes"], "what can be done, and no button for what cannot: %s" % [_deeds(phone)])

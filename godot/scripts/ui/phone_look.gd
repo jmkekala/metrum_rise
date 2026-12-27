@@ -22,6 +22,8 @@ const LIT := Color(1.0, 1.0, 1.0, 0.10)
 var is_open := false
 
 var _peek_s := 0.0
+# How far it comes up for that.
+var _peek_up := PEEK
 # How much of the phone is up, in its own units.
 var _up := 0.0
 # How far it leans about its lower edge, in radians.
@@ -50,7 +52,7 @@ func _corner() -> Vector2:
 
 func _process(delta: float) -> void:
 	_peek_s -= delta
-	var goal := PHONE.y if is_open else (PEEK if _peek_s > 0.0 else 0.0)
+	var goal := PHONE.y if is_open else (_peek_up if _peek_s > 0.0 else 0.0)
 	_up = lerpf(_up, goal, 1.0 - exp(-RISE_RATE * delta))
 	if absf(_up - goal) < 0.5:
 		_up = goal
