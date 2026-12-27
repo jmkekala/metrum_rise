@@ -23,18 +23,31 @@ const KG_M3 := 125.0
 const HEAVY_KG := 6000.0
 # How much of the speed between them springs back.
 const SPRING := 0.15
-# Tyres dragged sideways, and braked wheels rolling, m/s².
-const ACROSS_MSS := 7.0
-const ALONG_MSS := 6.5
-const SPIN_STOPS := 4.0
+# Tyres dragged sideways, wheels rolling free until the driver is on the brakes, and braked ones, m/s².
+# A parked car stands in gear.
+const ACROSS_MSS := 7.5
+const ROLL_MSS := 0.6
+const ALONG_MSS := 5.0
+const BRAKE_AFTER_S := 0.45
+# Where the axles are, as a share of the length from the middle.
+const AXLES := 0.3
 # The most that knocks add to the speed it had.
-const FASTEST_MPS := 5.0
-const FASTEST_SPIN := 1.6
+const FASTEST_MPS := 6.0
+const FASTEST_SPIN := 2.6
+# The body on its springs: how far it leans over the wheels as the tyres hold it back (rad per m/s²), how
+# much a knock throws it, its beat (rad/s), how soon it calms down, and the most it leans.
+const LEAN := 0.008
+const LEAN_KNOCK := 0.05
+const LEAN_BEAT := 9.5
+const LEAN_CALMS := 0.24
+const MOST_LEAN := 0.075
 # Softer than this it only leans on the other.
 const LEAST_MPS := 0.05
-# A parked car goes no further than this from its place, and one of the traffic than this.
+# A parked car goes no further than this from its place, and one of the traffic than this. It brakes this
+# hard (m/s²) to have stopped by there.
 const PARKED_M := 1.5
-const FURTHEST_M := 6.0
+const FURTHEST_M := 10.0
+const HARDEST_MSS := 8.0
 const HONK_FROM_MPS := 1.0
 const HONK_AFTER_S := 0.45
 # The driver gathers themselves, and waits this long at most for the player to be out of the way.
@@ -60,6 +73,10 @@ class Car:
 	# What of it the knocks gave.
 	var pushed := Vector2.ZERO
 	var spin := 0.0
+	# How long it has slid, and how the body leans to its right and forwards.
+	var slid_s := 0.0
+	var lean := Vector2.ZERO
+	var lean_speed := Vector2.ZERO
 	# Where the simulation has it, once told.
 	var place := Vector3.INF
 	var place_yaw := 0.0
@@ -71,6 +88,14 @@ class Car:
 
 	func kg() -> float:
 		return size.x * size.y * size.z * KG_M3
+
+	# What turning it takes, for each kg.
+	func inertia() -> float:
+		return (size.x * size.x + size.y * size.y) / 12.0
+
+	# Its drawn height: a leaning body does not press its wheels into the ground.
+	func lift() -> float:
+		return absf(lean.x) * size.y * 0.3 + absf(lean.y) * size.x * 0.15
 
 
 var simulation_node: Node
@@ -128,9 +153,12 @@ func knock(shape: DriveObstacles.Shape, point: Vector2, normal: Vector2, into: f
 	var car := _car_of(shape)
 	if car == null:
 		return 1.0
-	var mass := car.kg()
+	# Off its middle a knock turns it more and pushes it less.
+	var arm := point - car.at
+	var turning := arm.y * normal.x - arm.x * normal.y
+	var mass := car.kg() / (1.0 + turning * turning / car.inertia())
 	var share := mass / (mass + kg)
-	var push := -normal * into * (1.0 + SPRING) * (1.0 - share)
+	var push := -normal * into * (1.0 + SPRING) * (1.0 - share) * mass / car.kg()
 	if push.length() < LEAST_MPS:
 		return share
 	if car.id < 0 and _off(car).length() > PARKED_M and _off(car).dot(push) > 0.0:
@@ -139,12 +167,14 @@ func knock(shape: DriveObstacles.Shape, point: Vector2, normal: Vector2, into: f
 		car.state = State.SLIDING
 		car.velocity = shape.velocity
 		car.pushed = Vector2.ZERO
+		car.slid_s = 0.0
 	var pushed := (car.pushed + push).limit_length(FASTEST_MPS)
-	car.velocity += pushed - car.pushed
+	var gained := pushed - car.pushed
+	car.velocity += gained
 	car.pushed = pushed
-	var arm := point - car.at
-	var inertia := (car.size.x * car.size.x + car.size.y * car.size.y) / 12.0
-	car.spin = clampf(car.spin + (arm.y * push.x - arm.x * push.y) / inertia, -FASTEST_SPIN, FASTEST_SPIN)
+	car.spin = clampf(car.spin + (arm.y * push.x - arm.x * push.y) / car.inertia(), -FASTEST_SPIN, FASTEST_SPIN)
+	var ahead := Vector2(-sin(car.yaw), -cos(car.yaw))
+	car.lean_speed += Vector2(gained.dot(Vector2(-ahead.y, ahead.x)), gained.dot(ahead)) * LEAN_KNOCK
 	if car.id >= 0 and into > HONK_FROM_MPS and car.honk_s < 0.0 and car.wait_s <= 0.0:
 		car.honk_s = HONK_AFTER_S
 	car.wait_s = PAUSE_S
@@ -234,8 +264,8 @@ func _ask() -> void:
 			continue
 		var off := _off(car)
 		ids.append(car.id)
-		shoves.append_array([off.x, car.y - car.place.y if car.place.is_finite() else 0.0, off.y,
-			angle_difference(car.place_yaw, car.yaw) if car.place.is_finite() else 0.0])
+		shoves.append_array([off.x, car.y + car.lift() - car.place.y if car.place.is_finite() else 0.0, off.y,
+			angle_difference(car.place_yaw, car.yaw) if car.place.is_finite() else 0.0, car.lean.x, car.lean.y])
 	_asks = not ids.is_empty() or _player.is_finite()
 	_places = simulation_node.shove_cars(ids, shoves, _player)
 	_asked = ids
@@ -270,7 +300,10 @@ func _go_on(car: Car, delta: float) -> void:
 	match car.state:
 		State.SLIDING:
 			_slide(car, delta)
+		State.RETURNING:
+			_lean(car, Vector2.ZERO, delta)
 		State.WAITING:
+			_lean(car, Vector2.ZERO, delta)
 			car.wait_s -= delta
 			if car.wait_s <= 0.0 and (_way_is_free(car) or car.wait_s < -PATIENCE_S):
 				car.state = State.RETURNING
@@ -278,32 +311,57 @@ func _go_on(car: Car, delta: float) -> void:
 
 func _slide(car: Car, delta: float) -> void:
 	var ahead := Vector2(-sin(car.yaw), -cos(car.yaw))
-	var along := move_toward(car.velocity.dot(ahead), 0.0, ALONG_MSS * delta)
 	var side := Vector2(-ahead.y, ahead.x)
-	var across := move_toward(car.velocity.dot(side), 0.0, ACROSS_MSS * delta)
-	car.velocity = ahead * along + side * across
-	car.spin = move_toward(car.spin, 0.0, SPIN_STOPS * delta)
+	var was := Vector2(car.velocity.dot(side), car.velocity.dot(ahead))
+	car.slid_s += delta
+	var held := ALONG_MSS if car.id < 0 or car.slid_s > BRAKE_AFTER_S else ROLL_MSS
+	var now := Vector2(was.x, move_toward(was.y, 0.0, held * delta))
+	# Each axle's tyres stop their own end from going sideways, so a turning car swings round on the end
+	# that holds and straightens up, and one pushed at an end does not glide away whole.
+	var inertia := car.inertia()
+	for end: float in [AXLES, -AXLES]:
+		var from := end * car.size.x
+		var slips := now.x - car.spin * from
+		var stop := clampf(-slips / (1.0 + from * from / inertia), -ACROSS_MSS * 0.5 * delta, ACROSS_MSS * 0.5 * delta)
+		now.x += stop
+		car.spin -= stop * from / inertia
+	car.velocity = ahead * now.y + side * now.x
+	_lean(car, (was - now) / maxf(delta, 0.001) * LEAN, delta)
 	car.at += car.velocity * delta
 	car.yaw = wrapf(car.yaw + car.spin * delta, -PI, PI)
 	_keep_clear(car)
 	var off := _off(car)
 	var most := PARKED_M if car.id < 0 else FURTHEST_M
-	if off.length() > most:
-		car.at -= off - off.limit_length(most)
-		car.velocity -= off.normalized() * maxf(car.velocity.dot(off.normalized()), 0.0)
+	car.at -= off - off.limit_length(most)
+	var out := car.velocity.dot(off.normalized())
+	car.velocity -= off.normalized() * maxf(out - sqrt(2.0 * HARDEST_MSS * maxf(most - off.length(), 0.0)), 0.0)
 	car.y = lerpf(car.y, DriveGround.height(simulation_node, car.at, car.y), 1.0 - exp(-14.0 * delta))
+	var still := car.velocity.length() < 0.05 and absf(car.spin) < 0.02
 	if car.id < 0:
-		var to := Vector3(car.at.x, car.y, car.at.y)
-		if not _parked.shove(car.row, to, car.yaw):
+		still = still and car.lean.length() < 0.002 and car.lean_speed.length() < 0.02
+		if still:
+			car.lean = Vector2.ZERO
+		var to := Vector3(car.at.x, car.y + car.lift(), car.at.y)
+		if not _parked.shove(car.row, to, car.yaw, car.lean):
 			_cars.erase(car)
 			return
 		car.row = to
-	if car.velocity.length() < 0.05 and absf(car.spin) < 0.02:
+	if still:
 		car.velocity = Vector2.ZERO
 		car.spin = 0.0
 		car.state = State.WAITING
 		if car.id < 0:
 			_cars.erase(car)
+
+
+# The body swings on its springs about how far the tyres' pull leans it.
+func _lean(car: Car, to: Vector2, delta: float) -> void:
+	var left := delta
+	while left > 0.0:
+		var step := minf(left, 1.0 / 60.0)
+		car.lean_speed += ((to - car.lean) * LEAN_BEAT * LEAN_BEAT - car.lean_speed * 2.0 * LEAN_CALMS * LEAN_BEAT) * step
+		car.lean = (car.lean + car.lean_speed * step).limit_length(MOST_LEAN)
+		left -= step
 
 
 # Walls, poles and other cars stop a sliding car; it passes nothing on.
@@ -351,5 +409,5 @@ func _return(car: Car, now: Vector3, yaw: float) -> void:
 		wanted = yaw
 	car.yaw = lerp_angle(car.yaw, wanted, 1.0 - exp(-metres / STRAIGHT_M))
 	car.y = lerpf(car.y, now.y, 1.0 - exp(-metres / STRAIGHT_M))
-	if left.length() < 0.01 and absf(angle_difference(car.yaw, yaw)) < 0.01 and absf(car.y - now.y) < 0.01:
+	if car.lean.length() < 0.004 and left.length() < 0.01 and absf(angle_difference(car.yaw, yaw)) < 0.01 and absf(car.y - now.y) < 0.01:
 		_cars.erase(car)

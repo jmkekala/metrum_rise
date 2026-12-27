@@ -2046,15 +2046,18 @@ annoyed at most: nobody is hurt, no job or money changes, and the simulation kno
 
 A car the player's vehicle runs into slides and turns, by the speed between the two and their weights
 (`city_cars.gd`; the weight is 125 kg for each m³ of the box round it, so an estate is 1.5 t and a lorry some
-15 t and hardly moves). The player loses as much less speed. Nothing is damaged and nobody is hurt.
+15 t and hardly moves). Off its middle a knock turns it more and pushes it less. The player loses as much less speed. Nothing is damaged and nobody is hurt.
 
-- **The driver** brakes in the lane as the car slides on (6 m from its place at most), honks half a second later, waits 1.8 s and until the player is off the way back (9 s
+- **It moves as a car.** Each axle's tyres stop their own end sideways, so a car hit at a corner swings
+  round on the other end; hit from behind it rolls on for 0.45 s before the driver brakes. The body leans on
+  its springs, up to 4°, and settles.
+- **The driver** brakes in the lane as the car slides on (10 m from its place at most, braking harder to stop by there), honks half a second later, waits 1.8 s and until the player is off the way back (9 s
   more at most), then steers back into the lane over the next metres and drives on.
 - **A parked car** stays where it was pushed, up to 1.5 m from its place, until it leaves
   (`parked_cars.gd shove`). It leaves from its own place. Another city or a reload puts it back.
 - **Nothing is passed on.** A sliding car stops at walls, poles and other cars. A scooter or a walker moves none.
 - **How.** The simulation keeps the car in its lane. `shove_cars` gives the drawn frame each car's
-  distance from there and its turn, applied to its row before the trailers follow (`car_shoves.rs`), so shadows, lamps
+  distance from there, its turn and its lean, applied to its row before the trailers follow (`car_shoves.rs`), so shadows, lamps
   and sounds go with it. A small body ahead of its place holds the driver, and one where it is drawn holds
   the others (`set_player_scene`).
 - **Cost.** At most eight cars at once. While the player drives, the frame's job reads the drawn cars

@@ -241,7 +241,7 @@ fn a_shoved_car_stands_off_its_place_and_goes_back_to_the_same_bits() {
             agents.take_snapshot(&snapshot(frame));
             agents.shoves.shoves.clear();
             if pushes {
-                agents.shoves.shoves.push(Shove { id: 5, offset: Vec3::new(2.0, 0.0, -1.0), yaw: 0.5 });
+                agents.shoves.shoves.push(Shove { id: 5, offset: Vec3::new(2.0, 0.0, -1.0), yaw: 0.5, lean: [0.1, 0.0] });
                 agents.shoves.player = Some(Vec3::from_array([0.0; 3]));
             }
             agents.smooth_cars();
@@ -261,6 +261,8 @@ fn a_shoved_car_stands_off_its_place_and_goes_back_to_the_same_bits() {
                 assert!(at.distance(own + Vec3::new(2.0, 0.0, -1.0)) < 1e-4);
                 let turned = a[2].atan2(a[10]) - b[2].atan2(b[10]);
                 assert!((turned.sin() - 0.5f32.sin()).abs() < 1e-3, "{turned}");
+                // It leans to its right: its right side is down.
+                assert!((a[4] - b[4] + 0.1f32.sin()).abs() < 5e-3, "{} {}", a[4], b[4]);
                 let place = shoved.shoves.places[0];
                 assert_eq!((place.0, shoved.shoves.places.len()), (5, 1));
                 assert!(place.1.distance(own) < 1e-4 && place.2.dot(Vec3::new(-b[2], 0.0, -b[10])) > 0.999);

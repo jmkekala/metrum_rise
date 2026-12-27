@@ -138,8 +138,8 @@ impl SimulationNode {
     }
 
     /// Draws the cars `ids` (render IDs, [`Self::drawn_car_at`]) off their places from the next
-    /// frame on, in place of those before: four numbers each in `shoves`, metres along x, y and z and
-    /// a yaw. `player` is where the cars that `drawn_car_at` knows are listed round; not finite lists
+    /// frame on, in place of those before: six numbers each in `shoves`, metres along x, y and z,
+    /// a yaw and how far it leans to its right and forwards. `player` is where the cars that `drawn_car_at` knows are listed round; not finite lists
     /// none. Returns five numbers for each of `ids`: the place the simulation has it at in the
     /// frame on screen, and the x and z of its forward; NaN while that frame did not move it (the first
     /// two or three calls) or no longer draws it. `O(ids²)`, a handful; the frame's job reads the drawn cars once more while there is a player.
@@ -149,8 +149,10 @@ impl SimulationNode {
     ) -> PackedFloat32Array {
         let state = &mut self.car_shoves;
         state.shoves.clear();
-        state.shoves.extend(ids.as_slice().iter().zip(shoves.as_slice().as_chunks::<4>().0).map(
-            |(&id, &[x, y, z, yaw])| Shove { id, offset: glam::Vec3::new(x, y, z), yaw },
+        state.shoves.extend(ids.as_slice().iter().zip(shoves.as_slice().as_chunks::<6>().0).map(
+            |(&id, &[x, y, z, yaw, right, ahead])| {
+                Shove { id, offset: glam::Vec3::new(x, y, z), yaw, lean: [right, ahead] }
+            },
         ));
         state.player = player.is_finite().then(|| glam::Vec3::new(player.x, player.y, player.z));
         ids.as_slice().iter().flat_map(|id| {

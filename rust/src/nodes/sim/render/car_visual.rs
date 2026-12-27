@@ -454,7 +454,8 @@ impl CarVisualSmoother {
             write_pose(
                 &mut bucket.rows[index * ROW..index * ROW + STRIDE],
                 pose.origin + shove.offset,
-                Mat3::from_rotation_y(shove.yaw) * basis,
+                Mat3::from_rotation_y(shove.yaw) * basis
+                    * Mat3::from_rotation_z(-shove.lean[0]) * Mat3::from_rotation_x(-shove.lean[1]),
             );
             if !self.shoved.contains(&key) {
                 self.shoved.push(key);

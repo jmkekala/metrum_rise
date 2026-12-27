@@ -170,9 +170,10 @@ func place_of(at: Vector3) -> Vector3:
 			return place
 	return at
 
-## Draws the parked car now drawn at `at` at `to`, turned to `yaw`, until it leaves. False when none is there.
+## Draws the parked car now drawn at `at` at `to`, turned to `yaw` and leaning on its springs by `lean`
+## to its right and forwards, until it leaves. False when none is there.
 ## O(cars of the chunks around).
-func shove(at: Vector3, to: Vector3, yaw: float) -> bool:
+func shove(at: Vector3, to: Vector3, yaw: float, lean := Vector2.ZERO) -> bool:
 	for key: Vector2i in parked_rows:
 		var buckets: Dictionary = parked_rows[key]
 		for look: int in buckets:
@@ -180,18 +181,25 @@ func shove(at: Vector3, to: Vector3, yaw: float) -> bool:
 			for i in range(0, rows.size(), 16):
 				if absf(rows[i + 3] - at.x) > 0.01 or absf(rows[i + 11] - at.z) > 0.01 or absf(rows[i + 7] - at.y) > 0.01:
 					continue
-				_pushed[place_of(at)] = [to, yaw]
-				_put(rows, i, to, yaw)
+				var place := place_of(at)
+				# The ground's own up: the row's may lean from the frame before.
+				var up: Vector3 = _pushed[place][2] if _pushed.has(place) else Vector3(rows[i + 1], rows[i + 5], rows[i + 9])
+				_pushed[place] = [to, yaw, up]
+				_put(rows, i, to, yaw, up, lean)
 				buckets[look] = rows
 				return _stream.set_parked_chunk(key, buckets)
 	return false
 
-func _put(rows: PackedFloat32Array, i: int, to: Vector3, yaw: float) -> void:
-	var up := Vector3(rows[i + 1], rows[i + 5], rows[i + 9])
+func _put(rows: PackedFloat32Array, i: int, to: Vector3, yaw: float, up: Vector3, lean := Vector2.ZERO) -> void:
 	var back := Vector3(sin(yaw), 0.0, cos(yaw))
 	back = (back - up * back.dot(up)).normalized()
 	var right := up.cross(back)
+	up = up.rotated(back, -lean.x)
+	right = right.rotated(back, -lean.x)
+	up = up.rotated(right, -lean.y)
+	back = back.rotated(right, -lean.y)
 	for axis in 3:
+		rows[i + axis * 4 + 1] = up[axis]
 		rows[i + axis * 4] = right[axis]
 		rows[i + axis * 4 + 2] = back[axis]
 		rows[i + axis * 4 + 3] = to[axis]
@@ -213,7 +221,7 @@ func _keep_pushed(key: Vector2i, buckets: Dictionary) -> void:
 		for i in range(0, rows.size(), 16):
 			var place := Vector3(rows[i + 3], rows[i + 7], rows[i + 11])
 			if _pushed.has(place):
-				_put(rows, i, _pushed[place][0], _pushed[place][1])
+				_put(rows, i, _pushed[place][0], _pushed[place][1], _pushed[place][2])
 				here.erase(place)
 				put = true
 		if put:

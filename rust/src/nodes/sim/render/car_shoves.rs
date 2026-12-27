@@ -23,6 +23,8 @@ pub(crate) struct Shove {
     pub(crate) offset: Vec3,
     /// Turned by this about the vertical, radians, as Godot's yaw.
     pub(crate) yaw: f32,
+    /// Leaning by this on its springs to its right and forwards, radians.
+    pub(crate) lean: [f32; 2],
 }
 
 /// What drive mode asks of a frame and what the frame answers.
