@@ -123,6 +123,8 @@ var on_ground := true
 ## The rotor's share of its full speed, and how hard it pulls, 0 to 1.
 var rotor := 0.0
 var load := 0.0
+## How hard its wind blows on what is below, 0 to 1; 0 from WIND_M up.
+var blows := 0.0
 ## Whether the engine runs; off, the rotor runs down.
 var running := true
 ## The height over what is below.
@@ -520,8 +522,8 @@ func _blow(delta: float) -> void:
 	if not is_inside_tree() or not is_visible_in_tree():
 		return
 	_wind_clock = fposmod(_wind_clock + delta, ROTOR_WIND_PERIOD)
-	var over := maxf(at.y - _floor, 0.0)
-	var blows := clampf((rotor - 0.2) / 0.8, 0.0, 1.0)
+	var over := over_floor()
+	blows = clampf((rotor - 0.2) / 0.8, 0.0, 1.0)
 	blows *= blows * lerpf(0.25, 1.0, minf(load * 2.0, 1.0))
 	if over > WIND_M:
 		blows = 0.0
@@ -529,6 +531,11 @@ func _blow(delta: float) -> void:
 	RenderingServer.global_shader_parameter_set("rotor_wind", Vector4(hub.x, hub.y, hub.z, blows))
 	RenderingServer.global_shader_parameter_set("rotor_wind_clock", _wind_clock)
 	_dust.follow(at, blows > 0.05 and over < DUST_M, delta)
+
+
+## The metres from the skids to what is under them.
+func over_floor() -> float:
+	return maxf(at.y - _floor, 0.0)
 
 
 func _exit_tree() -> void:

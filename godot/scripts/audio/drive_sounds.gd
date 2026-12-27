@@ -19,7 +19,8 @@ const PREFIX := "world.drive."
 const DRAIN := "weather.rain.storm_drain"
 const Puddles := preload("res://scripts/tools/puddles.gd")
 const BEDS: Array[String] = ["screech", "scrub", "dirt", "grass", "forest", "gravel_roll", "gravel_slide", "roll", "wind", "scrape",
-	"turbo", "hub", "regen", "small_roll", "heli_rotor", "siren", "siren_fast",
+	"turbo", "hub", "regen", "small_roll", "heli_rotor", "heli_low", "heli_grass", "heli_water", "heli_trees", "heli_ground",
+	"leaves_car", "leaves_scooter", "siren", "siren_fast",
 	"sweeper_brush", "sweeper_fan", "air_horn", "car_horn", "truck_horn"]
 # These answer the button at once.
 const HORNS: Array[String] = ["air_horn", "car_horn", "truck_horn"]
@@ -84,6 +85,22 @@ const FENCE_REST_S := 0.5
 # Each recording plus a short gap.
 const CUT_REST_S := [0.46, 0.71, 0.96, 1.26]
 
+# The ground under a helicopter is asked for on this ring, one point at a time.
+const WASH_WAYS := 8
+const WASH_RING_M := 6.0
+# The ground answers in full with the skids this low, and not at all from HelicopterBody.WIND_M.
+const WASH_FULL_M := 3.0
+# The rotor thuds back off the ground up to this height.
+const LOW_ROTOR_M := 14.0
+# Crowns this near thrash, this many of them in full.
+const WASH_TREES_M := 13.0
+const WASH_TREES := 4.0
+# A running rotor leaves this little of the birds, the water and the town, heard from where it is flown.
+const AMBIENCE_UNDER_ROTOR := 0.04
+# This many leaves on a square metre are heard in full, from this pace on, m/s.
+const LEAVES_FULL := 6.0
+const LEAVES_FULL_MPS := 5.0
+
 # A door is heard shutting as it falls to, just before it stands still.
 const SHUT_AT := 0.06
 
@@ -138,6 +155,10 @@ var _drain_wait := 0.0
 var _drain_gain := 0.0
 var _drain_db := 0.0
 var _ground_elapsed := 0.0
+# What lies at each point of the ring under a helicopter, and the crowns by it, 0 to 1.
+var _wash_ring: Array[String] = []
+var _wash_way := 0
+var _wash_trees := 0.0
 var _paved := true
 # The soil's loop stands in for a gravel road's own, this much of it.
 const DIRT_ON_GRAVEL := 0.15
@@ -213,6 +234,8 @@ func begin() -> void:
 	_walls.fill(0.0)
 	_home.fill(0.0)
 	_ground_elapsed = GROUND_INTERVAL_S
+	_wash_ring.clear()
+	_wash_trees = 0.0
 
 
 ## Switches the engine off; the sounds fade out by themselves.
@@ -290,7 +313,8 @@ func follow(delta: float, car: Node3D, gears: DriveGears, obstacles: DriveObstac
 			_ground = "gravel" if _beds.has("gravel_roll") else "dirt"
 		elif not _paved:
 			_ground = GROUND_BEDS.get(simulation.get_biome_at(at.x, at.y).get("primary_name", ""), "dirt")
-	for name: String in ["heli_rotor", "sweeper_brush", "sweeper_fan"]:
+	for name: String in ["heli_rotor", "heli_low", "heli_grass", "heli_water", "heli_trees", "heli_ground", "leaves_scooter",
+			"sweeper_brush", "sweeper_fan"]:
 		_bed(name, 0.0, 1.0)
 	_boost = move_toward(_boost, gears.load * clampf((gears.rpm / gears.red_line - 0.3) / 0.4, 0.0, 1.0),
 		delta * (1.4 if gears.load > 0.5 else 5.0))
@@ -405,14 +429,70 @@ func cut_tree(into: float) -> void:
 	_shot("cut_%d" % size, linear_to_db(clampf(into / 14.0, 0.36, 1.0)), "World")
 
 
-## One frame of a helicopter, flown or running down where it stands: its rotor and nothing else. `reach` is the camera's distance
-## as a share of the usual one.
+## One frame, after follow() or ride(), of the tyres of `kind` ("car", "scooter") at `pace` m/s on `leaves` a square metre.
+func rustle(kind: String, leaves: float, pace: float) -> void:
+	if _running:
+		_bed("leaves_" + kind, sqrt(clampf(leaves / LEAVES_FULL, 0.0, 1.0)) * smoothstep(0.3, LEAVES_FULL_MPS, pace), 0.85 + pace / 60.0)
+
+
+## One frame of a helicopter, flown or running down where it stands: its rotor, and what its wind beats below. `reach` is the
+## camera's distance as a share of the usual one.
 func fly(delta: float, machine: HelicopterBody, reach: float) -> void:
 	if not _running:
 		return
 	_hear_from(delta, reach)
 	_dry()
-	_bed("heli_rotor", machine.rotor * machine.rotor * lerpf(0.6, 1.0, machine.load), machine.rotor)
+	var power := machine.rotor * machine.rotor * lerpf(0.6, 1.0, machine.load)
+	_bed("heli_rotor", power, machine.rotor)
+	_sound.ambience.drown(minf(power * 1.7, 1.0) * (1.0 - AMBIENCE_UNDER_ROTOR) * db_to_linear(-CAR_FALL_DB * maxf(_away, 0.0)))
+	_bed("heli_low", power * (1.0 - smoothstep(WASH_FULL_M, LOW_ROTOR_M, machine.over_floor())), machine.rotor)
+	var wash := wash_shares(delta, machine)
+	for name: String in wash:
+		_bed("heli_" + name, wash[name], 0.85 + 0.15 * machine.load)
+
+
+## How hard the wind under `machine` beats the "grass", "water", "ground" and "trees" by it, 0 to 1 each.
+func wash_shares(delta: float, machine: HelicopterBody) -> Dictionary[String, float]:
+	var shares: Dictionary[String, float] = {"grass": 0.0, "water": 0.0, "ground": 0.0, "trees": 0.0}
+	if machine.blows <= 0.0:
+		_wash_ring.clear()
+		_wash_trees = 0.0
+		return shares
+	_ground_elapsed += delta
+	if _wash_ring.is_empty() or _ground_elapsed >= GROUND_INTERVAL_S:
+		_ground_elapsed = 0.0
+		var here := Vector2(machine.at.x, machine.at.z)
+		var under := _beaten_at(machine, here + Vector2.from_angle(TAU * _wash_way / WASH_WAYS) * WASH_RING_M)
+		if _wash_ring.is_empty():
+			_wash_ring.resize(WASH_WAYS)
+			_wash_ring.fill(under)
+		_wash_ring[_wash_way] = under
+		_wash_way = (_wash_way + 1) % WASH_WAYS
+		var crowns := 0.0
+		for tree: DriveObstacles.Shape in machine.obstacles.trees_round(here, WASH_TREES_M):
+			crowns += 1.0 - smoothstep(WASH_FULL_M, HelicopterBody.WIND_M, machine.at.y - tree.base_y - tree.tall)
+		_wash_trees = clampf(crowns / WASH_TREES, 0.0, 1.0)
+	var low := machine.blows * (1.0 - smoothstep(WASH_FULL_M, HelicopterBody.WIND_M, machine.at.y - _ground_y(machine)))
+	for under in _wash_ring:
+		shares[under] += 1.0 / WASH_WAYS
+	for name: String in shares:
+		shares[name] = sqrt(shares[name]) * low
+	shares["trees"] = machine.blows * sqrt(_wash_trees)
+	return shares
+
+
+func _ground_y(machine: HelicopterBody) -> float:
+	return machine.at.y - machine.over_floor()
+
+
+# What the wind meets at `point`: open water, long grass, or anything bare or built on.
+func _beaten_at(machine: HelicopterBody, point: Vector2) -> String:
+	var simulation: Node = machine.simulation_node
+	var water: float = simulation.get_camera_water_surface_at(point)
+	if is_finite(water) and water > simulation.get_world_surface_height(point):
+		return "water"
+	var kind: String = simulation.get_drive_ground(Vector3(point.x, machine.at.y, point.y))
+	return "grass" if GROUND_BEDS.has(kind) or kind in ["verge", "yard"] else "ground"
 
 
 func _dry() -> void:

@@ -123,6 +123,13 @@ ui.hover_shrub
 ui.hover_tree
 world.drive.bump
 world.drive.crash
+world.drive.heli_grass
+world.drive.heli_ground
+world.drive.heli_low
+world.drive.heli_trees
+world.drive.heli_water
+world.drive.leaves_car
+world.drive.leaves_scooter
 world.drive.sign
 world.footstep
 world.footstep_forest

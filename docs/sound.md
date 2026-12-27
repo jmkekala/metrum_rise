@@ -72,7 +72,9 @@ Some sounds are generated with OpenAI's Sound model from written descriptions, t
 or looped and, in the world, mixed to mono: the gasps of people the player startles (`world.startled_man`,
 `world.startled_woman`), the footsteps, a car's bump, crash and road sign (`world.drive.bump`, `crash`,
 `sign`) and the Terrain menu's `ui.hover_tree`, `ui.hover_shrub` and `ui.hover_rock`, and the loops of the shore, open
-water, forest birds, shops and industry (`ambience.*`). They have no
+water, forest birds, shops and industry (`ambience.*`), the helicopter's downwash (`world.drive.heli_low`,
+`heli_grass`, `heli_water`, `heli_trees`, `heli_ground`) and the leaves under the wheels
+(`world.drive.leaves_car`, `leaves_scooter`). They have no
 script to render them again. `credits.txt` lists generated sounds under their own heading; they
 are never described as recordings or as made by hand, and the watermark they carry is left alone.
 
@@ -207,6 +209,8 @@ Drive mode ([`vehicles.md`](vehicles.md#drive-mode)) has its own sounds under `w
 - **Ground.** Off the road the biome under the car picks the loop: `grass` in a meadow, `forest` on
   a forest floor, `dirt` elsewhere and under a slide,
   and faintly on a gravel road (`DIRT_ON_GRAVEL`).
+- **Leaves.** `leaves_car` and `leaves_scooter` rustle with the dry leaves lying under the wheels
+  (`StreetLitter.leaves_at`) and the pace; wet ones hardly do, swept streets not at all.
 - **Turbo.** `turbo` rises with the boost, which builds up under power. `blow_off` lets it out:
   loudest when the driver lifts, quietly at a change up.
 - **Horns and siren.** `car_horn`, `truck_horn` and the ambulance's `air_horn` sound while the button
@@ -252,11 +256,18 @@ All three loops fade out at rest. The scooter needs no car or helicopter update.
 
 ### The helicopter
 
-Only its rotor is heard (`heli_rotor`, `fly` in `drive_sounds.gd`): no engines, wind, warnings, job tunes
-or echo, as anything else beats or ticks all the flight. Pitch and level follow the rotor, so it starts and
+High up only its rotor is heard (`heli_rotor`, `fly` in `drive_sounds.gd`): no engines, wind, warnings, job
+tunes or echo, as anything else beats or ticks all the flight. Pitch and level follow the rotor, so it starts and
 runs down by ear too, and it fades with the camera's distance when the player walks away.
 `tools/sounds/helicopter_sounds.py` computes it, every beat as loud as the others: a grain that stands
 out would come back with each loop.
+
+Near the ground its downwash is heard in what it beats on, never as wind. From 14 m down `heli_low` adds
+the thud of the blades. `wash_shares` asks the ground one point of a 6 m ring every 0.12 s and shares the
+wash among `heli_water`, `heli_grass` (meadow, verge and yard), `heli_ground` and, from the crowns around
+it, `heli_trees`; each follows the wash's own strength (`HelicopterBody.blows`). The rotor covers the
+ambience (`Ambience.drown`), so no gentle shore or birds are heard beneath it. `ride_sound_test` holds the
+shares.
 
 For contact, `HelicopterBody.tree_cut` identifies tree bumps separately from the shake signal.
 Route it to `cut_tree(into)` in place of the general impact sound. The four events `cut_0`

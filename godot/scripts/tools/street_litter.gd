@@ -48,6 +48,8 @@ var _yards: Dictionary[Vector2i, MultiMeshInstance3D] = {}
 var _yards_waiting: Array[Vector2i] = []
 var _at := Vector3.INF
 var _paint: ShaderMaterial
+# By square metre: its leaves.
+var _leaves: Dictionary[Vector2i, int] = {}
 var _piece: ArrayMesh
 
 
@@ -77,6 +79,26 @@ func follow(at: Vector3) -> void:
 		_fill_yard(_yards_waiting.pop_front())
 
 
+## The leaves lying on the square metre at `at`.
+func leaves_at(at: Vector2) -> int:
+	return _leaves.get(Vector2i(at.floor()), 0)
+
+
+# Removes pieces that lie far off, and their leaves from the count.
+func _let_go(node: MultiMeshInstance3D) -> void:
+	_count(node, -1)
+	node.queue_free()
+
+
+func _count(node: MultiMeshInstance3D, sign: int) -> void:
+	for cell: Vector2i in node.get_meta(&"leaves"):
+		var there: int = _leaves.get(cell, 0) + sign * int(node.get_meta(&"leaves")[cell])
+		if there > 0:
+			_leaves[cell] = there
+		else:
+			_leaves.erase(cell)
+
+
 ## Forgets the streets; they are read again on the next follow(), as after every change of a road.
 func clear() -> void:
 	for pieces: MultiMeshInstance3D in _shown.values() + _yards.values():
@@ -84,6 +106,7 @@ func clear() -> void:
 			pieces.queue_free()
 	_shown.clear()
 	_yards.clear()
+	_leaves.clear()
 	_waiting.clear()
 	_yards_waiting.clear()
 	_boxes.clear()
@@ -145,7 +168,7 @@ func _choose() -> void:
 	for part: Vector2i in _shown.keys():
 		var node := _shown[part]
 		if here.distance_to(Vector2(node.position.x, node.position.z)) > FAR_M + STRETCH_M * 0.5:
-			node.queue_free()
+			_let_go(node)
 			_shown.erase(part)
 	for street in _boxes.size():
 		if _boxes[street].size == Vector2.ZERO \
@@ -162,7 +185,7 @@ func _choose() -> void:
 	for cell: Vector2i in _yards.keys():
 		if here.distance_to((Vector2(cell) + Vector2.ONE * 0.5) * YARD_CELL_M) > YARD_FAR_M:
 			if _yards[cell] != null:
-				_yards[cell].queue_free()
+				_let_go(_yards[cell])
 			_yards.erase(cell)
 	var low := Vector2i(((here - Vector2.ONE * YARD_NEAR_M) / YARD_CELL_M).floor())
 	var high := Vector2i(((here + Vector2.ONE * YARD_NEAR_M) / YARD_CELL_M).floor())
@@ -274,8 +297,12 @@ func _lay(lying: Array[Transform3D], leaves: int, dice: RandomNumberGenerator, f
 	pieces.use_custom_data = true
 	pieces.mesh = _piece
 	pieces.instance_count = lying.size()
+	var by_metre: Dictionary[Vector2i, int] = {}
 	for i in lying.size():
 		var is_leaf := i < leaves
+		if is_leaf:
+			var cell := Vector2i(Vector2(from.x + lying[i].origin.x, from.z + lying[i].origin.z).floor())
+			by_metre[cell] = by_metre.get(cell, 0) + 1
 		pieces.set_instance_transform(i, lying[i])
 		var color: Color = LEAF_COLORS[dice.randi_range(0, LEAF_COLORS.size() - 1)] * dice.randf_range(0.7, 1.25) if is_leaf \
 			else Color(0.30, 0.27, 0.24) * dice.randf_range(0.5, 1.4)
@@ -289,6 +316,8 @@ func _lay(lying: Array[Transform3D], leaves: int, dice: RandomNumberGenerator, f
 	# The pieces leave the box while they fly.
 	node.extra_cull_margin = 4.0
 	add_child(node)
+	node.set_meta(&"leaves", by_metre)
+	_count(node, 1)
 	return node
 
 

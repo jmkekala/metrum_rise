@@ -80,6 +80,9 @@ var _shore := 0.0
 var _shore_side := 0.0
 var _shore_elapsed := SHORE_INTERVAL_S
 var _panner: AudioEffectPanner
+# How much of the mix a louder sound hides, and how much it was told to this frame.
+var _drowned := 0.0
+var _drown_target := 0.0
 
 func setup(sound: Node) -> void:
 	_sound = sound
@@ -87,6 +90,10 @@ func setup(sound: Node) -> void:
 	_sound.bank_reloaded.connect(_on_bank_reloaded)
 	_rain = RainSounds.new()
 	add_child(_rain)
+
+## A sound by the listener hides this share of the ambience, 0 to 1. Told every frame it lasts.
+func drown(share: float) -> void:
+	_drown_target = maxf(_drown_target, clampf(share, 0.0, 1.0))
 
 ## Ground cover and nearby building gains, zoom in [0, 1] (0 near, 1 far) and each
 ## layer's current gain in dB, for the console and the playground.
@@ -179,6 +186,8 @@ func _mix(delta: float) -> void:
 	var sky := SKY_LEVEL * _rise(_distance, SKY_IN_M) * high
 	var blend := 1.0 - exp(-delta * 3.0 / EASE_S)
 	var hum_blend := 1.0 - exp(-delta * 3.0 / HUM_EASE_S)
+	_drowned = lerpf(_drowned, _drown_target, hum_blend)
+	_drown_target = 0.0
 	for id: String in _players:
 		var index: int = PLACE_SAMPLE.get(id.get_slice(".", 1), -1)
 		var local := index >= 3
@@ -200,7 +209,7 @@ func _mix(delta: float) -> void:
 		_gains[id] = gain
 		var player: AudioStreamPlayer = _players[id]
 		var base: float = _sound.bank.events[id].settings.volume_db
-		player.volume_db = base + linear_to_db(gain) if gain > 0.0001 else SILENT_DB
+		player.volume_db = base + linear_to_db(gain * (1.0 - _drowned)) if gain > 0.0001 else SILENT_DB
 		if local and player.stream_paused != (gain <= 0.0001):
 			player.stream_paused = gain <= 0.0001
 

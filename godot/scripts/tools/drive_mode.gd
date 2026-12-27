@@ -1425,6 +1425,8 @@ func _ride(delta: float, pedal: float, turn: float, look := Vector2.ZERO, leanin
 	# In the air the wheels are not heard rolling, and a scooter on its side is silent.
 	_sounds.ride(delta, 0.0 if _scooter.is_down() or _scooter.is_airborne() else _scooter.speed, pedal, _scooter.slide,
 		_horn_held())
+	_sounds.rustle("scooter", 0.0 if _scooter.is_down() or _scooter.is_airborne() else _leaves_under(_scooter.at, _scooter.heading, 0.0),
+		absf(_scooter.speed))
 	var body := _foot.body
 	body.at = _scooter.at
 	body.heading = _scooter.heading
@@ -1763,6 +1765,13 @@ func _helicopter_place() -> PackedFloat32Array:
 		HELI_CLEAR_M if by == By.AIR else HELI_HALF_M.x])
 
 
+# The leaves on a square metre under the wheels `aside` metres left and right of `at`; wet ones lie still.
+func _leaves_under(at: Vector3, yaw: float, aside: float) -> float:
+	var right := Vector2(cos(yaw), -sin(yaw)) * aside
+	var here := Vector2(at.x, at.z)
+	return maxf(_sweeper.leaves_at(here - right), _sweeper.leaves_at(here + right)) * (1.0 - 0.8 * SceneLighting.gutter_fill)
+
+
 # Tells the city's garbage trucks whether the bins are the player's.
 func _leave_bins(to_player: bool) -> void:
 	if to_player != _collects and simulation_node.set_player_collects_garbage(to_player):
@@ -1980,6 +1989,7 @@ func advance(delta: float, pedal: float, turn: float, handbrake := false) -> voi
 		VehicleResources.spin_brushes(_car.multimesh.mesh, _sweeper.brush_angle, _sweeper.lift_m)
 	else:
 		_sweeper.follow(delta, car_position)
+	_sounds.rustle("car", _leaves_under(car_position, heading, _track * 0.5) if _fall <= 0.0 else 0.0, absf(speed))
 	_sounds.warn(delta, "air_horn" if _has_beacon else "truck_horn" if _is_truck() else "car_horn", _horn_held(),
 		_has_beacon and _siren_on and _taxi.on_the_way())
 	_gauge.show_state(roundi(absf(speed) * 3.6), _gears.gear, _gears.rpm)
