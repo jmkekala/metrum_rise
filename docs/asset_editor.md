@@ -5033,8 +5033,9 @@ it and modded buildings have it too. Cars, fences and plants share the shader an
   the building's closing hour and come on up to 0.9 hours after its opening hour, 5 % stay lit all
   night for the cleaners and the 7 % that are always dark stay dark. `window_brightness` scales it as before, 0 is off. Windows are darker
   than they were, so the light keeps its colour, and they light the ground less too (`RENDER-10`).
-- **By day** the room is dim, lit by the daylight on the pane, under a smooth reflecting glass that
-  leans a little differently in each window.
+- **By day** the room gives back 0.8 of the daylight on the pane (`ROOM_DAYLIGHT`; 0.3 until
+  2026-12-27, too dark to see into), under a smooth reflecting glass that leans a little differently
+  in each window.
 - **From afar** a room goes over into its mean colour while a pixel grows from 5 to 22 cm on the wall.
 
 Measured at 23:00 with rooms on and off in turn in one run (M2 Pro, 1600x1000 at full scale, about the

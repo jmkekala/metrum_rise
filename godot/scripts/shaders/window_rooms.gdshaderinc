@@ -19,7 +19,7 @@ const vec2 ROOM_DETAIL_M = vec2(0.05, 0.22);
 // A lit room's mean light at the reference brightness.
 const float ROOM_LIGHT = 1.0;
 // How much of the daylight on the pane the room behind it gives back.
-const float ROOM_DAYLIGHT = 0.3;
+const float ROOM_DAYLIGHT = 0.8;
 
 varying vec3 room_at;
 varying vec3 room_eye;
