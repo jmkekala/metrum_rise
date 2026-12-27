@@ -80,6 +80,11 @@ fn a_new_game_on_the_lakeside_world_starts_with_a_connected_main_road() {
         "the road is part of the map"
     );
     assert!(core.undo_stack.is_empty());
+    let entry = (0..core.region_graph.edge_count())
+        .map(|edge| core.region_graph.edge(edge))
+        .find(|edge| !edge.deleted)
+        .unwrap();
+    assert_eq!(entry.speed_limit, 80.0 * crate::config::KMH_TO_MPS, "a country road");
 
     // The game's own save keeps it as any road and its format is unchanged by worlds.
     let path = std::env::temp_dir().join(format!("starting_roads_{}.sqlite", std::process::id()));
@@ -133,6 +138,12 @@ fn a_new_game_on_the_ridge_world_has_a_road_from_edge_to_edge_and_all_its_plants
         .map(|node| core.region_graph.node(node).pos)
         .collect();
     borders.sort_by(|a, b| a.x.total_cmp(&b.x));
+    let edge = (0..core.region_graph.edge_count())
+        .map(|edge| core.region_graph.edge(edge))
+        .find(|edge| !edge.deleted)
+        .unwrap();
+    assert_eq!(edge.speed_limit, 80.0 * crate::config::KMH_TO_MPS, "a country road");
+    assert!(edge.no_building_spawn && edge.no_street_lights);
     assert_eq!(borders.len(), 2, "in from the west and out to the north: {borders:?}");
     assert!(borders[0].x < -2048.0 + 8.0 && borders[1].y.min(borders[1].z) < -2048.0 + 8.0, "{borders:?}");
     assert!(!core.world_starting_plants.is_empty());

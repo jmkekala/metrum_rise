@@ -30,7 +30,7 @@ from scipy.spatial import cKDTree
 from lake_world_plants import plants
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-FORMAT_VERSION = 9
+FORMAT_VERSION = 10
 SIDE = 2048.0
 CELL = 4.0
 CHUNK_M = 512.0
@@ -399,7 +399,8 @@ CREATE TABLE world_biome_chunks(
 );
 CREATE TABLE world_starting_roads(
     road INTEGER NOT NULL, point INTEGER NOT NULL, world_x REAL NOT NULL, world_z REAL NOT NULL,
-    fwd_lanes INTEGER NOT NULL, bkw_lanes INTEGER NOT NULL, PRIMARY KEY(road, point)
+    fwd_lanes INTEGER NOT NULL, bkw_lanes INTEGER NOT NULL, road_type TEXT NOT NULL,
+    PRIMARY KEY(road, point)
 );
 CREATE TABLE world_starting_plants(
     world_x REAL NOT NULL, world_z REAL NOT NULL, yaw REAL NOT NULL, scale REAL NOT NULL,
@@ -409,7 +410,8 @@ CREATE TABLE world_starting_plants(
 
 
 def write(path, world, road, plant_rows):
-    """The world file: a square world's grids and fills, its starting road and its plants' rows."""
+    """The world file: a square world's grids and fills, its starting road, a Country Road, and its
+    plants' rows."""
     count = len(world["height"])
     side = (count - 1) * CELL
     path.unlink(missing_ok=True)
@@ -427,8 +429,8 @@ def write(path, world, road, plant_rows):
                            (x // span, z // span, part.shape[1], part.shape[0], part.astype(kind).tobytes()))
     db.executemany("INSERT INTO world_lake_fills VALUES (?,?,?)", world["fills"])
     db.executemany("INSERT INTO world_open_water_fills VALUES (?,?,?)", world["open_fills"])
-    db.executemany("INSERT INTO world_starting_roads VALUES (0,?,?,?,1,1)",
-                   [(i, x, z) for i, (x, z) in enumerate(road)])
+    db.executemany("INSERT INTO world_starting_roads VALUES (0,?,?,?,1,1,?)",
+                   [(i, x, z, "builtin:country") for i, (x, z) in enumerate(road)])
     db.executemany("INSERT INTO world_starting_plants VALUES (?,?,?,?,?,?)", plant_rows)
     db.commit()
     db.execute("VACUUM")

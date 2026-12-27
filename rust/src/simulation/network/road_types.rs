@@ -750,6 +750,16 @@ pub struct BuiltinRoadType {
     pub gravel: bool,
 }
 
+impl BuiltinRoadType {
+    /// What a stroke of this type sets on its edge.
+    pub fn attributes(&self) -> RoadAttributes {
+        RoadAttributes::new(self.speed_kmh, self.cross_section.sidewalks, self.zoning)
+            .with_sidewalk_widths(self.cross_section.sidewalk_widths)
+            .lit(self.street_lights)
+            .on_gravel(self.gravel)
+    }
+}
+
 /// The built-in road types, in the Roads menu's order: Walkway, 2-Lane Road (1 + 1), 4-Lane
 /// Road (2 + 2), One-Way 1L (1 + 0), One-Way 2L (2 + 0), Gravel Road (1 + 1, as wide as the 2-Lane
 /// Road, so paving it moves no lot line; `ROAD-148`), Country Road (1 + 1 at 80 km/h with no

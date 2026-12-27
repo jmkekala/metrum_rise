@@ -29713,7 +29713,7 @@ Deterministic non-goals of this refactor:
   scipy). A lake with a sandy beach (biome `Beach`, stored painted) beside open
   ground near the centre, a river in from the north and out to the south-east at the lake's level,
   low forested hills with clearings in the north, a pond at its own level, a granite knoll in the
-  east, and a two-lane road in from the west edge.
+  east, and a Country Road in from the west edge to the town site.
 - World format 9 adds `world_starting_plants` (`world_x`, `world_z`, `yaw`, `scale`, `species`,
   `variant`, as `AuthoredPlant` holds them): the map's hand-placed trees, bushes and boulders. A new
   game plants them after the roads (`lay_starting_plants`) as ordinary `VegetationEdits`, so the
@@ -29723,6 +29723,10 @@ Deterministic non-goals of this refactor:
   the generator's, except that a generated tree in a hand-placed one's way gives way to it. A plant
   without a free site is left out and named in the debug log. The world
   editor keeps the plants but has no tool for them.
+- World format 10 adds `road_type` to `world_starting_roads`: the id of the built-in road type the road is
+  laid as (`builtin:country`), or empty for the plain road of its lanes. The type gives the speed, the
+  sides, the lamps and whether buildings may front it (`BuiltinRoadType::attributes`); a world with an unknown
+  type, or lanes that are not the type's, does not load.
 - The lakeside map's plants are in tables in `tools/lake_world_plants.py`: groves on grass, alder
   clumps along the river, birches by the road, trees that stand alone, field stones with rowan and
   juniper, shore boulders, the island, and lupines on the road's verges. The script keeps the game's clearances, so none is left
@@ -29730,8 +29734,8 @@ Deterministic non-goals of this refactor:
 - `godot/bootstrap/worlds/ridge.sqlite`, shown as "ridge", is the second: 4,096 m square on a 4 m cell,
   37 % land, invented as well. A sandy ridge the ice left in a great lake comes in from the west edge,
   swings round a long bay like a hook and leaves over a chain of islands at the north edge, with three
-  beaches, islands drawn out along the ice's way and four open plains to build on. One two-lane road,
-  8.1 km, follows it from edge to edge, joined to the outside at both. Written by
+  beaches, islands drawn out along the ice's way and four open plains to build on. One Country Road
+  (80 km/h, ditches and marker posts, no buildings along it), 8.1 km, follows it from edge to edge, joined to the outside at both. Written by
   `tools/author_ridge_world.py` with its plants in `tools/ridge_world_plants.py`; the file's format and
   the ground tests are `author_lake_world.py`'s, whose own output did not change by a byte.
 - A starting road takes its heights from the ground, so it cannot bridge open water

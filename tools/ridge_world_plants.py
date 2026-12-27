@@ -106,7 +106,7 @@ class SlopePlanter(Planter):
 
     def clear(self, kind, x, z):
         tree = kind not in ("juniper", "boulder")
-        return (super().clear(kind, x, z) and np.hypot(*(self.road - (x, z)).T).min() >= 14.2
+        return (super().clear(kind, x, z) and np.hypot(*(self.road - (x, z)).T).min() >= 15.7
                 and self.rise(x, z, 6.6 if tree else 3.4) <= (2.1 if tree else .85)
                 and self.dry(x, z) >= (11 if tree else 5) and max(abs(x), abs(z)) < 2030)
 
@@ -135,7 +135,7 @@ def plants(dry, rise, rocky, road):
     for _, line, width, count in RIDGE:
         p.pines(line, 0, np.inf, 0, .7 * width, count)
     for start, end, count in ROADSIDE:
-        p.pines(p.road, start, end, 14.5, 11, count)
+        p.pines(p.road, start, end, 16, 11, count)
     for _, line, width, count, kinds in GROVES:
         p.grove(line, width, count, kinds)
     for x, z, width, stones in CAIRNS:
