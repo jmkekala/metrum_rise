@@ -18,7 +18,7 @@ use super::candidate::{
     price_trip_without_network,
 };
 use super::candidate::{SharedNetworkQuotes, TripQueryScratch};
-use super::types::{BuiltTripPlan, ResidentTrip};
+use super::types::BuiltTripPlan;
 use crate::simulation::buildings::allocator::{BuildingAllocator, BuildingEntrance};
 use crate::simulation::network::TransitNetwork;
 use crate::simulation::network::graph::RegionGraph;
@@ -62,7 +62,6 @@ pub(crate) fn plan_building_origin_trip(
         mode: chosen.mode,
         target_building,
         activity,
-        seconds: chosen.total_cost_s,
         planned_attach_node: chosen.planned_attach_node,
         planned_detach_node: chosen.planned_detach_node,
         planned_attach_lane_id: chosen.planned_attach_lane_id,
@@ -106,7 +105,6 @@ pub(crate) fn plan_car_trip_between_entrances(
         mode: MODE_CAR,
         target_building,
         activity,
-        seconds: chosen.total_cost_s,
         planned_attach_node: chosen.planned_attach_node,
         planned_detach_node: chosen.planned_detach_node,
         planned_attach_lane_id: chosen.planned_attach_lane_id,
@@ -320,7 +318,6 @@ pub(crate) fn plan_entrance_to_border_trip(
             mode: MODE_CAR,
             target_building: usize::MAX,
             activity: 2,
-            seconds: chosen.total_cost_s,
             planned_attach_node: chosen.planned_attach_node,
             planned_detach_node: border_node,
             planned_attach_lane_id: chosen.planned_attach_lane_id,
@@ -355,29 +352,6 @@ pub(crate) fn building_origin_trip_is_feasible(
         pathfind_count,
     )
     .is_some()
-}
-
-/// The time and way of the trip [`plan_building_origin_trip`] would build. O(8 candidate routes).
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn estimate_building_origin_trip(
-    current_building: usize,
-    target_building: usize,
-    has_car: bool,
-    allocator: &BuildingAllocator,
-    transit_network: &TransitNetwork,
-    graph: &RegionGraph,
-    pathfind_count: &AtomicU32,
-) -> Option<ResidentTrip> {
-    building_trip_candidate(
-        current_building,
-        target_building,
-        has_car,
-        allocator,
-        transit_network,
-        graph,
-        pathfind_count,
-    )
-    .map(|trip| ResidentTrip { seconds: trip.total_cost_s, on_foot: trip.mode != MODE_CAR })
 }
 
 /// Estimates physical travel seconds, rounded up and saturated to the commute-cache range.
