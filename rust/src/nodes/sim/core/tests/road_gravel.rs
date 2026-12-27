@@ -617,7 +617,7 @@ fn ditch_stops_along_an_occupied_frontage() {
     };
     assert!(drop_at(&core, 7.) > 0.5);
     house_fronting(&mut core, side, (12.0, 60.0));
-    mouth_rows(&mut core);
+    mouth_rows(&mut core, MouthKind::Gravel);
     assert!(drop_at(&core, 7.) < 0.1);
     assert!(drop_at(&core, -7.) > 0.5);
 }
