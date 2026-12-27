@@ -399,6 +399,11 @@ fn shipped_job_shares_and_wage_bands_match_the_table() {
         ("sawmill_basic", (0, 20), (80.0, 100.0)),
         ("furniture_factory_basic", (0, 20), (80.0, 100.0)),
         ("home_goods_store", (0, 20), (80.0, 100.0)),
+        ("print_shop_small", (10, 40), (80.0, 100.0)),
+        ("element_factory_basic", (0, 20), (80.0, 100.0)),
+        ("machine_shop_small", (0, 20), (80.0, 100.0)),
+        ("joinery_small", (0, 20), (80.0, 100.0)),
+        ("bakery_small", (0, 20), (80.0, 100.0)),
         ("restaurant_small", (0, 20), (70.0, 95.0)),
         ("steel_mill_basic", (10, 40), (80.0, 100.0)),
         ("components_factory_basic", (10, 40), (80.0, 100.0)),
@@ -581,6 +586,11 @@ fn a_business_service_input_compiles_out_of_the_physical_inputs() {
             ("service_station", 1.0),
             ("car_repair_small", 1.0),
             ("home_goods_store", 2.0),
+            ("print_shop_small", 3.0),
+            ("element_factory_basic", 4.0),
+            ("machine_shop_small", 1.5),
+            ("joinery_small", 1.5),
+            ("bakery_small", 2.0),
         ]
     );
 }

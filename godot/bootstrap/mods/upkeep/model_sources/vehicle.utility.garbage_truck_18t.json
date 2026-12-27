@@ -1,0 +1,875 @@
+{
+  "sidecar": {
+    "attributes": {
+      "b": "paint",
+      "g": "surface",
+      "r": "part",
+      "set": "COLOR_0",
+      "version": 1
+    },
+    "axles": [
+      {
+        "steer": true,
+        "track_m": 2.05,
+        "twin": false,
+        "z": 2.55
+      },
+      {
+        "steer": false,
+        "track_m": 1.84,
+        "twin": true,
+        "z": -1.95
+      }
+    ],
+    "body": {
+      "class": "truck",
+      "front_overhang_m": 1.4,
+      "ground_clearance_m": 0.25,
+      "height_m": 3.649,
+      "length_m": 7.9,
+      "rear_overhang_m": 2.0,
+      "wheelbase_m": 4.5,
+      "width_m": 2.53,
+      "width_mirrors_m": 2.986
+    },
+    "bounds": {
+      "max": [
+        1.493,
+        3.649,
+        3.95
+      ],
+      "min": [
+        -1.493,
+        0.0,
+        -3.95
+      ]
+    },
+    "cargo": null,
+    "coupling": null,
+    "default_variant": "green",
+    "doors": [
+      {
+        "centre": [
+          1.162,
+          0.0,
+          3.0275
+        ],
+        "row": "front",
+        "side": "left",
+        "width_m": 0.955
+      },
+      {
+        "centre": [
+          -1.162,
+          0.0,
+          3.0275
+        ],
+        "row": "front",
+        "side": "right",
+        "width_m": 0.955
+      }
+    ],
+    "glass": [
+      {
+        "area_m2": 1.646,
+        "group": "glass_windscreen",
+        "id": 32
+      },
+      {
+        "area_m2": 1.251,
+        "group": "glass_front_side",
+        "id": 33
+      }
+    ],
+    "interior": null,
+    "kind": "vehicle",
+    "lamps": [
+      {
+        "centre": [
+          1.02,
+          0.645,
+          -3.87
+        ],
+        "colour": "red",
+        "facing": [
+          0.0,
+          0.0,
+          -1.0
+        ],
+        "group": "tail_brake",
+        "height_m": 0.12,
+        "lamp": 3,
+        "position": "rear",
+        "side": "left",
+        "width_m": 0.12
+      },
+      {
+        "centre": [
+          -1.02,
+          0.645,
+          -3.87
+        ],
+        "colour": "red",
+        "facing": [
+          0.0,
+          0.0,
+          -1.0
+        ],
+        "group": "tail_brake",
+        "height_m": 0.12,
+        "lamp": 3,
+        "position": "rear",
+        "side": "right",
+        "width_m": 0.12
+      },
+      {
+        "centre": [
+          0.9307,
+          0.735,
+          3.8239
+        ],
+        "colour": "amber",
+        "facing": [
+          0.1591,
+          0.0,
+          0.9873
+        ],
+        "group": "indicator_left",
+        "height_m": 0.25,
+        "lamp": 4,
+        "position": "front",
+        "side": "left",
+        "width_m": 0.1049
+      },
+      {
+        "centre": [
+          1.12,
+          0.645,
+          -3.87
+        ],
+        "colour": "amber",
+        "facing": [
+          0.0,
+          0.0,
+          -1.0
+        ],
+        "group": "indicator_left",
+        "height_m": 0.12,
+        "lamp": 4,
+        "position": "rear",
+        "side": "left",
+        "width_m": 0.08
+      },
+      {
+        "centre": [
+          1.1419,
+          1.27,
+          3.445
+        ],
+        "colour": "amber",
+        "facing": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "group": "indicator_left",
+        "height_m": 0.06,
+        "lamp": 4,
+        "position": "side",
+        "side": "left",
+        "width_m": 0.07
+      },
+      {
+        "centre": [
+          -0.9307,
+          0.735,
+          3.8239
+        ],
+        "colour": "amber",
+        "facing": [
+          -0.1591,
+          0.0,
+          0.9873
+        ],
+        "group": "indicator_right",
+        "height_m": 0.25,
+        "lamp": 5,
+        "position": "front",
+        "side": "right",
+        "width_m": 0.1049
+      },
+      {
+        "centre": [
+          -1.12,
+          0.645,
+          -3.87
+        ],
+        "colour": "amber",
+        "facing": [
+          0.0,
+          0.0,
+          -1.0
+        ],
+        "group": "indicator_right",
+        "height_m": 0.12,
+        "lamp": 5,
+        "position": "rear",
+        "side": "right",
+        "width_m": 0.08
+      },
+      {
+        "centre": [
+          -1.1419,
+          1.27,
+          3.445
+        ],
+        "colour": "amber",
+        "facing": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "group": "indicator_right",
+        "height_m": 0.06,
+        "lamp": 5,
+        "position": "side",
+        "side": "right",
+        "width_m": 0.07
+      },
+      {
+        "centre": [
+          0.825,
+          0.645,
+          -3.87
+        ],
+        "colour": "white",
+        "facing": [
+          0.0,
+          0.0,
+          -1.0
+        ],
+        "group": "reverse",
+        "height_m": 0.12,
+        "lamp": 6,
+        "position": "rear",
+        "side": "left",
+        "width_m": 0.09
+      },
+      {
+        "centre": [
+          -0.825,
+          0.645,
+          -3.87
+        ],
+        "colour": "white",
+        "facing": [
+          0.0,
+          0.0,
+          -1.0
+        ],
+        "group": "reverse",
+        "height_m": 0.12,
+        "lamp": 6,
+        "position": "rear",
+        "side": "right",
+        "width_m": 0.09
+      },
+      {
+        "centre": [
+          0.8073,
+          0.7625,
+          3.8438
+        ],
+        "colour": "white",
+        "facing": [
+          0.1579,
+          0.0,
+          0.9875
+        ],
+        "group": "low_beam",
+        "height_m": 0.195,
+        "lamp": 7,
+        "position": "front",
+        "side": "left",
+        "width_m": 0.145
+      },
+      {
+        "centre": [
+          -0.8073,
+          0.7625,
+          3.8438
+        ],
+        "colour": "white",
+        "facing": [
+          -0.1579,
+          0.0,
+          0.9875
+        ],
+        "group": "low_beam",
+        "height_m": 0.195,
+        "lamp": 7,
+        "position": "front",
+        "side": "right",
+        "width_m": 0.145
+      },
+      {
+        "centre": [
+          0.6469,
+          0.7625,
+          3.8695
+        ],
+        "colour": "white",
+        "facing": [
+          0.1589,
+          0.0,
+          0.9873
+        ],
+        "group": "high_beam",
+        "height_m": 0.195,
+        "lamp": 8,
+        "position": "front",
+        "side": "left",
+        "width_m": 0.18
+      },
+      {
+        "centre": [
+          -0.6469,
+          0.7625,
+          3.8695
+        ],
+        "colour": "white",
+        "facing": [
+          -0.1589,
+          0.0,
+          0.9873
+        ],
+        "group": "high_beam",
+        "height_m": 0.195,
+        "lamp": 8,
+        "position": "front",
+        "side": "right",
+        "width_m": 0.18
+      },
+      {
+        "centre": [
+          0.7184,
+          0.6375,
+          3.858
+        ],
+        "colour": "white",
+        "facing": [
+          0.1585,
+          0.0,
+          0.9874
+        ],
+        "group": "daytime",
+        "height_m": 0.055,
+        "lamp": 9,
+        "position": "front",
+        "side": "left",
+        "width_m": 0.325
+      },
+      {
+        "centre": [
+          -0.7184,
+          0.6375,
+          3.858
+        ],
+        "colour": "white",
+        "facing": [
+          -0.1585,
+          0.0,
+          0.9874
+        ],
+        "group": "daytime",
+        "height_m": 0.055,
+        "lamp": 9,
+        "position": "front",
+        "side": "right",
+        "width_m": 0.325
+      },
+      {
+        "centre": [
+          0.8729,
+          0.497,
+          3.8172
+        ],
+        "colour": "white",
+        "facing": [
+          0.1792,
+          0.0,
+          0.9838
+        ],
+        "group": "fog_front",
+        "height_m": 0.062,
+        "lamp": 10,
+        "position": "front",
+        "side": "left",
+        "width_m": 0.1239
+      },
+      {
+        "centre": [
+          -0.8729,
+          0.497,
+          3.8172
+        ],
+        "colour": "white",
+        "facing": [
+          -0.1792,
+          0.0,
+          0.9838
+        ],
+        "group": "fog_front",
+        "height_m": 0.062,
+        "lamp": 10,
+        "position": "front",
+        "side": "right",
+        "width_m": 0.1239
+      },
+      {
+        "centre": [
+          0.915,
+          0.645,
+          -3.87
+        ],
+        "colour": "red",
+        "facing": [
+          0.0,
+          0.0,
+          -1.0
+        ],
+        "group": "fog_rear",
+        "height_m": 0.12,
+        "lamp": 11,
+        "position": "rear",
+        "side": "left",
+        "width_m": 0.09
+      },
+      {
+        "centre": [
+          0.8,
+          3.6127,
+          -2.7
+        ],
+        "colour": "amber",
+        "facing": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "group": "beacon",
+        "height_m": 0.1123,
+        "lamp": 13,
+        "position": "roof",
+        "side": "left",
+        "width_m": 0.1181
+      },
+      {
+        "centre": [
+          -0.8,
+          3.6127,
+          1.8
+        ],
+        "colour": "amber",
+        "facing": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "group": "beacon",
+        "height_m": 0.1123,
+        "lamp": 13,
+        "position": "roof",
+        "side": "right",
+        "width_m": 0.1181
+      },
+      {
+        "centre": [
+          0.429,
+          2.631,
+          3.654
+        ],
+        "colour": "white",
+        "facing": [
+          0.0983,
+          0.0,
+          0.9952
+        ],
+        "group": "marker",
+        "height_m": 0.022,
+        "lamp": 15,
+        "position": "front",
+        "side": "left",
+        "width_m": 0.0744
+      },
+      {
+        "centre": [
+          0.8575,
+          2.631,
+          3.5906
+        ],
+        "colour": "white",
+        "facing": [
+          0.1936,
+          0.0,
+          0.9811
+        ],
+        "group": "marker",
+        "height_m": 0.022,
+        "lamp": 15,
+        "position": "front",
+        "side": "left",
+        "width_m": 0.0754
+      },
+      {
+        "centre": [
+          -0.429,
+          2.631,
+          3.654
+        ],
+        "colour": "white",
+        "facing": [
+          -0.0983,
+          0.0,
+          0.9952
+        ],
+        "group": "marker",
+        "height_m": 0.022,
+        "lamp": 15,
+        "position": "front",
+        "side": "right",
+        "width_m": 0.0744
+      },
+      {
+        "centre": [
+          -0.8575,
+          2.631,
+          3.5906
+        ],
+        "colour": "white",
+        "facing": [
+          -0.1936,
+          0.0,
+          0.9811
+        ],
+        "group": "marker",
+        "height_m": 0.022,
+        "lamp": 15,
+        "position": "front",
+        "side": "right",
+        "width_m": 0.0754
+      },
+      {
+        "centre": [
+          0.0,
+          2.631,
+          3.6752
+        ],
+        "colour": "white",
+        "facing": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "group": "marker",
+        "height_m": 0.022,
+        "lamp": 15,
+        "position": "front",
+        "side": "centre",
+        "width_m": 0.074
+      },
+      {
+        "centre": [
+          1.02,
+          3.425,
+          -3.12
+        ],
+        "colour": "red",
+        "facing": [
+          0.0,
+          0.0,
+          -1.0
+        ],
+        "group": "marker",
+        "height_m": 0.076,
+        "lamp": 15,
+        "position": "rear",
+        "side": "left",
+        "width_m": 0.106
+      },
+      {
+        "centre": [
+          -1.02,
+          3.425,
+          -3.12
+        ],
+        "colour": "red",
+        "facing": [
+          0.0,
+          0.0,
+          -1.0
+        ],
+        "group": "marker",
+        "height_m": 0.076,
+        "lamp": 15,
+        "position": "rear",
+        "side": "right",
+        "width_m": 0.106
+      },
+      {
+        "centre": [
+          1.265,
+          1.149,
+          1.55
+        ],
+        "colour": "amber",
+        "facing": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "group": "marker",
+        "height_m": 0.056,
+        "lamp": 15,
+        "position": "side",
+        "side": "left",
+        "width_m": 0.1
+      },
+      {
+        "centre": [
+          1.265,
+          1.149,
+          -0.3
+        ],
+        "colour": "amber",
+        "facing": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "group": "marker",
+        "height_m": 0.056,
+        "lamp": 15,
+        "position": "side",
+        "side": "left",
+        "width_m": 0.1
+      },
+      {
+        "centre": [
+          1.265,
+          1.149,
+          -1.9
+        ],
+        "colour": "amber",
+        "facing": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "group": "marker",
+        "height_m": 0.056,
+        "lamp": 15,
+        "position": "side",
+        "side": "left",
+        "width_m": 0.1
+      },
+      {
+        "centre": [
+          -1.265,
+          1.149,
+          1.55
+        ],
+        "colour": "amber",
+        "facing": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "group": "marker",
+        "height_m": 0.056,
+        "lamp": 15,
+        "position": "side",
+        "side": "right",
+        "width_m": 0.1
+      },
+      {
+        "centre": [
+          -1.265,
+          1.149,
+          -0.3
+        ],
+        "colour": "amber",
+        "facing": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "group": "marker",
+        "height_m": 0.056,
+        "lamp": 15,
+        "position": "side",
+        "side": "right",
+        "width_m": 0.1
+      },
+      {
+        "centre": [
+          -1.265,
+          1.149,
+          -1.9
+        ],
+        "colour": "amber",
+        "facing": [
+          -1.0,
+          0.0,
+          0.0
+        ],
+        "group": "marker",
+        "height_m": 0.056,
+        "lamp": 15,
+        "position": "side",
+        "side": "right",
+        "width_m": 0.1
+      }
+    ],
+    "license": "CC-BY-4.0",
+    "lods": [
+      {
+        "file": "garbage_truck_18t_lod0.glb",
+        "glass_ids": true,
+        "lamp_ids": true,
+        "sha256": "2ffa7df429fd5b92fa4b0eb251e47a61e8862165386e6fec2f82d7ffb72757fd",
+        "triangles": 5042,
+        "wheel_parts": true
+      },
+      {
+        "file": "garbage_truck_18t_lod1.glb",
+        "glass_ids": true,
+        "lamp_ids": true,
+        "sha256": "296a1ae9cbdf2764df389f00e3c7ed7cba281c0da74a5ce5e2992bf0db7d3255",
+        "triangles": 1866,
+        "wheel_parts": true
+      },
+      {
+        "file": "garbage_truck_18t_lod2.glb",
+        "glass_ids": true,
+        "lamp_ids": true,
+        "sha256": "f6c9eb22f7cd47efcc7a5a50cafbc092c1c9911246d95350d0daa7cbc34448fe",
+        "triangles": 460,
+        "wheel_parts": false
+      },
+      {
+        "file": "garbage_truck_18t_lod3.glb",
+        "glass_ids": false,
+        "lamp_ids": false,
+        "sha256": "038c5875c9e151f1aafaa56cd377d09e6d1885da8984797a2d95ce65cfcb6c1b",
+        "triangles": 60,
+        "wheel_parts": false
+      }
+    ],
+    "name": "garbage_truck_18t",
+    "path": "vehicles/truck/garbage_truck_18t",
+    "preview": {
+      "file": "preview.png",
+      "sha256": "7e88d3b959d4dfdbe5b7c889df5ab0db79e8a7a1ffa9975aeea950b5e1b87480"
+    },
+    "schema": "metrum-model-facts",
+    "source": {
+      "blender": "5.3.1",
+      "commit": "6615ac85e3ed7b18428885d5291f738dd19237b5",
+      "dirty": false
+    },
+    "textures": {
+      "emission": {
+        "file": "garbage_truck_18t_emission.png",
+        "sha256": "9f48e0bc9281366129d79815aa952a36c3e8bb2a1d53197da70be103a9fa828b"
+      },
+      "normal": {
+        "file": "garbage_truck_18t_normal.png",
+        "sha256": "4b2b1200ec14f1750d25e0cb816b39ff6b92016e49eab047debdc84e56325ce9"
+      },
+      "orm": {
+        "file": "garbage_truck_18t_orm.png",
+        "sha256": "5b204f25e222e79db15e879a21009fbd63310a65681a576666698f47019cda00"
+      }
+    },
+    "variants": [
+      {
+        "albedo": {
+          "file": "garbage_truck_18t_albedo_green.png",
+          "sha256": "47903900a350d8d213c84a3d920a4b20e59ed300bd4dec936ee29be4914a6f02"
+        },
+        "name": "green",
+        "paint": true
+      }
+    ],
+    "version": 3,
+    "wheels": [
+      {
+        "axle": 0,
+        "centre": [
+          1.025,
+          0.52,
+          2.55
+        ],
+        "id": "front_left",
+        "part": 1,
+        "radius_m": 0.52,
+        "side": "left",
+        "steer": true,
+        "width_m": 0.3
+      },
+      {
+        "axle": 0,
+        "centre": [
+          -1.025,
+          0.52,
+          2.55
+        ],
+        "id": "front_right",
+        "part": 2,
+        "radius_m": 0.52,
+        "side": "right",
+        "steer": true,
+        "width_m": 0.3
+      },
+      {
+        "axle": 1,
+        "centre": [
+          0.92,
+          0.52,
+          -1.95
+        ],
+        "id": "rear_left",
+        "part": 3,
+        "radius_m": 0.52,
+        "side": "left",
+        "steer": false,
+        "width_m": 0.64
+      },
+      {
+        "axle": 1,
+        "centre": [
+          -0.92,
+          0.52,
+          -1.95
+        ],
+        "id": "rear_right",
+        "part": 4,
+        "radius_m": 0.52,
+        "side": "right",
+        "steer": false,
+        "width_m": 0.64
+      }
+    ]
+  },
+  "role": {
+    "asset_id": "vehicle.utility.garbage_truck_18t",
+    "display_name": "Garbage truck",
+    "pack_id": "upkeep",
+    "seats": 2,
+    "spawn_weight": 0.0,
+    "vehicle_class": "utility",
+    "vehicle_family": "truck"
+  },
+  "source_commit": "522ff65607521c796b43d4ab94442bf11e61efb8"
+}

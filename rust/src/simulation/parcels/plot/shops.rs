@@ -38,7 +38,7 @@ mod inputs;
 mod layout;
 mod plot;
 #[cfg(test)]
-mod price;
+pub(super) mod price;
 mod site;
 #[cfg(test)]
 pub(crate) mod tests;

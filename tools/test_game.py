@@ -1339,12 +1339,14 @@ class StillsTests(StillsBase):
         # `ECON-82` round F4a: models no trip draws, stood for a shot; a malformed one is refused.
         view = {"name": "d", "eye": [0, 80, 60], "target": [0, 0, 0]}
         stood = {"asset": "vehicles:vehicle.utility.forwarder", "at": [3, 4.5]}
-        good = [dict(view, vehicles=[stood, dict(stood, turn=90, empty=True, paint=2)])]
+        good = [dict(view, vehicles=[stood, dict(stood, turn=90, empty=True, paint=2),
+                                    dict(stood, lamps=65, closeup=True)])]
         views = game_stills().load_job(self.job(views=good))["scenes"][0]["views"]
         self.assertEqual(views[0]["vehicles"], good[0]["vehicles"])
         for bad in (dict(view, vehicles=[]), dict(view, vehicles=[dict(stood, at=3)]),
                     dict(view, vehicles=[dict(stood, asset="forwarder")]),
                     dict(view, vehicles=[dict(stood, load=False)]), dict(view, vehicles=[dict(stood, paint=64)]),
+                    dict(view, vehicles=[dict(stood, lamps=128)]), dict(view, vehicles=[dict(stood, closeup=1)]),
                     {"name": "d", "preset": "street", "vehicles": [stood]}):
             with self.assertRaises(game.Failure, msg=bad):
                 game_stills().load_job(self.job(views=[bad]))

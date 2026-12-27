@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The yard props of houses and shops on generated plots on the simulation core (`PARCEL-13` round
-//! P13x, `PARCEL-92`; `docs/parcels.md` sections 21.3 step 9, 21.33 and 21.37): planned when the
+//! The yard props of houses and the lot props of shops, factories and row houses on generated
+//! plots on the simulation core (`PARCEL-13` round P13x, `PARCEL-92`; `docs/parcels.md` sections 21.3 step 9, 21.33 and 21.37): planned when the
 //! yards are published, with the house's border, and kept in the fences' store (`lot_fences.rs`),
 //! whose rows draw them.
 //!
@@ -12,8 +12,8 @@
 //! house of that build no longer stands. Every plan replaces the parcel's props whole, so a plan
 //! made twice from the same inputs is the same plan.
 //!
-//! A shop's lot props (`PARCEL-92`, `plot/lot_props.rs`) are planned at the same events and kept
-//! in the same store. So are a placed cemetery's grave rows (`PARCEL-98`) and a log landing's
+//! The lot props of shops, factories and row houses (`PARCEL-92`, `PARCEL-94`,
+//! `plot/lot_props.rs`) are planned at the same events and kept in the same store. So are a placed cemetery's grave rows (`PARCEL-98`) and a log landing's
 //! stacks (`ECON-82`), at `YardEvent::Graves`
 //! ([`plan_graves`]): `O(R log R)` for its `R` rows, no height read.
 //!
@@ -33,13 +33,14 @@ use super::*;
 use crate::nodes::sim::core::lot_fences::{GravePlot, YardPlot, chunk_of, grown_world};
 use crate::simulation::buildings::allocator::yard::{YardKey, YardOwner};
 use crate::simulation::buildings::allocator::{LandId, LandKind, building_local_xz_basis};
-use crate::simulation::parcels::plot::lot_props::{LotPlan, LotWants, shop_yard};
+use crate::simulation::parcels::plot::lot_props::{LotPlan, LotWants, lot_yard};
 use crate::simulation::parcels::plot::yard_props::{PlotFrame, YardPlan, YardProp, house_yard};
 use crate::simulation::parcels::plot::AssetPlots;
 
-/// Plans the yard props of the house (round P13x) or the shop (`PARCEL-92`) of `key` and keeps them
+/// Plans the yard props of the house (round P13x) or the lot props of the shop, the factory or the
+/// row house (`PARCEL-92`, `PARCEL-94`) of `key` and keeps them
 /// in the fences' store, replacing what its parcel held; a plot that takes none (not a
-/// generated plot of that build of either recipe, no prop registered for it, or none stands)
+/// generated plot of that build, no prop registered for it, or none stands)
 /// drops what it held. The patches under the footprints that came or went are bumped. See the
 /// module header for the cost.
 pub(super) fn plan_props(core: &mut SimCore, key: YardKey) {
@@ -224,17 +225,14 @@ fn plot_of(core: &SimCore, key: YardKey) -> Option<GeneratedPlot<'_>> {
     })
 }
 
-// The lot props' plan of the shop of `key` into `plan` and the plot's frame, or `None` when its
-// plot takes none: not a shop's generated plot, or no lot prop is registered.
+// The lot props' plan of the building of `key` into `plan` and the plot's frame, or `None` when its
+// plot takes none: a house's or no generated plot, or no lot prop registered for its sets.
 fn lot_plan(core: &mut SimCore, key: YardKey, plan: &mut LotPlan) -> Option<PlotFrame> {
     if !core.allocator.registry.holds_yard_props().1 {
         return None;
     }
     let mut scratch = std::mem::take(&mut core.lot_fences.scratch);
     let frame = plot_of(core, key).and_then(|plot| {
-        let AssetPlots::Shop(shop) = plot.plots else {
-            return None;
-        };
         let building = plot.asset.manifest.building.as_ref()?;
         let recipe = plot.plots.recipe().lot_set();
         let own = building.yard_set.as_deref().filter(|set| *set != recipe);
@@ -243,13 +241,15 @@ fn lot_plan(core: &mut SimCore, key: YardKey, plan: &mut LotPlan) -> Option<Plot
             rows: [registry.lot_uses(recipe), own.map_or(&[], |set| registry.lot_uses(set))],
             level: building.level,
         };
-        let form = plot.choice.court_form()?;
+        if wants.rows.iter().all(|rows| rows.is_empty()) {
+            return None;
+        }
         core.with_graded_surface(|surface, query| {
-            shop_yard(
+            lot_yard(
                 plot.polygon,
                 plot.saved,
-                shop,
-                form,
+                plot.plots,
+                plot.choice,
                 wants,
                 |[x, z]| Some((surface.surface_height_at(x, z, query) * 1000.0).round() as i64),
                 &mut scratch,
@@ -292,7 +292,7 @@ fn plan_of(
     frame
 }
 
-/// The lot plan of the shop of `key` made again as `plan_props` makes it, kept or not (tests).
+/// The lot plan of the building of `key` made again as `plan_props` makes it, kept or not (tests).
 /// `None` for a plot that takes none.
 #[cfg(test)]
 pub(crate) fn lot_plan_of(core: &mut SimCore, key: YardKey) -> Option<LotPlan> {

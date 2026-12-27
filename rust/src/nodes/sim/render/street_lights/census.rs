@@ -20,12 +20,14 @@ pub(crate) struct LampCensus {
     pub(crate) refused: usize,
 }
 
-/// The lamps of `core` in a book of their own: the settled lot rows' heads beside the streets'.
+/// The lamps of `core` in a book of their own: the waiting yards published, the settled lot rows' heads beside the streets'.
 /// O(rows + lamps), and one grid pack a window of the lit area.
 pub(crate) fn census(core: &mut SimCore) -> Result<LampCensus, String> {
     if core.allocator.building_sites.len() != core.allocator.buildings.len() {
         return Err("the building sites wait to be rebuilt".into());
     }
+    // a loaded city's lot props wait for the yards' next publication (`YardEvent::Props`)
+    crate::nodes::simulation_node::vegetation_api::publish_yards(core);
     loop {
         core.build_lot_edges();
         core.build_lot_fences();

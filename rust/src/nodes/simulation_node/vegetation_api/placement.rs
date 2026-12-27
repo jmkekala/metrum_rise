@@ -526,12 +526,12 @@ pub(crate) fn publish_yards(core: &mut SimCore) {
             // A house on a generated plot: its hedge on its parcel's border (round P13d).
             YardEvent::Border(key) => {
                 super::yard_border::lay_border(core, key, &layout);
-                // a house's or a shop's yard props with its border (round P13x, `PARCEL-92`)
+                // a house's yard props or another plot's lot props (round P13x, `PARCEL-92`)
                 super::yard_props::plan_props(core, key);
                 // then its garden, clear of the props (round P13y)
                 super::yard_planting::plant_garden(core, key, &layout);
             }
-            // A loaded house's or shop's yard props (round P13x): props are not saved.
+            // A loaded plot's yard or lot props (round P13x, `PARCEL-92`): props are not saved.
             YardEvent::Props(key) => super::yard_props::plan_props(core, key),
             // A loaded industrial plot's fence (round P13v): fences are not saved.
             YardEvent::Fence(key) => {

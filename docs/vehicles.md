@@ -213,7 +213,7 @@ model has no glow, halo or beam geometry; the game adds those.
 | 10 | `fog_front` | white | optional | reserved |
 | 11 | `fog_rear` | red | optional | reserved |
 | 12 | `plate` | white | rear plate lamp, optional | reserved |
-| 13 | `beacon` | not defined yet | roof (emergency, maintenance) | reserved |
+| 13 | `beacon` | blue (emergency), amber (maintenance) | roof, a left and a right lens, none across the centre line | left and right flash in turn on the driven ambulance |
 | 14 | `sign` | not defined yet | taxi sign, bus destination board | reserved |
 | 15 | `marker` | amber, white, red | truck and bus outline lamps | reserved |
 | 16 | `work` | white | the cab roof of a tractor, wheel loader, harvester or forwarder, front and rear; refused on every other class | reserved |
@@ -223,9 +223,9 @@ model has no glow, halo or beam geometry; the game adds those.
   lamp, on the centre line, which is a lamp face and not glass. A truck also has 15.
 - Low beam, high beam and daytime are separate faces even inside one headlamp.
 - A lens is one connected group of faces of the same id, measured from LOD0. The sidecar lists
-  each lens with its lit colour: `white`, `amber` or `red`. The colour is the group's own from
-  the table; a marker's may be any of the three. The colours of `beacon` and `sign` are defined
-  with the emergency-vehicle and bus orders; until then any of the three is accepted.
+  each lens with its lit colour: `white`, `amber`, `red` or `blue`. The colour is the group's own from
+  the table; a marker's may be `white`, `amber` or `red`. The colour of `sign` is defined
+  with the bus orders; until then any is accepted.
 - A lamp is on the body (part 0); on a harvester and a forwarder it may also be on the rear frame
   (part 15), and on no other part or class.
 - LOD0 and LOD1 carry every lamp face. LOD2 keeps the ids on flat faces inside the same lens
@@ -370,7 +370,7 @@ measured from its own files.
   [Vertex ids](#vertex-ids).
 - `lamps`: a flat list with **one entry per lens**, keys in this order: `group`, `lamp` (the
   id), `side` (`left`, `right` or `centre`), `position` (`front`, `rear`, `side` or `roof`,
-  from the facing's main axis), `colour` (the lit colour: `white`, `amber` or `red`), the lens
+  from the facing's main axis), `colour` (the lit colour: `white`, `amber`, `red` or `blue`), the lens
   `centre`, its unit outward `facing`, `width_m` (along up × facing) and `height_m` (across
   it). An indicator group with a front lamp, a rear lamp and a side repeater on each side has six
   entries. The game uses the entries for the far glow points and the origin of the light beams.
@@ -381,7 +381,8 @@ measured from its own files.
 - `glass`: one entry per group present, with its id and area.
 - `lods`: all four tiers.
 - `cargo`: the load box of a van or truck, `{"min": [x, y, z], "max": [x, y, z], "door":
-  "rear"}`; `null` for a car, and a failure on a van or truck. The key `door` is always there; a
+  "rear"}`; `null` for a car and a service vehicle (a van or truck with a `beacon` lens: its body is
+  working gear), and a failure on any other van or truck. The key `door` is always there; a
   timber unit's is `null`.
 - `coupling`: `null` on a class that neither tows nor is towed, else
   `{"eye": [0, y, z], "tow": [0, y, z]}` with just the points its class has: a follower's `eye` is
@@ -1012,7 +1013,7 @@ switches at 30 / 100 / 398 m, the truck at 53 / 176 / 702 m.
   `coupling`, `cargo` or `joints` its class does not have or misses, other than four `.glb` tiers,
   an id attribute other than `COLOR_0` with
   `part`, `surface`, `paint`, wheels out of part order or steering unlike their axle, a missing
-  `cargo` on a van, truck or bus, and a file outside the export folder are refusals; a dirty
+  `cargo` on a van, truck or bus without a `beacon` lens, and a file outside the export folder are refusals; a dirty
   source and a file whose SHA-256 differs from the sidecar's too; version 3 requires `doors` and
   version 2 may not have the key;
 - the vehicle role gives `pack_id`, `asset_id`, `vehicle_class`, `vehicle_family`, `seats`, and
@@ -1132,7 +1133,7 @@ A row is the MultiMesh transform (12 floats) and one custom-data vector:
 | `custom.w` | the look word, a whole number: bits 0-5 paint index, 6-9 blink phase | the snapshot |
 
 Lamp bits: 0 lights on (driving), 1 brake, 2 indicator left, 3 indicator right, 4 reverse,
-5 high beam, 6 beacon (only the driven ambulance and garbage truck set it so far); bit 7 (128) is no lamp and hides the model's `load` part (`RENDER-101`),
+5 high beam, 6 beacon (the driven ambulance and garbage truck, and the city's own sweeper and garbage truck at work); bit 7 (128) is no lamp and hides the model's `load` part (`RENDER-101`),
 0 on every vehicle but an empty truck and trailer. The snapshot writes the vector per posed car
 (`RenderSnapshot::car_custom`, aligned with `car_transforms`); the smoothing carries it unchanged
 into the drawn rows and compares it in its untouched-bucket test, so a car at rest uploads
@@ -2160,8 +2161,9 @@ paint of the palette, as the traffic's estate does.
 
 ### Ambulance
 
-`vehicle.ambulance.ambulanssi_ela`, in the bundled pack `healthcare`: 5.97 × 2.05 × 2.63 m, one
-livery, a close-up of 109,000 triangles with a driver in the cab. Its `spawn_weight` is 0, so it is in the car menu but not
+`vehicle.ambulance.ambulanssi_ela`, in the bundled pack `healthcare`: 5.97 × 2.05 × 2.61 m, one
+livery, tiers of 3,182, 946, 252 and 36 triangles drafted from the models' source (2026-12-27) with a
+left and a right blue lens in each roof bar, a close-up of 109,000 triangles with a driver in the cab. Its `spawn_weight` is 0, so it is in the car menu but not
 in the traffic. Its blue lenses flash alternately by day and night while it is on a call, from taking it
 until it is paid (lamp bit 6), and after dark each throws blue light on what is around it. The jobs phone offers it
 [emergency calls](#emergency-calls).
@@ -2189,10 +2191,11 @@ brushes, the water nozzles and the suction mouth are.
 
 ### Garbage truck
 
-`vehicle.utility.garbage_truck_18t`, in the bundled pack `upkeep`: a rear loader of 8.0 × 2.55 × 3.65 m on
+`vehicle.utility.garbage_truck_18t`, in the bundled pack `upkeep`: a rear loader of 7.90 × 2.53 × 3.65 m on
 the frame, cab and wheels of the 18 t box truck, body class `truck`, one livery, a close-up of 148,000
-triangles with a driver. Its tiers share the box truck's cab and wheels and carry a reduced body. Its
-`spawn_weight` is 0.
+triangles with a driver. Its tiers have 5,042, 1,866, 460 and 60 triangles, drafted from the models'
+source (2026-12-27), and two amber beacons, one to the left at the rear and one to the right at the
+front. The close-up's tail is 6 cm longer. Its `spawn_weight` is 0.
 
 The tailgate is part 22 of the close-up, the lifter on it 23 and the packer in it 24.
 `VehicleResources.turn_loader(mesh, tailgate, lifter)` turns both up about their axles
