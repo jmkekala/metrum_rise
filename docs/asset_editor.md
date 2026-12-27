@@ -4755,20 +4755,39 @@ the mesh or showing the original nodes. It keeps the full-size level, renormalis
 each smaller level and keeps the emission mask's colour channels, including coloured signs
 and grey windows. The material still selects the sampler and the shader still decides what lights up.
 
+Before making the mip chain for an emission map, Rust writes the share of room glass into its
+alpha from the full-size texels. A texel is grey when the span of its linear RGB channels is at
+most 12% of its brightest channel. Its coverage rises to 1 at 0.05 linear light. Coloured texels
+have zero coverage. The mip chain averages coverage across the glass and the bars.
+The shader reads alpha and uses the wall's orientation to keep rooms out of skylights. A material
+without a mask has no room glass.
+
 Within a pack revision, tiers and colour schemes reuse one texture per resolved image path.
 The importer pairs glTF image indices with their URIs and looks up the texture bound to each
 material slot. An embedded image shares only within its model, including the three channels
-of a packed ORM map. The editor preview, file picker, comparison ghost, moving car wash,
-agent meshes and lot props use the same scene loader. The moving machine shares the standing
-building's maps. A comparison ghost can outlive the open document and owns its own maps.
+of a packed ORM map. An image used as both an emission map and another kind of map has a second
+texture to preserve its authored alpha in the other slot. The editor preview, file picker,
+comparison ghost, moving car wash, agent meshes and lot props use the same scene loader.
+The moving machine shares the standing building's maps. The editor's scheme cache and the kiosk's
+screen pages use the same emission preparation. A comparison ghost can outlive the open document
+and owns its own maps.
 
 The extra import work is linear in image references, material slots and the texels of new
 maps. Changing tiers adds no work per frame. `building_textures_test` checks all 196 frozen
-Kuopio models and six parking models, including sharing across tiers and a byte comparison
-against a renormalised normal map. In headless Godot the frozen pack's 1,120 bindings went
-from 728 textures (1,923,809,280 bytes) to 191 (645,398,337 bytes). Parking's 12 embedded
-textures went from 9,437,184 to 12,582,900 bytes. These counts sum the images held by
-distinct textures after loading and exclude temporary import buffers and GPU overhead.
+Kuopio models and six parking models. It checks sharing across tiers, the renormalised normal
+chain, and glass coverage at level zero and in the first mip. In headless Godot the frozen pack's
+1,120 bindings went from 728 textures (1,923,809,280 bytes) to 191 (645,398,337 bytes) with
+shared mipmaps. Glass coverage brings those same 191 textures to 694,331,872 bytes. Parking's
+12 embedded textures went from 9,437,184 to 12,582,900 bytes and stayed there with coverage.
+These counts sum the images held by distinct textures after loading and exclude temporary
+import buffers and GPU overhead.
+
+The street comparison left the visual check open. At 60 m, the pharmacy's mean bar darkening
+at 13:00 was 34.79% before mipmaps and 30.93% with glass coverage. At 23:00 it was 28.32%
+before and 10.06% with coverage. At 150 m it was 32.47% before and 14.29% with coverage at
+13:00, and 22.17% before and 1.69% with coverage at 23:00. Three comparisons missed the
+25% tolerance. Some dark pane edges at 20 m picked up a warm outline. Apartment stair halls
+kept their clear glass and the distant walls stayed free of stripes.
 
 ### Gameplay colour scheme selection — RENDER-08
 
