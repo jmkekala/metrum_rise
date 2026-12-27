@@ -1,7 +1,7 @@
 Metrum Rise sounds
 
-Every sound event in this folder is original work made for Metrum Rise, under CC BY 4.0 unless
-its line below says otherwise. Each event folder is listed here by its id (its path with dots,
+Every sound event in this folder was made for Metrum Rise, under CC BY 4.0 unless its line or
+heading below says otherwise. Each event folder is listed here by its id (its path with dots,
 e.g. ui.click); sound_bank_test.gd fails for a shipped event that is not. Placeholders made from
 other people's recordings (a source.txt in the event folder) stay in the sound workshop and are
 never added here.
@@ -13,9 +13,6 @@ ambience.shops.near
 ui.click
 ui.error
 ui.hover
-ui.hover_rock
-ui.hover_shrub
-ui.hover_tree
 ui.move
 ui.pause
 ui.redo
@@ -39,7 +36,6 @@ world.car
 world.drive.air_horn
 world.drive.bell
 world.drive.blow_off
-world.drive.bump
 world.drive.car_horn
 world.drive.car_off.2000
 world.drive.car_off.3300
@@ -51,7 +47,6 @@ world.drive.car_on.3300
 world.drive.car_on.4900
 world.drive.car_on.6800
 world.drive.car_on.950
-world.drive.crash
 world.drive.cut_0
 world.drive.cut_1
 world.drive.cut_2
@@ -88,7 +83,6 @@ world.drive.scrub
 world.drive.shift
 world.drive.shutter_close
 world.drive.shutter_open
-world.drive.sign
 world.drive.siren
 world.drive.siren_fast
 world.drive.small_kerb
@@ -107,15 +101,27 @@ world.drive.truck_on.2300
 world.drive.truck_on.600
 world.drive.turbo
 world.drive.wind
-world.footstep
 world.police_shout
 world.road_drag
 world.road_place
 world.road_snap
-world.startled_man
-world.startled_woman
 world.taxi.paid
 world.taxi.pickup
 world.tree_plant
 world.truck
 world.zone_paint
+
+AI-generated with OpenAI's Sound model from written descriptions, then cut and levelled; as far as
+any rights exist in them, under CC BY 4.0:
+ui.hover_rock
+ui.hover_shrub
+ui.hover_tree
+world.drive.bump
+world.drive.crash
+world.drive.sign
+world.footstep
+world.footstep_forest
+world.footstep_grass
+world.footstep_gravel
+world.startled_man
+world.startled_woman

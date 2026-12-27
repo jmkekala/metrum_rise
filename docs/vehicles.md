@@ -2010,7 +2010,7 @@ annoyed at most: nobody is hurt, no job or money changes, and the simulation kno
 - **Run into** at 1.2 m/s or more they stumble, from 3.6 m/s they fall, get up, brush themselves off and
   turn to the player with an arm out. The scooter's rider falls too from 3.6 m/s and only slows below it.
   Before a car they always leap clear and never fall. Somebody riding wobbles and stays on.
-- **Voices.** `world.startled_man` and `world.startled_woman`, one word at most every 3 s each. An umbrella
+- **Voices.** `world.startled_man` and `world.startled_woman`, one gasp at most every 3 s each. An umbrella
   drops and is taken up again.
 - **How.** Up to eight people at once are left out of the crowd by their look
   (`taken_people.gdshaderinc`) and drawn by `city_people.gd` with the crowd's own mesh and paint, at an

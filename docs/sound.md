@@ -56,19 +56,25 @@ The next play of that event uses the new file, and a running loop restarts with 
 
 ## How the shipped sounds are made
 
-Every shipped sound is synthesized, so its source is text that can be changed and rendered again.
+Every shipped sound but those named at the end of this section is synthesized by a script, so its
+source is text that can be changed and rendered again.
 `tools/sounds/workshop/` holds the Csound instruments of the interface, tool, street and building
 sounds; `render.py` there, run from `godot/assets/sounds/`, renders them. `tools/sounds/drive_sounds.py
 godot/assets/sounds/world/drive` renders the driven vehicle's, `tools/sounds/ground_sounds.py
-godot/assets/sounds` its fence, meadow and forest floor, `tools/sounds/hover_sounds.py
-godot/assets/sounds` the hover sounds, and `tools/sounds/taxi_sounds.py
+godot/assets/sounds` its fence, meadow and forest floor, and `tools/sounds/taxi_sounds.py
 godot/assets/sounds/world/taxi` the taxi's. `tools/sounds/horn_sounds.py
 godot/assets/sounds/world/drive` renders the horns and the siren, `sweeper_sounds.py` the street sweeper's, `door_sounds.py` the doors,
 `crossing_sounds.py` the kerbs and the paint, and `police_sounds.py
-godot/assets/sounds/world/police_shout` the officer's shouts and `startled_sounds.py` what people say when
-the player startles them (`world.startled_man`, `world.startled_woman`). A new event needs a line in
+godot/assets/sounds/world/police_shout` the officer's shouts. A new event needs a line in
 `credits.txt`. `tools/sounds/drive_preview.py` mixes a short drive without the
 game.
+
+Some sounds are generated with OpenAI's Sound model from written descriptions, then cut, faded and, in
+the world, mixed to mono: the gasps of people the player startles (`world.startled_man`,
+`world.startled_woman`), the footsteps, a car's bump, crash and road sign (`world.drive.bump`, `crash`,
+`sign`) and the Terrain menu's `ui.hover_tree`, `ui.hover_shrub` and `ui.hover_rock`. They have no
+script to render them again. `credits.txt` lists generated sounds under their own heading; they
+are never described as recordings or as made by hand, and the watermark they carry is left alone.
 
 ## Where sounds are heard
 
@@ -100,7 +106,7 @@ Hooked so far:
 | `world.road_drag` | A soft tick each time the dragged road end moves 4 % of the camera distance (at least 4 m). |
 | `world.car` | Engine loop for nearby vehicles without a dedicated engine sound. |
 | `world.truck` | Engine loop for nearby truck models. Falls back to `world.car` if absent. |
-| `world.footstep` | A walker near the camera takes a step (below). |
+| `world.footstep`, `world.footstep_gravel`, `world.footstep_grass`, `world.footstep_forest` | A walker near the camera, or the player on foot, takes a step (below). |
 | `world.walker_voice` | Now and then, a walker near the camera yawns, sighs or coughs. |
 | `world.tree_plant` | A tree, a brush stroke of plants or a hedge is planted. |
 | `world.bulldoze` | Something is bulldozed, where it was. |
@@ -168,8 +174,9 @@ Engines use a fixed 12 m reference distance and fade out as the orbit distance i
 from 350 m to 800 m, while the city is paused, or when the agent frame stops feeding them.
 
 `scripts/audio/walker_sounds.gd` follows up to ten walkers within 45 m of the camera.
-Each time a walker's drawn walk cycle passes phase 0 or 0.5, `world.footstep` plays at the
-walker. A standing walker makes no steps. Every 20 to 60 seconds one walker can yawn, sigh
+Each time a walker's drawn walk cycle passes phase 0 or 0.5, a step plays at the
+walker. `SimulationNode.get_step_ground` names the ground under it: paving has `world.footstep`, a
+gravel road `_gravel`, the forest floor among trees `_forest` and all other open ground `_grass`. A standing walker makes no steps. Every 20 to 60 seconds one walker can yawn, sigh
 or cough. Steps and voices fade from 12 m to 45 m away from the camera. Tracking stops while
 the city is paused or the camera is at least 45 m above the focus plane. Both pools read
 `SimulationNode.nearest_agent_rows` for the nearest drawn vehicles or walkers.

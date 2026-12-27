@@ -48,7 +48,7 @@ const REACH_RATE := 9.0
 const RUN_FROM_MPS := 2.0
 const RUN_FULL_MPS := 3.6
 
-const STEP_EVENT := "world.footstep"
+const WalkerSounds := preload("res://scripts/audio/walker_sounds.gd")
 const STEP_HEARD_M := 12.0
 const SHOUT_HEARD_M := 30.0
 const MOUTH_M := 1.6
@@ -223,7 +223,8 @@ func _step(delta: float, moved: float) -> void:
 	if floori(phase * 2.0) > floori(was * 2.0):
 		var sound := get_node_or_null("/root/Sound")
 		if sound != null:
-			sound.play_at(STEP_EVENT, at, 0.0, STEP_HEARD_M)
+			sound.play_at(WalkerSounds.step_event(simulation_node, at, obstacles.in_stand(_flat(at))),
+				at, 0.0, STEP_HEARD_M)
 	phase = fposmod(phase, 1.0)
 
 
