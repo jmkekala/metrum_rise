@@ -15,6 +15,8 @@ mod entity_phases;
 mod forest_patches;
 mod forest_roads;
 mod frame;
+pub(crate) mod garbage;
+pub(crate) mod service_fleet;
 mod graded_edits;
 mod graded_stage;
 mod household_requests;
@@ -86,7 +88,7 @@ pub(crate) use road_preview::RoadPreview;
 pub(crate) use road_terrain_inputs::RoadTerrainInputsLog;
 pub(crate) use road_tool_context::{RoadPreviewContext, RoadToolPublisher, RoadToolShared};
 pub(crate) use snapshot::{
-    BuildingRemovalUndo, FrameQueries, SimulationRuntimeSnapshot, SimulationSnapshot, VegetationEditUndo,
+    BuildingRemovalUndo, FrameQueries, SimulationRuntimeSnapshot, SimulationSnapshot, SurfaceView, VegetationEditUndo,
     WaterRuntimeSnapshot, access_phase_target,
 };
 pub(crate) use state::PendingDemandSpawnAction;

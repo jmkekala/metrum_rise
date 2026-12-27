@@ -275,19 +275,20 @@ func _run() -> void:
 	manager._unhandled_input(_mouse(MOUSE_BUTTON_RIGHT, true, cursor))
 	_expect(tool.mode == tool.Mode.SMOOTH and tool.stroke_button == MOUSE_BUTTON_NONE,
 		"Right-click should do nothing in Smooth")
-	manager._unhandled_input(_key(KEY_ESCAPE))
-	_expect(tool.active and tool.mode == tool.Mode.RAISE, "Escape should back Smooth out to Raise")
-	tool.select_mode(tool.Mode.RAMP)
-	tool._anchor_count = 1
-	manager._unhandled_input(_key(KEY_ESCAPE))
-	_expect(tool.mode == tool.Mode.RAMP and tool._anchor_count == 0,
-		"Escape should clear placed ramp anchors before leaving Ramp")
-	manager._unhandled_input(_key(KEY_ESCAPE))
-	_expect(tool.active and tool.mode == tool.Mode.RAISE, "A second Escape should leave Ramp for Raise")
-	manager._unhandled_input(_key(KEY_ESCAPE))
-	_expect(not tool.active, "Escape in Raise should close the brush")
-	manager._unhandled_input(_key(KEY_Y))
-	_expect(tool.active, "Y should reopen the brush")
+	# Escape puts the pick down in every mode and leaves the Terrain panel open (`UI-21`); Y takes it
+	# up again as it was.
+	var menu: Node = manager.main_ui.build_menu
+	for left in [tool.Mode.SMOOTH, tool.Mode.RAMP, tool.Mode.RAISE]:
+		tool.select_mode(left)
+		if left == tool.Mode.RAMP:
+			tool._anchor_count = 1
+		manager._unhandled_input(_key(KEY_ESCAPE))
+		_expect(not tool.active and manager.current_tool == manager.Tool.NONE,
+			"One Escape should put the brush down in mode %d" % left)
+		_expect(tool._anchor_count == 0, "Escape should clear placed ramp anchors")
+		_expect(menu.open == "terrain", "Escape should leave the Terrain panel open: '%s'" % menu.open)
+		manager._unhandled_input(_key(KEY_Y))
+		_expect(tool.active and tool.mode == left, "Y should take the brush up again in mode %d" % left)
 	tool.set_process(false)
 	wheel.shift_pressed = false
 	wheel.ctrl_pressed = true
@@ -309,7 +310,16 @@ func _run() -> void:
 			var disc: Vector4 = tool._cursor
 			_expect(Vector2(disc.x, disc.y).distance_to(at) < 0.25 and disc.z == 35.0,
 				"The disc centre should follow the terrain hit at the selected radius")
-			_expect(tool._panel.visible and tool._label.text.begins_with("Raise"), "Preview should name the active mode")
+			tool._settings_left = 1.0
+			tool._show_preview(hit, mouse)
+			_expect(tool._panel.visible and tool._label.text.begins_with("Raise"),
+				"Changing the strength should show the mode and strength")
+			tool._settings_left = 0.0
+			tool._show_preview(hit, mouse)
+			_expect(not tool._panel.visible or not tool._protection_text.is_empty(),
+				"With nothing to say the panel should stay away")
+			_expect(tool._amount.visible and tool._amount.text == "70 m",
+				"The number over the brush should be its size: %s" % tool._amount.text)
 	if disc_probe != null:
 		await RenderingServer.frame_post_draw
 		var enabled := disc_probe.get_texture().get_image().get_pixel(1, 1)
@@ -379,8 +389,12 @@ func _run() -> void:
 		_expect(probed[0] > 0.01, "The held Raise should lift the centre in the items' lookup: %.3f" % probed[0])
 		_expect(worst < 0.05, "The items' lookup should follow the live ground within 5 cm: %.4f" % worst)
 		_expect(probed[CHANGE_POINTS.size() - 1] == 0.0, "Off the stroke the lookup reads no change")
+	tool._last_sample_us -= 200_000
+	tool._stroke_frame(cursor)
 	tool._show_preview(Vector3.ZERO, cursor)
 	_expect(tool._cursor.w == 2.0 and tool._preview_enabled, "The disc should show the active stroke")
+	_expect(tool._amount.text.begins_with("+") and tool._amount.text != "+0.0 m",
+		"While held the number should be the metres raised: %s" % tool._amount.text)
 	manager._input(_mouse(MOUSE_BUTTON_LEFT, false, cursor))
 	_expect(tool.stroke_button == MOUSE_BUTTON_NONE, "Release should end the stroke")
 	var raised := sim.get_height_at(Vector2.ZERO)
@@ -405,7 +419,8 @@ func _run() -> void:
 	_expect(tool.stroke_button == MOUSE_BUTTON_LEFT, "A second press should start a new stroke")
 	manager._unhandled_input(_key(KEY_R))
 	_expect(tool.stroke_button == MOUSE_BUTTON_NONE and not tool.active, "Tool switch should end the stroke")
-	_expect(tool._cursor == Vector4.ZERO and not tool._preview_enabled and not tool._panel.visible,
+	_expect(tool._cursor == Vector4.ZERO and not tool._preview_enabled and not tool._panel.visible
+		and not tool._amount.visible,
 		"Tool switch should clear the disc globals")
 	if disc_probe != null:
 		await RenderingServer.frame_post_draw

@@ -1,11 +1,11 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-## A glowing band around a building's footprint, the road selection's look
+## A glowing band around an outline on the ground, the road selection's look
 ## (`road_highlight.gdshader`'s ribbon: an outline at each edge with a glow between), in a tint
-## the caller picks. The building inspector rings the building it shows with it. The band runs
-## from just inside the walls to `OUTSIDE_M` beyond them, mitred at the corners so each outline
-## stays one line. Its shader (`footprint_halo.gdshader`) is the road highlight's, depth-tested,
-## so the building hides the far side of its own ring.
+## the caller picks. The select tool rings a selected junction with it. The band runs from just
+## inside the outline to `OUTSIDE_M` beyond it, mitred at the corners so each edge stays one line.
+## Its shader (`footprint_halo.gdshader`) is the road highlight's, depth-tested. A building has
+## `land_light.gd`.
 extends MeshInstance3D
 
 const HaloShader = preload("res://assets/materials/footprint_halo.gdshader")

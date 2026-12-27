@@ -18,7 +18,20 @@ const MODELS: Array[String] = [
 	"A3.2-8", "A3.2-10", "A3.2-12", "A3.2-14", "A3.2-16", "A3.2-18",
 	"A3.1-8", "A3.1-10", "A3.1-12", "A3.1-14", "A3.1-16", "A3.1-18", "A9", "B5-D2", "E1-B5-D2",
 	"C32-20", "C32-70", "C32-100", "C32-120",
+	MARKER_POST,
 ]
+# A country road's marker post (`ROAD-152`): no GLB, built by `_marker_post`.
+const MARKER_POST := "marker-post"
+# From here a post is a third of a pixel wide and two high: its chunk's batch ends unseen, measured
+# from the batch's nearest corner.
+const MARKER_POST_RANGE_M := 600.0
+# A flattened tube 120 mm across the road and 50 mm along it (Finnish guidance: a 80-150 mm face),
+# 1.05 m high, with a black band whose edges fall towards the road.
+const POST_SIZE_M := Vector3(0.12, 1.05, 0.05)
+const POST_BAND_M := Vector2(0.67, 0.93)
+const POST_SLANT := 0.35
+const POST_REFLECTOR_M := Vector2(0.05, 0.17)
+const POST_ROUND_RADIUS_M := 0.03
 # E1-B5-D2: E1-1's plate (2.0-2.6 m in its GLB) is raised to stand 6 cm above B5's triangle top
 # (2.789 m), and E1-1's pole base moves up to B5's pole top (2.671 m), so one pole runs through.
 const CROSSING_ON_RING_LIFT_M := 0.85
@@ -38,11 +51,14 @@ const SIGN_ROUGHNESS := 0.46
 # look-dev assumptions (dimensions_verified=false); runtime import was not tested upstream.
 static var _meshes: Array[ArrayMesh] = []
 var _chunks: Dictionary = {}
+## Each chunk's origin and signs as Rust gave them, for the driven car (`drive_obstacles.gd`).
+var poses: Dictionary = {}
 
 func set_chunk(key: Vector2i, origin: Vector3, signs: PackedFloat32Array) -> void:
 	remove_chunk(key)
 	if signs.size() < 5:
 		return
+	poses[key] = [origin, signs]
 	_ensure_meshes()
 	var buckets: Array = []
 	buckets.resize(MODELS.size())
@@ -71,12 +87,33 @@ func set_chunk(key: Vector2i, origin: Vector3, signs: PackedFloat32Array) -> voi
 		var instance := MultiMeshInstance3D.new()
 		instance.name = MODELS[kind]
 		instance.multimesh = multimesh
-		SceneLightingConfig.apply_shadow_policy(instance, SceneLightingConfig.SHADOW_STATIC_CASTER, "road_signs")
+		if MODELS[kind] == MARKER_POST:
+			# A post's shadow is a hand's width of the verge's grass.
+			SceneLightingConfig.apply_shadow_policy(instance, SceneLightingConfig.SHADOW_RECEIVER_ONLY, "road_signs")
+			instance.visibility_range_end = MARKER_POST_RANGE_M + 0.5 * multimesh.get_aabb().size.length()
+		else:
+			SceneLightingConfig.apply_shadow_policy(instance, SceneLightingConfig.SHADOW_STATIC_CASTER, "road_signs")
 		root.add_child(instance)
 	add_child(root)
 	_chunks[key] = root
 
+## Lays the `nth` sign of `kind` in chunk `key` on the ground, away from `push`. It stands again
+## when its chunk is next built.
+func knock_over(key: Vector2i, kind: int, nth: int, push: Vector2) -> void:
+	var root: Node3D = _chunks.get(key)
+	var instance := root.get_node_or_null(MODELS[kind]) as MultiMeshInstance3D if root != null else null
+	if instance == null or nth >= instance.multimesh.instance_count or push.is_zero_approx():
+		return
+	var standing := instance.multimesh.get_instance_transform(nth)
+	var axis := Vector3(push.y, 0.0, -push.x).normalized()
+	var fall := func(angle: float) -> void:
+		instance.multimesh.set_instance_transform(nth, Transform3D(Basis(axis, angle) * standing.basis, standing.origin))
+	var tween := instance.create_tween()
+	tween.tween_method(fall, 0.0, deg_to_rad(86.0), 0.35).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
+
+
 func remove_chunk(key: Vector2i) -> void:
+	poses.erase(key)
 	if not _chunks.has(key):
 		return
 	var root: Node3D = _chunks[key]
@@ -102,6 +139,9 @@ static func _ensure_meshes() -> void:
 	if not _meshes.is_empty():
 		return
 	for model_name in MODELS:
+		if model_name == MARKER_POST:
+			_meshes.append(_marker_post())
+			continue
 		var mesh := ArrayMesh.new()
 		var ring := model_name.ends_with("B5-D2")
 		var loaded := _append_glb(mesh, "B5" if ring else model_name)
@@ -202,4 +242,73 @@ static func _add_roundabout_disc(mesh: ArrayMesh) -> void:
 static func _sign_triangle(surface: SurfaceTool, a: Vector3, b: Vector3, c: Vector3) -> void:
 	for point: Vector3 in [a, b, c]:
 		surface.set_normal(Vector3(0, 0, 1))
+		surface.add_vertex(point)
+
+# One surface on the signs' own shader and vertex format, coloured by a three-colour strip. Its
+# front (+Z), met with the post on the driver's right and the road on -X, has one tall reflector;
+# its back two round ones.
+static func _marker_post() -> ArrayMesh:
+	var strip := Image.create(12, 4, false, Image.FORMAT_RGB8)
+	strip.fill_rect(Rect2i(0, 0, 4, 4), Color(0.86, 0.86, 0.84))
+	strip.fill_rect(Rect2i(4, 0, 4, 4), Color(0.05, 0.05, 0.055))
+	strip.fill_rect(Rect2i(8, 0, 4, 4), Color(0.93, 0.94, 0.95))
+	var white := Vector2(2.0 / 12.0, 0.5)
+	var black := Vector2(6.0 / 12.0, 0.5)
+	var reflector := Vector2(10.0 / 12.0, 0.5)
+	var surface := SurfaceTool.new()
+	surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var half := Vector2(POST_SIZE_M.x, POST_SIZE_M.z) * 0.5
+	# Counterclockwise from above: flat faces front and back, rounded to an edge at the sides.
+	var outline: Array[Vector2] = [Vector2(half.x * 0.6, half.y), Vector2(half.x, 0.0),
+		Vector2(half.x * 0.6, -half.y), Vector2(-half.x * 0.6, -half.y), Vector2(-half.x, 0.0),
+		Vector2(-half.x * 0.6, half.y)]
+	# The foot goes 0.15 m into the ground, so a sloping verge shows no gap.
+	var levels := [Vector2(-0.15, 0.0), Vector2(POST_BAND_M.x, POST_SLANT),
+		Vector2(POST_BAND_M.y, POST_SLANT), Vector2(POST_SIZE_M.y, POST_SLANT)]
+	var point := func(level: int, i: int) -> Vector3:
+		var at := outline[i % outline.size()]
+		return Vector3(at.x, levels[level].x + levels[level].y * at.x, at.y)
+	for level in levels.size() - 1:
+		surface.set_uv(black if level == 1 else white)
+		for i in outline.size():
+			var side := outline[(i + 1) % outline.size()] - outline[i]
+			_post_quad(surface, point.call(level, i), point.call(level, i + 1),
+				point.call(level + 1, i + 1), point.call(level + 1, i), Vector3(-side.y, 0.0, side.x).normalized())
+	surface.set_uv(white)
+	var top := levels.size() - 1
+	for i in range(1, outline.size() - 1):
+		_post_triangle(surface, point.call(top, 0), point.call(top, i), point.call(top, i + 1),
+			Vector3(-POST_SLANT, 1.0, 0.0).normalized())
+	surface.set_uv(reflector)
+	var middle := (POST_BAND_M.x + POST_BAND_M.y) * 0.5
+	var tall := POST_REFLECTOR_M * 0.5
+	var front := half.y + 0.003
+	_post_quad(surface, Vector3(-tall.x, middle - tall.y, front), Vector3(tall.x, middle - tall.y, front),
+		Vector3(tall.x, middle + tall.y, front), Vector3(-tall.x, middle + tall.y, front), Vector3.BACK)
+	for height: float in [middle - 0.055, middle + 0.055]:
+		var rim: Array[Vector3] = []
+		for i in 8:
+			rim.append(Vector3(cos(TAU * float(i) / 8.0) * POST_ROUND_RADIUS_M,
+				height + sin(TAU * float(i) / 8.0) * POST_ROUND_RADIUS_M, -front))
+		for i in range(1, 7):
+			_post_triangle(surface, rim[0], rim[i], rim[i + 1], Vector3.FORWARD)
+	surface.generate_tangents()
+	var material := StandardMaterial3D.new()
+	material.albedo_texture = ImageTexture.create_from_image(strip)
+	material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	# Weathered plastic: at the signs' gloss the black band mirrored the sky and read as navy.
+	material.roughness = 0.75
+	material.metallic_specular = 0.15
+	surface.set_material(WindowMaterials.create(material, false, 0.0))
+	return surface.commit()
+
+static func _post_quad(surface: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3, normal: Vector3) -> void:
+	_post_triangle(surface, a, b, c, normal)
+	_post_triangle(surface, a, c, d, normal)
+
+# Wound clockwise seen from `normal`, Godot's front: the two-sided shader flips a back face's normal.
+static func _post_triangle(surface: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, normal: Vector3) -> void:
+	var forward := (b - a).cross(c - a).dot(normal) < 0.0
+	surface.set_normal(normal)
+	for point: Vector3 in ([a, b, c] if forward else [a, c, b]):
 		surface.add_vertex(point)

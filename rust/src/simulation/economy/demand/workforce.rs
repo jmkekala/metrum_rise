@@ -915,7 +915,7 @@ pub(super) struct FreePlaceScan(BuildingHours, StoreShelves, u32);
 
 // Whether `building` is an open shop households buy from: no office, no closed or deserted store.
 fn open_shop(catalog: &RuntimeEconomyCatalog, building: &Building) -> bool {
-    building.zone_type == ZoneType::Commercial
+    matches!(building.zone_type, ZoneType::Commercial | ZoneType::Industrial)
         && !building.broken
         && !building.economy_broken
         && !building.is_deserted

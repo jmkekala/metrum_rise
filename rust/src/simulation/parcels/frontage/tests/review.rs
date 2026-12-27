@@ -57,6 +57,7 @@ pub(super) fn town() -> Vec<TownBlock> {
                         start_key: s[0].as_u64().unwrap(),
                         end_key: s[1].as_u64().unwrap(),
                         dead_end: s[2].as_bool().unwrap(),
+                        rim: None,
                     })
                     .collect(),
                 built: Vec::new(),
@@ -602,6 +603,7 @@ fn twice_area_behind(polygon: &[Point], front: &[bool], depth: i64) -> Option<i1
             start_key: 0,
             end_key: 0,
             dead_end: false,
+            rim: None,
         }],
         built: Vec::new(),
     };
@@ -638,6 +640,7 @@ fn twice_area_beyond(polygon: &[Point], outline: &[Point], kinds: &[EdgeKind], d
             start_key: 0,
             end_key: 0,
             dead_end: false,
+            rim: None,
         }],
         built: Vec::new(),
     };
@@ -1311,6 +1314,7 @@ fn as_block(part: &Block, polygon: &[Point], key: u64) -> Option<Block> {
                 start_key: key ^ i as u64,
                 end_key: key ^ (i as u64) << 8,
                 dead_end: false,
+            rim: None,
             });
         }
         edge_side[i] = (sides.len() - 1) as u32;

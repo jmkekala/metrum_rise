@@ -171,13 +171,15 @@ fn ring_lane_outward(lane: &Lane, leaves: bool) -> Option<RoadVec2> {
 /// use (`ROAD-94`). Writes every inbound lane's solid approach zone (`Lane::solid_zone_m`). `kerb_corners` are its layout's fitted kerb corners
 /// (`NodeWalkways::collect_with_kerbs`), empty without a layout. Returns the radius of the path
 /// round the node's turning circle, if the connectors are loops round one.
-pub(crate) fn build_vehicle_connections_at_node(
+#[allow(clippy::too_many_arguments)]
+pub(super) fn build_vehicle_connections_at_node(
     lanes: &mut Vec<Lane>,
     lane_map: &HashMap<(usize, bool, i8), usize>,
     graph: &RegionGraph,
     node_id: usize,
     node_lanes: &mut std::collections::HashMap<usize, Vec<usize>>,
     ring_entries: &mut Vec<RingEntry>,
+    movements: &mut Vec<Option<Box<super::conflicts::Movement>>>,
     kerb_corners: &[Corner],
 ) -> Option<f32> {
     // (edge, lane index, lane id, its end at the node).
@@ -234,6 +236,7 @@ pub(crate) fn build_vehicle_connections_at_node(
     let allows_u_turn = graph.open_node_allows_u_turn(node_id as u32);
     let circle = CirclePath::at(graph, node_id as u32);
 
+    let mut turns = Vec::new();
     for &(in_edge_id, in_lane_idx, in_lane_id, in_end) in &inbound {
         // Global whitelist mode: if the node has ANY user vehicle connection (lane_idx ≠ ±100),
         // ALL unspecified turns are blocked. Only explicitly listed turns are permitted; an arm
@@ -326,11 +329,15 @@ pub(crate) fn build_vehicle_connections_at_node(
                 ring_entry: None,
                 walk_level: Level::Ground,
             });
+            if vehicle_deg >= 3 && !inbound.iter().any(|arm| graph.edge(arm.0).roundabout.is_some()) {
+                turns.push((conn_id, in_lane_id));
+            }
             node_lanes.entry(node_id).or_default().push(conn_id);
             lanes[in_lane_id].next_lanes.push(conn_id);
         }
     }
 
+    super::conflicts::build(lanes, graph, movements, &turns);
     mark_ring_entries(lanes, ring_entries, graph, &inbound);
     circle.map(|circle| circle.radius_m as f32)
 }

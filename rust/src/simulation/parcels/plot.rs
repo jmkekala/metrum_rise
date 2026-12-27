@@ -16,8 +16,8 @@
 //! 8. **The border** ([`border::border_stretches`]): rows on the plot's edges, a stretch shared
 //!    with a lower built id left to it.
 //! 9. **The land left over** takes the yard props ([`yard_props`]) and the garden planting
-//!    ([`garden`]) of the back yard, then the open planting. A shop's plot takes the lot props
-//!    ([`lot_props`]) in the slots its layout knows.
+//!    ([`garden`]) of the back yard, then the open planting. A shop's, a factory's or a row
+//!    house's plot takes the lot props ([`lot_props`]) in the slots its layout knows.
 //!
 //! Integers throughout. Three reads of floats ([`HouseInputs::read`]: the building box, the door,
 //! the walls the walk is tested against) and one conversion out ([`PlotLayout::to_site`]).
@@ -68,7 +68,7 @@ use super::geom::{cross, dot, inside_land, len2, sub};
 use super::types::Point;
 use crate::assets::asset::PlotNeed;
 use super::hash::mix;
-use super::place::{PlacedSite, Plot, SavedSite, frame_size};
+use super::place::{PlacedSite, Plot, SavedSite, centred_on_rim, frame_size};
 use super::rect::{
     FoundRect, RectScratch, rect_depth_room, rect_fit_room_longest_where, rect_start_nearest,
 };
@@ -246,6 +246,9 @@ pub fn plot_on(
 /// place found, which the caller's own test then refuses as before; [`plot_on`] is `accept`
 /// taking every place.
 ///
+/// On a turning circle's rim ([`Plot::on_rim`], `ROAD-149`) the one place is across the middle of
+/// the rim, facing the disc's centre ([`rect_fit_rim`](super::rect::rect_fit_rim)).
+///
 /// [`plot_on`]'s cost for each place offered, the fit's searches at most once; no allocation
 /// once `scratch` has grown.
 pub fn plot_on_where(
@@ -254,7 +257,7 @@ pub fn plot_on_where(
     key: u64,
     generation: u32,
     house: &HouseInputs,
-    accept: impl FnMut(&PlotOnLand) -> bool,
+    mut accept: impl FnMut(&PlotOnLand) -> bool,
     scratch: &mut RectScratch,
 ) -> Result<PlotOnLand, Refusal> {
     let (w, d) = house.recipe_size();
@@ -278,6 +281,11 @@ pub fn plot_on_where(
             top,
         }
     };
+    if plot.on_rim(streets) {
+        let on = make(centred_on_rim(plot, (w, d), scratch).ok_or(Refusal::NoFit)?);
+        accept(&on);
+        return Ok(on);
+    }
     first_taken(plot, (w, d), make, accept, scratch).ok_or(Refusal::NoFit)
 }
 

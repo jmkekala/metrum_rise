@@ -4,15 +4,18 @@ render_mode cull_disabled;
 #include "res://scripts/shaders/vegetation_wind.gdshaderinc"
 #include "res://scripts/shaders/vegetation_impostor.gdshaderinc"
 #include "res://scripts/shaders/terrain_stroke_change.gdshaderinc"
+#include "res://scripts/shaders/terrain_brush.gdshaderinc"
 
 uniform sampler2DArray albedo_atlas : source_color, filter_linear_mipmap, repeat_disable;
 uniform sampler2DArray normal_atlas : filter_linear_mipmap, repeat_disable;
 // One baked form per near variant; the layer is the variant.
-uniform vec3 bounds_centre[12];
-uniform float bounds_size[12];
+uniform vec3 bounds_centre[21];
+uniform float bounds_size[21];
 // Leaf albedo share of each layer's form; see LEAF_ALBEDO_SCALE in tree_species.gd. The bake
 // holds the unscaled leaves, and the few trunk texels in a frame take the same share.
-uniform float leaf_albedo_scale[12];
+uniform float leaf_albedo_scale[21];
+// Leaf chroma share of each layer's form; see LEAF_CHROMA in tree_species.gd.
+uniform float leaf_chroma[21];
 // Per view (x) and form (y), the frame UV rectangle that holds its coverage; see
 // vegetation_impostor.gdshaderinc.
 uniform sampler2D frame_bounds : filter_nearest, repeat_disable;
@@ -143,13 +146,15 @@ void vertex() {
 	// The layer lane carries the stand closure below one half; see vegetation.gd.
 	frame_uv2_keep = vec4(project_frame(offset, cell2), vegetation_shadow_keep(view_distance_m),
 		2.0 * fract(INSTANCE_CUSTOM.x));
-	float crossfade = vegetation_crossfade(MODEL_MATRIX[3].xyz, MAIN_CAM_INV_VIEW_MATRIX[3].xyz);
+	float crossfade = vegetation_crossfade(MODEL_MATRIX[3].xyz, MAIN_CAM_INV_VIEW_MATRIX[3].xyz,
+			vegetation_small_tree_reach(length(MODEL_MATRIX[1].xyz)));
 	// The water's reflection world holds impostors only, so every tree draws in full there.
 	if ((CAMERA_VISIBLE_LAYERS & (1u << 19u)) != 0u) {
 		crossfade = 1.0;
 	}
 	float far_fade = smoothstep(tree_far_begin_m, tree_far_end_m,
 		distance(MODEL_MATRIX[3].xyz, MAIN_CAM_INV_VIEW_MATRIX[3].xyz));
+	far_fade = max(far_fade, 1.0 - terrain_brush_tree_keep(MODEL_MATRIX[3].xz));
 	cell2_layer_fade = vec4(cell2, float(layer), crossfade);
 	tint_far = vec4(INSTANCE_CUSTOM.yzw, far_fade);
 	// A held terrain stroke's live change at the tree's foot, in object space: it stands on the
@@ -202,14 +207,16 @@ void fragment() {
 	vec3 tinted = albedo.rgb * tint_far.rgb * leaf_albedo_scale[int(cell2_layer_fade.z)];
 	float canopy_light = vegetation_canopy_combine(canopy_card.xy, vegetation_canopy_base(canopy_card.z, canopy_card.w))
 		* gust_sheen;
-	ALBEDO = tinted * canopy_light * impostor_radiance_match;
+	ALBEDO = foliage_colour_kept(tinted, leaf_chroma[int(cell2_layer_fade.z)]) * canopy_light
+		* impostor_radiance_match;
 	BACKLIGHT = vegetation_backlight(tinted) * canopy_light * impostor_radiance_match;
 	ROUGHNESS = 1.0;
 	volume_wrap = clamp(volume_wrap_floor + volume_wrap_gain * spread, 0.0, 1.0);
 	// The far fade drops the pixels whose threshold is under its share, the same threshold the
 	// handover keeps below its own, so the two never compete for one pixel.
-	ALPHA = vegetation_crossfade_keeps(FRAGCOORD.xy, cell2_layer_fade.w, true)
-		&& !vegetation_crossfade_keeps(FRAGCOORD.xy, tint_far.w, true) ? albedo.a : 0.0;
+	vec2 dither_pixel = vegetation_dither_pixel(FRAGCOORD.xy, PROJECTION_MATRIX, VIEWPORT_SIZE);
+	ALPHA = vegetation_crossfade_keeps(dither_pixel, cell2_layer_fade.w, true)
+		&& !vegetation_crossfade_keeps(dither_pixel, tint_far.w, true) ? albedo.a : 0.0;
 	ALPHA_SCISSOR_THRESHOLD = 0.4;
 }
 

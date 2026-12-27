@@ -72,9 +72,13 @@ mod placed_business_cases;
 #[cfg(test)]
 mod query_cases;
 #[cfg(test)]
+mod repair_town_cases;
+#[cfg(test)]
 pub(super) mod save_cases;
 #[cfg(test)]
 pub(super) mod school_cases;
+#[cfg(test)]
+mod service_fleet_cases;
 #[cfg(test)]
 mod service_goods_cases;
 #[cfg(test)]
@@ -89,6 +93,8 @@ mod utility_plant_cases;
 mod yard_paving_cases;
 #[cfg(test)]
 mod yard_prop_cases;
+#[cfg(test)]
+mod yard_lamp_cases;
 mod diagnostics;
 pub use diagnostics::{GrowthBusinessCashFlow, GrowthBusinessOutcome, GrowthReport};
 

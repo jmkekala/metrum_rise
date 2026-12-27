@@ -120,36 +120,42 @@ fn bankrupt_grocery_is_cleared_and_replaced_without_rezoning() {
     building.operating_budget = -1_000_000.0;
     building.budget_distress = true;
     let mut report = GrowthReport::new(&scenario.core);
-    // Each grocery the planner opened, in order: the day, the residents the census counted, and the
-    // stores standing or queued before it. The insolvent one serves nobody: the census gives it no
-    // customers from the first hour, and its replacement is queued before it closes that evening.
+    // Each grocery that got its permit, in order: the day, the residents the census counted, and the
+    // stores standing or under construction before it. The insolvent one serves nobody: the census
+    // gives it no customers from the first hour, and its replacement opens before it closes that
+    // evening. A proposal in the queue is no store: when the free workers are short of schooling the
+    // planner proposes several on part crews in one hour (day 31: 11 workers without it make crews of
+    // 4, 4 and 3 of 15, `ECON-83`), and the queue proves each again before its permit.
+    let groceries = |core: &SimCore| -> Vec<_> {
+        (core.allocator.buildings.iter())
+            .filter(|b| b.economy_profile_runtime_id == grocery_profile)
+            .map(|b| {
+                let serves = !b.is_deserted && b.operating_budget >= 0.0;
+                ((b.parcel_id.raw(), b.build_generation), serves)
+            })
+            .collect()
+    };
     let mut openings = Vec::new();
-    let mut queued = std::collections::BTreeSet::new();
+    let mut known: std::collections::BTreeSet<_> =
+        groceries(&scenario.core).into_iter().map(|(store, _)| store).collect();
     while report.days.len() < 180 {
         let ticks = scenario.core.step_frame_observed(FRAME_DT_S, &mut report);
         if ticks.daily_ticks > 0 {
             report.days.push(scenario.record());
         }
         let core = &scenario.core;
-        let is_grocery = |asset: &str| {
-            let building = core.allocator.registry.get(asset).unwrap().manifest.building.as_ref();
-            building.unwrap().economy_profile.as_deref() == Some("grocery_basic")
-        };
-        let waiting: Vec<_> = (core.pending_demand_spawns.iter())
-            .filter(|spawn| is_grocery(&spawn.action.asset_id))
-            .map(|spawn| spawn.id)
-            .collect();
-        let standing = (core.allocator.buildings.iter())
-            .filter(|b| b.economy_profile_runtime_id == grocery_profile)
-            .filter(|b| !b.is_deserted && b.operating_budget >= 0.0)
-            .count();
-        for (before, &id) in waiting.iter().enumerate() {
-            if queued.insert(id) {
+        let stores = groceries(core);
+        let mut before =
+            stores.iter().filter(|(store, serves)| *serves && known.contains(store)).count();
+        for (store, _) in stores {
+            if known.insert(store) {
                 let residents = core.households.job_funding.customers.affordable_residents();
-                openings.push((core.time.day_index, residents, standing + before));
+                openings.push((core.time.day_index, residents, before));
+                before += 1;
             }
         }
     }
+    eprintln!("GROCERY_OPENINGS {openings:?}");
     if let Ok(path) = std::env::var("METRUM_GROWTH_RECOVERY_REPORT") {
         std::fs::write(path, report.daily_report()).unwrap();
     }
@@ -161,9 +167,9 @@ fn bankrupt_grocery_is_cleared_and_replaced_without_rezoning() {
         failed_firm.bankrupt && failed_firm.removed,
         "{failed_firm:?}"
     );
-    // One store replaces the failed one (day 31: 395 residents, one store of 200 left). People age
-    // (`ECON-69`), so the town may grow past what the stores serve, and only then does a further
-    // one open (day 59: 412 residents, two stores).
+    // One store replaces the failed one (day 31: 407 residents, one store of 200 left). People age
+    // (`ECON-69`), so the town may grow past what the stores serve, and only then may a further
+    // one open.
     assert!(!openings.is_empty(), "no store replaced the failed one");
     for (day, residents, stores) in &openings {
         assert!(
@@ -175,7 +181,7 @@ fn bankrupt_grocery_is_cleared_and_replaced_without_rezoning() {
         .business_outcomes()
         .filter(|firm| firm.profile_id == "grocery_basic" && firm.startup_cash > 0.0)
         .collect();
-    assert!(!opened.is_empty() && opened.len() <= openings.len(), "{opened:?} {openings:?}");
+    assert_eq!(opened.len(), openings.len(), "{opened:?} {openings:?}");
     let replacement = *opened.iter().max_by_key(|firm| firm.operating_hours).unwrap();
     assert!(
         !replacement.bankrupt && !replacement.removed,
@@ -243,10 +249,12 @@ pub(super) fn assert_growth_continues_after_reload_into(
     mut source: GrowthScenario,
     fresh: fn() -> GrowthScenario,
 ) {
+    // Tests run side by side in one process, so each save has its own number.
+    static SAVES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     let path = std::env::temp_dir().join(format!(
         "metrum-demand-continuation-{}-{}.sqlite",
         std::process::id(),
-        source.core.time.day_index
+        SAVES.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
     ));
     source
         .core

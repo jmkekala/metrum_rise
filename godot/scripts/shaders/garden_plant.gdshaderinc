@@ -81,6 +81,9 @@ void vertex() {
 		vec3 across = vec3(-direction.y, 0.0, direction.x);
 		VERTEX += (across * GARDEN_BRANCH_SWAY_M * COLOR.a * sin(phase)
 			+ NORMAL * GARDEN_FLUTTER_M * UV2.y * sin(phase * 4.0)) * gate;
+		if (rotor_wind.w > 0.0) {
+			VERTEX += rotor_wind_push(VERTEX, COLOR.a);
+		}
 	}
 	VERTEX.y += terrain_stroke_change_at(origin.xz);
 }
@@ -111,7 +114,8 @@ void fragment() {
 	// none, and does not switch it off for the leaves beside it.
 	BACKLIGHT = vegetation_backlight(ALBEDO);
 #ifdef GARDEN_CUTOUT
-	float threshold = vegetation_dither_threshold(FRAGCOORD.xy);
+	float threshold = vegetation_dither_threshold(
+		vegetation_dither_pixel(FRAGCOORD.xy, PROJECTION_MATRIX, VIEWPORT_SIZE));
 	ALPHA = threshold >= garden_keeps.x && threshold < garden_keeps.y ? albedo.a : 0.0;
 	ALPHA_SCISSOR_THRESHOLD = alpha_cutoff;
 #endif

@@ -4,9 +4,11 @@
 
 use crate::debug_log;
 use crate::nodes::sim::core::{
-    AuthoredWaterPatchFillDebug, CityTreasury, SimCore, WorldLakeFillPreview,
+    AuthoredWaterPatchFillDebug, CityTreasury, RoadCommitRequest, SimCore, WorldLakeFillPreview,
     WorldLakeFillPreviewStatus, WorldWaterFillKind,
 };
+use crate::simulation::biome::derive::resolve_biome_map;
+use crate::simulation::biome::{AuthoredBiomes, BiomeMap};
 use crate::simulation::buildings::allocator::BuildingAllocator;
 use crate::simulation::core::config::WorldConfig;
 use crate::simulation::core::time::TimeSystem;
@@ -19,6 +21,9 @@ use crate::simulation::grid::desirability::DesirabilitySystem;
 use crate::simulation::grid::noise::NoiseSystem;
 use crate::simulation::grid::pollution::PollutionSystem;
 use crate::simulation::network::TransitNetwork;
+use crate::simulation::network::graph::RoadParking;
+use crate::simulation::network::road_edit::RoadProfile;
+use crate::simulation::network::road_types::RoadAttributes;
 use crate::simulation::resources::{DepositKind, RESOURCE_RICHNESS_MAX, ResourceDepositSystem};
 use crate::simulation::terrain::TerrainSystem;
 use crate::simulation::vegetation::{VegetationConfig, VegetationGenerator};
@@ -27,7 +32,7 @@ use crate::simulation::world_definition::{
     AuthoredLakeFill, AuthoredOpenWaterFill, LoadedWorldDefinition, WorldDefinitionView,
     load_world_definition_from_sqlite, save_world_definition_to_sqlite,
 };
-use godot::prelude::Vector2;
+use godot::prelude::{Vector2, Vector3};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use water_fill::{FillDebugSource, FillFlood, PatchFillDebug};
@@ -82,8 +87,30 @@ impl SimCore {
         let terrain = TerrainSystem::from_world_config(&config);
         // The world editor authors land, not a game, so it takes the shipped forest.
         self.reset_to_blank_world_runtime(config, terrain, VegetationConfig::default());
+        self.resolve_biome_map_internal();
         self.precompute_road_mesh_data();
         Ok(())
+    }
+
+    /// Resolves the biome map from the authored layer, terrain, water and vegetation
+    /// (`VEG-53`). Runs when a world is created or loaded from a world definition, after its
+    /// water: O(samples), parallel.
+    pub(crate) fn resolve_biome_map_internal(&mut self) {
+        let map = resolve_biome_map(
+            &self.config,
+            &self.heightmap,
+            &self.watermap,
+            &self.vegetation,
+            &self.authored_biomes,
+        );
+        self.replace_biome_map(map);
+    }
+
+    /// Installs a new biome map at a revision past the current one, so every product keyed on
+    /// the old revision is rebuilt.
+    pub(crate) fn replace_biome_map(&mut self, map: BiomeMap) {
+        let revision = self.biome_map.revision() + 1;
+        self.biome_map = std::sync::Arc::new(map.with_revision(revision));
     }
 
     /// Saves the current authored world state as a reusable world-definition asset.
@@ -110,6 +137,9 @@ impl SimCore {
                 lake_fills: &self.world_lake_fills,
                 open_water_fills: &self.world_open_water_fills,
                 resource_deposits: &self.resource_deposits,
+                authored_biomes: &self.authored_biomes,
+                starting_roads: &self.world_starting_roads,
+                starting_plants: &self.world_starting_plants,
             },
         )
         .map_err(|err| err.to_string())
@@ -381,7 +411,7 @@ impl SimCore {
     }
 
     /// Rebuilds the runtime water preview from authored water records: the full solve, which
-    /// replaces the water whole (a new render generation count, every patch dirty). A load and
+    /// replaces the water whole (its render generations continued, every patch dirty). A load and
     /// every fill edit run it; a terrain change updates the water in place instead
     /// ([`Self::refresh_authored_water_after_terrain_change`]) from the book this solve keeps
     /// when no preview is active.
@@ -394,6 +424,7 @@ impl SimCore {
     /// no fill allocates, clears or scans a world-sized buffer.
     pub(crate) fn rebuild_authored_water_preview_internal(&mut self) -> Result<(), String> {
         let mut water = WaterSystem::from_world_config(&self.config);
+        water.succeed(&self.watermap);
         self.authored_water_book = None;
         if self.world_lake_fills.is_empty()
             && self.world_open_water_fills.is_empty()
@@ -522,6 +553,62 @@ impl SimCore {
         })
     }
 
+    /// Lays the loaded world's starting roads (`TERRAIN-106`) as the road tool would, joins each
+    /// end at the world's edge to the outside, and leaves the city's money and its empty undo
+    /// history as a new game has them. A road the tool would refuse is left out; returns the
+    /// number left out. The world editor and the
+    /// benchmarks load a world without them ([`Self::load_world_definition_internal`]).
+    pub(crate) fn lay_starting_roads_internal(&mut self) -> usize {
+        let roads = self.world_starting_roads.clone();
+        if roads.is_empty() {
+            return 0;
+        }
+        let treasury = std::mem::take(&mut self.treasury);
+        let mut left_out = 0;
+        for road in &roads {
+            let points: Vec<Vector3> = road
+                .points
+                .iter()
+                .map(|&(x, z)| Vector3::new(x, self.heightmap.sample_height_world(x, z), z))
+                .collect();
+            let ends = [points[0], points[points.len() - 1]];
+            let outcome = self.commit_road(
+                RoadCommitRequest {
+                    points,
+                    fwd_lanes: i32::from(road.fwd_lanes),
+                    bkw_lanes: i32::from(road.bkw_lanes),
+                    snap_to_existing_roads: true,
+                    profile: RoadProfile::FollowGround,
+                    median: None,
+                    parking: RoadParking::NONE,
+                    attributes: RoadAttributes::DEFAULT,
+                    preview: None,
+                },
+                std::time::Instant::now(),
+                Default::default(),
+            );
+            if !outcome.committed {
+                debug_log!(
+                    "road",
+                    "starting road refused: {} {}",
+                    outcome.rejection_reason,
+                    outcome.rejection
+                );
+                left_out += 1;
+                continue;
+            }
+            for end in ends {
+                let node = self.check_border_candidate_internal(end);
+                if node >= 0 {
+                    self.set_border_connection_internal(node as i32);
+                }
+            }
+        }
+        self.treasury = treasury;
+        self.undo_stack.clear();
+        left_out
+    }
+
     fn apply_loaded_world_definition(
         &mut self,
         loaded: LoadedWorldDefinition,
@@ -534,14 +621,21 @@ impl SimCore {
             lake_fills,
             open_water_fills,
             resource_deposits,
+            authored_biomes,
+            starting_roads,
+            starting_plants,
         } = loaded;
         self.reset_to_blank_world_runtime(config, terrain, vegetation);
         self.world_lake_fills = lake_fills;
         self.world_open_water_fills = open_water_fills;
         self.resource_deposits = resource_deposits;
+        self.authored_biomes = authored_biomes;
+        self.world_starting_roads = starting_roads;
+        self.world_starting_plants = starting_plants;
         self.world_lake_fill_preview = None;
         self.rebuild_authored_water_preview_internal()
             .expect("loaded world definition water preview should rebuild");
+        self.resolve_biome_map_internal();
         self.precompute_road_mesh_data();
     }
 
@@ -603,6 +697,8 @@ impl SimCore {
         self.budget_history.clear();
         self.debug_household_admissions_since_daily = 0;
         self.resource_deposits = ResourceDepositSystem::from_world_config(&self.config);
+        self.authored_biomes = AuthoredBiomes::from_world_config(&self.config);
+        self.replace_biome_map(BiomeMap::from_world_config(&self.config));
         self.resource_extraction.clear();
         self.agriculture.clear();
         self.rebuild_felled_ground();
@@ -621,6 +717,8 @@ impl SimCore {
         self.redo_ended = false;
         self.world_lake_fills.clear();
         self.world_open_water_fills.clear();
+        self.world_starting_roads.clear();
+        self.world_starting_plants.clear();
         self.world_lake_fill_preview = None;
         self.authored_water_patch_fill_debug_cache.clear();
         self.authored_water_book = None;
@@ -637,6 +735,7 @@ impl SimCore {
         self.camera_aabb = (0.0, 0.0, 0.0, 0.0);
         self.render_camera_position = None;
         self.agent_draw_eye = None;
+        self.garbage = Default::default();
     }
 
     fn snap_world_position_to_terrain_cell(&self, pos: Vector2) -> (f32, f32) {
@@ -992,10 +1091,9 @@ mod tests {
         }
     }
 
-    // `ROAD-114`: a fill edit replaces the water whole and restarts its render generation, so
-    // two edits in a row leave equal generations; the road tool's view keys its water copy as
-    // the published surface does and sees the second edit's water. (A terrain edit updates the
-    // water in place and advances the generation instead, `TERRAIN-38`.)
+    // `ROAD-114`: a fill edit replaces the water whole, under a newer render generation than the
+    // water it replaces (`WaterSystem::succeed`); the road tool's view keys its water copy as the
+    // published surface does and sees the second edit's water.
     #[test]
     fn the_road_tool_view_follows_two_water_edits_in_a_row() {
         let mut core = test_core_with_small_world();
@@ -1008,6 +1106,9 @@ mod tests {
             lake_fills: Vec::new(),
             open_water_fills: Vec::new(),
             resource_deposits: ResourceDepositSystem::from_world_config(&core.config),
+            authored_biomes: crate::simulation::biome::AuthoredBiomes::from_world_config(&core.config),
+            starting_roads: Vec::new(),
+            starting_plants: Vec::new(),
         };
         core.apply_loaded_world_definition(
             loaded,
@@ -1036,10 +1137,9 @@ mod tests {
             .expect("second water edit");
         let second_depths = core.watermap.clone_baseline_depth_dense();
         assert_ne!(second_depths, first_depths, "the edits fill differently");
-        assert_eq!(
-            core.watermap.render_generation(),
-            first_generation,
-            "the render generation alone cannot tell the edits apart"
+        assert!(
+            core.watermap.render_generation() > first_generation,
+            "a replacement succeeds the water before it"
         );
         let publication = core.publish_road_tool_view().expect("current roadbed");
         assert_eq!(
@@ -1066,6 +1166,9 @@ mod tests {
             }],
             open_water_fills: Vec::new(),
             resource_deposits: ResourceDepositSystem::from_world_config(&core.config),
+            authored_biomes: crate::simulation::biome::AuthoredBiomes::from_world_config(&core.config),
+            starting_roads: Vec::new(),
+            starting_plants: Vec::new(),
         };
         core.apply_loaded_world_definition(
             loaded,
@@ -1113,6 +1216,9 @@ mod tests {
             }],
             open_water_fills: Vec::new(),
             resource_deposits: ResourceDepositSystem::from_world_config(&core.config),
+            authored_biomes: crate::simulation::biome::AuthoredBiomes::from_world_config(&core.config),
+            starting_roads: Vec::new(),
+            starting_plants: Vec::new(),
         };
 
         core.apply_loaded_world_definition(
@@ -1157,6 +1263,9 @@ mod tests {
             lake_fills: Vec::new(),
             open_water_fills: Vec::new(),
             resource_deposits: ResourceDepositSystem::from_world_config(&core.config),
+            authored_biomes: crate::simulation::biome::AuthoredBiomes::from_world_config(&core.config),
+            starting_roads: Vec::new(),
+            starting_plants: Vec::new(),
         };
 
         core.apply_loaded_world_definition(loaded, authored);
@@ -1173,6 +1282,9 @@ mod tests {
             lake_fills: Vec::new(),
             open_water_fills: Vec::new(),
             resource_deposits: ResourceDepositSystem::from_world_config(&core.config),
+            authored_biomes: crate::simulation::biome::AuthoredBiomes::from_world_config(&core.config),
+            starting_roads: Vec::new(),
+            starting_plants: Vec::new(),
         };
         core.apply_loaded_world_definition(
             loaded,
@@ -1599,6 +1711,9 @@ mod tests {
                 },
             ],
             resource_deposits: ResourceDepositSystem::from_world_config(&core.config),
+            authored_biomes: crate::simulation::biome::AuthoredBiomes::from_world_config(&core.config),
+            starting_roads: Vec::new(),
+            starting_plants: Vec::new(),
         };
         core.apply_loaded_world_definition(
             loaded,

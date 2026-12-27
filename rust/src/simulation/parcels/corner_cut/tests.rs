@@ -72,6 +72,7 @@ pub(in crate::simulation::parcels) fn wrap(
             start_key: 11,
             end_key: 12,
             dead_end: false,
+            rim: None,
         }],
         ..BlockInput::default()
     };
@@ -100,6 +101,7 @@ pub(in crate::simulation::parcels) fn wrap(
             start_key: 21,
             end_key: 22,
             dead_end: false,
+            rim: None,
         });
     }
     let o = &input.outline;
@@ -440,6 +442,7 @@ fn facing() -> (BlockInput, Vec<[Point; 2]>) {
         start_key: k,
         end_key: k + 1,
         dead_end: false,
+        rim: None,
     };
     let input = BlockInput {
         key: 0xFACE,
@@ -508,6 +511,7 @@ fn closed_l() -> (BlockInput, Vec<[Point; 2]>) {
             start_key: 51,
             end_key: 51,
             dead_end: false,
+            rim: None,
         }],
         built: Vec::new(),
         corners: Vec::new(),

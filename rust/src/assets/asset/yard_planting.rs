@@ -17,7 +17,7 @@ pub enum YardPlantKind {
     Bushes,
     /// A few trees among shrubs and flowers.
     Mixed,
-    /// A flower bed: peony, lupine, phlox, hydrangea, rhododendron and summer bedding plants.
+    /// A flower bed: peony, lupine, hydrangea, rhododendron and summer bedding plants.
     Flowers,
     /// Small trees, none over 6 m: the garden's apple trees among a few yard shrubs.
     SmallTrees,

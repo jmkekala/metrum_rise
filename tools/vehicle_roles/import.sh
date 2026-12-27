@@ -7,8 +7,9 @@
 # last, since a pack load leaves out a leader whose followers it does not hold. Without `--write`
 # the drafts are written into a temporary copy of the packs, so a dry run checks a whole train and
 # leaves the checkout as it was. A draft never replaces an existing asset:
-# remove godot/bootstrap/mods/vehicles/assets/<id> and its model_sources/<id>.json first to
-# re-import a model.
+# remove godot/bootstrap/mods/<pack>/assets/<id> and its model_sources/<id>.json first to
+# re-import a model. A draft states no `[vehicle.closeup]`: carry the old asset's block and its
+# four files over (the ambulance and the garbage truck).
 #
 #   tools/vehicle_roles/import.sh <metrum_models checkout> <commit> [--write]
 set -euo pipefail

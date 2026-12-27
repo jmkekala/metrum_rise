@@ -466,6 +466,7 @@ fn street_side(key: u64) -> StreetSide {
         start_key: key,
         end_key: key + 1,
         dead_end: false,
+        rim: None,
     }
 }
 

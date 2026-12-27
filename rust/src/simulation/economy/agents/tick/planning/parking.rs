@@ -190,6 +190,7 @@ impl ParkingLegQuote {
             mode: c.mode,
             target_building: target,
             activity,
+            seconds: c.total_cost_s,
             planned_attach_node: c.planned_attach_node,
             planned_detach_node: c.planned_detach_node,
             planned_attach_lane_id: c.planned_attach_lane_id,
@@ -771,6 +772,33 @@ impl<'a> ResidentMobility<'a> {
             super::trip::TripEstimate::Seconds(seconds) => seconds,
             super::trip::TripEstimate::OverBudget => None,
         }
+    }
+
+    /// Outward seconds for a car-only visit, provided the car can also be driven home.
+    /// With parking the return starts at the proposed bay. Without it both legs use the
+    /// door-to-door car planner's candidates. O(k + Q), no claims or route allocation.
+    pub(crate) fn driven_visit_seconds(
+        mobility: Option<Self>,
+        home: usize,
+        store: usize,
+        allocator: &crate::simulation::buildings::allocator::BuildingAllocator,
+        network: &TransitNetwork,
+        graph: &RegionGraph,
+        count: &AtomicU32,
+    ) -> Option<u16> {
+        if let Some(driver) = mobility {
+            let out = driver.car_quote(home, store, allocator, network, graph, count)?;
+            driver.onward_quote(&out, store, home, allocator, network, graph, count)?;
+            return Some(whole_seconds(out.seconds));
+        }
+        let drive = |from, to| {
+            super::candidate::best_trip_candidate_for_mode(MODE_CAR, from, to, network, graph, count)
+        };
+        let home = allocator.entrances.get(home)?;
+        let store = allocator.entrances.get(store)?;
+        let out = drive(home, store)?;
+        drive(store, home)?;
+        Some(whole_seconds(out.total_cost_s))
     }
 
     /// Proves outward and return feasibility using the proposed parked bay on the return.

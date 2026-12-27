@@ -14,7 +14,6 @@
 //! a whole claim of the staffing sweeps. Read-only.
 
 use crate::nodes::sim::core::SimCore;
-use crate::simulation::zoning::ZoneType;
 use crate::simulation::economy::definitions::{
     EconomyProfileRuntimeKind, load_runtime_economy_catalog, load_runtime_economy_tuning,
 };
@@ -69,7 +68,7 @@ pub(super) fn stores(core: &SimCore) -> (Vec<Value>, Value) {
                 EconomyProfileRuntimeKind::ServiceStore => "service_store",
                 _ => return None,
             };
-            if !matches!(b.zone_type, ZoneType::Commercial) {
+            if !profile.sells_as_shop(b.zone_type) {
                 return None;
             }
             let port = profile.outputs.first()?;

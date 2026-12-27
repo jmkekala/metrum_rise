@@ -4,13 +4,16 @@ render_mode cull_back;
 // VAT: width=num_verts, height=num_frames
 // Each pixel = (delta_x, delta_y, delta_z, 1.0) in Godot Y-up model space.
 uniform sampler2D vat_texture : hint_default_black, filter_nearest;
+// Offsets of the body shapes in the same space, a row each: heavy, old, muscular.
+uniform sampler2D shapes_texture : hint_default_black, filter_nearest;
+// The same walk with an umbrella held in the right hand, for those on foot.
+uniform sampler2D umbrella_texture : hint_default_black, filter_nearest;
+uniform bool      on_foot = false;
 uniform sampler2D albedo_texture : source_color, filter_nearest;
 uniform float     num_frames  = 30.0;
-uniform vec3      albedo_tint = vec3(1.0, 1.0, 1.0);
 // Palette texels recoloured per walker from INSTANCE_CUSTOM.y: top, trousers, hair (-1: none).
 uniform ivec3     garment_slots = ivec3(-1);
 uniform int       debug_mode  = 0;
-uniform bool      reverse_phase = false;
 // The walkers' draw distance fade band from the camera, metres (agents.gd sets it from Rust).
 uniform vec2      draw_fade_m = vec2(1.0e9, 2.0e9);
 
@@ -18,7 +21,6 @@ varying float vat_id_debug;
 varying float vat_offset_debug;
 varying flat float draw_fade;
 varying flat float look;
-
 // Everyday colours, sRGB; a walker's look picks one of each.
 const int TOP_COUNT = 14;
 const vec3 TOPS[TOP_COUNT] = vec3[](
@@ -40,28 +42,50 @@ const vec3 HAIRS[HAIR_COUNT] = vec3[](
 int pick(float walker_look, float salt, int count) {
 	return min(int(fract(walker_look * salt) * float(count)), count - 1);
 }
+// Skin, over the palette's own.
+const int SKIN_COUNT = 3;
+const vec3 SKINS[SKIN_COUNT] = vec3[](vec3(1.0), vec3(0.95, 0.92, 0.90), vec3(1.03, 0.98, 0.94));
 uniform float specular = 0.5;
 
 // Godot's lighting with the cloud shadow on the sun; reads `specular`.
 #include "res://scripts/shaders/standard_light.gdshaderinc"
 #include "res://scripts/shaders/agent_draw_fade.gdshaderinc"
+#include "res://scripts/shaders/umbrella.gdshaderinc"
 
-void vertex() {
-	// walk_phase [0..1] passed from Rust via INSTANCE_CUSTOM.x
-	float phase = reverse_phase ? fract(1.0 - INSTANCE_CUSTOM.x) : INSTANCE_CUSTOM.x;
-
-	// UV2.x encodes the geometric vertex index as (vi + 0.5) / num_verts.
-	// This is baked into the GLTF by bake_vat_blend.py via a "UVMap_VertexID" layer.
-	float vat_u = UV2.x;
-
-	// Phase [0,1] → a position between two baked rows; blend the pair so the legs move
-	// smoothly between the cycle's 30 baked poses instead of snapping from one to the next.
+// Phase [0,1] → a position between two baked rows; blend the pair so the legs move
+// smoothly between the cycle's 30 baked poses instead of snapping from one to the next.
+vec3 clip_offset(sampler2D clip, float vat_u, float phase) {
 	float frame = phase * (num_frames - 1.0);
 	float row0 = floor(frame);
 	float row1 = min(row0 + 1.0, num_frames - 1.0);
-	vec3 offset0 = texture(vat_texture, vec2(vat_u, (row0 + 0.5) / num_frames)).rgb;
-	vec3 offset1 = texture(vat_texture, vec2(vat_u, (row1 + 0.5) / num_frames)).rgb;
-	vec3 offset = mix(offset0, offset1, frame - row0);
+	vec3 offset0 = texture(clip, vec2(vat_u, (row0 + 0.5) / num_frames)).rgb;
+	vec3 offset1 = texture(clip, vec2(vat_u, (row1 + 0.5) / num_frames)).rgb;
+	return mix(offset0, offset1, frame - row0);
+}
+
+vec3 walk_offset(float vat_u, float phase) {
+	return clip_offset(vat_texture, vat_u, phase);
+}
+
+void vertex() {
+	// walk_phase [0..1] passed from Rust via INSTANCE_CUSTOM.x
+	float phase = INSTANCE_CUSTOM.x;
+
+	// UV2.x is the vertex's index over their count (tools/people/export_crowd.py).
+	float vat_u = UV2.x;
+	vec3 offset = walk_offset(vat_u, phase);
+	float held = on_foot ? umbrella_open(INSTANCE_CUSTOM.y) : 0.0;
+	if (held > 0.0) {
+		offset = mix(offset, clip_offset(umbrella_texture, vat_u, phase), smoothstep(0.0, 0.6, held));
+	}
+	// The body: .z heavy above 0 and old below, .w muscular, up to 2 (walker_gait.rs `walker_build`).
+	if (INSTANCE_CUSTOM.z != 0.0) {
+		float row = INSTANCE_CUSTOM.z > 0.0 ? 0.5 : 1.5;
+		offset += abs(INSTANCE_CUSTOM.z) * texture(shapes_texture, vec2(vat_u, row / 3.0)).rgb;
+	}
+	if (INSTANCE_CUSTOM.w > 0.0) {
+		offset += INSTANCE_CUSTOM.w * texture(shapes_texture, vec2(vat_u, 2.5 / 3.0)).rgb;
+	}
 	vat_id_debug = vat_u;
 	vat_offset_debug = length(offset);
 	if (debug_mode != 1 && debug_mode != 2) {
@@ -96,8 +120,11 @@ void fragment() {
 			ALBEDO = pow(BOTTOMS[pick(look, float(TOP_COUNT), BOTTOM_COUNT)], vec3(2.2));
 		} else if (slot == garment_slots.z) {
 			ALBEDO = pow(HAIRS[pick(look, float(TOP_COUNT * BOTTOM_COUNT), HAIR_COUNT)], vec3(2.2));
+		} else if (slot == 0) {
+			ALBEDO *= SKINS[pick(look, float(TOP_COUNT * BOTTOM_COUNT * HAIR_COUNT), SKIN_COUNT)];
 		}
-		ALBEDO *= albedo_tint;
+		// Shade painted into folds and under hair.
+		ALBEDO *= COLOR.rgb;
 	}
 	ROUGHNESS = 0.85;
 	METALLIC  = 0.0;

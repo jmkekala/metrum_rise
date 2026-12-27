@@ -671,6 +671,17 @@ func set_drawn(drawn: bool) -> void:
 func mask_sources(key: Vector2i) -> PackedInt64Array:
 	return _book.mask_sources(key) if _book != null else PackedInt64Array()
 
+## What patch `key`'s cells draw (terrain.gd `drawn_ground`): empty while it draws its PlaneMesh,
+## else `step` and `tiles`, the graded tiles (Vector2i) among them; the rest are base cells.
+func drawn_cells(key: Vector2i) -> Dictionary:
+	var set := _book.patch_set(key) if _book != null else -1
+	if set < 0:
+		return {}
+	var state: Dictionary = _book.cell_state(set)
+	if not bool(state["shown"]):
+		return {}
+	return {"step": int(state["step"]), "tiles": state["tiles"]}
+
 ## Resident patch `key`'s rectangle (empty when it is not resident).
 func patch_rect(key: Vector2i) -> Rect2:
 	return _book.patch_rect(key) if _book != null else Rect2()

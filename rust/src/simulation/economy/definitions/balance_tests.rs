@@ -85,8 +85,9 @@ fn resource_name(catalog: &RuntimeEconomyCatalog, resource: ResourceRuntimeId) -
         .unwrap_or("<unknown>")
 }
 
-/// The single business profile producing `resource`, or `None` when it is import-only. Stores
-/// of several sizes for one good (`ECON-32`) sell it at one price: the chain counts the largest.
+/// The business profile producing `resource`, or `None` when it is import-only. Several sizes
+/// of producer for one good (`ECON-32`, `ECON-84`) sell it at one price: the chain counts the
+/// largest.
 fn local_producer(
     catalog: &RuntimeEconomyCatalog,
     resource: ResourceRuntimeId,
@@ -97,13 +98,13 @@ fn local_producer(
             .iter()
             .filter(|profile| is_business(profile.kind) && profile.output_port(resource).is_some())
     };
-    let stores = producers().all(|profile| profile.kind == EconomyProfileRuntimeKind::Store);
     let mut producers = producers();
     let mut producer = producers.next()?;
     for other in producers {
-        assert!(
-            stores,
-            "resource '{}' has several producing profiles; the chain model needs one",
+        assert_eq!(
+            other.unit_price_currency,
+            producer.unit_price_currency,
+            "resource '{}' has producers at several prices; the chain model needs one",
             resource_name(catalog, resource)
         );
         let units = |profile: &EconomyProfileRuntime| profile.outputs[0].units_per_day;
@@ -463,6 +464,8 @@ fn wood_industry_profiles_earn_280_a_day_buying_services_at_top_wage() {
         "pulp_mill_basic",
         "paper_mill_small",
         "furniture_factory_basic",
+        "print_shop_small",
+        "element_factory_basic",
     ] {
         let mill = catalog.profile_for_id(id).unwrap();
         let balance = DailyBalance::at_full_staffing(mill, &catalog, &tuning, 1.0);
@@ -476,6 +479,33 @@ fn wood_industry_profiles_earn_280_a_day_buying_services_at_top_wage() {
             PLANT_OVERHEAD_CURRENCY_PER_DAY
         );
         assert!(margin >= 280.0, "{id}: paper margin {margin:.1}/day is below 280");
+    }
+}
+
+// `ECON-84`: the accepted design's figure of each new workplace, sales less top wages, inputs
+// and business services. The small ones are thinner than the wood round's bar of 280.
+#[test]
+fn small_industries_rows_match_at_top_wage() {
+    let catalog = load_runtime_economy_catalog().unwrap();
+    let tuning = load_runtime_economy_tuning().unwrap();
+    for (id, paper) in [
+        ("print_shop_small", 618.0),
+        ("element_factory_basic", 778.0),
+        ("machine_shop_small", 231.0),
+        ("joinery_small", 161.0),
+        ("bakery_small", 470.0),
+    ] {
+        let profile = catalog.profile_for_id(id).unwrap();
+        let balance = DailyBalance::at_full_staffing(profile, &catalog, &tuning, 1.0);
+        println!(
+            "{id}: revenue {:.1} - wages {:.1} - inputs {:.1} - services {:.1} = {:.1}/day",
+            balance.revenue,
+            balance.wages,
+            balance.input_cost,
+            balance.service_cost,
+            balance.profit()
+        );
+        assert!((balance.profit() - paper).abs() < 1.0, "{id}: {:.1} against {paper}", balance.profit());
     }
 }
 
@@ -524,7 +554,6 @@ fn services_of_better_homes_rows_match_at_top_wage() {
             .unwrap()
             .unit_price_currency,
     );
-    let tax = f64::from(tuning.fiscal.commercial_property_tax_per_building_per_day);
     for (id, paper) in [
         // Before the shares of `ECON-35` (round AE-M1): 2,023 for the restaurant's whole crew,
         // 1,020, 497 and 61 for the clinic, 2,670 for the home goods store's whole crew.
@@ -534,9 +563,16 @@ fn services_of_better_homes_rows_match_at_top_wage() {
         ("restaurant_small", [1394.5, 698.0, 215.0]),
         ("clinic_small", [1640.0, 807.0, 161.0]),
         ("service_station", [962.0, 468.0, 221.0]),
+        // The station's twin on industrial land (`ECON-85`): its tax and one trained mechanic.
+        ("car_repair_small", [921.0, 457.6, 210.9]),
         ("home_goods_store", [1745.0, 874.5, 199.0]),
         ("office_small", [1632.0, 802.5, 91.0]),
     ] {
+        let tax = f64::from(if id == "car_repair_small" {
+            tuning.fiscal.industrial_property_tax_per_building_per_day
+        } else {
+            tuning.fiscal.commercial_property_tax_per_building_per_day
+        });
         let profile = catalog.profile_for_id(id).unwrap();
         let full = DailyBalance::at_full_staffing(profile, &catalog, &tuning, 1.0);
         let crew = f64::from(profile.worker_capacity);

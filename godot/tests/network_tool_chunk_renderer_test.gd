@@ -746,16 +746,17 @@ func _test_native_road_cursor_contract() -> void:
 	ui.simulation_node = simulation
 	ui.road_tool = modes
 	ui._build_ui()
-	_expect(ui.get_meta("options_panel").get_index() < ui.road_sub_menu.get_parent().get_parent().get_index(), "road options must sit to the left of road types")
-	ui._set_draw_mode(1)
-	_expect(modes.draw_mode == 1 and ui.curve_btn.button_pressed and not ui.straight_btn.button_pressed, "the Curve button picks the simple curve")
-	ui.continuous_check.button_pressed = true
+	var options: Node = ui.build_menu.roads.road_options
+	options.setup(modes)
+	options.modes.button(1).pressed.emit()
+	_expect(modes.draw_mode == 1 and options.modes.selected == 1, "the Curve button picks the simple curve")
+	options.continuous.button_pressed = true
 	_expect(modes.intent().continuous, "the Continuous checkbox sets the tool's continuous option")
-	ui._set_draw_mode(2)
-	_expect(modes.draw_mode == 2 and ui.s_curve_btn.button_pressed and not ui.curve_btn.button_pressed, "the S-curve button picks the complex curve")
-	ui._set_draw_mode(3)
-	_expect(modes.draw_mode == 3 and ui.freeform_btn.button_pressed and not ui.s_curve_btn.button_pressed, "the Freeform button picks freeform")
-	ui._set_draw_mode(0)
+	options.modes.button(2).pressed.emit()
+	_expect(modes.draw_mode == 2 and options.modes.selected == 2, "the S-curve button picks the complex curve")
+	options.modes.button(3).pressed.emit()
+	_expect(modes.draw_mode == 3 and options.modes.selected == 3, "the Freeform button picks freeform")
+	options.modes.button(0).pressed.emit()
 	_expect(modes.draw_mode == 0, "the Straight button picks straight mode")
 	ui.free()
 	manager.free()
@@ -1278,38 +1279,38 @@ func _test_snapping_options_row(simulation: SimulationNode) -> void:
 	ui.simulation_node = simulation
 	ui.road_tool = tool
 	ui._build_ui()
+	var options: Node = ui.build_menu.roads.road_options
+	options.setup(tool)
 	var snap_at := func(x: float, z: float) -> String:
 		simulation.road_tool_pointer(Vector3(x, 100.0, z), Vector3.DOWN, false)
 		return String(simulation.road_tool_snapshot().get("snap", ""))
-	_expect(ui.network_snap_check.button_pressed and ui.guide_lines_check.button_pressed and ui.angle_step_option.selected == 0 and not ui.length_step_check.button_pressed, "the row starts at the session's defaults")
+	_expect(options.network_snap.button_pressed and options.guide_lines.button_pressed and options.angle_step.selected == 0 and not options.length_step_on.button_pressed, "the row starts at the session's defaults")
 	_expect(snap_at.call(60.5, 32.5) == "node", "network snap on: the dead end's node")
 	# 20 m out along the extension: clear of the node's reach and the perpendicular's corner.
 	var extension: String = snap_at.call(80.0, 32.5)
 	_expect(extension == "guide", "the dead end's extension: %s" % extension)
-	ui.network_snap_check.button_pressed = false
+	options.network_snap.button_pressed = false
 	_expect(not tool.intent().network_snap and snap_at.call(60.5, 32.5) != "node", "network snap off: the node does not take the cursor")
-	ui.guide_lines_check.button_pressed = false
+	options.guide_lines.button_pressed = false
 	_expect(not tool.intent().guide_lines and snap_at.call(80.0, 32.5) == "free" and snap_at.call(60.5, 32.5) == "free", "guide lines off: the cursor is free")
 	# The angle lock from a start on open ground: 6.8 degrees off east locks to east at 15.
 	simulation.road_tool_pointer(Vector3(40.0, 100.0, -100.0), Vector3.DOWN, false)
 	simulation.road_tool_press(0)
-	ui.angle_step_option.select(1)
-	ui.angle_step_option.item_selected.emit(1)
+	options.angle_step.button(1).pressed.emit()
 	_expect(tool.intent().angle_step_deg == 15.0 and snap_at.call(75.0, -95.8) == "angle", "a 15 degree step locks the stroke's direction")
-	ui.angle_step_option.select(0)
-	ui.angle_step_option.item_selected.emit(0)
+	options.angle_step.button(0).pressed.emit()
 	_expect(tool.intent().angle_step_deg == 0.0 and snap_at.call(75.0, -95.8) == "free", "Free drops the angle lock")
 	# The length step rounds a free end's distance from the start (32.2 m to 30 m at 10 m).
-	ui.length_step_check.button_pressed = true
+	options.length_step_on.button_pressed = true
 	var stepped: Variant = simulation.road_tool_pointer(Vector3(65.3, 100.0, -80.1), Vector3.DOWN, false)
-	_expect(tool.intent().length_step_m == ui.length_step_spin.value and ui.length_step_spin.value == 10.0, "the length step defaults to the zoning cell")
+	_expect(tool.intent().length_step_m == options.length_step.value and options.length_step.value == 10.0, "the length step defaults to the zoning cell")
 	_expect(stepped is Vector3 and absf(Vector2(stepped.x - 40.0, stepped.z + 100.0).length() - 30.0) < 0.001, "the length step rounds the stroke: %s" % [stepped])
 	# A scripted value (like `select`) emits nothing outside the tree; a player's edit does.
-	ui.length_step_spin.value = 5.0
-	ui.length_step_spin.value_changed.emit(5.0)
+	options.length_step.value = 5.0
+	options.length_step.value_changed.emit(5.0)
 	stepped = simulation.road_tool_pointer(Vector3(65.3, 100.0, -80.1), Vector3.DOWN, false)
 	_expect(stepped is Vector3 and absf(Vector2(stepped.x - 40.0, stepped.z + 100.0).length() - 30.0) < 0.001 and tool.intent().length_step_m == 5.0, "a 5 m step rounds 32.2 m to 30 m: %s, step %s" % [stepped, tool.intent().length_step_m])
-	ui.length_step_check.button_pressed = false
+	options.length_step_on.button_pressed = false
 	stepped = simulation.road_tool_pointer(Vector3(65.3, 100.0, -80.1), Vector3.DOWN, false)
 	_expect(tool.intent().length_step_m == 0.0 and stepped is Vector3 and absf(stepped.x - 65.3) < 0.001, "the length step off leaves the cursor")
 	simulation.road_tool_action(RoadToolScript.ACTION_CANCEL)
@@ -1321,8 +1322,8 @@ func _test_snapping_options_row(simulation: SimulationNode) -> void:
 	tool.active = true
 	_road_frame(tool)
 	_expect(snap_at.call(60.5, 32.5) == "free" and not tool.intent().network_snap, "a re-activated tool keeps Rust's options")
-	ui.network_snap_check.button_pressed = true
-	ui.guide_lines_check.button_pressed = true
+	options.network_snap.button_pressed = true
+	options.guide_lines.button_pressed = true
 	_expect(snap_at.call(60.5, 32.5) == "node", "both back on: the node again")
 	ui.free()
 	manager.free()

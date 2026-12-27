@@ -128,7 +128,41 @@ pub const GARDEN_MEMBERS: &[GardenMember] = &[
 /// This mirrors `TreeSpecies.VARIANT_COUNTS` on the Godot side, which owns the meshes
 /// themselves. Bush variants past the sixth are named landscape plants that only a brush pin
 /// selects, the garden plants last. The simulation uses the counts to bound a pin.
-pub const VARIANT_COUNTS: [u8; 4] = [12, 12, GARDEN_FIRST_VARIANT + GARDEN_MEMBERS.len() as u8, 6];
+pub const VARIANT_COUNTS: [u8; 4] =
+    [12, 21, GARDEN_FIRST_VARIANT + GARDEN_MEMBERS.len() as u8, 12];
+
+/// Variants the appearance seed chooses among (`TreeSpecies.SEED_VARIANT_COUNTS`). The rest are
+/// planted only by a pin, so a new model never changes a plant that names none.
+pub const SEED_VARIANT_COUNTS: [u8; 4] = [12, 12, 6, 6];
+
+/// The grey alder's first broadleaf variant: one variant per model, up to the rowan's.
+pub(crate) const ALDER_FIRST_VARIANT: u8 = SEED_VARIANT_COUNTS[1];
+
+/// The rowan's first broadleaf variant: the many-stemmed yard tree, the single stem of a forest
+/// edge and the young tree.
+pub(crate) const ROWAN_FIRST_VARIANT: u8 = ALDER_FIRST_VARIANT + 3;
+
+/// The standing dead tree's first broadleaf variant: a dead spruce with its twigs on, a stem
+/// snapped low and an old bare pine.
+pub(crate) const SNAG_FIRST_VARIANT: u8 = ROWAN_FIRST_VARIANT + 3;
+
+/// The first rock variant that is a stump: a sawn one, a grey one and a rotten, mossed one.
+pub(crate) const STUMP_FIRST_VARIANT: u8 = SEED_VARIANT_COUNTS[3];
+
+/// The first rock variant that is a fallen trunk, lying along its yaw: an uprooted spruce, a
+/// mossed old trunk and a short piece.
+pub(crate) const TRUNK_FIRST_VARIANT: u8 = STUMP_FIRST_VARIANT + 3;
+
+/// Whether a biased pin names a stump or a fallen trunk.
+pub(crate) fn is_dead_wood(species: u8, variant: u8) -> bool {
+    species == 3 && variant & !FIXED_LOOK > STUMP_FIRST_VARIANT
+}
+
+/// Whether a biased pin names a fallen trunk, whose record carries the ground's rise a metre
+/// along it instead of a scale.
+pub(crate) fn is_fallen_trunk(species: u8, variant: u8) -> bool {
+    species == 3 && variant & !FIXED_LOOK > TRUNK_FIRST_VARIANT
+}
 
 /// The imported garden member a biased bush pin names, if any (a reserved slot names none).
 pub fn garden_member(species: u8, variant: u8) -> Option<&'static GardenMember> {
@@ -158,19 +192,32 @@ pub(crate) enum CanopyKind {
     Birch,
     /// European aspen.
     Aspen,
+    /// Grey alder.
+    Alder,
+    /// Rowan.
+    Rowan,
+    /// A tree that died standing.
+    Snag,
 }
 
 // Full-level canopy AABB heights in metres, indexed by species, form, then model.
 /// The Godot meshes own these heights. `vegetation_edit_test.gd` checks the mirror.
 const CANOPY_MODEL_HEIGHTS_M: [[[f32; 3]; 2]; 2] = [
     [
-        [23.065_588, 21.344_248, 9.595_602], // Pine
-        [25.000_414, 22.500_5, 17.000_68],   // Spruce
+        [21.26, 19.89, 9.55],  // Pine
+        [21.10, 14.10, 12.60], // Spruce
     ],
     [
-        [23.938_107, 21.443_018, 18.505_875], // Birch
-        [22.000_149, 20.000_183, 23.500_164], // Aspen
+        [23.30, 21.35, 18.34], // Birch
+        [22.27, 18.35, 19.51], // Aspen
     ],
+];
+
+// The grey alder's three models, then the rowan's and the dead tree's, mirrored and checked with the table above.
+const NAMED_MODEL_HEIGHTS_M: [(CanopyKind, [f32; 3]); 3] = [
+    (CanopyKind::Alder, [11.170_15, 9.644_999, 13.766_99]),
+    (CanopyKind::Rowan, [7.922_395, 10.616_743, 7.028_541]),
+    (CanopyKind::Snag, [16.500_2, 7.623_8, 13.502_2]),
 ];
 
 /// Resolves a zero-based canopy variant to its full-level mesh height using `TreeSpecies.canopy_model`'s ordering.
@@ -184,6 +231,10 @@ pub(crate) fn canopy_model(species: usize, variant: usize) -> Option<(CanopyKind
     if variant >= usize::from(VARIANT_COUNTS[species]) {
         return None;
     }
+    if let Some(model) = variant.checked_sub(usize::from(SEED_VARIANT_COUNTS[species])) {
+        let (kind, heights) = NAMED_MODEL_HEIGHTS_M[model / 3];
+        return Some((kind, heights[model % 3]));
+    }
     let slot = variant % 3;
     let group = variant / 3;
     let (form, index) = if slot == 2 {
@@ -196,6 +247,13 @@ pub(crate) fn canopy_model(species: usize, variant: usize) -> Option<(CanopyKind
         [CanopyKind::Birch, CanopyKind::Aspen],
     ];
     Some((kind[species][form], forms[form][index % forms[form].len()]))
+}
+
+/// Whether a plant is one of the four retired ground forms (blueberry, lingonberry, grass, fern) or
+/// an unpinned bush, which the removed Bush brush planted. The modelled floor replaced them: their
+/// mesh slots stay, so later variants keep their numbers, and draw nothing.
+pub fn retired_ground_form(species: u8, variant: u8) -> bool {
+    species == 2 && variant & !FIXED_LOOK <= 4
 }
 
 /// Whether the variant byte carries a valid mesh pin for that species.
@@ -240,6 +298,9 @@ pub(crate) struct CellEdit {
 pub struct VegetationEdits {
     cells: HashMap<VegetationCell, CellEdit>,
     patch_generations: HashMap<i64, u64>,
+    // The part of each patch generation that biome strokes made (`bump_patch_for_biome`): the
+    // forest floor tracks those by the biome map's own generations, only where a stroke reached.
+    biome_patch_generations: HashMap<i64, u64>,
     blocks: HashSet<(VegetationLayer, i32, i32)>,
     // Advances with every patch generation, so one comparison says whether any moved.
     epoch: u64,
@@ -248,6 +309,9 @@ pub struct VegetationEdits {
     yard_hedges: BTreeMap<(u64, u32), Vec<(VegetationCell, AuthoredPlant)>>,
     // The plants each building's yard planting areas planted, keyed as `yard_hedges`.
     yard_planting: BTreeMap<(u64, u32), Vec<(VegetationCell, AuthoredPlant)>>,
+    /// Authored plants the load that made this store left out ([`retired_ground_form`]). Runtime
+    /// only: the player is told once.
+    pub(crate) retired_on_load: usize,
 }
 
 impl VegetationEdits {
@@ -260,6 +324,14 @@ impl VegetationEdits {
     /// `O(edited patches)`.
     pub(crate) fn patch_generations(&self) -> impl Iterator<Item = (i64, u64)> + '_ {
         self.patch_generations.iter().map(|(&key, &generation)| (key, generation))
+    }
+
+    /// The part of each patch revision that biome strokes made, as (packed key, count), for the
+    /// patches a stroke reached. `O(stroked patches)`.
+    pub(crate) fn biome_patch_generations(&self) -> impl Iterator<Item = (i64, u64)> + '_ {
+        self.biome_patch_generations
+            .iter()
+            .map(|(&key, &count)| (key, count))
     }
 
     /// Advances whenever any patch generation does, and never otherwise.
@@ -336,6 +408,14 @@ impl VegetationEdits {
         let generation = self.patch_generations.entry(key).or_default();
         *generation = generation.wrapping_add(1);
         self.epoch = self.epoch.wrapping_add(1);
+    }
+
+    /// [`Self::bump_patch`] for a biome stroke or its undo, counted apart as well, so a reader
+    /// that follows the biome map's generations can leave these out.
+    pub(crate) fn bump_patch_for_biome(&mut self, key: i64) {
+        self.bump_patch(key);
+        let count = self.biome_patch_generations.entry(key).or_default();
+        *count = count.wrapping_add(1);
     }
 
     /// Sets a generated-cell tombstone, pruning a restored cell with no additions.

@@ -405,7 +405,7 @@ fn a_house_with_no_allowed_height_keeps_it_and_the_stroke_stands() {
     let behind = centre + Vector2::new(0.0, centre.y.signum()) * 69.0;
     let street = street_bits(&core);
     let source = core.heightmap.clone_source_dense();
-    assert!(hold(&mut core, TerrainBrushMode::Raise, behind, 100.0, 2.0, 0.6667));
+    assert!(hold(&mut core, TerrainBrushMode::Raise, behind, 100.0, 2.0, 2.5));
     assert_eq!(core.game_terrain_rejection, None, "the stroke stands");
     assert_ne!(street_bits(&core), street, "the street followed");
     assert_ne!(core.heightmap.clone_source_dense(), source);
@@ -426,7 +426,7 @@ fn a_kept_house_has_fresh_ramps_after_a_roads_follow_release() {
     let centre = site.lot_footprint_world.iter().copied().sum::<Vector2>() * 0.25;
     let behind = centre + Vector2::new(0.0, centre.y.signum()) * 69.0;
     let street = street_bits(&core);
-    assert!(hold(&mut core, TerrainBrushMode::Raise, behind, 100.0, 2.0, 0.6667));
+    assert!(hold(&mut core, TerrainBrushMode::Raise, behind, 100.0, 2.0, 2.5));
     assert_ne!(street_bits(&core), street, "the street followed");
     assert_eq!(support(&core, house).to_bits(), old.to_bits(), "not re-seated");
     assert_eq!(

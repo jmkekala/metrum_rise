@@ -6,15 +6,26 @@
 ## contiguous from 0 to the prop's far cut, the trampoline's net with its cutout's facts), and the
 ## stream node draws a payload's prop rows (codes 16 to 19, a variant each) once in each tier of
 ## their prop and colour; a pack load without them frees the node and every slot. The swing, given a
-## lamp for the test, joins the scene's street lights as a kind of its own (`PARCEL-94`).
+## lamp for the test, joins the scene's street lights as a kind of its own (`PARCEL-94`). The props
+## are solid for the driven car, also beside a building's own lamp, a piece without a model.
 extends SceneTree
 
 const ParkedRenderer := preload("res://scripts/renderers/parked_cars.gd")
 const FenceTest := preload("res://tests/lot_fence_test.gd")
 const StreetLights := preload("res://scripts/renderers/street_lights.gd")
+const DriveObstacles := preload("res://scripts/tools/drive_obstacles.gd")
 const BASE := 16
 const FENCE_TIERS := 4
 var _failures := 0
+
+# The lot rows and pieces of a city, as the driven car's obstacles ask for them.
+class StubCity extends Node:
+	var pieces := []
+	var chunks := []
+	func get_lot_fence_catalogue() -> Dictionary:
+		return {"pieces": pieces}
+	func get_lot_fences(_epoch: int, _revision: int) -> Dictionary:
+		return {"chunks": chunks}
 
 func _initialize() -> void:
 	call_deferred("_run")
@@ -99,6 +110,15 @@ func _run() -> void:
 			rows.append_array(_row(BASE + p, variant, 4.0 * p + variant))
 	var payload := {"epoch": 1, "revision": 1, "full": true, "chunks": [{"chunk": Vector2i(0, 0), "rows": rows}]}
 	_expect(stream.apply_lot_fences(payload), "the payload installs")
+	# The driven car's obstacles: a lamp without a model of its own before the props hides none.
+	var city := StubCity.new()
+	city.pieces = [{"code": 1024, "lods": PackedStringArray()}] + pieces
+	city.chunks = payload["chunks"]
+	var obstacles := DriveObstacles.new()
+	obstacles.forget(city, self)
+	_expect(obstacles._fence_boxes.size() == 4 and obstacles._fence_rows.size() == 1,
+		"the props stand in a driven car's way: %d boxes, %d chunks" % [obstacles._fence_boxes.size(), obstacles._fence_rows.size()])
+	city.free()
 	var drawn := {}
 	for item: Dictionary in stream.get_lot_fence_drawn():
 		var bucket := int(item.bucket)

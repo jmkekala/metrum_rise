@@ -20,14 +20,16 @@ use super::mesh::{
     fmin, fmul, fp, fsub, round_to_i64, to_f64,
 };
 use super::prep::Prep;
+use super::rim;
 use super::skeleton::skeleton;
-use crate::simulation::parcels::check::frontage_flags;
+use crate::simulation::parcels::box_split::cut::CutScratch;
+use crate::simulation::parcels::check::rectangle_fits;
 use crate::simulation::parcels::geom::{
     bounds, boxes_apart, cross, dot, inside_land, is_simple, len2, polygons_overlap, round_len,
     sub, twice_area,
 };
-use crate::simulation::parcels::rect::{RectScratch, rect_any, rect_fit};
-use crate::simulation::parcels::types::{EdgeKind, Parcel, ParcelKind, Point};
+use crate::simulation::parcels::rect::RectScratch;
+use crate::simulation::parcels::types::{EdgeKind, Parcel, Point, UnzonedCurb};
 use std::collections::BTreeMap;
 
 const INF: f64 = f64::INFINITY;
@@ -222,6 +224,81 @@ impl Rows<'_> {
             Some(vi) => sub(v.pts[(vi + 1) % self.n], v.pts[(vi + self.n - 1) % self.n]),
         };
         [-d[1], d[0]]
+    }
+
+    // How much of side `si`'s curb at one of its ends has less than the rectangle's depth of land
+    // behind it because a turning circle's rim has the land beyond: the length from that end to
+    // where the wall between the two strips first stands at the depth. None: no rim's strip lies
+    // there. `O(w)` for the returns and the wall's `w` half-edges.
+    fn shallow_beside_rim(&self, si: usize, at_end: bool) -> Option<i64> {
+        let (m, edges) = (&self.m, &self.v.sides[si].edges);
+        let e = if at_end { edges[edges.len() - 1] } else { edges[0] };
+        let (a, b) = self.v.edge(e);
+        let along = fmul(fp(sub(b, a)), 1.0 / flen(fp(sub(b, a))));
+        // (length from the end back along the curb, height over the curb)
+        let place = |x: F2| {
+            let d = fsub(x, fp(if at_end { b } else { a }));
+            (if at_end { -fdot(d, along) } else { fdot(d, along) }, fcross(along, d))
+        };
+        let step = |h: usize| if at_end { m.next[h] } else { m.prev[h] };
+        let curb = self.curb[e][if at_end { self.curb[e].len() - 1 } else { 0 }].1;
+        let mut h = step(curb);
+        let mut steps = 0;
+        // the returns the side took
+        while m.kind[h] == K_CURB && m.strip[h] == m.strip[curb] && steps < self.n {
+            h = step(h);
+            steps += 1;
+        }
+        let depth = to_f64(self.v.prof.rect_depth);
+        let mut from = place(m.p(if at_end { m.from[h] } else { m.to[h] }));
+        let mut most = from.0;
+        for _ in 0..m.len() {
+            let beyond = if m.twin[h] == NONE { NONE } else { m.strip[m.twin[h]] };
+            if m.kind[h] == K_CURB || beyond == NONE || self.v.sides[beyond].rim.is_none() {
+                return None;
+            }
+            let to = place(m.p(if at_end { m.to[h] } else { m.from[h] }));
+            if to.1 >= depth {
+                let at = from.0 + (to.0 - from.0) * (depth - from.1) / (to.1 - from.1);
+                return Some(round_to_i64(fmax(most, at)));
+            }
+            most = fmax(most, to.0);
+            from = to;
+            h = step(h);
+        }
+        None
+    }
+
+    // The street's last piece beside a turning circle's zoned rim (`ROAD-149`): it holds the
+    // building rectangle clear of the rim's strip. A last piece narrower than `W` and the shallow
+    // curb takes what it lacks from its neighbour, or all of it when under `W` would be left.
+    // `ends`: which ends of the boundaries `c` are the side's own. `O(w)`, see above.
+    fn widen_beside_rim(&self, si: usize, c: &mut Vec<i64>, ends: [bool; 2]) {
+        let sd = &self.v.sides[si];
+        if sd.closed || sd.dead || sd.rim.is_some() {
+            return;
+        }
+        let w = self.v.prof.rect_width;
+        for at_end in [false, true] {
+            if !ends[at_end as usize] || c.len() < 3 {
+                continue;
+            }
+            let Some(shallow) = self.shallow_beside_rim(si, at_end) else {
+                continue;
+            };
+            // 2 mm for the wall's rounding to the lattice
+            let least = w + shallow.max(0) + 2;
+            let k = c.len() - 1;
+            let (end, own, next) = if at_end { (c[k], k - 1, c[k - 2]) } else { (c[0], 1, c[2]) };
+            if (end - c[own]).abs() >= least {
+                continue;
+            }
+            if (end - next).abs() - least >= w {
+                c[own] = if at_end { end - least } else { end + least };
+            } else {
+                c.remove(own);
+            }
+        }
     }
 
     // The first wall met by the ray from `org` (mesh point `org_pid`) along `dir` among the
@@ -498,20 +575,8 @@ impl Rows<'_> {
         if twice_area(poly) <= 0 || !is_simple(poly) {
             return Verdict::Polygon;
         }
-        let fits = if v.sides[first.side].dead {
-            rect_any(poly, pr.rect_width, pr.rect_depth, &mut self.rect).is_some()
-        } else {
-            frontage_flags(v.block, poly, &mut self.front);
-            rect_fit(
-                poly,
-                &self.front,
-                pr.rect_width,
-                pr.rect_depth,
-                &mut self.rect,
-            )
-            .is_some()
-        };
-        if !fits {
+        let (kind, need) = (v.kind_on(first.side), (pr.rect_width, pr.rect_depth));
+        if !rectangle_fits(v.block, kind, poly, need, &mut self.front, &mut self.rect) {
             return Verdict::Rectangle;
         }
         if g.len() > 1 {
@@ -560,7 +625,7 @@ impl Rows<'_> {
         let pr = v.prof;
         let (side, p0) = (self.pieces[g[0]].side, self.pieces[g[0]].p0);
         let width = self.width_of(g);
-        let least = if v.sides[side].dead {
+        let least = if v.sides[side].dead || v.sides[side].rim.is_some() {
             pr.drive_width
         } else {
             pr.rect_width
@@ -649,7 +714,7 @@ fn cut_out(mut free: Vec<Stretch>, holes: &[Stretch]) -> Vec<Stretch> {
 fn tidy(v: &Prep, si: usize, c: &mut Vec<i64>, x: i64, y: i64) {
     let sd = &v.sides[si];
     let pr = v.prof;
-    if sd.dead {
+    if sd.dead || sd.rim.is_some() {
         return;
     }
     // one piece takes a bend: no boundary lies strictly inside a run of bend edges that has
@@ -696,10 +761,13 @@ fn tidy(v: &Prep, si: usize, c: &mut Vec<i64>, x: i64, y: i64) {
     }
 }
 
-// Whether outline edge `e` is unzoned curb of a cut's copy: a land edge flagged in `unzoned`.
+// What outline edge `e` is of the unzoned curb of a cut's copy: a land edge flagged in `unzoned`.
 // `O(1)`.
-fn unzoned_curb(unzoned: &[bool], kind: &[EdgeKind], e: usize) -> bool {
-    kind[e] == EdgeKind::Land && unzoned.get(e).copied().unwrap_or(false)
+fn unzoned_curb(unzoned: &[UnzonedCurb], kind: &[EdgeKind], e: usize) -> UnzonedCurb {
+    match kind[e] {
+        EdgeKind::Land => unzoned.get(e).copied().unwrap_or_default(),
+        _ => UnzonedCurb::No,
+    }
 }
 
 /// Cuts one block into strips parcels, working round `v.built`: free parcels only, in side
@@ -711,9 +779,10 @@ fn unzoned_curb(unzoned: &[bool], kind: &[EdgeKind], e: usize) -> bool {
 /// edge is a *run's corner* (section 7.3, step 2): its returns stand still, and where the
 /// outline turns left through them by more than 45 degrees (the streets meet at under 135
 /// degrees) the skeleton puts no standing wall at them, so the street edge's end slides round
-/// the return and on along the unzoned curb. A block without unzoned curb is cut as before,
+/// the return and on along the unzoned curb. Beside a turning circle's wide rim
+/// ([`UnzonedCurb::WideRim`]) no corner is open. A block without unzoned curb is cut as before,
 /// byte for byte.
-pub(super) fn cut_rows(v: &Prep, unzoned: &[bool], st: &mut StripsStats) -> Vec<Parcel> {
+pub(super) fn cut_rows(v: &Prep, unzoned: &[UnzonedCurb], st: &mut StripsStats) -> Vec<Parcel> {
     let n = v.pts.len();
     let ns = v.sides.len();
     let pr = v.prof;
@@ -770,11 +839,11 @@ pub(super) fn cut_rows(v: &Prep, unzoned: &[bool], st: &mut StripsStats) -> Vec<
             // from the one to the other by more than 45 degrees, in integers): no standing
             // wall is put at them, the street edge's end slides round them and then along the
             // unzoned curb by the rule as it stands. Closed: that rule puts the wall at the
-            // street edge's own end, square to it.
-            let beyond = if live[pe] { ne } else { pe };
-            let own = if live[pe] != live[ne] && unzoned_curb(unzoned, kind, beyond) {
+            // street edge's own end, square to it. A wide rim's corner is closed at any turn.
+            let beyond = unzoned_curb(unzoned, kind, if live[pe] { ne } else { pe });
+            let own = if live[pe] != live[ne] && beyond != UnzonedCurb::No {
                 let (c, d) = (cross(dirs[pe], dirs[ne]), dot(dirs[pe], dirs[ne]));
-                if c > 0 && (d <= 0 || c > d) {
+                if beyond != UnzonedCurb::WideRim && c > 0 && (d <= 0 || c > d) {
                     slides.resize(n, false);
                     for i in 0..len {
                         slides[(j + i) % n] = true;
@@ -875,8 +944,9 @@ pub(super) fn cut_rows(v: &Prep, unzoned: &[bool], st: &mut StripsStats) -> Vec<
         let both = f < n && g < n;
         // the wall between two edges of one side goes, unless their directions differ by
         // more than 120 degrees: where a side faces itself across the block the wall stays
-        // as the two rows' rear line (not on a dead-end side)
-        let facing = both && !v.sides[strip].dead && over_120_degrees(dirs[f], dirs[g]);
+        // as the two rows' rear line (not on a dead-end side, nor on a rim)
+        let round = v.sides[strip].dead || v.sides[strip].rim.is_some();
+        let facing = both && !round && over_120_degrees(dirs[f], dirs[g]);
         // the wall between two legs of one side (two street edges on either side of a bend,
         // neither of them a bend edge) stays as well
         let apart = both
@@ -924,6 +994,9 @@ pub(super) fn cut_rows(v: &Prep, unzoned: &[bool], st: &mut StripsStats) -> Vec<
         }
         if cross(dirs[la], dirs[j]) <= 0 {
             continue; // inward corner: nobody owns, nobody is cut
+        }
+        if v.sides[ai].rim.is_some() || v.sides[bi].rim.is_some() {
+            continue; // a turning circle's fillet (`ROAD-149`): as at an inward corner
         }
         let a_owns = v.outranks(ai, bi);
         let (own, lose) = if a_owns { (ai, bi) } else { (bi, ai) };
@@ -1145,7 +1218,11 @@ pub(super) fn cut_rows(v: &Prep, unzoned: &[bool], st: &mut StripsStats) -> Vec<
             }
             c.clear();
             c.push(x);
-            if sd.dead {
+            if let Some(centre) = sd.rim {
+                // a turning circle's rim (`ROAD-149`): equal pieces, no hashed width
+                let pieces = rim::count(v, si, centre, (x, y));
+                c.extend((1..pieces).map(|k| x + (y - x) * k / pieces));
+            } else if sd.dead {
                 // the end of a dead-end road: halved when it has 10 m of curb or more
                 let mid = sd.len / 2;
                 if sd.len >= 2 * pr.drive_width && mid > x && mid < y {
@@ -1165,11 +1242,21 @@ pub(super) fn cut_rows(v: &Prep, unzoned: &[bool], st: &mut StripsStats) -> Vec<
             }
             c.push(y);
             tidy(v, si, &mut c, x, y);
+            rows.widen_beside_rim(si, &mut c, [bx == Bd::End && x == 0, by == Bd::End && y == sd.len]);
             let last = c.len() - 2;
+            // a side line between two pieces: square to the curb, on a rim away from its centre,
+            // as a boundary with a direction of its own (the corner mark's)
+            let between = |s: i64| match sd.rim {
+                Some(centre) => {
+                    let p = v.at(si, s).0;
+                    Bd::Built(p, Some(rim::radial(p, centre, pr)))
+                }
+                None => Bd::Cut,
+            };
             for (wi, w) in c.windows(2).enumerate() {
                 let inner = |b: Bd| if whole { Bd::Cut } else { b };
-                let b0 = if wi == 0 { inner(bx) } else { Bd::Cut };
-                let b1 = if wi == last { inner(by) } else { Bd::Cut };
+                let b0 = if wi == 0 { inner(bx) } else { between(w[0]) };
+                let b1 = if wi == last { inner(by) } else { between(w[1]) };
                 let p0 = b0.corner().unwrap_or_else(|| v.at(si, w[0]).0);
                 let p1 = b1.corner().unwrap_or_else(|| v.point_at(si, w[1]));
                 if wi == 0 && b0 != Bd::End {
@@ -1742,11 +1829,20 @@ pub(super) fn cut_rows(v: &Prep, unzoned: &[bool], st: &mut StripsStats) -> Vec<
     // dropped (this happens only where rounding moved a point across a wall).
     let mut out: Vec<Parcel> = Vec::with_capacity(groups.len());
     let mut boxes: Vec<[i64; 4]> = Vec::with_capacity(groups.len());
-    for (g, (verdict, poly)) in groups.iter().zip(res) {
+    let mut line = CutScratch::default();
+    for (g, (verdict, mut poly)) in groups.iter().zip(res) {
         if verdict != Verdict::Pass {
             st.unbuilt += 1;
             st.not_polygon += (verdict == Verdict::Polygon) as u32;
             continue;
+        }
+        // a rim lot is cut straight across behind its house (`ROAD-149`); the land beyond is in no
+        // parcel, and the cut only takes land off, so what it leaves is judged once more alone
+        if v.sides[rows.pieces[g[0]].side].rim.is_some()
+            && let Some(cut) = rim::cut_back(&poly, rows.pieces[g[g.len() - 1]].p1, pr, &mut line)
+            && rows.judge(g, &cut) == Verdict::Pass
+        {
+            poly = cut;
         }
         let bb = bounds(&poly);
         let clash = (0..out.len())
@@ -1756,16 +1852,11 @@ pub(super) fn cut_rows(v: &Prep, unzoned: &[bool], st: &mut StripsStats) -> Vec<
             continue;
         }
         let first = &rows.pieces[g[0]];
-        let sd = &v.sides[first.side];
         boxes.push(bb);
         out.push(Parcel {
             polygon: poly,
-            kind: if sd.dead {
-                ParcelKind::DeadEnd
-            } else {
-                ParcelKind::Strip
-            },
-            anchor: sd.start,
+            kind: v.kind_on(first.side),
+            anchor: v.sides[first.side].start,
             front_start: first.s0,
             front_end: first.s0 + rows.width_of(g),
             pieces: g.len() as u32,

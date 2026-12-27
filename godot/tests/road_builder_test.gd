@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 ## The road builder window (`ROAD-101`) through Main.tscn and the player's gestures: opened from
-## the Roads row's drop-down; sidewalk, backward lane, grass median, forward lane, sidewalk built
+## Roads's drop-down; sidewalk, backward lane, grass median, forward lane, sidewalk built
 ## by clicking a slot and then tiles, and again through the drop handlers (tiles in, parts along
 ## and off the strip); the part popup's median style and width, Move and Remove (and Backspace); Rust's widths
 ## and the "1 + 1" label; an invalid order shows its reason with Create disabled; create with the
@@ -21,9 +21,13 @@
 ## Writes the road-type library, so it runs only in the isolated profile.
 extends SceneTree
 
+const RoadTypeText = preload("res://scripts/ui/road_type_text.gd")
+
 const TIMEOUT_MS := 60000
 const LIBRARY := "user://road_types.json"
 const SW := {"kind": "sidewalk", "width_m": 1.5}
+# A stored type states the cycling half too (`ROAD-153`).
+const STORED_SW := {"kind": "sidewalk", "width_m": 1.5, "cycling": false}
 const BACK := {"kind": "car_lane", "forward": false}
 const AHEAD := {"kind": "car_lane", "forward": true}
 const SH := {"kind": "shoulder"}
@@ -105,8 +109,12 @@ func _type_named(type_name: String) -> Dictionary:
 			return type
 	return {}
 
+# Whether the Roads category lists type `id`.
+func _listed(id: String) -> bool:
+	return not _ui.build_menu.roads.item("type:" + id).is_empty()
+
 func _open() -> void:
-	_ui.road_type_menu.custom_menu.get_popup().id_pressed.emit(_ui.road_type_menu.BUILDER_ITEM)
+	_ui.build_menu.pick_in("roads", "new:road")
 	await process_frame
 	await process_frame
 
@@ -220,7 +228,7 @@ func _run() -> void:
 	var grass := {"kind": "median", "style": 2, "width_m": grass_m}
 	var built := [SW, BACK, grass, AHEAD, SW]
 
-	# Opened from the Roads row: a movable, resizable, non-exclusive window on a 1 + 1 layout.
+	# Opened from Roads: a movable, resizable, non-exclusive window on a 1 + 1 layout.
 	await _open()
 	var window: Window = _builder.window
 	_expect(_builder.is_open() and not window.exclusive and not window.unresizable, "Road builder... opens a non-exclusive resizable window")
@@ -260,6 +268,16 @@ func _run() -> void:
 	_expect(_builder.parts[0].width_m == 3.0 and _builder.parts[-1].width_m == 1.5,
 		"only the left sidewalk grew")
 	_expect(_widths_are(7.0, 11.5), "the strip measures 7 + 3 + 1.5 m")
+	# Cycling (`ROAD-153`): 3 m is too narrow and the status line says so; 3.5 m takes it.
+	var cycling: CheckButton = _builder.part_popup.cycling_check
+	_expect(cycling.visible and not cycling.button_pressed, "the sidewalk offers cycling")
+	cycling.button_pressed = true
+	_expect(_builder.create_button.disabled and _builder.status_label.text == "Cycling needs a width of at least 3.5 m",
+		"a narrow sidewalk refuses cycling: %s" % _builder.status_label.text)
+	sidewalk._plus.pressed.emit()
+	_expect(bool(_builder.check.is_valid) and int(_builder.check.get("cycling", 0)) == 1, "3.5 m takes cycling on the left")
+	cycling.button_pressed = false
+	sidewalk._minus.pressed.emit()
 	var width_type: Dictionary = _simulation.create_road_type(
 		"Sidewalk Width Test", _builder.rust_parts(), 50, true, true, {})
 	var width_id := String(width_type.get("id", ""))
@@ -441,7 +459,7 @@ func _run() -> void:
 	var boulevard := String(_type_named(suggested).get("id", ""))
 	_expect(not _builder.is_open() and not boulevard.is_empty(), "Create writes %s and closes" % suggested)
 	_expect(_changes == [boulevard], "road_types_changed carries the new id: %s" % [_changes])
-	_expect(_ui.road_type_menu.custom_ids.has(boulevard) and _ui.road_type_menu.custom_marked(), "the Roads row lists and marks it")
+	_expect(_listed(boulevard) and _ui.build_menu.roads.current() == "type:" + boulevard, "Roads lists and marks it")
 	_expect(_input.current_tool == _input.Tool.ROAD and _tool.intent().road_type_id == boulevard, "the road tool draws it")
 	var edge := await _draw(-150.0)
 	_expect(_layout(edge) == [1, 1, 2, grass_m, 7.0 + grass_m], "the new type draws its layout: %s" % [_layout(edge)])
@@ -483,7 +501,7 @@ func _run() -> void:
 	_expect(not _builder.is_open() and _library_bytes() == before, "Cancel closes without writing")
 
 	# Edit: the type the tool holds is saved with a new median; the tool re-picks it.
-	_ui.road_type_menu.pick(avenue)
+	_ui.build_menu.pick_in("roads", "type:" + avenue)
 	_changes.clear()
 	await _open()
 	_builder.library_list.pick(avenue)
@@ -511,7 +529,7 @@ func _run() -> void:
 	var copy_name: String = _builder.name_edit.text
 	_expect(copy_name != "Builder Test Avenue" and not _builder.create_button.disabled, "the copy has a free name: %s" % copy_name)
 	list.pick("builtin:road_4l")
-	_expect(_builder.parts == [{"kind": "sidewalk", "width_m": 3.0}, BACK, BACK, AHEAD, AHEAD, {"kind": "sidewalk", "width_m": 3.0}] and _builder.editing_id.is_empty() and list.delete_button.disabled,
+	_expect(_builder.parts == [{"kind": "sidewalk", "width_m": 3.0, "cycling": false}, BACK, BACK, AHEAD, AHEAD, {"kind": "sidewalk", "width_m": 3.0, "cycling": false}] and _builder.editing_id.is_empty() and list.delete_button.disabled,
 		"a built-in starts a new type and cannot be deleted")
 	list.pick("builtin:walkway")
 	_expect(not list.duplicate_button.disabled and _widths_are(2.0, 2.0), "the walkway starts at 2 m")
@@ -564,7 +582,7 @@ func _run() -> void:
 	dialog.hide()
 	_expect(_type(copy).is_empty() and list.index_of(copy) < 0 and _changes == [""], "a confirmed delete removes it")
 	_expect(_builder.editing_id.is_empty() and _builder.parts == [SW, BACK, AHEAD, SW], "deleting the edited type starts a new one")
-	_expect(not _ui.road_type_menu.custom_ids.has(copy), "the Roads row drops it")
+	_expect(not _listed(copy), "Roads drops it")
 	_builder.close()
 
 	# Attributes: both sidewalks off (shoulders drawn), the car-only warning, the Speed stepper
@@ -681,7 +699,7 @@ func _run() -> void:
 	_builder.create_button.pressed.emit()
 	await process_frame
 	var right_type := _type_named("1+1 R")
-	_expect(bool(right_type.get("usable", false)) and int(right_type.get("sidewalks", -1)) == 2 and right_type.get("parts", []) == [BACK, AHEAD, SW],
+	_expect(bool(right_type.get("usable", false)) and int(right_type.get("sidewalks", -1)) == 2 and right_type.get("parts", []) == [BACK, AHEAD, STORED_SW],
 		"the right-only type: %s" % right_type)
 	await _open()
 	_set_sidewalk(false, false)
@@ -690,19 +708,19 @@ func _run() -> void:
 	await process_frame
 	var left_type := _type_named("1+1 L")
 	var left_id := String(left_type.get("id", ""))
-	_expect(bool(left_type.get("usable", false)) and int(left_type.get("sidewalks", -1)) == 1 and left_type.get("parts", []) == [SW, BACK, AHEAD],
+	_expect(bool(left_type.get("usable", false)) and int(left_type.get("sidewalks", -1)) == 1 and left_type.get("parts", []) == [STORED_SW, BACK, AHEAD],
 		"the left-only type is usable: %s" % left_type)
-	_expect(_ui.road_type_menu.custom_ids.has(left_id) and _tool.intent().road_type_id == left_id and _tool.intent().sidewalks == 1,
-		"the Roads row lists it and the tool draws it: %s" % _tool.intent().sidewalks)
-	_expect(_ui.road_type_menu.custom_menu.tooltip_text.contains("sidewalk on the left"), "the Roads row's tooltip names the side: %s" % _ui.road_type_menu.custom_menu.tooltip_text)
-	_expect(_ui.road_type_menu.custom_menu.tooltip_text.contains("Buildings on the sidewalk side only"), "the tooltip says where it builds: %s" % _ui.road_type_menu.custom_menu.tooltip_text)
+	_expect(_listed(left_id) and _tool.intent().road_type_id == left_id and _tool.intent().sidewalks == 1,
+		"Roads lists it and the tool draws it: %s" % _tool.intent().sidewalks)
+	_expect(RoadTypeText.tooltip(_type(left_id)).contains("sidewalk on the left"), "Roads's tooltip names the side: %s" % RoadTypeText.tooltip(_type(left_id)))
+	_expect(RoadTypeText.tooltip(_type(left_id)).contains("Buildings on the sidewalk side only"), "the tooltip says where it builds: %s" % RoadTypeText.tooltip(_type(left_id)))
 	var left_road := await _draw(-50.0)
 	var left_section: Dictionary = _simulation.get_edge_cross_section(left_road)
 	_expect(int(left_section.get("sidewalks", -1)) == 1 and String(left_section.get("road_type", "")) == left_id,
 		"the drawn road reads back as left: %s" % left_section)
 	await _open()
 	list.pick(left_id)
-	_expect(_builder.parts == [SW, BACK, AHEAD, SH] and _builder.has_sidewalk(true) and not _builder.has_sidewalk(false),
+	_expect(_builder.parts == [STORED_SW, BACK, AHEAD, SH] and _builder.has_sidewalk(true) and not _builder.has_sidewalk(false),
 		"an edited left-only type loads its side: %s" % [_builder.parts])
 	_set_sidewalk(false, true)
 	_builder.create_button.pressed.emit()
@@ -711,9 +729,9 @@ func _run() -> void:
 	_expect(int(_simulation.get_edge_cross_section(left_road).get("sidewalks", -1)) == 1, "a road already built keeps its sides")
 	_expect(_simulation.delete_road_type(left_id).is_empty() and _simulation.delete_road_type(String(right_type.get("id", ""))).is_empty(), "the one-sided types are deleted")
 	_tool.reload_road_type()
-	_ui.road_type_menu.refresh()
+	_ui.refresh_road_types()
 
-	# An unusable entry, added by hand: listed with its reason, not in the Roads row, fixed.
+	# An unusable entry, added by hand: listed with its reason, not in Roads, fixed.
 	# Spliced into Rust's text: Godot's JSON would write the integers back as floats.
 	var text := _library_bytes().get_string_from_utf8()
 	var close := text.rfind("]")
@@ -725,13 +743,13 @@ func _run() -> void:
 	var row: int = list.index_of("custom:90")
 	_expect(row >= 0 and list.list.get_item_text(row).contains("Broken Road: Lanes against traffic go on the left"),
 		"the unusable entry is listed with its reason: %s" % (list.list.get_item_text(row) if row >= 0 else "missing"))
-	_expect(not _ui.road_type_menu.custom_ids.has("custom:90"), "the Roads row leaves it out")
+	_expect(not _listed("custom:90"), "Roads leaves it out")
 	list.pick("custom:90")
 	_expect(_builder.editing_id == "custom:90" and _builder.create_button.disabled, "it opens for editing, not savable as it is")
 	_drag_part(2, 1)
 	_builder.create_button.pressed.emit()
 	await process_frame
-	_expect(bool(_type("custom:90").get("usable", false)) and _ui.road_type_menu.custom_ids.has("custom:90"), "the fixed entry is usable and listed")
+	_expect(bool(_type("custom:90").get("usable", false)) and _listed("custom:90"), "the fixed entry is usable and listed")
 
 	# An unparsable library: the error on top, nothing written, until the file is removed.
 	var broken := "{ not a road library".to_utf8_buffer()
@@ -804,7 +822,7 @@ func _commit_pocket_fixture(a: Vector3, b: Vector3) -> Dictionary:
 	_expect(false, "the pocket fixture commit completes")
 	return {}
 
-# The player's path for a pocket type (left and right, 70 m): picked in the Roads row and drawn
+# The player's path for a pocket type (left and right, 70 m): picked in Roads and drawn
 # with the road tool, a road crossing a 2-Lane Road gets both pockets on each of its two new
 # approaches and the crossed road none; a road too short for them still commits, and the tool's
 # commit answer puts its refusal on the HUD's notice (`road_pocket_notice.gd`).
@@ -812,10 +830,10 @@ func _test_pocket_type_draws(type_id: String) -> void:
 	var notice_script := preload("res://scripts/ui/road_pocket_notice.gd")
 	var notices := func() -> Array:
 		return _tool.hud.get_children().filter(func(child: Node): return child.get_script() == notice_script and not child.is_queued_for_deletion())
-	_ui.road_type_menu.pick("builtin:road_2l")
+	_ui.build_menu.pick_in("roads", "type:builtin:road_2l")
 	await _draw_stroke(_ground(-180.0, 60.0), _ground(180.0, 60.0))
-	_ui.road_type_menu.pick(type_id)
-	_expect(_input.current_tool == _input.Tool.ROAD and _tool.intent().road_type_id == type_id, "the Roads row picks the pocket type")
+	_ui.build_menu.pick_in("roads", "type:" + type_id)
+	_expect(_input.current_tool == _input.Tool.ROAD and _tool.intent().road_type_id == type_id, "Roads picks the pocket type")
 	await _draw_stroke(_ground(0.0, -150.0), _ground(0.0, 240.0))
 	_expect(notices.call().is_empty(), "pockets that fit leave no notice")
 	var node: int = _simulation.get_closest_node(_ground(0.0, 60.0), 8.0)

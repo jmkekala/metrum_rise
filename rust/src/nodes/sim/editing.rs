@@ -2,8 +2,12 @@
 
 //! Logic for modifying simulation state (road placement, terrain sculpt, zoning, edge editing).
 
+mod biome_paint;
 mod terrain_brush;
 
+pub(crate) use biome_paint::{BiomeEditUndo, MAX_BIOME_BRUSH_RADIUS_M};
+#[cfg(test)]
+pub(crate) use biome_paint::BiomePaintRefusal;
 pub(crate) use terrain_brush::{
     BuildingHandle, GameTerrainStroke, TerrainBrushMode, TerrainProtection, TerrainStrokeHeights,
 };
@@ -17,7 +21,7 @@ use crate::nodes::sim::core::{
 };
 use crate::nodes::sim::benchmark::road_edit::RoadEditMetrics;
 use crate::nodes::sim::road_tool::validate_road_candidate_against_water;
-use crate::nodes::simulation_node::vegetation_api::{self, CANOPY_CLEAR_RADIUS_M};
+use crate::nodes::simulation_node::vegetation_api::{self, CANOPY_CLEAR_RADIUS_M, ROADSIDE_REACH_M};
 use crate::simulation::agriculture::{
     FieldArea, FieldGround, ForestGround, PolygonFootprint, Spur, is_forest,
 };
@@ -27,7 +31,7 @@ use crate::simulation::buildings::allocator::{
 use crate::simulation::economy::definitions::{
     load_runtime_economy_catalog, load_runtime_economy_tuning,
 };
-use crate::simulation::network::turning_circles::clear_unheld_circle;
+use crate::simulation::network::turning_circles::{EndedCircle, clear_unheld_circle};
 use crate::simulation::network::road_types::cost as road_cost;
 use crate::simulation::network::road_edit::{
     FinalizedRoadGeometry, plan_road_edit,
@@ -232,6 +236,10 @@ impl SimCore {
         } else {
             RoadLandTake::in_core(self, &installed, &before)
         };
+        // The buildings round a turning circle the stroke ended go too (`ROAD-149`).
+        let checkpoint = self.undo_stack.back().and_then(|record| record.trans_graph.as_ref());
+        let ended = checkpoint.map(|graph| EndedCircle::of_edit(graph, &self.region_graph));
+        let take = take.with_rims(&CoreLand::of(self), &self.region_graph, &ended.unwrap_or_default());
         metrics.surface_overlap_ms = overlap_start.elapsed().as_secs_f64() * 1000.0;
         if let Some(overlap) = take.plotted {
             self.rollback_staged_road_edit(Some(&restore));
@@ -520,25 +528,7 @@ impl SimCore {
         } else {
             Vec::new()
         };
-        if !stale.is_empty() {
-            crate::thread_pools::install(|| {
-                for &building_idx in stale.iter().rev() {
-                    // The edit takes or retires their lots itself (`ZONE-09`).
-                    self.allocator.remove_incompatible_building(
-                        building_idx,
-                        &mut self.agents,
-                        &mut self.households,
-                        &mut self.logistics,
-                        &mut self.treasury.balance,
-                        self.time.day_index,
-                    );
-                }
-                self.allocator.bump_building_ref_revision();
-                self.allocator
-                    .rebuild_entrance_cache(&self.region_graph, &self.transit_network.lane_system);
-            });
-            self.publish_pending_building_site_changes();
-        }
+        self.remove_stale_buildings(&stale);
         if !on_parcels.is_empty() {
             let mut indices: Vec<usize> = (on_parcels.iter())
                 .filter_map(|&handle| self.allocator.building_handles.resolve(handle))
@@ -558,6 +548,46 @@ impl SimCore {
         }
         self.mark_changed_zone_flow_fields();
         true
+    }
+
+    /// Removes the buildings that came to stand round a turning circle since the edit an undo has
+    /// just taken back placed it (`ROAD-149`), as [`Self::remove_buildings_of_removed_roads`]
+    /// removes an undone road's. O(1) for none.
+    pub(super) fn remove_buildings_round_undone_circles(&mut self, buildings: &[BuildingHandle]) {
+        let handles = &self.allocator.building_handles;
+        let mut indices: Vec<usize> = (buildings.iter())
+            .filter_map(|&handle| handles.resolve(handle))
+            .collect();
+        if !indices.is_empty() {
+            indices.sort_unstable();
+            self.remove_stale_buildings(&indices);
+            self.mark_changed_zone_flow_fields();
+        }
+    }
+
+    // Removes `stale` (ascending indices) without journals: the cleanup's removal, last first,
+    // then the caches once. See [`Self::remove_buildings_of_removed_roads`].
+    fn remove_stale_buildings(&mut self, stale: &[usize]) {
+        if stale.is_empty() {
+            return;
+        }
+        crate::thread_pools::install(|| {
+            for &building_idx in stale.iter().rev() {
+                // The edit takes or retires their lots itself (`ZONE-09`).
+                self.allocator.remove_incompatible_building(
+                    building_idx,
+                    &mut self.agents,
+                    &mut self.households,
+                    &mut self.logistics,
+                    &mut self.treasury.balance,
+                    self.time.day_index,
+                );
+            }
+            self.allocator.bump_building_ref_revision();
+            self.allocator
+                .rebuild_entrance_cache(&self.region_graph, &self.transit_network.lane_system);
+        });
+        self.publish_pending_building_site_changes();
     }
 }
 
@@ -885,17 +915,35 @@ impl SimCore {
         });
     }
 
-    /// Returns the deterministic building, road or vegetation target for the bulldoze cursor.
+    /// Returns the deterministic building, road or vegetation target for the bulldoze cursor, and
+    /// the zoned land a turning circle takes with it ([`Self::circle_take`]).
     pub(crate) fn get_bulldoze_target_at_internal(
         &mut self,
         world_x: f32,
         world_z: f32,
-    ) -> VarDictionary {
+    ) -> (VarDictionary, RoadLandTake) {
         // A hover readies only the site part of a stale zone index (`ALLOC-05`).
         self.prepare_site_queries();
-        self.resolve_bulldoze_target(world_x, world_z)
-            .map(|target| self.bulldoze_target_dict(&target, false))
-            .unwrap_or_else(Self::empty_bulldoze_target_dict)
+        let Some(target) = self.resolve_bulldoze_target(world_x, world_z) else {
+            return (Self::empty_bulldoze_target_dict(), RoadLandTake::default());
+        };
+        let take = match target.kind {
+            BulldozeTargetKind::TurningCircle => self.circle_take(target.id as u32),
+            _ => RoadLandTake::default(),
+        };
+        (self.bulldoze_target_dict(&target, false), take)
+    }
+
+    /// The buildings that go with the turning circle at `node`, and their parcels: what its
+    /// removal takes ([`Self::bulldoze_turning_circle`]), as the cap it leaves lies inside the
+    /// disc. None in the frame a road commit's job holds the parcel book. `O(cells of the disc's
+    /// box + the built parcels there)`.
+    pub(crate) fn circle_take(&self, node: u32) -> RoadLandTake {
+        let take = RoadLandTake::default();
+        match EndedCircle::at(&self.region_graph, node).filter(|_| !self.parcels.in_job()) {
+            Some(circle) => take.with_rims(&CoreLand::of(self), &self.region_graph, &[circle]),
+            None => take,
+        }
     }
 
     /// Resolves and captures one immutable bulldoze command for background execution.
@@ -2853,17 +2901,24 @@ impl SimCore {
     /// generation, because both move ground; an area only paints it, so it advances the
     /// vegetation revision itself. One increment per covered patch, evaluating no plants.
     pub(crate) fn invalidate_vegetation_over(&mut self, bounds: (Vector2, Vector2)) {
-        let (min, max) = bounds;
-        let keys = self.heightmap.render_patch_keys_for_world_bounds(
-            min.x - CANOPY_CLEAR_RADIUS_M,
-            min.y - CANOPY_CLEAR_RADIUS_M,
-            max.x + CANOPY_CLEAR_RADIUS_M,
-            max.y + CANOPY_CLEAR_RADIUS_M,
-        );
-        for (patch_x, patch_z) in keys {
-            self.vegetation_edits
-                .bump_patch(pack_patch_key(patch_x as i32, patch_z as i32));
+        for key in self.vegetation_patches_over(bounds) {
+            self.vegetation_edits.bump_patch(key);
         }
+    }
+
+    // The packed vegetation patch keys whose trees a change in `bounds` can reach.
+    pub(crate) fn vegetation_patches_over(&self, bounds: (Vector2, Vector2)) -> Vec<i64> {
+        let (min, max) = bounds;
+        self.heightmap
+            .render_patch_keys_for_world_bounds(
+                min.x - CANOPY_CLEAR_RADIUS_M,
+                min.y - CANOPY_CLEAR_RADIUS_M,
+                max.x + CANOPY_CLEAR_RADIUS_M,
+                max.y + CANOPY_CLEAR_RADIUS_M,
+            )
+            .into_iter()
+            .map(|(patch_x, patch_z)| pack_patch_key(patch_x as i32, patch_z as i32))
+            .collect()
     }
 
     /// Removes an unfinalized industry area placement before its polygon is committed.
@@ -3294,12 +3349,13 @@ impl SimCore {
             .sync_new_lane_heights(&self.region_graph);
         let road_terrain_patches = self.publish_roadbed_terrain_changes();
         // Generated trees keep clear of walkways and poles beside them, possibly from a
-        // neighboring terrain patch; the canopy margin covers both setbacks.
+        // neighboring terrain patch, and a forest grows its edge toward a road (`VEG-61`).
+        let reach = Vector2::splat(ROADSIDE_REACH_M);
         for &chunk in &changed_chunks {
             let [min_x, min_z, max_x, max_z] = self.transit_network.roadbed.chunk_bounds(chunk);
             self.invalidate_vegetation_over((
-                Vector2::new(min_x as f32, min_z as f32),
-                Vector2::new(max_x as f32, max_z as f32),
+                Vector2::new(min_x as f32, min_z as f32) - reach,
+                Vector2::new(max_x as f32, max_z as f32) + reach,
             ));
         }
         let compile_ms = compile_start
@@ -3467,10 +3523,17 @@ impl SimCore {
             .region_graph
             .capture_undo_for_local_topology(edges.clone(), HashSet::from([node]));
         self.push_network_undo_delta(checkpoint);
+        let circle = EndedCircle::at(&self.region_graph, node);
         self.region_graph.set_node_type(node, NodeType::Border);
-        // A border connection holds no turning circle (`ROAD-149`): the disc goes, and both ends of
-        // its road lay out again once the road has grown.
+        // A border connection holds no turning circle (`ROAD-149`): the disc goes with the buildings
+        // round it, and both ends of its road lay out again once the road has grown.
         let uncircled = clear_unheld_circle(&mut self.region_graph, node);
+        if let Some(circle) = circle.filter(|_| uncircled) {
+            let land = CoreLand::of(self);
+            let take = RoadLandTake::default().with_rims(&land, &self.region_graph, &[circle]);
+            let TakenLand { buildings } = self.take_land_for_edit(take);
+            self.keep_taken_buildings(buildings);
+        }
         debug_log!(
             "economy",
             "border connection created at node_id={} pos=({:.1}, {:.1}, {:.1})",
@@ -4893,7 +4956,7 @@ mod tests {
         assert_eq!(road_bits(&core), before);
 
         let mut core = roads_follow_core_with(true);
-        raise_at(&mut core, at, 10.0, 2.0, 4.0);
+        raise_at(&mut core, at, 60.0, 2.0, 4.0);
         assert_eq!(
             core.game_terrain_rejection,
             Some("A road or path would be steeper than 1:3")
@@ -4907,8 +4970,9 @@ mod tests {
         let mut core = roads_follow_core();
         let before = road_bits(&core);
         let samples = core.heightmap.clone_source_dense();
-        // A 24 m spike 20 m across: no road profile within 1:3 climbs it.
-        assert!(raise_at(&mut core, Vector2::ZERO, 10.0, 2.0, 4.0));
+        // A 40 m hill 120 m across, its sides as steep as a stroke leaves them (`TERRAIN-108`): no
+        // road profile within 1:3 climbs it.
+        assert!(raise_at(&mut core, Vector2::ZERO, 60.0, 2.0, 4.0));
         assert_eq!(
             core.game_terrain_rejection,
             Some("A road or path would be steeper than 1:3")
@@ -4926,7 +4990,7 @@ mod tests {
 
     #[test]
     fn gameplay_terrain_strength_scales_with_diameter() {
-        for (radius, speed) in [(30.0, 6.0), (100.0, 20.0)] {
+        for (radius, speed) in [(30.0, 6.0), (100.0, 16.0)] {
             for (mode, sign) in [
                 (TerrainBrushMode::Raise, 1.0),
                 (TerrainBrushMode::Lower, -1.0),

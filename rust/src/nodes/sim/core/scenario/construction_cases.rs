@@ -120,6 +120,12 @@ fn a_game_saved_mid_construction_completes_as_the_unbroken_game_does() {
         .unwrap();
     loaded.core.time.speed_multiplier = source.core.time.speed_multiplier;
     assert!(loaded.core.allocator.buildings[site].is_under_construction());
+    let draw_inputs = |core: &SimCore| {
+        let b = &core.allocator.buildings[site];
+        (b.asset_id.clone(), b.appearance_key(), core.allocator.sites().lot_of(b, core.config.zone_cell_m),
+            b.construction_progress(core.construction_clock_slots()))
+    };
+    assert_eq!(draw_inputs(&source.core), draw_inputs(&loaded.core));
     assert_no_parking(&loaded.core, site);
     // To the completion and an hour past it.
     let end = source.core.allocator.buildings[site].construction_complete_slot + SLOTS_PER_HOUR;

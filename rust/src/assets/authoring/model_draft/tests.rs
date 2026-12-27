@@ -1360,13 +1360,13 @@ fn bad_door_floors_and_unknown_versions_are_refused_by_name() {
     refused(&|s| s["doors"][0]["floor_y_m"] = json!(0.7), &["door 'front'", "version 4 keys"]);
     refused(&|s| s["doors"][1]["storey"] = json!(null), &["door 'back'", "version 4 keys"]);
     // Other versions, vehicle versions without a kind included, are refused by number.
-    for version in [json!(0), json!(2), json!(3), json!(5), json!("4"), json!(4.5)] {
+    for version in [json!(0), json!(2), json!(3), json!(5), json!(6), json!(8), json!("4"), json!(4.5)] {
         refused(
             &|s| {
                 version_4(s);
                 s["version"] = version.clone();
             },
-            &["is not supported", "versions 1 and 4"],
+            &["is not supported", "versions 1, 4 and 7"],
         );
     }
 }
@@ -1426,6 +1426,89 @@ fn version_4_door_floors_against_a_version_1_ledger_are_information_not_stale() 
     moved.doors[1].position[0] += 0.1;
     let lines = stale_report(&moved, Some(&v1), &manifest, &files);
     assert!(lines.iter().any(|l| l.stale && l.message.contains("door 'back'")), "{lines:?}");
+}
+
+// The fixture as a version 7 sidecar: version 4 plus two balconies, one without a door.
+fn version_7(sidecar: &mut Value) {
+    version_4(sidecar);
+    sidecar["version"] = json!(7);
+    sidecar["balconies"] = json!([
+        {"name": "s1_left", "centre": [-2.0, 5.8], "floor_y_m": 3.8, "width_m": 3.2,
+         "depth_m": 1.5, "facing": [0, 1], "storey": 1, "door_x_m": -0.9, "glazed": true},
+        {"name": "roof", "centre": [0.0, -5.8], "floor_y_m": 6.2, "width_m": 2.0,
+         "depth_m": 1.2, "facing": [0, -1], "storey": null, "glazed": false}
+    ]);
+}
+
+#[test]
+fn the_reader_takes_balconies_in_version_7_only_and_refuses_bad_ones() {
+    let facts = facts_with(version_7).unwrap();
+    let balconies = facts.balconies.as_ref().unwrap();
+    assert_eq!((balconies[0].storey, balconies[0].door_x_m), (Some(1), Some(-0.9)));
+    assert_eq!((balconies[1].storey, balconies[1].door_x_m), (None, None));
+    assert_eq!(facts.doors[0].floor_y_m, Some(0.7), "version 7 keeps version 4's door keys");
+    assert_eq!(facts_with(version_4).unwrap().balconies, None);
+
+    let refused = |edit: &dyn Fn(&mut Value), expected: &str| {
+        let error = facts_with(|s| {
+            version_7(s);
+            edit(s);
+        })
+        .unwrap_err();
+        assert!(error.contains(expected), "{expected}: {error}");
+    };
+    refused(&|s| s["version"] = json!(4), "not allowed in another building version");
+    refused(&|s| drop(s.as_object_mut().unwrap().remove("balconies")), "required in version 7");
+    refused(&|s| drop(s["doors"][0].as_object_mut().unwrap().remove("storey")), "in version 7");
+    let edited = |key: &'static str, value: Option<Value>, expected: &str| {
+        refused(
+            &|s| {
+                let balcony = s["balconies"][0].as_object_mut().unwrap();
+                match &value {
+                    Some(value) => balcony.insert(key.into(), value.clone()),
+                    None => balcony.remove(key),
+                };
+            },
+            expected,
+        );
+    };
+    edited("name", Some(json!("roof")), "empty or repeated");
+    edited("facing", Some(json!([1, 1])), "unit facing");
+    edited("floor_y_m", Some(json!(-0.1)), "0 or more");
+    edited("depth_m", Some(json!(0)), "positive size");
+    edited("storey", Some(json!(2)), "2 storeys");
+    edited("storey", None, "missing field `storey`");
+    edited("door_x_m", Some(json!(1.7)), "outside the balcony's width");
+    edited("rail", Some(json!(true)), "unknown field");
+}
+
+#[test]
+fn balconies_are_kept_in_the_ledger_and_compared_only_when_both_list_them() {
+    let mut fixture = Fixture::new();
+    version_4(&mut fixture.sidecar);
+    fixture.write_sidecar();
+    let v4 = fixture.inputs().facts;
+    let before = derive(&fixture.inputs(), &fixture.mods(), &fixture.root).unwrap();
+    version_7(&mut fixture.sidecar);
+    fixture.write_sidecar();
+    let inputs = fixture.inputs();
+    let after = derive(&inputs, &fixture.mods(), &fixture.root).unwrap();
+    assert_eq!(after.document, before.document, "no asset field holds a balcony");
+    write_ledger(&fixture.pack(), ASSET, &inputs.sidecar, &fixture.role(), None).unwrap();
+    assert_eq!(read_ledger(&fixture.pack(), ASSET).unwrap(), Some(inputs.facts.clone()));
+
+    let manifest = hand_manifest([-1.14, 0.0, 1.58], "[[-3.57, 3], [1.43, 3], [1.43, 10], [-3.57, 10]]");
+    let files = published(&fixture, &v4);
+    let changed = |new: &super::sidecar::Facts, old: &super::sidecar::Facts| {
+        stale_report(new, Some(old), &manifest, &files)
+            .iter()
+            .any(|l| l.stale && l.message.starts_with("balconies changed"))
+    };
+    let mut moved = inputs.facts.clone();
+    moved.balconies.as_mut().unwrap()[0].centre[0] += 0.1;
+    assert!(changed(&moved, &inputs.facts));
+    assert!(!changed(&inputs.facts, &inputs.facts));
+    assert!(!changed(&inputs.facts, &v4), "new facts, not a change to the asset");
 }
 
 #[test]

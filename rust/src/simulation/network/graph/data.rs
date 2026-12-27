@@ -307,6 +307,11 @@ impl RegionGraphUndoDelta {
             .map(|(id, edge)| (*id, edge.sidewalk_sides()))
     }
 
+    /// The nodes this inverse gives back, as they stood before the edit. O(1) a record.
+    pub(crate) fn stored_nodes(&self) -> impl Iterator<Item = (u32, &Node)> + '_ {
+        self.nodes.iter().map(|(id, node)| (*id, node))
+    }
+
     /// Returns every topology ID whose pre-edit record is stored by this inverse.
     pub(crate) fn stored_topology_ids(&self) -> (HashSet<usize>, HashSet<u32>) {
         let edge_ids = self
@@ -630,6 +635,11 @@ impl RegionGraph {
     /// Returns the total number of nodes in the adjacency list.
     pub fn node_adjacency_count(&self) -> usize {
         self.adjacency.len()
+    }
+
+    /// The live edges at a node. `O(1)`.
+    pub(crate) fn incident_edges(&self, node_id: u32) -> &[usize] {
+        &self.adjacency[node_id as usize]
     }
 
     /// Returns the number of edges incident to a specific node.

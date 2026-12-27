@@ -13,15 +13,12 @@ const BODY_META := &"hud_tooltip_body"
 ## Control meta holding a Callable that builds the card's whole content (a Control), in place of
 ## the title and body, e.g. the road tiles' `RoadTypeCard`.
 const CARD_META := &"hud_tooltip_card"
-## How long `flash` shows the card for a key press, in seconds.
-const FLASH_S := 1.6
 
 var _button: Control
 var _title := ""
 var _timer: Timer
 var _layer: CanvasLayer
 var _card: PanelContainer
-var _flash_timer: Timer
 # The button's rect the open card was placed against.
 var _anchor := Rect2()
 
@@ -43,8 +40,7 @@ func attach(button: Control, title: String = "") -> void:
 	button.resized.connect(_hide)
 	set_process(false)
 
-# While a card is open: a button that moves without resizing (its row laid out after a key
-# opened the palette and flashed the card in the same frame) takes its card along.
+# While a card is open, a button that moves without resizing takes its card along.
 func _process(_delta: float) -> void:
 	if is_instance_valid(_card) and _button.get_global_rect() != _anchor:
 		_place()
@@ -53,22 +49,6 @@ func _show() -> void:
 	if not _button.is_visible_in_tree() or not _hovered():
 		return
 	_open()
-
-## Shows the card for `FLASH_S` without a hover, for a key that changed what the button shows
-## (the Roads menu's custom road key). Hovering keeps it open as usual.
-func flash() -> void:
-	if not _button.is_visible_in_tree():
-		return
-	_hide()
-	_open()
-	if _flash_timer == null:
-		_flash_timer = Timer.new()
-		_flash_timer.one_shot = true
-		add_child(_flash_timer)
-		_flash_timer.timeout.connect(func():
-			if not _hovered():
-				_hide())
-	_flash_timer.start(FLASH_S)
 
 func _hovered() -> bool:
 	return _button.get_global_rect().has_point(_button.get_global_mouse_position())
@@ -109,8 +89,6 @@ func _place() -> void:
 
 func _hide() -> void:
 	_timer.stop()
-	if _flash_timer != null:
-		_flash_timer.stop()
 	if is_instance_valid(_layer):
 		_layer.hide()
 		_layer.queue_free()

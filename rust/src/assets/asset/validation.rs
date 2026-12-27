@@ -251,6 +251,21 @@ impl AssetManifest {
                     AnchorType::Entrance => validate_dwelling_entrance(self, b, anchor)?,
                     AnchorType::LoadingDoor => validate_loading_door(&self.asset_id, anchor)?,
                     AnchorType::ServiceDoor => validate_service_door(self, anchor)?,
+                    AnchorType::Helipad => validate_positive_anchor_field(
+                        &self.asset_id,
+                        anchor,
+                        "length_m",
+                        anchor.length_m,
+                    )?,
+                    AnchorType::AmbulanceBay => {
+                        let has = |kind| self.anchors.iter().any(|a| a.anchor_type == kind);
+                        if !has(AnchorType::Driveway) || !has(AnchorType::ServiceDoor) {
+                            return Err(ManifestError::Validation(format!(
+                                "asset_id '{}': ambulance_bay anchor '{}' needs a driveway to come in by and a service_door to unload at",
+                                self.asset_id, anchor.name
+                            )));
+                        }
+                    }
                     AnchorType::Driveway => {
                         validate_positive_anchor_field(
                             &self.asset_id,
@@ -979,6 +994,7 @@ fn validate_building_mesh_parts(
         validate_lods(asset_id, Some(name), &part.lods)?;
         validate_passages(asset_id, part)?;
         super::walls::check_footprint_shape(part)
+            .and_then(|()| part.check_lamp())
             .map_err(|e| ManifestError::Validation(format!("asset_id '{asset_id}': {e}")))?;
     }
 

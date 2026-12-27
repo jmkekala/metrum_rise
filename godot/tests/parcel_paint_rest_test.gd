@@ -27,7 +27,6 @@ var _ui: Node
 var _camera: Camera3D
 var _tool: Node3D
 var _outlines: Node3D
-var _view: Node
 # The last landed preview's answer (`parcels_previewed`).
 var _last_preview := {}
 
@@ -162,6 +161,19 @@ func _click(control: Control) -> void:
 	_button(at, false)
 	await process_frame
 
+# A land use of the open Zoning panel, or Street and Block where they are now: on the strip once a
+# land use is picked, else in the panel.
+func _pick(key: String) -> void:
+	var menu: Node = _ui.build_menu
+	if menu.strip.visible and key.begins_with("control:"):
+		await _click(menu.zoning.controls.button(int(key.get_slice(":", 1))))
+	else:
+		if menu.strip.visible:
+			await _click(menu.strip.show_all)
+			await process_frame
+		await _click(menu.panel.tile(key))
+	await process_frame
+
 # The screen point of a world point of the town, over no control.
 func _screen(world: Vector2) -> Vector2:
 	var at := _camera.unproject_position(Vector3(world.x, _simulation.get_height_at(world), world.y))
@@ -216,11 +228,10 @@ func _arrays(mesh: Mesh) -> Array:
 
 func _test_rest_preview() -> void:
 	await _key(KEY_Z)
-	_view = _ui.zoning_combined_hbox
-	_expect(_input.is_land_paint() and _tool.active and _outlines.shown, "the zoning tool runs, its outlines shown")
+	_expect(_outlines.shown, "the outlines are shown")
 	# block NE (x 0 to 120, z -100 to 0) and block SW zoned with houses by Block clicks
-	await _click(_view.paint_controls._controls.button(1))
-	await _click(_view.paint_controls.value_tile(1))
+	await _pick("control:1")
+	await _pick("value:1")
 	for at in [Vector2(60, -50), Vector2(-60, 50)]:
 		await _press_and_drag([at])
 		await _release(at)
@@ -228,25 +239,25 @@ func _test_rest_preview() -> void:
 	_expect(_outlines.resident_chunks() > 0, "the houses' outlines stand")
 
 	# A drag of industry along block NE's south curb (z = -95), pressed on the street.
-	await _click(_view.paint_controls._controls.button(0))
-	await _click(_view.paint_controls.value_tile(7))
+	await _pick("control:0")
+	await _pick("value:7")
 	await _press_and_drag([Vector2(15, -97), Vector2(40, -97), Vector2(60, -97), Vector2(80, -97)])
 	await _preview_and_commit("the drag that rezones block NE's south curb to industry", Vector2(80, -97))
 
 	# A Block click of block NW with shops, held still before the release.
-	await _click(_view.paint_controls._controls.button(1))
-	await _click(_view.paint_controls.value_tile(4))
+	await _pick("control:1")
+	await _pick("value:4")
 	await _press_and_drag([Vector2(-60, -50)])
 	await _preview_and_commit("the Block click of block NW", Vector2(-60, -50))
 
 	# A drag along block SE's north curb (z = 95), residential medium, pressed inside the block.
-	await _click(_view.paint_controls._controls.button(0))
-	await _click(_view.paint_controls.value_tile(2))
+	await _pick("control:0")
+	await _pick("value:2")
 	await _press_and_drag([Vector2(20, 88), Vector2(60, 88), Vector2(100, 88)])
 	await _preview_and_commit("the drag along block SE", Vector2(100, 88))
 
 	# A move back to the press and a cancel bring the standing outlines back as they were.
-	await _click(_view.paint_controls.value_tile(0))
+	await _pick("value:0")
 	var standing := {}
 	for key: Vector2i in _outlines._meshes:
 		standing[key] = _outlines._meshes[key].mesh
@@ -277,7 +288,7 @@ func _test_rest_preview() -> void:
 func _preview_and_commit(what: String, at: Vector2) -> void:
 	var chunks := await _await_preview()
 	_expect(not chunks.is_empty(), "%s: the parcels are previewed while the button is held" % what)
-	var said: String = _view.paint_controls.status_text()
+	var said: String = _ui.build_menu.zoning.status_text()
 	_expect(said != "" and said == str(_last_preview.get("status", "")), "%s: the status line shows the landed preview's words: '%s'" % [what, said])
 	var shown := _preview_counters()
 	var previewed := {}
@@ -354,9 +365,8 @@ func _standing_shown(what: String) -> void:
 # curb by z = 5, whose run is the rest of the block.
 func _test_hover_preview() -> void:
 	var at := Vector2(60, 10)
-	var controls: Node = _view.paint_controls
-	await _click(controls._controls.button(1))
-	await _click(controls.value_tile(4))
+	await _pick("control:1")
+	await _pick("value:4")
 	# F8-1: the hover alone shows the click's parcels, marked quieter
 	var cuts: int = _simulation.get_zone_previews()
 	await _hover(at)
@@ -378,7 +388,7 @@ func _test_hover_preview() -> void:
 	await _wait(1.0)
 	_expect(_simulation.get_zone_previews() == cuts and _outlines.preview_is_hover(), "a pointer along the run and a still one cut nothing more: %d then %d" % [cuts, _simulation.get_zone_previews()])
 	# F8-3: over the interface the parcels go; back on the block they are cut again
-	var tile: Control = controls.value_tile(4)
+	var tile: Control = _ui.build_menu.strip.show_all
 	var over: Vector2 = root.get_final_transform() * (tile.get_global_transform_with_canvas() * (tile.size * 0.5))
 	for i in 2:
 		_move(over)
@@ -392,7 +402,7 @@ func _test_hover_preview() -> void:
 	_expect(await _await_hover_preview(false), "off every block the hover's parcels go")
 	_standing_shown("off every block")
 	# the Street control: none; Ctrl held with it: the Block's, then gone at Ctrl up
-	await _click(controls._controls.button(0))
+	await _pick("control:0")
 	cuts = _simulation.get_zone_previews()
 	await _hover(at)
 	await _await_hover_preview(false)
@@ -405,7 +415,7 @@ func _test_hover_preview() -> void:
 	_standing_shown("Ctrl up")
 	# the Block control again; an undo under the hover (the residential medium stretch goes): the
 	# block's revision moves, the hover is asked again and its parcels cut again
-	await _click(controls._controls.button(1))
+	await _pick("control:1")
 	cuts = _simulation.get_zone_previews()
 	await _hover(at)
 	_expect(await _await_hover_preview(true, cuts + 1), "the Block hover again")
@@ -423,7 +433,7 @@ func _test_hover_preview() -> void:
 	_expect(_simulation.debug_parcel_paint_fill(Vector2(60, 90), 1) > 0, "the block is zoned with houses")
 	_expect(await _await_hover_preview(false), "a zoning step under the hover: its parcels go")
 	_standing_shown("a zoning step")
-	_expect(_view.paint_controls.status_text().contains("zoned already"), "the hover says the place is zoned: '%s'" % _view.paint_controls.status_text())
+	_expect(_ui.build_menu.zoning.status_text().contains("zoned already"), "the hover says the place is zoned: '%s'" % _ui.build_menu.zoning.status_text())
 	await _settle()
 	await _key(KEY_Z, true)
 	await _settle()
@@ -452,6 +462,7 @@ func _test_hover_preview() -> void:
 
 # Bars X1-3 and F3-6: with the zoning tool not chosen, a still and a moving pointer cut nothing.
 func _test_idle_unchosen() -> void:
+	await _key(KEY_ESCAPE)
 	await _key(KEY_ESCAPE)
 	_expect(not _tool.active and not _outlines.shown, "Escape ends the zoning tool")
 	var idle := _preview_counters()

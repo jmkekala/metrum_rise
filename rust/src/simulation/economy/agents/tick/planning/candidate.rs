@@ -112,6 +112,10 @@ pub(super) fn candidate_lane_id(
     toward_start: bool,
     origin: bool,
 ) -> usize {
+    // no car drives round a turning circle to a door on its rim, or away from it
+    if mode == MODE_CAR && entrance.loops_from(toward_start) {
+        return usize::MAX;
+    }
     match (mode == MODE_CAR, toward_start, origin) {
         (false, true, true) => entrance.foot_lane_bkw,
         (false, false, true) => entrance.foot_lane_fwd,
@@ -204,7 +208,10 @@ impl TripEnd {
     ) -> [[Option<Self>; 2]; 2] {
         let origins = NODE_RANKS.map(|rank| Self::new(mode, rank, entrance, true, network, graph));
         let destinations = NODE_RANKS.map(|rank| {
-            let Some(origin) = origins[usize::from(1 - rank)] else {
+            // on a turning circle's rim the two lanes serve one way each: neither end is the other's
+            let shared = origins[usize::from(1 - rank)]
+                .filter(|_| mode != MODE_CAR || !entrance.on_rim());
+            let Some(origin) = shared else {
                 return Self::new(mode, rank, entrance, false, network, graph);
             };
             let edge = graph.edge(entrance.edge_idx);

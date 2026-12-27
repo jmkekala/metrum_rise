@@ -38,11 +38,17 @@ def smoothstep(edge0, edge1, value):
 
 
 def pattern(spread, vertical):
-    # Exact core/fore/cut-off expression from vehicle_headlight_beam.gdshader.
+    # The core/fore expression from vehicle_headlight_beam.gdshader below the horizon. Above it the far
+    # beam, which only ever falls on the ground, ends at a line; here the light thins out upward, so a
+    # hedge or a wall close ahead is not lit up to an edge.
     drop = vertical + 0.021
-    core = np.exp(-drop * drop / 0.0009) * np.exp(-spread * spread * 2.5)
-    fore = 0.18 * np.exp(-drop * drop / 0.0196) * np.exp(-spread * spread * 1.2)
-    return (core + fore) * smoothstep(0.006, -0.006, vertical)
+    above = vertical > 0.0
+    core = np.exp(-drop * drop / np.where(above, 0.0040, 0.0009)) * np.exp(-spread * spread * 2.5)
+    fore = 0.18 * np.exp(-drop * drop / np.where(above, 0.0700, 0.0196)) * np.exp(-spread * spread * 1.2)
+    # Both sides meet at the horizon.
+    core *= np.where(above, np.exp(0.021 ** 2 * (1.0 / 0.0040 - 1.0 / 0.0009)), 1.0)
+    fore *= np.where(above, np.exp(0.021 ** 2 * (1.0 / 0.0700 - 1.0 / 0.0196)), 1.0)
+    return core + fore
 
 
 def srgb_encode(linear):
@@ -164,7 +170,8 @@ def verify(rgb, energy):
     np.testing.assert_allclose(near + far, 1.0, atol=1e-15)
     np.testing.assert_allclose(near[[0, 1, 3, 5, 6]], [1., 1., 0.5, 0., 0.])
     assert np.isfinite(rgb).all() and rgb.shape == (HEIGHT, WIDTH, 3)
-    assert np.all(rgb[:HEIGHT // 2 - 2] == 0), "Light leaks above cut-off"
+    middle = rgb[:HEIGHT // 2, WIDTH // 2, 0].astype(int)
+    assert np.all(np.diff(middle) >= 0) and middle[0] < 4, "The light does not thin out upward"
     assert np.array_equal(rgb[:, :, 0], rgb[:, ::-1, 0]), "Asymmetric bake"
     # Decode independent PNG scanlines and CRCs rather than trusting only encode.
     data = TEXTURE.read_bytes()
@@ -184,8 +191,8 @@ def verify(rgb, energy):
     rows = np.frombuffer(zlib.decompress(payload), np.uint8).reshape(HEIGHT, WIDTH * 3 + 1)
     assert np.all(rows[:, 0] == 0)
     assert np.array_equal(rows[:, 1:].reshape(rgb.shape), rgb), "Stale projector PNG"
-    # LOD0 bake accuracy near the core, foreground and cutoff; GPU mip/atlas
-    # sampling remains a runtime check. Cutoff spans about 3.55 vertical texels.
+    # LOD0 bake accuracy near the core, foreground and horizon; GPU mip/atlas
+    # sampling remains a runtime check.
     spread, vertical = np.meshgrid(np.linspace(-1.2, 1.2, 101),
                                   np.linspace(-0.25, 0.02, 301))
     exact = pattern(spread, vertical) / PATTERN_PEAK

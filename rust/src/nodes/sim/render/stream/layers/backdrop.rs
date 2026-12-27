@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! The backdrop's data (`TERRAIN-41` round D1, `docs/terrain.md` "The backdrop"): the whole map
-//! on the 64 m lattice, the base terrain patches' detail step 8, in blocks of
+//! on the 32 m lattice, the base terrain patches' detail step 4, in blocks of
 //! [`BLOCK_PATCHES`] x [`BLOCK_PATCHES`] patches, three channels a block:
 //!
 //! - **ground height**, `f32`, one value a lattice point: the base heightmap's sample there, bit
-//!   for bit (the value a step-8 patch draws at that vertex);
+//!   for bit (the value a step-4 patch draws at that vertex);
 //! - **water surface**, `f32`, the same lattice: ground plus the authored water depth where the
 //!   depth exceeds [`WET_DEPTH_M`] (the water shader's wet threshold), else the ground itself, so
 //!   "above the ground" is exactly "wet";
@@ -14,7 +14,7 @@
 //!   ([`Product::note_cover`]); open ground (0) until then.
 //!
 //! A block's height and water textures are `side x side` lattice points with `side =
-//! BLOCK_PATCHES x 8 + 1`, shared edges included (129 x 129); its land cover is `cover_side x
+//! BLOCK_PATCHES x 16 + 1`, shared edges included (257 x 257); its land cover is `cover_side x
 //! cover_side` with `cover_side = BLOCK_PATCHES x 16 + 1` (257 x 257): the block's own 256
 //! cell-centred values a row and one more, the next block's first, so a filter across the block
 //! edge reads the same values on both sides. Lattice points beyond the world's last sample (the
@@ -45,9 +45,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 /// Patches along each side of a block (8,192 m at 512 m patches). A look and memory choice for
 /// round D2: one texture set a block, so an edit rewrites one block's textures.
 pub(crate) const BLOCK_PATCHES: usize = 16;
-/// Terrain cells between two lattice points: the patches' detail step 8 (64 m at 8 m cells), so
-/// a backdrop vertex is a step-8 vertex. For round D2.
-pub(crate) const HEIGHT_STEP_CELLS: usize = 8;
+/// Terrain cells between two lattice points: the patches' detail step 4 (32 m at 8 m cells), so
+/// a backdrop vertex is a step-4 vertex: from a few kilometres up the whole map draws from it and a
+/// 64 m shore showed (`RENDER-130`).
+pub(crate) const HEIGHT_STEP_CELLS: usize = 4;
 /// Coverage texels (8 m) along each side of one land cover value (32 m). For round D2.
 pub(crate) const COVER_STEP_CELLS: usize = 4;
 /// The authored water depth above which a lattice point is wet: the water shader's threshold
@@ -114,7 +115,7 @@ impl Layout {
         x * z
     }
 
-    /// Lattice intervals a patch spans (8).
+    /// Lattice intervals a patch spans (16).
     pub(crate) fn patch_lattice(&self) -> usize {
         self.interval / HEIGHT_STEP_CELLS
     }
@@ -124,7 +125,7 @@ impl Layout {
         self.interval / COVER_STEP_CELLS
     }
 
-    /// Lattice points along a block's side, shared edges included (129).
+    /// Lattice points along a block's side, shared edges included (257).
     pub(crate) fn height_side(&self) -> usize {
         BLOCK_PATCHES * self.patch_lattice() + 1
     }
@@ -784,6 +785,29 @@ impl BackdropLayer {
     /// and a graded book). `O(patches)` on a change.
     pub(crate) fn set_holds_on(&mut self, on: bool) {
         self.cells.set_holds_on(on);
+    }
+
+    /// Draws the whole map from its cells, when it can; returns whether it does (`RENDER-128`).
+    /// `O(patches)` on a change.
+    pub(crate) fn set_far(&mut self, far: bool) -> bool {
+        self.cells.set_far(far)
+    }
+
+    /// Asks `hides` of every patch whether the terrain hides it from the camera (`RENDER-112`):
+    /// its index, its key and whether it is hidden now. `O(patches)`.
+    pub(crate) fn set_hidden(&mut self, hides: impl Fn(usize, PatchKey, bool) -> bool) {
+        self.cells.set_hidden(hides);
+    }
+
+    /// Whether the terrain hides patch `key` (`RENDER-112`): it draws nothing. `O(1)`.
+    pub(crate) fn is_hidden(&self, key: PatchKey) -> bool {
+        self.cells.is_hidden(key)
+    }
+
+    /// The patches something is built on, which the far map leaves drawn (`RENDER-128`).
+    /// `O(patches)`.
+    pub(crate) fn set_built(&mut self, built: &[PatchKey]) {
+        self.cells.set_built(built);
     }
 
     /// The water layer showed (with its answer) or hid patch `key`'s water (`TERRAIN-58`). `O(1)`.

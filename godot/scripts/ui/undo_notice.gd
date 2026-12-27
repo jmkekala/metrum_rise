@@ -43,10 +43,14 @@ func _process(_delta: float) -> void:
 		return
 	set_process(false)
 	if bool(answer.get("refused", false)):
-		last_text = str(answer.get("reason", ""))
-		shown_count += 1
-		_notice.show_text(last_text)
-		_hold.start(HOLD_S)
+		show_line(str(answer.get("reason", "")))
+
+## Shows one line for `HOLD_S`: a refusal's, or what a load left out of its save.
+func show_line(line: String) -> void:
+	last_text = line
+	shown_count += 1
+	_notice.show_text(line)
+	_hold.start(HOLD_S)
 
 ## The line shown now, empty when none.
 func text() -> String:

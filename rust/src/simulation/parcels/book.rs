@@ -85,7 +85,7 @@ use super::joined::PlotRequest;
 use super::land_use::LandUse;
 use super::lot::GroupEnds;
 use super::paint::{ChunkKey, PaintRaster, TexelChange};
-use super::types::{Parcel, Point};
+use super::types::{Parcel, ParcelKind, Point};
 use crate::assets::asset::PlotNeed;
 use free::FreeParcels;
 use crate::simulation::core::pure_job::{JobCompletion, PureJob};
@@ -1275,11 +1275,16 @@ impl ParcelBook {
             }
             None => {
                 // a free parcel or a box-split node: against the block its parcels' cut was
-                // given (round BG1), the whole block for a plot the entry does not hold
-                let given = (contents.free.block(key))
-                    .and_then(|entry| entry.cut.given_block(*plot.parcels.first()? as usize))
+                // given (round BG1), the whole block for a plot the entry does not hold; a lot on
+                // a turning circle's rim fronts on the rim alone (`ROAD-149`)
+                let of = (contents.free.block(key)).zip(plot.parcels.first().copied());
+                let given = of
+                    .and_then(|(entry, first)| entry.cut.given_block(first as usize))
                     .unwrap_or(&whole);
-                super::check::frontage_flags(given, &plot.polygon, &mut front)
+                let kind = of
+                    .and_then(|(entry, first)| entry.cut.parcels.get(first as usize))
+                    .map_or(ParcelKind::Strip, |parcel| parcel.kind);
+                super::check::lot_flags(given, kind, &plot.polygon, &mut front)
             }
         }
         Some(PlotToBuild {

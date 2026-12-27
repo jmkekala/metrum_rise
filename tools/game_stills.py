@@ -182,7 +182,8 @@ def check_play_view(path, view):
 
 def check_stood_vehicles(path, view):
     """A view's `vehicles`: models of the packs stood parked at ground points for the shot, whether or not
-    the game draws them: [{"asset": "PACK:ID", "at": [X, Z], "turn": DEGREES, "empty": BOOL, "paint": N}]."""
+    the game draws them: [{"asset": "PACK:ID", "at": [X, Z], "turn": DEGREES, "empty": BOOL, "paint": N,
+    "lamps": BITS, "closeup": BOOL}]."""
     if "vehicles" not in view:
         return
     where = f"{path}: view {view.get('name', view)}"
@@ -190,15 +191,16 @@ def check_stood_vehicles(path, view):
     if "preset" in view or not view.get("name") or not ("eye" in view or "h" in view):
         raise Failure(f"{where}: a view with vehicles is a named camera (eye and target, or h)")
     if not isinstance(view["vehicles"], list) or not view["vehicles"]:
-        raise Failure(f"{where}: vehicles is a list of {{asset, at, turn, empty, paint}}")
+        raise Failure(f"{where}: vehicles is a list of {{asset, at, turn, empty, paint, lamps, closeup}}")
     for stood in view["vehicles"]:
         at = stood.get("at") if isinstance(stood, dict) else None
         if not (isinstance(at, list) and len(at) == 2 and all(number(v) for v in at)
                 and re.fullmatch(r"[^:]+:[^:]+", str(stood.get("asset")))
-                and set(stood) <= {"asset", "at", "turn", "empty", "paint"}
+                and set(stood) <= {"asset", "at", "turn", "empty", "paint", "lamps", "closeup"}
                 and number(stood.get("turn", 0)) and isinstance(stood.get("empty", False), bool)
-                and stood.get("paint", 0) in range(64)):
-            raise Failure(f"{where}: a vehicle is {{asset: PACK:ID, at: [x, z], turn, empty, paint}}, not {stood}")
+                and isinstance(stood.get("closeup", False), bool)
+                and stood.get("paint", 0) in range(64) and stood.get("lamps", 0) in range(128)):
+            raise Failure(f"{where}: a vehicle is {{asset: PACK:ID, at: [x, z], turn, empty, paint, lamps, closeup}}, not {stood}")
 
 
 def check_window_view(path, view):
@@ -442,8 +444,9 @@ def command_shoot(args, machine):
     capture = {"size": size, "packs": job["packs"], "hours": job.get("hours", [10.0]),
                "weather": WEATHER[job.get("weather", "clear")], "grass": job.get("grass", True),
                "fill_parking": job.get("fill_parking", True), "walls": job.get("walls", "textured"),
-               "fov": job.get("fov", 60.0), "parcels": job.get("parcels", False),
-               "kerbs": job.get("kerbs", True), "env": job.get("env", {})}
+               "fov": job.get("fov", 60.0), "zoom_steps": job.get("zoom_steps", 0),
+               "parcels": job.get("parcels", False), "kerbs": job.get("kerbs", True),
+               "env": job.get("env", {})}
     if "far" in job:
         capture["far"] = job["far"]  # the camera's far plane, metres (the script's 3000 without it)
     env = dict(os.environ, **capture["env"])
@@ -958,6 +961,22 @@ def command_diff(args, machine):
 
 
 def command_stills(args, machine):
+    if args.action == "edits":
+        if len(args.inputs) != 1:
+            raise Failure("stills edits DIR [--base DIR]")
+        import game_edits
+        results = game_edits.report(Path(args.inputs[0]), Path(args.base) if args.base else None)
+        if not results:
+            raise Failure("no edit frames.json found")
+        return OK, {"edits": results}, [str(result) for result in results]
+    if args.action == "zoom":
+        if len(args.inputs) != 1:
+            raise Failure("stills zoom DIR [--base DIR]")
+        import game_zoom
+        results = game_zoom.report(Path(args.inputs[0]), Path(args.base) if args.base else None)
+        if not results:
+            raise Failure("no zoom frames.json found")
+        return OK, {"flights": results}, [str(result) for result in results]
     action = args.action
     if action == "shoot":
         if not args.inputs:

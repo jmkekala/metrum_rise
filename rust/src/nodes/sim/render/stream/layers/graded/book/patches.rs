@@ -200,6 +200,15 @@ impl GradedTileBook {
         }
     }
 
+    /// The resident patches with graded cells (roads, lots, sites), into `out`. `O(sets)`.
+    pub(crate) fn built_patches(&self, out: &mut Vec<[i32; 2]>) {
+        out.clear();
+        let cells = &self.state.cells;
+        out.extend(cells.by_patch.iter().filter_map(|(key, &set)| {
+            (cells.sets[set as usize].graded_cells() > 0).then_some([key.0, key.1])
+        }));
+    }
+
     // Forgets every hold (the patches left or the renderer cleared): the cell sets draw as they
     // are shown again.
     fn forget_holds(&mut self) {

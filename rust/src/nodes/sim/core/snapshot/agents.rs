@@ -51,18 +51,25 @@ use super::{
     transform_floats,
 };
 use crate::nodes::sim::render::vehicle_signals::CarPath;
-use crate::config::{AGENT_CULL_PADDING_M, CAR_DRAW_DISTANCE_M, WALKER_DRAW_DISTANCE_M};
+use crate::config::{
+    AGENT_CULL_PADDING_M, CAR_DRAW_DISTANCE_M, DRIVE_ON_LEFT, WALKER_DRAW_DISTANCE_M,
+};
 use crate::nodes::sim::core::state::SimCore;
 use crate::nodes::sim::render::lane_pose::{sample_lane_change_pose, sample_lane_pose};
 use crate::simulation::economy::agents::data::AgentSystem;
+use crate::simulation::economy::agents::cycling::{
+    FootWay, KEEP_RIGHT_M, OWN_KIND_MAX, foot_pace, foot_way, own_kind, rides_scooter,
+    split_shift_m,
+};
 use crate::simulation::economy::agents::walker_crowd::{Opposing, walker_lateral_m};
 use crate::simulation::economy::agents::walker_gait::{
-    SIDE_OFFSET_MAX_M, walker_is_child, walker_look, walker_pace, walker_side_offset_m,
+    SIDE_OFFSET_MAX_M, walker_build, walker_is_child, walker_look, walker_side_offset_m,
     walker_size, walker_step_beat,
 };
 use crate::simulation::economy::agents::{
-    MODE_CAR, TRANSIT_NETWORK, is_combination, transit_is_visible,
+    AGE_ELDER, MODE_CAR, TRANSIT_NETWORK, is_combination, transit_is_visible,
 };
+use crate::simulation::network::graph::RegionGraph;
 use crate::simulation::network::lanes::LanePlanarBox;
 use crate::simulation::network::lanes::LaneSystem;
 use crate::simulation::parking::turns::{GATE_LANE_OFFSET_M, MAX_DRAWN_OFFSET_M};
@@ -87,8 +94,9 @@ struct PosedAgent {
     walk_phase: f32,
     // A car's instance custom data (`RENDER-65`).
     custom: [f32; 4],
-    // The walker's clothes and hair (`walker_gait::walker_look`).
+    // The walker's clothes and hair (`walker_gait::walker_look`), then its body (`walker_build`).
     look: f32,
+    build: [f32; 2],
 }
 
 // Why an agent has no instance in this snapshot.
@@ -267,6 +275,15 @@ impl AgentView {
 // Over this distance from its attach and detach points a walker eases between its side of the
 // sidewalk and the centre line its door's path meets, rather than stepping sideways.
 const WALKER_SIDE_EASE_M: f32 = 3.0;
+// The furthest the middle of a split path's half lies from its lane, metres: half the widest
+// walkway.
+const SPLIT_SHIFT_MAX_M: f32 = 6.0;
+// How far along a split path a walker's or cyclist's drawn side heeds its own kind, metres: past
+// every distance `walker_lateral_m` heeds, 10 m and what two cyclists close in on each other in
+// `WALKER_TURN_AHEAD_S` at `FOOT_SPEED_MAX_MS`.
+const OWN_KIND_M: f32 = 19.0;
+// Within this distance of the eye a cyclist's bicycle is the detailed one, metres.
+const NEAR_BICYCLE_M: f32 = 25.0;
 // A walker faces where its drawn side takes it this far ahead, seconds: it turns into a
 // side-step instead of sliding sideways.
 const WALKER_TURN_AHEAD_S: f32 = 0.5;
@@ -282,6 +299,7 @@ const WALKER_TURN_MIN_MS: f32 = 0.2;
 fn walker_side_pose(
     agents: &AgentSystem,
     lanes: &LaneSystem,
+    graph: &RegionGraph,
     i: usize,
     lane_id: usize,
     tangent: Vector3,
@@ -294,10 +312,10 @@ fn walker_side_pose(
     }
     let left = left / len;
     let speed = agents.speed[i];
-    let side_now = walker_side_m(agents, lanes, i, lane_id, 0.0);
+    let side_now = walker_side_m(agents, lanes, graph, i, lane_id, 0.0);
     let mut forward = tangent;
     if speed >= WALKER_TURN_MIN_MS {
-        let side_ahead = walker_side_m(agents, lanes, i, lane_id, WALKER_TURN_AHEAD_S);
+        let side_ahead = walker_side_m(agents, lanes, graph, i, lane_id, WALKER_TURN_AHEAD_S);
         let slope = (side_ahead - side_now) / (speed * WALKER_TURN_AHEAD_S);
         let turn = slope
             .atan()
@@ -315,6 +333,7 @@ fn walker_side_pose(
 fn walker_side_m(
     agents: &AgentSystem,
     lanes: &LaneSystem,
+    graph: &RegionGraph,
     i: usize,
     lane_id: usize,
     ahead_s: f32,
@@ -322,6 +341,10 @@ fn walker_side_m(
     let speed_of = |agent: usize| agents.speed[agent];
     let d = agents.lane_distance[i];
     let d_ahead = d + speed_of(i) * ahead_s;
+    let cycling = agents.cycling[i];
+    // On a split path it keeps to the middle of its own half (`ROAD-153`).
+    let shift = split_shift_m(lanes, graph, lane_id, d_ahead, cycling);
+    let ease_m = WALKER_SIDE_EASE_M + 2.0 * shift.abs();
     let mut ease = 1.0_f32;
     for (plan_lane, plan_d) in [
         (
@@ -334,13 +357,23 @@ fn walker_side_m(
         ),
     ] {
         if plan_lane as usize == lane_id {
-            ease = ease.min((d_ahead - plan_d).abs() / WALKER_SIDE_EASE_M);
+            ease = ease.min((d_ahead - plan_d).abs() / ease_m);
         }
     }
     let ease = ease.clamp(0.0, 1.0);
     let ease = ease * ease * (3.0 - 2.0 * ease);
-    let pace_of = |agent: usize| walker_pace(agents.schedule_seed[agent]);
-    let preferred = walker_side_offset_m(agents.schedule_seed[i]);
+    // The paces the movement step passes and follows by.
+    let way = (lanes.lanes.get(lane_id)).map_or(FootWay::Crossing, |lane| foot_way(lane, graph));
+    let pace_of = |agent: usize| foot_pace(agents.schedule_seed[agent], agents.cycling[agent], way);
+    let preferred = if cycling {
+        if DRIVE_ON_LEFT {
+            KEEP_RIGHT_M
+        } else {
+            -KEEP_RIGHT_M
+        }
+    } else {
+        walker_side_offset_m(agents.schedule_seed[i])
+    };
     // The retained buckets name agents by index. After agents were removed outside the tick (a
     // demolition, a road edit) they are stale until the next tick rebuilds them, and an entry
     // may name an index past the end; the walker keeps its own side meanwhile.
@@ -356,6 +389,41 @@ fn walker_side_m(
                 })
             });
             let pace = pace_of(i);
+            // On a split path only its own kind is in its way.
+            let own_kind_of = |agent: usize| {
+                agents
+                    .cycling
+                    .get(agent)
+                    .is_some_and(|&other| other == cycling)
+            };
+            let (mut near, mut facing) =
+                ([(0.0, 0, 0.0); OWN_KIND_MAX], [(0.0, 0, 0.0); OWN_KIND_MAX]);
+            let split = shift != 0.0;
+            let bucket = if split {
+                own_kind(
+                    bucket,
+                    d - OWN_KIND_M,
+                    d + OWN_KIND_M,
+                    own_kind_of,
+                    &mut near,
+                )
+            } else {
+                bucket
+            };
+            let opposing = match opposing {
+                Some(Opposing { bucket, length }) if split => {
+                    let at = length - d * length / lane.length.max(f32::EPSILON);
+                    let bucket = own_kind(
+                        bucket,
+                        at - OWN_KIND_M,
+                        at + OWN_KIND_M,
+                        own_kind_of,
+                        &mut facing,
+                    );
+                    Some(Opposing { bucket, length })
+                }
+                opposing => opposing,
+            };
             walker_lateral_m(
                 preferred,
                 d,
@@ -371,7 +439,38 @@ fn walker_side_m(
         }
         _ => preferred,
     };
-    side * ease
+    (side + shift) * ease
+}
+
+/// The draw bucket of a walker of figure `pedestrian_type`: the figure itself on foot, 4 more on a
+/// bicycle and 8 more on one near enough the eye for the detailed model, 12 and 16 more likewise
+/// on an e-scooter (`agents.gd`).
+fn walker_bucket(pedestrian_type: u8, ride: Option<Ride>, eye_distance_sq: Option<f32>) -> u8 {
+    let figure = pedestrian_type & 3;
+    let far = match ride {
+        None => return figure,
+        Some(Ride::Bicycle) => 4,
+        Some(Ride::Scooter) => 12,
+    };
+    let near = eye_distance_sq.is_some_and(|d| d < NEAR_BICYCLE_M * NEAR_BICYCLE_M);
+    figure + far + if near { 4 } else { 0 }
+}
+
+/// What a resident on a cycled trip rides.
+#[derive(Clone, Copy)]
+enum Ride {
+    Bicycle,
+    Scooter,
+}
+
+fn ride_of(agents: &AgentSystem, i: usize) -> Option<Ride> {
+    agents.cycling[i].then(|| {
+        if rides_scooter(agents.schedule_seed[i]) {
+            Ride::Scooter
+        } else {
+            Ride::Bicycle
+        }
+    })
 }
 
 fn widen(b: LanePlanarBox, m: f32) -> LanePlanarBox {
@@ -412,6 +511,7 @@ impl SimCore {
         if view.cuts_anything() {
             self.transit_network.lane_system.refresh_planar_bounds();
         }
+        self.gyms.refresh(&self.allocator);
         let mut scratch = std::mem::take(&mut self.snapshot_agent_scratch);
         let core = &*self;
         let agent_count = core.agents.len();
@@ -451,12 +551,49 @@ impl SimCore {
             .iter()
             .fold([0; 2], |sum, far| [sum[0] + far[0], sum[1] + far[1]]);
         bucket_posed_agents(&scratch.chunks, snapshot);
+        self.push_service_vehicles(view, snapshot);
         self.ground_off_lane_cars_cached(snapshot, &mut scratch.ground);
         self.snapshot_agent_scratch = scratch;
     }
 
+    // The service vehicles after the cars of their buckets. O(service vehicles).
+    fn push_service_vehicles(&self, view: AgentView, snapshot: &mut RenderSnapshot) {
+        let distance_sq = |at: Vector3, off_lane: bool| {
+            let y = (!off_lane).then_some(at.y);
+            let cut = view.cut_point(at.x, y, at.z, true);
+            cut.is_none().then(|| view.eye.map_or(0.0, |eye| eye.distance_sq(at.x, y, at.z)))
+        };
+        self.service_rows(distance_sq, |key, off_lane, id, at, nose, custom| {
+            let y = if off_lane { 0.0 } else { at.y + AGENT_SURFACE_CLEARANCE_M };
+            let row = transform_floats(
+                model_basis(-nose),
+                Vector3::new(at.x, y, at.z),
+            );
+            snapshot.car_transforms.entry(key).or_default().extend(row);
+            snapshot.car_custom.entry(key).or_default().extend(custom);
+            snapshot.car_render_ids.entry(key).or_default().push(id);
+            snapshot.car_ground_flags.entry(key).or_default().push(u8::from(off_lane));
+        });
+    }
+
+    // Whether drive mode draws walker `i` itself. O(riders): none but while the taxi is driven.
+    fn is_taxi_rider(&self, i: usize) -> bool {
+        !self.taxi_riders.is_empty() && self.taxi_riders.contains(&(self.agents.render_id[i] as i64))
+    }
+
+    /// Walker `i`'s bucket and drawn row wherever the camera is; `None` for a car. `O(1)` on a lane.
+    pub(crate) fn walker_row(&self, i: usize) -> Option<(u8, [f32; 16])> {
+        let everywhere = AgentView { rect: None, eye: None };
+        let agent = self.pose_agent(i, everywhere).ok().filter(|agent| !agent.car)?;
+        let mut row = [0.0; 16];
+        row[..12].copy_from_slice(&agent.transform);
+        row[12..14].copy_from_slice(&[agent.walk_phase, agent.look]);
+        row[14..16].copy_from_slice(&agent.build);
+        Some((agent.key, row))
+    }
+
     fn cull_and_pose_agent(&self, i: usize, view: AgentView) -> Result<PosedAgent, Cut> {
-        if !transit_is_visible(self.agents.transit[i]) {
+        if !transit_is_visible(self.agents.transit[i]) || self.is_taxi_rider(i) {
             return Err(Cut::Hidden);
         }
         if view.cuts_anything()
@@ -486,11 +623,11 @@ impl SimCore {
             return None;
         }
         // A car may be drawn on its gate turn, off its lane pose (`PARK-31`); a walker up to its
-        // side offset beside the lane.
+        // side offset beside the lane, or beside the middle of its half of a split path.
         let beside = if car {
             self.drawn_offset_m(i, GATE_LANE_OFFSET_M, COMBINATION_GATE_LANE_OFFSET_M)
         } else {
-            SIDE_OFFSET_MAX_M
+            SIDE_OFFSET_MAX_M + SPLIT_SHIFT_MAX_M
         };
         let mut bounds = widen(lane_box, beside);
         // A superset of the lane-change blend's condition in `pose_agent`.
@@ -563,10 +700,26 @@ impl SimCore {
             }
             if let Some((pos, tangent)) = lane_pose {
                 let mut shift = Vector3::ZERO;
-                if self.agents.transit_mode[i] != MODE_CAR {
+                if self.agents.transit_mode[i] == MODE_CAR {
+                    let offset = self.agents.road_offset(i);
+                    if offset != 0. {
+                        let right = Vector3::new(-tangent.z, 0., tangent.x).normalized();
+                        shift = right * offset;
+                        // It points where it steers.
+                        let across = right * (self.agents.road_slope(i) * tangent.length());
+                        lane_pose = Some((pos, tangent + across));
+                    }
+                } else {
                     let lanes = &self.transit_network.lane_system;
                     let facing;
-                    (shift, facing) = walker_side_pose(&self.agents, lanes, i, lane_id, tangent);
+                    (shift, facing) = walker_side_pose(
+                        &self.agents,
+                        lanes,
+                        &self.region_graph,
+                        i,
+                        lane_id,
+                        tangent,
+                    );
                     lane_pose = Some((pos, facing));
                 }
                 world_x = pos.x + shift.x;
@@ -613,7 +766,12 @@ impl SimCore {
             let seed = self.agents.schedule_seed[i];
             let basis = basis.map(|axis| axis * walker_size(seed, self.drawn_as_child(i)));
             Ok(PosedAgent {
-                key: self.agents.pedestrian_type[i],
+                key: walker_bucket(
+                    self.agents.pedestrian_type[i],
+                    ride_of(&self.agents, i),
+                    view.eye
+                        .map(|eye| eye.distance_sq(world_x, Some(world_y), world_z)),
+                ),
                 car: false,
                 ground_flag: 0,
                 render_id: 0,
@@ -621,6 +779,12 @@ impl SimCore {
                 walk_phase: (self.agents.walk_phase[i] + walker_step_beat(seed)).fract(),
                 custom: [0.0; 4],
                 look: walker_look(seed),
+                build: walker_build(
+                    seed,
+                    self.drawn_as_child(i),
+                    self.agents.age_group[i] == AGE_ELDER,
+                    self.gyms.near(&self.allocator, self.agents.home_building[i]),
+                ),
             })
         } else {
             // Off-lane footprints are grounded per bucket after bucketing.
@@ -653,6 +817,7 @@ impl SimCore {
                 walk_phase: 0.0,
                 custom,
                 look: 0.0,
+                build: [0.0; 2],
             })
         }
     }
@@ -845,7 +1010,7 @@ fn bucket_posed_agents(chunks: &[PoseChunk], snapshot: &mut RenderSnapshot) {
             fill_buckets(pedestrian_transforms, chunks, false, |buffer, agent| {
                 buffer.extend_from_slice(&agent.transform);
                 // Walk phase in CUSTOM_DATA0.x (the MultiMesh uses custom data).
-                buffer.extend_from_slice(&[agent.walk_phase, agent.look, 0.0, 0.0]);
+                buffer.extend_from_slice(&[agent.walk_phase, agent.look, agent.build[0], agent.build[1]]);
             })
         },
         || {
@@ -1039,11 +1204,26 @@ impl SimCore {
                 }
                 if let Some((pos, tangent)) = lane_pose {
                     let mut shift = Vector3::ZERO;
-                    if self.agents.transit_mode[i] != MODE_CAR {
+                    if self.agents.transit_mode[i] == MODE_CAR {
+                        let offset = self.agents.road_offset(i);
+                        if offset != 0. {
+                            let right = Vector3::new(-tangent.z, 0., tangent.x).normalized();
+                            shift = right * offset;
+                            // It points where it steers.
+                            let across = right * (self.agents.road_slope(i) * tangent.length());
+                            lane_pose = Some((pos, tangent + across));
+                        }
+                    } else {
                         let lanes = &self.transit_network.lane_system;
                         let facing;
-                        (shift, facing) =
-                            walker_side_pose(&self.agents, lanes, i, lane_id, tangent);
+                        (shift, facing) = walker_side_pose(
+                            &self.agents,
+                            lanes,
+                            &self.region_graph,
+                            i,
+                            lane_id,
+                            tangent,
+                        );
                         lane_pose = Some((pos, facing));
                     }
                     world_x = pos.x + shift.x;
@@ -1071,7 +1251,6 @@ impl SimCore {
                 continue;
             }
             if self.agents.transit_mode[i] != MODE_CAR {
-                let p_type = self.agents.pedestrian_type[i];
                 let seed = self.agents.schedule_seed[i];
                 let walk_cycle = (self.agents.walk_phase[i] + walker_step_beat(seed)).fract();
                 let world_y = pedestrian_lane_surface_y.unwrap_or_else(|| {
@@ -1084,13 +1263,23 @@ impl SimCore {
                     .map(|(_, tangent)| tangent)
                     .or_else(|| access_phase_direction(self, i, world_x, world_z));
                 let basis = forward.map(model_basis).unwrap_or_else(default_model_basis);
-                let basis = basis.map(|axis| axis * walker_size(seed, self.drawn_as_child(i)));
-                let buffer = snapshot.pedestrian_transforms.entry(p_type).or_default();
+                let child = self.drawn_as_child(i);
+                let basis = basis.map(|axis| axis * walker_size(seed, child));
+                let bucket = walker_bucket(
+                    self.agents.pedestrian_type[i],
+                    ride_of(&self.agents, i),
+                    eye.map(|eye| eye.distance_sq(world_x, Some(world_y), world_z)),
+                );
+                let buffer = snapshot.pedestrian_transforms.entry(bucket).or_default();
                 push_transform(buffer, basis, Vector3::new(world_x, world_y, world_z));
                 buffer.push(walk_cycle);
                 buffer.push(walker_look(seed));
-                buffer.push(0.0);
-                buffer.push(0.0);
+                buffer.extend(walker_build(
+                    seed,
+                    child,
+                    self.agents.age_group[i] == AGE_ELDER,
+                    self.gyms.near(&self.allocator, self.agents.home_building[i]),
+                ));
             } else {
                 let lane_y = lane_pose.map(|(pos, _)| pos.y + AGENT_SURFACE_CLEARANCE_M);
                 if eye.is_some_and(|eye| eye.excludes(world_x, lane_y, world_z, true)) {
@@ -1157,7 +1346,13 @@ mod tests {
         agents.lane_buckets = vec![vec![(50.0, i, 0.25), (52.0, 138, 0.25)]];
         agents.lane_bucket_snapshot_valid = false;
         let own = walker_side_offset_m(agents.schedule_seed[i]);
-        assert_eq!(walker_side_m(&agents, &lanes, i, 0, 0.0), own);
-        assert_eq!(walker_side_m(&agents, &lanes, i, 0, 0.5), own);
+        assert_eq!(
+            walker_side_m(&agents, &lanes, &RegionGraph::new(), i, 0, 0.0),
+            own
+        );
+        assert_eq!(
+            walker_side_m(&agents, &lanes, &RegionGraph::new(), i, 0, 0.5),
+            own
+        );
     }
 }

@@ -4,8 +4,8 @@
 
 use super::*;
 use crate::simulation::buildings::allocator::yard::{self, YardEvent};
-use crate::simulation::vegetation::edits::{CanopyKind, VARIANT_COUNTS, canopy_model, garden_member};
-use brush::{BrushPreset, DEFAULT_SCALE, HEDGE_LOW_PRESET, LANDSCAPE_FIRST_VARIANT, PlantClass};
+use crate::simulation::vegetation::edits::{CanopyKind, SEED_VARIANT_COUNTS, canopy_model, garden_member};
+use brush::{BrushPreset, DEFAULT_SCALE, HEDGE_PRESET, PlantClass};
 
 /// Read-only inputs to hedge planning, supplied by the live world or an isolated flat lot.
 /// Cell lookup retains the vegetation store's existing expected O(1) index.
@@ -113,6 +113,11 @@ pub(super) fn check_authored_site(
     footprint_scale: f32,
 ) -> Result<(), AddRefusal> {
     let class = PlantClass::of(plant.species, plant.variant);
+    if plant.species != SPECIES_ROCK as u8
+        && bedrock::reserved(core, Vector2::new(plant.x, plant.z))
+    {
+        return Err(AddRefusal::Occupied);
+    }
     let in_planting =
         class == PlantClass::Tree && core.in_yard_planting(Vector2::new(plant.x, plant.z));
     let relief = match class {
@@ -169,6 +174,24 @@ fn occupied_at_scale(core: &SimCore, plant: &Plant, footprint_scale: f32) -> boo
         }
     }
     false
+}
+
+/// The generator's plants that stand in this plant's way, for a caller that removes them.
+pub(super) fn generated_in_the_way(core: &SimCore, plant: &Plant) -> Vec<(VegetationCell, Plant)> {
+    let class = PlantClass::of(plant.species, plant.variant);
+    let radius = brush::plant_spacing(plant.species, plant.variant);
+    let pos = Vector2::new(plant.x, plant.z);
+    let conflicts = conflicts_within(plant, class, radius);
+    let layer = class.clearance_layer();
+    let (step, salt) = grid(core, layer);
+    let first = cell_at(pos - Vector2::splat(radius), layer, step);
+    let last = cell_at(pos + Vector2::splat(radius), layer, step);
+    (first.z..=last.z)
+        .flat_map(|z| (first.x..=last.x).map(move |x| VegetationCell { layer, x, z }))
+        .filter(|&cell| !core.vegetation_edits.cell(cell).0)
+        .filter_map(|cell| Some((cell, generated_candidate(core, cell, step, salt)?)))
+        .filter(|(_, other)| conflicts(other))
+        .collect()
 }
 
 /// Point placement refusal codes shared with the vegetation tool.
@@ -242,10 +265,12 @@ pub(super) fn plan_add(
 const LAST_SIZE_STEP: i64 = 4;
 const PICK_SALT: u32 = 0xB43F_9A2D;
 const MAX_CONIFER_SCALE: f64 = 1.3;
-// Biased pins for the young (9.6 m) and mature (23.1 m) pine, across palette variants.
-// The other mature form is 21.3 m and would exceed 1.3× at the 28 m step.
+// Biased pins for the young (9.6 m) and mature (21.3 m) pine, across palette variants.
+// The other mature form is 19.9 m and would exceed 1.3× at the 28 m step.
 const YOUNG_PINE_PINS: [u8; 2] = [4, 8];
 const MATURE_PINE_PINS: [u8; 3] = [1, 5, 10];
+// The two smaller spruces stop at 16 m and 18 m, so the 22 m and 28 m steps take the tall one.
+const TALL_SPRUCE_PIN: u8 = 3;
 
 /// Plans a held plant with a position-independent appearance. Checks the selected class and
 /// scale against ready site queries in O(A + S) for local authored entries and site candidates.
@@ -260,22 +285,23 @@ pub(super) fn plan_add_pick(
     let seed = pick as i32;
     let (species, mut variant) = preset.plant(seed, 0, PICK_SALT);
     if variant == VARIANT_FROM_SEED {
-        // Pin even generator-style presets. Bushes can only draw the generated ground cover
-        // forms here. Named landscape forms belong exclusively to their own presets.
-        let count = if species == SPECIES_BUSH as u8 {
-            LANDSCAPE_FIRST_VARIANT
-        } else {
-            VARIANT_COUNTS[species as usize]
-        };
+        // Pin even generator-style presets; every bush preset names its own forms.
+        let count = SEED_VARIANT_COUNTS[species as usize];
         variant = (hash(seed, 0, PICK_SALT.wrapping_add(9)) % u32::from(count)) as u8 + 1;
     }
     let step = size_step.clamp(0, LAST_SIZE_STEP);
     let scale = if let Some((kind, mut model_height)) =
         canopy_model(usize::from(species), usize::from(variant - 1))
     {
-        // Pine and spruce share a band, as do birch and aspen.
+        // Pine and spruce share a band, as do birch and aspen; the low grey alder and the rowan have their own.
         let conifer = species == SPECIES_CONIFER as u8;
-        let increment = if conifer { 6 } else { 5 };
+        let increment = match kind {
+            CanopyKind::Pine | CanopyKind::Spruce => 6,
+            CanopyKind::Birch | CanopyKind::Aspen => 5,
+            CanopyKind::Alder => 3,
+            CanopyKind::Rowan => 2,
+            CanopyKind::Snag => 3,
+        };
         let height = (4 + step * increment) as f32;
         if kind == CanopyKind::Pine {
             let young_height = canopy_model_height_m(0, usize::from(YOUNG_PINE_PINS[0] - 1))
@@ -288,6 +314,11 @@ pub(super) fn plan_add_pick(
             let choice = hash(seed, 0, PICK_SALT.wrapping_add(11)) as usize;
             variant = pins[choice % pins.len()];
             model_height = canopy_model_height_m(0, usize::from(variant - 1)).expect("pine pin");
+        } else if kind == CanopyKind::Spruce
+            && f64::from(height) > MAX_CONIFER_SCALE * f64::from(model_height)
+        {
+            variant = TALL_SPRUCE_PIN;
+            model_height = canopy_model_height_m(0, usize::from(variant - 1)).expect("spruce pin");
         }
         let mut scale = height / model_height;
         if conifer {
@@ -376,7 +407,7 @@ pub(super) fn add_pick_at(
     )
 }
 
-/// Length of one hedge module along its row, in metres; tools/model_landscape.py builds each
+/// Length of one hedge module along its row, in metres; tools/model_hedge.py builds each
 /// module from -0.5 m to +0.5 m along its own X axis.
 pub(super) const HEDGE_MODULE_M: f32 = 1.0;
 /// Longest hedge one gesture lays, which bounds a call to 256 modules.
@@ -388,8 +419,9 @@ const YARD_TREE_CLEAR_RADIUS_M: f32 = 1.5;
 
 /// How far a drawn hedge end reaches for a hedge already standing, in metres.
 pub(super) const HEDGE_SNAP_M: f32 = 1.25;
-// Body widths of the low, medium and tall modules, as tools/model_landscape.py builds them.
-const HEDGE_WIDTH_M: [f32; 3] = [0.6, 0.8, 0.9];
+// Width of ground a module is planned to take: its stems and the denser half of its leaves. The
+// outermost leaves of tools/model_hedge.py's body stand about 0.35 m past it on each side.
+const HEDGE_WIDTH_M: f32 = 0.6;
 // A face on another module's centreline is a joint, not an end. Inner faces of a row all are,
 // because its modules are never more than one module length apart.
 const HEDGE_FACE_TOLERANCE_M: f32 = 0.05;
@@ -460,9 +492,7 @@ pub(crate) fn publish_yards(core: &mut SimCore) {
                 // A building on a built parcel lays its hedge and plants its areas from its
                 // placing rectangle and pose as a lot does (`docs/parcels.md` section 18.4); the
                 // rest of its parcel takes the open planting of painted land.
-                if let Some(preset) =
-                    hedge.and_then(|hedge| preset(HEDGE_LOW_PRESET + hedge.index() as i64))
-                {
+                if let Some(preset) = hedge.and_then(|_| preset(HEDGE_PRESET)) {
                     replan_street_sides(core, key, &mut rows);
                     // A built parcel's neighbour stands on a rectangle of its own, placed later or
                     // earlier, so no line is shared in advance: a yard laid beside a standing
@@ -496,12 +526,12 @@ pub(crate) fn publish_yards(core: &mut SimCore) {
             // A house on a generated plot: its hedge on its parcel's border (round P13d).
             YardEvent::Border(key) => {
                 super::yard_border::lay_border(core, key, &layout);
-                // a house's or a shop's yard props with its border (round P13x, `PARCEL-92`)
+                // a house's yard props or another plot's lot props (round P13x, `PARCEL-92`)
                 super::yard_props::plan_props(core, key);
                 // then its garden, clear of the props (round P13y)
                 super::yard_planting::plant_garden(core, key, &layout);
             }
-            // A loaded house's or shop's yard props (round P13x): props are not saved.
+            // A loaded plot's yard or lot props (round P13x, `PARCEL-92`): props are not saved.
             YardEvent::Props(key) => super::yard_props::plan_props(core, key),
             // A loaded industrial plot's fence (round P13v): fences are not saved.
             YardEvent::Fence(key) => {
@@ -731,11 +761,10 @@ struct HedgeModule {
 
 impl HedgeModule {
     fn of(plant: &Plant) -> Option<Self> {
-        let width = HEDGE_WIDTH_M[usize::from(brush::hedge_index(plant.species, plant.variant)?)];
-        Some(Self {
+        brush::is_hedge(plant.species, plant.variant).then(|| Self {
             centre: Vector2::new(plant.x, plant.z),
             along: Vector2::new(plant.yaw.cos(), -plant.yaw.sin()),
-            half_width: width * 0.5,
+            half_width: HEDGE_WIDTH_M * 0.5,
         })
     }
 
@@ -854,12 +883,11 @@ fn hedge_join(
     end.or(side).map(|(_, join)| join)
 }
 
-// Whether a module of the same hedge, facing the same way, already stands within half a module
+// Whether a hedge module, facing the same way, already stands within half a module
 // of this one. A row that meets another at an angle crosses its modules and is not a redraw.
 // Authored plants live in canopy cells, so this visits the few cells around it.
 fn module_taken(core: &impl HedgeSite, plant: &Plant, cell_m: f32) -> bool {
     let reach = HEDGE_MODULE_M * 0.5;
-    let pin = plant.variant & !FIXED_LOOK;
     let pos = Vector2::new(plant.x, plant.z);
     let first = cell_at(pos - Vector2::splat(reach), VegetationLayer::Canopy, cell_m);
     let last = cell_at(pos + Vector2::splat(reach), VegetationLayer::Canopy, cell_m);
@@ -871,8 +899,7 @@ fn module_taken(core: &impl HedgeSite, plant: &Plant, cell_m: f32) -> bool {
                 z,
             };
             core.hedge_cell(cell).iter().any(|other| {
-                other.species == plant.species
-                    && other.variant & !FIXED_LOOK == pin
+                brush::is_hedge(other.species, other.variant)
                     && (other.yaw - plant.yaw).cos().abs() >= HEDGE_COLLINEAR_COS
                     && (other.x - plant.x).powi(2) + (other.z - plant.z).powi(2) < reach * reach
             })
@@ -1111,12 +1138,12 @@ mod tests {
         }
     }
 
-    // The border's corner rule keeps the low hedge's outer face on the plot by its half width
+    // The border's corner rule keeps the hedge's outer face on the plot by its half width
     // (round P13o): the module this file lays.
     #[test]
-    fn the_borders_hedge_half_width_is_the_low_modules() {
+    fn the_borders_hedge_half_width_is_the_modules() {
         use crate::simulation::parcels::plot::border::HEDGE_HALF_WIDTH_MM;
-        let plant = preset(brush::HEDGE_LOW_PRESET).unwrap().sample()[0];
+        let plant = preset(brush::HEDGE_PRESET).unwrap().sample()[0];
         let module = HedgeModule::of(&plant).unwrap();
         assert_eq!(
             (module.half_width * 1000.0).round() as i64,

@@ -13,22 +13,49 @@
 extends Node
 class_name SceneLighting
 
+# Share of its colour the clear day sky loses in a lake's mirror, and the sun elevations over which
+# that comes in: dawn and dusk keep theirs.
+const WATER_DAY_SKY_GREY := 0.65
+const WATER_SKY_GREY_DEG := Vector2(4.0, 16.0)
+# Share of the sunset correction under a low sun, whose palette dims the sky 2.6 times while the tone
+# curve still draws it bright: it keeps a lake's mirror at its midday strength instead of near black.
+const WATER_LOW_SUN_SHARE := 0.85
+# HDR output (`GameSettings.get_hdr`). ACES ends at the screen's white, so an HDR screen takes AgX,
+# whose curve ends at the screen's own peak. Contrast and exposure are fitted to give the ACES
+# picture below white, within 3 % of the display value on a street at noon, at a low sun and at
+# night, for peaks of 2 to 16 times white; the exposure gain goes from the low sun's to noon's.
+const HDR_CONTRAST := 1.4
+const HDR_EXPOSURE := Vector2(1.2, 1.35)
+const HDR_EXPOSURE_DEG := Vector2(5.0, 25.0)
+# The sun's disk and the lamp lenses barely pass white in the normal picture.
+const HDR_SOURCES := 5.0
+# ACES pales the noon sky to a light blue at white; AgX would draw all of it at three times white. The
+# light and the colour the drawn sky keeps by day, over HDR_EXPOSURE_DEG; reflections keep theirs.
+const HDR_DAY_SKY := Vector2(0.65, 0.35)
+# The scene brightness the clouds level off at, a little above white on the screen
+# (weather_cloud_composite.glsl).
+const HDR_CLOUDS := 0.95
+# The light a cloud before the sun gives round it, where the disk alone would show through as a dot.
+const HDR_CLOUD_SUN := 8.0
 const DayCycleConfig := preload("res://scripts/core/day_cycle.gd")
 const GameSettings := preload("res://scripts/core/game_settings.gd")
+const SunShadowGrid := preload("res://scripts/core/sun_shadow_grid.gd")
 const SKY_CLOUD_SHADER := preload("res://scripts/shaders/sky_cloud_cover.gdshader")
 const NightSkyBake := preload("res://scripts/renderers/night_sky_bake.gd")
 const WaterReflection := preload("res://scripts/renderers/water_reflection.gd")
 const WeatherGustMap := preload("res://scripts/renderers/weather_gust_map.gd")
 const WeatherCloudShape := preload("res://scripts/renderers/weather_cloud_shape.gd")
+const ContactShadowEffect := preload("res://scripts/renderers/contact_shadow_effect.gd")
 const WeatherCloudEffect := preload("res://scripts/renderers/weather_cloud_effect.gd")
+const RainFall := preload("res://scripts/renderers/rain_fall.gd")
 const WeatherMistEffect := preload("res://scripts/renderers/weather_mist_effect.gd")
 # Weather for scenes with no simulation, such as the asset editor: settled fair cumulus, still.
-const FALLBACK_WEATHER_CLOUDS := Vector4(0.0, 0.0, 0.45, 1.2)
+const FALLBACK_WEATHER_CLOUDS := Vector4(0.0, 0.0, 0.47, 1.05)
 # Fair weather's authored wind direction (weather.rs), for scenes with no simulation.
 const FALLBACK_WIND_DIRECTION := Vector2(0.936329, 0.351123)
-# Height a cloud's mass casts its shadow from, the base plus a third of the thickness, and the
+# Height a cloud's mass casts its shadow from, the base plus a fifth of the thickness, and the
 # lowest sun that casts one; both must match weather_clouds.gdshaderinc.
-const CLOUD_SHADOW_CAST_M := 1500.0 + 1400.0 * 0.3
+const CLOUD_SHADOW_CAST_M := 1500.0 + 1400.0 * 0.2
 const CLOUD_SHADOW_MIN_SUN_Y := 0.005
 # The baked shadow window: 1024 texels of 24 m cover the 9 km of visible ground on every side,
 # finer than the narrowest penumbra (about 70 m).
@@ -43,7 +70,6 @@ const MIST_HOURS := [2.0, 5.0, 7.0, 10.0]
 # Must match WIND_PERIOD_S in rust/src/simulation/core/weather.rs and weather_wind.gdshaderinc.
 const WIND_PERIOD_S := 16384.0
 
-const SKY_HEMISPHERE_CURVE := 0.20
 const SKY_SUN_CURVE := 0.12
 # Writing a sky material parameter marks the sky dirty, and a dirty sky regenerates its radiance
 # cubemap. Rewriting it with identical values every frame therefore pays for a regeneration that
@@ -62,14 +88,21 @@ const FAR_FADE_END_GUARD_PATCHES := 0.50
 # atmosphere, and still closes to full sky colour at the cull boundary.
 const AERIAL_HAZE_BEGIN_RATIO := 0.32
 const FAR_FADE_CURVE := 2.60
+## The same haze in a downpour: it begins at the eye and thickens sooner.
+const RAIN_FADE_CURVE := 0.42
+## Seconds of rain that soak the ground, and those a soaked ground takes to dry.
+const SOAK_S := 30.0
+const DRY_S := 240.0
+## Rain from which the ground ends up wholly wet.
+const SOAKING_RAIN := 0.35
 # The sun subtends about 0.53 degrees. 1.15 doubled the penumbra, which read as noise on
 # small casters such as tree crowns rather than as softness. The full moon subtends the same
 # angle, so the cycle never has a reason to change this and the GPU probe keeps it as a lever.
 const SUN_ANGULAR_DISTANCE_DEG := 0.55
-# SSIL carries window light spill (RENDER-10). Window thresholds in `window_lighting.rs` span
-# 1-8 degrees of sun elevation with a 0.35 degree fade, so above this no window is lit. By day
-# SSIL changed the measured image by under 0.3/255 and cost 1.5-1.9 ms (RENDER-15).
-const WINDOW_LIGHT_MAX_SUN_ELEVATION_DEG := 8.35
+# SSIL carries window light spill (RENDER-10). It fades in over these sun elevations, as the sun's
+# shadows end. The first windows light at 8 degrees, but until the sun is down daylight drowns their
+# spill, and SSIL took 3-6 ms of the slowest frames of the day (RENDER-121).
+const WINDOW_SPILL_DEG := Vector2(-2.0, 0.0)
 const SHADOW_MAX_DISTANCE_M := 420.0
 const SHADOW_SPLIT_1 := 0.10
 const SHADOW_SPLIT_2 := 0.28
@@ -81,6 +114,15 @@ const SHADOW_NORMAL_BIAS := 1.25
 # it, and with the low soft-shadow filter a trunk's shadow broke into dots and stopped short of
 # its root. One, with the high filter in project.godot, keeps it whole from the root.
 const SHADOW_BLUR := 1.0
+# Under a sun lower than this nearly everything lies in some shadow, and the variable penumbra, free
+# at noon, took 3-5 ms. An even blur of this many texels looks much the same there (RENDER-121).
+const LOW_SUN_DEG := 12.0
+const LOW_SUN_SHADOW_BLUR := 4.0
+# Moonlight fainter than this, and the last of the sun (RENDER-121), casts no shadow, and brighter moonlight casts one without the
+# variable penumbra. In a road cut under the midsummer night's moon (energy 0.027 of a full 0.26)
+# the shadows cost 10.3 ms of a 34.6 ms frame and dropping them moved 0.13 % of the pixels by more
+# than 8/255; the low moon shades nearly every pixel, so the penumbra filter alone was 6.7 ms.
+const SHADOW_MIN_ENERGY := 0.05
 const GROUND_SHADOW_AMBIENT := 0.50
 const GROUND_SHADOW_SUN_STRENGTH := 0.50
 const GROUND_SHADOW_MIN_VISIBILITY := 0.02
@@ -112,7 +154,15 @@ const SHADOW_DEBUG_OVERLAY := "debug_overlay"
 
 ## Sun elevation in degrees as last applied, for scripts that switch on at dusk (street lights).
 static var current_sun_elevation_deg := 90.0
+## The hour of day shown, 0 to 24, pinned or not.
+static var current_hour := 12.0
+## The clock the shaders' wind and lamps run on, seconds.
+static var current_wind_clock_s := 0.0
+## Whether lit windows spill light around them (SSIL). Drive mode clears it: from a car the spill
+## does not show, and it takes about 3 ms of each frame from sunset to sunrise.
+static var window_spill := true
 
+var _hdr := false
 var _distance_fade_environment: Environment
 ## Benchmarks clear this to measure the frame without SSIL; gameplay never changes it.
 var ssil_allowed := true
@@ -123,19 +173,38 @@ var _distance_fade_terrain: Node
 var _distance_fade_begin_m := -1.0
 var _distance_fade_end_m := -1.0
 var _sun: DirectionalLight3D
+var _shadow_grid := SunShadowGrid.new()
+# The penumbra and blur the shadow quality gives the sun, and whose shadows are set now.
+enum Edges { SUN, LOW_SUN, MOON }
+var _sun_penumbra_deg := SUN_ANGULAR_DISTANCE_DEG
+var _sun_blur := SHADOW_BLUR
+var _edges := Edges.SUN
 var _sky_material: Material
+var _contact_effect: ContactShadowEffect
 var _cloud_effect: WeatherCloudEffect
 var _mist_effect: WeatherMistEffect
+var _rain_fall: RainFall
+## The rain of this frame, from 0 to 1.
+var rain := 0.0
+# How wet it has left the ground, and the wind clock that was reckoned at.
+var _wet := -1.0
+var _rain_clock_s := 0.0
 var _mist_map_generation := -1
 # The shadow window the cloud effect baked last frame, as the receivers' global reads it.
 var _baked_shadow_window := Vector4.ZERO
 var _simulation: Node
 # Written in place every frame, so the per-frame lighting path allocates nothing.
 var _day_sample := DayCycleConfig.create_sample()
+var _preview_day := -1
 var _pinned_day_fraction := -1.0
+static var _sky_view: ImageTexture
+# Whether the lakes hold `_sky_view`: it never changes, so it is bound once.
+static var _water_sky_bound := false
 var _sky_applied_elevation_deg := INF
 var _sky_applied_azimuth_deg := INF
 var _sky_applied_coverage := INF
+var _sky_applied_haze := INF
+var _sky_applied_rain := INF
 
 ## Shadow range in effect, in metres. `METRUM_SHADOW_FAR` replaces the authored range, so a
 ## probe can separate the two discontinuities that sit near each other in a forest view: the
@@ -290,8 +359,10 @@ func _ready() -> void:
 # The reflection global outlives this scene; left pointing at the freed panorama, every
 # material that reads globals would fail to bind until the next scene published a new one.
 func _exit_tree() -> void:
+	window_spill = true
 	if _cloud_effect != null:
 		RenderingServer.global_shader_parameter_set("weather_cloud_reflection", null)
+		RenderingServer.global_shader_parameter_set("weather_cloud_reflection_soft", null)
 		RenderingServer.global_shader_parameter_set("weather_cloud_shadow_map", null)
 		RenderingServer.global_shader_parameter_set("weather_cloud_shadow_window", Vector4.ZERO)
 
@@ -305,19 +376,48 @@ func _process(delta: float) -> void:
 # Every write here is a single RenderingServer call that covers the whole world, so the cost
 # is a constant handful of calls per frame regardless of how many patches are resident.
 func _apply_day_cycle() -> void:
-	DayCycleConfig.sample_into(_current_day_fraction(), _day_sample, _current_day())
+	var air := Vector3.ZERO
+	if _simulation != null and _simulation.has_method("get_weather_air"):
+		air = _simulation.get_weather_air(_preview_day)
+	DayCycleConfig.sample_into(_current_day_fraction(), _day_sample, _current_day(),
+		DayCycleConfig.MIDSUMMER, air.y)
+	var clouds := FALLBACK_WEATHER_CLOUDS
+	if _simulation != null and _simulation.has_method("get_weather_clouds"):
+		clouds = _simulation.get_weather_clouds()
+	var deck := smoothstep(0.8, 1.0, clouds.z)
+	if deck > 0.0:
+		_apply_deck_light(_day_sample, deck, air.x)
 	_apply_key_light(_day_sample)
 	_apply_environment_palette(_day_sample)
 	_apply_shader_globals(_day_sample)
-	_apply_weather_globals(_day_sample)
-	_apply_sky_palette(_day_sample)
+	_apply_weather_globals(_day_sample, air, clouds, deck)
+	_apply_sky_palette(_day_sample, clouds.z, air.x, deck)
+
+# A continuous roof screens distant air independently of the light on the ground.
+func _apply_deck_light(sample: DayCycleConfig.Sample, deck: float, rain: float) -> void:
+	var horizon := sample.sky_horizon.srgb_to_linear()
+	var scattered := Color(0.58, 0.62, 0.67).lerp(Color(0.23, 0.28, 0.32), rain) * horizon.get_luminance()
+	var screened := horizon.lerp(scattered, deck)
+	sample.sky_horizon = screened.linear_to_srgb()
+	sample.fog_color = (screened * 0.52).linear_to_srgb()
+	sample.fog_sun_scatter *= 1.0 - deck
+	var dusk := smoothstep(0.0, 7.0, sample.sun_elevation_deg) * (
+		1.0 - smoothstep(14.0, 30.0, sample.sun_elevation_deg))
+	var tint := Color.WHITE.lerp(Color(0.52, 0.75, 0.98), rain * dusk)
+	sample.cloud_shadow *= tint
+	sample.cloud_light *= tint
 
 ## Pins the rendered clock to an hour of day, or releases it back to the simulation clock
 ## when given a negative hour.
 ##
 ## This is the same override `METRUM_TIME_OF_DAY` sets at startup, exposed so local capture
 ## tooling can hold one lighting state without reloading the world for every hour.
-func pin_hour_of_day(hour: float) -> void:
+func pin_hour_of_day(hour: float, day_choice := "") -> void:
+	_preview_day = -1
+	if day_choice == "mist" and _simulation != null:
+		_preview_day = _simulation.get_mist_day()
+	elif day_choice == "sunset" and _simulation != null:
+		_preview_day = _simulation.get_sunset_day()
 	_pinned_day_fraction = -1.0 if hour < 0.0 else fposmod(hour / 24.0, 1.0)
 	_apply_day_cycle()
 
@@ -337,6 +437,8 @@ func _current_day_fraction() -> float:
 
 # The moon's month counts simulation days; a scene with no simulation keeps day zero.
 func _current_day() -> int:
+	if _preview_day >= 0:
+		return _preview_day
 	if _simulation != null and _simulation.has_method("get_current_day"):
 		return int(_simulation.get_current_day())
 	return 0
@@ -353,33 +455,79 @@ func _apply_key_light(sample: DayCycleConfig.Sample) -> void:
 	_sun.light_color = sample.key_color
 	_sun.light_energy = sample.key_energy
 	_sun.light_indirect_energy = sample.key_indirect_energy
-	# looking_at needs an up vector that is not parallel to the target. The authored latitude
-	# keeps the key light well away from the zenith, but the guard costs nothing and stops a
-	# retuned latitude from producing a broken basis instead of a warning.
-	var direction: Vector3 = sample.key_direction
-	var up := Vector3.UP if absf(direction.y) < 0.999 else Vector3.FORWARD
-	_sun.global_transform = Transform3D(
-		Basis.looking_at(-direction, up),
-		_sun.global_position
-	)
+	_sun.shadow_enabled = sample.key_energy >= SHADOW_MIN_ENERGY
+	_apply_shadow_edges(sample)
+	_sun.global_transform = Transform3D(_key_light_basis(sample.key_direction), _sun.global_position)
+
+# Only on a change, so that a benchmark may set its own.
+func _apply_shadow_edges(sample: DayCycleConfig.Sample) -> void:
+	var edges := Edges.SUN
+	if sample.is_moonlit:
+		edges = Edges.MOON
+	elif sample.sun_elevation_deg < LOW_SUN_DEG:
+		edges = Edges.LOW_SUN
+	if edges == _edges:
+		return
+	_edges = edges
+	_sun.light_angular_distance = _sun_penumbra_deg if edges == Edges.SUN else 0.0
+	# Low shadow quality has hard edges at any hour.
+	_sun.shadow_blur = LOW_SUN_SHADOW_BLUR if edges == Edges.LOW_SUN and _sun_penumbra_deg > 0.0 else _sun_blur
+
+# The key light's axes, turned so that the shadows' texels keep their place (sun_shadow_grid.gd).
+func _key_light_basis(direction: Vector3) -> Basis:
+	var camera := get_viewport().get_camera_3d() if is_inside_tree() else null
+	if camera == null:
+		return _shadow_grid.turn(direction, Vector3.ZERO)
+	var at := camera.global_position
+	var height := at.y
+	if _simulation != null and _simulation.has_method("get_world_surface_height"):
+		height -= _simulation.get_world_surface_height(Vector2(at.x, at.z))
+	if _sun.shadow_enabled:
+		_shadow_grid.fit(_sun, camera, height)
+	return _shadow_grid.turn(direction, SunShadowGrid.focus_of(camera, height))
+
+func _request_hdr() -> void:
+	var window := get_window()
+	window.hdr_output_requested = GameSettings.get_hdr()
+	_apply_hdr(window.get_output_max_linear_value())
+
+# Follows the window between an HDR and a plain screen, and the screen's brightness: `peak` is its
+# brightest over its white, 1 on a screen without HDR.
+func _apply_hdr(peak: float) -> void:
+	_hdr = peak > 1.05 and GameSettings.get_hdr()
+	RenderingServer.global_shader_parameter_set("scene_hdr_sources", HDR_SOURCES if _hdr else 1.0)
+	RenderingServer.global_shader_parameter_set("scene_hdr_sky", Vector2.ONE)
+	_distance_fade_environment.tonemap_mode = (
+		Environment.TONE_MAPPER_AGX if _hdr else Environment.TONE_MAPPER_ACES)
+	_distance_fade_environment.tonemap_agx_contrast = HDR_CONTRAST
+	_cloud_effect.ceiling = HDR_CLOUDS if _hdr else 0.0
+	_apply_environment_palette(current_sample())
 
 func _apply_environment_palette(sample: DayCycleConfig.Sample) -> void:
+	_cloud_effect.sun_glow = sample.sun_disk_color.srgb_to_linear() \
+			* (HDR_CLOUD_SUN * minf(sample.sun_disk_intensity, 1.0)) if _hdr else Color.BLACK
 	if _distance_fade_environment == null:
 		return
 	_distance_fade_environment.background_color = sample.sky_horizon
 	_distance_fade_environment.ambient_light_color = sample.ambient_color
 	_distance_fade_environment.ambient_light_energy = sample.ambient_energy
+	_distance_fade_environment.tonemap_exposure = sample.tonemap_exposure
+	if _hdr:
+		var high := smoothstep(HDR_EXPOSURE_DEG.x, HDR_EXPOSURE_DEG.y, sample.sun_elevation_deg)
+		_distance_fade_environment.tonemap_exposure *= lerpf(HDR_EXPOSURE.x, HDR_EXPOSURE.y, high)
+		RenderingServer.global_shader_parameter_set("scene_hdr_sky", Vector2.ONE.lerp(HDR_DAY_SKY, high))
 	# Aerial perspective and the far cull curtain share one ramp, so the haze colour is also
 	# what the horizon dissolves into. Tracking the sky keeps distance reading as distance at
 	# every hour instead of leaving a daytime blue curtain standing at midnight.
 	_distance_fade_environment.fog_light_color = sample.fog_color
 	_distance_fade_environment.fog_sun_scatter = sample.fog_sun_scatter
-	_distance_fade_environment.ssil_enabled = (
-		ssil_allowed and sample.sun_elevation_deg < WINDOW_LIGHT_MAX_SUN_ELEVATION_DEG
-	)
+	var spill := 1.0 - smoothstep(WINDOW_SPILL_DEG.x, WINDOW_SPILL_DEG.y, sample.sun_elevation_deg)
+	_distance_fade_environment.ssil_enabled = ssil_allowed and window_spill and spill > 0.0
+	_distance_fade_environment.ssil_intensity = spill
 
 func _apply_shader_globals(sample: DayCycleConfig.Sample) -> void:
 	current_sun_elevation_deg = sample.sun_elevation_deg
+	current_hour = sample.day_fraction * 24.0
 	RenderingServer.global_shader_parameter_set("scene_window_clock", Vector2(sample.day_fraction * 24.0, sample.sun_elevation_deg))
 	RenderingServer.global_shader_parameter_set("scene_sun_direction", sample.key_direction)
 	RenderingServer.global_shader_parameter_set("scene_celestial_basis", sample.celestial_basis)
@@ -390,30 +538,35 @@ func _apply_shader_globals(sample: DayCycleConfig.Sample) -> void:
 		"scene_ambient_light", sample.ambient_light_scale
 	)
 	RenderingServer.global_shader_parameter_set(
+		"scene_floor_ambient_light", sample.floor_ambient_light
+	)
+	RenderingServer.global_shader_parameter_set(
 		"scene_ambient_desaturation", sample.ambient_desaturation
 	)
 
 # Numeric globals only: writing them never dirties the sky's radiance map, so the clouds can
 # drift every frame for the cost of a few calls.
-func _apply_weather_globals(sample: DayCycleConfig.Sample) -> void:
-	var clouds := FALLBACK_WEATHER_CLOUDS
+func _apply_weather_globals(sample: DayCycleConfig.Sample, air: Vector3, clouds: Vector4, deck: float) -> void:
 	var simulated := _simulation != null and _simulation.has_method("get_weather_clouds")
-	if simulated:
-		clouds = _simulation.get_weather_clouds()
+	var fill := 1.0 - 0.18 * deck * smoothstep(0.0, 14.0, sample.sun_elevation_deg)
+	sample.cloud_shadow *= fill
+	sample.cloud_light *= fill
 	RenderingServer.global_shader_parameter_set("weather_clouds", clouds)
 	var wind := Vector4(_local_wind_clock_s, 1.0, 0.0, 0.0)
 	if simulated:
 		wind = _simulation.get_weather_wind()
 	RenderingServer.global_shader_parameter_set("weather_wind", wind)
+	current_wind_clock_s = wind.x
 	var wind_direction := FALLBACK_WIND_DIRECTION
 	var high_clouds := Vector4.ZERO
-	var rain := 0.0
 	if simulated:
 		wind_direction = _simulation.get_weather_wind_direction()
-		high_clouds = _simulation.get_weather_high_clouds()
-		rain = _simulation.get_weather_rain()
+		high_clouds = _simulation.get_weather_high_clouds(_preview_day)
+		# A broken high sheet catches sunlight above the boundary layer.
+		var sheet := smoothstep(0.35, 0.9, air.z) * sample.afterglow * (1.0 - deck)
+		high_clouds.z = lerpf(high_clouds.z, maxf(high_clouds.z, 0.50), sheet)
 	RenderingServer.global_shader_parameter_set("weather_wind_direction", wind_direction)
-	RenderingServer.global_shader_parameter_set("weather_rain", Vector4(rain, 0.0, 0.0, 0.0))
+	_apply_rain(air.x, wind.x, wind_direction * wind.y, sample.fog_color.srgb_to_linear())
 	var sun_lit := 0.0 if sample.is_moonlit else 1.0
 	var sun: Vector3 = sample.sun_direction
 	# A scene with no simulation, such as the asset editor, keeps its sky but casts no cloud
@@ -424,10 +577,14 @@ func _apply_weather_globals(sample: DayCycleConfig.Sample) -> void:
 		Vector4(sun.x, sun.y, sun.z, sun_lit if simulated and cloud_shadows_allowed else 0.0)
 	)
 	_apply_cloud_shadow_window(clouds, sun, simulated)
-	_apply_mist(sample, clouds, wind, simulated)
+	_apply_water_sky(sample, maxf(sample.afterglow, WATER_LOW_SUN_SHARE * sample.golden) * (1.0 - deck),
+		smoothstep(WATER_SKY_GREY_DEG.x, WATER_SKY_GREY_DEG.y,
+			sample.sun_elevation_deg) * (1.0 - deck))
+	_apply_mist(sample, wind, high_clouds.w)
 	if _cloud_effect != null:
 		_cloud_effect.clouds = clouds
 		_cloud_effect.high_clouds = high_clouds
+		_cloud_effect.afterglow = sample.afterglow * (1.0 - deck)
 		_cloud_effect.rain = rain
 		_cloud_effect.sun = Vector4(sun.x, sun.y, sun.z, sun_lit)
 		# The palette is sRGB, as the sky's source_color uniforms and the lights take it; the
@@ -435,6 +592,28 @@ func _apply_weather_globals(sample: DayCycleConfig.Sample) -> void:
 		_cloud_effect.shade = sample.cloud_shadow.srgb_to_linear()
 		_cloud_effect.light = sample.cloud_light.srgb_to_linear()
 		_cloud_effect.horizon = sample.sky_horizon.srgb_to_linear()
+
+# The clear sky the lakes mirror, for water.gdshader. The engine's own reflection of it comes from
+# the radiance map, dimmed to `sky_radiance_scale` for leaves and roofs, while the reflected clouds
+# are not. By day the water keeps that; `share` (the low sun and the afterglow, under a broken deck)
+# brings the clear sky up to the clouds. The drawn sky pales as the tone curve brightens it, but the few per
+# cent of it a lake mirrors stay dark and kept its full blue: with `day` the water mirrors a sky
+# that has lost WATER_DAY_SKY_GREY of its colour. Globals, so nothing here dirties the radiance map.
+func _apply_water_sky(sample: DayCycleConfig.Sample, share: float, day: float) -> void:
+	RenderingServer.global_shader_parameter_set("scene_water_sky_grey",
+		Vector2(WATER_DAY_SKY_GREY, day))
+	RenderingServer.global_shader_parameter_set("scene_sky_state", Vector4(
+		DayCycleConfig.air.slice_coordinate(sample.sun_elevation_deg), DayCycleConfig.SATURATION,
+		sample.haze, share))
+	if share <= 0.0 and day <= 0.0:
+		return
+	# Setting a texture global rebuilds every material that reads it, so not every frame.
+	if not _water_sky_bound:
+		_water_sky_bound = true
+		RenderingServer.global_shader_parameter_set("scene_sky_view", _sky_view_texture())
+	RenderingServer.global_shader_parameter_set("scene_sky_gain", Vector4(
+		sample.sky_gain.x, sample.sky_gain.y, sample.sky_gain.z, sample.sky_radiance_scale))
+	RenderingServer.global_shader_parameter_set("scene_sky_twilight", sample.twilight)
 
 # Centres the baked shadow window where the camera's ground casts its shadow on the deck and
 # snaps it to whole texels, so the bake does not crawl as the camera moves. The cloud effect bakes
@@ -462,19 +641,46 @@ func _apply_cloud_shadow_window(clouds: Vector4, sun: Vector3, simulated: bool) 
 			window = Vector4(corner.x, corner.y, 1.0 / side, 1.0)
 	_baked_shadow_window = window
 
-# Mist gathers on calm, clear mornings, when the ground cools under an open sky and the air is
-# still: a fair-weather breeze halves it, an overcast or stormy wind clears it, and a closed deck
-# that keeps the night warm thins it further.
-func _apply_mist(sample: DayCycleConfig.Sample, clouds: Vector4, wind: Vector4, simulated: bool) -> void:
+# The falling drops and the wet ground. The clock runs only while the game does, and jumps with a load
+# or a skipped hour, after which the ground is as wet as the rain that falls then.
+func _apply_rain(falling: float, clock_s: float, wind: Vector2, light: Color) -> void:
+	var passed_s := clock_s - _rain_clock_s
+	_rain_clock_s = clock_s
+	rain = falling
+	var soaked := smoothstep(0.0, SOAKING_RAIN, rain)
+	if _wet < 0.0 or passed_s < 0.0 or passed_s > 5.0:
+		_wet = soaked
+		passed_s = 0.0
+	elif soaked > _wet:
+		_wet = minf(_wet + passed_s / SOAK_S, soaked)
+	else:
+		_wet = maxf(_wet - passed_s / DRY_S, soaked)
+	RenderingServer.global_shader_parameter_set("weather_rain", Vector4(rain, _wet, 0.0, 0.0))
+	var camera := get_viewport().get_camera_3d() if is_inside_tree() else null
+	if camera == null or _cloud_effect == null:
+		return
+	if _rain_fall == null:
+		if rain <= 0.0:
+			return
+		_rain_fall = RainFall.new()
+		add_child(_rain_fall)
+	var eye := camera.global_position
+	var height_m := eye.y
+	if _simulation != null and _simulation.has_method("get_world_surface_height"):
+		height_m -= _simulation.get_world_surface_height(Vector2(eye.x, eye.z))
+	_rain_fall.fall(rain, wind, light, eye, height_m, passed_s)
+
+# The weather snapshot supplies this day's strength in the high layer's spare
+# channel. Use the same clock as the light, including a pinned preview hour.
+func _apply_mist(sample: DayCycleConfig.Sample, wind: Vector4, strength: float) -> void:
 	if _mist_effect == null:
 		return
-	if simulated:
-		_refresh_mist_map()
-	var hour := fposmod(_current_day_fraction(), 1.0) * 24.0
+	var hour := sample.day_fraction * 24.0
 	var envelope := (smoothstep(MIST_HOURS[0], MIST_HOURS[1], hour)
 		* (1.0 - smoothstep(MIST_HOURS[2], MIST_HOURS[3], hour)))
-	var calm := clampf(1.5 - wind.y, 0.0, 1.0) * (1.0 - 0.6 * smoothstep(0.6, 1.0, clouds.z))
-	var density := MIST_EXTINCTION_PER_M * envelope * calm if simulated else 0.0
+	var density := MIST_EXTINCTION_PER_M * envelope * strength
+	if density > 0.0:
+		_refresh_mist_map()
 	_mist_effect.density = density
 	_mist_effect.enabled = density > 0.0 and _mist_effect.map_texture != null
 	_mist_effect.scale_height = MIST_SCALE_HEIGHT_M
@@ -510,17 +716,12 @@ func _refresh_mist_map() -> void:
 	# Five scale heights above the highest lake, where the mist has thinned below a hundredth.
 	_mist_effect.ceiling = top + 5.0 * MIST_SCALE_HEIGHT_M
 
-func _applied_cloud_coverage() -> float:
-	if _simulation != null and _simulation.has_method("get_weather_clouds"):
-		return (_simulation.get_weather_clouds() as Vector4).z
-	return FALLBACK_WEATHER_CLOUDS.z
-
-func _apply_sky_palette(sample: DayCycleConfig.Sample) -> void:
-	# The cubemap also carries the clouds' mean cover, so a weather change refreshes it too; drift
-	# never does, and a transition does in a few steps.
-	var coverage := _applied_cloud_coverage()
+func _apply_sky_palette(sample: DayCycleConfig.Sample, coverage: float, rain: float, deck: float) -> void:
+	# Drift never dirties the cubemap. Coverage and rain change in gated steps.
 	if (
 		absf(coverage - _sky_applied_coverage) < SKY_UPDATE_MIN_COVERAGE
+		and absf(rain - _sky_applied_rain) < SKY_UPDATE_MIN_COVERAGE
+		and absf(sample.haze - _sky_applied_haze) < 0.01
 		and absf(sample.sun_elevation_deg - _sky_applied_elevation_deg) < SKY_UPDATE_MIN_DEG
 		and absf(
 			angle_difference(
@@ -532,12 +733,15 @@ func _apply_sky_palette(sample: DayCycleConfig.Sample) -> void:
 	_sky_applied_elevation_deg = sample.sun_elevation_deg
 	_sky_applied_azimuth_deg = sample.sun_azimuth_deg
 	_sky_applied_coverage = coverage
+	_sky_applied_haze = sample.haze
+	_sky_applied_rain = rain
 	if _sky_material is ShaderMaterial:
 		var shader_sky := _sky_material as ShaderMaterial
 		shader_sky.set_shader_parameter("cloud_cover", coverage)
-		shader_sky.set_shader_parameter("sky_zenith_color", sample.sky_zenith)
-		shader_sky.set_shader_parameter("sky_horizon_color", sample.sky_horizon)
-		shader_sky.set_shader_parameter("sky_nadir_color", sample.sky_nadir)
+		var horizon := sample.sky_horizon.srgb_to_linear()
+		shader_sky.set_shader_parameter("deck_air", Vector4(horizon.r, horizon.g, horizon.b, deck))
+		apply_atmosphere(shader_sky, sample)
+		shader_sky.set_shader_parameter("radiance_scale", sample.sky_radiance_scale)
 		shader_sky.set_shader_parameter("cloud_shadow_color", sample.cloud_shadow)
 		shader_sky.set_shader_parameter("cloud_light_color", sample.cloud_light)
 		shader_sky.set_shader_parameter("sun_disk_direction", sample.sun_disk_direction)
@@ -571,13 +775,19 @@ func _configure_environment(scene_root: Node) -> void:
 	environment.fog_aerial_perspective = 0.0
 	environment.fog_sky_affect = 0.0
 	_distance_fade_environment = environment
+	get_window().output_max_linear_value_changed.connect(_apply_hdr)
+	_request_hdr.call_deferred()
+	_contact_effect = ContactShadowEffect.new()
 	_cloud_effect = WeatherCloudEffect.new()
 	_mist_effect = WeatherMistEffect.new()
 	var compositor := Compositor.new()
-	compositor.compositor_effects = [_cloud_effect, _mist_effect]
+	compositor.compositor_effects = [_contact_effect, _cloud_effect, _mist_effect]
 	world_environment.compositor = compositor
 	RenderingServer.global_shader_parameter_set(
 		"weather_cloud_reflection", _cloud_effect.reflection_texture
+	)
+	RenderingServer.global_shader_parameter_set(
+		"weather_cloud_reflection_soft", _cloud_effect.soft_texture
 	)
 	RenderingServer.global_shader_parameter_set(
 		"weather_cloud_shadow_map", _cloud_effect.shadow_texture
@@ -612,7 +822,11 @@ func _update_distance_fade() -> void:
 		cull_far_m - patch_span_m * FAR_FADE_END_GUARD_PATCHES,
 		1.0
 	)
-	var fade_begin_m := fade_end_m * AERIAL_HAZE_BEGIN_RATIO
+	# Rain in the air hides the distance.
+	var fade_begin_m := fade_end_m * AERIAL_HAZE_BEGIN_RATIO * (1.0 - smoothstep(0.0, 0.5, rain))
+	var curve := lerpf(FAR_FADE_CURVE, RAIN_FADE_CURVE, smoothstep(0.0, 1.0, rain))
+	if not is_equal_approx(_distance_fade_environment.fog_depth_curve, curve):
+		_distance_fade_environment.fog_depth_curve = curve
 	if (
 		is_equal_approx(fade_begin_m, _distance_fade_begin_m)
 		and is_equal_approx(fade_end_m, _distance_fade_end_m)
@@ -627,10 +841,26 @@ func _update_distance_fade() -> void:
 	_distance_fade_environment.fog_depth_end = fade_end_m
 	_distance_fade_environment.fog_enabled = true
 
+# The atmosphere atlas as a texture, made once.
+static func _sky_view_texture() -> Texture2D:
+	if _sky_view == null:
+		var data := DayCycleConfig.air.atlas()
+		var image := Image.create_from_data(32, data.size() / (32 * 12), false, Image.FORMAT_RGBF, data)
+		_sky_view = ImageTexture.create_from_image(image)
+	return _sky_view
+
+## Bind the shared, immutable solar slices for the scene or a standalone lighting rig.
+static func apply_atmosphere(material: ShaderMaterial, sample: DayCycleConfig.Sample) -> void:
+	material.set_shader_parameter("sky_view", _sky_view_texture())
+	material.set_shader_parameter("solar_slice", DayCycleConfig.air.slice_coordinate(sample.sun_elevation_deg))
+	material.set_shader_parameter("sky_gain", sample.sky_gain)
+	material.set_shader_parameter("haze", sample.haze)
+	material.set_shader_parameter("sky_saturation", DayCycleConfig.SATURATION)
+	material.set_shader_parameter("twilight", sample.twilight)
+
 func _create_hemisphere_sky() -> Sky:
 	var material := ShaderMaterial.new()
 	material.shader = SKY_CLOUD_SHADER
-	material.set_shader_parameter("hemisphere_curve", SKY_HEMISPHERE_CURVE)
 	material.set_shader_parameter("sun_curve", SKY_SUN_CURVE)
 	# The moon's appearance is fixed, so it is set here rather than rewritten every frame. Only
 	# its direction and brightness change with the cycle.
@@ -643,7 +873,7 @@ func _create_hemisphere_sky() -> Sky:
 
 func _build_sky(material: Material) -> Sky:
 	var sky := Sky.new()
-	# The sky palette changes every frame now. INCREMENTAL spreads the radiance cubemap
+	# INCREMENTAL spreads the radiance cubemap
 	# refresh across frames, which is the mode Godot provides for exactly this case; QUALITY
 	# would pay the full regeneration cost on every one of those changes.
 	sky.process_mode = Sky.PROCESS_MODE_INCREMENTAL
@@ -674,9 +904,14 @@ func apply_graphics_settings() -> void:
 	if is_instance_valid(_sun):
 		_apply_shadow_quality(_sun)
 	GameSettings.apply_terrain_relief()
+	if _distance_fade_environment != null:
+		_request_hdr()
 
 func _apply_shadow_quality(sun: DirectionalLight3D) -> void:
 	apply_shadow_quality(sun, GameSettings.get_shadow_quality())
+	_sun_penumbra_deg = sun.light_angular_distance
+	_sun_blur = sun.shadow_blur
+	_edges = Edges.SUN
 
 ## Sets the sun's shadows as the graphics setting `quality` (`GameSettings.SHADOW_QUALITY_*`)
 ## draws them. The benchmarks' shadow variants (`shadow_variants.gd`) start from it.
@@ -694,9 +929,23 @@ static func apply_shadow_quality(sun: DirectionalLight3D, quality: int) -> void:
 	sun.set("directional_shadow_mode",
 		DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if splits == 4 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS)
 	sun.set("directional_shadow_blend_splits", splits == 4)
+	# Near the car a texel of the usual map is wider than the penumbra, and its edge shows steps.
+	# Twice the texels cost 1.0 ms a frame in a street of houses and 0.8 ms from above (RENDER-115).
+	var atlas := SunShadowGrid.atlas_size(splits)
+	RenderingServer.directional_shadow_atlas_set_size(atlas,
+		ProjectSettings.get_setting_with_override("rendering/lights_and_shadows/directional_shadow/16_bits"))
 	RenderingServer.directional_soft_shadow_filter_set_quality(
 		RenderingServer.SHADOW_QUALITY_HARD if low
-		else ProjectSettings.get_setting("rendering/lights_and_shadows/directional_shadow/soft_shadow_filter_quality"))
+		else soft_shadow_filter_quality(GameSettings.draws_motion_vectors((Engine.get_main_loop() as SceneTree).root)))
+
+## The filter behind soft sun shadows. Godot turns the filter's sample pattern every frame, so a
+## temporal upscaler averages the medium filter's samples into the shadow the project's filter
+## draws, for half the cost. Without one a thin trunk's shadow breaks into dots at medium. The low
+## filter is no option even then: its few blocker samples miss the trunk, whose shadow fades away.
+static func soft_shadow_filter_quality(temporal: bool) -> RenderingServer.ShadowQuality:
+	if temporal:
+		return RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM
+	return ProjectSettings.get_setting("rendering/lights_and_shadows/directional_shadow/soft_shadow_filter_quality")
 
 func _print_debug_if_requested(scene_root: Node) -> void:
 	if not is_lighting_debug_enabled():

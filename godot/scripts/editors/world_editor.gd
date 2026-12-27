@@ -7,6 +7,10 @@ extends Node3D
 
 const TopMenu = preload("res://scripts/ui/top_menu.gd")
 const UIStyle = preload("res://scripts/ui/ui_style.gd")
+# The land types the biome brush paints, their names and the refusals' reasons (`VEG-53`).
+const BiomeBrushTool = preload("res://scripts/tools/biome_brush_tool.gd")
+const DEFAULT_BIOME_DIAMETER_M := 64.0
+const MIN_BIOME_DIAMETER_M := 16.0
 
 # The world rules (`WorldConfig::validate`): sides in whole 128 m steps, a 2, 4 or 8 m cell;
 # the 512 m patch and storage chunk are fixed.
@@ -94,6 +98,7 @@ enum Tool {
 	RESOURCE_COAL,
 	RESOURCE_PEAT,
 	RESOURCE_ERASE,
+	BIOME,
 }
 
 @onready var sim: SimulationNode = $SimulationNode
@@ -129,6 +134,16 @@ var _resource_peat_btn: Button
 var _resource_erase_btn: Button
 var _resource_diameter_spin: SpinBox
 var _resource_richness_spin: SpinBox
+var _biome_group_btn: Button
+var _biome_tool_panel: PanelContainer
+var _biome_option: OptionButton
+var _biome_diameter_spin: SpinBox
+# The biome brush's open stroke (`VEG-53`): its id, and the last stamp's ground point.
+var _biome_stroke := 0
+var _biome_stroke_active := false
+var _biome_last_stamp := Vector2.INF
+# The terrain view before the biome brush turned the biome view on.
+var _biome_previous_view := ""
 
 var _new_world_window: Window
 var _new_world_name_edit: LineEdit
@@ -182,6 +197,8 @@ func _process(delta: float) -> void:
 	_update_brush_preview()
 	if _resource_stroke_active:
 		_process_resource_stroke(delta)
+	if _biome_stroke_active:
+		_process_biome_stroke()
 	if not _sculpt_stroke_active:
 		_live_sculpt_visual_pending = false
 		_live_sculpt_refresh_timer = 0.0
@@ -249,6 +266,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				_set_active_tool(Tool.RESOURCE_ERASE)
 			KEY_0:
 				_set_active_tool(Tool.RESOURCE_PEAT)
+			KEY_MINUS:
+				_set_active_tool(Tool.BIOME)
 			KEY_ESCAPE:
 				_set_active_tool(Tool.NONE)
 			KEY_N:
@@ -293,6 +312,16 @@ func _unhandled_input(event: InputEvent) -> void:
 						get_viewport().set_input_as_handled()
 				else:
 					_end_resource_stroke()
+				return
+			if _active_tool == Tool.BIOME:
+				if event.pressed:
+					if _ui_captures_world_pointer_input():
+						return
+					_begin_biome_stroke()
+					if _biome_stroke_active:
+						get_viewport().set_input_as_handled()
+				else:
+					_end_biome_stroke()
 				return
 
 func menu_new_world() -> void:
@@ -555,6 +584,8 @@ func _build_ui() -> void:
 	_resource_richness_spin.focus_exited.connect(_release_resource_field_focus)
 	resource_row.add_child(_resource_richness_spin)
 
+	_build_biome_panel(stack)
+
 	var center := CenterContainer.new()
 	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	stack.add_child(center)
@@ -613,6 +644,10 @@ func _build_ui() -> void:
 	_resource_group_btn.pressed.connect(_toggle_resource_group)
 	row.add_child(_resource_group_btn)
 
+	row.add_child(VSeparator.new())
+	_biome_group_btn = _make_tool_button("Land Types", Tool.BIOME)
+	row.add_child(_biome_group_btn)
+
 	var separator := VSeparator.new()
 	row.add_child(separator)
 
@@ -621,6 +656,100 @@ func _build_ui() -> void:
 	_toolbar_status.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_toolbar_status.text = "Terrain world ready."
 	row.add_child(_toolbar_status)
+
+# The biome brush's row: the land type to paint and the brush's diameter.
+func _build_biome_panel(stack: Control) -> void:
+	_biome_tool_panel = PanelContainer.new()
+	_biome_tool_panel.visible = false
+	_biome_tool_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	_biome_tool_panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_biome_tool_panel.add_theme_stylebox_override("panel", UIStyle.hud_group_style())
+	stack.add_child(_biome_tool_panel)
+	var margin := MarginContainer.new()
+	for side in ["margin_left", "margin_right"]:
+		margin.add_theme_constant_override(side, int(UIStyle.HUD_SHELL_PAD_X))
+	for side in ["margin_top", "margin_bottom"]:
+		margin.add_theme_constant_override(side, int(UIStyle.HUD_SHELL_PAD_Y))
+	_biome_tool_panel.add_child(margin)
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", int(UIStyle.HUD_PANEL_GAP))
+	margin.add_child(row)
+	_biome_option = OptionButton.new()
+	_biome_option.focus_mode = Control.FOCUS_NONE
+	for option in BiomeBrushTool.OPTIONS:
+		_biome_option.add_item(option.label)
+		_biome_option.set_item_tooltip(_biome_option.item_count - 1, option.detail)
+	_biome_option.item_selected.connect(func(_index: int): _set_status(_biome_status()))
+	row.add_child(_biome_option)
+	row.add_child(VSeparator.new())
+	var diameter_label := Label.new()
+	diameter_label.text = "Diameter m"
+	diameter_label.add_theme_color_override("font_color", UIStyle.TEXT_PRIMARY)
+	row.add_child(diameter_label)
+	_biome_diameter_spin = _make_hud_spin_box(MIN_BIOME_DIAMETER_M, 2.0 * sim.get_biome_brush_max_radius(),
+		8.0, DEFAULT_BIOME_DIAMETER_M)
+	_biome_diameter_spin.focus_exited.connect(func(): _biome_diameter_spin.release_focus())
+	row.add_child(_biome_diameter_spin)
+
+func _biome_status() -> String:
+	return "Land type brush: %s. Click-drag to paint; water stays water." % _biome_option.text
+
+func _biome_radius_m() -> float:
+	return float(_biome_diameter_spin.value) * 0.5 if _biome_diameter_spin else DEFAULT_BIOME_DIAMETER_M * 0.5
+
+# A press opens a stroke and paints its first stamp, waiting for the core.
+func _begin_biome_stroke() -> void:
+	var intersection = _terrain_intersection_under_cursor(true)
+	if intersection == null:
+		return
+	_biome_stroke += 1
+	_biome_stroke_active = true
+	_biome_last_stamp = Vector2.INF
+	_biome_stamp(Vector2(intersection.x, intersection.z), true)
+
+func _process_biome_stroke() -> void:
+	if not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT) or _active_tool != Tool.BIOME:
+		_end_biome_stroke()
+		return
+	if _ui_captures_world_pointer_input():
+		return
+	var intersection = _terrain_intersection_under_cursor()
+	if not intersection is Vector3:
+		return
+	var pos := Vector2(intersection.x, intersection.z)
+	# Restamping after half a radius of travel keeps the discs overlapping.
+	if pos.distance_to(_biome_last_stamp) >= _biome_radius_m() * 0.5:
+		_biome_stamp(pos, false)
+
+func _biome_stamp(pos: Vector2, wait: bool) -> void:
+	var option: Dictionary = BiomeBrushTool.OPTIONS[_biome_option.selected]
+	var result: Dictionary = sim.paint_biome(pos, _biome_radius_m(), option["class"], _biome_stroke, wait)
+	if bool(result.get("busy", false)):
+		return
+	_biome_last_stamp = pos
+	var refusal := int(result.get("refusal", 0))
+	if refusal != 0:
+		_set_status(BiomeBrushTool.REFUSALS.get(refusal, "Nothing was painted"), true)
+
+# The stroke's end moves the map's revision once, so the trees and the floor rebuild.
+func _end_biome_stroke() -> void:
+	if not _biome_stroke_active:
+		return
+	_biome_stroke_active = false
+	sim.end_biome_stroke()
+
+# The biome view while the brush is the tool, the player's own view otherwise.
+func _sync_biome_view(enabled: bool) -> void:
+	var console := get_node_or_null("/root/DebugConsole")
+	if console == null:
+		return
+	if enabled and _biome_previous_view.is_empty():
+		_biome_previous_view = MetrumDebug.visual_mode("terrain_visual")
+		console.set_visual_mode("terrain_visual", BiomeBrushTool.BIOME_VIEW)
+	elif not enabled and not _biome_previous_view.is_empty():
+		console.set_visual_mode("terrain_visual", _biome_previous_view)
+		_biome_previous_view = ""
 
 func _make_tool_button(label: String, tool: Tool) -> Button:
 	var button := Button.new()
@@ -655,6 +784,9 @@ func _set_active_tool(tool: Tool) -> void:
 		_end_sculpt_stroke()
 	if _is_resource_tool(previous_tool) and tool != previous_tool:
 		_end_resource_stroke()
+	if previous_tool == Tool.BIOME and tool != previous_tool:
+		_end_biome_stroke()
+	_sync_biome_view(tool == Tool.BIOME)
 	if previous_tool == Tool.SLOPE and tool != previous_tool:
 		_clear_slope_profile(false)
 	if _is_surface_fill_tool(previous_tool) and tool != previous_tool:
@@ -700,6 +832,8 @@ func _set_active_tool(tool: Tool) -> void:
 			_set_status("Peat deposit brush active. Paint authored peat richness onto the world.")
 		Tool.RESOURCE_ERASE:
 			_set_status("Deposit eraser active. Paint to clear authored coal and peat.")
+		Tool.BIOME:
+			_set_status(_biome_status())
 		_:
 			_set_status("No active world-authoring tool.")
 	_debug_log("active_tool=%s" % Tool.keys()[_active_tool])
@@ -749,6 +883,10 @@ func _update_tool_buttons() -> void:
 		_resource_erase_btn.button_pressed = _active_tool == Tool.RESOURCE_ERASE
 	if _resource_tool_panel:
 		_resource_tool_panel.visible = _is_resource_tool(_active_tool)
+	if _biome_group_btn:
+		_biome_group_btn.button_pressed = _active_tool == Tool.BIOME
+	if _biome_tool_panel:
+		_biome_tool_panel.visible = _active_tool == Tool.BIOME
 	if _resource_richness_spin:
 		_resource_richness_spin.editable = _active_tool != Tool.RESOURCE_ERASE
 	if _slope_guide_root:
@@ -1526,7 +1664,8 @@ func _add_slope_guide_line(start_tip: Vector3, end_tip: Vector3) -> void:
 func _update_brush_preview() -> void:
 	if not _brush_preview:
 		return
-	if (not _is_sculpt_tool(_active_tool) and not _is_resource_tool(_active_tool)) or _ui_captures_world_pointer_input():
+	if (not _is_sculpt_tool(_active_tool) and not _is_resource_tool(_active_tool)
+			and _active_tool != Tool.BIOME) or _ui_captures_world_pointer_input():
 		_brush_preview.visible = false
 		return
 	if _active_tool == Tool.SLOPE and not _slope_profile_ready():
@@ -1545,6 +1684,8 @@ func _update_brush_preview() -> void:
 	var preview_mesh := _brush_preview.mesh as QuadMesh
 	if preview_mesh:
 		var diameter := _resource_diameter_m() if _is_resource_tool(_active_tool) else _brush_diameter_m()
+		if _active_tool == Tool.BIOME:
+			diameter = _biome_radius_m() * 2.0
 		preview_mesh.size = Vector2(diameter, diameter)
 	_brush_preview.scale = Vector3.ONE
 
@@ -1572,6 +1713,11 @@ func _update_brush_preview() -> void:
 		Tool.RESOURCE_ERASE:
 			fill_color = Color(0.42, 0.08, 0.06, 0.12)
 			ring_color = Color(1.0, 0.66, 0.58, 0.88)
+		Tool.BIOME:
+			var colors: PackedColorArray = sim.get_biome_debug_colors()
+			var land: Color = colors[BiomeBrushTool.OPTIONS[_biome_option.selected]["class"]]
+			fill_color = Color(land, 0.18)
+			ring_color = Color(land.lightened(0.3), 0.9)
 
 	_brush_preview_material.set_shader_parameter("fill_color", fill_color)
 	_brush_preview_material.set_shader_parameter("ring_color", ring_color)

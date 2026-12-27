@@ -215,6 +215,7 @@ pub(super) fn streets_of(block: &crate::simulation::parcels::types::Block) -> Bl
                 start_key: s.start_key,
                 end_key: s.end_key,
                 dead_end: s.dead_end,
+                rim: s.rim,
             })
             .collect(),
         built: Vec::new(),
@@ -773,6 +774,7 @@ fn one_side(polygon: &[Point], front: &[bool], key: u64) -> BlockInput {
             start_key: key,
             end_key: !key,
             dead_end: false,
+            rim: None,
         }],
         built: Vec::new(),
     }
@@ -833,7 +835,7 @@ fn a_street_side_has_one_line_and_a_shallow_parcel_takes_its_depths_room() {
     let (k_side, k_front) = (key_with_line(0, 100), key_with_line(2, 100));
     let streets = {
         use crate::simulation::parcels::types::{EdgeKind, NO_SIDE, StreetSide};
-        let side = |k| StreetSide { start_key: k, end_key: !k, dead_end: false };
+        let side = |k| StreetSide { start_key: k, end_key: !k, dead_end: false, rim: None };
         BlockInput {
             corners: Vec::new(),
             key: 1,

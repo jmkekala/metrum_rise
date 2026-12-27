@@ -24,8 +24,9 @@ use super::road_edit_plan::{
 };
 use super::state::SimCore;
 use crate::simulation::agriculture::FieldClearanceIndex;
-use crate::simulation::buildings::allocator::ExplicitSiteSnapshot;
+use crate::simulation::buildings::allocator::{ExplicitSiteSnapshot, RimEnd};
 use crate::simulation::network::roadbed::PieceMesh;
+use crate::simulation::network::turning_circles::EndedCircle;
 use crate::simulation::network::graph::RegionGraph;
 use crate::simulation::network::road_edit::RoadFrontages;
 use crate::simulation::parcels::blocks::WorldFrame;
@@ -40,6 +41,8 @@ pub(crate) struct LandBuilt {
     pub(crate) polygon: Vec<Point>,
     // The occupant's building handle bits.
     occupant: Option<u64>,
+    // The centre of the turning circle the occupant stands round (`ROAD-149`).
+    rim: Option<Vector2>,
 }
 
 /// The built parcels whose boxes touch one world cell of the book, ascending by id, at the
@@ -112,9 +115,16 @@ pub(crate) struct ViewLand<'a> {
 
 impl ViewLand<'_> {
     /// The land the view's pieces take: [`RoadLandTake::of`] on this source. Buildings are
-    /// named by their handles.
-    pub(crate) fn take(&self, pieces: &[&PieceMesh], before: &[&PieceMesh]) -> RoadLandTake<u64> {
-        RoadLandTake::of(self, pieces, before, &[], None)
+    /// named by their handles. With the buildings round the turning circles the stroke `ended` on
+    /// the replica `graph`.
+    pub(crate) fn take(
+        &self,
+        pieces: &[&PieceMesh],
+        before: &[&PieceMesh],
+        graph: &RegionGraph,
+        ended: &[EndedCircle],
+    ) -> RoadLandTake<u64> {
+        RoadLandTake::of(self, pieces, before, &[], None).with_rims(self, graph, ended)
     }
 }
 
@@ -150,6 +160,24 @@ impl RoadLandSource for ViewLand<'_> {
         self.land.visit_built_in(box_mm(min, max), |parcel| {
             visit(parcel.id, &parcel.polygon, parcel.occupant)
         });
+    }
+
+    // By the centre, which neither a split of the road nor a renumbered building changes.
+    fn visit_rim_parcels(
+        &self,
+        _graph: &RegionGraph,
+        ended: &EndedCircle,
+        mut visit: impl FnMut(u64, &[Point], u64),
+    ) {
+        let reach = Vector2::new(ended.reach_m, ended.reach_m);
+        self.land
+            .visit_built_in(box_mm(ended.centre - reach, ended.centre + reach), |parcel| {
+                if parcel.rim == Some(ended.centre)
+                    && let Some(building) = parcel.occupant
+                {
+                    visit(parcel.id, &parcel.polygon, building);
+                }
+            });
     }
 }
 
@@ -231,7 +259,7 @@ impl SimCore {
             land.sites = Arc::new(allocator.explicit_site_snapshot());
         }
         if built_changed {
-            publish_built(&mut land, book, allocator, new_world);
+            publish_built(&mut land, book, allocator, &self.region_graph, new_world);
         }
         let state = &mut self.road_tool_publisher.land;
         if built_changed {
@@ -264,6 +292,7 @@ fn publish_built(
     land: &mut RoadToolLand,
     book: &crate::simulation::parcels::book::ParcelBook,
     allocator: &crate::simulation::buildings::allocator::BuildingAllocator,
+    graph: &RegionGraph,
     new_world: bool,
 ) {
     let world = *book.world();
@@ -284,12 +313,16 @@ fn publish_built(
             .filter_map(|&id| {
                 let record = built.get(id)?;
                 let occupant = (allocator.parcel_buildings.get(&id))
-                    .filter(|&&handle| allocator.building_handles.resolve(handle).is_some())
-                    .map(|handle| handle.to_bits());
+                    .and_then(|&handle| Some((handle, allocator.building_handles.resolve(handle)?)));
+                let rim = occupant.and_then(|(_, index)| {
+                    let building = allocator.buildings.get(index)?;
+                    RimEnd::at(graph, building.edge_idx, building.frontage_t)
+                });
                 Some(LandBuilt {
                     id,
                     polygon: record.polygon.clone(),
-                    occupant,
+                    occupant: occupant.map(|(handle, _)| handle.to_bits()),
+                    rim: rim.map(|rim| rim.centre),
                 })
             })
             .collect();

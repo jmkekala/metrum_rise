@@ -19,7 +19,7 @@ mod pack_version;
 mod plan;
 pub(crate) mod plot;
 mod plot_needs;
-mod raster;
+pub(crate) mod raster;
 #[cfg(test)]
 mod tests;
 
@@ -122,8 +122,9 @@ metrum-asset yard-draft <pack folder> <model folder | folder of models>... [--fr
                                           heads, that high and that far from the pivot's axis,
                                           light the ground at night; --use: a lot prop of
                                           the plots of those buildings instead of a house's back
-                                          yard (sets shop or a building's yard_set; slots island,
-                                          drive_mouth, court_side, street_corner)
+                                          yard (sets shop, industry, row or a building's yard_set;
+                                          slots island, dock_side, and a shop's drive_mouth,
+                                          court_side, street_corner)
 metrum-asset plot-needs <pack folder | folder of packs> [--json]
                                           read only: each zoned building's land use, cell lot and
                                           plot need, then each parcel profile's building
@@ -314,7 +315,11 @@ fn execute(args: &[String]) -> Result<(String, i32), String> {
         }
         let (mut drafted, mut skipped) = (Vec::new(), Vec::new());
         for folder in models {
-            for sidecar in crate::assets::authoring::model_draft::line::sidecars(std::path::Path::new(folder))? {
+            let sidecars = crate::assets::authoring::model_draft::line::sidecars(std::path::Path::new(folder))?;
+            if sidecars.is_empty() {
+                skipped.push(json!({"sidecar": folder, "why": "no <model>/export/<model>.model.json with the model's facts"}));
+            }
+            for sidecar in sidecars {
                 let kind = if line {
                     DraftKind::Line(args.value("--family"))
                 } else {

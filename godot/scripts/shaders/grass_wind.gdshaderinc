@@ -9,6 +9,8 @@
 #ifndef GRASS_WIND_INCLUDED
 #define GRASS_WIND_INCLUDED
 
+#include "res://scripts/shaders/rotor_wind.gdshaderinc"
+
 // Band cells, short along the wind and long across it, for a wind along the world x axis; a wind
 // along z swaps them. Laid on world axes, not the wind's, so the air drift's wrap (32768 m) is a
 // whole number of the gust lattice's periods on both axes and the bands are continuous through
@@ -62,5 +64,21 @@ float grass_wind_sheen(vec2 world_xz, float footprint_m, float field, float shel
 	float strength = (0.035 + 0.075 * weather_storminess()) * min(weather_wind.y, 3.5) / 3.5 * 2.0;
 	strength *= gust_factor * mix(1.0, 1.6, field) * mix(1.0, 0.3, sheltered);
 	return 1.0 + clamp(wave * strength, -0.25, 0.25) * resolved;
+}
+
+// The 3D grass's bend at a root: the angle, in radians, its tip leans downwind now. A wave of
+// 14 m runs along a fixed direction (see weather_wind_direction) on the weather's wind clock,
+// times the gust at the root, so lulls lie still and gusts roll. `wave` (0 to 1) is where the
+// root lies on it, which the blades' sheen takes. One gust lookup. The grass (grass.gdshader)
+// and the forest floor's upright plants (vegetation_wind.gdshaderinc floor_wind_bend) bend by it.
+float grass_wind_lean(vec2 root_xz, out float wave) {
+	const vec2 wave_along = vec2(0.94385836, 0.33035042);
+	float gust_factor = weather_gust_factor(weather_gust(root_xz));
+	float storminess = weather_storminess();
+	// Quantize the fundamental before multiples: all phases close at the clock wrap.
+	float phase = dot(root_xz, wave_along) * TAU / 14.0 - weather_wind.x * weather_wind_omega(2.4);
+	wave = sin(phase) * 0.5 + 0.5;
+	return min(weather_wind.y, 3.5) * gust_factor
+		* (0.10 + storminess * 0.12 + wave * mix(0.10, 0.24, storminess));
 }
 #endif

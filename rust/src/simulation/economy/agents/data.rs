@@ -11,7 +11,7 @@
 #![allow(clippy::redundant_field_names)]
 
 use super::household_members::HouseholdMembers;
-use super::inspection::{EndedInspection, InspectedAgent};
+use super::inspection::{EndedInspection, InspectedAgent, TripTrouble};
 use super::tick::{
     GridlockChecker, LaneBucketScratch, StrandedWalkers, TripFailureLog, TripQueryScratch,
 };
@@ -201,6 +201,9 @@ pub struct Agent {
 
     /// Variant for pedestrian models (0-3: Male A, Male B, Female A, Female B).
     pub pedestrian_type: u8,
+    /// `true` on a trip on foot taken by bicycle (`ROAD-153`, `cycling`); written as each trip
+    /// sets off, saved with the transit mode.
+    pub cycling: bool,
     /// Visual-only current cycle of the walk animation in `[0, 1]`.
     pub walk_phase: f32,
 }
@@ -275,6 +278,10 @@ pub struct AgentSystem {
     /// with a rebuild.
     #[cfg(test)]
     pub(crate) lane_bucket_patched: bool,
+    /// Live external vehicles and local passing reservations.
+    pub(crate) road_bodies: super::tick::RoadBodies,
+    /// Approach decisions shared by braking and movement.
+    pub(crate) junctions: super::tick::Junctions,
     /// Combinations in the city (`TRAFFIC-50`): the gate of the tail rule (`TailRule`), kept by the
     /// one insert and the one removal of an agent. Derived: counted again on load and after a
     /// demolition undo.
@@ -318,6 +325,8 @@ pub struct AgentSystem {
     pub(super) inspection_ended: Option<EndedInspection>,
     /// The inspected agent's latest trip failure line, if it failed since it was picked.
     pub(super) inspected_failure: Option<String>,
+    /// What that failure means to the player, until the agent is on its way again.
+    pub(super) inspected_trouble: Option<TripTrouble>,
     /// Trip failure flood control and collection buffer (`DEBUG-06`); never saved.
     pub(crate) trip_failures: TripFailureLog,
     /// The stranded walkers and where they wait (`ROAD-74`); derived, rebuilt on load.
@@ -399,6 +408,8 @@ impl AgentSystem {
             lane_bucket_scratch: LaneBucketScratch::default(),
             #[cfg(test)]
             lane_bucket_patched: false,
+            junctions: Default::default(),
+            road_bodies: Default::default(),
             combinations: 0,
             lane_claim_owner: Vec::new(),
             movement_claim_modes: Vec::new(),
@@ -419,6 +430,7 @@ impl AgentSystem {
             inspected: None,
             inspection_ended: None,
             inspected_failure: None,
+            inspected_trouble: None,
             trip_failures: TripFailureLog::default(),
             stranded: StrandedWalkers::default(),
             movement_query_shards: Vec::new(),

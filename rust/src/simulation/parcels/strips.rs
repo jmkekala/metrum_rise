@@ -27,6 +27,7 @@
 pub mod dead_ends;
 mod mesh;
 mod prep;
+mod rim;
 mod rows;
 mod skeleton;
 #[cfg(test)]
@@ -35,16 +36,16 @@ pub(super) mod tests;
 use super::box_split;
 use super::box_split::cut::{Ring, TAG_BLOCKED};
 use super::box_split::regions::{RegionInput, free_regions};
-use super::check::{frontage_flags, frontage_length};
+use super::check::{frontage_flags, frontage_length, rectangle_fits};
 use super::geom::{
     Place, bounds, boxes_apart, cross, dot, inside_land, len2, point_in_polygon, polygons_overlap,
     round_len, sub as minus, twice_area,
 };
 use super::hash::{mix, point_key};
-use super::rect::{RectScratch, rect_any, rect_fit};
+use super::rect::{RectScratch, rect_fit};
 use super::types::{
     Block, BlockInput, BuiltParcel, EdgeKind, NO_SIDE, Parcel, ParcelKind, Point, Profile,
-    StreetSide,
+    StreetSide, UnzonedCurb,
 };
 use prep::Prep;
 
@@ -108,7 +109,7 @@ pub fn strips_with_stats(block: &Block, profile: &Profile) -> (Vec<Parcel>, Stri
 pub(in crate::simulation::parcels) fn strips_beside_unzoned(
     block: &Block,
     profile: &Profile,
-    unzoned: &[bool],
+    unzoned: &[UnzonedCurb],
 ) -> (Vec<Parcel>, StripsStats) {
     let mut st = StripsStats::default();
     let mut scratch = Scratch::default();
@@ -171,7 +172,7 @@ fn cut(
     block: &Block,
     profile: &Profile,
     built: &[BuiltParcel],
-    unzoned: &[bool],
+    unzoned: &[UnzonedCurb],
     st: &mut StripsStats,
     scratch: &mut Scratch,
 ) -> Vec<Parcel> {
@@ -180,12 +181,12 @@ fn cut(
     recut_large(block, profile, out, st, scratch)
 }
 
-// Step 14 of section 7.3, the re-cut of large parcels. A passing parcel not at a dead end
-// with area over the re-cut limit is handed to the box split as a block of its own: its
-// frontage edges (by geometry, against `block`'s street edges) are the street, one side per
-// run; its key is `mix(block key ^ mix(mix(x) ^ y ^ 0xFA9))` from its smallest vertex. If two
-// or more pieces come back and each has `W` of frontage and the building rectangle against
-// the block's own street edges, they replace the parcel; otherwise it stays. The cost is one
+// Step 14 of section 7.3, the re-cut of large parcels. A passing parcel neither at a dead end nor
+// on a turning circle's rim with area over the re-cut limit is handed to the box split as a
+// block of its own: its frontage edges (by geometry, against `block`'s street edges) are the
+// street, one side per run; its key is `mix(block key ^ mix(mix(x) ^ y ^ 0xFA9))` from its
+// smallest vertex. If two or more pieces come back and each has `W` of frontage and the building
+// rectangle against the block's own street edges, they replace the parcel; otherwise it stays. The cost is one
 // box split of the parcel and two frontage tests of each piece against the block; a block
 // without a large parcel pays one pass over its parcels' areas.
 fn recut_large(
@@ -196,15 +197,13 @@ fn recut_large(
     scratch: &mut Scratch,
 ) -> Vec<Parcel> {
     let limit = 2 * profile.greatest_area as i128;
-    if !out
-        .iter()
-        .any(|p| p.kind != ParcelKind::DeadEnd && twice_area(&p.polygon) > limit)
-    {
+    let large = |p: &Parcel| p.kind == ParcelKind::Strip && twice_area(&p.polygon) > limit;
+    if !out.iter().any(large) {
         return out;
     }
     let mut res: Vec<Parcel> = Vec::with_capacity(out.len() + 2);
     for p in out {
-        if p.kind == ParcelKind::DeadEnd || twice_area(&p.polygon) <= limit {
+        if !large(&p) {
             res.push(p);
             continue;
         }
@@ -238,6 +237,7 @@ fn recut_large(
                     start_key: 0,
                     end_key: 0,
                     dead_end: false,
+                    rim: None,
                 };
                 runs as usize
             ],
@@ -315,6 +315,7 @@ fn region_block(block: &Block, ring: &Ring, holes: &[Ring]) -> Option<Block> {
                 start_key: 0,
                 end_key: 0,
                 dead_end: block.sides()[src as usize].dead_end,
+                rim: block.sides()[src as usize].rim,
             });
         }
         edge_side[i] = sides.len() as u32 - 1;
@@ -346,7 +347,7 @@ fn region_block(block: &Block, ring: &Ring, holes: &[Ring]) -> Option<Block> {
 // The flags of `unzoned` (per edge of the block's outline) carried to the region `sub` made
 // from `ring` (`region_block`): each edge of the region in its normal form takes the flag of the
 // outline edge it is a part of. Empty when `unzoned` is. `O(m)` for the ring's `m` edges.
-fn region_unzoned(unzoned: &[bool], ring: &Ring, sub: &Block) -> Vec<bool> {
+fn region_unzoned(unzoned: &[UnzonedCurb], ring: &Ring, sub: &Block) -> Vec<UnzonedCurb> {
     let m = ring.points.len();
     if unzoned.is_empty() || sub.outline().len() != m {
         return Vec::new();
@@ -356,7 +357,8 @@ fn region_unzoned(unzoned: &[bool], ring: &Ring, sub: &Block) -> Vec<bool> {
     };
     let flag = |i: usize| {
         let t = ring.tags[i];
-        t < TAG_BLOCKED && unzoned.get(t as usize).copied().unwrap_or(false)
+        let flag = unzoned.get(t as usize).filter(|_| t < TAG_BLOCKED);
+        flag.copied().unwrap_or_default()
     };
     // the normal form starts at its smallest vertex and runs counter-clockwise: a clockwise
     // ring's edge `j` is the ring's edge before vertex `i0 - j`
@@ -404,7 +406,9 @@ fn one_piece_parcel<'a>(
         matched = Some((poly, kind));
     }
     let (p, kind) = matched?;
-    if kind == ParcelKind::DeadEnd || !region.iter().all(|&q| in_or_near(p, q)) {
+    if matches!(kind, ParcelKind::DeadEnd | ParcelKind::Rim)
+        || !region.iter().all(|&q| in_or_near(p, q))
+    {
         return None;
     }
     // the side: the longest, the lower start key on a tie
@@ -418,7 +422,7 @@ fn one_piece_parcel<'a>(
             .sum()
     };
     let side = (sub.sides().iter())
-        .filter(|sd| !sd.closed && !sd.dead_end)
+        .filter(|sd| !sd.closed && !sd.dead_end && sd.rim.is_none())
         .max_by(|a, b| (length(a), b.start_key).cmp(&(length(b), a.start_key)))?;
     let len = length(side);
     if len < profile.rect_width {
@@ -469,7 +473,7 @@ fn keep_round_built(
     block: &Block,
     profile: &Profile,
     free: Vec<Parcel>,
-    unzoned: &[bool],
+    unzoned: &[UnzonedCurb],
     st: &mut StripsStats,
     scratch: &mut Scratch,
 ) -> Vec<Parcel> {
@@ -610,13 +614,8 @@ fn keep_round_built(
             || (0..out.len()).any(|j| {
                 !boxes_apart(&bb, &out_box[j]) && polygons_overlap(&p.polygon, &out[j].polygon)
             });
-        let fits = !clash
-            && if p.kind == ParcelKind::DeadEnd {
-                rect_any(&p.polygon, w, d, &mut scratch.rect).is_some()
-            } else {
-                frontage_flags(block, &p.polygon, &mut scratch.front);
-                rect_fit(&p.polygon, &scratch.front, w, d, &mut scratch.rect).is_some()
-            };
+        let (front, rect) = (&mut scratch.front, &mut scratch.rect);
+        let fits = !clash && rectangle_fits(block, p.kind, &p.polygon, (w, d), front, rect);
         if !fits || !inside_land(block.outline(), &p.polygon) {
             st.dropped += 1;
             continue;

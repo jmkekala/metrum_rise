@@ -404,7 +404,15 @@ impl AgentSystem {
                 .for_each(|(chunk, (((out, head), head_check), head_since))| {
                     for offset in 0..out.len() {
                         let lane = chunk * SCAN_CHUNK + offset;
-                        out[offset] = waited_for(agents, lane, network, graph, tails, buckets);
+                        out[offset] = buckets[lane].last().and_then(|&(d, car, half)| {
+                            (d + half + AT_END_M >= network.lane_system.lanes[lane].length)
+                                .then(|| self.junctions.blocker(lane, car))
+                                .flatten()
+                                .or_else(|| self.junctions.behind(lane, car))
+                        }).map_or_else(
+                            || waited_for(agents, lane, network, graph, tails, buckets),
+                            |by| by as u32,
+                        );
                         if out[offset] == NONE {
                             continue;
                         }

@@ -2312,7 +2312,7 @@ These defaults apply unless the user overrides them:
 | D3 | Preview modes | One mode, road and terrain together. The `ROAD-29` "Road only" mode is removed in `ROAD-68-E`. |
 | D4 | Width change on a straight side | A linear taper along both approaches, implemented pre-D ([open question 9](#road-68-open-questions)); `ROAD-68-C` built a radial step at the node. |
 | D5 | Footpath meeting a road junction | It joins the sidewalk ring at sidewalk height, with its end pinned there by the profile solve. Its ribbon ends at the sidewalk outer edge on shared vertices. Built pre-D (2026-10-24, [footpath junctions](#footpath-junctions-and-the-bend-crossing-fallback-pre-d)): the ribbon stands at `P + raised` from the outer boundary to a mouth 1 m beyond its farther edge point, so there is no ramp or step at the sidewalk; the mouth of an arm the footpath meets lies at least 1 m beyond it (its zebra stays at the corner, D8). |
-| D6 | Roads without sidewalks | Keep the current raised 0.75 m shoulder. |
+| D6 | Roads without sidewalks | Keep the current raised 0.75 m shoulder in the roadbed. It is drawn as gravel sloping down to the asphalt (`ROAD-56`, `shoulder.rs`). |
 | D7 | Routing at commit | Confirmed by the user, 2026-10-23. Rebuild the CCH on an immutable graph snapshot as a scheduled job and adopt it at a fixed tick offset. Route queries issued meanwhile wait for adoption. If the job is late, the simulation blocks at the adoption tick, so results do not depend on machine speed. Revisit if the query backlog at adoption is too large at 100k buildings. |
 | D8 | Crosswalks | Right outside the curve (user-confirmed 2026-10-24). On crossable arms the mouth moves 3 m beyond the corner tangent station, and the 3 m zebra fills that straight approach: its inner edge is where the curb stops curving. The crossing is square to the road at the strip's middle, its kerb points at the two carriageway edges; sidewalk lanes end on that line, as `ROAD-64` requires. A footpath beside a crossable arm moves only its mouth; the zebra stays right outside the curve, and the node piece covers the run between them (user, 2026-10-24, [open question 17](#road-68-open-questions)). Which arms cross (user-confirmed 2026-10-24, "keep the old behaviour"): every arm of a junction of three or more; exactly one arm of every degree-two node, bend or pass-through, as the legacy `ROAD-64` rule did; none at a road end, whose sidewalk wraps the cap. Only car roads with sidewalks cross, and node overrides adjust the rule. A pass-through node has no node piece, so its crossing is span-owned: it lies on the arm's span from the node out to 3 m, where the span keeps a section row on the crossing line; that row's carriageway-edge vertices are the kerb points. No other zebra sits on a span. |
 | D9 | Preview ghost style (`ROAD-73`, todo) | A product decision for the road preview only (the user, 2026-10-29): where terrain or buildings hide the preview, it draws a translucent blue pass with a rim glow, optionally blurred; drawing it through terrain only via the stencil is a design choice left to `ROAD-73`. It is not rule 5's render masking: the committed road and the terrain stay unmasked, and the probes check the raw state. |
@@ -12298,13 +12298,10 @@ controls (Tool mode, Snapping and Structure stay), and the lane and median keys 
   of the session's type (tests). `MainUI.refresh_road_types()` lists the library again and
   re-picks the tool's type (`road_tool_reload_road_type`), so an edited type draws its new
   layout from the next stroke on.
-- **Roads menu** (`ui/road_type_menu.gd`): the five built-ins as buttons, then one fixed-width
-  "Custom roads" drop-down listing every usable custom type, a separator and "Road builder...".
-  The tool's current type is marked: its built-in button
-  pressed, or the drop-down showing the custom type's name (trimmed with an ellipsis) in the
-  pressed style with the item checked. However many types the library holds, the row fits a
-  1280 x 720 screen (RB2; RB1b's row of up to ten type buttons ran off it with two custom
-  types).
+- **Roads menu** (`ui/build_menu/roads_page.gd`): every usable type as a tile, the built-ins
+  first, and the player's own again in a list of their own, which also opens the road builder
+  ([`ui.md`](ui.md)). The tool's current type is marked. The panel scrolls, so it fits a
+  1280 x 720 screen however many types the library holds.
 - **Road Properties**: a road-type picker (below); it relists the types after a library edit.
 
 #### Road-type attributes and costs (ROAD-101, rounds RB3a-RB3c)
@@ -12620,6 +12617,31 @@ failures. The isolated Godot builder, lane edit, cross-section, types, walkway p
 mixed-junction, render publication and rejection tests passed. The rendered junction
 reference reported the same terrain-pinhole count on both builds.
 
+#### Walking and cycling paths (ROAD-153)
+
+A walkway or a road's sidewalk can be split in two: walking on one side, cycling on the other. It
+is an option of the part in the road builder and of a built road in Road Properties, not a road
+type of its own; a walkway without it stays for walking only. With it on the walkway is called
+"Walking and cycling path" and a sidewalk "Sidewalk with cycling".
+
+- **Width.** A split path is at least 3.5 m wide (`CYCLING_MIN_WIDTH_M`): the cycling half takes half
+  the width within 2.0 to 2.5 m, walking the rest. A narrower one is refused with "Cycling needs a
+  width of at least 3.5 m", also when a split path is made narrower. Walkways reach 5.0 m as before.
+- **Side.** On a sidewalk cycling is always the half by the carriageway. A walkway has it on its left
+  or right, as chosen. Cyclists keep right within their half and ride both ways.
+- **Data.** `Edge::cycle_half` gives the half's line, width and direction in constant time from two
+  bits of the packed sidewalk widths. They are saved in bits 2 and 3 of `network_edges.sidewalks`,
+  which were always 0: older saves load as walking only and the save version is unchanged.
+- **Look.** The cycling half is red asphalt with its own stones, a white line beside it and a painted
+  bicycle every 24 m in each direction (`cycle_path.gdshaderinc`, with the road's `asphalt_grain.png`). A split span passes metres along and
+  from the line as its UVs (`Uvs::Split`), and blue from 128 in its colour marks it (`split_color`); red
+  carries the walking half's width in steps of 5 cm, from which the shader has the metres to the outer edge.
+  Junction and joint pieces stay plain, so the line stops at the mouth; zebras are unchanged.
+- **Cost.** A split path costs what a plain one of its width does.
+
+Who cycles and how is in [traffic](traffic.md#cycling-road-153), the bicycles in
+[vehicles](vehicles.md#bicycles).
+
 #### Walkways merge record (2026-11-28)
 
 The fork's `feat/walkways` (`ROAD-135`, `ROAD-136`, `ROAD-137`) merged onto `dev` `f5dd07bed`
@@ -12730,7 +12752,7 @@ and the Roads menu's button) and G4 (the outer edge as chosen, and the lots' mou
   `fr_gravel` in `road_surface_finnish.gdshaderinc`). Carriageway, kerb and walkway bands of a
   gravel span, and of a node piece where every car arm is gravel, go to the road layer: one
   surface, one material, no new draw call and fewer than a street has (its kerb, walkway and step
-  layers get nothing). Bit 6 of the vertex colour's red marks gravel. `CUSTOM0`, zebra paint's
+  layers get nothing). Bit 7 of the vertex colour's blue marks gravel. `CUSTOM0`, zebra paint's
   slot, which gravel never carries, holds the metres to the junctions at the span's two ends,
   zero, and the metres in from the outer edge. The shader reads the asphalt's two texture samples
   at gravel's scales and no other. Everything but the wheel tracks lies in world space, so spans
@@ -12769,8 +12791,8 @@ and the Roads menu's button) and G4 (the outer edge as chosen, and the lots' mou
   - **No kerb, no line.** A gravel surface plans no stone edge, whatever its asset asks for, and a
     place or dock whose centre lies on gravel has no painted line. The mouths are as above.
   - **Drawing.** The ground's class word 3 ([texels](terrain.md)); the graded terrain shader makes
-    the call the road shader makes at an all-gravel junction (`fr_surface_painted`, in world space,
-    full gravel, no wheel track) with the road materials' sheen, so road, mouth and yard meet
+    the call the road shader makes at an all-gravel junction (`fr_gravel_surface`, in world space,
+    full gravel, no wheel track, wet with the rain as the road is) with the road materials' sheen, so road, mouth and yard meet
     without a seam. One more texture is bound, the road's aggregate. A gravel fragment reads two
     samples of it in place of the paving's five; a pixel quad on the edge of a surface tests once
     whether it touches gravel; other fragments gain three comparisons. The edge towards the grass is a
@@ -12928,11 +12950,20 @@ and never by the game. Without one a road ends in its plain cap.
   goes in the edit that ended it and comes back with that edit's undo: a second road or walkway at the
   node, the road one way, a bridge or tunnel, a border connection, widened past the size, or gone.
   `PlannedNode` carries the attribute through a stroke's local plan.
+  The buildings attached on its rim go in the same edit and come back with its undo, homes, cars and
+  money as they were (`EndedCircle`, `RoadLandTake::with_rims`): `O(1)` for an edit that ends no circle,
+  else the disc's box in the built parcels' cell index. The Roundabout tool, the road tool and the
+  bulldozer count and mark them before the click. A house on the street's last lot is not on the rim
+  and stays by the ordinary rules. The undo of a placed circle removes what was built on its rim since.
 - **Strokes at a disc.** An end on the disc or on the stem inside the mouth joins the node (the circle
   goes). A stroke that covers part of a disc it does not join is refused (`roads_overlap`); it is
   not stretched to meet the node. A walkway has no lead-in: it joins only when drawn to the middle.
-- **Rim.** The disc's side is land, not street, for the block maker (`sector_kinds`): no lot fronts
-  it, and each side of the road ends at the mouth. The load reads which side of the curb a built lot
+- **Rim.** Where both sides of the road are streets, the disc's side is a street side of its own for
+  the block maker, between two curb returns on the fillets ([`parcels.md`](parcels.md#39-street-sides-dead-ends-and-keys),
+  "A turning circle's rim"); a new rim is unzoned, and zoned for houses it is cut into 3 to 5 wedge
+  lots, on each of which one house stands ([7.3](parcels.md#73-order-of-work), "A house on a rim lot");
+  its cars, walkers and trucks cross the open disc
+  ([a door on a rim](entrance_and_exit.md#a-door-on-a-turning-circles-rim-road-149)). Else it is land. The load reads which side of the curb a built lot
   lies on at the curb's corners too (`BlockStore::open_land_at`): before, a lot whose rear corners lay
   nearest such corners, behind a plain road end as well, made its save refuse to load.
 - **Gravel** needs no code of its own: the level section, its one surface and its walkers' height
@@ -12964,7 +12995,7 @@ and never by the game. Without one a road ends in its plain cap.
   `core/tests/road_turning_circles.rs` (a city saved and loaded, walkers within 1 mm of the
   surface, a stroke beside a circle) and its `placing.rs` (hover, preview and commit agree on every
   case; houses and lots kept at both ends of a road; each refusal; every edit of **Life** saved, loaded
-  and undone; no lot on the rim). `godot/tests/road_roundabouts_test.gd` (the tool: words, outline,
+  and undone; no lot on an unzoned rim) and `houses.rs` (houses round a rim). `godot/tests/road_roundabouts_test.gd` (the tool: words, outline,
   sizes, click, undo, refusal, bulldozer).
 - **Landing record** (2026-12-26). Level L, unprofiled release builds, the same boot, the frozen Kuopio
   city of 30,000 residents, which has no turning circle; the control is the landing of gravel roads
@@ -12975,6 +13006,18 @@ and never by the game. Without one a road ends in its plain cap.
   acknowledgement 9.40 ms (8.72), one sample, inside the 8.2 to 9.5 ms of the landings before it;
   economy contract passed. All 56 recorded `SIM-02` days are the same. The full gate passed with only
   the stale tree impostor test left out (`VEG-43`). Not timed: a city with turning circles.
+- **Landing record of the homes** (2026-12-27). Level F, unprofiled release builds, the same boot, the
+  frozen Kuopio city of 30,000 residents, which has no turning circle; the control is the landing of the
+  grass edges and gravel yards (`RENDER-106`, `RENDER-107`). Every measure is level: 1x worst unpreempted
+  frame 6.83 ms (control 7.07, limit 8), mean 0.962 ms (0.979); 32x worst 11.82 and 11.80 ms (11.68 and
+  12.32; over the limit in both, `PERF-48`), mean 3.905 ms (3.915); K22 click to acknowledgement 8.59 ms
+  (8.74). The control's 1x day is the one timed earlier the same evening. All 56 recorded `SIM-02` days
+  are the same, and so are the 36,608 rows of the lot product. The full gate passed with only the stale
+  tree impostor test left out (`VEG-43`), on its second run: the first met the random terrain brush fault
+  (`TERRAIN-81`). Two lot bars are missed and stand for review: with an unzoned rim, houses on open land
+  beside circles of 18 to 29 m get lots up to 1,822 m² (bar 1,600, no larger than before), and with the
+  rim zoned at 32 m two lots measure 1,484 and 1,489 m² (bar 1,450). Not run: the economy contract, by
+  the agreement on shorter sessions. Not timed: a city with turning circles.
 
 #### The road builder (ROAD-101, round RB2)
 
@@ -20265,24 +20308,29 @@ this material change; unchanged release extension SHA-256:
 
 ## Finnish road surface and markings (`ROAD-56`)
 
-The carriageway draws as worn Finnish stone-mastic asphalt instead of one tiling texture
-(`godot/assets/materials/road_asphalt.gdshader`, functions in
-`godot/scripts/shaders/road_surface_finnish.gdshaderinc`): speckled granite aggregate in binder
-that fades from near black (linear albedo 0.07) to light grey (0.17) with age, coarse ravelled
-grain and blotches at about 2 and 6 m, sealed lengthwise and transverse cracks, long trench
-patches (bands across the road or one lane, strips along it) each with its own age, small cut
-and hand patches, manhole covers, drain grates in the gutters, grime along the kerb, and a
-crumbling edge where no kerb hides it (past the whole carriageway: parking lanes and a median
-count, `PARK-05`). Studded-tyre ruts and polished wheel paths appear only on
-busy roads: their strength is 0 on a 1 + 1 road at 50 km/h, rising with lanes beyond two and
-speed beyond 55 km/h. Stripes along every lane of a residential street looked wrong against the
+The carriageway draws as Finnish asphalt whose look follows one value per road stretch, its
+condition (`godot/assets/materials/road_asphalt.gdshader`, `fr_asphalt` in
+`godot/scripts/shaders/road_surface_finnish.gdshaderinc`). The stone is packed, 4-16 mm, in a
+neutral to slightly cool grey that fades from near black (linear albedo 0.062, condition 1) to
+light grey (0.19, condition 0), with a faint tone field on a turned 23 m tile. Damage follows the
+condition, never chance; chance only places it. In order as a road ages: the joint between paving
+passes opens in lengths beside the lane line, service trenches fill with newer asphalt (streets
+only), frost cracks cross the road, hand patches appear. Cracks and seals are drawn by the area
+they cover, so they fade with distance instead of staying a pixel wide. Streets up to 50 km/h
+have manhole covers, drain grates and pale grit along the kerb; a side without a kerb has a
+crumbling edge a few centimetres wide (past the whole carriageway: parking lanes and a median
+count, `PARK-05`). Two broad lighter wheel tracks per lane run the full length of a road, with a
+darker strip between them: faint on a 1 + 1 street at 50 km/h, plain from about 70 km/h or four
+lanes. The stones turn slightly warm or cool over about 700 m, neutral on average. Strong stripes along every lane of a residential street looked wrong against the
 Kuopio reference photographs. The material's `light()` adds a GGX sun specular to the paving
 diffuse, so the asphalt has a sheen toward a low sun; it had none before. Kerbstones draw as light
 granite (linear albedo about 0.4, speckled from the same aggregate texture) instead of a dark
 asphalt texture. A kerb face parallel to the sun still reads darker than the kerb top: it gets
 only sky light, and the engine has no bounce light from the sunlit road. A one-bounce term
 (ground albedo 0.22, view factor (1 - n.up) / 2) added only about a tenth of the sun and was
-dropped; most of the old near-black band was the dark asphalt texture. The functions and the 512 px aggregate
+dropped; most of the old near-black band was the dark asphalt texture. The asphalt texture
+(`assets/textures/road/finnish/asphalt_grain.png`, 1024 px: R stone tone, GB slopes, A tone field)
+is procedural, from `tools/asphalt_grain.py`. The other functions and the 512 px kerb and path
 texture (`assets/textures/road/finnish/aggregate_packed.png`: R aggregate, GB slopes, A relief;
 procedural, no photographs; original, CC BY 4.0) came from Codex look-dev against Wikimedia Commons photographs of
 Finnish roads, which stay outside the repository.
@@ -20291,13 +20339,23 @@ Road stretches carry road space; junctions do not:
 
 - Span asphalt quads get UV = (metres along the edge, signed metres from its centreline), exact at
   each region corner because span regions are built from sections (`road_space_corners`), and an
-  8-bit COLOR = (forward lanes, backward lanes, speed limit in km/h, 128 + 127 × age).
-- Age is a cosmetic hash of the edge's endpoints, so a road keeps its wear across saves and
-  edge-id compaction. Nothing in the simulation reads it.
-- Junction asphalt keeps world UVs and a zero COLOR, so the shader drops ruts, edges and lengthwise
+  8-bit COLOR = (forward lanes, backward lanes, speed limit in km/h, 128 + 127 × condition).
+  Each edge's metres start at its own offset, so two roads never show the same damage.
+- Condition (0 worn out, 1 newly surfaced) comes from one function, `road_condition` in
+  `network/render/road/mod.rs`: today a smooth cosmetic field over about 1.5 km at the edge's
+  midpoint, so neighbouring roads are alike. Half of all roads lie in 0.34-0.56; about 4% are above
+  0.8 and 5% below 0.15. It is not saved and nothing in the simulation reads
+  it. Another source replaces that function's body; the shader stays. The value sits in vertex
+  colours, so changing it re-emits the road's edge and node chunks.
+- Two stretches of different condition meet at a straight edge at the junction mouth, like a
+  paving joint. The junction takes its best-kept arm's value.
+- Junction asphalt keeps world UVs and zero lanes in COLOR, so the shader drops ruts, edges and lengthwise
   cracks there. The aggregate is sampled in world XZ everywhere, so stretches meet junctions
   without a seam.
-- Cost: two texture reads and a few hundred ALU per asphalt fragment, no loops; the Rust side adds
+- Single stones fade into the road's own grey, colour and slope alike, as a pixel's finer side grows
+  from 0.6 to 2.4 cm (`fr_asphalt`). `asphalt_grain.png` must be imported with mipmaps: without them the
+  grain keeps its full contrast at every distance and the road speckles.
+- Cost: two texture reads and 13 hashes per asphalt fragment (61 hashes before this design), no loops; the Rust side adds
   O(1) work per emitted vertex; the crossing attribute and partition costs are described below.
 
 Lane lines follow Traficom's dimensioning table (Liite 14, 2023, K0) and the 2020 Road Traffic
@@ -20406,7 +20464,7 @@ affine paint frame on its vertices, uncut since `ROAD-68-D` part 5 (open questio
 (zero off a crossing), and the distance from the kerb. The surface keeps its position, normal and UVs, so the paint shares the asphalt's
 aggregate, relief, shadows, sun sheen, cloud shading and night lamps.
 
-`fr_surface_painted` in `road_surface_finnish.gdshaderinc` paints off-white over the same two
+`fr_asphalt` in `road_surface_finnish.gdshaderinc` paints off-white over the same two
 aggregate samples: studded-tyre wear in two bands per lane thins the paint in streaks along the
 traffic down to the stones (worn bars fade, they are not cut away), bar corners are rounded by
 about 4 cm with a centimetre of soft overspray, older paint fades towards the asphalt, about a
@@ -20437,7 +20495,22 @@ practice (the residential streets in the Kuopio references have no centre line),
 table. Road types carry their speed (`ROAD-101`), so a 1 + 1 type at 40 km/h or less counts as
 residential. Lane-line quads stay continuous geometry; `road_marking.gdshader` cuts the dashes
 from UV.x (metres) and the pattern in UV.y (2 solid, 3 short, 4 long). Paint opacity rose from
-0.35 to 0.8. Edge lines (K6), warning lines (K4), wetness from weather, gravel roads and footpath surface variants are not wired yet.
+0.35 to 0.8. A solid edge line (K6) runs on each side that has a shoulder instead of a sidewalk,
+0.25 m in from the asphalt's edge and as wide as the road's other lines, over the same stations as
+they do: it stops at junction mouths, span-owned crossings and give-way rows. Roads outside towns
+all have edge lines, and beside a kerb in a town they may be left out (Liikennevirasto, Ohjeita
+25/2015, "Tiemerkintöjen suunnittelu", p. 24); an unmarked street and a side with a parking lane have
+none.
+
+The shoulder is drawn as crushed stone sloping from the asphalt's edge up to the ground, 0.12 m over
+0.75 m (`standard_surface/shoulder.rs`). Only the drawn mesh differs from the roadbed, whose raised
+band, outer chains, terrain cut and height queries stay (D6): the band's vertices on the asphalt are
+drawn at the asphalt's height and the kerb face below them drops out. The share a vertex goes down
+follows the band's width there, 0 at a 0.15 m kerb and 1 at a shoulder, so a span and its node agree
+bitwise and a shoulder rises into a kerb. A bridge, a tunnel and a roundabout keep stone on the
+slope. An object placed on the shoulder by a height query stands up to 0.12 m above it.
+
+Warning lines (K4), wetness from weather, gravel roads and footpath surface variants are not wired yet.
 
 A paved walkway (surface kind 0) draws with the roadside sidewalk's paving
 (`godot/assets/materials/road_path.gdshader`): it is a sidewalk away from a road, so the two
@@ -20464,9 +20537,23 @@ meet without a change of colour. The unpaved kinds draw as Finnish light-traffic
     just outside the edge, with thinning ends. Same store, batch, marks and bound; no road mesh is
     built again. Every lot that reaches a street with its drive or walk has some now. The
     placement preview does not show them.
+  - **Landing record** (2026-12-26, with `RENDER-107`, `RENDER-108` first part, `PARK-59`,
+    `PARCEL-102`, `PARCEL-103`). Level F, unprofiled release builds, the same boot, the frozen
+    Kuopio city of 30,000 residents; the control is the landing of forestry (`ECON-82`). Every
+    measure is level with it: 32x mean 3.951 ms (control 3.923), p99.9 11.01 ms (11.47), worst
+    unpreempted frame 12.02 and 12.84 ms (12.05 and 12.22; limit 8, still missed, `PERF-48`); 1x mean
+    0.991 ms (0.993), worst unpreempted frame 7.07 and 7.27 ms (6.90 and 7.12; limit 8, met). All 56
+    recorded `SIM-02` days are the same. The rendered camera moves on the shipped Kuopio world (31
+    phases, C B B C): GPU time level or better in every phase; frame time 22 level, 3 better and 6
+    worse by their same-binary spread, the largest median a night turn at 4.9 and 7.3 ms (4.4 and
+    5.0). The second branch run was slower at night than the first, and two of its night pans each
+    held one frame of 33 to 34 ms, which neither the first run nor the control has. The full gate
+    passed with only the stale tree impostor test left out (`VEG-43`). Left out by agreement: K22's
+    acceptance and the economy contract. Not timed: a rendered city full of gravel yards.
 - Footpath span quads carry road-space UVs and COLOR = (half-width in steps of 5 cm, 255
-  footpath marker, surface kind 0 for paved with the high bit where no bank lies beside it,
-  128 + 127 × age).
+  footpath marker, surface kind 0 for paved with bit 6 set where no bank lies beside it,
+  128 + 127 × age). A path split between walking and cycling (`ROAD-153`) has bit 7 instead, with
+  the cycling half's width below it and the walking half's in red.
 - Footpath bands in node pieces carry the same marker with zero half-width and age.
   This selects world space through bends, end caps and the ribbons that reach sidewalks.
   Roadside sidewalk bands use the shared paving material.
@@ -20552,7 +20639,8 @@ slot when the renderer leaves the tree.
   without sidewalks was dark near the camera while the far lamp map (plan positions only) still
   lit it.
 - Kinds: 8 m galvanised steel (residential), wooden pole with an older sodium-coloured luminaire
-  (residential edges whose cosmetic age is above 0.65), 10 m main-road pole (more than two lanes),
+  (residential edges whose cosmetic age is above 0.65; its arm leaves the pole's top in a tight
+  bend and runs nearly straight to the head, as on Finnish roads), 10 m main-road pole (more than two lanes),
   post-top path light (footpaths). Spacing belongs to the family: 30 m residential (minimum 12 m),
   36 m main (14 m), 20 m path (8 m). A twin-arm median pole exists for divided roads. Spacings and
   offsets are look-dev defaults, not a lighting calculation.
@@ -20753,6 +20841,12 @@ cosmetic: traffic ignores them.
   rim with its three white arrows, 5 cm below B5's triangle tip, with a grey plate behind it, as
   model `B5-D2`; `E1-B5-D2` adds E1-1's plate 6 cm above the
   triangle on the same pole.
+- **Yard entrances.** A sign or street light never stands where a yard's paving comes out to the
+  street, if there is room beside it. Its road chunk is not made again when a building appears, so
+  `godot/scripts/renderers/clear_poles.gd` has one chunk's poles at a time held against the published
+  ground in the background, when it changed (`PoleClearer`, `snapshot/clear_poles.rs`), and draws a blocking one at the nearest free place
+  along the same kerb: a speed limit or marker post up to 30 m away, a street light up to 12 m, any
+  other sign up to 3 m, never past a side street. The driven car meets it where it is drawn.
 - Signs facing the same way on the same side keep 12 m apart along the street, in priority
   crossing, ring entry, speed, warning; a lower sign moves on, away from the junction, or is left out.
 - Poles stand 0.5 m behind the kerb face on the sidewalk (measured from the face; it was
@@ -20771,6 +20865,32 @@ per chunk rebuild, ordered by a total pose key, so the same network gives identi
 42.7–43.5 µs a rebuild with the warning and spacing passes, flat from 1 to 1024 occupied chunks;
 it ran beside other build jobs on the M2 Pro, so treat it as a scaling check, not an exact cost.
 In game (`traffic-signs.sqlite`) the warning signs face the traffic they warn, on its right.
+
+### Marker posts (`ROAD-152`)
+
+Country roads have white marker posts (reunapaalut). They have no settings and are not saved: like
+the signs they are derived from the network at every chunk rebuild
+(`road_signs/marker_posts.rs`, kind `MarkerPost`) and are drawn by the signs' renderer.
+
+- **Which roads.** Ground roads for cars with no sidewalk on either side and a limit of at least
+  80 km/h, on streets of 100 m or more. The Finnish guideline (Väylävirasto 27/2023,
+  *Reunapaalujen käyttö ja laatuvaatimukset*) posts roads of 100 km/h and up, and the busier or
+  chosen ones of 80 km/h; the game has no traffic count at placement, so every such road gets them.
+  Bridges, tunnels, walkways and roundabouts have none. The guideline is about unlit roads, but lit
+  80 km/h roads with posts exist, so street lights do not rule them out.
+- **Rhythm.** Pairs every 50 m along the whole street, and every 25 m where the radius is under
+  300 m, both from the guideline. Stations are counted along the signs' canonical street chain, so
+  splitting an edge or rebuilding one chunk moves nothing. The guideline's 25 m on crests under
+  3000 m is not done.
+- **Where.** The axis stands 0.25 m beyond the shoulder, on the drawn ground. None within 12 m of a
+  junction's mouth, 6 m of a road's end, 8 m of a zebra, 2 m of a street light or a sign, or on
+  another road's or walkway's surface; there the post is left out, not moved, and its twin across
+  the road stays. Buildings' driveways are not read by road chunks, so a post can stand in one.
+- **Model.** Built in `road_signs.gd`: 1.05 m high and 12 cm wide, a black band slanting down
+  towards the road, one tall reflector for traffic that has the post on its right and two round
+  ones for traffic that has it on its left. 54 triangles, one draw per chunk with posts, no shadow.
+  A chunk's batch ends 600 m from the camera, where a post is under a pixel wide. The reflectors
+  are plain paint and do not light up at night.
 
 ## Forbidden Regressions
 

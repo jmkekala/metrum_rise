@@ -310,6 +310,7 @@ impl SimCore {
             report.adoption_ms = adoption_start.elapsed().as_secs_f64() * 1000.0;
         }
         self.complete_parking_economy_publication();
+        self.plan_wanted_garbage();
         let speed = self.time.speed_multiplier;
         if speed <= 0.0 {
             return report;
@@ -357,6 +358,7 @@ impl SimCore {
                 &self.time,
                 &mut self.parking,
             );
+            self.tick_services(dt);
             self.schedule_parking_retries();
             self.agents.remove_completed_parking_deliveries();
             self.settle_parked_arrivals();

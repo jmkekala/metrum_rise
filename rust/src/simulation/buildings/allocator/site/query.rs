@@ -435,6 +435,13 @@ impl RampOverrides for CapturedRamps {
 }
 
 impl BuildingSiteTerrainSnapshot {
+    /// The footprint and pad height of every captured site.
+    pub(crate) fn for_each_pad(&self, pad: &mut impl FnMut(&[Vector2], f32)) {
+        for site in &self.sites {
+            pad(&site.footprint_world, site.support_height_m);
+        }
+    }
+
     /// Pushes to `out` the captured sites of `snapshots` that a graded terrain site query of
     /// `rect` reads (`TERRAIN-07-E`, the road tool's preview): the allocator's own test
     /// ([`SiteRectQuery`]) at each snapshot's captured radius, a site captured by several
@@ -698,6 +705,11 @@ fn snapshot_bucket(pos: Vector2) -> (i32, i32) {
 }
 
 impl SiteSnapshot {
+    /// Built lots in this local snapshot, including the yard outside each pad.
+    pub(crate) fn grass_lots(&self) -> impl Iterator<Item = [Vector2; 4]> + '_ {
+        self.sites.iter().map(|site| site.lot_footprint_world)
+    }
+
     /// Resolves again the ramps of the copied sites whose bounds lie within
     /// [`super::ramp::RAMP_SEARCH_REACH_M`] of one of `pieces` against `roadbed` (`TERRAIN-78`
     /// round R2): a road commit's undo record bakes the tiles it replaced from the pre-commit

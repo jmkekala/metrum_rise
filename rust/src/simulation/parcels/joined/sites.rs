@@ -26,7 +26,7 @@
 
 use super::union::{UnionScratch, union_of};
 use super::{Candidate, PlotRequest, pick_plot};
-use crate::simulation::parcels::check::frontage_flags;
+use crate::simulation::parcels::check::{frontage_flags, rectangle_fits};
 use crate::simulation::parcels::geom::{cross, dot, len2, sub, twice_area};
 use crate::simulation::parcels::hash::{mix, point_key};
 use crate::simulation::parcels::rect::{RectScratch, rect_any, rect_fit};
@@ -213,8 +213,9 @@ pub(super) fn sites_with_cap(
     let mut place: Vec<Option<(u32, i32)>> = vec![None; count];
     let mut alone = vec![false; count];
     for (i, p) in parcels.iter().enumerate() {
-        // condition 1; a built parcel in the list is no free parcel
-        if p.kind == ParcelKind::Built || p.kind == ParcelKind::DeadEnd {
+        // condition 1; a built parcel in the list is no free parcel, and a lot on a turning
+        // circle's rim, a wedge, joins no neighbour (`ROAD-149`): a row house has no place there
+        if matches!(p.kind, ParcelKind::Built | ParcelKind::DeadEnd | ParcelKind::Rim) {
             continue;
         }
         let side = block
@@ -347,6 +348,10 @@ pub fn parcels_that_fit(
     for (i, p) in parcels.iter().enumerate() {
         let fits = match p.kind {
             ParcelKind::Built => false,
+            // against a turning circle's rim alone (`ROAD-149`)
+            ParcelKind::Rim => {
+                rectangle_fits(block, p.kind, &p.polygon, (width, depth), &mut front, &mut rect)
+            }
             ParcelKind::DeadEnd => rect_any(&p.polygon, width, depth, &mut rect).is_some(),
             ParcelKind::Strip | ParcelKind::Box => {
                 frontage_flags(block, &p.polygon, &mut front);

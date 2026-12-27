@@ -163,7 +163,7 @@ as a **normalised `UNSIGNED_BYTE` `VEC4`**. There is no float form and no second
 
 | Channel | Meaning | Byte value |
 | --- | --- | --- |
-| R | part | `0` body; `1` front left wheel, `2` front right, `3` rear left, `4` rear right (up to `8`, in sidecar order); `9` the `load` of a timber truck or trailer or a forwarder, on every tier; `10` a wheel loader's front frame, `11` its lifting arms, `12` its bucket; `15` a harvester's or forwarder's rear frame, `16` to `19` its crane ([joints](#body-classes)) |
+| R | part | `0` body; `1` front left wheel, `2` front right, `3` rear left, `4` rear right (up to `8`, in sidecar order); `9` the `load` of a timber truck or trailer or a forwarder, on every tier, and `10` a wheel loader's front frame; in a driven close-up instead `9` and `10` rear doors, `11` the stretcher, `12` to `17` [disc brushes](#street-sweeper), `18` and `19` [back doors or a lorry's right one](#getting-in), `20` the driver, `21` a [shutter](#loading-goods), `22` to `24` a [garbage truck's](#garbage-truck) tailgate, lifter and packer, `25` [the driver's door](#getting-in) |
 | G | surface | `0` plain; `1..16` a lamp; `32..47` glass; other values unused |
 | B | paint | `255` on painted body panels, `0` elsewhere (glass, tyres, trim, lamps, plates) |
 | A | unused | `255` |
@@ -213,7 +213,7 @@ model has no glow, halo or beam geometry; the game adds those.
 | 10 | `fog_front` | white | optional | reserved |
 | 11 | `fog_rear` | red | optional | reserved |
 | 12 | `plate` | white | rear plate lamp, optional | reserved |
-| 13 | `beacon` | not defined yet | roof (emergency, maintenance) | reserved |
+| 13 | `beacon` | blue (emergency), amber (maintenance) | roof, a left and a right lens, none across the centre line | left and right flash in turn on the driven ambulance |
 | 14 | `sign` | not defined yet | taxi sign, bus destination board | reserved |
 | 15 | `marker` | amber, white, red | truck and bus outline lamps | reserved |
 | 16 | `work` | white | the cab roof of a tractor, wheel loader, harvester or forwarder, front and rear; refused on every other class | reserved |
@@ -223,9 +223,9 @@ model has no glow, halo or beam geometry; the game adds those.
   lamp, on the centre line, which is a lamp face and not glass. A truck also has 15.
 - Low beam, high beam and daytime are separate faces even inside one headlamp.
 - A lens is one connected group of faces of the same id, measured from LOD0. The sidecar lists
-  each lens with its lit colour: `white`, `amber` or `red`. The colour is the group's own from
-  the table; a marker's may be any of the three. The colours of `beacon` and `sign` are defined
-  with the emergency-vehicle and bus orders; until then any of the three is accepted.
+  each lens with its lit colour: `white`, `amber`, `red` or `blue`. The colour is the group's own from
+  the table; a marker's may be `white`, `amber` or `red`. The colour of `sign` is defined
+  with the bus orders; until then any is accepted.
 - A lamp is on the body (part 0); on a harvester and a forwarder it may also be on the rear frame
   (part 15), and on no other part or class.
 - LOD0 and LOD1 carry every lamp face. LOD2 keeps the ids on flat faces inside the same lens
@@ -317,7 +317,7 @@ These replace the [earlier provisional tier numbers](#earlier-provisional-tier-n
 "vehicle"`. Version 3 adds door positions ([Doors](#doors-sidecar-version-3-tools-43)); the game
 reads both. Version 5 is version 3 plus `joints` (below, `TOOLS-72`), for the classes with moving parts
 (a wheel loader, a harvester, a forwarder). Building
-sidecars are versions 1 and 4, in the same version sequence (see
+sidecars are versions 1, 4 and 7, in the same version sequence (see
 [`buildings.md`](buildings.md#versions)). Metres, in the exported
 frame. Geometry and files only.
 
@@ -370,7 +370,7 @@ measured from its own files.
   [Vertex ids](#vertex-ids).
 - `lamps`: a flat list with **one entry per lens**, keys in this order: `group`, `lamp` (the
   id), `side` (`left`, `right` or `centre`), `position` (`front`, `rear`, `side` or `roof`,
-  from the facing's main axis), `colour` (the lit colour: `white`, `amber` or `red`), the lens
+  from the facing's main axis), `colour` (the lit colour: `white`, `amber`, `red` or `blue`), the lens
   `centre`, its unit outward `facing`, `width_m` (along up × facing) and `height_m` (across
   it). An indicator group with a front lamp, a rear lamp and a side repeater on each side has six
   entries. The game uses the entries for the far glow points and the origin of the light beams.
@@ -381,7 +381,8 @@ measured from its own files.
 - `glass`: one entry per group present, with its id and area.
 - `lods`: all four tiers.
 - `cargo`: the load box of a van or truck, `{"min": [x, y, z], "max": [x, y, z], "door":
-  "rear"}`; `null` for a car, and a failure on a van or truck. The key `door` is always there; a
+  "rear"}`; `null` for a car and a service vehicle (a van or truck with a `beacon` lens: its body is
+  working gear), and a failure on any other van or truck. The key `door` is always there; a
   timber unit's is `null`.
 - `coupling`: `null` on a class that neither tows nor is towed, else
   `{"eye": [0, y, z], "tow": [0, y, z]}` with just the points its class has: a follower's `eye` is
@@ -543,7 +544,7 @@ placeholder cars (`CAR_LENGTH`) in a lane.
 | Kerbside bay | 6.0 m long in a 2.5 m parking lane | `KERB_BAY_LENGTH_M` in `rust/src/simulation/parking/kerb.rs`, `PARKING_LANE_WIDTH_M` in `rust/src/simulation/network/graph/cross_section.rs` |
 | Bays of the bundled lots | 2.5 × 5.0 m | `godot/bootstrap/mods/parking/assets/` |
 | Driving lane | 3.5 m (`LANE_WIDTH`) | `rust/src/config.rs` |
-| Walker | 1.80 m tall | `godot/assets/models/characters/Quaternius/VAT/` |
+| Walker | 1.80 m tall | `godot/assets/models/people/crowd/` |
 
 Which tests read the lengths, and how two bodies of different classes are spaced, is specified
 with car following in [`traffic.md`](traffic.md#car-following); the measured effect is in
@@ -837,7 +838,8 @@ were about 100 times weaker than the far light box on ordinary surfaces (their l
 albedo, the box's is added blind to it), fell off linearly instead of with the square of distance,
 and reached 30 m against the box's 45. `tools/bake_headlight_projector.py` calibrates the
 two against each other and bakes the box's own low-beam pattern into a spot-light projector
-(`godot/assets/textures/vehicles/headlight_projector.png`). Godot 4.7 applies a projector only to
+(`godot/assets/textures/vehicles/headlight_projector.png`). Above the horizon that one thins out over a few
+degrees, so no hard line crosses a hedge. Godot 4.7 applies a projector only to
 a shadowed light (`SpotLight3D` warns so; `storage_rd/light_storage.cpp` builds the projector
 matrix only for shadowed lights), and four shadowed lights cost 1.9-2.9 ms a frame on the M2 Pro,
 two 1.3-2.1 ms; hard shadows or an empty caster mask saved little, so the cost is per-pixel
@@ -915,7 +917,7 @@ length_m = 4.48
 width_m = 1.79
 height_m = 1.468
 seats = 5                      # a pack value, not a model fact; 0 on a towed class
-spawn_weight = 1.0             # optional, default 1: the share among its class's models
+spawn_weight = 1.0             # optional, default 1: the share among its class's models; 0 keeps it out of traffic
 orm = "estate_compact_orm.png"
 emission = "estate_compact_emission.png"
 normal = "estate_compact_normal.png"   # optional
@@ -929,6 +931,12 @@ normal = "estate_compact_normal.png"   # optional
 name = "plain"
 albedo = "estate_compact_albedo_plain.png"
 paint = true                   # false: a livery, painted faces stay white
+
+[vehicle.closeup]              # optional: the model the player drives, see "Close-up of the driven vehicle"
+file = "estate_compact_closeup.glb"
+albedo = "estate_compact_closeup_albedo.png"
+orm = "estate_compact_closeup_orm.png"
+emission = "estate_compact_closeup_emission.png"
 
 [[vehicle.paints]]             # optional, at most 64; none takes the class's default palette
 colour = [0.92, 0.92, 0.91]    # sRGB
@@ -1005,7 +1013,7 @@ switches at 30 / 100 / 398 m, the truck at 53 / 176 / 702 m.
   `coupling`, `cargo` or `joints` its class does not have or misses, other than four `.glb` tiers,
   an id attribute other than `COLOR_0` with
   `part`, `surface`, `paint`, wheels out of part order or steering unlike their axle, a missing
-  `cargo` on a van, truck or bus, and a file outside the export folder are refusals; a dirty
+  `cargo` on a van, truck or bus without a `beacon` lens, and a file outside the export folder are refusals; a dirty
   source and a file whose SHA-256 differs from the sidecar's too; version 3 requires `doors` and
   version 2 may not have the key;
 - the vehicle role gives `pack_id`, `asset_id`, `vehicle_class`, `vehicle_family`, `seats`, and
@@ -1091,7 +1099,7 @@ the simulation never reads it, nothing of it is saved, and a revision number cou
 
 GDScript reads it once a revision (`SimulationNode.get_vehicle_catalogue`): per look the tier
 files, tier starts, maps, `paint`, palette, wheel centres, the right-hand low-beam and tail lenses
-and the size.
+and the size. The `is_truck` flag selects the [engine sound](sound.md#traffic) across all tiers.
 
 ### Which look a vehicle gets
 
@@ -1125,7 +1133,7 @@ A row is the MultiMesh transform (12 floats) and one custom-data vector:
 | `custom.w` | the look word, a whole number: bits 0-5 paint index, 6-9 blink phase | the snapshot |
 
 Lamp bits: 0 lights on (driving), 1 brake, 2 indicator left, 3 indicator right, 4 reverse,
-5 high beam, 6 beacon; bit 7 (128) is no lamp and hides the model's `load` part (`RENDER-101`),
+5 high beam, 6 beacon (the driven ambulance and garbage truck, and the city's own sweeper and garbage truck at work); bit 7 (128) is no lamp and hides the model's `load` part (`RENDER-101`),
 0 on every vehicle but an empty truck and trailer. The snapshot writes the vector per posed car
 (`RenderSnapshot::car_custom`, aligned with `car_transforms`); the smoothing carries it unchanged
 into the drawn rows and compares it in its untouched-bucket test, so a car at rest uploads
@@ -1188,7 +1196,8 @@ contract's frame is unchanged; switching later is a contained render change.
 
 ### One body shader
 
-`godot/scripts/shaders/vehicle_body.gdshader`, with the cloud shadow (`standard_light.gdshaderinc`),
+`godot/scripts/shaders/vehicle_body.gdshaderinc`, compiled as `vehicle_body.gdshader` for every vehicle
+and as `driven_closeup.gdshader` for the [close-up](#close-up-of-the-driven-vehicle), with the cloud shadow (`standard_light.gdshaderinc`),
 rain, the street lamps' light and the draw fade (`agent_draw_fade.gdshaderinc`); bodies receive no
 shadows, as before:
 
@@ -1816,6 +1825,698 @@ same city running at 1x, unprofiled release builds in the order four looks, 16, 
   tier draws it. Shadows follow each tier by day and in low sun; night unchanged.
 - `parking_test.gd`: each tier's batches sum to the look's cars, and the tier materials' bands
   tile every distance.
+
+## Drive mode
+
+Tools > Drive lets the player drive one vehicle through the city in third person
+(`godot/scripts/tools/drive_mode.gd`). A click on a road places the car in the lane on that side;
+Esc or the gamepad's Start puts it away and gives the camera and the interface back.
+
+- **Presentation only.** The car is not an agent, and neither the simulation nor the save knows
+  about it. The [traffic](traffic.md#external-vehicles) is told where it is, driven or left
+  standing: cars wait behind it, pass it when the other side is free, and make room for the
+  ambulance on a call. Where it holds up a driver though the street before it is free, they toot
+  after 1.5 to 3 s and again after a pause (`impatient_drivers.gd`), but never at the ambulance, the
+  sweeper or the garbage truck. The driven car itself is not stopped by the traffic.
+- **Collisions** (`godot/scripts/tools/drive_obstacles.gd`). A building is solid where its mesh
+  has a wall 0.6 m above its ground (`get_building_part_rows` places the parts), so parking bays,
+  paved yards and the ground under a canopy are open. Buildings, trees, large rocks, hedges,
+  fences, yard props and lamp posts stop the car or scrape along it. A hard knock can tip a
+  [garbage bin](#garbage-collection). Road signs and marker posts
+  fall over and stand again when their road chunk is next built. A hedge
+  takes the speed softly and its leaves shake round the knock (`hedge_knock` in `hedge.gdshader`).
+  Stumps and fallen trunks stop the car too. Bushes are driven through. Deep
+  water and the map's edge stop the car. The forest floor's loose stones are solid from 0.4 m up
+  (`solid_stones_at`).
+- **Other cars** are solid where they are drawn, driving and parked, read once a frame from the
+  renderers' own rows. A knock counts the speed between the two; the other car keeps its lane.
+- **Ground.** Off the road the car keeps less speed (`get_drive_ground`, `GROUND_SPEED_MPS`): about
+  95 km/h on a lawn, a yard's grass or a verge, 35 in a meadow, 30 on a beach, 10 among a forest's
+  trees and 8 in a mire; a truck 0.7 of that. Roads and paving slow nothing.
+- **View.** The camera's vertical view angle is 60 degrees at rest (`VIEW_DEG`) and widens with the
+  square of the speed: 66 degrees at 70 km/h, 71 at 100, 76 at 120 and 90 from 162 (`WIDE_DEG`). It
+  starts narrower than the city's 75, near the chase cameras of driving games, because widening an
+  already wide view hardly shows. The city's own angle is given back after the drive.
+- **Drawing.** The car is one instance of the catalogue's nearest tier with the body shader's own
+  per-car data, so its wheels steer and roll and its lamps, brake lights and indicators work as
+  they do on traffic.
+- **Rear lights.** The driven car's are two real spot lights without shadows and a wider, softer glow
+  round each lens, brighter under braking. Traffic keeps the red drawn on the road, which costs no
+  light but ends at a visible edge from close behind; the driven car's own material turns it off.
+- **Motion.** A two-axle model without physics. The four wheels rest on
+  `get_world_surface_height`; where that is a deck overhead or the ground above a tunnel, the car
+  takes the road or open ground under its own height instead (`get_surface_below`), so it stays
+  on the road it is on. Bare granite is ground too: wheels, feet and skids stand on its top as it is
+  drawn. A tunnel's rock has neither: the car scrapes along it and turns with it.
+- **Handling** is an arcade model that follows the vehicle's length. Up to 6 m it is a car,
+  180 km/h at most; a longer one is a truck, 90 km/h at most, slower to gain speed, brake and turn.
+- **Weight.** The turn follows the stick through a damped swing, so the tail comes round a moment
+  later, passes its line a little and settles. The body stands on its own springs over the wheels:
+  it squats, dives, leans out of a bend and bounces over a kerb (`driven_body` in
+  `driven_body.gdshaderinc`, for the driven car only).
+- **Gears** (`godot/scripts/tools/drive_gears.gd`). Six gears and reverse, changed by themselves,
+  with a dip in the pull at each change. The gauge at the bottom right
+  (`godot/scripts/ui/drive_gauge.gd`) shows the revs, the speed and the gear.
+- **Sound.** See [`sound.md`](sound.md#the-driven-vehicle).
+- **Drifting.** The handbrake in a bend breaks the grip. The stick then sets how far the car slides
+  sideways, the accelerator holds the slide, and letting go of it ends the drift.
+- **Tyre marks** (`godot/scripts/tools/tyre_marks.gd`). Sliding and locked rear tyres leave rubber
+  on roads and paving, nowhere else. A mark stays for a minute and fades in half a minute; the
+  newest 4096 pieces are kept.
+- **Grooves in sand** (`sand_tracks.gdshader`, laid by the same script). On a beach every wheel
+  presses a groove with raised rims and the tread's bars, wider and smooth where the car slides. The
+  front wheels' grooves are drawn only where the rear wheels do not roll over them, and none under
+  water. The groove multiplies the ground by the light its walls would take from the sun, so dry and
+  wet sand keep their colour. Grooves stay two minutes; the newest 8192 pieces are kept.
+- **Pressed plants** (`grass_tracks.gd`, `driven_press.gdshaderinc`). Grass, herbs, flowers, saplings
+  and the forest floor under the car stand no higher than its floor, so none poke through it, and lie
+  flat where its wheels rolled. They rise again after 25 to 45 seconds. A map of 0.25 m squares, 64 m
+  across, repeats over the world and holds when and which way a wheel last rolled; squares are cleared
+  as they come into it. A plant over 30 m from the car costs one distance test.
+- **Lit kerbs** (`taxi_bay.gdshader`). The light at a stop finds its surface in the depth buffer, so it
+  lies on road, markings and kerb as they are and follows their slope. A destination also has a
+  chequered finish line across the lane, white and black.
+- **Braking.** Standing on the brake locks the tyres within a sixth of a second: they screech and leave
+  rubber, the nose dives and the camera surges towards the car. It stops from 100 km/h in about
+  1.8 seconds. A light brake only slows it. The
+  handbrake in a straight line stops it a little later; in a drift it slows the car less.
+- **Car menu** (`godot/scripts/ui/car_menu.gd`). One row per look in the vehicle catalogue that
+  has a close-up or is a truck, so a vehicle a pack adds with a close-up appears by itself, and the
+  paints of a look that takes paint. Other vehicles are drawn for traffic only and are not listed. The choice
+  applies at once to the car on the road.
+
+### On foot
+
+Tools > Walk puts a person where the click falls, seen from behind. The car menu lists a man, a
+woman and a police officer after the cars, so the player can change to either at any time, and back.
+
+- **Three parts.** `godot/scripts/tools/walker_body.gd` is the person: position, legs, what stops
+  them. It reads no controls: `advance` takes a direction and a pace, so the game itself can steer one.
+  `on_foot.gd` turns the player's stick into that direction and holds the camera. `drive_mode.gd`
+  owns the entry, the keys and the car.
+- **Controls.** The left stick walks as the camera looks (1.8 m/s), the bottom button or Shift jogs
+  (5.2 m/s), the right stick or the mouse turns the view, up and down on the pad or the wheel set its
+  distance. After 1.2 seconds without a turn by hand the view comes round behind a walker who turns.
+- **The police officer** calls out with the horn's button (`world.police_shout`), an arm up
+  and the mouth opening. Nobody in the city takes notice yet.
+- **Out of the car and in.** The right button or F stops the car and lets the player out by the left
+  door, or by another side when that one is blocked. The car stays, solid, with its lamps off; the
+  same button within 1.6 m of it gets in. Jobs wait meanwhile.
+- **Legs.** A stride covers the ground its legs do (`stride_m`), so no foot slides; a slow walk has
+  shorter strides, and standing brings the legs together. A walking
+  cycle is 1.5 m for a man and 1.41 m for a woman, and its hips, knees and ankles bend as in a normal
+  gait (`walk` in `tools/people/clips.py`). From 2.0 to 3.6 m/s a run takes over: 3.1 m a cycle for a
+  man and 2.9 m for a woman.
+- **Ground** (`drive_ground.gd`, shared with the car). They step up what the ground does within a
+  step, slide along walls and rock, fall off an edge, wade to 0.75 m and swim back if they fall in.
+- **Solid things** are the car's (`drive_obstacles.gd`): buildings, fences, hedges, rocks, trunks,
+  lamp posts and cars. The view shortens in front of a building or a tunnel's rock.
+
+### E-scooter
+
+The car menu lists an e-scooter after the helicopter; whoever the player is on foot rides it from where
+they are. The right button or F stops it and steps off, and it stays on its stand, solid, until they step
+on again within a metre of it. It is `scooter.gd`, steered by `drive_mode.gd` with the car's controls.
+The rider is the person on foot, so the view, the menu and the jobs treat them as walking.
+
+- **Pace.** 25 km/h at most, 42 while the left shoulder button or Shift is held, softly up to it, less uphill, 4 m/s on grass and 2 on sand
+  (`GROUND_MPS`, from `get_drive_ground`), and it rolls to a stop when let go. It turns within 1.2 m at low
+  pace and leans into bends.
+- **Handbrake.** The right shoulder button or Space locks the rear wheel: with the stick aside the tail
+  comes round until the scooter points back the way it came, slowing as it slides, and it grips again
+  when let go.
+- **Weight and springs.** The left stick up and down shifts the rider's weight forward and back; pulling
+  away and braking do so too. Both wheels are sprung: the deck dips and tips on kerbs, on uneven ground
+  and as the weight moves. None of it changes how it steers.
+- **Hop.** The right trigger or E held makes the rider crouch, and let go they hop with the scooter: 15 cm
+  for a tap, 55 cm after a second, moving or on the spot. In the air there is no gas, brake or handbrake.
+- **Kerbs** come from the ground read every 6 cm under the front wheel, with no list of their own: up to
+  4.5 cm is not felt, a full kerb jolts the rider's knees and costs a little pace over a quarter of a second,
+  and one over 21 cm is a wall. Down a kerb is only a jolt. A hop clears a kerb.
+- **Falling** (`scooter_fall.gd`). A kerb of 7 cm or more throws the rider off above 4.4 m/s met squarely and
+  above 2.6 m/s met askew; so does anything solid met head on above 3.6 m/s, and a sign above 1.8 m/s, which
+  falls over too. They fly over the bars the nearest way with room, slide, get up, walk back and
+  step on: 3 to 4 s, unharmed. `TUMBLE` in `walker_figure.gd` holds the poses.
+- **Clothes** fly in the wind of the ride: UV.y of the figures says how loose a vertex hangs (`export.py`),
+  and `person_near.gdshader` moves it by the pace (`WalkerFigure.blow`).
+- **The rider** (`WalkerFigure.ride`) stands in one modelled pose; hands and feet are then held to the
+  bars and the deck, so every size of person fits and the hands follow the steering.
+- **Others.** The traffic is told of it as of the player's car, in its own small size; a car left standing
+  is not told of meanwhile. Solid things and water over 0.3 m stop it. Nobody else is hurt.
+- **The model** is built by `tools/scooter_model.py`, with nothing taken from elsewhere:
+  `blender -b --factory-startup -P tools/scooter_model.py`.
+
+### Bicycles
+
+Residents who cycle ([traffic](traffic.md#cycling-road-153)) ride one of two bicycles, built by
+`tools/bicycles.py`: `city`, a step-through with 28 inch wheels and a basket, and `small`, a one-size
+bike with 24 inch wheels and a low main tube.
+
+- **Two details.** `<name>_far` has under 400 vertices, for the crowd; `<name>_near` about 2,400, within
+  25 m of the camera.
+- **Drawing.** Riders are the city's walkers in buckets of their own (`walker_bucket`: the figure, 4
+  more on a bicycle, 8 more on a near one, 12 and 16 more likewise on an e-scooter), the same mesh and shader with a riding clip. The bicycle
+  is a second instanced draw from the same rows (`bicycle.gdshader`), so there is no node a cyclist and
+  the figure can be changed without the bicycle.
+- **Motion.** One phase, a turn of the cranks every 5.7 m, picks the rider's pose and turns cranks,
+  pedals and wheels. The vertex
+  colour, moved to `CUSTOM0` on loading, says in its alpha what moves a vertex and `UV2` holds its pivot.
+- **Pose.** `tools/people/export_crowd.py` bakes `<figure>_vat_ride.exr` with the walk. Both bicycles have
+  the saddle, cranks and grips in the same places (`RIDER`), so any figure rides either.
+- **Paint.** The rider's look picks one of eight frame colours.
+- **E-scooters.** `scooter_near` (2,700 vertices) and `scooter_far` (under 400) are the player's e-scooter with less
+  detail, all in its violet, written by `tools/scooter_model.py -- crowd` in the bicycles' format; `gear` turns the small
+  wheels seven times to a phase. Riders stand on it in `<figure>_vat_scooter.exr`.
+
+### People from near
+
+The player on foot and the medics are `godot/scripts/tools/walker_figure.gd`, one skinned mesh each
+(`godot/assets/models/people/`, 11,000 to 13,500 triangles, one draw). The city's own walkers keep
+their models (`agents.gd`).
+
+- **Colours.** A vertex says which piece it belongs to (`PIECES`: skin, top, trousers, hair and so
+  on); `FIGURES` gives each figure its colours, so a new outfit colour needs no new model.
+- **Clips.** `stand`, `walk` and `run`, which begin as the left foot lands, `wave`, and the arms that
+  `push` and `pull` the stretcher. `pose` mixes them by pace on the script's own clock and bends the
+  back. The strides in `FIGURES` are those the clips were made with.
+- **Source.** `tools/people/` builds them in Blender, with nothing taken from elsewhere:
+  `blender -b --factory-startup -P tools/people/export.py -- godot/assets/models/people`.
+
+### Getting in
+
+A taxi's passenger is a figure as above in clothes picked by chance, and `taxi_seat.gd` owns their place.
+They walk round the car to the back door on their side, which opens for them, get in, sit there on
+the ride and get out the same way. The clips `board`, `climb` and `lie` are made in the seat's and the stretcher's own
+frame, metres, so the figure is placed once and the clip does the rest; `_left` is the same to the other side.
+
+- The estate's close-up has its back doors as parts of their own (18 and 19, with glass and trim), and
+  `_back_hinges` in `vehicle_resources.gd` finds where they hang. A vehicle without them takes a passenger
+  as before: they walk up to it and are in.
+- The big lorry has only the right door of its cab (19). Its passenger walks round to that side, climbs the
+  two steps (`climb`), and sits down beside the driver.
+- The driver in a close-up is a part too (20) and leaves the seat with the player: `leave_seat` in
+  `vehicle_resources.gd` folds it away while the vehicle stands without them.
+- A car that drives off before they are in leaves them behind; one that moves before they are out
+  takes them along until it stops. The next passenger waits until the last is out.
+- For a patient the medics lower the stretcher; the patient sits down on its edge, swings the legs up and
+  lies back, and it is raised with the blanket drawn up (`_draw_patient` in `medic_crew.gd`).
+
+**The player** gets in and out the same way through the driver's door, and `driver_seat.gd` owns that. The
+button by the vehicle sends them to the door, round the vehicle if they stand on its other side; pressed
+again before they are in it calls that off. The door (part 25) opens, they get in over 1.5 to 2.1 s, and the view goes over to the
+vehicle's in 0.7 s. Getting out is the same backwards.
+
+- Each kind has its own clip, seat and hinge in a constant of `driver_seat.gd`: `board_left` for a car,
+  `van_left` for the ambulance, `sweeper_left`, `climb_left` for a lorry's cab and `helicopter`, whose
+  pilot sits on the right behind the model's node `crew_door`. `step_in` in `tools/people/clips.py` makes such a clip
+  from the floor's and the seat's height.
+- A vehicle whose close-up has no part 25 lets them fade in and out by its left side.
+- With no room to stand by the door they are in at once, and get out on another side as before.
+
+### Loading goods
+
+A lorry with a roller shutter (part 21 of its close-up) is loaded from the back when it fetches goods
+(`cargo_crew.gd`). A worker waits at the kerb with a roll cage from the moment the job is taken.
+When the lorry stops they push the cage to its rear, the shutter goes up and a tail lift slides out and
+comes down; they ride up, roll the cage in, come down and go home. It takes about ten seconds, and
+the lorry stands still from when the lift rises until they are off it. The drive counts from then on.
+
+- One that drives off before that is waited for. Without room behind it, or a way on foot to there, the
+  player is told, and it is tried again once the lorry has moved.
+- The cage, the lift and its arms come from `tools/cargo_models.py`.
+- Vehicles without a shutter, and food, are loaded at once as before. Unloading is not shown.
+
+### Flying
+
+Tools > Fly puts a helicopter on level open ground where the click falls, and the car menu lists it
+last, with its paints. It holds its height and hovers when the controls are let go.
+
+- **Three parts.** `godot/scripts/tools/helicopter_body.gd` is the machine: position, tilt, rotor, what
+  stops it. It reads no controls: `advance` takes a `Command` (ahead, turn, aside, climb from -1 to
+  1), so the game itself can fly one. `flying.gd` holds the player's view, `helicopter_model.gd` the looks.
+- **Controls.** The left stick flies ahead and back and turns, the triggers slide sideways,
+  the bottom button climbs and the left one descends, where accelerating and braking are in a car.
+  On the keyboard W, S, A, D, then Q and E sideways, Space up and Shift down. The right stick or the
+  mouse looks round.
+- **Speed.** 209 km/h ahead; it climbs at 12 m/s and stops 320 m above the ground, and turns back softly
+  at the map's edge. Flown gently or let go it pulls 9.5 m/s²; a stick pushed past 60 % goes on to
+  14.5 m/s² and a tilt near 35°. Flown that hard the nose trades height for speed: down it dives a
+  little, and pulled back at speed it swoops up.
+- **Lamps** (`LAMPS` in `helicopter_model.gd`, `aircraft_light.gdshader`) burn while the engine runs: red
+  to the left, green to the right, a flashing red beacon on the fin and one under the belly, and a white
+  double flash on the tail. They light nothing round them.
+- **Landing.** It sinks at up to 19 m/s, brakes by itself near the ground and settles at 0.7 m/s (34 m
+  in 3.9 s, 150 m in 11 s), on any ground up to 16° and on flat roofs, not on a ridge, water or
+  treetops. The ground is the uppermost thing there, bare rock included (`get_surface_below`). On the
+  ground the rotor idles and is ready to lift off at once; it winds down after the player gets out, which only works on the ground.
+- **No landing.** Where it cannot stand, holding down says why in one plain line (`no_landing`): too
+  steep, too uneven, water or trees. Let go and the line goes.
+- **The rotor's wind** is one shader input, the hub and how hard it blows (`rotor_wind.gdshaderinc`,
+  set by `helicopter_body.gd`). It runs outward along the ground, strongest at a low hover and gone
+  about 34 m up. Grass, reeds, sedge and floor plants lean from it, shrubs, hedges, flowers and the
+  branches of trees shake by their own sway weight, lily pads drift and lift at their edges, water takes outward rings with a
+  little froth on their crests, and dry sand gives a
+  little low dust (`rotor_dust.gd`). Measured on an M2 Pro, a low hover
+  costs 0.3 to 0.8 ms a frame; with no helicopter the shaders test one uniform, 0.1 to 0.2 ms.
+- **Solid things** are the car's, with roofs and treetops added. Hitting one is a bump that turns
+  it away; nothing breaks.
+- **The model** is built by `tools/helicopter_model.py` in Blender, with nothing taken from elsewhere:
+  `blender -b --factory-startup -P tools/helicopter_model.py -- godot/assets/models/helicopter/helicopter.glb`.
+  It is a light twin of 5.2 m rotor radius with crew and sliding doors, glass, a cabin and a
+  stretcher. The body has 49,000, 4,900 and 960 triangles; the player's own always shows the first
+  (`full`), others change at 45 and 160 m.
+- **Paints** are `PAINTS`. Only the medical one carries text, MEDIHELI and ELÄ, which is a mesh part
+  of its own (`lettering`, from `LETTERING` in the script).
+
+### Helipad
+
+`building.transit.helipad`, in the bundled pack `aviation`, under Services > Transit. A lot of 3 × 3
+cells by a street, with a round deck of 18 m, its H, 16 green edge lights and a windsock. It is flat
+and clear, so Tools > Fly and landing work on it as on other level ground. Within 150 m of a hospital
+it takes the patients of [medical flights](#medical-flights).
+
+A building states where a helicopter touches down with an anchor of type `helipad`: `position` is the
+deck's middle at its height, and `forward` with `length_m` leads from there to the door people leave
+it by.
+
+`tools/helipad_models.py` builds its models in Blender. The deck, markings and lights are one part,
+0.1 m thick, so a building can carry the same `helipad_deck.glb` on its roof as a mesh part at the roof's
+height, with `window_brightness = 8` for the lights, which burn while it is dark. The lot's paving
+under the deck keeps the grass off it. The deck's asphalt, wear and markings are one picture that the tool
+draws, 2048 pixels near and 512 far.
+
+**Later, not built.** What each would need:
+
+- *Helicopter transport between helipads:* which pads are linked, and helicopters flown by the game
+  along those links (nothing flies a helicopter by itself yet, nor keeps two apart). Passengers and fares belong to the
+  simulation's transit, not to this mode.
+- *Deliveries by helicopter:* jobs of the phone (`drive_taxi.gd`) whose ends are helipads or level
+  ground near industry, and loading while the rotor idles.
+
+### Car wash
+
+`building.government.autopesu`, in the bundled pack `upkeep`. A lot of 3 × 3 cells by a street: a hall
+one car wide with the machine in it, a payment post, a vacuum with two parking bays, and the pillar
+PESTE. The player drives in nose first through the open door and backs out. The door is 3.8 m wide
+and 3.6 m high, and the bay in front of the parked machine 5.0 × 8.4 m; the open machine passes
+over a vehicle 2.6 m wide and 2.7 m high, so the estate, the street sweeper, the van and the
+ambulance fit and the 18 t truck does not. A collision reads walls at bumper height only, so nothing
+but a check of the vehicle's size keeps the truck out.
+
+The machine is the asset's second mesh part, `machine`: a gantry with two upright brushes and one
+across, and the roll-up door. The building renderer draws it parked, the door open, as far as 110 m.
+Its file keeps every piece as a node about its own axis, so code can load the file and move them;
+`godot/scripts/tools/car_wash_facts.gd` states the axes, reaches, nozzles and where the car stops,
+and how to hide the parked one meanwhile. The hall's own mesh has a second surface, its glass, which
+is really transparent up to 110 m and a painted window beyond.
+
+### Close-up of the driven vehicle
+
+A vehicle asset may name a second model in `[vehicle.closeup]`, drawn only for the vehicle the
+player drives, because the camera is always a few metres behind it. Traffic and parked vehicles
+never use it, so it may cost far more than the nearest tier. It has two surfaces: the body with
+the contract's vertex ids, and the window glass, which is really transparent
+(`driven_glass.gdshader`). `tools/driven_closeup.py <closeup.glb> <asset folder> <name>` makes it
+from a model of named parts and writes its three small palette maps. Both surfaces move on the
+springs together (`driven_body.gdshaderinc`). A vehicle without one is driven as its nearest tier.
+
+The body's third id byte says what a face is made of, from the first word of its material's name
+(`STUFF` in the tool): rubber, metal, paint, plastic, cloth, lamp lens, reflector or skin.
+`driven_stuff.gdshaderinc` gives each its grain, dust and shine from the position on the model, with
+no picture to load. Detail finer than a pixel fades out. Only this one vehicle pays for it. A material
+with a picture of its own keeps it: the tool puts it in the vehicle's one albedo map with its
+roughness, and the palette in that map's corner.
+
+In a close-up the paint byte also holds what the face is made of: its low seven bits are the material
+class that gives the face its grain (`driven_stuff.gdshaderinc`), and `128` on top means that it takes
+the car's paint. The tool gives a material named `paint_car` that bit.
+
+### Estate Compact
+
+`vehicle.civil.estate_compact` keeps its tiers for the traffic and has a close-up of 109,000 triangles
+for the player, of the same outline, wheels and lamps. The four doors, the tailgate, the bonnet and the
+bumpers are separate panels with joints between them. The glass is clear, and behind it are five
+seats, a dash, a luggage cover and a driver. The lamps have housings behind a clear cover. It takes every
+paint of the palette, as the traffic's estate does.
+
+### Ambulance
+
+`vehicle.ambulance.ambulanssi_ela`, in the bundled pack `healthcare`: 5.97 × 2.05 × 2.61 m, one
+livery, tiers of 3,182, 946, 252 and 36 triangles drafted from the models' source (2026-12-27) with a
+left and a right blue lens in each roof bar, a close-up of 109,000 triangles with a driver in the cab. Its `spawn_weight` is 0, so it is in the car menu but not
+in the traffic. Its blue lenses flash alternately by day and night while it is on a call, from taking it
+until it is paid (lamp bit 6), and after dark each throws blue light on what is around it. The jobs phone offers it
+[emergency calls](#emergency-calls).
+
+### Street sweeper
+
+`vehicle.utility.katuharja`, in the bundled pack `upkeep`: 4.62 × 1.86 × 2.10 m, body class `van`, one
+livery, a close-up of 142,000 triangles with a driver in the cab. Its `spawn_weight` is 0, so it is in
+the car menu but not in the traffic. It has an amber beacon (lamp 13).
+
+Its two disc brushes are parts of the close-up of their own, moved by `driven_brushes.gdshaderinc`:
+
+| Part | What it is |
+| --- | --- |
+| 12, 13 | left and right disc with its bristles |
+| 14, 15 | the arm that carries it |
+| 16, 17 | its hoses |
+
+`VehicleResources.spin_brushes(mesh, angle, lift_m)` turns both, in opposite senses, so that a growing
+angle carries dirt to the middle, and lifts them. The arms and hoses swing up about their
+roots. The bristles are modelled pressed on the ground: lifted, they hang straighter, and one that
+would reach through the ground bends out along it. Where the discs turn is read from the mesh, and a vehicle
+without these parts is drawn as before. `godot/scripts/tools/sweeper_facts.gd` says where the
+brushes, the water nozzles and the suction mouth are.
+
+### Garbage truck
+
+`vehicle.utility.garbage_truck_18t`, in the bundled pack `upkeep`: a rear loader of 7.90 × 2.53 × 3.65 m on
+the frame, cab and wheels of the 18 t box truck, body class `truck`, one livery, a close-up of 148,000
+triangles with a driver. Its tiers have 5,042, 1,866, 460 and 60 triangles, drafted from the models'
+source (2026-12-27), and two amber beacons, one to the left at the rear and one to the right at the
+front. The close-up's tail is 6 cm longer. Its `spawn_weight` is 0.
+
+The tailgate is part 22 of the close-up, the lifter on it 23 and the packer in it 24.
+`VehicleResources.turn_loader(mesh, tailgate, lifter)` turns both up about their axles
+(`driven_doors.gdshaderinc`); `godot/scripts/tools/garbage_facts.gd` has the same axles, where bins hang
+and where their lids are hinged. The packer goes with the tailgate and has no motion of its own yet.
+
+### Waste station
+
+`building.government.jateasema`, in `upkeep`, under Services: a lot of 9 × 9 cells by a street with a
+weighbridge, a tipping hall, containers and a mound. `STATION_WAY` in `bins_api.rs` has the way through it:
+in at the gate, over the weighbridge, a turn, and backwards into the hall. It costs and does nothing else yet.
+
+### Hospital
+
+`building.healthcare.sairaala_ela`, in the bundled pack `healthcare`, under Services > Healthcare. A lot
+of 9 × 6 cells by a street: a brick base of two floors, a ward block of four, 26 parking places, a
+covered ambulance bay on the right with its own way in and out, and a helicopter deck of 22 m on the
+roof, 27 m up. The deck is a mesh part of its own (`tools/helipad_models.py`), and the helicopter lands on it as on any flat roof; its
+`helipad` anchor makes it the end of [medical flights](#medical-flights), and its `ambulance_bay` anchor
+is where the [ambulance](#emergency-calls) stops. The hospital costs and does
+nothing else yet.
+
+### Dirt on the driven vehicle
+
+`car_dirt.gd` keeps a level from 0 to 1 and a colour for each vehicle, in the settings too (`drive/dirt`), so it is the
+same in every city and after a restart. Each
+metre driven adds to it by the ground (`get_drive_ground`): roads slowly and up to a limit, a meadow in
+seconds, forest, mire and shore almost at once. A dirty street soils it up to twice as fast and a swept
+one at a quarter of the pace (`StreetSweeper.dirt_at`). It never fades. The close-up shader
+(`driven_stuff.gdshaderinc`) draws the dust and, above a quarter, mud that climbs up the body.
+
+Only a car wash cleans it (`car_wash.gd`, the asset's measures in `car_wash_facts.gd`). A vehicle driven
+nose first into the bay is held while the gantry runs to its tail and back, about 3 s, and the camera
+watches from the door. The building's standing machine is hidden meanwhile and its own file's pieces move
+in its place. What does not fit between the gantry's legs is refused with a line, and so is a vehicle that stands in
+the bay the wrong way round, askew, not far enough in or clean already. City cars are not washed.
+
+### Street cleaning
+
+`godot/scripts/tools/street_sweeper.gd`. The streets round the player are dusty and strewn with leaves
+from the moment a city is open, driving or not (`tend_streets` in `drive_mode.gd`; round what the
+city view looks at, within 110 m); the player's street sweeper cleans them. The right shoulder
+button or Space lets the brushes down and lifts them; the machine has no handbrake. With them down it
+goes at most 4 m/s. It takes no passengers, so nobody waves at it; its phone offers yards to clean.
+
+- **What is swept** is a map of texels of 0.25 m round the machine, with when each was first and last
+  swept. `street_sweep.gdshaderinc` reads it in the road's shader, so sand goes and the asphalt behind
+  is wet, then dries in 75 s. The map lives as long as the city is open; it is not saved.
+- **Sidewalks and yards** carry more leaves than dust. A thin film of it shows on their paving
+  (`sweep_paving`), and sweeping leaves the same wet trail.
+- **Yard cleaning.** The phone lists up to three hospitals and industrial buildings with at least 120 m2 of
+  paving that is still dirty (`get_yards_to_sweep`); homes are left alone. From the gate on, the card shows
+  how much is swept. It is clean at 80 % of the paving, or 700 m2 of a large yard, and pays one coin for
+  every 40 m2 besides the way there.
+- **Sand from construction sites** (`street_sand.gd`) lies on the sidewalk and the near lane before a
+  site's gate, more as the building grows, and thins out within 22 m each way. Sweeping takes it like
+  the rest. What a finished site left fades over a day of the city's clock. The shaders draw the
+  nearest four sites'; it is only drawn, not saved, and calls no sweeper.
+- **Leaves and stones** (`street_litter.gd`) lie along the kerbs within 85 m and leaves on the sidewalks,
+  against their backs, and on every yard's paving within 48 m, most along its edges
+  (`get_paved_lot`); the same ones every time. Each flies to the suction mouth when the ground under it is swept.
+  Whoever passes, on foot, riding or driving, stirs the leaves within 1.5 to 3.7 m: they tip, shiver and
+  slide a hand's width, and lie as they lay a moment later (`street_stir`, one input to the shader).
+- **Grit, dust and water** (`street_spray.gd`) fly off the brushes, as much as there is dirt under them.
+
+Nothing of it is simulated: every piece follows from its numbers and the sweeper's clock.
+
+### Garbage collection
+
+Buildings have garbage bins by who lives or works in them (`simulation/buildings/bins.rs`): a house a
+small green one and half of them a small brown one too, row houses one or two big and perhaps a brown one,
+blocks of flats two or three big and one or two brown in a locked shed, shops and industry one or two big.
+They stand on the building's own land near the street, clear of its paving, ways, doors, parked cars,
+plants, hedges, fences and walls and on level ground; where nothing fits there is none, and what the
+building throws away shows in those that fit. A yard prop part of the building (`yard = true`: a bike shelter,
+a bench, a lamp) counts as a wall by its whole plan box, unless it is under 0.1 m high.
+The trucks and the save count all of a building's bins,
+as where they stand depends on what is drawn and who looked (`SAVE-21`); the player's knock or emptying
+keeps those that stand. The plan is not saved. It is made when first asked for, one building a frame on the
+simulation's thread, and again when what it was made from changes. The ground 6 m before a shed's door and
+1.5 m round it is kept mown (`shed_mown`): a new plan restales the vegetation patches it touches.
+
+- **Filling up** (`simulation/buildings/bin_fill.rs`). A small bin holds 240 l and a big one 660 l. Each
+  day a resident throws away 20 l of mixed and 5 l of food waste at home, the latter only where there is a
+  brown bin, and a worker 30 l at work; it is shared among the building's bins by their size. An empty
+  building makes none. A bin takes three times its size, and from a third over it 1 to 3 sacks lie beside
+  it, for a shed outside its door. Emptying it takes them along.
+- **When.** The sweep over households and buildings runs in slots over the day (`SimSystem::Garbage`),
+  wherever the view is, without planning where bins stand: O(households + buildings) a day.
+- **Saved** by building (`simulation/save/garbage.rs`). Alongside litres, when emptied and since when full,
+  the optional `garbage_bins.falls` column records the time, position, turn and fill at impact. Earlier
+  records load upright. Without the table, bins start filled by chance, none over full. A demolished
+  building's garbage goes too.
+- **How much stays.** In a saved town of 140 residents one waste station keeps 0 to 3 of 107 bins overfull
+  over 14 days, none for longer than two; without one 71 of 111 are, still growing.
+- **Shown** as sacks, as a yellow `Garbage` row in the building's card, and as
+  [signs](ui.md#signs-over-buildings). It has no effect on happiness, money or growth.
+
+`garbage_bins.gd` draws them round the camera in every mode: the full models to 32 m, simple ones to 240 m,
+nothing further away. Sacks and litter share MultiMeshes by model to 130 m. The two black sacks, grey
+sack, white bag and torn sack switch to simpler models at 32 m. At one building in four a bin with
+three sacks may also have a pizza box or two bottles beside it. One 64 m square is requested per frame
+at most, with nearby squares refreshed every few seconds.
+
+Only the player's vehicle tips a loose bin. The speed into its side must reach 4 m/s for 240 l or
+8 m/s for 660 l. Walking, helpers, passengers and city traffic leave it standing. Sheds, their contents
+and bins in hand cannot be tipped. The car loses a little speed. In half a second the bin falls and
+slides, usually 1.7 m. Its new outline is solid and another knock can move it again. Each push
+checks a bounded set of poses within 5 m of home against carriageway triangles, walls, hedges,
+fences and water. In a confined space it turns clear of the road at home.
+
+Below a tenth full it lies without a spill until the next day and out of view. Otherwise the building
+gets the garbage sign immediately in city view and the yellow card row reads **Bin knocked over**.
+The spill fans out 1 to 3 m from the mouth, with about 5 to 25 pieces, a torn sack from half full
+and a second sack when full. Brown bins spill only paper balls, cartons and cups as loose pieces.
+The building key and bin place seed the pattern. Litter has no collision. The litres stay in the bin
+and the building keeps adding to them.
+
+City trucks seek spills after one game hour, before ordinary full bins. A new spill clears the previous
+search delay. Without a reachable station it stays until collected. Either crew takes three extra
+seconds to stand the bin up, empties it with its litter and sacks, and returns it to its original place.
+
+In the garbage truck, `garbage_round.gd` marks full bins and spills within 160 m, and the kerb beside them. Wherever
+the player stops with some within 20 m of the truck's rear, a helper gets out of the cab, brings them to the
+lifter, nearest first and two small ones together, and takes them back. They take a bin from its front, or
+from beside it where a hedge stands before it. The truck
+stands still while the helper is out. When the player wants to go on, they finish the bin in hand, take no
+more and come back to the cab, by a way round what stands between. Of a shed two trips are walked and the rest
+counts with the second. They never walk through
+the truck, a wall, a hedge or a fence (`foot_way.gd`); bins without a way are passed over, with one line
+when that leaves none.
+
+A full small bin fills the truck by 1, a big one by 4, what lies beside them comes on top, and it is
+full at 40. Then the marks go and arrows lead
+to the nearest waste station and through its yard. The truck is emptied where it stands in the hall with its
+rear to the back wall, at any load, and pays 1 for each small bin's worth.
+
+### Jobs
+
+`godot/scripts/tools/drive_taxi.gd`, while the player drives. Someone walking to a place at least
+180 m away stops at the kerb and waves, and the kerb beside them lights up. Stopping there takes them in.
+Arrows on the road lead to a lit kerb at their destination, and stopping there pays. The card at the top
+shows who it is and where they are going, from the moment the car is near them.
+
+- **The phone** (`job_phone.gd`) comes up at the bottom left with jobs from up to 1.2 km away: food
+  from a shop to a home, goods between industry and shops, and people calling a taxi. Arrows lead to
+  where a job starts, then to where it ends. New jobs are drawn after two minutes, 500 m or a job
+  done, and it peeks up to tell of them. They are made up from the buildings standing
+  (`get_delivery_places`); no goods move in the economy.
+- **Off.** The phone's switch ends all of it, waving people included, and is kept in the settings
+  (`drive/jobs`).
+- **On foot.** People go from the car to the kerb of their building and in by its walked way
+  (`walk_ways.rs`), as the city's walkers do.
+- **The pay** is 5, or 4 and one more for every 220 m for a job from the phone, times up to 3 for a fast drive: the multiplier falls as the seconds pass.
+- **Drift tips.** Every other passenger likes a drift and tips for one, up to 6 a ride. Nobody pays
+  less for being thrown about.
+- **A dirty car.** Over half dirty, which roads alone never make it, the passenger says so once and pays
+  less, down to 60 % in a filthy one. A wash on the way makes up for it.
+- **Too many crashes.** Knocks over 4 m/s add up, each at most 12; at 21 the passenger has had enough and
+  the job has failed: the car stops, they get out there and walk off, and nothing is paid. At least two
+  crashes, no bar and no sound.
+- **A failed job** says "Mission failed" and in a few words why, where the pay would show (`show_failed` in
+  `taxi_hud.gd`).
+- **Cancelling.** Stopped, the button for getting out ends any job: "Job cancelled", no pay. A passenger walks
+  into the nearest building on the right within 45 m, or fades away as they walk off where there is none.
+- **Getting out.** The car is held while a passenger gets in or out, so nobody is driven off from their goal.
+- **Names.** The simulation has none; each person keeps one by their render ID. The destination is
+  its asset's name without size, side and number, "Home", or "A friend's home".
+
+- **One at a time.** One person waves, and after a ride or once they are out of sight the next does no
+  sooner than 3 to 4 minutes and 1.5 to 2 km later (`REST_S`, `REST_M`). Only people out walking wave, so
+  a small town may take longer; those at home or at work call by phone.
+- **Outside the simulation.** The passenger is a real walker, left out of the snapshot
+  (`set_taxi_riders` in `taxi_api.rs`) and drawn by the taxi, who meanwhile walks the whole way in
+  the simulation. Whoever is driven quickly is there before their own walk ends, and stays undrawn
+  until it does.
+- **The money** is a figure of its own on the screen. It is not saved and does not reach the
+  treasury.
+- **The way** is the quickest drive by the traffic's own route search (`get_taxi_route`), in the
+  right-hand lanes. It is looked for again when the car is 18 m off it.
+
+The controller, when the player drives with one, shakes at a knock by its speed, and twice softly when
+a job is paid.
+
+#### Emergency calls
+
+In an [ambulance](#ambulance) nobody waves and the phone lists up to three emergency calls instead of
+taxi rides and deliveries. Someone ill stands at the kerb of their building with whoever called, who
+waves. [The medics](#the-medics) fetch the patient, and the way leads to the hospital nearest to the
+player (`get_nearest_hospital`), in by its ambulance gate and to the emergency door, where they wheel the
+patient in. The road beside it does not count. A hospital whose asset has no `ambulance_bay` anchor is
+reached at its kerb.
+The time for the multiplier runs from the moment the call is taken, over both drives, so a city whose
+hospital is far from its homes pays its driver less. Without a hospital the phone says so. Changing to
+another vehicle ends the call.
+
+Not everyone goes on the stretcher (`MedicCrew.Care`), and the phone does not tell beforehand:
+
+- Half of those with something like a cut or a sting **walk in** between the medics, slowly, and walk into
+  the hospital the same way. The stretcher stays in the ambulance.
+- A quarter of those with something like a dizzy spell turn out to be **well**. The medics look them over,
+  they go back in, and the visit pays for the drive there. If the ambulance has driven off, the medics
+  wait to be picked up.
+
+**The patient's health** shows beside the way left during the ride (`health` in `drive_taxi.gd`). A knock
+over 2 m/s costs 2.8 % for each m/s more, at most 40 %; so does landing hard. At full tilt the woods
+cost 7 % a second and other open ground 1.8 %. The pay falls with it, almost to half. At nothing the job has
+failed: another ambulance takes the patient over, unseen, and this one is free. Nobody dies.
+
+The ill are made up from the buildings standing; nobody in the
+simulation falls ill.
+
+#### Medical flights
+
+The helicopter's phone lists emergency calls too, in any paint. The pilot stays aboard: two medics
+fetch whoever is ill on a stretcher, and the machine takes them to the hospital's helipad.
+
+- **From the roof.** Tools > Fly lights the pad of the nearest hospital, and a click on that hospital
+  starts there, in the medical paint. A click elsewhere starts there as before.
+- **Which calls.** `medical_flight.gd` weighs up to 12 places within 3 km: the farther from the hospital,
+  and the longer the road against the straight line, the sooner it is asked. A place is offered only
+  when the helicopter has room to stand off the road within 72 m of whoever is ill, and the medics can
+  walk between the two. It reads the city a little each frame, so calls come in one by one over a few
+  seconds. The phone says why there are none: no hospital, no helipad, or no open ground.
+- **Where to land.** Two rings on the ground round whoever is ill show how near is near enough: the
+  medics come from anywhere within 90 m, and landing within the inner ring, 30 m, pays a little more.
+- **It waits for its crew.** While the medics are out the helicopter stays on the ground, and holding up
+  says why in one line.
+- **The mark** (`sky_mark.gd`): a circle of light on the ground, a column of light that shows over the
+  roofs, and a turning stone that keeps its size from far off; yellow over whoever is ill, and in the
+  colour of the finish line, with its checks, on the pad. The card at the top has an arrow beside the distance.
+- **Boarding.** On the ground, [the medics](#the-medics) get out at the rear with the stretcher.
+  Whoever called gets in by the side door. If there is no way, one line says so and nobody sets off. If the
+  machine lifts off, the medics wait where they are, and it cannot lift off while they are in its doorway.
+- **The end.** Standing on a pad of that hospital pays, as the ambulance does. The medics wheel the
+  patient to the roof's door.
+- **The time** for three times the pay is 30 s and one more for every 28 m of the straight way there
+  and back; twice the pay lasts 1.6 times as long. It runs from the moment the call is taken, the walk
+  included, so landing close is worth it. A clean flight of 1.7 km takes 67 of its 91 s.
+
+#### The medics
+
+`medic_crew.gd` is two medics and a stretcher, for the ambulance and the helicopter alike.
+
+- **The machine's rear** (`loading_bay.gd`) says how high the floor is, where the doorway is and how low
+  one must bow in it. The rear doors open, the medics step down, and the stretcher's legs unfold as it
+  leaves the floor; on the way back the legs fold as it goes in. Nobody passes through the machine: its body and its open
+  doors are obstacles to all who walk near it, and it is held still while someone is in the doorway.
+- **Room behind it.** The doors stay shut where a hedge, wall, tree or stone stands within 0.45 m of
+  the way out; the player reads that there is no room for the medics, and moves the machine. The
+  helicopter's medics take whichever side is clear.
+- **The way** is searched as for anyone on foot (`foot_way.gd`): round hedges, fences, walls, water and steps.
+- **Whoever is ill** stands bent with an arm across the belly and sways until they are lifted. Whoever
+  called makes room, stays, and watches an ambulance until it is 50 m away before going in.
+
+`tools/stretcher_model.py` builds the stretcher in Blender. The ambulance's rear doors are parts 9 and 10
+of the [close-up](#close-up-of-the-driven-vehicle), and the stretcher standing in it part 11; the vertex shader turns the doors about
+hinges read from the mesh (`driven_doors.gdshaderinc`). The helicopter's are nodes of its model.
+
+#### The hearse
+
+In the hearse the phone lists the dead of the city's [cemeteries](economy.md#cemeteries-econ-74) who
+wait to be fetched, and nothing else: a job exists only when someone really died. `hearse_round.gd` has
+the job, `bearer_crew.gd` the two bearers, who are the driver and the one beside them.
+
+- **At the home** both get out by the front doors, walk in by the building's way, and carry the coffin
+  out and onto the deck; the tailgate and the doors shut and they sit again. The coffin's end rises to
+  the deck's height as it comes near, and the one before it steps aside at the edge. The way is searched
+  as [the medics'](#the-medics); without one a line says so, and the hearse can be moved. It stands
+  still while they are out, and its footprint for the traffic reaches back over them.
+- **At the cemetery** they carry it in by the door. Once the coffin is clear of the shut tailgate the
+  body is buried, the job is paid and the hearse may drive on; the next pair sits in it then.
+- **A calm drive** pays, by the length of both ways. Turning, braking and speeding up beyond 7.5 m/s²,
+  driving over 100 km/h, knocks over 2 m/s and open ground add up while the coffin is aboard
+  (`_shake`); once it is too much a line says so and nothing is paid. The dead are buried all the same.
+- **A bad crash**, from 9 m/s on, throws the tailgate open and the coffin out (`loose_coffin.gd`): it slides
+  off the deck, drops, and slides on down the street until friction or a wall stops it. The lid stays shut.
+  Once the hearse has stood for a second within 45 m the two go back, lift it and load it again. The hearse's
+  footprint for the traffic reaches back over it, and the drive is not paid.
+- **The simulation** (`hearse_api.rs`, `graveyards/player.rs`): while the player has the hearse each
+  cemetery leaves the latest body of the day to them, and from the next day on its own hearses fetch it.
+  A body the player took is theirs until it is buried, given up or left behind; then it waits again. The
+  grave was taken at the death, so a delivery only ends the fetch. A save has it waiting at the home.
+
+The close-up's tailgate is part 22, turned up about `tailgate_axle`; its front doors are 25 and 19.
+`hearse_facts.gd` has the measures.
+
+#### On the hospital's roof
+
+`godot/scripts/tools/standing_helicopter.gd`. While the player does not fly, the medical helicopter stands
+on the hospital's pad with its rotor still. It goes when the player takes a helicopter and is back after.
+It never flies by itself.
+
+#### Drifts
+
+`drift_meter.gd` counts points while the car slides at more than 6 m/s: more for speed and angle.
+Slides less than 0.9 s apart are one drift, a stop ends it, and running into something solid loses it.
+Only the taxi's tips use the points; the screen does not show them.
+
+| Action | Gamepad | Keyboard and mouse |
+| --- | --- | --- |
+| Accelerate | bottom button, right trigger | W, up |
+| Brake, then reverse | left button, left trigger | S, down |
+| Steer | left stick | A and D, left and right |
+| Handbrake, also the scooter's; in the street sweeper its brushes down or up | right shoulder button | Space |
+| Car menu | top button | C |
+| Look round | right stick: the view sets off gently, stays where it is held, up to 109° aside; on foot also 54° up, where the view widens (`stick_look.gd`) | middle-button drag |
+| Look back | press the right stick | none |
+| Indicators | pad left and right | Q and E |
+| Horn; in the ambulance its air horn; the police officer's shout | press the left stick | H |
+| The ambulance's siren on or off, remembered | Select | G |
+| Camera distance | pad up and down | wheel |
+| Jobs phone | left shoulder button | Tab |
+| The scooter's boost | left shoulder button, held | Shift |
+| The scooter's hop | right trigger, held and let go | E |
+| Give the job up, let the passenger out | right button | F |
+| Leave | Start | Esc |
+
+In the menu, up and down choose the vehicle and left and right its paint. The game reads a gamepad
+nowhere else. `godot/tests/drive_mode_test.gd` covers the motion, the gears, the springs,
+the menu and the gamepad.
 
 ## Planned: beams, later lamps and glass (`RENDER-67`)
 

@@ -160,7 +160,7 @@ func _draw() -> void:
 				Color(VERGE, VERGE.a * (1.0 - t0)))
 	for index in parts.size():
 		var rect := part_rect(index)
-		RoadPartGlyph.draw_surface(self, rect, parts[index])
+		RoadPartGlyph.draw_surface(self, rect, parts[index], index > 0)
 		var glyph_x := rect.get_center().x - GLYPH_SIZE * 0.5
 		if _is_toggle_end(index):
 			_draw_end_toggle(index, rect)

@@ -6,6 +6,10 @@ mod idm;
 mod junction;
 mod lane_change;
 mod occupancy;
+pub(super) mod road_bodies;
+pub(crate) use road_bodies::RoadBodies;
+mod yielding;
+pub(crate) use yielding::{Junctions, occupied, walked};
 mod tail;
 
 pub(crate) use idm::idm_acceleration;
@@ -93,10 +97,11 @@ mod tests {
             ..Default::default()
         };
 
-        let lanes = LaneSystem::default();
+        let mut lanes = LaneSystem::default();
+        lanes.lanes.push(tight_turn.clone());
         assert_eq!(connector_turn_speed(&straight, &lanes), CAR_JUNCTION_SPEED_MS);
         assert!(connector_turn_speed(&tight_turn, &lanes) < CAR_JUNCTION_SPEED_MS);
-        assert!(junction_entry_speed(50.0, &tight_turn, &lanes) < CAR_JUNCTION_SPEED_MS);
+        assert!(junction_entry_speed(50.0, 0, &lanes) < CAR_JUNCTION_SPEED_MS);
     }
 
     #[test]

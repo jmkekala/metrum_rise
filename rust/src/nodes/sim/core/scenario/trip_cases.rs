@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! Trips checked at their arrivals (`PERF-40`): a game saved with trips under way settles every
-//! one of them after a load, as the unbroken game does, though no poll of a trip is saved.
+//! one of them after a load, as the unbroken game does, though no poll of a trip is saved. And a
+//! town's commutes on foot, walked and ridden (`ROAD-153`).
 
 use super::GrowthScenario;
 use super::census_cases::busy_town;
@@ -9,9 +10,15 @@ use super::save_cases::{differing_tables, save};
 use crate::nodes::sim::core::SimCore;
 use crate::nodes::sim::core::frame::FRAME_DT_S;
 use crate::simulation::core::scheduler::SLOTS_PER_HOUR;
+use crate::simulation::economy::agents::tick::agent_arrival_minute;
+use crate::simulation::economy::agents::{ACTIVITY_WORK, TRANSIT_IN_BUILDING};
+use crate::simulation::economy::definitions::{
+    load_runtime_economy_catalog, load_runtime_economy_tuning,
+};
 use crate::simulation::economy::households::{
     REPLENISHMENT_SHOPPING_RETURNING, REPLENISHMENT_SHOPPING_TO_STORE,
 };
+use std::collections::BTreeMap;
 
 // The trips under way: shopping households, shipments with a carrier on the road, arrival
 // carriers, visitors on their way, by handle bits or shipment id.
@@ -148,4 +155,64 @@ fn a_game_saved_with_trips_under_way_settles_every_trip_as_the_unbroken_game_doe
     for path in [saved, first, second] {
         std::fs::remove_file(path).unwrap();
     }
+}
+
+// Four days of a town's ways to work on foot from homes without a car, whose schedule plans no
+// drive: everyone who sets off gets there, and those who ride are late no more often than those
+// who walk.
+#[test]
+fn riders_reach_their_jobs_and_are_late_no_more_often_than_walkers() {
+    let mut town = GrowthScenario::starter_town();
+    town.run_days(12);
+    let core = &mut town.core;
+    let tuning = load_runtime_economy_tuning().unwrap();
+    let catalog = load_runtime_economy_catalog().unwrap();
+    let end = core.time.day_index + 4;
+    // By resident: its job, whether it rides, the minute it is due, and whether it left in time.
+    let mut under_way: BTreeMap<u64, (usize, bool, u16, bool)> = BTreeMap::new();
+    let mut indoors = Vec::new();
+    // Minutes past the due one of those who left in time, walked and ridden.
+    let mut slips = [Vec::new(), Vec::new()];
+    let mut turned_back = 0;
+    let past = |minute: u16, due: u16| {
+        (i32::from(minute) - i32::from(due) + 720).rem_euclid(1_440) - 720
+    };
+    while core.time.day_index < end {
+        core.step_frame(FRAME_DT_S);
+        let a = &core.agents;
+        let minute = core.time.minute_of_day;
+        for i in 0..a.len() {
+            let handle = a.handles.handle(i).to_bits();
+            let work = a.work_building[i];
+            if a.transit[i] == TRANSIT_IN_BUILDING {
+                let Some((job, rides, due, in_time)) = under_way.remove(&handle) else {
+                    continue;
+                };
+                if a.current_building[i] != job {
+                    turned_back += usize::from(work == job);
+                } else if in_time {
+                    slips[usize::from(rides)].push(past(minute, due));
+                }
+            } else if indoors.get(i) == Some(&true)
+                && a.activity[i] == ACTIVITY_WORK
+                && a.target_building[i] == work
+                && a.parking_trip[i].vehicle.is_none()
+                && let Some(due) =
+                    agent_arrival_minute(a, i, &core.allocator, &tuning.operational_clock, &catalog)
+            {
+                let in_time = past(minute, due) + i32::from(a.cached_commute_minutes[i]) <= 0;
+                under_way.insert(handle, (work, a.cycling[i], due, in_time));
+            }
+        }
+        indoors = (0..a.len()).map(|i| a.transit[i] == TRANSIT_IN_BUILDING).collect();
+    }
+    let late = slips.each_ref().map(|slips| slips.iter().filter(|&&slip| slip > 0).count());
+    for (way, slips) in ["walked", "ridden"].into_iter().zip(&mut slips) {
+        slips.sort_unstable();
+        eprintln!("RIDES {way} {} minutes past the due one {slips:?}", slips.len());
+    }
+    assert!(slips[0].len() > 40 && slips[1].len() > 40);
+    assert_eq!(turned_back, 0, "everyone who keeps its job gets there");
+    assert!(late[1] * slips[0].len() <= late[0] * slips[1].len(), "late: {late:?}");
+    assert!(slips[1].last() <= slips[0].last(), "the latest rider and the latest walker");
 }

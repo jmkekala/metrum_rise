@@ -2,13 +2,16 @@
 
 ## Dedicated bulldoze tool for deleting one building, road or vegetation target per click. A
 ## roundabout goes whole (`ROAD-62`, D15): Rust's target is its whole ring and names it, and the
-## name shows beside the pointer. The hover keeps its last target while the simulation thread
+## name shows beside the pointer. A turning circle (`ROAD-149`) shows the buildings that go with
+## it, counted and marked. The hover keeps its last target while the simulation thread
 ## holds the core; the click finds what is under the pointer itself and waits for the core, so
 ## it is never dropped (`CODE-25`).
 ##
 ## Rust methods called: get_bulldoze_target_at(), bulldoze_at(), hover_world_surface(),
 ## intersect_world_surface()
 extends Node3D
+
+const SoundEvents := preload("res://scripts/audio/sound_events.gd")
 
 const HighlightMesh := preload("res://scripts/renderers/highlight_mesh.gd")
 
@@ -17,6 +20,8 @@ const HighlightMesh := preload("res://scripts/renderers/highlight_mesh.gd")
 var active: bool = false
 
 var hover_mesh: MeshInstance3D
+# The lots that go with a turning circle, as the road tools draw a stroke's.
+var _demolish_mesh: MeshInstance3D
 var _hover_label: Label
 
 func _ready() -> void:
@@ -29,6 +34,8 @@ func _ready() -> void:
 	canvas.add_child(_hover_label)
 	hover_mesh = HighlightMesh.instance()
 	add_child(hover_mesh)
+	_demolish_mesh = HighlightMesh.instance()
+	add_child(_demolish_mesh)
 
 func _process(_delta: float) -> void:
 	if not active:
@@ -63,7 +70,12 @@ func _update_hover() -> void:
 		return
 	hover_mesh.mesh = mesh
 	hover_mesh.visible = true
+	_demolish_mesh.mesh = HighlightMesh.demolition(target)
+	_demolish_mesh.visible = _demolish_mesh.mesh != null
 	_hover_label.text = str(target.get("label", ""))
+	var demolish := int(target.get("demolish_count", 0))
+	if demolish > 0:
+		_hover_label.text += "  demolishes %d building%s" % [demolish, "" if demolish == 1 else "s"]
 	_hover_label.visible = not _hover_label.text.is_empty()
 	_hover_label.position = get_viewport().get_mouse_position() + Vector2(16, 16)
 
@@ -72,7 +84,9 @@ func _update_hover() -> void:
 func _delete_at_pointer() -> void:
 	var wp = _mouse_world_pos(true)
 	if wp != null:
-		simulation_node.bulldoze_at(wp.x, wp.y, true)
+		var result: Dictionary = simulation_node.bulldoze_at(wp.x, wp.y, true)
+		if result.get("queued", false) or result.get("deleted", false):
+			SoundEvents.play_at("world.bulldoze", Vector3(wp.x, SoundEvents.pointer_height(), wp.y))
 	_clear_hover()
 
 func _clear_hover() -> void:
@@ -81,6 +95,9 @@ func _clear_hover() -> void:
 	if hover_mesh:
 		hover_mesh.mesh = null
 		hover_mesh.visible = false
+	if _demolish_mesh:
+		_demolish_mesh.mesh = null
+		_demolish_mesh.visible = false
 
 func _build_hover_mesh(target: Dictionary) -> Mesh:
 	var kind := str(target.get("kind", ""))

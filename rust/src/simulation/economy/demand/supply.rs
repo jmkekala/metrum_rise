@@ -44,7 +44,8 @@ use replacements::{OperationSite, ReplacementProof};
 use storage::StorageRequirement;
 
 /// Whether a project of `profile` on `zone` land is a store the contest rounds prove
-/// (`ECON-36`): a commercial store or service store that sells to households. An office
+/// (`ECON-36`): a store or service store run as a shop
+/// ([`EconomyProfileRuntime::sells_as_shop`]) that sells to households. An office
 /// (`ECON-41`) sells a business service, which holds no household budget to contest.
 /// O(outputs).
 pub(super) fn is_contest_store(
@@ -52,7 +53,7 @@ pub(super) fn is_contest_store(
     profile: &EconomyProfileRuntime,
     catalog: &RuntimeEconomyCatalog,
 ) -> bool {
-    zone == crate::simulation::zoning::ZoneType::Commercial
+    profile.sells_as_shop(zone)
         && matches!(
             profile.kind,
             EconomyProfileRuntimeKind::Store | EconomyProfileRuntimeKind::ServiceStore
@@ -1360,13 +1361,10 @@ impl<'a> SiteSupply<'a> {
             let Some(profile) = catalog.profile_by_runtime_id(project.profile_runtime_id) else {
                 continue;
             };
-            let zone = if project.commercial {
-                crate::simulation::zoning::ZoneType::Commercial
-            } else {
-                crate::simulation::zoning::ZoneType::Industrial
-            };
+            let zone = project.zone;
+            let shop = profile.sells_as_shop(zone);
             let least_crew =
-                (project.commercial || !part_factory).then(|| profile.least_opening_crew());
+                (shop || !part_factory).then(|| profile.least_opening_crew());
             let rounds = if is_contest_store(zone, profile, catalog) {
                 self.contest_passes()
             } else {
@@ -1401,7 +1399,7 @@ impl<'a> SiteSupply<'a> {
                 self.reservations
                     .queued_workers
                     .push((project.parcel_id, self.plan.workers));
-                part_factory |= !project.commercial && crew_cap < profile.worker_capacity;
+                part_factory |= !shop && crew_cap < profile.worker_capacity;
                 self.accept();
             } else {
                 self.reservations

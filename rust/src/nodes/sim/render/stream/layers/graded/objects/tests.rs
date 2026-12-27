@@ -164,13 +164,36 @@ fn a_set_draws_its_meshes_with_instances_only_while_shown() {
         recorder.materials[&objects.sets[0].parts[0].material.unwrap()].shader,
         9001
     );
+    apply(
+        &mut objects,
+        &mut recorder,
+        Effect::CellVariant {
+            set: 0,
+            pages: [0; 4],
+            shown: true,
+        },
+    );
+    let parts = &objects.sets[0].parts;
+    let behind = &recorder.instances[&parts[CELL_BEHIND].instance];
+    assert_eq!(
+        (behind.material_handle, behind.overlay_handle),
+        (parts[0].material, parts[CELL_BEHIND].material),
+        "a behind-the-road mesh draws the plain ground, the variant over it"
+    );
+    assert_eq!(
+        recorder.materials[&parts[CELL_BEHIND].material.unwrap()].shader,
+        9002
+    );
     apply(&mut objects, &mut recorder, Effect::CellHide { set: 0 });
     assert_eq!(drawing(&recorder, &objects), 0);
     assert!(
         objects.sets[0]
             .parts
             .iter()
-            .all(|part| recorder.instances[&part.instance].material_handle.is_none()),
+            .all(|part| {
+                let instance = &recorder.instances[&part.instance];
+                instance.material_handle.is_none() && instance.overlay_handle.is_none()
+            }),
         "a hidden set binds nothing"
     );
 }

@@ -25,7 +25,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use godot::prelude::{Vector2, Vector2i};
+use godot::prelude::{Vector2, Vector2i, Vector3};
 
 use super::super::graded_stage::PreviewSites;
 use super::super::road_terrain_inputs::RoadTerrainInputs;
@@ -34,7 +34,7 @@ use crate::nodes::sim::render::building_sites::SiteRows;
 use crate::simulation::economy::demand::{GrowthDisplay, GrowthDisplayKey};
 use crate::simulation::network::roadbed::RoadbedSystem;
 use crate::simulation::terrain::TerrainSystem;
-use crate::simulation::terrain::graded::{GradedSurface, QueryScratch};
+use crate::simulation::terrain::graded::{GradedSurface, GroundClass, QueryScratch};
 use crate::simulation::vegetation::edits::pack_patch_key;
 use crate::simulation::water::WaterSystem;
 
@@ -49,6 +49,11 @@ pub(crate) struct SurfaceView {
 }
 
 impl SurfaceView {
+    /// The published road bands used to reconstruct local rock cuts for camera clearance.
+    pub(crate) fn roadbed(&self) -> &RoadbedSystem {
+        &self.roadbed
+    }
+
     /// The heightmap elevation at a world X/Z position, as `SimCore::get_height_at_internal`.
     /// O(1).
     pub(crate) fn height_at(&self, pos: Vector2) -> f32 {
@@ -74,6 +79,87 @@ impl SurfaceView {
         })
     }
 
+    /// The highest surface at `pos` no higher than `from_y`: the visible one, or, where that is
+    /// higher (a deck above, a tunnel's hill), the road or the open ground below. `None` inside a
+    /// hill with no road. One surface query and one road ray.
+    pub(crate) fn surface_below(&self, pos: Vector2, from_y: f32) -> Option<f32> {
+        let top = self.surface_height_at(pos);
+        if top <= from_y {
+            return Some(top);
+        }
+        let ground = self.with_graded_surface(|surface, scratch| {
+            surface.ground_height_at(f64::from(pos.x), f64::from(pos.y), scratch) as f32
+        });
+        let origin = Vector3::new(pos.x, from_y, pos.y);
+        let road = self.roadbed.raycast(origin, Vector3::DOWN).map(|hit| hit.y);
+        let ground = (ground <= from_y).then_some(ground);
+        match (road, ground) {
+            (Some(road), Some(ground)) => Some(road.max(ground)),
+            (road, ground) => road.or(ground),
+        }
+    }
+
+    /// The kind of ground a wheel at `pos`, height `y`, stands on; a road's deck over the ground
+    /// or its tunnel under it is road, and so is a yard's paving. One surface gather and at most
+    /// one road ray.
+    pub(crate) fn ground_class_at(&self, pos: Vector2, y: f32) -> GroundClass {
+        let (x, z) = (f64::from(pos.x), f64::from(pos.y));
+        let (class, ground) = self.with_graded_surface(|surface, scratch| {
+            surface.gather_near(x, z, 0.01, scratch);
+            let class = match surface.mask_near(x, z, scratch) {
+                GroundClass::Pad if surface.paved_near(x, z, scratch) => GroundClass::Road,
+                class => class,
+            };
+            (class, surface.ground_height_near(x, z, scratch) as f32)
+        });
+        if (ground - y).abs() > 1.0 {
+            let origin = Vector3::new(pos.x, y + 1.0, pos.y);
+            if let Some(road) = self.roadbed.raycast(origin, Vector3::DOWN)
+                && (road.y - y).abs() < 1.0
+            {
+                return GroundClass::Road;
+            }
+        }
+        class
+    }
+
+    /// For each point that lies on a yard's paving, not on a road, its ground height and the share of
+    /// the four points `beside_m` from it along the axes that are neither paving nor road, 0 to 1:
+    /// how near the paving's edge it is. NaN for any other point. One surface gather over the
+    /// points' box, then up to five class queries a point.
+    pub(crate) fn paved_lot_at(&self, points: &[Vector2], beside_m: f32) -> Vec<Vector2> {
+        let Some(&first) = points.first() else {
+            return Vec::new();
+        };
+        let (low, high) = (points.iter()).fold((first, first), |(low, high), p| {
+            (low.coord_min(*p), high.coord_max(*p))
+        });
+        let middle = (low + high) * 0.5;
+        let reach = f64::from((high - low).x.max((high - low).y) * 0.5 + beside_m) + 0.01;
+        self.with_graded_surface(|surface, scratch| {
+            surface.gather_near(f64::from(middle.x), f64::from(middle.y), reach, scratch);
+            // Paving and road, each.
+            let hard = |p: Vector2, scratch: &mut QueryScratch| {
+                let (x, z) = (f64::from(p.x), f64::from(p.y));
+                let road = surface.mask_near(x, z, scratch) == GroundClass::Road;
+                (!road && surface.paved_near(x, z, scratch), road)
+            };
+            (points.iter())
+                .map(|&p| {
+                    if !hard(p, scratch).0 {
+                        return Vector2::new(f32::NAN, 0.0);
+                    }
+                    let bare = [Vector2::RIGHT, Vector2::LEFT, Vector2::UP, Vector2::DOWN]
+                        .into_iter()
+                        .filter(|way| hard(p + *way * beside_m, scratch) == (false, false))
+                        .count();
+                    let y = surface.ground_height_near(f64::from(p.x), f64::from(p.y), scratch);
+                    Vector2::new(y as f32, bare as f32 * 0.25)
+                })
+                .collect()
+        })
+    }
+
     /// The drawn water level under a camera with its 5 cm lift, NaN on dry land, as
     /// `SimulationNode::get_camera_water_surface_at` answered from the core: the water's
     /// bounded wet-neighbour reconstruction against the graded ground.
@@ -95,11 +181,23 @@ impl SurfaceView {
         }
     }
 
+    /// The water as published, shared. O(1).
+    pub(crate) fn water(&self) -> &Arc<WaterSystem> {
+        &self.water
+    }
+
     /// The heightmap this view was published with: its height revisions say where the source
     /// moved (`TerrainSystem::height_revision_for_chunk`), consistent with every answer the view
     /// gives. `O(1)`.
     pub(crate) fn terrain(&self) -> &TerrainSystem {
         &self.terrain
+    }
+
+    /// Every building site's footprint and pad height, a site near several patches once each.
+    pub(crate) fn for_each_pad(&self, mut pad: impl FnMut(&[Vector2], f32)) {
+        for patch in self.inputs.patches.values() {
+            patch.sites.for_each_pad(&mut pad);
+        }
     }
 
     /// Runs `query` on the view's graded surface with this thread's reused scratch: the graded
@@ -127,6 +225,9 @@ impl SurfaceView {
 pub(crate) struct FrameQueries {
     /// Orders publications; taken under the core lock.
     pub(crate) sequence: u64,
+    /// The core's world epoch: moves when a world is created or loaded, whose revisions
+    /// restart.
+    pub(crate) world_epoch: u64,
     /// `SimulationNode::get_land_cover_epoch`'s value.
     pub(crate) land_cover_epoch: u64,
     /// The terrain payload revision every patch has at least.
@@ -135,6 +236,8 @@ pub(crate) struct FrameQueries {
     pub(crate) terrain_payload_patch_generations: Arc<HashMap<(usize, usize), u64>>,
     /// Vegetation patch revisions by packed patch key; an absent key is zero.
     pub(crate) vegetation_patch_generations: Arc<HashMap<i64, u64>>,
+    /// The part of those revisions that biome strokes made, by packed patch key.
+    pub(crate) vegetation_biome_generations: Arc<HashMap<i64, u64>>,
     /// Revision of the committed coal pit visuals.
     pub(crate) coal_pit_overlay_revision: u64,
     /// The R/C/I growth summary (`DemandSystem::growth_display`).
@@ -173,6 +276,49 @@ impl FrameQueries {
             }
         }
         result
+    }
+
+    /// The forest floor's revision over the world rect `min..max`
+    /// (`SimulationNode::get_floor_revision`): the sum, over the terrain render patches the rect
+    /// touches, of their terrain payload, water and vegetation revisions, the vegetation's less
+    /// what biome strokes made (the floor follows those by `get_biome_generation`). All only
+    /// grow, so the sum moves exactly when a road, pad, field, grading, water or vegetation edit
+    /// lands in one of them. Water render patches share the terrain's grid.
+    /// O(patches touched); 0 before the first publication.
+    pub(crate) fn floor_revision(&self, min: Vector2, max: Vector2) -> i64 {
+        let Some(surface) = &self.surface else {
+            return 0;
+        };
+        let mut keys = Vec::new();
+        surface
+            .terrain
+            .append_render_patch_keys_for_world_bounds(min.x, min.y, max.x, max.y, &mut keys);
+        keys.iter().fold(0u64, |sum, &(x, z)| {
+            let terrain = self
+                .terrain_payload_patch_generations
+                .get(&(x, z))
+                .copied()
+                .unwrap_or(0)
+                .max(self.terrain_payload_global_generation);
+            // Biome strokes' share is left out: the floor follows those by the biome map's
+            // generations, so a stroke rebuilds only the chunks it reached, not its patches.
+            let key = pack_patch_key(x as i32, z as i32);
+            let vegetation = self
+                .vegetation_patch_generations
+                .get(&key)
+                .copied()
+                .unwrap_or(0)
+                .wrapping_sub(
+                    self.vegetation_biome_generations
+                        .get(&key)
+                        .copied()
+                        .unwrap_or(0),
+                );
+            let water = surface.water.render_patch_generation(x, z);
+            sum.wrapping_add(terrain)
+                .wrapping_add(water)
+                .wrapping_add(vegetation)
+        }) as i64
     }
 }
 
@@ -259,8 +405,9 @@ impl SimCore {
     }
 
     /// The key a water copy is current for: the world epoch, the water's render generation and
-    /// the surface stamp. A fill edit or a load replaces the water whole and restarts its render
-    /// generation, so the key holds the surface stamp every water edit bumps too (`ROAD-114`); a
+    /// the surface stamp. A load replaces the water whole and restarts its render generation
+    /// (a fill edit continues it), so the key holds the surface stamp every water edit bumps too
+    /// (`ROAD-114`); a
     /// terrain edit updates the water in place and advances the generation when any depth
     /// changed (`TERRAIN-38`).
     pub(crate) fn water_copy_key(&self) -> (u64, u64, u64) {
@@ -320,14 +467,18 @@ impl SimCore {
         if world || moved(|k| k.vegetation_epoch) {
             queries.vegetation_patch_generations =
                 Arc::new(self.vegetation_edits.patch_generations().collect());
+            queries.vegetation_biome_generations =
+                Arc::new(self.vegetation_edits.biome_patch_generations().collect());
         }
         if previous.is_none_or(|p| p.growth != key.growth) {
             queries.growth = Arc::new(self.demand.growth_display());
         }
         queries.land_cover_epoch = self
             .terrain_payload_generation_counter
-            .wrapping_add(self.vegetation_edits.epoch());
+            .wrapping_add(self.vegetation_edits.epoch())
+            .wrapping_add(self.watermap.render_generation());
         queries.coal_pit_overlay_revision = key.coal_pit_overlay_revision;
+        queries.world_epoch = key.world_epoch;
         queries.site_rows = Arc::clone(self.site_rows.published());
         if surface {
             queries.surface = Some(Arc::new(SurfaceView {

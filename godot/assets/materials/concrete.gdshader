@@ -31,6 +31,10 @@ uniform float lining_height_m = 4.5;
 void vertex() {
 	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	world_normal = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
+	// A hair behind the deck edges it meets, which it would flicker with: 2 mm a metre of distance.
+	// Here, as a depth written by fragment() costs every pixel its early depth test (`RENDER-113`).
+	POSITION = PROJECTION_MATRIX * (MODELVIEW_MATRIX * vec4(VERTEX, 1.0));
+	POSITION.z -= PROJECTION_MATRIX[3][3] == 0.0 ? 0.002 * POSITION.z : 0.0001;
 }
 
 vec3 triplanar_texture(sampler2D p_sampler, vec3 p_weights, vec3 p_triplanar_pos) {
@@ -64,9 +68,6 @@ void fragment() {
 	float lining = 1.0 - COLOR.a;
 	SPECULAR = mix(0.5, 0.0, lining);
 	AO = mix(1.0, lining_ambient, lining);
-	
-	// Fix B_BRIDGE4: Add a small depth bias to prevent Z-fighting with deck edges
-	DEPTH = FRAGCOORD.z - 0.0001;
 	// A lining's sun share is none: its own shadow, exact where the shadow map leaks at its
 	// corners (COLOR.a is 1 elsewhere).
 	standard_light_cloud_sun = standard_light_cloud(VERTEX, INV_VIEW_MATRIX) * COLOR.a;

@@ -11,6 +11,7 @@
 use std::fmt::Write;
 
 use super::labels::{EndPart, HintStep, LabelKind, LabelTone, ToolLabel};
+use crate::simulation::network::graph::CYCLING_MIN_WIDTH_M;
 use crate::simulation::network::roadbed::NodeRole;
 
 /// The numbers a refusal's text quotes, as the stroke preview's dictionary carries them
@@ -436,6 +437,10 @@ pub fn reason_text(reason: &str, facts: &ReasonFacts) -> Option<String> {
         "sidewalks_out_of_range" => "Unknown sidewalk sides".into(),
         "footpath_width_out_of_range" => "Choose a walkway width on the scale".into(),
         "sidewalk_width_out_of_range" => "Choose a sidewalk width on the scale".into(),
+        // Cycling on walkways and sidewalks (`ROAD-153`).
+        "cycling_needs_width" => format!("Cycling needs a width of at least {CYCLING_MIN_WIDTH_M:.1} m"),
+        "cycling_needs_sidewalk" => "Cycling needs a sidewalk on that side".into(),
+        "cycling_side_invalid" => "A walkway has cycling on one side only".into(),
         "layout_two_medians" => "One median at most".into(),
         "layout_lane_order" => "Lanes against traffic go on the left".into(),
         "layout_no_car_lane" => "A road needs at least one car lane".into(),

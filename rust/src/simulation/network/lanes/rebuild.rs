@@ -134,6 +134,7 @@ impl LaneSystem {
             node_id,
             &mut self.node_lanes,
             &mut self.ring_entries,
+            &mut self.movements,
             layout
                 .and_then(|layout| layout.kerb_corners.as_deref())
                 .unwrap_or_default(),
@@ -153,6 +154,18 @@ impl LaneSystem {
         );
         // Connectors are pushed one at a time; keep only the ids.
         if let Some(ids) = self.node_lanes.get_mut(&node_id) {
+            for &id in ids.iter() {
+                let Some(turn) = self.movements.get_mut(id).and_then(Option::as_mut) else {
+                    continue;
+                };
+                for &walk in ids.iter() {
+                    if self.crosswalks.contains_key(&walk)
+                        && let Some((_, span)) = super::conflicts::shared(&self.lanes[id], &self.lanes[walk])
+                    {
+                        turn.zebras.push((walk, span));
+                    }
+                }
+            }
             ids.shrink_to_fit();
         }
     }
@@ -641,6 +654,14 @@ impl LaneSystem {
             .filter_map(|id| Some((map(id), self.crosswalks.remove(&id)?)))
             .collect();
         self.crosswalks.extend(crossings);
+        self.movements.resize_with(old_len + built, || None);
+        for (offset, &id) in target.iter().enumerate() {
+            if let Some(mut turn) = self.movements[old_len + offset].take() {
+                turn.remap(map);
+                self.movements[id] = Some(turn);
+            }
+        }
+        self.movements.truncate(next);
         for entry in &mut self.ring_entries[old_ring_entries..] {
             entry.circulating = map(entry.circulating as usize) as u32;
             entry.ring_in = map(entry.ring_in as usize) as u32;
@@ -673,6 +694,14 @@ impl LaneSystem {
             .into_iter()
             .map(|(id, crosswalk)| (target[id], crosswalk))
             .collect();
+        let old_turns = std::mem::take(&mut self.movements);
+        self.movements.resize_with(len, || None);
+        for (old, turn) in old_turns.into_iter().enumerate() {
+            if let Some(mut turn) = turn {
+                turn.remap(|id| target[id]);
+                self.movements[target[old]] = Some(turn);
+            }
+        }
         for entry in &mut self.ring_entries {
             entry.circulating = target[entry.circulating as usize] as u32;
             entry.ring_in = target[entry.ring_in as usize] as u32;
@@ -706,6 +735,9 @@ impl LaneSystem {
         for lid in old_ids {
             if let Some(lane) = self.lanes.get_mut(lid) {
                 self.crosswalks.remove(&lid);
+                if let Some(turn) = self.movements.get_mut(lid) {
+                    *turn = None;
+                }
                 *lane = super::Lane::default();
             }
         }

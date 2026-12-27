@@ -27,7 +27,7 @@
 //! - **Staleness**, pushed by edits: a terrain commit names its patch, and a move of the land
 //!   cover epoch names the patches whose vegetation revision changed; only their patches are
 //!   checked.
-//! - **Requests**: a queue, missing patches before drawn ones and nearest first as of the last
+//! - **Requests**: a queue, edits before missing patches before band changes and nearest first as of the last
 //!   evaluation, taken up to the upload budget a frame.
 //!
 //! Costs: a still frame `O(1)` (one `try_lock` read of the land cover epoch and one of the source
@@ -737,10 +737,11 @@ impl VegetationResidency {
         (surface >= 0 && surface != record.surface) || vegetation != record.vegetation
     }
 
-    // `_queue_patch`: a patch that already draws waits behind every patch that draws nothing.
+    // Take edits from the back before new streaming work. A queued band change
+    // can itself go stale, so promote it when its owner changes.
     fn queue_patch(&mut self, key: PatchKey) {
         if self.queued.insert(key) {
-            if self.patches.contains_key(&key) {
+            if self.patches.get(&key).is_some_and(|record| !self.stale(key, record)) {
                 self.queue.push_front(key);
             } else {
                 self.queue.push_back(key);
@@ -782,6 +783,7 @@ impl VegetationResidency {
     fn check_stale_owners(&mut self, settings: &ResidencySettings) {
         let divisor = settings.subdivision;
         let mut dirty = std::mem::take(&mut self.dirty);
+        let mut promote = false;
         for &block in &dirty {
             self.dirty_set.remove(&block);
             let keys = std::iter::once([block[0], block[1], 1]).chain((0..divisor * divisor).map(
@@ -793,9 +795,13 @@ impl VegetationResidency {
                 };
                 self.work.stale_checks += 1;
                 if self.stale(key, record) {
+                    promote |= self.queued.contains(&key);
                     self.queue_patch(key);
                 }
             }
+        }
+        if promote && let Some(camera) = self.camera {
+            self.sort_queue(settings, camera);
         }
         dirty.clear();
         self.dirty = dirty;
@@ -1043,18 +1049,21 @@ impl VegetationResidency {
         self.scratch = candidates;
     }
 
-    // Missing patches last (they are taken from the back), farther before nearer, ties by key.
+    // Edited then missing patches last (they are taken from the back), farther before nearer, ties by key.
     fn sort_queue(&mut self, settings: &ResidencySettings, camera: [f32; 2]) {
         let (terrain_span, world) = (self.terrain_span, settings.world);
-        let patches = &self.patches;
+        let mut queue = std::mem::take(&mut self.queue);
         let rank = |key: &PatchKey| {
-            let missing = !patches.contains_key(key);
+            let priority = match self.patches.get(key) {
+                Some(record) if self.stale(*key, record) => 2,
+                None => 1,
+                Some(_) => 0,
+            };
             let distance = distance_squared(key_centre(*key, terrain_span, world), camera);
-            (missing, std::cmp::Reverse(distance.to_bits()), *key)
+            (priority, std::cmp::Reverse(distance.to_bits()), *key)
         };
-        self.queue
-            .make_contiguous()
-            .sort_unstable_by_key(rank);
+        queue.make_contiguous().sort_unstable_by_key(rank);
+        self.queue = queue;
     }
 
     // `_upload_patch` up to the budget: a drawn patch neither stale nor out of its bands, or one

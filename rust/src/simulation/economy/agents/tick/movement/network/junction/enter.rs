@@ -11,8 +11,8 @@ use super::super::super::super::lane_nav::{
 };
 use super::super::super::super::slices::{MovementSlices, enter_lane};
 use super::super::super::super::traffic::{
-    ConnectorEntry, claim_connector_entry, claim_lane_entry, junction_car_speed,
-    junction_entry_speed, LaneBody, lane_body, lane_entry_slot_clear,
+    ConnectorEntry, claim_connector_entry, claim_lane_entry,
+    junction_entry_speed, LaneBody, lane_body,
 };
 use super::super::super::super::trip_failures::{FailureCause, FailureOutcome, record_failure};
 use super::{LaneEndAction, WalkerStranded};
@@ -548,10 +548,9 @@ unsafe fn enter_direct_vehicle_lane(
     slices: &MovementSlices,
 ) -> LaneEndAction {
     unsafe {
-        if !lane_entry_slot_clear(
+        if !lane_claims.entry_clear(
             target_lane_id,
             lane_body(*slices.tmode.get(i), *slices.vehicle_type.get(i)),
-            lane_claims.tails(),
             lane_buckets,
         ) {
             *slices.path_idx.get_mut(i) = path_idx_before_lane_end;
@@ -720,15 +719,8 @@ unsafe fn apply_connector_entry_speed(
 ) {
     unsafe {
         if *slices.tmode.get(i) == MODE_CAR {
-            let turn_speed = transit_network
-                .lane_system
-                .lanes
-                .get(conn_lane_id)
-                .map(|conn_lane| {
-                    let speed = *slices.speed.get(i);
-                    junction_entry_speed(speed, conn_lane, &transit_network.lane_system)
-                })
-                .unwrap_or_else(|| junction_car_speed(*slices.speed.get(i)));
+            let turn_speed =
+                junction_entry_speed(*slices.speed.get(i), conn_lane_id, &transit_network.lane_system);
             let time_left = if speed > 1.0e-5 {
                 *remaining_dist / speed
             } else {

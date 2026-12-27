@@ -33,7 +33,8 @@ use super::super::schedule::{Class, Clock, FrameBudget, UnitSource, predicted_us
 use super::super::status::LayerStatus;
 use crate::nodes::sim::render::vegetation_product::godot_math::{Aabb, add3};
 use crate::nodes::sim::render::vegetation_product::{
-    Batch, LOD_GARDEN_FAR, LOD_HEDGE_RUN, LOD_IMPOSTOR, LOD_NEAR, VARIANT_COUNTS, VegetationProduct,
+    Batch, GARDEN_END_VARIANT, HEDGE_VARIANTS, LOD_GARDEN_FAR, LOD_HEDGE_RUN, LOD_IMPOSTOR,
+    LOD_NEAR, SCATTER_VARIANTS, VARIANT_COUNTS, VegetationProduct,
 };
 use crate::simulation::vegetation::edits::GARDEN_FIRST_VARIANT;
 use std::collections::HashMap;
@@ -53,14 +54,14 @@ const NEAR_BUCKETS: u32 =
     (VARIANT_COUNTS[0] + VARIANT_COUNTS[1] + VARIANT_COUNTS[2] + VARIANT_COUNTS[3]) as u32;
 /// Mesh index of the impostor quad; the near meshes come first, `bucket x NEAR_LEVELS + level`.
 pub(crate) const IMPOSTOR_MESH: u32 = NEAR_BUCKETS * NEAR_LEVELS;
-/// Mesh index of the first distant hedge box.
+/// Mesh index of the distant hedge run.
 pub(crate) const HEDGE_RUN_MESH: u32 = IMPOSTOR_MESH + 1;
 /// Mesh index of the first garden variant's far tier (`VEG-41` round V41b), one a garden variant
 /// in variant order (a shrub's or a reserved slot's has no surface).
-pub(crate) const GARDEN_FAR_MESH: u32 = HEDGE_RUN_MESH + 3;
+pub(crate) const GARDEN_FAR_MESH: u32 = HEDGE_RUN_MESH + 1;
 /// Meshes the catalogue registers.
 pub(crate) const MESH_COUNT: usize =
-    GARDEN_FAR_MESH as usize + VARIANT_COUNTS[BUSH as usize] - GARDEN_FIRST_VARIANT as usize;
+    GARDEN_FAR_MESH as usize + GARDEN_END_VARIANT - GARDEN_FIRST_VARIANT as usize;
 /// Materials the catalogue registers: the impostor material per canopy species, then its shadow
 /// caster material.
 pub(crate) const MATERIAL_COUNT: usize = 4;
@@ -71,6 +72,9 @@ pub(crate) const HANDS_OVER: u32 = 0;
 pub(crate) const DETAIL_FULL: u8 = 0;
 const DETAIL_REDUCED: u8 = 1;
 const DETAIL_BLEND: u8 = 2;
+/// The distance within which a hedge can cast with its middle level: a little past the end of
+/// `TreeSpecies.HEDGE_SHADOW_SWITCH_M`'s, which hedge.gdshader decides by, module by module.
+const HEDGE_SHADOW_M: f64 = 18.0;
 // Install events: key, serial, plants drawn, install time.
 const EVENT_LANES: usize = 6;
 // Predicted backend calls of one batch's install (fill, draw, the reflection or caster).
@@ -91,8 +95,6 @@ pub(crate) struct VegetationRules {
     pub(crate) shadow_handover_m: f64,
     /// The first garden plant variant of the bush species, which casts (`LANDSCAPE_FIRST_VARIANT`).
     pub(crate) landscape_first_variant: u8,
-    /// The first clipped hedge variant (`HEDGE_FIRST_VARIANT`).
-    pub(crate) hedge_first_variant: u8,
 }
 
 /// The garden plants' draw rules (`VEG-41`), packed after [`VegetationRules`]' lanes.
@@ -110,6 +112,12 @@ pub(crate) struct GardenRules {
     /// farther, and one can stand nearer than the reach, draws the variant's middle mesh. Zero: no
     /// middle mesh (a shrub).
     pub(crate) middle_m: [f64; GARDEN_VARIANTS_MAX],
+    /// The same pair (reach, middle) per scattered variant ([`SCATTER_VARIANTS`]), whose pack
+    /// models merge three levels as the garden's tiers. Zeros, one mesh at every distance, until
+    /// [`VegetationLayer::set_scatter_detail`].
+    pub(crate) scatter_m: [(f64, f64); 2],
+    /// The same pair for the hedge's models ([`HEDGE_VARIANTS`]), set with them.
+    pub(crate) hedge_m: (f64, f64),
 }
 
 /// Garden variants the rules can carry a detail distance for.
@@ -121,17 +129,19 @@ impl Default for GardenRules {
             first_variant: u8::MAX,
             reach_m: [0.0; GARDEN_VARIANTS_MAX],
             middle_m: [0.0; GARDEN_VARIANTS_MAX],
+            scatter_m: [(0.0, 0.0); 2],
+            hedge_m: (0.0, 0.0),
         }
     }
 }
 
 impl GardenRules {
-    /// The bridge's packing after [`VegetationRules`]' five lanes: nothing without garden
+    /// The bridge's packing after [`VegetationRules`]' four lanes: nothing without garden
     /// plants, else their first variant and two detail distances each, the reach and the middle
     /// mesh's distance. `None` when malformed.
     pub(crate) fn from_lanes(lanes: &[f64]) -> Option<Self> {
         let mut rules = Self::default();
-        match lanes.get(5..)? {
+        match lanes.get(4..)? {
             [] => {}
             [first, pairs @ ..] if pairs.len() % 2 == 0 && pairs.len() <= 2 * GARDEN_VARIANTS_MAX => {
                 for (index, pair) in pairs.as_chunks::<2>().0.iter().enumerate() {
@@ -145,33 +155,49 @@ impl GardenRules {
         Some(rules)
     }
 
-    // The detail distances (reach, middle) of a garden variant, or `None` for every other batch.
+    // The detail distances (reach, middle) of a garden, scattered or hedge variant, or `None` for
+    // every other batch.
     fn reach(&self, species: u8, variant: u8) -> Option<(f64, f64)> {
         if species != BUSH {
             return None;
         }
+        if is_scatter(variant) {
+            let pair = self.scatter_m[usize::from(variant) - SCATTER_VARIANTS.start];
+            return (pair.0 > 0.0).then_some(pair);
+        }
+        if is_hedge(variant) {
+            return (self.hedge_m.0 > 0.0).then_some(self.hedge_m);
+        }
         let index = usize::from(variant.checked_sub(self.first_variant)?);
         Some((*self.reach_m.get(index)?, self.middle_m[index]))
     }
+
+    // Whether a batch casts through a stand-in ([`InstalledBatch::stand_in`]): the hedge, whose
+    // leaves need no shadow each. Its full level cast 5 ms of a frame in a street of houses.
+    fn casts_apart(&self, species: u8, variant: u8, lod: u8) -> bool {
+        lod == LOD_NEAR && species == BUSH && is_hedge(variant) && self.hedge_m.0 > 0.0
+    }
+}
+
+fn is_scatter(variant: u8) -> bool {
+    SCATTER_VARIANTS.contains(&usize::from(variant))
+}
+
+fn is_hedge(variant: u8) -> bool {
+    HEDGE_VARIANTS.contains(&usize::from(variant))
 }
 
 impl VegetationRules {
-    /// The bridge's packing: near detail, detail fade, shadow handover, first landscape variant,
-    /// first hedge variant ([`GardenRules`] follow).
+    /// The bridge's packing: near detail, detail fade, shadow handover and first landscape variant
+    /// ([`GardenRules`] follow).
     pub(crate) fn from_lanes(lanes: &[f64]) -> Option<Self> {
-        let [
-            near_detail_m,
-            detail_fade_m,
-            shadow_handover_m,
-            landscape,
-            hedge,
-        ] = *lanes.first_chunk::<5>()?;
+        let [near_detail_m, detail_fade_m, shadow_handover_m, landscape] =
+            *lanes.first_chunk::<4>()?;
         Some(Self {
             near_detail_m,
             detail_fade_m,
             shadow_handover_m,
             landscape_first_variant: landscape as u8,
-            hedge_first_variant: hedge as u8,
         })
     }
 }
@@ -260,6 +286,9 @@ pub(crate) struct InstalledBatch {
     pub(crate) caster: bool,
     /// The near mesh level it draws ([`DETAIL_FULL`], or a garden variant's middle or far mesh).
     pub(crate) detail: u8,
+    /// Whether it only casts, for the hedge batch before it: the same rows on a coarser mesh
+    /// ([`stand_in_detail`]; hedge.gdshader draws one level alone in the shadow pass).
+    pub(crate) stand_in: bool,
 }
 
 /// An installed version of a patch.
@@ -285,12 +314,31 @@ pub(crate) struct Installed {
     /// variant's batch draws its merged tiers while a plant in it can be nearer than the
     /// variant's detail distance, its last tier alone beyond.
     pub(crate) garden_box: Aabb,
-    /// Whether it holds near garden batches.
+    /// The same box of its scattered junipers and saplings.
+    pub(crate) scatter_box: Aabb,
+    /// The same box of its hedge modules.
+    pub(crate) hedge_box: Aabb,
+    /// Whether it holds near garden batches, or scattered or hedge ones with levels of their own.
     pub(crate) garden: bool,
     origin: [f32; 2],
+    // The terrain hides the patch from the camera (`RENDER-112`): its instances that cast no
+    // shadow of their own draw nothing. And the world box of all it draws.
+    hidden: bool,
+    bounds: Option<[[f32; 3]; 2]>,
 }
 
 impl Installed {
+    // The box a garden, scattered or hedge variant's mesh choice measures.
+    fn detail_box(&self, variant: u8) -> Aabb {
+        if is_scatter(variant) {
+            self.scatter_box
+        } else if is_hedge(variant) {
+            self.hedge_box
+        } else {
+            self.garden_box
+        }
+    }
+
     // Whether its meshes or shadows follow the camera (the travel buckets keep it).
     fn follows_camera(&self) -> bool {
         self.near_canopy || self.garden
@@ -339,12 +387,13 @@ pub(crate) struct VegetationLayer {
 /// entries of the engine's global shader buffer: 16 an instance (Godot's per-instance uniform
 /// limit, as the engine reserves them; not re-read in the engine source), of the
 /// `limits/global_shader_variables/buffer_size` entries `godot/project.godot` sets (1,048,576), so
-/// 65,536 instances in all. 3,072 slots of at most three instances (main, caster, reflection)
-/// take at most 147,456 entries, 14 % of the buffer. If the limit binds (`status.blocked`), the
+/// 65,536 instances in all. 6,144 slots of at most three instances (main, caster, reflection)
+/// take at most 294,912 entries, 28 % of the buffer; a forest hill holds about 2,100 slots on the
+/// 64 m grid. If the limit binds (`status.blocked`), the
 /// slots are the bound, not the buffer.
-pub(crate) const SLOT_LIMIT: usize = 3072;
+pub(crate) const SLOT_LIMIT: usize = 6144;
 /// Spare slots kept for reuse.
-pub(crate) const SPARE_LIMIT: usize = 768;
+pub(crate) const SPARE_LIMIT: usize = 1536;
 
 impl VegetationLayer {
     /// An empty layer whose pool holds at most `limit` slots, `spare_limit` of them spare.
@@ -417,6 +466,13 @@ impl VegetationLayer {
     /// Sets the garden plants' rules (`VEG-41`); none until called.
     pub(crate) fn set_garden_rules(&mut self, garden: GardenRules) {
         self.garden = garden;
+    }
+
+    /// Sets the scattered variants' and the hedge's detail distances, (reach, middle) each, after
+    /// the garden's rules. Patches installed later follow them.
+    pub(crate) fn set_scatter_detail(&mut self, scatter_m: [(f64, f64); 2], hedge_m: (f64, f64)) {
+        self.garden.scatter_m = scatter_m;
+        self.garden.hedge_m = hedge_m;
     }
 
     /// Gives reused slots fresh storage (motion vectors drawn).
@@ -620,6 +676,34 @@ impl VegetationLayer {
         self.apply_visibility(backend, key, &patch);
         self.installed.insert(key, patch);
         self.apply_block(backend, key);
+    }
+
+    /// Asks `hides` of every installed patch whether the terrain hides it from the camera
+    /// (`RENDER-112`): its world box and whether it is hidden now. A hidden patch keeps its shadow
+    /// casters, whose shadows may fall in sight, and its reflections. `O(patches)`, and `O(batches)`
+    /// a patch that changes.
+    pub(crate) fn set_hidden(
+        &mut self,
+        backend: &mut impl RenderBackend,
+        hides: impl Fn([f32; 3], [f32; 3], bool) -> bool,
+    ) {
+        let changed: Vec<PatchKey> = self
+            .installed
+            .iter()
+            .filter(|(_, patch)| {
+                patch
+                    .bounds
+                    .is_some_and(|[low, high]| hides(low, high, patch.hidden) != patch.hidden)
+            })
+            .map(|(key, _)| *key)
+            .collect();
+        for key in changed {
+            if let Some(mut patch) = self.installed.remove(&key) {
+                patch.hidden = !patch.hidden;
+                self.apply_visibility(backend, key, &patch);
+                self.installed.insert(key, patch);
+            }
+        }
     }
 
     /// Frees an installed patch's slots back to the pool. `O(batches)`.
@@ -912,7 +996,9 @@ impl VegetationLayer {
         if !admits(budget, predicted) {
             return None;
         }
-        let needed = product.batches.iter().filter(|batch| !batch.proxy).count();
+        let needed = (product.batches.iter().filter(|batch| !batch.proxy && batch.count > 0))
+            .map(|batch| 1 + usize::from(self.garden.casts_apart(batch.species, batch.variant, batch.lod)))
+            .sum::<usize>();
         let freed = self
             .installed
             .get(&pending.delivery.key)
@@ -1032,10 +1118,14 @@ impl VegetationLayer {
             detail: DETAIL_FULL,
             branched: false,
             garden_box: product.garden_box,
+            scatter_box: product.scatter_box,
+            hedge_box: product.hedge_box,
             garden: product.batches.iter().any(|batch| {
                 batch.lod == LOD_NEAR && self.garden.reach(batch.species, batch.variant).is_some()
             }),
             origin: delivery.origin,
+            hidden: false,
+            bounds: None,
         };
         patch.batches.clear();
         // The near canopy's level is chosen before its meshes are set (`vegetation.gd` did too).
@@ -1066,11 +1156,13 @@ impl VegetationLayer {
                 .reach(batch.species, batch.variant)
                 .filter(|_| batch.lod == LOD_NEAR);
             let detail = match garden {
-                Some((reach, middle)) => garden_detail(reach, middle, patch.garden_box, self.camera),
+                Some((reach, middle)) => {
+                    garden_detail(reach, middle, patch.detail_box(batch.variant), self.camera)
+                }
                 None => patch.detail,
             };
             let kind = SlotKind {
-                mesh: mesh_index(&rules, self.garden.first_variant, batch, detail, garden.is_some()),
+                mesh: mesh_index(self.garden.first_variant, batch, detail, garden.is_some()),
                 class,
                 colors: batch.colors,
                 custom: batch.custom,
@@ -1106,7 +1198,12 @@ impl VegetationLayer {
                     multimesh_aabb,
                 );
             }
-            let shadow = main_shadow(&rules, batch, self.cast_shadows, patch.branched);
+            let apart = self.garden.casts_apart(batch.species, batch.variant, batch.lod);
+            let shadow = if apart {
+                Shadow::Off
+            } else {
+                main_shadow(&rules, batch, self.cast_shadows, patch.branched)
+            };
             let drawn = Drawn {
                 origin,
                 aabb: batch.shared_bounds,
@@ -1115,6 +1212,19 @@ impl VegetationLayer {
                 shadow,
                 visible: shown,
             };
+            // A batch without bounds of its own reaches everywhere: its patch is never hidden.
+            let bounds = batch.shared_bounds;
+            let [low, high] = if bounds.is_zero_size() {
+                [[f32::NEG_INFINITY; 3], [f32::INFINITY; 3]]
+            } else {
+                let low = [0, 1, 2].map(|axis| origin[axis] + bounds.position[axis]);
+                [low, [0, 1, 2].map(|axis| low[axis] + bounds.size[axis])]
+            };
+            let [all_low, all_high] = patch.bounds.unwrap_or([low, high]);
+            patch.bounds = Some([
+                [0, 1, 2].map(|axis| all_low[axis].min(low[axis])),
+                [0, 1, 2].map(|axis| all_high[axis].max(high[axis])),
+            ]);
             self.pool.draw(backend, slot, Role::Main, drawn);
             if batch.lod == LOD_IMPOSTOR {
                 self.pool.draw(
@@ -1132,7 +1242,29 @@ impl VegetationLayer {
                 count: batch.count,
                 caster: false,
                 detail,
+                stand_in: false,
             });
+            if apart {
+                let detail = stand_in_detail(patch.hedge_box, self.camera);
+                let mesh = near_mesh(batch.species, batch.variant, detail);
+                let slot = (self.pool.acquire(backend, SlotKind { mesh, ..kind }))
+                    .expect("the install checked the pool's room");
+                let rows = product.buffer(batch.buffer);
+                self.pool.fill_kept(backend, slot, rows, batch.count, multimesh_aabb);
+                let shadow = caster_shadow(self.cast_shadows, true);
+                let visible = shown && shadow != Shadow::Off;
+                self.pool.draw(backend, slot, Role::Main, Drawn { shadow, visible, ..drawn });
+                patch.batches.push(InstalledBatch {
+                    slot,
+                    species: batch.species,
+                    lod: batch.lod,
+                    variant: batch.variant,
+                    count: 0,
+                    caster: false,
+                    detail,
+                    stand_in: true,
+                });
+            }
         }
         self.bucket_detail(key, &patch);
         self.installed.insert(key, patch);
@@ -1164,9 +1296,16 @@ impl VegetationLayer {
                 variant: batch.variant,
                 ..PLAIN_BATCH
             };
-            let shadow = main_shadow(&rules, &main, self.cast_shadows, patch.branched);
+            let shadow = if batch.stand_in {
+                caster_shadow(self.cast_shadows, true)
+            } else if self.garden.casts_apart(batch.species, batch.variant, batch.lod) {
+                Shadow::Off
+            } else {
+                main_shadow(&rules, &main, self.cast_shadows, patch.branched)
+            };
+            let seen = shown && !((patch.hidden || batch.stand_in) && shadow == Shadow::Off);
             self.pool
-                .set_shadow(backend, batch.slot, Role::Main, shadow, shown);
+                .set_shadow(backend, batch.slot, Role::Main, shadow, seen);
             if batch.caster {
                 let shadow = caster_shadow(self.cast_shadows, true);
                 self.pool.set_shadow(
@@ -1184,8 +1323,11 @@ impl VegetationLayer {
     fn apply_visibility(&mut self, backend: &mut impl RenderBackend, key: PatchKey, patch: &Installed) {
         let shown = self.enabled && patch.visible && !self.covered(key);
         for batch in &patch.batches {
+            let seen = shown
+                && !((patch.hidden || batch.stand_in)
+                    && self.pool.shadow(batch.slot, Role::Main) == Shadow::Off);
             self.pool
-                .set_visible(backend, batch.slot, Role::Main, shown);
+                .set_visible(backend, batch.slot, Role::Main, seen);
             if batch.caster {
                 let casts = caster_shadow(self.cast_shadows, patch.has_caster) != Shadow::Off;
                 self.pool
@@ -1321,10 +1463,10 @@ fn near_mesh(species: u8, variant: u8, level: u8) -> u32 {
     bucket(species, variant) * NEAR_LEVELS + u32::from(level)
 }
 
-fn mesh_index(rules: &VegetationRules, garden_first: u8, batch: &Batch, detail: u8, garden: bool) -> u32 {
+fn mesh_index(garden_first: u8, batch: &Batch, detail: u8, garden: bool) -> u32 {
     match batch.lod {
         LOD_IMPOSTOR => IMPOSTOR_MESH,
-        LOD_HEDGE_RUN => HEDGE_RUN_MESH + u32::from(batch.variant - rules.hedge_first_variant),
+        LOD_HEDGE_RUN => HEDGE_RUN_MESH,
         // No detail choice: the far tier is one mesh at every distance, by the variant's place
         // among the garden variants.
         LOD_GARDEN_FAR => GARDEN_FAR_MESH + u32::from(batch.variant.saturating_sub(garden_first)),
@@ -1496,6 +1638,15 @@ pub(crate) fn garden_detail(reach_m: f64, middle_m: f64, plants: Aabb, camera: O
     }
 }
 
+// The mesh a hedge's stand-in casts with: the two last levels while a module can stand within
+// [`HEDGE_SHADOW_M`], the last alone beyond.
+fn stand_in_detail(hedges: Aabb, camera: Option<[f32; 3]>) -> u8 {
+    match garden_detail(HEDGE_SHADOW_M, 0.0, hedges, camera) {
+        DETAIL_FULL => DETAIL_BLEND,
+        far => far,
+    }
+}
+
 // Every garden batch of a shown patch at the camera: the mesh swapped where its choice changed.
 fn refresh_garden(
     pool: &mut SlotPool,
@@ -1504,14 +1655,20 @@ fn refresh_garden(
     camera: Option<[f32; 3]>,
     patch: &mut Installed,
 ) {
-    for batch in &mut patch.batches {
+    for at in 0..patch.batches.len() {
+        let box_ = patch.detail_box(patch.batches[at].variant);
+        let batch = &mut patch.batches[at];
         let Some((reach, middle)) = rules.reach(batch.species, batch.variant) else {
             continue;
         };
         if batch.lod != LOD_NEAR {
             continue;
         }
-        let detail = garden_detail(reach, middle, patch.garden_box, camera);
+        let detail = if batch.stand_in {
+            stand_in_detail(box_, camera)
+        } else {
+            garden_detail(reach, middle, box_, camera)
+        };
         if detail != batch.detail {
             batch.detail = detail;
             pool.swap_mesh(backend, batch.slot, near_mesh(batch.species, batch.variant, detail));
@@ -1529,11 +1686,14 @@ fn garden_margin(rules: &GardenRules, camera: [f32; 3], patch: &Installed) -> f6
             continue;
         }
         if let Some((reach, middle)) = rules.reach(batch.species, batch.variant) {
-            let box_ = patch.garden_box;
+            let box_ = patch.detail_box(batch.variant);
             let clamp = f64::from(clamp_distance(camera, box_.position, add3(box_.position, box_.size)));
             margin = margin.min((clamp - reach).abs());
             if middle > 0.0 {
                 margin = margin.min((clamp - middle).abs());
+            }
+            if batch.stand_in {
+                margin = margin.min((clamp - HEDGE_SHADOW_M).abs());
             }
         }
     }

@@ -20,6 +20,7 @@ fn case(shop: bool) -> (RoadBlock, BlockZoning) {
         start_key,
         end_key,
         dead_end: false,
+        rim: None,
     };
     let mut built = Vec::new();
     if shop {
@@ -301,6 +302,7 @@ fn strip_block(
                     start_key: 2 * s + 1,
                     end_key: 2 * s + 2,
                     dead_end: false,
+                    rim: None,
                 })
                 .collect(),
             built,

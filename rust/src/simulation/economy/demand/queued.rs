@@ -38,7 +38,8 @@ pub(super) struct QueuedConstruction {
     /// Housing tier used for the same relocation threshold as completed homes.
     pub(super) level: u8,
     pub(super) profile_runtime_id: u16,
-    pub(super) commercial: bool,
+    /// The land's zone, whose property tax and share of the building diagnostics the project has.
+    pub(super) zone: ZoneType,
     // Fixed-size proposed freight geometry; no asset strings are copied into the census.
     pub(super) entrance: Option<BuildingEntrance>,
     sequence: usize,
@@ -117,7 +118,7 @@ impl DemandSystem {
                     &action.asset_id,
                 )
                 .map_or(0, |profile| profile.runtime_id),
-                commercial: zone == ZoneType::Commercial,
+                zone,
                 entrance: if zone == ZoneType::Residential {
                     None
                 } else {
@@ -215,7 +216,7 @@ impl DailyDemandSnapshot {
             }
             let index = if project.household_slots > 0 {
                 0
-            } else if project.commercial {
+            } else if project.zone == ZoneType::Commercial {
                 1
             } else {
                 2
@@ -231,7 +232,7 @@ impl DailyDemandSnapshot {
             );
             if let Some(profile) = catalog.profile_by_runtime_id(project.profile_runtime_id) {
                 self.output_absorption.reserve_candidate(profile);
-                if project.commercial {
+                if profile.sells_as_shop(project.zone) {
                     for (resource, unmet) in
                         &mut self.committed_unmet_commercial_consumer_demand_by_resource
                     {

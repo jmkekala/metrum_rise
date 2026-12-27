@@ -14,6 +14,7 @@
 //! A kerbside parking lane (`PARK-05`) is set off by a solid line, ending short of a give-way
 //! row and with its span where the taper to a turn pocket on its side begins (D5); dividers
 //! split only the traffic lanes' share of the carriageway.
+//! A marked road has a solid edge line on each side that ends in a shoulder instead of a sidewalk.
 
 use super::super::{
     MARKING_RENDER_Z_BIAS_M, MIN_SEGMENT_LEN, MeshLayer, NetworkMeshData, NetworkMeshOwner,
@@ -47,6 +48,9 @@ const FINNISH_FAST_LINE_WIDTH_M: f32 = 0.15;
 // then 3 m / 9 m. Zebra paint is now part of the asphalt surface.
 const MARKING_PATTERN_SHORT_DASH: f32 = 3.0;
 const MARKING_PATTERN_LONG_DASH: f32 = 4.0;
+// The asphalt outside an edge line: 0.2-0.4 m on Finnish roads, at least 0.15 m where the road is
+// narrow (Liikennevirasto, Ohjeita 25/2015).
+const EDGE_LINE_INSET_M: f32 = 0.25;
 // A painted median's hatching (`ROAD-80`): solid lines (pattern 2) of the urban lane-line width,
 // diagonals at 45 degrees every `HATCH_SPACING_M` along the road between its two edge lines.
 const MARKING_PATTERN_SOLID: f32 = 2.0;
@@ -95,6 +99,22 @@ impl FinnishLaneLine {
     }
 }
 
+/// The lateral offsets of the lines between `edge`'s lanes, none on an unmarked street or across a
+/// median; positive to the right in its forward frame. O(lanes log lanes).
+pub(crate) fn lane_line_offsets(edge: &Edge) -> Vec<f32> {
+    if FinnishLaneLine::for_edge(edge).is_none() {
+        return Vec::new();
+    }
+    let forward = (0..edge.fwd_lanes as i8).map(|lane| vehicle_lane_offset(edge, lane));
+    let backward = (0..edge.bkw_lanes as i8).map(|lane| vehicle_lane_offset(edge, -1 - lane));
+    let mut lanes: Vec<f32> = forward.chain(backward).collect();
+    lanes.sort_unstable_by(f32::total_cmp);
+    (lanes.windows(2))
+        .filter(|pair| pair[1] - pair[0] < config::LANE_WIDTH * 1.1)
+        .map(|pair| (pair[0] + pair[1]) * 0.5)
+        .collect()
+}
+
 pub(in crate::simulation::network::render::road) fn emit_compiled_lane_markings(
     mesh: &mut NetworkMeshData,
     graph: &RegionGraph,
@@ -130,6 +150,7 @@ pub(in crate::simulation::network::render::road) fn emit_compiled_lane_markings(
         emit_approach_arrows(mesh, graph, edge_idx, sections, marking_s_range);
         let lines_s_range = emit_give_way_rows(mesh, graph, edge_idx, sections, marking_s_range);
         emit_parking_lines(mesh, edge, sections, lines_s_range);
+        emit_edge_lines(mesh, edge, sections, lines_s_range);
         if total_lanes <= 1 {
             continue;
         }
@@ -732,6 +753,47 @@ fn emit_parking_lines(
     }
 }
 
+// The edge line (K6) on each side with a shoulder: solid, `EDGE_LINE_INSET_M` in from the asphalt's
+// edge, as wide as the road's other lines. Roads outside towns all have them (Ohjeita 25/2015), and
+// beside a kerb in a town they may be left out, so a side with a sidewalk has none. An unmarked
+// street stays without, and a parking lane is set off by its own line.
+fn emit_edge_lines(
+    mesh: &mut NetworkMeshData,
+    edge: &Edge,
+    sections: &[RoadSection],
+    marking_s_range: (f32, f32),
+) {
+    let Some(line) = FinnishLaneLine::for_edge(edge) else {
+        return;
+    };
+    let line = FinnishLaneLine {
+        pattern: MARKING_PATTERN_SOLID,
+        ..line
+    };
+    let inset = EDGE_LINE_INSET_M + line.width_m * 0.5;
+    let sides = edge.sidewalk_sides();
+    if !sides.left() && !edge.parking.left {
+        emit_lane_marking_sections(
+            mesh,
+            sections,
+            marking_s_range,
+            marking_s_range,
+            line,
+            |section| Some(carriageway_bounds(section)?.0 + inset),
+        );
+    }
+    if !sides.right() && !edge.parking.right {
+        emit_lane_marking_sections(
+            mesh,
+            sections,
+            marking_s_range,
+            marking_s_range,
+            line,
+            |section| Some(carriageway_bounds(section)?.1 - inset),
+        );
+    }
+}
+
 // The section's carriageway without its kerbside parking lanes (`PARK-05`): where the traffic
 // lanes run.
 fn traffic_bounds(edge: &Edge, section: &RoadSection) -> Option<(f32, f32)> {
@@ -845,6 +907,74 @@ mod tests {
             right: true,
         };
         assert_eq!(marking_offsets(right), vec![1.2, 1.3, 2.2, 2.3]);
+    }
+
+    // An edge line runs on each side without a sidewalk and nowhere else, from the asphalt's edge in,
+    // solid from the span's one marking end to the other, as wide as the road's lines. A street the
+    // rules leave unmarked has none.
+    #[test]
+    fn a_side_with_a_shoulder_has_a_solid_edge_line() {
+        use crate::simulation::network::graph::SidewalkSides;
+        let base = fixtures::t_junction(false);
+        // Per line: its station range, and its two long edges in from the asphalt's edge.
+        let lines = |sides: SidewalkSides, speed_kmh: f32| {
+            let mut graph = base.clone();
+            let edge = graph.edge_mut(0);
+            (edge.fwd_lanes, edge.bkw_lanes) = (1, 1);
+            edge.speed_limit = speed_kmh / 3.6;
+            edge.set_sidewalks(sides);
+            fixtures::finalize(&mut graph);
+            let roadbed = compiled(&graph);
+            let sections = roadbed.sections(0).unwrap();
+            let range = (sections[0].s_m, sections[sections.len() - 1].s_m);
+            let mut mesh = NetworkMeshData::default();
+            emit_edge_lines(&mut mesh, graph.edge(0), sections, range);
+            assert!(
+                mesh.marking_uvs
+                    .iter()
+                    .all(|uv| uv.y == MARKING_PATTERN_SOLID)
+            );
+            let origin = sections[0].center_xz;
+            let across = sections[0].lateral_xz;
+            let (low, high) = carriageway_bounds(&sections[0]).unwrap();
+            let mut found = [None::<[f32; 4]>; 2];
+            for (vertex, uv) in mesh.marking_vertices.iter().zip(&mesh.marking_uvs) {
+                let lateral = ((f64::from(vertex.x) - origin.x) * across.x
+                    + (f64::from(vertex.z) - origin.y) * across.y)
+                    as f32;
+                let right = usize::from(lateral > 0.0);
+                let inset = if right == 1 {
+                    high - lateral
+                } else {
+                    lateral - low
+                };
+                let line = found[right].get_or_insert([uv.x, uv.x, inset, inset]);
+                *line = [
+                    line[0].min(uv.x),
+                    line[1].max(uv.x),
+                    line[2].min(inset),
+                    line[3].max(inset),
+                ];
+            }
+            (range, found)
+        };
+        for bits in 0..4 {
+            let (left, right) = (bits & 1 != 0, bits & 2 != 0);
+            for (speed_kmh, width_m) in [(50.0, 0.10), (80.0, 0.15)] {
+                let (range, found) = lines(SidewalkSides::from_bits(bits).unwrap(), speed_kmh);
+                for (line, sidewalk) in found.into_iter().zip([left, right]) {
+                    assert_eq!(line.is_none(), sidewalk, "{left} {right} {speed_kmh}");
+                    let Some([start, end, outer, inner]) = line else {
+                        continue;
+                    };
+                    assert!((start - range.0).abs() < 1.0e-3 && (end - range.1).abs() < 1.0e-3);
+                    assert!((outer - EDGE_LINE_INSET_M).abs() < 1.0e-3, "outer {outer}");
+                    assert!((inner - outer - width_m).abs() < 1.0e-3, "inner {inner}");
+                }
+            }
+        }
+        let (_, found) = lines(SidewalkSides::NONE, 40.0);
+        assert_eq!(found, [None, None], "an unmarked street");
     }
 
     // D5: a pocket edge paints a parking line on the kerb the pocket leaves alone and none on the

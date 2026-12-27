@@ -18,6 +18,11 @@ uniform vec2 lamps_on_elevation_deg = vec2(4.0, -2.0);
 // The cars' draw distance fade band from the camera, metres (`RENDER-28`): the halo fades out with
 // its car. Unset, the halo draws at every distance.
 uniform vec2 draw_fade_m = vec2(1.0e9, 2.0e9);
+// The driven car's softer halo (drive_mode.gd): how much wider than the lamp's own radius, a bright
+// middle in a wide faint skirt that reaches zero inside the quad. 1 is the traffic's plain halo.
+uniform float halo_scale = 1.0;
+// Gain on the tail lamps alone, for the driven car's brakes.
+uniform float tail_gain = 1.0;
 
 #include "res://scripts/shaders/agent_draw_fade.gdshaderinc"
 
@@ -34,19 +39,27 @@ void vertex() {
 	float pixel_m = distance_m * 2.0 / (PROJECTION_MATRIX[1][1] * VIEWPORT_SIZE.y);
 	vec4 lamp = CUSTOM0;
 	lamp_colour = lamp.rgb;
-	float radius = max(lamp.a, min_pixel_radius * pixel_m);
+	float radius = max(lamp.a, min_pixel_radius * pixel_m) * halo_scale;
 	// Near, a faint halo round a lens that already glows; far, the point carries the lamp alone.
 	intensity = night * agent_draw_fade(MODEL_MATRIX, MAIN_CAM_INV_VIEW_MATRIX, draw_fade_m)
 		* smoothstep(-0.15, 0.5, facing)
-		* mix(0.4, 1.0, smoothstep(lamp.a, lamp.a * 6.0, radius));
+		* mix(0.4, 1.0, smoothstep(lamp.a, lamp.a * 6.0, radius / halo_scale));
 	// Drawn just in front of the lens so the car body does not cut the halo.
-	center += to_camera * 0.2;
+	center += to_camera * max(0.2, halo_scale > 1.0 ? radius : 0.0);
+	if (NORMAL.z > 0.0) {
+		intensity *= tail_gain;
+	}
 	POSITION = intensity > 0.0
 		? PROJECTION_MATRIX * vec4(center + vec3(UV * radius, 0.0), 1.0)
 		: vec4(2.0, 2.0, 2.0, 1.0);
 }
 
 void fragment() {
-	float halo = exp(-dot(UV, UV) * 4.0);
+	float r2 = dot(UV, UV);
+	float halo = exp(-r2 * 4.0);
+	if (halo_scale > 1.0) {
+		float window = max(1.0 - r2, 0.0);
+		halo = window * window * (0.7 * exp(-r2 * 30.0) + 0.2 * exp(-r2 * 4.0));
+	}
 	ALBEDO = lamp_colour * halo * intensity * glow_energy;
 }

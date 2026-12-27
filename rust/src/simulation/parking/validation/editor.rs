@@ -157,6 +157,7 @@ pub(crate) fn document_mesh_parts(
                 rotation_degrees: triple(&part["rotation_degrees"], [0.0; 3]),
                 scale: part["scale"].as_f64().unwrap_or(1.0) as f32,
                 yard: part["yard"].as_bool().unwrap_or(false),
+                lamp: crate::assets::authoring::export_issues::part_lamp(part),
                 pivot_offset: part
                     .get("pivot_offset")
                     .filter(|v| v.is_array())
@@ -697,7 +698,8 @@ impl EditorLot<'_> {
     }
 
     // Footprints that do not parse, break their own rules or leave their part's imported bounds
-    // (`BUILD-06`), as manifest validation and a pack load refuse them.
+    // (`BUILD-06`), as manifest validation and a pack load refuse them, and a yard prop's lamp that
+    // breaks its rules or has a head outside those bounds (`PARCEL-101`).
     fn wall_issues(&self) -> Vec<Value> {
         let errors = self.footprint_errors.iter().map(|(index, error)| {
             json!({"part": index, "message": format!("mesh part {} footprint: {error}", index + 1)})
@@ -705,6 +707,7 @@ impl EditorLot<'_> {
         let rules = self.parts.iter().enumerate().filter_map(|(index, part)| {
             check_footprint_shape(part)
                 .and_then(|()| check_footprint_in_bounds(part))
+                .and_then(|()| part.check_lamp())
                 .err()
                 .map(|message| json!({"part": index, "message": message}))
         });

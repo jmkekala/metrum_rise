@@ -11,8 +11,9 @@
 //! both ways: through a dead end's cap (the outline goes on in a street edge of another side of
 //! the same block: section 3.9 breaks a side only there between two street edges) and across a
 //! cut of the land (a hole cut: the outline goes on in a land edge, and another closed block's
-//! street side begins within [`JOIN_MM`] of the end, running the same way). It stops at a curb
-//! return and at any other land edge. On open land (`docs/parcels.md` 20.32, round U3) the run is
+//! street side begins within [`JOIN_MM`] of the end, running the same way) and over the two
+//! fillets of a turning circle, into its rim and out again (`ROAD-149`). It stops at any other
+//! curb return and at any other land edge. On open land (`docs/parcels.md` 20.32, round U3) the run is
 //! the street side of the curb itself (`BlockStore::open_side`): from node to node, across world
 //! cell lines (nothing of the run ends, pauses or changes at one) and round a road end's cap to
 //! the road's other side (round F6); no block of the store is read. A side that is a whole ring
@@ -907,7 +908,17 @@ fn next_piece(
     match block.edge_kinds()[beyond] {
         // a cap's start or end: the next side of the same block
         EdgeKind::Street => Some((h, block.edge_sides()[beyond] as usize)),
-        EdgeKind::CurbReturn => None,
+        // a turning circle's fillet (`ROAD-149`): on from the road's side into the rim and from
+        // the rim into the road's other side, as round a cap; at any other return the run stops
+        EdgeKind::CurbReturn => {
+            let step = if forward { 1 } else { n - 1 };
+            let e = (0..n)
+                .map(|k| (beyond + k * step) % n)
+                .find(|&e| block.edge_kinds()[e] != EdgeKind::CurbReturn)?;
+            let next = block.edge_sides()[e] as usize;
+            let round = side.rim.is_some() || block.on_rim(e);
+            (block.edge_kinds()[e] == EdgeKind::Street && round).then_some((h, next))
+        }
         EdgeKind::Land => {
             // the run's end at the cut, and the direction of its edge there
             let (end, dir) = if forward {

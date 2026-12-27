@@ -87,7 +87,7 @@ pub(super) fn finish_at(draft: Draft, origin: Point) -> Result<RoadBlock, Defect
             .collect(),
         sides: order
             .iter()
-            .map(|&side| draft.sides[side as usize])
+            .map(|&side| draft.sides[side as usize].moved([-origin[0], -origin[1]]))
             .collect(),
         built: Vec::new(),
         corners: corners_on(&draft.outline, &draft.corners, origin),
@@ -182,6 +182,8 @@ fn loop_sides(
         }
         if l.edges[first].kind == EdgeKind::Street {
             let cap = l.edges[first].cap;
+            // a turning circle's rim: a run of its own between its two fillets
+            let rim = gathered.sections[l.edges[first].sections[0] as usize].centre();
             let (start_key, end_key) = if end - first == n {
                 let key = node_key(l.smallest_node, Role::Closed, 0);
                 (key, key)
@@ -191,7 +193,7 @@ fn loop_sides(
                     node_key(node, role, visit(passes, pass))
                 };
                 // the block's direction is the loop's reversed
-                let (starts, ends) = if cap {
+                let (starts, ends) = if cap || rim.is_some() {
                     (Role::CapStart, Role::CapEnd)
                 } else {
                     (Role::Start, Role::End)
@@ -204,6 +206,7 @@ fn loop_sides(
                 start_key,
                 end_key,
                 dead_end: cap,
+                rim,
             });
         }
         first = end;

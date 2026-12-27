@@ -19,7 +19,7 @@ signal apply_pressed
 const UIStyle = preload("res://scripts/ui/ui_style.gd")
 const Card = preload("res://scripts/ui/inspector_card.gd")
 const RoadReasonText = preload("res://scripts/ui/road_reason_text.gd")
-const RoadTypeMenu = preload("res://scripts/ui/road_type_menu.gd")
+const RoadTypeText = preload("res://scripts/ui/road_type_text.gd")
 const VERDICT_READY := Card.GOOD
 const VERDICT_REFUSED := UIStyle.SIGN_YELLOW
 ## The highlighted row's border: the road strip's cyan.
@@ -367,7 +367,7 @@ static func arm_name(arm: Dictionary) -> String:
 ## ("2 + 2 lanes, Grass 5.0 m").
 static func arm_road(arm: Dictionary) -> String:
 	var road := String(arm.get("road_type", ""))
-	return road if not road.is_empty() else RoadTypeMenu.describe(arm, false)
+	return road if not road.is_empty() else RoadTypeText.describe(arm, false)
 
 ## The compass sector of `bearing_deg` (clockwise from north): eight 45 degree sectors.
 static func compass(bearing_deg: float) -> String:

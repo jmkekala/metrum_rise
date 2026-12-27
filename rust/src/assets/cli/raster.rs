@@ -138,25 +138,34 @@ impl Canvas {
 
     /// The canvas as a PNG file (8-bit RGB, no interlace).
     pub(super) fn png(&self) -> Result<Vec<u8>, String> {
-        use std::io::Write;
-        let mut raw = Vec::with_capacity((self.width * 3 + 1) * self.height);
-        for row in self.pixels.chunks(self.width * 3) {
-            raw.push(0);
-            raw.extend_from_slice(row);
-        }
-        let mut encoder = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
-        encoder.write_all(&raw).map_err(|e| e.to_string())?;
-        let data = encoder.finish().map_err(|e| e.to_string())?;
-        let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
-        let mut header = Vec::new();
-        header.extend((self.width as u32).to_be_bytes());
-        header.extend((self.height as u32).to_be_bytes());
-        header.extend([8, 2, 0, 0, 0]);
-        chunk(&mut png, b"IHDR", &header);
-        chunk(&mut png, b"IDAT", &data);
-        chunk(&mut png, b"IEND", &[]);
-        Ok(png)
+        rgb_png(self.width, self.height, &self.pixels)
     }
+}
+
+/// Encodes `pixels` (8-bit RGB, rows top to bottom, `width * height * 3` bytes) as a PNG file
+/// (no interlace). Also the `metrum-game biomes` map image's encoder.
+pub(crate) fn rgb_png(width: usize, height: usize, pixels: &[u8]) -> Result<Vec<u8>, String> {
+    use std::io::Write;
+    if pixels.len() != width * height * 3 {
+        return Err(format!("{} RGB bytes for a {width} x {height} image", pixels.len()));
+    }
+    let mut raw = Vec::with_capacity((width * 3 + 1) * height);
+    for row in pixels.chunks(width.max(1) * 3) {
+        raw.push(0);
+        raw.extend_from_slice(row);
+    }
+    let mut encoder = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
+    encoder.write_all(&raw).map_err(|e| e.to_string())?;
+    let data = encoder.finish().map_err(|e| e.to_string())?;
+    let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+    let mut header = Vec::new();
+    header.extend((width as u32).to_be_bytes());
+    header.extend((height as u32).to_be_bytes());
+    header.extend([8, 2, 0, 0, 0]);
+    chunk(&mut png, b"IHDR", &header);
+    chunk(&mut png, b"IDAT", &data);
+    chunk(&mut png, b"IEND", &[]);
+    Ok(png)
 }
 
 fn chunk(png: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {

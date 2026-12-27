@@ -12,12 +12,16 @@ const WindowMaterials := preload("res://scripts/renderers/window_materials.gd")
 const SchemeMaterials := preload("res://scripts/renderers/scheme_materials.gd")
 const GameSettings := preload("res://scripts/core/game_settings.gd")
 const PipelineTemplate := preload("res://scripts/renderers/pipeline_template.gd")
+const KioskPeople := preload("res://scripts/renderers/kiosk_people.gd")
+const SolarPanels := preload("res://scripts/renderers/solar_panels.gd")
 
 var simulation_node: Node
 var catalog: Array = []
 var meshes: Array = []
 var resources: RefCounted
 var generation := -1
+var site_changes := {}
+var site_generation := -1
 # The asset files the meshes in `resources` were imported from.
 var _imported_revision := -1
 var quality := 1
@@ -33,10 +37,12 @@ var _source_parts: Dictionary = {}
 # Authored surface materials of each loaded mesh, by mesh. The mesh itself draws converted
 # copies (see _converted), and scheme bindings still match and vary the originals.
 var _source_materials: Dictionary = {}
-# The window brightness each converted mesh carries, and per [shared mesh, brightness] the
-# converted copy made when another asset reuses that mesh at a different brightness.
-var _mesh_brightness: Dictionary = {}
-var _brightness_variants: Dictionary = {}
+# The look each converted mesh carries, [window brightness, interior, lamp lens], and per [shared
+# mesh, *look] the converted copy made when another part reuses that mesh with a different look.
+var _mesh_looks: Dictionary = {}
+var _look_variants: Dictionary = {}
+# A mesh to its copy with solar panels (solar_panels.gd).
+var _panelled: Dictionary = {}
 var _scheme_variants: Dictionary = {}
 # Batch keys pack tier/deserted/scheme into one int; the stride is the widest authored
 # scheme table in this catalog, so a key stays unique across every part.
@@ -112,6 +118,7 @@ func reload_resources() -> void:
 	# The new catalogue frees Rust's batch slots first: a look's mesh freed while a slot's
 	# MultiMesh still names it leaves each instance of the slot reading a freed mesh (`RENDER-39`).
 	var description: Dictionary = simulation_node.get_building_lod_catalog()
+	site_changes.clear()
 	_looks.clear()
 	meshes.clear()
 	_source_parts.clear()
@@ -121,8 +128,9 @@ func reload_resources() -> void:
 	var revision: int = simulation_node.asset_files_revision()
 	if resources == null or revision != _imported_revision:
 		_source_materials.clear()
-		_mesh_brightness.clear()
-		_brightness_variants.clear()
+		_mesh_looks.clear()
+		_look_variants.clear()
+		_panelled.clear()
 		resources = BuildingMeshes.new()
 		_imported_revision = revision
 	generation = int(description.generation)
@@ -133,9 +141,13 @@ func reload_resources() -> void:
 		var chain: Array[Mesh] = []
 		var loaded := PackedByteArray()
 		for path: String in part.paths:
-			var mesh: Mesh = _placeholder if path.is_empty() else resources.load_mesh(path)
+			var tier := chain.size()
+			var model := KioskPeople.shell_path(part.asset_id, path, tier)
+			var mesh: Mesh = _placeholder if path.is_empty() else resources.load_mesh(model)
 			if mesh != null:
-				mesh = _converted(mesh, float(part.get("window_brightness", WindowMaterials.DEFAULT_BRIGHTNESS)))
+				mesh = _converted(mesh, float(part.get("window_brightness", WindowMaterials.DEFAULT_BRIGHTNESS)),
+					str(part.get("interior", "")), bool(part.get("lamp", false)))
+				mesh = _with_panels(mesh, SolarPanels.poses(str(part.asset_id), path), tier)
 			chain.append(mesh)
 			loaded.append(1 if mesh != null else 0)
 			if mesh == null:
@@ -159,34 +171,52 @@ func reload_resources() -> void:
 # Every building surface draws through the window shader, whose light() lets the clouds dim
 # the sun; Godot's own materials offer no hook for that. The meshes are this renderer's own
 # bakes, not shared imports, so their surfaces are converted in place, once per mesh, and no
-# geometry is duplicated. The shader carries the asset's window brightness, and BuildingMeshes
-# shares a mesh between assets that use the same model: another asset reusing it at a different
-# brightness gets its own converted copy, the only case that duplicates geometry.
-func _converted(mesh: Mesh, window_brightness: float) -> Mesh:
+# geometry is duplicated. The shader carries the asset's window brightness and rooms and whether the
+# part is a lamp (`PARCEL-101`: its emission a street lamp's lens), and BuildingMeshes shares a mesh
+# between assets that use the same model: another part reusing it with a different look gets its own
+# converted copy, the only case that duplicates geometry.
+func _converted(mesh: Mesh, window_brightness: float, interior: String, lamp := false) -> Mesh:
+	var look := [window_brightness, interior, lamp]
 	if not _source_materials.has(mesh):
 		var originals: Array[BaseMaterial3D] = []
 		for surface in mesh.get_surface_count():
 			var source := mesh.surface_get_material(surface) as BaseMaterial3D
 			originals.append(source)
 			if source != null:
-				mesh.surface_set_material(surface, WindowMaterials.create(source, false, window_brightness))
+				mesh.surface_set_material(surface, _material(source, window_brightness, interior, lamp))
 		_source_materials[mesh] = originals
-		_mesh_brightness[mesh] = window_brightness
+		_mesh_looks[mesh] = look
 		return mesh
-	if is_equal_approx(_mesh_brightness[mesh], window_brightness):
+	if _mesh_looks[mesh] == look:
 		return mesh
-	var key := [mesh, window_brightness]
-	if not _brightness_variants.has(key):
+	var key := [mesh, window_brightness, interior, lamp]
+	if not _look_variants.has(key):
 		var variant := mesh.duplicate() as Mesh
 		var originals: Array = _source_materials[mesh]
 		for surface in variant.get_surface_count():
 			if originals[surface] != null:
-				variant.surface_set_material(surface,
-					WindowMaterials.create(originals[surface], false, window_brightness))
+				variant.surface_set_material(surface, _material(originals[surface], window_brightness, interior, lamp))
 		_source_materials[variant] = originals
-		_mesh_brightness[variant] = window_brightness
-		_brightness_variants[key] = variant
-	return _brightness_variants[key]
+		_mesh_looks[variant] = look
+		_look_variants[key] = variant
+	return _look_variants[key]
+
+# The window shader's material for one source material of a part: windows with rooms behind them, or
+# a lamp's lens.
+static func _material(source: BaseMaterial3D, window_brightness: float, interior: String, lamp: bool) -> ShaderMaterial:
+	if lamp:
+		return WindowMaterials.create(source, false, window_brightness, Vector2.ZERO, false, false, Vector2.ZERO,
+			Vector2.ZERO, false, true)
+	return WindowMaterials.create_building(source, window_brightness, false, interior)
+
+# The mesh with solar panels on its roof, made once per mesh.
+func _with_panels(mesh: Mesh, places: Array[Transform3D], tier: int) -> Mesh:
+	if places.is_empty():
+		return mesh
+	if not _panelled.has(mesh):
+		_panelled[mesh] = SolarPanels.add_to(mesh, places, tier)
+		_source_materials[_panelled[mesh]] = _source_materials[mesh]
+	return _panelled[mesh]
 
 func get_source_mesh(asset_id: String, part_index: int) -> Mesh:
 	return _source_parts.get("%s|part:%d" % [asset_id, part_index])
@@ -209,8 +239,8 @@ func update(camera: Camera3D) -> bool:
 	if is_instance_valid(_sun) and _sun.shadow_enabled and _sun.visible:
 		shadow_direction = _sun.global_basis.z
 		shadow_distance = _sun.directional_shadow_max_distance
-	# Motion vectors (TAA, FSR 2) keep a buffer's previous upload: reused slots take fresh storage.
-	var fresh := viewport.use_taa or viewport.scaling_3d_mode == Viewport.SCALING_3D_MODE_FSR2
+	# Motion vectors keep a buffer's previous upload: reused slots take fresh storage.
+	var fresh := GameSettings.draws_motion_vectors(viewport)
 	if fresh != _fresh:
 		_fresh = fresh
 		simulation_node.set_building_lod_fresh_buffers(fresh)
@@ -225,6 +255,9 @@ func update(camera: Camera3D) -> bool:
 	if frame.get("busy", true):
 		core_busy = true
 		return false
+	site_generation = frame.site_generation
+	if frame.has("sites"):
+		site_changes.merge(frame.sites, true)
 	evaluated_parts = int(frame.get("evaluated_parts", 0))
 	queried_chunks = int(frame.get("queried_chunks", 0))
 	# The timing lanes exist only while the perf channel is on (no dictionary a frame otherwise).
@@ -290,9 +323,9 @@ func _scheme_group(part: int, lod: int, scheme: int) -> Dictionary:
 			var source: BaseMaterial3D = originals[surface] if surface < originals.size() else null
 			var replacement: Material = null
 			if source != null and bindings.has(source.resource_name):
-				replacement = WindowMaterials.create(
-					SchemeMaterials.variant(source, bindings[source.resource_name]), false,
-					float(catalog[part]["window_brightness"]))
+				replacement = _material(SchemeMaterials.variant(source, bindings[source.resource_name]),
+					float(catalog[part]["window_brightness"]), str(catalog[part].get("interior", "")),
+					bool(catalog[part].get("lamp", false)))
 			if replacement != null:
 				replaced += 1
 			replacements.append(replacement)
@@ -328,3 +361,17 @@ func _scheme_bindings(part: int, lod: int, scheme: int) -> Dictionary:
 		if not textures.is_empty():
 			result[str(binding.material)] = textures
 	return result
+
+func site_mesh(key: Vector3i) -> Mesh:
+	var group := _scheme_group(key.x, key.y, key.z)
+	var mesh := group.mesh.duplicate() as ArrayMesh
+	for i in mesh.get_surface_count():
+		var material: Material = group.override if group.override != null else mesh.surface_get_material(i)
+		if material is ShaderMaterial:
+			mesh.surface_set_material(i, WindowMaterials.site_variant(material))
+		else:
+			var base := material as BaseMaterial3D
+			if base == null:
+				base = StandardMaterial3D.new()
+			mesh.surface_set_material(i, WindowMaterials.site_variant(WindowMaterials.create_building(base)))
+	return mesh

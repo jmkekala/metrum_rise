@@ -1364,6 +1364,25 @@ fn in_place_sidewalk_width_change_undoes_and_reapplies() {
 }
 
 #[test]
+fn cycling_on_a_sidewalk_needs_its_width_and_undoes() {
+    use crate::simulation::network::graph::{SidewalkSides, SidewalkWidths};
+    let (mut core, _, side, _) = t_junction_with_side(test_core(), 1, 1);
+    let attributes = RoadAttributes::of_edge(core.region_graph.edge(side));
+    let split = |left_m, right_m| {
+        attributes
+            .with_sidewalk_widths(SidewalkWidths::new(left_m, right_m).unwrap())
+            .with_cycling(SidewalkSides::BOTH)
+    };
+    assert_eq!(edit(&mut core, side, (1, 1, None), split(3.5, 3.0)), "cycling_needs_width");
+    assert_eq!(edit(&mut core, side, (1, 1, None), split(3.5, 4.0)), "");
+    let edge = core.region_graph.edge(side);
+    assert_eq!(edge.sidewalk_widths.cycling(), SidewalkSides::BOTH);
+    assert!(core.undo_action_internal());
+    let edge = core.region_graph.edge(side);
+    assert_eq!(edge.sidewalk_widths, attributes.sidewalk_widths);
+}
+
+#[test]
 fn a_curved_stroke_keeps_its_sidewalk_widths_through_a_split_and_undo() {
     use crate::nodes::sim::core::RoadCommitRequest;
     use crate::simulation::network::graph::SidewalkWidths;

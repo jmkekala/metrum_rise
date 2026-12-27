@@ -576,6 +576,25 @@ fn a_driver_with_nothing_left_leaves_the_car_and_settles() {
     t.inside(home);
 }
 
+// A demolished house's car goes off the map. The undo gives the house a new handle, which the car
+// follows: it comes back to it within a minute, by tow where no border is.
+#[test]
+fn the_undo_of_a_demolished_house_brings_its_car_back() {
+    let mut t = Commute::new();
+    let car = t.car();
+    t.c.agents.hold_departure(t.agent);
+    assert!(t.c.parking.vehicle_place(car).is_some());
+    assert!(t.c.bulldoze_building(t.home));
+    assert_eq!(t.c.parking.vehicle_place(car), None);
+    assert!(t.c.undo_action_internal());
+    t.c.time.speed_multiplier = 1.0;
+    let end = t.c.time.absolute_slot() + crate::simulation::core::scheduler::SLOTS_PER_MINUTE;
+    while t.c.parking.vehicle_place(car).is_none() {
+        assert!(t.c.time.absolute_slot() < end, "the car is still off the map");
+        t.c.step_frame(crate::nodes::sim::core::frame::FRAME_DT_S);
+    }
+}
+
 // On an access path the leg finishes: a pull-in ends in its own bay, a walk at its own door, and
 // the ordinary schedule then sends the driver home.
 #[test]

@@ -20,6 +20,7 @@
 extends SceneTree
 
 const Species = preload("res://scripts/renderers/tree_species.gd")
+const VegetationPack := preload("res://scripts/renderers/vegetation_pack.gd")
 
 # Stems per hectare of a brush-painted stand, which is the case the level switch is visible in.
 const STEMS_PER_HA := 625.0
@@ -43,6 +44,11 @@ var _viewport: SubViewport
 var _ground: StandardMaterial3D
 
 func _initialize() -> void:
+	if not VegetationPack.available():
+		printerr("FAIL %s: set METRUM_VEGETATION_PACK to a pack folder (tools/vegetation_pack.py)"
+			% VegetationPack.refusal())
+		quit(1)
+		return
 	call_deferred("_run")
 
 func _expect(condition: bool, message: String) -> void:
@@ -120,7 +126,10 @@ func _crown_color(holder: Node3D) -> Vector3:
 func _check_card_backfaces(camera: Camera3D) -> void:
 	# Reversing a card's winding must not reverse its authored volume lighting.
 	# An opaque mask and zero sway isolate that contract from atlas filtering and TIME.
-	var material: ShaderMaterial = Species._foliage_material().duplicate()
+	var material := ShaderMaterial.new()
+	material.shader = preload("res://scripts/shaders/vegetation_wind_cards.gdshader")
+	Species._apply_canopy_shading(material)
+	Species._apply_wind_visibility(material)
 	var mask := Image.create(1, 1, false, Image.FORMAT_RGBA8)
 	mask.fill(Color.WHITE)
 	material.set_shader_parameter("foliage_mask", ImageTexture.create_from_image(mask))

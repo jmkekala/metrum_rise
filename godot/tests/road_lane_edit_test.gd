@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
 ## The Road Properties window's road-type picker against the native bridge (`ROAD-101`,
-## `ROAD-80`): the picker shows the selected road's type (or "Custom layout"); a pick shows
+## `ROAD-80`): the picker shows the selected road's type (or "Custom road"); a pick shows
 ## Rust's verdict beside Apply (a refusal disables it, with its text: road -> walkway, walkway ->
 ## road, a one-way median); Apply changes the road in place to the 4-Lane Road (14 m) or a
 ## divided custom type created through the API (10 m with a 3 m grass median), publishes a new
@@ -12,7 +12,7 @@
 ## sidewalks and zoning read back, the no-build overlay refreshed) and Ctrl+Z restores it; a
 ## verdict that demolishes buildings asks first ("This cannot be undone"): Cancel leaves the road,
 ## Apply changes it. Street lights (`ROAD-101` RB3e): a 2-Lane Road type without them applies in
-## place at no cost ("no street lights" in the verdict), reads back unlit as that type, and
+## place at no cost, reads back unlit as that type, and
 ## Ctrl+Z lights it again. The speed limit (sign row): the picker shows the road's 50; two steps
 ## to 70 settle into one in-place edit that keeps the lanes and type's other parts, and one undo
 ## brings back 50. Writes the road-type library, so it runs only in the isolated profile.
@@ -71,17 +71,17 @@ func _commit(points: PackedVector3Array, fwd: int = 1, bkw: int = 1) -> bool:
 
 # Picks type `id` in the window's picker as the player would; false when it is not listed.
 func _pick(window: Node, id: String) -> bool:
-	var picker: OptionButton = window._type_picker
-	for index in picker.item_count:
-		if String(Dictionary(picker.get_item_metadata(index)).get("id", "")) == id:
-			picker.select(index)
-			picker.item_selected.emit(index)
+	if not window._change_box.visible:
+		window._change_button.pressed.emit()
+	for tile in window._type_grid.get_children():
+		if tile.get_child(0).section.id == id:
+			tile.pressed.emit()
 			return true
 	_expect(false, "the picker lists %s" % id)
 	return false
 
 func _picked_text(window: Node) -> String:
-	return window._type_picker.get_item_text(window._type_picker.selected)
+	return window._name_label.text
 
 # Undoes the last edit as Ctrl+Z does and waits for its publication.
 func _undo(what: String) -> void:
@@ -138,11 +138,19 @@ func _run() -> void:
 	scene.add_child(window)
 	window.show_for_edges(selection)
 	await process_frame
-	_expect(_picked_text(window) == "2-Lane Road (50 km/h, 15 / m)", "the picker shows the 1 + 1 road's type: %s" % _picked_text(window))
-	_expect(window._layout_label.text == "1 + 1 lanes", "the window shows 1 + 1 lanes: %s" % window._layout_label.text)
+	_expect(_picked_text(window) == "2-Lane Road", "the picker shows the 1 + 1 road's type: %s" % _picked_text(window))
+	_expect(window._plan.section.fwd_lanes == 1 and window._plan.section.bkw_lanes == 1, "The drawing has both lanes")
 	var content: Control = window._window.get_child(0)
-	# The window's own size is clamped to the headless viewport; its default is what a player gets.
-	_expect(window.DEFAULT_SIZE.y >= int(content.get_combined_minimum_size().y), "the default height holds every row: %d < %d" % [window.DEFAULT_SIZE.y, int(content.get_combined_minimum_size().y)])
+	_expect(content.get_combined_minimum_size().x == window.UIStyle.scaled_px(360), "The sheet fits its 340 px width")
+	_expect(window._plan.size.y == window.UIStyle.scaled_px(112), "The plan is 112 px high")
+	_expect(window._parts.sheet.size.x == window.UIStyle.scaled_px(340)
+		and absf(window._parts.sheet.size.y - window.UIStyle.scaled_px(442)) < 6,
+		"The normal sheet fits the settings: %s" % window._parts.sheet.size)
+	_expect(window._buildings.button_pressed, "Buildings are allowed")
+	window._buildings.button_pressed = false
+	_expect(simulation.get_no_building_spawn(edge), "Switching off forbids buildings")
+	window._buildings.button_pressed = true
+	_expect(not simulation.get_no_building_spawn(edge), "Switching on restores buildings")
 	_expect(window._apply_button.disabled, "nothing to apply before a change")
 
 	# The left stepper changes only its width. Undo restores the built-in's two 2 m widths.
@@ -163,13 +171,29 @@ func _run() -> void:
 
 	# A road cannot become a walkway: Rust refuses and Apply stays off.
 	_pick(window, "builtin:walkway")
+	await process_frame
+	await process_frame
+	_expect(window._warning_label.is_visible_in_tree() and window._warning_label.size.y >= 30,
+		"The refusal has a full yellow row")
 	_expect(window._apply_button.disabled, "a refused change cannot be applied")
-	_expect(window._verdict_label.text == "A road cannot become a walkway", "the refusal's text: %s" % window._verdict_label.text)
+	_expect(window._warning_label.text == "A road cannot become a walkway", "the refusal's text: %s" % window._warning_label.text)
 
 	# The 4-Lane Road: accepted, applied, published.
 	_pick(window, "builtin:road_4l")
 	_expect(not window._apply_button.disabled, "an accepted change can be applied")
-	_expect(window._verdict_label.text == "2 + 2 lanes, 50 km/h", "the verdict: %s" % window._verdict_label.text)
+	_expect(not window._warning_label.visible and window._choice_name.text == "4-Lane Road"
+		and window._figures.text.ends_with(" m wide, 50 km/h"), "The choice shows width and speed")
+	_expect(window._plan.section.fwd_lanes == 2 and _lanes(edge) == Vector2i(1, 1), "Only the preview widens")
+	await process_frame
+	await process_frame
+	var art: Control = window._type_grid.get_child(0).get_child(0)
+	_expect(art.size.x >= window.UIStyle.scaled_px(60) and art.size.y == window.UIStyle.scaled_px(58),
+		"The tile has room for a plan: %s" % art.size)
+	_expect(window._type_grid.columns == 4 and not window._settings.visible, "The grid replaces the settings")
+	window._cancel_button.pressed.emit()
+	_expect(window._settings.visible and window._plan.section.fwd_lanes == 1 and window._apply_button.disabled,
+		"Cancel restores the drawing and settings")
+	_pick(window, "builtin:road_4l")
 	var widening := roundi(float(window._verdict.get("cost_delta", 0.0)))
 	_expect(widening > 0 and window._apply_button.text == "Apply (+%s)" % window.UIStyle.thousands(widening),
 		"Apply shows the cost difference: %s" % window._apply_button.text)
@@ -178,7 +202,7 @@ func _run() -> void:
 	_expect(_lanes(edge) == Vector2i(2, 2), "Apply widens the road: %s" % _lanes(edge))
 	_expect(is_equal_approx(float(simulation.get_edge_cross_section(edge).get("width", 0.0)), 14.0), "a 2 + 2 road is 14 m wide")
 	_expect(simulation.get_network_render_generation() > generation, "the edit publishes a new render generation")
-	_expect(_picked_text(window) == "4-Lane Road (50 km/h, 27 / m)" and window._apply_button.disabled and window._apply_button.text == "Apply",
+	_expect(_picked_text(window) == "4-Lane Road" and window._apply_button.disabled and window._apply_button.text == "Apply",
 		"the window shows the applied road: %s" % _picked_text(window))
 	await _undo("the 4-Lane Road")
 	_expect(_lanes(edge) == Vector2i(1, 1), "undo restores 1 + 1 lanes: %s" % _lanes(edge))
@@ -186,7 +210,7 @@ func _run() -> void:
 	# The divided custom type in place: a 3 m grass median, applied, then undone.
 	window.show_for_edges(selection)
 	_pick(window, boulevard)
-	_expect(window._verdict_label.text == "1 + 1 lanes, Grass 3.0 m, 50 km/h", "the median verdict: %s" % window._verdict_label.text)
+	_expect(window._plan.section.median_width == 3.0 and window._plan.section.median_style == 2, "The preview has the grass median")
 	generation = simulation.get_network_render_generation()
 	window._apply_button.pressed.emit()
 	var section: Dictionary = simulation.get_edge_cross_section(edge)
@@ -194,27 +218,27 @@ func _run() -> void:
 	_expect(is_equal_approx(float(section.get("width", 0.0)), 10.0), "a 1 + 1 road with a 3 m median is 10 m wide")
 	_expect(String(section.get("road_type", "")) == boulevard, "the road reads back as the custom type: %s" % section.get("road_type", ""))
 	_expect(simulation.get_network_render_generation() > generation, "the median edit publishes")
-	_expect(_picked_text(window) == "Lane Edit Boulevard (50 km/h, 21 / m)", "the picker shows the custom type: %s" % _picked_text(window))
+	_expect(_picked_text(window) == "Lane Edit Boulevard", "the picker shows the custom type: %s" % _picked_text(window))
 	# One way with the median: no type can ask for it (the layout check refuses it), and the
 	# in-place check still refuses it with its reason.
 	_expect(simulation.check_road_layout([{"kind": "sidewalk"}, {"kind": "median", "style": 2, "width_m": 3.0},
 		{"kind": "car_lane", "forward": true}, {"kind": "sidewalk"}], 50, true, true, {}).get("invalid_reason", "") != "", "a one-way median layout is refused")
 	window.show_verdict(tool.preview_selected_edge_cross_section(1, 0, 2, 3.0, 0, 50, 3, true, true))
 	_expect(window._apply_button.disabled, "a one-way median cannot be applied")
-	_expect(window._verdict_label.text == "A median needs lanes in both directions", "the one-way refusal: %s" % window._verdict_label.text)
+	_expect(window._warning_label.text == "A median needs lanes in both directions", "the one-way refusal: %s" % window._warning_label.text)
 	await _undo("the median")
 	_expect(int(simulation.get_edge_cross_section(edge).get("median_style", -1)) == 0, "undo removes the median")
 
-	# A layout no type has shows as "Custom layout", which cannot be picked.
+	# A layout no type has shows as "Custom road", which cannot be picked.
 	_expect(simulation.set_edge_cross_section(edge, 3, 1, 0, 0.0, 0, 50, 3, true, true), "a 3 + 1 layout is set in place")
 	window.show_for_edges(selection)
-	_expect(_picked_text(window) == window.CUSTOM_LAYOUT and window._type_picker.is_item_disabled(window._type_picker.selected), "a 3 + 1 road shows Custom layout: %s" % _picked_text(window))
-	_expect(window._layout_label.text == "3 + 1 lanes", "the custom layout's lanes: %s" % window._layout_label.text)
+	_expect(_picked_text(window) == window.CUSTOM_LAYOUT, "A custom road has no matching type")
+	_expect(window._plan.section.fwd_lanes == 3 and window._plan.section.bkw_lanes == 1, "The custom drawing has 3 + 1 lanes")
 	await _undo("the custom layout")
 
 	# Kerbside parking (`PARK-05`): the Right box adds a parking lane in place, keeping the lanes.
 	window.show_for_edges(selection)
-	var right_box: CheckButton = window._parking_checks[window.PARKING_RIGHT]
+	var right_box: Button = window._parking_checks[window.PARKING_RIGHT]
 	_expect(not right_box.button_pressed, "a plain road has no parking lane")
 	generation = simulation.get_network_render_generation()
 	right_box.button_pressed = true
@@ -224,6 +248,39 @@ func _run() -> void:
 	_expect(right_box.button_pressed and simulation.get_network_render_generation() > generation, "the box stays ticked and the edit publishes")
 	await _undo("the parking lane")
 	_expect(int(simulation.get_edge_cross_section(edge).get("parking", -1)) == 0, "undo removes the parking lane")
+
+	# Cycling (`ROAD-153`): a 2 m sidewalk refuses it with the reason; a 3.5 m one takes it.
+	var cycling_left: Button = window._cycling_checks[0]
+	_expect(cycling_left.is_visible_in_tree() and not cycling_left.button_pressed, "a road offers cycling per side")
+	cycling_left.button_pressed = true
+	_expect(window._warning_label.visible and window._warning_label.text == "Cycling needs a width of at least 3.5 m",
+		"a narrow sidewalk says why: %s" % window._warning_label.text)
+	_expect(not cycling_left.button_pressed, "the refused switch goes back")
+	window._sidewalk_steppers[0].changed.emit(3.5)
+	cycling_left.button_pressed = true
+	section = simulation.get_edge_cross_section(edge)
+	_expect(int(section.get("cycling", 0)) == 1 and cycling_left.button_pressed, "the left sidewalk has cycling: %s" % section)
+	_expect(window._plan.section.cycling == 1, "The drawing shows cycling on the left")
+	await _undo("cycling")
+	_expect(int(simulation.get_edge_cross_section(edge).get("cycling", -1)) == 0, "undo removes cycling")
+	await _undo("the sidewalk width")
+
+	# A walkway has it on one side at a time.
+	var path: int = simulation.get_hovered_edge(0.0, -80.0)
+	var paths: Array[int] = [path]
+	tool.selected_edges = paths
+	window.show_for_edges(paths)
+	window._footpath_stepper.changed.emit(4.0)
+	window._cycling_checks[1].button_pressed = true
+	_expect(int(simulation.get_edge_cross_section(path).get("cycling", 0)) == 2, "the walkway is split")
+	_expect(window._name_label.text == "Walking and cycling path", "and named: %s" % window._name_label.text)
+	cycling_left.button_pressed = true
+	_expect(int(simulation.get_edge_cross_section(path).get("cycling", 0)) == 1
+		and not window._cycling_checks[1].button_pressed, "the other side takes it over")
+	for step in ["the side", "the split", "the walkway width"]:
+		await _undo(step)
+	tool.selected_edges = selection
+	window.show_for_edges(selection)
 
 	# The speed limit's sign: two quick steps settle into one edit, undone at once.
 	window.show_for_edges(selection)
@@ -265,18 +322,18 @@ func _run() -> void:
 	_pick(window, rural)
 	var dialog: ConfirmationDialog = window._demolish_dialog
 	_expect(not window._apply_button.disabled and window.demolition_text().is_empty(), "no buildings: no question")
-	_expect(window._verdict_label.text == "1 + 1 lanes, 100 km/h, no sidewalks", "the rural verdict: %s" % window._verdict_label.text)
+	_expect(window._plan.section.sidewalks == 0 and window._figures.text.ends_with("100 km/h"), "Rural preview")
 	var refreshed: int = overlay.refreshed
 	window._apply_button.pressed.emit()
 	section = simulation.get_edge_cross_section(edge)
 	_expect(not dialog.visible and int(section.get("speed_kmh", 0)) == 100 and not bool(section.get("sidewalks", true))
 		and not bool(section.get("zoning", true)) and String(section.get("road_type", "")) == rural, "Apply makes it rural: %s" % section)
-	_expect(overlay.refreshed > refreshed and window._no_build_check.button_pressed, "zoning off refreshes the overlay and the checkbox")
-	_expect(window._no_build_check.disabled, "a road with no sidewalk disables the No buildings box")
-	_expect(_picked_text(window) == "Lane Edit Rural (100 km/h, 24 / m)", "the picker shows the rural type: %s" % _picked_text(window))
+	_expect(overlay.refreshed > refreshed and not window._buildings.button_pressed, "zoning off refreshes the overlay and the checkbox")
+	_expect(window._buildings.disabled, "a road with no sidewalk disables the buildings switch")
+	_expect(_picked_text(window) == "Lane Edit Rural", "the picker shows the rural type: %s" % _picked_text(window))
 	await _undo("the rural type")
 	window._refresh()
-	_expect(not window._no_build_check.disabled, "sidewalks back: the box works")
+	_expect(not window._buildings.disabled, "sidewalks back: the box works")
 	section = simulation.get_edge_cross_section(edge)
 	_expect(int(section.get("speed_kmh", 0)) == 50 and bool(section.get("sidewalks", false)) and bool(section.get("zoning", false)),
 		"undo restores 50 km/h, sidewalks and zoning: %s" % section)
@@ -313,8 +370,7 @@ func _run() -> void:
 	_expect(_picked_text(window).begins_with("2-Lane Road"), "the road is a 2-Lane Road: %s" % _picked_text(window))
 	_pick(window, unlit)
 	_expect(not window._apply_button.disabled and window._apply_button.text == "Apply"
-		and window._verdict_label.text == "1 + 1 lanes, 50 km/h, no street lights",
-		"lights off costs nothing: %s / %s" % [window._apply_button.text, window._verdict_label.text])
+		and not window._plan.section.street_lights, "Lights off costs nothing")
 	window._apply_button.pressed.emit()
 	section = simulation.get_edge_cross_section(edge)
 	_expect(not bool(section.get("street_lights", true)) and bool(section.get("sidewalks", false)) and int(section.get("speed_kmh", 0)) == 50
@@ -326,25 +382,24 @@ func _run() -> void:
 	_expect(simulation.delete_road_type(unlit).is_empty(), "the unlit type is deleted")
 
 	# One side (`ROAD-107`): the type is matched by its sides, picked and undone; a road no type
-	# has reads "Custom layout", and nothing makes it two-sided but a picked type.
+	# has reads "Custom road", and nothing makes it two-sided but a picked type.
 	var left_only := String(simulation.create_road_type("Lane Edit Left", [{"kind": "sidewalk"},
 		{"kind": "car_lane", "forward": false}, {"kind": "car_lane", "forward": true}], 50, true, true, {}).get("id", ""))
 	_expect(not left_only.is_empty(), "the left-only type is created")
 	window.show_for_edges(selection)
 	_pick(window, left_only)
-	_expect(not window._apply_button.disabled and window._verdict_label.text == "1 + 1 lanes, 50 km/h, sidewalk on the left",
-		"the left-only verdict: %s" % window._verdict_label.text)
+	_expect(not window._apply_button.disabled and window._plan.section.sidewalks == 1, "The preview has one sidewalk")
 	window._apply_button.pressed.emit()
 	section = simulation.get_edge_cross_section(edge)
 	_expect(int(section.get("sidewalks", -1)) == 1 and String(section.get("road_type", "")) == left_only, "Apply removes one side: %s" % section)
-	_expect(_picked_text(window).begins_with("Lane Edit Left") and window._layout_label.text == "1 + 1 lanes, sidewalk on the left",
-		"the window shows the one-sided road: %s / %s" % [_picked_text(window), window._layout_label.text])
+	_expect(_picked_text(window) == "Lane Edit Left" and window._sidewalk_steppers[1]._width_m == 0,
+		"The right sidewalk is absent")
 	_expect(simulation.delete_road_type(left_only).is_empty(), "the left-only type is deleted")
 	window.show_for_edges(selection)
 	_expect(_picked_text(window) == window.CUSTOM_LAYOUT, "no type has its sides: %s" % _picked_text(window))
 	_expect(int(simulation.get_edge_cross_section(edge).get("sidewalks", -1)) == 1, "showing it changes nothing")
 	_pick(window, "builtin:road_2l")
-	_expect(not window._apply_button.disabled and window._verdict_label.text == "1 + 1 lanes, 50 km/h", "the 2-Lane Road adds the side back: %s" % window._verdict_label.text)
+	_expect(not window._apply_button.disabled and window._plan.section.sidewalks == 3, "The 2-Lane Road adds the side back")
 	window._apply_button.pressed.emit()
 	_expect(int(simulation.get_edge_cross_section(edge).get("sidewalks", -1)) == 3, "Apply adds the right side")
 	await _undo("the added side")
@@ -358,7 +413,7 @@ func _run() -> void:
 	var walkway_selection: Array[int] = [walkway]
 	tool.selected_edges = walkway_selection
 	window.show_for_edges(walkway_selection)
-	_expect(_picked_text(window) == "Walkway (3.75 / m)" and not window._type_picker.disabled, "a walkway shows its type with the picker enabled: %s" % _picked_text(window))
+	_expect(_picked_text(window) == "Walkway" and not window._change_button.disabled, "A walkway can open the type list")
 	_expect(window._footpath_row.visible and not window._sidewalk_row.visible, "the walkway shows its own width stepper")
 	window._footpath_stepper._plus.pressed.emit()
 	_expect(simulation.get_edge_width(walkway) == 2.5, "the walkway widens to 2.5 m")
@@ -367,11 +422,30 @@ func _run() -> void:
 	window.show_for_edges(walkway_selection)
 	_pick(window, "builtin:road_2l")
 	_expect(window._apply_button.disabled, "a walkway cannot become a road")
-	_expect(window._verdict_label.text == "A walkway cannot become a road: draw a road in its place", "the walkway refusal: %s" % window._verdict_label.text)
-	var walkway_right: CheckButton = window._parking_checks[window.PARKING_RIGHT]
-	walkway_right.button_pressed = true
-	_expect(not walkway_right.button_pressed and int(simulation.get_edge_cross_section(walkway).get("parking", -1)) == 0, "a walkway keeps no parking lane")
-	_expect(window._warning_label.visible and window._warning_label.text == "Only roads with lanes can have parking", "the walkway parking refusal: %s" % window._warning_label.text)
+	_expect(window._warning_label.text == "A walkway cannot become a road: draw a road in its place", "the walkway refusal: %s" % window._warning_label.text)
+	window._cancel_button.pressed.emit()
+	_expect(not window._parking_row.visible and not window._speed_row.visible, "Walkways have no parking or speed controls")
+	var mixed: Array[int] = [edge, walkway]
+	window.show_for_edges(mixed)
+	_expect(window._name_label.text == "2 roads" and not window._plan.visible and not window._cycling_row.visible
+		and not window._sidewalk_row.visible and not window._footpath_row.visible, "Mixed roads hide the drawing and single-road rows")
+
+	# Looking across the corner puts the two drawn left kerbs on opposite screen sides.
+	var camera := Camera3D.new()
+	scene.add_child(camera)
+	camera.look_at_from_position(Vector3(40, 60, -40), Vector3.ZERO)
+	camera.make_current()
+	var across := simulation.get_hovered_edge(-30.0, 0.0)
+	var group: Array[int] = [edge, across]
+	tool.selected_edges = group
+	window.show_for_edges(group, camera.unproject_position(Vector3.ZERO))
+	_expect(window._plan.visible and not window._sidewalk_row.visible, "Matching roads share a plan")
+	window._parking_checks[1].button_pressed = true
+	_expect(simulation.get_edge_cross_section(edge).parking == 1 and simulation.get_edge_cross_section(across).parking == 2,
+		"Group parking maps each visible kerb to its own side bit")
+	_expect(window._parking_checks[1].button_pressed, "The group reads back the same visible side")
+	await _undo("the second kerb")
+	await _undo("the first kerb")
 
 	# The median controls the road builder reuses step within the style's range.
 	var controls := MedianControls.new()

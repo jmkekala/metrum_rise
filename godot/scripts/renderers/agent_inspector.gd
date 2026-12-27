@@ -8,16 +8,22 @@
 ## zoom and orbit still work. The route mesh (`get_agent_route_lines`) is rebuilt ten times a
 ## second, and at once when the agent changes lane or path. Panning the camera (WASD) stops the
 ## follow, and a home, work or destination link stops it, frames that building and asks for its
-## Building Inspector (`building_requested`); the inspection stays, and Follow resumes. Esc, the window's close button, a
-## click that hits no agent, a world load or the agent's removal end the inspection, and the
-## camera stays where it is. With nothing inspected it does no work.
+## Building Inspector (`building_requested`); the inspection stays, and Follow resumes. What only
+## helps debugging (rows, lanes, nodes, the raw failure) goes to the `events` log when someone is
+## picked, not to the card. Esc, the card's close button, a click that hits no agent, a world load
+## or the agent's removal end the inspection, and the camera stays where it is. With nothing
+## inspected it does no work.
+##
+## The city's garbage trucks and street sweepers are inspected the same way
+## (`pick_service_vehicle`, `get_service_inspection`), without a route line.
 extends Node3D
 
 ## A building link was pressed: open the Building Inspector for the building at `world_pos`,
-## its window placed beside `screen_pos`.
+## its card placed beside `screen_pos`.
 signal building_requested(world_pos: Vector3, screen_pos: Vector2)
 
 const AgentInspectorPanel := preload("res://scripts/ui/agent_inspector_panel.gd")
+const UIStyle := preload("res://scripts/ui/ui_style.gd")
 const RouteRibbonShader := preload("res://scripts/shaders/route_ribbon.gdshader")
 
 const ROUTE_REFRESH_S := 0.1
@@ -26,6 +32,8 @@ const PANEL_REFRESH_S := 0.25
 const PICK_RADIUS_PER_M := 0.015
 const PICK_RADIUS_MIN_M := 3.0
 const PICK_RADIUS_MAX_M := 15.0
+# A click this near a service vehicle's middle line is on it.
+const SERVICE_BODY_M := 2.0
 # The route keeps these widths at any zoom: a dark outline under the colored line, so it reads
 # from far away and over bright ground.
 const ROUTE_WIDTH_PX := 6.0
@@ -36,6 +44,9 @@ const BUILDING_FOCUS_RADIUS_M := 40.0
 var simulation_node: Node
 ## Render ID of the inspected agent, or `-1`.
 var render_id := -1
+## Id of the inspected service vehicle, or `-1`.
+var service_id := -1
+var _service_render_id := -1
 ## From the last route build: `lanes`, `remaining_m` and `end`.
 var last_route := {}
 ## Vertices in the drawn route ribbon: six per line segment.
@@ -67,39 +78,51 @@ func _ready() -> void:
 	add_child(_panel)
 	set_process(false)
 
-## Inspects the agent nearest `world_pos`; a newly opened window goes beside `screen_pos`.
+## Inspects the agent nearest `world_pos`.
 ## Returns `true` on a hit, so the click is consumed; a miss ends any inspection and leaves
 ## the click to the caller.
-func try_inspect_at(world_pos: Vector3, screen_pos := Vector2.ZERO) -> bool:
+func try_inspect_at(world_pos: Vector3) -> bool:
 	if simulation_node == null:
 		return false
+	var service: Dictionary = simulation_node.pick_service_vehicle(world_pos, _pick_radius())
+	if not service.is_empty() and float(service["off_m"]) <= maxf(SERVICE_BODY_M, _pick_radius() * 0.5):
+		end_inspection()
+		service_id = service["id"]
+		_service_render_id = -1
+		_panel_elapsed_s = PANEL_REFRESH_S
+		set_process(true)
+		_set_following(true)
+		_refresh_service(0.0)
+		return true
 	var picked: int = simulation_node.pick_debug_agent(world_pos, _pick_radius())
 	if picked < 0:
 		end_inspection()
 		return false
+	if service_id >= 0:
+		end_inspection()
+		picked = simulation_node.pick_debug_agent(world_pos, _pick_radius())
 	render_id = picked
+	last_route = {}
 	_start_logged = false
 	_route_key = ""
 	_route_elapsed_s = ROUTE_REFRESH_S
 	_panel_elapsed_s = PANEL_REFRESH_S
 	set_process(true)
 	_set_following(true)
-	# Switching agents leaves the window where the player put it.
-	if not _panel.visible:
-		_panel.open_near(screen_pos)
 	_refresh(0.0)
 	return true
 
 ## Ends the inspection; `reason` is logged on `events` when given. Returns `true` if an agent
 ## was inspected. The camera stays where it is.
 func end_inspection(reason := "") -> bool:
-	if render_id < 0:
+	if not is_active():
 		return false
 	if not reason.is_empty():
 		MetrumDebug.log("events", "agent inspection ended: agent %d %s" % [render_id, reason])
 	if simulation_node != null:
 		simulation_node.clear_agent_inspection()
 	render_id = -1
+	service_id = -1
 	last_route = {}
 	vertex_count = 0
 	_mesh.clear_surfaces()
@@ -110,16 +133,33 @@ func end_inspection(reason := "") -> bool:
 		camera.stop_follow()
 	return true
 
-## Returns `true` while an agent is inspected.
+## Returns `true` while an agent or a service vehicle is inspected.
 func is_active() -> bool:
-	return render_id >= 0
+	return render_id >= 0 or service_id >= 0
 
 ## The panel, for tests.
 func panel() -> AgentInspectorPanel:
 	return _panel
 
 func _process(delta: float) -> void:
-	_refresh(delta)
+	_panel.visible = _panel.is_filled() and not UIStyle.is_game_covered(get_tree())
+	if service_id >= 0:
+		_refresh_service(delta)
+	else:
+		_refresh(delta)
+
+func _refresh_service(delta: float) -> void:
+	var details: Dictionary = simulation_node.get_service_inspection(service_id, _service_render_id)
+	if not details.get("active", true):
+		end_inspection("is no longer in the city")
+		return
+	_service_render_id = details.get("render_id", _service_render_id)
+	if details.has("drawn_position") or details.has("position"):
+		_follow(details.get("drawn_position", details.get("position")))
+	_panel_elapsed_s += delta
+	if details.has("active") and _panel_elapsed_s >= PANEL_REFRESH_S:
+		_panel_elapsed_s = 0.0
+		_panel.show_service(details)
 
 func _refresh(delta: float) -> void:
 	var details: Dictionary = simulation_node.get_agent_inspection(render_id)
@@ -143,19 +183,11 @@ func _refresh(delta: float) -> void:
 		_rebuild_route(key)
 	if _panel_elapsed_s >= PANEL_REFRESH_S:
 		_panel_elapsed_s = 0.0
-		_panel.show_agent(details)
-		_panel.show_route(details, last_route)
+		_panel.show_agent(details, last_route)
 
 # One line on `events` naming the inspected agent and its trip.
 func _log_start(details: Dictionary) -> void:
-	MetrumDebug.log("events", "agent inspection: agent %d, %s, %s, home %s, work %s, destination %s" % [
-		render_id,
-		details["mode"],
-		details["state"],
-		AgentInspectorPanel.building_text(details["home"]),
-		AgentInspectorPanel.building_text(details["work"]),
-		AgentInspectorPanel.building_text(details["destination"]),
-	])
+	MetrumDebug.log("events", _debug_line(details))
 
 func _rebuild_route(key: String) -> void:
 	var data: Dictionary = simulation_node.get_agent_route_lines(render_id)
@@ -221,6 +253,22 @@ func _show_building(building: Dictionary) -> void:
 		camera.stop_follow()
 		camera.focus_on(target, BUILDING_FOCUS_RADIUS_M)
 	building_requested.emit(target, Vector2(_panel.position.x + _panel.size.x, _panel.position.y + 24.0))
+
+# What the card leaves out: ids, state, lane and route, for whoever is after a fault.
+func _debug_line(details: Dictionary) -> String:
+	return "agent inspection: agent %d [row %d], %s%s, %s, %.1f m/s, home %s, work %s, destination %s, inside %s, lane %d on edge %d at %.1f of %.1f m, node %d of %d, %s, last failure: %s" % [
+		render_id, details["row"], details["mode"], " (%s)" % details["carrier"] if not String(details["carrier"]).is_empty() else "", details["state"],
+		details["speed_mps"], _building_text(details["home"]), _building_text(details["work"]),
+		_building_text(details["destination"]), _building_text(details["inside"]), details["lane"],
+		details["lane_edge"], details["lane_distance_m"], details["lane_length_m"], details["path_index"],
+		details["path_length"], last_route.get("end", "no route"),
+		details["last_failure"] if not String(details["last_failure"]).is_empty() else "none",
+	]
+
+static func _building_text(building: Dictionary) -> String:
+	if building.is_empty():
+		return "none"
+	return "%d %s (%s)" % [building["id"], building["kind"], building["profile"]]
 
 func _pick_radius() -> float:
 	var camera := get_viewport().get_camera_3d()

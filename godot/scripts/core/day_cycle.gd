@@ -1,43 +1,26 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-## Deterministic day/night lighting palette sampled from the operational clock.
-##
-## [method sample_into] is a pure function of the day fraction: the same fraction always
-## resolves to the same sun position and the same colours, with no engine state, no wall
-## clock and no randomness. [code]scene_lighting.gd[/code] owns applying the result to the
-## scene; this file owns only the curve, so the palette stays headlessly testable and can be
-## retuned without touching the renderer.
-##
-## The sun follows a real solar-position solve for a fixed latitude and declination, so the
-## arc, the day length and the length of the golden hour are consequences of one pair of
-## constants rather than hand-placed keyframes. Colours are keyed to the resulting solar
-## elevation, not to the clock, which makes sunrise and sunset symmetric for free and keeps
-## the palette correct if the latitude is ever retuned.
+## Deterministic solar and lunar geometry and scene-referred atmospheric lighting.
+## The season is an explicit input independent of elapsed lunar days.
 extends RefCounted
 class_name DayCycle
 
-# Kuopio, the reference the art direction is being judged against, sits near 63 N. The
-# declination is held at a late-spring value rather than swept seasonally: it buys a noon sun
-# at 45 degrees, a long low golden hour, and a night that is a real night without eating the
-# session. A seasonal sweep is a separate feature, not a prerequisite for this one.
-const LATITUDE_DEG := 60.0
-const SOLAR_DECLINATION_DEG := 15.0
+const LATITUDE_DEG := 62.0
+const MIDSUMMER := 172
 const HOUR_ANGLE_PER_HOUR_DEG := 15.0
 
 ## Hour used by scenes that have no simulation clock to read, such as the asset editor.
 const FALLBACK_HOUR := 10.5
 
 ## Named hours the player can hold the rendered daylight at, in menu order.
-##
-## The labels describe these hours only because the sun follows [constant LATITUDE_DEG] and
-## [constant SOLAR_DECLINATION_DEG]: noon reaches 45 degrees, sunset falls near 19.8, evening
-## catches the sun at about 2 degrees, and midnight sits 15 degrees under the horizon.
-## Retuning either constant changes the light these hours produce, so they live beside it.
 const PRESET_HOURS := {
+	"Early Morning": 4.5,
 	"Morning": 6.0,
 	"Midday": 12.0,
 	"Afternoon": 16.0,
 	"Evening": 19.5,
+	"Golden Hour": 20.25,
+	"Sunset": 21.3,
 	"Midnight": 0.0,
 }
 
@@ -62,149 +45,54 @@ const MOON_DISK_DAY_SCALE := 0.35
 # one's light (really nearer a tenth), a thin crescent next to nothing.
 const MOON_PHASE_EXPONENT := 2.0
 
-const SUN_ENERGY_PEAK := 1.65
+const SUN_ENERGY_PEAK := 1.56
 const SUN_INDIRECT_ENERGY_PEAK := 0.35
+
+# Shadow fill (`RENDER-86`): a share of the sun moved into the sky fill while the sun keys the
+# scene, so a shadow keeps about 0.3 of the sunlit light instead of 0.21, where a sunlit boreal
+# heath photographed from the air keeps about 0.3. Both terms scale with the transmitted sun, so
+# night and twilight are untouched. Each kind of surface gets back exactly what its sun lost,
+# so lit ground keeps its brightness and colour at noon (42 degrees):
+# - environment-lit materials (plants, trees, impostors, buildings) had ambient 0.28 against a
+#   flat-ground sun of 1.06 and get 0.42 against 0.92;
+# - the ground shaders that emit their own ambient floor (terrain, grass, site ground, water)
+#   already keep about half their light in shadow: a paired noon shot put their sun term at
+#   GROUND_SUN_PER_AMBIENT of their ambient floor. A flat +64% there washed lit grass out by
+#   30% (2026-12-15), so the floor gains only what the sun lost, (1 - scale) * that ratio.
+const SHADOW_FILL_SUN_SCALE := 0.87
+# Gain of the environment ambient at full key scale.
+const SHADOW_FILL_AMBIENT := 0.49
+# The ground shaders' noon sun term per unit of their ambient floor, measured from the lit
+# open-grass change between the old balance and a +64% floor (+26% green, +33% red).
+const GROUND_SUN_PER_AMBIENT := 0.83
+# Gain of the ambient floor the ground shaders emit themselves: energy-preserving at noon.
+const SHADOW_FILL_GROUND := (1.0 - SHADOW_FILL_SUN_SCALE) * GROUND_SUN_PER_AMBIENT
+# 1 for the fill, 0 for the old balance: METRUM_SHADOW_FILL=0 for a paired look. Read once.
+static var _shadow_fill := -1.0
 
 # Palette stops keyed by true solar elevation in degrees. Anything outside the range clamps
 # to the end stop; anything between blends linearly, so the curve is continuous everywhere.
 const STOP_ELEVATION_DEG := [-16.0, -8.0, -4.0, -1.2, 0.0, 2.5, 6.0, 14.0, 26.0, 42.0]
 
-# Stop spacing is a continuity budget, not decoration. The sun crosses the horizon at up to
-# 0.107 degrees per authored minute, so a stop gap of G degrees can only carry a colour change
-# of about 0.19 * G before the transition reads as a wipe rather than as dusk. The stops
-# bunch up around the horizon because that is where the palette moves fastest.
-#
-# Stop 4 sits exactly on the horizon and is the last one with no sun energy, which is what
-# guarantees the key light can never shine upward through the ground.
+# Sky display grade, in linear light before the tone curve.
+const EXPOSURE := 18.0
+const SATURATION := 1.25
+const WARMTH := 0.055
+static var air := SkyAtmosphere.new()
 
-# Directional light tint. Neutral overhead so the warm low-sun stops read as a shift rather
-# than as the scene's normal colour.
-const KEY_COLOR := [
-	Color(0.55, 0.66, 0.95),
-	Color(0.58, 0.68, 0.95),
-	Color(0.70, 0.66, 0.80),
-	Color(0.90, 0.62, 0.46),
-	Color(1.00, 0.66, 0.40),
-	Color(1.00, 0.74, 0.48),
-	Color(1.00, 0.86, 0.68),
-	Color(1.00, 0.94, 0.85),
-	Color(1.00, 0.945, 0.860),
-	Color(1.00, 0.95, 0.87),
-]
-
-# Fraction of SUN_ENERGY_PEAK. Zero at and below the horizon: twilight is carried by the sky
-# and the ambient term, never by a directional light shining up through the ground.
-# Physically the sun at two degrees is attenuated to a few percent. That is not what this
-# curve models: with no auto-exposure, an honestly attenuated low sun just makes the scene dark
-# and the warm colour never lands. The ramp is steep enough that golden hour actually keys the
-# scene, and the ambient stops below drop at the same time so the result reads as contrast
-# rather than as an overall brightness change.
-const KEY_ENERGY_SCALE := [0.0, 0.0, 0.0, 0.0, 0.0, 0.42, 0.72, 0.92, 0.98, 1.00]
-
-const SKY_ZENITH := [
-	Color(0.018, 0.026, 0.058),
-	Color(0.045, 0.070, 0.140),
-	Color(0.095, 0.150, 0.275),
-	Color(0.140, 0.210, 0.365),
-	Color(0.170, 0.255, 0.420),
-	Color(0.215, 0.345, 0.530),
-	Color(0.245, 0.410, 0.615),
-	Color(0.275, 0.475, 0.700),
-	Color(0.295, 0.512, 0.750),
-	Color(0.300, 0.520, 0.760),
-]
-
-const SKY_HORIZON := [
-	Color(0.040, 0.055, 0.100),
-	Color(0.090, 0.115, 0.195),
-	Color(0.185, 0.185, 0.265),
-	Color(0.360, 0.265, 0.300),
-	Color(0.480, 0.325, 0.300),
-	Color(0.680, 0.480, 0.375),
-	Color(0.720, 0.575, 0.470),
-	Color(0.680, 0.680, 0.680),
-	Color(0.615, 0.720, 0.825),
-	Color(0.580, 0.730, 0.860),
-]
-
-# Aerial perspective reads the haze colour, so it is kept deliberately less saturated than the
-# horizon band above it. A fully orange horizon colour on the fog would tint the whole distant
-# landscape at sunset instead of only the sky behind it.
-const FOG_COLOR := [
-	Color(0.030, 0.040, 0.075),
-	Color(0.070, 0.090, 0.150),
-	Color(0.140, 0.155, 0.215),
-	Color(0.245, 0.230, 0.265),
-	Color(0.440, 0.375, 0.350),
-	Color(0.640, 0.535, 0.470),
-	Color(0.665, 0.620, 0.575),
-	Color(0.585, 0.620, 0.650),
-	Color(0.578, 0.700, 0.815),
-	Color(0.580, 0.730, 0.860),
-]
-
-const AMBIENT_COLOR := [
-	Color(0.10, 0.14, 0.26),
-	Color(0.14, 0.19, 0.33),
-	Color(0.21, 0.26, 0.42),
-	Color(0.28, 0.33, 0.48),
-	Color(0.40, 0.38, 0.44),
-	Color(0.50, 0.47, 0.50),
-	Color(0.54, 0.54, 0.58),
-	Color(0.54, 0.60, 0.68),
-	Color(0.54, 0.63, 0.70),
-	Color(0.54, 0.64, 0.70),
-]
-
-const AMBIENT_ENERGY := [0.16, 0.19, 0.24, 0.29, 0.30, 0.33, 0.37, 0.42, 0.44, 0.44]
-
-# Multiplier for the shaders that bake their own ambient floor into EMISSION. Without it the
-# ground keeps its full daytime brightness at midnight no matter what the environment says.
-# Night bottoms out near a fifth of daylight rather than at a physical value: the city has no
-# street lighting yet, and an unreadable board is not a look.
-const AMBIENT_LIGHT_SCALE := [
-	Color(0.115, 0.135, 0.215),
-	Color(0.150, 0.180, 0.275),
-	Color(0.245, 0.285, 0.400),
-	Color(0.42, 0.45, 0.56),
-	Color(0.50, 0.46, 0.48),
-	Color(0.64, 0.59, 0.56),
-	Color(0.78, 0.75, 0.75),
-	Color(0.94, 0.94, 0.94),
-	Color(1.00, 1.00, 1.00),
-	Color(1.00, 1.00, 1.00),
-]
+# What the ACES curve of default_environment.tres needs by day and by night, as (tone exposure, sky
+# gain, ambient gain); the hours between blend over TONE_BLEND_DEG of sun elevation. ACES is
+# brighter and steeper than the AgX curve the palette was tuned on. By day the ambient gain lifts
+# the shade that ACES alone leaves as dark as it was, and the sky gain keeps the blue below the
+# curve's shoulder. By night the three hold the street at the brightness AgX gave it.
+static var tone_day := Vector3(1.15, 0.75, 1.6)
+static var tone_night := Vector3(0.92, 0.95, 1.55)
+const TONE_BLEND_DEG := Vector2(-2.0, 8.0)
 
 # How far the ground albedo is pulled toward its own luminance. Night is desaturated, not just
 # dark: the ambient tint is a multiplier, so on its own it leaves a vivid green ground reading
 # as daylight with the brightness turned down.
 const AMBIENT_DESATURATION := [0.65, 0.61, 0.50, 0.33, 0.21, 0.10, 0.02, 0.0, 0.0, 0.0]
-
-const CLOUD_SHADOW := [
-	Color(0.045, 0.055, 0.090),
-	Color(0.080, 0.100, 0.155),
-	Color(0.150, 0.165, 0.235),
-	Color(0.245, 0.230, 0.275),
-	Color(0.300, 0.265, 0.295),
-	Color(0.400, 0.360, 0.375),
-	Color(0.455, 0.440, 0.455),
-	Color(0.505, 0.520, 0.555),
-	Color(0.518, 0.572, 0.632),
-	Color(0.520, 0.580, 0.640),
-]
-
-const CLOUD_LIGHT := [
-	Color(0.100, 0.120, 0.180),
-	Color(0.160, 0.190, 0.270),
-	Color(0.290, 0.290, 0.370),
-	Color(0.480, 0.400, 0.410),
-	Color(0.590, 0.455, 0.420),
-	Color(0.800, 0.610, 0.490),
-	Color(0.880, 0.720, 0.580),
-	Color(0.930, 0.860, 0.790),
-	Color(0.895, 0.905, 0.925),
-	Color(0.880, 0.910, 0.940),
-]
 
 # Disk brightness is independent of how much the sun lights the ground, so a setting sun can
 # stay visible as a disk after it has stopped being a useful key light.
@@ -257,8 +145,15 @@ class Sample:
 	var sky_zenith := Color.WHITE
 	## Sky dome colour at the horizon. Also the base for the nadir band.
 	var sky_horizon := Color.WHITE
-	## Sky dome colour straight down, below the horizon band.
-	var sky_nadir := Color.WHITE
+	## RGB exposure and twilight fill shared with the visible sky.
+	var haze := 0.0
+	var afterglow := 0.0
+	var sky_gain := Vector3.ONE
+	var twilight := Vector3.ZERO
+	## Share of the visible sky the radiance cubemap keeps for reflections.
+	var sky_radiance_scale := 1.0
+	## How far the low sun dims `sky_gain`, 0 to 1.
+	var golden := 0.0
 	## Unlit side of the cloud layer.
 	var cloud_shadow := Color.WHITE
 	## Lit side of the cloud layer.
@@ -270,6 +165,11 @@ class Sample:
 	## Multiplier for shaders that bake their own ambient floor rather than reading the
 	## environment. White at noon, dim blue at midnight.
 	var ambient_light_scale := Color.WHITE
+	var tonemap_exposure := 1.0
+	## The ambient floor for growing ground, meadow grass and forest floor: it follows the
+	## environment ambient the plants and trees take, and equals ambient_light_scale at the
+	## reference noon balance (RENDER-88).
+	var floor_ambient_light := Color.WHITE
 	## How far the ground albedo is pulled toward luminance. Zero by day.
 	var ambient_desaturation := 0.0
 	## Depth-fog colour, which is what carries aerial perspective.
@@ -297,16 +197,24 @@ class Sample:
 	## Lit fraction of the moon's disk, 0 at new moon and 1 at full.
 	var moon_illumination := 1.0
 
+## Circular orbit relative to the northern solstice, in radians.
+static func solar_longitude(day_of_year: int) -> float:
+	return PI * 0.5 + TAU * (day_of_year - MIDSUMMER) / 365.0
+
+## Declination of the sun in radians for a one-based day of year.
+static func solar_declination(day_of_year: int = MIDSUMMER) -> float:
+	return asin(sin(deg_to_rad(OBLIQUITY_DEG)) * sin(solar_longitude(day_of_year)))
+
 ## Returns the solar elevation and azimuth in degrees for a day fraction.
 ##
 ## `x` is elevation above the horizon, `y` is azimuth measured from north and increasing
 ## eastward, so the sun runs east at dawn, south at noon and west at dusk.
-static func solar_position_deg(day_fraction: float) -> Vector2:
+static func solar_position_deg(day_fraction: float, day_of_year: int = MIDSUMMER) -> Vector2:
 	var hour_angle := deg_to_rad(
 		(fposmod(day_fraction, 1.0) * 24.0 - 12.0) * HOUR_ANGLE_PER_HOUR_DEG
 	)
 	var latitude := deg_to_rad(LATITUDE_DEG)
-	var declination := deg_to_rad(SOLAR_DECLINATION_DEG)
+	var declination := solar_declination(day_of_year)
 	var sin_elevation := (
 		sin(latitude) * sin(declination)
 		+ cos(latitude) * cos(declination) * cos(hour_angle)
@@ -344,11 +252,10 @@ static func celestial_basis(day_fraction: float) -> Basis:
 ## Direction toward the moon in the celestial frame of [method celestial_basis] for a time in
 ## days since the city's first midnight. The moon leads the sun along the ecliptic by its
 ## elongation, which grows through one full turn per [constant SYNODIC_MONTH_DAYS]; the sun
-## holds [constant SOLAR_DECLINATION_DEG] at right ascension zero.
-static func moon_celestial_direction(days: float) -> Vector3:
+## has right ascension zero in this rotating frame.
+static func moon_celestial_direction(days: float, day_of_year: int = MIDSUMMER) -> Vector3:
 	var obliquity := deg_to_rad(OBLIQUITY_DEG)
-	# The sun's ecliptic longitude at its declination, in spring, and its right ascension.
-	var sun_longitude := asin(sin(deg_to_rad(SOLAR_DECLINATION_DEG)) / sin(obliquity))
+	var sun_longitude := solar_longitude(day_of_year)
 	var sun_ascension := atan2(cos(obliquity) * sin(sun_longitude), cos(sun_longitude))
 	var age := fposmod(days + MOON_AGE_AT_DAY_ZERO, SYNODIC_MONTH_DAYS) / SYNODIC_MONTH_DAYS
 	var longitude := sun_longitude + TAU * age
@@ -379,9 +286,10 @@ static func create_sample() -> Sample:
 ##
 ## Pure and allocation-free: the same day and fraction always produce the same values, and
 ## nothing outside `out` is touched. Only the moon reads the day number.
-static func sample_into(day_fraction: float, out: Sample, day: int = 0) -> void:
+static func sample_into(day_fraction: float, out: Sample, day: int = 0,
+		day_of_year: int = MIDSUMMER, aerosol := 0.0) -> void:
 	var fraction := fposmod(day_fraction, 1.0)
-	var position := solar_position_deg(fraction)
+	var position := solar_position_deg(fraction, day_of_year)
 	var elevation: float = position.x
 	var azimuth: float = position.y
 	var at := _locate(elevation)
@@ -392,25 +300,81 @@ static func sample_into(day_fraction: float, out: Sample, day: int = 0) -> void:
 	out.sun_direction = direction_from_position(elevation, azimuth)
 	out.celestial_basis = celestial_basis(fraction)
 
-	out.sky_zenith = _color_at(SKY_ZENITH, at)
-	out.sky_horizon = _color_at(SKY_HORIZON, at)
-	# The nadir band tracks the horizon rather than carrying its own table. The ratio is the
-	# one the authored daytime palette already used.
-	out.sky_nadir = Color(
-		out.sky_horizon.r * 0.76, out.sky_horizon.g * 0.76, out.sky_horizon.b * 0.76
-	)
-	out.cloud_shadow = _color_at(CLOUD_SHADOW, at)
-	out.cloud_light = _color_at(CLOUD_LIGHT, at)
-	out.ambient_color = _color_at(AMBIENT_COLOR, at)
-	out.ambient_energy = _float_at(AMBIENT_ENERGY, at)
-	out.ambient_light_scale = _color_at(AMBIENT_LIGHT_SCALE, at)
+	# Exposure rises as the solar path through dense air lengthens. A blue
+	# diffuse floor carries civil twilight when direct scattering dies out.
+	var civil := smoothstep(-13.0, -5.0, elevation) * (1.0 - smoothstep(-4.0, 4.0, elevation))
+	# Extra slant optical depth above the atlas baseline. Cap the air mass
+	# near the tangent and let the elevated ice stay lit after ground sunset.
+	out.afterglow = smoothstep(-3.5, 0.5, elevation) * (1.0 - smoothstep(2.0, 7.0, elevation))
+	var low := smoothstep(-3.5, 0.0, elevation) * (1.0 - smoothstep(7.0, 15.0, elevation))
+	var depth := 0.036 * aerosol * low / maxf(out.sun_direction.y, 0.035)
+	out.haze = 1.0 - exp(-depth)
+	var exposure := EXPOSURE * (1.0 + 0.7 * (1.0 - smoothstep(-5.0, 16.0, elevation)))
+	# Keep contrast through the long shoulder between gold and midday.
+	var shoulder := smoothstep(13.0, 20.0, elevation) * (1.0 - smoothstep(20.0, 32.0, elevation))
+	exposure *= 1.0 - 0.26 * shoulder
+	var tone := tone_night.lerp(tone_day, smoothstep(TONE_BLEND_DEG.x, TONE_BLEND_DEG.y, elevation))
+	out.tonemap_exposure = tone.x
+	exposure *= tone.y
+	# Ease off the AgX blue compensation at grazing angles. The solar
+	# meridian stays warm without tinting the opposite sky orange.
+	var golden := smoothstep(0.0, 9.0, elevation) * (1.0 - smoothstep(12.0, 26.0, elevation))
+	out.golden = golden
+	out.sky_gain = Vector3(0.74 + 0.26 * civil, 1.02 + 0.18 * civil, 2.15).lerp(Vector3(0.39, 0.39, 0.48), golden) * exposure
+	out.twilight = Vector3(0.002, 0.004, 0.010) + Vector3(0.21, 0.38, 0.77) * civil
+	var fill_color := Color(out.twilight.x, out.twilight.y, out.twilight.z)
+	var horizon := air.horizon(elevation)
+	var gain := Color(out.sky_gain.x, out.sky_gain.y, out.sky_gain.z)
+	out.sky_zenith = (air.zenith(elevation) * gain + fill_color * 0.45).linear_to_srgb()
+	# Compress the forward peak for the omnidirectional haze and water tint.
+	var band := horizon * gain
+	var horizon_light := band / (Color.WHITE + band * 0.4) + fill_color
+	# This one colour stands for every bearing in the fog, the cloud haze and the water, so at
+	# sunset it stays near the mean of the ring rather than taking the solar side's copper.
+	horizon_light = horizon_light.lerp(Color(1.05, 0.19, 0.08).lerp(Color(0.62, 0.31, 0.21), out.afterglow),
+		out.haze * (1.0 - 0.35 * out.afterglow))
+	out.sky_horizon = horizon_light.linear_to_srgb()
+	out.sky_radiance_scale = 0.34
+	out.fog_color = (horizon_light * 0.52).linear_to_srgb()
+	var diffuse := air.ambient(elevation)
+	var bounce := Color(0.009, 0.013, 0.023) + fill_color * 0.165
+	var diffuse_fill := diffuse * Color(10.5, 7.1, 3.1) + bounce
+	# Diffuse return from the low, warm sky reaches the shaded forest too.
+	var rake := smoothstep(0.0, 6.0, elevation) * (1.0 - smoothstep(10.0, 18.0, elevation))
+	var ambient := diffuse_fill + Color(0.104, 0.073, 0.034) * rake
+	ambient += Color(0.058, 0.042, 0.037) * out.afterglow
+	out.ambient_color = (ambient / 0.44).linear_to_srgb()
+	out.ambient_energy = 0.44
+	out.ambient_light_scale = Color(ambient.r / 0.112, ambient.g / 0.151, ambient.b / 0.151)
 	out.ambient_desaturation = _float_at(AMBIENT_DESATURATION, at)
-	out.fog_color = _color_at(FOG_COLOR, at)
+	var direct := air.direct(elevation) * Color(1.0, 1.0 - WARMTH, 1.0 - 2.0 * WARMTH)
+	# At sunset part of the light on the ground arrives scattered around the sun rather than along
+	# the beam, so the haze takes less of it and it is amber where the beam alone is pure red.
+	var beam_depth := depth * (1.0 - 0.7 * out.afterglow)
+	var beam := direct * Color(exp(-0.4 * beam_depth), exp(-beam_depth), exp(-1.6 * beam_depth))
+	direct *= Color(exp(-0.4 * depth), exp(-depth), exp(-1.6 * depth))
+	var tint := (beam / maxf(beam.r, 0.001)).lerp(Color(1.0, 0.42, 0.14), 0.6 * out.afterglow).linear_to_srgb()
+
+	# Linear hemispheric fill and the exposed sunlit limit, shared with the sky cubemap.
+	var sky_fill := diffuse_fill * 6.0 + fill_color * 0.18
+	sky_fill = sky_fill.lerp(Color(0.20, 0.16, 0.21), out.haze * out.afterglow)
+	out.cloud_shadow = sky_fill.linear_to_srgb()
+	# The cloud base sees a shorter path than the surface.
+	var underside := Color(0.55, 0.17, 0.075) * out.afterglow * out.haze
+	out.cloud_light = (sky_fill + direct * 3.2 + underside).linear_to_srgb()
+
+	out.sky_zenith.a = 1.0
+	out.sky_horizon.a = 1.0
+	out.fog_color.a = 1.0
+	out.ambient_color.a = 1.0
+	out.cloud_shadow.a = 1.0
+	out.cloud_light.a = 1.0
+	tint.a = 1.0
 
 	var low_sun := 1.0 - smoothstep(0.0, LOW_SUN_FADE_END_DEG, elevation)
 	out.sun_disk_direction = out.sun_direction
-	out.sun_disk_color = _color_at(KEY_COLOR, at)
-	out.sun_disk_intensity = _float_at(SUN_DISK_INTENSITY, at)
+	out.sun_disk_color = tint.lerp(Color(1.0, 0.62, 0.25), out.afterglow)
+	out.sun_disk_intensity = _float_at(SUN_DISK_INTENSITY, at) * (1.0 + 8.0 * low)
 	out.fog_sun_scatter = lerpf(FOG_SUN_SCATTER_HIGH, FOG_SUN_SCATTER_LOW, low_sun)
 	out.sun_disk_deg = lerpf(SUN_DISK_DEG_HIGH, SUN_DISK_DEG_LOW, low_sun)
 	out.sun_halo_deg = lerpf(SUN_HALO_DEG_HIGH, SUN_HALO_DEG_LOW, low_sun)
@@ -420,24 +384,42 @@ static func sample_into(day_fraction: float, out: Sample, day: int = 0) -> void:
 	# is swapped while both bodies give nothing and the swap cannot be seen. Its disk stays in a
 	# daylit sky, paler.
 	var celestial := out.celestial_basis
-	out.moon_disk_direction = celestial * moon_celestial_direction(float(day) + fraction)
+	out.moon_disk_direction = celestial * moon_celestial_direction(float(day) + fraction, day_of_year)
 	out.moon_elevation_deg = rad_to_deg(asin(clampf(out.moon_disk_direction.y, -1.0, 1.0)))
 	out.moon_illumination = 0.5 * (1.0 - out.moon_disk_direction.dot(out.sun_direction))
 	var night_gate := smoothstep(-1.0, -7.0, elevation)
+	# Diffuse civil twilight overwhelms lunar shadows. Leave the disk visible,
+	# but keep the directional light and its cascades off until blue hour ends.
 	var moon_gate := (
-		night_gate * smoothstep(0.0, 4.0, out.moon_elevation_deg)
+		smoothstep(-4.0, -7.0, elevation) * smoothstep(0.0, 4.0, out.moon_elevation_deg)
 		* pow(out.moon_illumination, MOON_PHASE_EXPONENT)
 	)
 	out.moon_disk_intensity = MOON_DISK_INTENSITY * lerpf(MOON_DISK_DAY_SCALE, 1.0, night_gate)
 
-	var sun_energy := _float_at(KEY_ENERGY_SCALE, at) * SUN_ENERGY_PEAK
+	var key_scale := smoothstep(0.0, 2.5, elevation) * beam.r / 0.95
+	var sun_energy := key_scale * SUN_ENERGY_PEAK * (1.0 + 0.45 * rake + 0.6 * out.afterglow + 0.5 * (1.0 - smoothstep(0.5, 3.5, elevation)))
+	var fill := key_scale * shadow_fill()
+	# RENDER-88. Distant forest uses the same relative fill as the plants
+	# it replaces, normalized to the open ground balance at full daylight.
+	var floor_gain := (1.0 + SHADOW_FILL_AMBIENT * fill) * (
+		(1.0 + SHADOW_FILL_GROUND * shadow_fill()) / (1.0 + SHADOW_FILL_AMBIENT * shadow_fill())
+	)
+	out.ambient_energy *= tone.z
+	out.ambient_light_scale *= tone.z
+	out.floor_ambient_light = out.ambient_light_scale * floor_gain
+	out.floor_ambient_light.a = 1.0
 	if sun_energy > 0.0:
 		out.is_moonlit = false
 		out.key_direction = out.sun_direction
-		out.key_color = _color_at(KEY_COLOR, at)
-		out.key_energy = sun_energy
+		out.key_color = tint
+		out.key_energy = sun_energy * lerpf(1.0, SHADOW_FILL_SUN_SCALE, fill)
+		out.ambient_energy *= 1.0 + SHADOW_FILL_AMBIENT * fill
+		var ground_gain := 1.0 + SHADOW_FILL_GROUND * fill
+		out.ambient_light_scale.r *= ground_gain
+		out.ambient_light_scale.g *= ground_gain
+		out.ambient_light_scale.b *= ground_gain
 		out.key_indirect_energy = (
-			_float_at(KEY_ENERGY_SCALE, at) * SUN_INDIRECT_ENERGY_PEAK
+			key_scale * SUN_INDIRECT_ENERGY_PEAK
 		)
 	else:
 		out.is_moonlit = true
@@ -445,6 +427,13 @@ static func sample_into(day_fraction: float, out: Sample, day: int = 0) -> void:
 		out.key_color = MOON_COLOR
 		out.key_energy = MOON_ENERGY * moon_gate
 		out.key_indirect_energy = MOON_INDIRECT_ENERGY * moon_gate
+
+## Returns 1 when the shadow fill applies and 0 for the old sun and sky balance, which
+## METRUM_SHADOW_FILL=0 asks for, for a paired look at the same scene. Read once.
+static func shadow_fill() -> float:
+	if _shadow_fill < 0.0:
+		_shadow_fill = 0.0 if OS.get_environment("METRUM_SHADOW_FILL").strip_edges() == "0" else 1.0
+	return _shadow_fill
 
 ## Returns the day fraction a pinned clock override requests, or `-1.0` when none is set.
 ##

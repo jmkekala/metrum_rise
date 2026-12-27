@@ -652,6 +652,7 @@ fn a_parcel_too_small_for_the_rectangle_is_caught_by_the_checker() {
             start_key: 1,
             end_key: 2,
             dead_end: false,
+            rim: None,
         }],
         built: vec![],
     })
@@ -908,7 +909,8 @@ fn a_built_parcel_off_the_tree_goes_through_the_region_step_and_the_hole_step() 
             StreetSide {
                 start_key: 1,
                 end_key: 2,
-                dead_end: false
+                dead_end: false,
+                rim: None
             };
             4
         ],
@@ -976,6 +978,7 @@ fn a_hole_no_cut_can_part_goes_to_the_hole_step() {
             start_key: 1,
             end_key: 2,
             dead_end: false,
+            rim: None,
         }],
         built: vec![BuiltParcel { polygon: island }],
     })

@@ -154,7 +154,7 @@ static func _set_agents_all(main: Node, on: bool) -> void:
 		return
 	stream.set_agent_casters_enabled(not on)
 	var agents := main.get_node("Agents")
-	for buckets: Dictionary in [agents.walker_mmis, agents.car_mmis]:
+	for buckets: Dictionary in [agents.walker_mmis, agents.bicycle_mmis, agents.car_mmis]:
 		for mmi: MultiMeshInstance3D in buckets.values():
 			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if on else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 

@@ -65,6 +65,11 @@ const WATER_DRY: u8 = 8;
 const WATER_MESH: u8 = 16;
 // The patch's own draw is held (as last sent to the graded book).
 const HELD: u8 = 32;
+// It is held because its water does not draw (not because the view is far, `RENDER-128`).
+const WAITS: u8 = 64;
+// Something is built on it (roads, lots): the cells hold no graded ground, so the far map leaves it
+// drawn as a patch (`RENDER-128`).
+const BUILT: u8 = 128;
 
 // Whether a patch's water draws, by its state bits: dry, or shown holding a mesh.
 fn water_draws(state: u8) -> bool {
@@ -108,6 +113,12 @@ pub(crate) struct Cells {
     // material and its three textures), as the last flush found it.
     holds_on: bool,
     ready: Vec<bool>,
+    // The whole map draws its cells (`RENDER-128`): the view is so high that a patch's finer
+    // ground is below a pixel, and a draw a patch costs far more than a draw a block.
+    far: bool,
+    // Per patch of the map: the terrain hides it from the camera (`RENDER-112`), so neither its
+    // cell nor its own draw shows.
+    hidden: Vec<bool>,
     // The holds changed since the last take, in order, and the patches held now.
     hold_news: Vec<(PatchKey, bool)>,
     held: usize,
@@ -151,6 +162,7 @@ impl Cells {
         self.blocks_x = blocks_x;
         self.slots = vec![NOT_DRAWN; cols * map_rows];
         self.states = vec![0; cols * map_rows];
+        self.hidden = vec![false; cols * map_rows];
         self.lists = (0..blocks).map(|_| Vec::with_capacity(CAPACITY)).collect();
         self.objects = vec![None; blocks];
         self.shown = vec![false; blocks];
@@ -172,6 +184,34 @@ impl Cells {
             self.shown[block] = false;
         }
         self.touch_all();
+    }
+
+    /// Draws the whole map from its cells (`far`), or its resident patches again (`RENDER-128`).
+    /// Refused, and off, while a block cannot draw its cells or no graded book holds the
+    /// patches' own draws. Returns whether it is on. `O(patches)` on a change.
+    pub(crate) fn set_far(&mut self, far: bool) -> bool {
+        let far = far && self.holds_on && !self.ready.is_empty() && self.ready.iter().all(|&r| r);
+        if self.far != far {
+            self.far = far;
+            for index in 0..self.states.len() {
+                self.update(index);
+            }
+        }
+        far
+    }
+
+    /// Sets which patches something is built on: `built`, and no other. `O(patches)`.
+    pub(crate) fn set_built(&mut self, built: &[PatchKey]) {
+        let mut now = vec![false; self.states.len()];
+        for index in built.iter().filter_map(|&key| self.index(key)) {
+            now[index] = true;
+        }
+        for (index, now) in now.into_iter().enumerate() {
+            if now != (self.states[index] & BUILT != 0) {
+                self.put(index, BUILT, now);
+                self.update(index);
+            }
+        }
     }
 
     /// Whether patches can be held (`TERRAIN-58`): a water layer follows the terrain and a graded
@@ -235,7 +275,7 @@ impl Cells {
         self.hold_news.drain(..)
     }
 
-    /// Patches held now (`TERRAIN-58`). `O(1)`.
+    /// Patches held now for their water (`TERRAIN-58`). `O(1)`.
     pub(crate) fn held_count(&self) -> usize {
         self.held
     }
@@ -287,19 +327,47 @@ impl Cells {
         let state = self.states[index];
         let water_draws = water_draws(state);
         let (block, local) = self.place(index);
-        let hold = self.holds_on && state & RESIDENT != 0 && !water_draws && self.ready[block];
-        if hold != (state & HELD != 0) {
-            self.put(index, HELD, hold);
-            if hold {
+        let can_hold = self.holds_on && state & RESIDENT != 0 && self.ready[block];
+        let waits = can_hold && !water_draws;
+        let hidden = self.hidden[index];
+        let hold = waits || (can_hold && (hidden || self.far && state & BUILT == 0));
+        if waits != (state & WAITS != 0) {
+            self.put(index, WAITS, waits);
+            if waits {
                 self.held += 1;
             } else {
                 self.held -= 1;
             }
+        }
+        if hold != (state & HELD != 0) {
+            self.put(index, HELD, hold);
             let key = self.key(block, local);
             self.hold_news.push((key, hold));
         }
         let drawn_as_patch = self.states[index] & (RESIDENT | BLANK | HELD) == RESIDENT;
-        self.set_drawn(index, !drawn_as_patch);
+        self.set_drawn(index, !drawn_as_patch && !hidden);
+    }
+
+    /// Asks `hides` of every patch whether the terrain hides it (`RENDER-112`): its index
+    /// (row-major), its key and whether it is hidden now. A hidden patch lists no cell and its own
+    /// draw is held. `O(patches)`.
+    pub(crate) fn set_hidden(&mut self, hides: impl Fn(usize, PatchKey, bool) -> bool) {
+        let Some(grid) = self.grid else {
+            return;
+        };
+        for index in 0..self.hidden.len() {
+            let key = [index as i32 % grid.cols, index as i32 / grid.cols];
+            let now = hides(index, key, self.hidden[index]);
+            if now != self.hidden[index] {
+                self.hidden[index] = now;
+                self.update(index);
+            }
+        }
+    }
+
+    /// Whether the terrain hides patch `key` (`RENDER-112`). `O(1)`.
+    pub(crate) fn is_hidden(&self, key: PatchKey) -> bool {
+        self.index(key).is_some_and(|index| self.hidden[index])
     }
 
     /// Patch `key` became resident or left: its cell goes when it is resident and not blank,

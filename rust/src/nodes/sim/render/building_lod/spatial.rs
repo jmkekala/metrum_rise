@@ -3,16 +3,15 @@
 //! Spatial-index adapter for the pure LOD batcher. Cached state belongs to the render
 //! consumer, never the simulation/save. Residency visits the existing 512 m center index.
 
+use super::window_lighting::WindowUse;
 use super::{BatchKey, Chunk, Instance, Motion, Part, View};
 use crate::assets::{AssetEntry, AssetRegistry};
 use crate::nodes::sim::render::stream::layers::buildings::Change;
 use crate::nodes::sim::render::vegetation_product::godot_math::Aabb;
-use crate::nodes::sim::render::buildings::{
-    building_part_pose, construction_rise_offset_m, construction_visual_progress,
-};
+use crate::nodes::sim::render::buildings::building_part_pose;
 use crate::simulation::buildings::allocator::BuildingAllocator;
 use crate::simulation::network::graph::RegionGraph;
-use crate::simulation::zoning::ZoneType;
+use crate::simulation::economy::definitions::load_runtime_economy_catalog;
 use glam::{DMat3, DVec3, Mat3, Mat4, Vec2, Vec3};
 use godot::prelude::Vector2;
 use rayon::prelude::*;
@@ -20,27 +19,22 @@ use std::collections::HashMap;
 use std::ops::Range;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 /// Chunks kept with their instances after they leave the query, so a turn that brings them back
 /// does not gather their buildings again (`RENDER-34`): about a ring of 512 m chunks around the
 /// rule's view-shaped query.
 const RETAINED: usize = 64;
 
-/// Real-time length of the rise that presents an in-place level change. Presentation only:
-/// the simulation swapped the asset instantly and keeps running underneath.
-const LEVEL_CHANGE_RISE: Duration = Duration::from_millis(2500);
-
-/// Ease-out share of the construction rise completed `elapsed` after a level change.
-pub(super) fn level_change_rise_progress(elapsed: Duration) -> f32 {
-    let t = (elapsed.as_secs_f32() / LEVEL_CHANGE_RISE.as_secs_f32()).clamp(0.0, 1.0);
-    1.0 - (1.0 - t) * (1.0 - t)
-}
-
 /// Stable resource identity within a catalog generation.
 pub(crate) struct CatalogPart {
     /// Shared asset-wide HDR emission strength, bound once per material variant.
     pub window_brightness: f32,
+    /// Whether the part is a yard prop with a lamp (`MeshPart::lamp`, `PARCEL-101`): its emission
+    /// is a street lamp's lens, no windows.
+    pub lamp: bool,
+    /// What is seen behind the windows (`[windows] interior`), empty where the use decides.
+    pub interior: String,
     /// Qualified pack/asset identifier.
     pub asset: String,
     /// Authored mesh-part ordinal, unaffected by another part failing to import.
@@ -173,9 +167,7 @@ pub(crate) struct Resident {
     pub batches: Chunk,
     instances: Vec<Instance>,
     revision: Option<(u64, u64)>,
-    construction: bool,
-    // The construction clock the instances were placed at.
-    clock: f64,
+
 }
 
 /// Render-consumer state. No field is simulation authority or serialized save data.
@@ -203,19 +195,11 @@ pub(crate) struct SpatialBatches {
     pub horizontal_margin: f32,
     /// Maximum geometry height above support, for shadow-caster extrusion.
     pub top_margin: f32,
-    assets: HashMap<String, Range<usize>>,
+    pub(crate) assets: HashMap<String, Range<usize>>,
     last_view: Option<View>,
     last_bounds: Option<[i32; 4]>,
     last_revision: Option<(u64, u64)>,
-    last_clock_slots: f64,
-    construction: bool,
-    // Level-change log total already consumed; `None` until first seen, so a new renderer or
-    // world never replays changes it did not witness.
-    level_changes_seen: Option<u64>,
-    // Rising level changes by (parcel, generation) with their real-time start.
-    level_change_started: HashMap<(u64, u32), Instant>,
-    // Whether the previous frame animated, so the frame after the last rise settles it.
-    level_change_animating: bool,
+    pub(crate) sites: super::super::building_sites::Draw,
     travel: Travel,
     // Chunks that left the query, at most RETAINED of them (`RENDER-34`).
     retained: HashMap<(i32, i32), Resident>,
@@ -258,6 +242,8 @@ impl SpatialBatches {
         // Slot zero is the existing missing-asset marker, not an authored tier.
         self.catalog.push(CatalogPart {
             window_brightness: 0.0,
+            lamp: false,
+            interior: String::new(),
             asset: "broken:error".into(),
             index: 0,
             paths: vec![String::new()],
@@ -278,6 +264,9 @@ impl SpatialBatches {
         for id in ids {
             let entry = registry.get(id).unwrap();
             let start = self.parts.len();
+            let interior = crate::assets::asset::AssetWindows::of_asset(&entry.asset_dir)
+                .interior
+                .unwrap_or_default();
             for (index, part) in entry.manifest.mesh_parts.iter().enumerate() {
                 let bounds = part.imported_bounds.unwrap_or([[0.0; 3]; 2]);
                 let bounds = bounds.map(Vec3::from_array);
@@ -288,6 +277,8 @@ impl SpatialBatches {
                         crate::assets::asset::BuildingData::default_window_brightness(),
                         |building| building.window_brightness,
                     ),
+                    lamp: part.yard_lamp().is_some(),
+                    interior: interior.clone(),
                     asset: id.into(),
                     index,
                     paths: part
@@ -345,25 +336,19 @@ impl SpatialBatches {
         self.last_revision = None;
         self.last_view = None;
         self.travel.last = None;
-        self.construction = false;
-        self.level_changes_seen = None;
-        self.level_change_started.clear();
-        self.level_change_animating = false;
+        self.sites.reset_world();
     }
 
     /// Returns false for an unchanged frame. Rectangle lookup is O(queried chunks); candidate
     /// preparation is O(parts of changed chunks); LOD work is O(resident chunks) plus, in chunks
     /// whose least threshold the camera's motion passed, O(parts) threshold checks and O(due
     /// parts) evaluations (every part without a `pose`), independent of background N.
-    #[allow(clippy::too_many_arguments)]
     pub fn update(
         &mut self,
         allocator: &BuildingAllocator,
         bounds: [i32; 4],
         view: View,
         pose: Option<Pose>,
-        clock_slots: f64,
-        now: Instant,
     ) -> bool {
         self.evaluated_parts = 0;
         self.queried_chunks = 0;
@@ -373,27 +358,9 @@ impl SpatialBatches {
             allocator.building_ref_revision(),
             allocator.building_visual_revision,
         );
-        let (total, recorded) = allocator
-            .level_changes
-            .since(self.level_changes_seen.unwrap_or(u64::MAX));
-        let mut fresh = false;
-        if self.level_changes_seen.is_some() {
-            for &key in recorded {
-                self.level_change_started.insert(key, now);
-                fresh = true;
-            }
-        }
-        self.level_changes_seen = Some(total);
-        self.level_change_started
-            .retain(|_, start| now.duration_since(*start) < LEVEL_CHANGE_RISE);
-        let animating = !self.level_change_started.is_empty();
-        let settling = std::mem::replace(&mut self.level_change_animating, animating);
         if self.last_view == Some(view)
             && self.last_bounds == Some(bounds)
             && self.last_revision == Some(revision)
-            && (!self.construction || self.last_clock_slots == clock_slots)
-            && !animating
-            && !settling
         {
             return false;
         }
@@ -408,7 +375,6 @@ impl SpatialBatches {
         self.last_view = Some(view);
         self.last_bounds = Some(bounds);
         self.last_revision = Some(revision);
-        self.last_clock_slots = clock_slots;
         for &(x, z) in &self.ordered_chunks {
             if x < bounds[0] || z < bounds[1] || x > bounds[2] || z > bounds[3] {
                 let chunk = self.chunks.remove(&(x, z)).unwrap();
@@ -420,14 +386,7 @@ impl SpatialBatches {
             }
         }
         self.ordered_chunks.clear();
-        // A retained chunk's instances are current while the revision holds and nothing about
-        // it animates; it then comes back as a new chunk would, without history.
-        let reusable = |chunk: &Resident| {
-            chunk.revision == Some(revision)
-                && (!chunk.construction || chunk.clock == clock_slots)
-                && !fresh
-                && !animating
-        };
+        let reusable = |chunk: &Resident| chunk.revision == Some(revision);
         for x in bounds[0]..=bounds[2] {
             for z in bounds[1]..=bounds[3] {
                 self.queried_chunks += 1;
@@ -452,16 +411,8 @@ impl SpatialBatches {
         let parts = &self.parts;
         let catalog = &self.catalog;
         let assets = &self.assets;
-        let rising = &self.level_change_started;
-        // A fresh level change restarts its building's rise even without a revision bump. Sites
-        // under construction move with the construction clock and a rise with real time: their
-        // chunks are placed again when the clock moved or a rise animates (or just ended), not
-        // on every camera move (`RENDER-34`), since the same clock places them the same.
-        let placed_again = |chunk: &Resident| {
-            chunk.revision != Some(revision)
-                || fresh
-                || chunk.construction && (chunk.clock != clock_slots || animating || settling)
-        };
+        let forced = self.sites.forced_index();
+        let placed_again = |chunk: &Resident| chunk.revision != Some(revision);
         // Nothing to place or evaluate: no dispatch to the pool at all. O(resident chunks).
         let work = self.chunks.values().any(|chunk| {
             placed_again(chunk)
@@ -482,39 +433,40 @@ impl SpatialBatches {
                     let start = Instant::now();
                     if changed {
                         chunk.instances.clear();
-                        chunk.construction = false;
-                        chunk.clock = clock_slots;
+                        // The shared catalog, once a placed chunk; `None` only if it is invalid,
+                        // which the simulation reports.
+                        let economy = load_runtime_economy_catalog().ok();
                         if let Some(indices) = allocator.building_chunks.get(key) {
                             for &id in indices {
                                 let building = &allocator.buildings[id];
-                                chunk.construction |= building.is_under_construction();
+                                if building.is_under_construction() || forced == Some(id) {
+                                    continue;
+                                }
                                 let entry = allocator.registry.get(&building.asset_id);
                                 let range = assets.get(&building.asset_id);
                                 if building.broken || entry.is_none() {
-                                    if !building.is_under_construction() {
-                                        let scale = crate::config::BUILDING_VISUAL_SCALE;
-                                        chunk.instances.push(Instance {
-                                            building: id,
-                                            part: 0,
-                                            deserted: false,
-                                            scheme: 0,
-                                            lighting: [0.0; 4],
-                                            transform: Mat4::from_scale_rotation_translation(
-                                                Vec3::splat(scale),
-                                                glam::Quat::from_rotation_y(
-                                                    building
-                                                        .facing_dir
-                                                        .x
-                                                        .atan2(building.facing_dir.y),
-                                                ),
-                                                Vec3::new(
-                                                    building.center_x,
-                                                    building.support_height_m,
-                                                    building.center_y,
-                                                ),
+                                    let scale = crate::config::BUILDING_VISUAL_SCALE;
+                                    chunk.instances.push(Instance {
+                                        building: id,
+                                        part: 0,
+                                        deserted: false,
+                                        scheme: 0,
+                                        lighting: [0.0; 4],
+                                        transform: Mat4::from_scale_rotation_translation(
+                                            Vec3::splat(scale),
+                                            glam::Quat::from_rotation_y(
+                                                building
+                                                    .facing_dir
+                                                    .x
+                                                    .atan2(building.facing_dir.y),
                                             ),
-                                        });
-                                    }
+                                            Vec3::new(
+                                                building.center_x,
+                                                building.support_height_m,
+                                                building.center_y,
+                                            ),
+                                        ),
+                                    });
                                     continue;
                                 }
                                 // Authored meshless sites (for example production fields)
@@ -522,8 +474,7 @@ impl SpatialBatches {
                                 // missing-asset marker.
                                 let Some(range) = range else { continue };
                                 let entry = entry.unwrap();
-                                let deserted =
-                                    building.is_deserted && !building.is_under_construction();
+                                let deserted = building.is_deserted;
                                 // A deserted building draws one flat override material, so a
                                 // scheme group would differ only in bindings nothing samples.
                                 // Collapsing them keeps the extra groups to occupied schemes.
@@ -539,32 +490,18 @@ impl SpatialBatches {
                                             appearance.scheme_for(building.appearance_key())
                                         }) as u16
                                 };
-                                let mut y = building.support_height_m;
-                                if building.is_under_construction() {
-                                    y -= construction_rise_offset_m(
-                                        building,
-                                        construction_visual_progress(building, clock_slots),
-                                    );
-                                } else if !rising.is_empty()
-                                    && let Some(start) =
-                                        rising.get(&(building.parcel_id.raw(), building.build_generation))
-                                {
-                                    // Rebuilt every frame like construction until the rise ends.
-                                    chunk.construction = true;
-                                    y -= construction_rise_offset_m(
-                                        building,
-                                        level_change_rise_progress(now.duration_since(*start)),
-                                    );
-                                }
                                 let lighting = super::window_lighting::parameters(
                                     building.appearance_key(),
-                                    building.zone_type == ZoneType::Residential,
-                                    building.is_deserted || building.is_under_construction(),
+                                    if deserted {
+                                        WindowUse::Dark
+                                    } else {
+                                        WindowUse::of(building, economy.as_deref())
+                                    },
                                 );
                                 for part in range.clone() {
                                     let index = catalog[part].index;
                                     let model = &entry.manifest.mesh_parts[index];
-                                    let y = y + yard_part_rise(allocator, id, entry, index);
+                                    let y = building.support_height_m + yard_part_rise(allocator, id, entry, index);
                                     chunk.instances.push(Instance {
                                         building: id,
                                         part,
@@ -612,7 +549,6 @@ impl SpatialBatches {
         }
         self.placing_us = gather_ns.into_inner() as f64 / 1000.0;
         self.evaluating_us = evaluate_ns.into_inner() as f64 / 1000.0;
-        self.construction = self.chunks.values().any(|chunk| chunk.construction);
         self.evaluated_parts = self
             .chunks
             .values()
@@ -683,6 +619,33 @@ impl SpatialBatches {
                 chunk.batches.acknowledge();
             }
         }
+    }
+}
+
+impl SpatialBatches {
+    /// The building parts of 512 m chunk `chunk` at their support height, 14
+    /// floats each: the row-major 3×4 pose, the catalogue id and the building's support height.
+    /// Drive mode's collisions read it (`docs/vehicles.md`). O(the chunk's parts).
+    pub(crate) fn part_rows(&self, allocator: &BuildingAllocator, chunk: (i32, i32)) -> Vec<f32> {
+        let mut rows = Vec::new();
+        for &id in allocator.building_chunks.get(&chunk).into_iter().flatten() {
+            let building = &allocator.buildings[id];
+            let Some(entry) = allocator.registry.get(&building.asset_id) else {
+                continue;
+            };
+            let parts = self.assets.get(&building.asset_id).cloned();
+            for part in parts.into_iter().flatten() {
+                rows.extend(super::pack_transform(building_part_pose(
+                    Vector2::new(building.center_x, building.center_y),
+                    building.support_height_m,
+                    building.facing_dir,
+                    Some(entry),
+                    &entry.manifest.mesh_parts[self.catalog[part].index],
+                )));
+                rows.extend([part as f32, building.support_height_m]);
+            }
+        }
+        rows
     }
 }
 

@@ -14,7 +14,8 @@ use crate::simulation::economy::agents::{
     ACTIVITY_WORK, AGE_ADULT, AGE_CHILD, AGE_ELDER, NO_BIRTH_DAY, TRANSIT_IN_BUILDING,
 };
 use crate::simulation::economy::households::{
-    BirthTotals, MoveOutTotals, assert_worker_counts_match_assignments, household_is_housed,
+    BirthTotals, CityDayTotals, MoveOutTotals, assert_worker_counts_match_assignments,
+    household_is_housed,
 };
 
 // Residents who stand in a workplace without a job: only on the day their job ended.
@@ -66,6 +67,13 @@ pub(super) fn assert_population_page_matches_recount(core: &SimCore) -> u32 {
     unhoused
 }
 
+// The change of the city's residents that `totals` counts.
+pub(super) fn joined(totals: &CityDayTotals) -> i64 {
+    i64::from(totals.born) + i64::from(totals.arrived)
+        - i64::from(totals.died)
+        - i64::from(totals.departed)
+}
+
 // A hundred days of the starter town, longer than any arriving adult lives: everyone who lived
 // there at the start dies, children are born in the homes and move out of them grown, and the
 // border refills the free ones.
@@ -85,6 +93,8 @@ fn a_town_ages_for_a_hundred_days_and_its_books_stay_whole() {
     let (mut born, mut arrived, mut departed) = (0, 0, 0);
     let mut refused = BirthTotals::default();
     let mut residents = residents_by_group(&town.core).iter().sum::<u32>();
+    // The change of the residents in the open day, as of the last reading.
+    let mut after_close = joined(&town.core.households.day_totals);
     let mut unhoused_days = 0;
     let mut moves = MoveOutTotals::default();
     // Homes, vacant homes, households and those of three adults or more, summed over the days.
@@ -156,16 +166,18 @@ fn a_town_ages_for_a_hundred_days_and_its_books_stay_whole() {
         born += totals.born;
         arrived += totals.arrived;
         departed += totals.departed;
-        // Everybody who joined or left the city yesterday is in one of the day's four counts.
+        // Everybody who joined or left the city since the last reading is in one of the four counts.
+        // The books close inside the midnight tick and the residents are counted after its whole
+        // frame, so those of the frame's rest are in the new day's open counts already.
         let now = residents_by_group(core).iter().sum::<u32>();
+        let open = joined(&core.households.day_totals);
         assert_eq!(
             i64::from(now) - i64::from(residents),
-            i64::from(totals.born) + i64::from(totals.arrived)
-                - i64::from(totals.died)
-                - i64::from(totals.departed),
-            "day {day}: {residents} residents became {now}: {totals:?}"
+            joined(totals) + open - after_close,
+            "day {day}: {residents} residents became {now}, {open} of them after the close: {totals:?}"
         );
         residents = now;
+        after_close = open;
         unhoused_days += assert_population_page_matches_recount(core);
         most_waiting = most_waiting.max(core.households.deaths.len());
     }

@@ -110,6 +110,8 @@ pub enum RoadPart {
     Sidewalk {
         /// Width including the kerb, on the shared half-metre grid.
         width_m: f32,
+        /// Whether its half by the kerb is for cycling (`ROAD-153`).
+        cycling: bool,
     },
     /// A car lane, `config::LANE_WIDTH` wide.
     CarLane {
@@ -122,6 +124,8 @@ pub enum RoadPart {
     Footpath {
         /// The whole path width, on the half-metre grid.
         width_m: f32,
+        /// Whether its right half is for cycling (`ROAD-153`).
+        cycling: bool,
     },
     /// A kerbside parking lane (`PARK-05`), [`PARKING_LANE_WIDTH_M`] wide: valid only at a kerb
     /// (next to a sidewalk, or outermost on a road without them), so at most one per side.
@@ -132,14 +136,17 @@ impl RoadPart {
     /// The part's width across the road in metres: a sidewalk or median its authored width, a lane 3.5, a footpath its authored width, a parking lane 2.5. `O(1)`.
     pub fn width_m(self) -> f32 {
         match self {
-            Self::Sidewalk { width_m } => width_m,
+            Self::Sidewalk { width_m, .. } => width_m,
             Self::CarLane { .. } => config::LANE_WIDTH,
             Self::Median(median) => median.width_m,
-            Self::Footpath { width_m } => width_m,
+            Self::Footpath { width_m, .. } => width_m,
             Self::Parking => PARKING_LANE_WIDTH_M,
         }
     }
 }
+
+/// What the game calls a walkway split between walking and cycling (`ROAD-153`).
+pub const CYCLE_PATH_NAME: &str = "Walking and cycling path";
 
 /// The default width of a new walkway or a library part without an authored width.
 pub const FOOTPATH_DEFAULT_WIDTH_M: f32 = 2.0;
@@ -245,6 +252,7 @@ impl RoadCrossSection {
         if self.is_walkway() {
             return vec![RoadPart::Footpath {
                 width_m: self.footpath_width_m,
+                cycling: self.sidewalk_widths.cycling().any(),
             }];
         }
         let (left, right) = directions_left_to_right(self.fwd_lanes, self.bkw_lanes);
@@ -257,6 +265,7 @@ impl RoadCrossSection {
         let sidewalk = |on: bool, positive: bool| {
             on.then_some(RoadPart::Sidewalk {
                 width_m: self.sidewalk_widths.on_lateral(positive),
+                cycling: self.sidewalk_widths.cycling().on_lateral(positive),
             })
         };
         let mut parts = Vec::with_capacity(usize::from(left + right) + 5);
@@ -276,7 +285,11 @@ impl RoadCrossSection {
     /// " Parking R" on one side only.
     pub fn base_name(self) -> String {
         if self.is_walkway() {
-            return "Walkway".to_string();
+            return if self.sidewalk_widths.cycling().any() {
+                CYCLE_PATH_NAME.to_string()
+            } else {
+                "Walkway".to_string()
+            };
         }
         let side = match self.sidewalks {
             SidewalkSides::LEFT => " L",
@@ -341,11 +354,17 @@ fn sidewalk_ends(parts: &[RoadPart]) -> (bool, bool) {
     )
 }
 
+// Whether an end part is a sidewalk with a cycling half.
+fn cycles(part: Option<&RoadPart>) -> bool {
+    matches!(part, Some(RoadPart::Sidewalk { cycling: true, .. }))
+}
+
 /// Checks a layout and returns the cross-section it builds, or the first rule it breaks, in this
 /// order:
 /// - a footpath anywhere but as the whole layout: `layout_footpath_alone`;
 /// - a footpath off the width grid: `footpath_width_out_of_range`;
 /// - a sidewalk off the width grid: `sidewalk_width_out_of_range`;
+/// - cycling on a footpath or sidewalk under 3.5 m (`ROAD-153`): `cycling_needs_width`;
 /// - a sidewalk inside the road: `layout_sidewalks` (a car road has a sidewalk at either end, at
 ///   both or at none, `ROAD-107`);
 /// - a parking lane not at a kerb (next to a sidewalk or the road's shoulder end):
@@ -363,7 +382,7 @@ fn sidewalk_ends(parts: &[RoadPart]) -> (bool, bool) {
 ///
 /// `O(parts)`, allocation-free. Never reorders: a layout outside the order is refused.
 pub fn check_layout(parts: &[RoadPart]) -> Result<RoadCrossSection, LayoutRefusal> {
-    if let Some((at, RoadPart::Footpath { width_m })) = parts
+    if let Some((at, RoadPart::Footpath { width_m, cycling })) = parts
         .iter()
         .enumerate()
         .find(|(_, part)| matches!(part, RoadPart::Footpath { .. }))
@@ -372,14 +391,26 @@ pub fn check_layout(parts: &[RoadPart]) -> Result<RoadCrossSection, LayoutRefusa
             return Err(LayoutRefusal::new("layout_footpath_alone", Some(at)));
         }
         validate_footpath_width(*width_m).map_err(|reason| LayoutRefusal::new(reason, Some(at)))?;
+        let cycle_side = if *cycling {
+            SidewalkSides::RIGHT
+        } else {
+            SidewalkSides::NONE
+        };
+        let sidewalk_widths = SidewalkWidths::DEFAULT.with_cycling(cycle_side);
+        sidewalk_widths
+            .validate_cycling(Some(*width_m), SidewalkSides::NONE)
+            .map_err(|reason| LayoutRefusal::new(reason, Some(at)))?;
         return Ok(RoadCrossSection {
             footpath_width_m: *width_m,
+            sidewalk_widths,
             ..RoadCrossSection::WALKWAY
         });
     }
     for (at, part) in parts.iter().enumerate() {
-        if let RoadPart::Sidewalk { width_m } = *part {
+        if let RoadPart::Sidewalk { width_m, cycling } = *part {
             SidewalkWidths::new(width_m, width_m)
+                .map(|widths| widths.with_cycling(SidewalkSides::both_or_none(cycling)))
+                .and_then(|widths| widths.validate_cycling(None, SidewalkSides::BOTH))
                 .map_err(|reason| LayoutRefusal::new(reason, Some(at)))?;
         }
     }
@@ -394,7 +425,11 @@ pub fn check_layout(parts: &[RoadPart]) -> Result<RoadCrossSection, LayoutRefusa
             .filter(|_| right_end)
             .map_or(config::SIDEWALK_WIDTH, |part| part.width_m()),
     )
-    .map_err(|reason| LayoutRefusal::new(reason, None))?;
+    .map_err(|reason| LayoutRefusal::new(reason, None))?
+    .with_cycling(SidewalkSides::of_ends(
+        left_end && cycles(parts.first()),
+        right_end && cycles(parts.last()),
+    ));
     let sidewalks = SidewalkSides::of_ends(left_end, right_end);
     let skip = usize::from(left_end);
     let inside = &parts[skip..parts.len() - usize::from(right_end)];
@@ -582,6 +617,16 @@ impl RoadAttributes {
     pub(crate) fn with_sidewalk_widths(self, widths: SidewalkWidths) -> Self {
         Self {
             sidewalk_widths: widths.for_sides(self.sidewalks),
+            ..self
+        }
+    }
+
+    /// These attributes with cycling on `sides` (`ROAD-153`): a car road's sidewalks, or the
+    /// side of a walkway its cycling half lies on. Set after the widths; not checked here
+    /// ([`SidewalkWidths::validate_cycling`]). O(1).
+    pub(crate) fn with_cycling(self, sides: SidewalkSides) -> Self {
+        Self {
+            sidewalk_widths: self.sidewalk_widths.with_cycling(sides),
             ..self
         }
     }
@@ -881,6 +926,16 @@ pub fn type_of(
     street_lights: bool,
     gravel: bool,
 ) -> Option<&RoadType> {
+    // A walkway's type always has its cycling half on the right; which side a drawn one has it on
+    // is the road's own.
+    let section = if section.is_walkway() && section.sidewalk_widths.cycling().any() {
+        RoadCrossSection {
+            sidewalk_widths: SidewalkWidths::DEFAULT.with_cycling(SidewalkSides::RIGHT),
+            ..section
+        }
+    } else {
+        section
+    };
     types.iter().find(|ty| {
         ty.usable() == Some(section)
             && (section.is_walkway() || ty.speed_kmh == speed_kmh)

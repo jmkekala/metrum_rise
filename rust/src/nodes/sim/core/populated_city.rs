@@ -37,6 +37,8 @@ mod facing_streets;
 #[cfg(test)]
 mod frame_budget;
 #[cfg(test)]
+mod junction_overlaps;
+#[cfg(test)]
 mod kiosk_mix;
 #[cfg(test)]
 mod land_record;

@@ -299,6 +299,13 @@ def pid_alive(pid):
     except PermissionError:
         return True
     try:
+        # An ended child of ours stays a zombie until reaped, and only /proc (Linux) tells a
+        # zombie from a running process: reap it here (a running child answers 0).
+        if os.waitpid(int(pid), os.WNOHANG)[0] != 0:
+            return False
+    except ChildProcessError:
+        pass  # not our child: its own parent reaps it
+    try:
         # The state follows the command name in parentheses, which may hold spaces.
         state = Path(f"/proc/{int(pid)}/stat").read_text().rsplit(")", 1)[1].split()[0]
         return state not in ("Z", "X")
@@ -2351,6 +2358,8 @@ Example:
   tools/game.py locks""",
     "stills": """\
 stills shoot JOB [--only SCENE,..] [--sides T,..] [--by side|lot|scene] [--no-sheet] [--dry-run] [--untimed]
+stills edits DIR [--base DIR]  score fixed-camera edit sequences and pair baseline sheets
+stills zoom DIR [--base DIR]   score zoom_steps flights and pair with scored baseline sheets
 stills sheet NAME|DIR [--by side|lot|scene|images [--columns N]]
 stills diff A B [--out DIR]  |  stills diff NAME --base T --branch T
   shoot: per side (a build tag with libmetrum_rise.so and metrum-game), its own scenes from the

@@ -35,7 +35,7 @@ Detailed vehicle movement behavior, including junction turn caps and lane change
 
 | Mode | Speed | Status | Notes |
 |------|-------|--------|-------|
-| Walking | `4.0 m/s` (`14.4 km/h`) everywhere and in every plan; each walker `±18 %` | Implemented | A gameplay speed (`TRAFFIC-41`): speeds are metres per real second and one game minute is one real second, so 4 m/s is 240 m a game hour. Mean of the walkers' own paces (`TRAFFIC-40`). See [walking](traffic.md#one-walking-code-path-and-the-walking-speed-traffic-41-traffic-42). |
+| Walking | `4.0 m/s` (`14.4 km/h`) everywhere and in every plan; each walker `±18 %` | Implemented | A gameplay speed (`TRAFFIC-41`): speeds are metres per real second and one game minute is one real second, so 4 m/s is 240 m a game hour. Mean of the walkers' own paces (`TRAFFIC-40`). Who rides a trip of 500 m or more goes at 1.5 times it, 2 times on a cycling half ([cycling](traffic.md#cycling-road-153)). See [walking](traffic.md#one-walking-code-path-and-the-walking-speed-traffic-41-traffic-42). |
 | Driving (car) | `13.89 m/s` (`50 km/h`) | Implemented | Default free-flow speed for the current urban road presets. |
 | Junction car turn | `6.0 m/s` (`21.6 km/h`) | Implemented | Cap while traversing junction connector lanes. |
 | Vehicle off the lanes | `5.0 m/s` (`18 km/h`); a truck on its dock's route `3.0 m/s` | Implemented | Door access paths, bay manoeuvres, kerb stops and the speed a vehicle joins its lane with (`AGENT_DRIVEWAY_SPEED_MS`); never slower than the fastest walker's 4.72 m/s (`TRAFFIC-43`). `FREIGHT_YARD_SPEED_MS` for a carrier driving into or backing out of a dock. |

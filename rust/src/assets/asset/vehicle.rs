@@ -451,6 +451,8 @@ pub enum LampColour {
     Amber,
     /// Red.
     Red,
+    /// Blue: an emergency vehicle's beacon.
+    Blue,
 }
 
 /// One wheel part (`[[vehicle.wheels]]`), in sidecar order: front axle first, left first.
@@ -511,6 +513,21 @@ pub struct VehicleVariant {
     pub paint: bool,
 }
 
+/// The model the player drives, seen from a few metres (`[vehicle.closeup]`): the same body in the
+/// same frame with the same ids, in more detail and with see-through glass as a second surface.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VehicleCloseup {
+    /// The mesh, relative to the asset folder.
+    pub file: String,
+    /// Its albedo; the glass surface takes its opacity from the alpha.
+    pub albedo: String,
+    /// Its occlusion-roughness-metallic map.
+    pub orm: String,
+    /// Its emission map.
+    pub emission: String,
+}
+
 /// One paint of the palette (`[[vehicle.paints]]`).
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -552,7 +569,7 @@ pub struct VehicleData {
     pub width_m: f32,
     /// Height from the ground, metres.
     pub height_m: f32,
-    /// Share of this model among the models of its body class; positive.
+    /// Share of this model among the models of its body class. 0 keeps it out of ordinary traffic.
     #[serde(default = "unit_weight")]
     pub spawn_weight: f32,
     /// Seats, driver included: a value of the pack asset, not of the model. 0 on a towed class.
@@ -588,6 +605,9 @@ pub struct VehicleData {
     /// its own per-class door points (`simulation::parking::doors`).
     #[serde(default)]
     pub doors: Vec<VehicleDoor>,
+    /// The model for the one the player drives; without it, the first tier.
+    #[serde(default)]
+    pub closeup: Option<VehicleCloseup>,
 }
 
 fn unit_weight() -> f32 {
@@ -601,6 +621,7 @@ impl VehicleData {
             .into_iter()
             .flatten()
             .chain(self.variants.iter().map(|v| v.albedo.as_str()))
+            .chain(self.closeup.iter().flat_map(|c| [&c.albedo, &c.orm, &c.emission].map(String::as_str)))
     }
 
     /// The pack-load checks: the class box, wheels resting on the ground in part order, the
@@ -628,8 +649,8 @@ impl VehicleData {
         if lods != VEHICLE_TIERS {
             return fail(format!("needs {VEHICLE_TIERS} [[lods]], LOD0 to LOD3; has {lods}"));
         }
-        if !(self.spawn_weight.is_finite() && self.spawn_weight > 0.0) {
-            return fail("spawn_weight must be positive".into());
+        if !(self.spawn_weight.is_finite() && self.spawn_weight >= 0.0) {
+            return fail("spawn_weight must be 0 or more".into());
         }
         if self.body_class.rules().driven != (self.seats > 0) {
             return fail(if self.seats == 0 {

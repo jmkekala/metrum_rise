@@ -116,7 +116,11 @@ pub(in crate::simulation::network) fn build_surface_edge(
         parking,
         pocket: None,
         sidewalks,
-        sidewalk_widths: attributes.sidewalk_widths.for_sides(sidewalks),
+        sidewalk_widths: if is_walkway {
+            attributes.sidewalk_widths.for_walkway()
+        } else {
+            attributes.sidewalk_widths.for_sides(sidewalks)
+        },
         roundabout: None,
     }
 }

@@ -46,10 +46,12 @@ impl SimulationNode {
 
     /// The inspected agent's details: `render_id`, `mode`, `state`, `speed_mps`, `activity`,
     /// `age` (whole years, `-1` for an agent without a birth day), `education` (0 none, 1
-    /// secondary, 2 higher; `-1` likewise), `freight`, the buildings `home`, `work`, `school`,
-    /// `destination` and `inside` (each `id`, `name`, `kind`, `profile`, `position`, or empty), `lane`, `lane_edge`, `lane_distance_m`,
+    /// secondary, 2 higher; `-1` likewise), `freight`, `figure` (the walker's body, 0 to 3), the
+    /// buildings `home`, `work`, `school`, `destination` and `inside` (each `id`, `name`, `kind`,
+    /// `profile`, `position`, or empty), `lane`, `lane_edge`, `lane_distance_m`,
     /// `lane_length_m`, `path_index`, `path_length`, `position` and `last_failure` (its latest
-    /// trip failure line from `events`, empty if none), plus `drawn_position` when the agent
+    /// trip failure line from `events`, empty if none), `trouble` and `trouble_place` while a
+    /// failure keeps it from its trip (`TripTrouble`), plus `drawn_position` when the agent
     /// is a car drawn this frame. While the simulation core is busy, only
     /// `drawn_position` (if any), so the camera follow does not skip frames during a long tick;
     /// `active: false` and a `reason` once `render_id` is no longer inspected. O(1).
@@ -77,6 +79,10 @@ impl SimulationNode {
             "last_failure",
             core.agents.inspected_agent_failure(id).unwrap_or_default(),
         );
+        if let Some(trouble) = core.agents.inspected_agent_trouble(id) {
+            details.set("trouble", trouble.reason);
+            details.set("trouble_place", trouble.place.as_str());
+        }
         drop(core);
         if let Some(origin) = self.drawn_car_origin(render_id) {
             details.set("drawn_position", Vector3::new(origin.x, origin.y, origin.z));

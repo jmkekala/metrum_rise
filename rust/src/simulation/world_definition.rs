@@ -6,18 +6,25 @@
 //! it stores only the authored world metadata and source terrain needed to
 //! start a fresh game or continue editing the world later.
 
+use crate::simulation::biome::{
+    AuthoredBiomes, BIOME_UNKNOWN, BiomeChunkRow, apply_biome_chunk_row, biome_chunk_rows,
+};
 use crate::simulation::core::config::WorldConfig;
+use crate::simulation::network::graph::MAX_LANES_PER_DIRECTION;
 use crate::simulation::resources::{DepositKind, ResourceDepositSystem};
 use crate::simulation::save::refusal::{RefusalKind, Refused};
 use crate::simulation::save::sqlite::write_sqlite_snapshot;
 use crate::simulation::terrain::{LEGACY_HEIGHT_UNIT_M, TerrainSystem};
+use crate::simulation::vegetation::edits::{AuthoredPlant, retired_ground_form, variant_in_range};
 use rusqlite::{Connection, params};
 use std::fmt::{Display, Formatter};
 use std::path::Path;
 
 // Format 6 stores terrain heights and the base elevation in metres; formats 1-5 stored them in
-// units of 20 m (`LEGACY_HEIGHT_UNIT_M`) and load converted.
-const WORLD_DEFINITION_FORMAT_VERSION: i64 = 6;
+// units of 20 m (`LEGACY_HEIGHT_UNIT_M`) and load converted. Format 7 adds the authored biome
+// layer (`VEG-53`); an older world loads with none. Format 8 adds the starting roads (`TERRAIN-106`);
+// an older world has none. Format 9 adds the starting plants beside them, likewise.
+const WORLD_DEFINITION_FORMAT_VERSION: i64 = 9;
 
 const WORLD_DEFINITION_SCHEMA: &str = r#"
 CREATE TABLE world_definition_meta(
@@ -58,6 +65,31 @@ CREATE TABLE world_resource_deposit_chunks(
     richness_blob_u16_le BLOB NOT NULL,
     PRIMARY KEY(resource_id, chunk_x, chunk_z)
 );
+CREATE TABLE world_biome_chunks(
+    chunk_x INTEGER NOT NULL,
+    chunk_z INTEGER NOT NULL,
+    width_samples INTEGER NOT NULL,
+    height_samples INTEGER NOT NULL,
+    class_blob_u8 BLOB NOT NULL,
+    PRIMARY KEY(chunk_x, chunk_z)
+);
+CREATE TABLE world_starting_roads(
+    road INTEGER NOT NULL,
+    point INTEGER NOT NULL,
+    world_x REAL NOT NULL,
+    world_z REAL NOT NULL,
+    fwd_lanes INTEGER NOT NULL,
+    bkw_lanes INTEGER NOT NULL,
+    PRIMARY KEY(road, point)
+);
+CREATE TABLE world_starting_plants(
+    world_x REAL NOT NULL,
+    world_z REAL NOT NULL,
+    yaw REAL NOT NULL,
+    scale REAL NOT NULL,
+    species INTEGER NOT NULL,
+    variant INTEGER NOT NULL
+);
 "#;
 
 /// One authored lake fill record persisted in a reusable world definition.
@@ -82,6 +114,18 @@ pub(crate) struct AuthoredOpenWaterFill {
     pub surface_elevation_m: f32,
 }
 
+/// One road a new game on the world starts with (`TERRAIN-106`), as the road tool would draw it.
+/// An end at the world's edge becomes a border connection.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct StartingRoad {
+    /// World X and Z of the stroke's points in metres, along the forward direction.
+    pub points: Vec<(f32, f32)>,
+    /// Forward lane count.
+    pub fwd_lanes: u8,
+    /// Backward lane count.
+    pub bkw_lanes: u8,
+}
+
 /// Borrowed view of one authored world ready for persistence.
 pub(crate) struct WorldDefinitionView<'a> {
     /// User-facing authored world name.
@@ -96,6 +140,12 @@ pub(crate) struct WorldDefinitionView<'a> {
     pub open_water_fills: &'a [AuthoredOpenWaterFill],
     /// Authored natural-resource deposit layers for the world.
     pub resource_deposits: &'a ResourceDepositSystem,
+    /// Authored biome classes (`VEG-53`), unknown where no source classified a sample.
+    pub authored_biomes: &'a AuthoredBiomes,
+    /// Roads a new game on the world starts with.
+    pub starting_roads: &'a [StartingRoad],
+    /// Plants a new game on the world starts with.
+    pub starting_plants: &'a [AuthoredPlant],
 }
 
 /// Fully loaded blank-world definition ready to instantiate as runtime state.
@@ -112,6 +162,14 @@ pub(crate) struct LoadedWorldDefinition {
     pub open_water_fills: Vec<AuthoredOpenWaterFill>,
     /// Authored natural-resource deposit layers loaded from the world definition.
     pub resource_deposits: ResourceDepositSystem,
+    /// Authored biome classes; empty for a world of format 6 or older.
+    pub authored_biomes: AuthoredBiomes,
+    /// Roads a new game on the world starts with; none for a world of format 7 or older.
+    pub starting_roads: Vec<StartingRoad>,
+    /// Plants a new game on the world starts with (`TERRAIN-106`), as the vegetation tool would
+    /// plant them. A world that has any has authored open ground: the generator's lone meadow
+    /// trees are left out there. None for a world of format 8 or older.
+    pub starting_plants: Vec<AuthoredPlant>,
 }
 
 /// Error produced while reading or writing one authored world definition.
@@ -158,6 +216,8 @@ pub(crate) fn save_world_definition_to_sqlite(
     validate_terrain_dimensions(view.config, view.terrain)?;
     validate_resource_deposit_dimensions(view.config, view.resource_deposits)?;
     validate_authored_water(view.config, view.lake_fills, view.open_water_fills)?;
+    validate_starting_roads(view.config, view.starting_roads)?;
+    validate_starting_plants(view.config, view.starting_plants)?;
 
     write_sqlite_snapshot(path, WORLD_DEFINITION_SCHEMA, |tx| {
         write_world_definition(tx, view)
@@ -298,6 +358,56 @@ fn write_world_definition(
         }
     }
     drop(resource_stmt);
+
+    let mut biome_stmt = tx.prepare(
+        "INSERT INTO world_biome_chunks(chunk_x, chunk_z, width_samples, height_samples, class_blob_u8) VALUES (?1, ?2, ?3, ?4, ?5)",
+    )?;
+    for row in biome_chunk_rows(
+        &view.authored_biomes.clone_dense(),
+        view.authored_biomes.grid_dimensions(),
+        view.authored_biomes.chunk_size(),
+        BIOME_UNKNOWN,
+    ) {
+        biome_stmt.execute(params![
+            row.chunk_x as i64,
+            row.chunk_z as i64,
+            row.width_samples as i64,
+            row.height_samples as i64,
+            row.blob,
+        ])?;
+    }
+    drop(biome_stmt);
+
+    let mut road_stmt = tx.prepare(
+        "INSERT INTO world_starting_roads(road, point, world_x, world_z, fwd_lanes, bkw_lanes) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+    )?;
+    for (road, stroke) in view.starting_roads.iter().enumerate() {
+        for (point, &(world_x, world_z)) in stroke.points.iter().enumerate() {
+            road_stmt.execute(params![
+                road as i64,
+                point as i64,
+                world_x,
+                world_z,
+                stroke.fwd_lanes,
+                stroke.bkw_lanes
+            ])?;
+        }
+    }
+    drop(road_stmt);
+
+    let mut plant_stmt = tx.prepare(
+        "INSERT INTO world_starting_plants(world_x, world_z, yaw, scale, species, variant) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+    )?;
+    for plant in view.starting_plants {
+        plant_stmt.execute(params![
+            plant.x,
+            plant.z,
+            plant.yaw,
+            plant.scale,
+            plant.species,
+            plant.variant
+        ])?;
+    }
 
     Ok(())
 }
@@ -551,6 +661,9 @@ pub(crate) fn load_world_definition_from_sqlite(
     }
     validate_resource_deposit_dimensions(&config, &resource_deposits)?;
     validate_authored_water(&config, &lake_fills, &open_water_fills)?;
+    let authored_biomes = load_authored_biomes(&conn, &config, format_version)?;
+    let starting_roads = load_starting_roads(&conn, &config, format_version)?;
+    let starting_plants = load_starting_plants(&conn, &config, format_version)?;
 
     Ok(LoadedWorldDefinition {
         name,
@@ -559,7 +672,105 @@ pub(crate) fn load_world_definition_from_sqlite(
         lake_fills,
         open_water_fills,
         resource_deposits,
+        authored_biomes,
+        starting_roads,
+        starting_plants,
     })
+}
+
+// The starting plants of a format-9 world in stored order; none for an older one.
+fn load_starting_plants(
+    conn: &Connection,
+    config: &WorldConfig,
+    format_version: i64,
+) -> WorldDefinitionResult<Vec<AuthoredPlant>> {
+    if format_version < 9 {
+        return Ok(Vec::new());
+    }
+    let mut stmt = conn.prepare(
+        "SELECT world_x, world_z, yaw, scale, species, variant FROM world_starting_plants ORDER BY rowid",
+    )?;
+    let plants = stmt
+        .query_map([], |row| {
+            Ok(AuthoredPlant {
+                x: row.get(0)?,
+                z: row.get(1)?,
+                yaw: row.get(2)?,
+                scale: row.get(3)?,
+                species: row.get(4)?,
+                variant: row.get(5)?,
+            })
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    validate_starting_plants(config, &plants)?;
+    Ok(plants)
+}
+
+// The starting roads of a format-8 world in stored order; none for an older one.
+fn load_starting_roads(
+    conn: &Connection,
+    config: &WorldConfig,
+    format_version: i64,
+) -> WorldDefinitionResult<Vec<StartingRoad>> {
+    let mut roads: Vec<StartingRoad> = Vec::new();
+    if format_version < 8 {
+        return Ok(roads);
+    }
+    let mut stmt = conn.prepare(
+        "SELECT road, world_x, world_z, fwd_lanes, bkw_lanes FROM world_starting_roads ORDER BY road, point",
+    )?;
+    let mut rows = stmt.query([])?;
+    let mut current = None;
+    while let Some(row) = rows.next()? {
+        let road: i64 = row.get(0)?;
+        if current != Some(road) {
+            current = Some(road);
+            roads.push(StartingRoad {
+                points: Vec::new(),
+                fwd_lanes: row.get(3)?,
+                bkw_lanes: row.get(4)?,
+            });
+        }
+        if let Some(stroke) = roads.last_mut() {
+            stroke.points.push((row.get(1)?, row.get(2)?));
+        }
+    }
+    validate_starting_roads(config, &roads)?;
+    Ok(roads)
+}
+
+// The authored biome layer of a format-7 world; empty for an older one.
+fn load_authored_biomes(
+    conn: &Connection,
+    config: &WorldConfig,
+    format_version: i64,
+) -> WorldDefinitionResult<AuthoredBiomes> {
+    let mut authored = AuthoredBiomes::from_world_config(config);
+    if format_version < 7 {
+        return Ok(authored);
+    }
+    let dimensions = authored.grid_dimensions();
+    let chunk = authored.chunk_size();
+    let mut dense = vec![BIOME_UNKNOWN; dimensions.0 * dimensions.1];
+    let mut stmt = conn.prepare(
+        "SELECT chunk_x, chunk_z, width_samples, height_samples, class_blob_u8 FROM world_biome_chunks ORDER BY chunk_z, chunk_x",
+    )?;
+    let mut rows = stmt.query([])?;
+    while let Some(row) = rows.next()? {
+        let row = BiomeChunkRow {
+            chunk_x: i64_to_usize(row.get(0)?)?,
+            chunk_z: i64_to_usize(row.get(1)?)?,
+            width_samples: i64_to_usize(row.get(2)?)?,
+            height_samples: i64_to_usize(row.get(3)?)?,
+            blob: row.get(4)?,
+        };
+        apply_biome_chunk_row(&mut dense, dimensions, chunk, &row)
+            .map_err(|err| WorldDefinitionError::custom(format!("world definition {err}")))?;
+    }
+    authored
+        .replace_from_dense(&dense)
+        .map_err(|err| WorldDefinitionError::custom(format!("world definition {err}")))?;
+    Ok(authored)
 }
 
 fn validate_world_name(name: &str) -> WorldDefinitionResult<()> {
@@ -630,6 +841,54 @@ fn validate_authored_water(
         if !water.surface_elevation_m.is_finite() {
             return Err(WorldDefinitionError::custom(
                 "authored open water fill surface_elevation_m must be finite",
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn validate_starting_roads(
+    config: &WorldConfig,
+    roads: &[StartingRoad],
+) -> WorldDefinitionResult<()> {
+    for road in roads {
+        if road.points.len() < 2 {
+            return Err(WorldDefinitionError::custom(
+                "starting road needs at least two points",
+            ));
+        }
+        if road.fwd_lanes.max(road.bkw_lanes) > MAX_LANES_PER_DIRECTION
+            || road.fwd_lanes.max(road.bkw_lanes) == 0
+        {
+            return Err(WorldDefinitionError::custom(format!(
+                "starting road cannot have {} + {} lanes",
+                road.fwd_lanes, road.bkw_lanes
+            )));
+        }
+        for &(world_x, world_z) in &road.points {
+            validate_world_position(config, world_x, world_z, "starting road")?;
+        }
+    }
+    Ok(())
+}
+
+fn validate_starting_plants(
+    config: &WorldConfig,
+    plants: &[AuthoredPlant],
+) -> WorldDefinitionResult<()> {
+    for plant in plants {
+        validate_world_position(config, plant.x, plant.z, "starting plant")?;
+        if !variant_in_range(plant.species, plant.variant)
+            || retired_ground_form(plant.species, plant.variant)
+        {
+            return Err(WorldDefinitionError::custom(format!(
+                "starting plant has no model for species {} variant {}",
+                plant.species, plant.variant
+            )));
+        }
+        if !plant.yaw.is_finite() || !plant.scale.is_finite() || plant.scale <= 0.0 {
+            return Err(WorldDefinitionError::custom(
+                "starting plant needs a finite yaw and a positive scale",
             ));
         }
     }
@@ -720,6 +979,7 @@ fn i64_to_usize(value: i64) -> WorldDefinitionResult<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::simulation::biome::Biome;
 
     fn temp_path(name: &str) -> std::path::PathBuf {
         std::env::temp_dir().join(format!(
@@ -746,6 +1006,9 @@ mod tests {
         resource_deposits.set_richness_at(DepositKind::Coal, 7, 6, 900);
         resource_deposits.set_richness_at(DepositKind::Peat, 7, 6, 300);
         resource_deposits.set_richness_at(DepositKind::Peat, 20, 9, 1000);
+        let mut authored_biomes = AuthoredBiomes::from_world_config(&config);
+        authored_biomes.set(3, 1, Some(Biome::OpenMire));
+        authored_biomes.set(32, 16, Some(Biome::Esker));
 
         save_world_definition_to_sqlite(
             &path,
@@ -764,6 +1027,9 @@ mod tests {
                     surface_elevation_m: 41.5,
                 }],
                 resource_deposits: &resource_deposits,
+                authored_biomes: &authored_biomes,
+                starting_roads: &[],
+                starting_plants: &[],
             },
         )
         .expect("world definition should save");
@@ -772,6 +1038,12 @@ mod tests {
             load_world_definition_from_sqlite(&path).expect("world definition should load");
 
         assert_eq!(loaded.name, "Blank Test World");
+        assert_eq!(
+            loaded.authored_biomes.clone_dense(),
+            authored_biomes.clone_dense()
+        );
+        assert_eq!(loaded.authored_biomes.get(32, 16), Some(Biome::Esker));
+        assert_eq!(loaded.authored_biomes.get(4, 1), None);
         assert_eq!(loaded.config, config);
         assert_eq!(
             loaded.terrain.clone_source_dense(),
@@ -811,11 +1083,97 @@ mod tests {
                 lake_fills: &loaded.lake_fills,
                 open_water_fills: &loaded.open_water_fills,
                 resource_deposits: &loaded.resource_deposits,
+                authored_biomes: &loaded.authored_biomes,
+                starting_roads: &loaded.starting_roads,
+                starting_plants: &loaded.starting_plants,
             },
         )
         .expect("loaded world definition should save");
         assert!(std::fs::read(&path).unwrap() == std::fs::read(&again).unwrap());
         std::fs::remove_file(again).ok();
+        std::fs::remove_file(path).ok();
+    }
+
+    // `TERRAIN-106`: starting roads keep their order, points and lanes; a file from before format 8
+    // has no table for them and loads with none; a road off the world is refused.
+    #[test]
+    fn starting_roads_and_plants_round_trip_and_older_worlds_have_none() {
+        let path = temp_path("starting_roads");
+        let config = WorldConfig::new(256.0, 128.0, 40.0, 10.0);
+        let terrain = TerrainSystem::from_world_config(&config);
+        let resource_deposits = ResourceDepositSystem::from_world_config(&config);
+        let authored_biomes = AuthoredBiomes::from_world_config(&config);
+        let save = |roads: &[StartingRoad], plants: &[AuthoredPlant]| {
+            save_world_definition_to_sqlite(
+                &path,
+                WorldDefinitionView {
+                    name: "Roads",
+                    config: &config,
+                    terrain: &terrain,
+                    lake_fills: &[],
+                    open_water_fills: &[],
+                    resource_deposits: &resource_deposits,
+                    authored_biomes: &authored_biomes,
+                    starting_roads: roads,
+                    starting_plants: plants,
+                },
+            )
+        };
+        let roads = [
+            StartingRoad {
+                points: vec![(-127.0, 8.5), (-60.0, 10.0), (0.0, 0.0)],
+                fwd_lanes: 1,
+                bkw_lanes: 1,
+            },
+            StartingRoad {
+                points: vec![(0.0, 60.0), (0.0, 0.0)],
+                fwd_lanes: 2,
+                bkw_lanes: 0,
+            },
+        ];
+        let birch = AuthoredPlant {
+            x: 12.5,
+            z: -40.0,
+            yaw: 1.25,
+            scale: 0.9,
+            species: 1,
+            variant: 1,
+        };
+        let plants = [birch, AuthoredPlant { species: 3, variant: 0, ..birch }];
+        save(&roads, &plants).expect("world with roads saves");
+        let loaded = load_world_definition_from_sqlite(&path).expect("format 9 loads");
+        assert_eq!(loaded.starting_roads, roads);
+        assert_eq!(loaded.starting_plants, plants);
+
+        Connection::open(&path)
+            .unwrap()
+            .execute_batch(
+                "DROP TABLE world_starting_plants; UPDATE world_definition_meta SET format_version = 8;",
+            )
+            .unwrap();
+        let older = load_world_definition_from_sqlite(&path).expect("format 8 loads");
+        assert_eq!(older.starting_roads, roads);
+        assert!(older.starting_plants.is_empty());
+
+        Connection::open(&path)
+            .unwrap()
+            .execute_batch(
+                "DROP TABLE world_starting_roads; UPDATE world_definition_meta SET format_version = 7;",
+            )
+            .unwrap();
+        let older = load_world_definition_from_sqlite(&path).expect("format 7 loads");
+        assert!(older.starting_roads.is_empty());
+
+        let mut off_world = roads[0].clone();
+        off_world.points[0].0 = -129.0;
+        assert!(save(&[off_world], &[]).is_err());
+        for wrong in [
+            AuthoredPlant { x: 500.0, ..birch },
+            AuthoredPlant { variant: 60, ..birch },
+            AuthoredPlant { scale: 0.0, ..birch },
+        ] {
+            assert!(save(&[], &[wrong]).is_err(), "{wrong:?}");
+        }
         std::fs::remove_file(path).ok();
     }
 
@@ -874,6 +1232,9 @@ mod tests {
                 lake_fills: &[],
                 open_water_fills: &[],
                 resource_deposits: &ResourceDepositSystem::from_world_config(&config),
+                authored_biomes: &AuthoredBiomes::from_world_config(&config),
+                starting_roads: &[],
+                starting_plants: &[],
             },
         )
         .expect("world definition should save");
@@ -907,6 +1268,9 @@ mod tests {
                 lake_fills: &[],
                 open_water_fills: &[],
                 resource_deposits: &resource_deposits,
+                authored_biomes: &AuthoredBiomes::from_world_config(&config),
+                starting_roads: &[],
+                starting_plants: &[],
             },
         )
         .expect("world definition should save");
@@ -994,6 +1358,9 @@ CREATE TABLE world_terrain_chunks(
                 lake_fills: &[],
                 open_water_fills: &[],
                 resource_deposits: &ResourceDepositSystem::from_world_config(&config),
+                authored_biomes: &AuthoredBiomes::from_world_config(&config),
+                starting_roads: &[],
+                starting_plants: &[],
             },
         )
         .expect("world definition should save");
@@ -1040,6 +1407,9 @@ CREATE TABLE world_terrain_chunks(
                 lake_fills: &[],
                 open_water_fills: &[],
                 resource_deposits: &ResourceDepositSystem::from_world_config(&config),
+                authored_biomes: &AuthoredBiomes::from_world_config(&config),
+                starting_roads: &[],
+                starting_plants: &[],
             },
         )
         .expect("world definition should save");
@@ -1062,7 +1432,7 @@ CREATE TABLE world_terrain_chunks(
                 "format 5, heights converted",
             ),
             (
-                "UPDATE world_definition_meta SET format_version = 7",
+                "UPDATE world_definition_meta SET format_version = 10",
                 Some(RefusalKind::Newer),
                 "newer format",
             ),

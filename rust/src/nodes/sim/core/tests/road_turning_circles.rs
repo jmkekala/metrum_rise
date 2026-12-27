@@ -14,6 +14,7 @@ use crate::simulation::network::lanes::LaneType;
 use crate::simulation::network::roadbed::NodeKind;
 use godot::prelude::Vector2;
 
+mod houses;
 mod placing;
 
 // Where the circles stand and their radii: a street's 18 m, a side street's 30 m and a gravel

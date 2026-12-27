@@ -232,6 +232,24 @@ of at its kerb stop (`PARK-36`). Code: `simulation/economy/agents/tick/access/pu
 
 Tests: `nodes/sim/core/tests/parking/docks/pull_over.rs`.
 
+#### A door on a turning circle's rim (`ROAD-149`)
+
+A building attached to its road at exactly the end a turning circle lies at (`RimEnd::at`,
+[`parcels.md`](parcels.md#73-order-of-work) 7.3) has its door on the rim. Its entrance is resolved
+once, as every other, and carries one flag (`ENTRANCE_ON_RIM`).
+
+- **Lanes.** It holds the road's arriving and its leaving lane at the disc's mouth, whichever side of
+  the rim it lies on. Vehicles detach at the arriving lane's end and join at the leaving lane's
+  start; the loop round the disc is not offered for that node (`loops_from`).
+- **Way.** A car goes from the mouth over the disc's centre to the kerb cut and on along the lot's own
+  drive. The centre is the first point of its place's stored way, so the way and its time need no
+  rule of their own.
+- **Kerb stop.** 1.4 m inside the rim's kerb straight before the door (`RimEnd::inside_kerb`), the
+  same for every truck that waits there.
+- **Walkers** go straight between the door and the walk at the mouth.
+
+Tests: `nodes/sim/core/tests/road_turning_circles/houses.rs`.
+
 #### Lanes to cross (`PARK-32`), as built
 
 Built 2026-11-23 on branch `park-32` (not landed). A simulation change: routes, positions and
@@ -679,7 +697,8 @@ arrival ticks move.
       times (each direction's sidewalk lane and each direction's outermost vehicle lane); one
       lookup and one pass (`frontage_lanes`) now pick the same lanes by the same per-lane rules,
       for every caller (door entrances and parking access too). O(lanes on the edge), no
-      allocation. Tested against the per-lane passes on roads, a one-way road, a car-only road
+      allocation. Since `PERF-51` the first tick after a lane rebuild keeps every edge's result in
+      a table, so the lookup is one row. Tested against the per-lane passes on roads, a one-way road, a car-only road
       and a footpath, on every side, and with a foot lane listed twice.
 
     The probe (C B B C, 30k day at 32×): frame 4.214 to 4.107 ms a day (peak 5.933 to 5.802),

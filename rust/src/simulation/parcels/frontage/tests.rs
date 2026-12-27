@@ -388,6 +388,7 @@ pub(super) fn rounded_block(w: i64, h: i64) -> Block {
             start_key: 0x4E0D + i as u64,
             end_key: 0x4E0D + ((i + 1) % 4) as u64,
             dead_end: false,
+            rim: None,
         });
     }
     Block::new(&BlockInput {

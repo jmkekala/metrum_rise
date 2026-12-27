@@ -165,6 +165,9 @@ pub(crate) struct MovementSlices<'a> {
     pub(super) has_car: RawSlice<bool>,
     pub(super) speed: RawSlice<f32>,
     pub(super) walk_phase: RawSlice<f32>,
+    // Written as an agent sets off from a building, when it is in no lane bucket; read for the
+    // agents in the buckets.
+    pub(super) cycling: RawSlice<bool>,
     /// Trip failures found during the pass, for the `events` log.
     pub(super) failures: FailureSink,
 }
@@ -239,6 +242,7 @@ impl<'a> MovementSlices<'a> {
             has_car: RawSlice::new(&mut agents.has_car),
             speed: RawSlice::new(&mut agents.speed),
             walk_phase: RawSlice::new(&mut agents.walk_phase),
+            cycling: RawSlice::new(&mut agents.cycling),
             failures: FailureSink::default(),
         }
     }

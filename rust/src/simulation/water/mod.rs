@@ -13,6 +13,8 @@ use crate::simulation::core::sparse_chunk_grid::SparseChunkGrid;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+pub(crate) mod plants;
+
 const DEFAULT_WATER_CHUNK_CELLS: usize = 64;
 /// Texels of neighbouring water each render patch depth texture carries beyond its own samples.
 pub(crate) const WATER_RENDER_PATCH_BORDER_TEXELS: usize = 1;
@@ -187,6 +189,15 @@ impl WaterSystem {
         self.baseline.depth = snapshot;
         self.mark_all_render_patches_dirty();
         Ok(())
+    }
+
+    /// Takes over `previous`'s render generations, as a whole replacement of it, and marks every
+    /// render patch dirty under a newer one: a patch generation never repeats across a fill
+    /// edit's replacement, so a reader holding one (the forest floor, `VEG-64`) sees the change.
+    /// O(render patches).
+    pub(crate) fn succeed(&mut self, previous: &WaterSystem) {
+        self.render_generation_counter = previous.render_generation_counter;
+        self.mark_all_render_patches_dirty();
     }
 
     /// Replaces the baseline water depth buffer from a dense row-major snapshot.
@@ -563,6 +574,36 @@ impl WaterSystem {
             world_x,
             world_z,
         )
+    }
+
+    /// The water surface the renderer draws over a world XZ point: the mean of `ground + depth`
+    /// over the wet corners of the sample cell holding it, `ground` giving a sample's terrain
+    /// height by grid index (water.gdshader draws a shoreline cell whole at its wet samples'
+    /// level). `None` where no corner is wet or the point lies outside the world. `O(1)`.
+    pub(crate) fn visible_surface_world(
+        &self,
+        world_x: f32,
+        world_z: f32,
+        ground: impl Fn(usize, usize) -> f32,
+    ) -> Option<f32> {
+        let (world_w, world_h) = self.world_size();
+        let grid_x = (world_x + world_w * 0.5) / self.cell_size;
+        let grid_z = (world_z + world_h * 0.5) / self.cell_size;
+        let (max_x, max_z) = (self.width.saturating_sub(1), self.height.saturating_sub(1));
+        if !(0.0..=max_x as f32).contains(&grid_x) || !(0.0..=max_z as f32).contains(&grid_z) {
+            return None;
+        }
+        let (x0, z0) = (grid_x as usize, grid_z as usize);
+        let (x1, z1) = ((x0 + 1).min(max_x), (z0 + 1).min(max_z));
+        let (mut sum, mut wet) = (0.0, 0.0);
+        for (x, z) in [(x0, z0), (x1, z0), (x0, z1), (x1, z1)] {
+            let depth = self.baseline.depth.get(x, z);
+            if depth > WATER_DEBUG_VISIBLE_EPSILON {
+                sum += ground(x, z) + depth;
+                wet += 1.0;
+            }
+        }
+        (wet > 0.0).then(|| sum / wet)
     }
 
     /// Whether visible authored water stands at a world XZ point: the corridor check's test

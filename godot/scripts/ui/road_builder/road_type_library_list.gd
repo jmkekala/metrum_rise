@@ -18,7 +18,7 @@ signal duplicate_requested(type: Dictionary)
 signal delete_requested(type: Dictionary)
 
 const RoadReasonText = preload("res://scripts/ui/road_reason_text.gd")
-const RoadTypeMenu = preload("res://scripts/ui/road_type_menu.gd")
+const RoadTypeText = preload("res://scripts/ui/road_type_text.gd")
 const UIStyle = preload("res://scripts/ui/ui_style.gd")
 const HEADER := Color(0.65, 0.65, 0.90)
 const UNUSABLE := Color(0.55, 0.55, 0.55)
@@ -103,7 +103,7 @@ func _add_type(type: Dictionary) -> void:
 	var index: int
 	if bool(type.get("usable", false)):
 		index = list.add_item("  " + type_name)
-		list.set_item_tooltip(index, RoadTypeMenu.tooltip(type))
+		list.set_item_tooltip(index, RoadTypeText.tooltip(type))
 	else:
 		var reason := RoadReasonText.text(type, "This road type cannot be used")
 		index = list.add_item("  %s: %s" % [type_name if not type_name.is_empty() else "(no name)", reason])

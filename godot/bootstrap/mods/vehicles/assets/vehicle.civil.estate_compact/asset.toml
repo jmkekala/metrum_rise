@@ -39,6 +39,12 @@ name = "plain"
 albedo = "estate_compact_albedo_plain.png"
 paint = true
 
+[vehicle.closeup]
+file = "estate_compact_closeup.glb"
+albedo = "estate_compact_closeup_albedo.png"
+orm = "estate_compact_closeup_orm.png"
+emission = "estate_compact_closeup_emission.png"
+
 [[vehicle.wheels]]
 part = 1
 side = "left"

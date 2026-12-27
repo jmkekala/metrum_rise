@@ -75,8 +75,8 @@ type Profile = [f64; 5];
 fn profile(scenario: WeatherScenario) -> Profile {
     match scenario {
         WeatherScenario::Clear => [2.0, 0.5, 0.08, 0.4, 0.3],
-        WeatherScenario::FairCumulus => [4.0, 1.5, 0.45, 1.2, 0.2],
-        WeatherScenario::Overcast => [6.0, 2.0, 1.0, 2.2, 0.6],
+        WeatherScenario::FairCumulus => [4.0, 1.5, 0.47, 1.05, 0.2],
+        WeatherScenario::Overcast => [6.0, 2.0, 1.0, 2.5, 0.6],
         WeatherScenario::Storm => [14.0, 5.0, 1.0, 4.0, 0.0],
         // Deep enough to rain at about 0.6 of a storm's intensity (RAIN_DEPTH).
         WeatherScenario::Rain => [7.0, 2.5, 1.0, 3.4, 0.0],
@@ -180,7 +180,7 @@ fn draw(seed: u32, event: u32, purpose: i32) -> f64 {
 const CLOUD_WIND_MULTIPLIER: f64 = 2.0;
 
 // Rain falls from a closed deck thicker than an overcast one: it begins at an optical depth
-// above Overcast's 2.2, so an overcast day stays dry, and is at full strength at Storm's 4.0.
+// above Overcast's 2.5, so an overcast day stays dry, and is at full strength at Storm's 4.0.
 // It therefore arrives and leaves with the deck that carries it, over the same transition.
 const RAIN_DEPTH: [f64; 2] = [2.6, 4.0];
 // The deck must be closed, or nearly, for rain: broken cloud at any depth stays dry.
@@ -216,6 +216,8 @@ pub struct WeatherState {
 /// Render-facing weather values for one frame.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct WeatherSample {
+    /// Weather seed for day-specific effects independent of the schedule.
+    pub seed: u32,
     /// World X/Z added to a position before looking up the cloud field, in metres, wrapped at
     /// [`WEATHER_PERIOD_M`]. Combines the seeded origin with the accumulated cloud drift.
     pub cloud_origin_m: [f32; 2],
@@ -243,6 +245,41 @@ pub struct WeatherSample {
     /// Rain intensity in `[0, 1]`, from dry to a downpour. Derived from the deck's coverage and
     /// optical depth, so it needs no state of its own and follows every transition.
     pub rain: f32,
+}
+
+impl WeatherSample {
+    /// Independent daily aerosol loading and high ice sheet potential, each in [0, 1).
+    pub fn sky_conditions(&self, day: u32) -> [f32; 2] {
+        [draw(self.seed, day, 7) as f32, draw(self.seed, day, 8) as f32]
+    }
+
+    /// First day combining hazy air with a broad high sheet.
+    pub fn sunset_day(&self) -> u32 {
+        (0..=u32::MAX)
+            .find(|&day| {
+                let [haze, ice] = self.sky_conditions(day);
+                haze >= 0.75 && ice >= 0.75
+            })
+            .unwrap()
+    }
+
+    /// First preview day whose normal mist draw succeeds, independent of the current wind.
+    pub fn mist_day(&self) -> u32 {
+        (0..=u32::MAX)
+            .find(|&day| draw(self.seed, day, 6) < 0.4)
+            .unwrap()
+    }
+
+    /// Lake mist strength before the morning light envelope, stable for a given day and wind.
+    pub fn mist_strength(&self, day: u32) -> f32 {
+        // Draw once logically per day, in a domain separate from schedule draws 0..5.
+        if draw(self.seed, day, 6) >= 0.4 {
+            return 0.0;
+        }
+        let calm = (1.5 - self.wind_strength).clamp(0.0, 1.0);
+        let deck = smoothstep([0.6, 1.0], f64::from(self.cloud_coverage));
+        calm * (1.0 - 0.6 * deck as f32)
+    }
 }
 
 /// Every field of a [`WeatherState`], as a save stores it.
@@ -563,6 +600,7 @@ impl WeatherState {
         }
         let speed = wind[0].hypot(wind[1]).max(1.0e-9);
         WeatherSample {
+            seed: self.seed,
             cloud_origin_m,
             cloud_coverage: current[2] as f32,
             cloud_optical_depth: current[3] as f32,
@@ -594,6 +632,37 @@ fn smoothstep(edges: [f64; 2], value: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sky_conditions_replay_and_preview_uses_an_ordinary_day() {
+        let state = WeatherState::new(42);
+        let weather = state.sample();
+        let restored = WeatherState::from_record(state.record()).unwrap().sample();
+        let day = weather.sunset_day();
+        let conditions = weather.sky_conditions(day);
+        assert!(conditions.iter().all(|&x| x >= 0.75));
+        assert_eq!(conditions, restored.sky_conditions(day));
+        assert_ne!(conditions, weather.sky_conditions(day + 1));
+    }
+
+    #[test]
+    fn mist_varies_by_day_replays_after_load_and_clears_in_wind() {
+        let mut state = WeatherState::new(42);
+        state.transition_to(WeatherScenario::Clear, 0.0);
+        let clear = state.sample();
+        let restored = WeatherState::from_record(state.record()).unwrap().sample();
+        state.transition_to(WeatherScenario::Storm, 0.0);
+        let storm = state.sample();
+        assert!(clear.mist_strength(storm.mist_day()) > 0.0);
+        let mut misty = 0;
+        for day in 1..=32 {
+            let strength = clear.mist_strength(day);
+            assert_eq!(strength, restored.mist_strength(day));
+            assert_eq!(storm.mist_strength(day), 0.0);
+            misty += usize::from(strength > 0.0);
+        }
+        assert!((1..32).contains(&misty));
+    }
 
     #[test]
     fn rain_falls_from_storms_only_and_ramps_with_the_transition() {

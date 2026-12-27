@@ -10,8 +10,7 @@
 ## patch grid and the near canopy band swept together over that same painted forest), E17
 ## (the near canopy band swept at the generator's own density instead) or E16
 ## (what is left in the frame once E15 has picked the grid: shadows, band and far range).
-## E18 prices the near canopy's foliage card area in one painted stand, seen from inside it.
-## E19 prices shadow work at that same pose: what the trees cost as casters and what
+## E19 prices shadow work from inside one painted stand: what the trees cost as casters and what
 ## shortening the directional shadow range buys.
 ## E20 prices the near canopy as drawn geometry at that pose: what the branched tree costs
 ## across its band in a painted stand, and what a finer near grid does there.
@@ -58,8 +57,6 @@ const PAINT_PRESET := 8
 var painted_plants := 0
 var painted_extent_m := 1600.0
 var painted_ms := 0.0
-var card_catalogues: Dictionary = {}
-var card_probe_scripts: Array[GDScript] = []
 
 func _initialize() -> void:
 	call_deferred("run")
@@ -238,14 +235,6 @@ func run() -> void:
 			"shadowsweep_far250", "shadowsweep_far420_c", "shadowsweep_far150",
 			"shadowsweep_far420_d"]
 		radii = [30.0]
-	elif experiment == "E18":
-		# Card fill, measured from inside the stand rather than above it. The cards are
-		# alpha scissored into the opaque pass, so their cost follows the area they cover,
-		# not the number of planes stacked behind one another.
-		paint_dense_forest()
-		prepare_card_trials()
-		trials = ["cards_original", "cards_trimmed", "cards_original_repeat"]
-		radii = [30.0]
 	elif experiment == "E17":
 		# The near band swept at the density the generator makes, not the one the brush
 		# paints. Every earlier band number came from a painted stand of about 531 stems/ha,
@@ -412,14 +401,6 @@ func run() -> void:
 				sun.set("directional_shadow_max_distance", float(shadow_far)
 					if shadow_far > 0 else SceneLightingConfig.shadow_max_distance_m())
 				vegetation.rebuild_from_simulation_state()
-			elif experiment == "E18":
-				vegetation.enabled = true
-				vegetation.density_fraction = 1.0
-				vegetation.cast_shadows = true
-				vegetation.patch_subdivision_override = 4
-				vegetation.near_range_override_m = 200.0
-				vegetation.meshes = card_catalogues[trial.trim_suffix("_repeat")]
-				vegetation.rebuild_from_simulation_state()
 			elif experiment in ["E15", "E16", "E17"]:
 				vegetation.enabled = not trial.contains("_off")
 				vegetation.density_fraction = 1.0
@@ -457,7 +438,7 @@ func run() -> void:
 			camera.focus_on(view_pivot, camera_radius)
 			apply_far_lever(trial)
 			apply_horizon_view(trial)
-			if experiment in ["E07", "E08", "E09", "E10", "E12", "E13", "E14", "E15", "E16", "E18", "E19"] and not await settle_view():
+			if experiment in ["E07", "E08", "E09", "E10", "E12", "E13", "E14", "E15", "E16", "E19"] and not await settle_view():
 				quit(1)
 				return
 			# Terrain streaming never quiets after a dense paint, so E24 waits on the one system
@@ -698,25 +679,6 @@ func paint_dense_forest() -> void:
 	])
 	vegetation.rebuild_from_simulation_state()
 
-## The untrimmed card generator, rebuilt from the shipped source with the crop removed. The
-## comparison lives only here: production carries one card geometry, not a switch between two.
-func prepare_card_trials() -> void:
-	var source := FileAccess.get_file_as_string("res://scripts/renderers/tree_species.gd")
-	var crop_line := "var trim: Rect2 = FOLIAGE_ALPHA_RECTS[quadrant]"
-	assert(source.contains(crop_line))
-	card_catalogues["cards_trimmed"] = vegetation.meshes
-	var script := GDScript.new()
-	script.source_code = source.replace(crop_line, "var trim := Rect2(0, 0, 1, 1)")
-	assert(script.reload() == OK)
-	card_probe_scripts.append(script)
-	var meshes: Array = script.build_meshes()
-	# Hold the distant meshes fixed: the experiment isolates the near cards only.
-	for species in [TreeSpecies.CONIFER, TreeSpecies.BROADLEAF]:
-		for variant in range(meshes[species].size()):
-			for level in [1, 2]:
-				meshes[species][variant][level] = vegetation.meshes[species][variant][level]
-	card_catalogues["cards_original"] = meshes
-
 ## Integer a grid trial carries after `prefix`, as in "f4" or "near200". Returns zero when
 ## the trial names none, which is what both renderer overrides read as "keep the authored
 ## value" -- so `grid_off` and every non-E15 trial leave the shipped geometry alone.
@@ -727,8 +689,7 @@ func trial_grid_value(trial: String, prefix: String) -> int:
 	return 0
 
 func apply_horizon_view(trial: String) -> void:
-	if (trial.begins_with("cards_") or trial.begins_with("shadowsweep_")
-		or trial.contains("nearsweep_")):
+	if trial.begins_with("shadowsweep_") or trial.contains("nearsweep_"):
 		# In the painted stand, at crown height, looking into the nearest trees.
 		camera.position = view_pivot + Vector3(0.0, 12.0, 30.0)
 		camera.rotation = Vector3(-0.04, 0.0, 0.0)

@@ -28,7 +28,8 @@ use crate::simulation::buildings::allocator::{Building, BuildingAllocator};
 use crate::simulation::core::scheduler::SLOTS_PER_HOUR;
 use crate::simulation::economy::accessibility::ModeComponentIndex;
 use crate::simulation::economy::agents::tick::{
-    ResidentMobility,BuildingWalkingAccess, PedestrianReachability};
+    BuildingWalkingAccess, PedestrianReachability, ResidentMobility,
+};
 use crate::simulation::economy::agents::{
     ACTIVITY_HOME, ACTIVITY_SHOPPING, AgentSystem, TRANSIT_IN_BUILDING,
 };
@@ -52,6 +53,7 @@ pub(super) struct ServiceVisitDiagnostics {
     successes: u32,
     returns_scheduled: u32,
     failed_no_shopper: u32,
+    pub(super) failed_no_car: u32,
     failed_no_service_candidates: u32,
     scan: QuickestScanCounts,
     candidate_count: u32,
@@ -67,6 +69,7 @@ impl ServiceVisitDiagnostics {
         self.successes += other.successes;
         self.returns_scheduled += other.returns_scheduled;
         self.failed_no_shopper += other.failed_no_shopper;
+        self.failed_no_car += other.failed_no_car;
         self.failed_no_service_candidates += other.failed_no_service_candidates;
         self.scan.merge(other.scan);
         self.candidate_count += other.candidate_count;
@@ -86,6 +89,7 @@ struct ServiceVisitIndex<'a> {
     services: &'a DestinationIndex,
     catalog: &'a RuntimeEconomyCatalog,
     resource_runtime_id: ResourceRuntimeId,
+    by_car: bool,
     walking: Option<&'a PedestrianReachability>,
 }
 
@@ -102,13 +106,9 @@ impl ServiceVisitIndex<'_> {
         .then_some(building_idx)
     }
 
-    fn has_any(&self) -> bool {
-        self.services.has_any()
-    }
-
     // The visit's service store (`ECON-22` part S step 2; no claimer): the
     // `SERVICE_VISIT_SEARCH_CANDIDATES` quickest hosting stores in the visitor's mode, by
-    // [`scan_quickest`] over the foot buckets and, in a car, the car buckets.
+    // [`scan_quickest`]. A car-only visit skips the foot buckets and walking proofs entirely.
     #[allow(clippy::too_many_arguments)]
     fn fill_route_feasible_candidates(
         &self,
@@ -154,8 +154,9 @@ impl ServiceVisitIndex<'_> {
             visits.begin_query(self.services.entries.len());
             // Live stores inspected, and stores passed over because they left or stopped hosting.
             let mut inspected = [0; 2];
-            let home_foot_components =
-                foot_components.building_components(allocator, graph, home_idx, TransitFlags::FOOT);
+            let home_foot_components = (!self.by_car).then(|| {
+                foot_components.building_components(allocator, graph, home_idx, TransitFlags::FOOT)
+            });
             let home_car_components = has_car.then(|| {
                 if let Some(mobility) = mobility {
                     mobility.components(home_idx, car_components, allocator, transit_network, graph)
@@ -164,7 +165,7 @@ impl ServiceVisitIndex<'_> {
                 }
             });
             for (buckets, components) in [
-                (&self.services.foot_buckets, Some(home_foot_components)),
+                (&self.services.foot_buckets, home_foot_components),
                 (&self.services.car_buckets, home_car_components),
             ] {
                 let Some(components) = components else {
@@ -181,8 +182,18 @@ impl ServiceVisitIndex<'_> {
                     &mut inspected,
                     &mut diagnostics.scan,
                     |position| self.live_service(allocator, position),
-                    |service_idx| routes.seconds(service_idx),
-                    |service_idx| routes.feasible(service_idx),
+                    |service_idx| {
+                        if self.by_car {
+                            ResidentMobility::driven_visit_seconds(
+                                mobility, home_idx, service_idx, allocator, transit_network, graph,
+                                pathfind_count,
+                            )
+                        } else {
+                            routes.seconds(service_idx)
+                        }
+                    },
+                    // The car quote already proved the way back from the chosen bay.
+                    |service_idx| self.by_car || routes.feasible(service_idx),
                 );
             }
         });
@@ -379,26 +390,20 @@ impl HouseholdSystem {
                         let plan = if visitor == usize::MAX {
                             diagnostics.failed_no_shopper += 1;
                             None
-                        } else if let Some(service_index) = requested_service(
+                        } else if let Some(index) = requested_service(
                             queued_slot,
                             household_id,
                             &households[household_id],
                             &catalog,
                             shared_allocator,
-                        )
-                        .map(|service| ServiceVisitIndex {
-                            services: &front.services[service],
-                            catalog: &catalog,
-                            resource_runtime_id: catalog.visited_services()[service].resource,
-                            walking,
-                        })
-                        .filter(ServiceVisitIndex::has_any)
-                        {
-                            let bounds = ModeBounds {
-                                speeds,
-                                destination_door_offset: service_index
-                                    .services
-                                    .max_door_offset(shared_allocator),
+                        ) {
+                            let service = catalog.visited_services()[index];
+                            let service_index = ServiceVisitIndex {
+                                services: &front.services[index],
+                                catalog: &catalog,
+                                resource_runtime_id: service.resource,
+                                by_car: service.by_car,
+                                walking: if service.by_car { None } else { walking },
                             };
                             plan_visible_service_visit(
                                 household_id,
@@ -406,7 +411,7 @@ impl HouseholdSystem {
                                 shared_agents,
                                 shared_allocator,
                                 &service_index,
-                                bounds,
+                                speeds,
                                 customers,
                                 transit_network,
                                 graph,
@@ -482,7 +487,7 @@ impl HouseholdSystem {
 fn log_service_visit_diagnostics(queue: &QueueStats, diagnostics: &ServiceVisitDiagnostics) {
     debug_log!(
         "economy",
-        "visible service visit diagnostics: {} attempts={} success={} returns={} candidates={} no_service_candidates={} no_shopper={} rejected_unreachable={} rejected_outside_shortlist={} estimates={}",
+        "visible service visit diagnostics: {} attempts={} success={} returns={} candidates={} no_service_candidates={} no_shopper={} no_car={} rejected_unreachable={} rejected_outside_shortlist={} estimates={}",
         queue,
         diagnostics.attempts,
         diagnostics.successes,
@@ -490,6 +495,7 @@ fn log_service_visit_diagnostics(queue: &QueueStats, diagnostics: &ServiceVisitD
         diagnostics.candidate_count,
         diagnostics.failed_no_service_candidates,
         diagnostics.failed_no_shopper,
+        diagnostics.failed_no_car,
         diagnostics.scan.rejected_unreachable,
         diagnostics.scan.rejected_outside_shortlist,
         diagnostics.scan.estimates
@@ -567,7 +573,7 @@ fn plan_visible_service_visit(
     agents: &AgentSystem,
     allocator: &BuildingAllocator,
     service_index: &ServiceVisitIndex,
-    bounds: ModeBounds,
+    speeds: [f32; 2],
     customers: &crate::simulation::economy::customers::ConsumerMarket,
     transit_network: &TransitNetwork,
     graph: &RegionGraph,
@@ -579,10 +585,27 @@ fn plan_visible_service_visit(
 ) -> Option<ServiceVisitPlan> {
     let mobility = parking.map(|parking| ResidentMobility::for_agent(parking, agents, visitor_agent_id));
     let has_car = mobility.map_or(agents.has_car[visitor_agent_id], |m| m.eligible);
+    if service_index.by_car && !has_car {
+        diagnostics.failed_no_car += 1;
+        return None;
+    }
+    if !service_index.services.has_any() {
+        diagnostics.failed_no_service_candidates += 1;
+        return None;
+    }
+    let bounds = ModeBounds {
+        speeds,
+        destination_door_offset: service_index.services.max_door_offset(allocator),
+    };
     let home_idx = agents.home_building[visitor_agent_id];
+    let home_access = if service_index.by_car {
+        None
+    } else {
+        customers.household_walking_access(household_id, home_idx, allocator, transit_network)
+    };
     service_index.fill_route_feasible_candidates(
         home_idx,
-        customers.household_walking_access(household_id, home_idx, allocator, transit_network),
+        home_access,
         has_car,
         bounds,
         allocator,

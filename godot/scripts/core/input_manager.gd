@@ -31,6 +31,8 @@ extends Node
 signal world_ready
 ## Lets HUD views follow keyboard, click and cancellation transitions without polling.
 signal tool_changed(tool: int)
+## Accepted changes from the speed controls, shortcuts or pause menu.
+signal simulation_speed_changed(previous: float, current: float)
 
 @onready var simulation_node = $"../SimulationNode"
 @onready var terrain_node = $"../Terrain"
@@ -47,6 +49,8 @@ var zebra_tool: Node3D
 const PaintToolScript := preload("res://scripts/tools/paint_tool.gd")
 const TerrainBrushTool := preload("res://scripts/tools/terrain_brush_tool.gd")
 var terrain_brush := TerrainBrushTool.new()
+const BiomeBrushTool := preload("res://scripts/tools/biome_brush_tool.gd")
+var biome_brush := BiomeBrushTool.new()
 @onready var main_ui = $"../MainUI"
 @onready var agents_node = $"../Agents"
 @onready var buildings_node = $"../Buildings"
@@ -57,10 +61,17 @@ var agent_inspector: Node3D
 ## The parcel paint tool and its drawing (round X0); made in _ready beside the other tools.
 var paint_tool: Node3D
 var parcel_outlines: Node3D
+var _parcels_shown := false
 ## The line shown when an undo or a redo is refused (round X1).
 var undo_notice: CanvasLayer
+## Drive mode: a car the player drives from behind (docs/vehicles.md "Drive mode").
+const DriveMode := preload("res://scripts/tools/drive_mode.gd")
+var drive_mode: DriveMode
+var building_signs: BuildingSigns
+const StandingHelicopter := preload("res://scripts/tools/standing_helicopter.gd")
+var standing_helicopter: StandingHelicopter
 
-enum Tool { NONE, ROAD, WALKWAY, ZONING, SERVICES, INDUSTRY, AGENT, SCULPT, SELECT, BULLDOZE, VEGETATION, FIELD_EDIT, ROUNDABOUT, ZEBRA }
+enum Tool { NONE, ROAD, WALKWAY, ZONING, SERVICES, INDUSTRY, AGENT, SCULPT, SELECT, BULLDOZE, VEGETATION, FIELD_EDIT, ROUNDABOUT, ZEBRA, BIOME }
 var current_tool: Tool = Tool.NONE:
 	set(value):
 		if current_tool != value:
@@ -77,6 +88,7 @@ const WORLD_CAMERA_FAR_MARGIN_M := 1000.0
 # LEVEL_END_M); the farther patches stream on within the frame budget.
 const WORLD_READY_RADIUS_M := 2000.0
 const GameSettings := preload("res://scripts/core/game_settings.gd")
+const SoundEvents := preload("res://scripts/audio/sound_events.gd")
 const SaveBrowser := preload("res://scripts/ui/save_browser.gd")
 const LoadingScreen := preload("res://scripts/ui/loading_screen.gd")
 ## What `player_load` loads: a city save, a new game on a world, a world definition (the stream
@@ -107,9 +119,11 @@ var _camera_window_focused := true
 
 func _init() -> void:
 	add_child(terrain_brush)
+	add_child(biome_brush)
 
 func _ready():
 	terrain_brush.setup(self)
+	biome_brush.setup(self)
 	tool_changed.connect(func(tool: int): terrain_brush.set_active(tool == Tool.SCULPT))
 	get_window().focus_exited.connect(_on_camera_focus_exited)
 	get_window().focus_entered.connect(func(): _camera_window_focused = true)
@@ -185,6 +199,27 @@ func _ready():
 		schooling_notice.name = "SchoolingNotice"
 		schooling_notice.simulation_node = simulation_node
 		add_child(schooling_notice)
+		drive_mode = DriveMode.new()
+		drive_mode.name = "DriveMode"
+		drive_mode.simulation_node = simulation_node
+		drive_mode.input_manager = self
+		add_child(drive_mode)
+		burial_notice.is_driving = drive_mode.is_driving
+		schooling_notice.is_driving = drive_mode.is_driving
+		standing_helicopter = StandingHelicopter.new()
+		standing_helicopter.name = "StandingHelicopter"
+		standing_helicopter.simulation_node = simulation_node
+		standing_helicopter.drive_mode = drive_mode
+		add_child(standing_helicopter)
+		building_signs = BuildingSigns.new()
+		building_signs.simulation_node = simulation_node
+		building_signs.input_manager = self
+		var sign_layer := CanvasLayer.new()
+		sign_layer.name = "BuildingSigns"
+		# Under every window and menu.
+		sign_layer.layer = 0
+		sign_layer.add_child(building_signs)
+		add_child(sign_layer)
 
 	if has_node("../BuildingInspector"):
 		building_inspector = get_node("../BuildingInspector")
@@ -243,6 +278,10 @@ func _process(_delta):
 		_cancel_camera_motion()
 		_await_world_ready()
 		return
+	if drive_mode != null:
+		if drive_mode.is_driving():
+			return
+		drive_mode.tend_streets(_delta)
 	if not _camera_window_focused or _ui_captures_keyboard_input():
 		_cancel_camera_motion()
 		return
@@ -290,6 +329,10 @@ func _await_world_ready() -> void:
 		terrain_node.set_load_settling(false)
 	_world_ready = true
 	world_ready.emit()
+	var left_out := str(simulation_node.take_world_load_notice()) \
+		if simulation_node.has_method("take_world_load_notice") else ""
+	if undo_notice and not left_out.is_empty():
+		undo_notice.show_line(left_out)
 
 # The preload's units (`UI-15`, the stream node's counts): the shown fraction never goes back (the
 # keep rectangle can shrink while the view's water meshes arrive) and stays below 1 until the
@@ -361,6 +404,9 @@ func _input(event):
 	if event is InputEventMouseButton and not event.pressed \
 			and event.button_index == terrain_brush.stroke_button:
 		terrain_brush.release(event)
+	if event is InputEventMouseButton and not event.pressed \
+			and event.button_index == biome_brush.stroke_button:
+		biome_brush.release()
 	if not _world_ready or not _camera_window_focused:
 		return
 	# Godot 4.7.1 dispatches every gesture twice from Input._parse_input_event_impl: once from
@@ -376,10 +422,17 @@ func _input(event):
 	# The pause menu and Options cover the city: the wheel scrolls them, it does not zoom.
 	if _ui_has_modal_popup() or _overlay_open():
 		terrain_brush.interrupt()
+		biome_brush.interrupt()
 		_cancel_camera_motion()
 		return
 	if current_tool == Tool.SCULPT and terrain_brush.apply_gesture(event):
 		get_viewport().set_input_as_handled()
+		return
+	if current_tool == Tool.BIOME and biome_brush.apply_gesture(event):
+		get_viewport().set_input_as_handled()
+		return
+	# Over a menu the wheel, a two-finger scroll and a pinch are the menu's.
+	if _is_scroll(event) and get_viewport().gui_get_hovered_control() != null:
 		return
 	var camera := get_viewport().get_camera_3d() as CameraNode
 	if not camera:
@@ -409,6 +462,10 @@ func _input(event):
 		camera.zoom(-event.delta.y)
 	elif event is InputEventMagnifyGesture:
 		camera.zoom(log(event.factor) / log(camera.zoom_speed))
+
+static func _is_scroll(event: InputEvent) -> bool:
+	return event is InputEventGesture or (event is InputEventMouseButton
+		and event.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN])
 
 # The pause menu or Options is up over the city.
 func _overlay_open() -> bool:
@@ -468,6 +525,7 @@ func _unhandled_input(event):
 			KEY_Z: 
 				if event.ctrl_pressed:
 					terrain_brush.end_stroke()
+					biome_brush.end_stroke()
 					if event.shift_pressed:
 						simulation_node.redo_terrain_action()
 					else:
@@ -475,7 +533,7 @@ func _unhandled_input(event):
 					if undo_notice: undo_notice.watch()
 					get_viewport().set_input_as_handled()
 				else:
-					if main_ui: main_ui._on_zoning_main_pressed()
+					if main_ui: main_ui.build_menu.press("zoning")
 			KEY_S:
 				if event.ctrl_pressed:
 					_handle_save_game()
@@ -527,6 +585,10 @@ func _unhandled_input(event):
 				and terrain_brush.press(event):
 			get_viewport().set_input_as_handled()
 			return
+		if current_tool == Tool.BIOME and event.pressed and terrain_brush_world_input() \
+				and biome_brush.press(event):
+			get_viewport().set_input_as_handled()
+			return
 		_handle_mouse(event)
 
 func _handle_zoom_wheel(event: InputEventMouseButton) -> void:
@@ -575,12 +637,8 @@ func _handle_escape():
 		building_inspector.close_window()
 		get_viewport().set_input_as_handled()
 		return
-	if current_tool == Tool.SCULPT and terrain_brush.can_step_back():
-		# Escape backs out of Flatten, Smooth or Ramp to Raise before it closes the brush.
-		terrain_brush.step_back()
-		get_viewport().set_input_as_handled()
-	elif current_tool != Tool.NONE:
-		_cancel_active_tool()
+	if current_tool != Tool.NONE:
+		_put_down_tool()
 	elif agent_inspector and agent_inspector.end_inspection():
 		get_viewport().set_input_as_handled()
 	elif junction_debug_overlay and junction_debug_overlay.unfocus():
@@ -619,6 +677,13 @@ func _toggle_tool(tool_type: Tool):
 		current_tool = tool_type
 		_activate_tool_logic(current_tool, true)
 		print("Tool Switched to: ", Tool.keys()[current_tool])
+
+# Esc or a right click: the tool is put down and the menu shows what else its category has.
+func _put_down_tool() -> void:
+	if main_ui and main_ui.get("build_menu") != null:
+		main_ui.build_menu.put_down()
+	else:
+		_cancel_active_tool()
 
 func _cancel_active_tool():
 	if current_tool != Tool.NONE:
@@ -679,6 +744,8 @@ func _activate_tool_logic(tool_type: Tool, enabled: bool):
 			if select_tool: select_tool.active = enabled
 		Tool.VEGETATION:
 			if vegetation_tool: vegetation_tool.active = enabled
+		Tool.BIOME:
+			biome_brush.set_active(enabled)
 		Tool.BULLDOZE:
 			if bulldoze_tool: bulldoze_tool.active = enabled
 		Tool.ROUNDABOUT:
@@ -715,12 +782,18 @@ func is_land_paint() -> bool:
 # The paint tool with its drawing on or off (the cells' overlay fades out while it runs).
 func _show_land_paint(enabled: bool) -> void:
 	paint_tool.active = enabled
-	parcel_outlines.shown = enabled
+	parcel_outlines.shown = enabled or _parcels_shown
+
+## Draws the parcels with no zoning tool in hand, while the menu's Zoning is open.
+func show_parcels(shown: bool) -> void:
+	_parcels_shown = shown
+	parcel_outlines.shown = shown or is_land_paint()
 
 func _handle_undo():
 	# The paint tool cancels its pending gesture before the shared Rust undo is queued.
 	if is_land_paint():
 		paint_tool.cancel()
+	SoundEvents.play("ui.undo")
 	simulation_node.undo_action()
 
 func _handle_money_and_demand_cheat() -> void:
@@ -740,6 +813,10 @@ func _default_save_name() -> String:
 func _refresh_after_world_load(preload_terrain := false):
 	_load_started_us = Time.get_ticks_usec()
 	_load_fraction = 0.0
+	if drive_mode != null:
+		drive_mode.stop()
+		drive_mode.forget_city()
+		standing_helicopter.end()
 	if road_tool and road_tool.is_drawing():
 		road_tool.cancel_road()
 	_cancel_active_tool()
@@ -748,7 +825,7 @@ func _refresh_after_world_load(preload_terrain := false):
 	if agent_inspector:
 		agent_inspector.end_inspection()
 	# Both load paths pause Rust; reset the controls that display and toggle that state.
-	set_simulation_speed(0.0)
+	set_simulation_speed(0.0, false)
 	# Never leave the previous world's road chunks visible while the new terrain is rebuilt.
 	if road_tool:
 		road_tool.reset_main_mesh_chunks()
@@ -763,6 +840,10 @@ func _refresh_after_world_load(preload_terrain := false):
 	var vegetation := get_node_or_null("../Vegetation")
 	if vegetation:
 		vegetation.rebuild_from_simulation_state()
+	for path in ["../Grass", "../UnderstoryFloor"]:
+		var renderer := get_node_or_null(path)
+		if renderer:
+			renderer.rebuild_from_simulation_state()
 	if buildings_node:
 		buildings_node.reload_asset_packs()
 	if zoning_overlay: zoning_overlay.full_refresh()
@@ -812,13 +893,16 @@ func _toggle_pause():
 func simulation_speed() -> float:
 	return _simulation_speed
 
-func set_simulation_speed(speed: float):
+func set_simulation_speed(speed: float, notify := true):
 	# The clock stays stopped until the loaded world is handed over.
 	if not _world_ready and speed > 0.0:
 		return
 	if not simulation_node.set_simulation_speed(speed):
 		return
+	var previous := _simulation_speed
 	_simulation_speed = maxf(speed, 0.0)
+	if notify and previous != _simulation_speed:
+		simulation_speed_changed.emit(previous, _simulation_speed)
 	if main_ui and main_ui.has_method("set_sim_speed_display"):
 		main_ui.set_sim_speed_display(_simulation_speed)
 
@@ -887,8 +971,8 @@ func _handle_zoning_selection(keycode):
 	if main_ui == null:
 		return
 	match keycode:
-		KEY_1: main_ui.choose_zoning_control(PaintToolScript.DragControl.STREET)
-		KEY_2: main_ui.choose_zoning_control(PaintToolScript.DragControl.BLOCK)
+		KEY_1: main_ui.build_menu.zoning.pick("control:%d" % PaintToolScript.DragControl.STREET)
+		KEY_2: main_ui.build_menu.zoning.pick("control:%d" % PaintToolScript.DragControl.BLOCK)
 
 func select_service_asset(asset_id: String) -> void:
 	if current_tool != Tool.SERVICES:
@@ -919,6 +1003,8 @@ func _handle_inspect_click(mouse_pos: Vector2) -> void:
 	var camera := get_viewport().get_camera_3d()
 	if not camera:
 		return
+	if building_signs != null and building_signs.click(mouse_pos):
+		return
 	# The click waits for the core, so a click during a frame is not taken for one on nothing
 	# (`CODE-25`).
 	var pos = simulation_node.intersect_world_surface(
@@ -933,7 +1019,7 @@ func _handle_inspect_click(mouse_pos: Vector2) -> void:
 	if junction_debug_overlay and junction_debug_overlay.try_focus_at(pos):
 		return
 	# A click on an agent inspects it; any other click ends that inspection.
-	if agent_inspector and agent_inspector.try_inspect_at(pos, mouse_pos):
+	if agent_inspector and agent_inspector.try_inspect_at(pos):
 		return
 	building_inspector.try_inspect(pos, mouse_pos)
 
@@ -946,7 +1032,7 @@ func _handle_right_click():
 	if (current_tool == Tool.ROAD or current_tool == Tool.WALKWAY) and road_tool.is_drawing():
 		road_tool.cancel_road()
 	elif current_tool != Tool.SCULPT:
-		_cancel_active_tool()
+		_put_down_tool()
 
 func _handle_confirm() -> void:
 	if (current_tool == Tool.ROAD or current_tool == Tool.WALKWAY) and road_tool and road_tool.is_drawing():
@@ -1022,3 +1108,17 @@ func menu_set_overlay_mode(mode: int) -> void:
 
 func menu_toggle_zoning_overlay() -> void:
 	_toggle_zoning_overlay()
+
+func menu_drive() -> void:
+	_begin_steering(DriveMode.By.CAR)
+
+func menu_walk() -> void:
+	_begin_steering(DriveMode.By.FOOT)
+
+func menu_fly() -> void:
+	_begin_steering(DriveMode.By.AIR)
+
+func _begin_steering(by: DriveMode.By) -> void:
+	if _world_ready and drive_mode != null:
+		_cancel_active_tool()
+		drive_mode.begin(by)

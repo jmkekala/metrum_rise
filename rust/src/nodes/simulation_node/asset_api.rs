@@ -127,29 +127,6 @@ impl SimulationNode {
         get_building_mesh_part_count(&self.lock_core(), qualified_id)
     }
 
-    /// The construction sites' rows from the per-frame publication (`RENDER-30`, `CODE-26`):
-    /// never the core lock. Empty while the published generation equals `known_generation`;
-    /// else the generation followed by the nine row buffers (zone-major: residential,
-    /// commercial, industrial; each site pad, foundation, scaffold), `null` for a buffer whose
-    /// rows are not newer than `known_generation`. `O(1)` unchanged, else `O(changed rows)`.
-    #[func]
-    pub fn get_building_site_rows(&self, known_generation: i64) -> VarArray {
-        let rows = Arc::clone(&self.snapshot.read().unwrap().queries.site_rows);
-        let mut result = VarArray::new();
-        if rows.generation as i64 == known_generation {
-            return result;
-        }
-        result.push(&(rows.generation as i64).to_variant());
-        for buffer in &rows.buffers {
-            if buffer.generation as i64 > known_generation {
-                result.push(&PackedFloat32Array::from(&buffer.rows[..]).to_variant());
-            } else {
-                result.push(&Variant::nil());
-            }
-        }
-        result
-    }
-
     /// The publisher's perf-channel counters (`RENDER-30`): `site_refreshes` (refreshes after a
     /// moved building revision), `site_refresh_us` (their time) and `site_full_passes` (the
     /// roster's scans), each since the process started. Never the core lock.
@@ -192,9 +169,8 @@ impl SimulationNode {
     /// does not count) and `daily_wages`, of a workplace with jobs of several levels
     /// `job_levels` and `job_levels_filled` (none, secondary, higher),
     /// `economy_profile`, `center_x`, `center_z`, residential/farm household aggregates,
-    /// extractor reserve fields, `footprint` (the building's outline as world points just above
-    /// its base, the bulldoze highlight's), and `inventory` (Array of `{name, amount}`
-    /// Dictionaries).
+    /// extractor reserve fields, `land` (the polygon of its parcel or lot, and that of its field
+    /// or pit), and `inventory` (Array of `{name, amount}` Dictionaries).
     #[func]
     pub fn get_building_info_at(&self, world_x: f32, world_z: f32) -> VarDictionary {
         use crate::simulation::economy::definitions::{EconomyProfileRuntimeKind, EducationTier};
@@ -204,6 +180,7 @@ impl SimulationNode {
             REPLENISHMENT_STABLE, REPLENISHMENT_WAITING_FOR_SHOPPER, building_inventory_fill_ratio,
             building_operation_factors,
         };
+        use crate::simulation::buildings::allocator::LandKind;
         use crate::simulation::work_area::profile_kind_uses_explicit_work_area;
         use crate::simulation::zoning::ZoneType;
 
@@ -216,6 +193,7 @@ impl SimulationNode {
             return VarDictionary::new();
         };
 
+        let garbage = core.garbage_card(best_idx);
         let b = &core.allocator.buildings[best_idx];
         let catalog = core.demand.runtime_catalog();
 
@@ -281,17 +259,22 @@ impl SimulationNode {
             dict.set("dock_drives", PackedStringArray::from_iter(drives.iter().map(|s| GString::from(s.as_str()))));
         }
         dict.set("building_id", best_idx as i64);
-        // The outline the inspector rings, at the bulldoze highlight's height.
-        if let Some(site) = core.allocator.building_sites.get(best_idx) {
-            let y =
-                site.support_height_m + crate::nodes::sim::editing::BULLDOZE_HIGHLIGHT_Y_OFFSET_M;
-            let footprint = PackedVector3Array::from_iter(
-                site.footprint_world
-                    .iter()
-                    .map(|p| Vector3::new(p.x, y, p.y)),
-            );
-            dict.set("footprint", footprint);
+        // The land it holds, which the inspector lights.
+        let mut land = core.allocator.land_of(best_idx, cell_m);
+        if let LandKind::Built(id) = b.parcel_id.kind()
+            && let Some(parcel) = core.parcels.built().get(id)
+        {
+            land.push(parcel.polygon.clone());
         }
+        dict.set(
+            "land",
+            VarArray::from_iter(land.iter().map(|polygon| {
+                PackedVector2Array::from_iter(polygon.iter().map(|&[x, z]| {
+                    Vector2::new((x as f64 / 1000.0) as f32, (z as f64 / 1000.0) as f32)
+                }))
+                .to_variant()
+            })),
+        );
         let asset_display_name = building_name(&core, &b.asset_id);
         dict.set("asset_display_name", GString::from(asset_display_name));
         dict.set("zone_type", GString::from(zone_type_str));
@@ -434,6 +417,13 @@ impl SimulationNode {
                     }
                 }
             }
+        }
+        // Without bins there is nothing to say; days only while garbage lies beside one.
+        if let Some((bins, full, days, spilled)) = garbage {
+            dict.set("garbage_spilled", spilled);
+            dict.set("garbage_bins", bins as i64);
+            dict.set("garbage_full", full as i64);
+            dict.set("garbage_days", days.map_or(-1, i64::from));
         }
         dict.set("agent_count", total_agents);
         dict.set("child_count", child_agents);

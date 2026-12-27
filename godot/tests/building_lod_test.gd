@@ -124,7 +124,9 @@ forward = [0.0, 0.0, 1.0]
 		for part in (2 if asset == 0 else 1):
 			manifest += '\n[[mesh_parts]]\nname = "part_%d"\n' % part
 			if part == 1:
-				manifest += 'scale = 0.2\nposition = [0.0, 14.0, 0.0]\n'
+				# A lamp of the lot (`PARCEL-101`): the same model as part_0, its own look.
+				manifest += 'scale = 0.2\nposition = [6.0, 0.0, 6.0]\nyard = true\n'
+				manifest += 'lamp = { height_m = 6.0, offset_m = 0.0, count = 1 }\n'
 			for lod in [1, 4, 5][asset]:
 				manifest += '[[mesh_parts.lods]]\nfile = "lod%d.glb"\ndistance_min_m = %d.0\ndistance_max_m = %d.0\n' % [lod, lod * 100, (lod + 1) * 100]
 		if asset == 1:
@@ -248,6 +250,13 @@ func correctness(pack_dir: String) -> void:
 			var material := mesh.surface_get_material(0) as ShaderMaterial
 			expect(material != null and is_equal_approx(float(material.get_shader_parameter("window_strength")), brightness),
 				"part %d draws at its own window brightness" % part)
+	# The lamp part's emission is a street lamp's lens, the wall's of the same model stays windows.
+	for part in [1, 2]:
+		var code: String = (lods.meshes[part][0].surface_get_material(0) as ShaderMaterial).shader.code
+		expect(code.contains("#define WINDOW_LAMP_LENS") == (part == 2), "part %d draws its own look" % part)
+	var pieces: Array = simulation.get_lot_fence_catalogue()["pieces"]
+	expect(pieces.size() == 1 and int(pieces[0]["code"]) == 1024 and (pieces[0]["lods"] as Array).is_empty()
+		and pieces[0]["lamp"] == PackedFloat32Array([1.2, 0.0, 1.0]), "the part's lamp at its scale: %s" % [pieces])
 	var far := counts()
 	expect(far.instances == 2731, "all 2048 buildings including multipart instances must draw exactly once")
 	expect(far.tiers.has(0) and far.tiers.has(3) and far.tiers.has(4), "short chains retain their final tier at distant zoom")
@@ -292,7 +301,15 @@ func correctness(pack_dir: String) -> void:
 		expect(simulation.load_game(fixture_dir.path_join(variant + ".sqlite")), "lifecycle save loads: " + variant)
 		simulation.set_simulation_speed(0.0)
 		refresh()
-		var expected := 2729 if variant == "removed" else 2731
+		var expected := 2731 if variant == "complete" else 2729
+		if variant == "lifecycle":
+			var until := Time.get_ticks_msec() + 10000
+			while _site_walls() != 2 and Time.get_ticks_msec() < until:
+				await process_frame
+				refresh()
+			expect(_site_walls() == 2, "both site parts draw separately at the cut")
+		else:
+			expect(_site_walls() == 0, "site walls retire on world replacement")
 		expect(counts().instances == expected, "world replacement clears old batches: " + variant)
 		expect(counts().deserted == (0 if variant == "complete" else 1), "deserted state survives load: " + variant)
 		expect(lods.resources.imports == imports, "world replacement retains cached resources")
@@ -431,7 +448,7 @@ func benchmark() -> void:
 					uploads += renderer.lod_renderer.uploaded_bytes
 					evaluations += renderer.lod_renderer.evaluated_parts
 				elif frame % 30 == 0:
-					for groups: Dictionary in [renderer.multimeshes, renderer.deserted_multimeshes, renderer.construction_site_multimeshes, renderer.construction_foundation_multimeshes, renderer.construction_scaffold_multimeshes]:
+					for groups: Dictionary in [renderer.multimeshes, renderer.deserted_multimeshes]:
 						for node: MultiMeshInstance3D in groups.values():
 							uploads += node.multimesh.instance_count * 12 * 4
 		var row := {"trial": trial, "update_us": summarize(samples), "render_cpu_ms": summarize(cpu), "gpu_ms": summarize(gpu), "uploaded_bytes": uploads, "evaluated_parts": evaluations,
@@ -462,3 +479,13 @@ func summarize(values: Array) -> Dictionary:
 	for value: float in values:
 		total += value
 	return {"mean": total / values.size(), "p50": values[values.size() / 2], "p95": values[int(values.size() * 0.95)]}
+
+func _site_walls() -> int:
+	var count := 0
+	for key: Vector3i in renderer.site_multimeshes:
+		if key.x > 0:
+			var mm: MultiMesh = renderer.site_multimeshes[key].multimesh
+			count += mm.instance_count
+			var mat := mm.mesh.surface_get_material(0) as ShaderMaterial
+			expect(mat.shader.code.contains("#define SITE_WALL"), "site shader cuts walls and shadows")
+	return count

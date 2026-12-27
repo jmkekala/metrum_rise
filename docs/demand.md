@@ -497,7 +497,9 @@ workforce planning pairs it with a workplace that needs its future residents.
 
 ### Commercial and industrial
 
-Every legal site is assessed as a proposed business. Commercial categories are ranked by
+Every legal site is assessed as a proposed business. Stores stand on commercial land and factories on
+industrial land; a car repair is a service store on industrial land
+([the rule](economy.md#a-service-store-on-industrial-land-econ-85), `ECON-85`). Commercial categories are ranked by
 unreserved recurring sales value, in currency rather than units. A proposal must pass every check
 before any claim is committed:
 
@@ -672,7 +674,8 @@ such lot keeps its far store and still shops.
   stores in queue order: rounds 0, 1, ... until one funds it, then, when none does or its workers
   are short, today's proof (no fill share: the store was judged when it was selected). No queue
   state is saved: the queue order is the commit order, so a project meets the book it was proven
-  on, after a reload as before it.
+  on, after a reload as before it. A queued or constructing service store on industrial land is one of
+  them (`ECON-85`); on a free lot it is proven by today's proof alone, so it takes no held customer.
 - **Not changed:** the order of today's proof (the first free store lot in attachment order takes
   new unreserved demand), replacements, business buyers and every other kind; without commercial
   land near a far district nothing is proposed there.
@@ -987,9 +990,7 @@ A target must also:
 Neither path checks a zoning profile's `required_asset_tags`; no shipped profile requires tags.
 When the current or target asset authors a yard hedge or planting, the replacement clears the old
 yard and lays the target's (same parcel and generation key).
-The renderer presents each level change with a short real-time rise of the new model
-([gameplay building LODs](asset_editor.md#gameplay-building-lods--render-07)); the simulation
-swap itself stays instant, and households and workers stay in place.
+The replacement appears immediately at its support height. Households and workers stay in place.
 
 Candidates must pass the economic viability gates in
 [`economy.md`](economy.md#level-change-viability). Selection then works as follows:

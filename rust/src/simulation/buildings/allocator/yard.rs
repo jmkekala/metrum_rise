@@ -6,7 +6,9 @@
 //! The allocator only plans and queues; SimCore lays and removes the plants, because they are
 //! vegetation edits and the allocator does not own vegetation.
 
+use super::site::ApronFront;
 use super::{Building, BuildingAllocator, LandId, LandKind, Site};
+use crate::assets::asset::validation::ZONE_CELL_M;
 use super::entrance::{building_local_xz_basis, building_local_xz_pos};
 use crate::assets::asset::{
     AnchorType, LotEdge, YardHedgeKind, YardLot, YardPlantKind, cut_row, cut_row_least,
@@ -365,7 +367,19 @@ impl BuildingAllocator {
             return;
         };
         let frontage = site.asset.manifest.building_frontage_forward();
-        let (surfaces, structures) = yard_shapes(&site);
+        let (mut surfaces, structures) = yard_shapes(&site);
+        // Round a turning circle (`ROAD-149`) the walk runs farther off the front line than a cut
+        // reaches, so the paving counts as drawn, carried on to the rim.
+        if self.entrances.get(building_idx).is_some_and(|entrance| entrance.on_rim()) {
+            let apron = ApronFront::of(building, &site, site.lot(ZONE_CELL_M), ZONE_CELL_M);
+            let ahead = [frontage[0], frontage[2]];
+            for vertex in surfaces.iter_mut().flatten() {
+                let world = building_local_xz_pos(building, [vertex[0], 0.0, vertex[1]], frontage);
+                if let Some(past) = apron.past_line_m(building, *vertex, world) {
+                    *vertex = [vertex[0] + ahead[0] * past, vertex[1] + ahead[1] * past];
+                }
+            }
+        }
         let walls = site.asset.walls.as_deref().filter(|walls| walls.has_footprint());
         let outer_rings: Vec<&[[f32; 2]]> = walls.iter().flat_map(|w| w.outer_rings()).collect();
         let solids: Vec<&[[f32; 2]]> = walls.iter().flat_map(|w| w.solids()).collect();
@@ -469,8 +483,8 @@ impl BuildingAllocator {
     ///   again, so they take the lines it held (`YardEvent::Removed` of a standing bare plot).
     ///
     /// And the yard props of every house on a generated plot of the house recipe, while a yard
-    /// prop is registered (`PARCEL-13` round P13x, `YardEvent::Props`), and of every shop, while a
-    /// lot prop is (`PARCEL-92`): props are not saved.
+    /// prop is registered (`PARCEL-13` round P13x, `YardEvent::Props`), and of every shop,
+    /// factory and row house, while a lot prop is (`PARCEL-92`): props are not saved.
     ///
     /// And the grave rows of every placed building with beds (`PARCEL-98`): not saved either.
     ///
@@ -491,8 +505,7 @@ impl BuildingAllocator {
             let key = (building.parcel_id.raw(), building.build_generation);
             let propped = plots.is_some_and(|plots| match plots.recipe() {
                 Recipe::House => house_props,
-                Recipe::Shop => lot_props,
-                Recipe::Row | Recipe::Industry => false,
+                Recipe::Shop | Recipe::Row | Recipe::Industry => lot_props,
             });
             if propped {
                 events.push(YardEvent::Props(key));
