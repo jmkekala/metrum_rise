@@ -369,22 +369,23 @@ fn yard_look(core: &mut SimCore, idx: usize) -> YardLook {
     }
 }
 
-// `on_gravel` is `street` with every asphalt surface as gravel: its own polygons and its places
+// `on_gravel` is `street` with every asphalt surface, a parking lot's too, as gravel: its own polygons and its places
 // the same, no kerb round the gravel and no line on it. Concrete keeps its row and its lines. The
 // resolved yard after them is gravel too, but may pave other sides: that is read off the ground,
 // which lies lower at a gravel road than at a raised sidewalk.
 fn assert_gravel_yard(street: &YardLook, on_gravel: &YardLook, label: &str) {
-    use SiteSurfaceMaterial::{Asphalt, Concrete, Gravel};
+    use SiteSurfaceMaterial::{Asphalt, Concrete, Gravel, LotAsphalt};
     let mut laid = street.surfaces.clone();
     for surface in &mut laid {
         assert_ne!(surface.material, Gravel, "{label}: gravel on a street");
-        if surface.material == Asphalt {
+        if matches!(surface.material, Asphalt | LotAsphalt) {
             surface.material = Gravel;
         }
     }
     assert_eq!(on_gravel.surfaces[..on_gravel.own], laid[..street.own], "{label}");
     assert_eq!(on_gravel.own == on_gravel.surfaces.len(), street.own == laid.len(), "{label}");
-    assert!(on_gravel.surfaces.iter().all(|s| s.material != Asphalt), "{label}: asphalt left");
+    let paved = |s: &BuildingSiteSurfaceClient| matches!(s.material, Asphalt | LotAsphalt);
+    assert!(!on_gravel.surfaces.iter().any(paved), "{label}: asphalt left");
     assert_eq!(on_gravel.places, street.places, "{label}: the places");
     assert!(!on_gravel.stones.contains(&SiteSurfaceEdge::Kerb), "{label}: a kerb");
     if laid.iter().all(|s| s.material != Concrete) {
