@@ -285,7 +285,7 @@ mod tests {
     #[test]
     fn a_low_deck_keeps_the_ground_under_it() {
         use super::super::coverage::covered_height_at;
-        use super::super::sites::NoSites;
+        use super::super::graded_sites::NoSites;
         use super::super::site_tests::structure_mouth;
         use super::super::tests::{assert_exact_pruning, bake_with, compiled, terrain};
         use super::super::tile::{Evaluation, Level, TileKey, lattice};

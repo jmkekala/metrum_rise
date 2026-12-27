@@ -8,7 +8,7 @@ use super::portal::PortalWindow;
 use super::prune::{BinGrid, bin_side, box_distance};
 use super::sample::{BaseGrid, BaseWindow};
 use super::seams::{Seam, road_seam};
-use super::sites::{SiteBuffer, SiteSource, box_seam};
+use super::graded_sites::{SiteBuffer, SiteSource, box_seam};
 use super::tile::{Level, TILE_M, TileKey, grown, lattice, meets, window};
 use crate::simulation::buildings::allocator::SiteChange;
 use crate::simulation::network::roadbed::{PieceId, RoadbedSystem, TerrainChanges};

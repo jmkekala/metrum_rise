@@ -25,7 +25,7 @@ use super::sample::{
     AxisStop, BaseGrid, BaseWindow, Listed, NO_SEAM, Value, evaluate, evaluate_four,
 };
 use super::seams::{Seam, SeamScratch, gather_road_seams, gather_wall_seams};
-use super::sites::{NO_SITE, SiteBuffer, SiteSource};
+use super::graded_sites::{NO_SITE, SiteBuffer, SiteSource};
 use super::pad_walls::{PadInputs, PadWallScratch, WalledSides, build_pad_walls, walled_marks_of};
 use super::walls::{WallFace, WallScratch, abutment_bottom, build_structure_walls, build_walls};
 use crate::simulation::network::graph::RegionGraph;

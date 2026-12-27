@@ -29,7 +29,7 @@ mod residency;
 mod sample;
 mod seams;
 mod select;
-mod sites;
+mod graded_sites;
 mod stage;
 mod tile;
 mod pad_walls;
@@ -50,7 +50,7 @@ pub use select::{
     dirty_tiles_for_site_changes_where,
     road_change_extent, selection_site_reach_m, site_change_extent, site_change_reaches,
 };
-pub use sites::{
+pub use graded_sites::{
     FirstPass, NoSites, RAMP_EASE_M, RampRuling, SiteBuffer, SiteSource, eased_fraction,
     eased_steepest_grade, ramp_ease_m, ramp_holds,
 };

@@ -7660,7 +7660,7 @@ branch, kept apart from gate A's numbers.
   after it: the legacy box and its support height) in the same mutators as the legacy terrain
   boxes, into a second outbox that `SimCore`'s site publication moves to
   `last_site_terrain_changes` (`TERRAIN-07-E` consumes it).
-- Graded (items 2, 3 and 5): `graded/sites.rs` (the window's sites in canonical order, `Pad`
+- Graded (items 2, 3 and 5): `graded/graded_sites.rs` (the window's sites in canonical order, `Pad`
   seams, the `Pad` class by the allocator's predicate, the material class of the first surface
   holding a point, the nearest material edge within the band, the site inputs),
   `graded/walls.rs` (conflict walls), the `Pad` class in the pointwise function (the support
@@ -7881,7 +7881,7 @@ Round 3, 2026-10-26, rebased on `road` `ef12bf26` (`ROAD-68-K16`; no conflict): 
   after the road seams'.
 - T21 lever (a): the material edge search visits, per lattice row, the row's chord through the
   edge's band (the capsule of the end discs and the strip between them, padded for rounding)
-  instead of the edge's x extent within the band's z slab grown by the band (`sites::band_span`).
+  instead of the edge's x extent within the band's z slab grown by the band (`graded_sites::band_span`).
   The exact test per point is unchanged, so the edges named are the same; the pairs visited fall
   most for diagonal edges and little for the populated city's axis-aligned lots.
 - Tests: `a_bridge_and_a_tunnel_drawn_from_a_road_commit_and_undo` (structure-end acceptance,
@@ -11976,7 +11976,7 @@ measures it and the recommendation's condition decides; T2 was decided by the us
       misses, the user decides between the budget for site-dense edits and (c).
     - **Round 3 (2026-10-26), lever (a) built; the miss carried to gate E under T20 (a), for
       review; the budget stays the user's.** Lever (a): the material edge search visits, per
-      row, the row's chord through each edge's band (`sites::band_span`, the capsule of the end
+      row, the row's chord through each edge's band (`graded_sites::band_span`, the capsule of the end
       discs and the strip) instead of the band's z slab of the edge grown by the band; the exact
       per-point test and so the texels are unchanged (the first edits' digests equal rounds 1
       and 2). The populated city's lots are axis-aligned, where the old span was already within

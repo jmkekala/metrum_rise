@@ -28,7 +28,7 @@ use super::prune::box_distance;
 use super::query_index::TerrainQueryIndex;
 use super::sample::{BaseGrid, BaseWindow, Listed, NO_SEAM, Value, evaluate};
 use super::seams::{Seam, road_seam};
-use super::sites::{FirstPass, NO_SITE, SiteBuffer, SiteSource};
+use super::graded_sites::{FirstPass, NO_SITE, SiteBuffer, SiteSource};
 use super::tile::{Level, TILE_M, TileKey, gl0_walled_marks, grown, meets};
 use crate::assets::SiteSurfaceMaterial;
 use crate::simulation::network::roadbed::{

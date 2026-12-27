@@ -7,7 +7,7 @@
 use super::grade::{CAP_M, INSIDE_REACH_M, TIE_IN_SLOPE};
 use super::sample::BaseWindow;
 use super::seams::{Seam, SeamScratch, gather_road_seams, road_seam};
-use super::sites::{SiteBuffer, SiteSource};
+use super::graded_sites::{SiteBuffer, SiteSource};
 use super::tile::{BakeError, Level, TILE_M, TileKey, TilePayload, grown, meets};
 use crate::simulation::network::roadbed::{PieceId, RoadbedSystem};
 use crate::simulation::terrain::TerrainSystem;
