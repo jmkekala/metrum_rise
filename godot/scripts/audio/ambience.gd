@@ -5,12 +5,13 @@
 ##
 ## Every looping event under `ambience/<place>/<layer>` is a layer. The place says what it
 ## follows: `forest`, `water` and `city` the share of forest, water and buildings in the square
-## around the focus (`SimulationNode.get_ambience_sample`). `homes`, `shops` and `industry` use
+## around the focus (`SimulationNode.get_ambience_sample`). `shore` is where that square holds
+## both water and land, and `water` out where it holds almost nothing else. `homes`, `shops` and `industry` use
 ## distance from the active camera to nearby walls (`SimulationNode.get_building_hum`).
 ## `sky` follows the camera's height alone.
 ## The layer says how it follows the zoom: `far` layers come in as the camera pulls back, `sky`
 ## layers are there only high up, and every other layer is a near layer that fades as the
-## camera pulls back. The rain has its own mixer (rain_sounds.gd), told here where it is heard. A layer's level is its event's volume_db plus the mix's gain, eased over
+## camera pulls back. A `birds` layer is a near layer silent at night and in the rain. The rain has its own mixer (rain_sounds.gd), told here where it is heard. A layer's level is its event's volume_db plus the mix's gain, eased over
 ## EASE_S so a pan or a zoom never jumps. Layers play only while a world is loaded.
 extends Node
 
@@ -33,7 +34,7 @@ const HUM_INTERVAL_S := 0.125
 const HUM_EASE_S := 0.55
 const HUM_HOLD_S := 0.5
 ## Place -> index of its share in the ground sample.
-const PLACE_SAMPLE := {"forest": 0, "water": 1, "city": 2, "homes": 3, "shops": 4, "industry": 5}
+const PLACE_SAMPLE := {"forest": 0, "water": 1, "shore": 1, "city": 2, "homes": 3, "shops": 4, "industry": 5}
 ## The zoom shown by the console runs from 0 at ZOOM_SPAN_M.x to 1 at ZOOM_SPAN_M.y.
 const ZOOM_SPAN_M := Vector2(100.0, 40000.0)
 const SAMPLE_INTERVAL_S := 0.5
@@ -44,6 +45,10 @@ const EASE_S := 1.5
 const SILENT_DB := -80.0
 ## A place's level against its share of the ground: a thin forest is already clearly heard.
 const COVER_CURVE := 0.5
+## Open water is heard from this share of the ground to that one; below it is the shore's.
+const OPEN_WATER := Vector2(0.55, 0.95)
+## Birds fall quiet as the sun goes from the first height to the second, in degrees.
+const BIRDS_SUN_DEG := Vector2(3.0, -4.0)
 
 var _sound: Node
 var _players := {}            # id -> AudioStreamPlayer
@@ -59,6 +64,7 @@ var _zoom := 0.0
 var _distance := 100.0
 var _active := false
 var _rain: RainSounds
+var _birds := 1.0
 
 func setup(sound: Node) -> void:
 	_sound = sound
@@ -121,6 +127,9 @@ func _process(delta: float) -> void:
 
 func _hear_rain(delta: float, simulation: Node, eye: Vector3) -> void:
 	var lighting := simulation.get_node_or_null("../SceneLighting")
+	if lighting != null:
+		_birds = birds_level(lighting.current_sample().sun_elevation_deg,
+			0.0 if lighting.after_rain else lighting.rain)
 	if lighting != null and lighting.after_rain:
 		_rain.stop_shower()
 		return
@@ -154,8 +163,9 @@ func _mix(delta: float) -> void:
 		elif id.begins_with("ambience.sky."):
 			target = sky
 		else:
-			var cover := pow(clampf(_sample[index], 0.0, 1.0), COVER_CURVE) if index >= 0 else 1.0
-			target = cover * (far if id.get_slice(".", 2) == "far" else near)
+			var layer := id.get_slice(".", 2)
+			var cover := cover_level(id.get_slice(".", 1), _sample[index]) if index >= 0 else 1.0
+			target = cover * (far if layer == "far" else near) * (_birds if layer == "birds" else 1.0)
 		_targets[id] = target
 		var gain := lerpf(_gains.get(id, 0.0), target, hum_blend if local else blend)
 		_gains[id] = gain
@@ -164,6 +174,21 @@ func _mix(delta: float) -> void:
 		player.volume_db = base + linear_to_db(gain) if gain > 0.0001 else SILENT_DB
 		if local and player.stream_paused != (gain <= 0.0001):
 			player.stream_paused = gain <= 0.0001
+
+## How loud a place is for its share of the ground.
+static func cover_level(place: String, share: float) -> float:
+	share = clampf(share, 0.0, 1.0)
+	match place:
+		"water":
+			return smoothstep(OPEN_WATER.x, OPEN_WATER.y, share)
+		"shore":
+			# Loudest with as much water as land, silent with only one of them.
+			share = 4.0 * share * (1.0 - share)
+	return pow(share, COVER_CURVE)
+
+## How much the birds sing under a sun this high, in rain from 0 to 1.
+static func birds_level(sun_deg: float, rain: float) -> float:
+	return smoothstep(BIRDS_SUN_DEG.y, BIRDS_SUN_DEG.x, sun_deg) * (1.0 - clampf(rain * 2.0, 0.0, 1.0))
 
 ## 0 at or below range.x, 1 at or above range.y, smooth between on the distance's logarithm.
 static func _rise(distance: float, range_m: Vector2) -> float:
