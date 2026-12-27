@@ -1368,8 +1368,8 @@ variant), and the stream node draws them through a fourth parked-style layer
   call a frame.
 - Bridge: `lot_fences.gd`, made by `parked_cars.gd` at a pack load (the vehicle catalogue's
   revision moves with every registry replaced) only while a family is registered. It loads every
-  tier through the building meshes' loader (`building_meshes.gd`), mipmaps the maps (a model's
-  textures read from a pack's files come without a mip chain), takes each variant's albedo beside
+  tier with [mipmaps](#imported-building-textures--render-138) through `building_meshes.gd`,
+  takes each variant's albedo beside
   the asset (`<material>_albedo_<variant>.png`), builds every surface through
   `WindowMaterials.create` (the cloud shadow, rain, street lamps) with its tier's band and, on a
   cutout surface, the chain link's facts, registers each mesh by RID
@@ -4745,6 +4745,30 @@ XDG_DATA_HOME="$lod_artifacts/data" XDG_CONFIG_HOME="$lod_artifacts/config" \
 # and append --benchmark-building-lod after --asset-editor (requires a working GPU/display).
 (cd rust && RAYON_NUM_THREADS=4 cargo test --release --lib benchmark_building_lod_locality -- --ignored --nocapture)
 ```
+
+### Imported building textures — RENDER-138
+
+Godot 4.8 loads the packs' glTF images without mipmaps at run time. On ribbed walls a distant
+pixel can span several ribs, and sampling only the full-size image produces stripes.
+`BuildingMeshes.load_scene` fills in the missing levels on every material map before baking
+the mesh or showing the original nodes. It keeps the full-size level, renormalises normals at
+each smaller level and keeps the emission mask's colour channels, including coloured signs
+and grey windows. The material still selects the sampler and the shader still decides what lights up.
+
+Within a pack revision, tiers and colour schemes reuse one texture per resolved image path.
+The importer pairs glTF image indices with their URIs and looks up the texture bound to each
+material slot. An embedded image shares only within its model, including the three channels
+of a packed ORM map. The editor preview, file picker, comparison ghost, moving car wash,
+agent meshes and lot props use the same scene loader. The moving machine shares the standing
+building's maps. A comparison ghost can outlive the open document and owns its own maps.
+
+The extra import work is linear in image references, material slots and the texels of new
+maps. Changing tiers adds no work per frame. `building_textures_test` checks all 196 frozen
+Kuopio models and six parking models, including sharing across tiers and a byte comparison
+against a renormalised normal map. In headless Godot the frozen pack's 1,120 bindings went
+from 728 textures (1,923,809,280 bytes) to 191 (645,398,337 bytes). Parking's 12 embedded
+textures went from 9,437,184 to 12,582,900 bytes. These counts sum the images held by
+distinct textures after loading and exclude temporary import buffers and GPU overhead.
 
 ### Gameplay colour scheme selection — RENDER-08
 

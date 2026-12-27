@@ -819,8 +819,8 @@ func remove_mesh_parts(indices: Array) -> void:
 		_mesh_part_aabbs.remove_at(index)
 		if is_instance_valid(part):
 			part.queue_free()
-	if _mesh_parts.is_empty():
-		_part_resources = BuildingMeshes.new()
+	# A part added again after its files were edited reads them anew.
+	_part_resources = BuildingMeshes.new()
 	set_selected_mesh_parts([], -1)
 	lod_revision += 1
 
