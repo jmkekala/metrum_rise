@@ -910,8 +910,15 @@ industrial land's property tax. No shipped asset is one yet.
 - **An asset** on industrial land may name a producer, a processor or a service store that sells to
   households; a store of goods and an office stay on commercial land.
 - **Cost.** One comparison more in each reader. A store's proof is always priced (`PERF-45` spares
-  factories alone), so a free industrial lot whose first asset is a repair costs one priced proof a
-  planning pass while the city lacks no car service.
+  factories alone), so an industrial lot that comes to a repair, as its first asset or after a
+  factory's proposal there failed, costs one priced proof a planning pass while the city lacks no car
+  service.
+- **Fresh town test** (`repair_and_station_share_the_towns_car_services`, 2026-12-27): 60 days, about
+  1,150 residents of level 2 homes, station land zoned once a repair is being built. One repair and one
+  station open and stay open 60 and 59 days, at a peak of 2 stores for 105 units a day; neither closes
+  or stands without customers after its tenth day, and 36 residents visit the repair, 128 the station.
+  A visit goes to the quickest store, so a repair at the far end of town keeps its share of the pool
+  and is hardly seen visited. Without the rule for industrial land the test fails.
 
 **Landing record of the shops' goods (`ECON-81`, 2026-12-26).** Unprofiled release builds, the same
 boot, level L on the frozen Kuopio city of 30,000 residents; the control is the landing of the growth

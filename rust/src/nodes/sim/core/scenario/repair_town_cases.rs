@@ -22,7 +22,9 @@ const DAYS: u32 = 60;
 const STORE_UNITS: f32 = 80.0;
 
 // Register both twins before growth. Hold back low-density shop land until the first repair
-// starts, since the commercial slot would otherwise offer the first customers to a station.
+// starts, since the commercial slot would otherwise offer the first customers to a station. A visit
+// goes to the quickest store, so the repair's street lies beside the last home street and no
+// station land does: some homes are nearer to either.
 fn repair_town(size: [usize; 3], warm: u32, later: &mut Vec<[[i64; 2]; 2]>) -> GrowthScenario {
     let mut scenario = build_town(true, true, size, warm, Some(later));
     let core = &mut scenario.core;
@@ -35,9 +37,10 @@ fn repair_town(size: [usize; 3], warm: u32, later: &mut Vec<[[i64; 2]; 2]>) -> G
     scenario.run_days(1);
     let core = &mut scenario.core;
     let end = i64::from(main_street_end(size[1]));
+    later.retain(|[_, to]| to[0] < (end - 400) * 1000);
     commit_road(core, (end as f32, 0.0), (end as f32, -900.0));
     for x in [end - 12, end + 12] {
-        let land = [-60, -850].map(|z| [x * 1000, z * 1000]);
+        let land = [-60, -300].map(|z| [x * 1000, z * 1000]);
         let done = core.zone_stretch(land[0], land[1], LineValue::Land(LandUse::IndustrialLow));
         assert!(matches!(done, Some(Ok(lines)) if lines > 0), "{x}: {done:?}");
     }
