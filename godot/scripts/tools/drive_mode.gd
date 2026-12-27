@@ -104,10 +104,11 @@ const CAR_GRIP := 27.0
 const TRUCK_GRIP := 8.5
 # What each ground leaves of the grip, of the brakes and of the pull, the slip angle, radians, at which its
 # tyres hold most, the rear tyres' grip against the front ones' and how much of that a hard pull takes:
-# loose ground lets go early and gently, the rear first; a road late.
-const ON_ROAD: Array[float] = [1.0, 1.0, 1.0, 0.13, 1.03, 0.22]
-const ON_LOOSE: Array[float] = [0.6, 0.6, 0.8, 0.17, 0.84, 0.38]
-const ON_SOFT: Array[float] = [0.52, 0.6, 0.75, 0.2, 0.92, 0.3]
+# loose ground lets go early and gently, the rear first; a road late. The last is how far the car is steered
+# as a rally car (LOOSE_*).
+const ON_ROAD: Array[float] = [1.0, 1.0, 1.0, 0.13, 1.03, 0.22, 0.0]
+const ON_LOOSE: Array[float] = [0.8, 0.6, 0.8, 0.15, 0.9, 0.3, 1.0]
+const ON_SOFT: Array[float] = [0.52, 0.6, 0.75, 0.2, 0.92, 0.3, 0.0]
 # What is left of the grip far past its peak.
 const SLIDING_GRIP := 0.86
 const ROLLING_DRAG := 1.1
@@ -150,6 +151,15 @@ const HELD_COUNTER := 0.45
 const AIMED_SLIP := 0.62
 const AIM_RATE := 2.6
 const AIM_FOLLOWS := 6.0
+# On loose ground the nose follows the stick at once, sliding or not, and the way of the car comes after it:
+# the slip angle aimed at, the share of it without the accelerator, the two rates, how fast the front wheels
+# turn, and the grip of a tyre that digs in far past its peak.
+const LOOSE_SLIP := 0.4
+const LOOSE_LIFTED := 0.55
+const LOOSE_AIM_RATE := 5.0
+const LOOSE_FOLLOWS := 14.0
+const LOOSE_TURN_IN_RATE := 5.0
+const LOOSE_SLIDING_GRIP := 1.0
 # The grip the accelerator keeps from the rear tyres while they slide: it holds a slide.
 const PULL_HOLDS := 0.22
 # The weight on the front tyres with the brake down and on the rear ones with the accelerator down.
@@ -1982,7 +1992,8 @@ func _advance_turn(delta: float, pedal: float, turn: float) -> void:
 	var lock := minf(atan(_wheel_base / _turn_radius), use)
 	var counter := COUNTER_STEER * lerpf(1.0, HELD_COUNTER, clampf(-turn * signf(sliding), 0.0, 1.0))
 	var wanted := turn * lock + clampf(sliding, -0.9, 0.9) * counter * smoothstep(TYRES_MPS.x, TYRES_MPS.y, pace)
-	_front = move_toward(_front, wanted, (TURN_IN_RATE if absf(wanted) > absf(_front) else TURN_BACK_RATE) * delta)
+	var loose: float = 0.0 if _is_truck() else _hold[6]
+	_front = move_toward(_front, wanted, (lerpf(TURN_IN_RATE, LOOSE_TURN_IN_RATE, loose) if absf(wanted) > absf(_front) else TURN_BACK_RATE) * delta)
 	# Slowly, backwards and in the air: where the wheels point, or on as it was.
 	var tyres := smoothstep(TYRES_MPS.x, TYRES_MPS.y, speed)
 	if _fall > 0.0:
@@ -2008,14 +2019,16 @@ func _advance_turn(delta: float, pedal: float, turn: float) -> void:
 		rear_grip *= HANDBRAKE_GRIP
 	var front_slip := _front - atan2(aside + _front_axle * yaw_rate, ahead)
 	var rear_slip := -atan2(aside - _rear_axle * yaw_rate, ahead)
-	var front_push := front_grip * _tyre(front_slip / peak) * _rear_axle / _wheel_base
-	var rear_push := rear_grip * _tyre(rear_slip / peak) * _front_axle / _wheel_base
+	var past := lerpf(SLIDING_GRIP, LOOSE_SLIDING_GRIP, loose)
+	var front_push := front_grip * _tyre(front_slip / peak, past) * _rear_axle / _wheel_base
+	var rear_push := rear_grip * _tyre(rear_slip / peak, past) * _front_axle / _wheel_base
 	yaw_rate += ((front_push * _front_axle - rear_push * _rear_axle) / (_front_axle * _rear_axle * _turn_weight)
 		- TURN_DAMPING * yaw_rate) * delta
 	var bends := (front_push + rear_push) * cos(slip_angle()) / maxf(pace, 1.0)
 	if not _handbrake:
-		var aim := turn * AIMED_SLIP * clampf(pedal * 1.5, 0.0, 1.0)
-		yaw_rate = lerpf(yaw_rate, bends + AIM_RATE * (aim - slip_angle()), slide * (1.0 - exp(-AIM_FOLLOWS * delta)))
+		var aim := turn * lerpf(AIMED_SLIP, LOOSE_SLIP, loose) * lerpf(LOOSE_LIFTED * loose, 1.0, clampf(pedal * 1.5, 0.0, 1.0))
+		yaw_rate = lerpf(yaw_rate, bends + lerpf(AIM_RATE, LOOSE_AIM_RATE, loose) * (aim - slip_angle()),
+			maxf(slide, loose) * (1.0 - exp(-lerpf(AIM_FOLLOWS, LOOSE_FOLLOWS, loose) * delta)))
 	yaw_rate = lerpf(lerpf(yaw_rate, rolling, 1.0 - exp(-14.0 * delta)), yaw_rate, tyres)
 	heading = wrapf(heading + yaw_rate * delta, -PI, PI)
 	travel = wrapf(travel + bends * delta, -PI, PI)
@@ -2023,10 +2036,10 @@ func _advance_turn(delta: float, pedal: float, turn: float) -> void:
 	_slides(delta, absf(rear_slip) / peak)
 
 
-# The share of its grip a tyre gives at `slip` times its best slip angle.
-static func _tyre(slip: float) -> float:
+# The share of its grip a tyre gives at `slip` times its best slip angle, `past` of it far beyond.
+static func _tyre(slip: float, past: float) -> float:
 	var x := absf(slip)
-	var share := sin(x * PI * 0.5) if x < 1.0 else lerpf(1.0, SLIDING_GRIP, smoothstep(1.0, 3.0, x))
+	var share := sin(x * PI * 0.5) if x < 1.0 else lerpf(1.0, past, smoothstep(1.0, 3.0, x))
 	return share * signf(slip)
 
 

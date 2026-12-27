@@ -205,7 +205,8 @@ Drive mode ([`vehicles.md`](vehicles.md#drive-mode)) has its own sounds under `w
   about −63.5 dBFS RMS and the road about −36 dBFS before camera and room effects.
   Neither scrub nor screech runs at steady straight cruise.
 - **Ground.** Off the road the biome under the car picks the loop: `grass` in a meadow, `forest` on
-  a forest floor, `dirt` elsewhere and under a slide.
+  a forest floor, `dirt` elsewhere and under a slide,
+  and faintly on a gravel road (`DIRT_ON_GRAVEL`).
 - **Turbo.** `turbo` rises with the boost, which builds up under power. `blow_off` lets it out:
   loudest when the driver lifts, quietly at a change up.
 - **Horns and siren.** `car_horn`, `truck_horn` and the ambulance's `air_horn` sound while the button

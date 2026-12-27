@@ -518,7 +518,10 @@ func _run() -> void:
 	mode.set_process(false)
 	mode._marks.clear()
 	mode.speed = 20.0
-	_drive(mode, 2.5, 1.0, 1.0)
+	_drive(mode, 0.25, 1.0, 1.0)
+	expect(mode.heading > 0.25, "the nose follows the stick at once on gravel (%.2f)" % mode.heading)
+	_drive(mode, 2.25, 1.0, 1.0)
+	expect(mode.travel > PI * 0.5, "and the car gets round the bend (%.2f)" % mode.travel)
 	expect(mode.slide > 0.9 and mode.slip_angle() > 0.35 and mode.slip_angle() < 1.0, "gravel slides (%.2f)" % mode.slip_angle())
 	_drive(mode, 2.0, 1.0, 1.0)
 	expect(mode.slip_angle() < 1.0, "it does not spin (%.2f)" % mode.slip_angle())

@@ -139,6 +139,8 @@ var _drain_gain := 0.0
 var _drain_db := 0.0
 var _ground_elapsed := 0.0
 var _paved := true
+# The soil's loop stands in for a gravel road's own, this much of it.
+const DIRT_ON_GRAVEL := 0.15
 var _ground := "dirt"
 var _covered := false
 var _open := Vector4.ZERO
@@ -308,6 +310,8 @@ func follow(delta: float, car: Node3D, gears: DriveGears, obstacles: DriveObstac
 	_bed("screech", skid * paved, 0.86 + 0.2 * clampf(pace / 30.0, 0.0, 1.0))
 	_bed("scrub", maxf(maxf(hard * 0.55, braking * 0.8), launch * 0.7) * (1.0 - skid * 0.6) * paved, 0.85 + pace / 90.0)
 	var rough := (1.0 - paved) * clampf(pace / 14.0 + skid * 0.5, 0.0, 1.0)
+	if car.on_gravel:
+		rough *= DIRT_ON_GRAVEL
 	for name: String in ["dirt", "grass", "forest"]:
 		# A slide tears up the soil under the grass and moss.
 		_bed(name, rough * (1.0 if name == _ground else (0.5 * skid if name == "dirt" and _ground != "gravel" else 0.0)), 0.85 + pace / 80.0)
