@@ -14,6 +14,7 @@ use crate::simulation::network::roadbed::{
 
 mod bounds;
 mod conflicts;
+pub(crate) mod frontage;
 /// Lane geometry generation and offset calculations.
 pub mod geometry;
 mod identity;
@@ -201,6 +202,7 @@ pub struct LaneSystem {
     ring_entries: Vec<RingEntry>,
     movements: Vec<Option<Box<conflicts::Movement>>>,
     turn_speeds: turn_speeds::TurnSpeeds,
+    frontage: frontage::FrontageTable,
     // Radius of the path round each driven turning circle (`ROAD-149`), by node id: every vehicle
     // connector there is a loop of it. Few nodes have one, so it is kept out of `Lane`.
     circle_paths_m: HashMap<usize, f32>,
@@ -262,6 +264,7 @@ impl LaneSystem {
             ring_entries: Vec::new(),
             movements: Vec::new(),
             turn_speeds: Default::default(),
+            frontage: Default::default(),
             circle_paths_m: HashMap::new(),
             revision: 0,
             planar_bounds: Default::default(),
