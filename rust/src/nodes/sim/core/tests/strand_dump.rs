@@ -12,7 +12,7 @@
 use crate::assets::authoring::glb_bounds::glb_bounds;
 use super::super::frame::FRAME_DT_S;
 use super::super::state::SimCore;
-use crate::assets::scan_pack_dir;
+use crate::assets::{AssetManifest, scan_pack_dir};
 use crate::simulation::buildings::allocator::baseline_private_zone_slot;
 use crate::simulation::core::config::WorldConfig;
 use crate::simulation::economy::agents::{ACCESS_WALK_STRANDED, AgentHandle, TRANSIT_IN_BUILDING};
@@ -26,9 +26,14 @@ pub(super) fn load(source: &str, mods: &str) -> SimCore {
 }
 
 pub(super) fn use_packs(core: &mut SimCore, mods: &str) {
+    core.replace_asset_registry(pack_entries(mods));
+}
+
+// The assets of the packs in the folder `mods` with their parts' bounds, as the registry takes them.
+pub(super) fn pack_entries(mods: &str) -> impl Iterator<Item = (String, AssetManifest, String)> {
     let scan = scan_pack_dir(Path::new(mods));
     assert!(!scan.packs.is_empty(), "{:?}", scan.warnings);
-    core.replace_asset_registry(scan.packs.into_iter().flat_map(|pack| {
+    scan.packs.into_iter().flat_map(|pack| {
         let pack_id = pack.pack.pack_id;
         pack.assets
             .into_iter()
@@ -39,7 +44,7 @@ pub(super) fn use_packs(core: &mut SimCore, mods: &str) {
                 }
                 (pack_id.clone(), manifest, dir)
             })
-    }));
+    })
 }
 
 fn describe(core: &SimCore, i: usize) -> String {

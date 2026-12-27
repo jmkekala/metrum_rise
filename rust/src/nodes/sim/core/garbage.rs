@@ -19,7 +19,8 @@ use std::collections::{BTreeMap, HashMap, VecDeque};
 use godot::prelude::{Vector2, Vector3};
 
 use super::SimCore;
-use crate::assets::AnchorType;
+use crate::assets::{AnchorType, MeshPart};
+use crate::assets::asset::plan_rectangle;
 use crate::nodes::simulation_node::vegetation_api::yard_plants;
 use crate::simulation::buildings::allocator::{LandKind, building_local_xz_pos};
 use crate::simulation::buildings::bin_fill::{BinStore, FilledBin};
@@ -39,6 +40,8 @@ const LEVEL_M: f32 = 0.2;
 const WAY_M: f32 = 0.7;
 const PLANT_M: f32 = 0.45;
 const HEDGE_M: f32 = 0.6;
+/// A yard part lower than this is a mat or a marking, and bins may stand on it.
+const FLAT_M: f32 = 0.1;
 /// A parked car and a lorry at a dock, round the line through their middle.
 const CAR_M: (f32, f32) = (2.2, 1.3);
 const LORRY_M: (f32, f32) = (5.5, 2.0);
@@ -259,7 +262,32 @@ impl SimCore {
             add(entrance.curb_pos.y.to_bits());
         }
         add(self.allocator.walk_ways.way(i).len() as u32);
+        for corner in self.yard_part_boxes(i).flatten() {
+            add(corner.x.to_bits());
+            add(corner.y.to_bits());
+        }
         stamp
+    }
+
+    // The ground under each yard part of building `i` (`MeshPart::yard`: a bike shelter, a bench, a
+    // lamp), its plan box where it stands, without the flat ones. The site's walls hold only the
+    // part's footprint, a lamp's post without its hood. O(parts).
+    fn yard_part_boxes(&self, i: usize) -> impl Iterator<Item = [Vector2; 4]> + '_ {
+        let building = &self.allocator.buildings[i];
+        let entry = self.allocator.registry.get(&building.asset_id);
+        entry.into_iter().flat_map(move |entry| {
+            let front = entry.manifest.building_frontage_forward();
+            let stands = |part: &&MeshPart| {
+                let height = part.imported_bounds.map_or(0.0, |[low, high]| high[1] - low[1]);
+                part.yard && height * part.scale >= FLAT_M
+            };
+            (entry.manifest.mesh_parts.iter().filter(stands).filter_map(plan_rectangle)).map(
+                move |[[x0, z0], [x1, z1]]| {
+                    [[x0, z0], [x1, z0], [x1, z1], [x0, z1]]
+                        .map(|[x, z]| building_local_xz_pos(building, [x, 0.0, z], front))
+                },
+            )
+        })
     }
 
     // Bin `place` of the plan of the building of `key`, whose shed is the first where it has one.
@@ -520,7 +548,7 @@ fn household(core: &SimCore, i: usize) -> Option<Household> {
     }
 }
 
-// The bins of building `i` where it stands now. O(its plants + `place_bins`).
+// The bins of building `i` where it stands now. O(its plants + its parts + `place_bins`).
 fn plan(core: &SimCore, i: usize) -> Option<(Vector3, Vec<StandingBin>)> {
     let who = household(core, i)?;
     let building = &core.allocator.buildings[i];
@@ -572,10 +600,11 @@ fn plan(core: &SimCore, i: usize) -> Option<(Vector3, Vec<StandingBin>)> {
     };
     keep_off.extend(plants.stems.iter().map(|&at| (at, at, PLANT_M)));
     keep_off.extend(plants.hedges.iter().map(|&(a, b)| (a, b, HEDGE_M)));
+    let props: Vec<_> = core.yard_part_boxes(i).collect();
     let yard = Yard {
         land: &land,
         paving: client.surfaces.iter().map(|s| &s.vertices_world[..]).collect(),
-        walls: client.yard_walls().collect(),
+        walls: client.yard_walls().chain(props.iter().map(|quad| &quad[..])).collect(),
         keep_off,
         kerb: *way.last()?,
         out: client.front_dir.try_normalized()?,
