@@ -834,7 +834,7 @@ fn people_gather_from_eight_and_are_served_from_ten() {
     let in_hours = |hours: std::ops::Range<u16>| -> u32 {
         of_day.arrivals.iter().filter(|(hour, _)| hours.contains(hour)).map(|(_, &came)| came).sum()
     };
-    assert_eq!(in_hours(0..7), 0);
+    assert_eq!(in_hours(0..8), 0, "nobody comes before the two hours");
     assert!(in_hours(8..9) > 0 && in_hours(9..10) > 0);
     assert!(in_hours(8..10) * 2 > in_hours(0..24), "most come in the two hours before ten");
     assert!(of_day.first_served.is_some_and(|minute| (599..=601).contains(&minute)));
