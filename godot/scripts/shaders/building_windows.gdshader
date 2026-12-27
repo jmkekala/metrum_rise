@@ -305,7 +305,10 @@ void fragment() {
 		vec3 day;
 		vec2 tilt;
 		vec3 room = window_room(window_tint, window_strength / 3.0, day, tilt);
-		EMISSION = mix(EMISSION, room, glass);
+		// A pane's grey is no light of its own: beside a pane only a colour, a sign or a lamp, shines.
+		float most = max(mask.r, max(mask.g, mask.b));
+		float own = step(most * 0.12, most - min(mask.r, min(mask.g, mask.b)));
+		EMISSION = mix(EMISSION * own, room, glass);
 		ALBEDO = mix(ALBEDO, day, glass);
 		ROUGHNESS = mix(ROUGHNESS, GLASS_ROUGHNESS, glass);
 		METALLIC *= 1.0 - glass;

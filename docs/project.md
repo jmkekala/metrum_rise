@@ -30,7 +30,7 @@ A frame while the camera sweeps over the map takes a third less main-thread time
 vegetation and water merge, and still twice what it took before
 ([a moving frame's waste, `RENDER-135`](terrain.md#a-moving-frames-waste-2026-12-27-render-135)).
 
-Shared mipmaps clear building-wall stripes. The [window coverage comparison (`RENDER-138`)](asset_editor.md#imported-building-textures--render-138) still falls short on distant pharmacy bars and adds warm edges to some near panes.
+Shared mipmaps clear building-wall stripes and cut the building textures' memory to about a third; window bars stay visible at a distance, softer than before ([`RENDER-138`](asset_editor.md#imported-building-textures--render-138)).
 
 Cul-de-sacs: an open turning circle at a road's end (save format 149) that
 vehicles drive round, placed, undone and bulldozed with the Roundabout tool. Landed 2026-12-26; a

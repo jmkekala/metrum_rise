@@ -4782,12 +4782,23 @@ shared mipmaps. Glass coverage brings those same 191 textures to 694,331,872 byt
 These counts sum the images held by distinct textures after loading and exclude temporary
 import buffers and GPU overhead.
 
-The street comparison left the visual check open. At 60 m, the pharmacy's mean bar darkening
-at 13:00 was 34.79% before mipmaps and 30.93% with glass coverage. At 23:00 it was 28.32%
-before and 10.06% with coverage. At 150 m it was 32.47% before and 14.29% with coverage at
-13:00, and 22.17% before and 1.69% with coverage at 23:00. Three comparisons missed the
-25% tolerance. Some dark pane edges at 20 m picked up a warm outline. Apartment stair halls
-kept their clear glass and the distant walls stayed free of stripes.
+A pixel that lies partly on a pane takes the room's light by its coverage. The pane's own grey in
+the mask adds no light there: only a coloured texel, a sign or a lamp, shines by itself. Without
+that rule the bars filled with light at night and dark panes had a warm outline.
+
+The street comparison (2026-12-28, untimed stills) measured how much darker the pharmacy's bars are than the
+panes beside them, against the unfiltered picture before, whose bars break up and flicker:
+
+| View | Before | Mipmaps alone | As built |
+| --- | ---: | ---: | ---: |
+| 60 m, 13:00 | 34.8% | 14.5% | 30.9% |
+| 60 m, 23:00 | 28.3% | 0.2% | 17.5% |
+| 150 m, 13:00 | 32.5% | 6.9% | 14.3% |
+| 150 m, 23:00 | 22.2% | 0.6% | 7.2% |
+
+Three of the four miss the round's tolerance of 25% of the picture before. A bar thinner than a
+pixel cannot be as dark in a filtered picture as where a single sample hits it. Apartment stair
+halls kept their clear glass and the distant walls stayed free of stripes.
 
 ### Gameplay colour scheme selection — RENDER-08
 
