@@ -636,9 +636,12 @@ and older are refused. The Kuopio reference save (no service vehicle) is re-save
 
 Save format 153 (`ECON-62`, 2026-12-27) adds `food_aid_days` to `city_fiscal_policy`, `food_aid` to
 `city_budget_history`, `aid_church` and `last_aid_day` (-1 = never) to `households`, the amount
-paid, the families and people served and the unserved by cause to the saved day totals, and the
-table `food_aid_lines` (church, position, household), empty until the line in front of the church is
-built. Saves of format 152 and older are refused. The Kuopio reference save (no household) is
+paid, the families and people served and the unserved by cause to the saved day totals, and two
+tables: `food_aid_churches` (church, `free_from` = the slot it can serve again, `carry` = what the
+whole slots left of the interval, `armed` = its event is pending) and `food_aid_lines` (church,
+position, household, `joined` = the slot it came). Families on their way are counted again from the
+households. The serving is a saved event, `TripEvent::AidServe` (saved kind 13). A line that is out
+of order, without its church or its event, or with a family not bound for it is refused. Saves of format 152 and older are refused. The Kuopio reference save (no household) is
 re-saved at format 153 as at 152: its `save_meta` set to 153 and the empty tables, the policy (3
 days) and the day totals given the fields, then `record_kuopio_reference_save` with
 `KUOPIO_RESAVE`; a second run writes the same bytes; `placements.json` re-pinned.

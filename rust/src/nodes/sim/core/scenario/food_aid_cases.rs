@@ -921,7 +921,8 @@ fn a_family_goes_on_to_the_next_church_when_the_line_is_full() {
                         agent_out_for_work(&core.agents, member, &core.allocator, clock, &catalog, minute)
                     })
                 };
-                passed_on += u32::from(served >= 960);
+                // For the line alone: without it the nearer one would do.
+                passed_on += u32::from(served >= 960 && arrives.max(540) + 5 < 960);
                 assert!(
                     served >= 960 || (u32::from(core.time.minute_of_day)..=served).any(works),
                     "sent on past a line of {}, {on_foot} minutes away", bound(other)
@@ -935,6 +936,7 @@ fn a_family_goes_on_to_the_next_church_when_the_line_is_full() {
     let most = churches.iter().map(|&church| core.households.aid_lines.bound(church)).collect::<Vec<_>>();
     eprintln!("FOOD_AID_NEXT passed_on={passed_on} first_full={first_full:?} at_opening={most:?}");
     assert!(passed_on > 0);
+    assert!(most.iter().all(|&most| most <= full_line(1)));
     let (_, first, second) = first_full.expect("in the end both lines are too long");
     assert!(first > 0 && second > 0);
 }
