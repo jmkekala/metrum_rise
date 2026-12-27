@@ -19,6 +19,8 @@ const SCAN_CHUNK: usize = 1_024;
 const JAM_BEHIND: usize = 6;
 const JAM_M: f32 = 70.;
 const PATIENCE_S: f32 = 12.;
+// A head this much over the standstill gap behind the body ahead stands behind it, metres.
+const TOUCHING_M: f32 = 0.05;
 
 /// First vehicle still short of clearing the shared stretch, including its rear
 /// after it has moved onto the exit. Buckets are sorted from the entry end.
@@ -67,6 +69,20 @@ fn crossed(
     None
 }
 
+/// The body just ahead of a head on `turn` whose front lies at station `front` of it, below zero
+/// before the mouth: the rearmost on the turn, or on one that parts from it while its rear still
+/// stands on the shared way. A body's bucket is its centre's, so the head's own lane no longer
+/// holds it. Returns the gap, bumper to bumper, and the lane that holds it. O(partings).
+fn leader(
+    turn: usize, front: f32, ls: &LaneSystem, buckets: &[Vec<LaneEntry>],
+) -> Option<(f32, usize)> {
+    let own = (turn, f32::MAX);
+    ls.movement(turn)?.partings.iter().copied().chain([own]).filter_map(|(lane, reach)| {
+        let &(d, _, h) = buckets.get(lane)?.first()?;
+        (d - h < reach).then_some((d - h - front, lane))
+    }).min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)))
+}
+
 #[derive(Clone, Copy)]
 struct Bid {
     car: usize,
@@ -83,6 +99,9 @@ struct Bid {
     // It gave way to another bid; `blocker` is then the least approach of those it met.
     lost: bool,
     owed: usize,
+    // The gap to the body that left this lane before it, `f32::MAX` with none, and its lane.
+    ahead: f32,
+    leader: usize,
 }
 
 impl Bid {
@@ -221,6 +240,9 @@ struct Head {
     car: usize,
     from: usize,
     body: LaneBody,
+    // As the bid's.
+    ahead: f32,
+    leader: usize,
 }
 
 impl Junctions {
@@ -259,6 +281,23 @@ impl Junctions {
         crate::thread_pools::install(|| {
             ls.lanes.par_iter().with_min_len(4_096).map(ahead).collect_into_vec(&mut self.ahead);
         });
+    }
+
+    /// The gap to the body ahead of the head that has left its lane, `f32::MAX` with none.
+    pub(crate) fn gap_ahead(&self, from: usize, car: usize) -> f32 {
+        self.bid(from, car).map_or(f32::MAX, |bid| bid.ahead)
+    }
+
+    /// The lane that holds the body the head stands right behind, short of its own line.
+    pub(crate) fn behind(&self, from: usize, car: usize) -> Option<usize> {
+        self.bid(from, car)
+            .filter(|bid| bid.ahead <= crate::config::IDM_S_MIN + TOUCHING_M)
+            .map(|bid| bid.leader)
+    }
+
+    /// Whether the head has no room yet behind the body that left its lane before it.
+    pub(crate) fn follows(&self, from: usize, car: usize) -> bool {
+        self.waiting(from, car).is_some_and(|bid| bid.following)
     }
 
     // The usual connector slot brake already holds a follower. Only a
@@ -313,7 +352,15 @@ impl AgentSystem {
                 let speed = limit.max(agents.speed[car]);
                 let left = dist - body.front() - speed * delta - 0.1;
                 let near = left < speed * delta || braking_speed_for_distance(0., left) < speed;
-                heads.push(Head { node, near, car, from, body });
+                // It follows the body ahead from any distance, near or not: the turn is planned only
+                // with a body on some way out of the lane.
+                let (ahead, leader) = ls.lanes[from].next_lanes.iter()
+                    .any(|&turn| !self.lane_buckets[turn].is_empty())
+                    .then(|| self.planned_connector(car, network, graph))
+                    .flatten()
+                    .and_then(|turn| leader(turn, body.front() - dist, ls, &self.lane_buckets))
+                    .unwrap_or((f32::MAX, NONE));
+                heads.push(Head { node, near, car, from, body, ahead, leader });
             }
         };
         let chunks = self.dirty_lanes.len().div_ceil(SCAN_CHUNK);
@@ -347,7 +394,7 @@ impl AgentSystem {
             bids.push(Bid {
                 car: head.car, from: head.from, turn: NONE, body: head.body, speed: 0., eta: 0.,
                 wait: 0., blocker: NONE, following: false, presses: false, pending: false,
-                lost: false, owed: 0,
+                lost: false, owed: 0, ahead: head.ahead, leader: head.leader,
             });
         }
         let buckets = &self.lane_buckets;
@@ -383,6 +430,10 @@ impl AgentSystem {
                 } else if !lane_entry_slot_clear(turn, b.body, tails, buckets) {
                     b.following = true;
                     turn
+                } else if b.ahead - dist < crate::config::IDM_S_MIN {
+                    // No slot yet behind a car on a turn that parts from ours.
+                    b.following = true;
+                    b.leader
                 } else if !b.presses && buckets[exit].first().is_some_and(|&(d, i, h)| {
                     agents.speed[i] == 0. && d < h + b.body.front() + crate::config::IDM_S_MIN
                 }) && movement.conflicts.iter().any(|z| {

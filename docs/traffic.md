@@ -822,9 +822,35 @@ goes first. Arrival uses the approach speed or the turn speed, whichever is high
 then the turn speed through the shared stretch. Blocked heads drop out before arbitration.
 A four-way cycle or equal priority goes to the longest wait, then the lower agent index.
 After one connector traversal plus a body length of waiting, seniority also beats fresh
-arrivals. The saved blocked timer counts this wait inside the no-overtake buffer.
+arrivals. The saved blocked timer counts this wait inside the no-overtake buffer, from the first
+tick the head yields at the line until it has left its lane: a tick with its way clear is no start
+yet, since the car still drives half its length to the connector.
 A yielding head brakes to put its front at the mouth. The gridlock check follows the
 blocking lane at that line.
+
+**Following over the mouth (`TRAFFIC-51`, part).** A body is in its centre's bucket only, so a
+car that has just crossed the mouth is no longer in the lane its rear stands on. The head of an
+approach therefore follows, bumper to bumper, the rearmost car on its own connector or on another
+connector from the same lane (`Movement::partings`) while that car's rear is short of the station
+where the two part, and enters only with the standstill gap to it. The speed pass drives no further
+in a tick than that gap. A head standing right behind such a car waits for its connector in the
+gridlock check. O(connectors out of the lane) per head.
+
+Pairs of vehicles whose drawn boxes overlap by more than 0.2 m in and near junctions, three
+mornings of the 10,000 city, 06:00 to 10:00 at 1x (`junction_overlaps`, 2026-12-27; vehicles that
+entered a junction, waits per vehicle over its last 80 m):
+
+| | No conflicts (before) | Right of way, blind over the mouth | Following over the mouth, waits kept (now) |
+| --- | --- | --- | --- |
+| Entered | 43,901 | 43,861 | 46,758 |
+| Crossing / merge | 2,391 / 1,721 | 36 / 21 | 76 / 29 |
+| Follower in its leader, same turn / parting turns | 24 / 6 | 1,189 / 112 | 8 / 1 |
+| All pairs | 4,226 | 1,439 | 175 |
+| Wait, 95th at 07:00 / longest, s | 0 / 20 | 26 / 163 | 7 / 40 |
+| Waited over 60 s | 0 | 274 | 0 |
+
+The median wait is 0 in every full hour of all three. Every crossing and merge pair now left has a
+car that went out of a jam or its patience (below).
 
 **Jams.** The head of a standing queue, six more vehicles within 70 m of the junction (`JAM_BEHIND`,
 `JAM_M`), goes without regard to crossing vehicles, and so does a head that waited 12 s

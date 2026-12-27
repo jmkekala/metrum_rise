@@ -155,6 +155,50 @@ fn junction_rectangles_and_priority() {
     assert_eq!(order[0], 0);
 }
 
+#[test]
+fn a_follower_keeps_off_the_car_that_starts_from_the_line() {
+    // Two cars of one lane, the first standing at the line as a yielding head does: the second
+    // stays behind it over the mouth, on the same turn and on one that parts from it.
+    for (first, second) in [(2, 2), (1, 1), (3, 3), (2, 1), (2, 3), (1, 2), (3, 2), (1, 3), (3, 1)] {
+        for gap in [7., 9., 12.] {
+            let mut hub = Hub::new(4, false);
+            let lead = hub.add(0, first, 2.3);
+            hub.cars.agents.speed[lead] = 0.;
+            let car = hub.add(0, second, 2.3 + gap);
+            for tick in 0..350 {
+                hub.step();
+                hub.assert_separate(lead, car);
+                if hub.cars.agents.current_edge[car] == second {
+                    break;
+                }
+                assert!(tick < 349, "{first} {second} {gap}: the follower never came through");
+            }
+        }
+    }
+}
+
+#[test]
+fn the_wait_of_a_head_at_the_line_goes_on_until_it_has_left_it() {
+    // It drives half its length on from the line before it is in the junction: a way that comes
+    // clear and closes again in between must not cost it the time it has waited.
+    let mut hub = Hub::new(4, true);
+    let car = hub.add(1, 3, 2.3);
+    hub.cars.agents.speed[car] = 0.;
+    hub.add(0, 2, 20.);
+    let mut waited = 0.;
+    for _ in 0..200 {
+        hub.step();
+        if hub.cars.agents.transit[car] == super::TRANSIT_INTERSECTION {
+            assert!(waited > 0.5, "it never waited: {waited}");
+            return;
+        }
+        let now = hub.cars.agents.overtake_blocked_time_s[car];
+        assert!(now >= waited, "its wait fell from {waited} to {now}");
+        waited = now;
+    }
+    panic!("it never went");
+}
+
 use super::{BodySource, RoadBody};
 
 impl Hub {

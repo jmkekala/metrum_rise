@@ -108,7 +108,14 @@ impl AgentSystem {
                     f32::MAX
                 };
                 let gap = gap.min(body_gap.max(crate::config::IDM_S_MIN));
-                let mut target_speed = idm_new_speed(cur_spd, v_max, gap, delta);
+                // A head follows the car that has just left its lane as it did before the mouth.
+                let ahead = if transit == TRANSIT_NETWORK && gap >= body_gap {
+                    self.junctions.gap_ahead(lid, i)
+                } else {
+                    f32::MAX
+                };
+                let mut target_speed =
+                    idm_new_speed(cur_spd, v_max, gap.min(ahead.max(crate::config::IDM_S_MIN)), delta);
                 if self.road_bodies.active() {
                     target_speed = target_speed.min(self.road_bodies.siren_speed(self.agents.render_id[i], lid, v_max));
                 }
@@ -158,8 +165,10 @@ impl AgentSystem {
 
                 let yielding = transit == TRANSIT_NETWORK && gap >= body_gap
                     && self.junctions.yields(lid, i);
-                // Metres to the line, read only for one that stops there.
-                let stop = if yielding {
+                // Metres to the line, read only for one that stops there or has waited.
+                let waiting = yielding || (transit == TRANSIT_NETWORK && gap >= body_gap
+                    && *s_overtake_blocked_idm.get(i) > 0.);
+                let stop = if waiting {
                     let front = body.centre(my_d) + body.half;
                     (transit_network.lane_system.lanes[lid].length - front).max(0.)
                 } else {
@@ -174,8 +183,9 @@ impl AgentSystem {
                     && gap < overtake_follow_gap(cur_spd, body.half)
                     && cur_spd + OVERTAKE_MIN_SPEED_GAIN_MS < v_max;
                 // Inside the end buffer no overtake can start. Keep the saved
-                // blocked timer running for a head waiting at the line.
-                if traffic_blocked || (yielding && stop <= 0.1) {
+                // blocked timer running for a head waiting at the line until it has left it:
+                // a tick with its way clear is no start yet, and the next may close it again.
+                if traffic_blocked || (waiting && stop <= 0.1) {
                     *s_overtake_blocked_idm.get_mut(i) += delta;
                 } else {
                     *s_overtake_blocked_idm.get_mut(i) = 0.0;
@@ -192,7 +202,7 @@ impl AgentSystem {
                 {
                     speed = speed_behind_tail(cur_spd, speed, stop_m, delta);
                 }
-                let available = if yielding { stop.min(body_gap) } else { body_gap };
+                let available = if yielding { stop.min(body_gap) } else { body_gap }.min(ahead.max(0.));
                 if available < f32::MAX && delta > 0. {
                     speed = speed.min(available / delta);
                 }
@@ -312,7 +322,8 @@ impl AgentSystem {
             let stop = (transit_network.lane_system.lanes[lid].length - front).max(0.);
             cap = cap.min(braking_speed_for_distance(0., stop));
         }
-        Some(SpeedOutlook { v_max, gap, cap })
+        let ahead = self.junctions.gap_ahead(lid, i);
+        Some(SpeedOutlook { v_max, gap: gap.min(ahead.max(crate::config::IDM_S_MIN)), cap })
     }
 }
 

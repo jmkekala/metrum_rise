@@ -465,7 +465,9 @@ pub(in crate::simulation::economy::agents::tick) fn claim_connector_entry(
             && ring_entry_clear(lane_id, body, lanes, lane_buckets)
             && lanes.movement(lane_id).is_none_or(|turn| {
                 !lane_claims.bodies.is_some_and(|b| b.siren_behind(turn.from))
-                    && !lane_claims.junctions.is_some_and(|j| j.yields(turn.from, agent_idx))
+                    && !lane_claims.junctions.is_some_and(|j| {
+                        j.yields(turn.from, agent_idx) || j.follows(turn.from, agent_idx)
+                    })
                     && if lane_claims.junctions.is_some_and(|j| j.presses(turn.from, agent_idx)) {
                         super::walked(lane_id, lanes, lane_buckets).is_none()
                     } else {
