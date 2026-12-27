@@ -243,10 +243,12 @@ pub(super) fn assert_growth_continues_after_reload_into(
     mut source: GrowthScenario,
     fresh: fn() -> GrowthScenario,
 ) {
+    // Tests run side by side in one process, so each save has its own number.
+    static SAVES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     let path = std::env::temp_dir().join(format!(
         "metrum-demand-continuation-{}-{}.sqlite",
         std::process::id(),
-        source.core.time.day_index
+        SAVES.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
     ));
     source
         .core

@@ -46,6 +46,8 @@ pub(crate) use access::{
 mod route_preview;
 mod runtime;
 mod schedule;
+#[cfg(test)]
+pub(crate) use schedule::agent_arrival_minute;
 pub(crate) use schedule::{
     NoCarReturn, agent_shift_end_minutes, agent_shift_end_slot, car_return_minutes,
 };
