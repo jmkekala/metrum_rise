@@ -1113,6 +1113,7 @@ fn sqlite_round_trip_preserves_authoritative_state() {
                 camera: Some(camera),
                 saved_at_unix: 0,
                 garbage: &Default::default(),
+                services: "",
                 config: &config,
                 vegetation_edits: &vegetation_edits,
                 vegetation: &vegetation,
@@ -1983,6 +1984,7 @@ fn a_building_on_a_retired_zoning_lot_is_refused_by_name() {
             camera: None,
             saved_at_unix: 0,
             garbage: &Default::default(),
+                services: "",
             config: &config,
             vegetation_edits: &Default::default(),
             vegetation: &crate::simulation::vegetation::VegetationConfig::default(),
@@ -2952,7 +2954,7 @@ fn footpath_widths_round_trip_in_the_current_format() {
     conn.execute_batch(SCHEMA).unwrap();
     let maps = build_snapshot_maps(&graph, &BuildingAllocator::new()).unwrap();
     let tx = conn.transaction().unwrap();
-    assert_eq!(SAVE_VERSION, 151);
+    assert_eq!(SAVE_VERSION, 152);
     tx.execute(
         "INSERT INTO save_meta VALUES (?1, 0, 'test')",
         [SAVE_VERSION],

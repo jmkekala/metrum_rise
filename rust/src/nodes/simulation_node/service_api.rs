@@ -86,14 +86,6 @@ impl SimulationNode {
         details
     }
 
-    /// Keeps a garbage truck at the bins it stopped for a second longer: its helper is out.
-    #[func]
-    pub fn hold_service_vehicle(&self, id: i64) {
-        if let (Some(mut core), Ok(id)) = (self.try_lock_core(), u32::try_from(id)) {
-            core.hold_service(id);
-        }
-    }
-
     /// Whether the player collects the garbage: the city's trucks leave the bins alone then.
     /// `false` when it could not be told now.
     #[func]

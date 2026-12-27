@@ -76,6 +76,8 @@ struct Bid {
     following: bool,
     presses: bool,
     pending: bool,
+    // It gave way to another bid; `blocker` is then the least approach of those it met.
+    lost: bool,
     owed: usize,
 }
 
@@ -151,11 +153,19 @@ impl Contest {
             let a = bids[winner];
             for (j, zone) in neighbours(a) {
                 let b = bids[j];
-                if !b.pending || b.turn != zone.other || !a.meets(b, zone.here, zone.there) {
+                if !(b.pending || b.lost)
+                    || b.turn != zone.other
+                    || !a.meets(b, zone.here, zone.there)
+                {
                     continue;
                 }
-                bids[j].pending = false;
-                bids[j].blocker = a.from;
+                // The bids come in the order of the lanes' snapshot, which a load changes. Who
+                // wins does not follow from it, so neither may the blocker.
+                bids[j].blocker = b.blocker.min(a.from);
+                if b.lost {
+                    continue;
+                }
+                (bids[j].pending, bids[j].lost) = (false, true);
                 // A waiting head cannot hold anybody else back.
                 for (k, z) in neighbours(b) {
                     let c = bids[k];
@@ -259,7 +269,8 @@ impl AgentSystem {
             work.slots[from] = bids.len();
             bids.push(Bid {
                 car, from, turn: NONE, body: self.lane_body_of(car), speed: 0., eta: 0., wait: 0.,
-                blocker: NONE, following: false, presses: false, pending: false, owed: 0,
+                blocker: NONE, following: false, presses: false, pending: false,
+                lost: false, owed: 0,
             });
         }
         let buckets = &self.lane_buckets;

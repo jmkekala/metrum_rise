@@ -625,6 +625,15 @@ Save format 151 (2026-12-26) is the merge of two branches that had both used 143
 (`biome_state`, `biome_chunks`, `VEG-53`) and formats 143 to 150 above. No older save loads. The
 Kuopio reference save is the format-150 file with the two biome tables, empty.
 
+Save format 152 (`SAVE-21`, 2026-12-27) adds `service_fleet(fleet, passes)`, one row of JSON texts: the
+[service vehicles](traffic.md#service-vehicles) as they drive, with the streets they served and the
+bins they set out for, and the cars on their way past one with their place across the lane. Neither
+follows from the rest of the save: a vehicle is where the traffic let it come. The player's vehicle and
+the way round it are not saved. A vehicle on a lane or edge the city has not is refused. Everything else
+of [yielding](traffic.md) (contests, claims, holds, sirens) is made anew each tick. Saves of format 151
+and older are refused. The Kuopio reference save (no service vehicle) is re-saved at format 152 as at
+150; a second run writes the same bytes; `placements.json` re-pinned.
+
 ## Scheduler
 
 Every system registers a declaration. The dispatcher runs declarations in one fixed order per
