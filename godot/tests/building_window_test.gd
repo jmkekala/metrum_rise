@@ -139,6 +139,18 @@ func check_closing_hours() -> void:
 	expect(evening > night and evening < all, "rooms go dark one by one after closing")
 	expect(night > 0 and night < 15, "a few rooms stay lit for the cleaners")
 	expect(counts[Vector2(3, 4)] == night, "the same rooms stay lit all night")
+	# Its signs and door lamps, coloured in the mask, are no windows and stay lit all night.
+	var image := Image.create(4, 4, false, Image.FORMAT_RGB8)
+	image.fill(Color(1.0, 0.7, 0.4))
+	var sign_source: StandardMaterial3D = source.duplicate()
+	sign_source.emission_texture = ImageTexture.create_from_image(image)
+	batch.material_override = Windows.create(sign_source, false, Windows.DEFAULT_BRIGHTNESS, Vector2.ZERO, false, false,
+		Vector2.ZERO, Vector2.ZERO, true)
+	for hour: float in [20.0, 23.0, 3.0]:
+		var open := await sample(hour, -10, Color(4, 18.5, 6.5, 3))
+		var closed := await sample(hour, -10, Color(4, 18.5, 6.5, 4))
+		expect(open > 0.15 and absf(open - closed) < 0.01, "a closed workplace's sign stays lit, at %s" % hour)
+	batch.material_override = material
 
 func check_materials() -> void:
 	# Compile every supported alpha mode and exercise normal/ORM bindings on the GPU.

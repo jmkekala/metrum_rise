@@ -4811,9 +4811,9 @@ onto surrounding surfaces, described below.
   profile is a number of its own (3) since `RENDER-117`, so that the shader can tell a shop from a
   home awake all night.
 - Offices, schools, universities, churches and cemeteries close (`RENDER-137`, profile 4): the
-  building's signs and lamps go dark at a closing hour of its own, from 0 to 1 hour after the last
+  building's rooms go dark after a closing hour of its own, from 0 to 1 hour after the last
   departure window of its economy profile's work schedule ends (18:00 to 19:00 today), and come on
-  from 06:00 to 07:00 while it is still dark. The economy profile decides, never the asset's
+  from 06:00 to 07:00 while it is still dark. Its signs and door lamps stay lit as a business's. The economy profile decides, never the asset's
   `[windows]` word: its kind is `school` or `cemetery`, or it is a service store that sells to
   businesses, and no shift of its schedule runs through the night
   (`RuntimeEconomyCatalog::closing_minute`, O(1) by the building's profile id when its chunk is

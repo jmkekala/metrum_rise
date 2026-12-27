@@ -219,6 +219,8 @@ void vertex() {
 	room_window = CUSTOM0;
 	room_schedule = schedule;
 	room_clock = clock;
+	// What is no window, a sign or a lamp at the door, keeps a workplace that closes lit as a business.
+	schedule.w = min(schedule.w, 3.0);
 #endif
 	window_radiance = tint * window_strength * brightness * window_activity(schedule, clock.x, clock.y);
 #endif
