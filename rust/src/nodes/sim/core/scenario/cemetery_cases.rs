@@ -4,7 +4,7 @@
 //! workers, a save continues the yards, and a yard goes and comes back with its building; the
 //! hearses of a cemetery with loading bays fetch the dead from their homes.
 
-use super::aging_cases::{assert_population_page_matches_recount, residents_by_group};
+use super::aging_cases::{assert_population_page_matches_recount, joined, residents_by_group};
 use super::balance_cases::assert_growth_continues_after_reload_into;
 use super::*;
 use crate::assets::asset::AssetManifest;
@@ -680,7 +680,9 @@ fn hearses_serve_an_ageing_town_for_a_hundred_days() {
     let end = town.day() + 100;
     let mut before: Vec<_> = Vec::new();
     let residents = |core: &SimCore| i64::from(residents_by_group(core).iter().sum::<u32>());
-    let mut lived = residents(&town.core);
+    // The residents without those the open day counts: the books close inside the midnight tick, the
+    // residents are counted after its whole frame.
+    let mut lived = residents(&town.core) - joined(&town.core.households.day_totals);
     while town.day() < end {
         let day = town.day();
         let lost = town.core.households.graveyards.outside_not_fetched;
@@ -733,10 +735,9 @@ fn hearses_serve_an_ageing_town_for_a_hundred_days() {
                 graves_of.iter().filter(|row| row.0 + 25 > today).map(|row| row.1).sum();
             assert_eq!(i64::from(used), resting, "day {today}");
             let totals = &core.households.last_day_totals;
-            lived += i64::from(totals.born) + i64::from(totals.arrived)
-                - i64::from(totals.died)
-                - i64::from(totals.departed);
-            assert_eq!(residents(core), lived, "day {today}: {totals:?}");
+            lived += joined(totals);
+            let open = joined(&core.households.day_totals);
+            assert_eq!(residents(core), lived + open, "day {today}: {totals:?}");
             assert_population_page_matches_recount(core);
         }
         before = now;

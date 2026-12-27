@@ -293,7 +293,7 @@ pub struct SimCore {
     pub(crate) world_lake_fills: Vec<AuthoredLakeFill>,
     /// Authored-world edge-connected open-water fills when editing or playing from a `WorldDefinition`.
     pub(crate) world_open_water_fills: Vec<AuthoredOpenWaterFill>,
-    /// The loaded world definition's starting roads (`TERRAIN-99`), which a new game lays and the
+    /// The loaded world definition's starting roads (`TERRAIN-106`), which a new game lays and the
     /// world editor writes back; not saved in a game.
     pub(crate) world_starting_roads: Vec<StartingRoad>,
     /// Plants a new game on the loaded world starts with.
@@ -437,7 +437,7 @@ pub struct SimCore {
     pub(crate) taxi_riders: Vec<i64>,
     /// Where the garbage bins stand, which is never saved, and how full they are.
     pub(crate) garbage: super::garbage::GarbageBook,
-    /// The street sweepers and garbage trucks out in the city. Never saved.
+    /// The street sweepers and garbage trucks out in the city, saved with it.
     pub(crate) services: super::service_fleet::ServiceFleet,
     /// Horizontal radius in which off-lane vehicle rendering uses the exact support solve.
     pub(crate) vehicle_ground_full_detail_m: f32,
@@ -2070,6 +2070,8 @@ impl SimCore {
         // after a whole-catalog reload every yard, whose lines' borders may have changed with
         // the fence family (round YD3).
         self.allocator.yards_all_pending |= every_site;
+        // Each changed site is laid for its street, gravel or paved (`RENDER-107`).
+        self.allocator.lay_pending_sites(&self.region_graph);
         self.allocator.note_ramp_pending_yards();
         self.allocator
             .resolve_pending_site_ramps(&self.transit_network.roadbed);

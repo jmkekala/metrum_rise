@@ -245,7 +245,7 @@ nothing.
 
 It is not owned by `main_ui.gd`, because the editor scenes do not use the gameplay HUD.
 
-### Conditions wheel (`UI-20`)
+### Conditions wheel (`UI-23`)
 
 **Script:** `scripts/ui/conditions_wheel.gd`, a child of the top menu in gameplay only.
 
@@ -397,7 +397,7 @@ collision calculation lifts the bottom toolbar.
 
 The toolbar is the primary tool-selection surface. It is always visible during gameplay.
 
-It is the bottom menu, `scripts/ui/build_menu/` (`UI-21`):
+It is the bottom menu, `scripts/ui/build_menu/` (`UI-24`):
 
 - `build_menu.gd` is the controller. It follows the tools (`InputManager.tool_changed` and each
   tool's own signals), so a key, the wheel and a click end in the same place, and it draws once
@@ -531,7 +531,7 @@ opened last stays.
   wanted. The city's warnings, which stood on a yellow sign at the top of the screen, are rows here too:
   junctions where [traffic is locked](traffic.md) and people on foot who cannot get home after the dead,
   hearses that did not fetch yesterday's dead in time and children without a school place after the
-  graves. No message stands over the view any more. Of the economy (`UI-23`, `get_city_calls`) it tells what somebody
+  graves. No message stands over the view any more. Of the economy (`UI-25`, `get_city_calls`) it tells what somebody
   would call the mayor about: a business that closes for good unless its day ends better, with what it is
   short of (`closing_cause`: workers, supplies, customers, or none of them, its costs); what running the city
   loses a day, what was built left out, and its largest cost, while the money lasts less than 30 days; five

@@ -137,6 +137,9 @@ pub struct MeshPartParams {
     /// `true` writes the key.
     #[serde(default)]
     pub yard: bool,
+    /// The yard prop's lamp (`PARCEL-101`), exported as `lamp` and validated with the manifest.
+    #[serde(default)]
+    pub lamp: Option<crate::assets::asset::YardLamp>,
 }
 
 /// Flat JSON payload sent by the building importer form.
@@ -498,6 +501,12 @@ fn build_asset_toml(p: &ExportParams) -> Result<String, String> {
         if part.yard {
             out.push_str("yard = true\n");
         }
+        if let Some(lamp) = part.lamp {
+            out.push_str(&format!(
+                "lamp = {{ height_m = {}, offset_m = {}, count = {} }}\n",
+                lamp.height_m, lamp.offset_m, lamp.count
+            ));
+        }
         // One ring a line; only a part with a footprint carries the key (`BUILD-06`).
         if !part.footprint.is_empty() {
             out.push_str("footprint = [\n");
@@ -634,6 +643,7 @@ fn site_surface_material_key(material: SiteSurfaceMaterial) -> &'static str {
     match material {
         SiteSurfaceMaterial::Asphalt | SiteSurfaceMaterial::LotAsphalt => "asphalt",
         SiteSurfaceMaterial::Concrete => "concrete",
+        SiteSurfaceMaterial::Gravel => "gravel",
     }
 }
 
@@ -1092,10 +1102,13 @@ pub(crate) fn manifest_document(pack_id: &str, m: &AssetManifest) -> serde_json:
                 "distance_max_m": l.distance_max_m,
             })).collect::<Vec<_>>(),
             });
-            // Only a part with a footprint, a yard mark or passages carries the key, so other
-            // documents stay as they were.
+            // Only a part with a footprint, a yard mark, a lamp or passages carries the key, so
+            // other documents stay as they were.
             if part.yard {
                 entry["yard"] = serde_json::json!(true);
+            }
+            if let Some(lamp) = part.lamp {
+                entry["lamp"] = serde_json::json!(lamp);
             }
             if !part.footprint.is_empty() {
                 entry["footprint"] = serde_json::json!(part.footprint);
@@ -1957,6 +1970,56 @@ mod tests {
         let manifest = AssetManifest::from_str(&toml(&data)).unwrap();
         assert!(manifest.mesh_parts[0].yard);
         assert_eq!(manifest.building.unwrap().yard_set.as_deref(), Some("grocery"));
+    }
+
+    /// `PARCEL-101`: a yard part's lamp goes through the document and the export and comes back; a
+    /// lamp on a part that is no yard prop, or one a yard prop may not state, is refused.
+    #[test]
+    fn a_yard_parts_lamp_exports_validates_and_reads_back() {
+        let mut data: serde_json::Value =
+            serde_json::from_str(&minimal_building_json("building.commercial.lit")).unwrap();
+        let toml = |data: &serde_json::Value| {
+            build_asset_toml(&serde_json::from_value(data.clone()).unwrap()).unwrap()
+        };
+        assert!(!toml(&data).contains("lamp"));
+        let part = |data: &mut serde_json::Value, key: &str, value: serde_json::Value| {
+            data["mesh_parts"][0][key] = value;
+        };
+        let stated = serde_json::json!({"height_m": 3.3, "offset_m": 0.75, "count": 2});
+        part(&mut data, "yard", true.into());
+        part(&mut data, "lamp", stated);
+        let text = toml(&data);
+        assert!(text.contains("lamp = { height_m = 3.3, offset_m = 0.75, count = 2 }\n"), "{text}");
+        let manifest = AssetManifest::from_str(&text).unwrap();
+        let lamp = manifest.mesh_parts[0].yard_lamp().unwrap();
+        assert_eq!((lamp.height_m, lamp.offset_m, lamp.count), (3.3, 0.75, 2));
+        let mut document = data.clone();
+        document["mesh_parts"] = manifest_document("p", &manifest)["mesh_parts"].clone();
+        assert_eq!(toml(&document), text, "read back");
+        // half the size: half the lamp
+        part(&mut data, "scale", 0.5.into());
+        let half = AssetManifest::from_str(&toml(&data)).unwrap().mesh_parts[0].yard_lamp().unwrap();
+        assert_eq!((half.height_m, half.offset_m), (1.65, 0.375));
+        part(&mut data, "scale", 1.into());
+
+        let refused = |data: &serde_json::Value| {
+            AssetManifest::from_str(&toml(data)).unwrap_err().to_string()
+        };
+        for (lamp, wrong) in [
+            (serde_json::json!({"height_m": 12.5}), "height_m must be above 0, at most 12 m"),
+            (serde_json::json!({"height_m": 3.0, "count": 5}), "count must be 1 to 4"),
+            (serde_json::json!({"height_m": 3.0, "count": 2}), "several heads needs their offset_m"),
+            (serde_json::json!({"height_m": 3.0, "offset_m": 14.0}), "offset_m must be 0 or more"),
+        ] {
+            part(&mut data, "lamp", lamp);
+            let error = refused(&data);
+            assert!(error.contains(wrong), "{error}");
+        }
+        part(&mut data, "lamp", serde_json::json!({"height_m": 3.0}));
+        assert!(AssetManifest::from_str(&toml(&data)).is_ok());
+        part(&mut data, "yard", false.into());
+        let error = refused(&data);
+        assert!(error.contains("lamp needs yard = true"), "{error}");
     }
 
     /// `PARCEL-98`: a cemetery's beds go through the document and the export and come back bit for

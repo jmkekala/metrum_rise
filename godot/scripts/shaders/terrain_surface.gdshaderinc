@@ -12,6 +12,15 @@
 #ifdef TERRAIN_GRADED
 varying float ditch_depth;
 #endif
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+// What the shared includes do without there, a sampler each: the forest floor's far detail (its
+// far colour stays), a lot's single stones and the street sweeper's trail on paving. The gust
+// lattice and the world noise lose nothing: they are evaluated instead of read from their bakes.
+#define UNDERSTORY_GROUND_FLAT
+#define LOT_ASPHALT_NO_GRAIN
+#define STREET_SWEEP_NO_MAP
+#define WEATHER_GUST_LIVE
+#endif
 uniform sampler2D heightmap; // Heights in metres.
 uniform bool terrain_brush_live_height = false;
 // Debug view 3 shades terrain height in grey over a ramp of this many metres.
@@ -35,10 +44,20 @@ uniform sampler2D terrain_grain_albedo : source_color, filter_linear_mipmap_anis
 uniform sampler2D site_asphalt_albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D site_asphalt_normal_tex : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D site_asphalt_roughness_tex : hint_roughness_r, filter_linear_mipmap_anisotropic, repeat_enable;
+#ifndef LOT_ASPHALT_NO_GRAIN
 uniform sampler2D site_lot_grain_tex : filter_linear_mipmap_anisotropic, repeat_enable;
+#endif
 uniform sampler2D site_concrete_albedo_tex : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D site_concrete_normal_tex : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D site_concrete_roughness_tex : hint_roughness_r, filter_linear_mipmap_anisotropic, repeat_enable;
+#ifdef TERRAIN_GRADED
+#if CURRENT_RENDERER != RENDERER_COMPATIBILITY
+// The road shader's aggregate (road_asphalt.gdshader's detail_texture), for yards on a gravel road.
+// Compatibility has no sampler left for it: there such a yard is drawn as asphalt.
+#define SITE_GRAVEL
+uniform sampler2D site_gravel_detail_tex : filter_linear_mipmap_anisotropic, repeat_enable;
+#endif
+#endif
 uniform float site_asphalt_uv_scale = 0.12;
 uniform float site_asphalt_macro_uv_scale = 0.018;
 uniform float site_asphalt_macro_influence = 0.25;
@@ -58,8 +77,10 @@ uniform vec4 field_overlay_world_bounds = vec4(0.0, 0.0, 0.0, 0.0);
 global uniform int terrain_visual_debug_mode;
 // Debug view 15 (`biome`, VEG-53): the world's biome map, one class id byte per terrain sample
 // (R8, id / 255), and its world rectangle (min_x, min_z, size_x, size_z). terrain.gd uploads it
-// only while the view is on.
+// only while the view is on. Compatibility reads the patch's own biome texture instead.
+#if CURRENT_RENDERER != RENDERER_COMPATIBILITY
 global uniform sampler2D terrain_biome_debug_map;
+#endif
 global uniform vec4 terrain_biome_debug_bounds;
 uniform vec2 terrain_debug_patch_key = vec2(0.0);
 uniform float terrain_debug_lod_step = 1.0;
@@ -175,7 +196,7 @@ uniform float contour_flat_relief_end_m = 1.25;
 #include "res://scripts/shaders/terrain_stroke_change.gdshaderinc"
 #include "res://scripts/shaders/vegetation_brush.gdshaderinc"
 
-varying float h;
+varying float var_height;
 varying vec2 var_centered_uv;
 varying vec2 var_water_uv;
 varying vec3 var_world_pos;
@@ -204,7 +225,9 @@ varying float backdrop_water;
 varying float var_cloud_sun;
 
 // Position-only noise comes from the per-world bake (see terrain_world_noise.gd).
+#if CURRENT_RENDERER != RENDERER_COMPATIBILITY
 #define GRASS_BAKED_WORLD_NOISE
+#endif
 #include "res://scripts/shaders/ground_grass.gdshaderinc"
 #include "res://scripts/shaders/weather_clouds.gdshaderinc"
 #ifdef TERRAIN_BACKDROP
@@ -476,6 +499,15 @@ const vec3 BIOME_DEBUG_COLORS[15] = vec3[15](
 // The biome class colour of the sample nearest a world point, shaded by the surface normal so
 // relief stays readable under the flat classes.
 vec3 terrain_biome_debug_color(vec2 world_xz, vec3 normal) {
+#if CURRENT_RENDERER == RENDERER_COMPATIBILITY
+	ivec2 size = textureSize(biome_texture, 0);
+	if (size.x < 2 || biome_world_bounds.z <= 0.0) {
+		return vec3(1.0, 0.0, 1.0);
+	}
+	vec2 uv = (world_xz - biome_world_bounds.xy) / biome_world_bounds.zw;
+	ivec2 texel = clamp(ivec2(floor(uv * vec2(size))), ivec2(0), size - 1);
+	int id = int(round(texelFetch(biome_texture, texel, 0).a * 255.0));
+#else
 	ivec2 size = textureSize(terrain_biome_debug_map, 0);
 	if (size.x < 2 || terrain_biome_debug_bounds.z <= 0.0) {
 		return vec3(1.0, 0.0, 1.0);
@@ -483,6 +515,7 @@ vec3 terrain_biome_debug_color(vec2 world_xz, vec3 normal) {
 	vec2 uv = (world_xz - terrain_biome_debug_bounds.xy) / terrain_biome_debug_bounds.zw;
 	ivec2 texel = clamp(ivec2(floor(uv * vec2(size))), ivec2(0), size - 1);
 	int id = int(round(texelFetch(terrain_biome_debug_map, texel, 0).r * 255.0));
+#endif
 	vec3 color = id >= 0 && id < 15 ? BIOME_DEBUG_COLORS[id] : vec3(1.0, 0.0, 1.0);
 	float shade = clamp(dot(normalize(normal), normalize(vec3(-0.5, 0.8, -0.3))), 0.0, 1.0);
 	return color * mix(0.55, 1.05, shade);
@@ -640,6 +673,7 @@ vec3 cliff_masks(vec2 uv) {
 
 #include "res://scripts/shaders/ground_paving.gdshaderinc"
 #ifdef TERRAIN_GRADED
+#include "res://scripts/shaders/road_surface_finnish.gdshaderinc"
 #include "res://scripts/shaders/lot_asphalt.gdshaderinc"
 #include "res://scripts/shaders/street_sweep.gdshaderinc"
 #endif
@@ -679,7 +713,7 @@ void vertex() {
 	vec2 local_m = min(vec2(k) * lattice_m, INSTANCE_CUSTOM.zw);
 	float skirt = VERTEX.y < -0.5 ? BACKDROP_SKIRT_M : 0.0;
 	VERTEX = vec3(local_m.x, (wet ? surface : ground) - skirt, local_m.y);
-	h = ground;
+	var_height = ground;
 	var_centered_uv = (vec2(at) + 0.5) / vec2(last + ivec2(1));
 	var_water_uv = var_centered_uv;
 	UV = vec2(k) / float(max(per_patch, 1));
@@ -751,11 +785,11 @@ void vertex() {
 		UV = patch_uv;
 	}
 	var_water_uv = watermap_centered_uv(patch_uv);
-	h = texture(heightmap, centered_uv).r;
+	var_height = texture(heightmap, centered_uv).r;
 	vec2 cell_delta_gradient_m = vec2(0.0);
 	if (cells) {
 		float base_m = terrain_brush_live_height
-			? h : cell_base_height_m(cell.origin_hm + cell_p, cell_hm);
+			? var_height : cell_base_height_m(cell.origin_hm + cell_p, cell_hm);
 #ifdef TERRAIN_GRADED
 		var_cell_delta = cell_texel_here.r;
 		ditch_depth = fract(cell_texel_here.a);
@@ -779,9 +813,9 @@ void vertex() {
 #endif
 		// base + delta in f32, the same expression on both sides of a shared vertex.
 		VERTEX.y = base_m + var_cell_delta;
-		h = VERTEX.y;
+		var_height = VERTEX.y;
 	} else {
-		VERTEX.y += h;
+		VERTEX.y += var_height;
 	}
 	// Today's base gradient plus the central difference of delta over the apron.
 	vec2 base_gradient = sample_height_gradient(centered_uv);
@@ -810,6 +844,7 @@ void vertex() {
 #endif
 }
 
+// 1 on asphalt and concrete, 2 on gravel (`RENDER-107`), 0 elsewhere.
 varying float paved_surface;
 // The share of the ground standing in for the forest floor's plants (understory_share), for
 // light(): that share takes the plants' Lambert facing (RENDER-88).
@@ -956,12 +991,19 @@ void fragment() {
 	vec4 graded_debug = vec4(var_cell_delta, cell_mask_here.sdf, float(var_cell.y), float(var_cell.x));
 	// The material class paints the site paving, with the yards' texture and lighting. The base
 	// variant (PlaneMesh patches and base cells) has no material class and draws no paving.
+#ifdef SITE_GRAVEL
 	bool asphalt = cell_mask_here.class_id == 1;
-	bool lot = cell_mask_here.class_id == 3;
+	bool gravel = cell_mask_here.class_id == 3;
+#else
+	bool asphalt = cell_mask_here.class_id == 1 || cell_mask_here.class_id == 3;
+	const bool gravel = false;
+#endif
+	bool lot = cell_mask_here.class_id == 4;
 	float paving_class = float(cell_mask_here.class_id > 0 && terrain_visual_debug_mode == 0
 		&& terrain_grass_visual_debug_mode == 0);
-	// A quad on a material edge (grass, asphalt, concrete) runs the grass block and both paving
-	// reads in all four lanes (quad_mixed, above); each lane then keeps its own material.
+	// A quad on a material edge (grass, asphalt, concrete, gravel, a lot's asphalt) runs the grass
+	// block and every paving read, and gravel's where it touches gravel, in all four lanes
+	// (quad_mixed, above); each lane then keeps its own material.
 	bool material_edge = quad_mixed(paving_class * float(cell_mask_here.class_id)) > 0.0;
 #else
 	// Base cells name their lattice code (PlaneMesh patches -1) and no slot.
@@ -1004,7 +1046,7 @@ void fragment() {
 	} else {
 	var_cloud_sun = weather_cloud_sun(var_world_pos);
 #ifdef TERRAIN_GRADED
-	paved_surface = paving_class;
+	paved_surface = paving_class * (gravel ? 2.0 : 1.0);
 	if (paved_surface < 0.5 || material_edge)
 #else
 	paved_surface = 0.0;
@@ -1052,7 +1094,7 @@ void fragment() {
 		// canopy still passes its transmission share.
 		float sky_gap = (1.0 - land_cover) * (1.0 - land_cover);
 		float floor_sky = mix(canopy_floor_sky_transmission, 1.0, sky_gap);
-		float world_elevation = h;
+		float world_elevation = var_height;
 		float macro_mask = macro_variation(var_world_pos.xz);
 		vec4 terrain_mask = terrain_mask_layer >= 0.0
 			? texture(terrain_masks, vec3(var_centered_uv * terrain_mask_uv_scale, terrain_mask_layer))
@@ -1107,7 +1149,7 @@ void fragment() {
 		if (terrain_visual_debug_mode > 0) {
 			vec3 debug_color = terrain_visual_debug_color(
 				UV,
-				h,
+				var_height,
 				world_elevation,
 				local_relief,
 				slope,
@@ -1544,11 +1586,11 @@ void fragment() {
 			// sky ambient and sky reflection (IRRADIANCE and RADIANCE with alpha 0: the engine's
 			// own, as the water leaves them) at water's reflectance (0.25 in Godot's encoding); the
 			// roughness of its unresolved ripples at the sea state and gusts; the sky a ruffled patch
-			// scatters; the moving clouds and dusk sky it reflects (`RENDER-103`, seen from far above, where the
+			// scatters; the moving clouds and dusk sky it reflects (`RENDER-130`, seen from far above, where the
 			// whole map is cells). Left out: its screen and planar reflections, the sun glitter and
 			// the waves' shading (`TERRAIN-41` D3); the bed through its last 2 % of opacity is the ground's albedo.
 			float backdrop_level = var_backdrop_level / max(var_backdrop_wet, 1e-6);
-			if (var_backdrop_wet > 0.0 && backdrop_level > h) {
+			if (var_backdrop_wet > 0.0 && backdrop_level > var_height) {
 				vec3 up_view = normalize((VIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
 				// The waves of open water, all finer than a far pixel.
 				float sigma = water_wave_sigma()
@@ -1605,12 +1647,16 @@ void fragment() {
 		);
 	}
 	if ((paved_surface > 0.5 && lot) || material_edge) {
+#ifdef LOT_ASPHALT_NO_GRAIN
+		PavingSample worn = sample_lot_asphalt(var_world_pos.xz);
+#else
 		PavingSample worn = sample_lot_asphalt(site_lot_grain_tex, var_world_pos.xz);
+#endif
 		if (lot) {
 			paving = worn;
 		}
 	}
-	if ((paved_surface > 0.5 && !asphalt && !lot) || material_edge) {
+	if ((paved_surface > 0.5 && !asphalt && !lot && !gravel) || material_edge) {
 		PavingSample concrete = sample_paving(
 			site_concrete_albedo_tex, site_concrete_normal_tex, site_concrete_roughness_tex,
 			var_world_pos.xz, site_concrete_uv_scale, site_concrete_macro_uv_scale,
@@ -1621,11 +1667,41 @@ void fragment() {
 			paving = concrete;
 		}
 	}
+#ifdef SITE_GRAVEL
+	bool gravel_read = paved_surface > 1.5;
+	if (material_edge) {
+		// Defined here: every lane of the quad runs this block.
+		float gravel_mixed = quad_mixed(paved_surface * float(gravel));
+		gravel_read = gravel_read || gravel_mixed > 0.0;
+	}
+	if (gravel_read) {
+		// A yard on a gravel road (`RENDER-107`): the road's own gravel, the same call at the same
+		// world point as road_asphalt.gdshader makes at an all-gravel junction, so no seam shows
+		// between them: no wheel track, the rain's wetness, and past the grass its outer edge thins
+		// into.
+		vec3 gravel_albedo;
+		float gravel_roughness;
+		float height_m;
+		vec2 micro_slope;
+		float water;
+		fr_gravel_surface(site_gravel_detail_tex, var_world_pos.xz, var_world_pos.xz, false, 3.5,
+			clamp(weather_rain.y, 0.0, 1.0), length(fwidth(var_world_pos.xz)),
+			vec4(0.0, 0.0, 0.0, FR_GRAVEL_FILL_M),
+			gravel_albedo, gravel_roughness, height_m, micro_slope, water);
+		vec3 relief = fr_relief_normal(var_world_pos.xz, height_m, micro_slope, water);
+		if (gravel) {
+			paving = PavingSample(gravel_albedo, relief * 0.5 + 0.5, gravel_roughness);
+		}
+	}
+#endif
 	if (paved_surface > 0.5) {
 		// Graded frontage is paving: use the same texture, normal basis and lighting as yards.
 		// On a material edge the grass block ran too: every output it wrote is set again here.
-		sweep_paving(var_world_pos.xz, 0.45, paving.albedo, paving.roughness);
-		float paving_wet = weather_wetness((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).y);
+		// Gravel stays as unswept as the road's, and its wetness is its surface's own.
+		if (!gravel) {
+			sweep_paving(var_world_pos.xz, 0.45, paving.albedo, paving.roughness);
+		}
+		float paving_wet = gravel ? 0.0 : weather_wetness((INV_VIEW_MATRIX * vec4(NORMAL, 0.0)).y);
 		weather_wet_surface(paving_wet, 0.9, paving.albedo, paving.roughness);
 		IRRADIANCE = vec4(0.0);
 		RADIANCE = vec4(0.0);
@@ -1705,6 +1781,13 @@ void light() {
 	// drew the clustered-lighting grid as blocks on the grass.
 	if (paved_surface > 0.5 || !LIGHT_IS_DIRECTIONAL) {
 		DIFFUSE_LIGHT += paving_diffuse(NORMAL, LIGHT, LIGHT_COLOR, ATTENUATION) * cloud;
+#ifdef TERRAIN_GRADED
+		if (paved_surface > 1.5) {
+			// The road materials' sheen, on the gravel beside them.
+			SPECULAR_LIGHT += fr_sun_specular(NORMAL, LIGHT, VIEW, ROUGHNESS, LIGHT_COLOR,
+				ATTENUATION * cloud) * SPECULAR_AMOUNT;
+		}
+#endif
 	} else if (terrain_visual_debug_mode == 0 || terrain_visual_debug_mode == 10) {
 		float sun_strength = ground_shadow_sun_strength;
 		if (terrain_visual_debug_mode == 10) {

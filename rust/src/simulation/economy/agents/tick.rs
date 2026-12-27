@@ -46,6 +46,8 @@ pub(crate) use access::{
 mod route_preview;
 mod runtime;
 mod schedule;
+#[cfg(test)]
+pub(crate) use schedule::agent_arrival_minute;
 pub(crate) use schedule::{
     NoCarReturn, agent_shift_end_minutes, agent_shift_end_slot, car_return_minutes,
 };
@@ -150,8 +152,10 @@ impl AgentSystem {
         self.scrub_building_refs_if_revised(allocator, n);
         let (lane_count, live_lane_agent_count) =
             self.prepare_lane_buckets_for_tick(transit_network, n);
+        transit_network.lane_system.refresh_turn_speeds();
+        transit_network.lane_system.refresh_frontage_lanes(graph);
         self.prepare_road_bodies(transit_network, graph, delta);
-        self.prepare_junctions(transit_network, graph);
+        self.prepare_junctions(transit_network, graph, delta);
         self.update_idm_speeds(delta, transit_network, graph, n, live_lane_agent_count);
 
         if let Some(parking) = parking.as_deref_mut() {

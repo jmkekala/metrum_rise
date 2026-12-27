@@ -44,6 +44,7 @@ const TROUBLES := {
 	"walks_home": "Gave up, walking home",
 	"no_way": "No way to %s",
 	"no_walk_from_bay": "No path from the car park",
+	"no_free_bay": "No free parking place",
 	"no_way_out": "No way out to the road",
 	"no_way_out_of_city": "No road out of the city",
 	"no_way_to_home": "No road to their new home",

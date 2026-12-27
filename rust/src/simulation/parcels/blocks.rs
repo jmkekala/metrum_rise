@@ -201,6 +201,8 @@ pub enum DefectCause {
     /// An apron or a loop reaches farther from its world cell than the overlay's 32-bit
     /// coordinates hold (536 km).
     LandOutOfRange,
+    /// A lot cut of the land would lie outside its block or on built land (`PARCEL-102`).
+    LotOffItsLand,
 }
 
 impl DefectCause {
@@ -217,6 +219,7 @@ impl DefectCause {
             DefectCause::SideEndUnanchored => 7,
             DefectCause::Refused(_) => 8,
             DefectCause::LandOutOfRange => 9,
+            DefectCause::LotOffItsLand => 10,
         }
     }
 }

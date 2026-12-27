@@ -13,7 +13,7 @@ use super::*;
 use crate::nodes::sim::core::road_commit::RoadCommitRequest;
 use crate::nodes::sim::core::street_scene::{place_explicit, register_entries, town_entries};
 use crate::nodes::sim::road_tool::intent::type_spec;
-use crate::simulation::buildings::allocator::edging;
+use crate::simulation::buildings::allocator::edging::{self, mouths::MouthKind};
 use crate::simulation::buildings::allocator::parcel_slot_tests::left_behind;
 use crate::simulation::network::graph::{MedianStyle, RoadMedian, RoadParking, SidewalkSides};
 use crate::simulation::network::pockets::PocketRequest;
@@ -410,8 +410,8 @@ fn mouth_at(core: &SimCore, index: usize, p: Vector2) -> f32 {
         .fold(0.0, f32::max)
 }
 
-// Every published row of a gravel mouth, as bits.
-fn mouth_rows(core: &mut SimCore) -> Vec<Vec<u32>> {
+// Every published row of a mouth of `kind`, as bits.
+fn mouth_rows(core: &mut SimCore, kind: MouthKind) -> Vec<Vec<u32>> {
     core.finalize_network_render_products();
     core.publish_pending_building_site_changes();
     core.prepare_site_queries();
@@ -422,22 +422,29 @@ fn mouth_rows(core: &mut SimCore) -> Vec<Vec<u32>> {
         .flat_map(|chunk| chunk.rows())
         .collect::<Vec<f32>>()
         .chunks(edging::STRIDE)
-        .filter(|row| row[15] == edging::KIND_GRAVEL)
+        .filter(|row| row[15] == kind.code())
         .map(|row| row.iter().map(|value| value.to_bits()).collect())
         .collect()
 }
 
-/// The grass fringe of a gravel road stays off a house's paving: where the drawn ground just
-/// outside the road's edge is paved the gravel is full, a metre beside it the fringe is the
-/// road's own. The mouths come with the house, are the same after a load, go when the road is
-/// paved and come back with the gravel, and go with the house; a street's house has none.
+/// The grass fringe of a gravel road, and of a street's sidewalk (`RENDER-106`), stays off a
+/// house's paving: where the drawn ground just outside the road's edge is paved the road's surface
+/// is full, a metre beside it the fringe is the road's own. The mouths come with the house, are the
+/// same after a load, turn into the other surface's when the road is paved or laid with gravel,
+/// come back with the undo, and go with the house.
 #[test]
 fn the_fringe_stays_off_the_paving_a_house_draws() {
-    let (mut core, _, side, _) = t_of(gravel());
-    assert!(mouth_rows(&mut core).is_empty());
+    let street = attributes_of("builtin:road_2l");
+    the_fringe_stays_off([gravel(), street], [MouthKind::Gravel, MouthKind::Sidewalk]);
+    the_fringe_stays_off([street, gravel()], [MouthKind::Sidewalk, MouthKind::Gravel]);
+}
+
+fn the_fringe_stays_off([laid, other]: [RoadAttributes; 2], [kind, other_kind]: [MouthKind; 2]) {
+    let (mut core, _, side, _) = t_of(laid);
+    assert!(mouth_rows(&mut core, kind).is_empty());
     let (house, _) = house_fronting(&mut core, side, (12.0, 60.0));
-    let rows = mouth_rows(&mut core);
-    assert!(!rows.is_empty(), "a mouth on the gravel");
+    let rows = mouth_rows(&mut core, kind);
+    assert!(!rows.is_empty(), "a mouth on the {kind:?}");
 
     // Along the side road's edge towards the house, 5 cm outside it.
     let edge_x = core.region_graph.edge(side).width * 0.5 + 2.0;
@@ -469,16 +476,17 @@ fn the_fringe_stays_off_the_paving_a_house_draws() {
         .unwrap();
     core.load_game_internal(path.to_str().unwrap()).unwrap();
     std::fs::remove_file(path).unwrap();
-    assert_eq!(mouth_rows(&mut core), rows, "a load plans the same mouths");
+    assert_eq!(mouth_rows(&mut core, kind), rows, "a load plans the same mouths");
 
-    let street = attributes_of("builtin:road_2l");
-    assert_eq!(edit(&mut core, side, (1, 1, None), street), "");
-    assert!(mouth_rows(&mut core).is_empty(), "a street has no fringe");
-    assert_eq!(edit(&mut core, side, (1, 1, None), gravel()), "");
-    assert_eq!(mouth_rows(&mut core).len(), rows.len());
+    assert_eq!(edit(&mut core, side, (1, 1, None), other), "");
+    assert!(mouth_rows(&mut core, kind).is_empty(), "no {kind:?} is left");
+    assert_eq!(mouth_rows(&mut core, other_kind).len(), rows.len());
+    assert!(core.undo_action_internal());
+    assert_eq!(mouth_rows(&mut core, kind), rows, "the undo plans the same mouths");
+    assert!(mouth_rows(&mut core, other_kind).is_empty());
 
     assert!(core.bulldoze_building(house));
-    assert!(mouth_rows(&mut core).is_empty(), "the fringe is back");
+    assert!(mouth_rows(&mut core, kind).is_empty(), "the fringe is back");
 }
 
 /// `gravel_plain_only` at the stroke, the in-place change and the pocket edit; the ring keeps its

@@ -13,7 +13,7 @@ extends PopupPanel
 signal median_changed(style: int, width_m: float)
 ## The player changed the clicked part's width.
 signal width_changed(width_m: float)
-## The player turned the clicked part's cycling half on or off (`ROAD-150`).
+## The player turned the clicked part's cycling half on or off (`ROAD-153`).
 signal cycling_changed(on: bool)
 ## The player asked to move the part one place left (-1) or right (+1).
 signal move_requested(step: int)

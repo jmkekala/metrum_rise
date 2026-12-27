@@ -40,10 +40,6 @@ class BuildingsStub extends Node3D:
 	func update_all_buildings() -> void:
 		pass
 
-# What the build menu's page asks the input manager for.
-class StubInput extends Node:
-	var simulation_node: Node
-
 var _failures := 0
 var simulation: SimulationNode
 var _camera: Camera3D
@@ -318,20 +314,30 @@ func _write_mill_pack() -> void:
 	file.store_string("pack_id = \"%s\"\nschema_version = 1\ndisplay_name = \"Mill test\"\nversion = \"0.1.0\"\nauthor = \"\"\nlicense = \"\"\ndescription = \"\"\n" % MILL_PACK)
 	file.close()
 
-# The asset ids and area kinds of the industry that the build menu's page has a tile for.
+# What the build menu's pages read of the input manager.
+class MenuInput extends Node:
+	var simulation_node: Node
+
+# The industry assets' ids and area kinds, and the items the Buildings page lists for them: each in
+# "All" and in the list of its kind.
 func _industry_menu() -> Dictionary:
-	var input := StubInput.new()
-	input.simulation_node = simulation
 	var page := BuildingsPage.new()
-	page.input_manager = input
+	page.input_manager = MenuInput.new()
+	page.input_manager.simulation_node = simulation
 	var kinds := {}
-	for item: Dictionary in page.items_of(page.lists()[0]):
-		var asset: Dictionary = item["asset"]
-		if asset.has("area_kind"):
-			kinds[asset["asset_id"]] = asset["area_kind"]
-			_expect(asset.has("resource_id") == (asset["area_kind"] != "none"), "only a drawn area has a resource: %s" % asset)
+	for asset: Dictionary in simulation.get_industry_building_assets():
+		kinds[asset["asset_id"]] = asset["area_kind"]
+		_expect(asset.has("resource_id") == (asset["area_kind"] != "none"), "only a drawn area has a resource: %s" % asset)
+	var listed := {}
+	for list: Dictionary in page.lists():
+		for found: Dictionary in BuildingsPage.items_of(list):
+			if found["asset"].has("area_kind"):
+				listed.get_or_add(found["asset"]["asset_id"], []).append(list["id"])
+	_expect(listed.size() == kinds.size(), "a tile an asset: %s, %s" % [listed, kinds])
+	for id: String in kinds:
+		_expect(listed.get(id, []) == ["all", kinds[id]], "%s is listed once under All and its kind: %s" % [id, listed.get(id)])
+	page.input_manager.free()
 	page.free()
-	input.free()
 	return kinds
 
 # Hovers `tool` at `pointer` until the hover answers.

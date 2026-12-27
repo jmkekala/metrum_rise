@@ -72,6 +72,9 @@ func _material(shader: Shader, heightmap: Texture2D) -> ShaderMaterial:
 	var lawn := Image.create(2, 2, false, Image.FORMAT_R8)
 	lawn.fill(Color(0.34, 0.34, 0.34))
 	material.set_shader_parameter("terrain_grass_height", ImageTexture.create_from_image(lawn))
+	# No crowns and no rock: unbound, the cover's alpha reads 1, which is solid bedrock (`VEG-48`).
+	var bare := Image.create(2, 2, false, Image.FORMAT_RGBA8)
+	material.set_shader_parameter("land_cover_texture", ImageTexture.create_from_image(bare))
 	var dry := Image.create(2, 2, false, Image.FORMAT_RGBA8)
 	dry.fill(Color.BLACK)
 	material.set_shader_parameter("watermap", ImageTexture.create_from_image(dry))
@@ -88,6 +91,9 @@ func _run() -> void:
 		return
 	var default: Variant = ProjectSettings.get_setting("shader_globals/%s" % GLOBAL, {}).get("value")
 	_expect(default == SHIPPED, "the relief light's project default must be %s (add at 1, sun and moon): %s" % [SHIPPED, default])
+	# A clear sky: with no weather running the cloud map is unset and reads as a closed deck, which
+	# leaves the sun 3 % of its light.
+	RenderingServer.global_shader_parameter_set("weather_clouds", Vector4(0.0, 0.0, 0.0, 1.2))
 	var viewport := SubViewport.new()
 	viewport.size = Vector2i(64, 64)
 	viewport.own_world_3d = true

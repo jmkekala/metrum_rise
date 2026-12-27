@@ -269,6 +269,10 @@ const FAR_BAND_M := Vector2(15.0, 45.0)
 
 # Four bits per child, four children per float. Bit 3 marks an outgoing child.
 const FADE_STEPS := 4
+# A chunk the camera will have left in this time is not started (_leaves): it takes six frames or
+# more to lay out and fade in, and in a sweep over the map, where it is gone before anyone could look
+# at it, reading, publishing and freeing them was 2 to 3 ms of every frame (`RENDER-135`).
+const STAY_S := 0.25
 # The x of the key _next_chunk and _next_far answer when nothing is wanted.
 const NO_CHUNK := 1 << 30
 
@@ -381,6 +385,9 @@ var _far_heights := HeightWindow.new(PATCH_END_M.y, FAR_CHUNK_M)
 var _height_revision := -1
 var _ceiling := INF
 var _range_eye := Vector3.INF
+# The camera's place last frame, and where it will be STAY_S on at the same speed.
+var _last_eye := Vector3.INF
+var _eye_ahead := Vector3.ZERO
 var _near_shown := true
 var _far_shown := true
 # Per band, per model index, its level keys (_band_keys).
@@ -419,6 +426,8 @@ var _mask_texture: ImageTexture
 var _mask_image: Image
 var _mask_steps: Array[Image] = []
 var _mask_dirty := false
+# Whether the mask handed to the grass holds no chunk.
+var _mask_blank := false
 # Whether terrain strokes stand in the change the draws follow (_stand_on, terrain.gd), and the
 # last stroke seen.
 var _strokes_pending := false
@@ -685,6 +694,9 @@ func _stream() -> void:
 		_far_heights.clear()
 		_ceiling = _sim.get_floor_ceiling(Vector2.ZERO, 0.0)
 	var height := camera.global_position.y
+	var step := camera.global_position - _last_eye if _last_eye.is_finite() else Vector3.ZERO
+	_last_eye = camera.global_position
+	_eye_ahead = _last_eye + step * STAY_S / maxf(get_process_delta_time(), 0.001)
 	var wanted := {}
 	# Above the rings the chunks hide rather than go: a zoom back in over the same ground then
 	# shows them at once and rebuilds only those whose band changed, each in place.
@@ -1018,6 +1030,10 @@ func _chunk_distance(key: Vector2i, eye: Vector2, height: float, size := CHUNK_M
 	var above := maxf(height - window.top(key, size, _sim), 0.0)
 	return sqrt(nearest.distance_squared_to(eye) + above * above)
 
+# Whether the camera, at its present speed, is out of a chunk's reach in STAY_S. O(1).
+func _leaves(key: Vector2i, size: float, reach_m: float) -> bool:
+	return _chunk_distance(key, Vector2(_eye_ahead.x, _eye_ahead.z), _eye_ahead.y, size) >= reach_m
+
 func _needs_full(key: Vector2i, eye: Vector2, height: float) -> bool:
 	for i in 16:
 		var cell := key * 4 + Vector2i(i % 4, i / 4)
@@ -1052,6 +1068,8 @@ func _next_chunk(wanted: Dictionary, eye: Vector2, height: float) -> Vector2i:
 	for key: Vector2i in wanted:
 		var chunk: Chunk = _chunks.get(key)
 		if chunk != null and (chunk.level == wanted[key] or chunk.progress < FADE_STEPS):
+			continue
+		if chunk == null and _leaves(key, CHUNK_M, REDUCED_M):
 			continue
 		if _under_way(key, false) or _held_under(Vector2(key) * CHUNK_M, CHUNK_M):
 			continue
@@ -2239,6 +2257,8 @@ func _next_far(wanted: Dictionary) -> Vector2i:
 	for key: Vector2i in wanted:
 		if _far.has(key) and (_far[key].revision == _stamp or _far[key].get("progress", FADE_STEPS) < FADE_STEPS):
 			continue
+		if not _far.has(key) and _leaves(key, FAR_CHUNK_M, PATCH_END_M.y):
+			continue
 		if _under_way(key, true) or _held_under(Vector2(key) * FAR_CHUNK_M, FAR_CHUNK_M):
 			continue
 		var d := float(wanted[key])
@@ -2504,9 +2524,13 @@ func _update_mask(eye: Vector2) -> void:
 	if origin != _mask_origin:
 		_mask_origin = origin
 		_mask_dirty = true
-	if not _mask_dirty:
+	# A mask without a chunk thins nothing wherever it lies: one such upload serves until a chunk
+	# is back, not one a frame of a sweep, with a new uniform set for each grass draw.
+	var is_blank := _chunks.is_empty() or not _near_shown
+	if not _mask_dirty or (is_blank and _mask_blank):
 		return
 	_mask_dirty = false
+	_mask_blank = is_blank
 	var size := int((2 * reach + 1) * CHUNK_M / MASK_TEXEL_M)
 	if _mask_image == null:
 		_mask_image = Image.create(size, size, false, Image.FORMAT_R8)

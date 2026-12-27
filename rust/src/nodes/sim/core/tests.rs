@@ -3663,7 +3663,7 @@ fn a_saved_building_whose_asset_changed_its_lot_is_cleared_by_the_days_cleanup()
     );
 }
 
-// The forest floor's revision over a square (`VEG-43`) moves when a terrain patch it touches is
+// The forest floor's revision over a square (`VEG-64`) moves when a terrain patch it touches is
 // bumped, as a road, pad or grading edit bumps it, and not for a patch it does not touch.
 #[test]
 fn floor_revision_follows_the_patches_under_it() {
@@ -3696,7 +3696,7 @@ fn floor_revision_follows_the_patches_under_it() {
     );
 }
 
-// A water fill edit replaces the water whole (`VEG-43`): each replacement moves the floor
+// A water fill edit replaces the water whole (`VEG-64`): each replacement moves the floor
 // revision over the water and the epoch the floor polls, never back to an earlier value.
 #[test]
 fn floor_revision_follows_water_replacements() {

@@ -20,7 +20,7 @@ const MODELS: Array[String] = [
 	"C32-20", "C32-70", "C32-100", "C32-120",
 	MARKER_POST, CULVERT,
 ]
-# A country road's marker post (`ROAD-148`): no GLB, built by `_marker_post`.
+# A country road's marker post (`ROAD-152`): no GLB, built by `_marker_post`.
 const MARKER_POST := "marker-post"
 const CULVERT := "culvert"
 # From here a post is a third of a pixel wide and two high: its chunk's batch ends unseen, measured

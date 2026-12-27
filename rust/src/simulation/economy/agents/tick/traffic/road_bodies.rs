@@ -189,6 +189,25 @@ impl AgentSystem {
         self.road_bodies.dirty = true;
     }
 
+    /// The cars on their way past a body, for a save: of the road bodies the part that no
+    /// controller publishes and no tick derives. O(such cars).
+    pub(crate) fn saved_passes(&self) -> serde_json::Result<String> {
+        serde_json::to_string(&self.road_bodies.passes)
+    }
+
+    /// Puts back [`Self::saved_passes`] once the cars have their handles; the next tick drops
+    /// those whose lane is gone.
+    pub(crate) fn restore_passes(&mut self, saved: &str) -> serde_json::Result<()> {
+        let mut passes: Vec<Pass> = serde_json::from_str(saved)?;
+        passes.retain_mut(|p| {
+            let car = self.resolve_agent(p.car);
+            p.render = car.map_or(0, |i| self.render_id[i]);
+            car.is_some()
+        });
+        self.road_bodies.passes = passes;
+        Ok(())
+    }
+
     /// Keeps cars out of the stretches `held` (lane, from, to) that service vehicles pass others in.
     pub(crate) fn hold_lanes(&mut self, held: impl Iterator<Item = (usize, f32, f32)>) {
         self.road_bodies.held.clear();
@@ -374,8 +393,12 @@ const SETTLE_S: f32 = 6.;
 
 // A passing car keeps its route and its place in its home bucket. The
 // opposing lane is in the reverse station frame, never a legal route hop.
+#[derive(serde::Serialize, serde::Deserialize)]
 struct Pass {
+    #[serde(with = "handle_bits")]
     car: crate::simulation::economy::agents::data::AgentHandle,
+    // Given anew at a load.
+    #[serde(skip)]
     render: u64,
     home: usize,
     borrowed: usize,
@@ -397,6 +420,19 @@ struct Pass {
     // Where the car was at the last tick.
     last: f32,
     guard: (f32, f32),
+}
+
+mod handle_bits {
+    use crate::simulation::economy::agents::data::AgentHandle;
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    pub(super) fn serialize<S: Serializer>(car: &AgentHandle, to: S) -> Result<S::Ok, S::Error> {
+        to.serialize_u64(car.to_bits())
+    }
+
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(from: D) -> Result<AgentHandle, D::Error> {
+        u64::deserialize(from).map(AgentHandle::from_bits)
+    }
 }
 
 // How a car passes a body: its speed, how long it takes and where its front is when it is back.
@@ -453,6 +489,11 @@ impl Pass {
 }
 
 impl RoadBodies {
+    // Nothing is or was lately on the road that a car heeds. O(1).
+    fn idle(&self) -> bool {
+        !self.active() && self.guards.is_empty() && self.sirens.idle()
+    }
+
     pub(crate) fn active(&self) -> bool {
         !self.spans.is_empty() || !self.passes.is_empty()
     }
@@ -731,6 +772,9 @@ impl AgentSystem {
 
     /// Signed offset in metres to the right of the simulated travel direction.
     pub(crate) fn road_offset(&self, i: usize) -> f32 {
+        if self.road_bodies.idle() {
+            return 0.;
+        }
         let (lane, render) = (self.current_lane_id[i], self.render_id[i]);
         self.road_bodies.passing(lane, render)
             .map_or_else(|| self.road_bodies.sirens.offset(render, lane), Pass::offset)

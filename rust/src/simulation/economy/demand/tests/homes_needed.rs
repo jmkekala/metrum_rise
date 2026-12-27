@@ -397,7 +397,7 @@ fn a_lack_of_goods_is_counted_in_the_store_that_would_open() {
         let lacking = sizes.shops_lacking(goods.into_iter(), &market(placed, demand));
         assert_eq!(lacking, shops, "{placed:?} {demand:?}");
     }
-    // The one missed most, of those it could fill (`UI-23`).
+    // The one missed most, of those it could fill (`UI-25`).
     for (placed, demand, wanted) in [
         ([0.0, 0.0], [5.0, 30.0], None),
         ([0.0, 0.0], [50.0, 30.0], Some((supplies, 25.0))),

@@ -124,7 +124,9 @@ forward = [0.0, 0.0, 1.0]
 		for part in (2 if asset == 0 else 1):
 			manifest += '\n[[mesh_parts]]\nname = "part_%d"\n' % part
 			if part == 1:
-				manifest += 'scale = 0.2\nposition = [0.0, 14.0, 0.0]\n'
+				# A lamp of the lot (`PARCEL-101`): the same model as part_0, its own look.
+				manifest += 'scale = 0.2\nposition = [6.0, 0.0, 6.0]\nyard = true\n'
+				manifest += 'lamp = { height_m = 6.0, offset_m = 0.0, count = 1 }\n'
 			for lod in [1, 4, 5][asset]:
 				manifest += '[[mesh_parts.lods]]\nfile = "lod%d.glb"\ndistance_min_m = %d.0\ndistance_max_m = %d.0\n' % [lod, lod * 100, (lod + 1) * 100]
 		if asset == 1:
@@ -248,6 +250,13 @@ func correctness(pack_dir: String) -> void:
 			var material := mesh.surface_get_material(0) as ShaderMaterial
 			expect(material != null and is_equal_approx(float(material.get_shader_parameter("window_strength")), brightness),
 				"part %d draws at its own window brightness" % part)
+	# The lamp part's emission is a street lamp's lens, the wall's of the same model stays windows.
+	for part in [1, 2]:
+		var code: String = (lods.meshes[part][0].surface_get_material(0) as ShaderMaterial).shader.code
+		expect(code.contains("#define WINDOW_LAMP_LENS") == (part == 2), "part %d draws its own look" % part)
+	var pieces: Array = simulation.get_lot_fence_catalogue()["pieces"]
+	expect(pieces.size() == 1 and int(pieces[0]["code"]) == 1024 and (pieces[0]["lods"] as Array).is_empty()
+		and pieces[0]["lamp"] == PackedFloat32Array([1.2, 0.0, 1.0]), "the part's lamp at its scale: %s" % [pieces])
 	var far := counts()
 	expect(far.instances == 2731, "all 2048 buildings including multipart instances must draw exactly once")
 	expect(far.tiers.has(0) and far.tiers.has(3) and far.tiers.has(4), "short chains retain their final tier at distant zoom")

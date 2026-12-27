@@ -5,9 +5,14 @@
 
 use godot::prelude::Vector2;
 
-use super::super::street_scene::place_explicit;
+use super::super::street_scene::{
+    add_street, blank_world_of, frozen_entries, place_explicit, place_kind_at, plane, station_width,
+};
 use super::SimCore;
 use super::service_fleet::{DEPOT, STATION, put, town};
+use crate::assets::{AssetManifest, MeshPart};
+use crate::simulation::buildings::allocator::building_local_xz_pos;
+use crate::simulation::buildings::bins::{BinKind, corners, is_apart};
 use crate::simulation::core::scheduler::SLOTS_PER_DAY;
 use crate::simulation::zoning::ZoneType;
 
@@ -173,6 +178,137 @@ fn truck_collects_partial_spill_after_an_hour() {
     assert!(bin.fall.is_none() && bin.litres == 0.0);
     assert!(core.bin_litter(key, 0).is_empty());
     assert!(core.neglected_buildings(2).is_empty());
+}
+
+type Entry = (String, AssetManifest, String);
+
+// `kind` of `entries` along both sides of one long street, as many of it as fit, at most eight,
+// after a day of its garbage.
+fn row_of(entries: &[Entry], kind: &Entry) -> (SimCore, Vec<usize>) {
+    let mut core = blank_world_of(2048.0, |core| plane(core, Vector2::ZERO));
+    core.replace_asset_registry(entries.iter().cloned());
+    add_street(&mut core, &[Vector2::new(-900.0, 0.0), Vector2::new(900.0, 0.0)]).unwrap();
+    core.precompute_road_mesh_data();
+    let id = kind.1.qualified_id(&kind.0);
+    let apart = station_width(&core, &id) + 12.0;
+    let placed: Vec<usize> = (0..8)
+        .map(|k| ((k / 2) as f32 * apart - 1.5 * apart, if k % 2 == 0 { 1.0 } else { -1.0 }))
+        .filter_map(|(along, side)| place_kind_at(&mut core, &id, 0, along, side, None).ok())
+        .collect();
+    days(&mut core, 1);
+    core.prepare_site_queries();
+    (core, placed)
+}
+
+// The ground each yard part of building `i` over 0.1 m high takes, by the part's name.
+fn yard_props(core: &SimCore, i: usize) -> Vec<(String, [Vector2; 4])> {
+    let building = &core.allocator.buildings[i];
+    let manifest = &core.allocator.registry.get(&building.asset_id).unwrap().manifest;
+    let front = manifest.building_frontage_forward();
+    (manifest.mesh_parts.iter())
+        .filter(|part| part.yard)
+        .filter_map(|part| Some((part, part.imported_bounds?)))
+        .filter(|(part, [lo, hi])| (hi[1] - lo[1]) * part.scale >= 0.1)
+        .map(|(part, bounds)| {
+            let [[x0, z0], [x1, z1]] = part.plan_bounds(bounds);
+            let quad = [[x0, z0], [x1, z0], [x1, z1], [x0, z1]];
+            (part.name.clone(), quad.map(|[x, z]| building_local_xz_pos(building, [x, 0.0, z], front)))
+        })
+        .collect()
+}
+
+// The bins and sheds of building `i`, a shed with the 1.6 m before its door, and the yard props
+// they do not keep off.
+fn bins_and_met(core: &mut SimCore, i: usize) -> (Vec<BinKind>, Vec<String>) {
+    let props = yard_props(core, i);
+    let bins = core.garbage_of(i).2.to_vec();
+    let quads: Vec<_> = (bins.iter())
+        .map(|bin| {
+            let front = Vector2::new(bin.yaw.sin(), bin.yaw.cos());
+            let (size, ahead) = match bin.kind {
+                BinKind::SmallGreen | BinKind::SmallBrown => (Vector2::new(0.60, 0.78), 0.0),
+                BinKind::BigGreen => (Vector2::new(1.38, 0.85), 0.0),
+                BinKind::Shed => (Vector2::new(4.6, 7.7), 0.8),
+            };
+            // The planner keeps 0.12 m from the row; a bin stands up to 0.05 m askew in it.
+            let size = size - Vector2::splat(0.12);
+            corners(Vector2::new(bin.at.x, bin.at.z) + front * ahead, front, size)
+        })
+        .collect();
+    let met = (props.into_iter())
+        .filter(|(_, prop)| quads.iter().any(|quad| !is_apart(quad, prop)))
+        .map(|(name, _)| name)
+        .collect();
+    (bins.iter().map(|bin| bin.kind).filter(|&kind| kind != BinKind::Shed).collect(), met)
+}
+
+/// A lamp whose post is thin and whose hood is wide, stood where a building of each kind has its
+/// first bin, moves the bins off all the ground under the hood; a mat there does not. Only the
+/// part changes, so the plan's stamp follows it.
+#[test]
+fn bins_keep_off_the_yard_props_of_their_building() {
+    let entries = frozen_entries().unwrap();
+    let mut tried = 0;
+    for kind in entries.iter().filter(|(_, manifest, _)| manifest.building.is_some()) {
+        let (mut core, placed) = row_of(&entries, kind);
+        let Some(&i) = placed.first() else { continue };
+        let Some(first) = core.garbage_of(i).2.first().copied() else { continue };
+        let first = Vector2::new(first.at.x, first.at.z);
+        let building = &core.allocator.buildings[i];
+        let front = kind.1.building_frontage_forward();
+        let origin = building_local_xz_pos(building, [0.0; 3], front);
+        let axis = |x, z| building_local_xz_pos(building, [x, 0.0, z], front) - origin;
+        let off = first - origin;
+        let mut part = MeshPart::single_lod0("lamp", "lamp.glb");
+        part.position = [off.dot(axis(1.0, 0.0)), 0.0, off.dot(axis(0.0, 1.0))];
+        part.yard = true;
+        let mut stand = |core: &mut SimCore, height: f32| {
+            let mut manifest = kind.1.clone();
+            part.imported_bounds = Some([[-0.7, 0.0, -0.7], [0.7, height, 0.7]]);
+            part.footprint = vec![vec![[-0.05, -0.05], [0.05, -0.05], [0.05, 0.05], [-0.05, 0.05]]];
+            manifest.mesh_parts.push(part.clone());
+            core.allocator.registry.register(&kind.0, manifest, String::new());
+            core.prepare_site_queries();
+        };
+        let id = kind.1.qualified_id(&kind.0);
+        stand(&mut core, 0.08);
+        let at = |core: &mut SimCore| core.garbage_of(i).2.first().map(|bin| Vector2::new(bin.at.x, bin.at.z));
+        assert_eq!(at(&mut core), Some(first), "{id}: a mat");
+        for height in [0.12, 3.5] {
+            stand(&mut core, height);
+            assert_ne!(at(&mut core), Some(first), "{id}: {height} m high");
+            assert_eq!(bins_and_met(&mut core, i).1, Vec::<String>::new(), "{id}: {height} m high");
+        }
+        tried += 1;
+    }
+    assert!(tried >= 15, "{tried} kinds had bins");
+}
+
+// The bins of every building kind of the packs in `METRUM_SERVICE_MODS`: how many it should have
+// and how many had room, and the yard props they do not keep off (none).
+#[test]
+#[ignore = "reads a pack with its models: METRUM_SERVICE_MODS"]
+fn no_bin_of_a_pack_stands_in_a_yard_prop() {
+    let mods = std::env::var("METRUM_SERVICE_MODS").expect("mods");
+    let entries: Vec<Entry> = super::strand_dump::pack_entries(&mods).collect();
+    let (mut wanted, mut stood, mut all_met) = (0, 0, 0);
+    for kind in entries.iter().filter(|(_, manifest, _)| manifest.building.is_some()) {
+        let (mut core, placed) = row_of(&entries, kind);
+        let id = kind.1.qualified_id(&kind.0);
+        eprintln!("{id}: {} placed", placed.len());
+        for (k, i) in placed.into_iter().enumerate() {
+            let should = core.stored_bins(core.building_key(i)).len();
+            let props = yard_props(&core, i).len();
+            let (bins, met) = bins_and_met(&mut core, i);
+            let shed = core.garbage_of(i).2.first().is_some_and(|bin| bin.kind == BinKind::Shed);
+            let stand = bins.len();
+            eprintln!("BINS {id} {k} should {should} stand {stand} shed {shed} props {props} met {met:?}");
+            (wanted, stood, all_met) = (wanted + should, stood + bins.len(), all_met + met.len());
+        }
+    }
+    eprintln!("BINS all: {stood} of {wanted} stand, {all_met} yard props met");
+    assert!(wanted > 0);
+    assert_eq!(all_met, 0);
 }
 
 // How a saved city's garbage stands over two weeks: `METRUM_SERVICE_SAVE`, `METRUM_SERVICE_MODS`, and

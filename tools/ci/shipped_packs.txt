@@ -1,0 +1,4 @@
+# Content packs every game package carries inside it, in its packs/ folder (docs/release.md, VEG-54).
+# One pack per line: <pack_id> <version> <https url> <sha256 of the .metrum.zip>
+# The rules of content_packs.txt hold: a published file never changes or moves, and a new pack
+# version is a new file name and a new line here. Without a line the release job fails.

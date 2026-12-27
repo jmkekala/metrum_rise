@@ -6,17 +6,21 @@
 //!
 //! Everybody's day of garbage goes into the bins of where they live and work once a day, in a
 //! sweep over the day that no camera and no truck changes, and stays until a truck takes it. That
-//! is saved; the simulation reads none of it. Where the bins stand is planned when somebody first
-//! asks and kept until the building or its way changes.
+//! is saved, and the trucks go by it. Where the bins stand is planned when somebody first looks
+//! and kept until the building or its way changes. The plan follows from what is drawn (fences,
+//! hedges, trees), so neither the garbage nor the trucks read it: a building without room for all
+//! its bins shows their garbage in those that stand ([`SimCore::filled_bin`]).
 
 mod falls;
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, VecDeque};
 
 use godot::prelude::{Vector2, Vector3};
 
 use super::SimCore;
-use crate::assets::AnchorType;
+use crate::assets::{AnchorType, MeshPart};
+use crate::assets::asset::plan_rectangle;
 use crate::nodes::simulation_node::vegetation_api::yard_plants;
 use crate::simulation::buildings::allocator::{LandKind, building_local_xz_pos};
 use crate::simulation::buildings::bin_fill::{BinStore, FilledBin};
@@ -36,6 +40,8 @@ const LEVEL_M: f32 = 0.2;
 const WAY_M: f32 = 0.7;
 const PLANT_M: f32 = 0.45;
 const HEDGE_M: f32 = 0.6;
+/// A yard part lower than this is a mat or a marking, and bins may stand on it.
+const FLAT_M: f32 = 0.1;
 /// A parked car and a lorry at a dock, round the line through their middle.
 const CAR_M: (f32, f32) = (2.2, 1.3);
 const LORRY_M: (f32, f32) = (5.5, 2.0);
@@ -70,6 +76,11 @@ impl Plan {
     fn mown(&self) -> Option<[Vector2; 4]> {
         let shed = self.bins.first().filter(|bin| bin.kind == BinKind::Shed)?;
         Some(shed_mown(Vector2::new(shed.at.x, shed.at.z), shed.yaw))
+    }
+
+    // The bins that had room, without the shed.
+    fn kinds(&self) -> impl Iterator<Item = BinKind> + '_ {
+        self.bins.iter().map(|bin| bin.kind).filter(|&kind| kind != BinKind::Shed)
     }
 }
 
@@ -122,9 +133,32 @@ impl SimCore {
         self.allocator.building_handles.resolve(Handle::from_bits(key as u64))
     }
 
-    // The bins of building `i`, once it has some.
-    fn store_of(&self, i: usize) -> Option<&BinStore> {
-        self.garbage.stores.get(&self.building_key(i))
+    // The bins of the building of `key` as they stand, once it has some: what is in those its plan
+    // had no room for is shared among the others. The store keeps them all, as the time of the
+    // plan depends on who looks.
+    fn standing_bins(&self, key: i64) -> Option<Cow<'_, BinStore>> {
+        let store = self.garbage.stores.get(&key)?;
+        let all_stand = |plan: &Plan| store.bins.iter().map(|bin| bin.kind).eq(plan.kinds());
+        let Some(plan) = self.garbage.plans.get(&key).filter(|plan| !all_stand(plan)) else {
+            return Some(Cow::Borrowed(store));
+        };
+        let full = store.bins.iter().filter(|bin| bin.is_full()).map(|bin| bin.full_since).min();
+        let mut standing = store.clone();
+        standing.fit(&plan.kinds().collect::<Vec<_>>(), full.unwrap_or_else(|| self.minutes()));
+        Some(Cow::Owned(standing))
+    }
+
+    // Before the player handles a bin of `key`, which may not have had its first garbage yet: from
+    // now on only those that stand are filled.
+    fn keep_standing_bins(&mut self, key: i64) {
+        if !self.garbage.stores.contains_key(&key)
+            && let Some(i) = self.building_of(key)
+        {
+            self.garbage_store(i);
+        }
+        if let Some(Cow::Owned(standing)) = self.standing_bins(key) {
+            self.garbage.stores.insert(key, standing);
+        }
     }
 
     /// The indices of the buildings with their middle in the square from `low` to `high`.
@@ -153,14 +187,6 @@ impl SimCore {
         let stamp = self.garbage_stamp(i);
         if self.garbage.plans.get(&key).is_none_or(|plan| plan.stamp != stamp) {
             let (kerb, bins) = plan(self, i).unwrap_or_default();
-            // What had no room is not there to be filled.
-            let kinds: Vec<BinKind> = (bins.iter().map(|bin| bin.kind))
-                .filter(|&kind| kind != BinKind::Shed)
-                .collect();
-            let now = self.minutes();
-            if let Some(store) = self.garbage_store(i) {
-                store.fit(&kinds, now);
-            }
             let new = Plan { stamp, kerb, bins };
             let mown = new.mown();
             let old = self.garbage.plans.insert(key, new);
@@ -236,12 +262,59 @@ impl SimCore {
             add(entrance.curb_pos.y.to_bits());
         }
         add(self.allocator.walk_ways.way(i).len() as u32);
+        for corner in self.yard_part_boxes(i).flatten() {
+            add(corner.x.to_bits());
+            add(corner.y.to_bits());
+        }
         stamp
     }
 
+    // The ground under each yard part of building `i` (`MeshPart::yard`: a bike shelter, a bench, a
+    // lamp), its plan box where it stands, without the flat ones. The site's walls hold only the
+    // part's footprint, a lamp's post without its hood. O(parts).
+    fn yard_part_boxes(&self, i: usize) -> impl Iterator<Item = [Vector2; 4]> + '_ {
+        let building = &self.allocator.buildings[i];
+        let entry = self.allocator.registry.get(&building.asset_id);
+        entry.into_iter().flat_map(move |entry| {
+            let front = entry.manifest.building_frontage_forward();
+            let stands = |part: &&MeshPart| {
+                let height = part.imported_bounds.map_or(0.0, |[low, high]| high[1] - low[1]);
+                part.yard && height * part.scale >= FLAT_M
+            };
+            (entry.manifest.mesh_parts.iter().filter(stands).filter_map(plan_rectangle)).map(
+                move |[[x0, z0], [x1, z1]]| {
+                    [[x0, z0], [x1, z0], [x1, z1], [x0, z1]]
+                        .map(|[x, z]| building_local_xz_pos(building, [x, 0.0, z], front))
+                },
+            )
+        })
+    }
+
     // Bin `place` of the plan of the building of `key`, whose shed is the first where it has one.
-    pub(crate) fn filled_bin(&self, key: i64, place: usize) -> Option<&FilledBin> {
-        self.garbage.stores.get(&key)?.bins.get(place.checked_sub(self.sheds(key))?)
+    pub(crate) fn filled_bin(&self, key: i64, place: usize) -> Option<FilledBin> {
+        self.standing_bins(key)?.bins.get(place.checked_sub(self.sheds(key))?).copied()
+    }
+
+    /// The bins of the building of `key` as the trucks count them, whether they were looked at or
+    /// not; none where it has none yet.
+    pub(super) fn stored_bins(&self, key: i64) -> &[FilledBin] {
+        self.garbage.stores.get(&key).map_or(&[], |store| &store.bins)
+    }
+
+    /// Where building `i`'s bins are brought to a truck: the street's end of its way.
+    pub(super) fn bins_kerb(&self, i: usize) -> Option<Vector2> {
+        let entrance = self.allocator.entrances.get(i).filter(|e| e.edge_idx != usize::MAX)?;
+        let paved = self.allocator.walk_ways.way(i);
+        Some(if paved.len() > 1 { *paved.last()? } else { entrance.curb_pos })
+    }
+
+    /// A truck empties bin `k` of [`Self::stored_bins`] of the building of `key`.
+    pub(super) fn truck_empties(&mut self, key: i64, k: usize) {
+        let (now, sheds) = (self.minutes(), self.sheds(key));
+        if let Some(store) = self.garbage.stores.get_mut(&key) {
+            store.empty(k, now);
+            self.garbage.litter.remove(&(key, k + sheds));
+        }
     }
 
     fn sheds(&self, key: i64) -> usize {
@@ -251,14 +324,7 @@ impl SimCore {
 
     /// Whether a helper can collect this bin, including a partial spill.
     pub(crate) fn bin_is_full(&self, key: i64, place: usize) -> bool {
-        self.filled_bin(key, place).is_some_and(|bin| bin.is_full() || bin.spilled())
-    }
-
-    /// Whether a city truck should stop here, using the shorter wait for spills.
-    pub(crate) fn bin_is_left(&self, key: i64, place: usize, min_minutes: u32) -> bool {
-        self.filled_bin(key, place)
-            .and_then(|bin| bin.pickup(self.minutes(), min_minutes))
-            .is_some()
+        self.filled_bin(key, place).is_some_and(|bin| bin.is_ready())
     }
 
     /// The sacks beside bin `place` of the building of `key`, and what it fills of a truck.
@@ -266,13 +332,16 @@ impl SimCore {
         self.filled_bin(key, place).map_or((0, 0), |bin| (bin.sacks(), bin.load()))
     }
 
+    /// When the first of the bins of `key` was ready for a city truck, spills before full ones;
+    /// `None` while none has waited `wait` minutes, or an hour for a spill.
     pub(super) fn pickup_order(&self, key: i64, wait: u32) -> Option<(bool, u32)> {
         let now = self.minutes();
         self.garbage.stores.get(&key)?.bins.iter().filter_map(|b| b.pickup(now, wait)).min()
     }
 
-    /// Empties bin `place` of the building of `key`.
+    /// The player empties bin `place` of the building of `key`.
     pub(crate) fn empty_bin(&mut self, key: i64, place: usize) {
+        self.keep_standing_bins(key);
         let (now, sheds) = (self.minutes(), self.sheds(key));
         if let Some((store, k)) = self.garbage.stores.get_mut(&key).zip(place.checked_sub(sheds)) {
             store.empty(k, now);
@@ -345,7 +414,7 @@ impl SimCore {
     /// The bins as a save keeps them. O(buildings).
     pub(crate) fn saved_garbage(&self) -> SavedGarbage {
         let stores = (0..self.allocator.buildings.len())
-            .filter_map(|i| Some((i, self.store_of(i)?.clone())))
+            .filter_map(|i| Some((i, self.garbage.stores.get(&self.building_key(i))?.clone())))
             .collect();
         SavedGarbage {
             sweep: self.garbage.sweep,
@@ -391,7 +460,7 @@ impl SimCore {
     pub(crate) fn garbage_card(&mut self, i: usize) -> Option<(usize, usize, Option<u32>, bool)> {
         // It is planned if nobody looked before, as one may have no room for its bins.
         self.garbage_is_planned(i);
-        let store = self.store_of(i)?;
+        let store = self.standing_bins(self.building_key(i))?;
         let full = store.bins.iter().filter(|bin| bin.is_full()).count();
         (!store.bins.is_empty()).then(|| {
             let spilled = store.bins.iter().any(FilledBin::spilled);
@@ -405,7 +474,7 @@ impl SimCore {
         let mut overview = GarbageOverview::default();
         let mut streets: BTreeMap<usize, NeglectedStreet> = BTreeMap::new();
         for i in 0..self.allocator.buildings.len() {
-            let Some(store) = self.store_of(i) else {
+            let Some(store) = self.standing_bins(self.building_key(i)) else {
                 continue;
             };
             overview.bins += store.bins.len();
@@ -435,7 +504,7 @@ impl SimCore {
         (entrances.iter().enumerate())
             .filter(|(_, entrance)| entrance.edge_idx != usize::MAX)
             .filter_map(|(i, entrance)| {
-                let store = self.store_of(i)?;
+                let store = self.standing_bins(self.building_key(i))?;
                 if store.bins.iter().any(FilledBin::spilled) {
                     return Some((i, entrance.edge_idx, store.days_overfull(now).unwrap_or(0)));
                 }
@@ -479,7 +548,7 @@ fn household(core: &SimCore, i: usize) -> Option<Household> {
     }
 }
 
-// The bins of building `i` where it stands now. O(its plants + `place_bins`).
+// The bins of building `i` where it stands now. O(its plants + its parts + `place_bins`).
 fn plan(core: &SimCore, i: usize) -> Option<(Vector3, Vec<StandingBin>)> {
     let who = household(core, i)?;
     let building = &core.allocator.buildings[i];
@@ -531,10 +600,11 @@ fn plan(core: &SimCore, i: usize) -> Option<(Vector3, Vec<StandingBin>)> {
     };
     keep_off.extend(plants.stems.iter().map(|&at| (at, at, PLANT_M)));
     keep_off.extend(plants.hedges.iter().map(|&(a, b)| (a, b, HEDGE_M)));
+    let props: Vec<_> = core.yard_part_boxes(i).collect();
     let yard = Yard {
         land: &land,
         paving: client.surfaces.iter().map(|s| &s.vertices_world[..]).collect(),
-        walls: client.yard_walls().collect(),
+        walls: client.yard_walls().chain(props.iter().map(|quad| &quad[..])).collect(),
         keep_off,
         kerb: *way.last()?,
         out: client.front_dir.try_normalized()?,

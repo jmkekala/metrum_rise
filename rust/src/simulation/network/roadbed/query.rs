@@ -429,6 +429,12 @@ impl RoadbedSystem {
         }
     }
 
+    /// Band kind of piece `id`'s own top at a world XZ point, whatever else lies over it. `O(1)`,
+    /// one cell of the piece's grid.
+    pub(crate) fn piece_band_at(&self, id: PieceId, x: f64, z: f64) -> Option<BandKind> {
+        top_at(self.pieces[&id].mesh(), RoadVec2::new(x, z), |_| true).map(|(_, kind)| kind)
+    }
+
     /// Band kind of the highest visible road triangle at a world XZ point.
     #[cfg(test)]
     pub(crate) fn band_at(&self, x: f32, z: f32) -> Option<BandKind> {

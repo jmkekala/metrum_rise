@@ -37,6 +37,10 @@ impl Sirens {
         self.corridors.binary_search(&lane).is_ok()
     }
 
+    pub(super) fn idle(&self) -> bool {
+        self.rows.is_empty()
+    }
+
     fn response(&self, render: u64, lane: usize) -> Option<&Response> {
         let i = self.rows.binary_search_by_key(&render, |r| r.render).ok()?;
         self.rows.get(i).filter(|r| r.lane == lane)

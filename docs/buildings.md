@@ -788,7 +788,7 @@ use them.
 ### Parking lot paving
 
 A building of service class `parking` that says `asphalt` in its site surfaces gets the lot's own
-asphalt (`SiteSurfaceMaterial::LotAsphalt`, material class 3) in the game: the carriageway's stones
+asphalt (`SiteSurfaceMaterial::LotAsphalt`, material class 4) in the game: the carriageway's stones
 with frost cracks, sealed cracks, patches, oil and blown sand (`lot_asphalt.gdshaderinc`). Other
 yards keep the asphalt of the sidewalks. The manifest is unchanged, and the asset editor's preview
 still shows the plain asphalt.

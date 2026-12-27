@@ -128,7 +128,9 @@ fn a_landings_forest_supplies_the_citys_sawmill_by_full_loads() {
 #[test]
 fn a_forestry_town_keeps_its_books_and_saves_the_same_bytes() {
     let (mut town, _) = forestry_town();
-    let report = town.run_diagnosed_days(10);
+    // A load is ten workers' days and only a whole one is sold. The town's hiring sets the crew: one
+    // worker alone from the second day on makes the first load by day 12.
+    let report = town.run_diagnosed_days(14);
     verify_accounting(&report);
     let trade = report.business_cash_flow("forestry_basic", usize::MAX);
     assert!(trade.sales > 0.0 && trade.payroll > 0.0, "{report}");
@@ -151,7 +153,7 @@ fn a_forestry_town_keeps_its_books_and_saves_the_same_bytes() {
             .collect::<Vec<_>>()
     };
     assert_eq!(sites(&loaded.core), sites(&town.core));
-    // The cut patches are derived: ten days after the area was opened the loaded town has the
+    // The cut patches are derived: two weeks after the area was opened the loaded town has the
     // saved one's, and its trees (round F3a).
     let forest = cut_forest(&town.core);
     assert!(forest.0 > 10, "{} bare compartments", forest.0);

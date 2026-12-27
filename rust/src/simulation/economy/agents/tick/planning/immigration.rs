@@ -146,6 +146,7 @@ pub(crate) fn plan_border_arrival(
             mode,
             target_building,
             activity: 0,
+            seconds: chosen.total_cost_s,
             planned_attach_node: chosen.planned_attach_node,
             planned_detach_node: chosen.planned_detach_node,
             planned_attach_lane_id: usize::MAX,

@@ -1534,7 +1534,7 @@ schooling earned, the university), AE-S2 (the walk to school) and AE-V1b (what t
   work sends them (`maybe_schedule_work_trip`): only the destination and the work profile differ,
   `school_day`: arrive 08:05–08:55, leave 14:00–15:00, each at its own stable minute, 5-minute
   buffer, so that they are there from 08:00 to 09:00. A pupil leaves by its own walking pace, up to 18 % off the mean one a worker's departure
-  is estimated at (`seconds_at_own_pace`, round AE-S2b). A student of 18 or more is drawn as an
+  is estimated at (`seconds_at_own_pace`, round AE-S2b); one who rides leaves as for the walk and is early ([cycling](traffic.md#cycling-road-153)). A student of 18 or more is drawn as an
   adult, though it stays in the child group. A catalog with a school and without that profile fails to load.
 - **What ends the walk or the day.** Coming of age, a move, a household that leaves, a death and a
   demolished school take the paths a released worker takes (`leave_day_place`): who is inside goes

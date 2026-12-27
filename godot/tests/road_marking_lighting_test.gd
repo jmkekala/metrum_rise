@@ -4,7 +4,7 @@
 ## --benchmark-markings compares the former unshaded material with lit paint.
 extends SceneTree
 
-const Network := preload("res://scripts/tools/network_tool.gd")
+const WorldMaterials := preload("res://scripts/renderers/world_materials.gd")
 var failures := 0
 var viewport: SubViewport
 var material: Material
@@ -34,10 +34,7 @@ func run() -> void:
 		push_error("road_marking_lighting_test requires GPU rendering")
 		quit(1)
 		return
-	var network := Network.new()
-	network._ensure_road_mesh_materials()
-	material = network._marking_mat
-	network.free()
+	material = WorldMaterials.road_marking_material()
 	viewport = SubViewport.new()
 	viewport.size = Vector2i(640, 360)
 	viewport.own_world_3d = true

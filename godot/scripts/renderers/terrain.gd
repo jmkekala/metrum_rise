@@ -314,7 +314,7 @@ const STROKE_CHANGE_LAYERS := 4
 const NO_STROKES := Projection(Vector4.ZERO, Vector4.ZERO, Vector4.ZERO, Vector4.ZERO)
 # Samples a side of a layer of the change's texture: 1 km at 2 m cells. It is installed once, with the world:
 # giving a global another texture rebuilds every material that reads one and tells every instance
-# drawn with them (150 ms of a stroke frame in a large forest, `TERRAIN-100`).
+# drawn with them (150 ms of a stroke frame in a large forest, `TERRAIN-107`).
 const STROKE_CHANGE_SIDE := 512
 # How long after a release the floor's rebuilds are surely asked for.
 const STROKE_SETTLE_MS := 1000

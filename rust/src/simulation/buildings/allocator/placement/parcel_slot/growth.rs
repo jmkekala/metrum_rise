@@ -83,7 +83,7 @@ use crate::simulation::network::roadbed::RoadbedSystem;
 use crate::simulation::parcels::blocks::RoadBlock;
 use crate::simulation::parcels::book::free::OrderedPlot;
 use crate::simulation::parcels::book::{ParcelBook, PlotToBuild};
-use crate::simulation::parcels::check::frontage_flags;
+use crate::simulation::parcels::check::lot_flags;
 use crate::simulation::parcels::frontage::Cut;
 use crate::simulation::parcels::geom::twice_area;
 use crate::simulation::parcels::joined::PlotRequest;
@@ -126,8 +126,7 @@ pub(crate) fn free_land_plot(
     let found = book.free_parcel(key)?;
     let land_use = found.land_use?;
     let single = book.free_parcel_to_build(key)?;
-    let rect = need.rect();
-    if (need.rule()).fits(&single.polygon, &single.front, rect.width, rect.depth, scratch) {
+    if need.fits(found.parcel.kind, &single, scratch) {
         return Some(single);
     }
     let mut order = book.plot_order(found.block, &joined_request(need, found.block), land_use)?;
@@ -242,6 +241,10 @@ pub(super) fn landing_pose(
     lot: &mut LotScratch,
     scratch: &mut RectScratch,
 ) -> (bool, Result<ParcelPose, ParcelSlotRejection>) {
+    // a wedge on a turning circle's rim is one lot, taken whole (`ROAD-149`)
+    if plot.on_rim(&road_block.input) {
+        return (false, parcel_pose(need, plot, land, road_block, graph, scratch));
+    }
     let r = need.rect();
     let profile = Cut::of(land_use).profile();
     #[cfg(test)]
@@ -619,7 +622,7 @@ impl BuildingAllocator {
             // the frontage a building is placed with: the curb the parcel's own cut zones, on
             // the block the kernel was given (round BG1)
             let whole = cut.given_block(i).unwrap_or(&whole);
-            frontage_flags(whole, polygon, &mut s.front);
+            lot_flags(whole, cut.parcels[i].kind, polygon, &mut s.front);
             let plot = Plot {
                 origin: road_block.origin,
                 polygon,

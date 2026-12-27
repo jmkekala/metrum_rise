@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Why a business near bankruptcy fails, for the city's phone (`UI-23`). Read only: nothing in the
+//! Why a business near bankruptcy fails, for the city's phone (`UI-25`). Read only: nothing in the
 //! economy depends on it, and it tells what the building shows now, not what led there.
 
 use super::metrics::building_operation_factors;

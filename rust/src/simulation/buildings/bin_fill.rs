@@ -60,6 +60,11 @@ impl FilledBin {
         self.fall.is_some_and(Fall::spilled)
     }
 
+    /// Whether a helper or a truck can empty it: it is full, or its garbage lies beside it.
+    pub(crate) fn is_ready(&self) -> bool {
+        self.is_full() || self.spilled()
+    }
+
     // Spills precede ordinary pickups, then oldest first within either group.
     pub(crate) fn pickup(&self, now: u32, wait: u32) -> Option<(bool, u32)> {
         if let Some(fall) = self.fall.filter(|f| f.spilled()) {

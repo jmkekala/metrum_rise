@@ -578,7 +578,7 @@ struct StoreSize {
     stores: f32,
 }
 
-/// A shop the residents miss: what it sells, and how much of it a day (`UI-23`).
+/// A shop the residents miss: what it sells, and how much of it a day (`UI-25`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct WantedShop {
     pub(crate) good: ResourceRuntimeId,

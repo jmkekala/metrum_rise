@@ -27,7 +27,8 @@ static func channel(index: int) -> Vector4:
 # surface (lot_fences.gd, `PARCEL-13` round P13w). `rooms` shows a room behind each of a building's
 # windows (window_rooms.gdshaderinc); without it, as on cars, the emission texture shines as it is.
 # `lamp_lens`: the emission mask is a lot lamp's lens, lit as the street lamps' (`PARCEL-94`), not
-# windows. Every other material is built as before.
+# windows; a building's own lamp part (no tier band, `PARCEL-101`) is dark while its building is
+# built. Every other material is built as before.
 static func create(source: BaseMaterial3D, preview: bool = false, brightness: float = DEFAULT_BRIGHTNESS,
 		draw_fade_m := Vector2.ZERO, follows_ground := false, floor_fade := false,
 		tier_band_m := Vector2.ZERO, screen_door := Vector2.ZERO, rooms := false,

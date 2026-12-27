@@ -192,7 +192,7 @@ impl SimulationNode {
         vdict! { "no_grave": i64::from(no_grave), "not_fetched": i64::from(not_fetched) }
     }
 
-    /// What somebody in the city would call the mayor about (`UI-23`), or `false` while the
+    /// What somebody in the city would call the mayor about (`UI-25`), or `false` while the
     /// simulation holds the core. `closing`: `count` of the businesses that close for good unless this
     /// day ends better, and of the first its `name`, `at` and `cause`, "workers" (with `workers` and
     /// `jobs`), "inputs", "customers" or "costs". `loss`: what running the city loses a `day` and its

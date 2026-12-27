@@ -5,8 +5,10 @@
 //! Band kinds map to layers as the legacy top-surface renderer did: carriageway to the road
 //! layer with road-space UVs, curb or shoulder to the curb layer, every other band to the
 //! sidewalk layer (the band kind marks footpath asphalt), and curb faces to the
-//! raised-step layer. Node pieces use world UVs throughout, and their carriageway keeps
-//! `road_color`'s zero lanes: junction asphalt has no road space. The triangles are the pieces'
+//! raised-step layer. The sidewalk layer's paving lies in world space and its UVs carry the metres
+//! in from the outer edge (`outer_edge.rs`), but on a footpath's stretches the road's own and on a
+//! split sidewalk its cycling half's. Node pieces' other layers use world UVs, and their
+//! carriageway keeps `road_color`'s zero lanes: junction asphalt has no road space. The triangles are the pieces'
 //! own, so queries answer from what renders. A kerbed grass median's top goes to the median
 //! grass layer (`ROAD-80`), a paved one's to the sidewalk layer. Grounded pieces' skirts
 //! (`TERRAIN-07-B`) go to the skirt layer in the curb's colour, and so do a bridge span's
@@ -30,6 +32,7 @@ use super::super::{
 };
 use super::coverage::CompiledSurfaceCoverage;
 use super::geometry::{emit_abutment_faces, emit_chain_strips, emit_lining, triangle_is_too_small};
+use super::outer_edge::{NO_EDGE, OuterLinks, has_bank, span_edges};
 use super::shoulder::ShoulderSlope;
 use crate::simulation::network::graph::{CycleHalf, Edge, MedianStyle, RegionGraph, RoadMedian};
 use crate::simulation::network::roadbed::{
@@ -76,7 +79,7 @@ fn is_gravel(piece: &PieceMesh, on_ring: bool) -> bool {
 }
 
 #[derive(Clone, Copy)]
-enum Uvs {
+enum Uvs<'a> {
     // World XZ metres.
     World,
     // Station along the edge and the signed lateral offset from `centre_m`. The road shader
@@ -85,22 +88,31 @@ enum Uvs {
     // `start_m` shifts the station, so that the damage the shader lays out along it falls in other
     // places on every road; whole metres, exact beside any station.
     RoadSpace { centre_m: f32, start_m: f32 },
-    // The road space of a split path (`ROAD-150`): metres along and into the cycling half from
+    // Metres in from the outer edge, on the sidewalk layer (`outer_edge.rs`): from a span's two
+    // edges, by their laterals; from a node piece's outer chains; or none near.
+    SpanInset([f32; 2]),
+    NodeInset { outer: &'a OuterLinks, walkway: bool },
+    NoEdge,
+    // The road space of a split path (`ROAD-153`): metres along and into the cycling half from
     // the line beside it, so the shader draws every split path in one frame, riders keeping
     // right. Where cycling lies to the left both axes turn round, which keeps the handedness.
     Split(CycleHalf),
 }
 
 // Emits a car road's sidewalks when one is split between walking and cycling: a split side in
-// its cycling half's road space, the other as every sidewalk. `O(triangles)`.
+// its cycling half's road space, the other as every sidewalk. The outer edge lies the walking
+// half's width behind the split's line, which `split_color` carries. `O(triangles)`.
 fn emit_split_sidewalks(mesh: &mut NetworkMeshData, piece: &PieceMesh, edge: &Edge) {
+    let edges = span_edges(piece);
     let halves = [false, true].map(|positive| edge.cycle_half(positive));
     for &triangle in piece.band_triangles(BandKind::Sidewalk) {
         // A sidewalk lies wholly on one side of the centreline.
         let positive = piece.road_space()[triangle[0] as usize][1] > 0.0;
         let (uvs, color) = halves[usize::from(positive)]
-            .map_or((Uvs::World, sidewalk_color()), |half| {
-                (Uvs::Split(half), split_color(sidewalk_color(), half))
+            .map_or((Uvs::SpanInset(edges), sidewalk_color()), |half| {
+                let outer_m = edges[usize::from(positive)];
+                let walking_m = has_bank(piece).then(|| (outer_m - half.line_m).abs());
+                (Uvs::Split(half), split_color(sidewalk_color(), half, walking_m))
             });
         emit_triangle(mesh, piece, triangle, MeshLayer::Sidewalk, uvs, color);
     }
@@ -135,30 +147,29 @@ pub(in crate::simulation::network::render::road) fn emit_piece_surfaces(
                 emit_split_sidewalks(mesh, piece, edge);
                 continue;
             }
-            let (uvs, color) = if kind == BandKind::Footpath
-                && let Some(half) = edge.cycle_half(true)
-            {
-                (
-                    Uvs::Split(half),
-                    split_color(footpath_color(Some(edge)), half),
-                )
-            } else if kind == BandKind::Footpath {
-                (
+            let (uvs, color) = match kind {
+                BandKind::Footpath if let Some(half) = edge.cycle_half(true) => {
+                    let bank = has_bank(piece);
+                    let walking_m = bank.then_some(edge.width - half.width_m);
+                    let color = footpath_color(Some(edge), bank);
+                    (Uvs::Split(half), split_color(color, half, walking_m))
+                }
+                BandKind::Footpath => (
                     Uvs::RoadSpace {
                         centre_m: 0.0,
                         start_m: 0.0,
                     },
-                    footpath_color(Some(edge)),
-                )
-            } else {
-                (Uvs::World, sidewalk_color())
+                    footpath_color(Some(edge), has_bank(piece)),
+                ),
+                BandKind::Sidewalk => (Uvs::SpanInset(span_edges(piece)), sidewalk_color()),
+                _ => (Uvs::NoEdge, sidewalk_color()),
             };
             // A kerbed grass median's top draws on the grass layer (`ROAD-80`); paving stays
             // with the sidewalk.
-            let layer = if kind == BandKind::Median && edge.median.is_some_and(is_grass) {
-                MeshLayer::MedianGrass
+            let (layer, uvs) = if kind == BandKind::Median && edge.median.is_some_and(is_grass) {
+                (MeshLayer::MedianGrass, Uvs::World)
             } else {
-                MeshLayer::Sidewalk
+                (MeshLayer::Sidewalk, uvs)
             };
             emit_band(mesh, piece, kind, layer, uvs, color);
         }
@@ -192,12 +203,13 @@ pub(in crate::simulation::network::render::road) fn emit_piece_surfaces(
                 piece,
                 BandKind::Footpath,
                 MeshLayer::Sidewalk,
-                Uvs::World,
-                footpath_color(None),
+                Uvs::NodeInset { outer: &OuterLinks::of(piece), walkway: true },
+                footpath_color(None, true),
             );
             emit_skirts(mesh, piece, None);
             continue;
         }
+        let outer = OuterLinks::of(piece);
         let arms = || {
             graph
                 .node_adjacency(node)
@@ -222,17 +234,20 @@ pub(in crate::simulation::network::render::road) fn emit_piece_surfaces(
                         .get_edge(edge)
                         .is_some_and(|edge| !edge.deleted && edge.median.is_some_and(is_grass))
                 });
-            let layer = if grass {
-                MeshLayer::MedianGrass
-            } else {
-                MeshLayer::Sidewalk
+            let (layer, uvs) = match kind {
+                _ if grass => (MeshLayer::MedianGrass, Uvs::World),
+                BandKind::Sidewalk | BandKind::Footpath => (
+                    MeshLayer::Sidewalk,
+                    Uvs::NodeInset { outer: &outer, walkway: kind == BandKind::Footpath },
+                ),
+                _ => (MeshLayer::Sidewalk, Uvs::NoEdge),
             };
             let color = if kind == BandKind::Footpath {
-                footpath_color(None)
+                footpath_color(None, true)
             } else {
                 sidewalk_color()
             };
-            emit_band(mesh, piece, kind, layer, Uvs::World, color);
+            emit_band(mesh, piece, kind, layer, uvs, color);
         }
         emit_band(
             mesh,
@@ -339,7 +354,7 @@ fn emit_band(
     piece: &PieceMesh,
     kind: BandKind,
     layer: MeshLayer,
-    uvs: Uvs,
+    uvs: Uvs<'_>,
     color: Color,
 ) {
     for &triangle in piece.band_triangles(kind) {
@@ -352,7 +367,7 @@ fn emit_triangle(
     piece: &PieceMesh,
     triangle: [u32; 3],
     layer: MeshLayer,
-    uvs: Uvs,
+    uvs: Uvs<'_>,
     color: Color,
 ) {
     let vertices = triangle.map(|vertex| piece.positions()[vertex as usize]);
@@ -366,6 +381,12 @@ fn emit_triangle(
             let [s_m, lateral_m] = piece.road_space()[vertex as usize];
             Vector2::new(s_m, lateral_m - half.line_m) * half.towards
         }),
+        Uvs::SpanInset([low_m, high_m]) => triangle.map(|vertex| {
+            let lateral_m = piece.road_space()[vertex as usize][1];
+            Vector2::new(lateral_m - low_m, high_m - lateral_m)
+        }),
+        Uvs::NodeInset { outer, walkway } => outer.insets(piece.positions(), triangle, walkway),
+        Uvs::NoEdge => [NO_EDGE; 3],
     };
     push_triangle(mesh, layer, vertices, uvs, color);
 }
@@ -746,7 +767,7 @@ mod tests {
         );
     }
 
-    // `ROAD-150`: a split sidewalk passes metres from the line between its halves, the cycling
+    // `ROAD-153`: a split sidewalk passes metres from the line between its halves, the cycling
     // half's to 1.85 m at the kerb and the walking half's negative; the other side stays plain.
     #[test]
     fn a_split_sidewalk_passes_its_cycling_half() {

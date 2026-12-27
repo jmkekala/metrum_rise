@@ -750,7 +750,7 @@ impl SimCore {
 
     /// What the city's own day-to-day running lost on the last closed day, what was built left out,
     /// and the id of its largest cost; `None` when it did not lose, or can go on so for
-    /// [`WORRYING_DAYS`]. For the phone (`UI-23`). O(1).
+    /// [`WORRYING_DAYS`]. For the phone (`UI-25`). O(1).
     pub(crate) fn worrying_loss(&self) -> Option<(f64, &'static str)> {
         let day = self.budget_history.back()?;
         let upkeep = self.treasury.last_daily_upkeep.max(0.0);
@@ -1590,7 +1590,7 @@ impl SimCore {
 mod tests {
     use crate::nodes::sim::core::tests::fields::{add_farm_household, farm_fixture};
 
-    // What was built is no loss, and money for a month keeps it quiet (`UI-23`).
+    // What was built is no loss, and money for a month keeps it quiet (`UI-25`).
     #[test]
     fn a_running_loss_worries_when_the_money_is_short() {
         let (mut core, _, _) = farm_fixture();

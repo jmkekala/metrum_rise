@@ -78,8 +78,10 @@ there. Behind a vehicle that stopped right before it, it steers out of the tight
 ### Service vehicles
 
 A depot (`katuvarikko`) keeps two street sweepers out and a waste station (`jateasema`) two garbage
-trucks, day and night (`rust/src/nodes/sim/core/service_fleet.rs`). They are no agents, cost
-nothing, and are not saved: a loaded city sends them out again.
+trucks, day and night (`rust/src/nodes/sim/core/service_fleet.rs`). They are no agents and cost
+nothing, but cars brake for them and they empty the bins, so they are a part of the day (`SAVE-21`):
+they step with the agents by the simulation's time, read nothing of what is drawn or looked at, and are
+[saved](simulation.md#save-bytes-road-68-k16) where they drive, with the cars on their way past one.
 
 - **Driving.** They move on the lanes after the agents' step, publish themselves as external
   vehicles, and are drawn with the cars. A sweeper drives 3 m/s, a truck 9 m/s, both within the
@@ -102,7 +104,8 @@ nothing, and are not saved: a loaded city sends them out again.
   bins. A truck stops with its rear beside bins on its right that have been full for 8 hours
   (`LEFT_FULL_MIN`), so the player finds full ones too, and empties them after 9 s a trip.
   Behind a crossing it may stop up to 7 m past them. While the
-  view is near, a helper carries them (`city_garbage.gd`) and the truck waits. It drives on past bins
+  view is near, a helper is drawn carrying them (`city_garbage.gd`); the truck neither waits for them nor
+  leaves the emptying to them, and goes by what is in a building's bins, not by where they stand. It drives on past bins
   that another truck emptied first. With 40 aboard it takes the quickest way home, drives through the
   station's yard and tips. While the player drives a garbage truck, the city's leave the bins alone.
 - **Dirt.** Near the view the sweepers clean what their brushes touch. Swept ground is dirty again
@@ -418,22 +421,29 @@ the conflict instead of teleporting or stopping only at the exact handoff point.
   sides, smoothness, pace range), `tests/walker_crowds.rs` (a sidewalk pass, a held pass while
   someone comes the other way), `walkers_queue_behind_one_standing_and_walk_through_moving_ones`.
 
-### Cycling (`ROAD-150`)
+### Cycling (`ROAD-153`)
 
-A cyclist is a walker with a bicycle: its trip is planned, routed, charged and saved as a walk, on the
-same foot lanes ([split paths](roads.md#walking-and-cycling-paths-road-150)). Code: `agents/cycling.rs`.
+A cyclist is a walker with a bicycle or an e-scooter: its trip is planned, routed, charged and saved
+as a walk, on the same foot lanes ([split paths](roads.md#walking-and-cycling-paths-road-153)). One
+rule holds for both vehicles. Code: `agents/cycling.rs`.
 
-- **Who.** Of those without an e-scooter two adults in three, half of the children and a third of the
-  elders cycle at all, by their seed. One of them takes the bicycle as it sets off on foot when the trip is 200 to 3,500 m
-  and at least a third of it runs along cycling halves. Without such paths nobody rides a bicycle. The check
-  reads the planned path once a departure.
-- **Speed.** 4.8 m/s (17.3 km/h) within 4.5 % on a cycling half; elsewhere, among the walkers, the
-  resident's walking speed.
-- **E-scooters.** Some 22 % of the adults (`rides_scooter`, by their seed) have an e-scooter and never a bicycle.
-  They are cyclists in everything but where they ride: any trip of 200 to 3,500 m on foot will do, with
-  or without cycling halves. They ride at 5.8 m/s (21 km/h) on cycling halves and plain sidewalks,
-  past the walkers by the walkers' own rules for overtaking, and at walking pace over crossings and
-  junctions. The drawn sides use the same paces as the step.
+- **When.** A trip on foot under 500 m is walked. From 500 m on, whoever has a bicycle or an e-scooter
+  rides it, however far and with or without cycling halves. The length is the planned walk's, door
+  to door, and the choice is made once, as the resident sets off, in constant time (`takes_bicycle`).
+  The walks to and from a car are walked. Who gives up a trip on the way goes home as it set out, and
+  someone who shops rides too, bag or no bag.
+- **Who.** By their seed 22 % of the residents have an e-scooter as adults and nothing before or after; of
+  the others two adults in three, half of the children and a third of the elders have a bicycle.
+- **Speed.** 1.5 times the walking speed on a plain sidewalk (6 m/s) and 2 times on a cycling half
+  (8 m/s), each resident within 4.5 % of it; walking pace over crossings, round junction corners and
+  between the lane and a door. On a plain sidewalk they pass the walkers by the walkers' own rules
+  for overtaking. The drawn sides use the same paces as the step.
+- **The plan.** No plan knows of riding: a rider sets off for work or school as for the walk and is
+  there earlier: in the populated 10,000 city a median of 55 game minutes before the hour at work and
+  48 at school. The choice between car and foot, the job, school, shop and service searches,
+  shopping's leg deadline and the land's accessibility use the walk's price too, so the lower bounds
+  of the searches, which use the walking speed, hold. Plans that price crossings and riding are
+  `ROAD-154`.
 - **Place.** On a cycling half cyclists are drawn on it, to the right of its middle, and walkers on the
   other half. Each minds only its own kind there. The shift eases in and out over the ends of
   the lane. A cyclist counts a sidewalk without cycling as 30 m longer when it picks the side of a road.
@@ -816,9 +826,35 @@ goes first. Arrival uses the approach speed or the turn speed, whichever is high
 then the turn speed through the shared stretch. Blocked heads drop out before arbitration.
 A four-way cycle or equal priority goes to the longest wait, then the lower agent index.
 After one connector traversal plus a body length of waiting, seniority also beats fresh
-arrivals. The saved blocked timer counts this wait inside the no-overtake buffer.
+arrivals. The saved blocked timer counts this wait inside the no-overtake buffer, from the first
+tick the head yields at the line until it has left its lane: a tick with its way clear is no start
+yet, since the car still drives half its length to the connector.
 A yielding head brakes to put its front at the mouth. The gridlock check follows the
 blocking lane at that line.
+
+**Following over the mouth (`TRAFFIC-51`, part).** A body is in its centre's bucket only, so a
+car that has just crossed the mouth is no longer in the lane its rear stands on. The head of an
+approach therefore follows, bumper to bumper, the rearmost car on its own connector or on another
+connector from the same lane (`Movement::partings`) while that car's rear is short of the station
+where the two part, and enters only with the standstill gap to it. The speed pass drives no further
+in a tick than that gap. A head standing right behind such a car waits for its connector in the
+gridlock check. O(connectors out of the lane) per head.
+
+Pairs of vehicles whose drawn boxes overlap by more than 0.2 m in and near junctions, three
+mornings of the 10,000 city, 06:00 to 10:00 at 1x (`junction_overlaps`, 2026-12-27; vehicles that
+entered a junction, waits per vehicle over its last 80 m):
+
+| | No conflicts (before) | Right of way, blind over the mouth | Following over the mouth, waits kept (now) |
+| --- | --- | --- | --- |
+| Entered | 43,901 | 43,861 | 46,758 |
+| Crossing / merge | 2,391 / 1,721 | 36 / 21 | 76 / 29 |
+| Follower in its leader, same turn / parting turns | 24 / 6 | 1,189 / 112 | 8 / 1 |
+| All pairs | 4,226 | 1,439 | 175 |
+| Wait, 95th at 07:00 / longest, s | 0 / 20 | 26 / 163 | 7 / 40 |
+| Waited over 60 s | 0 | 274 | 0 |
+
+The median wait is 0 in every full hour of all three. Every crossing and merge pair now left has a
+car that went out of a jam or its patience (below).
 
 **Jams.** The head of a standing queue, six more vehicles within 70 m of the junction (`JAM_BEHIND`,
 `JAM_M`), goes without regard to crossing vehicles, and so does a head that waited 12 s
@@ -838,9 +874,12 @@ at its end (`traffic07_lane_entry_audit`, 2026-12-26):
 With the chosen values 3 % of the entries at 30k meet a vehicle on the shared stretch and drive
 through it, all of them out of jams.
 
-Grouping costs O(occupied lanes). Per approaching head the work is linear in local
-successors and conflicts, with binary search per zebra bucket. Breaking a cycle scans
-the remaining heads at that node. Scratch retains capacity across ticks.
+Grouping costs O(occupied lanes): the shared pool looks each lane's junction up in a table made
+anew when the lanes are rebuilt, and the heads found are grouped in the order of the lanes. A
+junction is judged only while one of its heads must brake for the line in this tick or the next:
+no verdict acts on a head further off, and the next tick judges again (`PERF-51`). There the work
+per head is linear in local successors and conflicts, with binary search per zebra bucket.
+Breaking a cycle scans the remaining heads at that node. Scratch retains capacity across ticks.
 
 **Tried and rejected: don't block the box (`TRAFFIC-14`, round R14C, 2026-10-31).** A rule that
 let a car onto a connector only while the connector's exit lane had room, from its start to its
@@ -2089,6 +2128,9 @@ clamped to `CAR_JUNCTION_MIN_SPEED_MS..CAR_JUNCTION_SPEED_MS`.
 
 `CAR_JUNCTION_MIN_SPEED_MS` is the lower bound for the curvature-derived cap. It is not a rule that
 boosts a stopped or slow car up to crawl speed when entering a connector.
+
+The traffic reads the cap from a table by lane (`LaneSystem::turn_speed`), made anew by the first
+tick after the lanes or their heights change (`PERF-51`).
 
 Road-lane speed prediction looks ahead to the next connector and brakes early if the connector is
 tight or blocked. Once in `TRANSIT_INTERSECTION`, the car remains capped by the connector's
@@ -3546,8 +3588,7 @@ Recovery (`drive_cut_off`) now releases the booking and:
 - **(b)** with none, gives the trip up and drives home: the first free bay of home's catchment it
   can reach, as (a), the trip turned home as a trip taken on the way turns (`parking_trip_target`).
 - **(c)** with home cut off too, books the first free bay of the trip's end again (home, or with no
-  home its destination; its old bay when none is free, so the lost-booking watch leaves it alone),
-  drops its route and drives to the end of a road lane, where it stands: the lane it is on, or
+  home its destination), drops its route and drives to the end of a road lane, where it stands: the lane it is on, or
   held for, or, at a node, the vehicle road lane out of the node whose start is nearest the car
   (ties by lane id), which it enters as a held car enters its attach lane (`hold_for_lane_attach`,
   so it waits for a clear slot and is drawn on the lane's start from then; the `TRAFFIC-34` test
@@ -3574,6 +3615,29 @@ The rule needs a road route to fail, so it never runs where none failed: freight
 carriers, which have no parking leg, keep `TRAFFIC-20`; a move-in's delivery car is a parking leg
 and takes (a) or (c) to its new home's catchment.
 
+**No free bay where it is going (`PARK-59`, 2026-12-26).** A booking goes with its bay when an
+edit takes the bay, for example a new road joined to the street at the building's drive. With
+another bay of the destination free the driver books that one. With none free, a car on its drive
+does not wait in its lane for one (`no_free_bay`): the driver gives the trip up by the rule above,
+planned from its lane's end or the node it stands at. (a) finds nothing, so it drives home (b);
+with bays free at home but no road there, it waits as in (c).
+
+With no free bay at home either, or with no home none at the destination, there is no bay to wait
+for, and the car leaves the road (`leave_the_road`): it goes off the map, where the off-map retry
+brings it back once a bay by its home is free, and the driver goes on to where it was going on
+foot, across the ground to the nearest sidewalk and on by the walker rules. This holds for a drive
+cut off by road too, which used to book its old bay again and stand at a lane's end. A stored car on
+its way in waits off the map again and its carrier retires; a family moving in walks on to its home.
+
+Between its lane and a bay (`PullOut`, `PullIn`) a car with nothing free stands off the road and asks
+again every 30 game minutes, as before; only one caught on its way across a lane (`PARK-32`), which
+holds that lane, leaves the road as above. The `events` line reads `no free parking place at
+building B`, then `gives up and drives home to building H` or `no free bay to drive home to: its car
+waits off the map for one, and the driver walks on to building B`; one per failure. Nothing new is
+saved, and the cost is the rule's above: once per failure and per backoff step, nothing per tick.
+Before, such a car stood in its lane and asked every 30 game minutes, for good at a building with
+no parking left: in a played city two of them held about 150 cars.
+
 **No walk on from the bay (the user's rule of 2026-11-10).** A driver whose pull-in ends in its bay
 and who finds no walk from there to its destination (`walk_cut_off`, at the pull-in's next leg)
 takes the car again and drives home: the first free bay of home, as a trip home books one, the car
@@ -3596,8 +3660,8 @@ target has to know it:
   destination the agent holds, a demolition's move home; else its home; else, with no home, the
   building it was going to, which still shelters it until the household's next home. A car still
   on the road moves its reservation to the first free bay there, and with none free keeps the bay
-  it booked, parks there and walks. With no bay at all it waits on its lane for the 30 game
-  minute retry. No trip failed, so there is no record. Off a parking leg, in a city with no
+  it booked, parks there and walks. With no bay at all it leaves the road and the driver walks on
+  (`PARK-59`, above), which is a failure and writes its record; a turn alone writes none. Off a parking leg, in a city with no
   parking system, the car sets off for home through the replan gate from the node it reached, and
   with no home stands off the lane for its next one, as a walker waits.
 - **On an access path** the trip stays (`on_access_path`): a pull-in ends in its own bay and a walk
@@ -3621,8 +3685,7 @@ target has to know it:
 
 A recovery whose building has gone reaches the same choice, at any leg: it used to ask again every
 30 game minutes for good, with the car standing on its lane. The cost is O(1) at the lane end and
-one route query in the commit, plus O(k) for the bay; nothing scans or polls, and a car with no
-bay costs one O(k) look per retry.
+one route query in the commit, plus O(k) for the bay; nothing scans or polls.
 
 ### Economy quotes (`PARK-02`)
 

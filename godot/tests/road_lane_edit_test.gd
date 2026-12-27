@@ -249,7 +249,7 @@ func _run() -> void:
 	await _undo("the parking lane")
 	_expect(int(simulation.get_edge_cross_section(edge).get("parking", -1)) == 0, "undo removes the parking lane")
 
-	# Cycling (`ROAD-150`): a 2 m sidewalk refuses it with the reason; a 3.5 m one takes it.
+	# Cycling (`ROAD-153`): a 2 m sidewalk refuses it with the reason; a 3.5 m one takes it.
 	var cycling_left: Button = window._cycling_checks[0]
 	_expect(cycling_left.is_visible_in_tree() and not cycling_left.button_pressed, "a road offers cycling per side")
 	cycling_left.button_pressed = true

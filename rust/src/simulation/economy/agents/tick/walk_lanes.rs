@@ -10,7 +10,7 @@
 //! planned exit lane, by connector length (both sidewalks of a road cost the same to walk), ties
 //! within 1 mm broken by the agent's schedule seed. The choice at a node depends only on the lane
 //! the walker arrives on and the rest of its route, so a witness built from any later lane of
-//! the chain repeats it (a cyclist also weighs which sidewalks have cycling, `ROAD-150`): a loaded
+//! the chain repeats it (a cyclist also weighs which sidewalks have cycling, `ROAD-153`): a loaded
 //! save, which rebuilds it, continues the same walk.
 
 use super::super::cycling::{PLAIN_SIDEWALK_COST_M, has_cycle_half};

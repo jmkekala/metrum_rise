@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// A path split between walking and cycling (`ROAD-150`, docs/roads.md): red asphalt on the cycling
+// A path split between walking and cycling (`ROAD-153`, docs/roads.md): red asphalt on the cycling
 // half, a white line beside it and a painted bicycle now and then in each direction.
 // path_m = (metres along, metres into the cycling half from the line), riders keeping right, so
 // those going along +x ride at the larger y. Rust writes it (`Uvs::Split`, top_surface.rs).

@@ -125,12 +125,13 @@ func _test_run_time_change() -> void:
 	var grid := int(whole.get("terrain_built", 0))
 	_expect(grid > 0 and int(whole.get("fill_left", -1)) == 0, "every patch fits: the fill builds the map: %s" % whole)
 	# The backdrop's data (`TERRAIN-41` D1): built after the load and every block's three textures
-	# uploaded (40 x 40 patches: 3 x 3 blocks of 199,177 bytes), nothing drawn; a block's land
+	# uploaded (40 x 40 patches: 3 x 3 blocks of 594,441 bytes, two R32F height channels and the R8
+	# land cover of 257 x 257 texels each, `RENDER-130`), nothing drawn; a block's land
 	# cover is uploaded again as its patches' payloads land, so 27 uploads at least.
 	var backdrop: Dictionary = await _backdrop_ready(camera, stream)
 	_expect(bool(backdrop.get("ready", false)) and int(backdrop.get("blocks", 0)) == 9
-		and int(backdrop.get("product_bytes", 0)) == 9 * 199177
-		and int(backdrop.get("texture_bytes", 0)) == 9 * 199177
+		and int(backdrop.get("product_bytes", 0)) == 9 * 594441
+		and int(backdrop.get("texture_bytes", 0)) == 9 * 594441
 		and int(backdrop.get("pending", -1)) == 0
 		and int(backdrop.get("uploads", 0)) >= 27, "the backdrop is built and uploaded: %s" % backdrop)
 	stream.set_terrain_budget_mb(SMALL_BUDGET_MB)

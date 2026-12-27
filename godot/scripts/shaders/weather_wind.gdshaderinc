@@ -51,8 +51,11 @@ float weather_gust_corner(uvec2 cell) {
 	return float(mixed >> 8u) / 16777216.0;
 }
 
-// The gust lattice, one weather_gust_corner() per texel, baked once (weather_gust_map.gd).
+// The gust lattice, one weather_gust_corner() per texel, baked once (weather_gust_map.gd). A shader
+// with no sampler to spare defines WEATHER_GUST_LIVE and hashes the four corners itself.
+#ifndef WEATHER_GUST_LIVE
 global uniform sampler2D weather_gust_map : filter_linear, repeat_enable;
+#endif
 
 // Value noise over the lattice in one fetch: the bilinear filter interpolates between texel
 // centres, and moving the sample point by the smoothstep of the cell fraction gives the same
@@ -61,7 +64,13 @@ float weather_gust_layer(vec2 p) {
 	vec2 cell = floor(p);
 	vec2 f = p - cell;
 	f = f * f * (3.0 - 2.0 * f);
+#ifdef WEATHER_GUST_LIVE
+	uvec2 at = uvec2(ivec2(cell) & ivec2(int(WEATHER_GUST_CELLS) - 1));
+	return mix(mix(weather_gust_corner(at), weather_gust_corner(at + uvec2(1u, 0u)), f.x),
+		mix(weather_gust_corner(at + uvec2(0u, 1u)), weather_gust_corner(at + uvec2(1u, 1u)), f.x), f.y);
+#else
 	return textureLod(weather_gust_map, (cell + f + 0.5) / float(WEATHER_GUST_CELLS), 0.0).r;
+#endif
 }
 
 // 0 below a fresh breeze, 1 in a storm: how gusty the wind is, and a uniform for branching.

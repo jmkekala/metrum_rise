@@ -35,6 +35,15 @@
 //! beds are kept clear of plants whether or not a row stands. A log landing's stacks (`ECON-82`,
 //! `assets/asset/pile_bed.rs`) are the same: a row a cell, the last one its low model while the
 //! last load is under half.
+//!
+//! **The lamps** of a building's own yard prop parts (`PARCEL-101`, `MeshPart::lamp`) are rows
+//! too, by the building's handle: the part's drawn pose, upright and unscaled, its code
+//! [`YARD_LAMP_BASE`] plus the lamp's place in [`AssetRegistry::yard_lamps`]. The building layer
+//! draws the model; no piece has the code, so the fence layer draws nothing for the row and only
+//! the street lamps' book reads it. The paving edges' pass reads the ground under the parts and
+//! sets the rows (`lot_edges.rs`).
+//!
+//! [`AssetRegistry::yard_lamps`]: crate::assets::AssetRegistry::yard_lamps
 
 use std::collections::HashMap;
 
@@ -107,6 +116,10 @@ pub(crate) const YARD_CLEAR_CELL_M: f32 = 16.0;
 /// rows is added, the yard props' codes (at most 256) lying below it.
 pub(crate) const GRAVE_PIECE_BASE: f32 = 512.0;
 
+/// Piece code of the first lamp of the buildings' yard prop parts (`PARCEL-101`): its place in the
+/// registry's yard lamps is added, the grave rows' codes (at most 512) lying below it.
+pub(crate) const YARD_LAMP_BASE: f32 = 1024.0;
+
 /// One placed building's grave rows (`PARCEL-98`) and what drawing them needs.
 #[derive(Clone, Debug)]
 pub(crate) struct GravePlot {
@@ -177,6 +190,9 @@ pub(crate) struct LotFences {
     /// The placed buildings' grave rows (`PARCEL-98`), by yard key. One a cemetery, so a city
     /// holds tens; their beds are in `clearance` ([`grave_clear_id`]).
     pub(crate) graves: HashMap<u64, GravePlot>,
+    // The lamps' rows of the buildings with lit yard prop parts (`PARCEL-101`), by handle bits (a
+    // placed building's yard key too, and no built parcel's), and the chunk they publish in.
+    lamps: HashMap<u64, ((i32, i32), Vec<f32>)>,
     /// The yard plans' buffers, kept between plots.
     pub(crate) scratch: YardScratch,
     /// The registry's yard props, read again a plan (kept for its capacity).
@@ -195,6 +211,7 @@ impl Default for LotFences {
             yards: HashMap::new(),
             clearance: FieldClearanceIndex::with_cell(YARD_CLEAR_CELL_M),
             graves: HashMap::new(),
+            lamps: HashMap::new(),
             scratch: YardScratch::default(),
             kinds: Vec::new(),
             #[cfg(test)]
@@ -234,13 +251,30 @@ impl LotFences {
         true
     }
 
-    /// Drops every plan, every yard's props and every cemetery's rows (a load: they are planned
-    /// again from the loaded plots), their rows cleared at the next snapshot.
-    /// O(plans + yards + cemeteries).
+    /// Keeps `rows`, in chunk `chunk`, as the lamps of the building with handle bits `key`
+    /// (`PARCEL-101`); none takes them out. The same rows mark nothing. O(rows).
+    pub(crate) fn set_lamps(&mut self, key: u64, chunk: (i32, i32), rows: Vec<f32>) {
+        let changed = if rows.is_empty() {
+            self.lamps.remove(&key).is_some()
+        } else {
+            let now = (chunk, rows);
+            let same = self.lamps.get(&key) == Some(&now);
+            self.lamps.insert(key, now);
+            !same
+        };
+        if changed {
+            self.rows.mark(key);
+        }
+    }
+
+    /// Drops every plan, every yard's props, every cemetery's rows and every building's lamps (a
+    /// load: they are planned again from the loaded plots), their rows cleared at the next
+    /// snapshot. O(plans + yards + cemeteries + lit buildings).
     pub(crate) fn clear(&mut self) {
         let keys: Vec<u64> = (self.plans.drain().map(|(k, _)| k))
             .chain(self.yards.drain().map(|(k, _)| k))
             .chain(self.graves.drain().map(|(k, _)| k))
+            .chain(self.lamps.drain().map(|(k, _)| k))
             .collect();
         self.rows.mark_all(keys);
         self.clearance = FieldClearanceIndex::with_cell(YARD_CLEAR_CELL_M);
@@ -638,7 +672,7 @@ impl SimCore {
             return;
         }
         let (plans, yards) = (&self.lot_fences.plans, &self.lot_fences.yards);
-        let graves = &self.lot_fences.graves;
+        let (graves, lamps) = (&self.lot_fences.graves, &self.lot_fences.lamps);
         let weight = |key: u64| {
             plans.get(&key).map_or(1, |p| p.plan.posts.len())
                 + graves.get(&key).map_or(0, |g| g.shown)
@@ -650,10 +684,11 @@ impl SimCore {
                 .into_par_iter()
                 .map(|key| {
                     let (plot, yard) = (plans.get(&key), yards.get(&key));
-                    let grave = graves.get(&key);
+                    let (grave, lamp) = (graves.get(&key), lamps.get(&key));
                     let Some(chunk) = (plot.map(|p| p.chunk))
                         .or(yard.map(|y| y.chunk))
                         .or(grave.map(|g| g.chunk))
+                        .or(lamp.map(|l| l.0))
                     else {
                         return (key, None, Vec::new());
                     };
@@ -661,7 +696,8 @@ impl SimCore {
                         p.plan.posts.len() + p.plan.bays.len() + p.plan.gates.len()
                     }) + yard.map_or(0, |y| y.props().count())
                         + grave.map_or(0, |g| g.shown);
-                    let mut rows = Vec::with_capacity(pieces * FENCE_STRIDE);
+                    let lamp = lamp.map_or(&[][..], |l| &l.1);
+                    let mut rows = Vec::with_capacity(pieces * FENCE_STRIDE + lamp.len());
                     self.with_graded_surface(|surface, scratch| {
                         let mut height = |[x, z]: [f32; 2]| {
                             surface.surface_height_at(f64::from(x), f64::from(z), scratch) as f32
@@ -676,6 +712,7 @@ impl SimCore {
                             place_rows(&g.plan, g.drawn(), g.pose, &mut height, &mut rows);
                         }
                     });
+                    rows.extend_from_slice(lamp);
                     (key, Some(chunk), rows)
                 })
                 .collect()

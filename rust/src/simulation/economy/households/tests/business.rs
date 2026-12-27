@@ -1861,7 +1861,7 @@ fn a_plant_releases_the_workers_over_its_positions_when_the_town_shrinks() {
     }
 }
 
-// The phone's word for a failing business (`UI-23`): the first thing it is short of.
+// The phone's word for a failing business (`UI-25`): the first thing it is short of.
 #[test]
 fn a_failing_business_tells_what_it_is_short_of() {
     use super::super::{ClosingCause, closing_cause};

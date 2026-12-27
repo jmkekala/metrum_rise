@@ -40,7 +40,7 @@ pub(crate) use admission::QueuedAdmission;
 pub(crate) use building_economy::{produce_building_hour, refresh_activity_floor};
 pub(crate) use closing_cause::{ClosingCause, closing_cause};
 #[cfg(test)]
-pub(crate) use data::{BirthTotals, MoveOutTotals};
+pub(crate) use data::{BirthTotals, CityDayTotals, MoveOutTotals};
 pub(crate) use data::{
     DailyPowerSettlementSummary, HouseholdBuildingUndo, PendingHouseholdArrivals,
 };

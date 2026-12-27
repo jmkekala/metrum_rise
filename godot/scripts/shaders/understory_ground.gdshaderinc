@@ -1,11 +1,14 @@
-// The forest floor seen from above (VEG-43), shared by the terrain past the floor's rings and the
+// The forest floor seen from above (VEG-64), shared by the terrain past the floor's rings and the
 // floor's duff sheet under its patches (understory_floor.gd _duff_material), so whatever shows
 // between the patches is the floor's own structure at every distance (VEG-46): one layer per
 // floor set in understory_floor.gd SET_NAMES order, its first tile baked straight down over its
 // 12 m (the vegetation repository's tools/bake_floor_impostors.py). Set by understory_floor.gd;
-// unset, the floor keeps its flat far colour.
+// unset, the floor keeps its flat far colour, and so it does without the sampler, for a shader that
+// defines UNDERSTORY_GROUND_FLAT.
+#ifndef UNDERSTORY_GROUND_FLAT
 global uniform sampler2DArray understory_ground : source_color, filter_linear_mipmap_anisotropic,
 	repeat_enable;
+#endif
 const float UNDERSTORY_TILE_M = 12.0;
 
 // ground_grass.gdshaderinc's hash12, under its own name so this file stands alone.
@@ -21,6 +24,9 @@ float understory_hash(vec2 p) {
 // scanned-forest renderer's ground) so the 12 m tile does not repeat visibly. `uv_dx`, `uv_dy`:
 // the derivatives of xz / UNDERSTORY_TILE_M, taken outside any branch.
 vec3 understory_ground_layer_detail(int layer, vec2 xz, vec2 uv_dx, vec2 uv_dy) {
+#ifdef UNDERSTORY_GROUND_FLAT
+	return vec3(1.0);
+#else
 	if (layer < 0 || textureSize(understory_ground, 0).z <= layer) {
 		return vec3(1.0);
 	}
@@ -49,4 +55,5 @@ vec3 understory_ground_layer_detail(int layer, vec2 xz, vec2 uv_dx, vec2 uv_dy) 
 			turn * uv_dx, turn * uv_dy).rgb * weights[i];
 	}
 	return sum / mean;
+#endif
 }

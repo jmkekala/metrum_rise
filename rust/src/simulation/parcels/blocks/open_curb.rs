@@ -10,8 +10,10 @@
 //! other's chain edge there: [`Stretch::runs_on_into`], the link the maker of zoned blocks
 //! follows), and round a road end's cap (the cap's edges are land on large land, section 3.8;
 //! the side goes on in the street edge after them, the road's other side, as round F6's run
-//! does). It stops at a curb return (a node), at a land edge that is no cap (a road that stops
-//! being a street), and where the chains do not link. A side all round a ring of street edges is
+//! does), and round a turning circle: over its fillet into the rim and over the other fillet into
+//! the road's other side (`ROAD-149`), each fillet passed as a cap is. It stops at any other curb
+//! return (a node), at a land edge that is no cap (a road that stops being a street), and where
+//! the chains do not link. A side all round a ring of street edges is
 //! a ring. The edges are given in the run's order, the land on the left: against the curb's own
 //! direction (the road on its left). Where it went round a cap the side is broken
 //! ([`OpenSide::breaks`]): the drag's run goes on round a road end, a Block click's street side
@@ -417,11 +419,17 @@ impl BlockStore {
         (out, None)
     }
 
-    // Whether the curb edge `at` is a road end's cap: every chain edge it stands for is a cap's.
+    // Whether the curb edge `at` is a road end's cap, or a fillet of a turning circle whose rim
+    // is a street side (`ROAD-149`): every chain edge it stands for is one's. The side goes on
+    // past either and is broken there, so a circle's rim is a street side between two breaks.
     fn is_cap(&self, at: OpenStreet) -> bool {
         (self.open_stretch(at)).is_some_and(|st| {
             let edge = &st.edges[at.edge as usize];
-            edge.kind == EdgeKind::Land && edge.sections.iter().all(|s| s.cap)
+            match edge.kind {
+                EdgeKind::Land => edge.sections.iter().all(|s| s.cap),
+                EdgeKind::CurbReturn => edge.sections.iter().all(|s| s.rim.is_some()),
+                EdgeKind::Street => false,
+            }
         })
     }
 

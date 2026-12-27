@@ -994,6 +994,7 @@ fn validate_building_mesh_parts(
         validate_lods(asset_id, Some(name), &part.lods)?;
         validate_passages(asset_id, part)?;
         super::walls::check_footprint_shape(part)
+            .and_then(|()| part.check_lamp())
             .map_err(|e| ManifestError::Validation(format!("asset_id '{asset_id}': {e}")))?;
     }
 

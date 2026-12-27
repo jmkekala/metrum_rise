@@ -26,6 +26,9 @@ pub(crate) struct Movement {
     pub from: usize,
     /// Only movements with intersecting swept widths.
     pub conflicts: Vec<Conflict>,
+    /// The other turns out of the same lane, each with the station on it up to which the two
+    /// share their way: a body whose rear is short of it there stands on this turn too.
+    pub partings: Vec<(usize, f32)>,
     /// Stations on pedestrian crossing lanes cut by this turn.
     pub zebras: Vec<(usize, [f32; 2])>,
 }
@@ -38,6 +41,9 @@ impl Movement {
         }
         for zone in &mut self.conflicts {
             zone.other = map(zone.other);
+        }
+        for (other, _) in &mut self.partings {
+            *other = map(*other);
         }
     }
 }
@@ -122,7 +128,9 @@ pub(super) fn build(
 ) {
     turns.resize_with(lanes.len(), || None);
     for &(id, from) in pairs {
-        turns[id] = Some(Box::new(Movement { from, conflicts: Vec::new(), zebras: Vec::new() }));
+        turns[id] = Some(Box::new(Movement {
+            from, conflicts: Vec::new(), partings: Vec::new(), zebras: Vec::new(),
+        }));
     }
     let heading = |l: &Lane, end: bool| {
         let i = if end { l.geometry.len() - 2 } else { 0 };
@@ -130,10 +138,12 @@ pub(super) fn build(
     };
     for (i, &(a, left)) in pairs.iter().enumerate() {
         for &(b, right) in &pairs[..i] {
+            let Some((here, there)) = shared(&lanes[a], &lanes[b]) else { continue };
             if left == right {
+                turns[a].as_mut().unwrap().partings.push((b, there[1]));
+                turns[b].as_mut().unwrap().partings.push((a, here[1]));
                 continue;
             }
-            let Some((here, there)) = shared(&lanes[a], &lanes[b]) else { continue };
             let u = heading(&lanes[left], true);
             let v = heading(&lanes[right], true);
             let straight = |id: usize, dir: Vector2| {

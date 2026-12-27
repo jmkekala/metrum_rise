@@ -836,7 +836,7 @@ impl SimulationNode {
     /// The same check as [`Self::set_edge_cross_section`]. `sidewalk_widths` is
     /// a two-element array in metres, left then right. Omit it to keep both widths.
     /// A walkway can receive one width in metres in `footpath_width`. Omit it to keep the stored width.
-    /// `cycling` (`ROAD-150`) is the sides split between walking and cycling (0 none, 1 left, 2
+    /// `cycling` (`ROAD-153`) is the sides split between walking and cycling (0 none, 1 left, 2
     /// right, 3 both; a walkway takes one side at most), or -1 to keep the road's own.
     /// `gravel` 1 makes the road gravel and 0 paves it (`ROAD-148`). Omit it to keep its surface.
     #[func]

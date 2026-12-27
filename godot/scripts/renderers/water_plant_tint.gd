@@ -12,7 +12,8 @@
 ## camera has crossed one, or when the field under it may have changed: the land cover epoch
 ## moved and get_water_plant_revision over the window did (its water, or a painted beach, which
 ## keeps its water open), so shaping dry ground reads nothing. At most one read per POLL_FRAMES.
-## A read is O(texels) over the field's cached blocks, the missing ones built in parallel.
+## A read is O(texels) over the field's cached blocks, the missing ones built in parallel. It runs
+## in the background (`RENDER-135`: 10 ms a frame could not hide); only the first is waited for.
 extends Node
 
 const WINDOW_M := 4096.0
@@ -25,6 +26,8 @@ var _origin := Vector2(INF, INF)
 var _land_epoch := -1
 var _plant_revision := -1
 var _last_read_frame := -POLL_FRAMES
+# Whether a window is being read: the next waits for it.
+var _reading := false
 # The reed, lily and sand textures, by layer name.
 var _textures := {}
 
@@ -32,6 +35,15 @@ func _process(_delta: float) -> void:
 	var camera := get_viewport().get_camera_3d()
 	if camera == null or simulation_node == null:
 		return
+	if _reading:
+		var landed: Dictionary = simulation_node.take_water_plant_window()
+		if landed.is_empty():
+			return
+		_reading = false
+		if int(landed["width"]) == 0:
+			_origin = Vector2(INF, INF)
+		else:
+			_publish(landed)
 	var eye := Vector2(camera.global_position.x, camera.global_position.z)
 	var origin := (eye / RECENTRE_M).round() * RECENTRE_M - Vector2.ONE * WINDOW_M * 0.5
 	var frame := Engine.get_process_frames()
@@ -48,10 +60,13 @@ func _process(_delta: float) -> void:
 	_plant_revision = revision
 	_origin = origin
 	_last_read_frame = frame
-	_read()
+	var window := Rect2(_origin, Vector2.ONE * WINDOW_M)
+	if _textures.is_empty():
+		_publish(simulation_node.get_water_plant_grid(window))
+	else:
+		_reading = simulation_node.request_water_plant_window(window)
 
-func _read() -> void:
-	var grid: Dictionary = simulation_node.get_water_plant_grid(Rect2(_origin, Vector2.ONE * WINDOW_M))
+func _publish(grid: Dictionary) -> void:
 	var width := int(grid.get("width", 0))
 	var height := int(grid.get("height", 0))
 	if width == 0 or height == 0:

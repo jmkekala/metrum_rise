@@ -4,7 +4,7 @@
 //! case tried; a circle's road grows by its mouth with its houses, lots and doors in place, at
 //! either end; one undo record gives everything back; the bulldozer takes the disc and leaves the
 //! road; every edit after which the node may not hold the circle clears it, undo brings it back,
-//! and each result saves and loads; and no lot fronts the rim.
+//! and each result saves and loads; and a new rim is unzoned.
 
 use super::*;
 use crate::nodes::sim::core::road_commit::RoadCommitRequest;
@@ -24,10 +24,11 @@ use crate::simulation::network::roundabouts::{RoundaboutRequest, RoundaboutSite}
 use crate::simulation::network::turning_circles::{
     circle_lines, outer_radius_m, validate_turning_circle,
 };
+use crate::simulation::parcels::book::FreeBlock;
 use crate::simulation::parcels::frontage::LineValue;
 use crate::simulation::parcels::geom::twice_area;
 use crate::simulation::parcels::land_use::LandUse;
-use crate::simulation::parcels::types::EdgeKind;
+use crate::simulation::parcels::types::{Block, EdgeKind};
 use crate::simulation::water::WaterSystem;
 
 // The state a refused edit and an undone one leave as it was: the graph, the pieces with their
@@ -54,7 +55,7 @@ fn same_state(core: &mut SimCore, before: &(String, String, Vec<String>, u64), w
 // Places a circle: `""`, or the refusal's reason. The live preview, the road tool's hover and the
 // commit give one verdict; the previews and a refusal change nothing; an accepted one costs what
 // the verdict says on one undo record.
-fn place(core: &mut SimCore, node: u32, diameter_m: f32) -> String {
+pub(super) fn place(core: &mut SimCore, node: u32, diameter_m: f32) -> String {
     let before = state(core);
     let live = core.preview_turning_circle_internal(node, diameter_m);
     let mut context = tool_context(core);
@@ -95,7 +96,7 @@ fn place(core: &mut SimCore, node: u32, diameter_m: f32) -> String {
 
 // Publishes the last edit as the game does after each: the parcel book's job first, whose late
 // end nothing in the pool may wait for.
-fn publish(core: &mut SimCore) {
+pub(super) fn publish(core: &mut SimCore) {
     core.adopt_book_and_seal_take();
     core.finalize_network_render_products();
 }
@@ -582,11 +583,17 @@ fn an_edit_that_ends_a_circle_clears_it_and_undo_brings_it_back() {
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
-// A side street with a circle inside a closed block: the block's edge round the disc is land, not
-// street, so the zoned block has no lot fronting it, and none grown past the plain end's largest.
-#[test]
-fn no_lot_fronts_a_circles_rim() {
+// A closed block with a side street into it, and the side street's end.
+fn block_with_a_side_street() -> (SimCore, u32) {
+    block_with_a_side_street_of("builtin:road_2l", Vector2::ZERO)
+}
+
+// The block on a plane of `gradient`, its side street of the type `side`.
+pub(super) fn block_with_a_side_street_of(side: &str, gradient: Vector2) -> (SimCore, u32) {
     let mut core = test_core();
+    if gradient != Vector2::ZERO {
+        plane(&mut core, gradient);
+    }
     core.benchmark_mode = false;
     core.treasury.balance = 1.0e9;
     let paved = attributes_of("builtin:road_2l");
@@ -595,11 +602,20 @@ fn no_lot_fronts_a_circles_rim() {
         [(120.0, 0.0), (120.0, 200.0)],
         [(120.0, 200.0), (-120.0, 200.0)],
         [(-120.0, 200.0), (-120.0, 0.0)],
-        [(0.0, 0.0), (0.0, 80.0)],
     ] {
         plain(&mut core, &points, paved);
     }
+    plain(&mut core, &[(0.0, 0.0), (0.0, 80.0)], attributes_of(side));
     let node = node_at(&core, (0.0, 80.0));
+    (core, node)
+}
+
+// A side street with a circle placed on zoned land: the block's edge round the disc is a street
+// side of its own between two curb returns, unzoned until the player zones it, so no lot stands
+// on it, and none is grown past the plain end's largest.
+#[test]
+fn a_new_circles_rim_is_unzoned_curb() {
+    let (mut core, node) = block_with_a_side_street();
     let largest_m2 = |core: &mut SimCore| -> f64 {
         publish(core);
         let parcels = core.parcels.painted_blocks().flat_map(|(_, held)| held.free_parcels());
@@ -632,10 +648,133 @@ fn no_lot_fronts_a_circles_rim() {
         let outer_m = outer_radius_m(core.region_graph.edge(side), 0.5 * diameter_m);
         let rim = kinds(&core, core.region_graph.node(node).pos, outer_m + 0.05);
         assert!(rim.len() > 20, "{} edges round the disc", rim.len());
-        assert!(rim.iter().all(|&kind| kind == EdgeKind::Land), "{rim:?}");
+        // the rim's street edges between the two fillets' returns, no land among them
+        assert!(rim.iter().filter(|&&kind| kind == EdgeKind::Street).count() > 20, "{rim:?}");
+        assert!(rim.iter().all(|&kind| kind != EdgeKind::Land), "{rim:?}");
+        let (_, block) = core.parcels.block_at([30_000, 40_000]).expect("the closed block");
+        let normal = Block::new(&block.input).expect("a normal form");
+        let on_rim: Vec<_> = (0..normal.outline().len())
+            .filter(|&edge| normal.on_rim(edge))
+            .map(|edge| normal.edge(edge).0)
+            .collect();
+        assert!(on_rim.len() > 20, "{} edges of the rim's side", on_rim.len());
+        for (_, held) in core.parcels.painted_blocks() {
+            for parcel in held.free_parcels() {
+                assert!(!on_rim.contains(&parcel.anchor), "a lot stands on the rim");
+            }
+        }
         assert_references_consistent_on_parcels(&mut core, "the rim");
         sound(&mut core, "the rim");
         assert!(core.undo_action_internal());
         publish(&mut core);
+    }
+}
+
+// A block with a side street into it and a block beside it, their outer curb, and two streets
+// standing alone, all zoned for houses: a circle placed, resized, bulldozed and each undone changes
+// the zoned lots of its own street's block only. Test builds hold every step's store and lots
+// to those from nothing (`ParcelBook::after_update`); this holds the rest to be left alone.
+#[test]
+fn a_circle_remakes_the_lots_of_its_own_streets_block_only() {
+    let mut core = test_core();
+    core.benchmark_mode = false;
+    core.treasury.balance = 1.0e9;
+    let paved = attributes_of("builtin:road_2l");
+    for points in [
+        [(-120.0, 0.0), (0.0, 0.0)],
+        [(0.0, 0.0), (120.0, 0.0)],
+        [(120.0, 0.0), (120.0, 260.0)],
+        [(120.0, 260.0), (-120.0, 260.0)],
+        [(-120.0, 260.0), (-120.0, 0.0)],
+        [(120.0, 0.0), (220.0, 0.0)],
+        [(220.0, 0.0), (220.0, 260.0)],
+        [(220.0, 260.0), (120.0, 260.0)],
+        [(0.0, 0.0), (0.0, 80.0)],
+        [(-100.0, -360.0), (60.0, -360.0)],
+        [(-100.0, -160.0), (60.0, -160.0)],
+    ] {
+        plain(&mut core, &points, paved);
+    }
+    publish(&mut core);
+    for at in [
+        [-60_000, 40_000],
+        [170_000, 80_000],
+        [-60_000, -15_000],
+        [0, -175_000],
+        [0, -375_000],
+        [0, -345_000],
+    ] {
+        let zoned = core.zone_block_at(at, LineValue::Land(LandUse::ResidentialLow));
+        assert!(matches!(zoned, Some(Ok(lines)) if lines > 0), "{at:?}: {zoned:?}");
+    }
+    publish(&mut core);
+    type Entries = std::collections::BTreeMap<u64, (FreeBlock, u64)>;
+    let entries = |core: &SimCore| -> Entries {
+        (core.parcels.painted_blocks_stamped())
+            .map(|(key, entry, stamp)| (key, (entry.clone(), stamp)))
+            .collect()
+    };
+    // the circle at the end of the side street in the block, then at one of a street alone
+    let in_the_block = vec![[-20_000, 60_000]];
+    let alone = vec![[0, -375_000], [0, -345_000]];
+    for (end, on_land) in [((0.0, 80.0), in_the_block), ((60.0, -360.0), alone)] {
+        let node = node_at(&core, end);
+        let own = |core: &SimCore| -> Vec<u64> {
+            let at = |&at: &[i64; 2]| core.parcels.block_at(at).expect("the street's block").0;
+            on_land.iter().map(at).collect()
+        };
+        let first = entries(&core);
+        assert!(first.len() >= 5, "{} zoned blocks", first.len());
+        let mut before = entries(&core);
+        let mut undone = Vec::new();
+        // Another size is the last one undone and the circle placed again (a second one on it is
+        // `turning_circle_exists`), so that every size stands at the zoned road's own end.
+        for step in ["18", "undone", "24", "undone", "32", "bulldozed", "undone", "undone"] {
+            let was_own = own(&core);
+            match step {
+                "bulldozed" => {
+                    let at = core.region_graph.node(node).pos;
+                    let hit = core.bulldoze_at_for_test((at.x + 5.0, at.z + 5.0));
+                    assert_eq!(hit.as_deref(), Some("Turning circle"));
+                }
+                "undone" => assert!(core.undo_action_internal()),
+                size => assert_eq!(place(&mut core, node, size.parse().expect("metres")), ""),
+            }
+            publish(&mut core);
+            let now = entries(&core);
+            let own = own(&core);
+            let others = |entries: &Entries, own: &[u64]| -> Entries {
+                entries.iter().filter(|e| !own.contains(e.0)).map(|(k, e)| (*k, e.clone())).collect()
+            };
+            assert!(others(&now, &own) == others(&before, &was_own), "{step} at {end:?}: a block beside it");
+            if step == "undone" {
+                let back: Entries = undone.pop().expect("a step to undo");
+                for key in &own {
+                    assert!(now[key].0 == back[key].0, "{step} at {end:?}: the street's own lots");
+                }
+            } else {
+                let same = now[&own[0]].0 == before[&was_own[0]].0;
+                assert!(!same || step == "bulldozed", "{step} at {end:?}: a new mouth");
+                undone.push(before);
+            }
+            // the street's lots that the edit left as they were, for the record
+            let lots = |entries: &Entries, own: &[u64]| -> Vec<Vec<[i64; 2]>> {
+                (own.iter().map(|key| &entries[key].0))
+                    .flat_map(|entry| {
+                        let o = entry.origin;
+                        let world = move |p: &[i64; 2]| [p[0] + o[0], p[1] + o[1]];
+                        (entry.free_parcels().iter())
+                            .map(move |lot| lot.polygon.iter().map(world).collect())
+                    })
+                    .collect()
+            };
+            if let Some(last) = undone.last().filter(|_| step != "undone") {
+                let (old, new) = (lots(last, &was_own), lots(&now, &own));
+                let same = new.iter().filter(|lot| old.contains(lot)).count();
+                eprintln!("CL1B_LOTS {end:?} {step}: {} lots, {same} of {} kept", new.len(), old.len());
+            }
+            before = now;
+        }
+        assert!(undone.is_empty());
     }
 }

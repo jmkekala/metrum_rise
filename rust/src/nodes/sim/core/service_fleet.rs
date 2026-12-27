@@ -6,20 +6,24 @@
 //! They are no agents. They drive on the lanes under the same rules, are bodies on the road to the
 //! cars, and are drawn with them. At each lane's end a vehicle takes the street served longest ago,
 //! so it needs no plan and every street near its base has its turn; a full garbage truck takes the
-//! quickest way home. Nothing of it is saved: a loaded city sends its vehicles out again.
-//! A frame costs O(vehicles), and O(buildings) when a building came or went.
+//! quickest way home. Cars brake for them and they empty the bins, so they are a part of the day:
+//! they move by the agents' step, read nothing of what is drawn or looked at, and a save keeps
+//! them ([`saved`]). A frame costs O(vehicles), and O(buildings) when a building came or went.
 
 mod passing;
+pub(crate) mod saved;
 
 use std::collections::HashMap;
 
 use godot::prelude::{Vector2, Vector3};
+use serde::{Deserialize, Serialize};
 
 use super::SimCore;
 use crate::assets::AnchorType;
 use crate::nodes::sim::render::lane_pose::sample_lane_pose;
 use crate::nodes::sim::render::vehicle_catalogue::TIERS;
 use crate::simulation::buildings::allocator::building_local_xz_pos;
+use crate::simulation::buildings::bin_fill::FilledBin;
 use crate::simulation::economy::agents::tick::connector_turn_speed;
 use crate::simulation::economy::agents::{BodySource, RoadBody};
 use crate::simulation::network::graph::RegionGraph;
@@ -27,7 +31,7 @@ use crate::simulation::network::lanes::{Lane, LaneSystem, LaneType};
 use crate::simulation::network::types::TransitFlags;
 
 /// What a vehicle is out for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) enum Duty {
     /// Sweeps the streets.
     Sweep = 0,
@@ -121,28 +125,35 @@ const BRAKE: u32 = 2;
 const BEACON: u32 = 64;
 
 // One way over a yard, driven forwards or backwards, and how long it stands at its end.
+#[derive(Serialize, Deserialize)]
 struct Leg {
+    #[serde(with = "saved::line")]
     line: Vec<Vector2>,
     back: bool,
     stand_s: f32,
 }
 
+#[derive(Serialize, Deserialize)]
 enum Place {
     Lane { lane: usize, d: f32 },
     Yard { legs: Vec<Leg>, d: f32 },
 }
 
+#[derive(Serialize, Deserialize)]
 struct ServiceVehicle {
     id: u32,
     duty: Duty,
     base: i64,
+    #[serde(with = "saved::flat")]
     base_at: Vector2,
     place: Place,
     // Turning round at the end of a street: its yard way is on the road.
     turns: bool,
     speed: f32,
     slows: bool,
+    #[serde(with = "saved::point")]
     at: Vector3,
+    #[serde(with = "saved::flat")]
     dir: Vector2,
     // How far its lane rises on a metre of the ground.
     rise: f32,
@@ -150,7 +161,7 @@ struct ServiceVehicle {
     next: usize,
     stand_s: f32,
     looked_m: f32,
-    // Where it stops in this lane, and the bins it empties there with their load.
+    // Where it stops in this lane, and the bins it empties there (`stored_bins`) with their load.
     stop: Option<f32>,
     bins: Vec<(i64, usize)>,
     bins_load: u32,
@@ -165,6 +176,7 @@ struct ServiceVehicle {
     gate: Option<(usize, f32)>,
     // How long the player's standing vehicle has held it up, and its way round that.
     waited_s: f32,
+    #[serde(skip)]
     pass: Option<passing::Pass>,
 }
 
@@ -176,6 +188,11 @@ pub(crate) struct ServiceFleet {
     // What the bases and the lanes were last read at.
     buildings: Option<(u64, u64)>,
     lanes: u64,
+    // The revision up to which it is known that no other base came or went, `None` while a base may
+    // still have to send its vehicles out, and the bases that are not finished: neither is saved.
+    read: Option<(u64, u64)>,
+    unfinished: Vec<i64>,
+    changed: Vec<usize>,
     // When a street was last served by duty and [`street_key`], as a count of choices.
     served: HashMap<(u8, u64), u64>,
     choices: u64,
@@ -355,6 +372,14 @@ impl SimCore {
         for k in 0..fleet.vehicles.len() {
             self.drive_service(&mut fleet, k, dt);
         }
+        self.publish_services(&mut fleet);
+        let borrowed = fleet.vehicles.iter().filter_map(|v| v.pass.as_ref().map(|pass| pass.needs));
+        self.agents.hold_lanes(borrowed);
+        self.services = fleet;
+    }
+
+    // Puts the vehicles on the road for the next step of the traffic.
+    fn publish_services(&mut self, fleet: &mut ServiceFleet) {
         let had = !fleet.bodies.is_empty();
         fleet.bodies.clear();
         fleet.bodies.extend(fleet.vehicles.iter().filter_map(|v| {
@@ -374,28 +399,65 @@ impl SimCore {
         if had || !fleet.bodies.is_empty() {
             self.agents.set_road_bodies(BodySource::Service, &fleet.bodies);
         }
-        let borrowed = fleet.vehicles.iter().filter_map(|v| v.pass.as_ref().map(|pass| pass.needs));
-        self.agents.hold_lanes(borrowed);
-        self.services = fleet;
+    }
+
+    // Changes when a building came or went.
+    fn buildings_revision(&self) -> (u64, u64) {
+        (self.world_epoch, self.allocator.building_ref_revision)
+    }
+
+    // The trade of the base that building `i` is, if it is one.
+    fn base_duty(&self, i: usize) -> Option<Duty> {
+        let asset = &self.allocator.buildings.get(i)?.asset_id;
+        [Duty::Sweep, Duty::Collect]
+            .into_iter()
+            .find(|&duty| asset.ends_with(TRADES[duty as usize].base))
+    }
+
+    // Whether no base came, went or was finished since they were last read. O(buildings changed
+    // since, service vehicles and unfinished bases).
+    fn bases_stand(&self, fleet: &mut ServiceFleet, buildings: (u64, u64)) -> bool {
+        let Some(read) = fleet.read.filter(|read| read.0 == buildings.0) else {
+            return false;
+        };
+        let waits = |&key: &i64| {
+            self.building_of(key)
+                .is_some_and(|i| self.allocator.buildings[i].is_under_construction())
+        };
+        if !fleet.unfinished.iter().all(waits) {
+            return false;
+        }
+        if read != buildings
+            && (!self.allocator.building_changes_since(read.1, &mut fleet.changed)
+                || fleet.changed.iter().any(|&i| self.base_duty(i).is_some())
+                || !(fleet.vehicles.iter())
+                    .all(|v| self.building_of(v.base).and_then(|i| self.base_duty(i)).is_some()))
+        {
+            return false;
+        }
+        fleet.read = Some(buildings);
+        if fleet.unfinished.is_empty() {
+            fleet.buildings = Some(buildings);
+        }
+        true
     }
 
     // Sends out vehicles for new bases, takes in those of bases that are gone, and finds each its
     // lane again when the lanes were rebuilt.
     fn staff(&self, fleet: &mut ServiceFleet) {
-        let buildings = (self.world_epoch, self.allocator.building_ref_revision);
-        if fleet.buildings != Some(buildings) {
+        let buildings = self.buildings_revision();
+        if fleet.buildings != Some(buildings) && !self.bases_stand(fleet, buildings) {
             if fleet.buildings.is_some_and(|(epoch, _)| epoch != self.world_epoch) {
                 fleet.vehicles.clear();
                 fleet.served.clear();
                 fleet.sought.clear();
             }
             fleet.buildings = Some(buildings);
+            fleet.read = Some(buildings);
+            fleet.unfinished.clear();
             let mut bases = Vec::new();
             for (i, building) in self.allocator.buildings.iter().enumerate() {
-                let duty = [Duty::Sweep, Duty::Collect]
-                    .into_iter()
-                    .find(|&duty| building.asset_id.ends_with(TRADES[duty as usize].base));
-                if let Some(duty) = duty {
+                if let Some(duty) = self.base_duty(i) {
                     bases.push((self.building_key(i), i, duty, building.is_under_construction()));
                 }
             }
@@ -404,13 +466,20 @@ impl SimCore {
                 if fleet.vehicles.iter().any(|v| v.base == key) {
                     continue;
                 }
-                if unfinished {
-                    // Asked again until it is built.
+                if unfinished || key < 0 {
+                    // Asked again until it is built and has its number.
                     fleet.buildings = None;
+                    if key < 0 {
+                        fleet.read = None;
+                    } else {
+                        fleet.unfinished.push(key);
+                    }
                     continue;
                 }
                 for n in 0..TRADES[duty as usize].count {
                     let Some(legs) = self.way_out(i, duty) else {
+                        // No street at its gate: asked again whenever any building changes.
+                        fleet.read = None;
                         break;
                     };
                     let (at, dir) = along(&legs[0].line, 0.0);
@@ -475,6 +544,8 @@ impl SimCore {
 
     // Puts a vehicle whose road is gone back into its base.
     fn start_again(&self, fleet: &mut ServiceFleet, id: u32) {
+        // Its base sends another when a building changes and a street is there again.
+        fleet.read = None;
         fleet.vehicles.retain_mut(|v| {
             if v.id != id {
                 return true;
@@ -571,8 +642,8 @@ impl SimCore {
             if v.stand_s <= 0.0 && !v.bins.is_empty() {
                 if !fleet.player_collects {
                     v.load += v.bins_load;
-                    for &(key, place) in &v.bins {
-                        self.empty_bin(key, place);
+                    for &(key, k) in &v.bins {
+                        self.truck_empties(key, k);
                     }
                 }
                 v.bins.clear();
@@ -766,7 +837,8 @@ impl SimCore {
             most = most.min(brake_from(YARD_MS, leave - d));
         }
         // Another truck may have been there first.
-        if v.stop.is_some() && !v.bins.iter().any(|&(key, place)| self.bin_is_full(key, place)) {
+        let ready = |&(key, k): &(i64, usize)| self.stored_bins(key).get(k).is_some_and(FilledBin::is_ready);
+        if v.stop.is_some() && !v.bins.iter().any(ready) {
             v.stop = None;
             v.bins.clear();
             v.bins_load = 0;
@@ -785,8 +857,8 @@ impl SimCore {
         if let Some(stop) = v.stop && d >= stop - 0.2 {
             v.stop = None;
             v.stand_s = TRIP_S * (v.bins.len() as f32 * 0.5).ceil().min(2.0);
-            for &(key, place) in &v.bins {
-                if self.filled_bin(key, place).is_some_and(|bin| bin.spilled()) {
+            for &(key, k) in &v.bins {
+                if self.stored_bins(key).get(k).is_some_and(FilledBin::spilled) {
                     v.stand_s += 3.0;
                 }
             }
@@ -882,7 +954,7 @@ impl SimCore {
     // Plans the way to the bins that have been full for longest, of those no truck set out for in
     // the last day: some stand where none can stop. O(buildings), at a street's start without a
     // route.
-    fn seek_bins(&mut self, fleet: &mut ServiceFleet, k: usize, id: usize) {
+    fn seek_bins(&self, fleet: &mut ServiceFleet, k: usize, id: usize) {
         let now = self.minutes();
         fleet.sought.retain(|_, since| now.saturating_sub(*since) < SEEK_AGAIN_MIN);
         let longest = (0..self.allocator.buildings.len())
@@ -892,8 +964,6 @@ impl SimCore {
             .min();
         let Some((_, i, key)) = longest else { return };
         fleet.sought.insert(key, now);
-        // Its bins are planned by the time the truck is there.
-        self.garbage_is_planned(i);
         let entrance = &self.allocator.entrances[i];
         let lanes = &self.transit_network.lane_system;
         let kerb = (lanes.edge_lanes.get(&entrance.edge_idx).into_iter().flatten().copied())
@@ -962,7 +1032,7 @@ impl SimCore {
 
     // Looks for bins on the right-hand kerb ahead that have been full for a while, and plans to
     // stop with the rear beside them. O(buildings of the chunks near).
-    fn look_for_bins(&mut self, v: &mut ServiceVehicle, id: usize, d: f32) {
+    fn look_for_bins(&self, v: &mut ServiceVehicle, id: usize, d: f32) {
         if v.stop.is_some() || (v.looked_m - d).abs() < LOOK_M {
             return;
         }
@@ -975,15 +1045,12 @@ impl SimCore {
         let reach = Vector2::splat(LAND_M);
         let mut best: Option<(f32, usize)> = None;
         for i in self.buildings_in(ahead - reach, ahead + reach) {
-            if !self.garbage_is_planned(i) {
+            if self.pickup_order(self.building_key(i), LEFT_FULL_MIN).is_none() {
                 continue;
             }
-            let (key, kerb, bins) = self.garbage_of(i);
-            let (kerb, count) = (flat(kerb), bins.len());
-            if !(0..count).any(|n| self.bin_is_left(key, n, LEFT_FULL_MIN)) {
+            let Some(kerb) = self.bins_kerb(i) else {
                 continue;
-            }
-            let lane = &self.transit_network.lane_system.lanes[id];
+            };
             let (at, off) = beside(lane, kerb);
             let Some((on, way)) = sample_lane_pose(lane, at) else {
                 continue;
@@ -1004,15 +1071,12 @@ impl SimCore {
         let Some((stop, i)) = best else {
             return;
         };
-        let (key, _, bins) = self.garbage_of(i);
-        let count = bins.len();
+        let key = self.building_key(i);
         v.stop = Some(stop);
         v.bins_load = 0;
-        for n in 0..count {
-            if self.bin_is_full(key, n) {
-                v.bins.push((key, n));
-                v.bins_load += self.bin_sacks_and_load(key, n).1;
-            }
+        for (k, bin) in self.stored_bins(key).iter().enumerate().filter(|(_, bin)| bin.is_ready()) {
+            v.bins.push((key, k));
+            v.bins_load += bin.load();
         }
     }
 
@@ -1186,13 +1250,5 @@ impl SimCore {
     #[cfg(test)]
     pub(crate) fn service_loads(&self) -> Vec<u32> {
         self.services.vehicles.iter().map(|v| v.load).collect()
-    }
-
-    /// Keeps vehicle `id` where it stands for a second more, while its helper is out.
-    pub(crate) fn hold_service(&mut self, id: u32) {
-        let held = self.services.vehicles.iter_mut().find(|v| v.id == id);
-        if let Some(v) = held.filter(|v| v.stand_s > 0.0 && !v.bins.is_empty()) {
-            v.stand_s = v.stand_s.max(1.0);
-        }
     }
 }

@@ -19,6 +19,8 @@ use brush::preset;
 pub(crate) use jobs::VegetationJobs;
 pub(crate) use land_cover::PatchLandCover;
 pub(crate) use land_cover_jobs::LandCoverJobs;
+use water_plant_window::WaterPlantGrid;
+pub(crate) use water_plant_window::WaterPlantWindow;
 pub(crate) use world::VegetationWorld;
 
 mod beach_litter;
@@ -39,6 +41,7 @@ mod painted_land;
 mod placement;
 mod tree_clearance;
 mod water_near;
+mod water_plant_window;
 mod world;
 mod yard_border;
 mod yard_props;
@@ -47,7 +50,7 @@ pub(crate) use yard_props::{inside_quad, lot_plan_of, plants_on_props, yard_plan
 #[cfg(test)]
 pub(crate) use yard_border::hedge_module_clear;
 #[cfg(test)]
-pub(crate) use yard_border::with_bare_hedged;
+pub(crate) use yard_border::{border_rows, with_bare_hedged};
 pub(crate) use yard_border::{border_of_plot, follow_frontage};
 mod yard_planting;
 #[cfg(test)]
@@ -360,7 +363,7 @@ impl SimulationNode {
     /// The forest floor's revision over the `span` metre square at `origin`, from the per-frame
     /// publication (never the core lock): it moves when a road, pad, field, grading or
     /// vegetation edit lands in a terrain render patch the square touches, the revisions the
-    /// land cover already rebuilds by (`VEG-43`). The floor rebuilds a chunk whose revision
+    /// land cover already rebuilds by (`VEG-64`). The floor rebuilds a chunk whose revision
     /// moved. O(patches touched); 0 for a bad rect.
     #[func]
     pub fn get_floor_revision(&self, origin: Vector2, span: f32) -> i64 {
@@ -480,44 +483,30 @@ impl SimulationNode {
     /// reach, `O((B + 2P)^2 x 16)` (`B = P = 64` samples on an 8 m world).
     #[func]
     pub fn get_water_plant_grid(&self, rect: Rect2) -> VarDictionary {
-        let mut out = VarDictionary::new();
-        let Some((bounds, width, height)) = rect_texel_grid(rect) else {
-            return out;
-        };
-        let queries = self.frame_queries();
-        let Some(surface) = &queries.surface else {
-            return out;
-        };
-        let mut reed = vec![0u8; width * height];
-        let mut lily = vec![0u8; width * height];
-        let texel_m = bounds.z / width as f32;
-        let map = self.biome_map();
-        let revision = self.water_plants.lock().unwrap().fill_texels(
-            surface.water(),
-            queries.world_epoch,
-            (bounds.x, bounds.y),
-            texel_m,
-            (width, height),
-            &mut reed,
-            &mut lily,
-        );
-        let sand = beach_water(&map, bounds, width, &mut reed, &mut lily);
-        let revision = revision.wrapping_add(map.class_generation_over(
-            (bounds.x - BEACH_REACH_M, bounds.y - BEACH_REACH_M),
-            (
-                bounds.x + bounds.z + BEACH_REACH_M,
-                bounds.y + bounds.w + BEACH_REACH_M,
-            ),
-        ));
-        out.set("reed", PackedByteArray::from(reed));
-        out.set("lily", PackedByteArray::from(lily));
-        out.set("sand", PackedByteArray::from(sand));
-        out.set("origin", Vector2::new(bounds.x, bounds.y));
-        out.set("texel_m", texel_m);
-        out.set("width", width as i64);
-        out.set("height", height as i64);
-        out.set("revision", revision as i64);
-        out
+        let mut cache = self.water_plants.lock().unwrap();
+        WaterPlantGrid::read(&self.frame_queries(), &self.biome_map(), &mut cache, rect)
+            .map_or_else(VarDictionary::new, |grid| grid.to_dictionary())
+    }
+
+    /// Reads [`Self::get_water_plant_grid`] over `rect` on the background pool, for a window too
+    /// large for a frame (`RENDER-135`); [`Self::take_water_plant_window`] hands it over. False
+    /// while an earlier one is out. `O(1)`.
+    #[func]
+    pub fn request_water_plant_window(&self, rect: Rect2) -> bool {
+        self.water_plant_window
+            .request(self.frame_queries(), self.biome_map(), rect)
+    }
+
+    /// The window asked for, as [`Self::get_water_plant_grid`] returns it, once: empty until it is
+    /// read, and only `width` 0 if there was nothing to read or the world changed meanwhile.
+    /// `O(texels)` copied.
+    #[func]
+    pub fn take_water_plant_window(&self) -> VarDictionary {
+        self.water_plant_window
+            .take(self.snapshot.read().unwrap().queries.world_epoch)
+            .map_or_else(VarDictionary::new, |grid| {
+                grid.map_or_else(|| vdict! { "width": 0 }, |grid| grid.to_dictionary())
+            })
     }
 
     /// Moves when [`Self::get_water_plant_grid`] over the `span` metre square at `origin` may
@@ -1554,7 +1543,7 @@ fn plant_sink(species: u8, variant: u8) -> f32 {
     }
 }
 
-/// Plants the loaded world's starting plants (`TERRAIN-99`) and leaves out the lone trees the
+/// Plants the loaded world's starting plants (`TERRAIN-106`) and leaves out the lone trees the
 /// generator would dot over its meadows, which such a world places itself; the young growth of a
 /// forest's edge stays, and a generated plant in a starting plant's way gives way to it. A plant
 /// whose site is built over or not level is left out; returns the number left out. Nothing to
@@ -2340,7 +2329,7 @@ fn check_site(
 
 /// How far the forest floor keeps from a road's surface where the road's size is unknown (a
 /// surface classed road with no roadbed piece over it): the cleared verge Finnish roads run
-/// between (`VEG-45`), where the grass shows. A roadbed piece sets its own ([`floor_verge_m`]).
+/// between (`VEG-66`), where the grass shows. A roadbed piece sets its own ([`floor_verge_m`]).
 pub(crate) const FLOOR_VERGE_M: f32 = 4.0;
 // The verge a road clears by its carriageway width (`Edge::width`, the median included): a
 // footpath about 1.7 m, a two-lane road about 3.5 m, a four-lane road about 6 m, never past

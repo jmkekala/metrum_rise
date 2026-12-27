@@ -4,7 +4,7 @@
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Mutex, Once, OnceLock, PoisonError, TryLockError};
 use std::thread::JoinHandle;
@@ -30,8 +30,8 @@ static HANG_DUMP_WRITTEN: AtomicBool = AtomicBool::new(false);
 static WATCHDOG_MONITOR_ACTIVE: AtomicBool = AtomicBool::new(false);
 static WATCHDOG_ABORT_AFTER_DUMP: AtomicBool = AtomicBool::new(false);
 static WATCHDOG_LAST_PROGRESS_MS: AtomicU64 = AtomicU64::new(0);
-/// The slow loads running now; hang detection rests while there is one.
-static WATCHDOG_PAUSES: AtomicU64 = AtomicU64::new(0);
+// Loads under way that hold the simulation core ([`LoadPause`]).
+static WATCHDOG_LOADS: AtomicU32 = AtomicU32::new(0);
 static WATCHDOG_PROGRESS_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 static WATCHDOG_STATE: OnceLock<Mutex<WatchdogState>> = OnceLock::new();
 
@@ -332,26 +332,46 @@ pub(crate) fn suspend_hang_watchdog() {
     WATCHDOG_MONITOR_ACTIVE.store(false, Ordering::Release);
 }
 
-/// Rests hang detection while it lives: a slow load on the main thread holds the simulation up but
-/// is no hang. Progress recorded meanwhile does not end the rest.
-pub(crate) struct HangWatchdogPause(());
+/// Holds hang detection off while a load on Godot's main thread keeps the simulation core locked:
+/// the simulation thread waits for it and makes no progress, however well the load goes. When the
+/// last one is dropped the simulation has the whole timeout to go on.
+#[must_use]
+pub(crate) struct LoadPause(());
 
-impl HangWatchdogPause {
-    pub(crate) fn new() -> Self {
-        WATCHDOG_PAUSES.fetch_add(1, Ordering::AcqRel);
+impl LoadPause {
+    /// Starts the pause; take it before the core's lock.
+    pub(crate) fn start() -> Self {
+        WATCHDOG_LOADS.fetch_add(1, Ordering::AcqRel);
         Self(())
     }
 }
 
-impl Drop for HangWatchdogPause {
+impl Drop for LoadPause {
     fn drop(&mut self) {
-        // The time spent loading does not count towards the next hang.
+        // The progress first, so the watchdog never sees the pause gone and the old time.
         if let Some(start) = CRASH_START.get() {
-            let now_ms = start.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
-            WATCHDOG_LAST_PROGRESS_MS.store(now_ms, Ordering::Release);
+            WATCHDOG_LAST_PROGRESS_MS.store(elapsed_ms(start), Ordering::Release);
         }
-        WATCHDOG_PAUSES.fetch_sub(1, Ordering::AcqRel);
+        WATCHDOG_LOADS.fetch_sub(1, Ordering::AcqRel);
     }
+}
+
+// Whole milliseconds since `start`.
+fn elapsed_ms(start: &Instant) -> u64 {
+    start.elapsed().as_millis().min(u128::from(u64::MAX)) as u64
+}
+
+// How long the simulation has made no progress; `None` while nothing is to be watched: before
+// its first frame, after its orderly end, and during a load.
+fn stalled_ms() -> Option<u64> {
+    if WATCHDOG_PROGRESS_SEQUENCE.load(Ordering::Acquire) == 0
+        || !WATCHDOG_MONITOR_ACTIVE.load(Ordering::Acquire)
+        || WATCHDOG_LOADS.load(Ordering::Acquire) > 0
+    {
+        return None;
+    }
+    let last_progress_ms = WATCHDOG_LAST_PROGRESS_MS.load(Ordering::Acquire);
+    Some(elapsed_ms(CRASH_START.get()?).saturating_sub(last_progress_ms))
 }
 
 /// Stops the hang watchdog and joins its thread, so it cannot run once the library unloads.
@@ -450,20 +470,9 @@ fn run_hang_watchdog(timeout_ms: u64, stopped: mpsc::Receiver<()>) {
         if !is_crash_diagnostics_enabled() {
             continue;
         }
-        if WATCHDOG_PROGRESS_SEQUENCE.load(Ordering::Acquire) == 0 {
-            continue;
-        }
-        if !WATCHDOG_MONITOR_ACTIVE.load(Ordering::Acquire)
-            || WATCHDOG_PAUSES.load(Ordering::Acquire) > 0
-        {
-            continue;
-        }
-        let Some(start) = CRASH_START.get() else {
+        let Some(stalled_ms) = stalled_ms() else {
             continue;
         };
-        let now_ms = start.elapsed().as_millis().min(u128::from(u64::MAX)) as u64;
-        let last_progress_ms = WATCHDOG_LAST_PROGRESS_MS.load(Ordering::Acquire);
-        let stalled_ms = now_ms.saturating_sub(last_progress_ms);
         if stalled_ms < timeout_ms {
             continue;
         }
@@ -743,6 +752,30 @@ mod tests {
             shutdown();
             assert!(HANG_WATCHDOG.lock().unwrap().is_none());
         }
+    }
+
+    // A pack or save load may hold the core longer than the timeout; the time counts from its end.
+    // The watchdog's state is the process's own, so one test walks through all of it.
+    #[test]
+    fn a_load_is_no_hang_and_the_time_counts_from_its_end() {
+        let start = CRASH_START.get_or_init(Instant::now);
+        WATCHDOG_PROGRESS_SEQUENCE.store(1, Ordering::Release);
+        WATCHDOG_MONITOR_ACTIVE.store(true, Ordering::Release);
+        WATCHDOG_LAST_PROGRESS_MS.store(elapsed_ms(start), Ordering::Release);
+        std::thread::sleep(Duration::from_millis(40));
+        assert!(stalled_ms().unwrap() >= 40);
+        let outer = LoadPause::start();
+        let inner = LoadPause::start();
+        assert_eq!(stalled_ms(), None);
+        drop(inner);
+        assert_eq!(stalled_ms(), None);
+        let before_end = elapsed_ms(start);
+        drop(outer);
+        assert!(WATCHDOG_LAST_PROGRESS_MS.load(Ordering::Acquire) >= before_end);
+        assert!(stalled_ms().is_some());
+        suspend_hang_watchdog();
+        assert_eq!(stalled_ms(), None);
+        WATCHDOG_PROGRESS_SEQUENCE.store(0, Ordering::Release);
     }
 
     #[test]

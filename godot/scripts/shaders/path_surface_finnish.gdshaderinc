@@ -4,6 +4,8 @@
 // detail_map is the existing linear RGBA aggregate_packed.png, repeat + mipmaps.
 // world_xz anchors grain; road_m=(along metres, signed transverse metres); centreline y=0.
 // half_width_m > 0. age/wetness clamped to 0..1; footprint_m is metres per pixel.
+// grit_r is the coarser read's red, the grain of the grass edge the caller draws over the look
+// (fr_walk_edge, `RENDER-106`); include road_surface_finnish.gdshaderinc before this file.
 // Optical relief only: geometry owns thickness, crown and drainage. No tyre ruts.
 // Call in uniform fragment control flow (screen derivatives rotate world grain slopes).
 // Fixed work per fragment, two texture reads; no loops, allocations or scene-size dependence.
@@ -28,7 +30,7 @@ float fp_band(float d, float radius_m, float footprint_m) {
 void fp_surface(sampler2D detail_map, vec2 world_xz, vec2 road_m,
 		float half_width_m, float age, float wetness, float footprint_m, float kind,
 		out vec3 albedo, out float roughness, out float height_m,
-		out vec2 micro_slope, out float water) {
+		out vec2 micro_slope, out float water, out float grit_r) {
 	float a = clamp(age, 0.0, 1.0);
 	float w = clamp(wetness, 0.0, 1.0);
 	float px = max(footprint_m, 0.0002);
@@ -39,11 +41,11 @@ void fp_surface(sampler2D detail_map, vec2 world_xz, vec2 road_m,
 	float broad = fp_noise(world_xz * 0.19 + vec2(2.0, 31.0));
 	float grain_scale = kind < 0.5 ? 0.24 : 0.40;
 	vec4 grain = texture(detail_map, world_xz / grain_scale);
-	vec4 grit = texture(detail_map, (world_xz + vec2(7.3, 3.1)) / 1.6);
+	vec4 grit = texture(detail_map, fr_walk_grain_uv(world_xz));
+	grit_r = grit.r;
 	float verge_dist = abs(l) - hw + (macro - 0.5) * 0.22;
 	float margin = smoothstep(-0.40, 0.04, verge_dist);
 	float crumble = smoothstep(-0.16, 0.06, verge_dist + (grit.r - 0.34) * 0.16);
-	float grass = smoothstep(-0.035 - px, 0.035 + px, verge_dist + (macro - 0.5) * 0.19 + (grit.a - 0.3) * 0.14);
 	float centre = 1.0 - smoothstep(0.18 * hw, 0.73 * hw, abs(l + (broad - 0.5) * 0.24));
 	float cell = floor(s / 7.0);
 	float h0 = fp_hash(vec2(cell, 17.0));
@@ -106,11 +108,10 @@ void fp_surface(sampler2D detail_map, vec2 world_xz, vec2 road_m,
 	}
 	vec3 edge_colour = kind > 1.5 ? vec3(0.090, 0.075, 0.035) : vec3(0.26, 0.25, 0.21);
 	albedo = mix(albedo, edge_colour * (0.88 + grit.r * 0.36), crumble);
-	albedo = mix(albedo, vec3(0.054, 0.078, 0.025) * (0.8 + macro * 0.4 + (grit.r - 0.34) * 0.6), grass);
-	roughness = mix(roughness, 0.98, max(crumble, grass));
-	water *= 1.0 - max(crumble, grass);
+	roughness = mix(roughness, 0.98, crumble);
+	water *= 1.0 - crumble;
 	albedo *= 1.0 - w * 0.34 - water * 0.12;
-	roughness = mix(roughness, 0.46, w * (1.0 - grass) * 0.70);
+	roughness = mix(roughness, 0.46, w * 0.70);
 	roughness = mix(roughness, 0.09, water);
 	// Convert the world-XZ texture slopes to the caller's road-space tangent frame.
 	vec2 rdx = dFdx(road_m);
@@ -123,24 +124,23 @@ void fp_surface(sampler2D detail_map, vec2 world_xz, vec2 road_m,
 		vec2 world_l = (wdy * rdx.x - wdx * rdy.x) / det;
 		micro_slope = vec2(dot(micro_slope, world_s), dot(micro_slope, world_l));
 	}
-	height_m *= 1.0 - grass;
-	micro_slope *= (1.0 - 0.97 * water) * (1.0 - grass);
+	micro_slope *= 1.0 - 0.97 * water;
 }
 void fp_asphalt_surface(sampler2D detail_map, vec2 world_xz, vec2 road_m, float half_width_m,
 		float age, float wetness, float footprint_m, out vec3 albedo, out float roughness,
-		out float height_m, out vec2 micro_slope, out float water) {
+		out float height_m, out vec2 micro_slope, out float water, out float grit_r) {
 	fp_surface(detail_map, world_xz, road_m, half_width_m, age, wetness, footprint_m, 0.0,
-		albedo, roughness, height_m, micro_slope, water);
+		albedo, roughness, height_m, micro_slope, water, grit_r);
 }
 void fp_stone_dust_surface(sampler2D detail_map, vec2 world_xz, vec2 road_m, float half_width_m,
 		float age, float wetness, float footprint_m, out vec3 albedo, out float roughness,
-		out float height_m, out vec2 micro_slope, out float water) {
+		out float height_m, out vec2 micro_slope, out float water, out float grit_r) {
 	fp_surface(detail_map, world_xz, road_m, half_width_m, age, wetness, footprint_m, 1.0,
-		albedo, roughness, height_m, micro_slope, water);
+		albedo, roughness, height_m, micro_slope, water, grit_r);
 }
 void fp_forest_surface(sampler2D detail_map, vec2 world_xz, vec2 road_m, float half_width_m,
 		float age, float wetness, float footprint_m, out vec3 albedo, out float roughness,
-		out float height_m, out vec2 micro_slope, out float water) {
+		out float height_m, out vec2 micro_slope, out float water, out float grit_r) {
 	fp_surface(detail_map, world_xz, road_m, half_width_m, age, wetness, footprint_m, 2.0,
-		albedo, roughness, height_m, micro_slope, water);
+		albedo, roughness, height_m, micro_slope, water, grit_r);
 }

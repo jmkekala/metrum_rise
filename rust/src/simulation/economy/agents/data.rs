@@ -201,7 +201,7 @@ pub struct Agent {
 
     /// Variant for pedestrian models (0-3: Male A, Male B, Female A, Female B).
     pub pedestrian_type: u8,
-    /// `true` on a trip on foot taken by bicycle (`ROAD-150`, `cycling`); written as each trip
+    /// `true` on a trip on foot taken by bicycle (`ROAD-153`, `cycling`); written as each trip
     /// sets off, saved with the transit mode.
     pub cycling: bool,
     /// Visual-only current cycle of the walk animation in `[0, 1]`.

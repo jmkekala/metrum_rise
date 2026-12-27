@@ -26,7 +26,7 @@
 //! The field is derived, never saved: [`WaterPlantCache`] builds it in blocks of
 //! [`BLOCK_M`] on demand and keeps each block until the water's render patch revisions over
 //! the block and the fetch reach around it move (the revisions the forest floor rebuilds by,
-//! `VEG-43`), so an edit rebuilds only the blocks within the reach of it.
+//! `VEG-64`), so an edit rebuilds only the blocks within the reach of it.
 //!
 //! Cost of one block of `B` samples a side on a world of cell `c`: `O((B + 2P)^2 x 16)` for the
 //! rays, `P = ceil(FETCH_REACH_M / c)` samples of pad (on an 8 m world, `B = 64`, `P = 64`:

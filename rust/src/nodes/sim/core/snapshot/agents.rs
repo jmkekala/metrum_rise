@@ -279,8 +279,9 @@ const WALKER_SIDE_EASE_M: f32 = 3.0;
 // walkway.
 const SPLIT_SHIFT_MAX_M: f32 = 6.0;
 // How far along a split path a walker's or cyclist's drawn side heeds its own kind, metres: past
-// every distance `walker_lateral_m` heeds, a second's cycling included.
-const OWN_KIND_M: f32 = 18.0;
+// every distance `walker_lateral_m` heeds, 10 m and what two cyclists close in on each other in
+// `WALKER_TURN_AHEAD_S` at `FOOT_SPEED_MAX_MS`.
+const OWN_KIND_M: f32 = 19.0;
 // Within this distance of the eye a cyclist's bicycle is the detailed one, metres.
 const NEAR_BICYCLE_M: f32 = 25.0;
 // A walker faces where its drawn side takes it this far ahead, seconds: it turns into a
@@ -341,7 +342,7 @@ fn walker_side_m(
     let d = agents.lane_distance[i];
     let d_ahead = d + speed_of(i) * ahead_s;
     let cycling = agents.cycling[i];
-    // On a split path it keeps to the middle of its own half (`ROAD-150`).
+    // On a split path it keeps to the middle of its own half (`ROAD-153`).
     let shift = split_shift_m(lanes, graph, lane_id, d_ahead, cycling);
     let ease_m = WALKER_SIDE_EASE_M + 2.0 * shift.abs();
     let mut ease = 1.0_f32;

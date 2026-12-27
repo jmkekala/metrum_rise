@@ -30,8 +30,8 @@
 pub(crate) mod tests;
 
 use super::geom::{cross, dot, isqrt, len2, sub};
-use super::rect::{FoundRect, RectScratch, rect_fit_longest};
-use super::types::{Block, EdgeKind, NO_SIDE, Point};
+use super::rect::{FoundRect, RectScratch, rect_fit_longest, rect_fit_rim};
+use super::types::{Block, BlockInput, EdgeKind, NO_SIDE, Point};
 use crate::assets::asset::PlotNeed;
 
 /// A plot as the pose reads it: a parcel, a strips group or a box-split node.
@@ -47,6 +47,33 @@ pub struct Plot<'a> {
     /// ([`side_frontage`]); for any other plot its frontage by geometry against the block's
     /// street edges (`check::frontage_flags`), a dead-end parcel's cap included.
     pub front: &'a [bool],
+}
+
+// How far a rim's vertex may lie off the circle through the side's others, millimetres: the
+// lattice's rounding and the fillets' ends, far below what a straight street edge would give.
+const RIM_REACH_MM: i64 = 20;
+
+impl Plot<'_> {
+    /// Whether the plot's street edges lie on a turning circle's rim (`ROAD-149`) of its block
+    /// `streets`: an edge of the frontage with both ends as far from a rim side's centre as that
+    /// side itself. `O(sides)` in a block without a rim, else `O(n + m)`.
+    pub fn on_rim(&self, streets: &BlockInput) -> bool {
+        let away = |c: Point, p: Point| isqrt(len2(sub(p, c)) as u128) as i64;
+        streets.sides.iter().enumerate().any(|(s, side)| {
+            let Some(centre) = side.rim else {
+                return false;
+            };
+            let Some(e) = streets.edge_side.iter().position(|&of| of == s as u32) else {
+                return false;
+            };
+            let radius = away(centre, streets.outline[e]);
+            (0..self.polygon.len()).any(|i| {
+                let ends = [self.polygon[i], self.polygon[(i + 1) % self.polygon.len()]];
+                self.front[i]
+                    && ends.iter().all(|&p| (away(centre, p) - radius).abs() <= RIM_REACH_MM)
+            })
+        })
+    }
 }
 
 /// Where an asset stands, in integers: the pose before the one conversion to floats.
@@ -206,6 +233,30 @@ pub fn place_site(
         saved,
         pose: saved.pose(need),
     })
+}
+
+/// [`place_site`] of a plot on a turning circle's rim ([`Plot::on_rim`]): [`rect_fit_rim`]'s
+/// rectangle, centred in its room, so the site faces the disc's centre. One fit.
+pub fn place_site_on_rim(
+    plot: &Plot<'_>,
+    need: &PlotNeed,
+    scratch: &mut RectScratch,
+) -> Option<PlacedSite> {
+    let rect = centred_on_rim(plot, (need.width, need.depth), scratch)?;
+    let saved = SavedSite::of(plot.origin, &rect);
+    let pose = saved.pose(need);
+    Some(PlacedSite { rect, saved, pose })
+}
+
+// The rectangle `w` by `d` on the rim `plot` fronts, centred in its room.
+pub(super) fn centred_on_rim(
+    plot: &Plot<'_>,
+    (w, d): (i64, i64),
+    scratch: &mut RectScratch,
+) -> Option<FoundRect> {
+    let (mut rect, room) = rect_fit_rim(plot.polygon, plot.front, w, d, scratch)?;
+    rect.along += (room - rect.along) / 2;
+    Some(rect)
 }
 
 /// The frontage of a strips group on its own street side (`docs/parcels.md` section 10.2,

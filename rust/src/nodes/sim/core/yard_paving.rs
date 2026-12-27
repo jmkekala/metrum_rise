@@ -252,6 +252,8 @@ impl SimCore {
             Some(&self.terrain_query_index),
             true,
         );
+        // A first yard on a gravel road whose recipe paved nothing (`RENDER-107`).
+        self.allocator.lay_sites(&indices, &self.region_graph);
     }
 
     /// Publishes the site changes when a yard resolve is owed (a road change that moved no

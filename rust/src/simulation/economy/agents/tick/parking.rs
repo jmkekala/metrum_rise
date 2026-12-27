@@ -488,7 +488,7 @@ impl AgentSystem {
                     joined_from_left: false,
                     joined_from_pull_over: false,
                 };
-                self.set_off_on_parking_leg(i, plan, origin, graph);
+                self.set_off_on_parking_leg(i, plan, origin);
                 return;
             }
             self.agents.current_path[i] = plan.current_path;
@@ -511,7 +511,7 @@ impl AgentSystem {
                 graph,
             )
         {
-            self.set_off_on_parking_leg(i, plan, origin, graph);
+            self.set_off_on_parking_leg(i, plan, origin);
         } else if !self.agents.parking_trip[i].retry_pending {
             self.queue_parking_retry(i, 30);
         }
@@ -524,7 +524,6 @@ impl AgentSystem {
         i: usize,
         plan: BuiltTripPlan,
         origin: &BuildingEntrance,
-        graph: &RegionGraph,
     ) {
         self.agents.journey_start_time[i] = self.sim_time;
         self.agents.planned_target_building[i] = usize::MAX;
@@ -534,8 +533,7 @@ impl AgentSystem {
             && takes_bicycle(
                 self.agents.schedule_seed[i],
                 self.agents.age_group[i],
-                &plan.current_path,
-                graph,
+                plan.seconds,
             );
         self.apply_parking_leg(i, plan, origin);
         self.agents.cycling[i] = cycling;
@@ -547,6 +545,10 @@ impl AgentSystem {
         }
         self.agents.parking_trip[i].retry_pending = true;
         self.agents.next_replan_time[i] = f32::MAX;
+        // A car on its drive stands in the road until then.
+        if seconds > 0 && self.agents.parking_trip[i].phase == ParkingTripPhase::Drive {
+            self.agents.speed[i] = 0.0;
+        }
         self.parking_retries.push((self.handles.handle(i), seconds));
         // A retry at the next slot only prepares the route's buffer: the leg is planned.
         let outcome = if seconds == 0 {

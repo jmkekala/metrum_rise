@@ -467,6 +467,7 @@ fn the_tests_hold_their_number_sizes_at_the_full_block_extent() {
             start_key: 1,
             end_key: 1,
             dead_end: false,
+            rim: None,
         }],
         built: vec![],
     })
@@ -585,6 +586,7 @@ fn street_block() -> Block {
             start_key: 5,
             end_key: 6,
             dead_end: false,
+            rim: None,
         }],
         built: vec![],
     })
@@ -673,6 +675,7 @@ fn the_pinwheel_overlap_is_caught_by_both_checks() {
             start_key: 5,
             end_key: 6,
             dead_end: false,
+            rim: None,
         }],
         built: vec![],
     })

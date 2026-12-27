@@ -41,6 +41,10 @@ void fragment() {
 	vec2 turf_tilt;
 	color = apply_grass_turf(color, world_pos, 1.0, length(CAMERA_POSITION_WORLD - world_pos), 1.0,
 		turf_tilt);
+	// The uncut meadow's tussocks: no care field is bound here (grass_growth's one-texel case).
+	float tall_shade;
+	vec4 growth = grass_growth(world_pos.xz, vec2(0.0), vec2(1.0), weather_sun.xyz, tall_shade);
+	color = cared_turf(color, growth, tall_shade, length(CAMERA_POSITION_WORLD - world_pos));
 
 	float shade = hillshade_mask(normalize(world_normal));
 	vec3 hillshade_tint = mix(hillshade_shadow_tint, hillshade_light_tint, shade);

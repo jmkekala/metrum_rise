@@ -514,6 +514,12 @@ fn a_street_operation_joins_the_scenes_roads_and_gives_land() {
     let graph = &built.core.region_graph;
     let gravel = (0..graph.edge_count()).filter(|&edge| graph.edge(edge).gravel).count();
     assert_eq!(gravel, 1, "the street of the named type alone");
+    // `RENDER-106`: the walkway, which has no lanes.
+    let built = build(&typed("builtin:walkway").unwrap(), &dir, &entries).unwrap();
+    let graph = &built.core.region_graph;
+    let foot = crate::simulation::network::types::TransitType::Foot;
+    let paths = (0..graph.edge_count()).filter(|&edge| graph.edge(edge).primary_type == foot);
+    assert_eq!(paths.count(), 1);
     assert!(typed("builtin:road_4l").is_err() && typed("gravel").is_err());
 }
 

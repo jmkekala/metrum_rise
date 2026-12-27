@@ -66,6 +66,34 @@ pub struct StreetSide {
     /// The side goes round the end of a dead-end road. Its edges are street edges; a parcel on
     /// it needs only the profile's drive width of frontage.
     pub dead_end: bool,
+    /// The side is a turning circle's rim (`ROAD-149`, `docs/parcels.md` section 3.9): the
+    /// centre of its disc, in the block's own frame. Derived with the block and never saved. A
+    /// part of a rim keeps it; a rim is no dead-end side.
+    pub rim: Option<Point>,
+}
+
+impl StreetSide {
+    /// The side with its coordinates counted from another origin: `by` added to them. `O(1)`.
+    pub(super) fn moved(self, by: Point) -> StreetSide {
+        StreetSide {
+            rim: self.rim.map(|c| [c[0] + by[0], c[1] + by[1]]),
+            ..self
+        }
+    }
+}
+
+/// What an edge of a cut's copy of a block is of the curb the cut does not zone (`docs/parcels.md`
+/// section 20.3, step 2.1). Derived with the copy and never saved.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum UnzonedCurb {
+    /// None of it: a street edge the cut zones, a curb return or the block's own land edge.
+    #[default]
+    No,
+    /// A land edge that is a street edge of the block not zoned with the cut.
+    Street,
+    /// The same on the rim of a turning circle with the wide mouth (`ROAD-149`): the corner
+    /// beside it is never open, however far the mouth's fillet turns.
+    WideRim,
 }
 
 /// A parcel that carries a building: saved state that the split keeps exactly.
@@ -154,6 +182,8 @@ pub struct BlockSide {
     pub end_key: u64,
     /// The side goes round the end of a dead-end road.
     pub dead_end: bool,
+    /// The side is a turning circle's rim: its disc's centre ([`StreetSide::rim`]).
+    pub rim: Option<Point>,
 }
 
 /// A block as every step of the split reads it: checked and in normal form.
@@ -290,6 +320,7 @@ impl Block {
                 start_key,
                 end_key,
                 dead_end: given.dead_end,
+                rim: given.rim,
             });
         }
         order.sort_unstable();
@@ -360,6 +391,11 @@ impl Block {
     /// The street sides, ordered by their start vertex.
     pub fn sides(&self) -> &[BlockSide] {
         &self.sides
+    }
+
+    /// Whether edge `e` lies on a turning circle's rim ([`BlockSide::rim`]). `O(1)`.
+    pub fn on_rim(&self, e: usize) -> bool {
+        (self.sides.get(self.edge_side[e] as usize)).is_some_and(|s| s.rim.is_some())
     }
 
     /// The built parcels, counter-clockwise, in the input's order.
@@ -539,6 +575,10 @@ pub enum ParcelKind {
     /// A strips parcel at the end of a dead-end road: drive-width frontage, the building
     /// rectangle anywhere in it.
     DeadEnd,
+    /// A strips parcel on a turning circle's rim (`ROAD-149`): a wedge between radial side lines,
+    /// judged by the building rectangle at its rim. A house or an apartment block stands on one
+    /// alone; it joins no neighbour.
+    Rim,
     /// A box-split parcel; also a piece of a large strips parcel that the box split cut again.
     Box,
     /// A built parcel, passed through unchanged.
@@ -551,6 +591,7 @@ impl ParcelKind {
         match self {
             ParcelKind::Strip => 'R',
             ParcelKind::DeadEnd => 'Y',
+            ParcelKind::Rim => 'W',
             ParcelKind::Box => 'Q',
             ParcelKind::Built => 'P',
         }
@@ -628,11 +669,13 @@ mod tests {
                     start_key: 10,
                     end_key: 11,
                     dead_end: false,
+                    rim: None,
                 },
                 StreetSide {
                     start_key: 20,
                     end_key: 21,
                     dead_end: true,
+                    rim: None,
                 },
             ],
             built: vec![BuiltParcel {
@@ -683,7 +726,8 @@ mod tests {
                 closed: false,
                 start_key: 10,
                 end_key: 11,
-                dead_end: false
+                dead_end: false,
+                rim: None
             }
         );
         assert_eq!(b.sides()[1].first_edge, 2);
@@ -722,6 +766,7 @@ mod tests {
                 start_key: 3,
                 end_key: 4,
                 dead_end: false,
+                rim: None,
             }],
             built: vec![],
         };

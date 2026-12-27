@@ -37,8 +37,8 @@ var _source_parts: Dictionary = {}
 # Authored surface materials of each loaded mesh, by mesh. The mesh itself draws converted
 # copies (see _converted), and scheme bindings still match and vary the originals.
 var _source_materials: Dictionary = {}
-# The window brightness each converted mesh carries, and per [shared mesh, brightness] the
-# converted copy made when another asset reuses that mesh at a different brightness.
+# The look each converted mesh carries, [window brightness, interior, lamp lens], and per [shared
+# mesh, *look] the converted copy made when another part reuses that mesh with a different look.
 var _mesh_looks: Dictionary = {}
 var _look_variants: Dictionary = {}
 # A mesh to its copy with solar panels (solar_panels.gd).
@@ -146,7 +146,7 @@ func reload_resources() -> void:
 			var mesh: Mesh = _placeholder if path.is_empty() else resources.load_mesh(model)
 			if mesh != null:
 				mesh = _converted(mesh, float(part.get("window_brightness", WindowMaterials.DEFAULT_BRIGHTNESS)),
-					str(part.get("interior", "")))
+					str(part.get("interior", "")), bool(part.get("lamp", false)))
 				mesh = _with_panels(mesh, SolarPanels.poses(str(part.asset_id), path), tier)
 			chain.append(mesh)
 			loaded.append(1 if mesh != null else 0)
@@ -171,34 +171,43 @@ func reload_resources() -> void:
 # Every building surface draws through the window shader, whose light() lets the clouds dim
 # the sun; Godot's own materials offer no hook for that. The meshes are this renderer's own
 # bakes, not shared imports, so their surfaces are converted in place, once per mesh, and no
-# geometry is duplicated. The shader carries the asset's window brightness, and BuildingMeshes
-# shares a mesh between assets that use the same model: another asset reusing it at a different
-# brightness gets its own converted copy, the only case that duplicates geometry.
-func _converted(mesh: Mesh, window_brightness: float, interior: String) -> Mesh:
+# geometry is duplicated. The shader carries the asset's window brightness and rooms and whether the
+# part is a lamp (`PARCEL-101`: its emission a street lamp's lens), and BuildingMeshes shares a mesh
+# between assets that use the same model: another part reusing it with a different look gets its own
+# converted copy, the only case that duplicates geometry.
+func _converted(mesh: Mesh, window_brightness: float, interior: String, lamp := false) -> Mesh:
+	var look := [window_brightness, interior, lamp]
 	if not _source_materials.has(mesh):
 		var originals: Array[BaseMaterial3D] = []
 		for surface in mesh.get_surface_count():
 			var source := mesh.surface_get_material(surface) as BaseMaterial3D
 			originals.append(source)
 			if source != null:
-				mesh.surface_set_material(surface, WindowMaterials.create_building(source, window_brightness, false, interior))
+				mesh.surface_set_material(surface, _material(source, window_brightness, interior, lamp))
 		_source_materials[mesh] = originals
-		_mesh_looks[mesh] = [window_brightness, interior]
+		_mesh_looks[mesh] = look
 		return mesh
-	if _mesh_looks[mesh] == [window_brightness, interior]:
+	if _mesh_looks[mesh] == look:
 		return mesh
-	var key := [mesh, window_brightness, interior]
+	var key := [mesh, window_brightness, interior, lamp]
 	if not _look_variants.has(key):
 		var variant := mesh.duplicate() as Mesh
 		var originals: Array = _source_materials[mesh]
 		for surface in variant.get_surface_count():
 			if originals[surface] != null:
-				variant.surface_set_material(surface,
-					WindowMaterials.create_building(originals[surface], window_brightness, false, interior))
+				variant.surface_set_material(surface, _material(originals[surface], window_brightness, interior, lamp))
 		_source_materials[variant] = originals
-		_mesh_looks[variant] = [window_brightness, interior]
+		_mesh_looks[variant] = look
 		_look_variants[key] = variant
 	return _look_variants[key]
+
+# The window shader's material for one source material of a part: windows with rooms behind them, or
+# a lamp's lens.
+static func _material(source: BaseMaterial3D, window_brightness: float, interior: String, lamp: bool) -> ShaderMaterial:
+	if lamp:
+		return WindowMaterials.create(source, false, window_brightness, Vector2.ZERO, false, false, Vector2.ZERO,
+			Vector2.ZERO, false, true)
+	return WindowMaterials.create_building(source, window_brightness, false, interior)
 
 # The mesh with solar panels on its roof, made once per mesh.
 func _with_panels(mesh: Mesh, places: Array[Transform3D], tier: int) -> Mesh:
@@ -319,9 +328,9 @@ func _scheme_group(part: int, lod: int, scheme: int) -> Dictionary:
 			var source: BaseMaterial3D = originals[surface] if surface < originals.size() else null
 			var replacement: Material = null
 			if source != null and bindings.has(source.resource_name):
-				replacement = WindowMaterials.create_building(
-					SchemeMaterials.variant(source, bindings[source.resource_name]),
-					float(catalog[part]["window_brightness"]), false, str(catalog[part].get("interior", "")))
+				replacement = _material(SchemeMaterials.variant(source, bindings[source.resource_name]),
+					float(catalog[part]["window_brightness"]), str(catalog[part].get("interior", "")),
+					bool(catalog[part].get("lamp", false)))
 			if replacement != null:
 				replaced += 1
 			replacements.append(replacement)

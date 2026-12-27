@@ -1136,7 +1136,7 @@ assert (project / script[len("res://"):]).is_file(), script
 if "METRUM_STILLS_JOB" in os.environ:
     job = json.loads(Path(os.environ["METRUM_STILLS_JOB"]).read_text())
     with open(os.environ["FAKE_LAUNCHES"] + ".env", "a") as out:
-        out.write(json.dumps({"mark": os.environ.get("METRUM_TEST_MARK"), "parcels": job.get("parcels"),
+        out.write(json.dumps({"mark": os.environ.get("METRUM_TEST_MARK"), "parcels": job.get("parcels"), "kerbs": job.get("kerbs"),
                               "shots": [s.get("parcels") for s in job["shots"]]}) + "\\n")
     for shot in job["shots"]:
         out = Path(shot["out"]); out.mkdir(parents=True, exist_ok=True)
@@ -1249,18 +1249,19 @@ class StillsTests(StillsBase):
     def test_a_job_shows_the_parcels_and_passes_its_env_to_every_call(self):
         # Round X2: `parcels` reaches the capture (the job's default and a scene's own), `env`
         # each `metrum-game` call and the Godot launch, and both are written in INDEX.txt.
-        job = self.job(parcels=True, env={"METRUM_TEST_MARK": "x2"})
+        job = self.job(parcels=True, kerbs=False, env={"METRUM_TEST_MARK": "x2"})
         spec = json.loads(job.read_text())
         spec["scenes"][1]["parcels"] = False
         job.write_text(json.dumps(spec))
         status, out, err = run_main(["stills", "shoot", str(job), "--round", str(self.round)], self.machine)
         self.assertEqual(status, game.OK, out + err)
         seen = json.loads(Path(str(self.launches) + ".env").read_text().splitlines()[0])
-        self.assertEqual(seen, {"mark": "x2", "parcels": True, "shots": [None, False]})
+        self.assertEqual(seen, {"mark": "x2", "parcels": True, "kerbs": False, "shots": [None, False]})
         self.assertEqual((self.round / "stills/l3/saves/scene.mark").read_text(), "x2")
         self.assertNotIn("METRUM_TEST_MARK", os.environ)
         index = (self.round / "stills/l3/INDEX.txt").read_text()
         self.assertIn("parcel outlines shown", index)
+        self.assertIn("kerbs of the lots' paving not drawn", index)
         self.assertIn("Environment: METRUM_TEST_MARK=x2.", index)
         bad = self.job(env={"METRUM_TEST_MARK": 1})
         with self.assertRaises(game.Failure):

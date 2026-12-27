@@ -28,6 +28,14 @@ pub(in crate::simulation::economy::agents::tick) fn local_access_distance(
     }
 
     let chosen_lane_point = local_access_point(mode, entrance, lane_id, lane_d, transit_network)?;
+    if entrance.on_rim() {
+        // As `local_access_path` drives it, across the disc's centre.
+        let centre = entrance_edge_pos(entrance, graph)?;
+        return Some(
+            segment_distance(entrance.door_pos, centre)
+                + segment_distance(centre, chosen_lane_point),
+        );
+    }
     let same_side_lane = same_side_car_lane(entrance);
     let opposite_side_lane = opposite_side_car_lane(entrance);
     if entrance.vehicle_frontage_access == VehicleFrontageAccess::SameSideOnly

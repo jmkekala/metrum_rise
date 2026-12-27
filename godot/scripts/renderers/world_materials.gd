@@ -187,6 +187,10 @@ static func lot_edge_mesh() -> ArrayMesh:
 		# The road kerb's stone (`kerb_stone.gdshaderinc`) under the lots' own shader.
 		var stone := _new_road_face_material(LOT_EDGE_SHADER)
 		stone.resource_name = "lot_edge_granite"
+		# The mouths on sidewalks and walkways draw their paving (`RENDER-106`).
+		var paving := road_sidewalk_material()
+		for parameter: String in ["macro_uv_scale", "macro_influence", "brightness", "albedo_floor", "floor_influence"]:
+			stone.set_shader_parameter(parameter, paving.get_shader_parameter(parameter))
 		_lot_edge_mesh.surface_set_material(0, stone)
 	return _lot_edge_mesh
 
@@ -277,6 +281,9 @@ static func flat_terrain_material() -> ShaderMaterial:
 		var flat_texture := ImageTexture.create_from_image(flat_image)
 		_flat_terrain_material.set_shader_parameter("heightmap", flat_texture)
 		_flat_terrain_material.set_shader_parameter("watermap", flat_texture)
+		# Open soil: the sampler's own black has full alpha, which is bare rock (VEG-48).
+		var open_ground := ImageTexture.create_from_image(Image.create(2, 2, false, Image.FORMAT_RGBA8))
+		_flat_terrain_material.set_shader_parameter("land_cover_texture", open_ground)
 		_flat_terrain_material.set_shader_parameter("heightmap_texture_size", Vector2(2.0, 2.0))
 		_flat_terrain_material.set_shader_parameter("inner_sample_offset_texels", Vector2.ZERO)
 		_flat_terrain_material.set_shader_parameter("terrain_grass_albedo", load_texture(GRASS_ALBEDO))
@@ -349,6 +356,8 @@ static func apply_terrain_paving_parameters(material: ShaderMaterial) -> void:
 		var paving := site_surface_material(kind)
 		for parameter: String in ["albedo_tex", "normal_tex", "roughness_tex", "uv_scale", "macro_uv_scale", "macro_influence", "brightness", "albedo_floor", "floor_influence"]:
 			material.set_shader_parameter("site_" + kind + "_" + parameter, paving.get_shader_parameter(parameter))
+	# Yards on a gravel road draw the road's gravel (`RENDER-107`).
+	material.set_shader_parameter("site_gravel_detail_tex", load_texture(ROAD_AGGREGATE_DETAIL))
 
 static func _apply_pbr_textures(
 	material: ShaderMaterial,

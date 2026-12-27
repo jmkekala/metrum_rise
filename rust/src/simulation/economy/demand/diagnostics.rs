@@ -95,7 +95,7 @@ pub(crate) struct BuildingActionDiagnostics {
     pub(crate) lack: f32,
     /// What the city has of it, which scales the bar: ready homes, open shops or funded jobs.
     pub(crate) stock: u32,
-    /// The shop residents miss most, for the phone only (`UI-23`); commercial alone has one.
+    /// The shop residents miss most, for the phone only (`UI-25`); commercial alone has one.
     pub(crate) wanted_shop: Option<super::WantedShop>,
     /// Families waiting for a better home, and the homes free or in building for them
     /// (`ECON-52`); zero for businesses.
