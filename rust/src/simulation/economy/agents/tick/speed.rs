@@ -5,7 +5,7 @@
 use super::super::{ACCESS_PLAN_VALID, MODE_CAR, TRANSIT_INTERSECTION, TRANSIT_NETWORK};
 use super::gridlock::ring_approach_clear;
 use super::lane_nav::planned_next_connector;
-use super::runtime::dispatch_agents;
+use super::runtime::{dispatch_agents, outlined};
 use super::slices::RawSlice;
 use super::traffic::{
     LANE_CHANGE_MIN_LENGTH_M, LaneBody, OVERTAKE_MIN_SPEED_GAIN_MS, TailRule,
@@ -81,18 +81,9 @@ impl AgentSystem {
                 TailRule::OFF
             };
 
-            dispatch_agents(n, |i| unsafe {
+            // The step of car `i`, whose overtake cooldown is `cooldown` after this tick.
+            let drive = |i: usize, transit: u8, cooldown: f32| unsafe {
                 let cur_spd = *s_speed_idm.get(i);
-                let transit = *s_transit_idm.get(i);
-                let tmode = *s_tmode_idm.get(i);
-                let cooldown = (*s_overtake_cooldown_idm.get(i) - delta).max(0.0);
-                *s_overtake_cooldown_idm.get_mut(i) = cooldown;
-
-                if !live_lane_bucket_transit(transit) || tmode != MODE_CAR {
-                    *s_overtake_blocked_idm.get_mut(i) = 0.0;
-                    return;
-                }
-
                 let lid = *s_lane_idm.get(i);
                 if lid >= transit_network.lane_system.lanes.len() {
                     stand_without_lane(i, &s_speed_idm, &s_overtake_blocked_idm);
@@ -101,7 +92,7 @@ impl AgentSystem {
                 let my_d = *s_lane_d_idm.get(i);
                 let eid = *s_cur_e_idm.get(i);
                 // A car's body (`TRAFFIC-38`): one byte read at this pass's own index.
-                let body = lane_body(tmode, vehicle_types[i]);
+                let body = lane_body(MODE_CAR, vehicle_types[i]);
 
                 let v_max = lane_speed_limit(transit, lid, eid, transit_network, graph);
                 let gap = if lid < buckets.len() {
@@ -206,6 +197,18 @@ impl AgentSystem {
                     speed = speed.min(available / delta);
                 }
                 *s_speed_idm.get_mut(i) = speed;
+            };
+            // Most agents are no cars on the road: their turn stays a few loads in this loop, and
+            // only a car pays for the stack frame of the rules above.
+            dispatch_agents(n, |i| unsafe {
+                let transit = *s_transit_idm.get(i);
+                let cooldown = (*s_overtake_cooldown_idm.get(i) - delta).max(0.0);
+                *s_overtake_cooldown_idm.get_mut(i) = cooldown;
+                if live_lane_bucket_transit(transit) && *s_tmode_idm.get(i) == MODE_CAR {
+                    outlined(|| drive(i, transit, cooldown));
+                } else {
+                    *s_overtake_blocked_idm.get_mut(i) = 0.0;
+                }
             });
         }
     }
