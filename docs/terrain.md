@@ -383,7 +383,8 @@ is `GameSettings.GRASS_ENABLED`; there is no saved simulation state and no graph
   Grass receives shadows but casts none. Rejected cells become degenerate triangles.
 
 **Budget:** three two-segment cards a cell, **18 vertices / 12 triangles**; at most 31,329 cells
-a slot. Release, M2 Pro, 1080p, the clumps before `VEG-38`, alternating with `GRASS_ENABLED`
+a slot. Since `VEG-48` the near layer spends its 12 triangles on six one-segment cards (24
+vertices) and the far layer draws one card a cell (4 / 2). Release, M2 Pro, 1080p, the clumps before `VEG-38`, alternating with `GRASS_ENABLED`
 off: Kuopio `city_low` (20 m up) `8.20 -> 8.82 ms`, the lake shore of
 `reflections-noisy.sqlite` `18.74 -> 19.25 ms`; the overview and the town cost nothing, the camera
 being above the grass's reach. The near layer then measured `12.12 -> 12.45 ms` p50 on
@@ -23405,6 +23406,9 @@ detail step 8, in blocks of 16 x 16 patches (8,192 m), three channels a block:
 | Land cover, R8, 32 m | 257 x 257 | 66,049 | 0.59 MB | 4.23 MB |
 | Sum | | 199,177 | 1,792,593 bytes | 12,747,328 bytes |
 
+Since `RENDER-130` both height channels stand on the 32 m lattice, 257 x 257 texels: 594,441 bytes a
+block, 5.35 MB on 18,432 m.
+
 The same bytes are held twice: the system-memory copy an edit rewrites and the textures. A ground
 sample is the base heightmap's sample at that lattice point, bit for bit (what a step-8 patch draws
 at that vertex); points beyond the world's last sample (the last blocks of a map that is not a whole
@@ -26932,9 +26936,9 @@ Current deterministic rules:
 **Ctrl + wheel** changes the diameter in 10 m steps from 20 to 200 m, starting at 60 m. **G**
 cycles Gentle, Normal and Strong. Raise and Lower move the centre by 3%, 10% and 30% of
 the diameter per second, at most 16 m a second. Flatten, Ramp and Smooth reach their target across the inner disc
-in about 2.0, 0.7 and 0.2 seconds. Right mouse inverts Raise and Lower and does nothing in the other modes. Escape in Flatten,
-Smooth and Ramp backs out one level: placed ramp anchors first, then back to Raise; Escape in
-Raise or Lower closes the brush. Selecting the active mode's button again also backs out. Size, strength and mode persist
+in about 2.0, 0.7 and 0.2 seconds. Right mouse inverts Raise and Lower and does nothing in the other modes. Escape puts the
+brush down in every mode, placed ramp anchors included, and brings the Terrain panel back
+([`ui.md`](ui.md)); Y takes it up again in the same mode. Size, strength and mode persist
 for the session.
 
 Flatten holds the source height sampled at press; pressed on a building's pad or paved yard,

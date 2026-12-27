@@ -4,28 +4,28 @@
 < uniforms heightmap,terrain_brush_live_height,terrain_masks,terrain_mask_layer,terrain_mask_uv_scale,overlay_texture,coal_pit_texture,field_overlay_texture,watermap,land_cover_texture,land_cover_world_bounds,terrain_coal_albedo,terrain_grain_albedo,site_asphalt_albedo_tex,site_asphalt_normal_tex,site_asphalt_roughness_tex,site_concrete_albedo_tex,site_concrete_normal_tex,site_concrete_roughness_tex,site_asphalt_uv_scale,site_asphalt_macro_uv_scale,site_asphalt_macro_influence,site_asphalt_brightness,site_asphalt_albedo_floor,site_asphalt_floor_influence,site_concrete_uv_scale,site_concrete_macro_uv_scale,site_concrete_macro_influence,site_concrete_brightness,site_concrete_albedo_floor,site_concrete_floor_influence,overlay_mode,world_size,coal_pit_overlay_world_bounds,field_overlay_world_bounds,terrain_debug_patch_key,terrain_debug_lod_step,scene_shadow_max_distance_m,scene_shadow_split_distances_m,ground_shadow_ambient,ground_shadow_sun_strength,ground_shadow_min_visibility,canopy_floor_shade_begin_m,canopy_floor_shade_end_m,canopy_floor_shade,canopy_floor_sky_transmission,canopy_floor_sun_visibility,canopy_far_begin_m,canopy_far_end_m,canopy_far_side_ratio,canopy_far_albedo,canopy_far_speckle,heightmap_texture_size,inner_sample_offset_texels,inner_sample_size_texels,watermap_texture_size,watermap_inner_sample_offset_texels,watermap_inner_sample_size_texels,patch_world_size_m,terrain_cell_m,terrain_coal_detail_scale,terrain_coal_pit_strength,terrain_coal_lift_color,terrain_coal_lift_strength,terrain_grain_detail_scale,terrain_field_strength,terrain_grain_tint,terrain_grain_brightness,terrain_grain_mix_strength,terrain_grain_macro_strength,terrain_rock_slope_start,terrain_rock_slope_end,terrain_relief_start_m,terrain_relief_end_m,terrain_shore_blend_strength,terrain_shore_lookup_radius_texels,cliff_slope_start,cliff_slope_end,cliff_relief_start_m,cliff_relief_end_m,cliff_sample_radius_texels,cliff_lateral_smoothing_texels,cliff_face_strength,cliff_edge_strength,cliff_contour_fade,cliff_face_color,cliff_top_edge_color,cliff_toe_edge_color,contour_minor_interval_m,contour_major_interval_m,contour_minor_thickness,contour_major_thickness,contour_minor_color,contour_major_color,contour_minor_strength,contour_major_strength,contour_relief_minor_boost_strength,contour_map_view_only,contour_zero_elevation_fade_m,contour_flat_relief_start_m,contour_flat_relief_end_m,terrain_grass_albedo,terrain_grass_height,hillshade_azimuth_deg,hillshade_altitude_deg,hillshade_strength,hillshade_ambient,hillshade_contrast,hillshade_shadow_tint,hillshade_light_tint,terrain_macro_variation_strength,terrain_grass_tint,terrain_grass_tint_strength,terrain_grass_albedo_strength,terrain_grass_macro_scale,terrain_grass_mid_scale,terrain_grass_macro_strength,terrain_grass_mid_strength,terrain_grass_micro_strength,terrain_grass_chroma_gain,terrain_natural_variation_strength,terrain_meadow_mottle_strength,terrain_grass_detail_scale,terrain_grass_detail_strength,terrain_grass_height_detail_strength,terrain_grass_detail_fade_start,terrain_grass_detail_fade_end
 > page_new 0 0 0,0 64 256
 > page_new 1 1 0,0 192 256
-< frame 00000000e17a204200007042 0 1 - -
-> view 00000000e17a204200007042
+< frame 000000000000204200007042 0 1 - -
+> view 000000000000204200007042
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 1 - -
+< frame 000000000000204200007042 0 1 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 1 - -
+< frame 000000000000204200007042 0 1 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 1 - -
+< frame 000000000000204200007042 0 1 - -
 > poll 4
 < poll 0 0
-< patch_node 0 1 99019131420 -9223371937818867171 0000a0c3000080c50000a0c3000020440000004600002044
-< patch_node 1 1 98935245335 -9223371937902753256 0000a0c3000080c50000a0c3000020440000004600002044
-< patch_node 0 0 98851359250 -9223371937986639341 0000a0c3000080c50000a0c3000020440000004600002044
-< patch_node 1 0 98767473165 -9223371938070525426 0000a0c3000080c50000a0c3000020440000004600002044
+< patch_node 0 1 93935634957 -9223371942902363634 0000a0c3000080c50000a0c3000020440000004600002044
+< patch_node 1 1 93851748872 -9223371942986249719 0000a0c3000080c50000a0c3000020440000004600002044
+< patch_node 0 0 93767862787 -9223371943070135804 0000a0c3000080c50000a0c3000020440000004600002044
+< patch_node 1 0 93683976702 -9223371943154021889 0000a0c3000080c50000a0c3000020440000004600002044
 < patch_core 0 1 000000c4000000000000004400000044 1 6
 < patch_core 1 1 00000000000000000000004400000044 1 6
 < patch_core 0 0 000000c4000000c40000004400000044 1 6
 < patch_core 1 0 00000000000000c40000004400000044 1 6
-< frame 00000000e17a204200007042 0 0 0,1,1,1,0,0,1,0 0,1,1,1,0,0,1,0
+< frame 000000000000204200007042 0 0 0,1,1,1,0,0,1,0 0,1,1,1,0,0,1,0
 > poll 4
 < poll 0 0
 < budget 0
@@ -210,6 +210,33 @@
 < budget 0
 < budget 0
 < budget 0
+< budget 1
+> cells 0 1 4 1964942367
+> request_lists 0,1,6,1,1,6,0,0,6,1,0,6
+< request_lists 1,1,1,1
+> draw 0 1 2
+> draw 1 1 2
+> draw 0 0 2
+> draw 1 0 2
+< frame 000000000000204200007042 0 0 - -
+> poll 4
+< poll 0 4
+< list 0 1 6 -2,0,-2,1,-1,0,-1,1,-1,2
+< list 1 1 6 0,0,0,1,0,2,1,0,1,1
+< list 0 0 6 -
+< list 1 0 6 -
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
 < budget 0
 < budget 0
 < budget 0
@@ -347,16 +374,69 @@
 < budget 0
 < budget 0
 < budget 0
+< budget 1
+> request_tiles -2,0,1,0,0,-2,1,1,0,0,-1,0,0,0,0,-1,1,0,0,0,-1,2,1,0,0,0,0,0,0,0,0,1,0,0,0,0,2,1,0,0,1,0,1,0,0,1,1,1,0,0
+< request_tiles 1,1,1,1,1,1,1,1,1,1
+> draw 0 1 2
+> draw 1 1 2
+> draw 0 0 0
+> draw 1 0 0
+< frame 000000000000204200007042 0 0 - -
+> poll 4
+< poll 0 4
+< tile -1 0 0 0 0 1 0 0 0 276672 16384 -
+< tile -1 1 0 0 0 1 0 0 0 276672 12288 -
+< tile 0 0 0 0 0 1 0 0 0 276672 24576 -
+< tile 0 1 0 0 0 1 0 0 0 276672 8192 -
+> write 0 0 0 4 -1 0 0 0 0
 < budget 0
+> write 0 1 4 3 -1 1 0 0 0
 < budget 0
+> write 0 2 7 6 0 0 0 0 0
 < budget 0
+> write 0 3 13 2 0 1 0 0 0
 < budget 0
+> poll 4
+< poll 0 4
+< tile -2 0 1 0 0 1 0 0 0 72896 12288 -
+< tile -2 1 1 0 0 1 0 0 0 72896 8192 -
+< tile -1 2 1 0 0 1 0 0 0 72896 4096 -
+< tile 0 2 1 0 0 1 0 0 0 72896 4096 -
 < budget 0
+> write 1 0 0 3 -2 0 1 0 0
 < budget 0
+> write 1 1 3 2 -2 1 1 0 0
 < budget 0
+> write 1 2 5 1 -1 2 1 0 0
+< budget 1
+< budget 1
+< budget 1
+> count 3 4 63
+> count 3 0 1
+> count 3 4 62
+> count 3 1 1
+> count 3 4 61
+> count 3 0 2
+> count 3 4 60
+> count 3 1 2
+> count 3 4 59
+> count 3 1 3
+> cells 0 1 0 877318110
+> cells 0 1 1 1395878474
+> cells 0 1 4 3441850786
+> draw 0 1 1
+> show 3 0 1
+< frame 000000000000204200007042 0 0 - -
+> write 1 3 6 1 0 2 1 0 0
 < budget 0
+> poll 4
+< poll 0 2
+< tile 1 0 1 0 0 1 0 0 0 72896 16384 -
+< tile 1 1 1 0 0 1 0 0 0 72896 4096 -
 < budget 0
+> write 1 4 7 4 1 0 1 0 0
 < budget 0
+> write 1 5 11 1 1 1 1 0 0
 < budget 0
 < budget 0
 < budget 0
@@ -429,12 +509,19 @@
 < budget 0
 < budget 0
 < budget 0
-> cells 1 1 4 1378815785
-> count 2 0 0
-> count 2 1 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+> cells 1 1 0 1536342852
+> cells 1 1 1 110167758
+> cells 1 1 4 1903264097
+> count 2 0 2
+> count 2 1 3
 > count 2 2 0
 > count 2 3 0
-> count 2 4 64
+> count 2 4 59
 > walls 1 1 0 256 0 546098158
 < budget 0
 > bind 1 0 0
@@ -481,170 +568,147 @@
 < budget 0
 < budget 0
 < budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
-< budget 0
 < budget 1
-> cells 0 0 4 2063735374
-> request_lists 0,1,6,1,1,6,0,0,6,1,0,6
-< request_lists 1,1,1,1
-> draw 0 1 2
-> draw 1 1 2
-> draw 0 0 2
-> draw 1 0 2
-< frame 00000000e17a204200007042 0 0 - -
+> draw 1 1 1
+> show 2 1 1
+> cells 0 1 0 1116301278
+> cells 0 1 1 3434673087
+< frame 000000000000204200007042 0 0 - -
 > poll 4
-< poll 0 4
-< list 0 1 6 -2,0,-2,1,-1,0,-1,1,-1,2
-< list 1 1 6 0,0,0,1,0,2,1,0,1,1
-< list 0 0 6 -
-< list 1 0 6 -
+< poll 0 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
 < budget 0
 < budget 0
 < budget 0
@@ -692,8 +756,11 @@
 < budget 0
 < budget 0
 < budget 0
-< budget 0
-< budget 0
+< budget 1
+> draw 0 0 0
+< frame 000000000000204200007042 0 0 - -
+> poll 4
+< poll 0 0
 < budget 0
 < budget 0
 < budget 0
@@ -873,478 +940,392 @@
 > count 0 3 0
 > count 0 4 64
 > walls 1 0 0 256 0 546098158
-> request_tiles -2,0,1,0,0,-2,1,1,0,0,-1,0,0,0,0,-1,1,0,0,0,-1,2,1,0,0,0,0,0,0,0,0,1,0,0,0,0,2,1,0,0,1,0,1,0,0,1,1,1,0,0
-< request_tiles 1,1,1,1,1,1,1,1,1,1
-> draw 0 1 2
-> draw 1 1 2
-> draw 0 0 0
 > draw 1 0 0
-< frame 00000000e17a204200007042 0 0 - -
-> poll 4
-< poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
-> poll 4
-< poll 0 4
-< tile -1 0 0 0 0 1 0 0 0 276672 16384 -
-< tile -1 1 0 0 0 1 0 0 0 276672 12288 -
-< tile 0 0 0 0 0 1 0 0 0 276672 24576 -
-< tile 0 1 0 0 0 1 0 0 0 276672 8192 -
-> write 0 0 0 4 -1 0 0 0 0
-< budget 0
-> write 0 1 4 3 -1 1 0 0 0
-< budget 0
-> write 0 2 7 6 0 0 0 0 0
-< budget 0
-> write 0 3 13 2 0 1 0 0 0
-< budget 0
+< frame 000000000000204200007042 0 0 - -
 > poll 4
-< poll 0 4
-< tile -2 0 1 0 0 1 0 0 0 72896 12288 -
-< tile -2 1 1 0 0 1 0 0 0 72896 8192 -
-< tile -1 2 1 0 0 1 0 0 0 72896 4096 -
-< tile 0 2 1 0 0 1 0 0 0 72896 4096 -
-< budget 0
-> write 1 0 0 3 -2 0 1 0 0
-< budget 0
-> write 1 1 3 2 -2 1 1 0 0
-< budget 0
-> write 1 2 5 1 -1 2 1 0 0
-< budget 0
-> write 1 3 6 1 0 2 1 0 0
-< budget 0
-> poll 4
-< poll 0 2
-< tile 1 0 1 0 0 1 0 0 0 72896 16384 -
-< tile 1 1 1 0 0 1 0 0 0 72896 4096 -
-< budget 0
-> write 1 4 7 4 1 0 1 0 0
-< budget 0
-> write 1 5 11 1 1 1 1 0 0
-> count 3 4 63
-> count 3 0 1
-> count 3 4 62
-> count 3 1 1
-> count 2 4 63
-> count 2 0 1
-> count 3 4 61
-> count 3 0 2
-> count 3 4 60
-> count 3 1 2
-> count 2 4 62
-> count 2 0 2
-> count 3 4 59
-> count 3 1 3
-> count 2 4 61
-> count 2 1 1
-> count 2 4 60
-> count 2 1 2
-> count 2 4 59
-> count 2 1 3
-> cells 0 1 0 877318110
-> cells 0 1 1 1395878474
-> cells 0 1 4 3441850786
-> cells 1 1 0 1180385874
-> cells 1 1 1 2637286852
-> cells 1 1 4 3432187721
-> draw 0 1 1
-> show 3 0 1
-> draw 1 1 1
-> show 2 1 1
-> cells 1 1 0 1536342852
-> cells 1 1 1 110167758
-> cells 0 1 0 1116301278
-> cells 0 1 1 3434673087
-< frame 00000000e17a204200007042 0 0 - -
-> poll 4
-< poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
-> poll 4
-< poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
-> poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 1 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 1 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 1 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 1 - -
+< frame 000000000000204200007042 0 1 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 1 - -
 > poll 4
 < poll 0 14
 < edit 3 0 -1 6 0
@@ -1362,16 +1343,22 @@
 < level 3 4 -
 < level 3 8 -
 < budget 1
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 1 - -
 < budget 1
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
+> poll 4
+< poll 0 0
+< frame 000000000000204200007042 0 0 - -
+> poll 4
+< poll 0 0
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
 < patch_core 0 0 000000c4000000c40000004400000044 1 8
 < patch_core 0 1 000000c4000000000000004400000044 1 8
 < patch_core 1 0 00000000000000c40000004400000044 1 8
 < patch_core 1 1 00000000000000000000004400000044 1 8
-< frame 00000000e17a204200007042 0 0 0,0,0,1,1,0,1,1 0,0,0,1,1,0,1,1
+< frame 000000000000204200007042 0 0 0,0,0,1,1,0,1,1 0,0,0,1,1,0,1,1
 > poll 4
 < poll 0 0
 > park 1 0 0
@@ -1404,7 +1391,7 @@
 > draw 0 1 1
 > draw 1 0 0
 > draw 1 1 1
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 4
 < list 0 0 8 -
@@ -1415,7 +1402,7 @@
 < budget 1
 < budget 1
 > draw 0 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 < budget 0
 < budget 0
 < budget 0
@@ -1424,85 +1411,38 @@
 > draw 0 1 1
 > draw 1 0 0
 > draw 1 1 1
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 1 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 1 - -
+< frame 000000000000204200007042 0 1 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 1 - -
+< frame 000000000000204200007042 0 1 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 1 - -
+< frame 000000000000204200007042 0 1 - -
 > poll 4
 < poll 0 0
 < patch_core 0 0 000000c4000000c40000004400000044 1 11
 < patch_core 0 1 000000c4000000000000004400000044 1 11
 < patch_core 1 0 00000000000000c40000004400000044 1 11
 < patch_core 1 1 00000000000000000000004400000044 1 11
-< frame 00000000e17a204200007042 0 0 0,0,0,1,1,0,1,1 0,0,0,1,1,0,1,1
-> poll 4
-< poll 0 0
-> park 1 0 0
-> park 3 0 1
-> park 0 1 0
-> park 2 1 1
-> request_lists 0,0,11,0,1,11,1,0,11,1,1,11
-< request_lists 1,1,1,1
-> cancel -2 0
-< cancel -1
-> cancel -1 0
-< cancel -1
-> cancel -2 1
-< cancel -1
-> cancel -1 1
-< cancel -1
-> cancel -1 2
-< cancel -1
-> cancel 0 0
-< cancel -1
-> cancel 1 0
-< cancel -1
-> cancel 0 1
-< cancel -1
-> cancel 1 1
-< cancel -1
-> cancel 0 2
-< cancel -1
-> draw 0 0 0
-> draw 0 1 1
-> draw 1 0 0
-> draw 1 1 1
-< frame 00000000e17a204200007042 0 0 - -
-> poll 4
-< poll 0 4
-< list 0 0 11 -
-< list 0 1 11 -2,0,-2,1,-1,0,-1,1,-1,2
-< list 1 0 11 -
-< list 1 1 11 0,0,0,1,0,2,1,0,1,1
-< budget 0
-< budget 0
-< budget 0
-> draw 0 0 0
-> draw 0 1 1
-> draw 1 0 0
-> draw 1 1 1
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 0,0,0,1,1,0,1,1 0,0,0,1,1,0,1,1
 > poll 4
 < poll 0 21
 < edit 5 0 -1 6 0
-< level 0 0 -2,-1,-2,0,-2,1,-2,2,-1,-1,-1,0,-1,1,-1,2,-1,3,0,-1,0,0,0,1,0,2,0,3,1,-1,1,0,1,1,1,2
-< level 1 0 -2,-1,-2,0,-2,1,-2,2,-1,-1,-1,0,-1,1,-1,2,-1,3,0,-1,0,0,0,1,0,2,0,3,1,-1,1,0,1,1,1,2
-< level 2 0 -2,-1,-2,0,-2,1,-2,2,-1,-1,-1,0,-1,1,-1,2,-1,3,0,-1,0,0,0,1,0,2,0,3,1,-1,1,0,1,1,1,2
+< level 0 0 -1,0,-1,1,-1,2,0,0,0,1,0,2
+< level 1 0 -1,0,-1,1,-1,2,0,0,0,1,0,2
+< level 2 0 -1,0,-1,1,-1,2,0,0,0,1,0,2
 < level 3 2 -2,-1,-2,0,-2,1,-2,2,-2,3,-1,-1,-1,0,-1,1,-1,2,-1,3,0,-1,0,0,0,1,0,2,0,3,1,-1,1,0,1,1,1,2,1,3
-< level 3 4 -3,-2,-3,-1,-3,0,-3,1,-3,2,-3,3,-2,-2,-2,-1,-2,0,-2,1,-2,2,-2,3,-2,4,-1,-2,-1,-1,-1,0,-1,1,-1,2,-1,3,-1,4,0,-2,0,-1,0,0,0,1,0,2,0,3,0,4,1,-2,1,-1,1,0,1,1,1,2,1,3,1,4,2,-2,2,-1,2,0,2,1,2,2,2,3
-< level 3 8 -5,-4,-5,-3,-5,-2,-5,-1,-5,0,-5,1,-5,2,-5,3,-5,4,-5,5,-4,-4,-4,-3,-4,-2,-4,-1,-4,0,-4,1,-4,2,-4,3,-4,4,-4,5,-3,-4,-3,-3,-3,-2,-3,-1,-3,0,-3,1,-3,2,-3,3,-3,4,-3,5,-3,6,-2,-4,-2,-3,-2,-2,-2,-1,-2,0,-2,1,-2,2,-2,3,-2,4,-2,5,-2,6,-1,-4,-1,-3,-1,-2,-1,-1,-1,0,-1,1,-1,2,-1,3,-1,4,-1,5,-1,6,0,-4,0,-3,0,-2,0,-1,0,0,0,1,0,2,0,3,0,4,0,5,0,6,1,-4,1,-3,1,-2,1,-1,1,0,1,1,1,2,1,3,1,4,1,5,1,6,2,-4,2,-3,2,-2,2,-1,2,0,2,1,2,2,2,3,2,4,2,5,3,-4,3,-3,3,-2,3,-1,3,0,3,1,3,2,3,3,3,4,3,5,4,-3,4,-2,4,-1,4,0,4,1,4,2,4,3
+< level 3 4 -3,-1,-3,0,-3,1,-3,2,-3,3,-2,-2,-2,-1,-2,0,-2,1,-2,2,-2,3,-2,4,-1,-2,-1,-1,-1,0,-1,1,-1,2,-1,3,-1,4,0,-2,0,-1,0,0,0,1,0,2,0,3,0,4,1,-2,1,-1,1,0,1,1,1,2,1,3,1,4,2,-1,2,0,2,1,2,2,2,3
+< level 3 8 -5,-2,-5,-1,-5,0,-5,1,-5,2,-5,3,-4,-3,-4,-2,-4,-1,-4,0,-4,1,-4,2,-4,3,-4,4,-4,5,-3,-4,-3,-3,-3,-2,-3,-1,-3,0,-3,1,-3,2,-3,3,-3,4,-3,5,-2,-4,-2,-3,-2,-2,-2,-1,-2,0,-2,1,-2,2,-2,3,-2,4,-2,5,-2,6,-1,-4,-1,-3,-1,-2,-1,-1,-1,0,-1,1,-1,2,-1,3,-1,4,-1,5,-1,6,0,-4,0,-3,0,-2,0,-1,0,0,0,1,0,2,0,3,0,4,0,5,0,6,1,-4,1,-3,1,-2,1,-1,1,0,1,1,1,2,1,3,1,4,1,5,1,6,2,-4,2,-3,2,-2,2,-1,2,0,2,1,2,2,2,3,2,4,2,5,3,-3,3,-2,3,-1,3,0,3,1,3,2,3,3,3,4,3,5,4,-2,4,-1,4,0,4,1,4,2,4,3
 < edit 6 0 -1 6 0
 < level 0 0 -2,-1,-2,0,-2,1,-1,-1,-1,0,-1,1,0,-1,0,0,0,1,1,-1,1,0,1,1
 < level 1 0 -2,-1,-2,0,-2,1,-1,-1,-1,0,-1,1,0,-1,0,0,0,1,1,-1,1,0,1,1
@@ -1511,12 +1451,12 @@
 < level 3 4 -2,-1,-2,0,-2,1,-2,2,-1,-1,-1,0,-1,1,-1,2,0,-1,0,0,0,1,0,2,1,-1,1,0,1,1,1,2
 < level 3 8 -3,-2,-3,-1,-3,0,-3,1,-3,2,-2,-2,-2,-1,-2,0,-2,1,-2,2,-1,-2,-1,-1,-1,0,-1,1,-1,2,0,-2,0,-1,0,0,0,1,0,2,1,-2,1,-1,1,0,1,1,1,2,2,-2,2,-1,2,0,2,1,2,2
 < edit 7 0 -1 6 0
-< level 0 0 -3,1,-2,0,-2,1,-2,2,-1,0,-1,1,-1,2,0,0,0,1,0,2
-< level 1 0 -3,0,-3,1,-2,-1,-2,0,-2,1,-2,2,-1,-1,-1,0,-1,1,-1,2,0,-1,0,0,0,1,0,2
-< level 2 0 -3,0,-3,1,-2,-1,-2,0,-2,1,-2,2,-1,-1,-1,0,-1,1,-1,2,0,-1,0,0,0,1,0,2
+< level 0 0 -2,0,-2,1,-1,0,-1,1
+< level 1 0 -3,0,-3,1,-2,0,-2,1,-1,0,-1,1
+< level 2 0 -3,0,-3,1,-2,0,-2,1,-1,0,-1,1,0,0,0,1
 < level 3 2 -4,0,-4,1,-3,-1,-3,0,-3,1,-3,2,-2,-1,-2,0,-2,1,-2,2,-1,-1,-1,0,-1,1,-1,2,0,-1,0,0,0,1,0,2,1,0,1,1
 < level 3 4 -4,-1,-4,0,-4,1,-4,2,-4,3,-3,-1,-3,0,-3,1,-3,2,-3,3,-2,-1,-2,0,-2,1,-2,2,-2,3,-1,-1,-1,0,-1,1,-1,2,-1,3,0,-1,0,0,0,1,0,2,0,3,1,-1,1,0,1,1,1,2,1,3
-< level 3 8 -6,-3,-6,-2,-6,-1,-6,0,-6,1,-6,2,-6,3,-6,4,-5,-3,-5,-2,-5,-1,-5,0,-5,1,-5,2,-5,3,-5,4,-5,5,-4,-3,-4,-2,-4,-1,-4,0,-4,1,-4,2,-4,3,-4,4,-4,5,-3,-3,-3,-2,-3,-1,-3,0,-3,1,-3,2,-3,3,-3,4,-3,5,-2,-3,-2,-2,-2,-1,-2,0,-2,1,-2,2,-2,3,-2,4,-2,5,-1,-3,-1,-2,-1,-1,-1,0,-1,1,-1,2,-1,3,-1,4,-1,5,0,-3,0,-2,0,-1,0,0,0,1,0,2,0,3,0,4,0,5,1,-3,1,-2,1,-1,1,0,1,1,1,2,1,3,1,4,1,5,2,-3,2,-2,2,-1,2,0,2,1,2,2,2,3,2,4,3,-3,3,-2,3,-1,3,0,3,1,3,2,3,3,3,4
+< level 3 8 -6,-3,-6,-2,-6,-1,-6,0,-6,1,-6,2,-6,3,-6,4,-5,-3,-5,-2,-5,-1,-5,0,-5,1,-5,2,-5,3,-5,4,-4,-3,-4,-2,-4,-1,-4,0,-4,1,-4,2,-4,3,-4,4,-4,5,-3,-3,-3,-2,-3,-1,-3,0,-3,1,-3,2,-3,3,-3,4,-3,5,-2,-3,-2,-2,-2,-1,-2,0,-2,1,-2,2,-2,3,-2,4,-2,5,-1,-3,-1,-2,-1,-1,-1,0,-1,1,-1,2,-1,3,-1,4,-1,5,0,-3,0,-2,0,-1,0,0,0,1,0,2,0,3,0,4,0,5,1,-3,1,-2,1,-1,1,0,1,1,1,2,1,3,1,4,1,5,2,-3,2,-2,2,-1,2,0,2,1,2,2,2,3,2,4,3,-3,3,-2,3,-1,3,0,3,1,3,2,3,3,3,4
 > cancel -1 0
 < cancel -1
 > cancel -1 1
@@ -1524,30 +1464,6 @@
 > cancel 0 0
 < cancel -1
 > cancel 0 1
-< cancel -1
-> cancel -2 0
-< cancel -1
-> cancel -2 1
-< cancel -1
-> cancel -1 0
-< cancel -1
-> cancel -1 1
-< cancel -1
-> cancel -1 2
-< cancel -1
-> cancel 0 0
-< cancel -1
-> cancel 0 1
-< cancel -1
-> cancel 0 2
-< cancel -1
-> cancel 1 0
-< cancel -1
-> cancel 1 1
-< cancel -1
-> cancel -2 0
-< cancel -1
-> cancel -2 1
 < cancel -1
 > cancel -1 0
 < cancel -1
@@ -1561,13 +1477,17 @@
 < cancel -1
 > cancel 0 2
 < cancel -1
-> cancel 1 0
+> cancel -1 0
 < cancel -1
-> cancel 1 1
+> cancel -1 1
 < cancel -1
-> cancel -2 0
+> cancel -1 2
 < cancel -1
-> cancel -2 1
+> cancel 0 0
+< cancel -1
+> cancel 0 1
+< cancel -1
+> cancel 0 2
 < cancel -1
 > cancel -1 0
 < cancel -1
@@ -1581,13 +1501,17 @@
 < cancel -1
 > cancel 0 2
 < cancel -1
-> cancel 1 0
+> cancel -1 0
 < cancel -1
-> cancel 1 1
+> cancel -1 1
 < cancel -1
-> cancel -2 0
+> cancel -1 2
 < cancel -1
-> cancel -2 1
+> cancel 0 0
+< cancel -1
+> cancel 0 1
+< cancel -1
+> cancel 0 2
 < cancel -1
 > cancel -1 0
 < cancel -1
@@ -1601,35 +1525,29 @@
 < cancel -1
 > cancel 0 2
 < cancel -1
-> cancel 1 0
-< cancel -1
-> cancel 1 1
-< cancel -1
+< budget 1
+< budget 1
+> park 1 0 0
+> park 3 0 1
+> park 0 1 0
+> park 2 1 1
+> request_lists 0,0,11,0,1,11,1,0,11,1,1,11
+< request_lists 1,1,1,1
 > cancel -2 0
 < cancel -1
 > cancel -2 1
-< cancel -1
-> cancel -1 0
-< cancel -1
-> cancel -1 1
-< cancel -1
-> cancel -1 2
-< cancel -1
-> cancel 0 0
-< cancel -1
-> cancel 0 1
-< cancel -1
-> cancel 0 2
 < cancel -1
 > cancel 1 0
 < cancel -1
 > cancel 1 1
 < cancel -1
-< budget 0
-> cancel -2 0
-< cancel -1
-> cancel -2 1
-< cancel -1
+> request_tiles -1,0,0,0,5,-1,1,0,0,5,0,0,0,0,5,0,1,0,0,5,-1,2,1,0,5,0,2,1,0,5
+< request_tiles 1,1,1,1,1,1
+> draw 0 0 0
+> draw 0 1 1
+> draw 1 0 0
+> draw 1 1 1
+< frame 000000000000204200007042 0 0 - -
 > cancel -1 0
 < cancel -1
 > cancel -1 1
@@ -1637,10 +1555,6 @@
 > cancel 0 0
 < cancel -1
 > cancel 0 1
-< cancel -1
-> cancel 1 0
-< cancel -1
-> cancel 1 1
 < cancel -1
 > cancel -2 0
 < cancel -1
@@ -1743,13 +1657,13 @@
 < cancel -1
 > cancel -1 1
 < cancel -1
-> cancel -1 2
+> cancel -2 0
 < cancel -1
-> cancel 0 0
+> cancel -2 1
 < cancel -1
-> cancel 0 1
+> cancel -1 0
 < cancel -1
-> cancel 0 2
+> cancel -1 1
 < cancel -1
 > cancel -2 0
 < cancel -1
@@ -1759,29 +1673,9 @@
 < cancel -1
 > cancel -1 1
 < cancel -1
-> cancel -1 2
-< cancel -1
 > cancel 0 0
 < cancel -1
 > cancel 0 1
-< cancel -1
-> cancel 0 2
-< cancel -1
-> cancel -2 0
-< cancel -1
-> cancel -2 1
-< cancel -1
-> cancel -1 0
-< cancel -1
-> cancel -1 1
-< cancel -1
-> cancel -1 2
-< cancel -1
-> cancel 0 0
-< cancel -1
-> cancel 0 1
-< cancel -1
-> cancel 0 2
 < cancel -1
 > cancel -2 0
 < cancel -1
@@ -1843,58 +1737,125 @@
 < cancel -1
 > cancel 1 1
 < cancel -1
-> request_tiles -1,0,0,0,7,-1,1,0,0,7,0,0,0,0,7,0,1,0,0,7,-2,0,1,0,7,-2,1,1,0,7,-1,2,1,0,7,0,2,1,0,7,1,0,1,0,7,1,1,1,0,7
-< request_tiles 1,1,1,1,1,1,1,1,1,1
-< frame 00000000e17a204200007042 0 0 - -
-> poll 4
-< poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
-> poll 4
-< poll 0 4
-< tile -1 0 0 0 7 1 0 0 0 276672 12288 00007e420000a041000080420000a041295c8fbf295c8fbf000000bf000000bf00007c420000a04100007e420000a041295c8fbf295c8fbf000000bf000000bf00007a420000a04100007c420000a041295c8fbf295c8fbf000000bf000000bf000078420000a04100007a420000a041295c8fbf295c8fbf000000bf000000bf000076420000a041000078420000a041295c8fbf295c8fbf000000bf000000bf000074420000a041000076420000a041000080bf295c8fbf000000bf000000bf000072420000a041000074420000a041000040bf000080bf000000bf000000bf666671420000a041000072420000a041cccc2cbf000040bf000000bf000000bf000070420000a041666671420000a041000000bfcccc2cbf000000bf000000bf
-< tile -1 1 0 0 7 1 0 0 0 276672 12288 -
-< tile 0 0 0 0 7 1 0 0 0 276672 24576 000040400000a041000060400000a041000080bf000040bf000000bf000000bf000020400000a041000040400000a041295c8fbf000080bf000000bf000000bf000000400000a041000020400000a041295c8fbf295c8fbf000000bf000000bf0000c03f0000a041000000400000a041295c8fbf295c8fbf000000bf000000bf0000803f0000a0410000c03f0000a041295c8fbf295c8fbf000000bf000000bf0000003f0000a0410000803f0000a041295c8fbf295c8fbf000000bf000000bf000000000000a0410000003f0000a041295c8fbf295c8fbf000000bf000000bf000060400000a0419a9969400000a041000040bfcccc2cbf000000bf000000bf9a9969400000a041000080400000a041cccc2cbf000000bf000000bf000000bf
-< tile 0 1 0 0 7 1 0 0 0 276672 8192 -
-< budget 0
-< budget 0
-< budget 0
 < budget 0
 > poll 4
-< poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
-> poll 4
-< poll 0 4
-< tile -2 0 1 0 7 1 0 0 0 72896 12288 -
-< tile -2 1 1 0 7 1 0 0 0 72896 8192 -
-< tile -1 2 1 0 7 1 0 0 0 72896 0 -
-< tile 0 2 1 0 7 1 0 0 0 72896 0 -
+< poll 0 8
+< list 0 0 11 -
+< list 0 1 11 -2,0,-2,1,-1,0,-1,1
+< list 1 0 11 -
+< list 1 1 11 0,0,0,1,1,0,1,1
+< tile -1 0 0 0 5 1 1 0 0 276672 12288 00007e420000a041000080420000a041c81a07bf20380abf5c8fc2be5c8fc2be00007c420000a04100007e420000a0416ffd03bfc81a07bf5c8fc2be5c8fc2be00007a420000a04100007c420000a04117e000bf6ffd03bf5c8fc2be5c8fc2be000078420000a04100007a420000a0417d85fbbe17e000bf5c8fc2be5c8fc2be000076420000a041000078420000a041cc4af5be7d85fbbe5c8fc2be5c8fc2be000074420000a041000076420000a0411c10efbecc4af5be5c8fc2be5c8fc2be000072420000a041000074420000a0416bd5e8be1c10efbe5c8fc2be5c8fc2be666671420000a041000072420000a041005addbe6bd5e8be5c8fc2be5c8fc2be000070420000a041666671420000a0415c8fc2be005addbe5c8fc2be5c8fc2be
+< tile -1 1 0 0 5 1 1 0 0 276672 12288 -
+< tile 0 0 0 0 5 1 1 0 0 276672 24576 000040400000a041000060400000a0411c10efbe6bd5e8be5c8fc2be5c8fc2be000020400000a041000040400000a041cc4af5be1c10efbe5c8fc2be5c8fc2be000000400000a041000020400000a0417d85fbbecc4af5be5c8fc2be5c8fc2be0000c03f0000a041000000400000a04117e000bf7d85fbbe5c8fc2be5c8fc2be0000803f0000a0410000c03f0000a0416ffd03bf17e000bf5c8fc2be5c8fc2be0000003f0000a0410000803f0000a041c81a07bf6ffd03bf5c8fc2be5c8fc2be000000000000a0410000003f0000a04120380abfc81a07bf5c8fc2be5c8fc2be000060400000a0419a9969400000a0416bd5e8be005addbe5c8fc2be5c8fc2be9a9969400000a041000080400000a041005addbe5c8fc2be5c8fc2be5c8fc2be
+< tile 0 1 0 0 5 1 0 0 0 276672 8192 -
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+> cancel -1 2
+< cancel -1
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+> cancel 0 2
+< cancel -1
+< budget 0
+< budget 0
+< budget 0
 < budget 0
 < budget 0
 < budget 0
 < budget 0
 > poll 4
 < poll 0 2
+< tile -1 2 1 0 5 0 0 0 0 72896 0 -
+< tile 0 2 1 0 5 0 0 0 0 72896 0 -
+< budget 0
+< budget 0
+> request_tiles -1,0,0,0,7,-1,1,0,0,7,0,0,0,0,7,0,1,0,0,7,-2,0,1,0,7,-2,1,1,0,7,1,0,1,0,7,1,1,1,0,7
+< request_tiles 1,1,1,1,1,1,1,1
+> count 3 1 2
+> count 3 4 60
+> count 2 1 2
+> count 2 4 60
+> cells 0 1 0 3935731733
+> cells 0 1 4 1498830059
+> cells 1 1 0 3887169746
+> cells 1 1 4 3371829458
+> draw 0 0 0
+> draw 0 1 1
+> draw 1 0 0
+> draw 1 1 1
+< frame 000000000000204200007042 0 0 - -
+> poll 4
+< poll 0 4
+< tile -1 0 0 0 7 1 1 0 0 276672 12288 00007e420000a041000080420000a041c81a07bf20380abf5c8fc2be5c8fc2be00007c420000a04100007e420000a0416ffd03bfc81a07bf5c8fc2be5c8fc2be00007a420000a04100007c420000a04117e000bf6ffd03bf5c8fc2be5c8fc2be000078420000a04100007a420000a0417d85fbbe17e000bf5c8fc2be5c8fc2be000076420000a041000078420000a041cc4af5be7d85fbbe5c8fc2be5c8fc2be000074420000a041000076420000a0411c10efbecc4af5be5c8fc2be5c8fc2be000072420000a041000074420000a0416bd5e8be1c10efbe5c8fc2be5c8fc2be666671420000a041000072420000a041005addbe6bd5e8be5c8fc2be5c8fc2be000070420000a041666671420000a0415c8fc2be005addbe5c8fc2be5c8fc2be
+< tile -1 1 0 0 7 1 1 0 0 276672 12288 -
+< tile 0 0 0 0 7 1 1 0 0 276672 24576 000040400000a041000060400000a0411c10efbe6bd5e8be5c8fc2be5c8fc2be000020400000a041000040400000a041cc4af5be1c10efbe5c8fc2be5c8fc2be000000400000a041000020400000a0417d85fbbecc4af5be5c8fc2be5c8fc2be0000c03f0000a041000000400000a04117e000bf7d85fbbe5c8fc2be5c8fc2be0000803f0000a0410000c03f0000a0416ffd03bf17e000bf5c8fc2be5c8fc2be0000003f0000a0410000803f0000a041c81a07bf6ffd03bf5c8fc2be5c8fc2be000000000000a0410000003f0000a04120380abfc81a07bf5c8fc2be5c8fc2be000060400000a0419a9969400000a0416bd5e8be005addbe5c8fc2be5c8fc2be9a9969400000a041000080400000a041005addbe5c8fc2be5c8fc2be5c8fc2be
+< tile 0 1 0 0 7 1 0 0 0 276672 8192 -
+< budget 0
+< budget 0
+< budget 0
+< budget 0
+> poll 4
+< poll 0 4
+< tile -2 0 1 0 7 1 0 0 0 72896 12288 -
+< tile -2 1 1 0 7 1 1 0 0 72896 8192 -
 < tile 1 0 1 0 7 1 0 0 0 72896 16384 -
 < tile 1 1 1 0 7 1 0 0 0 72896 4096 -
 < budget 0
 < budget 0
-< frame 00000000e17a204200007042 0 0 - -
+< budget 0
+< budget 0
+< budget 0
+> poll 4
+< poll 0 0
+> variant 3 0 1 -1 -1 1
+< budget 0
+> variant 2 0 1 -1 -1 1
+< frame 000000000000204200007042 0 0 - -
 > write 0 0 0 4 -1 0 0 0 7
 > write 0 1 4 3 -1 1 0 0 7
 > write 0 2 7 6 0 0 0 0 7
 > write 0 3 13 2 0 1 0 0 7
 > write 1 0 0 3 -2 0 1 0 7
 > write 1 1 3 2 -2 1 1 0 7
-> write 1 2 5 1 -1 2 1 0 7
-> write 1 3 6 1 0 2 1 0 7
 > write 1 4 7 4 1 0 1 0 7
 > write 1 5 11 1 1 1 1 0 7
-> walls 0 1 9 256 0 2750557775
-> walls 1 1 9 256 0 1778088862
-< frame 00000000e17a204200007042 0 0 - -
+> count 3 0 1
+> count 3 5 1
+> count 3 0 0
+> count 3 5 2
+> count 2 0 1
+> count 2 5 1
+> count 3 1 1
+> count 3 6 1
+> cells 0 1 0 769359256
+> cells 0 1 5 3935731733
+> cells 0 1 6 1396300680
+> cells 1 1 0 2229440868
+> cells 1 1 5 1468999883
+> draw 0 1 1
+> draw 1 1 1
+> walls 0 1 9 256 0 2056777703
+> walls 1 1 9 256 0 3640936717
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
-< frame 00000000e17a204200007042 0 0 - -
+< frame 000000000000204200007042 0 0 - -
 > poll 4
 < poll 0 0
 < clear

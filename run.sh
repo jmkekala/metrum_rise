@@ -558,8 +558,8 @@ run_rust_fixture_generator() {
     (cd "$PROJECT_ROOT/rust" && "$lib_test_binary" "$1" --ignored)
 }
 
-# vehicle_ground_support_test (about 50 s) and enough bridge tests, by their times in a full
-# run, that both chains end together. The rendered tests and fixture generators stay in the
+# vehicle_ground_support_test (about 50 s) and other headless bridge tests, to end no later than
+# the main chain. The rendered tests and fixture generators stay in the
 # main chain. Any other test may move: a test waits on the condition it needs, not on frames,
 # so where it falls beside the Rust stage does not matter (`CODE-20`).
 godot_vehicle_chain() {
@@ -568,7 +568,14 @@ godot_vehicle_chain() {
         vehicle_ground_support_test road_turn_lanes_test road_walkway_preset_test road_types_test \
         road_builder_test road_junction_preview_test road_preview_stream_test \
         road_tunnels_test road_batch_preview_test road_height_handles_test agent_inspector_test \
-        core_busy_input_test biome_map_api_test bicycle_test build_menu_test; do
+        core_busy_input_test biome_map_api_test bicycle_test build_menu_test \
+        building_card_test building_signs_test building_vertex_shading_test car_dirt_test car_wash_test \
+        cargo_crew_test drive_crossings_test drive_doors_sound_test drive_mode_test drive_taxi_test \
+        driver_seat_test floor_handoff_test garbage_round_test grass_tracks_test gym_people_test \
+        hearse_round_test helicopter_test kiosk_people_test on_foot_test rain_sound_test ride_sound_test \
+        road_card_view_test scooter_test shore_float_wind_test site_people_test solar_panels_test \
+        standing_helicopter_test street_sand_test sun_shadow_grid_test taxi_seat_test window_rooms_test \
+        loading_screen_test; do
         run_godot_bridge_test "$script" || return 1
     done
     # Record and replay (`RENDER-32-I`): the zoning reference test's graded renderers record their
@@ -650,7 +657,7 @@ godot_main_chain() {
         paint_tool_test parcel_paint_palette_test parcel_paint_rest_test parcel_zoning_face_test \
         junction_debug_overlay_test road_rejection_report_test water_reflection_math_test \
         street_lights_test graded_tile_renderer_test graded_page_publication_test road_render_publication_test parking_test lot_fence_test yard_props_test \
-        terrain_payload_request_test terrain_budget_save_test terrain_memory_setting_test terrain_backdrop_handover_test terrain_preload_test loading_screen_test water_mesh_upgrade_return_test water_kept_mesh_test; do
+        terrain_payload_request_test terrain_budget_save_test terrain_memory_setting_test terrain_backdrop_handover_test terrain_preload_test water_mesh_upgrade_return_test water_kept_mesh_test; do
         if [ "$script" = graded_tile_renderer_test ]; then
             run_graded_bridge_trace_test || return 1
             continue
@@ -719,7 +726,7 @@ godot_main_chain() {
     # (TERRAIN-10), the menu's paced pipeline prewarm (RENDER-43), the gameplay brush's disc
     # globals (TERRAIN-67; its headless run above skips that probe), the lots' kerbs lit alike
     # in every direction (RENDER-83), the fence's chain link at every distance (PARCEL-13 P13w)
-    # and the plot and paving lighting (RENDER-13) on Forward+,
+    # and the plot and paving lighting (RENDER-13) and the windows' looks (RENDER-118) on Forward+,
     # which the compatibility backend does not draw. They all
     # stay in this chain, so only one gamescope runs at a time.
     for script in terrain_overlay_shader_test terrain_relief_light_test terrain_backdrop_shader_test graded_cells_shader_test debug_visual_modes_test graded_page_growth_test; do
@@ -730,7 +737,7 @@ godot_main_chain() {
     done
     for script in vegetation_level_match_test vegetation_wind_gate_test garden_plant_test terrain_tangent_test \
         graded_tile_renderer_test graded_page_publication_test road_render_publication_test \
-        menu_pipeline_prewarm_test terrain_brush_tool_test lot_edge_lighting_test lot_fence_coverage_test parcel_draw_test; do
+        menu_pipeline_prewarm_test terrain_brush_tool_test lot_edge_lighting_test lot_fence_coverage_test parcel_draw_test window_interior_test; do
         echo "Running rendered $script..."
         run_rendered_godot_test 640 480 --path "$asset_test_project" --audio-driver Dummy \
             --resolution 640x480 --script "res://tests/${script}.gd" || return 1
