@@ -969,7 +969,7 @@ while no store sells the other four.
   rule. Otherwise the request counts as `no_car` and ends without a retry or another draw.
   The search reads only car lists and ranks the outward drive after proving both directions,
   including the walks between doors and bays. If the car goes before departure, the visitor
-  stays free at home. Store profile and activity determine the mode without new saved state.
+  stays free at home; if the drive home is impossible, it walks home as any driver. Store profile and activity determine the mode without new saved state.
 - **Cost.** O(visited services) a household-hour. The catalog compiles the rates and driving rule.
   The rule adds O(1) per request or departure and no allocation. Each car candidate uses at most
   two drive quotes within the existing scan cap. The sweep tests each building once per visited service.

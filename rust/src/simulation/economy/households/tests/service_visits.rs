@@ -722,6 +722,34 @@ fn car_visits_cannot_use_the_sidewalk_when_the_bays_are_full() {
 }
 
 #[test]
+fn a_car_visitor_who_cannot_drive_home_walks() {
+    use crate::simulation::economy::agents::{MODE_CAR, MODE_WALK};
+    let mut street = VisitStreet::new(true);
+    street.serve();
+    assert!(street.agents.release_visitor(0, &street.allocator, street.parking.as_ref().unwrap()));
+    for target in [2, 0] {
+        let mode = if target == 2 { MODE_CAR } else { MODE_WALK };
+        let mut seen = false;
+        for _ in 0..4_000 {
+            street.tick();
+            let a = &street.agents;
+            seen |= a.transit[0] != TRANSIT_IN_BUILDING && a.transit_mode[0] == mode;
+            assert!(target == 2 || a.transit_mode[0] != MODE_CAR || a.transit[0] == TRANSIT_IN_BUILDING);
+            if a.transit[0] == TRANSIT_IN_BUILDING && a.current_building[0] == target {
+                break;
+            }
+        }
+        assert!(seen, "target {target}");
+        assert_eq!(street.agents.current_building[0], target);
+        if target == 2 {
+            assert!(!street.households.end_service_visit(0, &mut street.agents, &street.allocator));
+            street.parking.as_mut().unwrap().fill_test_fleet();
+        }
+    }
+    street.assert_free_at_home();
+}
+
+#[test]
 fn car_visits_lose_the_car_between_choice_and_departure() {
     let mut held = VisitStreet::new(true);
     held.serve();

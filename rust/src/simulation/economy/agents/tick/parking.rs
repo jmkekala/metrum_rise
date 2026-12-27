@@ -545,10 +545,18 @@ impl AgentSystem {
         }
         if by_car && activity == ACTIVITY_SHOPPING {
             // An earlier departure may have taken the car or the last bay. Spend the plan
-            // without leaving home. A driver already at the store still needs the way home.
+            // without leaving home.
             self.drop_car_visit(i);
             return;
         }
+        // A visitor who cannot drive home now, with every bay there taken for one, walks home as any
+        // other driver does: waiting at the store would keep it from its work and its shopping.
+        let walk = if by_car {
+            // Its prepared visit left the walk out, so the router is asked.
+            quote_parking_leg(MODE_WALK, origin, destination, [0.0; 2], network, graph, &self.pathfind_count, None)
+        } else {
+            walk
+        };
         if let Some(walk) = walk
             && let Some(plan) = self.materialize_parking_leg(
                 i,
