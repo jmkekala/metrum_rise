@@ -626,7 +626,7 @@ impl SimCore {
                         &mut self.allocator,
                         &self.transit_network,
                         &self.region_graph,
-                        self.fiscal_policy.household_vat_rate,
+                        &self.fiscal_policy,
                         &mut self.treasury.balance,
                         Some(&self.parking),
                     );

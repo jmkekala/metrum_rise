@@ -54,7 +54,15 @@ fn church_town() -> GrowthScenario {
 
 // `church_town` with no food and no money in any family.
 fn poor_town() -> GrowthScenario {
+    poor_town_from(0)
+}
+
+// `church_town` run to `minute` of the day, when every family loses its food and money.
+fn poor_town_from(minute: u16) -> GrowthScenario {
     let mut town = church_town();
+    while town.core.time.minute_of_day < minute {
+        town.core.step_frame(FRAME_DT_S);
+    }
     for household in &mut town.core.households.households {
         household.budget = 0.0;
         household.stock = 0.0;
@@ -104,8 +112,8 @@ impl Bound {
             "no money"
         } else if core.agents.current_building[agent] != self.church {
             "timed out on its way"
-        } else if core.time.minute_of_day >= 16 * 60 {
-            "late at the church"
+        } else if core.fiscal_policy.food_aid_days == 0 {
+            "the service closed"
         } else {
             "no grocery or no way home"
         }
@@ -319,15 +327,7 @@ fn families_without_food_or_money_are_served_at_a_church() {
 // served the next day.
 #[test]
 fn a_family_too_late_for_its_paced_departure_is_served_the_next_day() {
-    let mut town = church_town();
-    while town.core.time.minute_of_day < 14 * 60 + 45 {
-        town.core.step_frame(FRAME_DT_S);
-    }
-    for household in &mut town.core.households.households {
-        household.budget = 0.0;
-        household.stock = 0.0;
-        household.stock_days = 0.0;
-    }
+    let mut town = poor_town_from(14 * 60 + 45);
     let mut baskets = Baskets::default();
     let day = town.day();
     while town.day() == day {
@@ -340,6 +340,77 @@ fn a_family_too_late_for_its_paced_departure_is_served_the_next_day() {
     eprintln!("FOOD_AID_LATE families={} causes={:?}", baskets.families(), baskets.causes);
     assert!(baskets.families() > 0);
     assert_eq!(baskets.causes.get("turned back at its departure"), None);
+}
+
+// A shopper sent in time and held up on the road until the doors have closed gets its basket as it
+// arrives and takes it home. With the slider at 0 by then it comes home without one, and the basket
+// is back on its shelf. It sets out after noon: a trip of the early morning would time out by then.
+#[test]
+fn a_shopper_who_comes_after_closing_is_served() {
+    for slider in [3.0, 0.0] {
+        let mut town = poor_town_from(12 * 60);
+        let mut money = MoneyCheck::new(&town.core);
+        let mut baskets = Baskets::default();
+        let hid = until_a_shopper_walks(&mut town, &mut baskets);
+        let core = &mut town.core;
+        let day = core.time.day_index;
+        let family = core.households.handles.handle(hid);
+        let household = &core.households.households[hid];
+        let (church, shopper) = (household.food_aid.church, household.shopping_agent);
+        let amount = household.reserved_amount;
+        let store = core.allocator.building_handles.handle(household.reserved_store_building_id);
+        let catalog = load_runtime_economy_catalog().unwrap();
+        let close = catalog.profile_for_id("churchyard_basic").unwrap().food_aid.unwrap().close_minute;
+        while core.time.minute_of_day < close {
+            let place = |core: &SimCore| {
+                let agent = core.agents.resolve_agent(shopper).expect("the shopper lives");
+                (agent, core.agents.current_lane_id[agent], core.agents.lane_distance[agent])
+            };
+            let (_, lane, at) = place(core);
+            baskets.step(core);
+            let (agent, now, _) = place(core);
+            if now == lane && lane != usize::MAX {
+                core.agents.lane_distance[agent] = at;
+                core.agents.lane_bucket_snapshot_valid = false;
+            }
+            assert_eq!(core.households.households[hid].food_aid.church, church, "still on its way");
+        }
+        assert!(core.fiscal_policy.set_value("food_aid_days", slider));
+        let (families, paid, mut before) = (baskets.families(), baskets.paid, shelf(core, store));
+        while core.households.households[hid].food_aid.church != usize::MAX {
+            before = shelf(core, store);
+            baskets.step(core);
+            assert_eq!(core.time.day_index, day, "it never arrived");
+        }
+        let arrived = core.time.minute_of_day;
+        let household = &core.households.households[hid];
+        let resolved = core.agents.resolve_agent(shopper).expect("the shopper lives");
+        assert_eq!(core.agents.current_building[resolved], church, "it is at the church");
+        if slider > 0.0 {
+            assert_eq!(household.food_aid.last_day, Some(day));
+            assert_eq!((baskets.families(), household.reserved_amount), (families + 1, amount));
+            assert!(baskets.paid > paid);
+        } else {
+            assert_eq!(household.food_aid.last_day, None);
+            assert_eq!((baskets.families(), baskets.paid), (families, paid));
+            assert!((shelf(core, store) - before - amount).abs() < 1.0e-2);
+        }
+        baskets.until_midnight(core);
+        let hid = core.households.handles.resolve(family).expect("the family stays");
+        let household = &core.households.households[hid];
+        let agent = core.agents.resolve_agent(shopper).expect("the shopper lives");
+        assert_ne!(household.replenishment_state, REPLENISHMENT_SHOPPING_RETURNING);
+        assert_eq!(core.agents.transit[agent], TRANSIT_IN_BUILDING);
+        assert_eq!(core.agents.current_building[agent], household.home_building_id, "home again");
+        eprintln!(
+            "FOOD_AID_AFTER_CLOSING slider={slider} arrived={arrived} units={amount} causes={:?}",
+            baskets.causes
+        );
+        baskets.assert_all_delivered();
+        let (residual, _) = money.advance(core);
+        assert!(residual.abs() < 0.5, "{residual} appeared");
+        assert_sound(core);
+    }
 }
 
 // A treasury with money for one basket and a half: baskets paid whole while it lasts, one cut to

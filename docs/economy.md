@@ -1607,17 +1607,18 @@ arrival; the line in front of the church and its time in it are a later part.
   departure may take, 75 minutes after the ask (`LATEST_PACED_MINUTES`): nobody is sent out to be
   turned back at the door of its home. The trip is the free-flow estimate, and a drive takes 1.06 to
   1.33 times as long (median 1.2; 183 drives in the city of 30,000 of round AID-1c): the farthest
-  drivers may still find the doors closed, 12 of 224 there.
+  drivers come after the doors have closed, and are served.
 - **The basket** is the slider's days of food for every member, reserved at the family's own
   grocery as the shopper is sent; a partial shelf gives a partial basket. None is sent while the
   treasury is empty.
 - **The trip** is the shopping trip with the church as its goal. It may leave from 06:00. A shopper
-  at the church before it opens waits there and is served as it opens. The paced departure tests
-  the time and the church's workers again.
+  at the church before it opens waits there and is served as it opens; one that was sent in time and
+  comes after closing is served as it arrives. The paced departure tests the time and the church's
+  workers again.
 - **The hand-out.** The treasury pays the basket at the store's price with VAT, in full while it
   can. If it holds less it pays what it has, the basket is cut to that and the rest goes back to
   the shelf; it never goes below 0. The store books a sale and the VAT returns to the city.
-- **No failure.** A trip that ends without its basket (the doors closed, no worker left, the church
+- **No failure.** A trip that ends without its basket (the slider set to 0, no worker left, the church
   or the grocery removed, the way home cut, nothing to pay) puts the basket back on its shelf, and
   the family asks again an hour later. It counts as no failed shopping trip. A road cut after the
   hand-out loses the basket as it loses any purchase: at the end of the time a way home may take.

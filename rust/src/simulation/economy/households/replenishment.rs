@@ -43,7 +43,7 @@ use crate::simulation::economy::definitions::{
     OperationalClockRuntimeTuning, RuntimeEconomyCatalog, RuntimeEconomyTuning, load_runtime_economy_catalog,
     load_runtime_economy_tuning,
 };
-use crate::simulation::economy::fiscal::{split_gross_tax, tax_amount};
+use crate::simulation::economy::fiscal::{CityFiscalPolicy, split_gross_tax, tax_amount};
 use crate::simulation::network::TransitNetwork;
 use crate::simulation::network::graph::RegionGraph;
 use crate::simulation::network::types::TransitFlags;
@@ -1784,10 +1784,10 @@ impl HouseholdSystem {
     }
 
     /// One check at `slot` of household `hid`'s trip to a church ([`Self::food_aid_under_way`]):
-    /// a shopper there while it is open gets the basket and heads home; one there before waits
-    /// for the doors; after closing, without a worker or without the grocery the basket goes
-    /// back to its shelf and no failure is counted. O(1) plus one route-cost query at the
-    /// hand-out.
+    /// a shopper there from the opening on gets the basket and heads home, after closing too, as
+    /// it was sent in time; one there before waits for the doors. With the service closed by
+    /// `policy`, without a worker or without the grocery the basket goes back to its shelf and no
+    /// failure is counted. O(1) plus one route-cost query at the hand-out.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn check_food_aid_trip(
         &mut self,
@@ -1797,7 +1797,7 @@ impl HouseholdSystem {
         allocator: &mut BuildingAllocator,
         transit_network: &TransitNetwork,
         graph: &RegionGraph,
-        household_vat_rate: f32,
+        policy: &CityFiscalPolicy,
         treasury_balance: &mut f64,
         parking: Option<&crate::simulation::parking::ParkingSystem>,
     ) -> FoodAidCheck {
@@ -1812,8 +1812,8 @@ impl HouseholdSystem {
         let aid = allocator
             .buildings
             .get(household.food_aid.church)
-            .and_then(|church| staffed_food_aid(church, &catalog))
-            .filter(|aid| minute < aid.close_minute);
+            .filter(|_| policy.food_aid_days > 0)
+            .and_then(|church| staffed_food_aid(church, &catalog));
         let store = household.reserved_store_building_id;
         let Some(aid) =
             aid.filter(|_| valid_store_for_pickup(allocator, &catalog, supplies, store))
@@ -1827,7 +1827,7 @@ impl HouseholdSystem {
             return FoodAidCheck { opens: Some(opens), ..Default::default() };
         }
         let household_vat = self.hand_out_food_aid(
-            slot, hid, agents, allocator, transit_network, graph, household_vat_rate,
+            slot, hid, agents, allocator, transit_network, graph, policy.household_vat_rate,
             treasury_balance, &catalog, parking,
         );
         FoodAidCheck { household_vat, opens: None }
