@@ -129,8 +129,8 @@ impl SimCore {
 
     /// The player's velocity component along the inward contact normal.
     pub(crate) fn push_bin(&mut self, key: i64, place: usize, push: Vector2) -> Option<Fall> {
-        let bin = self.filled_bin(key, place)?;
-        if !bin.kind.tips(push) {
+        let kind = self.garbage.plans.get(&key)?.bins.get(place)?.kind;
+        if !kind.tips(push) {
             return None;
         }
         self.tip_bin(key, place, push.try_normalized()?)
@@ -146,7 +146,8 @@ impl SimCore {
             return None;
         }
         let home = *self.garbage.plans.get(&key)?.bins.get(place)?;
-        let bin = *self.filled_bin(key, place)?;
+        self.keep_standing_bins(key);
+        let bin = self.filled_bin(key, place)?;
         let from = bin.fall.map_or(flat(home.at), |f| Vector2::new(f.at[0], f.at[2]));
         let ground = Ground::new(self, flat(home.at));
         let (at, yaw) = ground.rest(home, from, dir)?;

@@ -2266,8 +2266,10 @@ Buildings have garbage bins by who lives or works in them (`simulation/buildings
 small green one and half of them a small brown one too, row houses one or two big and perhaps a brown one,
 blocks of flats two or three big and one or two brown in a locked shed, shops and industry one or two big.
 They stand on the building's own land near the street, clear of its paving, ways, doors, parked cars,
-plants, hedges, fences and walls and on level ground; where nothing fits there is none. The plan follows
-from the building alone and is not saved. It is made when first asked for, one building a frame on the
+plants, hedges, fences and walls and on level ground; where nothing fits there is none, and what the
+building throws away shows in those that fit. The trucks and the save count all of a building's bins,
+as where they stand depends on what is drawn and who looked (`SAVE-21`); the player's knock or emptying
+keeps those that stand. The plan is not saved. It is made when first asked for, one building a frame on the
 simulation's thread, and again when what it was made from changes. The ground 6 m before a shed's door and
 1.5 m round it is kept mown (`shed_mown`): a new plan restales the vegetation patches it touches.
 

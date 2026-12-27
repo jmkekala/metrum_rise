@@ -369,8 +369,11 @@ func _clear_marks() -> void:
 		bay.visible = false
 
 
-# The simulation is told until it has the time to listen.
+# The simulation is told until it has the time to listen. The city's truck empties its bins itself,
+# watched or not: its helper only remembers them until it leaves.
 func _tell_emptied() -> void:
+	if is_city:
+		return
 	while not _to_empty.is_empty():
 		if not simulation_node.empty_garbage_bin(_to_empty[0][0], _to_empty[0][1]):
 			return

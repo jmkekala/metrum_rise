@@ -2,10 +2,10 @@
 
 ## The helper of the city's own garbage truck nearest to the view (docs/traffic.md "Service
 ## vehicles"): where such a truck stands at full bins, they fetch and empty them as beside the player's
-## (garbage_round.gd), and the truck waits for them. Out of sight the bins are emptied without.
-## drive_mode.gd owns it.
+## (garbage_round.gd). They are drawn only: the truck empties the bins and leaves by its own time,
+## seen or not. drive_mode.gd owns it.
 ##
-## Rust methods called: get_service_vehicles(), hold_service_vehicle()
+## Rust methods called: get_service_vehicles()
 extends Node3D
 
 const DriveObstacles := preload("res://scripts/tools/drive_obstacles.gd")
@@ -18,8 +18,6 @@ const TaxiSeat := preload("res://scripts/tools/taxi_seat.gd")
 const NEAR_M := 90.0
 const FAR_M := 130.0
 const LOOK_S := 0.3
-# Longer than this no truck is kept.
-const MOST_S := 90.0
 const COLLECTS := 1
 const WORKS := 2
 
@@ -30,7 +28,6 @@ var _seat := TaxiSeat.new()
 var _id := -1
 var _truck := Transform3D.IDENTITY
 var _look_s := 0.0
-var _worked_s := 0.0
 
 
 func _init(simulation: Node, bins: GarbageBins) -> void:
@@ -47,7 +44,6 @@ func advance(delta: float, eye: Vector3) -> void:
 		_look(eye)
 	if _id < 0:
 		return
-	_worked_s += delta
 	_seat.draw(_truck)
 	_round.advance(delta, _truck, 0.0)
 
@@ -89,8 +85,5 @@ func _look(eye: Vector3) -> void:
 			add_child(_round)
 		# Hedges, cars and houses may have changed since the last stop.
 		_round.obstacles.forget(_simulation, get_tree())
-		_worked_s = 0.0
 		_id = int(rows[found])
 	_truck = Transform3D(Basis(Vector3.UP, rows[found + 5]), Vector3(rows[found + 2], rows[found + 3], rows[found + 4]))
-	if _worked_s < MOST_S and (_worked_s < 1.5 or _round.step != GarbageRound.Step.IN_CAB):
-		_simulation.hold_service_vehicle(_id)

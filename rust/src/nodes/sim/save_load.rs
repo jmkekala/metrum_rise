@@ -5,6 +5,7 @@
 use crate::debug_log;
 use crate::nodes::sim::core::SimCore;
 use crate::nodes::sim::core::SimEvent;
+use crate::nodes::sim::core::service_fleet::saved::SavedFleet;
 use crate::simulation::core::time::TimeSystem;
 use crate::simulation::core::timing_wheel::{TimedEvent, TimingWheel};
 use crate::simulation::save::{
@@ -91,6 +92,7 @@ impl SimCore {
         let path = PathBuf::from(path);
         let events = self.aligned_events();
         let garbage = self.saved_garbage();
+        let services = self.saved_services()?;
         save_to_sqlite(
             &path,
             SaveGameView {
@@ -102,6 +104,7 @@ impl SimCore {
                 time: &self.time,
                 weather: &self.weather,
                 garbage: &garbage,
+                services: &services,
                 terrain: &self.heightmap,
                 water: &self.watermap,
                 resource_deposits: &self.resource_deposits,
@@ -173,6 +176,11 @@ impl SimCore {
         let mut loaded = load_from_sqlite(&PathBuf::from(path), &self.allocator.registry)
             .map_err(|err| err.to_string())?;
         let events = restore_events(&loaded.scheduler, &loaded.time)?;
+        let services = SavedFleet::read(
+            &loaded.services,
+            loaded.transit_network.lane_system.lanes.len(),
+            loaded.graph.edge_count(),
+        )?;
         // Vacancy capacity and admission eligibility require the live asset registry; the saved
         // vacancy order is restored over that rebuild (`SIM-02`).
         std::mem::swap(&mut loaded.allocator.registry, &mut self.allocator.registry);
@@ -183,6 +191,7 @@ impl SimCore {
         let stale_index = loaded.vacancy_order.stale;
         let camera = loaded.camera;
         self.apply_loaded_simulation(loaded, events);
+        self.adopt_loaded_services(services);
         // Loading itself reads the index, which rebuilds a stale one; it stays stale for the
         // saved game's next reader.
         if stale_index {

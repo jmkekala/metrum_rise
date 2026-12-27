@@ -75,8 +75,10 @@ there. Behind a vehicle that stopped right before it, it steers out of the tight
 ### Service vehicles
 
 A depot (`katuvarikko`) keeps two street sweepers out and a waste station (`jateasema`) two garbage
-trucks, day and night (`rust/src/nodes/sim/core/service_fleet.rs`). They are no agents, cost
-nothing, and are not saved: a loaded city sends them out again.
+trucks, day and night (`rust/src/nodes/sim/core/service_fleet.rs`). They are no agents and cost
+nothing, but cars brake for them and they empty the bins, so they are a part of the day (`SAVE-21`):
+they step with the agents by the simulation's time, read nothing of what is drawn or looked at, and are
+[saved](simulation.md#save-bytes-road-68-k16) where they drive, with the cars on their way past one.
 
 - **Driving.** They move on the lanes after the agents' step, publish themselves as external
   vehicles, and are drawn with the cars. A sweeper drives 3 m/s, a truck 9 m/s, both within the
@@ -98,7 +100,8 @@ nothing, and are not saved: a loaded city sends them out again.
   bins. A truck stops with its rear beside bins on its right that have been full for 8 hours
   (`LEFT_FULL_MIN`), so the player finds full ones too, and empties them after 9 s a trip.
   Behind a crossing it may stop up to 7 m past them. While the
-  view is near, a helper carries them (`city_garbage.gd`) and the truck waits. It drives on past bins
+  view is near, a helper is drawn carrying them (`city_garbage.gd`); the truck neither waits for them nor
+  leaves the emptying to them, and goes by what is in a building's bins, not by where they stand. It drives on past bins
   that another truck emptied first. With 40 aboard it takes the quickest way home, drives through the
   station's yard and tips. While the player drives a garbage truck, the city's leave the bins alone.
 - **Dirt.** Near the view the sweepers clean what their brushes touch. Swept ground is dirty again

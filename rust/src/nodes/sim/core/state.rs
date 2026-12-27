@@ -437,7 +437,7 @@ pub struct SimCore {
     pub(crate) taxi_riders: Vec<i64>,
     /// Where the garbage bins stand, which is never saved, and how full they are.
     pub(crate) garbage: super::garbage::GarbageBook,
-    /// The street sweepers and garbage trucks out in the city. Never saved.
+    /// The street sweepers and garbage trucks out in the city, saved with it.
     pub(crate) services: super::service_fleet::ServiceFleet,
     /// Horizontal radius in which off-lane vehicle rendering uses the exact support solve.
     pub(crate) vehicle_ground_full_detail_m: f32,

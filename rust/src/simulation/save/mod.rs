@@ -52,6 +52,7 @@ mod census_inputs;
 mod congestion;
 mod demand_queues;
 pub(crate) mod garbage;
+mod service_fleet;
 pub(crate) mod gridlock;
 mod handles;
 pub mod network;
@@ -88,6 +89,8 @@ pub(crate) struct SaveGameView<'a> {
     pub weather: &'a WeatherState,
     /// How full the garbage bins are.
     pub garbage: &'a garbage::SavedGarbage,
+    /// The service vehicles, as text their owner reads back.
+    pub services: &'a str,
     pub terrain: &'a TerrainSystem,
     pub water: &'a WaterSystem,
     pub resource_deposits: &'a ResourceDepositSystem,
@@ -133,6 +136,8 @@ pub(crate) struct LoadedSimulation {
     pub weather: WeatherState,
     /// How full the garbage bins are, absent in a save from before they were kept.
     pub garbage: Option<garbage::SavedGarbage>,
+    /// The service vehicles, as their owner wrote them.
+    pub services: String,
     pub terrain: TerrainSystem,
     pub water: WaterSystem,
     pub resource_deposits: ResourceDepositSystem,
@@ -547,6 +552,7 @@ fn write_snapshot(
         .save_json_with_households(|source| source, &view.households.parking_changes)?;
     tx.execute("INSERT INTO parking_state VALUES (1,?1)", [parking])?;
     agents::save_agents(tx, view.agents, view.graph, view.network, maps)?;
+    service_fleet::save(tx, view.services, view.agents)?;
     gridlock::save(tx, view.agents, view.graph, view.network)?;
     congestion::save(tx, view.graph, view.network, maps)?;
     workplace_quotes::save(tx, view.households, view.allocator, view.network, maps)?;
@@ -900,6 +906,7 @@ pub(crate) fn load_from_sqlite(
         placed_lanes,
     )?;
     gridlock::load(&conn, &mut agents, &lane_remap)?;
+    let services = service_fleet::load(&conn, &mut agents)?;
     allocator.rebuild_zone_index();
     allocator.dirty = true;
     transit_network.cch_graph = CchGraph::build(&graph);
@@ -960,6 +967,7 @@ pub(crate) fn load_from_sqlite(
         time,
         weather,
         garbage,
+        services,
         terrain,
         water,
         resource_deposits,
