@@ -26741,6 +26741,10 @@ layer.
 the yard lamps lit against the same street without them, the frame is level: p50 1.4 to 1.8 ms in both, no
 frame over 3 ms. The GPU pays 0.01 to 0.03 ms more in every phase (1.19 against 1.17 ms standing still).
 
+**Fixed** (2026-12-27): the asset editor could not export a building with a lamp part. Its document
+holds every number as a float and the lamp's `count` took only an integer; it now reads whole
+floats, as `level` does.
+
 **Open.** The asset editor's preview
 still lights the lens by its window clock. A driveway mast of a factory waits for `PARCEL-94`.
 

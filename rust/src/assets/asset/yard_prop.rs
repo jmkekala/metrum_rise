@@ -75,8 +75,9 @@ pub struct YardLamp {
     /// How far the lens stands from the pivot's axis, metres.
     #[serde(default)]
     pub offset_m: f32,
-    /// The heads, turned evenly about the axis, the first toward the model's front (+Z).
-    #[serde(default = "default_count")]
+    /// The heads, turned evenly about the axis, the first toward the model's front (+Z). The
+    /// editor's document holds every number as a float, so `2.0` reads as 2.
+    #[serde(default = "default_count", deserialize_with = "whole_count")]
     pub count: u8,
 }
 
@@ -160,6 +161,10 @@ fn default_share() -> u8 {
 
 fn default_count() -> u8 {
     1
+}
+
+fn whole_count<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<u8, D::Error> {
+    crate::simulation::economy::definitions::deserialize_unsigned_from_number(deserializer, "u8")
 }
 
 /// A slot of a generated plot, in the order a plot fills them: a place its recipe knows without

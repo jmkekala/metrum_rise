@@ -312,6 +312,9 @@ func _load(save: String, is_world: bool, shot_visual: Dictionary, vegetation: Di
 		var understory := preload("res://scripts/renderers/understory_floor.gd").new()
 		understory.name = "UnderstoryFloor"
 		_scene.add_child(understory)
+	# So are the people and the fittings of gyms, building sites and kiosks.
+	for people: String in ["gym_people", "site_people", "kiosk_people"]:
+		_scene.add_child(load("res://scripts/renderers/%s.gd" % people).new(_scene.get_node("SimulationNode")))
 	root.add_child(_scene)
 	current_scene = _scene
 	await process_frame
